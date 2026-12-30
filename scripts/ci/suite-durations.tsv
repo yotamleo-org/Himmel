@@ -245,7 +245,6 @@ scripts/ci/test-knockout-gate.sh	15
 scripts/ci/test-ledger-drift.sh	2
 scripts/ci/test-lockfile-advisory-floor.sh	0
 scripts/ci/test-macos-breakage.sh	1
-scripts/ci/test-macos-cadence-workflow.sh	1
 scripts/ci/test-main-sweep-red-issue.sh	3
 scripts/ci/test-main-sweep-red-workflow.sh	0
 scripts/ci/test-orphan-census.sh	0
@@ -253,7 +252,6 @@ scripts/ci/test-os-verify-workflow.sh	1
 scripts/ci/test-pages-workflow.sh	4
 scripts/ci/test-plan-shards.sh	4
 scripts/ci/test-pr-plan.sh	4
-scripts/ci/test-pr-title-lint-trigger.sh	0
 scripts/ci/test-queue-latency.sh	16
 scripts/ci/test-run-bun-tests-flake.sh	1
 scripts/ci/test-run-shell-tests-discovery.sh	23
@@ -271,8 +269,6 @@ scripts/ci/test-run-shell-tests-scanroot.sh	6
 scripts/ci/test-run-shell-tests-timing.sh	81
 scripts/ci/test-run-shell-tests.sh	176
 scripts/ci/test-shard-manifest-verify.sh	5
-scripts/ci/test-shell-extended-nightly-issue.sh	1
-scripts/ci/test-shell-unit-dispatch-name.sh	0
 scripts/ci/test-shellcheck-pr-range.sh	38
 scripts/ci/test-site-sidebar-slugs.sh	1
 scripts/ci/test-suite-concurrency.sh	180
@@ -813,7 +809,6 @@ scripts/hooks/test-escape-class-corpus.sh	57
 scripts/hooks/test-fork-precommit-core.sh	62
 scripts/hooks/test-gen-changelog.sh	4
 scripts/hooks/test-gitattributes-no-driver.sh	0
-scripts/hooks/test-graphify-freshness-advisory.sh	2
 scripts/hooks/test-guard-agent-model.sh	4
 scripts/hooks/test-guard-bus-store.sh	17
 scripts/hooks/test-guard-chief-dispatch.sh	2
@@ -1276,7 +1271,6 @@ scripts/lib/test-cr-first-release.sh	44
 scripts/himmelctl/test/test-install-ui-handoff.sh	4
 scripts/guardrails/test-settings-waiter-allow.sh	1
 scripts/ci/test-billed-optin.sh	31
-scripts/ci/test-ci-go-gate.sh	0
 scripts/lanes/bench/scorecard/test-review-rounds.sh	0
 marketplace/plugins/obsidian-triage/tests/test-transcribe-device.sh	1
 scripts/eval/steering-cull/test-steering-cull.sh	16
@@ -1286,8 +1280,6 @@ scripts/setup/test-dedupe-plugin-installs.sh	28
 scripts/himmelctl/test/test-wizard-qmd-himmel-collection.sh	1
 scripts/handover/chief-kit/test-drift-summary.sh	2
 scripts/test-doctor-status-drift.sh	1
-scripts/ci/test-macos-cadence-concurrency.sh	0
-scripts/ci/test-macos-cadence-matrix.sh	0
 scripts/ci/test-yaml-to-json.sh	1
 scripts/lib/test-afk-sudo.sh	113
 scripts/lib/test-config-audit.sh	56
@@ -1534,7 +1526,7 @@ scripts/models/test-prompt-targets.sh	4
 scripts/models/test-check-wording-sites.sh	3
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
-scripts/ci/test-budgets.sh	12
+scripts/ci/test-protected-limits.sh	1
 scripts/ci/test-dev-contract.sh	46
 scripts/ci/test-docs-check-workflow.sh	41
 scripts/ci/test-ship-gate-Judge-and-settle.sh	65

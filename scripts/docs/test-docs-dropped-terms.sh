@@ -192,9 +192,6 @@ docs/internals/script-runtime-practices.md	| Here-strings / growing content in M
 docs/internals/script-runtime-practices.md	## 2. What it costs — MSYS spawn economics
 docs/internals/script-runtime-practices.md	> Historical: measured on the Windows MSYS host, which is no longer supported.
 docs/internals/stuck-playbook.md	never-delivering stdin pipe (the arm-resume/schtasks shape). The silent no-op —
-docs/internals/testing.md	`ubuntu-latest` (the required, gating worker on every push/PR). Windows is
-docs/internals/testing.md	nightly and no manual dispatch of `ci.yml` runs a Windows or macOS shard. Running the
-docs/internals/testing.md	macOS is verified by the cadence above (Windows is dropped); nothing else
 docs/internals/validation-gates.md	   critics made more trouble than they were worth — gptoss+kimi were
 docs/internals/worker-spawn-matrix.md	- `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
 docs/internals/worker-spawn-matrix.md	write (`pwsh Set-Content`) went through — the fix for such gaps is structural

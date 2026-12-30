@@ -266,7 +266,6 @@ scripts/hooks/detect-token-in-output.sh	true-after-read	1
 scripts/hooks/end-session-wiki.sh	cmdsub-devnull	8
 scripts/hooks/end-session-wiki.sh	default-zero	2
 scripts/hooks/end-session-wiki.sh	true-after-read	2
-scripts/hooks/graphify-freshness-advisory.sh	cmdsub-devnull	4
 scripts/hooks/guard-agent-model.sh	cmdsub-devnull	2
 scripts/hooks/guard-bus-store.sh	cmdsub-devnull	7
 scripts/hooks/guard-chief-dispatch.sh	cmdsub-devnull	12

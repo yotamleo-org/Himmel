@@ -154,8 +154,8 @@ plugin/MCP surface leaking into an unattended bridge run), not a token cut.
 Only the bridge entry point is wired; `scripts/telegram/auto-action.{ts,sh}`
 never spawns `claude` itself, so it is out of scope.
 
-`--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the three warn-only
-SessionStart hooks (graphify freshness, qmd staleness, where-are-we) for that
+`--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the two warn-only
+SessionStart hooks (qmd staleness, where-are-we) for that
 session only — a worker has one ticket and a chief to report to, and never acts
 on a warn-only hook.
 

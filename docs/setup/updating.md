@@ -483,6 +483,10 @@ sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
 
+Writing a scheduled job stops after 60 seconds without an answer, so an update
+does not stand still at the macOS permission question; the crontab entry stays as
+it was.
+
 ### Which plugins an update calls
 
 `claude plugin update` starts the Claude CLI once per call, so the update step

@@ -84,6 +84,9 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
+    mkdir "$clone/scripts/cleanup"
+    cp "$src_scripts/lib/settings-lock.mjs" "$clone/scripts/lib/settings-lock.mjs"
+    cp "$src_scripts/cleanup/retire-map-program.mjs" "$clone/scripts/cleanup/retire-map-program.mjs"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
     CHECKOUT_DIR="$clone"
@@ -148,12 +151,20 @@ git -C "$CHECKOUT_DIR" checkout --quiet -- file.txt
 
 echo "Test 2: clean apply run -> five-item status table, no not-attempted"
 claude_ok="$TMP/claude-ok"; make_claude_stub "$claude_ok" 0
-fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2"
+fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2/.claude"
+printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' > "$fake_home_2/.claude/settings.json"
+mkdir -p "$CHECKOUT_DIR/.claude" "$CHECKOUT_DIR/.git/info"
+printf '/.claude/settings.local.json\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+printf '{"enabledPlugins": {"graphify@himmel": true}}\n' > "$CHECKOUT_DIR/.claude/settings.local.json"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
+settings_2=$(cat "$fake_home_2/.claude/settings.json")
+assert_not_contains "clean run: the graphify switch himmel wrote is gone" "graphify@himmel" "$settings_2"
+assert_not_contains "clean run: it is gone from the checkout's own local settings" "graphify@himmel" "$(cat "$CHECKOUT_DIR/.claude/settings.local.json")"
+assert_contains "clean run: a graphify of the user's own stays" "graphify@mine" "$settings_2"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
 assert_contains "clean run: the apply step total matches the steps run" "\\[28/28\\] harness profiles (" "$out"
 for id in pull marketplace jira_cli qmd_fork luna_template; do
@@ -589,6 +600,11 @@ assert_contains "luna_mcp lockfile change: try-restarts" "try-restart luna-mcp.s
 push_change_11 marketplace/plugins/luna-mcp/tsconfig.json
 run_11 yes 0
 assert_contains "luna_mcp tsconfig change: builds" "luna-mcp|run build" "$calls_11"
+
+push_change_11 marketplace/plugins/luna-mcp/.claude-plugin/plugin.json
+run_11 yes 0
+assert_contains "luna_mcp manifest change alone: builds" "luna-mcp|run build" "$calls_11"
+assert_contains "luna_mcp manifest change alone: try-restarts" "try-restart luna-mcp.service" "$calls_11"
 
 push_change_11 marketplace/plugins/luna-mcp/README.md
 run_11 yes 0
