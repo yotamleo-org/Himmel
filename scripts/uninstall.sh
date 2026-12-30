@@ -3063,6 +3063,8 @@ else
   if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then
     if suspicious_rm_path "$_agy"; then
       fail_step "[8/8] leftovers: refused a suspicious path ('$_agy')"
+    elif keep_for_index "$_agy"; then
+      :
     elif guarded run rm -rf -- "$_agy"; then
       [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_agy"
     else

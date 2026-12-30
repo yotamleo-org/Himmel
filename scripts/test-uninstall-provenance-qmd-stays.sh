@@ -150,11 +150,20 @@ check "RED42 link target ending in a newline: the index is untouched" "$(_same42
 new_case lost-link
 _lost42="$HOME/.himmel/state/config-audit/backups/two"$'\n'"lines/index.sqlite"
 _index42 "$_lost42"
-ln -s "$_lost42" "$CASE_DIR/registry"
-out42=$(INDEX_PATH="$CASE_DIR/registry" HIMMEL_OBSERVABILITY_CONFIG="$CASE_DIR/registry" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+_reg42="$HOME/.himmel/registry"
+ln -s "$_lost42" "$_reg42"
+out42=$(INDEX_PATH="$_reg42" HIMMEL_OBSERVABILITY_CONFIG="$_reg42" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
 check "RED42 the index path's link is removed on the way: exit status" "$rc42" "0"
-check "RED42 the index path's link is removed on the way: the link is gone" "$([ -L "$CASE_DIR/registry" ] && echo left || echo gone)" "gone"
+check "RED42 the index path's link is removed on the way: the link is gone" "$([ -L "$_reg42" ] && echo left || echo gone)" "gone"
 check "RED42 the index path's link is removed on the way: the index is untouched" "$(_same42 "$_lost42")" "same"
+check "RED42 the index path's link is removed on the way: the folder is still named unsearched" \
+  "$(_has42 "$out42" "kept: $HOME/.himmel/state/config-audit/backups (could not be searched for an index")" "1"
+
+new_case skill-cache
+_index42 "$HOME/.himmel/cache/agy-skills/index.sqlite"
+out42=$(INDEX_PATH="$HOME/.himmel/cache/agy-skills/index.sqlite" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
+check "RED42 index in the skill cache: exit status" "$rc42" "0"
+check "RED42 index in the skill cache: the index is untouched" "$(_same42 "$HOME/.himmel/cache/agy-skills/index.sqlite")" "same"
 
 new_case linked-folder
 mkdir -p "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence"
