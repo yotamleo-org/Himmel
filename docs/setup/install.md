@@ -66,6 +66,14 @@ for each file and setting it would write. A preview leaves nothing to undo.
 
 ## Install
 
+For a project without a `.pre-commit-config.yaml`, install **gitleaks** before
+your first commit. The native hooks scan staged changes, check commit messages
+and protect branches. Run `bash ~/himmel/scripts/adopt.sh --only-hooks` in the
+project to install or refresh those hooks alone. If the project already uses
+pre-commit, its configuration stays yours. Add the
+[Himmel hooks](../../.pre-commit-hooks.yaml) you want to that configuration.
+See the [pack guide](../../scripts/precommit-packs/README.md) for options.
+
 ```bash
 node ~/himmel/scripts/himmelctl/bin.js install --scope project   # or --scope user
 ```

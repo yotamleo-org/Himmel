@@ -36,7 +36,7 @@ export function parseReport(text) {
       const cm = /^###\s+Community\s+\d+\s*-\s*"(.+)"\s*$/.exec(line);
       if (cm) { if (cur) communities.push(cur); cur = { name: cm[1], nodeCount: 0, sample: "" }; continue; }
       if (!cur) continue;
-      const nm = /^Nodes\s*\((\d+)\):\s*(.+)$/.exec(line);
+      const nm = /^Nodes\s*\((\d+)\):\s*(.*)$/.exec(line);
       if (nm) { cur.nodeCount = parseInt(nm[1], 10); cur.sample = nm[2].trim(); }
     }
     if (cur) communities.push(cur);
