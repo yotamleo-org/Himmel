@@ -2,20 +2,7 @@
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
 # consolidated GitHub issue. Read-only except `--fix`.
-#
-#   bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
-#                         [--only C<n>[,C<n>...]]
-#
-# Exit 0 unless a FAIL finding is present (then 1) — so `--fix` re-checks are
-# scriptable. WARN/INFO never fail the exit. See the /himmel-doctor command md.
-# --json: stdout carries ONLY one {sev,id,msg,remedy} object per
-# finding (one per emit() call, OK rows included); every other line goes to
-# stderr. Same checks, same exit code. Needs jq.
-# --only: run just the named checks (C29, or c29,C40), in-process
-# and serially. A subset run never publishes the statusline counts. A full run
-# runs the slow delegating checks (HEAVY_IDS below) in parallel, each bounded by
-# HIMMEL_DOCTOR_HEAVY_TIMEOUT seconds (default 35) and reporting its own TIMEOUT
-# row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
+
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -78,6 +65,35 @@ CLAUDE_DIR_R="${CLAUDE_DIR:-${HOME:-}/.claude}"
 SETTINGS="$CLAUDE_DIR_R/settings.json"
 REGISTRY="$CLAUDE_DIR_R/handover/registry.json"
 
+for _tool in claude codex; do
+    command -v "$_tool" >/dev/null 2>&1 && continue
+    for _dir in "${HOME:-}/.local/bin" "${HOME:-}/.npm-global/bin" /opt/homebrew/bin; do
+        if [ -x "$_dir/$_tool" ]; then PATH="$PATH:$_dir"; break; fi
+    done
+done
+
+usage() {
+    cat <<'USAGE'
+himmel-doctor.sh — diagnose common himmel-harness health problems, print a
+severity-grouped report with remediation, and (on request) file ONE
+consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+
+  bash himmel-doctor.sh [--fix] [--file-issue] [--repo owner/name] [--no-color] [--json] [--root <path>]
+                        [--only C<n>[,C<n>...]]
+
+Exit 0 unless a FAIL finding is present (then 1) — so `--fix` re-checks are
+scriptable. WARN/INFO never fail the exit. See the /himmel-doctor command md.
+--json: stdout carries ONLY one {sev,id,msg,remedy} object per
+finding (one per emit() call, OK rows included); every other line goes to
+stderr. Same checks, same exit code. Needs jq.
+--only: run just the named checks (C29, or c29,C40), in-process
+and serially. A subset run never publishes the statusline counts. A full run
+runs the slow delegating checks (HEAVY_IDS below) in parallel, each bounded by
+HIMMEL_DOCTOR_HEAVY_TIMEOUT seconds (default 35) and reporting its own TIMEOUT
+row; HIMMEL_DOCTOR_PARALLEL=0 runs them in-process, unbounded, as before.
+USAGE
+}
+
 DO_FIX=0; DO_FILE=0; DO_JSON=0; REPO_FLAG=""; USE_COLOR=1; ONLY=""
 [ -t 1 ] || USE_COLOR=0
 while [ $# -gt 0 ]; do
@@ -97,7 +113,7 @@ while [ $# -gt 0 ]; do
         --root) [ -n "${2:-}" ] || { echo "himmel-doctor: --root needs a path" >&2; exit 2; }
                 shift ;;
         --no-color) USE_COLOR=0 ;;
-        -h|--help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "himmel-doctor: unknown arg '$1'" >&2; exit 2 ;;
     esac
     shift
@@ -4937,7 +4953,8 @@ check_c81_hook_layers() {
         [ -r "$2" ] || return 0
         jq -r --arg layer "$1" '(.hooks // {}) | to_entries[] | .key as $ev | (.value // [])[]? | (.hooks // [])[]? | (.command // "")
             | select((contains("guardrail-skip-in-himmel") or contains("CLAUDE_PROJECT_DIR/.claude/settings.json")) | not)
-            | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$layer, $ev, .] | @tsv' "$2" 2>/dev/null
+            | (if test("^bash \"[^\"]*translate-tool-call[.]sh\" --himmel-skip ") then "skip:" + $layer else $layer end) as $l
+            | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$l, $ev, .] | @tsv' "$2" 2>/dev/null
     }
     local c81_quiet_plugin_hooks="redirect-webfetch-walled-hosts.sh"
     _c81_drop_quiet() {
@@ -4965,14 +4982,17 @@ check_c81_hook_layers() {
 $(_c81_rows "plugin:$name" "$f" | _c81_drop_quiet "${f%/hooks.json}")"
         done
     fi
-    dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { k = $2 "\t" $3; if (!((k SUBSEP $1) in seen)) { seen[k SUBSEP $1] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") $1 } }
-        END { for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    dups="$(printf '%s\n' "$rows" | awk -F'\t' 'NF == 3 { r[++m] = $0; if ($1 == "project" || $1 == "plugin:himmel-ops") other[$2 "\t" $3] = 1 }
+        END { for (i = 1; i <= m; i++) { split(r[i], f, "\t"); layer = f[1]; k = f[2] "\t" f[3]
+                if (sub(/^skip:/, "", layer) && (k in other)) continue
+                if (!((k SUBSEP layer) in seen)) { seen[k SUBSEP layer] = 1; n[k]++; l[k] = (k in l ? l[k] "+" : "") layer } }
+            for (k in n) if (n[k] > 1) { split(k, p, "\t"); print p[2] " on " p[1] " (" l[k] ")" } }' | sort | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     if [ -z "$dups" ]; then
         emit OK C81-hook-layers "no hook script is wired from more than one layer (user, project and local settings, enabled plugins)"
         return 0
     fi
     emit WARN C81-hook-layers "hook script(s) wired from more than one layer, so they run twice per matching call: $dups" \
-        "keep one owner per hook (docs/setup/install.md#hook-owner): drop the raw user entry with bash \"$REPO_ROOT/scripts/lib/unwire-pretooluse-hooks.sh\" \"$SETTINGS\"; for a plugin entry, disable the plugin"
+        "keep one owner per hook (docs/setup/install.md#hook-owner). A raw user entry: running twice is slower but harmless, so leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it. A plugin entry: disable the plugin"
 }
 
 check_c132_given_scopes() {
