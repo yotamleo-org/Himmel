@@ -1278,7 +1278,7 @@ assert_audit_has "3485: exit-6 audit names the rule" "REFUSED reason=github-bloc
 assert_gh_lacks  "3485: exit 6 attempts no merge" "pr merge"
 assert_alerts 1  "3485: exit 6 sends exactly one operator DM"
 
-_mog_blob_hits=$(cat "$SCRIPT_DIR/test-merge-on-green.sh" "$SCRIPT_DIR/test-merge-on-green-b.sh" | grep -vE '^[[:space:]]*#' \
+_mog_blob_hits=$(cat "$SCRIPT_DIR/test-merge-on-green.sh" "$SCRIPT_DIR/test-merge-on-green-b.sh" "$SCRIPT_DIR/test-merge-on-green-go.sh" | grep -vE '^[[:space:]]*#' \
     | grep -E 'git[[:space:]]+(-C[[:space:]]+\S+[[:space:]]+)?show[[:space:]].*:scripts/')
 if [ -n "$_mog_blob_hits" ]; then
     fail "lint: this file extracts a historical blob via git show <ref>:<path> — use a committed fixtures/red-control/ snapshot instead"
