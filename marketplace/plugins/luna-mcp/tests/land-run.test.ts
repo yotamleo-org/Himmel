@@ -226,7 +226,7 @@ describe("landing", () => {
     assert.equal(await r.v.read("Notes/n.md"), "mine\n");
     assert.equal(outcome, "git ls-tree failed");
     assert.equal(r.v.git("rev-parse", "main"), head);
-    assert.equal(await r.state(q), "waiting");
+    assert.deepEqual(await readdir(r.outbox), [requestFileName(q)]);
     await r.run();
     assert.equal(await r.state(q), "conflict", (await r.reason(q)) ?? "");
     assert.equal(await r.v.read("Notes/n.md"), "mine\n");
