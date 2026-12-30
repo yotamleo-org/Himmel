@@ -65,7 +65,8 @@ class Scan:
     def check(self, where, body, selected=None, start=1):
         if body is None:
             return
-        for line, text in enumerate(body.splitlines(), start):
+        for line, text in enumerate(body.split("\n"), start):
+            text = text.removesuffix("\r")
             lowered = text.casefold()
             for number in self.terms if selected is None else selected:
                 if all(word in lowered for word in self.terms[number]):
@@ -111,8 +112,8 @@ class Scan:
                     if label == "commit":
                         self.check(name + " commit " + object_id(row), row["commit"]["message"])
                     elif label == "file":
-                        if row["status"] == "removed":
-                            if "patch" in row or row.get("changes") != 0:
+                        if row["status"] == "removed" and ("patch" in row or row.get("changes") == 0):
+                            if "patch" in row:
                                 self.check(name + " removal " + object_id(row), row["patch"])
                         else:
                             sha = object_id(row)
@@ -141,14 +142,15 @@ class Scan:
             }
           }
         }"""
-        batch = api("graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query=" + query,
-                    "--paginate", "--slurp")
-        if not batch:
-            raise ValueError
-        for i, page in enumerate(batch):
+        cursor, more = [], True
+        while more:
+            page = api("graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query=" + query, *cursor)
             result = page["data"]["repository"]["pullRequests"]
-            if page.get("errors") or result["pageInfo"]["hasNextPage"] != (i < len(batch) - 1):
+            if page.get("errors"):
                 raise ValueError
+            more = result["pageInfo"]["hasNextPage"]
+            if more:
+                cursor = ["-f", "endCursor=" + result["pageInfo"]["endCursor"]]
             for pr in result["nodes"]:
                 name = f"merged PR #{int(pr['number'])}"
                 self.check(name + " title", pr["title"], selected)
@@ -195,10 +197,9 @@ def object_id(row):
 
 def reported():
     try:
-        if PREVIOUS.with_suffix(".unsent").exists():
-            return set()
         row = json.loads(PREVIOUS.read_text())
-        return set() if row.get("unsent") else set(row["report"]["reported"])
+        unsent = row.get("unsent") or PREVIOUS.with_suffix(".unsent").exists()
+        return set() if unsent and row.get("state") == "found" else set(row["report"]["reported"])
     except ERRORS:
         return set()
 

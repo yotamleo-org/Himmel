@@ -174,6 +174,11 @@ worktree_maintenance() {
     return 0
 }
 
+daily_audit() {
+    [ -f "$1/scripts/audits/nightly.py" ] || return 0
+    nice -n 19 python3 "$1/scripts/audits/nightly.py" --run </dev/null 9>&- || echo "doctor-cadence: daily audit needs attention" >&2
+}
+
 cmd_run() (
     local root out keys new="" k sev lock_rc id detail="" item new_n=0 shown=0 knock_on=0 todo="" cause="" graph_alerts="" delivered=1 want kind failed_sevs=""
     local sent_dir="${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"
@@ -191,6 +196,7 @@ cmd_run() (
     fi
     [ "$lock_rc" -eq 1 ] && return 0
     [ "$lock_rc" -eq 0 ] || { echo "doctor-cadence: cannot acquire the run lock" >&2; return 2; }
+    trap 'daily_audit "$root"' EXIT
     holds_maintenance "$root"
     worktree_maintenance "$root"
     [ ! -f "$root/scripts/proof/run.sh" ] || bash "$root/scripts/proof/run.sh" </dev/null 9>&- || true
@@ -387,14 +393,7 @@ cmd_disarm() {
 
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
-    run)
-        cmd_run
-        rc=$?
-        root="$(resolve_primary)" || exit "$rc"
-        if [ -f "$root/scripts/audits/nightly.py" ]; then
-            nice -n 19 python3 "$root/scripts/audits/nightly.py" --run </dev/null || echo "doctor-cadence: daily audit needs attention" >&2
-        fi
-        exit "$rc" ;;
+    run) cmd_run ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
     disarm) cmd_disarm "$@" ;;
