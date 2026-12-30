@@ -19,15 +19,18 @@ let seq = 0;
 function sandbox() {
   const root = path.join(SCRATCH, `r${++seq}`);
   const home = path.join(root, 'home');
+  const far = path.join(root, 'far');
   const bin = path.join(root, 'bin');
   const repo = path.join(home, 'repo');
   const dbDir = path.join(root, 'state');
-  for (const d of [home, bin]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(bin, 'ssh'), `#!/usr/bin/env bash\n[ ! -e '${root}/ssh-down' ] || exit 255\ncd '${home}' && eval "\${@: -1}"\n`, { mode: 0o755 });
+  for (const d of [home, bin, far]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(bin, 'ssh'), `#!/usr/bin/env bash\n[ ! -e '${root}/ssh-down' ] || exit 255\ncd '${home}' && PATH='${far}':"$PATH" && export PATH && eval "\${@: -1}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(far, 'uname'), '#!/usr/bin/env bash\necho far-host\n', { mode: 0o755 });
   const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, HIMMEL_TMP_ROOT: SCRATCH, HIMMEL_STATE_DB_DIR: dbDir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_PROJECT_KEY: 'PROJ' };
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env });
   git('commit', '-q', '--allow-empty', '-m', 'one');
+  git('remote', 'add', 'origin', 'https://github.com/o/r');
   const run = (script, ...args) => spawnSync(process.execPath, [path.join(STATE, script), ...args], { env, encoding: 'utf8' });
   assert.equal(run('himmel-state.mjs', 'enable').status, 0);
   const dbPath = path.join(dbDir, 'himmel-state.db');
@@ -161,7 +164,10 @@ test('T9 the row commands cannot write branch or worktree rows', () => {
   const before = s.events();
   const open = s.run('himmel-state.mjs', 'row', 'open', JSON.stringify({ type: 'branch', actor: 'a', role: 'worker', data: { text: 'x' } }));
   const claim = s.run('himmel-state.mjs', 'row', 'claim', JSON.stringify({ id, actor: 'a', role: 'worker' }));
-  for (const r of [open, claim]) assert.match(r.stderr, /only scripts\/state\/tree-rows\.mjs/);
+  const tree = s.rows('--type', 'worktree')[0].id;
+  const held = s.run('himmel-state.mjs', 'row', 'claim', JSON.stringify({ id: tree, actor: 'a', role: 'worker' }));
+  const made = s.run('himmel-state.mjs', 'row', 'open', JSON.stringify({ type: 'worktree', actor: 'a', role: 'worker', data: { text: 'x' } }));
+  for (const r of [open, claim, held, made]) assert.match(r.stderr, /only scripts\/state\/tree-rows\.mjs/);
   assert.equal(s.events(), before);
 });
 
@@ -264,4 +270,44 @@ test('T15 a squash-merged pull request counts as merged, also once the name is g
   s.git('branch', '-q', '-D', 'p');
   s.pass();
   assert.equal(s.branch('p', '--state', 'gone').body.end, 'merged');
+});
+
+test('T16 an inherited GIT_DIR does not turn the pass to another repository', () => {
+  const s = sandbox();
+  s.work('mine');
+  const other = path.join(s.root, 'other');
+  execFileSync('git', ['init', '-q', '-b', 'main', other], { env: s.env });
+  s.env.GIT_DIR = path.join(other, '.git');
+  s.pass();
+  assert.ok(s.branch('mine'));
+});
+
+test('T17 a removed work tree leaves its branch ownerless again', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'b', dir);
+  fs.writeFileSync(path.join(s.git('-C', dir, 'rev-parse', '--absolute-git-dir'), 'himmel-owner'), 'thread thread-a\n');
+  s.pass();
+  assert.equal(s.branch('b').body.holder, 'thread-a');
+  s.git('worktree', 'remove', dir);
+  s.pass();
+  assert.equal(s.branch('b').body.holder, '');
+});
+
+test('T18 a second computer that is this one is refused, and its own main counts for its branches', () => {
+  const s = sandbox();
+  fs.writeFileSync(path.join(s.root, 'far', 'uname'), `#!/usr/bin/env bash\necho '${os.hostname()}'\n`);
+  const r = s.tree('sync', '--repo', s.repo, '--ssh', 'alias');
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /is this computer/);
+  assert.equal(s.rows('--host', 'alias').length, 0);
+  fs.writeFileSync(path.join(s.root, 'far', 'uname'), '#!/usr/bin/env bash\necho far-host\n');
+  const far = path.join(s.home, 'far-repo');
+  execFileSync('git', ['clone', '-q', s.repo, far], { env: s.env });
+  const g = (...a) => execFileSync('git', ['-C', far, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { env: s.env });
+  g('checkout', '-q', '-b', 'landed');
+  g('commit', '-q', '--allow-empty', '-m', 'two');
+  g('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  s.pass('--ssh', 'other', '--ssh-repo', 'far-repo');
+  assert.equal(s.branch('landed', '--host', 'other').state, 'merged');
 });

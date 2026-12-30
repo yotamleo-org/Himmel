@@ -7,12 +7,14 @@ set -u
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 ROOT="$PWD"
+. "$ROOT/scripts/lib/git-clean.sh" || { echo "setup: no git-clean.sh"; exit 2; }
+git_env_scrub
 for tool in git node gitleaks; do command -v "$tool" >/dev/null || { echo "setup: no $tool"; exit 2; }; done
 
 W="$(mktemp -d -t ev14521.XXXXXX)" || { echo "setup: no scratch"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$W"' EXIT
 W="$(cd "$W" && pwd -P)"
-mkdir -p "$W/home" "$W/bin"
+mkdir -p "$W/home" "$W/bin" "$W/far"
 chmod 700 "$W/home"
 export HOME="$W/home"
 export HIMMEL_TMP_ROOT="$W"
@@ -23,8 +25,13 @@ export GIT_CONFIG_GLOBAL="$g_conf"
 cat >"$W/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
 [ ! -e "$HIMMEL_TMP_ROOT/ssh-down" ] || exit 255
-cd "$HOME" && eval "${@: -1}"
+cd "$HOME" && PATH="$HIMMEL_TMP_ROOT/far:$PATH" && export PATH && eval "${@: -1}"
 STUB
+cat >"$W/far/uname" <<'STUB'
+#!/usr/bin/env bash
+echo far-host
+STUB
+chmod +x "$W/far/uname"
 chmod +x "$W/bin/ssh"
 export PATH="$W/bin:$PATH"
 
@@ -66,6 +73,7 @@ gone="$(ends)"
 case "$down" in *"other was not read whole"*) ;; *) echo "EVIDENCE-CLAIM fails: the unread computer is not named"; exit 1 ;; esac
 [ "$down_rc" = 1 ] || { echo "EVIDENCE-CLAIM fails: a failed read ends with 0"; exit 1; }
 [ "$open_after" = 1 ] || { echo "EVIDENCE-CLAIM fails: the failed read closed a row"; exit 1; }
-[ "$(listed | grep -c '^work')" = 0 ] || { echo "EVIDENCE-CLAIM fails: the deleted name is still listed"; exit 1; }
+after="$(listed)" || { echo "EVIDENCE-CLAIM fails: the list could not be read"; exit 1; }
+[ "$(grep -c '^work' <<<"$after")" = 0 ] || { echo "EVIDENCE-CLAIM fails: the deleted name is still listed"; exit 1; }
 case "$gone" in *'"name":"work"'*'"end":"lost"'* | *'"end":"lost"'*'"name":"work"'*) ;; *) echo "EVIDENCE-CLAIM fails: the deleted name did not close its row"; exit 1 ;; esac
 echo "EVIDENCE-CLAIM holds"
