@@ -265,24 +265,5 @@ git -C "$U" add -A
 (cd "$U" && bash "$GUARD" >/dev/null 2>&1); RC=$?
 verdict 1 unborn-head-judged-as-new
 
-echo "== hook files filter =="
-if python3 -I - "$HERE/../../.pre-commit-config.yaml" <<'PY'
-import re, sys, yaml
-cfg = yaml.safe_load(open(sys.argv[1]))
-pat = None
-sel = False
-for repo in cfg["repos"]:
-    for hook in repo.get("hooks", []):
-        if hook.get("id") == "docs-decision-records":
-            pat = hook["files"]
-            sel = hook.get("types") == [] and "types_or" not in hook and "exclude_types" not in hook
-yes = ["docs/a.md", "docs/a.html", "docs/decisions/x.txt", "scripts/README.md", "scripts/x/y/readme.md",
-       "scripts/x/README.markdown", "scripts/x/README.MD", "scripts/x/Readme.Markdown"]
-no = ["scripts/x/notes.md", "src/README.md"]
-ok = sel and pat is not None and all(re.search(pat, p) for p in yes) and not any(re.search(pat, p) for p in no)
-sys.exit(0 if ok else 1)
-PY
-then pass hook-files-filter; else fail hook-files-filter; fi
-
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

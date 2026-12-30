@@ -669,6 +669,15 @@ POOL
 POOL
     printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool17.new"
     printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool17.old"
+    cat > "$SCR/tk8-pool18.new" <<'POOL'
+        elif [ "$(pi_age "$pi_out/.lock")" -lt 3660 ] || [ "$(pi_age "$pi_out/.launch")" -lt 3660 ]; then
+            plan_index_summary=REFRESHING
+POOL
+    cat > "$SCR/tk8-pool18.old" <<'POOL'
+        elif [ -d "$pi_out/.lock" ] || [ -d "$pi_out/.launch" ]; then
+            pi_lk="$pi_out/.lock"; [ -d "$pi_lk" ] || pi_lk="$pi_out/.launch"
+            if [ "$(pi_age "$pi_lk")" -ge 3600 ]; then plan_index_summary=FAIL:lock-stuck; else plan_index_summary=REFRESHING; fi
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
@@ -683,7 +692,7 @@ for n in map(str, range(14, 25)):
 for n in map(str, range(13, 23)):
     new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
-for n in map(str, range(14, 18)):
+for n in map(str, range(14, 19)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)

@@ -121,7 +121,8 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   when the run ends, so a run leaves nothing behind. It falls back to the system default (`$TMPDIR`, else `/tmp`) only when
   no usable disk temp root exists. A dry run prints `dry run scratch folder <path>` and one
   `dry run would make <path>` line per instance directory on stderr, and makes none of them.
-- The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
+- The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays. A Linux computer whose `/tmp` is in memory
+  can still have [Claude's scratch files on the disk](../setup/new-machine.md#claudes-scratch-files-on-the-disk).
 - On every computer `scripts/tmp-reap.sh --apply` deletes nothing until a person has run
   `bash scripts/tmp-reap.sh --allow` in a terminal there once and typed `yes`; until then it only lists what it would remove (decision 2520). A run limited to one finished session or to the judge folders of one pull request
   (`--session`, `--judge`) needs no permission, moves nothing aside and touches nothing else.
@@ -302,6 +303,10 @@ bash scripts/t3/provider-instances.sh --maintainer-hooks --apply --settings-file
   only to start a hook worker.
 - **Always last.** The run deletes and re-adds the entry, so it is the last key of `providerInstances`. A
   driver-only `claudeAgent` target can then never resolve to it as the first fit.
+- **Who starts and settles the thread.** The operator can select the instance in T3.
+  The registered chief can start a thread for signed work or request approval by phone.
+  The chief settles the thread after the pull request merges. See
+  "Maintainer threads" in [enforcement](enforcement.md#guard-t3-thread-toolssh--t3-instances-and-chief-titles-stay-operator-choices).
 - **New worktree only.** Start every thread on this instance on New worktree, never the primary checkout:
   the hook-integrity bypass is honoured only in a linked worktree.
 
