@@ -933,6 +933,18 @@ wrun >/dev/null
 chmod 700 "$W_HOME/inst/shut/.claude-plugin"
 assert_not_contains "(14561 a2) neither is uninstalled" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
+echo "Test: (14561 a3) a scalar channels value, or a linked manifest folder that leads nowhere, stops the reinstall"
+wnew x3
+wmanifest '[{"name":"flat","source":{"source":"url","url":"https://example.invalid/x.git","sha":"'"$SHA_B"'"}},{"name":"link","source":{"source":"url","url":"https://example.invalid/y.git","sha":"'"$SHA_B"'"}}]'
+mkdir -p "$W_HOME/inst/flat/.claude-plugin" "$W_HOME/inst/link"
+printf '{"name":"flat","channels":"x"}\n' > "$W_HOME/inst/flat/.claude-plugin/plugin.json"
+ln -s "$W_HOME/nowhere" "$W_HOME/inst/link/.claude-plugin"
+printf '{"enabledPlugins":{"flat@himmel":true,"link@himmel":true}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"flat@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}],"link@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/flat" "$SHA_A" "$W_HOME/inst/link" > "$W_REG"
+out_x3="$(wrun)"
+assert_not_contains "(14561 a3) neither is uninstalled" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(14561 a3) both are still behind" "0 updated, 2 still behind" "$out_x3"
+
 echo "Test: (14561 b) a retry record that cannot be read is not replaced"
 wnew y
 wmanifest '[]'

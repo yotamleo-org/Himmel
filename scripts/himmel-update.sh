@@ -3880,10 +3880,12 @@ EOF
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        local man="$b_ip/.claude-plugin/plugin.json" opts=0
-        if [ "$here" = 1 ] && [ -n "$b_ip" ] \
-            && { [ -e "$man" ] || [ -L "$man" ] || [ ! -x "$b_ip" ] || { [ -d "${man%/*}" ] && [ ! -x "${man%/*}" ]; }; } \
-            && ! opts=$(jq -e 'if type == "object" then [.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add else false end' "$man" 2>/dev/null); then
+        local man="$b_ip/.claude-plugin/plugin.json" opts=0 md="$b_ip/.claude-plugin" bare=0
+        if [ -x "$b_ip" ] && [ ! -L "$md" ]; then
+            if [ ! -e "$md" ] || { [ -x "$md" ] && [ ! -e "$man" ] && [ ! -L "$man" ]; }; then bare=1; fi
+        fi
+        if [ "$here" = 1 ] && [ -n "$b_ip" ] && [ "$bare" = 0 ] \
+            && ! opts=$(jq -e 'if type == "object" then [.userConfig, ((.channels // []) | .[] | .userConfig)] | map(. // {} | length) | add else false end' "$man" 2>/dev/null); then
             n_behind=$((n_behind + 1))
             echo "    still behind: $man cannot be read, so $spec is not reinstalled"
             _ext_set "$spec" "$fpin" stale
