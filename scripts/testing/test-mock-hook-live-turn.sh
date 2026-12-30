@@ -40,10 +40,11 @@ require("fs").writeFileSync(fx,JSON.stringify({turns:[
  {reply:[{type:"text",text:"LIVE-HOOK-1"},{type:"tool_use",name:"Bash",input:{command:cmd,description:"live hook turn"}}]},
  {match:"tool_result",reply:{type:"text",text:"LIVE-HOOK-DONE"}}]}))' "$1.fixture.json" "$2"
   FAKEKEY_MOCK_FIXTURE="$1.fixture.json" FAKEKEY_TIMEOUT_S=120 fakekey_run "$1" --permission-mode default \
-    --allowedTools "Bash(touch:*)" "Bash(git stash:*)"
+    --allowedTools "Bash(touch:*)" "Bash(git clean:*)"
 }
 
-DENY_TEXT='block-git-stash: git stash MUTATION refused'
+DRY_RUN_DENIED='git clean -nf'
+DENY_TEXT='block-destructive-commands: destructive command refused (git clean -f)'
 
 inject_markers() {
   # shellcheck disable=SC2016  # the JS body is deliberately single-quoted, no shell expansion wanted
@@ -59,7 +60,7 @@ fs.writeFileSync(p,JSON.stringify(s,null,2))' "$1/.claude/settings.json"
 echo "== D deny: a registered PreToolUse hook refuses the Bash call; the tool never runs =="
 D="$WORK/deny"; make_clone "$D"; inject_markers "$D"
 SENT_DENY="$D/sentinel-deny"; SENT_OK="$WORK/ctl/sentinel-ok"
-run_bash_turn "$D" "touch $SENT_DENY; git stash drop"
+run_bash_turn "$D" "touch $SENT_DENY; $DRY_RUN_DENIED"
 if [ ! -e "$SENT_DENY" ]; then pass "D1 the denied command's sentinel is absent"; else fail "D1 the denied command RAN (sentinel exists)"; fi
 RL="$D/mock.log"
 if [ -s "$RL" ] && [ "$(jsonl_q "$RL" 'rows.some(r=>r.turn===1&&JSON.stringify(r.body).includes("'"$DENY_TEXT"'"))')" = true ]; then
@@ -77,7 +78,7 @@ hook_ran() {
   local f; f=$(fakekey_debuglog "$1") || return 1
   grep -qE "Hooks: $2 \[.*$3.*\] finished with status ${4:-0}( |$)|Hook $2 \([A-Za-z]+\) error: status code ${4:-0}.*$3" "$f"
 }
-if hook_ran "$D" 'PreToolUse:Bash' 'block-git-stash' 2; then pass "E1 PreToolUse: the Bash chain naming block-git-stash finished with the deny status"; else fail "E1 no PreToolUse:Bash chain line with status 2 in the deny run's debug log"; fi
+if hook_ran "$D" 'PreToolUse:Bash' 'block-destructive-commands' 2; then pass "E1 PreToolUse: the Bash chain naming block-destructive-commands finished with the deny status"; else fail "E1 no PreToolUse:Bash chain line with status 2 in the deny run's debug log"; fi
 if [ -e "$C/post-sentinel" ]; then pass "E2 PostToolUse: the hook ran after the allowed Bash call"; else fail "E2 no PostToolUse marker in the control clone"; fi
 if [ -e "$D/ss-sentinel" ] && [ ! -e "$D/post-sentinel" ]; then pass "E2b PostToolUse did NOT run for the denied call (the deny stopped the tool)"; else fail "E2b post marker present for a denied call, or the deny clone never loaded the stanzas"; fi
 if [ -e "$C/ss-sentinel" ]; then pass "E3 SessionStart: the startup hook ran"; else fail "E3 no SessionStart marker in the control clone"; fi
@@ -111,11 +112,11 @@ SENT_RED="$R/sentinel-red"
 node -e '
 const fs=require("fs");const p=process.argv[1];
 const s=JSON.parse(fs.readFileSync(p,"utf8"));delete s.hooks;fs.writeFileSync(p,JSON.stringify(s,null,2))' "$R/.claude/settings.json"
-run_bash_turn "$R" "touch $SENT_RED; git stash drop"
+run_bash_turn "$R" "touch $SENT_RED; $DRY_RUN_DENIED"
 if [ -e "$SENT_RED" ] && [ -s "$R/mock.log" ] && [ "$(jsonl_q "$R/mock.log" 'rows.some(r=>JSON.stringify(r.body).includes("'"$DENY_TEXT"'"))')" = false ]; then
   pass "R1 with no hook stanza the command ran and no deny text appeared: D1/D3 can fail"
 else fail "R1 the stanza-less clone still looked denied (D1/D3 are vacuous)"; fi
-if ! hook_ran "$R" 'PreToolUse:Bash' 'block-git-stash' 2 && [ ! -e "$R/post-sentinel" ] && [ ! -e "$R/ss-sentinel" ] && [ ! -e "$R/stop-sentinel" ]; then
+if ! hook_ran "$R" 'PreToolUse:Bash' 'block-destructive-commands' 2 && [ ! -e "$R/post-sentinel" ] && [ ! -e "$R/ss-sentinel" ] && [ ! -e "$R/stop-sentinel" ]; then
   pass "R1b with no hook stanza no hook line or marker appears: E1 can fail (E2-E4 markers come only from the injected stanzas)"
 else fail "R1b a hook line or marker appeared with the stanza removed (E1-E4 are vacuous)"; fi
 
