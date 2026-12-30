@@ -120,8 +120,8 @@ test('config writers: the default cadence models equal the rows of the pipeline 
 });
 
 const HELD_IN_ANOTHER_SUITE = {
-  'default model of a native worker': ['scripts/handover/test-headed-arm.sh', 'scripts/handover/test-headed-arm-signer.sh', 'scripts/handover/test-arm-resume-tier.sh', 'scripts/handover/chief-kit/test-drift-brief.sh', 'scripts/telegram/run.test.ts'],
-  'default model of a chief': ['scripts/handover/chief/test-chief.sh', 'scripts/handover/test-arm-resume-tier.sh'],
+  'default model of a native worker': ['scripts/handover/test-headed-arm.sh', 'scripts/handover/test-headed-arm-signer.sh','scripts/handover/chief-kit/test-drift-brief.sh', 'scripts/telegram/run.test.ts'],
+  'default model of a chief': ['scripts/handover/chief/test-chief.sh'],
   'which models need a reason, chief-duty-sweep.sh': ['scripts/handover/chief-kit/test-chief-duty-sweep.sh'],
   'effort names and alias to full id, run.ts': ['scripts/telegram/run.test.ts'],
   'work type to tier map': ['scripts/lanes/tests/fanout-plan.test.mjs'],
