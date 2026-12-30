@@ -1594,7 +1594,7 @@ fi
 rm -rf "$c40_t"
 
 echo "== C49 C56 C69 C83: while the notes search is switched off, its index and its key are not judged (RED) =="
-qoff_t="$(mktemp -d)"
+qoff_t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-qoff.XXXXXX")" || { fail "notes search off: mktemp -d failed"; exit 1; }
 mkdir -p "$qoff_t/home/.himmel/state" "$qoff_t/home/.config/qmd"
 printf 'models:\n  embed: openai:https://openrouter.ai/api/v1\n' > "$qoff_t/home/.config/qmd/index.yml"
 printf 'rc=5\nremaining=370\nts=2026-01-01T00:00:00Z\n' > "$qoff_t/reindex-state"

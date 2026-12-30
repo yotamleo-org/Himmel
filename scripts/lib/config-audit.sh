@@ -1064,7 +1064,6 @@ _ca_watch_pass() {
 $out
 EOF
     [ -z "$said" ] || echo "config-audit: $said" >&2
-    # over when a pass has nothing to tell, no loss and no change is open, and the record of the changes could be read
     [ "$told$still" != 00 ] || [ -n "$said" ] || [ -e "$state/alerted" ] || [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ] || bash "$_CA_DIR/../luna/cadence-alert.sh" clear config-audit >&2
     return "$rc"
 }

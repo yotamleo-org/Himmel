@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
 # cadence-alert.sh — the one failure sink every generated cadence runner calls, so a failed worker is never silent.
-# Usage: cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]] | skip <worker> <verdict> <log-path> | clear <worker>. Sends one Telegram DM per worker+reason until `clear`.
+# Usage: cadence-alert.sh fail <worker> <reason> <log-path> [<cause> [<do>]] | skip <worker> <verdict> <log-path> | clear <worker> | findings <worker> <doctor-output> | noted <worker> <reason> <log-path>, see docs/cadences.md. Sends one Telegram DM per worker+reason until `clear`.
 #        cadence-alert.sh findings <worker> <doctor-output>: every FAIL and WARN of a run at once; the ones that are gone are over. Exit 3: no rows are kept here, nothing was told.
-#        cadence-alert.sh noted <worker> <reason> <log-path>: the caller has told it itself.
-# A job of the notes search is no failure while that is switched off on purpose: its row says so and nobody is told.
-# Where the state database is on, an alert is a row per cause (scripts/state/alerts.mjs), shown on the Status page until `clear`. Telegram then gets only
-# what needs the operator or can lose data; every other new cause is one line in the chief's inbox, the file or link ~/.himmel/state/chief-inbox.tsv,
-# and so is an alert that gives no cause.
-# CADENCE_ALERT_EACH=1: every new reason is news (a dated report), so it is told by reason and not by row. So is the one of security-audit, which names its new findings.
-# A caller with its own CADENCE_ALERT_FILE keeps no rows; without rows Telegram gets all but an alert without a cause, without that inbox all of it.
-# Always exits 0 (alerting never changes a runner's status), except as said above, and CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
+# Always exits 0 (alerting never changes a runner's status), except CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 makes `fail` exit 1 on an undelivered send.
 set -u
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +26,7 @@ rows() {
     CADENCE_ALERT_HISTORY="$alert_file" CADENCE_ALERT_HISTORY_SENT="$dedupe_dir" node "$_here/../state/himmel-state.mjs" alert "$@" </dev/null
 }
 
-deliver() { # <worker> <reason> <kind> <text>
+deliver() {
     local worker="$1" reason="$2" rc=0
     HIMMEL_ALERT_KIND="$3" "$send_cmd" "$4" </dev/null || rc=$?
     if [ "$rc" = 0 ]; then
@@ -51,14 +44,13 @@ deliver() { # <worker> <reason> <kind> <text>
     return "$rc"
 }
 
-tell_chief() { # <text> <what it is>
+tell_chief() {
     [ -z "${CADENCE_ALERT_SEND_CMD:-}" ] && [ -f "$chief_inbox" ] && printf '%s\t-\t-\tCHIEF: %s\n' "$1" "$2" >> "$chief_inbox"
 }
 
-# Tells what `rows` printed: one line "<who> <row> <text>" for each row that is due. A row nobody could be told about is due again next time.
 tell() {
     local worker="$1" who id text sev="" kind=cadence:for-you
-    case "$worker" in *-login-* | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac # they have a row of their own in message-classes.json
+    case "$worker" in *-login-* | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     while IFS="$(printf '\t')" read -r who id text; do
@@ -72,7 +64,6 @@ $2
 EOF
 }
 
-# Without rows: one message per worker and reason until `clear`.
 escalate() {
     local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 sev="" each="${CADENCE_ALERT_EACH:-0}"
     [ "$worker" != security-audit ] || each=1
@@ -84,7 +75,6 @@ escalate() {
     sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
     [ ! -e "$sentinel" ] || return 0
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
-    # without rows nothing has looked for a secret in these words, so the inbox gets the name only
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
     [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || return 0
     : > "$sentinel" 2>/dev/null \
@@ -161,7 +151,6 @@ case "${1:-}" in
             for f in "$dedupe_dir/$(_slug "$worker")".*; do [ ! -e "$f" ] || open=1; done
             if [ "$open" = 1 ]; then rows clear "$worker" || cleared=$?; fi
             rm -f "$dedupe_dir/$(_slug "$worker")".* "$streak_dir/$(_slug "$worker")"
-            # 3 = no rows are kept here; anything else is tried again at the next clear
             case "$cleared" in 0 | 3) ;; *) : > "$dedupe_dir/$(_slug "$worker").row" ;; esac
         fi
         if [ "$worker" = vault-stall ]; then

@@ -885,8 +885,7 @@ printf '%s\n' '{"claude_floor":null}' > "$tmp/local-floor-off24.json"
 floor_run g CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-floor-off24.json" CX_MODE=exhaust
 check "24g: overlay floor null: no Claude critic" "$(grep -c '^claude ' "$tmp/cap24g")" "0"
 check "24g: overlay floor null: no alert" "$(n_lines "$tmp/alerts24g")" "0"
-# The alert about a missing review is over with the review of that change, with a floor or without one, and not with another change's.
-over_run() { # <name> <args of floor_run...>
+over_run() {
     _or_br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
     rm -rf "$tmp/sent24"; mkdir -p "$tmp/sent24"
     for _or_c in "${_or_br:-unknown}" unknown another; do

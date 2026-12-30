@@ -53,6 +53,7 @@ hashes do not make a new cause, and the same cause is told at most once a day.
 - **The chief's inbox** gets one line for every other new cause. It is the file or link `~/.himmel/state/chief-inbox.tsv`; without it Telegram gets these too.
   An alert that gives no cause goes there too, whatever it is about.
 - A warning of the doctor stands on the page only, and so does a job of the notes search while that is switched off on purpose.
+- For the author of a job: `findings <worker> <doctor-output>` hands over all findings of a run at once and ends those that are gone; it exits 3 where no rows are kept, and then nothing was told. `noted <worker> <reason> <log>` keeps the row of an alert the job has told itself. `CADENCE_ALERT_EACH=1` tells every new reason, for a dated report. A job with its own `CADENCE_ALERT_FILE` keeps no rows.
 - `node scripts/state/himmel-state.mjs alert close <id> "<why>"` ends the row of a job you have removed.
 
 Without the state database every failure goes to Telegram, once until the next good run. Only one that gives no cause goes to the chief's inbox, where there is one.

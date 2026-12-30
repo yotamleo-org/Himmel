@@ -224,7 +224,7 @@ cmd_run() (
     CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$root/scripts/luna/cadence-alert.sh" findings himmel-doctor "$out" || rows_rc=$?
     case "$rows_rc" in
         0) by_rows=1 ;;
-        1) by_rows=1; delivered=0; failed_sevs=" FAIL" ;; # the row stays untold and is due again at the next run
+        1) by_rows=1; delivered=0; failed_sevs=" FAIL" ;;
     esac
     for want in FAIL WARN; do
     [ "$by_rows" -eq 0 ] || break
