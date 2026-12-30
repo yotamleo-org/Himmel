@@ -37,6 +37,9 @@ js_file() { printf '%s\n' "${@:2}" >"$WORK/tree/$T/$1"; }
 build_tree() {
     mkdir -p "$WORK/tree/$T" && cp -R "$REPO/scripts/ci" "$REPO/scripts/lib" "$WORK/tree/scripts/" || return 1
     find "$WORK/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + || return 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
+        '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
+        >"$WORK/tree/scripts/test-tarball-install-vm.sh"
     suite ok '[ -z "${SUITE_ROTATE:-}" ]'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
@@ -118,17 +121,34 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
             git init -q -b main . && git add -A && git add -f kept.log && git_as commit -qm base
     )
 }
+listed() { sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$REPO/scripts/machine-setup/installer-pins.sh"; }
+pin_machine_tools() {
+    local file="$ANCHOR/scripts/machine-setup/installer-pins.sh" name
+    mkdir -p "${file%/*}" && cp "$REPO/scripts/machine-setup/installer-pins.sh" "$file" || return 1
+    for name in NODE_TARBALL_SHA256:node GO_LINUX_X64_SHA256:go UV_SHA256:uv CLAUDE_LINUX_X64_SHA256:claude; do
+        sed "s/^\(${name%:*}=\"\)[0-9a-f]\{64\}/\1$(sum_of "$WORK/tools/${name#*:}")/" "$file" >"$file.new" && mv "$file.new" "$file" || return 1
+    done
+}
 stand_in() {
     local real
     case "$1" in
         node | bun) real=$(command -v "$1") && printf '#!/bin/sh\nexec %s "$@"\n' "$real" >"$2" || printf '#!/bin/sh\nexit 1\n' >"$2" ;;
+        go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    [ "${GOPROXY:-} ${GOVCS:-} ${GOWORK:-} ${GOTOOLCHAIN:-}" = "https://proxy.golang.org *:off off local" ] || exit 1\n    mkdir -p "$GOMODCACHE/made"\n'
+            printf '    : >"$GOMODCACHE/made/mod"\n'
+            printf '    case "${GOFLAGS:-}" in *-modcacherw*) ;; *) chmod a-w "$GOMODCACHE/made" ;; esac\n'
+            printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
+        uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
+        claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
     esac && chmod +x "$2"
 }
 build_tools() {
     local d="$WORK/make" name
-    mkdir -p "$WORK/tools" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
+    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
+        stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && echo GOTOOLCHAIN=auto >"$d/go/go.env" && tar -czf "$WORK/tools/go" -C "$d" go &&
+        stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
+        stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
@@ -157,7 +177,7 @@ build_anchor() {
     cp -R "$REPO/scripts/lib" "$ANCHOR/scripts/" && cp -R "$REPO/scripts/vm/boat" "$ANCHOR/scripts/vm/" &&
         cp "$REPO/scripts/hooks/lib/hook-jq.sh" "$ANCHOR/scripts/hooks/lib/" &&
         cp "$HERE/pr-check-offbox.sh" "$HERE/pr-check-offbox.guest.sh" "$ANCHOR/scripts/cr/" || return 1
-    repin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node
+    pin_machine_tools || return 1
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
     repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck
@@ -179,7 +199,7 @@ if old not in text:
 open(path, "w").write(text.replace(old, os.environ["NEW"]))' "$1" || { echo "FAIL a line that this test replaces is gone"; exit 1; }
 }
 program() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1" && chmod +x "$1"; }
-packages() { bash -c "$(sed -n '/^package_rows() {$/,/^}$/p' "$HERE/pr-check-offbox.sh"); package_rows"; }
+packages() { bash -c "$(sed -n '/^package_rows() {$/,/^}$/p' "$HERE/pr-check-offbox.sh"); package_rows ${1:-24.04}"; }
 build_stand_ins() {
     local login="$WORK/stand-ins/login" system="$WORK/stand-ins/system" tool name
     mkdir -p "$login" "$system" "$WORK/debs" || return 1
@@ -198,7 +218,8 @@ if [ -z "$user" ]; then
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u-w "$folder"; done
     case "$*" in "install "*"/ended.mjs") ;; *) exit "$code" ;; esac
     for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
-        (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
+        (cd "$folder" && find . -name .git -prune -o -type f ! -path ./bin/goroot/go.env -exec sha256sum {} + | sort
+            [ ! -f bin/goroot/go.env ] || sed "s|/kept-[^/]*/|/kept/|" bin/goroot/go.env)
     done >"$machine/installed"
     [ -e "$machine/break-off" ] || exit "$code"
     [ ! -e "${!#}" ] || : >"$machine/broken-off"
@@ -220,6 +241,8 @@ mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
+[ ! -e "$machine/late-mount" ] || echo "none /srv/late ext4 rw 0 0" >>"$machine/table"
+[ ! -e "$machine/lost-mount" ] || { grep -v " /srv/lost " "$machine/table" >"$machine/table.new"; mv "$machine/table.new" "$machine/table"; }
 rm -rf "$machine/users/$2"
 grep -v "^$2:" "$machine/passwd" >"$machine/passwd.new"
 mv "$machine/passwd.new" "$machine/passwd"'
@@ -227,7 +250,8 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ ! -e "$HOME/.machine/getent-fails" ] || [ ! -s "$HOME/.machine/sessions" ] || exit 3
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
-    program "$login/pkill" 'while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
+    program "$login/pkill" 'if [ "$1" = -F ]; then [ ! -e "$HOME/.machine/sshd-stays" ] || exit 0; '"$(command -v pkill)"' "$@" && rm -f "$2"; exit; fi
+while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
 for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
     program "$login/pgrep" '[ ! -e "$HOME/.machine/pgrep-fails" ] || [ -s "$HOME/.machine/passwd" ] || exit 3
@@ -255,12 +279,19 @@ case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     fi
     [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
 esac
+[ "${2:-} ${3:-}" != "-maxdepth 0" ] || exit 0
+if [ "${2:-} ${3:-}" = "-maxdepth 1" ]; then
+    [ ! -e "$HOME/.machine/unreadable" ] || [ "$1" != "$(cat "$HOME/.machine/unreadable")" ] || exit 1
+    exit 0
+fi
 case " $* " in *" -uid "*" -quit "*)
+    for at in "$@"; do [ ! -e "$HOME/.machine/left-on" ] || [ "$at" != "$(cat "$HOME/.machine/left-on")" ] || echo "$at/left"; done
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
-    program "$login/apt-get" '[ "$1" = download ] || exit 0
+    program "$login/apt-get" '[ "$1" != install ] || { echo install >>"$HOME/.machine/ssh-calls" && cp "'"$login"'/sshd" "$HOME/.machine/sshd-bin"; }
+[ "$1" = download ] || exit 0
 want=${!#}
 [ ! -e "$HOME/.machine/gone-${want%%=*}" ] || exit 1
 cp "'"$WORK"'/debs/${want%%=*}" "./${want%%=*}.deb"
@@ -270,6 +301,13 @@ for deb in "$@"; do
     name=${deb##*/}
     [ -s "$deb" ] && cat "'"$WORK"'/debs/${name%.deb}" || exit 1
 done >>"$HOME/.machine/packages"'
+    program "$login/usermod" ':'
+    program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ] || exit 1
+[ ! -e "$HOME/.machine/sshd-mute" ] || exit 0
+nohup sleep 120 >/dev/null 2>&1 &
+echo "$!" | tee "$(sed -n "s/^PidFile //p" "$2")" >"$HOME/.machine/sshd-pid"'
+    program "$login/systemctl" '[ "$1" != mask ] || echo mask >>"$HOME/.machine/ssh-calls"
+[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
         if [ -e "$HOME/.machine/service-account" ]; then printf "default/\n\n200"; else printf "\n404"; fi
@@ -283,6 +321,7 @@ case "$url" in
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
     https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
+    https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;; https://downloads.claude.ai/claude-code-releases/0.0.0/*) f=claude-broken ;; https://downloads.claude.ai/*) f=claude ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -388,7 +427,11 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
+    ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
+    swap "$keeper" 'os_release=/etc/os-release' 'os_release="$HOME/.machine/os-release"'
+    swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
+    swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -429,7 +472,8 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
     write note.txt changed
@@ -669,6 +713,10 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
     check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
+    for part in b c d e f g h i j k 25e; do
+        check "shipped-rows-are-sent: test-ready-check-$part.sh is one of them" \
+            grep -qx "scripts/handover/chief-kit/test-ready-check-$part.sh" "$CASE/shipped"
+    done
     mkdir -p "$WT/${helper%/*}" && write "$helper" edited
     OUT="$CASE/out-helper"
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
@@ -688,7 +736,7 @@ case_cold_guest() {
     check "cold-guest: raw row of the suite that skips" grep -qx "ran 0 $T/test-skip.sh" "$OUT/manifest"
     check "cold-guest: the skip list names it" test "$(cat "$OUT/fail-logs/skip-passes.txt")" = "$T/test-skip.sh"
     check "cold-guest: verdicts" rows "tree=pass	0" "ok=pass	0"
-    check "cold-guest: four pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 4
+    check "cold-guest: seven pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 7
     check "cold-guest: audit" audit_is '[.start, .outcome, (.passed | length), .none[0], .head] | join(" ")' \
         "new finished 2 $T/test-skip.sh $(git -C "$WT" rev-parse HEAD)"
 }
@@ -733,7 +781,7 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 5"
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
 }
 case_guest_locks_apart() {
     local held="$CASE/held" holder control
@@ -1228,7 +1276,7 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
-    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
@@ -1565,7 +1613,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1690,9 +1738,13 @@ case_deny_list() {
     check "deny-list: a broken list sends nothing" asked 0 0
 }
 
+mounts_of() {
+    local row
+    for row in "/ ext4 rw" "$@"; do echo "none $row 0 0"; done
+}
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$home/.machine/os-release" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : && mounts_of >"$home/.machine/table" || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
@@ -1705,7 +1757,7 @@ real_places() {
     : >"$CASE/key" && echo 17.5 >"$CASE/money"
     jq -n --arg d "$CASE" '{login: "tester", key: ($d + "/key"), lease_dir: ($d + "/leases"), stop_file: ($d + "/closed"), money_file: ($d + "/money"), machines: []}' >"$POOL"
     machine g1 203.0.113.1
-    : >"$MB/sessions" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" :
+    : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
@@ -2262,7 +2314,20 @@ MARKS
     grep -v '^fish ' "$CASE/packages" >"$M1/packages"
     refusal "a tool of the list that is missing" "the machine has no fish"
     cp "$CASE/packages" "$M1/packages"
+    printf 'ID=pop\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    refusal "another system with an Ubuntu release number" "the machine is not Ubuntu"
+    printf 'ID=ubuntu\nVERSION_ID="22.04"\n' >"$M1/os-release"
+    refusal "another Ubuntu release" "the machine is Ubuntu '22.04', and the check has packages only for 24.04 and 26.04"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
+    refusal "the older packages on the newer release" "the machine has fish 3.7.0, not 4.2.1"
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
     check "machine-refused: no suite started" test ! -e "$M1/sessions.used" -a -z "$(ls -A "$M1/users" 2>/dev/null)"
+    printf 'ID=ubuntu\nVERSION_ID="26.04"\n' >"$M1/os-release"
+    packages 26.04 | awk '{ print $1, $2 }' >"$M1/packages"
+    ask google
+    check "machine-refused: a 26.04 machine with its own packages takes the run" ran_at google
+    printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$M1/os-release"
+    cp "$CASE/packages" "$M1/packages"
     ask google
     check "machine-refused: control: the same machine without a mark" ran_at google
 }
@@ -2282,6 +2347,60 @@ case_unclean_machine() {
         no_programs "$M1" || chmod -R u+w "$M1"/kept-*
         rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
     done
+}
+case_mounted_places() {
+    local label row left
+    real_places
+    no_boat
+    jobs_are ok
+    while IFS='|' read -r label row left; do
+        mounts_of "$row" >"$M1/table"
+        printf '%s\n' "$left" >"$M1/left-on"
+        : >"$M1/sessions"
+        ask google
+        check "mounted-places: $label: the run counts" ran_at google
+        check "mounted-places: $label: it is marked" test -e "${M1%/*}/.offbox-unclean"
+        rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-*
+    done <<'MARKED'
+a file left on another disk|/srv/disk ext4 rw,relatime|/srv/disk
+a file left in a place with a space in its name|/mnt/a\040disk ext4 rw|/mnt/a disk
+MARKED
+    while IFS='|' read -r label row left; do
+        mounts_of "$row" >"$M1/table"
+        printf '%s\n' "$left" >"$M1/left-on"
+        : >"$M1/sessions"
+        ask google
+        check "mounted-places: $label is not looked at" ran_at google
+        check "mounted-places: $label: the machine is clean" clean_machine "$M1"
+    done <<'PASSED'
+a read-only mount|/srv/image squashfs ro,nodev|/srv/image
+a view of the kernel|/srv/view proc rw|/srv/view
+PASSED
+    rm "$M1/left-on"
+    mounts_of "/srv/closed fuse.made-up rw" >"$M1/table"
+    echo /srv/closed >"$M1/unreadable"
+    refusal "mounted-places: a place that cannot be listed" "cannot look at the mounted place /srv/closed"
+    mounts_of "/run/user/1000 tmpfs rw" "/run/user/1000/gvfs fuse.made-up rw" >"$M1/table"
+    echo /run/user/1000 >"$M1/unreadable"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a login user's runtime folder that cannot be listed: the run counts" ran_at google
+    check "mounted-places: a login user's runtime folder: the machine is clean" clean_machine "$M1"
+    rm "$M1/unreadable"
+    mounts_of >"$M1/table"
+    echo /srv/late >"$M1/left-on"
+    : >"$M1/late-mount"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place mounted during the run: the run counts" ran_at google
+    check "mounted-places: a place mounted during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
+    rm -rf "${M1%/*}/.offbox-unclean" "$M1/passwd" "$M1/users" "$M1"/kept-* "$M1/late-mount" "$M1/left-on"
+    mounts_of "/srv/lost ext4 rw" >"$M1/table"
+    : >"$M1/lost-mount"
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place lost during the run: the run counts" ran_at google
+    check "mounted-places: a place lost during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
 }
 case_next_machine() {
     real_places
@@ -2397,6 +2516,86 @@ case_boat_run() {
     for name in ok good.test.mjs commands; do check "boat-run: $name passes" says "$name" pass 0; done
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
+}
+machine_tool_case() {
+    local label=$1 var=$2 value=$3 said=$4
+    sed "s/^$var=.*/$var=\"$value\"/" "$CASE/pins.kept" >"$ANCHOR/scripts/machine-setup/installer-pins.sh" || exit 1
+    publish "$CASE_NAME-${label// /-}"
+    ask google
+    check "machine-tools: $label: no result" test "$rc" = 75 -a -z "$(ls -A "$OUT")"
+    check "machine-tools: $label: the reason is named" grep -qF -- "$said" "$CASE/err"
+}
+case_machine_tools() {
+    local pins tool plant
+    own_anchor
+    pins="$ANCHOR/scripts/machine-setup/installer-pins.sh"
+    cp "$pins" "$CASE/pins.kept" || exit 1
+    real_places
+    no_boat
+    jobs_are ok
+    ask google
+    check "machine-tools: control: the pinned versions count" ran_at google
+    mkdir -p "$WT/core" || exit 1
+    write core/go.mod 'module unreachable'
+    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ] && case "${GOMODCACHE:-}" in */kept-*/bin/gomod) ;; *) false ;; esac'
+    ask google
+    check "machine-tools: modules that cannot be fetched stop no run and change no checkout" ran_at google
+    check "machine-tools: a suite is handed the fetched module cache and fetches no other Go" says ok pass 0
+    for tool in go gofmt uv claude; do check "machine-tools: $tool is among the jobs' programs" grep -qx "$tool" "$M1/front"; done
+    check "machine-tools: the fetched module is kept for the jobs" grep -q ' \./bin/gomod/made/mod$' "$M1/installed"
+    check "machine-tools: Go's own settings name the kept module cache" grep -qxF "GOMODCACHE=$M1/kept/bin/gomod" "$M1/installed"
+    check "machine-tools: Go's own settings fetch no other Go" test "$(grep -x 'GOTOOLCHAIN=.*' "$M1/installed")" = GOTOOLCHAIN=local
+    rm "$WT/core/go.mod" && ln -s ../helper.txt "$WT/core/go.mod" && git -C "$WT" add -A && git_as -C "$WT" commit -qm linked || exit 1
+    ask google
+    check "machine-tools: a linked Go module file is not read" test "$rc" = 0 -a -z "$(grep ' \./bin/gomod/made/mod$' "$M1/installed")"
+    own_git
+    for plant in 'ln -sf /usr/bin/python3 "$run/bin/goroot/go.env"' 'mv "$run/bin/goroot" "$run/bin/goroot-real" && ln -s goroot-real "$run/bin/goroot"'; do
+        printf '%s\n' "$plant" >"$M1/plant"
+        ask google
+        check "machine-tools: linked Go settings, ${plant%% *}: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: Go's settings are a link" "$CASE/err")"
+    done
+    rm -f "$M1/plant"
+    machine_tool_case "wrong SHA-256" GO_LINUX_X64_SHA256 "$(printf '%064d' 0)" "cannot download go as pinned"
+    machine_tool_case "another go" GO_VERSION 9.9.9 "not run: go wanted 9.9.9, found $(listed GO_VERSION)"
+    machine_tool_case "another uv" UV_VERSION 9.9.9 "not run: uv wanted 9.9.9, found $(listed UV_VERSION)"
+    machine_tool_case "another claude" CLAUDE_VERSION 9.9.9 "not run: claude wanted 9.9.9, found $(listed CLAUDE_VERSION)"
+    sed "s/^CLAUDE_LINUX_X64_SHA256=.*/CLAUDE_LINUX_X64_SHA256=\"$(sum_of "$WORK/tools/claude-broken")\"/" "$CASE/pins.kept" >"$CASE/pins.broken" &&
+        cp "$CASE/pins.broken" "$CASE/pins.kept" || exit 1
+    machine_tool_case "without claude" CLAUDE_VERSION 0.0.0 "not run: claude wanted 0.0.0, found none"
+}
+case_install_guest() {
+    local suite=scripts/test-tarball-install-vm.sh
+    install_row() { awk -F '\t' -v name="$suite" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
+    real_places
+    echo 215 >"$CASE/money"
+    jobs_are ok
+    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: control: a run without the install suite starts no guest" test ! -e "$MB/sshd-config"
+    printf 'js\t%s\n' "$suite" >"$CASE/jobs"
+    ask google
+    check "install-guest: the suite passes in the guest the run made" test "$(install_row)" = "pass 0"
+    check "install-guest: the guest listens on this machine only" grep -qx 'ListenAddress 127.0.0.1' "$MB/sshd-config"
+    check "install-guest: the guest's ssh server is stopped" test -s "$MB/sshd-pid" -a -e /proc/self/cwd -a ! -e "/proc/$(cat "$MB/sshd-pid")/cwd"
+    check "install-guest: nothing is left" clean_machine "$MB"
+    : >"$MB/sshd-fails"
+    ask google
+    check "install-guest: without a guest the suite is red" test "$(install_row)" = "red 3"
+    check "install-guest: nothing is left of a half-made guest" clean_machine "$MB"
+    rm "$MB/sshd-fails" && : >"$MB/sshd-stays"
+    ask google
+    check "install-guest: a server that will not stop leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    kill "$(cat "$MB/sshd-pid")"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-stays" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    : >"$MB/sshd-mute" && cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
+    ask google
+    check "install-guest: a server that leaves no pid file leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-mute" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    printf 'active\ninactive\n' >"$MB/ssh-state"
+    ask google
+    check "install-guest: the system ssh service is masked before it is installed" test "$(tr '\n' ' ' <"$MB/ssh-calls")" = "mask install "
+    check "install-guest: a system ssh service that does not stop gives no guest" test ! -e "$MB/sshd-config" -a "$(install_row)" = "red 3"
+    check "install-guest: and leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
 }
 case_install_fails() {
     local name="${1:-}"
@@ -2566,7 +2765,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

@@ -501,4 +501,87 @@ _n1_script="mkdir -p \"\$HOME/himmel_tmp/n1lnk\" && ln -s /var \"\$HOME/himmel_t
 _rc=$(printf '%s' "$(j_bash 'rm -rf ~/himmel_tmp/n1lnk/away/x')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_n1_script" _ "$HOOK")
 assert_rc "N1 control: a symlinked component under himmel_tmp denies" 2 "$_rc"
 
+_long="echo$(printf ' a%.0s' {1..4000})"
+for l in LC_ALL= LC_ALL=C LC_ALL=C.UTF-8; do
+    for c in \
+        'fd -x rm' 'fd --exec-batch rm' 'find /srv/x -execdir sudo rm {} +' 'find /srv/x -okdir rm {} ;' 'ls | xargs -n 1 rm' \
+        $'ls\nfind /srv/x -exec rm {} ;' $'ls |\nxargs rm' $'ls\r\nfind /srv/x -delete' $'find /srv/x\r -delete' \
+        'find /srv/ümläut -exec rm {} ;' "$_long; ls | xargs rm" "$_long; find /srv/x -delete"; do
+        assert_rc "13189 deny $l: ${c:0:60}" 2 "$(run_case "$(j_bash "$c")" "$l")"
+    done
+    for c in \
+        '' "$_long" 'echo ümläut' 'find /srv/x -exec ls {} ;' 'ls | xargs grep rm' \
+        $'find /srv/x\n-exec rm {} ;' $'find /srv/x -exec\r\nrm {} ;' $'xargs\nrm'; do
+        assert_rc "13189 allow $l: ${c:0:60}" 0 "$(run_case "$(j_bash "$c")" "$l")"
+    done
+done
+_bad=$(printf '{"tool_name":"Bash","tool_input":{"command":"find /srv/\377 -exec rm {} ;"}}')
+assert_rc "13189 deny: a byte that is not valid UTF-8" 2 "$(run_case "$_bad")"
+
+_fake=$(mktemp -d "${TMPDIR:?}/13189-grep-XXXXXX") || { echo "FAIL mktemp for the 13189 rows"; exit 1; }
+_real=$(command -v grep)
+_tools="/usr/bin:/bin:$(dirname "$(command -v jq)")"
+cat > "$_fake/grep" <<EOF
+#!/bin/sh
+[ "\$1 \$2" = "-E -e" ] && exit 2
+"$_real" "\$@"
+EOF
+chmod +x "$_fake/grep"
+for c in 'ls | xargs rm' 'find /srv/x -exec ls rm' 'find /srv/x -delete'; do
+    _msg=$(printf '%s' "$(j_bash "$c")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake:$_tools" bash "$HOOK" 2>&1 >/dev/null)
+    assert_rc "13189 a failing grep refuses: $c" 2 "$?"
+    CASES=$((CASES + 1))
+    case "$_msg" in
+        *"grep ended with code 2"*) echo "PASS 13189 the refusal names grep and its code" ;;
+        *) echo "FAIL 13189 the refusal names grep and its code - got: $_msg"; FAILED=$((FAILED + 1)) ;;
+    esac
+done
+for c in 'ls -la /srv/x' 'rm /srv/x/file' 'git status'; do
+    printf '%s' "$(j_bash "$c")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake:$_tools" bash "$HOOK" >/dev/null 2>&1
+    assert_rc "13189 an ordinary command starts no search program: $c" 0 "$?"
+done
+cat > "$_fake/grep" <<EOF
+#!/bin/sh
+case " \${GREP_OPTIONS-} " in *" -v "*) [ "\$1 \$2" = "-E -e" ] && exit 1 ;; esac
+"$_real" "\$@"
+EOF
+for c in 'ls | xargs rm' 'find /srv/x -exec rm {} ;' 'find /srv/x -delete'; do
+    printf '%s' "$(j_bash "$c")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env PATH="$_fake:$_tools" GREP_OPTIONS=-v bash "$HOOK" >/dev/null 2>&1
+    assert_rc "13189 GREP_OPTIONS=-v still refuses: $c" 2 "$?"
+done
+mkdir "$_fake/noexec"
+for t in bash jq tr dirname git; do ln -s "$(command -v "$t")" "$_fake/noexec/$t"; done
+printf '#!/bin/sh\n' > "$_fake/noexec/grep"
+_jq_dir=$(dirname "$(type -P jq)")
+_noexec() { printf '%s' "$(j_bash "$1")" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" --read-only "$_jq_dir" -- env PATH="$_fake/noexec" bash "$HOOK" >/dev/null; }
+for c in 'ls | xargs rm' 'find /srv/x -exec rm {} ;' 'find /srv/x -delete'; do
+    _rc=0; _msg=$(_noexec "$c" 2>&1) || _rc=$?
+    [[ $_msg == *"grep ended with code 126"* ]] || _rc="$_rc for another reason"
+    assert_rc "13189 a grep file without the execute bit refuses: $c" 2 "$_rc"
+done
+_rc=0; _noexec 'git status' 2>/dev/null || _rc=$?
+assert_rc "13189 the same folder, an ordinary command" 0 "$_rc"
+_rc=0
+_cut_script="printf() { [ \"\${FUNCNAME[1]-}\" != _ere ] || return 1; builtin printf \"\$@\"; }; export -f printf; exec bash \"\$1\""
+_msg=$(printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_cut_script" _ "$HOOK" 2>&1 >/dev/null) || _rc=$?
+[[ $_msg == *"broke off with code 1)"* ]] || _rc="$_rc for another reason"
+assert_rc "13189 a text for grep that breaks off refuses" 2 "$_rc"
+_rc=0
+_fn_script="grep() { return 1; }; export -f grep; exec bash \"\$1\""
+printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash -c "$_fn_script" _ "$HOOK" >/dev/null 2>&1 || _rc=$?
+assert_rc "13189 an inherited grep function does not answer for the search" 2 "$_rc"
+_rc=0
+printf 'readonly GREP_OPTIONS=x\n' > "$_fake/ro-env"
+_msg=$(printf '%s' "$(j_bash 'ls | xargs rm')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$_fake" -- env BASH_ENV="$_fake/ro-env" bash "$HOOK" 2>&1 >/dev/null) || _rc=$?
+[[ $_msg == *"cannot be cleared"* ]] || _rc="$_rc for another reason"
+assert_rc "13189 a GREP_OPTIONS that cannot be cleared refuses" 2 "$_rc"
+rm -rf "$_fake"
+
+_msg=$(printf '%s' "$(j_bash 'find /srv/x -exec rm -rf {} ;')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" -- bash "$HOOK" 2>&1 >/dev/null)
+CASES=$((CASES + 1))
+case "$_msg" in
+    *"(recursive rm)"*) echo "PASS 13189 the -exec half of the split names a recursive rm" ;;
+    *) echo "FAIL 13189 the -exec half of the split names a recursive rm - got: $_msg"; FAILED=$((FAILED + 1)) ;;
+esac
+
 finish_suite d

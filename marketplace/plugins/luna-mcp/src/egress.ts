@@ -2,7 +2,10 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const PURPOSE = "luna-mcp-read";
+export type Purpose = "luna-mcp-read" | "luna-mcp-write";
+
+export const PURPOSE: Purpose = "luna-mcp-read";
+export const WRITE_PURPOSE: Purpose = "luna-mcp-write";
 
 export interface EgressDecision {
   allow: boolean;
@@ -11,7 +14,7 @@ export interface EgressDecision {
 }
 
 export interface Egress {
-  check(collection: string, provider: string): Promise<EgressDecision>;
+  check(collection: string, provider: string, purpose?: Purpose): Promise<EgressDecision>;
 }
 
 interface Rule {
@@ -67,7 +70,7 @@ export function createEgress(himmelRepo: string | undefined): Egress {
   }
 
   return {
-    async check(collection, provider) {
+    async check(collection, provider, purpose = PURPOSE) {
       let loaded: Loaded;
       try {
         loaded = await load();
@@ -82,12 +85,12 @@ export function createEgress(himmelRepo: string | undefined): Egress {
       const corpora = mapped as string[];
       for (const corpus of corpora) {
         const literal = loaded.matrix.rules.some(
-          (r) => r.corpus === corpus && r.provider === provider && r.purpose === PURPOSE && r.verdict === "allow+log",
+          (r) => r.corpus === corpus && r.provider === provider && r.purpose === purpose && r.verdict === "allow+log",
         );
         if (!literal) return deny(`egress-denied:${corpus}:no-literal-row`, corpora);
         let verdict: unknown;
         try {
-          verdict = (evaluator.evaluate(loaded.matrix, corpus, provider, PURPOSE) as { verdict?: unknown } | null)?.verdict;
+          verdict = (evaluator.evaluate(loaded.matrix, corpus, provider, purpose) as { verdict?: unknown } | null)?.verdict;
         } catch {
           return deny(`egress-denied:${corpus}:evaluator-error`, corpora);
         }

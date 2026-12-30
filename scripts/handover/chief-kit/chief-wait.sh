@@ -379,7 +379,7 @@
 #                               periods). Urgent, never digested. Once per run id: <inbox>.wait.cadence holds
 #                               every run id woken or seen at the first sample (the baseline, so installing the
 #                               field wakes nothing for runs that already finished), a MISSED one as
-#                               missed-<last run id>; a re-armed waiter replays nothing. cadence=? wakes
+#                               missed-<last run id> (missed-none-<workflow> when it never ran); a re-armed waiter replays nothing. cadence=? wakes
 #                               nothing. The cause line comes from `ci-cadence.sh cause` (the first failing job
 #                               and step), CHIEF_WAIT_CADENCE replaces it (tests). More than one new run: one
 #                               line each under one WAKE, then the tick line.
@@ -1309,10 +1309,10 @@ tick_commit() {
 }" | atomic_write "$tick_shown_f" 2>/dev/null || true
 }
 child_stop() { [ -z "$child_pid" ] || kill "$child_pid" 2>/dev/null; return 0; }  # swallow-ok: a child that already ended needs no kill
-trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
-trap "exit_reason='signal-TERM'; child_stop; exit 143" TERM
-trap "exit_reason='signal-INT'; child_stop; exit 130" INT
-trap "exit_reason='signal-HUP'; child_stop; exit 129" HUP
+trap 'trap "" TERM INT HUP; [ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
+trap "read -r _ </dev/null; exit_reason='signal-TERM'; child_stop; exit 143" TERM
+trap "read -r _ </dev/null; exit_reason='signal-INT'; child_stop; exit 130" INT
+trap "read -r _ </dev/null; exit_reason='signal-HUP'; child_stop; exit 129" HUP
 stream_stop_point() {
     [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] || return 0
     if [ -e "$inbox.wait.stop" ]; then exit_reason='stream-stop'; exit 143; fi
@@ -2815,9 +2815,9 @@ cadence_wake() {
     while IFS= read -r e; do
         [ -n "$e" ] || continue
         IFS=: read -r name state _ id flag <<< "$e"
-        case "$id" in ''|0|*[!0-9]*) continue ;; esac
+        case "$id" in ''|*[!0-9]*) continue ;; 0) [ "$flag" = MISSED ] || continue ;; esac
         if [ "$base" -eq 1 ] && [ "$state" = running ]; then continue; fi
-        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"
+        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"; [ "$id" != 0 ] || key="missed-none-$name"
         grep -qxF -- "$key" "$cadence_file" 2>/dev/null && continue
         if [ "$base" -eq 0 ] && [ -z "$flag" ]; then continue; fi
         printf '%s\n' "$key" >> "$cadence_file" 2>/dev/null

@@ -45,6 +45,8 @@ check "h1Of: emphasis markers inside a code span survive" is "$(h1 "# The \`*ptr
 check "h1Of: a code-formatted link label is stripped to its text" is "$(h1 "# [\`foo\`](x.md) page")" "foo page"
 check "h1Of: a lone backtick is dropped" is "$(h1 "# Use the \` key")" "Use the  key"
 check "h1Of: a double-backtick span keeps its inner backtick" is "$(h1 "# The \`\`a\`b\`\` span")" "The a\`b span"
+check "h1Of: a single-backtick span holding a double backtick does not close early" is "$(h1 "# The \`a\`\`b*c*\` span")" "The a\`\`b*c* span"
+check "h1Of: a triple-backtick span holding a double backtick keeps it intact" is "$(h1 "# The \`\`\`a\`\`b*c*\`\`\` span")" "The a\`\`b*c* span"
 check "control: is() fails on a mismatch" fails is "a" "b"
 
 old_host='yotamleo\.github\.io'
