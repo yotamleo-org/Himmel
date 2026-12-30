@@ -317,7 +317,7 @@ function validateT3Entry(errors, name, spec, profiles) {
   if (spec.replacedBy === undefined) return;
   const to = Object.hasOwn(profiles, spec.replacedBy) ? profiles[spec.replacedBy] : undefined;
   if (spec.t3Entry !== false) errors.push(`profile "${name}" replacedBy needs t3Entry false`);
-  if (to === undefined || to?.t3Entry === false) errors.push(`profile "${name}" replacedBy must name a profile that has an entry`);
+  if (!to || to.t3Entry === false) errors.push(`profile "${name}" replacedBy must name a profile that has an entry`);
 }
 
 function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {

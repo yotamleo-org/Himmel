@@ -379,7 +379,7 @@ sweep --harness codex; expect_eq "codex run exits 0" "$?" 0
 expect_eq "codex run: three threads" "$(ncalls)" 3
 expect_eq "codex run starts no antigravity thread" "$(grep -c '^antigravity' "$STUB/calls")" 0
 expect_eq "codex run uses the codex sweep model" "$(cut -d' ' -f2 "$STUB/calls" | sort -u)" g
-expect_eq "codex run lists every cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 14
+expect_eq "codex run lists every cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 15
 expect_ok "codex run: antigravity cells read not swept with their proof" grep -q '^| design/antigravity |.*| not swept | proof: unproven |' "$T/out/launch-matrix.md"
 expect_eq "codex run records the codex pin and wiring hash" "$(jq -r 'select(.cell == "design/codex") | [.harness, .wiringHash[0:2]] | join(" ")' "$T/out/sweep.jsonl")" "2.0.0 88"
 expect_ok "codex static stage runs check and smoke" grep -qx 'codex --smoke design' "$STUB/static"
