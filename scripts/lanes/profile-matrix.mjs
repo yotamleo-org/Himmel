@@ -559,6 +559,7 @@ function planAll(st, cells) {
       continue;
     }
     cell.out = { unsupported: plan.unsupported, expected: plan.expected, archetype: plan.archetype, view: plan.view };
+    if (cell.harness === 'codex' && cell.state === 'generate') plan.entry.expectedSkills = plan.expected.skills;
     const parent = parentInputs(st, cell.harness, plan.entry);
     cell.out.entryHash = sha(canon({ entry: withoutEntryKnobs(withoutPurpose(plan.entry)), ...parent, role: withoutEntryKnobs(noComments(cell.role)), decision: withoutEntryKnobs(cell.dec) }));
   }

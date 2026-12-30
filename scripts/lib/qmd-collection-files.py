@@ -356,10 +356,14 @@ def main(argv):
             print(curated_count(argv[1], argv[2] if len(argv) == 3 else ""))
             return 0
         if len(argv) < 3 or argv[0] != "--config":
-            raise Refused("usage: qmd-collection-files.py --config <index.yml> <collection> [--scan|<path>...]")
+            raise Refused("usage: qmd-collection-files.py --config <index.yml> <collection> [--root|--scan|<path>...]")
         config, collection, paths = argv[1], argv[2], argv[3:]
         rules = read_rules(config, collection)
-        if paths == ["--scan"]:
+        if paths == ["--root"]:
+            if not rules.config_root:
+                raise Refused(f"{config}: collection {collection} has no path")
+            keep = [str(Path(rules.config_root).expanduser())]
+        elif paths == ["--scan"]:
             keep = list(rules.files())
         else:
             deleted = paths[:1] == ["--deleted"]

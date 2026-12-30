@@ -90,7 +90,7 @@ report="$(sed -e '/^[[:space:]]*#/d' "$CI_YML" | awk '$0 == "  main-sweep-report
 if has '^  workflow_dispatch:$' && has '^      run:$' && ! has '^  push:$' \
    && grep -Fxq "    if: \${{ always() && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}" <<< "$report" \
    && grep -Fxq '    needs: ci-gate' <<< "$report" \
-   && grep -Fxq '        run: gh workflow run main-sweep-red.yml --repo "$GITHUB_REPOSITORY" --ref main -f run="$GITHUB_RUN_ID"' <<< "$report"; then
+   && grep -Fxq "        run: gh workflow run main-sweep-red.yml --repo \"\$GITHUB_REPOSITORY\" --ref main -f run=\"\$GITHUB_RUN_ID\"" <<< "$report"; then
   ok "the last job of ci.yml hands in a run that main-full.yml started"
 else
   bad "ci.yml must hand its run to main-sweep-red.yml when main-full.yml started it"
@@ -98,7 +98,12 @@ fi
 
 wait_dir="$(mktemp -d "${TMPDIR:?}/main-sweep-wait.XXXXXX")" || exit 1
 awk '/^        run: [|]$/ { f = 1; next } f && /^ ? ? ? ? ? ? ? ?[^ ]/ { exit } f { sub(/^          /, ""); print }' <<< "$issue_job" > "$wait_dir/wait.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'echo x >> "$ASKED"' 'state=completed; [ "$(grep -c x "$ASKED")" -ge "$ENDS_AT" ] || state=in_progress' 'jq -nr --arg s "$state" --arg b "${BRANCH:-main}" "{status: \$s, head_branch: \$b, path: \".github/workflows/ci.yml@main\"} | $4"' > "$wait_dir/gh"
+cat > "$wait_dir/gh" <<'STUB'
+#!/usr/bin/env bash
+echo x >> "$ASKED"
+state=completed; [ "$(grep -c x "$ASKED")" -ge "$ENDS_AT" ] || state=in_progress
+jq -nr --arg s "$state" --arg b "${BRANCH:-main}" "{status: \$s, head_branch: \$b, path: \".github/workflows/ci.yml@main\"} | $4"
+STUB
 chmod +x "$wait_dir/gh"
 waited() { rm -f "$wait_dir/asked"; PATH="$wait_dir:$PATH" ASKED="$wait_dir/asked" ENDS_AT="$1" WAIT_SEC=0 RUN_ID=5 GITHUB_REPOSITORY=o/r bash "$wait_dir/wait.sh" > /dev/null 2>&1; echo "$? $(grep -c x "$wait_dir/asked")"; }
 if [ "$(waited 3)" = "0 3" ] && [ "$(waited 999)" = "1 60" ] && [ "$(BRANCH=topic waited 1)" = "1 60" ]; then

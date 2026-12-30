@@ -7,6 +7,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh"
+# shellcheck source=fixtures/runtime.sh
+. "$HERE/fixtures/runtime.sh"
 tmp="$(tmpdir)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -30,6 +32,7 @@ mk_release() {
     mkdir -p "$dir/stage/himmel-$ver-$triple"
     printf '#!/bin/sh\n# build %s\necho runtime-%s\n' "$marker" "$marker" > "$dir/stage/himmel-$ver-$triple/himmel"
     chmod 755 "$dir/stage/himmel-$ver-$triple/himmel"
+    stub_manifest "$dir/stage/himmel-$ver-$triple" > "$dir/$ver.manifest" || exit 1
     tar -C "$dir/stage" -czf "$dir/himmel-$ver-$triple.tar.gz" "himmel-$ver-$triple"
     sha_of "$dir/stage/himmel-$ver-$triple/himmel"
     rm -rf "$dir/stage"
@@ -38,6 +41,9 @@ g() { git -C "$primary" -c core.hooksPath=/dev/null "$@"; }
 commit_pointer() {
     mkdir -p "$primary/scripts/himmel"
     printf 'locked=1\nversion=%s\nsha256.%s=%s\n' "$1" "$triple" "$2" > "$primary/scripts/himmel/runtime.pointer"
+    if [ -f "$rel/$1.manifest" ]; then
+        printf 'manifest.%s=%s\n' "$triple" "$(cat "$rel/$1.manifest")" >> "$primary/scripts/himmel/runtime.pointer"
+    fi
     g add scripts/himmel/runtime.pointer && g commit -q -m "pin $1" && g push -q origin main 2>/dev/null
     g rev-parse HEAD
 }
@@ -150,6 +156,9 @@ publish() {
     mkdir -p "$pub/scripts/himmel"
     if [ -n "$1" ]; then
         printf 'locked=1\nversion=%s\nsha256.%s=%s\n' "$1" "$triple" "$2" > "$pub/scripts/himmel/runtime.pointer"
+        if [ -f "$rel/$1.manifest" ]; then
+            printf 'manifest.%s=%s\n' "$triple" "$(cat "$rel/$1.manifest")" >> "$pub/scripts/himmel/runtime.pointer"
+        fi
     else
         echo "$2" >> "$pub/note.txt"
     fi
@@ -172,7 +181,7 @@ pg add -A && pg commit -q -m base && pg push -q origin main 2>/dev/null
 git clone -q "$upd_origin" "$co" 2>/dev/null
 for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
     lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh lib/prim.sh \
-    himmel/sync-primary.sh himmel/station-record.sh himmel/install-runtime.sh; do
+    himmel/sync-primary.sh himmel/station-record.sh himmel/install-runtime.sh himmel/runtime-release.py; do
     mkdir -p "$co/scripts/$(dirname "$f")"
     cp "$HERE/../$f" "$co/scripts/$f"
 done
