@@ -109,9 +109,10 @@ wait_change() {
 
 boat_cli() {
     set -- env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
-    local secs=${CLI_SECS:-600}
+    local secs=${CLI_SECS:-${CLI_LONG_SECS:-600}} foreground=--foreground
+    [ -z "${CLI_SECS:-}" ] || foreground=""
     if command -v timeout >/dev/null 2>&1; then
-        timeout --foreground -k 2 "$secs" "$@"
+        timeout ${foreground:+"$foreground"} -k 2 "$secs" "$@"
     else
         python3 -I -c 'import subprocess, sys
 try:
@@ -472,7 +473,7 @@ reuse_one() {
         refused_start "$(jq -r . <<<"$booked")"
         return 4
     fi
-    boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
+    CLI_SECS=600 boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
     rc=$?
     grant_done "$slot"
     if [ "$rc" != 0 ]; then
@@ -937,7 +938,7 @@ prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$
 remote() {
     local id="$1"
     shift
-    CLI_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null
+    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null
 }
 
 reap_pass() {
