@@ -2809,6 +2809,45 @@ fi
 kill "$w22_helper_pid" 2>/dev/null
 wait "$w22_helper_pid" 2>/dev/null
 
+echo "== Case W23: a ticket's own LONG stale_after protects it from a short-window reader =="
+sbw23=$(new_sandbox)
+cat > "$sbw23/test-pass.sh" <<'SHEOF'
+#!/usr/bin/env bash
+touch "$(dirname "$0")/ran"
+exit 0
+SHEOF
+lockw23="$sbw23/suite.lock"
+
+sleep 60 &
+w23_helper_pid=$!
+mkdir -p "$lockw23.q/$w23_helper_pid"
+printf 'pid=%s\nhost=%s\nstarted=%s\nstale_after=20\nseen=%s\n' "$w23_helper_pid" "$(this_host)" \
+  "$(( $(date +%s) - 30 ))" "$(( $(date +%s) - 10 ))" \
+  > "$lockw23.q/$w23_helper_pid/owner"
+
+outw23=$(SUITE_LOCK_DIR="$lockw23" SUITE_QUEUE_TTL=1 SUITE_LOCK_WAIT_INTERVAL=1 \
+  bash "$RUNNER" "$sbw23" 2>&1)
+rcw23=$?
+
+if [ "$rcw23" -eq 2 ]; then
+  pass "W23a: the reader yields to the ticket -> rc 2 (its OWN 20s window protected it)"
+else
+  fail "W23a: expected rc 2 got $rcw23 -- a reader's short window pruned an owner's healthy ticket; output: $outw23"
+fi
+if [ -d "$lockw23.q/$w23_helper_pid" ]; then
+  pass "W23b: the ticket survived, judged by its OWN recorded window"
+else
+  fail "W23b: the ticket was pruned -- the reader used its own window instead of the ticket's"
+fi
+if [ -e "$sbw23/ran" ]; then
+  fail "W23c: the suite RAN -- the ticket was wrongly pruned"
+else
+  pass "W23c: the suite never ran"
+fi
+
+kill "$w23_helper_pid" 2>/dev/null
+wait "$w23_helper_pid" 2>/dev/null
+
 echo "== Case W24: control -- a ticket's own window, once genuinely elapsed, is still pruned =="
 sbw24=$(new_sandbox)
 cat > "$sbw24/test-pass.sh" <<'SHEOF'

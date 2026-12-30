@@ -1758,6 +1758,29 @@ fi
 rm -rf "$sb22r"
 fi
 
+sb22s=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22s.XXXXXX") || { fail "22s: mktemp failed"; sb22s=""; }
+if [ -n "$sb22s" ]; then
+mk_shard_sandbox "$sb22s" 7
+led22s="$sb22s/durations.tsv"
+{ printf '# suite\tseconds\n'
+  printf '%s/test-s1.sh\t389\n' "$sb22s"
+  printf '%s/test-s2.sh\t330\n' "$sb22s"
+  printf '%s/test-s3.sh\t12\n'  "$sb22s"
+  printf '%s/test-s4.sh\t7\n'   "$sb22s"
+  printf '%s/test-s5.sh\t3\n'   "$sb22s"; } > "$led22s"
+s122s_1=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 1/3 "$sb22s" 2>&1)")
+s122s_2=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 1/3 "$sb22s" 2>&1)")
+s222s_1=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 2/3 "$sb22s" 2>&1)")
+s222s_2=$(run_lines "$(SUITE_DURATIONS="$led22s" bash "$RUNNER" --list --shard 2/3 "$sb22s" 2>&1)")
+if [ "$s122s_1" = "$s122s_2" ] && [ "$s222s_1" = "$s222s_2" ] \
+   && [ -n "$s122s_1" ] && [ -n "$s222s_1" ]; then
+  pass "22s: shard 1/3 and 2/3 are byte-identical across repeated invocations under the new checks"
+else
+  fail "22s: plan moved under the new checks; s1a='$s122s_1' s1b='$s122s_2' s2a='$s222s_1' s2b='$s222s_2'"
+fi
+rm -rf "$sb22s"
+fi
+
 sb22t=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22t.XXXXXX") || { fail "22t: mktemp failed"; sb22t=""; }
 if [ -n "$sb22t" ]; then
 mk_shard_sandbox "$sb22t" 3

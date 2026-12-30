@@ -46,6 +46,13 @@ expect "a hook that matches on the tool name passes" 0 "$(run "$T/h-match.sh")"
 
 expect "a missing file is rc 2" 2 "$(run "$T/none.md")"
 
+note='inject-search-tools-note.sh'
+mkdir "$T/always" "$T/never" || exit 1
+printf '%s\n' "echo '{\"additionalContext\":\"x\"}'" >"$T/always/$note"
+printf '%s\n' 'exit 0' >"$T/never/$note"
+expect "a note that prints on every call is refused" 1 "$(run "$T/always/$note")"
+expect "a note that never prints is refused" 1 "$(run "$T/never/$note")"
+
 if [ "$FAILED" -gt 0 ]; then
     echo "$FAILED failed"
     exit 1
