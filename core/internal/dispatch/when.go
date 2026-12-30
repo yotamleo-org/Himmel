@@ -16,8 +16,15 @@ import (
 // When is a row's trigger on the parsed command: the row runs when one of its
 // programs, flags or path words is there. It runs all the same when it has no
 // trigger, when the parse is unsure, and when no Go check stands for its
-// script. A path word is only the text of the command: a row whose check
-// follows links can't take a path trigger.
+// script.
+//
+// A path word is only the text of the command. It does not see a file that a
+// program reaches without that word: a target the program puts together (cp
+// settings.json hooks writes hooks/settings.json), a parent folder (rm -r
+// hooks), a pattern the program reads itself (git diff -- '.en*', grep -r
+// --include='.en*') or a folder read whole (grep -r x .). A row with a path
+// trigger names those programs too. Links are not followed either: a row whose
+// check follows links can't take a path trigger.
 type When struct {
 	Programs []string `json:"programs,omitempty"`
 	Flags    []string `json:"flags,omitempty"`
@@ -209,7 +216,8 @@ func (p *parsed) call(c *syntax.CallExpr) bool {
 
 // literalWord gives the text of a word that Bash passes on as it is written,
 // its quotes taken off. A glob, a brace, a tilde, an escape or an expansion
-// makes it unsure, and so does what only zsh expands: a leading =, ^ and #.
+// makes it unsure, and so does what only zsh expands: a leading =, ^, # and a $
+// that Bash leaves as text.
 func literalWord(w *syntax.Word) (string, bool) {
 	if w == nil {
 		return "", false
@@ -218,7 +226,7 @@ func literalWord(w *syntax.Word) (string, bool) {
 	for i, part := range w.Parts {
 		switch p := part.(type) {
 		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, "\\*?[{}^#") || i == 0 && (strings.HasPrefix(p.Value, "~") || strings.HasPrefix(p.Value, "=")) || strings.Contains(p.Value, "=~") || strings.Contains(p.Value, ":~") {
+			if strings.ContainsAny(p.Value, "\\*?[{}^#$") || i == 0 && (strings.HasPrefix(p.Value, "~") || strings.HasPrefix(p.Value, "=")) || strings.Contains(p.Value, "=~") || strings.Contains(p.Value, ":~") {
 				return "", false
 			}
 			b.WriteString(p.Value)
@@ -233,7 +241,7 @@ func literalWord(w *syntax.Word) (string, bool) {
 			}
 			for _, inner := range p.Parts {
 				lit, ok := inner.(*syntax.Lit)
-				if !ok || strings.Contains(lit.Value, `\`) {
+				if !ok || strings.ContainsAny(lit.Value, `\$`) {
 					return "", false
 				}
 				b.WriteString(lit.Value)

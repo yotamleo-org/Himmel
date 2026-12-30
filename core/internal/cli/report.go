@@ -95,6 +95,8 @@ func clearReport(path string) error {
 	return os.Remove(f.Name())
 }
 
+// writeReport lists the entry's rows in order. "ran" stands for a check that
+// answered and for a row its trigger left out, which had nothing to say.
 func writeReport(path string, e dispatch.Entry) {
 	var b strings.Builder
 	for _, check := range e.Ran {

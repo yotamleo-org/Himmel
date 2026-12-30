@@ -14,7 +14,7 @@ import (
 func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 	for _, c := range []string{
 		"ls -la", "git status --short", "git -C d log -1", `rg "a b" core && cat x | wc -l`,
-		"echo 'bash -c rm' > out 2>&1", "cd d; rm -rf e", "cat a\ncat b", "echo \"a\nb\"",
+		"echo 'bash -c rm' > out 2>&1", "cd d; rm -rf e", "grep 'a$' x", "cat a\ncat b", "echo \"a\nb\"",
 	} {
 		if _, sure := parseCommand(c, new(guards.Shared).File); !sure {
 			t.Errorf("%q: unsure", c)
@@ -32,6 +32,7 @@ func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
 		"ls\x00rm", "ls |& bash", "ls & sh", "ls && sh", "ls ||", "cat =ls", "cat ^x", "cat a#",
 		"make x", "npm run x", "tar -xf a --checkpoint-action=exec=rm", "sed e x", "git x", "git log | make",
 		"grep --filter=*:rm x y", "grep --pager=rm x", "grep --pag=rm x", "grep --view=rm x", "grep --config=c x", "grep ---c x",
+		"cat $=X", "cat $~X", `cat "$^X"`, "cat d/$=X", "cat a$", `grep "a$" x`,
 	} {
 		if p, sure := parseCommand(c, new(guards.Shared).File); sure {
 			t.Errorf("%q: sure, %+v", c, p)
@@ -101,7 +102,8 @@ func (p *portTrial) stand(name string) {
 }
 
 // replay answers every call with the rows' triggers and without them, and gives
-// the calls whose answers differ and the number of checks that were left out.
+// the calls whose answers or lists differ and the number of checks that were
+// left out.
 func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 	t.Helper()
 	p := newPortTrial(t, 5000, handBack)
@@ -131,8 +133,12 @@ func replay(t *testing.T, when map[string]string) (differ []string, left int) {
 			return e
 		}
 		all, some := answer(nil), answer(when)
-		left += len(all.Ran) - len(some.Ran)
-		all.Ran, some.Ran = nil, nil
+		for i := range some.Ran {
+			if some.Ran[i].Left {
+				left++
+				some.Ran[i].Left = false
+			}
+		}
 		if !reflect.DeepEqual(all, some) {
 			differ = append(differ, command)
 		}
@@ -161,21 +167,21 @@ func TestATriggerLeavesOutOnlyAComparedScriptInAKnownFolder(t *testing.T) {
 	p.write("scripts/hooks/path.sh", "exit 0\n")
 	p.chain = []string{"path.sh"}
 	p.when = map[string]string{"path.sh": `{"paths":["secret"]}`}
-	ran := func(want int, what string) {
+	leftOut := func(want bool, what string) {
 		t.Helper()
 		p.record()
-		if e, err := p.run(); err != nil || len(e.Ran) != want {
+		if e, err := p.run(); err != nil || len(e.Ran) != 1 || e.Ran[0].Left != want {
 			t.Errorf("%s: %+v, %v", what, e, err)
 		}
 	}
-	ran(1, "a script without a Go check")
+	leftOut(false, "a script without a Go check")
 	p.stand("path.sh")
-	ran(0, "a compared script")
+	leftOut(true, "a compared script")
 	p.cwd = "/x/secret"
-	ran(1, "a call made in a folder the row names")
+	leftOut(false, "a call made in a folder the row names")
 	p.cwd = ""
-	ran(1, "a call without a folder")
+	leftOut(false, "a call without a folder")
 	p.cwd = p.dir
 	p.write("scripts/hooks/path.sh", "exit 0 # changed\n")
-	ran(1, "a script changed since it was compared")
+	leftOut(false, "a script changed since it was compared")
 }
