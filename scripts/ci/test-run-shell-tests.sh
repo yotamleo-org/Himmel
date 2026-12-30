@@ -177,11 +177,17 @@ else
   fail "failing suite -> expected exit 1 got $rc2; output: $out2"
 fi
 excerpt=$(awk '
-  /^\[FAIL\] .*\/test-fail\.sh / { print "[FAIL] test-fail.sh"; showing=1 }
-  showing && /^----- last 100 lines -----$/ { print; print "    ..." }
-  showing && /^    1 FAILURES$/ { print; summary=NR }
-  summary && NR == summary+1 && /^-+$/ { print; closed=1 }
-  closed && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
+  /^\[FAIL\] .*\/test-fail\.sh / { print "[FAIL] test-fail.sh"; failed=NR }
+  failed && NR == failed+1 && /^----- last 100 lines -----$/ {
+    print; print "    ..."; header=NR; next
+  }
+  header && NR < header+100 {
+    if ($0 != ("    case " (NR-header+1))) exit
+    next
+  }
+  header && NR == header+100 && /^    1 FAILURES$/ { print; summary=NR }
+  summary && NR == summary+1 && /^-+$/ { print; closed=NR }
+  closed && NR == closed+1 && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
 ' <<<"$out2")
 if [[ "$excerpt" == *"[PASS] test-pass.sh" ]] && ! grepq "$out2" -F "start of long log" &&
    [[ "$(cat "$(dirname "$RUNNER")/README.md")" == *"$excerpt"* ]]; then
