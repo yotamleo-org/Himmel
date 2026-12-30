@@ -49,11 +49,18 @@ test("renderHealth escapes every feed, ledger and alert string", () => {
 
 test("renderHealth with no feed and no health still renders the strip, the tiles and the trends", () => {
   const html = renderHealth(null, null);
-  expect([...html.matchAll(/<h2 [^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["Trends"]);
+  expect([...html.matchAll(/<h2 [^>]*>(?:<a [^>]*>)?([^<]*)</g)].map((m) => m[1])).toEqual(["Trends"]);
   expect([...html.matchAll(/data-act="health-tile"/g)].length).toBe(4);
   expect(html).toContain("waiting for the doctor feed");
   expect(html).not.toContain('id="workers"');
   expect(html).toContain("No data");
+});
+
+test("the Trends section header links to the Fleet page's Trends tab, keeping the session token", () => {
+  const plain = renderHealth(null, null);
+  expect(plain).toMatch(/<h2 id="h-trends"><a href="\/agui\/#tab=trends"[^>]*>Trends<\/a><\/h2>/);
+  const authed = renderHealth(null, null, { fleetHref: "/agui/#t=abc123" });
+  expect(authed).toMatch(/<h2 id="h-trends"><a href="\/agui\/#t=abc123&amp;tab=trends"[^>]*>Trends<\/a><\/h2>/);
 });
 
 test("the Trends section says whether the weekly roll-up job is off, on or unreadable, with a Configure link only when it is off", () => {
@@ -63,7 +70,7 @@ test("the Trends section says whether the weekly roll-up job is off, on or unrea
   expect(off).toContain('href="#/config"');
   expect(on).toContain("The weekly roll-up job is on and has not run yet");
   expect(on).not.toContain('href="#/config"');
-  expect(unknown).toContain("How to fill it");
+  expect(unknown).toMatch(/<a href="https:\/\/yotamleo-org\.github\.io\/Himmel\/cadences\/"[^>]*>How to fill it<\/a>/);
   for (const h of [on, unknown]) expect(h).not.toContain("job is off");
   expect(unknown).not.toContain("job is on");
 });
@@ -160,7 +167,7 @@ test("a firing alert carries one who-fixes-it answer, the chief's", () => {
 });
 
 test("one tile panel is open at a time, and Checks opens by itself only on a problem", () => {
-  const h2s = (html: string) => [...html.matchAll(/<h2 [^>]*>([^<]*)</g)].map((m) => m[1]);
+  const h2s = (html: string) => [...html.matchAll(/<h2 [^>]*>(?:<a [^>]*>)?([^<]*)</g)].map((m) => m[1]);
   const bad = feed(own("a", "fail"), r("cadence:qmd", "ok", { source: "cadence", scope: "shared" }), r("qmd-index", "ok", { bundle: "search", scope: "shared" }));
   expect(h2s(renderHealth(bad, null))).toEqual(["Checks", "Trends"]);
   const calm = feed(own("a", "ok"));

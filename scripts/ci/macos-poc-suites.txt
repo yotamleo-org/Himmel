@@ -69,7 +69,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh
 scripts/handover/chief-kit/test-ready-check-c.sh
 scripts/handover/chief-kit/test-ready-check-d.sh
 scripts/handover/chief-kit/test-ready-check-e.sh
-scripts/handover/chief-kit/test-ready-check-f.sh
 scripts/handover/chief-kit/test-ready-check-i.sh
 scripts/handover/chief-kit/test-ready-check-j.sh
 scripts/handover/chief-kit/test-ready-check-k.sh

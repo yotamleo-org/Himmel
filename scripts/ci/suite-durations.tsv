@@ -544,8 +544,6 @@ scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
 scripts/handover/chief-kit/test-ready-check-e.sh	481
-scripts/handover/chief-kit/test-ready-check-f.sh	253
-scripts/handover/chief-kit/test-ready-check-g.sh	319
 scripts/handover/chief-kit/test-ready-check-h.sh	400
 scripts/handover/chief-kit/test-ready-check-i.sh	361
 scripts/handover/chief-kit/test-ready-check-j.sh	271
@@ -1598,7 +1596,7 @@ scripts/handover/chief-kit/test-proof-launch.sh	126
 scripts/handover/chief-kit/test-ready-check-25e.sh	322
 scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	132
 scripts/handover/chief-kit/test-ready-check-live.sh	67
-scripts/handover/chief-kit/test-ready-check-proof-wiring.sh	86
+scripts/handover/chief-kit/test-ready-check-fetch.sh	60
 scripts/handover/chief-kit/test-red-main-postmortem.sh	11
 scripts/handover/chief-kit/test-sign-launch.sh	14
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
