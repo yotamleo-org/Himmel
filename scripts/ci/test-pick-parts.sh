@@ -23,6 +23,15 @@ parts go:nowhere
 is "a module without a workflow is refused" ""
 : > "$fx/picked"; got=$(cd "$repo" && bash "$here/pick-parts.sh" "$fx/picked" 1 | tr '\n' ' ')
 is "nothing picked, no runner" 'picked=[] parts=[] go= go_here= '
+parts packaging/aur/test-pkgbuild.sh
+is "a suite that never runs on GitHub, alone: nothing to run, and green" 'picked=[] parts=[] go= go_here= '
+if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
+parts packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait.sh scripts/ci/test-pick-tests.sh
+is "beside another test it is left out, like a daily one" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= go_here= '
+parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
+is "a suite the runner does not know goes to a runner, which turns red" 'picked=["scripts/ci/test-that-is-nowhere.sh"] parts=["1/1"] go= go_here= '
+parts scripts/hooks/test-check-cr-before-push-precommit.sh
+is "a suite whose tool is missing where the pick is made still goes to a runner" 'picked=["scripts/hooks/test-check-cr-before-push-precommit.sh"] parts=["1/1"] go= go_here= '
 long=()
 while IFS=$'\t' read -r suite seconds; do
     case "$suite" in '#'* | '') continue ;; esac

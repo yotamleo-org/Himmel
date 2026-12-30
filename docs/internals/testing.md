@@ -515,6 +515,27 @@ The reproduction of the telegram failure mode lives in
 default reporter buries the PASS/FAIL summary line in per-case output and
 costs extra tail/grep round-trips to recover it.
 
+## Opting in to billed model calls
+
+If your script makes a billed model call, require an explicit opt-in before
+the call. Give every `test-*-live.sh` suite a header too. Use `#` or `//`
+to match the language.
+
+- `# billed-opt-in: --billed|HIMMEL_BILLED_OK` lists the options the script
+  checks. Keep just one if it accepts only one. To run it on demand, pass
+  `--billed` or set `HIMMEL_BILLED_OK=1` for that command. Without opt-in,
+  exit with status 2 or, for a live suite, print `SKIP` and exit with status 0.
+- `# billed-opt-in: arming` applies when the operator opts in by arming a
+  cadence. The file must be a `*-cadence.sh` script or be named by one.
+- `# billed-exempt: <reason>` explains why the file makes no billed call
+  of its own, for example when it only mentions a command in help text.
+- `# billed-daemon: <capIdentifier>` names the cap a long-running daemon
+  uses to bound its calls.
+
+Run `bash scripts/ci/test-billed-optin.sh --lint` to check the headers.
+The lint looks for each declared option or cap in the code. Test the
+refusal path too, so a missing opt-in cannot trigger a billed call.
+
 ## Plugin evals (on-demand, billed)
 
 `claude plugin eval` runs an agent against a real Claude Code session, so
