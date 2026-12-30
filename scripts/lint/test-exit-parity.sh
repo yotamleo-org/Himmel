@@ -21,7 +21,7 @@ git init -q . && git config user.email t@t && git config user.name t || exit 1
 mkdir scripts
 
 run() { out=$(bash "$lint" "$@" 2>&1); rc=$?; }
-script() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "scripts/$1.sh"; git add -A; }
+script() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "scripts/$1.sh"; }
 clean() { run; [ "$rc" = 0 ] && ok "$1" || bad "$1 (rc=$rc: $out)"; }
 drifts() {
   local name=$1 want
@@ -37,6 +37,7 @@ drifts() {
 script a '# Exit: 0 ok, 2 usage.
 [ $# -eq 0 ] || exit 2
 exit 0'
+git add scripts/a.sh
 clean "matching header and body"
 
 script a '# Exit: 0 ok, 2 usage.
@@ -135,6 +136,7 @@ exit 10
 exit 13"
 }
 marker '#'
+git add scripts/marker.sh
 drifts "PR #5627: a seam guard's undocumented exit 96" "scripts/marker.sh" "exit 96"
 marker '#   96  the seam guard refused'
 clean "replay: the same script once its header names 96"
@@ -143,6 +145,7 @@ git rm -q -f scripts/marker.sh
 script a '# Exit: 0 ok, 2 usage.
 exit 5
 exit 2'
+git add scripts/a.sh
 git commit -qm base
 ln -s a.sh scripts/link.sh; git add scripts/link.sh
 run --staged

@@ -174,22 +174,21 @@ plant_cd prefixed-w
 check "a readonly internal name does not redirect the prune" test -d "$tmp/D/r/.git/worktrees/prefixed-w"
 check "a readonly internal name does not reach the helper" absent "$tmp/C/r/.git/worktrees/prefixed-w"
 
-low="$tmp"
-while [[ "$low" =~ [[:upper:]] ]]; do low="${low%/*}"; done
-low="$low/wps-inherit-$$"
-mkdir "$low" || exit 1
-trap 'rm -rf "$tmp" "$low"' EXIT
-mkdir -p "$low/Scratch/live" "$low/scratch"
-: > "$low/Scratch/live/.git"
-plant inherit-wt "$low/Scratch/live/.git"
+mkdir -p "$tmp/inherit/Scratch/live" "$tmp/inherit/scratch" || exit 1
+: > "$tmp/inherit/Scratch/live/.git" || exit 1
+plant inherit-wt "../../../../inherit/Scratch/live/.git" || exit 1
+plant inherit-gone "../../../../inherit/scratch/gone/.git" || exit 1
 (
-    shopt -s localvar_inherit 2>/dev/null
-    for name in gd _wps_gd base _wps_base; do
-        declare -l "$name=seed"
-    done
-    worktree_prune_under "$repo" "$low/scratch"
-)
+    cd "$tmp/inherit" || exit 1
+    if shopt -s localvar_inherit 2>/dev/null; then
+        for name in gd _wps_gd base _wps_base; do
+            declare -l "$name=seed"
+        done
+    fi
+    worktree_prune_under "$repo" scratch
+) || exit 1
 check "inherited variable attributes do not fold the case of a sibling" test -d "$admin/inherit-wt"
+check "the relative scope still prunes its missing worktree" absent "$admin/inherit-gone"
 
 plant nopath-wt "$tmp/scratch/gone/.git"
 (unset PATH && worktree_prune_under "$repo" "$tmp/scratch")

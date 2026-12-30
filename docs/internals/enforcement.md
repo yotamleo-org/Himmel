@@ -282,6 +282,18 @@ parent) and fails closed if no gate is found there. **The shim is a file under
 Spec: `scripts/hooks/test-install-cr-pre-push-legacy.sh`,
 `scripts/hooks/test-check-cr-before-push.sh`.
 
+### Worktree ownership
+
+Both `scripts/setup.sh` and `scripts/setup-hooks.sh` call
+`scripts/hooks/install-worktree-owner-hook.sh`. A different post-checkout
+hook or a custom hooks directory stays untouched. Setup warns and continues.
+The hook writes once, on the initial checkout. A tree created without checkout
+can therefore have no record. Run `bash scripts/lib/worktree-owner.sh list`
+to see the recorded thread, session, branch and commit. If both session IDs
+were inherited, the record names Claude even if Codex created the tree.
+A record is a lead for finding the owner. Its presence or absence never
+authorizes removal.
+
 ### `check-main-ref-transaction.sh` — main-branch reference-transaction guard
 
 This is a **git** `reference-transaction` hook, not a Claude PreToolUse hook —
@@ -3699,7 +3711,7 @@ and narrowing parts), messages to old threads, chief titles,
   present epoch, such as `E18 Docs`; of two with the same words before the colon the
   later one holds it. The sender's own helpers and the threads above it are never old.
   The deny names the thread to write to instead. A line `REASON: <why>` with at least
-  ten characters, outside quotes and code blocks, lets the message through. Each deny
+  ten characters, not quoted and before any code block, lets the message through. Each deny
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and

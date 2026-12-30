@@ -6,6 +6,7 @@ import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings 
 import { live } from "./status-live.js";
 import { nowView, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
+import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
 import { workflow } from "./status-workflow.js";
 
@@ -301,7 +302,7 @@ export function statusPage(page) {
     } catch (_) { return; }
   }
   const times = (r) => { try { at = JSON.parse(r.headers.get("X-Himmel-Sources-At")) ?? {}; } catch (_) { at = {}; } };
-  const refused = (status) => (status === 401 ? "This tab is not signed in. Open the address that himmelctl ui printed, or log in at /login."
+  const refused = (status) => (status === 401 ? (page.token ? `${STALE_LINK}.` : "This tab is not signed in. Open the address that himmelctl ui printed, or log in at /login.")
     : `The status could not be read: the server answered ${status}.`);
 
   async function read(v, gen) {
@@ -329,6 +330,7 @@ export function statusPage(page) {
     times(r);
     failed = unknown = "";
     if (r.status === 304) {
+      if (has(ui.t)) readTicket(ui.t);
       if (closed?.tag !== answer.closedTag) {
         await readClosed(v, gen);
         if (gen !== reads) return;

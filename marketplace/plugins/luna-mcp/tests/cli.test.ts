@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { createAudit } from "../src/audit.js";
-import { bearerGate, hashKey, KeyStore, readKeysFile } from "../src/auth.js";
+import { bearerGate, hashKey, KeyStore, principalFrom, readKeysFile } from "../src/auth.js";
 import { listKeys, mintKey, revokeKey, rotateKey, runKeys, type KeysIo } from "../src/cli/keys.js";
 import { runAudit } from "../src/cli/audit.js";
 import { makeClock, PUBLIC_URL, scratch, type Clock } from "./helpers.js";
@@ -49,6 +49,12 @@ const idOf = (out: string[]): string => /keyId: (lk_[0-9a-f]+)/.exec(out.join("\
 async function gate(file: string, clock: Clock, token: string): Promise<number> {
   const out = await bearerGate(new KeyStore(file, clock.now), new URL(PUBLIC_URL), {})(new Request(PUBLIC_URL, { method: "POST", headers: { authorization: `Bearer ${token}` } }));
   return out instanceof Response ? out.status : 200;
+}
+
+async function writable(store: KeyStore, token: string): Promise<readonly string[] | undefined> {
+  const out = await bearerGate(store, new URL(PUBLIC_URL), {})(new Request(PUBLIC_URL, { method: "POST", headers: { authorization: `Bearer ${token}` } }));
+  assert.ok(!(out instanceof Response));
+  return principalFrom(out).writeCollections;
 }
 
 describe("luna-mcp-keys mint", () => {
@@ -477,6 +483,71 @@ describe("key file locking", () => {
       },
     });
     assert.equal(await readFile(lock, "utf8"), altered);
+  });
+
+  it("grant luna=write changes a live key on the next call", async (t) => {
+    const r = await rig(t);
+    assert.equal(await runKeys(mintArgs, r.io), 0);
+    const token = tokenOf(r.out);
+    const store = new KeyStore(r.file, r.clock.now);
+    assert.equal(await writable(store, token), undefined);
+    assert.equal(await runKeys(["grant", idOf(r.out), "luna=write"], r.io), 0, r.err.join(""));
+    assert.deepEqual(await writable(store, token), ["luna"]);
+  });
+
+  it("ungrant takes it away and leaves reading", async (t) => {
+    const r = await rig(t);
+    assert.equal(await runKeys([...mintArgs, "--write", "luna"], r.io), 0, r.err.join(""));
+    const token = tokenOf(r.out);
+    assert.equal(await runKeys(["ungrant", idOf(r.out), "luna=write"], r.io), 0, r.err.join(""));
+    assert.equal(await writable(new KeyStore(r.file, r.clock.now), token), undefined);
+    const { keys } = await readKeysFile(r.file);
+    assert.deepEqual(keys[0]?.allowedCollections, ["luna", "himmel"]);
+    assert.ok(!(await readFile(r.file, "utf8")).includes("writeCollections"));
+    assert.equal(await gate(r.file, r.clock, token), 200);
+  });
+
+  it("grant refuses salus=write, himmel=write and luna=read", async (t) => {
+    const r = await rig(t);
+    assert.equal(await runKeys(mintArgs, r.io), 0);
+    const id = idOf(r.out);
+    const before = await readFile(r.file, "utf8");
+    for (const what of ["salus=write", "himmel=write", "luna=read", "luna"]) {
+      assert.equal(await runKeys(["grant", id, what], r.io), 2, what);
+    }
+    assert.equal(await runKeys(["grant", "lk_nobody", "luna=write"], r.io), 2);
+    assert.equal(await runKeys([...mintArgs, "--write", "himmel"], r.io), 2);
+    assert.equal(await readFile(r.file, "utf8"), before);
+    r.out.length = 0;
+    assert.equal(await runKeys(["mint", "--principal", "other", "--provider", "xai-grokbot", "--collections", "himmel", "--ttl", "1d"], r.io), 0);
+    assert.equal(await runKeys(["grant", idOf(r.out), "luna=write"], r.io), 2);
+  });
+
+  it("rotate keeps the write field", async (t) => {
+    const r = await rig(t);
+    assert.equal(await runKeys([...mintArgs, "--write", "luna"], r.io), 0, r.err.join(""));
+    const id = idOf(r.out);
+    r.out.length = 0;
+    assert.equal(await runKeys(["rotate", id, "--ttl", "90d"], r.io), 0, r.err.join(""));
+    assert.deepEqual(await writable(new KeyStore(r.file, r.clock.now), tokenOf(r.out)), ["luna"]);
+  });
+
+  it("list shows it", async (t) => {
+    const r = await rig(t);
+    assert.equal(await runKeys([...mintArgs, "--write", "luna"], r.io), 0, r.err.join(""));
+    r.out.length = 0;
+    assert.equal(await runKeys(["list"], r.io), 0);
+    assert.match(r.out.join(""), /write:luna/);
+    r.out.length = 0;
+    assert.equal(await runKeys(["list", "--json"], r.io), 0);
+    assert.deepEqual((JSON.parse(r.out.join("")) as { writeCollections?: string[] }[])[0]?.writeCollections, ["luna"]);
+  });
+
+  it("mint accepts --write luna", async (t) => {
+    const r = await rig(t);
+    assert.equal(await runKeys([...mintArgs, "--write", "luna"], r.io), 0, r.err.join(""));
+    const { keys } = await readKeysFile(r.file);
+    assert.deepEqual(keys[0]?.writeCollections, ["luna"]);
   });
 
   it("gives up after the bounded retries on a live fresh lock, backing off between tries, and leaves that lock alone", async (t) => {
