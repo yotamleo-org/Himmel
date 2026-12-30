@@ -151,6 +151,42 @@ async function onPage(hash: string, reply: () => Promise<Response>, body: (host:
   }
 }
 
+test("Status retries after two seconds across a remount", async () => {
+  let reads = 0;
+  const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
+  await onPage("#/status?view=needs&v=v0.9.1", async () => {
+    reads++;
+    return Response.json(reads < 3 ? pending : fixture.model);
+  }, async () => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const original = globalThis.setTimeout;
+    const retries: (() => void)[] = [];
+    let unmount = () => {};
+    try {
+      globalThis.setTimeout = ((fn: () => void, ms: number) => {
+        if (ms === 2_000) retries.push(fn);
+        else return original(fn, ms);
+      }) as typeof setTimeout;
+      unmount = status.mount();
+      await status.load();
+      expect(reads).toBe(1);
+      unmount();
+      retries.length = 0;
+      unmount = status.mount();
+      expect(reads).toBe(2);
+      await status.load();
+      expect(retries).toHaveLength(1);
+      retries.pop()!();
+      expect(reads).toBe(3);
+      await status.load();
+      expect(retries).toHaveLength(0);
+    } finally {
+      unmount();
+      globalThis.setTimeout = original;
+    }
+  });
+});
+
 test("13230: the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
   const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
   await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, ...good }), async (host, serve) => {
