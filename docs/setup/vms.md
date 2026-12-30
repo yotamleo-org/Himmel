@@ -215,7 +215,7 @@ still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
 is left, with a small reserve kept back; a figure it cannot read refuses. Paid
-starts the service has not yet rated count as spent. It never buys a start:
+starts the service has not yet rated count as spent. It asks for no paid start:
 whether extra starts are on or off, the next start must be free and each start
 window must have an included start left, so the included hour and day numbers
 are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
