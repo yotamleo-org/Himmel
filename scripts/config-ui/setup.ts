@@ -115,7 +115,7 @@ export async function setupState(o: SetupOpts & AccountOpts) {
   const ctx = ctxOf(o);
   return {
     account: account(o),
-    keyringAbsent: keyringState(o.himmelRoot, o.env) === "absent",
+    keyringAbsent: (await keyringState(o.himmelRoot, o.env)) === "absent",
     secrets: entries.map((e) => ({ name: e.name, feature: e.feature ?? "", required: e.required ?? "", collect: e.collect, example: EXAMPLES[e.name] ?? "", ...secretState(e.name, ctx) })),
     commit: commitRules(o),
     testProject: confOf(o).JIRA_TEST_PROJECT?.trim() || null,

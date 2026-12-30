@@ -85,8 +85,8 @@ export function keyringUnlocked(root, env) {
   return /^keyring: unlocked$/m.test(stdout);
 }
 
-export function keyringState(root, env) {
-  const { stdout } = run(['status', '--root', root, 'HIMMEL_UI_LOGIN'], undefined, env);
+export async function keyringState(root, env) {
+  const { stdout } = await runAsync(['status', '--root', root, 'HIMMEL_UI_LOGIN'], env);
   return /^keyring: (\S+)$/m.exec(stdout)?.[1] ?? '';
 }
 
