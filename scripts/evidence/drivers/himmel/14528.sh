@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A branch with a broken PR text and an unfinished review: one upload check names both failures, starts no test and writes no certificate.
 # verify: fix
-# mutate: scripts/cr/pr-check-prepublish.sh:1227
+# mutate: scripts/cr/pr-check-prepublish.sh::start_phase review-first::+1
 # not-shown: the ruled-skip rows and the secret scan of the --tests github route, which scripts/cr/test-pr-check-prepublish.sh covers
 set -u
 
@@ -42,7 +42,9 @@ echo broken > "$w/body"
 echo "1. pr-check-prepublish.sh check, PR text broken and review unfinished"
 out="$(PATH="$w/bin:$PATH" HIMMEL_REPO="$w/anchor" bash "$a/cr/pr-check-prepublish.sh" check --title-file "$w/title" --body-file "$w/body" 2>&1)"
 rc=$?
-printf '%s\n' "$out"
+for n in body review; do
+    case "$out" in *"FAIL $n:"*) echo "   $n: named as failed" ;; *) echo "   $n: not named" ;; esac
+done
 echo "   exit $rc"
 
 [ "$rc" != 0 ] || fail "the check passed"
