@@ -124,7 +124,27 @@ else
     pass "pr.yml leaves the Go tests to their own workflow"
 fi
 cheap=$(awk '/^      - name: cheap checks of the whole tree$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
-case "$cheap" in *final-check-scans.txt*"gen-tooling-catalog.sh --check"*check-test-honesty.sh*) pass "every pull request runs the short checks of the whole tree" ;; *) fail "pr.yml lost the short checks of the whole tree" ;; esac
+cat > "$fx/condition" << 'TEXT'
+${{ !cancelled() }}
+TEXT
+if [ "$(sed -n 's/^        if: //p' <<< "$cheap")" = "$(cat "$fx/condition")" ]; then pass "the short checks of the whole tree run on every pull request"; else fail "the short checks have another condition, or are gone"; fi
+sed '1,/^        run: |$/d; s/^          //' <<< "$cheap" > "$fx/cheap"
+mkdir -p "$fx/stubs"
+cat > "$fx/stubs/bash" << 'STUB'
+#!/bin/sh
+case "${0##*/} $*" in
+    *"$BREAK"*) echo broken; exit 1 ;;
+    *version-write-lists*) echo '[]' ;;
+esac
+STUB
+cp "$fx/stubs/bash" "$fx/stubs/node"; cp "$fx/stubs/bash" "$fx/stubs/bun"; chmod +x "$fx/stubs/"*
+printf 'scripts/a/test-run.sh\trun\t1\n' > "$fx/scripts/ci/final-check-scans.txt"
+shell=$(command -v bash)
+cheap_run() { ( cd "$fx" && BREAK="$1" RUNNER_TEMP="$fx" PATH="$fx/stubs:$PATH" "$shell" -e "$fx/cheap" ) > "$fx/log" 2>&1; }
+if cheap_run nothing-breaks && [ "$(cat "$fx/scans")" = scripts/a/test-run.sh ]; then pass "they are green when each of them is, and take the scans of the list"; else fail "the short checks are red without a reason: $(tail -n 3 "$fx/log")"; fi
+for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
+    if cheap_run "$broken"; then fail "the short checks are green although $broken is red"; else pass "red when $broken is"; fi
+done
 for module in core controlplane; do
     if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
         && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
