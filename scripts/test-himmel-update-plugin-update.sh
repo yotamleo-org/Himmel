@@ -770,29 +770,29 @@ if [ "$(grep -c '^plugin install gone@himmel' "$W_LOG")" = 2 ]; then assert_pass
 assert_contains "(o) a reinstall warning reaches the terminal" "REINSTALL-NOTE" "$out_o"
 assert_not_contains "(o) and it is not counted as updated" "1 updated" "$out_o"
 
-echo "Test: (12969 u) a lost plugin is installed again only while it is on, and counted only when it is back"
-wnew u
+echo "Test: (12969 lost) a lost plugin is installed again only while it is on, and counted only when it is back"
+wnew read-lost
 wmanifest '[{"name":"lost","source":{"source":"url","url":"https://example.invalid/u.git","sha":"'"$SHA_B"'"}}]'
 printf '{"enabledPlugins":{}}\n' > "$W_HOME/.claude/settings.json"
 printf '{"version":2,"plugins":{"lost@himmel":[{"scope":"project","version":"1.0.0"}]}}\n' > "$W_REG"
 mkdir -p "$(dirname "$W_TSV")"
 printf 'lost@himmel\t%s\t1\tgone\n' "$SHA_B" > "$W_TSV"
-out_u="$(wrun)"
-assert_contains "(u) a project record does not stop the install" "plugin install lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
-assert_contains "(u) an install that restores nothing is not updated" "0 updated" "$out_u"
-assert_contains "(u) and stays on record" "gone|" "$(wrow lost@himmel)"
+out_lost="$(wrun)"
+assert_contains "(lost) a project record does not stop the install" "plugin install lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(lost) an install that restores nothing is not updated" "0 updated" "$out_lost"
+assert_contains "(lost) and stays on record" "gone|" "$(wrow lost@himmel)"
 : > "$W/stub/add/lost@himmel"
 wrun >/dev/null
-assert_contains "(u) a restored record is ok" "ok|" "$(wrow lost@himmel)"
+assert_contains "(lost) a restored record is ok" "ok|" "$(wrow lost@himmel)"
 printf '{"enabledPlugins":{"lost@himmel":false}}\n' > "$W_HOME/.claude/settings.json"
 printf 'lost@himmel\t%s\t1\tgone\n' "$SHA_B" > "$W_TSV"
 printf '{"version":2,"plugins":{}}\n' > "$W_REG"
 : > "$W_LOG"
 wrun >/dev/null
-assert_not_contains "(u) one you turned off is left off" "lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_not_contains "(lost) one you turned off is left off" "lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 
-echo "Test: (12969 v) a plugin that takes options is never uninstalled; another run's row is kept"
-wnew v
+echo "Test: (12969 options) a plugin that takes options is never uninstalled; another run's row is kept"
+wnew read-options
 wmanifest '[{"name":"opt","source":{"source":"url","url":"https://example.invalid/o.git","sha":"'"$SHA_B"'"}}]'
 mkdir -p "$W_HOME/inst/opt/.claude-plugin"
 printf '{"name":"opt","userConfig":{"token":{"sensitive":true}}}\n' > "$W_HOME/inst/opt/.claude-plugin/plugin.json"
@@ -801,10 +801,10 @@ printf '{"version":2,"plugins":{"opt@himmel":[{"scope":"user","version":"1.0.0",
 mkdir -p "$(dirname "$W_TSV")"
 printf 'other@x\t-\t1\tok\n' > "$W_TSV"
 printf 'late@x\t-\t1\tgone\n' > "$W/stub/other-run"
-out_v="$(wrun)"
-assert_not_contains "(v) no uninstall" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
-assert_contains "(v) it says why" "takes options of yours" "$out_v"
-assert_contains "(v) the row another run wrote meanwhile survives" "gone|" "$(wrow late@x)"
+out_opt="$(wrun)"
+assert_not_contains "(options) no uninstall" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(options) it says why" "takes options of yours" "$out_opt"
+assert_contains "(options) the row another run wrote meanwhile survives" "gone|" "$(wrow late@x)"
 
 echo "Test: (12969 p) a failed sha-pinned update waits for the TTL"
 wnew p
