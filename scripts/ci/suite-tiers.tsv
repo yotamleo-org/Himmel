@@ -92,6 +92,7 @@ marketplace/plugins/obsidian-triage/tests/test-x-scrapling.sh	local	behaviour su
 marketplace/plugins/obsidian-triage/tests/test-yt-scrapling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/obsidian-triage/tests/test-yt-watch.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/telegram-himmel/tests/test-telegram-poller-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+packaging/aur/test-pkgbuild-static.sh	pr	static-gate
 packaging/aur/test-pkgbuild.sh	local	new since the audit, behaviour suite
 scripts/agents-md/test-pointers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/api-lane/test-claude-api.sh	pr	trust-path
@@ -158,6 +159,7 @@ scripts/ci/test-pr-plan.sh	pr	trust-path
 scripts/ci/test-pr-title-lint-trigger.sh	pr	trust-path
 scripts/ci/test-queue-latency.sh	pr	trust-path
 scripts/ci/test-rerun-head.sh	pr	trust-path
+scripts/ci/test-rerun-no-result.sh	pr	trust-path
 scripts/ci/test-root-vitest-sandbox.sh	pr	trust-path
 scripts/ci/test-run-bun-tests-flake.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-discovery.sh	pr	trust-path
@@ -522,25 +524,6 @@ scripts/handover/chief/test-chief-handoff-roundtrip.sh	local	behaviour suite, ba
 scripts/handover/chief/test-chief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-append-cr-bugs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-append-cr-findings.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-1879.sh	local	new since the audit, behaviour suite
-scripts/handover/test-arm-resume-1879-b.sh	local	part 2 of test-arm-resume-1879.sh, same behaviour suite
-scripts/handover/test-arm-resume-at-pty.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-bank-refresh.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-base.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-bus-rebind.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-context.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-cron.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-fast.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-identity.sh	local	new since the audit, behaviour suite
-scripts/handover/test-arm-resume-long-gap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-profile.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-proxy.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-queue-lock.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-seam-scrub.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-source-key.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-tier.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-arm-resume-wrapper-coverage.sh	pr	static-gate
-scripts/handover/test-arm-resume.sh	local	new since the audit, behaviour suite
 scripts/handover/test-artifact-sync.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -548,7 +531,6 @@ scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audi
 scripts/handover/test-bugs-dashboard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bus-idle-waker.sh	pr	trust-path
 scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-cap-reset-time.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
 scripts/handover/test-fleet-slice-exec.sh	local	new since the audit, behaviour suite
@@ -584,7 +566,6 @@ scripts/handover/test-resolve-active-item-report.sh	local	behaviour suite, 0 cat
 scripts/handover/test-resolve-active-item.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-resume-armed.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-resume-context.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-resume-slot.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-resume.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-retask-doc-bus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-ruling-bullet-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -973,6 +954,7 @@ scripts/lib/test-red-control-extraction-lint.sh	pr	trust-path
 scripts/lib/test-red-control-lint.sh	pr	trust-path
 scripts/lib/test-red-control.sh	pr	trust-path
 scripts/lib/test-register-auto-arm-hook.sh	pr	trust-path
+scripts/lib/test-release-check-slug.sh	pr	static-gate
 scripts/lib/test-rename-aliases.sh	pr	trust-path
 scripts/lib/test-render-lease.sh	pr	trust-path
 scripts/lib/test-resolve-hermes-py.sh	pr	trust-path

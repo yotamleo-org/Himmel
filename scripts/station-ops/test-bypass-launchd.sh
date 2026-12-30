@@ -66,7 +66,7 @@ setup() {
     : > "$D/bridge/inbound.jsonl"
 }
 start() {
-    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK BYPASSD_TEST_DIR="$D" \
+    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u BYPASSD_RENEW_WINDOW -u BYPASSD_LEASE BYPASSD_TEST_DIR="$D" \
         BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
         BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
         "$@" bash "${DAEMON:-$SUT}" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
@@ -1100,6 +1100,217 @@ g init -q "$D/unborn"; mkdir -p "$D/unborn/scripts/station-ops"; cp "$DAEMON" "$
 out=$(bash "$D/unborn/$DAEMON_REL" --code-ids 2>&1); rc=$?
 assert_eq "RED 10860: --code-ids with no readable HEAD fails, it never reads the index" "2 bypass-launchd: cannot read HEAD of $D/unborn" "$rc $out"
 
+echo "== renewal: --renew auto|tap keeps the 7-day lease and extends it before it ends =="
+start_renew() {
+    local mode=$1; shift
+    env -u CLAUDECODE -u HIMMEL_BILLED_OK -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK -u BYPASSD_RENEW_WINDOW -u BYPASSD_LEASE BYPASSD_TEST_DIR="$D" \
+        BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+        BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
+        "$@" bash "${DAEMON:-$SUT}" --bucket "$B" --until "$UNTIL" ${mode:+--renew "$mode"} > "$D/daemon.out" 2>&1 &
+    DPID=$!
+}
+expiry_field() { sed -n "s/^$1=//p" "$Q/.expiry" 2>/dev/null | head -n 1; }
+renew_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → renew.*$/\1/p' "$D/sent" | "$@"; }
+until_epoch() { date -u -d "$UNTIL 00:00:00" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d %H:%M:%S' "$UNTIL 00:00:00" +%s; }
+within_week() { [ "${1:-0}" -le $(($(date +%s) + WEEK)) ] && [ "${1:-0}" -ge $(($(date +%s) + WEEK - 120)) ] && echo yes || echo no; }
+WEEK=604800
+WIDE=400000
+
+setup rn-none
+start_renew ""
+wait_for "$Q/daemon.log" "start pid="
+wait_path "$Q/.expiry"
+assert_eq "RN1: a daemon with no --renew still writes its expiry file: renew=none" none "$(expiry_field renew)"
+assert_eq "RN1: the expiry file holds the --until deadline (00:00Z of the date)" "$(until_epoch)" "$(expiry_field expires)"
+assert_eq "RN1: the expiry file holds the daemon pid" "$DPID" "$(expiry_field pid)"
+assert_eq "RN1: the expiry file is private (0600)" 600 "$(stat -c %a "$Q/.expiry" 2>/dev/null || stat -f %Lp "$Q/.expiry")"
+sleep 1
+assert_absent "RN1: no renewal without --renew" "RENEWED" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
+
+setup rn-bad
+for bad in "x" "AUTO" ""; do
+    out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until "$UNTIL" --renew "$bad" 2>&1); rc=$?
+    assert_eq "RN2: --renew '$bad' is refused (exit 2)" "2" "$rc"
+    assert_contains "RN2: --renew '$bad' says what it takes" "--renew wants auto or tap" "$out"
+done
+setup rn-win
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" BYPASSD_RENEW_WINDOW=abc bash "$SUT" --bucket "$B" --until "$UNTIL" --renew auto 2>&1); rc=$?
+assert_eq "RN2: a non-numeric window is refused (exit 2)" "2" "$rc"
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" BYPASSD_RENEW_WINDOW=700000 bash "$SUT" --bucket "$B" --until "$UNTIL" --renew auto 2>&1); rc=$?
+assert_eq "RN2: a window not shorter than the 7-day lease is refused (exit 2)" "2" "$rc"
+assert_contains "RN2: the refusal says why" "must be shorter than the lease" "$out"
+
+setup rn-auto-early
+start_renew auto
+wait_for "$Q/daemon.log" "start pid="
+sleep 1
+assert_eq "RN3: auto outside the window renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+stop
+
+setup rn-auto
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$Q/daemon.log" "RENEWED auto"
+exp=$(expiry_field expires)
+assert_eq "RN4: auto inside the window logs a RENEWED line" 1 "$(n_lines "RENEWED auto" "$Q/daemon.log")"
+assert_eq "RN4: the new deadline is later than the old one" yes "$([ "${exp:-0}" -gt "$(until_epoch)" ] && echo yes || echo no)"
+assert_eq "RN4: the new deadline is 7 days from now, never more (the cap is kept)" yes "$(within_week "$exp")"
+assert_eq "RN4: the expiry file names the renew form" auto "$(expiry_field renew)"
+sleep 1
+assert_eq "RN4: the next pass renews nothing more: the new lease is out of the window" 1 "$(n_lines "RENEWED auto" "$Q/daemon.log")"
+assert_contains "RN4: the operator is told" "renewed automatically" "$(cat "$D/sent" 2>/dev/null)"
+assert_contains "RN4: the notice is a bypass-result" "bypass-result|" "$(cat "$D/kinds" 2>/dev/null)"
+stop
+
+setup rn-cap
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_LEASE=99999999
+wait_for "$Q/daemon.log" "RENEWED auto"
+assert_eq "RN5: a lease seam above 7 days is capped at 7 days" yes "$(within_week "$(expiry_field expires)")"
+stop
+
+setup rn-stop
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$Q/daemon.log" "RENEWED auto"
+touch "$Q/stop"; wait "$DPID" 2>/dev/null; rc=$?; DPID=""
+assert_eq "RN6: the stop file still ends a renewing daemon (exit 0)" 0 "$rc"
+assert_contains "RN6: it logs the stop" "stop file" "$(cat "$Q/daemon.log" 2>/dev/null)"
+
+setup rn-tap
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$D/sent" "→ renew"
+ask_text=$(cat "$D/ask" 2>/dev/null)
+RCODE=$(renew_code tail -n 1)
+assert_eq "RN7: tap asks with a six-character code" 6 "${#RCODE}"
+assert_contains "RN7: the ask offers a refusal" "no $RCODE → " "$ask_text"
+assert_contains "RN7: the ask says when the lease ends" "UTC" "$ask_text"
+assert_contains "RN7: the ask says what a missing answer costs" "cannot be restarted" "$ask_text"
+assert_contains "RN7: the ask is a bypass-ask" "bypass-ask|go $RCODE" "$(cat "$D/kinds")"
+sleep 1
+assert_eq "RN7: nothing is renewed before a go" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+reply 999 999 "go $RCODE"; reply "$OPERATOR" "$OPERATOR" "go $RCODE" true; reply "$OPERATOR" "$OPERATOR" "go WRONG2"
+reply 999 "$OPERATOR" "go $RCODE"; reply "$OPERATOR" 999 "go $RCODE"
+printf '{"from": %s, "chat_id": %s, "text": "go %s", "sender_chat": {"id": -1}}\n' "$OPERATOR" "$OPERATOR" "$RCODE" >> "$D/bridge/inbound.jsonl"
+sleep 1
+assert_eq "RN8: a stranger's, another chat's, a forwarded, a sender-chat and a wrong-code go renew nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+reply "$OPERATOR" "$OPERATOR" "  GO   $(printf '%s' "$RCODE" | tr '[:upper:]' '[:lower:]') "
+wait_for "$Q/daemon.log" "RENEWED tap"
+assert_eq "RN9: the operator's go renews for 7 days from now, never more" yes "$(within_week "$(expiry_field expires)")"
+assert_eq "RN9: the expiry file names the tap form" tap "$(expiry_field renew)"
+wait_for "$D/sent" "launches renewed until"
+assert_contains "RN9: the operator is told the new end" "renewed" "$(tail -n 1 "$D/sent")"
+assert_absent "RN9: the go code is in no daemon log line" "$RCODE" "$(cat "$Q/daemon.log")"
+assert_absent "RN9: the go code is not in the expiry file" "$RCODE" "$(cat "$Q/.expiry")"
+stop
+
+mkdir -p "$tmp/clock"
+printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v date)" > "$tmp/clock/date"
+cat >> "$tmp/clock/date" <<'STUB'
+if [ "${1:-}" = +%s ] && [ -f "$BYPASSD_TEST_DIR/clock" ]; then echo $(($("$real" +%s) + $(cat "$BYPASSD_TEST_DIR/clock"))); else exec "$real" "$@"; fi
+STUB
+chmod +x "$tmp/clock/date"
+PAST=345600
+ended() {
+    local _
+    for _ in $(seq 100); do kill -0 "$DPID" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$DPID" 2>/dev/null; then END_RC=running; kill "$DPID"; wait "$DPID" 2>/dev/null; else wait "$DPID"; END_RC=$?; fi
+    DPID=""
+}
+
+setup rn-end
+start_renew "" PATH="$tmp/clock:$PATH"
+wait_for "$Q/daemon.log" "start pid="
+echo "$PAST" > "$D/clock"
+ended
+assert_eq "RN13: without --renew the daemon ends at --until (exit 0)" 0 "$END_RC"
+assert_contains "RN13: and logs that it expired" "expired $UNTIL" "$(cat "$Q/daemon.log")"
+assert_eq "RN13: nothing was renewed" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+setup rn-late
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE PATH="$tmp/clock:$PATH"
+wait_for "$D/sent" "→ renew"
+RCODE=$(renew_code tail -n 1)
+echo "$PAST" > "$D/clock"
+reply "$OPERATOR" "$OPERATOR" "go $RCODE"
+ended
+assert_eq "RN14: a tap daemon ends at its end with the ask still open" 0 "$END_RC"
+assert_eq "RN14: the operator's go after the end renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+mkdir -p "$tmp/jqlate"
+printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)" > "$tmp/jqlate/jq"
+cat >> "$tmp/jqlate/jq" <<'STUB'
+out=$("$real" "$@"); rc=$?
+case "$out" in "go "*) echo 345600 > "$BYPASSD_TEST_DIR/clock" ;; esac
+[ -z "$out" ] || printf '%s\n' "$out"
+exit "$rc"
+STUB
+chmod +x "$tmp/jqlate/jq"
+
+setup rn-race
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE PATH="$tmp/jqlate:$tmp/clock:$PATH"
+wait_for "$D/sent" "→ renew"
+reply "$OPERATOR" "$OPERATOR" "go $(renew_code tail -n 1)"
+ended
+assert_eq "RN17: the end passing while the go is being read ends the daemon" 0 "$END_RC"
+assert_eq "RN17: and that go renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+
+setup rn-zero
+start_renew auto BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_LEASE=0604800
+wait_for "$Q/daemon.log" "RENEWED auto"
+assert_eq "RN18: a zero-padded lease is read as decimal" yes "$(within_week "$(expiry_field expires)")"
+stop
+
+setup rn-link
+printf 'keep\n' > "$D/victim"
+start_renew ""
+ln -s "$D/victim" "$Q/.expiry.$DPID"
+wait_path "$Q/.expiry"
+assert_eq "RN19: a planted link at the temporary expiry name is not written through" keep "$(cat "$D/victim")"
+stop
+
+setup rn-tap-stop
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$D/sent" "→ renew"
+touch "$Q/stop"
+ended
+assert_eq "RN15: the stop file ends a tap daemon with an open ask (exit 0)" 0 "$END_RC"
+assert_contains "RN15: it logs the stop" "stop file" "$(cat "$Q/daemon.log")"
+
+setup rn-forever
+out=$(env -u CLAUDECODE TELEGRAM_ACCESS_PATH="$D/access.json" bash "$SUT" --bucket "$B" --until forever --renew auto 2>&1); rc=$?
+assert_eq "RN16: --renew with --until forever is refused, so the self-restarting service never renews" "2 yes" "$rc $(grep -qF 'needs a dated --until' <<<"$out" && echo yes || echo no)"
+
+setup rn-tap-no
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_TTL=2
+wait_for "$D/sent" "→ renew"
+reply "$OPERATOR" "$OPERATOR" "no $(renew_code tail -n 1)"
+sleep 3
+assert_eq "RN10: a no renews nothing" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+assert_eq "RN10: a no ends the asking, even after the ask's own time" 1 "$(grep -c '→ renew' "$D/sent")"
+assert_contains "RN10: a no is logged" "RENEW-DECLINED" "$(cat "$Q/daemon.log" 2>/dev/null)"
+stop
+
+setup rn-tap-reask
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE BYPASSD_TTL=2
+wait_for "$D/sent" "→ renew"
+sleep 3
+assert_eq "RN11: an unanswered ask is asked again after its own time" yes "$([ "$(grep -c '→ renew' "$D/sent")" -ge 2 ] && echo yes || echo no)"
+reply "$OPERATOR" "$OPERATOR" "go $(renew_code head -n 1)"
+sleep 1
+assert_eq "RN11: the first code no longer renews" 0 "$(n_lines RENEWED "$Q/daemon.log")"
+stop
+
+setup rn-tap-busy
+start_renew tap BYPASSD_RENEW_WINDOW=$WIDE
+wait_for "$D/sent" "→ renew"
+RCODE=$(renew_code tail -n 1)
+printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 chief=HIMMEL-nextleg-2026-11-13A-roadmap-chief recommend=go > "$Q/busy.req"
+wait_for "$D/sent" " → launch · no "
+reply "$OPERATOR" "$OPERATOR" "go $RCODE"
+wait_for "$Q/daemon.log" "RENEWED tap"
+assert_eq "RN12: a renewal go is taken while a launch waits for its own go" 1 "$(n_lines "RENEWED tap" "$Q/daemon.log")"
+assert_eq "RN12: the renewal go launched nothing" 0 "$(n_lines LAUNCHED "$Q/daemon.log")"
+stop
+
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"
     echo
@@ -2127,7 +2338,7 @@ CODE=$(route_code)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
-out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router and daemon use the same fixed grant file" "0 deep:high" "$? $(jq -r '.step.to' <<<"$out")"
 stop
 

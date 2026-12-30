@@ -8,6 +8,7 @@ pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 
 WS="$(mktemp -d "${TMPDIR:-.}/semantic-merge.XXXXXX")" || exit 1; trap 'rm -rf "$WS"' EXIT
+WS="$(cd "$WS" && pwd)"; export HOME="$WS/home"; mkdir "$HOME"; unset CLAUDE_GLM_CONFIG_DIR GRAPHIFY_SALUS_LOCAL_OK
 
 FIXTURE="$WS/fixture.py"
 cat > "$FIXTURE" <<'PY'
@@ -194,6 +195,96 @@ got="$(python3 -c 'import json,sys
 r=json.loads(open(sys.argv[1]).readlines()[-1]); m=json.load(open(sys.argv[2]))
 print(r["shrink_refused"], r["failed"], r["nodes_removed"], sorted(m["files"]), sorted(m["stuck"]))' "$D/out/semantic-runs.jsonl" "$D/out/semantic-manifest.json")"
 [ "$got" = "0 0 6 ['.claude/commands/check-ci.md'] []" ] && pass "T16 no shrink refusal, and the skill records left the manifest" || fail "T16 run got: $got"
+
+plan_rc() {
+  local d="$1"; shift
+  rm -f "$d/plan.json"
+  python3 "$MERGE" plan --root "$d/root" --out "$d/out" --max-files 20 --plan "$d/plan.json" "$@" > "$d/said" 2>&1
+}
+
+echo "14275-1: folders with a marker or on a list are left out of the plan, with one line"
+D="$WS/p14275"
+mkdir -p "$D/root/plain" "$D/root/m1/sub" "$D/root/m2" "$D/root/m3" "$D/root/m4" "$D/root/listed" "$D/root/linked" "$D/out" \
+  "$HOME/.config/claude-glm" "$HOME/.config/himmel/phi"
+for rel in top.md plain/a.md m1/sub/a.md m2/a.md m3/a.md m4/a.md listed/a.md linked/a.md; do printf 'x\n' > "$D/root/$rel"; done
+: > "$D/root/m1/.salus"; : > "$D/root/m2/.salus-profile"
+echo salus > "$D/root/m3/.graphify-corpus"; echo himmel-code > "$D/root/m4/.graphify-corpus"
+ln -s "$D/root" "$D/other-name"
+printf '%s\n' "$D/root/LISTED" > "$HOME/.config/claude-glm/phi-roots"
+printf '%s\n' "$D/other-name/linked" > "$HOME/.config/himmel/phi/egress-denylist"
+plan_rc "$D"; rc=$?
+PLAN="$(python3 -c 'import json,sys;print(" ".join(json.load(open(sys.argv[1]))["batch"]))' "$D/plan.json")"
+[ "$rc $PLAN" = "0 m4/a.md plain/a.md top.md" ] && pass "14275-1 only the other files are planned" || fail "14275-1 (rc=$rc) got: $PLAN"
+grep -q '^semantic-merge: left out 5 file(s) ' "$D/said" && pass "14275-1 one line says how many" || fail "14275-1 said: $(cat "$D/said")"
+
+echo "14275-2: the filter takes the same files out"
+got="$(printf '%s\0' ./plain/a.md ./m1/sub/a.md ./m2/a.md ./m3/a.md ./m4/a.md ./listed/a.md ./linked/a.md \
+  | python3 "$MERGE" noncontent-filter --root "$D/root" 2>"$D/said" | tr '\0' ' ')"
+[ "$got" = "./plain/a.md ./m4/a.md " ] && pass "14275-2 same files" || fail "14275-2 got: $got"
+grep -q '^semantic-merge: left out 5 file(s) ' "$D/said" && pass "14275-2 one line says how many" || fail "14275-2 said: $(cat "$D/said")"
+
+echo "14275-3: a marked corpus is not planned, except for a model on this computer; the baseline is still stamped"
+D="$WS/q14275"
+mkdir -p "$D/root" "$D/out"; printf 'x\n' > "$D/root/a.md"; : > "$D/root/.salus"
+plan_rc "$D"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-3 exit 2, no plan" || fail "14275-3 (rc=$rc): $(cat "$D/said")"
+GRAPHIFY_SALUS_LOCAL_OK=1 plan_rc "$D"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-3 the variable alone changes nothing" || fail "14275-3 variable alone (rc=$rc): $(cat "$D/said")"
+GRAPHIFY_SALUS_LOCAL_OK=1 plan_rc "$D" --backend ollama; rc=$?
+[ "$rc" -eq 0 ] && [ -e "$D/plan.json" ] && pass "14275-3 variable and local model: planned" || fail "14275-3 local model (rc=$rc): $(cat "$D/said")"
+python3 "$MERGE" seed --root "$D/root" --out "$D/out" > "$D/said" 2>&1 && grep -q '"a.md"' "$D/out/semantic-manifest.json" && pass "14275-3 seed stamps the file" || fail "14275-3 seed: $(cat "$D/said")"
+plan_rc "$D" --listing; rc=$?
+[ "$rc" -eq 0 ] && [ -e "$D/plan.json" ] && pass "14275-3 a listing that sends nothing is planned" || fail "14275-3 listing (rc=$rc): $(cat "$D/said")"
+
+echo "14275-4: a folder or a list that can't be read stops the plan"
+D="$WS/r14275"
+mkdir -p "$D/root/shut" "$D/out"; printf 'x\n' > "$D/root/a.md"
+if [ "$(id -u)" -eq 0 ]; then
+  pass "14275-4 folder: not tried as root"
+else
+  chmod 000 "$D/root/shut"; GIT_CEILING_DIRECTORIES="$WS" plan_rc "$D"; rc=$?; chmod 700 "$D/root/shut"
+  [ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-4 folder: exit 2, no plan" || fail "14275-4 folder (rc=$rc): $(cat "$D/said")"
+  git init -q "$D/root" || fail "14275-4 git init"; chmod 000 "$D/root/shut"; plan_rc "$D"; rc=$?; chmod 700 "$D/root/shut"; rm -rf "$D/root/.git"
+  [ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-4 folder under git: exit 2, no plan" || fail "14275-4 folder under git (rc=$rc): $(cat "$D/said")"
+fi
+rm "$HOME/.config/claude-glm/phi-roots"; mkdir "$HOME/.config/claude-glm/phi-roots"
+plan_rc "$D"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-4 list: exit 2, no plan" || fail "14275-4 list (rc=$rc): $(cat "$D/said")"
+rmdir "$HOME/.config/claude-glm/phi-roots"; printf '# a word\nnotes/private\n' > "$HOME/.config/claude-glm/phi-roots"
+plan_rc "$D"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-4 a line that is not a full path: exit 2, no plan" || fail "14275-4 line (rc=$rc): $(cat "$D/said")"
+grep -q "refused: line 2 of $HOME/.config/claude-glm/phi-roots is not a full path" "$D/said" && ! grep -q notes/private "$D/said" && pass "14275-4 the list and the line number are named, not the line" || fail "14275-4 said: $(cat "$D/said")"
+rm -rf "$HOME/.config"
+plan_rc "$D"; rc=$?
+[ "$rc" -eq 0 ] && [ -e "$D/plan.json" ] && pass "14275-4 no list at all: planned" || fail "14275-4 no list (rc=$rc): $(cat "$D/said")"
+
+echo "14275-5: a marker that names no known corpus stops the plan"
+D="$WS/s14275"
+mkdir -p "$D/root/sub" "$D/out"; printf 'x\n' > "$D/root/sub/a.md"; echo 'salus # note' > "$D/root/sub/.graphify-corpus"
+plan_rc "$D"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$D/plan.json" ] && pass "14275-5 exit 2, no plan" || fail "14275-5 (rc=$rc): $(cat "$D/said")"
+
+echo "14275-6: with the local model opt-in, a marked folder below an unmarked corpus is still left out"
+D="$WS/t14275"
+mkdir -p "$D/root/m" "$D/out"; printf 'x\n' > "$D/root/a.md"; printf 'x\n' > "$D/root/m/a.md"; : > "$D/root/m/.salus"
+GRAPHIFY_SALUS_LOCAL_OK=1 plan_rc "$D" --backend ollama; rc=$?
+PLAN="$(python3 -c 'import json,sys;print(" ".join(json.load(open(sys.argv[1]))["batch"]))' "$D/plan.json")"
+[ "$rc $PLAN" = "0 a.md" ] && pass "14275-6 only the other file" || fail "14275-6 (rc=$rc) got: $PLAN"
+
+echo "14275-7: the filter takes out a link to a file in a marked folder"
+ln -s "$D/root/m/a.md" "$D/root/link.md"
+got="$(printf '%s\0' ./a.md ./link.md | python3 "$MERGE" noncontent-filter --root "$D/root" 2>"$D/said" | tr '\0' ' ')"
+[ "$got" = "./a.md " ] && pass "14275-7 the link is left out" || fail "14275-7 got: $got"
+
+echo "14275-8: a list line that differs in case above a link still names the folder"
+D="$WS/u14275"
+mkdir -p "$D/root/cased" "$D/out" "$HOME/.config/claude-glm"; printf 'x\n' > "$D/root/a.md"; printf 'x\n' > "$D/root/cased/a.md"
+ln -s "$D/root" "$D/other-name"
+printf '%s\n' "$D/OTHER-NAME/cased" > "$HOME/.config/claude-glm/phi-roots"
+plan_rc "$D"; rc=$?
+PLAN="$(python3 -c 'import json,sys;print(" ".join(json.load(open(sys.argv[1]))["batch"]))' "$D/plan.json")"
+rm -rf "$HOME/.config"
+[ "$rc $PLAN" = "0 a.md" ] && pass "14275-8 only the other file" || fail "14275-8 (rc=$rc) got: $PLAN"
 
 echo
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

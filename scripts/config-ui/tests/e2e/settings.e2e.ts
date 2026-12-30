@@ -1,9 +1,10 @@
 // Journey J3: the Configure page (it replaced Settings and Setup) with its four group tiles, and the Board follows the tracker source.
+import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test, expect, type Page, type Locator } from "@playwright/test";
-import { boot, type Harness, type TrackerKind } from "./fixtures";
+import { boot, buildFeed, stopChild, type Harness, type TrackerKind } from "./fixtures";
 import { openArea } from "./nav-helper";
 import { randomBytes, scryptSync } from "node:crypto";
 import { stubKeyring } from "../keyring-stub";
@@ -17,7 +18,7 @@ function sessionStub(dir: string) {
     const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ user: "operator", password }) });
     return (r.headers.get("set-cookie") ?? "").split(";")[0];
   };
-  return { env: keyring.env, cookie };
+  return { env: keyring.env, cookie, password };
 }
 
 let h: Harness;
@@ -53,7 +54,7 @@ async function graphCard(page: Page) {
   return page.locator("#graph-choices");
 }
 
-const TILES = ["Secrets", "Review", "Tracker", "Project scope"];
+const TILES = ["Secrets", "Review", "Tracker", "Project scope", "Remote setup"];
 const SCOPE_GROUPS = ["Auto-ship steps", "Plugins", "Scheduled jobs", "Your install answers"];
 const SETUP_WAIT = { timeout: 20_000 };
 
@@ -250,9 +251,10 @@ test("J3. on a station that publishes the himmel graph the Code graph card is re
 test("J3. at 390 px no tile makes the page scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await open(page);
-  for (const t of ["secrets", "review", "tracker", "scope"]) {
+  for (const t of ["secrets", "review", "tracker", "scope", "remote"]) {
     await page.locator(`button.tile[data-tile="${t}"]`).click();
     await expect(page.locator(`#tile-${t}`)).toBeVisible();
+    if (t === "remote") await expect(page.locator('#tile-remote [data-remote-part], #tile-remote [role="alert"]').first()).toBeVisible(SETUP_WAIT);
     const w = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
     expect(w.scroll, `${t}: page ${w.scroll}px in a ${w.client}px window`).toBeLessThanOrEqual(w.client);
   }
@@ -261,7 +263,7 @@ test("J3. at 390 px no tile makes the page scroll sideways", async ({ page }) =>
 test("J4. on a 3840 px screen the panel stays a readable width and every secret input ends on one edge", async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await open(page);
-  for (const t of ["secrets", "review", "tracker", "scope"]) {
+  for (const t of ["secrets", "review", "tracker", "scope", "remote"]) {
     await page.locator(`button.tile[data-tile="${t}"]`).click();
     await expect.poll(async () => {
       const w = (await page.locator(`#tile-${t}`).boundingBox())?.width ?? 0;
@@ -273,6 +275,55 @@ test("J4. on a 3840 px screen the panel stays a readable width and every secret 
     const edges = await page.locator("#tile-secrets form[data-setup-form] input").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
     return edges.length > 1 && new Set(edges).size === 1 ? "one edge" : `input right edges ${edges}`;
   }, SETUP_WAIT).toBe("one edge");
+});
+
+const REMOTE_PARTS = [
+  { part: 1, name: "Main bot", state: "ok", detail: "the bridge answers", command: null, guide: "docs/setup/remote-setup.md#part-1" },
+  { part: 2, name: "Away launches", state: "partial", detail: "the away lease ended 2026-12-01 10:00 UTC", command: "node scripts/himmelctl/bin.js bypass status", guide: "docs/internals/bypass-launch-route.md" },
+  { part: 3, name: "Sudo bot", state: "off", detail: "not set up (optional)", command: "sudo bash scripts/lib/afk-sudo/install.sh", guide: "docs/internals/afk-sudo.md" },
+  { part: 4, name: "Fourth part", state: "not set", detail: "do part 1 first", command: null, guide: "" },
+  { part: 5, name: "Fifth part", state: "skipped", detail: "arrives in a later update", command: null, guide: "" },
+  { part: 6, name: "Sixth part", state: "error", detail: "the check failed", command: "bash scripts/remote-setup/remote-setup.sh status", guide: "" },
+];
+const REMOTE_CHIPS = ["ready", "partly set up", "off", "not set", "later", "unreadable"];
+
+test("J3. the Remote setup tile shows each part's state and its next action, and a failed read says so (proof shots with E2E_SHOTS)", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "cfgui-remote-")), script = join(dir, "remote-setup.sh"), shots = process.env.E2E_SHOTS;
+  const answer = (body: string) => writeFileSync(script, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o700 });
+  const status = (parts: unknown[], rc: number) => answer(`cat <<'JSON'\n${JSON.stringify({ parts })}\nJSON\nexit ${rc}`);
+  const kept = process.env.CONFIG_UI_REMOTE_SETUP;
+  process.env.CONFIG_UI_REMOTE_SETUP = script;
+  const tile = page.locator('button.tile[data-tile="remote"]'), again = page.locator('#tile-remote button[data-act="remote-refresh"]');
+  try {
+    status(REMOTE_PARTS, 3);
+    await open(page, "jira", "remote");
+    for (const [i, p] of REMOTE_PARTS.entries()) {
+      const row = page.locator(`#tile-remote [data-remote-part="${p.part}"]`);
+      await expect(row.locator(".st"), p.name).toHaveText(REMOTE_CHIPS[i], SETUP_WAIT);
+      await expect(row.locator(".det code"), p.name).toHaveText(p.command ? [p.command] : []);
+      await expect(row.locator(".acts button"), p.name).toHaveCount(p.command ? 1 : 0);
+    }
+    await expect(page.locator('#tile-remote [data-remote-part="4"] .acts')).toContainText("Finish part 1 first");
+    await expect(tile.locator(".tval")).toHaveText("1 of 6 ready");
+    await expect(tile).toContainText("check");
+    if (shots) await page.screenshot({ path: `${shots}/remote-mixed.png`, fullPage: true });
+
+    status(REMOTE_PARTS.slice(0, 3).map((p) => ({ ...p, state: "ok", command: null, detail: "set up" })), 0);
+    await again.click();
+    await expect(tile.locator(".tval")).toHaveText("3 of 3 ready", SETUP_WAIT);
+    await expect(tile).not.toContainText("check");
+    if (shots) await page.screenshot({ path: `${shots}/remote-ready.png`, fullPage: true });
+
+    answer("exit 2");
+    await again.click();
+    await expect(page.locator('#tile-remote [role="alert"]')).toContainText("the status helper could not read this station", SETUP_WAIT);
+    await expect(page.locator("#tile-remote [data-remote-part]")).toHaveCount(0);
+    if (shots) await page.screenshot({ path: `${shots}/remote-unavailable.png`, fullPage: true });
+  } finally {
+    if (kept === undefined) delete process.env.CONFIG_UI_REMOTE_SETUP;
+    else process.env.CONFIG_UI_REMOTE_SETUP = kept;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function show(page: Page, row: Locator, name: string) {
@@ -376,4 +427,49 @@ test("J3. saving the VM mode keeps both rented services, and a wrong vm.places e
   await expect(vm).toContainText("vm.places[1].kind: must be one of", SETUP_WAIT);
   await expect(vm.locator('[data-act="vm-save"]')).toHaveCount(0);
   expect(stored()).toEqual({ mode: "local", places: wrong });
+});
+
+const SERVER = resolve(__dirname, "../../server.ts");
+let child: ChildProcess | undefined;
+let childDir = "";
+test.afterEach(async () => { if (child) await stopChild(child, childDir); child = undefined; });
+
+/** `server.ts --service`, the way the installed unit runs it; answers with its origin. */
+async function serve(env: NodeJS.ProcessEnv, port: string): Promise<string> {
+  const c = spawn("bun", [SERVER, "--service", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  child = c;
+  let out = "", err = "";
+  c.stderr!.on("data", (d) => (err += d));
+  c.stdout!.on("data", (d) => (out += d));
+  await expect.poll(() => (c.exitCode === null ? out : `exited ${c.exitCode}: ${err}`), { timeout: 15_000 }).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);
+  return /http:\/\/127\.0\.0\.1:\d+/.exec(out)![0];
+}
+
+test("a sign-in still holds after the server restarts", async ({ page }) => {
+  const dir = (childDir = mkdtempSync(join(tmpdir(), "cfgui-signin-")));
+  const home = join(dir, "home"), feed = join(dir, "feed.json"), state = join(dir, "state");
+  mkdirSync(home);
+  mkdirSync(state);
+  writeFileSync(feed, JSON.stringify(buildFeed()));
+  const login = sessionStub(dir);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, ...login.env, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"),
+    E2E_FEED: feed, STUB_ARGV: join(dir, "argv.log"), STUB_STATE: state, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1",
+  };
+  for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
+
+  const base = await serve(env, "0");
+  await page.goto(`${base}/login`);
+  await page.locator('input[name="user"]').fill("operator");
+  await page.locator('input[name="password"]').fill(login.password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  const loggedIn = page.locator('#login-state [data-act="logout"]');
+  await expect(loggedIn).toBeVisible({ timeout: 20_000 });
+
+  const first = child!, gone = new Promise((r) => first.once("exit", r));
+  first.kill("SIGTERM");
+  await gone;
+  await serve(env, new URL(base).port);
+  await page.reload();
+  await expect(loggedIn).toBeVisible({ timeout: 20_000 });
 });

@@ -75,7 +75,7 @@
 # Vendored single-file forks (telegram-himmel) still
 # require a manual file-level delta judgment when their UPSTREAM_PIN changes.
 #
-# Exit codes (a cadence keys its alert on these):
+# Exit codes (a cadence keys its alert on these; --only <name>: 64 without a name, 3 unknown name or no usable gh):
 #   0  every plugin verified CURRENT, OR gh is absent/unauthenticated (fail-open
 #      for CI / fresh clones — nothing was claimed, the run was skipped).
 #   2  DRIFT — a plugin is behind/changed upstream, a model id is new, or a model guide page changed.
@@ -168,6 +168,15 @@ PY
 if [ "${1:-}" = "--manifest-only" ]; then
   check_manifest_versions
   exit $?
+fi
+
+ONLY=""
+if [ "${1:-}" = "--only" ]; then
+  ONLY="${2:-}"
+  if [ -z "$ONLY" ]; then
+    echo "check-plugin-drift --only: needs the name of a scripts/upstreams.json entry" >&2
+    exit 64
+  fi
 fi
 
 check_harness_plugins() {
@@ -641,14 +650,17 @@ print("" if h is None else (h.get("reason") or "-")+("" if not r else "; release
 
 if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
   echo "drift-check: gh CLI not available/authenticated — skipping (fail-open)."
+  [ -z "$ONLY" ] || exit 3
   exit 0
 fi
 
 drift=0
 incomplete=0
 
-echo "== pinned remotes (SHA-pin vs HEAD; fork → true-upstream release) =="
-if ! command -v python3 >/dev/null 2>&1; then
+[ -n "$ONLY" ] || echo "== pinned remotes (SHA-pin vs HEAD; fork → true-upstream release) =="
+if [ -n "$ONLY" ]; then
+  :
+elif ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — cannot parse marketplace.json; pinned-remote class UNCHECKED."
   incomplete=1
 else
@@ -771,9 +783,9 @@ PY
   fi
 fi
 
-echo ""
-echo "== vendored forks (UPSTREAM_PIN sha vs upstream file now) =="
+[ -n "$ONLY" ] || printf '\n%s\n' "== vendored forks (UPSTREAM_PIN sha vs upstream file now) =="
 for pin in "$ROOT"/marketplace/plugins/*/UPSTREAM_PIN; do
+  [ -z "$ONLY" ] || break
   [ -f "$pin" ] || continue
   plug="$(basename "$(dirname "$pin")")"
   urepo="$(sed -n 's/^upstream_repo=//p' "$pin" | head -1)"
@@ -832,7 +844,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 else
   IFS= read -r -d '' _reg_py <<'PY' || true
 import json, os, re, sys
-reg_path, mkt_path = sys.argv[1], sys.argv[2]
+reg_path, mkt_path, only = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def expand(p):
     # Cross-platform env expansion ($VAR / ${VAR} / ${VAR:-default} / %VAR%) so
@@ -859,6 +871,8 @@ def expand(p):
     return os.path.expanduser(p).replace('\\', '/')
 
 def line(name, kind, repo, mode, v1, v2, tier, extra='', prefix=''):
+    if only and name != only:
+        return
     # \x1f (ASCII unit separator), not '|': version_regex (v2, probe mode) can
     # legitimately contain '|' for regex alternation, which would misalign a
     # pipe-delimited record. `extra` (8th field) carries the tag_release
@@ -889,7 +903,7 @@ if os.path.exists(reg_path) and os.path.getsize(reg_path) > 0:
             # "unknown kind"). Empty kind -> 'unknown' for a stable message.
             line(e.get('name', '?'), kind or 'unknown', repo, mode, '', '', tier)
 
-if os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
+if not only and os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
     km = json.load(open(mkt_path))   # malformed -> raises -> class UNCHECKED
     for mname, info in km.items():
         src = info.get('source', {}) or {}
@@ -907,7 +921,7 @@ if os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
                 line('mkt:' + mname, 'commit_head', src['repo'], 'checkout',
                      expand(loc), '', tier)
 PY
-  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" 2>/dev/null | tr -d '\r')"
+  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"
   reg_rc=$?
   if [ "$reg_rc" -ne 0 ]; then
     echo "  ? upstreams.json / known_marketplaces.json parse failed (python3 error) — carried-upstreams class UNCHECKED."
@@ -1096,7 +1110,17 @@ PY
           ;;
       esac
     done <<< "$reg_out"
+    if [ -n "$ONLY" ] && [ -z "$reg_out" ]; then
+      echo "  $ONLY: ? not in the upstream registry — UNCHECKED"
+      incomplete=1
+    fi
   fi
+fi
+
+if [ -n "$ONLY" ]; then
+  [ "$drift" -eq 0 ] || exit 2
+  [ "$incomplete" -eq 0 ] || exit 3
+  exit 0
 fi
 
 echo ""

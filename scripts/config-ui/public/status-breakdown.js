@@ -1,7 +1,7 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
-  DROPPED, STOP, RUNNING, btn, cap, chev, dayOf, daysOld, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
-  paint, pct, peek, pick, prLink, press, seg, stageOf, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
+  DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
+  paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 import { droppedCounts, droppedRows } from "./status-dropped.js";
 
@@ -12,7 +12,6 @@ const prioOf = (t) => t.priority || NO_PRIO;
 const jiraOf = (t) => t.jira || NO_STATUS;
 const rank = (p) => (PRIO.indexOf(p) + PRIO.length + 1) % (PRIO.length + 1);
 
-/** The parent when that is an epic, else the area. */
 const groupOf = (t, epics) => (t.parent && (!epics || epics.has(t.parent)) ? t.parent : `area:${areaOf(t)}`);
 
 /** Every filter off. A step filter and a hidden column are filters too. */
@@ -53,25 +52,21 @@ export const depth = (ui) => {
   const [first, second] = levels(ui);
   return has(ui[first]) ? (has(ui[second]) ? 2 : 1) : 0;
 };
-/** Its heading; its number and sentence when another promise has the same heading. */
 const promiseName = (model, n) => {
   if (String(n) === "0") return "Outside the promises";
   const p = model.promises.find((x) => String(x.n) === String(n));
   return !p ? `Promise ${n}` : model.promises.some((x) => x !== p && x.part === p.part) ? `${p.n}. ${p.text}` : p.part;
 };
 const promiseText = (model, n) => model.promises.find((p) => String(p.n) === String(n))?.text ?? "";
-/** A promise's sentence, when the name shown for it is only its short part. */
 const sentence = (model, n) => {
   const text = promiseText(model, n);
   return text && !promiseName(model, n).endsWith(text) ? text : "";
 };
-/** The same for a place line, when it starts with the promise. */
 const placeSentence = (model, t, place) => {
   const name = promiseName(model, t.promise);
   return place === name || place.startsWith(`${name} › `) ? sentence(model, t.promise) : "";
 };
 const explain = (el, long) => (long ? tip(el, long, true) : el);
-/** Heard once, after the name of what can be focused. */
 const describe = (el, ...long) => {
   if (long.some(Boolean)) el.setAttribute("aria-description", long.filter(Boolean).join(" "));
 };
@@ -119,10 +114,10 @@ export const field = (label, cls, ...kids) => {
   return f;
 };
 const TOP = 40;
-function options(tickets, valuesOf, chosen, name = (v) => v) {
+function options(tickets, valuesOf, chosen, name = (v) => v, most = TOP) {
   const n = new Map();
   for (const t of tickets) for (const v of valuesOf(t)) n.set(v, (n.get(v) ?? 0) + 1);
-  const top = [...n].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, TOP);
+  const top = [...n].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, most);
   if (has(chosen) && !top.some(([v]) => v === chosen)) top.push([chosen, n.get(chosen) ?? 0]);
   return top.map(([v, k]) => [v, `${name(v)} · ${fmt(k)}`]);
 }
@@ -156,7 +151,8 @@ function searchBox(ui, go) {
   return q;
 }
 
-export function filters(model, ui, go) {
+/** With the list of open work there are two more fields: the place of a row and who has it. */
+export function filters(model, ui, go, work = null) {
   const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), { all, epics } = indexOf(model);
   const drill = { hide: ui.hide, promise: ui.promise, group: ui.group, dropped: ui.dropped, epics }, scope = all.filter((t) => t.step !== DROPPED && kept(t, drill));
   const promised = all.filter((t) => t.step !== DROPPED && kept(t, { ...drill, group: "" }));
@@ -194,7 +190,18 @@ export function filters(model, ui, go) {
     bar.append(field("Dropped work", "", chip(`Only dropped work · ${fmt(here.length + none.length)}`, ui.dropped, { dropped: ui.dropped ? "" : "1" }, "What an audit found built or begun and not in use. What was let go is closed and not counted.")));
   }
   const on = filtersOn(model, ui);
-  if (on.length) bar.append(field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR }))));
+  if (work) {
+    const rows = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
+    const from = (key, none, name) => options(rows, (r) => [String(r[key] || "none")], ui[key], (v) => (v === "none" ? none : name(v)), rows.length);
+    const places = from("place", "No place", (v) => `Place ${v}`).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    bar.append(
+      field("Place", "w21-fld-sel w21-fld-sm", pick("Place", [["", "All places"], ...places], ui.place ?? "", unset("place"))),
+      field("Person", "w21-fld-sel", pick("Person", [["", "Everybody"], ...from("who", "Nobody has it", (v) => v)], ui.who ?? "", unset("who"))),
+    );
+    if (ui.place) on.push(ui.place === "none" ? "No place" : `Place ${ui.place}`);
+    if (ui.who) on.push(ui.who === "none" ? "Nobody has it" : `With ${ui.who}`);
+  }
+  if (on.length) bar.append(field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR, ...(work ? { place: "", who: "" } : {}) }))));
   box.append(bar);
   if (on.length) {
     const line = make("div", "w21-line2");
@@ -222,17 +229,17 @@ export function emptyNote(model, ui, go) {
   return n;
 }
 
-/** What a step waits on; `said` when the step's own name already says it, so that a heading need not. */
 const WAITS = {
   "todo/design": { text: "A design", said: true }, "agent/building": { text: "The agent", said: true }, "review/open": { text: "A reviewer", said: true },
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
   "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
+  "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
+  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "built/limit": { text: "A decision" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
 };
-/** The open tickets that hold one up, else what it waits on in words; a note is the ticket's own words. */
 function waitOf(model, t) {
   const open = openBlockers(model, t);
   if (open.length && stageOf(t.step) === "todo") return { open };
-  if (t.step === "todo/waits" && t.note) return { text: t.note, note: true };
+  if (["todo/waits", "todo/held"].includes(t.step) && t.note) return { text: t.note, note: true };
   return WAITS[t.step] ?? { text: t.owed > 0 ? "A proof" : "" };
 }
 function waitingOn(model, t, go) {
@@ -259,14 +266,12 @@ const whereOf = (model, t, ui) => {
   return depth(ui) === 2 ? "" : byPrio(ui) ? promise : has(ui.promise) ? group : `${promise} › ${group}`;
 };
 
-/** The place line inside a group, without the group's own name. */
 function placeIn(model, t, ui, under) {
   const where = whereOf(model, t, ui);
   if (under === undefined || where !== under) return under !== undefined && where.startsWith(`${under} › `) ? where.slice(under.length + 3) : where;
   return "";
 }
 
-/** What a group's heading can say for its rows. Null is never the same: a link to a blocker stays in its row. */
 function factsOf(model, t, ui, under) {
   const { open, text, note, said } = waitOf(model, t);
   return {
@@ -275,13 +280,11 @@ function factsOf(model, t, ui, under) {
   };
 }
 const SAID = ["step", "jira", "won", "where"];
-/** The facts that every ticket of a group shares, over all of them and not only the lines shown. */
 function sharedBy(facts) {
   const [first] = facts;
   return Object.fromEntries(SAID.filter((k) => first[k] !== null && facts.every((f) => f[k] === first[k])).map((k) => [k, { text: first[k] }]));
 }
 
-/** Shared facts as short labels, each said once; nothing when there is none left to say. */
 function sameLine(said, heard, step, long) {
   const line = make("span", "w21-same");
   for (const k of SAID) {
@@ -327,7 +330,6 @@ export function listHead(gone = []) {
   for (const [, text, key] of COLUMNS) if (!gone.includes(key)) h.append(make("span", "", text));
   return h;
 }
-/** The list's columns without the dropped ones, whose width goes to the title. */
 function widths(gone) {
   const spare = COLUMNS.reduce((n, [width, , key]) => n + (gone.includes(key) && !width.endsWith("px") ? Number(width) : 0), 0);
   return COLUMNS.filter(([, , key]) => !gone.includes(key)).map(([width, text]) => (width.endsWith("px") ? width : `minmax(0,${+(Number(width) + (text === "Ticket" ? spare : 0)).toFixed(2)}fr)`)).join(" ");
@@ -343,10 +345,6 @@ const SORTS = {
 const SORT_NAMES = [["step", "Furthest along"], ["changed", "Last changed"], ["created", "Newest ticket"], ["prio", "Jira priority"]];
 const FIRST = 14, NEXT = 100, GROUP_FIRST = 5;
 
-/**
- * The list split by the field of the board's rows, in their order. What a group has open sits in `ui.shown`, which
- * the page empties whenever the level, the step or a filter changes.
- */
 function groups(model, ui, go, board, tickets, opts) {
   const field = levels(ui)[depth(ui)], value = valueOf(field, ui.epics), split = new Map(), step = ui.prefs?.per || NEXT;
   for (const t of tickets) {
@@ -432,7 +430,7 @@ const toggle = (ui, ids, on) => {
 
 function stageHead(model, ui, go, s, c, unread) {
   const picked = new Set(list(ui.step)), ids = liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id), all = ids.length > 0 && ids.every((id) => picked.has(id));
-  const h = make("div", "w21-sh"), n = c.stage[s.id] ?? 0, wait = unread && s.id === "done", empty = !ids.length;
+  const h = make("div", "w21-sh"), n = c.stage[s.id] ?? 0, empty = !ids.length, wait = (unread && s.id === "done") || stageSum(s, n) === "–";
   const top = press(btn("w21-shb", "", ids.length ? () => go({ step: toggle(ui, ids, all) }) : null), all), l = make("span", "w21-shl"), bar = make("i");
   h.dataset.stage = s.id;
   top.disabled = empty || !!s.unread;
@@ -564,7 +562,7 @@ function board(model, ui, go, rows, unread) {
       row.append(bar);
     } else {
       for (const s of stages) {
-        const n = x.stage[s.id] ?? 0, hollow = !liveSteps(s).length;
+        const n = x.stage[s.id] ?? 0, hollow = stageSum(s, n) === "–";
         if (s.unread) {
           const none = make("span", "w21-c w21-c0");
           none.dataset.stage = s.id;
@@ -600,9 +598,59 @@ function board(model, ui, go, rows, unread) {
   return f;
 }
 
+/** The conclusion of the first view: how many hang, which one the longest and on whom. What has no step is counted apart. */
+function waySentence(model, { groups, none, landed }, now) {
+  const n = groups.reduce((sum, g) => sum + g.rows.length, 0), k = none.length, open = `so this page cannot say whether ${k === 1 ? "it hangs" : "they hang"}.`, said = make("h2");
+  if (n) {
+    const [first] = groups[0].rows;
+    said.append(`${many(n, "pull request")} ${n === 1 ? "hangs" : "hang"}. `, prLink(model, first, ""), n === 1 ? " has waited " : " has waited longest: ", ago(first.since, now), `, for ${groups[0].who}.`);
+    if (k) said.append(` ${fmt(k)} more ${k === 1 ? "has" : "have"} no step recorded yet, ${open}`);
+  } else if (k) said.append(`No step is recorded yet for ${many(k, "open pull request")}, ${open}`);
+  else if (!landed) said.append("No open pull request is recorded.");
+  if (landed) said.append(` ${many(landed, "pull request")} ${landed === 1 ? "is" : "are"} recorded as merged and still listed as open.`);
+  return said;
+}
+function wayRow(model, row, go, now) {
+  const el = make("div", "w21-wayrow"), ref = `${row.repo}#${row.number}`, name = btn("w21-nm", row.title ?? row.ticket ?? "No ticket", () => go({ t: row.ticket ?? ref })), said = make("span", "w21-said", row.said ?? "No step recorded yet");
+  el.dataset.way = ref;
+  if (row.title) name.append(make("small", "", row.ticket));
+  if (row.note) said.append(make("small", "", `${row.note}.`));
+  el.append(name, prLink(model, row), said);
+  if (row.since) {
+    const waits = make("span", "", `Waiting since ${dayOf(row.since, now)}, `);
+    waits.append(ago(row.since, now));
+    el.append(waits, make("span", "", `Next: ${row.next}`));
+  }
+  return el;
+}
+const WAY_FIRST = 5;
+/** Which open pull requests hang, by who has to act. */
+function hanging(model, ui, go, now) {
+  const el = make("section", "w21-way"), { way } = model, bad = dbWords(model, !!way);
+  el.setAttribute("aria-label", "Which pull requests hang");
+  if (!way) {
+    el.append(make("h2", "", `This page cannot say which pull requests hang. ${bad}`));
+    return el;
+  }
+  el.append(waySentence(model, way, now));
+  if (bad) el.append(make("p", "w21-warn", bad));
+  const lists = [...way.groups.map((g) => [g.who, `${g.who[0].toUpperCase()}${g.who.slice(1)} has to act`, g.rows]), ["", "No step recorded yet", way.none]];
+  for (const [who, label, rows] of lists) {
+    if (!rows.length) continue;
+    const g = make("div", "w21-waygrp"), all = ui.wayAll?.[who];
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", `${label}: ${fmt(rows.length)}`);
+    g.append(cap(label, rows.length), ...(all ? rows : rows.slice(0, WAY_FIRST)).map((r) => wayRow(model, r, go, now)));
+    if (!all && rows.length > WAY_FIRST) g.append(btn("w21-more", `Show all ${fmt(rows.length)}`, () => go({ wayAll: { ...ui.wayAll, [who]: true } })));
+    el.append(g);
+  }
+  return el;
+}
+
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
   const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed;
+  if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
   el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
   const split = ui.step && depth(ui) < 2 ? rows : null;

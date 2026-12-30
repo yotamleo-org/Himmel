@@ -5,11 +5,16 @@ export const places = ['front', 'behind', 'parked', 'dropped'];
 /** The word a chief writes in front of a line's state sentence, and the row state it stands for. */
 const STAGES = { MERGING: 'running', 'BEING BUILT': 'running', WAITING: 'waiting', NOBODY: 'open' };
 const STAGE = new RegExp(`^(${Object.keys(STAGES).join('|')})(?::\\s*|$)`);
+export function waitOf(runs = '') {
+  if (/^waits\b/i.test(runs)) return runs.replace(/^waits( for\b)?\s*/i, '');
+  return /^(merged|ended|word):./.test(runs) ? runs : null;
+}
 export function stageOf(sentence, waits) {
   const said = sentence ?? '', m = STAGE.exec(said);
   return { stage: m?.[1].toLowerCase(), state: m ? STAGES[m[1]] : waits ? 'waiting' : 'running', next: m ? said.slice(m[0].length) : said };
 }
 const headings = ['In front', 'Behind', 'Parked lines', 'Dropped lines'];
+const placeOf = (title) => places[headings.findIndex((h) => title === h || [',', ':', ' (', ' since '].some((s) => title.startsWith(h + s)))];
 const columns = {
   '#': 'rank', What: 'what', Tickets: 'tickets', Jira: 'jira', 'On main': 'main',
   State: 'sentence', Owner: 'owner', 'Runs or waits': 'runs',
@@ -30,13 +35,15 @@ function table(rows, place, owner, front) {
       rule.length !== keys.length || rule.some((v) => !/^:?-+:?$/.test(v))) fail('unknown or incomplete table');
   const offset = place === 'front' ? front : 0;
   const continuous = place === 'behind' && keys.includes('rank') && rows[2] && cells(rows[2])[keys.indexOf('rank')] !== '1';
+  let shown = 0;
   const lines = rows.slice(2).map((s, i) => {
     const values = cells(s);
     if (values.length !== keys.length) fail('wrong column count');
     const line = { place, rank: offset + i + 1 };
     for (const [j, key] of keys.entries()) {
       if (key === 'rank') {
-        if (values[j] !== String(line.rank + (continuous ? front : 0))) fail('rank differs from row number');
+        if (!/^\d+$/.test(values[j]) || Number(values[j]) <= shown) fail('rank differs: row numbers must rise');
+        shown = Number(values[j]);
       } else if (values[j]) line[key] = values[j];
     }
     line.owner ??= owner;
@@ -55,17 +62,27 @@ export function parseOrder(text, owner) {
   for (let i = 0; i < doc.length; i++) {
     const title = /^#+\s+(.+)/.exec(doc[i])?.[1];
     if (!title) continue;
-    const place = places[headings.findIndex((h) => title === h || title.startsWith(h + ',') || title.startsWith(h + ':') || title.startsWith(h + ' ('))];
+    const place = placeOf(title);
     if (!place && /^(In front|Behind)\b/.test(title)) fail('unknown order heading: ' + title);
     if (!place) continue;
     let start = i + 1;
-    while (start < doc.length && !/^[#|]/.test(doc[start])) start++;
+    while (start < doc.length && !/^(#+\s|\|)/.test(doc[start])) start++;
     let end = start;
     while (doc[end]?.startsWith('|')) end++;
-    if ((seen.has(place) && place !== 'front') || start === end) fail('missing or repeated table for ' + place);
-    for (let n = end; n < doc.length && !doc[n].startsWith('#'); n++) {
-      if (doc[n].trim()) fail('unexpected text after ' + place);
+    const level = /^#+/.exec(doc[i])[0].length;
+    let nested = 0;
+    for (let n = i + 1; n < doc.length; n++) {
+      if (n >= start && n < end) continue;
+      const head = /^(#+)\s+(.+)/.exec(doc[n]);
+      if (head && head[1].length <= level) break;
+      if (head && placeOf(head[2])) nested = head[1].length;
+      else if (head && head[1].length <= nested) nested = 0;
+      if (nested) continue;
+      if (/^\s*\d+[.)]\s/.test(doc[n])) fail(`numbered point without a row at line ${n + 1}`);
+      if (/(?<!\\)\|/.test(doc[n])) fail(`table row out of reach at line ${n + 1}`);
     }
+    if (start === end) continue;
+    if (seen.has(place) && place !== 'front') fail('repeated table for ' + place);
     const parsed = table(doc.slice(start, end), place, owner, front);
     if (place === 'front') front += parsed.lines.length;
     blocks.push({ place, start, end, front, continuous: parsed.continuous, jira: parsed.jira });

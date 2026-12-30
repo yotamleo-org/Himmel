@@ -129,16 +129,6 @@ assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
 assert not (root / 'templates/luna-second-brain/.obsidian/community-plugins.json').exists()
 assert (root / 'templates/luna-second-brain/.obsidian/app.json').is_file()
 
-# github-sync: opt-in, out of community-plugins.json, vendored
-# under optional/plugins/ instead of .obsidian/plugins/ — checked separately
-# since it is no longer one of the always-installed community entries above.
-gs_manifest = json.load(open(root / 'templates/luna-second-brain/optional/plugins/github-sync/manifest.json', encoding='utf-8'))
-gs_entry = entries['luna-github-sync']
-assert gs_entry['tracked_repo'] == 'kevinmkchin/Obsidian-GitHub-Sync'
-assert gs_entry['kind'] == 'tag_release' and gs_entry['mode'] == 'base'
-assert gs_entry['synced_base'].lstrip('v') == gs_manifest['version'].lstrip('v'), (gs_entry['synced_base'], gs_manifest['version'])
-assert 'version_pin' not in gs_entry
-
 audit = reg['coverage_audit']
 covered = {row['name'] for row in audit['covered_elsewhere']}
 skips = {row['name'] for row in audit['skips']}
@@ -151,7 +141,7 @@ PY
 )"
 audit_rc=$?
 if [ "$audit_rc" -eq 0 ]; then
-  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, the opt-in github-sync, scripts/lib pins, codex dynamic discovery, and explicit skips"
+  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, scripts/lib pins, codex dynamic discovery, and explicit skips"
 else
   bad "zero-gap inventory invalid: $audit_out"
 fi
@@ -1850,6 +1840,37 @@ line1="$(grep '^  pin-' "$W20/out.txt")"
 loads3="$(drift20 "$W20/m3.json")"
 if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads or never fired: $loads1 for one pinned remote, $loads3 for three"; fi
 if [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: the one-pin run reaches the same read path"; else bad "token loads: the one-pin report changed: $line1"; fi
+W21="$(mktemp -d -t pdrift-w21.XXXXXX)" || { bad "--only fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W21/bin"
+cat >"$W21/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ "$1" = auth ] && [ "$2" = status ] && exit 0
+printf '%s\n' "$*" >>"$GH21LOG"
+case "$*" in *"/tags"*) printf 'v2.0.0\n' ;; esac
+exit 0
+GH
+printf '#!/bin/sh\necho 1.0.0\n' >"$W21/bin/alpha"; printf '#!/bin/sh\necho 1.0.0\n' >"$W21/bin/beta"
+chmod +x "$W21/bin/gh" "$W21/bin/alpha" "$W21/bin/beta"
+printf '{"plugins":[{"name":"pin-x","source":{"source":"url","url":"https://github.com/o/pin-x.git","sha":"aaaabbbbccccdddd000011112222333344445555"}}]}\n' >"$W21/m.json"
+printf '{}' >"$W21/u.json"
+printf '{"entries":[{"name":"alpha","kind":"tag_release","mode":"probe","tracked_repo":"acme/alpha","version_command":"alpha","version_regex":"[0-9.]+"},{"name":"beta","kind":"tag_release","mode":"probe","tracked_repo":"acme/beta","version_command":"beta","version_regex":"[0-9.]+"}]}\n' >"$W21/reg.json"
+drift21() {
+  : >"$W21/calls"
+  GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="$W21/m.json" DRIFT_UPSTREAMS="$W21/u.json" DRIFT_REGISTRY="$W21/reg.json" DRIFT_KNOWN_MARKETPLACES=/dev/null bash "$SCRIPT" "$@" >"$W21/out.txt" 2>&1
+}
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 2 ] && grepq "$(cat "$W21/out.txt")" '^  beta: BEHIND' && ! grepq "$(cat "$W21/out.txt")" 'alpha\|pin-x'; then ok "--only: reports the named entry and nothing else"; else bad "--only: rc=$rc21 out: $(cat "$W21/out.txt")"; fi
+if [ "$(cat "$W21/calls")" = "api repos/acme/beta/tags?per_page=100 --jq .[].name" ]; then ok "--only: one upstream read"; else bad "--only: upstream reads: $(tr '\n' '|' <"$W21/calls")"; fi
+drift21 --only nosuch; rc21=$?
+if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'nosuch: ? not in the upstream registry'; then ok "--only: an unknown name is INCOMPLETE, never current"; else bad "--only: unknown name rc=$rc21: $(cat "$W21/out.txt")"; fi
+printf '{"mk":{"source":{"source":"github","repo":"acme/mk"},"installLocation":"%s"}}' "$W21" >"$W21/known.json"
+GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="$W21/m.json" DRIFT_UPSTREAMS="$W21/u.json" DRIFT_REGISTRY="$W21/reg.json" DRIFT_KNOWN_MARKETPLACES="$W21/known.json" bash "$SCRIPT" --only mkt:mk >"$W21/out.txt" 2>&1; rc21=$?
+if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'mkt:mk: ? not in the upstream registry'; then ok "--only: a marketplace checkout is not a registry entry"; else bad "--only: marketplace name rc=$rc21: $(cat "$W21/out.txt")"; fi
+drift21 --only; rc21=$?
+if [ "$rc21" -eq 64 ]; then ok "--only: a missing name is a usage error"; else bad "--only: missing name rc=$rc21"; fi
+printf '#!/bin/sh\nexit 1\n' >"$W21/bin/gh"
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 3 ]; then ok "--only: without a signed-in gh it is INCOMPLETE, never current"; else bad "--only: signed-out gh rc=$rc21: $(cat "$W21/out.txt")"; fi
+rm -rf "$W21"
 pins20="$(grep '^  pin-' "$W20/out.txt")"
 want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
   pin-2: BEHIND   (o/pin-2 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-check-offbox-keeper.sh — runs on a test machine as its login user, sent by pr-check-offbox.sh: makes a user for one check, runs every job as that user, writes the logs itself, prints one OFFBOX1 line and cleans up.
-# Usage: bash keeper.sh, in the payload folder that holds meta, setup, pins, packages, tree.pack, guest.sh and jobs.
+# Usage: bash keeper.sh, in the payload folder that holds meta, setup, pins, packages-<release>, tree.pack, guest.sh and jobs.
 # Exit: 0 with a result; 91 with a result, but the machine is not clean afterwards; 90 when this machine may not take the run; anything else is no result either.
 # shellcheck disable=SC2015,SC2016,SC2024
 set -uo pipefail
@@ -45,13 +45,19 @@ case "$place:$status" in
     google:*) unfit "cannot tell whether the machine has a service account" ;;
 esac
 
+os_release=/etc/os-release
+grep -qx 'ID=ubuntu' "$os_release" || unfit "the machine is not Ubuntu"
+release_id=$(sed -n 's/^VERSION_ID="\{0,1\}\([0-9.]*\)"\{0,1\}$/\1/p' "$os_release")
+packages="packages-$release_id"
+[ -n "$release_id" ] && [ -f "$packages" ] || unfit "the machine is Ubuntu '$release_id', and the check has packages only for 24.04 and 26.04"
+
 installed() { dpkg-query -W -f '${Version}' "$1" 2>/dev/null; }
 release() { local version=${1#*:}; printf '%s' "${version%%[-+]*}"; }
 install_packages() {
     local name version sum got wanted=()
     while IFS=$'\t' read -r name version sum; do
         [ "$sum" = - ] || [ "$(installed "$name")" = "$version" ] || wanted+=("$name=$version")
-    done <packages
+    done <"$packages"
     [ "${#wanted[@]}" != 0 ] || return 0
     mkdir "$own/debs" && sudo -n apt-get update -qq </dev/null >"$own/apt.log" 2>&1 || unfit "cannot read the package lists for ${wanted[*]}"
     while IFS=$'\t' read -r name version sum; do
@@ -59,7 +65,7 @@ install_packages() {
         mkdir "$own/debs/$name" && (cd "$own/debs/$name" && apt-get download -qq "$name=$version" </dev/null >>"$own/apt.log" 2>&1) || unfit "cannot download $name $version"
         got=$(cat "$own/debs/$name"/*.deb | sha256sum)
         [ "${got%% *}" = "$sum" ] || unfit "$name $version is not the pinned package"
-    done <packages
+    done <"$packages"
     sudo -n env DEBIAN_FRONTEND=noninteractive dpkg -i "$own"/debs/*/*.deb </dev/null >>"$own/apt.log" 2>&1 || unfit "cannot install ${wanted[*]}"
 }
 [ "$place" != boat ] || install_packages
@@ -67,12 +73,28 @@ while IFS=$'\t' read -r name version _; do
     found=$(installed "$name")
     [ -n "$found" ] || unfit "the machine has no $name"
     [ "$(release "$found")" = "$(release "$version")" ] || unfit "the machine has $name $(release "$found"), not $(release "$version")"
-done <packages
+done <"$packages"
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
+places=()
+mounted() {
+    places=()
+    while read -r _ at type options _; do
+        case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
+        case ",$options," in *,ro,*) continue ;; esac
+        printf -v at '%b' "$at"
+        case "$at" in /run/user/*) continue ;; esac
+        places+=("$at")
+    done </proc/self/mounts
+    [ "${#places[@]}" != 0 ]
+}
+mounted || unfit "cannot read the mounts of this machine"
+for at in "${places[@]}"; do sudo -n find "$at" -maxdepth 1 >/dev/null 2>&1 || unfit "cannot look at the mounted place $at"; done
+first=("${places[@]}")
+still() { local at all; all=$(printf '%s\n' "${places[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
@@ -89,11 +111,71 @@ clean_up() {
         sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
-            if no_file / /run; then return 0; else return 1; fi
+            if mounted && still && no_file "${places[@]}"; then return 0; else return 1; fi
         fi
         sleep 1
     done
     return 1
+}
+guest_suite=scripts/test-tarball-install-vm.sh
+guest="" guest_uid="" vm_config="" tainted="" door="$kept/door" sshd=/usr/sbin/sshd
+make_guest() {
+    local name number=$((uid + 1)) installed=0 state
+    name="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')"
+    if [ ! -x "$sshd" ]; then
+        sudo -n systemctl mask ssh.socket ssh.service </dev/null >"$own/sshd.log" 2>&1 &&
+            sudo -n apt-get update -qq </dev/null >>"$own/sshd.log" 2>&1 &&
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server </dev/null >>"$own/sshd.log" 2>&1 || installed=1
+        sudo -n systemctl disable --now ssh.socket ssh.service </dev/null >>"$own/sshd.log" 2>&1
+        state=$(sudo -n systemctl is-active ssh.socket ssh.service </dev/null 2>>"$own/sshd.log" | tr '\n' ' ')
+        if ! [[ "$state" =~ ^((inactive|failed)\ ){2}$ ]]; then
+            : >"$HOME/.offbox-unclean"
+            tainted=1
+            echo "offbox-guest: the system's ssh service is not shown stopped, so the machine is marked as not clean" >&2
+            return 1
+        fi
+        [ "$installed" = 0 ] || return 1
+    fi
+    printf '%s\n' "$number" >"$HOME/.offbox-uid" && [ -z "$(getent passwd "$number")" ] || return 1
+    sudo -n useradd -m -U -u "$number" -s /bin/bash "$name" </dev/null >/dev/null || return 1
+    guest=$name guest_uid=$number
+    [ "$(id -G "$guest" | wc -w)" = 1 ] && ! sudo -n -u "$guest" sudo -n true </dev/null >/dev/null 2>&1 || return 1
+    sudo -n usermod -p '*' "$guest" </dev/null && sudo -n mkdir -m 755 "$door" &&
+        plain ssh-keygen -q -t ed25519 -N "" -f "$test_home/guest-key" </dev/null &&
+        plain cat "$test_home/guest-key.pub" </dev/null | sudo -n tee "$door/authorized_keys" >/dev/null &&
+        sudo -n ssh-keygen -q -t ed25519 -N "" -f "$door/host_key" </dev/null &&
+        printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' "HostKey $door/host_key" "PidFile $door/sshd.pid" "AuthorizedKeysFile $door/authorized_keys" \
+            "AllowUsers $guest" 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'UsePAM no' "SetEnv PATH=$kept/bin:$kept/node/bin:$system" |
+        sudo -n tee "$door/sshd_config" >/dev/null &&
+        printf '{"vm":{"mode":"remote","remote":{"ssh":"%s@localhost","port":2222,"identity":"%s"}}}\n' "$guest" "$test_home/guest-key" |
+        sudo -n tee "$door/vm.json" >/dev/null &&
+        sudo -n chmod 644 "$door/authorized_keys" "$door/vm.json" && sudo -n mkdir -p /run/sshd &&
+        sudo -n "$sshd" -f "$door/sshd_config" </dev/null >>"$own/sshd.log" 2>&1 || return 1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ ! -f "$door/sshd.pid" ] || return 0
+        sleep 0.5
+    done
+    : >"$HOME/.offbox-unclean"
+    tainted=1
+    echo "offbox-guest: the guest's ssh server left no pid file and cannot be stopped, so the machine is marked as not clean" >&2
+    return 1
+}
+# shellcheck disable=SC2329
+drop_guest() {
+    local stopped=0
+    [ -n "$guest" ] || return 0
+    if [ -f "$door/sshd.pid" ]; then
+        sudo -n pkill -F "$door/sshd.pid" </dev/null >/dev/null 2>&1
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ -f "$door/sshd.pid" ] || break
+            sleep 0.5
+        done
+        [ ! -f "$door/sshd.pid" ] || stopped=1
+    fi
+    local user=$guest uid=$guest_uid test_home linger="${linger%/*}/$guest" kept="$kept-guest"
+    test_home=$(getent passwd "$user" | cut -d: -f6)
+    test_home=${test_home:-/home/$user}
+    clean_up && [ "$stopped" = 0 ]
 }
 # shellcheck disable=SC2329
 finish() {
@@ -104,6 +186,12 @@ finish() {
     kill $(jobs -p) 2>/dev/null
     sudo -n rm -rf "${own:?}/measure"
     rm -f "${own:?}/models.tar"
+    if ! drop_guest; then
+        : >"$HOME/.offbox-unclean"
+        echo "offbox-guest: cannot remove the guest, so the machine is marked as not clean" >&2
+        [ "$rc" != 0 ] || rc=91
+    fi
+    [ -z "$tainted" ] || [ "$rc" != 0 ] || rc=91
     if ! clean_up; then
         : >"$HOME/.offbox-unclean"
         echo "offbox-guest: cannot remove everything of $user, so the machine is marked as not clean" >&2
@@ -297,6 +385,9 @@ python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the
     lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
+if [ "$place" = boat ] && awk -F '\t' -v suite="$guest_suite" '$2 == suite {found = 1} END {exit !found}' "$own/js"; then
+    if make_guest; then vm_config="$door/vm.json"; else echo "offbox-guest: no guest for $guest_suite" >&2; fi
+fi
 
 measured_git() {
     sudo -n env -i PATH="$system" HOME="$own/measure" GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_DIR="$own/measure/git" GIT_WORK_TREE="$co" GIT_INDEX_FILE="$own/measure/$1" \
@@ -432,6 +523,7 @@ lane() {
         while IFS=$'\t' read -r n sign suite; do
             options=()
             [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
+            [ "$suite" != "$guest_suite" ] || [ -z "$vm_config" ] || options=(HIMMEL_VM_MODE_CONFIG="$vm_config")
             job "$n" js "$suite" env HIMMEL_REPO="$co" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
         done <"$group"
     done

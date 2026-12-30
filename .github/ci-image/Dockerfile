@@ -17,6 +17,7 @@ ARG SHFMT_VERSION=3.15.0
 ARG SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
 ARG UV_VERSION=0.14.0
 ARG UV_SHA256=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+ARG BASH32_SHA256=3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4
 ARG JQ_VERSION=1.8.2
 ARG JQ_SHA256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
 
@@ -87,16 +88,24 @@ RUN curl -fsSL -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download
  && tar -xzf /tmp/uv.tgz --no-same-owner -C /usr/local/bin --strip-components=1 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx \
  && rm -f /tmp/uv.tgz
 
+RUN mkdir -p /usr/local/share/himmel-ci \
+ && tgz=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz \
+ && { curl -fsSL --retry 3 -o "$tgz" https://ftpmirror.gnu.org/gnu/bash/bash-3.2.57.tar.gz \
+   || curl -fsSL --retry 3 -o "$tgz" https://mirrors.kernel.org/gnu/bash/bash-3.2.57.tar.gz \
+   || curl -fsSL --retry 3 -o "$tgz" https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz; } \
+ && echo "${BASH32_SHA256}  $tgz" | sha256sum -c - \
+ && chmod 0644 "$tgz"
+
 # pre-commit, its whole dependency closure and the shellcheck rev the pre-commit hook
 # pins, from hashed requirements files (uv pip compile --generate-hashes; the header of
 # each file says how to refresh it). --require-hashes refuses any file whose hash is not
 # listed, so a republished or tampered release fails the build; --only-binary=:all: keeps
 # pip from building an sdist (setup.py runs at install time). pip puts shellcheck in
 # /usr/local/bin, ahead of the apt 0.9.0 in /usr/bin.
-COPY requirements-ci.txt requirements-shellcheck.txt /tmp/
+COPY requirements-ci.txt requirements-shellcheck.txt requirements-ruff.txt /tmp/
 RUN python3 -m pip install --no-cache-dir --break-system-packages --ignore-installed --require-hashes --only-binary=:all: \
-      -r /tmp/requirements-ci.txt -r /tmp/requirements-shellcheck.txt \
- && rm -f /tmp/requirements-ci.txt /tmp/requirements-shellcheck.txt
+      -r /tmp/requirements-ci.txt -r /tmp/requirements-shellcheck.txt -r /tmp/requirements-ruff.txt \
+ && rm -f /tmp/requirements-ci.txt /tmp/requirements-shellcheck.txt /tmp/requirements-ruff.txt
 
 # The eMudhra CA compromise (Mozilla bug 2083449) removed emSign ECC Root CA - G3 from the
 # trust stores. The apt ca-certificates above is unpinned, so a rebuild takes the fixed

@@ -212,6 +212,7 @@ button.band-name{width:100%;padding:0;background:none;border:0;text-align:left;c
 .fleet-act{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fleet-line .fleet-meter{margin:0}
 .fleet-line .state{white-space:nowrap;font:11.5px var(--mono)}
+.fleet-t3 .fleet-line{grid-template-columns:10px minmax(0,auto) minmax(0,1fr) auto auto}
 .state.blocked{color:var(--crit);background:var(--crit-soft)}
 .fleet-hops-badge{font:11px var(--mono);padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--accent)}
 .fleet-detail{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:6px 24px;padding:4px 12px 10px 34px}
@@ -271,6 +272,11 @@ a.fleet-head:hover .fleet-name,a.fleet-head:focus-visible .fleet-name{text-decor
   .fleet{padding:16px}
   .fleet-line{grid-template-columns:12px 10px minmax(0,1fr) auto}
   .fleet-act{display:none}
+  .fleet-t3 .fleet-line{grid-template-columns:10px minmax(0,1fr) auto}
+  .fleet-t3 .fleet-line .fleet-who{grid-column:2/-1;white-space:normal}
+  .fleet-t3 .fleet-line .state{grid-column:2;grid-row:2;justify-self:start;white-space:normal}
+  .fleet-t3 .fleet-line .fleet-actions{grid-column:3;grid-row:2}
+  .fleet-t3 .fleet-line .fleet-act{display:block;grid-column:2/-1;grid-row:3}
   .fleet-line .fleet-meter,.fleet-line .fleet-nometer{grid-column:3/-1;grid-row:2}
   .fleet-line .state{grid-column:4;grid-row:1}
   .fleet-line .bd-goalcell{grid-column:1/-1;grid-row:3;padding-left:12px}
