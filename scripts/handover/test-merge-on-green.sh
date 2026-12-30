@@ -1678,6 +1678,8 @@ MOG_ANCHOR_SETUP=mog_rows_setup STUB_SHA="feedface14" STUB_HEAD_BRANCH="feat/row
 if grep -qx 'merged --branch feat/rows --head feedface14 --pr 77' "$LAST_TMP/rows.log" 2>/dev/null; then pass; else fail "14521: the rows were not closed for the merged branch ($(cat "$LAST_TMP/rows.log" 2>/dev/null))"; fi
 MOG_ANCHOR_SETUP=mog_rows_broken_setup STUB_SHA="feedface14" run_mog 0 "14521: a failed close does not fail the merge"
 assert_err_has "14521: the failed close is said" "were not closed"
+MOG_ANCHOR_SETUP=mog_rows_setup STUB_SHA="feedface14" STUB_CROSS_REPO=true run_mog 0 "14521: a fork's pull request merges"
+if [ -e "$LAST_TMP/rows.log" ]; then fail "14521: a fork's branch name closed rows here"; else pass; fi
 
 read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
 PLUG_JSON="$P_REPO/../installed_plugins.json"

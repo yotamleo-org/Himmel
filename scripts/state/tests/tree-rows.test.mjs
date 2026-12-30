@@ -561,3 +561,28 @@ test('T32 the merge step closes the other computer row only at exactly the merge
   assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', head).stdout, /rows closed/);
   assert.equal(s.rows('--type', 'branch', '--host', 'far').length, 0);
 });
+
+test('T33 closed rows stay closed for a tree with no known owner and for a branch that catches up to the merged head', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'feat/x', dir);
+  fs.writeFileSync(path.join(s.repo, '.git', 'worktrees', 'wt', 'himmel-owner'), 'thread unknown\nmade 2026-01-01T00:00:00Z\n');
+  const behind = s.git('rev-parse', 'feat/x');
+  s.git('-C', dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+  const head = s.git('rev-parse', 'feat/x');
+  s.git('-C', dir, 'reset', '-q', '--hard', behind);
+  s.pass();
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head).stdout, /2 rows closed/);
+  assert.match(s.pass().stdout, /: 0 events/);
+  s.git('-C', dir, 'reset', '-q', '--hard', head);
+  assert.match(s.pass().stdout, /: 0 events/);
+});
+
+test('T34 the work tree row follows what git has checked out there, not what the last pass saw', () => {
+  const s = sandbox();
+  const head = s.work('feat/x');
+  s.pass();
+  s.git('checkout', '-q', 'feat/x');
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head).stdout, /2 rows closed/);
+  assert.match(s.pass().stdout, /: 0 events/);
+});

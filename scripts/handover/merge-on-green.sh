@@ -2592,12 +2592,13 @@ _mog_shorten_secs() {
     if [ "$1" -lt "$2" ]; then echo "$1"; else echo "$2"; fi
 }
 # The branch and work tree rows of the merged branch (scripts/state/tree-rows.mjs). Best effort: a database that is off,
-# broken or slow never changes the merge's outcome.
+# broken or slow never changes the merge's outcome, so without a time limit no call is made. A fork's branch name says
+# nothing about a branch here.
 close_tree_rows() {
     local tool="$himmel_repo/scripts/state/tree-rows.mjs" to=""
-    [ -f "$tool" ] && command -v node >/dev/null 2>&1 || return 0
-    if command -v timeout >/dev/null 2>&1; then to=timeout; elif command -v gtimeout >/dev/null 2>&1; then to=gtimeout; fi
-    ${to:+"$to" 30} node "$tool" merged --branch "$1" --head "$2" --pr "$pr_num" >/dev/null 2>&1 \
+    [ "$pr_cross" = false ] && [ -f "$tool" ] && command -v node >/dev/null 2>&1 || return 0
+    if command -v timeout >/dev/null 2>&1; then to=timeout; elif command -v gtimeout >/dev/null 2>&1; then to=gtimeout; else return 0; fi
+    "$to" -k 5 30 node "$tool" merged --branch "$1" --head "$2" --pr "$pr_num" >/dev/null 2>&1 \
         || echo "merge-on-green: WARN the branch and work tree rows of '$1' were not closed; the merge is unaffected." >&2
 }
 

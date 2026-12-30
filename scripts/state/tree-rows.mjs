@@ -137,7 +137,8 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
   };
   const close = (cur, data) => changes.push({ kind: 'row.close', type: cur.type, id: cur.id, prev: cur.event_id, state: 'gone', data });
 
-  // What the merge step closed stays closed while git still shows it at that head.
+  // What the merge step closed stays closed while git still shows it at that head, or at the merged one.
+  const isShutAt = (r, head) => r.body.head === head || r.body.merged === head;
   const shut = rows.filter((r) => r.state === 'gone' && r.body.by === 'merge' && r.body.host === host && r.body.repo === repo);
   const branchRows = live('branch', 'name');
   for (const [name, { head, at }] of git.branches) {
@@ -147,7 +148,7 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
     const landed = onIt(head) || ofRepo(prs.merged.get(name)).some((p) => p.head === head);
     const fresh = landed ? 'merged' : pr ? 'pr' : null;
     if (!cur) {
-      if (shut.some((r) => r.type === 'branch' && r.body.name === name && r.body.head === head)) continue;
+      if (shut.some((r) => r.type === 'branch' && r.body.name === name && isShutAt(r, head))) continue;
       const s =seed?.get(name);
       const sorted = s && head.startsWith(s.head) ? s : {};
       open('branch', fresh ?? sorted.state ?? 'underway', {
@@ -188,7 +189,7 @@ export function diff({ host, git, rows, main, prs, seed, key, blind = false, wai
     const want = { branch: t.branch, head: t.head, locked: t.locked ?? '', prunable: t.prunable };
     if (t.made_by) Object.assign(want, { made_by: t.made_by, made: t.made });
     const done = !cur && shut.some((r) => r.type === 'worktree' && r.body.path === dir && r.body.branch === t.branch
-      && r.body.head === git.branches.get(t.branch)?.head && (r.body.made ?? '') === t.made);
+      && isShutAt(r, git.branches.get(t.branch)?.head) && (r.body.made ?? '') === (t.made_by ? t.made : ''));
     if (done) continue;
     if (!cur) open('worktree', state, { host, machine, repo, path: dir, ...want });
     else set(cur, state, differing(cur.body, want));
@@ -301,16 +302,25 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
   if (ref.status !== 0 && ref.status !== 1) throw new StateDbError('read-failed', 'the branch was not read');
   const tip = ref.status === 0 ? ref.stdout.trim() : head;
   const inside = tip === head || git('merge-base', '--is-ancestor', tip, head).status === 0;
+  // Which branch each checkout here holds now: the row may be a pass behind.
+  const list = git('worktree', 'list', '--porcelain', '-z');
+  if (list.status !== 0) throw new StateDbError('read-failed', 'the work trees were not read');
+  const holds = new Map(list.stdout.split('\0\0').filter(Boolean).map((block) => {
+    const lines = block.split('\0').filter(Boolean);
+    const at = (k) => lines.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? '';
+    return [at('worktree'), at('branch').replace(/^refs\/heads\//, '')];
+  }));
   const once = () => {
     const { rows } = readState(R, false);
     const mine = (r) => r.body.host === os.hostname();
     const shut = rows.filter((r) => r.type === 'branch' && r.state !== 'gone' && r.body.name === branch
       && (mine(r) ? r.body.repo === common && inside : r.body.head === head));
     const changes = rows.filter((r) => r.state !== 'gone' && shut.some((b) => r === b
-      || (r.type === 'worktree' && r.body.host === b.body.host && r.body.repo === b.body.repo && r.body.branch === branch)))
+      || (r.type === 'worktree' && r.body.host === b.body.host && r.body.repo === b.body.repo
+        && ((mine(r) ? holds.get(r.body.path) : undefined) ?? r.body.branch) === branch)))
       .map((r) => ({
         kind: 'row.close', type: r.type, id: r.id, prev: r.event_id, state: 'gone',
-        data: filled({ end: 'merged', by: 'merge', head: mine(r) ? tip : head, pr: r.type === 'branch' ? pr : '' }),
+        data: filled({ end: 'merged', by: 'merge', head: mine(r) ? tip : head, merged: head, ...(r.type === 'branch' ? { pr } : { branch }) }),
       }));
     return write(R, changes, newest(rows), scan);
   };
