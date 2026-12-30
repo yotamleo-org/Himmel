@@ -105,7 +105,7 @@ test("an inherited GIT_DIR does not redirect the reading to another repository",
   const before = process.env.GIT_DIR;
   process.env.GIT_DIR = join(f.d, "elsewhere");
   try {
-    const r = await readFreshness(f.root, f.env);
+    const r = await readFreshness(f.root, { ...f.env, GIT_COMMON_DIR: join(f.d, "elsewhere") });
     expect(r.components.map((c) => [c.id, c.stale, c.reason])).toEqual([["config_ui", false, "built from HEAD"], ["jira_cli", false, "built from HEAD"]]);
   } finally {
     if (before === undefined) delete process.env.GIT_DIR;
@@ -233,6 +233,16 @@ test("the result is recorded by the updater's side, so it survives a restart of 
     expect((await s.post("/api/rebuild-stale")).status).toBe(202);
     await until(() => audit(f).some((a) => a.rc === 3));
     expect(audit(f).map((a) => [a.rc, a.outcome])).toEqual([[null, undefined], [3, "error"]]);
+  } finally { s.stop(); }
+});
+
+test("a scope that cannot start is an error, not a started rebuild", async () => {
+  const f = fixture();
+  script(join(f.root, "scripts/himmel-update.sh"), "true");
+  const s = boot(f, { noIdle: true, path: stubBin(f, "systemd-run", "exit 1") });
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(500);
+    expect(audit(f)).toEqual([]);
   } finally { s.stop(); }
 });
 
