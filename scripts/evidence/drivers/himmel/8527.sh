@@ -124,7 +124,7 @@ w="$(tmpdir)" || exit 2
 trap 'rm -rf "$w"' EXIT
 w="$(cd "$w" && pwd -P)" || exit 2
 mkdir "$w/home" || exit 2
-cat > "$w/stale.mjs" <<'STALE'
+cat > "$w/stale.mjs" <<'STALE' || exit 2
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
