@@ -116,6 +116,10 @@ out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin" PRE_COMMIT=1 PRE_COMMIT
 case "$out" in *"without PRE_COMMIT_REMOTE_BRANCH"*) ;; *) fail "pre-push: the unknown branch was not named ($out)" ;; esac
 ok "pre-push refuses a framework run that names no remote branch"
 
+out="$(push_stdin feat/work topic | PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH='' run_pack "$r" --stage pre-push --pack core)"; rc=$?
+[ "$rc" -eq 0 ] || fail "pre-push: a raw-stdin push was refused because PRE_COMMIT=1 was inherited ($out)"
+ok "pre-push judges the stdin ref lines when PRE_COMMIT=1 is inherited"
+
 out="$(push_stdin feat/work trunk | HIMMEL_PROTECTED_BRANCHES=trunk run_pack "$r" --stage pre-push --pack core -- origin url)"; rc=$?
 [ "$rc" -ne 0 ] || fail "pre-push: configured protectedBranches=trunk not honoured"
 ok "pre-push honours configured protectedBranches"
@@ -316,6 +320,21 @@ if command -v shellcheck >/dev/null 2>&1; then
   out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$(command -v shellcheck)")" bash "$run_sh" --stage pre-commit --pack shell 2>&1 )"; rc=$?
   [ "$rc" -eq 0 ] || fail "shell: a staged symlink named like a script was linted as one ($out)"
   ok "shell pack leaves a staged symlink alone"
+
+  r="$(mkrepo typechange)"
+  ln -s nowhere "$r/t.sh"
+  git -C "$r" add t.sh
+  HOME="$fakehome" git -C "$r" commit -q -m "chore: link"
+  rm "$r/t.sh"
+  printf '#!/bin/sh\necho $1\n' > "$r/t.sh"
+  git -C "$r" add t.sh
+  out="$( cd "$r" && HOME="$fakehome" PATH="/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$(command -v shellcheck)")" bash "$run_sh" --stage pre-commit --pack shell 2>&1 )"; rc=$?
+  [ "$rc" -ne 0 ] || fail "shell: a symlink turned into a broken script was not linted ($out)"
+  case "$out" in *t.sh*) ;; *) fail "shell: the typechanged script was not named ($out)" ;; esac
+  out="$(HIMMEL_HYGIENE_MAX_KIB=0 run_pack "$r" --stage pre-commit --pack hygiene)"; rc=$?
+  [ "$rc" -ne 0 ] || fail "hygiene: a symlink turned into a file was not sized ($out)"
+  case "$out" in *"large staged file: t.sh"*) ;; *) fail "hygiene: the typechanged file was not named ($out)" ;; esac
+  ok "a staged typechange is sized and linted"
 fi
 
 if [ "$have_gitleaks" -eq 1 ]; then

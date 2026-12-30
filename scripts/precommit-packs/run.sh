@@ -197,6 +197,7 @@ core_pre_push() {
   local lsha rref rsha branch kind
   while read -r _ lsha rref rsha; do
     [ -n "$rref" ] || continue
+    saw_ref=1
     branch="${rref#refs/heads/}"
     [ "$branch" != "$rref" ] || continue
     is_protected "$branch" || continue
@@ -217,13 +218,14 @@ core_pre_push() {
 }
 
 hygiene_pre_commit() {
-  local tmp meta path oid sz out limit
+  local tmp sizes meta path oid sz out limit
   case "$HYGIENE_MAX_KIB" in ''|*[!0-9]*) fail "hygiene.maxKiB must be a positive integer (got '$HYGIENE_MAX_KIB')"; return ;; esac
   limit=$((10#$HYGIENE_MAX_KIB * 1024))
   tmp="$(mktemp -t "himmel-hyg.XXXXXX")" || { fail "cannot create a scratch file (mktemp failed)"; return; }
+  sizes="$(mktemp -t "himmel-hyg-sizes.XXXXXX")" || { rm -f "$tmp"; fail "cannot create a scratch file (mktemp failed)"; return; }
   if ! (
     set -o pipefail
-    git diff --cached --raw -z --diff-filter=ACMR --no-renames \
+    git diff --cached --raw -z --diff-filter=ACMRT --no-renames \
       | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
           # shellcheck disable=SC2086 # git raw output is space-separated fields
           set -- $meta
@@ -232,12 +234,12 @@ hygiene_pre_commit() {
           printf '%s %s\n' "$oid" "$(printf '%s' "$path" | tr '\n' '?')"
         done > "$tmp"
   ); then
-    rm -f "$tmp"
+    rm -f "$tmp" "$sizes"
     fail "hygiene: git could not list the staged files"
     return
   fi
-  if ! git cat-file --batch-check='%(objectsize) %(rest)' < "$tmp" > "$tmp.sizes"; then
-    rm -f "$tmp" "$tmp.sizes"
+  if ! git cat-file --batch-check='%(objectsize) %(rest)' < "$tmp" > "$sizes"; then
+    rm -f "$tmp" "$sizes"
     fail "hygiene: git could not size the staged files"
     return
   fi
@@ -249,8 +251,8 @@ hygiene_pre_commit() {
     if [ "$sz" -gt "$limit" ]; then
       fail "large staged file: $path is $((sz / 1024)) KiB (limit ${HYGIENE_MAX_KIB} KiB)"
     fi
-  done < "$tmp.sizes"
-  rm -f "$tmp" "$tmp.sizes"
+  done < "$sizes"
+  rm -f "$tmp" "$sizes"
   if ! out="$(git diff --cached --check 2>&1)"; then
     fail "whitespace problems in staged changes:"
     printf '%s\n' "$out" | head -n 20 >&2
@@ -267,7 +269,7 @@ shell_pre_commit() {
   blob="$(mktemp -t "himmel-shell-blob.XXXXXX")" || { fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
   out="$(mktemp -t "himmel-shell-out.XXXXXX")" || { rm -f "$blob"; fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
   list="$(mktemp -t "himmel-shell-list.XXXXXX")" || { rm -f "$blob" "$out"; fail "shell pack: cannot create a scratch file (mktemp failed)"; return; }
-  if ! git diff --cached --name-only --diff-filter=ACMR -z -- '*.sh' '*.bash' > "$list"; then
+  if ! git diff --cached --name-only --diff-filter=ACMRT -z -- '*.sh' '*.bash' > "$list"; then
     rm -f "$blob" "$out" "$list"
     fail "shell pack: git could not list the staged files"
     return
@@ -318,10 +320,11 @@ case "$STAGE" in
     ;;
   pre-push)
     if has_pack core; then
+      saw_ref=0
       if [ ! -t 0 ]; then core_pre_push; fi
       if [ "${PRE_COMMIT:-}" = 1 ] && [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
         core_pre_push <<< "$PRE_COMMIT_REMOTE_BRANCH ${PRE_COMMIT_TO_REF:-HEAD} $PRE_COMMIT_REMOTE_BRANCH ${PRE_COMMIT_FROM_REF:-0000000000000000000000000000000000000000}"
-      elif [ "${PRE_COMMIT:-}" = 1 ]; then
+      elif [ "${PRE_COMMIT:-}" = 1 ] && [ "$saw_ref" = 0 ]; then
         fail "pre-push: PRE_COMMIT=1 without PRE_COMMIT_REMOTE_BRANCH, so the pushed branch is unknown"
       fi
     fi
