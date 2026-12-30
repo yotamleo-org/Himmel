@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.169] — 2026-12-30
+
+### Changed
+- The push-guard suite names its end-to-end part as skipped when github.com cannot be reached; GitHub's own run never skips it.
+
 ## [0.4.168] — 2026-12-30
 
 ### Changed

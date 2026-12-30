@@ -132,6 +132,9 @@ assert_has "A11 explains" "Direct push to 'main' is not allowed" "$out"
 echo "== Part B: vault built by setup.sh, local bare remote, real pushes through the installed pre-push hook =="
 if ! command -v pre-commit >/dev/null 2>&1; then
     fail "B needs pre-commit on PATH" "install pre-commit; the end-to-end rows cannot run without it"
+elif [ "${GITHUB_ACTIONS:-}" != true ] &&
+    ! GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/pre-commit/pre-commit-hooks HEAD >/dev/null 2>&1; then
+    echo "SKIP: Part B: github.com cannot be reached, so setup.sh cannot fetch the hooks"
 else
     VAULT="$TMP_ROOT/vault"
     REMOTE="$TMP_ROOT/remote.git"
