@@ -88,7 +88,7 @@ expect "launcher default moved" 1 "scripts/claude-openrouter says anthropic/seed
 
 seed
 sub_first scripts/cr/critics.json '("slug": "codex",\s+"model": ")[^"]+' "\$1gpt-0.1-seeded"
-expect "critic pin moved" 1 "hermes-critics default model:"
+expect "critic pin moved" 1 "codex default model:"
 
 seed
 sub_first "$GUIDE" "^\\| \`ollama-cloud\` \\| \`?—.*\\n" ""

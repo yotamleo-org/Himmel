@@ -44,10 +44,10 @@ step 1A exists to fix.
 ## 1A. Catch this machine up first
 
 ```bash
-bash scripts/himmel-update.sh --skip hermes,env_migration,codex
+bash scripts/himmel-update.sh --skip env_migration,codex
 ```
 
-`--skip` leaves three steps to a person: the Hermes pull, the `.env` key
+`--skip` leaves two steps to a person: the `.env` key
 migration and the Codex refresh, whose hooks a person has to approve.
 
 **Why here, and why before reading drift.** There are two separate kinds of

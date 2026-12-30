@@ -2,12 +2,12 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 name=hermes
-old="scripts/$name([^A-Za-z0-9_-]|\$)|resolve-$name-py|$name-runbook|$name-guardrail-parity|(^|[^A-Za-z0-9_.-])$name/(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)|[^A-Za-z0-9_/-]${name}[^A-Za-z0-9_/-],*[^A-Za-z0-9_/-](invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)"
-records='^(CHANGELOG\.md|docs/(decisions|release)/[^:]*|docs/migration/renamed-identifiers\.md|scripts/ci/fixtures/[^:]*|scripts/eval/prose-ablation/[^:]*|scripts/handover/chief-kit/fixtures/[^:]*):'
+old="scripts/$name([^A-Za-z0-9_-]|\$)|resolve-$name-py|$name-runbook|$name-guardrail-parity|(^|[^A-Za-z0-9_.-])$name/(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)|[^A-Za-z0-9_/-]${name}[^A-Za-z0-9_/-]+(invoke|dispatch-trusted|egress-gate|install-himmel-profile|parity-measure|assets|fixtures|test-)"
+records='^(CHANGELOG\.md|docs/(decisions|release)/[^:]*|docs/migration/renamed-identifiers\.md|scripts/ci/fixtures/[^:]*|scripts/eval/prose-ablation/[^:]*|scripts/handover/chief-kit/fixtures/[^:]*|scripts/evidence/drivers/himmel/(12915|14425)\.sh|scripts/machine-setup/test-clear-retired-harness-entries\.sh):'
 rule_files='^(scripts/lib/approved-user-scope\.json|scripts/lib/user-scope-filter\.test\.mjs|scripts/setup/(test-)?remove-user-scope-wide-rules\.sh|scripts/test-claude-lane-user-scope\.sh):'
 rule="Bash\\(bash [^ ]*scripts/$name/dispatch-trusted\\.sh:\\*\\)"
 fixture="^(scripts/graphify/test-harden-graph\\.sh:[0-9]+:.*\"source_file\": \"scripts/$name/SOUL\\.md\"|scripts/evidence/drivers/himmel/12943\\.sh:[0-9]+:(left=.*find scripts/$name -type f|.*fail .scripts/$name still has files))"
-review="^(scripts/cr/triviality-gate\\.sh:[0-9]+: +scripts/cr/\\*\\|scripts/$name/\\*\\|scripts/lanes/\\*\\) return 0 ;;|scripts/ci/ci-trust-paths\\.txt:[0-9]+:\\^scripts/$name/invoke\\\\\\.sh\\$|scripts/cr/test-triviality-gate\\.sh:[0-9]+:${name}_one=\"diff --git a/scripts/$name/invoke\\.sh b/scripts/$name/invoke\\.sh)\$"
+review="^(scripts/cr/triviality-gate\\.sh:[0-9]+: +scripts/cr/\\*\\|scripts/$name/\\*\\|scripts/lanes/\\*\\) return 0 ;;|scripts/ci/ci-trust-paths\\.txt:[0-9]+:\\^scripts/$name/invoke\\\\\\.sh\\$|scripts/cr/test-triviality-gate\\.sh:[0-9]+:${name}_one=\"diff --git a/scripts/$name/invoke\\.sh b/scripts/$name/invoke\\.sh|scripts/lib/review-paths\\.tsv:[0-9]+:scripts/$name/(invoke|egress-gate)\\.sh|scripts/handover/test-take-back\\.sh:[0-9]+:refused_case ${name}(guard|prog) [^ ]+ [a-z]+)\$"
 scan() {
     grep -vE "$records" | grep -vE "$fixture" | grep -vE "$review" | grep -vE "$rule_files.*$rule"
 }
@@ -24,7 +24,7 @@ if [ -n "$live" ]; then
 else
     echo "PASS: only records, the approved user rule and the review rows name a removed path"
 fi
-if [ "$(printf '%s\n' "$hits" | grep -cE "$review")" = 3 ]; then
+if [ "$(printf '%s\n' "$hits" | grep -cE "$review")" = 7 ]; then
     echo "PASS: the review rows of the removed folder are kept"
 else
     echo "FAIL: a review row of the removed folder is lost"

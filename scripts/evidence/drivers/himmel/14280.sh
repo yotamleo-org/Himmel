@@ -65,7 +65,7 @@ adopter() {
     rm -rf "$w/ado"
     git clone --quiet --no-local --single-branch --branch main "$w/origin.git" "$w/ado" || return 1
     mkdir -p "$w/ado/scripts/guardrails" "$w/ado/scripts/lib" "$w/ado/scripts/graphify" "$w/ado/scripts/himmelctl/lib" "$w/ado/graphify-out" || return 1
-    for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
+    for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/load-dotenv.sh \
              lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh graphify/check-graph-freshness.sh \
              graphify/semantic-update.sh graphify/semantic-merge.py himmelctl/lib/graph-choices.js; do
         cp "$repo/scripts/$f" "$w/ado/scripts/$f" || return 1

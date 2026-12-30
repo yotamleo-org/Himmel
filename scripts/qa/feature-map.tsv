@@ -41,7 +41,6 @@ scripts/graphify/	luna
 scripts/guardrails/	guards
 scripts/handover/	handover
 scripts/harnesses/	lanes
-scripts/hermes/	lanes
 scripts/himmel-run/	lanes
 scripts/himmel/	install
 scripts/himmelctl/	settings

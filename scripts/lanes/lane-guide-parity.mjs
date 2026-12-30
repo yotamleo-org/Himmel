@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const START = '<!-- lane-facts:start -->';
 const END = '<!-- lane-facts:end -->';
 const HEADER = ['Lane', 'Models', 'Default model', 'Quota pool', 'Status'];
-const CRITIC_PIN_LANES = ['hermes-critics', 'codex', 'codex-exec'];
+const CRITIC_PIN_LANES = ['codex', 'codex-exec'];
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--root');
