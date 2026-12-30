@@ -110,8 +110,8 @@
 #      a worker never writes its own GO, or from a chief relay - only the chief writes a GO
 #   3  refused: an operator read-back is owed on the chief inbox (reply-readback.sh gate: an open
 #      READ-BACK-OWED mark, or a CHIEF_NAME whose inbox cannot be resolved); confirm it, then re-run
-#   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
-#   5  refused: --trust-reviewed <qid> has no GO verdict for <head> (none carried over clean merges of main)
+#   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1); or --take-back unproven
+#   5 refused: --trust-reviewed <qid> has no GO verdict for <head> (none carried over clean merges of main)
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
 #   7  refused: --repo PR is not OPEN at <head>, MERGEABLE and on the adapter's GO base
 #      (pin_branch when the row has one, else himmel_branch; an adopted repo: its default branch),
