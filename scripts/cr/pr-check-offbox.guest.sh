@@ -38,7 +38,7 @@ fi
 run="$root/run"
 mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
 co="$run/himmel" result="$run/result" locks="$run/locks"
-mkdir "$run/bin" "$run/node" "$run/go" "$run/unzip" "$run/home" "$run/tmp" "$locks" "$result" || die "cannot make a run folder"
+mkdir "$run/bin" "$run/node" "$run/bin/goroot" "$run/unzip" "$run/home" "$run/tmp" "$locks" "$result" || die "cannot make a run folder"
 
 pinned() {
     local sum
@@ -55,7 +55,7 @@ tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
     unzip -q "$root/dl/bun" -d "$run/unzip" && install -m 755 "$run"/unzip/bun-*/bun "$run/bin/bun" && ln -s bun "$run/bin/bunx" &&
     install -m 755 "$root/dl/shfmt" "$run/bin/shfmt" &&
     unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" &&
-    tar -xzf "$root/dl/go" --no-same-owner -C "$run/go" --strip-components=1 && ln -s ../go/bin/go "$run/bin/go" &&
+    tar -xzf "$root/dl/go" --no-same-owner -C "$run/bin/goroot" --strip-components=1 && ln -s goroot/bin/go "$run/bin/go" &&
     tar -xzf "$root/dl/uv" --no-same-owner -C "$run/bin" --strip-components=1 &&
     install -m 755 "$root/dl/claude" "$run/bin/claude" ||
     die "cannot unpack the tools"

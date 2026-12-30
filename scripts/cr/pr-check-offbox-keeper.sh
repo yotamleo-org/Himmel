@@ -276,7 +276,7 @@ look() {
     shift
     said=$(sudo -n python3 -I "$own/folder.py" "$@" 2>&1 >"$own/$to" </dev/null) || die "the folder of the programs is refused: ${said##*$'\n'}"
 }
-programs=(anchor bin node go)
+programs=(anchor bin node)
 ! grep -q $'^java\t' "$own/pins" || programs+=(java tla)
 look sources list "$run" "${programs[@]}"
 sudo -n mkdir -m 755 "$kept" && plain tar -C "$run" -cf - "${programs[@]}" </dev/null | sudo -n tar -C "$kept" -xpf - --no-same-owner &&
