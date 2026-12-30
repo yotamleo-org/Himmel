@@ -405,6 +405,16 @@ for nested in "zsh -lc" "dash -lc" "ksh -c" "bash -o pipefail -c"; do
     run_fence allow no "$HIMMEL" "$nested grep for the word -> allow" \
         "$nested \"grep graphify $HIMMEL/scripts/thing.sh\""
 done
+for nested in "/bin/zsh -c" "bash -eo pipefail -c" "bash +O extglob -c"; do
+    run_fence deny no "$HIMMEL" "$nested salus -> deny" \
+        "$nested \"graphify update $SALUS/notes/patient.md --backend glm\""
+done
+for shell in bash zsh; do
+    run_fence deny no "$HIMMEL" "\$($shell -lc 'which graphify') salus -> deny" \
+        "\$($shell -lc 'which graphify') update $SALUS/notes/patient.md --backend glm"
+done
+run_fence deny no "$HIMMEL" "graphify inside a shell option's value -> deny" \
+    "bash -o \"\$(graphify update $SALUS/notes/patient.md --backend glm)\""
 
 run_fence deny no "$HIMMEL" "\$(which graphify) salus -> deny" \
     "\$(which graphify) update $SALUS/notes/patient.md --backend glm"

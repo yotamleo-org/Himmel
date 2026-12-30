@@ -1548,33 +1548,6 @@ classify_clause() {
             ;;
     esac
 
-    case "$s" in
-        bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh)
-            j=$((i+1))
-            while [ "$j" -lt "$n" ]; do
-                fs="$(_strip_cmd "${toks[$j]}")"
-                case "$fs" in
-                    -c)
-                        j=$((j+1)); inner=""
-                        while [ "$j" -lt "$n" ]; do inner="$inner ${toks[$j]}"; j=$((j+1)); done
-                        inner="$(_strip_cmd "$inner")"
-                        # shellcheck disable=SC2086 # intentional re-split of the unwrapped command
-                        set -- $inner
-                        classify_clause ${1+"$@"}
-                        return
-                        ;;
-                    [-+]*[oO]) j=$((j+2)); continue ;;
-                    [-+]*) j=$((j+1)); continue ;;
-                    *)
-                        classify_clause "${toks[@]:$j}"
-                        return
-                        ;;
-                esac
-            done
-            return 0
-            ;;
-    esac
-
     # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns, not expansions
     case "$raw" in
         '$('*|'`'*)
@@ -1591,6 +1564,42 @@ classify_clause() {
                 while [ "$k" -lt "$n" ]; do args+=("${toks[$k]}"); k=$((k+1)); done
                 evaluate_invocation ${args[@]+"${args[@]}"}
             fi
+            case "$s" in
+                bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh) ;;
+                *) return 0 ;;
+            esac
+            ;;
+    esac
+
+    case "$s" in
+        bash|sh|zsh|dash|ksh|*/bash|*/sh|*/zsh|*/dash|*/ksh)
+            j=$((i+1))
+            while [ "$j" -lt "$n" ]; do
+                fs="$(_strip_cmd "${toks[$j]}")"
+                case "$fs" in
+                    -c)
+                        j=$((j+1)); inner=""
+                        while [ "$j" -lt "$n" ]; do inner="$inner ${toks[$j]}"; j=$((j+1)); done
+                        inner="$(_strip_cmd "$inner")"
+                        # shellcheck disable=SC2086 # intentional re-split of the unwrapped command
+                        set -- $inner
+                        classify_clause ${1+"$@"}
+                        return
+                        ;;
+                    [-+]*[oO])
+                        # shellcheck disable=SC2016 # literal `$(` / backtick case-patterns
+                        case "${toks[$((j+1))]:-}" in
+                            *'$('*|*'`'*) j=$((j+1)) ;;
+                            *) j=$((j+2)) ;;
+                        esac
+                        continue ;;
+                    [-+]*) j=$((j+1)); continue ;;
+                    *)
+                        classify_clause "${toks[@]:$j}"
+                        return
+                        ;;
+                esac
+            done
             return 0
             ;;
     esac
