@@ -921,7 +921,7 @@
         }
       ],
       "synced": {
-        "commit": "be4d5ed28c9803a1494612d25b07569281e1b20c",
+        "commit": "c74856c025e42858741f63cd4418e701e3539aa3",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
@@ -933,14 +933,14 @@
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": "77f9929dd519d6441eca25f577019c416ca71e8a"
+            "blob": "d32a262fc1a7c36a7690f8076c1f80adb75dda48"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": "8091495503e696efa68ed932c815ced5e23523fc"
+            "blob": "2a6054616683275c619fedfe31b5dfbb722b1e1d"
           }
         ],
-        "note": "re-read at main: observe.sh unchanged, processEntry, pr.seen and pr.gone unchanged; the new ingest code records merge rows only"
+        "note": "re-read at main: observe.sh and ingest.mjs unchanged; a writer now refuses a moved database before and after commit, which is an abort or a re-read entry the window refuses as stale; pr.seen and pr.gone unchanged; new row types are not ingested here"
       },
       "replay": [
         {
