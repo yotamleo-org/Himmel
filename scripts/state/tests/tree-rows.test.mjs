@@ -183,3 +183,22 @@ test('T10 an open pull request at the head shows as pr with its number, and fall
   s.pass();
   assert.equal(s.branch('p').state, 'underway');
 });
+
+test('T11 a head that moves without a state change is written only once the branch has rested an hour', () => {
+  const s = sandbox();
+  const first = s.work('busy');
+  s.pass();
+  const move = (date) => {
+    s.git('checkout', '-q', 'busy');
+    execFileSync('git', ['-C', s.repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'more'], { env: { ...s.env, ...(date ? { GIT_COMMITTER_DATE: date } : {}) } });
+    const head = s.git('rev-parse', 'HEAD');
+    s.git('checkout', '-q', 'main');
+    return head;
+  };
+  move();
+  assert.match(s.pass().stdout, /: 0 events/);
+  assert.equal(s.branch('busy').body.head, first);
+  const rested = move('2026-01-01T00:00:00Z');
+  s.pass();
+  assert.equal(s.branch('busy').body.head, rested);
+});

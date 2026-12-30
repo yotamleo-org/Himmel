@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: the branch and work tree rows (tree-rows.mjs) pass T1 to T10.
+# Promise: the branch and work tree rows (tree-rows.mjs) pass T1 to T11.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "$(uname -s)" != Linux ]; then

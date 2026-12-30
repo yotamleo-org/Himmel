@@ -11,6 +11,7 @@ const { StateDbError } = D;
 const TYPES = ['branch', 'worktree'];
 const SEED_STATES = ['underway', 'built', 'approved', 'pr', 'merged', 'aside'];
 const HELD = ['aside', 'letgo'];
+const REST_MS = 3600000;
 
 const READ_GIT = `set -euo pipefail
 cd "$1"
@@ -122,7 +123,8 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
     } else if (main.has(head) && !HELD.includes(state)) state = 'merged';
     else if (pr && (state === 'underway' || state === 'built')) state = 'pr';
     else if (!pr && state === 'pr' && cur.body.pr && prs.ended.has(cur.body.pr)) state = 'underway';
-    set(cur, state, differing(cur.body, want));
+    const busy = cur.body.head !== head && state === cur.state && Date.parse(D.now()) - Date.parse(at) < REST_MS;
+    if (!busy) set(cur, state, differing(cur.body, want));
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
