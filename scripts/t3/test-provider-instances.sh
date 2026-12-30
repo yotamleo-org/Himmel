@@ -1935,7 +1935,7 @@ jq -n '
     "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp)",config:{launchArgs:args("worker-gcp")}},
     "claudeAgent_worker-gcp_relay":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp) + chief relay",config:{launchArgs:args("worker-gcp")}},
     "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,displayName:"my eval",config:{launchArgs:args("worker-eval")}},
-    "claudeAgent_worker-vm":{driver:"claudeAgent",enabled:false,config:{launchArgs:args("worker-vm")}},
+    "claudeAgent_readiness":{driver:"claudeAgent",enabled:false,config:{launchArgs:args("readiness")}},
     "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,accentColor:"#000",config:{launchArgs:args("worker-bus")}},
     "claudeAgent_telegram":{driver:"claudeAgent",enabled:true,config:{launchArgs:args("telegram")},environment:[{name:"GCLOUD",value:"x"}]}}}' > "$RT/settings.json"
 out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
@@ -1943,7 +1943,7 @@ expect_eq "Rt hand-changed entries do not fail the run" "$rc" 0
 for id in codex_worker-impl antigravity_lane-impl claudeAgent_worker-gcp claudeAgent_worker-gcp_relay; do
     expect_eq "Rt the generated entry $id is removed" "$(rt_has "$id")" false
 done
-for id in codex_worker-bus codex_worker-vm antigravity_worker-vm claudeAgent_worker-eval claudeAgent_worker-vm claudeAgent_worker-bus claudeAgent_telegram; do
+for id in codex_worker-bus codex_worker-vm antigravity_worker-vm claudeAgent_worker-eval claudeAgent_readiness claudeAgent_worker-bus claudeAgent_telegram; do
     expect_eq "Rt the hand-changed entry $id stays" "$(rt_has "$id")" true
     expect_ok "Rt the hand-changed entry $id is named" grep -q "$id is not an entry this program wrote" <<<"$out"
 done
