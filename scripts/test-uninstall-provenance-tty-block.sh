@@ -486,4 +486,42 @@ out81=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-
 check "RED81: the next run completes" "$(printf '%s\n' "$out81" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "1"
 check "RED81: the file was restored" "$(cat "$DEST81")" "$(printf '#!/bin/sh\necho original-user-script')"
 
+echo "==== RED82: a link put where the file was does not count as the saved file ===="
+new_case red82
+DEST82="$CASE_DIR/cwd/scripts/red82.sh"
+seed_modified_unit "$DEST82"
+cp -p "$DEST82" "$DEST82.himmel-uninstall-backup"
+mv "$DEST82" "$CASE_DIR/elsewhere82.sh"
+ln -s "$CASE_DIR/elsewhere82.sh" "$DEST82"
+out82=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks)
+check "RED82: the link is still a link" "$([ -L "$DEST82" ] && echo yes || echo no)" "yes"
+check "RED82: the run does not call itself complete" "$(printf '%s\n' "$out82" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "0"
+
+echo "==== RED83: the temporary copy a killed run left is cleared by the next save ===="
+new_case red83
+DEST83="$CASE_DIR/cwd/scripts/red83.sh"
+seed_modified_unit "$DEST83"
+printf 'half' > "$DEST83.himmel-uninstall-backup.tmp"
+RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED83: no temporary copy is left" "$([ -e "$DEST83.himmel-uninstall-backup.tmp" ] && echo yes || echo no)" "no"
+check "RED83: the save holds the live bytes" \
+  "$(cat "$DEST83.himmel-uninstall-backup")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
+
+echo "==== RED84: a save that appears while the copy is staged is not overwritten ===="
+new_case red84
+DEST84="$CASE_DIR/cwd/scripts/red84.sh"
+seed_modified_unit "$DEST84"
+mkdir -p "$CASE_DIR/latecp"
+cat > "$CASE_DIR/latecp/cp" <<STUB
+#!/usr/bin/env bash
+for last; do :; done
+"$(command -v cp)" "\$@" || exit 1
+case "\$last" in *.himmel-uninstall-backup.tmp*) printf 'late' > "\${last%.tmp*}" ;; esac
+STUB
+chmod +x "$CASE_DIR/latecp/cp"
+PATH="$CASE_DIR/latecp:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED84: the late save is untouched" "$(cat "$DEST84.himmel-uninstall-backup")" "late"
+check "RED84: the live file is untouched" "$(cat "$DEST84")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
+check "RED84: no temporary copy is left" "$([ -e "$DEST84.himmel-uninstall-backup.tmp" ] && echo yes || echo no)" "no"
+
 uninstall_prov_finish

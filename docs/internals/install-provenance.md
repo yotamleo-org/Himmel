@@ -191,10 +191,11 @@ restore would overwrite the operator's current bytes, so `uninstall.sh` first
 copies the live file to `<path>.himmel-uninstall-backup` and prints that path;
 the unit is then restored and recorded `restored`. The copy is written under a
 temporary name first, so a half copy never takes the sidecar's name. A sidecar
-that already holds the live file's bytes, as a broken-off run leaves it, is
-reused. If the save cannot be made (a sidecar with other bytes or a symlink
-already sits at that path, or the copy fails) nothing is restored: the unit is
-recorded `failed` and its backup is kept.
+that already holds the bytes of a live plain file, as a broken-off run leaves
+it, is reused. The temporary name is `<sidecar>.tmp`, so the next save removes
+what a killed run left there. If the save cannot be made (a sidecar with other
+bytes or a symlink already sits at that path, or the copy fails) nothing is
+restored: the unit is recorded `failed` and its backup is kept.
 `--yes` never restores. The offer reads the terminal through fd 8, saved at
 start-up, because `ledger_apply_unit` runs inside heredoc loops where fd 0 is
 not a terminal.

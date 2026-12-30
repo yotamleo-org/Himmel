@@ -1443,11 +1443,12 @@ save_live_copy() {
   local live="$1" side="$2" tmp
   [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
   if [ -e "$side" ]; then
-    [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
+    [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
     return
   fi
-  tmp=$(mktemp "$side.tmp.XXXXXX") || return 1
-  cp -p -- "$live" "$tmp" 2>/dev/null && guarded run mv -- "$tmp" "$side" && return 0
+  tmp="$side.tmp"
+  guarded run rm -f -- "$tmp" || return 1
+  cp -p -- "$live" "$tmp" 2>/dev/null && guarded run mv -n -- "$tmp" "$side" && [ ! -e "$tmp" ] && [ -f "$side" ] && return 0
   guarded run rm -f -- "$tmp"
   return 1
 }
