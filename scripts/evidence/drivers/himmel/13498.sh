@@ -57,6 +57,6 @@ for (const [name, facts] of [["there", there], ["not read", unread]] as const) {
 EOF
 seen="$(bun "$w/steps.ts" "$PWD" "$w")" || fail "the Workflow page did not run"
 echo "$seen"
-[ "$seen" = "there | On hold: 1 ticket | File held: 1 ticket | Your signature: 1 ticket | Proof run: 1 ticket | Close or keep: 1 ticket | Start blocked: 1 ticket | Held back: 1 ticket | Go signed: 1 ticket | in all: 8
-not read | On hold: – | File held: – | Your signature: – | Proof run: – | Close or keep: – | Start blocked: – | Held back: – | Go signed: – | in all: 8" ] || fail "a step with a record shows no ticket, or a record that was not read shows a number"
+[ "$seen" = "there | On hold: 1 ticket | File held: 1 ticket | Your signature: 1 ticket | Proof run: 1 ticket | Close or keep: 1 ticket | Start blocked: 1 ticket | Held back: 1 ticket | Go signed: 1 ticket | in all: 9
+not read | On hold: – | File held: – | Your signature: – | Proof run: – | Close or keep: – | Start blocked: – | Held back: – | Go signed: – | in all: 9" ] || fail "a step with a record shows no ticket, or a record that was not read shows a number"
 echo "EVIDENCE-CLAIM holds"

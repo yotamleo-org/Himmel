@@ -186,7 +186,7 @@ export function statusPage(page) {
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: totalLine(m.work, ui), tail: [ages] }), now];
+      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: totalLine(m.work, { ...ui, who: "" }), tail: [ages] }), now];
     }
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());

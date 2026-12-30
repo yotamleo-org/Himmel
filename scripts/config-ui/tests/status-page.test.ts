@@ -781,3 +781,17 @@ test("the person filter narrows the row total too", () => {
   const work = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] }).work;
   expect(listCounts(work, { who: "ann" }).total).toBe(1);
 });
+
+test("on Now the row total ignores a person picked in Live, as the lists do", async () => {
+  const m = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] });
+  await onPage("#/status?view=now&who=ann", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).toContain("rows of open work");
+      expect(host.textContent).not.toContain("rows of open work with ann");
+    } finally {
+      unmount();
+    }
+  });
+});
