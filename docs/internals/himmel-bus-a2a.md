@@ -7,7 +7,7 @@ any network listener exists (the bus has a stdio MCP server only). Normative sou
 proto3 JSON names.
 
 **Not in the code today.** A first renderer (`toA2AMessage`, `agentCard`,
-`agentCards`) had no user and was taken out with HIMMEL-14606. This page keeps
+`agentCards`) had no user and was removed. This page keeps
 its decisions and its mapping for the next one. Never built, by design: a
 listener, any store or envelope change, a task lifecycle, streaming, push, an
 inbound parser.
