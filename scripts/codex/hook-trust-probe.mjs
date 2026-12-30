@@ -48,7 +48,7 @@ function report(result) {
     }
   }
   if (list.errors?.length) doubts.push(`Codex reported a hook load error: ${list.errors[0]?.message}`);
-  if (!project && existsSync(join(root, '.codex', 'hooks.json'))) {
+  if (!project && !off && existsSync(join(root, '.codex', 'hooks.json'))) {
     doubts.push('Codex lists no project hook entry for this checkout (is the project trusted in Codex?)');
   }
   if (!seen && !doubts.length) doubts.push('Codex lists no himmel hook entry');

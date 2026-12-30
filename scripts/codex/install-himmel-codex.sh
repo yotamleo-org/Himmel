@@ -342,8 +342,8 @@ elif [ "$changed" -eq 0 ]; then
   echo "OK: himmel already provisioned under Codex (nothing to do)."
 else
   echo "OK: himmel provisioned under Codex ($changed change(s))."
-  echo "    Restart Codex so the newly-enabled plugins load; new project hooks are"
-  echo "    trust-hashed on first use (interactive Codex prompts once)."
+  echo "    Restart Codex so the newly-enabled plugins load."
+  echo "    Then approve himmel's hooks once: open codex in $REPO_ROOT, run /hooks, review and approve."
 fi
 
 HIMMEL_PATH="$REPO_ROOT" bash "$SCRIPT_DIR/../machine-setup/codex-floor-advisory.sh" || echo "WARN        : Codex floor report failed; the install itself is done"

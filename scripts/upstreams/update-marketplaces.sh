@@ -30,6 +30,13 @@ $1" ;;
     shift
 done
 
+# An update from v1.1.2 or older goes on with its own steps after the pull, and those leave
+# himmel's plugin copies at the old version. This call shape is theirs; newer updates set the results file.
+if [ "$mode" = apply ] && [ -z "$only_names" ] && [ -n "${HIMMEL_UPDATE_CLAUDE_BIN:-}" ] && [ -z "${HIMMEL_UPDATE_MKT_RESULTS+x}" ]; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/../himmel-update.sh" --only plugin-refresh </dev/null \
+        || echo "update-marketplaces: himmel's own plugins were not all refreshed (see above); run the update once more." >&2
+fi
+
 if ! command -v python3 >/dev/null 2>&1; then
     echo "update-marketplaces: python3 not available — cannot parse known_marketplaces.json." >&2
     exit 2
