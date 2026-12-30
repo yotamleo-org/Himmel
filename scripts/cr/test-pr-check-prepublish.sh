@@ -1762,6 +1762,9 @@ has 'DEFER pool: 3 of 3 Boat starts'
 pool_says 500 2
 check 0 --files-only --tests boat
 has 'NOTE pool: open 500 hours left'
+pool_says 500 '"2"'
+check 0 --files-only --tests boat
+has 'NOTE pool: the state of the Boat pool cannot be read'
 rm -r "$HIMMEL_REPO/scripts/vm/boat"
 check 0 --files-only --tests boat
 has 'NOTE pool: the state of the Boat pool cannot be read'
@@ -2493,7 +2496,10 @@ fi
     wb_row "WB a planted key is refused"
     wb_all_at_once() {
         wb_new && wb_key > docs/note && commit key || return 1
+        : > "$LOG"
         REVIEW=14 wb_check
+        grep -q -- '--check ' "$LOG" || return 1
+        if grep -q -- '--record' "$LOG"; then return 1; fi
         wb_refused secret-scan '' && wb_refused review ''
     }
     wb_all_at_once

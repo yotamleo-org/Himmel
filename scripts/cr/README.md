@@ -51,8 +51,8 @@ that rule. Run them alone before you wait for an upload turn:
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> --files-only
 ```
 
-It takes the same other options as `check`, still fetches from origin, writes
-no certificate and proves nothing to the push hook. When the run needs Boat it
+It takes the other options of `check` except `--trial`, still fetches from
+origin, writes no certificate and proves nothing to the push hook. When the run needs Boat it
 also reads the pool. With Boat as the only place, a plan at its hour stop or a
 used-up day with no idle sandbox ends it with exit 75: take no upload turn yet.
 A `NOTE conflict` line names the files that no longer join the default branch. A

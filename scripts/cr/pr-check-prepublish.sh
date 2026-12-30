@@ -1019,7 +1019,7 @@ suites_github() {
 }
 suites_github_row() {
     local -a keep=()
-    [ "$files_only" = 1 ] || keep=(--record --branch "$branch" --head "$tip")
+    [ "$files_only" = 1 ] || [ "$failed" = 1 ] || keep=(--record --branch "$branch" --head "$tip")
     awk -F '\t' 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next} {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3}' "$tmp/where" "$tmp/ruled" > "$tmp/verdicts" || return 1
     bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" ${keep[@]+"${keep[@]}"} --tests-github --ci-rest-into "$tmp/impacted"
 }
@@ -1337,7 +1337,7 @@ check() {
 note() { printf 'NOTE %s: %s\n' "$1" "$2"; }
 release_note_gate() {
     local rule=$anchor/lib/release_note.py audience=$anchor/release/audience.json
-    git -c core.quotePath=false diff --no-renames --name-only "${base_commit:-$base}...$tip" > "$tmp/noted" || die "cannot list paths"
+    git diff -z --no-renames --name-only "${base_commit:-$base}...$tip" | tr '\0' '\n' > "$tmp/noted" || die "cannot list paths"
     if [ ! -f "$rule" ] || [ ! -f "$audience" ]; then
         note release-note "not checked: this himmel copy has no release-note rule"
     elif python3 -I -B "$rule" check "$tmp/body" "$tmp/noted" "$audience"; then
