@@ -258,8 +258,9 @@ yes "a later green push does not end a red nightly guard replay" '[ "$(sends)" =
 close e1 defect
 if [ "$rc" = 2 ]; then ok "and it cannot be closed"; else bad "and it cannot be closed"; fi
 sched 52 success
+green 45
 close e1 defect
-if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it"; else bad "a later run that passed the replay ends it"; fi
+if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it, main may stand still"; else bad "a later run that passed the replay ends it, main may stand still"; fi
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"

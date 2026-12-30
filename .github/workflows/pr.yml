@@ -212,6 +212,7 @@ jobs:
       - name: Run them
         env:
           HIMMEL_REPO: ${{ github.workspace }}
+          GUARD_CORPUS_TIER: fast
         run: |
           picked="$RUNNER_TEMP/picked" red=""
           grep '\.sh$' "$picked" > "$RUNNER_TEMP/shell" || true

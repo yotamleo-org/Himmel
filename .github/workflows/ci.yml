@@ -283,14 +283,6 @@ jobs:
           JIRA_PROJECT_KEY: HIMMEL
           TICKET_ID_TRUSTED_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: bash scripts/ci/check-hooks-on-pr-range.sh --attest security
-      # The PR-title lint (the squash merge makes the title
-      # main's commit subject) lives in its own workflow,
-      # .github/workflows/pr-title-lint.yml — not here. commit-lint's
-      # `pull_request:` trigger has no `edited` type, so a step here would
-      # never re-run when a title is fixed via `gh pr edit --title`
-      # (judge J1284O F2); it also never threaded the PR author into
-      # TICKET_ID_AUTHOR, so the dependabot[bot] exemption never applied to
-      # a title (judge J1284O F1).
       - id: jira-cli-smoke__npm
         if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_jira_cli_smoke == 'false') }}
         timeout-minutes: 10
@@ -587,8 +579,7 @@ jobs:
   # (one-true-awk) — `gawk --posix`/`--lint=fatal` both accept the broken
   # regex (J1288O), so a lint substitute would not catch this class of
   # regression, and Ubuntu PR CI runs everything else under gawk. The only
-  # prior BWK coverage was the nightly macOS shell-unit-shard job (now the
-  # os:macos cadence, macos-cadence.yml), which is advisory to main, so a
+  # prior BWK coverage was the nightly macOS shell-unit-shard job, which was advisory to main, so a
   # regression here previously reached main unnoticed. This job builds a pinned one-true-awk commit from source
   # (never a branch) and runs the gate's own suite under it, gating every PR.
   bwk-awk-mktemp-gate:
@@ -2041,8 +2032,7 @@ jobs:
         if: ${{ !(needs.plan.result == 'success' && needs.plan.outputs.run_deps_audit == 'false') }}
         run: bash scripts/hooks/check-npm-audit-signatures.sh
 
-  # Ubuntu only. macOS (10x) is
-  # NOT here: it is the os:macos cadence, macos-cadence.yml. A red
+  # Ubuntu only. A red
   # nightly job becomes its own split slice — docs/internals/testing.md.
   #
   # This is the working matrix — sharded per OS so the ubuntu
@@ -2621,3 +2611,16 @@ jobs:
           done
           [ "$rc" != 0 ] || echo "green full run: $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
+
+  main-sweep-report:
+    needs: ci-gate
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Report this run (GitHub starts no workflow_run for a run that main-full.yml started)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run main-sweep-red.yml --repo "$GITHUB_REPOSITORY" --ref main -f run="$GITHUB_RUN_ID"

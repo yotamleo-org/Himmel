@@ -82,7 +82,7 @@ else:
 
 all_jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", ci.split("\njobs:\n", 1)[1], re.M)
 covered_by_aggregator = {"shell-unit-shard", "bun-suites"}
-excluded = {"guard-corpus-full", "ci-gate"} | covered_by_aggregator
+excluded = {"main-sweep-report", "ci-gate"} | covered_by_aggregator
 unlisted = sorted(j for j in all_jobs if not j.startswith("fail-fast-") and j not in excluded and j not in needs_list)
 if unlisted:
     bad("C4 jobs neither gated by ci-gate nor excluded: " + " ".join(unlisted))

@@ -115,6 +115,7 @@ green_and_guard() {
 green_after() {
     case "$1" in
         ci.yml) green_and_guard "$2" 0 "$3" ;;
+        proofs-nightly.yml) green_and_guard 0 0 "$3" ;;
         *) green_and_guard 0 "$2" "$3" ;;
     esac
 }
@@ -122,7 +123,7 @@ green_after() {
 green_since() {
     local ci tree guard
     read -r ci tree guard <<< "$(get --arg e "$1" '.episodes[] | select(.id == $e)
-        | "\([.runs[] | select(.wf == "ci.yml") | .id] | max // 0) \([.runs[] | select(.wf != "ci.yml") | .id] | max // 0) \(.guard // 0)"')"
+        | "\([.runs[] | select(.wf == "ci.yml") | .id] | max // 0) \([.runs[] | select(.wf == "main-tree-checks.yml") | .id] | max // 0) \(.guard // 0)"')"
     green_and_guard "$ci" "$tree" "$guard"
 }
 

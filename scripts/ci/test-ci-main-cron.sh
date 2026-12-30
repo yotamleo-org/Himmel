@@ -84,6 +84,8 @@ is "a red run counts as the last one" "" "$(count push 3 '[{"event":"workflow_di
 is "a run that is under way counts as the last one" "" "$(count push 3 '[{"event":"workflow_dispatch","conclusion":null,"head_sha":"aaa"}]')"
 count push 10 '[{"event":"workflow_dispatch","conclusion":"cancelled","head_sha":"bbb"},{"event":"pull_request","conclusion":"success","head_sha":"ccc"},{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]' > /dev/null
 is "a cancelled run and a pull request's run are no full run" "repos/o/r/compare/aaa...main" "$(cat "$T/runs.compared")"
+count push 10 '[{"event":"workflow_dispatch","conclusion":"startup_failure","head_sha":"bbb"},{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]' > /dev/null
+is "a run that GitHub could not start is no full run" "repos/o/r/compare/aaa...main" "$(cat "$T/runs.compared")"
 is "the night starts it at one commit and leaves the store out" "workflow run ci.yml --repo o/r --ref main -f store=ignore" "$(count schedule 1 "$last")"
 is "the night starts nothing when main did not move" "" "$(count schedule 0 "$last")"
 is "no earlier run: it starts" "$use" "$(count push 0 '[]')"
