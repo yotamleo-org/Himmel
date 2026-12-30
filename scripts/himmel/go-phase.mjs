@@ -188,8 +188,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   if (args.pin) {
     const entries = Object.entries(out.indexes).filter(([name, index]) => BEFORE_CALL.has(index.groups[0].event) && (args.singleFrom || name === 'shell-chain')).map(([name]) => name).sort()
-      .map((name) => `PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
-    const computers = perComputer.map((m) => `PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
-    writeFileSync(args.pin, `PHASE_PIN_PROGRAM=${args.program}\n${computers}PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
+      .map((name) => `export PHASE_PIN_ENTRY='${name} ${sha(join(args.indexDir, `${name}.json`))} ${sha(join(args.indexDir, `${name}.checks`))}'\n`);
+    const computers = perComputer.map((m) => `export PHASE_PIN_PROGRAM_${m[1]}=${m[2]}\n`).sort().join('');
+    writeFileSync(args.pin, `# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=${args.program}\n${computers}export PHASE_PIN_WRAPPER=${sha(args.wrapper)}\n${entries.join('')}`);
   }
 }

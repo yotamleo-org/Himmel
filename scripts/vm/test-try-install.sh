@@ -91,7 +91,7 @@ ADOPT
 row "guest: a red stays red beside a retry that worked and a case without a verdict" test "$rc" -eq 1
 row "guest: the other case says that it has no verdict" has "NO VERDICT account-current"
 guest account-old <<'ADOPT'
-case "$(claude --version)" in stable*) mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins" ;; *) ln -s /nowhere "$HOME/link"; cp -p /bin/sh "$HOME/hook"; exit 1 ;; esac
+case "$(claude --version)" in stable*) mkdir -p "$HOME/.claude" && echo himmel-ops@himmel >"$HOME/.claude/plugins" ;; *) ln -s /nowhere "$HOME/link"; touch -t 202001010000 "$HOME/hook"; exit 1 ;; esac
 ADOPT
 row "guest: a link and a file with an old date count as written" has "2 files written"
 guest project-current <<'ADOPT'
