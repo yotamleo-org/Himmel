@@ -1563,6 +1563,93 @@ test("N12 the ledger's own lock answers and reports as before, byte for byte", (
     `api credit-state: reclaimed a stale empty ledger lock ${lock} (age Ns, holder unrecorded not running)\n`);
 });
 
+test('credit writes preserve a foreign lock sidecar and leave the ledger intact', () => {
+  for (const shape of ['record', 'symlink', 'hardlink', 'old-guard', 'keyed-guard']) {
+    const { f, ledger, at } = layout();
+    const foreign = at('other.json');
+    writeFileSync(foreign, shape === 'hardlink' ? '4242\n' : '{"existing":true}\n');
+    const pidFile = `${ledger}.pid`;
+    if (shape === 'record') renameSync(foreign, pidFile);
+    if (shape === 'symlink') symlinkSync(foreign, pidFile);
+    if (shape === 'hardlink') linkSync(foreign, pidFile);
+    if (shape.endsWith('guard')) {
+      staleLock(ledger);
+      const guard = shape === 'old-guard' ? `${ledger}.reclaim` : guardOf(ledger, 0);
+      staleLock(guard);
+      renameSync(foreign, `${guard}.pid`);
+    }
+    const before = everything(f.dir);
+    const answer = f.call('reserve', ['--id', 'job2', '--usd', '0.01']);
+    assert.deepEqual(everything(f.dir), before, shape);
+    assert.deepEqual([answer.verdict, answer.reason], ['BANK-UNKNOWN', 'lock-path-in-use'], shape);
+  }
+});
+
+test('a credit write checks the sidecar again after creating the lock', () => {
+  const { f, ledger, at } = layout();
+  const preload = at('sidecar.mjs');
+  const contents = '{"existing":true}\n';
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const mkdir = fs.mkdirSync;
+fs.mkdirSync = (path, ...args) => {
+  const result = mkdir(path, ...args);
+  if (path === ${JSON.stringify(ledger)}) fs.writeFileSync(path + '.pid', ${JSON.stringify(contents)});
+  return result;
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('reserve', ['--id', 'job2', '--usd', '0.01'])],
+    { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(`${ledger}.pid`, 'utf8'), contents);
+  assert.equal(readFileSync(f.paths.state, 'utf8'), LEDGER);
+  assert.equal(JSON.parse(r.stdout).reason, 'lock-path-in-use');
+  assert.equal(existsSync(ledger), false);
+});
+
+test('credit recovery accepts a guard sidecar unlinked during read-only inspection', () => {
+  const { f, ledger, at } = layout();
+  staleLock(ledger);
+  const guard = guardOf(ledger, 0);
+  mkdirSync(guard);
+  writeFileSync(`${guard}.pid`, '99999999\n');
+  const preload = at('release.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const open = fs.openSync;
+let released = false;
+fs.openSync = (path, flags, ...args) => {
+  const fd = open(path, flags, ...args);
+  if (!released && path === ${JSON.stringify(`${guard}.pid`)} && !(flags & fs.constants.O_CREAT)) {
+    released = true;
+    fs.unlinkSync(path);
+    fs.rmdirSync(${JSON.stringify(guard)});
+  }
+  return fd;
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('status')],
+    { env: { ...f.env, HIMMEL_API_LOCK_WAIT_MS: '0' }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).verdict, 'PROCEED', r.stdout);
+  assert.equal(existsSync(guard), false);
+  assert.equal(existsSync(`${guard}.pid`), false);
+  assert.equal(existsSync(ledger), false);
+  assert.match(readFileSync(`${ledger}.pid`, 'utf8'), /^[1-9]\d*\n$/);
+});
+
+test('credit recovery distinguishes a reused PID from a live lock holder', () => {
+  const { f, ledger } = layout();
+  staleLock(ledger);
+  const pidFile = `${ledger}.pid`;
+  writeFileSync(pidFile, `${process.pid}\n`);
+  f.env.HIMMEL_API_LOCK_WAIT_MS = '0';
+  assert.equal(f.call('status').reason, 'ledger-locked-or-unwritable');
+  const beforeHolderStarted = Date.now() / 1000 - process.uptime() - 300;
+  utimesSync(pidFile, beforeHolderStarted, beforeHolderStarted);
+  assert.equal(f.call('status').verdict, 'PROCEED');
+  assert.equal(existsSync(ledger), false);
+  assert.match(readFileSync(pidFile, 'utf8'), new RegExp(`^(?!${process.pid}\\n)[1-9]\\d*\\n$`));
+});
+
 import './api-affinity.test.mjs';
 
 const keyVerb = (f, verb, account = 'A') => spawnSync(process.execPath, [SUT, verb], { env: { ...f.env, HIMMEL_API_ACCOUNT: account }, encoding: 'utf8' });

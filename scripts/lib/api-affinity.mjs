@@ -1,6 +1,5 @@
 // The account pin store: affinity.json beside roles.json. One pin per kind and full model ID.
-// It holds no secret, and `set` never changes a file that is not a pin store. It does not use dir-lock.mjs,
-// which writes a PID file beside the lock and follows a link there.
+// It holds no secret. `set` checks the store before replacing it and uses a lock without a PID sidecar.
 import {
   closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync,
   renameSync, rmdirSync, statSync, unlinkSync, writeFileSync,
@@ -13,6 +12,7 @@ import supportedModels from './supported-models.cjs';
 
 const HOLD_S = 3600;
 const LOCK_WAIT_MS = 2000;
+const LOCK_MTIME_SLACK_MS = 1000;
 const TTLS = ['300', '3600'];
 const KIND = /^[A-Za-z0-9._-]+$/;
 
@@ -99,7 +99,8 @@ function takeLock(lock) {
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    try { mkdirSync(lock, { mode: 0o700 }); return; } catch (e) {
+    const asked = Date.now();
+    try { mkdirSync(lock, { mode: 0o700 }); return asked; } catch (e) {
       if (e.code !== 'EEXIST') stop(`no pin written: ${lock} cannot be made (${reason(e)})`);
       if (Date.now() >= deadline) stop(`no pin written: the lock ${lock} is held`);
       Atomics.wait(sleeper, 0, 0, 50);
@@ -107,11 +108,26 @@ function takeLock(lock) {
   }
 }
 
+const sameFile = (seen, held) => seen?.dev === held.dev && seen.ino === held.ino;
+
 function set(env, key, account, ttl, kept, now) {
   const { store, lock } = checkPaths(env);
-  takeLock(lock);
-  let temp, created = false;
+  const asked = takeLock(lock);
+  const lost = () => stop(`no pin written: the lock ${lock} this write took is gone or is now another folder`);
+  const madeHere = (folder) => folder?.isDirectory() && Math.abs(Number(folder.mtimeMs) - asked) <= LOCK_MTIME_SLACK_MS;
+  let held;
+  try { held = openSync(lock, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); } catch (e) {
+    if (e.code === 'ENOENT') lost();
+    try { if (madeHere(lstatSync(lock))) rmdirSync(lock); } catch {}
+    throw e;
+  }
+  const identity = (path) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  let directory, temp, written;
   try {
+    const opened = fstatSync(held, { bigint: true });
+    if (!madeHere(opened)) lost();
+    directory = opened;
+    if (!sameFile(identity(lock), directory)) lost();
     const inside = realpathSync(lock);
     if (inside !== lock) stop(`no pin written: ${lock} moved while it was taken`);
     if (checkPaths(env, inside).store !== store) stop(`no pin written: ${store} moved while the lock was taken`);
@@ -128,15 +144,24 @@ function set(env, key, account, ttl, kept, now) {
     const next = Object.fromEntries(Object.entries(pins).filter(([, p]) => validPin(p) && live(p, now)));
     next[key] = { account, since: kept && own.account === account ? own.since : now, until: now + ttl };
     temp = join(inside, 'pin.json');
+    if (!sameFile(identity(lock), directory)) lost();
     const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    created = true;
-    try { writeFileSync(fd, `${JSON.stringify({ version: 1, pins: next })}\n`); fsyncSync(fd); } finally { closeSync(fd); }
+    try {
+      written = fstatSync(fd, { bigint: true });
+      writeFileSync(fd, `${JSON.stringify({ version: 1, pins: next })}\n`);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    if (!sameFile(identity(lock), directory)) lost();
     recognized();
+    if (checkPaths(env, inside).store !== store) stop(`no pin written: ${store} moved while it was written`);
+    if (!sameFile(identity(lock), directory)) lost();
+    if (!sameFile(identity(temp), written)) stop(`no pin written: ${temp} moved while it was written`);
     renameSync(temp, store);
-    created = false;
+    written = undefined;
   } finally {
-    if (created) { try { unlinkSync(temp); } catch {} }
-    try { rmdirSync(lock); } catch {}
+    try { if (written && sameFile(identity(temp), written)) unlinkSync(temp); } catch {}
+    try { if (directory && sameFile(identity(lock), directory)) rmdirSync(lock); } catch {}
+    try { closeSync(held); } catch {}
   }
 }
 
