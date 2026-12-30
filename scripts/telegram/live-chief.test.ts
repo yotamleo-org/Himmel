@@ -1558,6 +1558,8 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
       expect(existsSync(join(dir, "sent"))).toBe(false);
       expect(readdirSync(join(r, "consoles", "held")).filter((f) => f.endsWith(".json"))).toHaveLength(1);
       writeFileSync(list, JSON.stringify({ allowFrom: ["7"] }));
+      const before = new Date(Date.now() - 2000);
+      utimesSync(list, before, before);
       sendWaiting(r, Date.now() + 60_000);
       await chiefDeliveriesIdle();
     });
