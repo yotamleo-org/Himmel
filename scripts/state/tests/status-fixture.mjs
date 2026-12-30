@@ -60,7 +60,16 @@ export function workRows(now = new Date(), waves = false) {
   ];
 }
 
-export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, waves = false, pieces = false, now = new Date() } = {}) {
+/** Three more pull requests on their way to the merge, one with a go for an older head, and one with a review: events for seedStatusDb. */
+export function wayEvents(now = new Date()) {
+  const at = (hours) => new Date(now.getTime() - hours * 3_600_000).toISOString(), [B, C, D] = ['b', 'c', 'd'].map((x) => x.repeat(40));
+  const step = (key, number, head_sha, name, hours) => ['pr.go_step', key, { number, head_sha, step: name }, at(hours)];
+  const seen = (number, branch, head, hours) => ['pr.seen', `o/n#${number}`, pr('o/n', number, branch, { head }), at(hours)];
+  return [seen(21, 'proj-1-month', B, 90), step('PROJ-1', 21, B, 'go-signed', 72), seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), seen(22, 'proj-7-print', D, 26), step('PROJ-2', 12, HEAD, 'judge', 5)];
+}
+
+/** events = more rows of [kind, subject, body, ts], in the order they are written. */
+export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, waves = false, pieces = false, events = [], now = new Date() } = {}) {
   const d = dirs(scratch);
   fs.chmodSync(scratch, 0o700);
   fs.mkdirSync(d.home, { recursive: true, mode: 0o700 });
@@ -101,6 +110,7 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
           ev('pr.seen', 'o/n#15', pr('o/n', 15, 'proj-8-work'), ts),
         ]) tx.append(e);
       }
+      for (const e of events) tx.append(ev(...e));
     }, { fence: { generation: 1, run: 'seed-run' } });
   }
   if (work) apply(null, db, changes([], { rows: workRows(now, waves), read: [] }), () => {});
@@ -192,5 +202,5 @@ export function seedSources(scratch, { now = new Date() } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [scratch, mode] = process.argv.slice(2);
-  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' || mode === 'waves', waves: mode === 'waves', pieces: mode === 'pieces' })));
+  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' || mode === 'waves', waves: mode === 'waves', pieces: mode === 'pieces', events: mode === 'way' ? wayEvents() : [] })));
 }

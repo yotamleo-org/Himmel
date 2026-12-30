@@ -227,6 +227,48 @@ if (!OWN) test("the page opens on Now with the work rows, and the operator's lis
   expect(problems).toEqual([]);
 });
 
+const way = (page: Page) => page.locator(".w21-way");
+const wayGroups = (page: Page) => way(page).locator(".w21-waygrp").evaluateAll((all) => all.map((g) => [g.getAttribute("aria-label"), ...[...g.querySelectorAll<HTMLElement>("[data-way]")].map((r) => r.dataset.way)]));
+
+test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket shows its record", async ({ page }) => {
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  h = await boot({}, { seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "way"], { encoding: "utf8" })).env; } });
+  await page.goto(`${h.url}&page=status`);
+  await expect(way(page).locator("h2")).toHaveText("3 pull requests hang. PR #21 has waited longest: 3 days, for the agent or the chief. 2 more have no step recorded yet, so this page cannot say whether they hang.");
+  expect(await wayGroups(page)).toEqual([["The agent or the chief has to act: 1", "o/n#21"], ["The chief has to act: 2", "o/n#22", "o/n#12"], ["No step recorded yet: 2", "o/n#13", "o/n#14"]]);
+  await expect(way(page).locator('[data-way="o/n#22"]')).toContainText("this step has to be repeated");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(way(page).locator("h2")).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  const lines = page.locator(".w21-record .w21-ev");
+  await way(page).locator('[data-way="o/n#22"] button').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("PROJ-7");
+  await expect(lines).toHaveCount(4);
+  await expect(lines.nth(1)).toContainText("PR #22 got new commits");
+  await expect(lines.nth(2)).toContainText("PR #22: Go signed");
+  if (process.env.E2E_SHOTS) await page.locator(".w21-record").screenshot({ path: join(process.env.E2E_SHOTS, "status-record.png") });
+  await page.goBack();
+  await way(page).locator('[data-way="o/n#14"] button').click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Pull request #14");
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText("PR #14 was first seen open");
+  expect(problems).toEqual([]);
+});
+
+test("13493: a picked step shows its groups with their counts", async ({ page }) => {
+  await open(page, "jira");
+  await page.locator('button.w21-ss[data-step="review/open"]').click();
+  const group = page.locator(".w21-list .w21-grp");
+  await expect(group).toHaveCount(1);
+  await expect(group.locator(".w21-fold b")).toHaveText("Outside the promises");
+  await expect(group.locator(".w21-n")).toHaveText("3");
+  await expect(group.locator(".w21-cols")).toHaveCount(3);
+  expect(problems).toEqual([]);
+});
+
 test("Live, Waves and Workflow switch cleanly and show the database's items", async ({ page }) => {
   await open(page, "populated");
   await view(page, "live");
@@ -397,6 +439,7 @@ test("with no state database the page says so, shows no ticket and raises no err
   await expect(page.locator("[data-ticket]")).toHaveCount(0);
   await expect(page.locator(".w21-sub")).toContainText("0 of 0 tickets");
   await expect(page.locator(".w21-none")).toContainText("No tickets here.");
+  if (!OWN) await expect(way(page)).toHaveText("This page cannot say which pull requests hang. The state database is not there: there is no state database on this machine yet.");
   await view(page, "workflow");
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
@@ -758,6 +801,24 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   const { work } = await (await response).json();
   expect(work.faster.map((r: { id: string }) => r.id)).toEqual(["file-front-1", "file-behind-1"]);
   await expect(box.locator("li b")).toHaveText(["New A", "New B"]);
+  expect(problems).toEqual([]);
+});
+
+test("8621: picking a status on Breakdown shows the groups and their counts", async ({ page }) => {
+  await open(page, "jira");
+  await page.locator('.w21-sh[data-stage="todo"] button.w21-shb').click();
+  const promiseGroup = page.locator('.w21-grp[data-group="0"]');
+  await expect(promiseGroup.locator(".w21-fold b")).toHaveText("Outside the promises");
+  await expect(promiseGroup.locator(".w21-fold .w21-n")).toHaveText("3");
+  await expect(promiseGroup.locator(".w21-cols")).toHaveCount(3);
+  await page.getByRole("button", { name: "Priority", exact: true }).click();
+  await page.locator('.w21-sh[data-stage="todo"] button.w21-shb').click();
+  const prioGroup = page.locator('.w21-grp[data-group="Medium"]');
+  await expect(prioGroup.locator(".w21-fold b")).toHaveText("Medium");
+  await expect(prioGroup.locator(".w21-fold .w21-n")).toHaveText("3");
+  await expect(prioGroup.locator(".w21-cols")).toHaveCount(3);
+  await prioGroup.locator(".w21-fold").click();
+  await expect(prioGroup.locator(".w21-cols")).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

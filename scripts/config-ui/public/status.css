@@ -35,6 +35,16 @@
 .w21-src .w21-stop{color:var(--crit)}
 .w21-src .w21-warn{color:var(--beta)}
 
+.w21-way{padding-bottom:10px;border-bottom:1px solid var(--rule)}
+.w21-way h2{max-width:80ch;margin:0;padding:16px 20px 2px;font-size:17px;font-weight:600;line-height:1.4;text-wrap:pretty}
+.w21-way p{margin:0;padding:4px 20px 0;font-size:13px}
+.w21-waygrp .w21-cap{padding:14px 20px 6px}
+.w21-wayrow{display:grid;grid-template-columns:minmax(0,2fr) 86px minmax(0,2fr) minmax(0,1.2fr) minmax(0,1.3fr);gap:4px 12px;align-items:center;padding:0 20px;border-top:1px solid var(--rule);font-size:13px;line-height:1.35;overflow-wrap:break-word}
+.w21-wayrow>span{min-width:0;color:var(--muted)}
+.w21-wayrow>.w21-said{color:var(--ink)}
+.w21-wayrow small{display:block;font-size:12.5px;color:var(--muted)}
+.w21-wayrow>.w21-key{white-space:normal;overflow-wrap:anywhere}
+
 .w21-filters{display:flex;gap:12px 16px;flex-wrap:wrap;align-items:flex-end;padding:14px 20px 10px}
 .w21-fld{display:flex;flex-direction:column;gap:4px;min-width:0}
 .w21-fld>.w21-lbl{font-size:11.5px;line-height:1.2}
@@ -192,6 +202,9 @@
 .w21-fact b{font-weight:500;text-align:right;color:var(--ink)}
 .w21-fact span{white-space:nowrap}
 
+.w21-record{padding-bottom:10px;border-top:1px solid var(--rule)}
+.w21-ev{display:grid;grid-template-columns:130px minmax(0,1fr) minmax(0,190px);gap:2px 12px;padding:6px 20px;border-top:1px solid var(--rule);font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
+
 .w21-status[data-view="needs"]>div{display:grid;gap:14px;max-width:1000px;padding:16px 20px 20px}
 .w21-status[data-view="needs"]>div>p{margin:0;color:var(--muted)}
 .w21-status[data-view="needs"] article{min-width:0;padding:14px 18px 14px 16px;border:1px solid var(--rule);border-left:3px solid var(--c-amber);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
@@ -252,6 +265,10 @@
   .w21-cols .w21-sw{order:-2}
   .w21-cols .w21-ms{display:block}
   .w21-pane+.w21-pane{border-left:0}
+  .w21-wayrow{grid-template-columns:minmax(0,1fr) max-content;padding-bottom:9px}
+  .w21-wayrow>span{grid-column:1/-1}
+  .w21-ev{grid-template-columns:minmax(0,1fr) max-content}
+  .w21-ev span:nth-child(2){grid-column:1/-1;grid-row:2}
 }
 @media (prefers-reduced-motion:no-preference){
   .w21-status button,.w21-tk{transition:background-color .15s,color .15s,border-color .15s,filter .15s}

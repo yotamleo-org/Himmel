@@ -1,6 +1,6 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
-  DROPPED, STOP, RUNNING, btn, cap, chev, dayOf, daysOld, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
+  DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 import { droppedCounts, droppedRows } from "./status-dropped.js";
@@ -598,9 +598,59 @@ function board(model, ui, go, rows, unread) {
   return f;
 }
 
+/** The conclusion of the first view: how many hang, which one the longest and on whom. What has no step is counted apart. */
+function waySentence(model, { groups, none, landed }, now) {
+  const n = groups.reduce((sum, g) => sum + g.rows.length, 0), k = none.length, open = `so this page cannot say whether ${k === 1 ? "it hangs" : "they hang"}.`, said = make("h2");
+  if (n) {
+    const [first] = groups[0].rows;
+    said.append(`${many(n, "pull request")} ${n === 1 ? "hangs" : "hang"}. `, prLink(model, first, ""), n === 1 ? " has waited " : " has waited longest: ", ago(first.since, now), `, for ${groups[0].who}.`);
+    if (k) said.append(` ${fmt(k)} more ${k === 1 ? "has" : "have"} no step recorded yet, ${open}`);
+  } else if (k) said.append(`No step is recorded yet for ${many(k, "open pull request")}, ${open}`);
+  else if (!landed) said.append("No open pull request is recorded.");
+  if (landed) said.append(` ${many(landed, "pull request")} ${landed === 1 ? "is" : "are"} recorded as merged and still listed as open.`);
+  return said;
+}
+function wayRow(model, row, go, now) {
+  const el = make("div", "w21-wayrow"), ref = `${row.repo}#${row.number}`, name = btn("w21-nm", row.title ?? row.ticket ?? "No ticket", () => go({ t: row.ticket ?? ref })), said = make("span", "w21-said", row.said ?? "No step recorded yet");
+  el.dataset.way = ref;
+  if (row.title) name.append(make("small", "", row.ticket));
+  if (row.note) said.append(make("small", "", `${row.note}.`));
+  el.append(name, prLink(model, row), said);
+  if (row.since) {
+    const waits = make("span", "", `Waiting since ${dayOf(row.since, now)}, `);
+    waits.append(ago(row.since, now));
+    el.append(waits, make("span", "", `Next: ${row.next}`));
+  }
+  return el;
+}
+const WAY_FIRST = 5;
+/** Which open pull requests hang, by who has to act. */
+function hanging(model, ui, go, now) {
+  const el = make("section", "w21-way"), { way } = model, bad = dbWords(model, !!way);
+  el.setAttribute("aria-label", "Which pull requests hang");
+  if (!way) {
+    el.append(make("h2", "", `This page cannot say which pull requests hang. ${bad}`));
+    return el;
+  }
+  el.append(waySentence(model, way, now));
+  if (bad) el.append(make("p", "w21-warn", bad));
+  const lists = [...way.groups.map((g) => [g.who, `${g.who[0].toUpperCase()}${g.who.slice(1)} has to act`, g.rows]), ["", "No step recorded yet", way.none]];
+  for (const [who, label, rows] of lists) {
+    if (!rows.length) continue;
+    const g = make("div", "w21-waygrp"), all = ui.wayAll?.[who];
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", `${label}: ${fmt(rows.length)}`);
+    g.append(cap(label, rows.length), ...(all ? rows : rows.slice(0, WAY_FIRST)).map((r) => wayRow(model, r, go, now)));
+    if (!all && rows.length > WAY_FIRST) g.append(btn("w21-more", `Show all ${fmt(rows.length)}`, () => go({ wayAll: { ...ui.wayAll, [who]: true } })));
+    el.append(g);
+  }
+  return el;
+}
+
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
   const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed;
+  if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
   el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
   const split = ui.step && depth(ui) < 2 ? rows : null;

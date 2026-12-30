@@ -1,6 +1,6 @@
 // The page of one ticket: its steps, its subtasks, what it is tied to and who works on it.
 import {
-  RUNNING, STOP, btn, cap, dayOf, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, unreadMark, versionName,
+  RUNNING, STOP, btn, cap, dayOf, dbWords, fmt, indexOf, jiraLink, link, make, many, meaning, outsideOf, prLink, span, stageOf, stepLabel, sw, tip, titleOf, typeChip, unreadMark, versionName,
 } from "./status.js";
 import { listHead, ticketRow } from "./status-breakdown.js";
 
@@ -230,11 +230,35 @@ function subtaskPage(model, t, s, now) {
 const readMore = (model, key) => model.more?.[key] ?? null;
 const cutOf = (model, t) => subtasks(t, readMore(model, t.key)?.merged ?? null);
 
+/** A pull request in the place of a ticket: owner/name#12. */
+const prOf = (key) => {
+  const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(key);
+  return m && { repo: m[1], number: Number(m[2]) };
+};
+const clock = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+/** What the state database recorded about this ticket or pull request, the newest first. */
+function record(model, key, now) {
+  const more = readMore(model, key);
+  if (!more || typeof more === "string") return [];
+  const { lines, limit } = more.record ?? {}, el = make("section", "w21-record"), bad = dbWords(model, !!lines);
+  el.append(cap("Record", limit ? null : lines?.length));
+  if (bad) el.append(line(bad, "w21-hint w21-warn"));
+  else if (!lines) el.append(line("The record could not be read just now.", "w21-hint w21-warn"));
+  if (limit) el.append(line(`Only the newest ${fmt(limit)} events are listed. Older ones are left out.`, "w21-hint"));
+  if (lines && !lines.length) el.append(line("Nothing is recorded about it.", "w21-none"));
+  for (const l of lines ?? []) {
+    const row = make("div", "w21-ev");
+    row.append(make("span", "w21-dim", `${dayOf(l.at, now)}, ${clock(l.at)}`), make("span", "", l.what), make("span", "w21-dim", l.who ?? "by: not recorded"));
+    el.append(row);
+  }
+  return [el];
+}
+
 /** A ticket of another version: what is known of it, what here needs it, and the way to its own version. */
 function awayPage(model, ui, go, now) {
   const el = make("div", "w21-ticket"), more = readMore(model, ui.t), o = outsideOf(model, ui.t);
   if (more === "missing") {
-    el.append(line(`Not found. The Jira copy does not know ${ui.t}.`, "w21-none"));
+    el.append(line(`Not found. The ${prOf(ui.t) ? "state database" : "Jira copy"} does not know ${ui.t}.`, "w21-none"));
     return el;
   }
   if (more === "failed" && !o) {
@@ -243,6 +267,10 @@ function awayPage(model, ui, go, now) {
   }
   if (!more && !o) {
     el.append(line(`Reading ${ui.t}…`, "w21-none"));
+    return el;
+  }
+  if (prOf(ui.t)) {
+    el.append(...record(model, ui.t, now));
     return el;
   }
   const info = typeof more === "object" && more ? more : { ...o, merged: null }, name = versionName({ name: info.version ?? "none" }), c = connections(model, ui.t), three = make("div", "w21-three");
@@ -258,7 +286,7 @@ function awayPage(model, ui, go, now) {
   }
   three.append(prs);
   if (info === more) three.append(runsPane(model, more, now));
-  el.append(three, ...rows(model, ui, go, "Waiting on it here", c.neededBy), ...rows(model, ui, go, "Part of it here", c.children));
+  el.append(three, ...record(model, ui.t, now), ...rows(model, ui, go, "Waiting on it here", c.neededBy), ...rows(model, ui, go, "Part of it here", c.children));
   return el;
 }
 
@@ -269,7 +297,7 @@ export function ticketPage(model, ui, go) {
   if (ui.sub && picked) return subtaskPage(model, t, picked, now);
   const el = make("div", "w21-ticket"), three = make("div", "w21-three"), c = connections(model, t.key);
   three.append(sessions(model, t, now), pullRequests(model, t), relations(model, t.key, c, go));
-  el.append(ladder(model, t.step), means(model, t.step, t.note), three, runsPane(model, readMore(model, t.key), now), subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
+  el.append(ladder(model, t.step), means(model, t.step, t.note), three, runsPane(model, readMore(model, t.key), now), ...record(model, t.key, now), subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
   return el;
 }
 
@@ -278,6 +306,8 @@ export const proofLine = (t) => (t.proof ? `Proof runs in: ${t.proof.target}${t.
 /** The title and the line under it, and the crumbs, for the page of a ticket. */
 export function ticketTop(model, ui) {
   const t = indexOf(model).by.get(ui.t), more = readMore(model, ui.t), o = outsideOf(model, ui.t), far = typeof more === "object" && more ? more : o;
+  const pr = prOf(ui.t);
+  if (pr) return { title: `Pull request #${pr.number}`, trail: [[`Pull request #${pr.number}`, null]], sub: [prLink(model, pr)] };
   if (!t) return { title: far?.title ?? ui.t, trail: [[far?.title ?? ui.t, null]], sub: far ? [jiraLink(model, ui.t), typeChip(far.type), make("span", "", far.jira), make("span", "w21-warn", versionName({ name: far.version ?? "none" }))] : [] };
   const cut = ui.sub ? cutOf(model, t) : [], s = cut[cut.length - Number(ui.sub)];
   if (s) return { title: s.name, trail: [[t.title, { sub: "" }], [s.name, null]], sub: [make("span", "", "Subtask of"), jiraLink(model, t.key), ...s.parts.slice(0, 3).map((p) => prLink(model, p))] };

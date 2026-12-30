@@ -200,10 +200,10 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
   }
   let orderFile: string | undefined;
-  function readDb(): Got<Facts["db"] & {}> {
+  function readDb(about?: string): Got<Facts["db"] & {}> {
     try {
       orderFile = undefined;
-      const facts = readDbFacts(o.env, (file) => { orderFile = file; });
+      const facts = readDbFacts(o.env, (file) => { orderFile = file; }, about);
       return { value: facts, at: facts.lastIngest, ...(facts.enabled ? {} : { state: "disabled" as const, reason: "the state database is switched off, so this is the last recorded data" }) };
     } catch (e) {
       if ((e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message))) return { value: null, reason: "there is no state database on this machine yet" };
@@ -279,11 +279,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return read ? { value: { of: read.of, list: read.list.map((p) => ({ ...p, part: o.redact(p.part), text: o.redact(p.text) })) } } : { value: null, reason: "this version has no promise file on this machine" };
   }
 
-  async function facts(asked?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
+  async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
-    let d = await db.read(readDb);
+    let d = await db.read(() => readDb(about));
     const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
     if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
     const lined = unavailable || d?.rows.some((r) => r.type === "line");
@@ -342,7 +342,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => {
-      const more = ticketMore((await facts()).f, key);
+      const more = ticketMore((await facts(undefined, key)).f, key);
+      for (const l of more?.record?.lines ?? []) { l.what = plain(l.what); l.who &&= plain(l.who); }
       return more && { ...more, runs: runsOf(key) };
     },
     needs: async () => {

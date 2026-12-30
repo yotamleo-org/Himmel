@@ -244,8 +244,10 @@ export function statusPage(page) {
     if (shownModel && ui.view === "needs" && !has(ui.t)) return drawnOn === today() ? host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now())) : draw();
     host?.querySelector(".w21-pr-age")?.replaceWith(prAge(shownModel));
     const old = host?.querySelector(".w21-src");
-    if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
-    else draw();
+    if (!old || !shownModel) return draw();
+    const now = Date.now();
+    old.replaceWith(sourceLine(shownModel, at, now, failed));
+    for (const e of host.querySelectorAll("[data-since]")) e.textContent = span(now - Date.parse(e.dataset.since));
   }
 
   function go(patch) {

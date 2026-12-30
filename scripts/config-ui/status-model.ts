@@ -6,11 +6,12 @@ import CHAIN from "./public/chain-w21.json";
 import UI from "./public/ui-names.json";
 import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { liveRows, operatorItems } from "./status-asks";
-import type { DbFacts, DbRow } from "./status-db";
+import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
 import { needsOf, workOf } from "./status-work";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
+import { recordLines, wayOf } from "./status-way";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
@@ -364,6 +365,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
+    way: db && wayOf(db, prs, (key) => issues.get(key)?.title ?? null),
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
@@ -396,11 +398,14 @@ function notesOf(f: Facts, prs: Pr[], is: Record<"closed" | "merged", (key: stri
   ];
 }
 
-/** One ticket of any version, for its own page. */
+/** One ticket of any version, or one pull request as owner/name#12, for its own page. */
 export function ticketMore(f: Facts, key: string): TicketMore | null {
-  const merged = f.git?.get(key) ?? [], i = f.jira?.issues.get(key);
-  if (i) return { key, title: i.title, type: i.type, jira: i.sn, version: i.fv.length ? versionOf(i, f.jira!.versions) ?? i.fv.at(-1)! : null, done: !isOpen(bucketOf(i)), merged };
-  if (f.jira) return null;
+  const merged = f.git?.get(key) ?? [], i = f.jira?.issues.get(key), pr = PR_REF.exec(key), read = f.db?.record?.about === key ? f.db.record : null;
+  const record = read ? { record: { lines: recordLines(read), limit: read.cut ? RECORD_LIMIT : null } } : {};
+  if (pr) return read?.events.length === 0 ? null : { key, title: `Pull request #${pr[2]}`, type: "", jira: "", version: null, done: false, merged, ...record };
+  if (i) return { key, title: i.title, type: i.type, jira: i.sn, version: i.fv.length ? versionOf(i, f.jira!.versions) ?? i.fv.at(-1)! : null, done: !isOpen(bucketOf(i)), merged, ...record };
+  const bare = read?.events.length ? { key, title: key, type: "", jira: "", version: null, done: false, merged, ...record } : null;
+  if (f.jira) return bare;
   const own = buildStatus(f, null, 0), t = [...own.model.tickets, ...own.closed.tickets].find((x) => x.key === key);
-  return t ? { key, title: key, type: "", jira: "", version: null, done: t.step.startsWith("done/"), merged } : null;
+  return t ? { key, title: key, type: "", jira: "", version: null, done: t.step.startsWith("done/"), merged, ...record } : bare;
 }
