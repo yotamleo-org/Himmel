@@ -19,6 +19,12 @@ blocks (`--defer` closes a Suggestions-only round, `--defer-to <TICKET>` defers 
 ticket). Both reject a dirty tree and require a pushed head unless you pass
 `--prepublish`. They run their helpers from the
 `himmel_dir` the `HIMMEL_REPO` anchor's context script chose, the same rule as the runbook.
+The suite list is the exception: it comes from `HIMMEL_REPO` when the branch changes
+neither `impacted-suites.sh` nor `review-default-base.sh` and the checkout's two files
+equal those at `origin/<base>` as last fetched (`suite-list-dir.sh`). Updating a checkout
+that is behind saves a second run.
+When finish takes the list from `himmel_dir` instead, the fast tests run once per
+copy, so finish the review first and run `check` after it: two runs instead of three.
 
 ## Review before pushing
 
@@ -29,6 +35,10 @@ proposed title and body outside the worktree. Run the following from the reposit
 ```bash
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>
 ```
+
+For a stacked PR add `--base <branch>`, the branch it will merge into. A core change
+with no signed spec fails the `core` step before any suite runs, unless `release
+core-check` answers that the ticket carries a bypass.
 
 Fix any failures. If evidence is required, the check runs the driver through
 `scripts/evidence/verify.py`. A driver the PR adds or edits carries

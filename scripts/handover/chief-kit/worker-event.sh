@@ -58,7 +58,7 @@
 #
 # The worker is found by its N<k> label, else by its session name (the worker doc's
 # stem) quoted in the message. After a handled event the script runs
-# live-state.sh <doc>, which rewrites the `## Live state` legs: line; its failure
+# live-state.sh <doc>, which rewrites the `## Live state` workers: line; its failure
 # is appended as ` live-state=failed <why>` (the wrap is done, so rc stays 0).
 #
 # Output: one line (a READY's GO-WRITTEN passes on auto-go's lines, see above).

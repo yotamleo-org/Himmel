@@ -13,7 +13,7 @@ export CLAUDE_END_SESSION_WIKI=0
 export HIMMEL_WHERE_ARE_WE=0
 
 HIMMEL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-DEFAULT_MODEL="claude-opus-4-8"
+DEFAULT_MODEL="claude-opus-5-6"
 DEFAULT_BUDGET_USD="1.00"
 
 # shellcheck source=../lib/llm-backend.sh

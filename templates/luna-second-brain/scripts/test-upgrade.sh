@@ -1507,9 +1507,15 @@ rr_old() {
 rr_count() { grep -c '^## Retrieval Routing' "$1" 2>/dev/null; }
 T="$TMP/t71-tmpl"; V="$TMP/t71-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"; rr_old "$V/_CLAUDE.md"
-run_upgrade --yes >/dev/null 2>&1; rc=$?
+dry=$(run_upgrade --dry-run 2>&1)
+out=$(run_upgrade --yes 2>&1); rc=$?
 assert_eq "T71 base-less upgrade rc" "0" "$rc"
+case "$dry|$out" in
+    *"_CLAUDE.md (only the Retrieval Routing section will be added"*"other template changes will not be merged"*"|"*"NOTE: only the Retrieval Routing section was added"*"other template changes were not merged"*) pass "T71 both the plan and the note name the only addition" ;;
+    *) fail "T71 both the plan and the note name the only addition" "$dry | $out" ;;
+esac
 assert_eq "T71 base-less vault receives the Retrieval Routing section" "1" "$(rr_count "$V/_CLAUDE.md")"
+assert_eq "T71 routing migration saves the template for the next merge" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *route-body-2*) pass "T71 the section body arrived" ;; *) fail "T71 the section body arrived" "body missing" ;; esac
 assert_eq "T71 the vault's own title line survives" "# My Own Vault Title" "$(head -n 1 "$V/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *identity-body*) pass "T71 existing vault sections survive" ;; *) fail "T71 existing vault sections survive" "identity section lost" ;; esac
@@ -1520,6 +1526,10 @@ stamp_vault "$V" "0.3.6"
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: a second run adds no second copy" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: a second run changes nothing" "$t71_once" "$(find "$V" -type f ! -name .vault-template.json -exec "${SHA256[@]}" {} \; | sort)"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71 an upgrade after the owner deleted the section rc" "0" "$rc"
+assert_eq "T71 a section the owner deleted stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71b-tmpl"; V="$TMP/t71b-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"
 printf '# My Own Vault Title\n\n## Retrieval Routing — my wording\n\nmine-only\n\n## Vault Identity\n\nidentity-body\n' > "$V/_CLAUDE.md"
@@ -1527,6 +1537,10 @@ t71b_before=$(sha_of "$V/_CLAUDE.md")
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: an existing section is not duplicated" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: an existing section leaves _CLAUDE.md untouched" "$t71b_before" "$(sha_of "$V/_CLAUDE.md")"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71b upgrade after the owner deleted their own section rc" "0" "$rc"
+assert_eq "T71b a section the vault had before its first upgrade stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71c-tmpl"; V="$TMP/t71c-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.3.6"
 rr_old "$V/_CLAUDE.md"; rr_old "$V/.vault-template.base/_CLAUDE.md"
@@ -1759,8 +1773,158 @@ run_upgrade --yes >/dev/null 2>&1; rc=$?
 assert_eq "T84 with the template back at the installed content, a different copy needs a reconcile" "3" "$rc"
 assert_eq "T84 a possible deliberate roll back is left alone" "$(sha_of_str '# template doc b')" "$(sha_of "$V/docs/guide.md")"
 
-T85_REPO="$(cd "$HERE/../../.." 2>/dev/null && pwd)"
-T85_PS1S=(
+setup_fixture() {
+    V="$TMP/$1-vault"; mkdir -p "$V/scripts/lib" "$V/scripts/hooks" "$TMP/$1-bin" "$TMP/$1-home"
+    cp "$HERE/setup.sh" "$V/scripts/setup.sh"
+    printf '#!/usr/bin/env bash\necho t85\n' > "$V/scripts/lib/check-user-slug.sh"
+    printf 'handover_mode() { echo local; }\nhandover_root_ensure() { echo none; }\n' > "$V/scripts/lib/handover-path.sh"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$V/scripts/hooks/install-nostash-hooks.sh"
+    printf '#!/bin/sh\nexit 0\n' > "$TMP/$1-bin/pre-commit"; chmod +x "$TMP/$1-bin/pre-commit"
+    cp "$HERE/../_CLAUDE.md" "$V/_CLAUDE.md"
+}
+setup_run() {
+    (cd "$V" && HOME="$TMP/$1-home" PATH="$TMP/$1-bin:$PATH" GIT_CEILING_DIRECTORIES="$TMP" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t \
+        GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash scripts/setup.sh >/dev/null 2>&1)
+}
+for variant in copy init; do
+    setup_fixture "t85-$variant"
+    [ "$variant" = init ] && git init -q "$V"
+    setup_run "t85-$variant"; rc=$?
+    assert_eq "T85-$variant setup rc" "0" "$rc"
+    assert_eq "T85-$variant fresh setup records the _CLAUDE.md base" "$(sha_of "$V/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+done
+setup_fixture t85-used; git init -q "$V"
+git -C "$V" -c user.email=t@t -c user.name=t commit -q --allow-empty -m used
+setup_run t85-used; rc=$?
+assert_eq "T85 control: setup on a vault with history rc" "0" "$rc"
+assert_eq "T85 control: setup on a vault with history records no base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+for variant in copy init; do
+    setup_fixture "t85-edited-$variant"; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+    [ "$variant" = init ] && git init -q "$V"
+    t85_mine=$(sha_of "$V/_CLAUDE.md")
+    setup_run "t85-edited-$variant"; rc=$?
+    assert_eq "T85-edited-$variant setup rc" "0" "$rc"
+    assert_eq "T85-edited-$variant setup records no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+    T="$TMP/t85-edited-$variant-tmpl"; make_template "$T" "9.0.0"; stamp_vault "$V" "0.1.0"
+    { cat "$HERE/../_CLAUDE.md"; printf '\nNEW-TEMPLATE-LINE\n'; } > "$T/_CLAUDE.md"
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T85-edited-$variant upgrade rc" "0" "$rc"
+    assert_eq "T85-edited-$variant an edit made before setup survives the upgrade" "$t85_mine" "$(sha_of "$V/_CLAUDE.md")"
+    case "$out" in *"could not be merged into your _CLAUDE.md"*) pass "T85-edited-$variant the run says the changes were not merged" ;; *) fail "T85-edited-$variant the run says the changes were not merged" "got: $out" ;; esac
+done
+
+setup_fixture t85-raced
+printf '#!/bin/sh\ncase "$*" in *.vault-template.base/_CLAUDE.md*) printf "RACED-EDIT\\n" >> _CLAUDE.md ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$TMP/t85-raced-bin/cp"
+chmod +x "$TMP/t85-raced-bin/cp"
+setup_run t85-raced; rc=$?
+assert_eq "T85-raced setup rc" "0" "$rc"
+assert_eq "T85-raced the save happened" "1" "$(grep -c RACED-EDIT "$V/_CLAUDE.md")"
+assert_eq "T85-raced a save during setup never becomes the base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-cut; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+cat > "$TMP/t85-cut-bin/cp" <<CUT
+#!/bin/sh
+"$(command -v cp)" "\$@"
+case "\$*" in *.vault-template.base/_CLAUDE.md*) kill -9 "\$PPID" ;; esac
+CUT
+chmod +x "$TMP/t85-cut-bin/cp"
+setup_run t85-cut; rc=$?
+assert_eq "T85-cut setup was killed at the copy" "137" "$rc"
+assert_eq "T85-cut a killed setup leaves no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-overlap
+cat > "$TMP/t85-overlap-bin/mv" <<OVERLAP
+#!/bin/sh
+case "\$*" in *.vault-template.base/_CLAUDE.md) printf 'OTHER-RUN-EDIT\n' >> _CLAUDE.md; cp _CLAUDE.md .vault-template.base/_CLAUDE.md.new ;; esac
+exec "$(command -v mv)" "\$@"
+OVERLAP
+chmod +x "$TMP/t85-overlap-bin/mv"
+setup_run t85-overlap; rc=$?
+assert_eq "T85-overlap setup rc" "0" "$rc"
+assert_eq "T85-overlap the other run happened" "1" "$(grep -c OTHER-RUN-EDIT "$V/_CLAUDE.md")"
+assert_eq "T85-overlap another run's copy never becomes the base" "$(sha_of "$HERE/../_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
+nb_new() { printf '# Operating Manual\n\nline-a\n\nline-b\n\nline-c\n'; }
+T="$TMP/t86-tmpl"; V="$TMP/t86-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
+t86_mine=$(sha_of "$V/_CLAUDE.md")
+dry=$(run_upgrade --dry-run 2>&1)
+assert_eq "T86 a preview writes no base" MISSING "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$dry" in *"your text is kept"*"save the template for the next upgrade"*) pass "T86 plan explains automatic recovery" ;; *) fail "T86 missing plan" "$dry" ;; esac
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T86 base-less upgrade rc" "0" "$rc"
+assert_eq "T86 the vault's _CLAUDE.md is kept" "$t86_mine" "$(sha_of "$V/_CLAUDE.md")"
+assert_eq "T86 saves the template, without user edits" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$out" in
+    *"copy $T/_CLAUDE.md"*) fail "T86 manual copy requested" "$out" ;;
+    *"could not be merged into your _CLAUDE.md"*"Saved $T/_CLAUDE.md as the base for the next upgrade"*) pass "T86 run reports the skipped changes and saved base" ;;
+    *) fail "T86 missing recovery result" "$out" ;;
+esac
+ver "$T" "1.1.0"
+nb_new | sed 's/Operating Manual/New Manual/' > "$T/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T86 second upgrade merges automatically" 0 "$rc"
+assert_eq "T86 second upgrade keeps all local changes and takes the new line" "$({ nb_old | sed 's/Operating Manual/New Manual/'; printf '\nMY-OWN-LINE\n'; })" "$(cat "$V/_CLAUDE.md")"
+assert_eq "T86 second upgrade advances the base" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+V="$TMP/t86-blocked"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_old > "$V/_CLAUDE.md"; touch "$V/.vault-template.base"
+t86_stamp=$(sha_of "$V/.vault-template.json")
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T86 blocked base write fails the upgrade" 1 "$rc"
+assert_eq "T86 blocked base leaves version retryable" "$t86_stamp" "$(sha_of "$V/.vault-template.json")"
+case "$out" in *"Saved $T/_CLAUDE.md"*) fail "T86 falsely reported a saved base" "$out" ;; *) pass "T86 no false success on failure" ;; esac
+
+V="$TMP/t86-routing"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+printf '## Retrieval Routing\nroute-body\n\n## Tooling\nother template text\n' > "$T/_CLAUDE.md"
+printf '# Local manual\n\n## Tooling\nmy own text\n' > "$V/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1
+assert_eq "T86 routing ends at the next heading without a divider" 1 "$(grep -c '^## Tooling' "$V/_CLAUDE.md")"
+assert_eq "T86 only the routing body is added" 'my own text
+route-body' "$(grep -E 'text|route-body' "$V/_CLAUDE.md")"
+
+V="$TMP/t86-race"; mkdir -p "$V" "$TMP/t86-bin"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_old > "$V/_CLAUDE.md"
+t86_compared=$(sha_of "$T/_CLAUDE.md")
+cat > "$TMP/t86-bin/git" <<'STUB'
+#!/bin/sh
+"$REAL_GIT" "$@" || exit $?
+if [ "$1" = merge-file ]; then
+    if [ -f "$PREVIEW_MARKER" ]; then printf 'later edit\n' >> "$EDIT_TARGET"; fi
+    touch "$PREVIEW_MARKER"
+fi
+STUB
+chmod +x "$TMP/t86-bin/git"
+REAL_GIT="$(command -v git)" PREVIEW_MARKER="$TMP/t86-template-preview" EDIT_TARGET="$T/_CLAUDE.md" PATH="$TMP/t86-bin:$PATH" run_upgrade --yes >/dev/null 2>&1
+assert_eq "T86 template changed after the comparison" 'later edit' "$(tail -1 "$T/_CLAUDE.md")"
+assert_eq "T86 the later edit never enters the saved base" "$t86_compared" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+T="$TMP/t86-saving-tmpl"; V="$TMP/t86-saving"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
+mkdir -p "$V"; stamp_vault "$V" "0.1.0"; rr_old "$V/_CLAUDE.md"
+REAL_GIT="$(command -v git)" PREVIEW_MARKER="$TMP/t86-vault-preview" EDIT_TARGET="$V/_CLAUDE.md" PATH="$TMP/t86-bin:$PATH" run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T86 an edit during routing stops the upgrade" 1 "$rc"
+assert_eq "T86 the owner's save survives" 'later edit' "$(tail -1 "$V/_CLAUDE.md")"
+assert_eq "T86 a skipped migration records no base" MISSING "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+T="$TMP/t87-tmpl"; V="$TMP/t87-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_new > "$V/_CLAUDE.md"
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T87 base-less identical upgrade rc" "0" "$rc"
+assert_eq "T87 an identical _CLAUDE.md records the base" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$out" in *"could not be merged"*) fail "T87 no unmerged notice" "got: $out" ;; *) pass "T87 no unmerged notice" ;; esac
+
+T="$TMP/t88-tmpl"; V="$TMP/t88-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_old > "$V/.vault-template.base/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T88 control: upgrade with a base rc" "0" "$rc"
+assert_eq "T88 control: the removed line goes" "0" "$(grep -c '^removed-line$' "$V/_CLAUDE.md")"
+assert_eq "T88 control: the adopter's line stays" "1" "$(grep -c '^MY-OWN-LINE$' "$V/_CLAUDE.md")"
+
+T89_REPO="$(cd "$HERE/../../.." 2>/dev/null && pwd)"
+T89_PS1S=(
     "scripts/setup.ps1"
     "scripts/upgrade.ps1"
     "scripts/test-upgrade.ps1"
@@ -1770,130 +1934,130 @@ T85_PS1S=(
     "scripts/Test-SalusOverlay.ps1"
     "scripts/lib/Salus-Overlay.ps1"
 )
-if git -C "$T85_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null \
-    && git -C "$T85_REPO" cat-file -e d82892d2d9:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null; then
-    T="$TMP/t85-tmpl"; V="$TMP/t85-vault"; make_template "$T" "1.0.0"
+if git -C "$T89_REPO" cat-file -e cf569dc176:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null \
+    && git -C "$T89_REPO" cat-file -e d82892d2d9:templates/luna-second-brain/scripts/setup.ps1 2>/dev/null; then
+    T="$TMP/t89-tmpl"; V="$TMP/t89-vault"; make_template "$T" "1.0.0"
     mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
-    for p in "${T85_PS1S[@]}"; do
-        git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/$p" > "$V/$p" \
-            || fail "T85 extract cf569dc176:$p" "git show failed"
+    for p in "${T89_PS1S[@]}"; do
+        git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/$p" > "$V/$p" \
+            || fail "T89 extract cf569dc176:$p" "git show failed"
     done
-    git -C "$T85_REPO" show "d82892d2d9:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
-        || fail "T85 extract d82892d2d9:scripts/setup.ps1" "git show failed"
+    git -C "$T89_REPO" show "d82892d2d9:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+        || fail "T89 extract d82892d2d9:scripts/setup.ps1" "git show failed"
     "$PY" -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read().replace(b"\r\n",b"\n").replace(b"\n",b"\r\n"); open(p,"wb").write(d)' "$V/scripts/upgrade.ps1" \
-        || fail "T85 convert upgrade.ps1 to CRLF" "python failed"
+        || fail "T89 convert upgrade.ps1 to CRLF" "python failed"
     printf '* text=auto\n' > "$V/.gitattributes"
     if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
-        fail "T85 git fixture commit" "git setup failed"
+        fail "T89 git fixture commit" "git setup failed"
     fi
     out=$(run_upgrade --dry-run --plan-paths 2>&1); rc=$?
-    assert_eq "T85 dry-run rc" "0" "$rc"
-    for p in "${T85_PS1S[@]}"; do
-        case "$out" in *"PLAN-PATH	REMOVE	$p"*) pass "T85 dry-run plans removal of $p" ;; *) fail "T85 dry-run plans removal of $p" "got: $out" ;; esac
-        if [ -f "$V/$p" ]; then pass "T85 dry-run leaves $p on disk"; else fail "T85 dry-run leaves $p on disk" "missing"; fi
+    assert_eq "T89 dry-run rc" "0" "$rc"
+    for p in "${T89_PS1S[@]}"; do
+        case "$out" in *"PLAN-PATH	REMOVE	$p"*) pass "T89 dry-run plans removal of $p" ;; *) fail "T89 dry-run plans removal of $p" "got: $out" ;; esac
+        if [ -f "$V/$p" ]; then pass "T89 dry-run leaves $p on disk"; else fail "T89 dry-run leaves $p on disk" "missing"; fi
     done
     out=$(run_upgrade --yes 2>&1); rc=$?
-    assert_eq "T85 upgrade rc" "0" "$rc"
-    for p in "${T85_PS1S[@]}"; do
-        if [ ! -e "$V/$p" ]; then pass "T85 upgrade removes unmodified $p"; else fail "T85 upgrade removes unmodified $p" "still present"; fi
+    assert_eq "T89 upgrade rc" "0" "$rc"
+    for p in "${T89_PS1S[@]}"; do
+        if [ ! -e "$V/$p" ]; then pass "T89 upgrade removes unmodified $p"; else fail "T89 upgrade removes unmodified $p" "still present"; fi
     done
-    assert_eq "T85 git ls-files scripts/*.ps1 empty after upgrade" "" "$(git -C "$V" ls-files 'scripts/*.ps1')"
+    assert_eq "T89 git ls-files scripts/*.ps1 empty after upgrade" "" "$(git -C "$V" ls-files 'scripts/*.ps1')"
 
-    T="$TMP/t85b-tmpl"; V="$TMP/t85b-vault"; make_template "$T" "1.0.0"
+    T="$TMP/t89b-tmpl"; V="$TMP/t89b-vault"; make_template "$T" "1.0.0"
     mkdir -p "$V/scripts/lib"; stamp_vault "$V" "0.9.0"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
-        || fail "T85b extract setup.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+        || fail "T89b extract setup.ps1" "git show failed"
     printf '\n# local edit\n' >> "$V/scripts/setup.ps1"
-    t85_edited_sha="$(sha_of "$V/scripts/setup.ps1")"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-upgrade.ps1" > "$V/scripts/test-upgrade.ps1" \
-        || fail "T85b extract test-upgrade.ps1" "git show failed"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/vault-autosync.ps1" > "$V/scripts/vault-autosync.ps1" \
-        || fail "T85b extract vault-autosync.ps1" "git show failed"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-git.ps1" > "$V/scripts/test-vault-git.ps1" \
-        || fail "T85b extract test-vault-git.ps1" "git show failed"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-sweeper.ps1" > "$V/scripts/test-vault-sweeper.ps1" \
-        || fail "T85b extract test-vault-sweeper.ps1" "git show failed"
+    t89_edited_sha="$(sha_of "$V/scripts/setup.ps1")"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-upgrade.ps1" > "$V/scripts/test-upgrade.ps1" \
+        || fail "T89b extract test-upgrade.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/vault-autosync.ps1" > "$V/scripts/vault-autosync.ps1" \
+        || fail "T89b extract vault-autosync.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-git.ps1" > "$V/scripts/test-vault-git.ps1" \
+        || fail "T89b extract test-vault-git.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/test-vault-sweeper.ps1" > "$V/scripts/test-vault-sweeper.ps1" \
+        || fail "T89b extract test-vault-sweeper.ps1" "git show failed"
     printf 'keep target\n' > "$V/keep-target.md"
     ln -s "$V/keep-target.md" "$V/scripts/upgrade.ps1"
     printf 'custom script\n' > "$V/scripts/custom.ps1"
-    t85_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
+    t89_custom_sha="$(sha_of "$V/scripts/custom.ps1")"
     if ! (git -C "$V" init -q && git -C "$V" add scripts/setup.ps1 scripts/test-upgrade.ps1 scripts/test-vault-git.ps1 scripts/upgrade.ps1 scripts/custom.ps1 scripts/test-vault-sweeper.ps1 .vault-template.json && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed && git -C "$V" ls-files --error-unmatch scripts/test-upgrade.ps1 >/dev/null 2>&1); then
-        fail "T85b git fixture setup" "git setup failed"
+        fail "T89b git fixture setup" "git setup failed"
     fi
     printf '\n# uncommitted edit\n' >> "$V/scripts/test-vault-git.ps1"
-    t85_dirty_sha="$(sha_of "$V/scripts/test-vault-git.ps1")"
-    git -C "$V" update-index --assume-unchanged scripts/test-vault-sweeper.ps1 || fail "T85b assume-unchanged setup" "git update-index failed"
+    t89_dirty_sha="$(sha_of "$V/scripts/test-vault-git.ps1")"
+    git -C "$V" update-index --assume-unchanged scripts/test-vault-sweeper.ps1 || fail "T89b assume-unchanged setup" "git update-index failed"
     printf '\n# hidden edit\n' >> "$V/scripts/test-vault-sweeper.ps1"
-    t85_hidden_sha="$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
+    t89_hidden_sha="$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
     out=$(run_upgrade --dry-run 2>&1)
-    case "$out" in *"scripts/test-vault-git.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b dry-run keeps a tracked script with an uncommitted edit" ;; *) fail "T85b dry-run keeps a tracked script with an uncommitted edit" "got: $out" ;; esac
+    case "$out" in *"scripts/test-vault-git.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b dry-run keeps a tracked script with an uncommitted edit" ;; *) fail "T89b dry-run keeps a tracked script with an uncommitted edit" "got: $out" ;; esac
     out=$(run_upgrade --yes 2>&1); rc=$?
-    assert_eq "T85b mixed retired upgrade rc" "0" "$rc"
-    assert_eq "T85b a kept script does not block the version stamp" "1.0.0" "$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$V/.vault-template.json")"
-    assert_eq "T85b keeps the uncommitted edit byte-identical" "$t85_dirty_sha" "$(sha_of "$V/scripts/test-vault-git.ps1")"
-    if [ ! -e "$V/scripts/test-upgrade.ps1" ]; then pass "T85b removes tracked unmodified retired script"; else fail "T85b removes tracked unmodified retired script" "still present"; fi
-    if [ -f "$V/scripts/vault-autosync.ps1" ]; then pass "T85b keeps untracked retired script"; else fail "T85b keeps untracked retired script" "removed"; fi
-    case "$out" in *"scripts/vault-autosync.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names untracked retired script as kept" ;; *) fail "T85b names untracked retired script as kept" "got: $out" ;; esac
-    assert_eq "T85b keeps modified retired script byte-identical" "$t85_edited_sha" "$(sha_of "$V/scripts/setup.ps1")"
-    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names modified retired script as kept" ;; *) fail "T85b names modified retired script as kept" "got: $out" ;; esac
-    if [ -L "$V/scripts/upgrade.ps1" ] && [ -f "$V/keep-target.md" ]; then pass "T85b keeps symlink retired script and target"; else fail "T85b keeps symlink retired script and target" "removed"; fi
-    case "$out" in *"scripts/upgrade.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names symlink retired script as kept" ;; *) fail "T85b names symlink retired script as kept" "got: $out" ;; esac
-    assert_eq "T85b leaves non-retired custom ps1 untouched" "$t85_custom_sha" "$(sha_of "$V/scripts/custom.ps1")"
-    assert_eq "T85b keeps an edit hidden by assume-unchanged" "$t85_hidden_sha" "$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
-    case "$out" in *"scripts/test-vault-sweeper.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85b names the hidden edit as kept" ;; *) fail "T85b names the hidden edit as kept" "got: $out" ;; esac
+    assert_eq "T89b mixed retired upgrade rc" "0" "$rc"
+    assert_eq "T89b a kept script does not block the version stamp" "1.0.0" "$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$V/.vault-template.json")"
+    assert_eq "T89b keeps the uncommitted edit byte-identical" "$t89_dirty_sha" "$(sha_of "$V/scripts/test-vault-git.ps1")"
+    if [ ! -e "$V/scripts/test-upgrade.ps1" ]; then pass "T89b removes tracked unmodified retired script"; else fail "T89b removes tracked unmodified retired script" "still present"; fi
+    if [ -f "$V/scripts/vault-autosync.ps1" ]; then pass "T89b keeps untracked retired script"; else fail "T89b keeps untracked retired script" "removed"; fi
+    case "$out" in *"scripts/vault-autosync.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names untracked retired script as kept" ;; *) fail "T89b names untracked retired script as kept" "got: $out" ;; esac
+    assert_eq "T89b keeps modified retired script byte-identical" "$t89_edited_sha" "$(sha_of "$V/scripts/setup.ps1")"
+    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names modified retired script as kept" ;; *) fail "T89b names modified retired script as kept" "got: $out" ;; esac
+    if [ -L "$V/scripts/upgrade.ps1" ] && [ -f "$V/keep-target.md" ]; then pass "T89b keeps symlink retired script and target"; else fail "T89b keeps symlink retired script and target" "removed"; fi
+    case "$out" in *"scripts/upgrade.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names symlink retired script as kept" ;; *) fail "T89b names symlink retired script as kept" "got: $out" ;; esac
+    assert_eq "T89b leaves non-retired custom ps1 untouched" "$t89_custom_sha" "$(sha_of "$V/scripts/custom.ps1")"
+    assert_eq "T89b keeps an edit hidden by assume-unchanged" "$t89_hidden_sha" "$(sha_of "$V/scripts/test-vault-sweeper.ps1")"
+    case "$out" in *"scripts/test-vault-sweeper.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89b names the hidden edit as kept" ;; *) fail "T89b names the hidden edit as kept" "got: $out" ;; esac
 
-    T="$TMP/t85c-tmpl"; V="$TMP/t85c-vault"; EXT="$TMP/t85c-ext"; make_template "$T" "1.0.0"
+    T="$TMP/t89c-tmpl"; V="$TMP/t89c-vault"; EXT="$TMP/t89c-ext"; make_template "$T" "1.0.0"
     mkdir -p "$V" "$EXT"; stamp_vault "$V" "0.9.0"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$EXT/setup.ps1" \
-        || fail "T85c extract setup.ps1" "git show failed"
-    t85c_ext_sha="$(sha_of "$EXT/setup.ps1")"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$EXT/setup.ps1" \
+        || fail "T89c extract setup.ps1" "git show failed"
+    t89c_ext_sha="$(sha_of "$EXT/setup.ps1")"
     ln -s "$EXT" "$V/scripts"
     out=$(run_upgrade --yes 2>&1); rc=$?
-    assert_eq "T85c symlinked scripts dir upgrade rc" "0" "$rc"
-    if [ -f "$EXT/setup.ps1" ]; then pass "T85c symlinked scripts dir keeps external file intact"; else fail "T85c symlinked scripts dir keeps external file intact" "deleted"; fi
-    assert_eq "T85c external setup.ps1 byte-identical" "$t85c_ext_sha" "$(sha_of "$EXT/setup.ps1")"
-    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85c reports symlinked parent dir as kept" ;; *) fail "T85c reports symlinked parent dir as kept" "got: $out" ;; esac
+    assert_eq "T89c symlinked scripts dir upgrade rc" "0" "$rc"
+    if [ -f "$EXT/setup.ps1" ]; then pass "T89c symlinked scripts dir keeps external file intact"; else fail "T89c symlinked scripts dir keeps external file intact" "deleted"; fi
+    assert_eq "T89c external setup.ps1 byte-identical" "$t89c_ext_sha" "$(sha_of "$EXT/setup.ps1")"
+    case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89c reports symlinked parent dir as kept" ;; *) fail "T89c reports symlinked parent dir as kept" "got: $out" ;; esac
 
     if [ "$(id -u)" -ne 0 ]; then
-        T="$TMP/t85d-tmpl"; V="$TMP/t85d-vault"; make_template "$T" "1.0.0"
+        T="$TMP/t89d-tmpl"; V="$TMP/t89d-vault"; make_template "$T" "1.0.0"
         mkdir -p "$V/scripts"; stamp_vault "$V" "0.9.0"
-        git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
-            || fail "T85d extract setup.ps1" "git show failed"
+        git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+            || fail "T89d extract setup.ps1" "git show failed"
         if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
-            fail "T85d git fixture setup" "git setup failed"
+            fail "T89d git fixture setup" "git setup failed"
         fi
         chmod 000 "$V/scripts/setup.ps1"
         out=$(run_upgrade --yes 2>&1); rc=$?
         chmod 644 "$V/scripts/setup.ps1"
-        assert_eq "T85d unreadable retired script upgrade rc" "0" "$rc"
-        if [ -f "$V/scripts/setup.ps1" ]; then pass "T85d keeps unreadable retired script"; else fail "T85d keeps unreadable retired script" "deleted"; fi
-        case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T85d names unreadable retired script as kept" ;; *) fail "T85d names unreadable retired script as kept" "got: $out" ;; esac
+        assert_eq "T89d unreadable retired script upgrade rc" "0" "$rc"
+        if [ -f "$V/scripts/setup.ps1" ]; then pass "T89d keeps unreadable retired script"; else fail "T89d keeps unreadable retired script" "deleted"; fi
+        case "$out" in *"scripts/setup.ps1 (retired Windows script, edited or not tracked by git — kept"*) pass "T89d names unreadable retired script as kept" ;; *) fail "T89d names unreadable retired script as kept" "got: $out" ;; esac
     else
-        echo "SKIP T85d — running as root"
+        echo "SKIP T89d — running as root"
     fi
 
-    T="$TMP/t85e-tmpl"; V="$TMP/t85e-vault"; make_template "$T" "1.0.0"
+    T="$TMP/t89e-tmpl"; V="$TMP/t89e-vault"; make_template "$T" "1.0.0"
     mkdir -p "$V/scripts"; stamp_vault "$V" "0.9.0"
-    git -C "$T85_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
-        || fail "T85e extract setup.ps1" "git show failed"
+    git -C "$T89_REPO" show "cf569dc176:templates/luna-second-brain/scripts/setup.ps1" > "$V/scripts/setup.ps1" \
+        || fail "T89e extract setup.ps1" "git show failed"
     if ! (git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm seed); then
-        fail "T85e git fixture setup" "git setup failed"
+        fail "T89e git fixture setup" "git setup failed"
     fi
     if ! printf 'not-a-git-index\n' > "$V/.git/index"; then
-        fail "T85e corrupt git index write" "write failed"
+        fail "T89e corrupt git index write" "write failed"
     fi
     out=$(run_upgrade --yes 2>&1); rc=$?
     if [ "$rc" -eq 0 ] && [ -f "$V/scripts/setup.ps1" ] && [[ "$out" == *"kept: retired Windows script scripts/setup.ps1"* ]]; then
-        pass "T85e corrupt git index keeps the script, names it and finishes"
+        pass "T89e corrupt git index keeps the script, names it and finishes"
     else
-        fail "T85e corrupt git index keeps the script, names it and finishes" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"
+        fail "T89e corrupt git index keeps the script, names it and finishes" "rc=$rc exists=$([ -f "$V/scripts/setup.ps1" ] && echo y || echo n) out=$out"
     fi
-elif [ "$(git -C "$T85_REPO" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-    echo "SKIP T85 — shallow checkout lacks historical commit cf569dc176"
-elif [ -d "$T85_REPO/templates/luna-second-brain" ]; then
-    fail "T85 himmel history for retired ps1 scripts reachable" "commit cf569dc176 missing"
+elif [ "$(git -C "$T89_REPO" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+    echo "SKIP T89 — shallow checkout lacks historical commit cf569dc176"
+elif [ -d "$T89_REPO/templates/luna-second-brain" ]; then
+    fail "T89 himmel history for retired ps1 scripts reachable" "commit cf569dc176 missing"
 else
-    echo "SKIP T85 — himmel repo history not reachable from $HERE"
+    echo "SKIP T89 — himmel repo history not reachable from $HERE"
 fi
 
 echo

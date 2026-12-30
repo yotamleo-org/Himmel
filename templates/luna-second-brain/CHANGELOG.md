@@ -8,10 +8,27 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.163] — 2026-12-25
+## [0.4.166] — 2026-12-30
 
 ### Removed
 - `upgrade.sh` removes the eight retired Windows `.ps1` scripts (`scripts/setup.ps1`, `scripts/upgrade.ps1`, `scripts/test-upgrade.ps1`, `scripts/test-vault-git.ps1`, `scripts/test-vault-sweeper.ps1`, `scripts/vault-autosync.ps1`, `scripts/Test-SalusOverlay.ps1`, `scripts/lib/Salus-Overlay.ps1`) when git tracks the file and it is unchanged from a version the template shipped. An edited, untracked, linked or unreadable copy (also an edit git is told not to watch) is kept and named in the upgrade plan. The removals are staged, not committed.
+
+## [0.4.165] — 2026-12-28
+
+### Changed
+- The Antigravity notes say the user-scope hooks are opt-in: a medical vault needs `install-antigravity-backstop.sh --enable-global` or a Himmel Antigravity profile before Antigravity opens it.
+
+## [0.4.164] — 2026-12-28
+
+### Fixed
+- If your vault has no saved template, the upgrade keeps your manual and adds only the missing Retrieval Routing section. It saves the template it compared so the next upgrade can merge changes automatically.
+- If you edit the manual during a merge, the upgrade stops before replacing your edit. A failed save leaves the version stamp unchanged so you can retry.
+- Fresh vault setup saves the original `_CLAUDE.md` for later upgrades only if the copy matches the template. Concurrent setup runs use separate temporary files.
+
+## [0.4.160] — 2026-12-28
+
+### Changed
+- `.gitleaks.toml`: one comment is reworded. The rules and the allowed values are the same.
 
 ## [0.4.158] — 2026-12-24
 

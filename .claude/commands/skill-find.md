@@ -6,8 +6,8 @@ argument-hint: <intent text> [--namespace <plugin>] [--limit N]
 Finds the best-matching skill, slash command, or agent for an intent
 description. Backed by qmd's hybrid BM25 + vector search over the
 `skills` collection. Eliminates the wrong-namespace mistakes that
-session-start skill listings cause (e.g. `obsidian-capture` vs
-`claude-obsidian:save`).
+session-start skill listings cause (e.g. `chief` vs
+`himmel-ops:chief`).
 
 ## Workflow
 
@@ -63,19 +63,17 @@ session-start skill listings cause (e.g. `obsidian-capture` vs
 ```
 
 ```
-/skill-find 'capture this idea'
+/skill-find 'start a chief'
 
-1. claude-obsidian:save (skill, score 0.84)
-   Invocation: /save
-   Description: Save the current conversation, answer, or insight
-   into the Obsidian wiki vault...
+1. himmel-ops:chief (skill, score 0.84)
+   Invocation: /himmel-ops:chief
+   Description: Any repo; start or hand over a chief.
 
-2. obsidian-capture (skill, score 0.81)
-   Invocation: /obsidian-capture
-   Description: Quick idea capture — zero friction, saves to
-   Ideas/ and mentions in daily note.
+2. chief (skill, score 0.81)
+   Invocation: /chief
+   Description: Start or hand over a chief in this checkout.
 
-3. obsidian-decide (skill, score 0.62)
+3. handover:handover (skill, score 0.62)
    ...
 ```
 
@@ -90,8 +88,8 @@ session-start skill listings cause (e.g. `obsidian-capture` vs
 - [x] `/skill-find 'review the PR'` returns the top pr-review-toolkit
       reviewer with confidence + invocation example (when index is
       populated)
-- [x] `/skill-find 'capture this idea'` disambiguates `obsidian-capture`
-      vs `claude-obsidian:save` via the `plugin:` namespace
+- [x] `/skill-find 'start a chief'` disambiguates `chief`
+      vs `himmel-ops:chief` via the `plugin:` namespace
 - [x] Index rebuild via `bash scripts/skill-index/build-skill-index.sh`
       is idempotent (output files overwrite by qualified name)
 - [x] qmd collection `skills` visible in `qmd status` after ingest
