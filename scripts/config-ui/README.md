@@ -505,7 +505,8 @@ fleet row also links to the Health page (its workers and usage cards).
 
 **Service mode.** `server.ts --service` (what `himmelctl ui --service install` runs under
 systemd) takes its token from `~/.himmel/state/ui-token` (`token-file.ts`: created once,
-a symlink or a file that is not mode 600 is refused), never idles out, and rebuilds
+renewed when a new password is set, a symlink or a file that is not mode 600 is refused),
+never idles out, and rebuilds
 `agui-web/dist` at start when it is missing or older than its sources. The board route serves
 `<chief doc>.board.json` (re-read when its mtime moves) before falling back to running
 `board.mjs`. Tests: `tests/service-mode.test.ts` (real server), `tests/service-verb.test.ts`
