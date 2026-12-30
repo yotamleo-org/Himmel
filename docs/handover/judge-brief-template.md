@@ -94,12 +94,11 @@ template_version: 1
 > call with no clear precedent, a Sonnet worker returning the question as above
 > its tier.>
 
-> **Prior art (required):** <related tickets, prior fixes and graph
-> neighbours for THIS question, each with its source — pointers to what exists,
+> **Prior art (required):** <related tickets and prior fixes
+> for THIS question, each with its source — pointers to what exists,
 > never the chief's own conclusion (the judge stays blind). The chief fills
 > it at dispatch from one `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c <name>`
-> search over `jira-himmel` + the vault collection (lex+vec), plus one
-> `bash <primary checkout>/scripts/graphify/worker-graph.sh query` when code structure matters. If the
+> search over `jira-himmel` + the vault collection (lex+vec). If the
 > search found nothing, write `none found (<the query you ran>)`; a bare
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>

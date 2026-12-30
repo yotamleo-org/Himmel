@@ -311,7 +311,7 @@ than trusting the counts above if they ever disagree. Channels are defined once,
 in [updating.md](updating.md#release-channels); this table cites
 them rather than restating the resolution rules. Two senses of "default" that
 are easy to conflate: the unset row is what the resolver falls back to when
-*nothing* is recorded, while `install` on a new machine records `stable`, so a
+*nothing* is recorded, while `install` on a new machine records `pre`, so a
 fresh install tracks releases, and only a machine whose channel was never
 written tracks the tip.
 

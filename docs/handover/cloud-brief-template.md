@@ -154,8 +154,7 @@ below are the background and the plugin-free variant.
       and work there (the repo's edit-on-main guard denies edits in the cloud's
       primary clone, even on a feature branch).
       If repo retrieval is needed, run `bash scripts/cloud/setup-env.sh` inside
-      this worktree first. Query `graphify query "<question>" --graph graphify-out/graph.json`,
-      not the unclassified cached `/tmp` graph. Search with
+      this worktree first. Search with
       `bash scripts/lib/qmd-bounded.sh search "<terms>" -c himmel`, never bare
       qmd search or a vault collection. Batch independent searches and reads into one response. The wrapper finds the installed bun-global
       tool even without a qmd shim on PATH.
