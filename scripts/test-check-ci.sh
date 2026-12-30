@@ -95,7 +95,7 @@ if [ -z "$STUBDIR" ] || [ ! -d "$STUBDIR" ]; then echo "FATAL: no stub dir"; exi
 export READY_CHECK_FAIL_LEDGER="$STUBDIR/ci-failures.jsonl"
 mkdir -p "$STUBDIR/mutant/scripts" || { echo "FATAL: mkdir for mutants failed"; exit 1; }
 for _e in "$SCRIPT_DIR"/*; do
-    case "${_e##*/}" in check-ci.sh) ;; *) ln -s "$_e" "$STUBDIR/mutant/scripts/${_e##*/}" || { echo "FATAL: ln for mutants failed"; exit 1; } ;; esac
+    case "${_e##*/}" in check-ci.sh|check-ci.mutant*) ;; *) ln -s "$_e" "$STUBDIR/mutant/scripts/${_e##*/}" || { echo "FATAL: ln for mutants failed"; exit 1; } ;; esac
 done
 MUTANT="$STUBDIR/mutant/scripts/check-ci.mutant.sh"
 cat > "$STUBDIR/gh" <<'EOF'
