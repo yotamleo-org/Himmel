@@ -14,6 +14,7 @@ trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/disk" "$w/tmp" "$w/sessions" "$w/shim" "$w/home"
 export TMP_REAP_GO_FILE="$w/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
 HIMMEL_TMP_ROOT="$w/disk" bash "$src" --allow > /dev/null || { echo "setup: --allow failed"; exit 2; }
+echo 10 > "$w/tmp-reap.passes"
 : > "$w/calls"
 i=0; while [ "$i" -lt 300 ]; do mkdir "$w/disk/session.e$i"; i=$((i+1)); done
 find "$w/disk" -exec touch -t 200001010000 {} +

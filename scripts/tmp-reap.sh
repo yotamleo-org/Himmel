@@ -7,6 +7,8 @@ set -u
 
 usage() { echo "usage: tmp-reap.sh [--dry-run|--apply|--allow|--allowed] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
 GO_FILE="${TMP_REAP_GO_FILE:-${HOME:-}/.himmel/state/tmp-reap.go}"
+PASS_FILE="${GO_FILE%.go}.passes"; ASIDE_PASSES=10; ASIDE_MAX=10; ASIDE=0
+passes_done() { local n; n="$(cat "$PASS_FILE" 2>/dev/null)"; case "$n" in ''|*[!0-9]*|???*) n=0 ;; esac; printf '%d' "$((10#$n))"; }
 machine_number() {
     local id=""
     if [ -n "${TMP_REAP_MACHINE_ID+set}" ]; then id="$TMP_REAP_MACHINE_ID"
@@ -23,8 +25,8 @@ while [ "$#" -gt 0 ]; do
         --allowed) allowed; exit ;;
         --allow) id="$(machine_number)"
                  [ -n "$id" ] || { echo "tmp-reap: this computer's own number cannot be read, so the clean-up stays off" >&2; exit 2; }
-                 if ! { mkdir -p "$(dirname "$GO_FILE")" && printf '%s\n' "$id" > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
-                 echo "tmp-reap: this computer now allows the clean-up; to take that back, remove $GO_FILE"
+                 if ! { mkdir -p "$(dirname "$GO_FILE")" && rm -f "$PASS_FILE" && printf '%s\n' "$id" > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
+                 echo "tmp-reap: this computer now allows the clean-up; the first $ASIDE_PASSES passes only move entries aside; to take the permission back, remove $GO_FILE"
                  exit 0 ;;
         --max-reap) shift; MAX_REAP="${1:-}"
                    case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
@@ -44,6 +46,11 @@ if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && ! allowed; then
     APPLY=0; HELD=1
     echo "tmp-reap: nobody has allowed the clean-up on this computer yet, so nothing is deleted. The list is what it would remove."
     echo "tmp-reap: to let it start, a person runs: bash $(cd "$(dirname "$0")" && pwd)/tmp-reap.sh --allow"
+fi
+if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ "$(passes_done)" -lt "$ASIDE_PASSES" ]; then
+    ASIDE=1
+    { [ -n "$MAX_REAP" ] && [ "$MAX_REAP" -lt "$ASIDE_MAX" ]; } || MAX_REAP="$ASIDE_MAX"
+    echo "tmp-reap: move-aside pass $(($(passes_done) + 1)) of $ASIDE_PASSES: nothing is deleted, at most $ASIDE_MAX entries are moved into a tmp-reap-aside folder"
 fi
 command -v jq >/dev/null 2>&1 || { echo "tmp-reap: jq is required" >&2; exit 2; }
 DARWIN=0; case "${TMP_REAP_PLATFORM:-$(uname -s 2>/dev/null)}" in Darwin|darwin) DARWIN=1 ;; esac
@@ -507,6 +514,31 @@ EOF
     grep -qF "\"id\":\"$id\"" "$MANIFEST"
 }
 
+ASIDE_STAMP="$(date +%Y%m%dT%H%M%S)-$$"
+discard() {
+    local base hold dest
+    [ "$ASIDE" = 1 ] || { rm -rf -- "$1"; return; }
+    case "$1" in
+        "${DISK_ROOT:-/nonexistent}"/*) base="$DISK_ROOT" ;;
+        "$TMP_ROOT"/*) base="$TMP_ROOT" ;;
+        *) return 1 ;;
+    esac
+    hold="$base/tmp-reap-aside"
+    [ -d "$hold" ] || mkdir -m 700 -- "$hold" || return 1
+    [ ! -L "$hold" ] && [ "$(owner "$hold")" = "$(id -u)" ] || return 1
+    dest="$hold/$ASIDE_STAMP/${1#"$base"/}"
+    [ ! -e "$dest" ] && [ ! -L "$dest" ] || return 1
+    mkdir -p -- "${dest%/*}" && mv -- "$1" "$dest" && printf 'MOVED %s -> %s\n' "$1" "$dest"
+}
+discard_list() {
+    [ "$ASIDE" = 1 ] || { printf '%s' "$1" | tr '\n' '\0' | xargs -0 rm -rf --; return; }
+    local p rc=0
+    while IFS= read -r p; do [ -z "$p" ] || discard "$p" || rc=1; done <<EOF
+$1
+EOF
+    return "$rc"
+}
+
 CANDS=""
 note_keep() { KEPT=$((KEPT+1)); printf 'KEEP %-8s %9s %s (%s)\n' "$1" "-" "$2" "$3"; }
 add_reap() { CANDS="$CANDS
@@ -586,7 +618,7 @@ for fam in $FAMILIES; do
     kb="$(printf '%s' "$list" | tr '\n' '\0' | LC_ALL=C xargs -0 du -sck 2>/dev/null | awk -F'\t' '$2 == "total" { s += $1 } END { print s + 0 }')"
     fix_total=$((fix_total + ${kb:-0}))
     if [ "$APPLY" = 1 ]; then
-        if printf '%s' "$list" | tr '\n' '\0' | xargs -0 rm -rf --; then
+        if discard_list "$list"; then
             fix_reaped=$((fix_reaped + n))
             printf 'REAP fixture  %s: %d entr(ies), %sK; %d kept\n' "$fam" "$n" "${kb:-0}" "$kept"
         else
@@ -671,12 +703,12 @@ disk_reap() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     USED=$((USED+1))
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
-    if [ "${3:-}" = empty ]; then
+    if [ "${3:-}" = empty ] && { [ "$ASIDE" = 0 ] || [ -n "$(ls -A "$1" 2>/dev/null)" ]; }; then
         if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
         elif [ ! -e "$1" ]; then printf 'REAP temp-root %s (already gone)\n' "$1"
         elif [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"
         else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
-    elif rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
+    elif discard "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
 }
 disk_entry() {
@@ -802,7 +834,7 @@ while read -r tier kb kind id path; do
         note_keep "$kind" "$path" "$why"
         continue
     fi
-    if rm -rf -- "$path"; then
+    if discard "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
     else
         printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1)); STUCK=$((STUCK+1))
@@ -848,6 +880,9 @@ if [ "$APPLY" = 1 ]; then
         _reaper="${TMP_REAP_SCOPE_REAPER:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/station-ops/reap-orphan-scopes.sh}"
         _tmo="$(command -v timeout || true)"
         if [ -n "$_tmo" ]; then "$_tmo" 20 bash "$_reaper" >/dev/null 2>&1 || true; else bash "$_reaper" >/dev/null 2>&1 || true; fi
+    fi
+    if [ "$ASIDE" = 1 ]; then
+        printf '%s\n' "$(($(passes_done) + 1))" | atomic_write "$PASS_FILE" || echo "WARN tmp-reap: could not write $PASS_FILE, the next pass moves aside again" >&2
     fi
     printf 'tmp-reap: reaped %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
     if [ "$SCOPED" = 0 ] && ! write_status; then

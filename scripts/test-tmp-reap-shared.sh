@@ -20,6 +20,7 @@ export TMP_REAP_CRONTAB="$T/none" TMP_REAP_ATQ="$T/none" TMP_REAP_AT="$T/none" T
 : > "$T/noop.sh"
 export TMP_REAP_GO_FILE="$T/tmp-reap.go" TMP_REAP_MACHINE_ID=test-machine
 bash "$SCRIPT" --allow > /dev/null || { echo "FAIL: --allow failed" >&2; exit 1; }
+echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 
 fails=0
 check()  { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -319,6 +320,7 @@ exists "7. no computer number deletes nothing" "$DK/prim.gOa1b2"
 reap --allowed; check "7. asked: not allowed" "$?" 1
 reap --allow > /dev/null; check "7. allow rc 0" "$?" 0
 reap --allowed; check "7. asked: allowed" "$?" 0
+echo 10 > "${TMP_REAP_GO_FILE%.go}.passes"
 reap --apply > /dev/null; check "7. apply with the go rc 0" "$?" 0
 absent "7. with the go the old folder goes" "$DK/prim.gOa1b2"
 

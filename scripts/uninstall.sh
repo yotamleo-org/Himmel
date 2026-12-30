@@ -2993,6 +2993,8 @@ else
   _reap="$(m_path "$_ix_reap")"
   _htmp="$(m_path "$_ix_htmp")"
   remove_own_file "$_reap"
+  remove_own_file "${_reap%/*}/state/tmp-reap.go"
+  remove_own_file "${_reap%/*}/state/tmp-reap.passes"
   remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
   remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
   remove_if_empty "$_htmp/locks"

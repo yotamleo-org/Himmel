@@ -116,9 +116,12 @@ entry whose id is made of letters, digits, `.`, `_` and `-` (relay copies and th
   `dry run would make <path>` line per instance directory on stderr, and makes none of them.
 - The `CLAUDE_CODE_TMPDIR=/tmp` row above is deliberate and stays.
 - On every computer `scripts/tmp-reap.sh --apply` deletes nothing until a person has run
-  `bash scripts/tmp-reap.sh --allow` there once; until then it only lists what it would remove (decision 2520).
+  `bash scripts/tmp-reap.sh --allow` there once; until then it only lists what it would remove (decision 2520). A run limited to one finished session or to the judge folders of one pull request
+  (`--session`, `--judge`) needs no permission, moves nothing aside and touches nothing else.
   The permission names that computer's own number, so a copied home folder does not carry it.
-  After `--allow`, each `--apply` run deletes at once and moves nothing aside first. The hourly job removes up to 5000
+  After `--allow`, the first ten `--apply` passes delete nothing: each moves at most ten entries into a
+  `tmp-reap-aside/<time>/` folder in the same temp root and prints a `MOVED <from> -> <to>` line for each; `mv` puts one back.
+  Nothing empties that folder. After ten passes each `--apply` run deletes at once. The hourly job removes up to 5000
   entries in a run (`--max-reap 5000`); without that option a run has no limit.
 - `scripts/tmp-reap.sh` removes nothing inside these `session.t3-<id>` directories, whatever the age or name of an
   entry, and keeps the directories. A temp root that lies inside one is not swept at all.
