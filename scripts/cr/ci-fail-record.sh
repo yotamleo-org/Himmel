@@ -5,9 +5,7 @@
 # row for every earlier failed head of that PR. The run's shell shard manifests and
 # its JS suite manifests are downloaded apart, so a JS red in a run with no shell
 # artifact still gets its row. check-ci.sh calls it the moment a red is known (the
-# step every worker passes at final CI); ready-check's item 19 writes the same rows,
-# keyed alike, for a shell suite only, so a row is never doubled; a JS row comes only
-# from this script.
+# step every worker passes at final CI).
 #
 # Ledger: $READY_CHECK_FAIL_LEDGER, else ~/.himmel/state/suite-evidence/ci-failures.jsonl
 # (append-only, dir 700, file 600). Row shapes are scripts/cr/suite-fail-ledger.sh's.
@@ -39,7 +37,7 @@ if [ -z "$_TIMEOUT_BIN" ]; then
     echo "ci-fail-record: no timeout binary, so no read here can be bounded; no ledger row written"
     exit 0
 fi
-d=$(mktemp -d "${TMPDIR:-/tmp}/ci-fail-record.XXXXXX") || exit 0  # swallow-ok: advisory  # prim-ok: this script sources no prim.sh (same as ready-check item 19); a failed mktemp writes no row
+d=$(mktemp -d "${TMPDIR:-/tmp}/ci-fail-record.XXXXXX") || exit 0  # swallow-ok: advisory  # prim-ok: this script sources no prim.sh (it runs beside a red check); a failed mktemp writes no row
 trap 'rm -rf "$d"' EXIT
 rd() { "$_TIMEOUT_BIN" -k 5 "$1" bash "$here/../lib/gh-read.sh" "${@:2}" < /dev/null; }
 

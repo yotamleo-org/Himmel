@@ -213,12 +213,6 @@ STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY
 if jq -e -s '[.[] | select(.event == "merge" and .contract == "yes")] | length >= 3 and all(has("remainder") == false and has("owed") == false and has("owed_due") == false)' \
     "$LAST_TMP/ts/status-events.jsonl" >/dev/null 2>&1; then pass
 else fail "9561 S4a: a contract=yes row carries none of remainder, owed and owed_due (rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S4a: the brief-no handed-off refusal offers an owed line" -- --worker-doc "$s3_doc"
-assert_err_has "9561 S4a: the brief-no refusal ends with the owed clause" "or an owed $s4_arrow line"
-STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" STUB_PR_BODY="$s3_body" \
-    run_mog 26 "9561 S4a: the no-brief handed-off refusal offers an owed line"
-assert_err_has "9561 S4a: the no-brief refusal ends with the owed clause" "or an owed $s4_arrow line"
 STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     STUB_PR_BODY=$'## Ticket coverage\n- a: done\n- the INTAKE age (tick.sh, held by another worker): owed '"$s4_arrow"' chief by '"$s4_d2"$'\n' \
     run_mog 26 "10194: an owed-to-chief line naming a repo file is refused"

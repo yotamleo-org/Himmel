@@ -950,7 +950,7 @@
             },
             {
               "k": "ready",
-              "q": "Does the chief's ready-check fail? (head, CI, threads, trailers, ticket coverage)",
+              "q": "Does the chief's ready-check fail? (head, CI, threads, open findings, release note)",
               "by": "the readiness check",
               "outcome": {
                 "kind": "refuse",
@@ -959,8 +959,8 @@
               "next": "The worker fixes the one line that failed.",
               "source": {
                 "file": "scripts/handover/chief-kit/ready-check.sh",
-                "line": 623,
-                "text": "PR body has no '## Ticket coverage' section"
+                "line": 2914,
+                "text": "echo \"READY-CHECK FAIL\""
               },
               "reach": {
                 "kind": "clone",

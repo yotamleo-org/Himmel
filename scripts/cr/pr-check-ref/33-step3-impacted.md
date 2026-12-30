@@ -42,7 +42,7 @@
      SUITE <path> = SKIP ruled <chief-session> <reason>
      ```
 
-     `<chief-session>` is the ruling chief's session name; it must contain `chief` and only `[A-Za-z0-9._-]` (the checker records anything else as a bare SKIP, which is no evidence). ready-check item 19 accepts a ruled SKIP and names each one in its PASS line, so the chief sees it again at GO (a hand GO only: `auto-go.sh` does not stop on a ruled SKIP); it never counts as CI or local evidence. Any other SKIP is still no evidence.
+     `<chief-session>` is the ruling chief's session name; it must contain `chief` and only `[A-Za-z0-9._-]` (the checker records anything else as a bare SKIP, which is no evidence). It never counts as CI or local evidence. Any other SKIP is still no evidence.
 
    Then submit them. Write `<path>` and the reason as printed, one line per suite, to a scratch file via the Write tool. **Keep the `<himmel_dir>` anchor spelling exactly as shown below, never a bare relative `bash scripts/cr/impacted-suites.sh`.** The sanctioned shape is `--from-file <path>`: a single literal token naming a scratch file, with no shell metacharacters, quotes, glob or whitespace, and `--check` is required alongside it (why no heredoc or `<` redirect: `scripts/cr/write-verdicts.sh:27-34`; `impacted-suites.sh` refuses `--from-file` without `--check`):
 

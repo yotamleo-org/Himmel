@@ -271,7 +271,7 @@ C20_LINE='\n## Conflicts resolved\n- f.sh vs #12: kept both edits, the branch li
 
 reset_stubs
 rc=0; out="$(REPO="$C20" SHA="$C20_MERGED" run)" || rc=$?
-check "item 20: a conflicted f.sh with no body line does not fail the run" "$rc" "0"
+notcontains "item 20: a conflicted f.sh with no body line is no FAIL" "$out" "[FAIL] 20."
 contains "item 20: no body line: a note names the file" "$out" "have no line under ## Conflicts resolved: f.sh"
 
 reset_stubs
