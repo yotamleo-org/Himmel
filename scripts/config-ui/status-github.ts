@@ -1,5 +1,6 @@
 // What GitHub says about each open pull request: its checks, whether it conflicts, and the names that tell its ticket. Read-only.
 import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 type Env = Record<string, string | undefined>;
 type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
@@ -9,6 +10,7 @@ export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
 
 const FIELDS = "number,headRefName,headRefOid,title,isDraft,author,mergeable,statusCheckRollup";
 const LIMIT = 200, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
+const GH_READ = fileURLToPath(new URL("../lib/gh-read.sh", import.meta.url));
 const RED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE"]), GREEN = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
 /** GitHub keeps the check of an earlier run beside its re-run; only the newest of a name counts. */
@@ -41,17 +43,23 @@ export function readGithub(env: Env, slug: string | null): Promise<GhRead> {
   if (!slug) return Promise.resolve({ absent: "this checkout has no GitHub repository" });
   return new Promise((done, fail) => {
     const deadline = Date.now() + TIMEOUT_MS;
-    const read = (limit: number) => execFile(env.GH_CMD || "gh", ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(limit), "--json", FIELDS], { env: env as NodeJS.ProcessEnv, timeout: Math.max(1, deadline - Date.now()), maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err?.code as unknown === "ENOENT") return done({ absent: "the gh program is not on this machine" });
-      if (err?.code as unknown === NOT_LOGGED_IN) return done({ absent: "gh is not logged in to GitHub" });
-      if (err) return fail(new Error(err.killed ? "GitHub did not answer in time" : String(stderr).trim().split("\n").pop() || "gh pr list failed"));
-      try {
-        const { prs, length } = pageOf(stdout);
-        if (length < limit) done({ prs });
-        else if (Date.now() >= deadline) fail(new Error("GitHub did not answer in time"));
-        else read(limit * 2);
-      } catch { fail(new Error("gh pr list printed no JSON")); }
-    });
+    const own = env.GH_CMD;
+    const read = (limit: number) => {
+      const args = ["pr", "list", "--repo", slug, "--state", "open", "--limit", String(limit), "--json", FIELDS], left = Math.max(1, deadline - Date.now());
+      const run = { ...env, GH_READ_TIMEOUT: env.GH_READ_TIMEOUT || String(Math.max(1, Math.floor(left / 1000) - 1)) };
+      execFile(own || "bash", own ? args : [GH_READ, ...args], { env: run as NodeJS.ProcessEnv, timeout: left, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const code = err?.code as unknown;
+        if (code === "ENOENT" || (!own && code === 127)) return done({ absent: "the gh program is not on this machine" });
+        if (code === NOT_LOGGED_IN) return done({ absent: "gh is not logged in to GitHub" });
+        if (err) return fail(new Error(err.killed || (!own && code === 124) ? "GitHub did not answer in time" : String(stderr).trim().split("\n").pop() || "gh pr list failed"));
+        try {
+          const { prs, length } = pageOf(stdout);
+          if (length < limit) done({ prs });
+          else if (Date.now() >= deadline) fail(new Error("GitHub did not answer in time"));
+          else read(limit * 2);
+        } catch { fail(new Error("gh pr list printed no JSON")); }
+      });
+    };
     read(LIMIT);
   });
 }
