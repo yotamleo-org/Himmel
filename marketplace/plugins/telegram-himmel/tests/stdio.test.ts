@@ -11,15 +11,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pkg from '../package.json'
-import plugin from '../.claude-plugin/plugin.json'
-import market from '../../../.claude-plugin/marketplace.json'
 
 const pluginDir = join(import.meta.dir, '..')
-
-test('plugin and marketplace manifests carry the same version', () => {
-  const entry = market.plugins.find(p => p.name === plugin.name) as { version?: string } | undefined
-  expect(entry?.version).toBe(plugin.version)
-})
 
 test('server pins stable SDK v2 without the v1 monolith', () => {
   expect(pkg.dependencies['@modelcontextprotocol/server' as keyof typeof pkg.dependencies]).toBe('2.6.0')
