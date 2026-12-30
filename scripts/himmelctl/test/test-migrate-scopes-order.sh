@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2154,SC2015,SC2016
-. "$(dirname "$0")/_migrate-scopes-fixture.sh"
 
 fresh() {
   reset_station
   write_conf
 }
 
-fresh
-make_project "$work/a1"
-make_project "$work/a2"
-add_worktree "$work/a2" "$work/a2-wt"
-jq 'del(.statusLine)' "$work/a2-wt/.claude/settings.local.json" > "$work/t" && mv "$work/t" "$work/a2-wt/.claude/settings.local.json"
-refused "a: a second project's worktree missing the statusLine replacement refuses" "worktree $work/a2-wt: no himmel statusLine"
+(
+. "$(dirname "$0")/_migrate-scopes-fixture.sh" || exit 1
 
 edit_local() {
   jq "$2" "$1/.claude/settings.local.json" > "$work/t" && mv "$work/t" "$1/.claude/settings.local.json" || fail "cannot edit $1"
@@ -125,6 +120,18 @@ jq 'del(.env)' "$work/g1/.claude/settings.json" > "$work/t" && mv "$work/t" "$wo
 publish "$work/g1" removal
 passes "g4: after the removal is committed to the default branch it passes"
 rm "$HOME/.claude/handover/registry.json"
+) &
+projects_pid=$!
+
+(
+. "$(dirname "$0")/_migrate-scopes-fixture.sh" || exit 1
+
+fresh
+make_project "$work/a1"
+make_project "$work/a2"
+add_worktree "$work/a2" "$work/a2-wt"
+jq 'del(.statusLine)' "$work/a2-wt/.claude/settings.local.json" > "$work/t" && mv "$work/t" "$work/a2-wt/.claude/settings.local.json"
+refused "a: a second project's worktree missing the statusLine replacement refuses" "worktree $work/a2-wt: no himmel statusLine"
 
 fresh
 make_repo "$work/h1"
@@ -264,5 +271,11 @@ list_project "$anchor"
 write_local "$anchor"
 default_off "$anchor" "$work/o2-other"
 refused "o2: a himmel default branch with disableAllHooks refuses" "default branch of $anchor: hooks are disabled"
+) &
+anchor_pid=$!
+failed=0
+wait "$projects_pid" || failed=1
+wait "$anchor_pid" || failed=1
+[ "$failed" -eq 0 ] || exit 1
 
 echo "PASS: test-migrate-scopes-order.sh"
