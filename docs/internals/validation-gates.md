@@ -429,16 +429,15 @@ decisions, and at least 30 shadow merges are confirmed; `SHADOW MISS` (exit 1) w
 those fails; `SHADOW INCOMPLETE` (exit 2), which outranks a miss, when a log, merge or
 evidence record cannot be read, matched or reconciled.
 
-| A PR changes a package's `test` script, `vitest.config.*` or `bunfig.toml`, so a step runs less and stays green | **Open**, ceiling row C-0039 |
-| The impacted list recorded at step 3.6: a branch copy's list does not stand (`lister moved`); a recorder written to print the anchor's lister id, or one that under-lists to an empty list, passes, no wider than a forged `SUITE <p> = PASS` line | **Open**, ceiling row C-1303 |
+Open (ceiling row C-0039): a PR that changes a package's `test` script, `vitest.config.*` or `bunfig.toml`
+so that a step runs less stays green.
 
 A red CI run at the head appends one `fail` row per failed suite left to CI to
 `~/.himmel/state/suite-evidence/ci-failures.jsonl`, and a later head of that PR one
 `round` row; `scripts/cr/suite-fail-ledger.sh` prints the failure count and the
 extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the red
 (through `scripts/cr/ci-fail-record.sh`, which reads the run's shard and JS manifests apart), so a red
-that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
-only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
+that goes green on a re-run still leaves its row.
 The ledger never changes a verdict.
 GitHub runs the whole-tree scans on the pull request; the check before the upload does not.
 
