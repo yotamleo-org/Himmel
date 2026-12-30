@@ -66,6 +66,12 @@ test("a tool server's definition reaches neither the log nor the refusal", () =>
   assert.doesNotMatch(fs.readFileSync(path.join(ok, '.himmel/log/composed-profiles.jsonl'), 'utf8'), /do-not-log/);
 });
 
+test("a part's tool server with another definition is refused", () => {
+  const same = (command) => (r) => ({ ...r, servers: { ...r.servers, same: { command } } });
+  const render = (n) => same(n.includes(',') ? 'other' : 'reviewed')(renderProfile(n));
+  assert.match(compose({ parts: PARTS, reason: REASON, render, home: home() }).refused, /server same [0-9a-f]{64}$/);
+});
+
 test('a chief, judge or maintainer part is refused', () => {
   for (const part of ['chief', 'console-judge', 'auditor', 'signer', 'maintainer-hooks', 'worker-vm']) {
     assert.equal(compose({ parts: ['worker-impl', part], reason: REASON, home: home() }).refused, `${part} is never a part`);

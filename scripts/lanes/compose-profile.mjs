@@ -35,7 +35,7 @@ export function rightsOf({ settings, servers }) {
     } else throw new Error(`a setting this program does not know: ${key}`);
   }
   if (servers === null) has.push("the user's own tool servers");
-  else has.push(...Object.entries(servers).map(([n, def]) => `server ${n} ${sum12(JSON.stringify(def))}`));
+  else has.push(...Object.entries(servers).map(([n, def]) => `server ${n} ${sum(JSON.stringify(def))}`));
   return { has, keeps };
 }
 
@@ -60,7 +60,8 @@ function refusal(parts, reason, registry, rules) {
   return bad ? `the reason is not one: ${bad}` : null;
 }
 
-const sum12 = (text) => createHash('sha256').update(text).digest('hex').slice(0, 12);
+const sum = (text) => createHash('sha256').update(text).digest('hex');
+const sum12 = (text) => sum(text).slice(0, 12);
 const logFile = (home) => join(home, '.himmel', 'log', 'composed-profiles.jsonl');
 
 function write(home, prefix, file, value) {
