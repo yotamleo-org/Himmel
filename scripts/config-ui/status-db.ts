@@ -16,7 +16,28 @@ export type DbFacts = {
   holds: { ticket: string; kind: string; reviewBy: string | null }[];
   openSubtasks: Map<string, number>; partial: Set<string>;
   rows: DbRow[]; orderUnread?: boolean;
+  signed: { pr: number; head: string }[];
+  parked: { repo: string; name: string }[];
+  gone: { repo: string; branch: string }[];
+  /** Every recorded merge step, the oldest first: GitHub can list a pull request before the database does. */
+  steps?: GoStep[];
+  /** When the present head of an open pull request was first seen, by owner/name#12. */
+  headSince?: Map<string, string>;
+  /** Every head an open pull request was seen with, by owner/name#12. */
+  heads?: Map<string, Set<string>>;
+  /** The pull request numbers that more than one repository has, open or not. */
+  shared?: Set<number>;
+  record?: DbRecord;
 };
+export type GoStep = { ticket: string; number: number; step: string; head: string; at: string };
+export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
+/** The events of one ticket or pull request, the newest first. */
+export type DbRecord = { about: string; events: DbEvent[]; cut: boolean };
+
+function signedOf(rows: { number: number; head: string; step: string }[]): DbFacts["signed"] {
+  const last = new Map(rows.map((r) => [`${r.number}@${r.head}`, r]));
+  return [...last.values()].filter((r) => r.step === "go-signed").map((r) => ({ pr: r.number, head: r.head }));
+}
 
 function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
@@ -45,8 +66,29 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
   return { rows: visible, orderUnread: !order.length };
 }
 
-export function factsOf(db: Db, root?: string, onFile?: (file: string) => void): DbFacts {
-  const all = (sql: string) => db.prepare(sql).all();
+export const RECORD_LIMIT = 50;
+/** A pull request as the database names it: owner/name#12. */
+export const PR_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
+const OF_TICKET = "e.subject = ?1 OR e.subject IN (SELECT repo || '#' || number FROM prs WHERE ticket = ?1)";
+/** A merge step names a ticket and a number but no repository, so the ticket or a head of this pull request has to fit too. */
+const OWN = "(SELECT ticket FROM prs WHERE repo = ?2 AND number = ?3)";
+const SEEN = "json_extract(e.body, '$.head_sha') IN (SELECT json_extract(body, '$.head') FROM events WHERE subject = ?1 AND kind = 'pr.seen')";
+const OF_PR = `e.subject = ?1 OR (e.kind = 'pr.go_step' AND json_extract(e.body, '$.number') = ?3 AND CASE
+  WHEN EXISTS (SELECT 1 FROM prs WHERE number = ?3 AND repo <> ?2) THEN ${SEEN} AND (${OWN} IS NULL OR e.subject = ${OWN})
+  ELSE e.subject = ${OWN} OR ${SEEN} END)`;
+
+/** The shadow events compare the database with older files and say nothing about the ticket, so they stay out. */
+function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): DbRecord {
+  const pr = PR_REF.exec(about), args = pr ? [about, pr[1], Number(pr[2])] : [about];
+  const rows = all(`SELECT e.ts, e.kind, k.doc, e.subject, e.actor, e.body FROM events e LEFT JOIN event_kinds k ON k.kind = e.kind
+    WHERE e.kind NOT LIKE 'shadow.%' AND (${pr ? OF_PR : OF_TICKET}) ORDER BY julianday(e.ts) DESC, e.id DESC LIMIT ${RECORD_LIMIT + 1}`, ...args);
+  const events = rows.slice(0, RECORD_LIMIT).map((e) => ({ at: e.ts, kind: e.kind, doc: e.doc, subject: e.subject, actor: e.actor, body: JSON.parse(e.body) }));
+  return { about, events, cut: rows.length > RECORD_LIMIT };
+}
+
+/** `about` asks for the record of one ticket or pull request in the same pass. */
+export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, about?: string): DbFacts {
+  const all = (sql: string, ...p: unknown[]) => db.prepare(sql).all(...p);
   db.exec("BEGIN");
   try {
     return {
@@ -60,6 +102,18 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void):
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
       ...visibleRows(db, root, onFile),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
+      signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
+      parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
+      gone: all("SELECT repo, branch FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch })),
+      steps: all(`SELECT subject, json_extract(body, '$.number') AS number, json_extract(body, '$.step') AS step, json_extract(body, '$.head_sha') AS head, ts FROM events
+        WHERE kind = 'pr.go_step' ORDER BY id`)
+        .map((e) => ({ ticket: e.subject, number: e.number, step: e.step, head: e.head, at: e.ts })),
+      headSince: new Map(all(`SELECT e.subject, min(e.ts) AS since FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`).map((e) => [e.subject, e.since])),
+      heads: all(`SELECT e.subject, json_extract(e.body, '$.head') AS head FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen'`).reduce((m: Map<string, Set<string>>, e) => m.set(e.subject, (m.get(e.subject) ?? new Set()).add(e.head)), new Map()),
+      shared: new Set(all("SELECT number FROM prs GROUP BY number HAVING count(DISTINCT repo) > 1").map((p) => p.number)),
+      ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {
     db.exec("ROLLBACK");
@@ -84,8 +138,8 @@ export function readTicketRuns(env: Env, key: string, limit: number): { rows: Db
   }
 }
 
-export function readDbFacts(env: Env, onFile?: (file: string) => void): DbFacts {
+export function readDbFacts(env: Env, onFile?: (file: string) => void, about?: string): DbFacts {
   const { root, dbPath } = resolveRoot({ env });
   const db = openReader(dbPath) as Db;
-  try { return factsOf(db, root, onFile); } finally { db.close(); }
+  try { return factsOf(db, root, onFile, about); } finally { db.close(); }
 }
