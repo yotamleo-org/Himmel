@@ -43,6 +43,7 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/flags.sh"             "$CLONE/scripts/lib/flags.sh" \
     && cp "$src_scripts/lib/flags.tsv"            "$CLONE/scripts/lib/flags.tsv" \
     && cp "$src_scripts/lib/prim.sh"              "$CLONE/scripts/lib/prim.sh" \
+    && cp "$src_scripts/lib/crontab-locked-rmw.sh" "$CLONE/scripts/lib/crontab-locked-rmw.sh" \
     && cp "$src_scripts/lib/sha256-bin.sh"        "$CLONE/scripts/lib/sha256-bin.sh" \
     && cp "$src_scripts/lib/chokepoint-seam-guard.sh" "$CLONE/scripts/lib/chokepoint-seam-guard.sh" \
     && cp "$src_scripts/chokepoints.json"         "$CLONE/scripts/chokepoints.json" \

@@ -69,7 +69,7 @@ test('the settings strips delete the floor ids and the himmel marketplace only',
 test('the strip keys are the template floor', () => {
   const template = JSON.parse(fs.readFileSync(path.join(repo, 'docs', 'setup', 'settings-template.json'), 'utf8'));
   const floor = Object.entries(template.enabledPlugins).filter(([, on]) => on === true).map(([id]) => `/enabledPlugins/${id}`);
-  const formerFloor = ['/enabledPlugins/himmel-guard@himmel'];
+  const formerFloor = ['/enabledPlugins/graphify@himmel', '/enabledPlugins/himmel-guard@himmel'];
   assert.deepEqual(item('claude-plugins-pluginSet').unwire.keys, [...floor, ...formerFloor, '/extraKnownMarketplaces/himmel']);
 });
 
