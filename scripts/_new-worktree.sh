@@ -186,19 +186,32 @@ fi
 wt_ceiling_check() {
     bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" check --primary "$PRIMARY_WORKTREE" --label new-worktree || exit 1
 }
+lock_for_one_read() {
+    command -v himmel_flock >/dev/null 2>&1 || return 0
+    exec 9>"$COMMON_DIR_ABS/himmel-worktree-create.lock"
+    # prim-ok: the wait is bounded (HIMMEL_WORKTREE_LOCK_TIMEOUT, default 120 s) and the caller releases it after one read
+    if ! himmel_flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
+        echo "ERR new-worktree: timed out waiting for the worktree creation lock — refusing" >&2
+        exit 1
+    fi
+}
+lock_for_one_read
 if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then wt_ceiling_check; fi
+exec 9>&-
 
 if [ "$RESUME" -eq 1 ]; then
     STALE=0
     HANDBACK=0
     _reg_cur=""
     _reg_path=""
+    lock_for_one_read
     while IFS= read -r _reg_line; do
         case "$_reg_line" in
             "worktree "*) _reg_cur="${_reg_line#worktree }" ;;
             "branch refs/heads/$BRANCH") _reg_path="$_reg_cur" ;;
         esac
     done < <(git -C "$PRIMARY_WORKTREE" worktree list --porcelain)
+    exec 9>&-
     if [ -e "$WORKTREE_PATH" ]; then
         if [ ! -L "$WORKTREE_PATH" ] && [ -n "$_reg_path" ] && [ "$_reg_path" -ef "$WORKTREE_PATH" ] &&
             [ "$(git -C "$WORKTREE_PATH" rev-parse --show-toplevel 2>/dev/null)" -ef "$WORKTREE_PATH" ] &&

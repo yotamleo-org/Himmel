@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: One timer pass presses merge once, for a test-only pull request with a signed GO, and never for a pull request with a trust-reviewed GO whose only changed file is a test on the trust list (https://github.com/yotamleo-org/Himmel)
+# evidence: Two timer passes press one tests PR and one docs PR with signed GOs. A trust-listed test stays out even with a trust-reviewed GO.
 # not-shown: GitHub, Jira, T3, the merge script and the systemd timer; all are stand-ins, the merge script records its arguments and merges nothing (https://github.com/yotamleo-org/Himmel)
 # verify: feature
-# mutate: scripts/lib/go-gate.sh::[ "$rc:${out%% *}" = 0:none ] ||
+# mutate: scripts/lib/go-gate.sh::MERGE_CLASSES+=" code"
 set -u
 
 ROOT="${EVIDENCE_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
@@ -59,7 +59,8 @@ chmod +x "$st/t3-cli.sh" "$st/jira.sh" "$st/bin/gh"
 
 printf 'scripts/x/test-y.sh\n' > "$st/files.78"
 printf 'scripts/a/test-a.sh\n' > "$st/files.77"
-for n in 78 77; do printf '%s\t%040d\tb%s\tfalse\tCLEAN\n' "$n" "$n" "$n"; done > "$st/list"
+printf 'docs/guide.md\n' > "$st/files.79"
+for n in 78 77 79; do printf '%s\t%040d\tb%s\tfalse\tCLEAN\n' "$n" "$n" "$n"; done > "$st/list"
 
 git -C "$co" init -q || setup "git init"
 git -C "$co" -c user.name=ev -c user.email= -c commit.gpgsign=false commit -q --allow-empty -m base || setup "base commit"
@@ -68,7 +69,7 @@ git -C "$co" remote add origin https://github.com/owner/repo || setup "origin"
 git -C "$co" config "url.$w/bare.git.insteadOf" https://github.com/owner/repo || setup "origin rewrite"
 
 printf '%064d\n' 0 | tr 0 a > "$home/.config/himmel/go-hmac.key"
-for n in 77 78; do
+for n in 77 78 79; do
     head="$(printf '%040d' "$n")" trust=""
     [ "$n" != 78 ] || trust=judge-1
     mac="$(HOME="$home" bash -c '. "$1/go-gate.sh" && go_mac "$2" "$3" Owner/Repo "$4" yes' _ "$co/scripts/lib" "$n" "$head" "$trust")" || setup "sign GO $n"
@@ -87,7 +88,7 @@ con.execute("CREATE TABLE orchestration_v2_projection_runs (thread_id, run_id, o
 con.execute("CREATE TABLE orchestration_v2_projection_provider_threads (thread_id, provider_thread_id, payload_json)")
 con.execute("CREATE TABLE orchestration_v2_projection_turn_items (thread_id, turn_item_id, run_id, type, status, payload_json)")
 con.execute("INSERT INTO projection_projects VALUES ('p1', ?, NULL)", (repo,))
-for tid, branch in (("chief-1", None), ("w77", "b77"), ("w78", "b78")):
+for tid, branch in (("chief-1", None), ("w77", "b77"), ("w78", "b78"), ("w79", "b79")):
     con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?, 'p1', NULL, NULL)",
                 (tid, tid, json.dumps({"branch": branch, "pullRequests": []})))
 con.commit()
@@ -101,11 +102,14 @@ pass() {
 }
 
 pass
+first="77 --jira-transition --go $root/.locks/go/77.$(printf '%040d' 77)"
+[ "$(cat "$st/presses" 2>/dev/null)" = "$first" ] || fail "the first pass should press only the tests PR"
 grep -v '^77' "$st/list" > "$w/list.rest"; mv "$w/list.rest" "$st/list"
 pass
 echo "presses:"
 sed "s|$root|<handovers>|" "$st/presses" 2>/dev/null
-[ "$(cat "$st/presses" 2>/dev/null)" = "77 --jira-transition --go $root/.locks/go/77.$(printf '%040d' 77)" ] ||
-    fail "the test-only PR was not pressed exactly once, or the trust-path PR was pressed"
+[ "$(cat "$st/presses" 2>/dev/null)" = "$first
+79 --jira-transition --go $root/.locks/go/79.$(printf '%040d' 79)" ] ||
+    fail "the second pass should press only the docs PR"
 echo "EVIDENCE-CLAIM holds"
 exit 0
