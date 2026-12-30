@@ -5,6 +5,7 @@
 # file so the test drives the production wrapper, and a single-quoted trap that reads "$o" only
 # when it fires).
 o=$1; shift
+find "$o/.launch" -maxdepth 0 -type d -mmin +60 -exec rmdir {} \; 2>/dev/null || true
 mkdir "$o/.launch" 2>/dev/null || exit 0
 trap 'rmdir "$o/.launch"' EXIT
 if "$@" >"$o/.run.log" 2>&1; then

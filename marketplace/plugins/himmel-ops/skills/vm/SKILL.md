@@ -139,6 +139,14 @@ Same verbs: `up`, `down`, `snapshot NAME`, `restore NAME` / `revert NAME`, `exec
 - `provision` and `e2e` are VirtualBox-only (exit 4); no vm-lease for tart VMs.
 - Never run, change or delete a golden; only `up` clones it.
 
+**Updating a golden** is one command, run on the Mac. It never boots the golden: it updates a copy
+(same macOS major, Homebrew tools) and puts the copy in its place only when a booted clone of it
+reports the expected version. See [Mac VMs](../../../../../docs/setup/vms.md#mac-vms-tart).
+
+```bash
+bash scripts/vm/tart-refresh.sh tahoe-dev-base-v2
+```
+
 ## After-report runner — `scripts/vm/after-report.sh`
 
 ```bash

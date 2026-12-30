@@ -22,7 +22,7 @@ pmr_decide() {
 }
 
 pmr_usage() {
-    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times" >&2
+    echo "usage: post-merge-refresh.sh --halves graph|search|both | --decide <now> <quiet> <max> < times" >&2
     exit 2
 }
 
@@ -38,7 +38,7 @@ case "${1:-}" in
         ;;
     --halves)
         [ $# -eq 2 ] || pmr_usage
-        case "$2" in graph | both) HALVES="$2" ;; *) pmr_usage ;; esac
+        case "$2" in graph | search | both) HALVES="$2" ;; *) pmr_usage ;; esac
         if [ "${PMR_ARMED_PID:-}" != "$PPID" ]; then
             printf 'post-merge-refresh: ERR refused: parent process %s is not the armed runner\n' "$PPID" >&2
             exit 2
@@ -638,16 +638,18 @@ pmr_git() { pmr_bounded 120 env GIT_TERMINAL_PROMPT=0 git -C "$PMR_PRIMARY" "$@"
 
 pmr_fetch_data() { pmr_git fetch --quiet --no-write-fetch-head origin +refs/heads/graph-data:refs/remotes/origin/graph-data; }
 
+pmr_fetch_due() { local last; last=$(st_get watch.fetch); [ $(($(pmr_now) - ${last:-0})) -ge "$FETCH_SECS" ]; }
+
 pmr_fetch() {
     local now last rc
+    pmr_fetch_due || return 0
     now=$(pmr_now)
     last=$(st_get watch.fetch)
-    [ $((now - ${last:-0})) -ge "$FETCH_SECS" ] || return 0
     git -C "$PMR_PRIMARY" remote get-url origin >/dev/null 2>&1 || [ -n "$last" ] || return 0
     pmr_step_begin fetch || return 0
     pmr_git fetch --quiet --no-write-fetch-head origin +refs/heads/main:refs/remotes/origin/main
     rc=$?
-    if [ "$rc" = 0 ]; then
+    if [ "$rc" = 0 ] && [ "$HALVES" != search ]; then
         pmr_git ls-remote --exit-code origin refs/heads/graph-data
         case $? in
             0) pmr_fetch_data || rc=1 ;;
@@ -700,9 +702,8 @@ pmr_stale() {
     esac
 }
 
-pmr_watch() {
-    local marker="$PMR_STATE/pages.ok" d dirs of rc unread
-    pmr_fetch
+pmr_watch_graph() {
+    local of
     PMR_UPSTREAM=refs/remotes/origin/main
     git -C "$PMR_PRIMARY" rev-parse --verify -q "$PMR_UPSTREAM" >/dev/null || PMR_UPSTREAM=refs/heads/main
 
@@ -717,7 +718,13 @@ pmr_watch() {
         pmr_behind peer "$of"
         pmr_stale peer "a merge is more than 2 hours old and the other computer's graph does not have it"
     fi
-    if pmr_armed HIMMEL-Qmd-Reindex; then
+}
+
+pmr_watch() {
+    local marker="$PMR_STATE/pages.ok" d dirs rc unread
+    pmr_fetch
+    [ "$HALVES" = search ] || pmr_watch_graph
+    if [ "$HALVES" != search ] && pmr_armed HIMMEL-Qmd-Reindex; then
         pmr_stamp_sync
         rc=2
         if dirs=$(pmr_page_dirs) && [ -z "$dirs" ]; then rc=1
@@ -799,8 +806,10 @@ pmr_after() {
     LOCK_HELD=""
     alert_clear post-merge-after
     if pmr_crontab; then
-        pmr_publish
-        pmr_peer
+        if [ "$HALVES" != search ]; then
+            pmr_publish
+            pmr_peer
+        fi
         pmr_pages
         pmr_watch
     else
@@ -827,11 +836,11 @@ git -C "$PMR_PRIMARY" rev-parse --git-dir >/dev/null 2>&1 || die "$PMR_PRIMARY i
 mkdir -p "$PMR_STATE" || die "cannot create $PMR_STATE"
 
 TICK_FAILED=0
-[ "$HALVES" = both ] && pmr_half keyword
+[ "$HALVES" = graph ] || pmr_half keyword
 pmr_sample
 SAMPLE_RC=$?
-pmr_half graph
-pmr_after
+[ "$HALVES" = search ] || pmr_half graph
+if [ "$HALVES" != search ] || pmr_fetch_due; then pmr_after; fi
 if [ "$SAMPLE_RC" = 3 ]; then exit 3; fi
 [ "$TICK_FAILED" = 0 ] || exit 1
 alert_clear post-merge-tick

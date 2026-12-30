@@ -490,7 +490,8 @@ Records go to the `eval-changes` ledger (`$HIMMEL_EVAL_CHANGES_LEDGER`, else
 `~/.himmel/eval-changes.jsonl`). The daily failure review
 (`worker-digest/failure_review.py`) runs this step after the friction
 subsection and shows what it wrote under `### Eval feedback`. Its friction
-run passes `--record`, so `friction.py` appends one `eval: friction` row per
+run passes `--record`, so `friction.py`, which reads only the sessions that
+`scripts/lib/session_pick.py` names, appends one `eval: friction` row per
 run (`tool_calls`, refusals by verdict, `over_deny_share`,
 `over_deny:<source>/<class>`). `tool_calls` counts every `tool_result` in the
 same transcript window, including successful, failed and denied calls; it
@@ -814,7 +815,7 @@ env assignment or `rtk` wrapper, and `worker-graph.sh`, `leg-graph.sh` and `qmd-
 (by bash, sh or their own path) read as `graphify` and `qmd`, so those rows count calls by
 tool, approximately (the `qmd` row holds every verb, not only searches; a quoted mention
 or a here-doc line that begins like a call also counts).
-`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]... [--handovers DIR]` is
+`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]...` is
 read-only: it scans the journals changed in the last N days (default 7) under every
 `~/.claude*/projects` (one lane each: claude, codex, ...), session journals and subagent
 journals apart, and prints per scope (all projects, himmel projects), lane, kind and role
@@ -828,11 +829,8 @@ ambiguous, is a `wrapper_miss`, an honest no-answer, not a `wrapper_fail`), and 
 rests on answered graph calls). The qmd
 table has the journals with a qmd call, with a qmd search and with an answered one (`with_search_ok`,
 `search_ok_pct`, the decision numbers), and the calls split into search
-verbs (`query`, `search`, `vsearch`, `deep_search`) against every other verb, shell against mcp. A third
-table reads the `graph-qmd:` Results bullets of the handover docs under `--handovers` (default
-`$HANDOVER_DIR`) per role: used or cited, called only, none found, n/a shipping, and docs with
-no bullet as no data, not zero. `--until-epoch EPOCH` ends the N-day window at that instant (to re-run a past window); `--min-tools N` keeps journals that ran at least N tools. The
-`counted:`, `bullets:` and `not counted:` lines it prints say where it over- or undercounts.
+verbs (`query`, `search`, `vsearch`, `deep_search`) against every other verb, shell against mcp. `--until-epoch EPOCH` ends the N-day window at that instant (to re-run a past window); `--min-tools N` keeps journals that ran at least N tools. The
+`counted:` and `not counted:` lines it prints say where it over- or undercounts.
 
 Why a guard refused: the page joins each counted refusal to its hook-chain row
 by call id. The reason rows count only refusals with such a row; the rest are
@@ -883,7 +881,9 @@ python3 scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-10-01 
 python3 scripts/eval/worker-digest/worker_ledger.py validate ~/.himmel/leg-failures.jsonl
 ```
 
-`backfill` digests every main journal whose first timestamp is on or after
+`backfill` asks `scripts/lib/session_pick.py` which sessions it may open and
+prints how many were left out; without an answer it opens none and exits 1. Of
+those sessions it digests every main journal whose first timestamp is on or after
 `--since` (a worker, a chief, a judge or an interactive session; the worker and
 ticket come from a `customTitle` of the form `<TICKET>-N<n>-...`, when there is
 one), reading the journals only. Only `~/.claude/projects` is scanned by default; a lane config

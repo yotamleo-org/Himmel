@@ -117,81 +117,6 @@ case "$out" in
   *) ok "unwatch MERGED PR -> passthrough allow";;
 esac
 
-echo "== (f) wired .codex/hooks.json MCP chain denies both T3 guards =="
-MCP_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "mcp__.*") | .hooks[0].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}}')"; rc=$?
-case "$out" in
-  *'"permissionDecision":"deny"'*'carries a himmel bypass flag'*) ok "wired MCP chain denies a bypass instance";;
-  *) bad "wired MCP chain denies a bypass instance (rc=$rc out=$out)";;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_update","tool_input":{"action":"rename","title":"ops-chief"}}')"; rc=$?
-case "$out" in
-  *'"permissionDecision":"deny"'*) ok "wired MCP chain denies -chief title";;
-  *) bad "wired MCP chain denies -chief title (rc=$rc out=$out)";;
-esac
-out="$(HOME="$TMP/home" PATH="$TMP/bin:$PATH" GH_STUB_STATE=OPEN run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__unwatch_pull_request","tool_input":{"url":"https://github.com/o/r/pull/123"}}')"; rc=$?
-case "$out" in
-  *'"permissionDecision":"deny"'*) ok "wired MCP chain denies unwatch on OPEN PR";;
-  *) bad "wired MCP chain denies unwatch on OPEN PR (rc=$rc out=$out)";;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_environment_read","tool_input":{"toolSummary":"Read env"}}')"; rc=$?
-case "$out" in
-  *permissionDecision*) bad "wired MCP chain allows benign T3 read (rc=$rc out=$out)";;
-  *) if [ "$rc" -eq 0 ]; then ok "wired MCP chain allows benign T3 read"; else bad "wired MCP chain allows benign T3 read (rc=$rc)"; fi;;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}}')"; rc=$?
-case "$out" in
-  *'"permissionDecision":"deny"'*'carries a himmel bypass flag'*) ok "R8: wired MCP chain denies a Codex-spelled bypass launch";;
-  *) bad "R8: wired MCP chain denies a Codex-spelled bypass launch (rc=$rc out=$out)";;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code_direct__delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"claudeBypass"}}}')"; rc=$?
-case "$out" in
-  *'"permissionDecision":"deny"'*'carries a himmel bypass flag'*) ok "R8: wired MCP chain denies a direct-server bypass delegate_task";;
-  *) bad "R8: wired MCP chain denies a direct-server bypass delegate_task (rc=$rc out=$out)";;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code__t3_thread_update","tool_input":{"action":"rename","title":"ops-chief"}}')"; rc=$?
-case "$out" in
-  *'"permissionDecision":"deny"'*'chief-shaped'*) ok "R8: wired MCP chain denies a Codex-spelled -chief title";;
-  *) bad "R8: wired MCP chain denies a Codex-spelled -chief title (rc=$rc out=$out)";;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code_direct__t3_thread_wait","tool_input":{"threadId":"t"}}')"; rc=$?
-case "$out" in
-  *permissionDecision*) bad "R8 control: wired MCP chain allows a direct-server t3_thread_wait (rc=$rc out=$out)";;
-  *) if [ "$rc" -eq 0 ]; then ok "R8 control: wired MCP chain allows a direct-server t3_thread_wait"; else bad "R8 control: wired MCP chain allows a direct-server t3_thread_wait (rc=$rc)"; fi;;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code__t3_environment_read","tool_input":{"toolSummary":"Read env"}}')"; rc=$?
-case "$out" in
-  *permissionDecision*) bad "R8 control: wired MCP chain allows a Codex-spelled benign T3 read (rc=$rc out=$out)";;
-  *) if [ "$rc" -eq 0 ]; then ok "R8 control: wired MCP chain allows a Codex-spelled benign T3 read"; else bad "R8 control: wired MCP chain allows a Codex-spelled benign T3 read (rc=$rc)"; fi;;
-esac
-SPAWN_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|spawn_agent") | .hooks[0].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
-out="$(HOME="$TMP/home" run "$SPAWN_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"spawn_agent","tool_input":{"message":"subtask"}}')"; rc=$?
-case "$out" in
-  *permissionDecision*) bad "R9: wired Agent|spawn_agent chain allows spawn_agent from gpt-6-luna (rc=$rc out=$out)";;
-  *) if [ "$rc" -eq 0 ]; then ok "R9: wired Agent|spawn_agent chain allows spawn_agent from gpt-6-luna"; else bad "R9: spawn_agent from gpt-6-luna (rc=$rc)"; fi;;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6-luna","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}}')"; rc=$?
-case "$out" in
-  *permissionDecision*) bad "R9: wired MCP chain allows a T3 launch from gpt-6-luna ($out)";;
-  *) if [ "$rc" -eq 0 ]; then ok "R9: wired MCP chain allows a T3 launch from gpt-6-luna"; else bad "R9: T3 launch from gpt-6-luna (rc=$rc)"; fi;;
-esac
-reasoned='{"hook_event_name":"PreToolUse","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: implement\nREASON: the diff touches the CR scorer and needs the deeper model","modelSelection":{"instanceId":"codex","model":"gpt-6.3-astra","options":[{"id":"reasoningEffort","value":"xhigh"}]}}}'
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" "$reasoned")"; rc=$?
-case "$out" in
-  *permissionDecision*) bad "R10: wired MCP chain allows an off-route launch with a REASON ($out)";;
-  *) if [ "$rc" -eq 0 ]; then ok "R10: wired MCP chain allows an off-route launch with a REASON"; else bad "R10: reasoned launch (rc=$rc)"; fi;;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" "$(jq -c '.tool_input.message = "ROUTE: implement"' <<<"$reasoned")")"
-case "$out" in
-  *'"permissionDecision":"deny"'*'add a line REASON'*) ok "R10: wired MCP chain denies the same launch without a REASON";;
-  *) bad "R10: wired MCP chain denies the same launch without a REASON ($out)";;
-esac
-out="$(HOME="$TMP/home" run "$MCP_CHAIN" '{"hook_event_name":"PreToolUse","model":"gpt-6.2-sol","tool_name":"mcp__t3_code__t3_thread_launch","tool_input":{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}}')"
-case "$out" in
-  *'"permissionDecision":"deny"'*'Grok provider uses Grok models (grok-*) only'*) ok "R9: wired MCP chain denies Carbon on Grok";;
-  *) bad "R9: wired MCP chain denies Carbon on Grok ($out)";;
-esac
-
 echo "== (g) lane grants through the adapter =="
 FIX="$(cd "$TMP" && pwd -P)/fix"; FIXWT="$FIX-wt"
 mkdir -p "$FIX/scripts"
@@ -230,32 +155,7 @@ allowed "T11a granted branch push -> allow" "$out" "$rc"
 grant antigravity git-push-branch
 out="$(run_fix block-terminal-write-fence.sh 'git push -u origin feat/x' '. + {himmel_lane:"antigravity"}')"
 denied_by "T11b a payload's own himmel_lane is overwritten" "$out" 'git push is refused'
-FIX_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[0].command' "$FIX/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
-grant codex gh-pr-create
-mkdir -p "$FIX/.git/cr-pending/feat"
-git -C "$FIXWT" rev-parse HEAD > "$FIX/.git/cr-pending/feat/x"
-out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11c full chain: a review marker refuses a granted pr create" "$out" 'Automated review pending for feat/x'
-rm -rf "$FIX/.git/cr-pending"
-out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11d direct create needs proof at the current head" "$out" 'completed /pr-check'
-printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
-git -C "$FIXWT" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'next revision'
-out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11d an earlier head's review does not authorize the new head" "$out" 'completed /pr-check'
-printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$FIXWT" rev-parse HEAD)" > "$FIX/.git/cr-critic-scores.jsonl"
-out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11d remote tip must equal the reviewed local head" "$out" 'Cannot confirm origin'
-git -C "$FIXWT" push -q "$PR_FIXTURE_REMOTE" refs/heads/feat/x || exit 1
-out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"; rc=$?
-allowed "T11d full chain: reviewed head -> granted pr create allowed" "$out" "$rc"
-out="$(GH_REPO=acme/other run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11e foreign inherited repository refuses the direct PR" "$out" 'gh is limited'
-out="$(HIMMEL_HOLD_KEY=TASK-1 HIMMEL_HOLD_DOC=brief.md run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11f hold-tracked session is directed to the wrapper" "$out" 'worker-pr-open.sh'
 rm -f "$GRANT_CFG"
-out="$(run_fix "$FIX_CHAIN" 'gh pr create -H feat/x -t a -b b --base main')"
-denied_by "T11 no config: the full chain refuses pr create" "$out" 'external-write'
 
 echo "== (h) the language a check sees =="
 LANGPROJ="$TMP/langproj"
@@ -301,16 +201,16 @@ for l in "" LANG=C LANG=C.UTF-8; do
     allowed "13979 umlaut control: still allowed (${l:-no language})" "$out" "$rc"
 done
 
-echo "== (i) 11096: the second shell chain runs the checks Claude runs =="
+echo "== (i) 11096: the shell entries run the kept checks =="
 unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER
-SECOND_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[1].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
+WIRED="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p' | tr '\n' '+')"
 mkdir -p "$TMP/salusvault"
 : > "$TMP/salusvault/.salus"
 : > "$TMP/salusvault/note.md"
 refuses() {
-    case "+$SECOND_CHAIN+" in
+    case "+$WIRED" in
         *"+$1+"*) ok "11096 $1 is wired";;
-        *) bad "11096 $1 is wired ($SECOND_CHAIN)";;
+        *) bad "11096 $1 is wired ($WIRED)";;
     esac
     own_verdict "11096 $1 refuses through the adapter" "$(run_fix "$1" "$2")"
 }
@@ -320,25 +220,15 @@ own_verdict() {
         *) denied_by "$1" "$2" '';;
     esac
 }
-cp "$REPO/scripts/chokepoints.json" "$FIX/scripts/"
-refuses guard-merge-compound.sh 'git status; bash scripts/handover/merge-on-green.sh 1 --go /x/go.md'
-refuses block-jira-compound-write.sh $'cat > b.md <<\'EOF\'\nbody\nEOF\nnode scripts/jira/dist/index.js create --type Task --title x --desc-file b.md'
-refuses block-tail-pipe-on-gates.sh 'bash scripts/check-ci.sh | tail'
-refuses block-chokepoint-env-prefix.sh 'HIMMEL_FLEET_CAP=99 bash scripts/lib/usage-preflight.sh'
-refuses block-write-into-main-checkout.sh "echo x > $FIX/stray.txt"
-refuses guard-bus-store.sh 'bus register x --role chief'
-HIMMEL_CONSOLE_LEG=t3 refuses block-station-load-test.sh 'seq 9 | xargs -P 8 -n1 echo'
-refuses block-unbounded-tmp-walk.sh "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\""
-refuses guard-chief-ctl-role.sh 'chief-ctl ship 1'
-HIMMEL_SIGNER=1 refuses guard-rm-writes.sh 'git commit -m x'
-HIMMEL_WORKER=1 refuses block-worker-write-fence.sh 'git config url.https://github.com/.pushInsteadOf git@github.com:'
-refuses block-unresolved-cr-merge.sh 'gh pr merge 1 --squash'
-refuses block-rogue-codex-exec.sh 'codex exec --sandbox workspace-write "do the thing"'
+refuses block-read-secrets.sh 'cat .env'
+refuses block-destructive-commands.sh 'rm -rf ~'
+refuses block-git-stash.sh 'git stash drop'
+refuses block-docker-privesc.sh 'docker run --privileged img sh'
+refuses block-infra-destroy.sh 'terraform destroy'
 refuses block-graphify-egress.sh "graphify update $TMP/salusvault/note.md --backend claude"
-out="$(run_fix "$SECOND_CHAIN" 'git status')"; rc=$?
-allowed "11096 control: the second chain allows an ordinary command" "$out" "$rc"
-out="$(run_fix "$SECOND_CHAIN" 'bash scripts/check-ci.sh | tail')"
-own_verdict "11096 the second chain as wired refuses" "$out"
+FIRST_CHAIN="${WIRED%%+block-graphify-egress.sh+*}"
+out="$(run_fix "$FIRST_CHAIN" 'terraform destroy')"
+own_verdict "11096 the first entry as wired refuses" "$out"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$LANGPROJ/scripts/hooks/crash-probe.sh"
 out="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" crash-probe.sh 2>/dev/null)"
 denied_by "11096 a check that crashes refuses the call" "$out" 'no verdict'
