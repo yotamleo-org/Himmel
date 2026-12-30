@@ -326,10 +326,10 @@ assert_has "$out" "12 still-open" "13744 every commit off the head stays open"
 assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the ledger"
 assert_eq "$((few > 0))" "1" "13744 control: the counting git is the one that ran"
 git -C "$repo" checkout -q main 2>/dev/null
-gap_root="$(git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
-gap_found="$gap_root"
-for n in 1 2 3 4 5 6; do gap_found="$(mint "gap-$n" "$gap_found")"; done
-gap_head="$(mint gap-head "$gap_found")"
+gap_root="$(GIT_COMMITTER_DATE='@1000000000 +0000' git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
+gap_found="$(GIT_COMMITTER_DATE='@1000000001 +0000' mint gap-1 "$gap_root")"
+gap_found="$(GIT_COMMITTER_DATE='@1000000002 +0000' mint gap-2 "$gap_found")"
+gap_head="$(GIT_COMMITTER_DATE='@1000000003 +0000' mint gap-3 "$gap_found")"
 gap_obj="$git_dir/objects/${gap_root:0:2}/${gap_root:2}"
 agreed_row rr-gap "$gap_found" gap-1
 git -C "$repo" branch -f rr-gap "$gap_head" >/dev/null 2>&1
