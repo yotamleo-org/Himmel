@@ -246,14 +246,15 @@ if [ "$(id -u)" != 0 ]; then
     refused_beside "$tmp/n2/q1/j.md"
     chmod 600 "$tmp/n2/q1/j.md"
 fi
-printf '## Verdict\r\n\r\n**GO** x.\r\n\r\nbranch: feat/a.b\r\n' > "$tmp/n2/q0/crlf.md"
-printf '## Verdict\n\n**GO** x.\n\nbran\rch: feat/a.b' > "$tmp/n2/q0/midcr.md"
+printf '## Verdict\r\n\r\n**GO** x.\r\n\r\nbranch: feat/a.b\r\nmac: %064d\r\n' 0 > "$tmp/n2/q0/crlf.md"
+printf '## Verdict\r\n\r\n**GO** x.\r\n\r\nbranch: feat/axb\r\nmac: %064d\r\n' 0 > "$tmp/n2/q0/nearcrlf.md"
+printf '## Verdict\n\n**GO** x.\n\nbran\rch: feat/a.b\nmac: %064d\n' 0 > "$tmp/n2/q0/midcr.md"
 printf '## Verdict\n\n**GO** x.\n\nbranch: feat/axb\nmac: %064d\n' 0 > "$tmp/n2/q0/near.md"
 printf '## Verdict\n\n**GO** x.\n\nbran' > "$tmp/n2/q0/cut.md"
 mkdir -p "$tmp/noawk"
 printf '#!/bin/sh\nexit 127\n' > "$tmp/noawk/awk"
 chmod +x "$tmp/noawk/awk"
-kept=$(PATH="$tmp/noawk:$PATH"; hash -r; _go_branch_candidates "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/near.md"$'\n'"$tmp/n2/q0/cut.md"$'\n' feat/a.b)
+kept=$(PATH="$tmp/noawk:$PATH"; hash -r; _go_branch_candidates "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/near.md"$'\n'"$tmp/n2/q0/nearcrlf.md"$'\n'"$tmp/n2/q0/cut.md"$'\n' feat/a.b)
 [ "$kept" = "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/cut.md" ]
 echo 'branch veto imported once and verified'
 [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"
