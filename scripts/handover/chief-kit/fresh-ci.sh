@@ -70,7 +70,7 @@ main_tip() {
 
 list_runs() {
     gh api "repos/$repo/actions/runs" -X GET -f head_sha="$head" -f event=pull_request -F per_page=100 \
-        --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
+        --jq '.workflow_runs[] | select((.path | test("/(ci|pr)[.]yml$"))) | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
 }
 
 tested_base() {
