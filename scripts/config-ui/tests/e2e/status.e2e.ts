@@ -264,7 +264,7 @@ test("Workflow counts a blocked start and a proof run from this station's record
   h = await boot({}, { seedState: (dir) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env });
   const state = join(h.home, ".himmel/state");
   for (const dir of ["denial-acks", "proof-launch", "config-ui"]) mkdirSync(join(state, dir), { recursive: true });
-  writeFileSync(join(state, "denial-acks/feat+proj-3-x.page"), "class=SHIP-STEP\nts=1000\n");
+  writeFileSync(join(state, "denial-acks/feat+proj-1-x.page"), "class=SHIP-STEP\nts=1000\n");
   writeFileSync(join(state, "proof-launch/PROJ-7-a-1.json"), '{"key":"PROJ-7","outcome":"launched"}\n');
   writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
   await page.goto(`${h.url}&page=status`);
