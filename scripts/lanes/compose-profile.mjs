@@ -25,7 +25,7 @@ export function rightsOf({ settings, servers }) {
   const keeps = [];
   for (const [key, value] of Object.entries(settings)) {
     if (LISTING_ONLY.has(key)) continue;
-    if (key === 'enabledPlugins') has.push(...Object.entries(value).filter(([, on]) => on).map(([id]) => `plugin ${id}`));
+    if (key === 'enabledPlugins') for (const [id, on] of Object.entries(value)) (on ? has : keeps).push(`${on ? 'plugin' : 'plugin off'} ${id}`);
     else if (key === 'disableWorkflows' && value === true) keeps.push('disableWorkflows');
     else if (key === 'permissions' && Object.keys(value).every((k) => k === 'allow' || k === 'deny')) {
       has.push(...(value.allow ?? []).map((r) => `allow ${r}`));
@@ -46,7 +46,7 @@ export function widerThanParts(made, parts) {
   const keeps = new Set(out.keeps);
   return [
     ...out.has.filter((x) => !has.has(x)),
-    ...[...new Set(each.flatMap((r) => r.keeps))].filter((x) => !keeps.has(x)).map((x) => `loses ${x}`),
+    ...[...new Set(each.flatMap((r) => r.keeps))].filter((x) => !keeps.has(x) && !has.has(x.replace(/^plugin off /, 'plugin '))).map((x) => `loses ${x}`),
   ];
 }
 
@@ -69,8 +69,9 @@ function write(home, prefix, file, value) {
   mkdirSync(dir, { recursive: true });
   if (prefix) chmodSync(dir, 0o700);
   const out = join(dir, file);
-  writeFileSync(`${out}.new`, text, { mode: 0o600 });
-  renameSync(`${out}.new`, out);
+  const tmp = `${out}.${process.pid}.new`;
+  writeFileSync(tmp, text, { mode: 0o600 });
+  renameSync(tmp, out);
   return out;
 }
 

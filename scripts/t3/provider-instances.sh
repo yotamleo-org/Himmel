@@ -69,8 +69,8 @@ while [ $# -gt 0 ]; do
         --apply) MODE=apply; shift ;;
         --maintainer-hooks) MAINT=1; shift ;;
         --close-working-sessions) CLOSE=1; shift ;;
-        --compose) [ $# -ge 2 ] || die 2 "--compose needs a comma list of profiles"; COMPOSE="$2"; shift 2 ;;
-        --reason) [ $# -ge 2 ] || die 2 "--reason needs a text"; REASON="$2"; shift 2 ;;
+        --compose) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--compose needs a comma list of profiles"; COMPOSE="$2"; shift 2 ;;
+        --reason) { [ $# -ge 2 ] && [ -n "$2" ]; } || die 2 "--reason needs a text"; REASON="$2"; shift 2 ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
@@ -607,7 +607,7 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | reduce ($gen | keys_unsorted[]) as $p (.;
       ("claudeAgent_" + $p) as $id
       | (($pi | to_entries | map(select(.key != $id and .key != "claudeAgent" and (.key | endswith("_relay") | not)) | .value | basenames | index($p + ".json")) | any)) as $covered
-      | if $covered then .
+      | if $covered and (($p | startswith("x-") | not) or $pi[$id] == null) then .
         else .providerInstances[$id] = (($pi[$id] // {"driver":"claudeAgent","displayName":("Claude (" + $p + ")"),"enabled":true})
               | .config = ((.config // {}) + {launchArgs: $gen[$p]}))
         end)
@@ -891,7 +891,8 @@ say_waiting() {
     local cmd dir
     dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
     cmd="bash $(printf '%q' "$HERE/provider-instances.sh") --apply --close-working-sessions"
-    jq -rn --arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
+    [ -z "$COMPOSE" ] || cmd="$cmd --compose $(printf '%q' "$COMPOSE") --reason $(printf '%q' "$REASON")"
+    jq --arg made "$COMPOSE" -rn--arg mode "$MODE" --arg unread "$UNREAD" --argjson busy "$BUSY" --argjson held "$HELD" --arg cmd "$cmd" \
         --arg file "$(printf '%q' "$dir/$(basename "$FILE")")" --slurpfile a "$WORK/before.json" --slurpfile b "$WORK/after.json" '
       ($a[0].providerInstances // {}) as $x | ($b[0].providerInstances // {}) as $y
       | ([($x + $y) | keys[] | select($x[.] != $y[.])] - $held) as $written
@@ -908,7 +909,7 @@ say_waiting() {
         + ": " + ([$held[] | . + (if ($busy.instances[.] // 0) > 0 then " (\($busy.instances[.]))" else "" end)] | join(", "))
         + ". The next update tries again. To apply \(if $n == 1 then "it" else "them" end) now and close those sessions: \($cmd)"
         + (if ($held | index("claudeAgent_maintainer-hooks")) then " --maintainer-hooks" else "" end)
-        + ([$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("")) + " --settings-file " + $file' >&2 || die 2 "jq failed"
+        + (if $made != "" then "" else [$held[] | " --only " + (if test("^[A-Za-z0-9._-]+$") then . else @sh end)] | join("") end) + " --settings-file " + $file' >&2 || die 2 "jq failed"
 }
 if [ "$MODE" != apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
 

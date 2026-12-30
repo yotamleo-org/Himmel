@@ -1979,6 +1979,14 @@ w_reset broken
 out="$(w_run --apply)"; rc=$?
 w_waits "Wd T3 runs and its state is unreadable" "Nothing is written. 3 profiles wait, because it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
 expect_eq "Wd no id is offered for the narrow list when nothing is written" "$(narrow_part "$out")" ""
+w_reset broken
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --compose worker-impl,design-motion --reason "animate the status page under the build worker limits" --settings-file "$WS" 2>&1)"; rc=$?
+cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
+expect_eq "Wd a made entry that waits: rc 5" "$rc" 5
+expect_ok "Wd its printed command makes it again, not by id" grep -q -- '--compose worker-impl,design-motion --reason .* --settings-file' <<<"$cmd"
+w_reset idle
+env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=worker-impl bash -c "$cmd" >/dev/null 2>&1; rc=$?
+expect_eq "Wd the printed command adds the made entry" "$rc|$(jq -r '.providerInstances | has("claudeAgent_x-worker-impl-design-motion")' "$WS")" "0|true"
 w_reset working
 out="$(w_run --apply --close-working-sessions)"; rc=$?
 w_applied "We the explicit option with a working session"
@@ -2198,6 +2206,9 @@ cp "$T/cm-settings.saved" "$(cm_settings)"
 expect_eq "Cm the made profile has a plugin of its part" "$(cm_plays)" true
 cp "$REALREPO/scripts/lanes/plugin-profiles.json" "$T/cm-registry.saved"
 jq '.profiles["design-motion"].enable -= ["playground@claude-plugins-official"]' "$T/cm-registry.saved" > "$REALREPO/scripts/lanes/plugin-profiles.json"
+jq --arg i "$CM_ID" '.providerInstances.zz_alias = .providerInstances[$i]' "$CM" > "$CM.new" && mv "$CM.new" "$CM"
+out="$(bash "$RGEN" --apply --compose '' --reason '' --settings-file "$CM" 2>&1)"; rc=$?
+expect_eq "Cm an empty list of parts is refused: rc 2" "$rc" 2
 expect_ok "Cm an update after a part lost it runs" env T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --settings-file "$CM"
 expect_eq "Cm the made entry lost it too" "$(cm_plays)" false
 cp "$T/cm-registry.saved" "$REALREPO/scripts/lanes/plugin-profiles.json"

@@ -46,6 +46,14 @@ for (const [what, plant] of [
   });
 }
 
+test("a part's switched-off plugin may not be dropped, unless another part has it on", () => {
+  const off = (r, on) => ({ ...r, settings: { ...r.settings, enabledPlugins: { ...r.settings.enabledPlugins, 'off@x': on } } });
+  const dropped = (name) => (name === PARTS[0] ? off(renderProfile(name), false) : renderProfile(name));
+  assert.match(compose({ parts: PARTS, reason: REASON, render: dropped, home: home() }).refused, /loses plugin off off@x/);
+  const used = (name) => (name === PARTS[0] ? off(renderProfile(name), false) : off(renderProfile(name), true));
+  assert.equal(compose({ parts: PARTS, reason: REASON, render: used, home: home() }).refused, undefined);
+});
+
 test('a chief, judge or maintainer part is refused', () => {
   for (const part of ['chief', 'console-judge', 'auditor', 'signer', 'maintainer-hooks']) {
     assert.equal(compose({ parts: ['worker-impl', part], reason: REASON, home: home() }).refused, `${part} is never a part`);
