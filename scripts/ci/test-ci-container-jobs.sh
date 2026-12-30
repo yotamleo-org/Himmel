@@ -230,8 +230,12 @@ k10_tmp="$(mktemp -d -t ci-sandbox-steps.XXXXXX)" || exit 1
 # The setting is missing (sudo sysctl fails); SANDBOX says whether one opens anyway.
 printf '%s\n' '#!/bin/sh' 'exit 255' > "$k10_tmp/sudo"
 # A refusing machine refuses only a call that asks for a namespace, so a probe that asks for none stays green and fails K10.
-# shellcheck disable=SC2016
-printf '%s\n' '#!/bin/sh' '[ "$SANDBOX" = opens ] && exit 0' 'case " $* " in *" -rn "* | *" --unshare-"*) exit 1 ;; esac' 'exit 0' > "$k10_tmp/bwrap"
+cat > "$k10_tmp/bwrap" <<'BWRAP'
+#!/bin/sh
+[ "$SANDBOX" = opens ] && exit 0
+case " $* " in *" -rn "* | *" --unshare-"*) exit 1 ;; esac
+exit 0
+BWRAP
 cp "$k10_tmp/bwrap" "$k10_tmp/unshare"
 chmod +x "$k10_tmp/sudo" "$k10_tmp/bwrap" "$k10_tmp/unshare"
 for tool in sudo bwrap unshare; do
