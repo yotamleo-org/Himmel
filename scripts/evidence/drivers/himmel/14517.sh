@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The drift check reports an unused public fork as one to archive and a public fork with no row as unregistered.
 # verify: fix
-# tools: jq, python3, git
 # not-shown: The live GitHub fork list, the drift issue, merged upstream pull requests and hold dates.
 set -uo pipefail
 
