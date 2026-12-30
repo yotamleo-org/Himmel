@@ -1446,11 +1446,15 @@ save_live_copy() {
     [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
     return
   fi
-  tmp="$side.tmp"
+  for tmp in "$side".tmp.*; do
+    case "${tmp##*.}" in *[!0-9]*) continue ;; esac
+    kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
+  done
+  tmp="$side.tmp.$$"
   guarded run rm -f -- "$tmp" || return 1
-  cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side" && [ ! -e "$tmp" ] && [ -f "$side" ] && return 0
+  cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
   guarded run rm -f -- "$tmp"
-  return 1
+  [ ! -L "$side" ] && [ -f "$side" ] && cmp -s -- "$live" "$side"
 }
 
 ledger_apply_unit() {

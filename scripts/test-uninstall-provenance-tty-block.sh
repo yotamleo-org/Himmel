@@ -497,13 +497,17 @@ out82=$(RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-
 check "RED82: the link is still a link" "$([ -L "$DEST82" ] && echo yes || echo no)" "yes"
 check "RED82: the run does not call itself complete" "$(printf '%s\n' "$out82" | tr -d '\r' | grep -c '^Uninstall complete\.$')" "0"
 
-echo "==== RED83: the temporary copy a killed run left is cleared by the next save ===="
+echo "==== RED83: a save clears the temporary copy of a killed run and keeps the one of a running one ===="
 new_case red83
 DEST83="$CASE_DIR/cwd/scripts/red83.sh"
 seed_modified_unit "$DEST83"
-printf 'half' > "$DEST83.himmel-uninstall-backup.tmp"
+sleep 0 & DEAD83=$!
+wait "$DEAD83"
+printf 'half' > "$DEST83.himmel-uninstall-backup.tmp.$DEAD83"
+printf 'busy' > "$DEST83.himmel-uninstall-backup.tmp.$$"
 RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED83: no temporary copy is left" "$([ -e "$DEST83.himmel-uninstall-backup.tmp" ] && echo yes || echo no)" "no"
+check "RED83: the dead run's copy is gone" "$([ -e "$DEST83.himmel-uninstall-backup.tmp.$DEAD83" ] && echo yes || echo no)" "no"
+check "RED83: the running one's copy is untouched" "$(cat "$DEST83.himmel-uninstall-backup.tmp.$$")" "busy"
 check "RED83: the save holds the live bytes" \
   "$(cat "$DEST83.himmel-uninstall-backup")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
 
@@ -522,7 +526,7 @@ chmod +x "$CASE_DIR/latecp/cp"
 PATH="$CASE_DIR/latecp:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED84: the late save is untouched" "$(cat "$DEST84.himmel-uninstall-backup")" "late"
 check "RED84: the live file is untouched" "$(cat "$DEST84")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
-check "RED84: no temporary copy is left" "$([ -e "$DEST84.himmel-uninstall-backup.tmp" ] && echo yes || echo no)" "no"
+check "RED84: no temporary copy is left" "$(find "$CASE_DIR/cwd/scripts" -name '*.himmel-uninstall-backup.tmp*' | wc -l | tr -d ' ')" "0"
 
 echo "==== RED85: a copy that is not the live file never becomes the save ===="
 new_case red85
@@ -539,5 +543,19 @@ chmod +x "$CASE_DIR/shortcp/cp"
 PATH="$CASE_DIR/shortcp:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
 check "RED85: the live file is untouched" "$(cat "$DEST85")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
 check "RED85: no save is left" "$([ -e "$DEST85.himmel-uninstall-backup" ] && echo yes || echo no)" "no"
+
+echo "==== RED86: a save that does not match the live file after the rename stops the step ===="
+new_case red86
+DEST86="$CASE_DIR/cwd/scripts/red86.sh"
+seed_modified_unit "$DEST86"
+mkdir -p "$CASE_DIR/badmv"
+cat > "$CASE_DIR/badmv/mv" <<STUB
+#!/usr/bin/env bash
+for a; do case "\$a" in *.himmel-uninstall-backup.tmp*) printf 'half' > "\$a"; break ;; esac; done
+exec "$(command -v mv)" "\$@"
+STUB
+chmod +x "$CASE_DIR/badmv/mv"
+PATH="$CASE_DIR/badmv:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED86: the live file is untouched" "$(cat "$DEST86")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
 
 uninstall_prov_finish
