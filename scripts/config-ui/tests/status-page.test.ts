@@ -911,6 +911,7 @@ test("14220: the order of work holds the open dropped pieces, under their line o
       expect(box.tags("h2").map((h) => h.textContent)).toContain("Dropped work on no line");
       expect(box.textContent.split("Dropped: Piece on (nobody on it)")).toHaveLength(2);
       expect(box.textContent).not.toContain("Piece far");
+      expect(box.textContent).toContain("Piece done");
       expect(host.textContent.split("Piece off")).toHaveLength(2);
     } finally {
       unmount();

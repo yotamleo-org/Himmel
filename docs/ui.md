@@ -305,7 +305,7 @@ what is parked, and what needs you. The goal is one sentence, written with
 
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
 known), what it waits for, and how many of its tickets are on main.
-The same list holds the open dropped work: a piece stands under the line that names its ticket, and the pieces on no line
+The same list holds the dropped work that was not let go: a piece stands under the line that names its ticket, and the pieces on no line
 of the chosen version follow under **Dropped work on no line**. A search or a ticket filter shows those in their own blocks again.
 
 Four views draw the tickets: **Breakdown**
