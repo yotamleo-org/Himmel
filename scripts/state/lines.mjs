@@ -217,11 +217,9 @@ function facts(opts) {
   };
   const threads = source(null, () => json(opts.threads ? read(opts.threads) : tried('bun', [path.join(HERE, 'drift-threads.ts'), process.env.HIMMEL_REPO || repo])), null);
   const prs = source(null, () => json(opts.prs ? read(opts.prs) : tried('gh', ['pr', 'list', '--state', 'open', '--limit', '500', '--json', 'headRefName,title'], { cwd: repo })), null);
-  // Asks about the one commit, so the age of its merge does not matter; null = the question got no answer.
   const landed = (oid, tipOnly) => readable(() => {
     if (opts.merged) return JSON.parse(read(opts.merged)).some((p) => p.headRefOid.startsWith(oid));
     const asked = spawnSync('gh', ['api', `repos/{owner}/{repo}/commits/${oid}/pulls`, '--jq', '[.[] | select(.merged_at != null) | .head.sha]'], { cwd: repo, encoding: 'utf8' });
-    // GitHub answers 422 for a commit it has never seen, so that one was never merged there.
     if (asked.status !== 0) return asked.stderr?.includes('(HTTP 422)') ? false : null;
     const heads = JSON.parse(asked.stdout);
     return tipOnly ? heads.includes(oid) : heads.length > 0;
