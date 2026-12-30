@@ -197,6 +197,8 @@ cp "$FAKE_CRON" "$W/cron.keep"
 printf '# 6 * * * * old # HIMMEL-Update\n' > "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "a commented-out line alone is not armed" "not armed" <(printf '%s\n' "$out")
+AUTOUPD_PLATFORM=cron cad disarm
+lacks "disarm removes a commented-out line left alone" "HIMMEL-Update" "$FAKE_CRON"
 cp "$W/cron.keep" "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad disarm
 check "disarm exits 0" 0 "$rc"

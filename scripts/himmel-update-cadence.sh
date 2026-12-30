@@ -284,7 +284,7 @@ cmd_disarm() {
     check_platform_arg || return 2
     platform="$(pick_platform)" || { echo "himmel-update-cadence: no supported scheduler here — nothing to disarm"; return 0; }
     load_state "$platform" || return 1
-    if ! armed_"$platform"; then echo "himmel-update-cadence: nothing armed — disarm is a no-op"; return 0; fi
+    if ! armed_"$platform" && ! { [ "$platform" = cron ] && grep -qF "# $TASK_NAME" <<<"$CRON_TAB"; }; then echo "himmel-update-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY himmel-update-cadence: would disarm the $platform schedule"; return 0; fi
     case "$platform" in systemd) tool="$SYSTEMCTL_BIN" ;; launchd) tool="$LAUNCHCTL_BIN" ;; *) tool="$CRONTAB_BIN" ;; esac
     bash "$SCRIPT_DIR/lib/test-run-guard" check --tool "$tool" himmel-update-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
