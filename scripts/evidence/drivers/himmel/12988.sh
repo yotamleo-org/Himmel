@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# verify: feature
 # evidence: vm_pool_load takes the clone pool (source VM, snapshot, prefix, max) from vm.pool in the himmel config, with the HIMMEL_VM_AR_* env vars on top, and falls back to the shipped defaults only when neither is set.
 # not-shown: a live after-report clone run on VirtualBox
 # mutate: scripts/lib/vm-mode.sh:141
