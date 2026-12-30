@@ -129,8 +129,17 @@ node ~/himmel/scripts/lanes/compose-profile.mjs --parts worker-impl,design-motio
 
 It prints the settings file it wrote. The result has no right that none of the parts has, and keeps every
 limit they have. Profiles for leading, judging or approving work, and the ones that carry a special
-grant, can't be parts. Each request is noted in `~/.himmel/log/composed-profiles.jsonl`. It changes
-nothing in T3 Code.
+grant, can't be parts. Each request is noted in `~/.himmel/log/composed-profiles.jsonl`.
+
+To give the made profile an entry in T3 Code, the update program takes the same two things:
+
+```bash
+bash ~/himmel/scripts/t3/provider-instances.sh --apply --compose worker-impl,design-motion \
+  --reason "why this task needs both" --settings-file ~/.t3/userdata/settings.json
+```
+
+It writes that one entry, named `claudeAgent_x-…`, and changes no other. An agent can run this only
+once Himmel's switch-off of the guard on T3 Code's settings file is in place; you can run it today.
 
 ### T3 Code: Claude, Codex and Antigravity
 

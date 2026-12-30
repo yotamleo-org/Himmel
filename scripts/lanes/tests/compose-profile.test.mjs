@@ -25,6 +25,7 @@ test('two reviewed parts make a settings file that keeps their limits, with the 
   assert.equal(settings.disableWorkflows, true);
   assert.ok(settings.permissions.deny.includes('AskUserQuestion'));
   assert.equal(logged(h)[0].reason, REASON);
+  assert.match(done.name, /^x-[A-Za-z0-9_-]{1,50}$/);
 });
 
 for (const [what, plant] of [

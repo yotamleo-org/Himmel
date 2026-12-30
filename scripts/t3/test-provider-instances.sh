@@ -2003,5 +2003,19 @@ expect_eq "Rt a thread opened during the run keeps every entry" "$(rt_has claude
 expect_ok "Rt a thread opened during the run is said" grep -q 'a thread was opened on a retired entry' <<<"$out"
 
 
+CM="$T/composed.json"; echo '{"providerInstances":{}}' > "$CM"
+CM_ID=claudeAgent_x-worker-impl-design-motion
+why="animate the status page under the build worker limits"
+out="$(bash "$RGEN" --apply --compose worker-impl,design-motion --reason "$why" --settings-file "$CM" 2>&1)"; rc=$?
+expect_eq "Cm a made profile gets an entry: rc 0" "$rc" 0
+expect_eq "Cm exactly that entry is written" "$(jq -r '.providerInstances | keys | join(" ")' "$CM")" "$CM_ID"
+expect_eq "Cm it carries the worker mark" "$(env_of "$CM" "$CM_ID" HIMMEL_CONSOLE_LEG)" t3
+cm_before="$(cksum < "$CM")"
+out="$(bash "$RGEN" --apply --compose worker-impl,chief --reason "$why" --settings-file "$CM" 2>&1)"; rc=$?
+expect_eq "Cm a chief part: rc 2" "$rc" 2
+expect_eq "Cm a refused profile writes nothing" "$(cksum < "$CM")" "$cm_before"
+expect_ok "Cm a later update runs" env T3_PI_PROFILES=worker-impl bash "$RGEN" --apply --settings-file "$CM"
+expect_eq "Cm a later update keeps the entry" "$(jq -r --arg i "$CM_ID" '.providerInstances | has($i)' "$CM")" true
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

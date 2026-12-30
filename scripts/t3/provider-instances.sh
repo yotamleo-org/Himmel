@@ -2,7 +2,7 @@
 # scripts/t3/provider-instances.sh - make every himmel launch profile a T3 Code
 # provider instance (claudeAgent_<profile>) in a T3 settings file.
 #
-# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] --settings-file <path>
+# Usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--compose <a,b> --reason <why>] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
 #              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
 #              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
@@ -59,6 +59,8 @@ FILE=""
 ONLY=""
 MAINT=0
 CLOSE=0
+COMPOSE=""
+REASON=""
 die() { echo "provider-instances: $2" >&2; exit "$1"; }
 
 while [ $# -gt 0 ]; do
@@ -67,16 +69,20 @@ while [ $# -gt 0 ]; do
         --apply) MODE=apply; shift ;;
         --maintainer-hooks) MAINT=1; shift ;;
         --close-working-sessions) CLOSE=1; shift ;;
+        --compose) [ $# -ge 2 ] || die 2 "--compose needs a comma list of profiles"; COMPOSE="$2"; shift 2 ;;
+        --reason) [ $# -ge 2 ] || die 2 "--reason needs a text"; REASON="$2"; shift 2 ;;
         --settings-file) [ $# -ge 2 ] || die 2 "--settings-file needs a path"; FILE="$2"; shift 2 ;;
         --only)
             [ $# -ge 2 ] || die 2 "--only needs an instance id"
             case "$2" in ''|*[!A-Za-z0-9._-]*) die 2 "bad --only instance id '$2'" ;; esac
             ONLY="$ONLY $2"; shift 2 ;;
-        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... --settings-file <path> (got '$1')" ;;
+        *) die 2 "usage: provider-instances.sh [--dry-run | --apply [--close-working-sessions]] [--maintainer-hooks] [--only <id>]... [--compose <a,b> --reason <why>] --settings-file <path> (got '$1')" ;;
     esac
 done
 [ "$MAINT" = 0 ] || [ -z "${CLAUDECODE:-}" ] || die 2 "--maintainer-hooks refused inside a Claude session (operator only; nothing written)"
 [ -n "$FILE" ] || die 2 "--settings-file <path> is required"
+[ -z "$COMPOSE$REASON" ] || { [ -n "$COMPOSE" ] && [ -n "$REASON" ] && [ -z "$ONLY" ] && [ "$MAINT" = 0 ]; } \
+    || die 2 "--compose goes with --reason, and without --only and --maintainer-hooks"
 [ ! -L "$FILE" ] || die 2 "settings file is a symlink, refusing to read or replace it (nothing written): $FILE"
 [ -f "$FILE" ] || die 2 "settings file not found: $FILE"
 MAX_BAK="${T3_PI_MAX_BACKUPS:-5}"
@@ -172,6 +178,18 @@ jq -e 'type == "object" and ((.providerInstances // {}) | type == "object")' "$F
 DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
 DENIED_ROLE="^($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
 DENIED_ID="^(codex|antigravity|agy|claudeAgent)_($DENIED|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$"
+COMPOSED_NAME="" COMPOSED_ARGS=""
+if [ -n "$COMPOSE" ]; then
+    made="$(cd "$P" && node scripts/lanes/compose-profile.mjs --parts "$COMPOSE" --reason "$REASON")" || die 2 "the profile was not made; nothing written"
+    csp="$(sed -n 's/^settings //p' <<<"$made")"
+    cmp_file="$(sed -n 's/^mcp //p' <<<"$made")"
+    COMPOSED_NAME="$(sed -n 's/^name //p' <<<"$made")"
+    { [ -n "$csp" ] && [ -n "$COMPOSED_NAME" ]; } || die 2 "the profile maker named no file; nothing written"
+    case "$csp$cmp_file" in *[[:space:]]*) die 2 "the made profile has whitespace in its path; launchArgs would split it" ;; esac
+    COMPOSED_ARGS="--settings $csp"
+    [ "$cmp_file" = - ] || COMPOSED_ARGS="$COMPOSED_ARGS --mcp-config $cmp_file --strict-mcp-config"
+    ONLY=" claudeAgent_$COMPOSED_NAME"
+fi
 WANT=" $ONLY "
 for oid in $ONLY; do
     case "$oid" in *_relay) WANT="$WANT${oid%_relay} " ;; esac
@@ -481,6 +499,7 @@ DENY_ARGS="--settings $DENY_FILE"
 
 SUM_READ="$(cksum < "$FILE")"
 GEN='{}'
+[ -z "$COMPOSED_NAME" ] || GEN="$(jq -nc --arg p "$COMPOSED_NAME" --arg a "$COMPOSED_ARGS" '{($p): $a}')" || die 2 "jq failed"
 for p in $PROFILES; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
     ! no_entry "claudeAgent_$p" || continue

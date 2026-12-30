@@ -89,13 +89,14 @@ export function compose({ parts, reason, render = renderProfile, home = homedir(
   const hash = createHash('sha256').update(JSON.stringify(made)).digest('hex').slice(0, 12);
   const dir = join(home, '.himmel', 'launch-profiles', hash);
   mkdirSync(dir, { recursive: true });
-  const name = `x-${parts.join('+')}`;
+  const joined = parts.join('-').replace(/[^A-Za-z0-9_-]/g, '-');
+  const name = `x-${joined.length <= 50 ? joined : hash}`;
   const settings = join(dir, `${name}.json`);
   write(settings, made.settings);
   const mcp = made.servers === null ? null : join(dir, `${name}.mcp.json`);
   if (mcp) write(mcp, { mcpServers: made.servers });
   record({ settings, mcp, rights: rightsOf(made) });
-  return { settings, mcp, profile: parts.join(',') };
+  return { name, settings, mcp, profile: parts.join(',') };
 }
 
 if (isMain(import.meta.url)) {
@@ -109,5 +110,5 @@ if (isMain(import.meta.url)) {
     process.stderr.write(`compose-profile: refused: ${done.refused}\n`);
     process.exit(1);
   }
-  process.stdout.write(`settings ${done.settings}\nmcp ${done.mcp ?? '-'}\nprofile ${done.profile}\n`);
+  process.stdout.write(`settings ${done.settings}\nmcp ${done.mcp ?? '-'}\nprofile ${done.profile}\nname ${done.name}\n`);
 }
