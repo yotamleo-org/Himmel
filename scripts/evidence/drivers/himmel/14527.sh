@@ -19,17 +19,18 @@ printf '%064d\n' 1 > "$(go_key_file)" || fail "no fixture key"
 head="$(printf '%040d' 1)"
 
 signed() {
-    local f="$1/$2/$3.md" mac
+    local text mac
+    text="$(printf '## Verdict\n\n%s\n\n%s\n\nEvidence.' "$4" "$5")"
+    mac="$(printf '%s\n' "$text" | go_verdict_mac scope "$2" "$3")" || return 1
+    [ -n "$mac" ] || return 1
     mkdir -p "$1/$2" || return 1
-    printf '## Verdict\n\n%s\n\n%s\n\nEvidence.\n' "$4" "$5" > "$f" || return 1
-    mac="$(go_verdict_mac scope "$2" "$3" < "$f")" || return 1
-    printf 'mac: %s\n' "$mac" >> "$f"
+    printf '%s\nmac: %s\n' "$text" "$mac" > "$1/$2/$3.md"
 }
 nogo="**NO-GO** for head \`$head\`."
 store() {
-    local i
+    local i others=$2
     signed "$1" mine judge "$nogo" "branch: feat/mine" || return 1
-    for ((i = 0; i < $2; i++)); do
+    for ((i = 0; i < others; i++)); do
         signed "$1" "q$i" judge "$nogo" "branch: feat/other" || return 1
     done
 }

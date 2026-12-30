@@ -208,11 +208,11 @@ gone_after_count() (
 many "$tmp/two" 2
 refuses gone_after_count
 narrow_store() {
-    local i
+    local i others=$2
     mkdir -p "$tmp/$1/mine"
     # shellcheck disable=SC2016
     put "$1" mine judge "$(printf '## Verdict\n\n**NO-GO** for head `%s`.\n\nbranch: feat/narrow\n\nEvidence.' "$head")"
-    for ((i = 0; i < $2; i++)); do
+    for ((i = 0; i < others; i++)); do
         mkdir -p "$tmp/$1/q$i"
         printf '## Verdict\n\n**GO** x.\n\nbranch: feat/other\n\nEvidence.\n' > "$tmp/$1/q$i/j.md"
     done
