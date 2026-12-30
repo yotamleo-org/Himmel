@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
+# suite-sandbox: git-overlay
 # Hermetic test for refresh-graph-map.sh — stubs graphify (GRAPHIFY_MAP_BIN), no
 # network, no real vault. Run: bash scripts/graphify/test-refresh-graph-map.sh
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
@@ -18,6 +19,7 @@ skip() { echo "  SKIP: $1"; SKIPS=$((SKIPS+1)); }
 WS="$(mktemp -d "${TMPDIR:-/tmp}/test-refresh-graph-map.XXXXXX")" || exit 1; trap '[ ! -d "$WS/walk-wt" ] || git -C "$HERE" worktree remove --force "$WS/walk-wt" >/dev/null 2>&1; rm -rf "$WS"' EXIT
 export TMPDIR="$WS/tmp"; mkdir -p "$TMPDIR"
 export GRAPHIFY_LEDGER="$WS/graphify-egress.jsonl"
+export HIMMEL_ROUTE_LEDGER="$WS/route-ledger.jsonl" ROUTE_ASK_LOG="$WS/route-asks"
 unset ANTHROPIC_BASE_URL
 unset OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL
 HERMETIC_HOME="$WS/hermetic-home"; mkdir -p "$HERMETIC_HOME/.claude"
@@ -1234,7 +1236,7 @@ if [ "\$1" != "cluster-only" ]; then
 else
   rm -f "\$target/graphify-out/.graphify_analysis.json"
 fi
-printf '{"nodes":[],"links":[]}' > "\$target/graphify-out/graph.json"
+printf '{"nodes":[{"id":"fresh","source_file":"notes/a.md"}],"links":[]}' > "\$target/graphify-out/graph.json"
 cat > "\$target/graphify-out/GRAPH_REPORT.md" <<'RPT'
 $REPORT_FIXTURE
 RPT
@@ -2253,7 +2255,12 @@ out=$( ANTHROPIC_API_KEY=stub ANTHROPIC_BASE_URL=not-a-url GRAPHIFY_LEDGER="$CLA
   && pass "T40l malformed claude backend host is refused instead of collapsing into the himmel-code wildcard allow" \
   || fail "T40l malformed claude host should fail rc=2 before wildcard/graphify without value disclosure (got $rc): $out calls=$(cat "$CLAUDE_PREFLIGHT_CALLS") ledger=$(cat "$CLAUDE_PREFLIGHT_LEDGER" 2>/dev/null)"
 
-printf 'process.stdout.write(JSON.stringify({ alias: "sonnet" }));\n' > "$WS/route-ok.mjs"
+cat > "$WS/route-ok.mjs" <<'JS'
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(JSON.stringify({ alias: 'sonnet', effort_sent: 'high' }));
+JS
+printf 'process.stdout.write(JSON.stringify({ alias: "sonnet", effort_sent: null }));\n' > "$WS/route-noeffort.mjs"
 printf 'process.exit(3);\n' > "$WS/route-fail.mjs"
 export GRAPHIFY_MAP_ROUTE_MJS="$WS/route-ok.mjs"
 MODELBIN="$WS/modelbin"; mkdir -p "$MODELBIN"
@@ -2292,19 +2299,35 @@ for model_case in unset empty emptyeffort haiku; do
     || fail "T41 model+effort case $model_case expected '$expected' on every dispatch (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
 done
 
-printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$WS/route-other.mjs"
+[ "$(sort -u "$ROUTE_ASK_LOG")" = "ask --kind graph-map --no-lanes --record" ] \
+  && pass "T41 the pass asks for its own kind and records the ask" \
+  || fail "T41 asks: $(sort -u "$ROUTE_ASK_LOG" | tr '\n' '|')"
+: > "$MODELLOG"
+out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_ROUTE_MJS="$HERE/../lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WS/no-lane-policy.json" \
+  GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-real --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-real 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "sonnet:high" ] && grep -qF '"rule":"O6"' "$HIMMEL_ROUTE_LEDGER" \
+  && pass "T41 the real row gives the model and effort the site used before the row, and the ledger names it" \
+  || fail "T41 real row expected sonnet:high (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
+
+printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias", effort_sent: "stub-effort" }));\n' > "$WS/route-other.mjs"
 : > "$MODELLOG"
 out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-other.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
   --backend claude-cli --name model-routed --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-routed 2>&1 ); rc=$?
-[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "stub-routed-alias:high" ] \
-  && pass "T41 an unset model is the router's answer on every dispatch" \
-  || fail "T41 routed model expected stub-routed-alias:high (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
+[ "$rc" -eq 0 ] && [ "$(sort -u "$MODELLOG")" = "stub-routed-alias:stub-effort" ] \
+  && pass "T41 an unset model and effort are the router's answer on every dispatch" \
+  || fail "T41 routed model expected stub-routed-alias:stub-effort (got: $(tr '\n' '|' < "$MODELLOG"), rc=$rc): $out"
 : > "$MODELLOG"
 out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
   --backend claude-cli --name model-noroute --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-noroute 2>&1 ); rc=$?
 [ "$rc" -ne 0 ] && [ ! -s "$MODELLOG" ] && grep -qF 'route.mjs gave no model' <<< "$out" \
   && pass "T41 a failing router refuses the semantic pass and dispatches nothing" \
   || fail "T41 failing router should refuse before any dispatch (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
+out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-noeffort.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
+  --backend claude-cli --name model-noeffort --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-noeffort 2>&1 ); rc=$?
+[ "$rc" -ne 0 ] && [ ! -s "$MODELLOG" ] && grep -qF 'route.mjs gave no model with an effort' <<< "$out" \
+  && pass "T41 a route with no effort refuses the semantic pass and dispatches nothing" \
+  || fail "T41 a route with no effort should refuse (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
 
 : > "$MODELLOG"
 out=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_CLAUDE_CLI_MODEL=operator-pin GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
@@ -3577,6 +3600,10 @@ for d, ds, fs in os.walk(root):
     for f in sorted(fs):
         if f.endswith(".md"):
             rel = os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/")
+            cached = os.path.join(root, "graphify-out", "cache", "semantic", rel + ".json")
+            if os.path.isfile(cached):
+                nodes.extend(json.load(open(cached))["nodes"])
+                continue
             nodes.append({"id": "sem-%s" % rel, "label": "sem %s" % rel, "source_file": rel})
 json.dump({"nodes": nodes, "links": []}, open(os.path.join(root, "graphify-out", "graph.json"), "w"))
 PY
@@ -3619,6 +3646,30 @@ n=$(mg_count "$MGC/graphify-out/graph.json")
 [ "$(mg_has "$MGC/graphify-out/graph.json" old-sem-0)" = 0 ] && pass "T-merge re-extracted file's stale semantic node is replaced" || fail "T-merge old-sem-0 still present"
 [ -f "$MGC/graphify-out/semantic-manifest.json" ] && pass "T-merge semantic manifest stamped" || fail "T-merge semantic-manifest.json missing"
 
+MGE="$WS/mg-evict"; mg_corpus "$MGE" 30 3
+printf '# two\n' > "$MGE/two.md"; git -C "$MGE" add two.md
+git -C "$MGE" -c core.hooksPath=/dev/null commit -qm two
+MGCACHE="$MGE/graphify-out/cache"; mkdir -p "$MGCACHE/semantic" "$MGCACHE/semantic-r1"
+printf '%s\n' '{"nodes":[{"id":"cached-one","label":"one","source_file":"tracked.md"}]}' > "$MGCACHE/semantic/tracked.md.json"
+printf '%s\n' '{"nodes":[{"id":"cached-two","label":"two","source_file":"two.md"}]}' > "$MGCACHE/semantic/two.md.json"
+cp "$MGCACHE/semantic/tracked.md.json" "$MGCACHE/semantic-r1/tracked.md.json"
+chmod 700 "$MGCACHE"
+out=$(mg_run mge "$MGE" --merge-into-live); rc=$?
+[ -n "$(find "$MGCACHE" -maxdepth 0 -perm 700)" ] \
+  && pass "T-merge a private cache folder stays private" \
+  || fail "T-merge the cache folder lost its mode (rc=$rc)"
+{ [ "$rc" -eq 0 ] && grep -qF 'REFUSED tracked.md' <<<"$out" && [ ! -e "$MGCACHE/semantic/tracked.md.json" ] \
+  && [ -s "$MGCACHE/semantic/two.md.json" ] && [ -s "$MGCACHE/semantic-r1/tracked.md.json" ] \
+  && [ "$(mg_has "$MGE/graphify-out/graph.json" old-sem-0)" = 1 ]; } \
+  && pass "T-merge evicts only the refused reading and keeps the old nodes" \
+  || fail "T-merge expected only tracked.md evicted (rc=$rc): $out"
+out=$(mg_run mge "$MGE" --merge-into-live); rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF 'ACCEPTED tracked.md' <<<"$out" \
+  && [ "$(mg_has "$MGE/graphify-out/graph.json" sem-tracked.md)" = 1 ] \
+  && [ "$(mg_has "$MGE/graphify-out/graph.json" cached-two)" = 1 ]; } \
+  && pass "T-merge accepts a fresh shorter reading and reuses the accepted cache entry" \
+  || fail "T-merge expected a fresh reading of tracked.md only (rc=$rc): $out"
+
 mkdir -p "$MGC/fixtures"; printf '# fx\n' > "$MGC/fixtures/x.md"; git -C "$MGC" add fixtures/x.md >/dev/null 2>&1
 git -C "$MGC" -c core.hooksPath=/dev/null commit -qm fixtures >/dev/null 2>&1
 out=$(mg_run mgt "$MGC" --merge-into-live); rc=$?
@@ -3632,6 +3683,11 @@ out=$(mg_run mgv "$MGV"); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(mg_count "$MGV/graphify-out/graph.json")" = 1 ] && [ ! -f "$MGV/graphify-out/semantic-manifest.json" ]; } \
   && pass "T-merge control: vault shape still plain-promotes (1 node, no semantic manifest)" \
   || fail "T-merge control vault promote (rc=$rc): $out"
+mkdir -p "$MGV/graphify-out/cache"; chmod 700 "$MGV/graphify-out/cache"
+out=$(mg_run mgv "$MGV"); rc=$?
+{ [ "$rc" -eq 0 ] && [ -n "$(find "$MGV/graphify-out/cache" -maxdepth 0 -perm 700)" ]; } \
+  && pass "T-merge a plain refresh keeps a private cache folder private" \
+  || fail "T-merge a plain refresh lost the cache folder mode (rc=$rc): $out"
 
 MGR="$WS/mg-refused"; mg_corpus "$MGR" 30 2
 out=$(mg_run mgr "$MGR"); rc=$?
@@ -3639,7 +3695,11 @@ out=$(mg_run mgr "$MGR"); rc=$?
   && pass "T-merge without the flag the shrink guard refuses an md-only graph and keeps the live one" \
   || fail "T-merge no-flag expected the shrink-guard refusal (rc=$rc): $out"
 
-MGS="$WS/mg-shrunk"; mg_corpus "$MGS" 5 0
+MGS="$WS/mg-shrunk"; mg_corpus "$MGS" 5 3
+MGS_CACHE="$MGS/graphify-out/cache/semantic"
+mkdir -p "$MGS_CACHE"
+printf '%s\n' '{"nodes":[{"id":"cached-one","label":"one","source_file":"tracked.md"}]}' > "$WS/mgs-original.json"
+cp "$WS/mgs-original.json" "$MGS_CACHE/tracked.md.json"
 python3 - "$MGS/graphify-out" <<'PY2'
 import json, os, sys
 d = sys.argv[1]; p = os.path.join(d, "graph.json"); g = json.load(open(p))
@@ -3648,9 +3708,14 @@ json.dump(g, open(p, "w"))
 json.dump({"version": 1, "files": {"gone-notes": "x"}}, open(os.path.join(d, "semantic-manifest.json"), "w"))
 PY2
 out=$(mg_run mgs "$MGS" --merge-into-live); rc=$?
-{ [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$MGS/graphify-out/graph.json")" = 65 ]; } \
+{ [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$MGS/graphify-out/graph.json")" = 68 ]; } \
   && pass "T-merge a genuinely shrunken merge result still trips the shrink guard" \
   || fail "T-merge shrunk expected the shrink-guard refusal with the live graph kept (rc=$rc nodes=$(mg_count "$MGS/graphify-out/graph.json")): $out"
+
+{ [ "$rc" -eq 2 ] && grep -qF 'REFUSED tracked.md' <<<"$out" && grep -qF 'staged graph is below' <<<"$out" \
+  && cmp -s "$WS/mgs-original.json" "$MGS_CACHE/tracked.md.json"; } \
+  && pass "T-merge a refused promotion keeps the live cache entry for the refused file" \
+  || fail "T-merge expected the live cache unchanged after promotion refusal (rc=$rc): $out"
 
 PAC="$WS/pa-corpus"; mg_corpus "$PAC" 30 2
 cp "$PAC/graphify-out/graph.json" "$PAC/graphify-out/.graph.pre-ast.json"

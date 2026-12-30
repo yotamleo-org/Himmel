@@ -298,6 +298,8 @@ commands:
                           URL for that session instead (latest: the newest
                           ~/.claude/projects transcript); with no id, the fleet
                           page itself
+                          --project KEY (repeatable) shows only those Jira
+                          projects on the Board
                           --service install|uninstall|status|url runs it as an
                           always-on systemd user unit (himmel-ui.service) on a fixed
                           port with a stable token; url prints the bookmarkable URL
@@ -337,6 +339,7 @@ options:
                           --with-codex/--with-hermes or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
+  --without-search       install: leave local search (qmd) out of starter or custom profiles
   --with-codex           install: additionally select the codex lane (opt-in)
   --with-hermes          install: additionally select the hermes lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
@@ -371,12 +374,12 @@ options:
   -h, --help             show this help`;
 
 const ALLOWED_OPTIONS = {
-  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes', 'askAll'],
+  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes', 'withoutSearch', 'askAll'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
   report: ['items', 'json', 'deep'],
-  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
+  ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun', 'project'],
   projects: ['json', 'guard'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   scope: ['yes', 'dryRun'],
@@ -393,7 +396,7 @@ const OPTION_FLAGS = {
   fromProfile: '--from-profile', defaultScope: '--default-scope', scope: '--scope', contribute: '--contribute', dryRun: '--dry-run',
   items: '--items', json: '--json', profile: '--profile', yes: '--yes', askAll: '--ask-all',
   withModels: '--with-models',
-  lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes',
+  lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes', withoutSearch: '--without-search',
   prune: '--prune',
   noNetwork: '--no-network',
   deep: '--deep',
@@ -406,6 +409,7 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
+  project: '--project',
   bucket: '--bucket',
   verbose: '--verbose',
   noColor: '--no-color',
@@ -413,7 +417,7 @@ const OPTION_FLAGS = {
 };
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
-  withModels: false,
+  withModels: false, withoutSearch: false,
   lanes: null, withCodex: false, withHermes: false,
   prune: false,
   writeTracked: false,
@@ -424,6 +428,7 @@ const OPTION_DEFAULTS = {
   readOnly: false,
   agui: null,
   service: null,
+  project: null,
   bucket: null,
   verbose: false,
   noColor: false,
@@ -459,6 +464,7 @@ function parseArgs(argv) {
     afkVerb: null,
     afkId: null,
     withModels: false,
+    withoutSearch: false,
     lanes: null,
     withCodex: false,
     withHermes: false,
@@ -473,6 +479,7 @@ function parseArgs(argv) {
     readOnly: false,
     agui: null,
     service: null,
+    project: null,
     verbose: false,
     noColor: false,
     noSudo: false,
@@ -555,6 +562,16 @@ function parseArgs(argv) {
           return args;
         }
         args.port = Number(raw);
+        break;
+      }
+      case '--project': {
+        const key = argv[++i];
+        if (key === undefined || key === '' || key.startsWith('-')) {
+          console.error('himmelctl: --project requires a Jira project key');
+          process.exitCode = 2;
+          return args;
+        }
+        args.project = [...(args.project || []), key];
         break;
       }
       case '--service': {
@@ -783,6 +800,9 @@ function parseArgs(argv) {
         args.lanes = parsed.lanes;
         break;
       }
+      case '--without-search':
+        args.withoutSearch = true;
+        break;
       case '--with-codex':
         args.withCodex = true;
         break;
@@ -1012,8 +1032,8 @@ const HANDOVER_HELP = {
 };
 
 const ALWAYS_ON_HELP = {
-  yes: 'print the unattended-run hardening checklist (nothing is executed either way); why and how: docs/setup/new-machine.md, on the docs site https://yotamleo-org.github.io/Himmel/', // env-literal-ok: user-facing help text names the public docs site
-  no: 'print a one-line pointer to the checklist instead',
+  yes: 'print the unattended-run setup note and doc links (himmelctl runs no OS hardening steps; see docs/setup/new-machine.md#4c-scheduler-backend and docs/handover/afk-mode.md)',
+  no: 'skip the unattended-run note and print a one-line pointer instead',
 };
 
 const TRACKER_HELP = {
@@ -1697,6 +1717,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   }
   const guardPlugin = scope === 'project'
     && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
+  if (profile === 'starter') {
+    answers.qmd = true;
+  }
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
   if (commitRules) answers.commitRules = commitRules;
@@ -1711,7 +1734,9 @@ function defaultAnswers(defaultScope, laneOpts, devOverlay) {
     (opts.lanes !== null && opts.lanes !== undefined) ? opts.lanes : adopterProfileLib.DEFAULT_LANE_IDS,
     opts,
   );
-  return buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
+  const answers = buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
+  answers.qmd = true;
+  return answers;
 }
 
 function cachePath() {
@@ -1730,6 +1755,10 @@ function writeCache(answers) {
 function profileError(p, msg) {
   console.error(`himmelctl: invalid profile ${p}: ${msg}`);
   process.exit(2);
+}
+
+function requiresSearch(profile) {
+  return profile === 'operator' || profile === 'luna';
 }
 
 function loadProfile(p, persist = false) {
@@ -1779,6 +1808,12 @@ function loadProfile(p, persist = false) {
   if (obj.handover.register !== undefined) checkEnum('handover.register', obj.handover.register, ['yes', 'no']);
   if (obj.guardPlugin !== undefined && typeof obj.guardPlugin !== 'boolean') {
     profileError(p, `field 'guardPlugin' must be a boolean (got ${JSON.stringify(obj.guardPlugin)})`);
+  }
+  if (obj.qmd !== undefined && typeof obj.qmd !== 'boolean') {
+    profileError(p, `field 'qmd' must be a boolean (got ${JSON.stringify(obj.qmd)})`);
+  }
+  if (isV2 && obj.qmd === false && requiresSearch(obj.profile)) {
+    profileError(p, `field 'qmd' cannot be false for the ${obj.profile} profile`);
   }
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;
@@ -2233,11 +2268,8 @@ function projectTargetIsHimmelCheckout() {
   return Boolean(targetGit) && Boolean(cloneGit) && targetGit === cloneGit;
 }
 
-function resolveLegacyProjectScope(answers, readOnly) {
-  if (answers.scope === 'project' && projectTargetIsHimmelCheckout() && existingUserScope()) {
-    if (readOnly) probesLib.setLegacyUserSettings(true);
-    else answers.scope = 'user';
-  }
+function usesLegacyUserSettings(answers) {
+  return answers.scope === 'project' && projectTargetIsHimmelCheckout() && existingUserScope();
 }
 
 function displayCommand(cmd) {
@@ -3572,6 +3604,26 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
+  if (args.withoutSearch) {
+    if (requiresSearch(answers.profile)) {
+      console.error('himmelctl: --without-search conflicts with a profile that requires local search');
+      return 2;
+    }
+    answers.qmd = false;
+  } else if (!args.fromProfile && answers.qmd === true && fs.existsSync(cachePath())) {
+    let prior;
+    try {
+      prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
+    } catch (e) {
+      profileError(cachePath(), e instanceof SyntaxError ? 'profile is not valid JSON' : e.message);
+    }
+    if (!prior || typeof prior !== 'object' || Array.isArray(prior)
+        || (prior.qmd !== undefined && typeof prior.qmd !== 'boolean')) {
+      profileError(cachePath(), 'cannot determine the previous search choice');
+    }
+    if (prior.qmd === undefined) delete answers.qmd;
+    else answers.qmd = prior.qmd;
+  }
   if ((answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
     console.error(`himmelctl: --scope project is not valid inside the himmel checkout (${displayPath(projectTargetDir())})`);
     console.error('  its .claude/settings.json is the SOURCE this installer generates from, never a target.');
@@ -3587,7 +3639,7 @@ async function cmdInstall(args) {
     const isNewAdopter = !fs.existsSync(cachePath());
     if (answers.channel === undefined) {
       if (isNewAdopter) {
-        answers.channel = 'stable';
+        answers.channel = 'pre';
       } else {
         try {
           const prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
@@ -3912,7 +3964,7 @@ async function cmdStatus(args) {
     return 2;
   }
   const cachedAnswers = loadProfile(profilePath);
-  resolveLegacyProjectScope(cachedAnswers, true);
+  const legacyUserSettings = usesLegacyUserSettings(cachedAnswers);
 
   if (args.items) {
     const known = new Set(manifest.items.map((i) => i.id));
@@ -3927,11 +3979,16 @@ async function cmdStatus(args) {
   const scope = cachedAnswers.scope;
   const baseTargetPath = scope === 'user' ? repoRoot() : path.resolve(process.cwd());
 
-  const report = statusReportLib.statusReport({
-    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items,
-  });
   const here = path.resolve(process.cwd());
-  report.givenScope = stateLib.listTargets({ forDir: here }).length > 0;
+  const givenHere = stateLib.listTargets({ forDir: here }).length > 0;
+  const fromClone = scope === 'project' && !legacyUserSettings && !cachedAnswers.devOverlay && !givenHere && projectTargetIsHimmelCheckout();
+  const installs = fromClone ? stateLib.listTargets() : [];
+  const emptyClone = fromClone && !args.items && !stateLib.load().targets[stateLib.targetKeyForScope(scope, here)];
+
+  const report = installs.length > 0 || emptyClone
+    ? statusReportLib.installedProjectsReport({ manifest, answers: cachedAnswers, itemIds: args.items, projects: installs })
+    : statusReportLib.statusReport({ manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, legacyUserSettings });
+  report.givenScope = givenHere;
 
   if (args.json) {
     process.stdout.write(JSON.stringify(report) + '\n');
@@ -3943,7 +4000,8 @@ async function cmdStatus(args) {
     const byGroup = groupOrder[a.severity] - groupOrder[b.severity];
     return byGroup !== 0 ? byGroup : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
-  for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.detail}`);
+  for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.project ? `${r.project}: ` : ''}${r.detail}`);
+  for (const gone of report.gone || []) console.log(`not checked: the recorded project ${gone} is gone`);
   if (!report.givenScope) console.log(`not a given scope: ${here}`);
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
@@ -3999,6 +4057,10 @@ function recordGivenProject(dir) {
   for (const id of GIVEN_ITEM_IDS) {
     const item = manifest.items.find((i) => i.id === id);
     if (!item) continue;
+    if (item.install?.type === 'plugins' && which('claude')) {
+      items.push(id);
+      continue;
+    }
     try {
       const probe = probesLib.runProbe(item, { repoRoot: repoRoot(), targetPath: dir, scope: 'project', env: process.env, scopeFileOnly: true });
       if (probe.actual !== 'absent') items.push(id);
@@ -4195,6 +4257,10 @@ function cmdUi(args) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
     return 2;
   }
+  if (args.service && args.project) {
+    console.error('himmelctl: ui: --project does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --project KEY` in the foreground.');
+    return 2;
+  }
   const agentReadOnly = args.readOnly && !args.service && !args.agui && args.port === null;
   if (!args.allowAgentSession && !agentReadOnly && inClaudeSession()) {
     console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Only a plain `ui --read-only` (no --port, --agui or --service) starts here. Run it from your own terminal, or pass --allow-agent-session to override.');
@@ -4224,7 +4290,7 @@ function cmdUi(args) {
     }
   }
   const agui = run === 'fleet' ? ['--agui'] : run ? ['--agui', run] : [];
-  const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui];
+  const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui, ...(args.project || []).flatMap((key) => ['--project', key])];
   return new Promise((resolve) => {
     const child = require('child_process').spawn('bun', serverArgs, { stdio: 'inherit' });
     for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
@@ -4423,7 +4489,7 @@ async function cmdEnsure(args) {
     return 2;
   }
   const cachedAnswers = loadProfile(profilePath, !args.dryRun);
-  resolveLegacyProjectScope(cachedAnswers);
+  if (usesLegacyUserSettings(cachedAnswers)) cachedAnswers.scope = 'user';
   let profileMtime;
   try {
     profileMtime = fs.statSync(profilePath).mtime.toISOString();
@@ -4442,7 +4508,7 @@ async function cmdEnsure(args) {
   }
 
   const scope = cachedAnswers.scope;
-  const targetKey = scope === 'user' ? 'user' : path.resolve(process.cwd());
+  const targetKey = stateLib.targetKeyForScope(scope);
   const baseTargetPath = scope === 'user' ? repoRoot() : path.resolve(process.cwd());
 
   const state = stateLib.load();
@@ -4530,7 +4596,7 @@ async function cmdEnsure(args) {
     if (args.items && args.items.indexOf(item.id) === -1) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
     const probe = probesLib.runProbe(item, ctx);
-    if (probe.actual !== 'absent') {
+    if (probe.actual !== 'absent' && !probe.ownStatusLine) {
       towardDisabled.push(item);
       towardDisabledProbes.set(item.id, probe);
     }
@@ -4910,8 +4976,8 @@ async function cmdScopeSet(args) {
 
   const oldBaseTargetPath = oldScope === 'user' ? repoRoot() : path.resolve(process.cwd());
   const newBaseTargetPath = newScope === 'user' ? repoRoot() : path.resolve(process.cwd());
-  const oldTargetKey = oldScope === 'user' ? 'user' : path.resolve(process.cwd());
-  const newTargetKey = newScope === 'user' ? 'user' : path.resolve(process.cwd());
+  const oldTargetKey = stateLib.targetKeyForScope(oldScope);
+  const newTargetKey = stateLib.targetKeyForScope(newScope);
 
   const state = stateLib.load();
 

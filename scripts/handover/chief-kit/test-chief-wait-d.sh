@@ -373,7 +373,7 @@ printf -- '- 10:00 READY 2566 %s GREEN\n' "$HA" >> "$RL"
 ready_tick "N1:READY" "N1:READY#1"
 wait_exit "$WPID"
 check "(rdy) a READY bullet ends the wait" "0" "$rc"
-check "(rdy) one pre-checked WAKE ready" "WAKE ready 2566 $HA ready-check=PASS ci=GREEN coverage=PASS disposition=ok out=$I.wait.ready-2566" "$(head -n 1 "$WORK/rdy.out")"
+check "(rdy) one pre-checked WAKE ready" "WAKE ready 2566 $HA ready-check=PASS ci=GREEN disposition=ok out=$I.wait.ready-2566" "$(head -n 1 "$WORK/rdy.out")"
 check "(rdy) exactly one WAKE line" "1" "$(grep -c '^WAKE ' "$WORK/rdy.out")"
 check "(rdy) the READY reached worker-event once, for its dry run" "N1 READY 2566 $HA GREEN" "$(cat "$STUB/we.calls" 2>/dev/null)"
 check "(rdy) ready-check ran once on the PR and head, as a warn-only read (--observe: no GO is written)" "--observe 2566 $HA" "$(cat "$STUB/rc.calls" 2>/dev/null)"
@@ -396,7 +396,7 @@ printf -- '- 10:20 READY 2566 %s GREEN\n' "$HB" >> "$RL"
 ready_tick "N1:READY" "N1:READY#3"
 wait_exit "$WPID"
 check "(rdy) a new head wakes again" "0" "$rc"
-check "(rdy) with each failed verdict" "WAKE ready 2566 $HB ready-check=FAIL ci=RED coverage=FAIL disposition=open:2 out=$I.wait.ready-2566" "$(head -n 1 "$WORK/rdy-same.out")"
+check "(rdy) with each failed verdict" "WAKE ready 2566 $HB ready-check=FAIL ci=RED disposition=open:2 out=$I.wait.ready-2566" "$(head -n 1 "$WORK/rdy-same.out")"
 check "(rdy) the trust path reaches cr-disposition" "check 2566 $HB --trust-path yes" "$(cat "$STUB/disp.calls" 2>/dev/null)"
 ready_stubs_pass
 HC=cccccccccccccccccccccccccccccccccccccccc
@@ -458,7 +458,7 @@ wait_hb "$I3" || fail "(rdy-cwd) no baseline heartbeat"
 printf -- '- 10:00 READY 2588 %s GREEN\n' "$HA" >> "$RL3"
 ready_tick "N1:READY" "N1:READY#1"
 wait_exit "$WPID"
-check "(rdy-cwd) the READY wakes with CI read GREEN" "WAKE ready 2588 $HA ready-check=PASS ci=GREEN coverage=PASS disposition=ok out=$I3.wait.ready-2588" "$(head -n 1 "$WORK/rdycwd.out")"
+check "(rdy-cwd) the READY wakes with CI read GREEN" "WAKE ready 2588 $HA ready-check=PASS ci=GREEN disposition=ok out=$I3.wait.ready-2588" "$(head -n 1 "$WORK/rdycwd.out")"
 check "(rdy-cwd) ready-check ran in HIMMEL_REPO" "$GATED" "$(cat "$STUB/rc.cwd" 2>/dev/null)"
 check "(rdy-cwd) cr-disposition ran in HIMMEL_REPO" "$GATED" "$(cat "$STUB/disp.cwd" 2>/dev/null)"
 check "(rdy-cwd) the CI read names HIMMEL_REPO's repo, from HIMMEL_REPO" "1" "$(grep -c "^$GATED|pr checks 2588 -R o/x " "$STUB/gh.calls" 2>/dev/null)"
@@ -710,6 +710,26 @@ check "(cd8) a run in flight at the baseline that concludes red wakes" "WAKE cad
 stop_waiter "$WPID"
 }
 side d_cd8
+d_cd9() {
+cd_env
+reset_stub
+cd_tick 'ci:success:3h:101,pages:none,fork-drift:none'
+I="$(new_inbox cd9)"
+start "$I" "$WORK/cd9.out"
+wait_hb "$I" || fail "(cd9) no baseline heartbeat"
+cd_tick 'ci:success:3h:101,pages:none:40h:0:MISSED,fork-drift:none'
+wait_exit "$WPID"
+check "(cd9) a workflow that never ran wakes" "WAKE cadence pages run=0 MISSED" "$(head -n1 "$WORK/cd9.out" | cut -d' ' -f1-5)"
+stop_waiter "$WPID"
+start "$I" "$WORK/cd10.out"
+wait_hb "$I" || fail "(cd10) no baseline heartbeat"
+check "(cd10) the same never-run workflow wakes once" "running" "$(cd_alive)"
+cd_tick 'ci:success:3h:101,pages:none:41h:0:MISSED,fork-drift:none:40h:0:MISSED'
+wait_exit "$WPID"
+check "(cd10) a second never-run workflow wakes by itself" "WAKE cadence fork-drift run=0 MISSED" "$(head -n1 "$WORK/cd10.out" | cut -d' ' -f1-5)"
+stop_waiter "$WPID"
+}
+side d_cd9
 
 rv_tick() {
     tick_line "N1:FRESH" "ok"

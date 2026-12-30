@@ -10,7 +10,7 @@
 # require either
 #   1. a commit body line `Platforms tested: <list>` in at least one
 #      non-merge commit of the branch (scripts/lib/attest-trailers.sh, the
-#      one reader CI commit-lint and ready-check item 5 call too), OR
+#      one reader CI commit-lint calls too), OR
 #   2. an explicit push-time bypass.
 # A trailer carried only by a merge commit, or written in the PR body,
 # counts at no gate.

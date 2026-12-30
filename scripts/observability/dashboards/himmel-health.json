@@ -1736,105 +1736,6 @@
     },
     {
       "type": "row",
-      "id": 21,
-      "title": "Search and graph freshness",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 50
-      },
-      "panels": []
-    },
-    {
-      "type": "stat",
-      "id": 22,
-      "title": "Knowledge graph age",
-      "description": "Hours since each shipped knowledge graph was built. Amber after 24 h, red after 48 h.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 24,
-        "x": 0,
-        "y": 51
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "graphify_shipped_graph_age_seconds / 3600",
-          "refId": "A",
-          "instant": true,
-          "range": false,
-          "legendFormat": "{{corpus}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "h",
-          "decimals": 1,
-          "noValue": "No data",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#1f78c8",
-                "value": null
-              },
-              {
-                "color": "#e69f00",
-                "value": 24
-              },
-              {
-                "color": "#d6352f",
-                "value": 48
-              }
-            ]
-          },
-          "mappings": [
-            {
-              "type": "special",
-              "options": {
-                "match": "null+nan",
-                "result": {
-                  "text": "No data",
-                  "color": "#8a8f98",
-                  "index": 9
-                }
-              }
-            }
-          ]
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value_and_name",
-        "justifyMode": "center",
-        "orientation": "auto",
-        "showPercentChange": false,
-        "wideLayout": true
-      }
-    },
-    {
-      "type": "row",
       "id": 23,
       "title": "Luna vault",
       "collapsed": false,
@@ -1842,7 +1743,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 55
+        "y": 50
       },
       "panels": []
     },
@@ -1859,7 +1760,7 @@
         "h": 5,
         "w": 6,
         "x": 0,
-        "y": 56
+        "y": 51
       },
       "targets": [
         {
@@ -1916,7 +1817,7 @@
         "h": 5,
         "w": 6,
         "x": 6,
-        "y": 56
+        "y": 51
       },
       "targets": [
         {
@@ -1997,7 +1898,7 @@
         "h": 5,
         "w": 6,
         "x": 12,
-        "y": 56
+        "y": 51
       },
       "targets": [
         {
@@ -2078,7 +1979,7 @@
         "h": 5,
         "w": 6,
         "x": 18,
-        "y": 56
+        "y": 51
       },
       "targets": [
         {
@@ -2155,7 +2056,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 56
       },
       "panels": []
     },
@@ -2172,7 +2073,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 62
+        "y": 57
       },
       "targets": [
         {
@@ -2282,7 +2183,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 62
+        "y": 57
       },
       "targets": [
         {
@@ -2355,7 +2256,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 70
+        "y": 65
       },
       "panels": []
     },
@@ -2372,7 +2273,7 @@
         "h": 10,
         "w": 16,
         "x": 0,
-        "y": 71
+        "y": 66
       },
       "targets": [
         {
@@ -2531,7 +2432,7 @@
         "h": 10,
         "w": 8,
         "x": 16,
-        "y": 71
+        "y": 66
       },
       "targets": [
         {
@@ -2612,7 +2513,7 @@
         "h": 7,
         "w": 24,
         "x": 0,
-        "y": 81
+        "y": 76
       },
       "options": {
         "mode": "markdown",
