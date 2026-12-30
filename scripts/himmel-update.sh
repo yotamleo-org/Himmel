@@ -950,6 +950,7 @@ _cadence_paused() {
         upstream-watch-cadence) bin="${UPSTREAMWATCH_CRONTAB:-crontab}"; tag=HIMMEL-UpstreamWatch ;;
         graph-choices-cadence) bin="${GRAPH_CHOICES_CRONTAB:-crontab}"; tag=HIMMEL-GraphChoices ;;
         steering-cull-cadence) bin="${STEERING_CULL_CRONTAB:-crontab}"; tag=HIMMEL-SteeringCull ;;
+        clip-relevance-cadence) bin="${CLIP_RELEVANCE_CRONTAB:-crontab}"; tag=HIMMEL-ClipRelevance ;;
         *) return 1 ;;
     esac
     "$bin" -l 2>/dev/null | grep -F -- "# $tag" | grep '^[[:space:]]*#' >/dev/null

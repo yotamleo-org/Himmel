@@ -70,7 +70,7 @@ cmd_run() {
         claude-cli)
             local -a ask=(bash "$repo/scripts/lib/usage-preflight.sh")
             [ -z "${STEERING_CULL_PREFLIGHT_CMD:-}" ] || ask=("$STEERING_CULL_PREFLIGHT_CMD")
-            pf="$(bash "$SCRIPT_DIR/../luna/cadence-preflight.sh" steering-cull-skip "$STATE_DIR/last-run.json" "${ask[@]}")"
+            pf="$(bash "$SCRIPT_DIR/../luna/cadence-preflight.sh" steering-cull-skip "$RUNNER_DIR/steering-cull-cadence.log" "${ask[@]}")"
             case "$pf" in
                 PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
                 *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
