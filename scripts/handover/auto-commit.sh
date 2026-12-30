@@ -451,13 +451,16 @@ if [ "${#commit_paths[@]}" -eq 0 ]; then
     exit 0
 fi
 
-if ! git -C "$handover_repo" --literal-pathspecs commit -m "handover: ${MESSAGE}" -- "${commit_paths[@]}" 2>/tmp/auto-commit.err.$$; then
+err_dir=$(tmpdir) || { echo "ERR auto-commit: could not create temp folder for git errors" >&2; exit 1; }
+trap 'rm -rf "$err_dir"' EXIT
+err_file="$err_dir/git.err"
+if ! git -C "$handover_repo" --literal-pathspecs commit -m "handover: ${MESSAGE}" -- "${commit_paths[@]}" 2>"$err_file"; then
     echo "ERR auto-commit: git commit failed:" >&2
-    cat /tmp/auto-commit.err.$$ >&2
-    rm -f /tmp/auto-commit.err.$$
+    cat "$err_file" >&2
+    rm -f "$err_file"
     exit 4
 fi
-rm -f /tmp/auto-commit.err.$$
+rm -f "$err_file"
 
 new_sha=$(git -C "$handover_repo" rev-parse --short HEAD)
 if [ -n "$target_branch" ]; then
@@ -472,13 +475,13 @@ if [ "$DO_PUSH" -eq 1 ]; then
     else
         push_args=(--no-progress)
     fi
-    if ! git -C "$handover_repo" push "${push_args[@]}" 2>/tmp/auto-commit.err.$$; then
+    if ! git -C "$handover_repo" push "${push_args[@]}" 2>"$err_file"; then
         echo "ERR auto-commit: git push failed (commit ${new_sha} is local-only):" >&2
-        cat /tmp/auto-commit.err.$$ >&2
-        rm -f /tmp/auto-commit.err.$$
+        cat "$err_file" >&2
+        rm -f "$err_file"
         exit 5
     fi
-    rm -f /tmp/auto-commit.err.$$
+    rm -f "$err_file"
     pr_open_script="$SCRIPT_DIR/pr-open.sh"
     if [ -n "$target_branch" ] \
         && [ "${HANDOVER_PR_AUTO:-1}" != "0" ] \
