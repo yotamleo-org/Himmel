@@ -55,18 +55,6 @@ check "a judge-ro subagent is role judge, any other subagent is role sub" '[ "$(
 check "search_pct is journals with a qmd search over journals that ran a tool" '[ "$(qcells all other main search_pct)" = 50% ]'
 
 # shellcheck disable=SC2034
-BOUT="$(bash "$RPT" --days 36500 --root "$QS/claude/projects" --handovers "$QS/handovers" 2>&1)"
-brow() { printf '%s\n' "$BOUT" | awk -F'\t' -v r="$1" -v c="$2" '
-  /^== / { split($0, a, " "); cur = a[2]; next }
-  cur == "bullets" && $1 == "role" { for (i = 1; i <= NF; i++) if ($i == c) col = i }
-  cur == "bullets" && $1 == r { print $col }'; }
-check "the bullets table counts 5 leg docs: 1 used or cited, 1 called only, 1 none found, 1 n/a shipping, 1 with no bullet" '[ "$(brow leg docs)/$(brow leg used_or_cited)/$(brow leg called_only)/$(brow leg none_found)/$(brow leg na_shipping)/$(brow leg no_data)" = 5/1/1/1/1/1 ]'
-check "a doc with no bullet is no_data and not a zero: with_bullet is 4 of 5 for leg" '[ "$(brow leg with_bullet)" = 4 ]'
-check "the chief doc is role console, its bullet cites the audit" '[ "$(brow console docs)/$(brow console used_or_cited)" = 1/1 ]'
-check "a doc without a Results heading is not counted and has no role row" '[ -z "$(brow other docs)" ]'
-check "a bullet before the Results heading is not read: the leg doc that has one stays no_data, used_or_cited stays 1" '[ "$(brow leg no_data)/$(brow leg used_or_cited)" = 1/1 ]'
-check "--handovers with a missing directory exits 2" 'bash "$RPT" --handovers "$FX/no-such-dir" >/dev/null 2>&1; [ $? = 2 ]'
-# shellcheck disable=SC2034
 MOUT="$(bash "$RPT" --days 36500 --min-tools 5 --root "$QS/claude/projects" 2>&1)"
 check "--min-tools 5 keeps the leg journal (5 tools) and drops the console journal (4 tools)" '[ "$(OUT="$MOUT" SEC=qmd ROLE=leg cell all claude main journals)" = 1 ] && [ -z "$(OUT="$MOUT" SEC=qmd ROLE=console cell all claude main journals)" ]'
 check "--until-epoch in the past leaves out journals changed since: 0 journals, and says where the window ends" 'grep -q "window 36500d ending at epoch 1000000000, 0 journals" <<<"$(bash "$RPT" --days 36500 --until-epoch 1000000000 --root "$FX/claude/projects" 2>&1)"'

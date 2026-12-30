@@ -306,5 +306,22 @@ drift-fix <date>
   landed:   <merged PR url>            (or: <where it stopped, e.g. awaiting approval>)
 ```
 
+After it, one table of every public repository of ours, from `gh repo list
+<owner> --visibility public --limit 1000` for both owners, none left out:
+
+| repository | state | what happens next |
+|---|---|---|
+
+The state is `current`, `retired` (archived, or the guard says `RETIRE` / `ARCHIVE
+IT`) or `held` (reason, owner, day; oldest first). A repository that is not a fork
+is `current`; an `EXCLUDED` fork is `held`, with the exclusion's reason; an archived repository is `retired`, fork or not. "What happens next" names who does what, with the command where there
+is one; "by hand" alone is never an entry. Archiving a repository and moving a
+fork's default branch stay with the operator. A `forks` row of
+`scripts/upstreams.json` for the personal account names the repository alone,
+with `"owner": "personal"`. A row may carry `role` and `upstream-pr`
+both optional; `upstream-pr` (`owner/repo#N`, the pull
+request the fork exists for), and with `hold-reason` also `hold-owner` and
+`hold-since` (`YYYY-MM-DD`).
+
 A no-op night is a successful run. Say "no drift" and exit 0 — do not invent
 work, and do not open a PR to prove the cadence fired.

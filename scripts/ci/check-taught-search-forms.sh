@@ -20,6 +20,7 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 TAUGHT='CLAUDE.md
+AGENTS.md
 docs/token-economy.md
 docs/handover/chief-template.md
 docs/handover/running-a-chief.md

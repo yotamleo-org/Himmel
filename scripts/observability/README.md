@@ -402,7 +402,7 @@ entries, all additive to chokepoints that already exist:
 "bun \"$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts\" subagent-end"
 ```
 
-`node scripts/observability/wire-session-telemetry-hooks.mjs` installs them (`--off` removes, `--check` reports and writes nothing; it also wires the queue lock's PostToolUse self-heartbeat).
+The project's settings hold the first two. `node scripts/observability/wire-session-telemetry-hooks.mjs --on` installs all four (`--off` removes, `--check` reports and writes nothing; it also wires the queue lock's PostToolUse self-heartbeat).
 
 Until those entries are wired, the ledger holds no start, end or subagent rows (a queue-lock release can still write a `close` row), every session family is
 omitted, and `session_runs_ledger_rows` reads 0 (or counts only those close rows) — the exporter degrades to

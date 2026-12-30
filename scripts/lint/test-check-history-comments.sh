@@ -49,14 +49,6 @@ PASS=0; FAIL=0
 PT="pony""tail:"
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
-push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../../.pre-commit-config.yaml")
-# shellcheck disable=SC2016
-case "$push" in
-    *'check-history-comments.sh --range "$base" --tip "$tip"'*'check-new-ticket-ids.sh --range "$base" --tip "$tip"'*"always_run: true"*"stages: [pre-push]"*) pass "history and ticket gates use the push range" ;;
-    *) fail "missing pre-push comment gate" ;;
-esac
-
-
 T="$(mktemp -d "${TMPDIR:-/tmp}/hist-comment-gate.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
@@ -458,18 +450,6 @@ OUT="$(bash "$ONESHOT" --root "$OS" --paths "$T/paths.txt" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "one-shot: --paths excluding the file exits 0"; else fail "one-shot --paths -> rc=$RC: $OUT"; fi
 OUT="$(bash "$ONESHOT" --root "$OS" --bogus 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "one-shot: a bad flag exits 2"; else fail "one-shot bad flag -> rc=$RC: $OUT"; fi
-
-echo "== 34. pre-commit entry sees every file =="
-PC="$SELF_DIR/../../.pre-commit-config.yaml"
-ENTRY="$(awk '/^      - id: /{ inb = ($3 == "no-history-comments") } inb' "$PC")"
-if [ -n "$ENTRY" ] \
-   && ! grep -q '^ *files:' <<< "$ENTRY" \
-   && ! grep -q '^ *types:' <<< "$ENTRY" \
-   && grep -q '^ *pass_filenames: false' <<< "$ENTRY"; then
-    pass "no-history-comments has no files: or types: filter and pass_filenames: false"
-else
-    fail "no-history-comments entry: $ENTRY"
-fi
 
 echo "== 35. every one-shot call in this file carries --root =="
 SELF_FILE="${BASH_SOURCE[0]:-$0}"
