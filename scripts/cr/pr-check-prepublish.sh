@@ -190,9 +190,17 @@ show_red() {
     if [ -f "$tmp/out/logs/$log" ]; then tail -n 40 "$tmp/out/logs/$log"
     else awk -v s="$1" '/^(\[|== )/ { show = $1 == "[FAIL]" && $2 == s } /^    \| [^ ]+ \(.*log\)$/ { show = $2 == s } show' "$tmp/out"/logs/*.log | tail -n 40; fi | sed 's/^/    /'
 }
+no_git_copy() {
+    grep -qF -- "/$1 asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy" "$tmp/out"/logs/*.log
+}
+github_runs() {
+    [ -s "$tmp/github" ] || SUITE_TIER_MODE=impacted SUITE_CHANGED_SINCE="$mb" SUITE_IMPACTED_FROM_BASE="$mb" \
+        bash scripts/ci/run-shell-tests.sh --list . < /dev/null > "$tmp/github" 2> /dev/null || : > "$tmp/github"
+    grep -qxF -- "[RUN ] $1" "$tmp/github"
+}
 run_tests() {
     local rc=0 waited=0 name verdict code why
-    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
+    : > "$tmp/jobs" && : > "$tmp/rest" && : > "$tmp/open" && : > "$tmp/nocopy" && choose_tests || { fail tests "the tests of this change cannot be chosen"; return; }
     [ ! -s "$tmp/untested" ] || printf 'NOTE tests: %s changed files have no test of their own\n' "$(awk 'END { print NR }' "$tmp/untested")"
     [ ! -s "$tmp/rest" ] || left_to_github "not on a rented machine: $(paste -sd ' ' "$tmp/rest")"
     if [ ! -s "$tmp/jobs" ]; then pass "tests (none for a rented machine)"; return; fi
@@ -228,10 +236,13 @@ run_tests() {
                         printf '%s\n' "$name" >> "$tmp/open" ;;
                     *) fail tests "$name is red (${why:-exit 125}):"; show_red "$name" ;;
                 esac ;;
-            red:*) fail tests "$name is red (exit $code${why:+, $why}):"; show_red "$name" ;;
+            red:*)
+                if [ "$code" != 124 ] && no_git_copy "$name" && github_runs "$name"; then printf '%s\n' "$name" | tee -a "$tmp/open" >> "$tmp/nocopy"
+                else fail tests "$name is red (exit $code${why:+, $why}):"; show_red "$name"; fi ;;
             *) printf '%s\n' "$name" >> "$tmp/open" ;;
         esac
     done < "$tmp/out/verdicts"
+    [ ! -s "$tmp/nocopy" ] || printf 'NOTE tests: NOT RUN, the rented machine cannot give a writable git copy: %s\n' "$(paste -sd ' ' "$tmp/nocopy")"
     [ ! -s "$tmp/open" ] || left_to_github "no result there for $(paste -sd ' ' "$tmp/open")"
     [ "$failed" != 0 ] || [ "$tested" = 0 ] || pass "tests ($tested green on a rented machine)"
 }

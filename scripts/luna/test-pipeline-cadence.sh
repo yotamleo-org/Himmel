@@ -54,6 +54,7 @@
 #   C14. Dry-run disarm with armed entries prints DRY tail, touches
 #        nothing.
 set -euo pipefail
+unset STUB_EFFORT
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -123,11 +124,13 @@ export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
 export CADENCE_USAGE_LEDGER="$TMP_ROOT/cadence-ledger.jsonl"
+export HIMMEL_ROUTE_LEDGER="$TMP_ROOT/route-ledger.jsonl" ROUTE_ASK_LOG="$TMP_ROOT/route-asks"
 
 mkdir -p "$TMP_ROOT/bin"
 cat > "$TMP_ROOT/route-ok.mjs" <<'JS'
-const kind = process.argv[4];
-process.stdout.write(JSON.stringify({ model: kind === 'extract' ? 'stub-extract-model' : 'stub-draft-model' }));
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(JSON.stringify({ model: `${process.argv[4].replace('pipeline-', 'stub-')}-model`, effort_sent: process.env.STUB_EFFORT ?? null }));
 JS
 printf 'process.exit(3);\n' > "$TMP_ROOT/route-fail.mjs"
 export PIPELINE_ROUTE_MJS="$TMP_ROOT/route-ok.mjs"
@@ -631,9 +634,29 @@ else
 fi
 
 echo "TEST: cron runners carry the per-worker --model pin"
-assert_contains "harvest runner pins --model stub-draft-model" "--model stub-draft-model" "$harvest_sh"
-assert_contains "synth runner pins --model stub-draft-model"   "--model stub-draft-model" "$synth_sh"
-assert_contains "health runner pins --model stub-extract-model"    "--model stub-extract-model"  "$health_sh"
+assert_contains "harvest runner pins --model stub-harvest-model and no effort" "--model stub-harvest-model --permission-mode" "$harvest_sh"
+assert_contains "synth runner pins --model stub-synthesize-model and no effort" "--model stub-synthesize-model --permission-mode" "$synth_sh"
+assert_contains "health runner pins --model stub-health-model and no effort" "--model stub-health-model --permission-mode" "$health_sh"
+
+echo "TEST: each worker asks for its own kind, and only a real arm records the ask"
+for _kind in pipeline-harvest pipeline-synthesize pipeline-health; do
+    assert_contains "a real arm records the $_kind ask" "ask --kind $_kind --no-lanes --record" "$(cat "$ROUTE_ASK_LOG")"
+done
+: > "$ROUTE_ASK_LOG"
+out=$(STUB_EFFORT=stub-effort run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
+assert_contains "the harvest runner carries the routed effort" "--model stub-harvest-model --effort stub-effort --permission-mode" "$out"
+assert_contains "the synth runner carries the routed effort" "--model stub-synthesize-model --effort stub-effort --permission-mode" "$out"
+assert_contains "the health runner carries the routed effort" "--model stub-health-model --effort stub-effort --permission-mode" "$out"
+assert_contains "a dry run asks" "ask --kind pipeline-health --no-lanes" "$(cat "$ROUTE_ASK_LOG")"
+assert_not_contains "a dry run records no ask" "--record" "$(cat "$ROUTE_ASK_LOG")"
+out=$(STUB_EFFORT='two words' run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
+assert_contains "effort stays one argument in the generated runner" '--effort two\ words --permission-mode' "$out"
+
+echo "TEST: the real rows give the models the workers used before the rows, and no effort"
+alias_id() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).alias[process.argv[2]])' "$SCRIPT_DIR/../lanes/routing-table.json" "$1"; }
+out=$(PIPELINE_ROUTE_MJS="$SCRIPT_DIR/../lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP_ROOT/no-lane-policy.json" run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
+assert_rc "harvest and synthesize run on Sonnet" 2 "$(grep -cF -- "--model $(alias_id sonnet) --permission-mode" <<< "$out" || true)"
+assert_rc "health runs on Haiku" 1 "$(grep -cF -- "--model $(alias_id haiku) --permission-mode" <<< "$out" || true)"
 
 echo "TEST: a failing router arms nothing and falls back to no model"
 NR_DIR="$TMP_ROOT/noroute-runners"
@@ -787,9 +810,9 @@ harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
 synth_line=$(printf '%s\n' "$out"   | grep 'HIMMEL-Pipeline-Synthesize')
 health_line=$(printf '%s\n' "$out"  | grep 'HIMMEL-Pipeline-Health')
 assert_contains "cron harvest status line armed"      "ARMED"           "$harvest_line"
-assert_contains "cron harvest status shows model pin" "[model: stub-draft-model]" "$harvest_line"
-assert_contains "cron synth status shows model pin"   "[model: stub-draft-model]" "$synth_line"
-assert_contains "cron health status shows model pin"  "[model: stub-extract-model]"  "$health_line"
+assert_contains "cron harvest status shows model pin" "[model: stub-harvest-model]" "$harvest_line"
+assert_contains "cron synth status shows model pin"   "[model: stub-synthesize-model]" "$synth_line"
+assert_contains "cron health status shows model pin"  "[model: stub-health-model]"  "$health_line"
 
 echo "TEST: status_log shows 'rotated' when .log absent but .log.prev present"
 printf 'prev run output\n' > "$CRON_DIR/pipeline-synthesize.log.prev"
@@ -812,7 +835,7 @@ synth_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Synthesize')
 assert_contains "cron synth runner-missing shows [runner missing]" "[runner missing]" "$synth_line"
 assert_not_contains "cron synth runner-missing has no [model:] suffix" "[model:" "$synth_line"
 harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
-assert_contains "cron harvest still pinned while synth runner missing" "[model: stub-draft-model]" "$harvest_line"
+assert_contains "cron harvest still pinned while synth runner missing" "[model: stub-harvest-model]" "$harvest_line"
 mv "$CRON_DIR/pipeline-synthesize.sh.bak" "$CRON_DIR/pipeline-synthesize.sh"
 
 echo "TEST: cron re-arm without --force blocked (rc 3)"
@@ -1103,7 +1126,7 @@ fi
 recdata=$(cat "$REC" 2>/dev/null || echo MISSING)
 assert_contains "claude invoked with --model + --permission-mode + --settings injection" "argc=7" "$recdata"
 assert_contains "model flag passed to claude" "arg=--model" "$recdata"
-assert_contains "model value (stub-draft-model) passed to claude" "arg=stub-draft-model" "$recdata"
+assert_contains "model value (stub-synthesize-model) passed to claude" "arg=stub-synthesize-model" "$recdata"
 assert_contains "settings flag passed to claude" "arg=--settings" "$recdata"
 assert_contains "settings fragment path passed to claude" "cadence-settings.json" "$recdata"
 assert_contains "chained prompt intact as a SINGLE argv" \

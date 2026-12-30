@@ -31,6 +31,11 @@ test("without a list in the database there is no work to show, not an empty list
   expect(workOf([list("ledger", 1)], [], asIs, NOW)).toEqual({ lists: { ledger: ago(1) }, total: 0, offRows: null, lost: 0, unstarted: [], dropped: [], running: [], waiting: [], faster: [], merged: [] });
 });
 
+test("a list that could not be read carries since when", () => {
+  const broken = { ...list("needs", 9), body: { text: "needs", written: ago(9), failed: ago(2) } };
+  expect(workOf([broken, list("ledger", 1)], [], asIs, NOW)!.failed).toEqual({ needs: ago(2) });
+});
+
 test("a row that somebody wrote without any copied list is shown all the same", () => {
   const w = workOf([row("free", "open", { who: "" }), row("a", "claimed", {}, "thread-9")], [], asIs, NOW)!;
   expect([w.lists, ids(w.dropped), ids(w.running)]).toEqual([{}, ["free"], ["a"]]);
