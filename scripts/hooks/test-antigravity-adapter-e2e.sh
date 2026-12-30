@@ -741,7 +741,7 @@ done
 assert_pass "t3_thread_launch with a routed Claude model and effort passes the shared chain" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}')"
 assert_pass "delegate_task with a routed Antigravity model and thought_level passes the shared chain" \
-    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}')"
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design\nRETASK CHANNEL: R-0a1b2c3d","role":"design","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-route" "gemini-4-carbon" \
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-pro-orchestrator-argon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch with Helium on build is refused by guard-t3-route" "excluded from kind build" \
@@ -769,7 +769,7 @@ assert_pass "invoke_subagent from a HIMMEL_SESSION_CLASS=leaf caller passes" \
 assert_pass "invoke_subagent from medium Helium on standard ROUTE research passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-helium-tiered-medium" | .transcriptPath = $tp')"
 assert_pass "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and may use its claude-opus-5-5 for design" \
-    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
+    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design\nRETASK CHANNEL: R-1b2c3d4e","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses claude-sonnet-5-5 for design" "gemini-4-carbon" \
     "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-sonnet-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
@@ -2075,6 +2075,28 @@ else
     bad "the crash fixture build failed"
 fi
 rm -rf "$CRASH"
+
+echo "== 13. Web search, busy loop and delegate brief refusals =="
+FAKE_TOKEN="ghp_$(printf 'a%.0s' {1..36})"
+assert_deny "a token-shaped search query is refused" "block-token-shaped-web-query" \
+    "$(make_pre search_web "$(jq -cn --arg q "what is $FAKE_TOKEN" '{query:$q}')")"
+assert_pass "control: an ordinary search query passes" "$(make_pre search_web '{"query":"ghp token prefix"}')"
+assert_deny "a sleepless busy loop is refused" "busy-loop guard" "$(cmd_pre 'while true; do :; done')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
+assert_pass "control: a loop that sleeps passes" "$(cmd_pre 'while true; do sleep 1; done')" BUSY_LOOP_LOG="$TMP/busy.jsonl"
+
+RT_NONCE="R-5e6f7a8b"
+rt_args() { jq -cn --arg t "$1" '{task:$t,role:"helper",target:{providerInstanceId:"antigravity",model:"gemini-4-neon",options:[{id:"thought_level",value:"high"}]}}'; }
+rt_pre() { make_pre mcp_t3-code_delegate_task "$(rt_args "$1")"; }
+rt_lazy() { make_pre call_mcp_tool "$(jq -cn --argjson a "$(rt_args "$1")" '{ServerName:"t3-code",ToolName:"delegate_task",Arguments:$a}')"; }
+rt_post() { rt_pre "$1" | jq -c --arg id "$2" --arg e "$3" '.hookEventName = "PostToolUse" | .toolCall.id = $id | .error = $e'; }
+RT_BRIEF="$(printf 'ROUTE: design\nRETASK CHANNEL: %s' "$RT_NONCE")"
+assert_deny "a delegated brief with no RETASK block is refused" "no RETASK block" "$(rt_pre 'ROUTE: design')"
+assert_deny "the same refusal through call_mcp_tool" "no RETASK block" "$(rt_lazy 'ROUTE: design')"
+assert_pass "a brief with a fresh nonce passes" "$(rt_pre "$RT_BRIEF")"
+run_adapter "$(rt_post "$RT_BRIEF" call_rt_failed 'launch failed')" >"$TMP/last.out"
+assert_pass "a failed delegation spends no nonce" "$(rt_pre "$RT_BRIEF")"
+run_adapter "$(rt_post "$RT_BRIEF" call_rt_ran '')" >"$TMP/last.out"
+assert_deny "a nonce a delegation used is refused" "already used" "$(rt_pre "$RT_BRIEF")"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

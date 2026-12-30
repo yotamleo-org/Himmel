@@ -363,7 +363,7 @@ record never taints them.
 | `guard:block-backend-tier.sh` | has | has | has |
 | `guard:block-bank-lift-writes.sh` | has | has | has |
 | `guard:block-bare-qmd-query.sh` | has | has | has |
-| `guard:block-busy-loop.sh` | has | gap-ticketed: .codex/hooks.json: add block-busy-loop.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-busy-loop.sh to the run_command chain |
+| `guard:block-busy-loop.sh` | has | gap-ticketed: .codex/hooks.json: add block-busy-loop.sh to the Bash chain | has: on run_command in a Himmel workspace |
 | `guard:block-chokepoint-env-prefix.sh` | has | has | has |
 | `guard:block-destructive-commands.sh` | has | has | has |
 | `guard:block-docker-privesc.sh` | has | has | has |
@@ -387,7 +387,7 @@ record never taints them.
 | `guard:block-t3code-unwatch-open-pr.sh` | has | has | has |
 | `guard:block-tail-pipe-on-gates.sh` | has | has | has |
 | `guard:block-terminal-write-fence.sh` | structural: the auto-mode classifier fences external writes on the Claude lane | has | has |
-| `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-token-shaped-web-query.sh to the search_web chain, which today runs only peer-taint-gate.sh, and to the read_url_content arm once it lands |
+| `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | has: on search_web; the read_url_content arm takes it when that arm lands |
 | `guard:block-unbounded-tmp-walk.sh` | has | has | has |
 | `guard:block-unexpanded-file-path.sh` | has | structural: Codex sends no file_path, its edits are apply_patch only | has |
 | `guard:block-unresolved-cr-merge.sh` | has | has | has |
@@ -414,7 +414,7 @@ record never taints them.
 | `guard:guard-pr-check-literal.sh` | has | has | has |
 | `guard:guard-readiness-tools.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-relay-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
-| `guard:guard-retask-channel.sh` | has | gap-ticketed: .codex/hooks.json: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) |
+| `guard:guard-retask-channel.sh` | has | gap-ticketed: .codex/hooks.json: add guard-retask-channel.sh to the T3 delegate chains (the follow-up ticket for the other dispatch paths) | has: on t3-code delegate_task in a Himmel workspace; a call that ran spends the nonce |
 | `guard:guard-rm-writes.sh` | has | has | has |
 | `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm blocks leaf-session callers (Hydrogen low, Hydrogen medium on an unstepped leaf ROUTE in transcriptPath, Haiku, Luna, or HIMMEL_SESSION_CLASS=leaf) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch), while not inspecting the target Model (the open Antigravity subagent-target ticket) |
 | `guard:guard-t3-route.sh` | has: enforces T3 launch routes and leaf non-delegation across Agent and T3 launch tools when caller identity is present | has: enforces T3 launch routes and leaf non-delegation on mcp__.* and Agent or spawn_agent from Codex pre-tool-use.command.input.model and turn_context | has: enforces T3 launch routes and leaf non-delegation from modelName and opening transcriptPath ROUTE |

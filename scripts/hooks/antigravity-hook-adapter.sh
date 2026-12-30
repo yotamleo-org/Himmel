@@ -424,6 +424,21 @@ run_post_markers() {
     run_chain_with_payload post "$payload" detect-token-in-output.sh
 }
 
+record_retask_use() {
+    local payload=""
+    # shellcheck disable=SC2016
+    payload="$(printf '%s' "$INPUT" | jq -c '
+        select((.error // "") == "")
+        | .toolCall as $c
+        | ($c.args // {}) as $a
+        | (if $c.name == "mcp_t3-code_delegate_task" then $a
+           elif $c.name == "call_mcp_tool" and $a.ServerName == "t3-code" and $a.ToolName == "delegate_task" then ($a.Arguments // {})
+           else empty end) as $ti
+        | {hook_event_name: "PostToolUse", session_id: (.conversationId // ""), tool_use_id: ($c.id // ""),
+           tool_name: "mcp__t3-code__delegate_task", tool_input: $ti}')" || return 0
+    [ -z "$payload" ] || run_chain_with_payload post "$payload" guard-retask-channel.sh
+}
+
 HOME_REAL=""
 if [ -n "${HOME:-}" ]; then
     HOME_REAL="$(canon_path "$HOME")" || HOME_REAL="" # swallow-ok: empty HOME_REAL skips optional home-dir match while .agents and literal rules still run
@@ -784,6 +799,7 @@ case "$HOOK_EVENT" in
             run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
         fi
         resolve_deferred_taint
+        record_retask_use
         [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
         printf '{}\n'
         exit 0
@@ -1086,6 +1102,7 @@ run_mcp_gate() {
                 chain+=(guard-t3-route.sh)
                 ;;
         esac
+        [ "$tool" != delegate_task ] || chain+=(guard-retask-channel.sh)
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
         [ "$tool" != tool_call ] || chain+=(guard-t3-route.sh block-t3code-unwatch-open-pr.sh)
     fi
@@ -1188,6 +1205,7 @@ case "$RAW_TOOL" in
             guard-pr-check-literal.sh \
             block-worker-write-fence.sh \
             block-station-load-test.sh \
+            block-busy-loop.sh \
             block-unbounded-tmp-walk.sh \
             guard-chief-ctl-role.sh \
             guard-outside-issue-create.sh \
@@ -1339,9 +1357,16 @@ case "$RAW_TOOL" in
         ;;
     search_web|send_message|ask_question)
         PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
-        run_chain_with_payload gate "$PAYLOAD" \
-            block-agy-salus-egress.sh \
-            peer-taint-gate.sh
+        if [ "$RAW_TOOL" = search_web ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                block-token-shaped-web-query.sh \
+                peer-taint-gate.sh
+        else
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                peer-taint-gate.sh
+        fi
         exit 0
         ;;
     exit_plan_mode|update_steps)
