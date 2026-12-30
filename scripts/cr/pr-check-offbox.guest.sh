@@ -87,7 +87,7 @@ tree_on_disk() (
     git read-tree "$commit" && git add -A && git write-tree
 )
 for module in core controlplane; do
-    [ -f "$co/$module/go.mod" ] || continue
+    [ -f "$co/$module/go.mod" ] && [ ! -L "$co/$module" ] && [ ! -L "$co/$module/go.mod" ] && [ ! -L "$co/$module/go.sum" ] || continue
     mkdir "$run/tmp/mod-$module" && cp "$co/$module/go.mod" "$run/tmp/mod-$module/" &&
         { [ ! -f "$co/$module/go.sum" ] || cp "$co/$module/go.sum" "$run/tmp/mod-$module/"; } || die "cannot copy the Go module files of $module"
     (cd "$run/tmp/mod-$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-modcacherw GOPROXY=https://proxy.golang.org GOVCS='*:off' GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||

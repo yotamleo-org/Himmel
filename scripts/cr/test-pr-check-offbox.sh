@@ -2460,6 +2460,9 @@ case_machine_tools() {
     check "machine-tools: the fetched module is kept for the jobs" grep -q ' \./bin/gomod/made/mod$' "$M1/installed"
     check "machine-tools: Go's own settings name the kept module cache" grep -qxF "GOMODCACHE=$M1/kept/bin/gomod" "$M1/installed"
     check "machine-tools: Go's own settings fetch no other Go" test "$(grep -x 'GOTOOLCHAIN=.*' "$M1/installed")" = GOTOOLCHAIN=local
+    rm "$WT/core/go.mod" && ln -s ../helper.txt "$WT/core/go.mod" && git -C "$WT" add -A && git_as -C "$WT" commit -qm linked || exit 1
+    ask google
+    check "machine-tools: a linked Go module file is not read" test "$rc" = 0 -a -z "$(grep ' \./bin/gomod/made/mod$' "$M1/installed")"
     own_git
     for plant in 'ln -sf /usr/bin/python3 "$run/bin/goroot/go.env"' 'mv "$run/bin/goroot" "$run/bin/goroot-real" && ln -s goroot-real "$run/bin/goroot"'; do
         printf '%s\n' "$plant" >"$M1/plant"
