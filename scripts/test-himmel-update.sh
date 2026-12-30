@@ -388,7 +388,7 @@ chmod +x "$CHECKOUT_DIR/scripts/machine-setup/remove-retired-plugin.sh"
 export T26_MARK="$TMP/t26-mark"
 rm -f "$T26_MARK"
 t26_rc=0
-HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
+HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' TERM=no-such-terminal COLUMNS='' \
     python3 -I "$(dirname "$SCRIPT")/himmelctl/test/pty-run.py" 300 \
     bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo >/dev/null 2>&1 || t26_rc=$?
 assert_eq "terminal update: exits 0" "0" "$t26_rc"
