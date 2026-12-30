@@ -55,13 +55,16 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
   before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
   before the merge.
+
+  For a change under `scripts/jira/`, the skip of `scripts/jira/live/jira-live.test.ts`
+  counts only when the evidence also has one line of its own, `live-run: <full head> passed
+  <rows> red 0 sha256 <sum of the log>`, written after the judge read that log and saw it
+  is a run of that head.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -123,7 +126,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
-  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+  A spec or plan critic round is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent). A closure check goes to `closure-critic` (minerva, Closure round recipe).
 - **Brief a guard reviewer on what the ticket names**: "does it close what the
   ticket names, with no regression?" Other spellings are LISTED as residual, not
   hunted as findings. A spelling that still does the very operation the ticket
@@ -154,8 +157,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
   design question) run at high. For a T3 or API judge the approval check accepts medium for the first verdict
   of a change classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or
-  hooks file, and for a finding re-judge of such a change; everything else, and every lane verdict, needs
-  high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  hooks file, and for a finding re-judge of such a change; everything else, and a lane verdict that names a
+  provider or comes from a T3 thread, needs high. A helper judge's record, and any other lane verdict, count at
+  medium when the change can be read and touches none of those files. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
   or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
   high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier

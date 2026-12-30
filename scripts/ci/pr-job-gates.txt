@@ -40,6 +40,8 @@ node_suites     ^scripts/handover/(console|chief)-kit/
 node_suites     ^scripts/himmelctl/lib/secret-store\.js$
 node_suites     ^plugins/(himmel-gh|himmel-jira)/
 node_suites     ^marketplace/plugins/(himmel-bus|luna-mcp)/
+node_suites     ^templates/luna-second-brain/scripts/(upgrade\.sh|hooks/check-pr-lane-staged\.sh)$
+node_suites     ^templates/luna-second-brain/.*\.md$
 node_suites     ^scripts/qmd/qmd-collection-corpus\.json$
 # scripts/jira/src/release/engine.test.ts copies the two minerva validators into a
 # fixture checkout and the release engine runs them there.
@@ -113,6 +115,7 @@ plugin_version_bump ^(marketplace/plugins|plugins)/
 plugin_version_bump ^scripts/upstreams/
 plugin_version_bump ^marketplace/\.claude-plugin/marketplace\.json$
 plugin_version_bump ^scripts/(plugin-upstreams|upstreams)\.json$
+plugin_version_bump ^scripts/models/wording-sites\.json$
 
 deps_audit      (^|/)package(-lock)?\.json$
 deps_audit      (^|/)bun\.lock$
