@@ -3,9 +3,10 @@
 
 check <out>                 print one line when graph.json is below the floor or the size record cannot be read, else nothing
 last <out>                  print the last good node count, or nothing when there is no record; exit 2 when it cannot be read
-record <out> [--keep-floor] make the present count the last good one; --keep-floor never lowers it below the floor
-                            and leaves an unreadable record as it is; exit 3 when graph.json
-                            has no node count
+record <out> [--keep-floor | --raise-only]
+                            make the present count the last good one; --keep-floor never lowers it below the floor,
+                            --raise-only never lowers it at all, and both leave an unreadable record as it is;
+                            exit 3 when graph.json has no node count
 """
 import json
 import os
@@ -95,6 +96,14 @@ def main(argv):
         line = shrunk(out, count)
         if line:
             print("graph-size: not recorded as the last good size: %s" % line, file=sys.stderr)
+            return 0
+    if "--raise-only" in argv[2:]:
+        try:
+            last = last_good(out)
+        except Unreadable as exc:
+            print("graph-size: not recorded as the last good size: %s" % exc, file=sys.stderr)
+            return 0
+        if last is not None and count <= last[0]:
             return 0
     fd, tmp = tempfile.mkstemp(dir=out, prefix=STATE + ".")
     try:

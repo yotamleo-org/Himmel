@@ -192,12 +192,19 @@ out=$(PATH="$WS/nohelper:$PATH" STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC5" 
   && pass "A8 with graph-size.py missing, a first rebuild is not started" \
   || fail "A8 rc=$rc nodes=$(count "$AC5/graphify-out/graph.json"): $out"
 AC6="$WS/ast6"; mkdir -p "$AC6"; printf 'x = 1\n' > "$AC6/code.py"
-STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC6" >/dev/null 2>&1
+STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC6" >/dev/null 2>&1 || fail "A9 setup: the first run failed"
 write_graph "$AC6/graphify-out/graph.json" 40
 out=$(STUB_NODES=10 bash "$HERE/ast-update.sh" "$AC6" 2>&1); rc=$?
 { [ "$rc" -eq 0 ] && [ "$(count "$AC6/graphify-out/graph.json")" = 10 ] && [ "$(last_good "$AC6/graphify-out")" = 40 ]; } \
   && pass "A9 growth written by another writer raises the last good count before the rebuild" \
   || fail "A9 rc=$rc nodes=$(count "$AC6/graphify-out/graph.json") last good=$(last_good "$AC6/graphify-out"): $out"
+AC7="$WS/ast7"; mkdir -p "$AC7"; printf 'x = 1\n' > "$AC7/code.py"
+STUB_NODES=100 bash "$HERE/ast-update.sh" "$AC7" >/dev/null 2>&1 || fail "A10 setup: the first run failed"
+write_graph "$AC7/graphify-out/graph.json" 90
+out=$(STUB_NODES=81 bash "$HERE/ast-update.sh" "$AC7" 2>&1); rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(count "$AC7/graphify-out/graph.json")" = 81 ] && [ "$(last_good "$AC7/graphify-out")" = 100 ]; } \
+  && pass "A10 two drops in one run do not lower the last good count" \
+  || fail "A10 rc=$rc nodes=$(count "$AC7/graphify-out/graph.json") last good=$(last_good "$AC7/graphify-out"): $out"
 
 echo "== the record file =="
 R="$WS/rec"; mkdir -p "$R"; write_graph "$R/graph.json" 5; printf 'keep\n' > "$WS/victim"

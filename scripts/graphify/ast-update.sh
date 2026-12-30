@@ -261,11 +261,10 @@ if [ -f "$OUT_DIR/graph.json" ] && ! { cp "$OUT_DIR/graph.json" "$_pre_ast.tmp" 
   echo "ast-update: FAILED -- could not snapshot $OUT_DIR/graph.json before the rebuild (unreadable or disk full), so the semantic nodes it would drop could not be restored; nothing run. Exiting 5" >&2
   exit 5
 fi
-_size_record="$OUT_DIR/.graphify_size.json"
 _size_skip=""
 if [ -f "$_pre_ast" ]; then
   _size_rc=0
-  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --keep-floor >&2 || _size_rc=$?
+  python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --raise-only >&2 || _size_rc=$?
   if [ "$_size_rc" -eq 3 ]; then
     _size_skip=1
     echo "ast-update: WARN $OUT_DIR/graph.json has no readable node count; this run records no size" >&2
