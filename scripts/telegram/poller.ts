@@ -804,8 +804,9 @@ async function queueGroupFallback(root: string, out: { text?: string; kind?: unk
 async function monitorInstead(root: string, chat: number, out: { text?: string; kind?: unknown; fallback_chat?: unknown }): Promise<void> {
   if (typeof out.kind !== "string" || out.fallback_chat !== undefined || ["chief-reply", "monitor-chat-down"].includes(out.kind)) return;
   if (resolveKind(await loadClassTable(), out.kind)?.class !== "escalate" || chat !== operatorChatId(await loadAccess())) return;
-  await appendFile(join(root, "unconfirmed.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: out.kind, text: out.text ?? "" })}\n`, { mode: 0o600 });
   await spoolMonitor(root, `The private chat did not confirm a message of the kind ${out.kind}. Its text is in unconfirmed.jsonl in the bridge's folder.`, out.kind);
+  await appendFile(join(root, "unconfirmed.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: out.kind, text: out.text ?? "" })}\n`, { mode: 0o600 })
+    .catch((e) => logRedacted("[poller] the words of an unconfirmed warning could not be kept: " + e));
 }
 
 const GROUP_SEND_TRIES = 3;
