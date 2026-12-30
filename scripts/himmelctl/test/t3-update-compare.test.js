@@ -1,3 +1,4 @@
+// Promise: himmelctl t3-update-compare reaches the comparison and passes its exit code on
 'use strict';
 
 const test = require('node:test');
