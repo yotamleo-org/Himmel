@@ -9,7 +9,7 @@ done
 [ -n "${OPENROUTER_TEST_API_KEY:+set}" ] || { echo "FAIL: OPENROUTER_TEST_API_KEY is not set" >&2; exit 1; }
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PRODUCER="$REPO/scripts/statusline/usage-cache-producer.sh"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/usage-fetch-scheduled.XXXXXX")" || { echo "FAIL: no work folder" >&2; exit 1; }; trap 'rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d)" || { echo "FAIL: no work folder" >&2; exit 1; }; trap 'rm -rf "$WORK"' EXIT
 
 cat >"$WORK/fetch.sh" <<'FETCH'
 #!/usr/bin/env bash
