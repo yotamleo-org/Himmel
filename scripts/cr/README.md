@@ -55,7 +55,8 @@ It takes the same other options as `check`, still fetches from origin, writes
 no certificate and proves nothing to the push hook. When the run needs Boat it
 also reads the pool. With Boat as the only place, a plan at its hour stop or a
 used-up day with no idle sandbox ends it with exit 75: take no upload turn yet.
-A `NOTE conflict` line names the files that no longer join the default branch.
+A `NOTE conflict` line names the files that no longer join the default branch. A
+suite GitHub leaves out that no test machine could answer fails it too.
 
 Fix any failures. If evidence is required, the check runs the driver through
 `scripts/evidence/verify.py`. A driver the PR adds or edits carries

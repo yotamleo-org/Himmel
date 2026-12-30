@@ -52,7 +52,7 @@ git config user.email fixture
 git checkout -qb topic
 echo ':' >> scripts/check-ci.sh
 echo "fix(setup): [$ticket] extend the CI check" > "$w/title"
-printf '## User summary\nContributors can push a runner change.\n\n## Ticket coverage\n- Extend the runner: done\n\nRED -> GREEN: the change certifies.\n' > "$w/body"
+printf '## User summary\nContributors can push a runner change.\n\n## Release note\n- changed: the runner does one more step.\n\n## Ticket coverage\n- Extend the runner: done\n\nRED -> GREEN: the change certifies.\n' > "$w/body"
 git commit -qam "$(cat "$w/title")" -m $'Platforms tested: Linux\nSecurity reviewed: manual'
 ledger() {
     local head

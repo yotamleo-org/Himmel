@@ -1018,8 +1018,10 @@ suites_github() {
     return "$rc"
 }
 suites_github_row() {
+    local -a keep=()
+    [ "$files_only" = 1 ] || keep=(--record --branch "$branch" --head "$tip")
     awk -F '\t' 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next} {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3}' "$tmp/where" "$tmp/ruled" > "$tmp/verdicts" || return 1
-    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github --ci-rest-into "$tmp/impacted"
+    bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" ${keep[@]+"${keep[@]}"} --tests-github --ci-rest-into "$tmp/impacted"
 }
 left_out_answers() {
     local log=$cert.suites cert=$cert file
@@ -1052,11 +1054,10 @@ ruled_in_text() {
     suites_why="the text of the pull request does not name a ruled skip" suites_fix="add the lines named above and rerun check"
     return 1
 }
-suites_left_out() {
-    local order suite why bad=0 rc=0
-    cut -f 1 "$tmp/open" > "$tmp/local" || return 1
+left_out_way() {
+    local rc=0
     awk 'FILENAME==ARGV[1] {left[$0]; next} $1=="LOCAL-FAST" && $2 in left {hit=1} END {exit !hit}' "$tmp/local" "$tmp/plan" || rc=$?
-    case "$rc" in 0 | 1) ;; *) suites_why="the fast class cannot be read"; return 1 ;; esac
+    case "$rc" in 0 | 1) ;; *) suites_why="the fast class cannot be read"; return 2 ;; esac
     order=$(bash "$anchor/cr/pr-check-offbox.sh" left-out)
     if [ "$order" != boat ]; then
         order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
@@ -1067,6 +1068,22 @@ suites_left_out() {
     elif [ -z "$order" ]; then
         suites_why="GitHub leaves out a suite, and no test machine is set" suites_fix="$without${here:+; the operator can also set PREPUBLISH_LEFT_OUT}"
     else
+        return 0
+    fi
+    return 1
+}
+files_left_out() {
+    local order
+    note suites "a suite GitHub leaves out still needs a test machine: $(cut -f 1 "$tmp/open" | paste -sd ' ' -)"
+    cut -f 1 "$tmp/open" > "$tmp/local" || die "cannot list the suites GitHub leaves out"
+    left_out_way || fail suites "$suites_why" "$suites_fix"
+}
+suites_left_out() {
+    local order suite why bad=0 found=0
+    cut -f 1 "$tmp/open" > "$tmp/local" || return 1
+    left_out_way || found=$?
+    [ "$found" != 2 ] || return 1
+    if [ "$found" = 0 ]; then
         suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"
         awk -F '\t' 'FILENAME==ARGV[1] {ruled[$1]; next} FILENAME==ARGV[2] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/ && $2 in ruled) skipped[$2]; next} !($1 in skipped) {print $1}' \
             "$tmp/rulings" "$tmp/reasons" "$tmp/open" | awk 'FILENAME==ARGV[1] {red[$0]; next} !($0 in red)' "$tmp/red-here" - > "$tmp/local" || return 1
@@ -1249,10 +1266,10 @@ check() {
         start_phase suite-rows
         suites_rows || fail suites "$suites_why" "$suites_fix"
     fi
+    [ "$files_only" = 0 ] || [ "$rows_left" = 0 ] || files_left_out
     [ "$files_only" = 0 ] || pool_room
     [ "$failed" = 0 ] || finish
     if [ "$files_only" = 1 ]; then
-        [ "$rows_left" = 0 ] || note suites "a suite GitHub leaves out still needs a test machine: $(cut -f 1 "$tmp/open" | paste -sd ' ' -)"
         echo "FILES-ONLY: no gate that reads files failed; this is not the upload check and writes no certificate"
         finish
     fi
@@ -1320,9 +1337,10 @@ check() {
 note() { printf 'NOTE %s: %s\n' "$1" "$2"; }
 release_note_gate() {
     local rule=$anchor/lib/release_note.py audience=$anchor/release/audience.json
+    git -c core.quotePath=false diff --no-renames --name-only "${base_commit:-$base}...$tip" > "$tmp/noted" || die "cannot list paths"
     if [ ! -f "$rule" ] || [ ! -f "$audience" ]; then
         note release-note "not checked: this himmel copy has no release-note rule"
-    elif python3 -I "$rule" check "$tmp/body" "$tmp/changed" "$audience"; then
+    elif python3 -I -B "$rule" check "$tmp/body" "$tmp/noted" "$audience"; then
         pass release-note
     else
         fail release-note "GitHub's policy gate would refuse this PR text" "correct the '## Release note' block of the body"

@@ -1776,6 +1776,7 @@ cp "$body" "$tmp/body.saved"
 printf '\n## Release note\n- changed: the check reads one more line.\n' >> "$body"
 check 0 --files-only
 has 'PASS release-note'
+[ ! -e "$HIMMEL_REPO/scripts/lib/__pycache__" ] || fail "reading the release note wrote into the himmel copy"
 printf -- '- fix: the check reads one more line.\n' >> "$body"
 check 1 --files-only
 has 'FAIL release-note:'
@@ -2504,6 +2505,35 @@ fi
     }
     wb_files_only
     wb_row "WB a files-only run passes, writes no certificate and starts no suite, command or replay"
+    wb_files_left_out() {
+        wb_new && echo work >> scripts/sample/code && commit change || return 1
+        wb_check
+        wb_certified || return 1
+        : > "$LOG"
+        GH_LEAVES=scripts/sample/test-mapped.sh wb_run check --title-file "$title" --body-file "$body" --tests github --files-only
+        [ "$rc" = 1 ] && [[ "$out" == *'FAIL suites: GitHub leaves out a suite, and no test machine is set'* ]] || return 1
+        grep -q -- '--check ' "$LOG" || return 1
+        if grep -q -- '--record' "$LOG"; then return 1; fi
+        wb_run verify --branch topic --tip "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body"
+        [ "$rc" = 0 ]
+    }
+    wb_files_left_out
+    wb_row "WB a files-only run fails on a suite no machine can answer and leaves the certificate good"
+    wb_note_base() {
+        wb_new && echo work >> scripts/sample/code && commit parent && git push -q -f origin HEAD:refs/heads/parent 2> /dev/null || return 1
+        mkdir -p tests "$HIMMEL_REPO/scripts/release" && echo child > tests/note && commit child || return 1
+        echo '{"default":"internal","rows":[{"glob":"scripts/sample/**","audience":"adopter"}]}' > "$HIMMEL_REPO/scripts/release/audience.json" || return 1
+        local held=0
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only --base parent
+        [[ "$out" == *'PASS release-note'* ]] || held=1
+        echo x > "scripts/sample/é" && commit accented || return 1
+        wb_run check --title-file "$title" --body-file "$body" --tests github --files-only --base parent
+        [[ "$out" == *'FAIL release-note'* ]] || held=1
+        rm -r "$HIMMEL_REPO/scripts/release"
+        return "$held"
+    }
+    wb_note_base
+    wb_row "WB the release note is judged by the files against the PR base, spelled as GitHub spells them"
     wb_no_release_note() {
         wb_new && echo work >> scripts/sample/code && commit change || return 1
         mkdir -p "$HIMMEL_REPO/scripts/release" && echo '{"default":"adopter","rows":[]}' > "$HIMMEL_REPO/scripts/release/audience.json" || return 1
