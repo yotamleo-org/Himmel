@@ -30,8 +30,8 @@ clone, whichever repo its workers change.
 ## What workers do
 
 A worker is one ticket, one worktree and one PR. It makes the change with
-tests, reviews it with `/pr-check` before anything is pushed, gets the prepublish
-certificate (`pr-check-prepublish.sh check`; no push or PR without it), then
+tests, has it read and judged, passes the check before the
+upload (`pr-check-prepublish.sh check`; no push or PR without it), then
 pushes and opens the PR. It reports to the chief at each milestone: live, a
 question, ready, blocked, wrapped. When the chief gives it a GO it merges and
 ends. The merge closes the ticket only when the PR's completion contract is yes
