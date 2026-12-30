@@ -143,7 +143,7 @@ check_not "untracked file is NOT packaged" grep -Fq 'leak.env' "$tmp/list-dirty.
 tar -xzf "$tmp/out-dirty/himmel-1.2.4-pre.2-linux.tar.gz" -C "$tmp/out-dirty"
 grep -Fxq 'echo hello' "$tmp/out-dirty/himmel-1.2.4-pre.2/scripts/lib/hello.sh" \
   && ok "packages the COMMITTED file, not the dirty working copy" || bad "dirty working copy leaked into the tarball"
-got="$( . "$ROOT/scripts/lib/release-check.sh" && release_installed_version "$tmp/out-dirty/himmel-1.2.4-pre.2" )"
+got="$(bash -c '. "$1/scripts/lib/release-check.sh" && release_installed_version "$2"' _ "$ROOT" "$tmp/out-dirty/himmel-1.2.4-pre.2")"
 [ "$got" = "1.2.4-pre.2" ] && ok "the update notice reads the built version from the archive, not the one in git" || bad "the archive's VERSION is not the built version" "got: $got"
 git -C "$fx" checkout -q -- scripts/lib/hello.sh; rm -f "$fx/leak.env"
 
