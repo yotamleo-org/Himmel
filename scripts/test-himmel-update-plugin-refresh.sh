@@ -106,7 +106,7 @@ make_claude_reinstall_stub() {
 #!/bin/sh
 [ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
-pwd >> "$2.cwd"
+case "\$*" in "plugin install "*|"plugin uninstall "*) pwd >> "$2.cwd" ;; esac
 case "\$*" in
   "plugin install "*@himmel|"plugin install "*"@himmel --scope "*)
     n="\${3%@himmel}"
@@ -898,16 +898,18 @@ project_new() {
         > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 }
 project_new u1
+: > "$log_drift.cwd"
 drift_run
 assert_contains "(U1) the project copy is uninstalled" "plugin uninstall --keep-data p1@himmel --scope project" "$log_d"
 assert_contains "(U1) and installed again" "plugin install p1@himmel --scope project" "$log_d"
 if [ "$rc_d" -eq 0 ]; then assert_pass "(U1) the refresh ends with 0"; else assert_fail "(U1) rc=$rc_d — out: $out_d"; fi
 if cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) the kept copy equals the checkout"; else assert_fail "(U1) the kept copy is still old"; fi
-assert_contains "(U1) the calls run in the project's folder" "proj-u1" "$(cat "$log_drift.cwd" 2>/dev/null)"
+if [ "$(grep -c 'proj-u1$' "$log_drift.cwd")" -eq 2 ] && [ "$(grep -c . "$log_drift.cwd")" -eq 2 ]; then assert_pass "(U1) both calls run in the project's folder"; else assert_fail "(U1) calls ran in: $(cat "$log_drift.cwd")"; fi
 project_new u1gone
-rm -rf "$p1c"
+mv "$p1c" "$TMP/u1gone-copy"
 drift_run
 assert_contains "(U1) a missing kept copy is installed again" "plugin install p1@himmel --scope project" "$log_d"
+if [ "$rc_d" -eq 0 ] && cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) and it is back"; else assert_fail "(U1) rc=$rc_d, no copy — out: $out_d"; fi
 project_new u1fail
 cat > "$TMP/claude-install-fails" <<'EOF'
 #!/bin/sh
