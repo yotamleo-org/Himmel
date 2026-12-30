@@ -176,7 +176,7 @@ test('T10 an open pull request at the head shows as pr with its number, and fall
     D.write(db, [{ kind, subject: 'o/r#3', actor: 'f', actor_role: 'ingest', trust: 'claim', body: { repo: 'o/r', number: 3, ...body } }], { fence: { generation: 1, run } });
     db.close();
   };
-  feed('r1', 'pr.seen', { branch: 'p', author: 'a', is_draft: false, is_fork: false, created_at: '2026-01-01T00:00:00Z', head });
+  feed('r1', 'pr.seen', { branch: 'p', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-01T00:00:00Z', head });
   s.pass();
   assert.deepEqual([s.branch('p').state, s.branch('p').body.pr], ['pr', '3']);
   feed('r2', 'pr.gone', {});
