@@ -246,6 +246,7 @@ PORTABLE_FILES=(
   scripts/cr/anchor-handoff.sh
   scripts/cr/ledger-amend-auth.js
   scripts/lib/station-id.cjs
+  scripts/lib/model-family.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
   scripts/cr/known-findings.sh
