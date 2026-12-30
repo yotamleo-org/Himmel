@@ -260,6 +260,7 @@ mkdir "$BROKEN/cat-cuts"
 printf '#!/bin/sh\nprintf %%s %s\ncommand -p cat >/dev/null\nexit 1\n' "'{\"tool_name\":\"Bash\",\"tool_input\":{}'" > "$BROKEN/cat-cuts/cat"
 chmod +x "$BROKEN/cat-cuts/cat"
 assert_rc "cat cuts the input at an inner brace: refused"    2 "$(broken_rc cat-cuts "$priv")"
+if grep -q 'cat ended with status 1 ' "$BROKEN/err"; then echo "PASS the refusal names cat and its status"; else echo "FAIL the refusal does not name cat and its status"; FAILED=$((FAILED + 1)); fi
 mkdir "$BROKEN/cat-jq"
 cp "$BROKEN/cat/cat" "$BROKEN/jq/jq" "$BROKEN/cat-jq/"
 assert_rc "cat and jq cannot run: privileged run refused"    2 "$(broken_rc cat-jq "$priv")"

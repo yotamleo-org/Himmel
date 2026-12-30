@@ -8,7 +8,9 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 2
 fi
 
-if ! input=$(cat); then
+cat_rc=0
+input=$(cat) || cat_rc=$?
+if [ "$cat_rc" -ne 0 ]; then
     rest=""
     IFS= read -r -d '' rest || true
     input+=$rest
@@ -16,7 +18,7 @@ if ! input=$(cat); then
     printf '%s' "$input" | jq -e . >/dev/null 2>&1 || parse_rc=$?
     if [ "$parse_rc" -ne 0 ] && [ "$parse_rc" -lt 124 ]; then
         [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
-        echo "block-docker-privesc: cat failed and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
+        echo "block-docker-privesc: cat ended with status $cat_rc and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
         exit 2
     fi
 fi
