@@ -64,16 +64,11 @@ scripts/cr/write-verdicts.sh	cmdsub-devnull	3
 scripts/cr/write-verdicts.sh	true-after-read	1
 scripts/handover/append-cr-bugs.sh	cmdsub-devnull	2
 scripts/handover/append-cr-bugs.sh	true-after-read	2
-scripts/handover/arm-resume-bus-rebind.sh	cmdsub-devnull	4
-scripts/handover/arm-resume.sh	cmdsub-devnull	42
-scripts/handover/arm-resume.sh	true-after-read	11
 scripts/handover/artifact-sync.sh	cmdsub-devnull	2
 scripts/handover/auto-commit.sh	cmdsub-devnull	4
 scripts/handover/breadcrumb.sh	cmdsub-devnull	9
 scripts/handover/breadcrumb.sh	true-after-read	2
 scripts/handover/bug.sh	cmdsub-devnull	1
-scripts/handover/cap-reset-time.sh	cmdsub-devnull	1
-scripts/handover/cap-reset-time.sh	true-after-read	1
 scripts/handover/chief-kit/action-zero.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/append-results.sh	true-after-read	1
 scripts/handover/chief-kit/bucket-gitleaks.sh	cmdsub-devnull	2
@@ -141,9 +136,6 @@ scripts/handover/pr-merge.sh	cmdsub-devnull	9
 scripts/handover/pr-merge.sh	true-after-read	3
 scripts/handover/pr-open.sh	cmdsub-devnull	8
 scripts/handover/pr-open.sh	true-after-read	4
-scripts/handover/probe-arm-resume.sh	cmdsub-devnull	3
-scripts/handover/probe-arm-resume.sh	default-zero	1
-scripts/handover/probe-arm-resume.sh	true-after-read	2
 scripts/handover/queue-lock.sh	cmdsub-devnull	40
 scripts/handover/queue-lock.sh	true-after-read	2
 scripts/handover/reconcile-cadence.sh	cmdsub-devnull	1
