@@ -19,23 +19,24 @@ put() { { mkdir -p "$r/$(dirname "$1")" && printf '%s\n' "$2" > "$r/$1"; } || fa
 
 echo "1. the suite chooser"
 { mkdir -p "$r" && g init -q; } || fail "no fixture repository"
-put scripts/lib/bus 'echo one'
+put scripts/lib/shared-dep.sh 'echo one'
 for kind in plain midline unsourced comment; do
     put "scripts/test-$kind.sh" "bash scripts/kit/$kind.sh"
 done
-put scripts/kit/plain.sh 'bus="$kit/../lib/bus"
-. "$bus"'
-put scripts/kit/midline.sh 'bus="$kit/../lib/bus"
-true && source "$bus"'
-put scripts/kit/unsourced.sh 'bus="$kit/../lib/bus"; . "$lib"'
-put scripts/kit/comment.sh 'bus="$kit/../lib/bus"
-echo ready # . "$bus"'
+put scripts/kit/plain.sh 'dep="$kit/../lib/shared-dep.sh"
+. "$dep"'
+put scripts/kit/midline.sh 'dep="$kit/../lib/shared-dep.sh"
+true && source "$dep"'
+put scripts/kit/unsourced.sh 'dep="$kit/../lib/shared-dep.sh"
+echo "$dep"'
+put scripts/kit/comment.sh 'dep="$kit/../lib/shared-dep.sh"
+# . "$dep"'
 put lib/thing.mjs 'export const a = 1;'
 put tests/named.test.mjs 'import { a } from "../lib/thing.mjs";'
 put tests/required.test.js 'const a = require("../lib/thing.mjs");'
 put tests/word.test.mjs 'const important = "thing"; // transforms'
 { g add -A && g commit -q -m seed; } || fail "cannot commit the fixture"
-put scripts/lib/bus 'echo two'
+put scripts/lib/shared-dep.sh 'echo two'
 put lib/thing.mjs 'export const a = 2;'
 { g add -A && g commit -q -m change; } || fail "cannot commit the change"
 export HIMMEL_IMPACTED_MEMO=0
