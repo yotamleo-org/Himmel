@@ -283,6 +283,24 @@ out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/merge-msg")"; rc=$?
 [ "$rc" -eq 0 ] || fail "commit-msg: a merge commit's own message was refused ($out)"
 ok "commit-msg lets a merge commit keep its own message"
 
+r="$(mkrepo nomerge)"
+HOME="$fakehome" git -C "$r" commit -q --allow-empty -m "chore: base"
+printf "Merge branch 'side'\n" > "$tmp/not-merge-msg"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/not-merge-msg")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: a merge subject was taken outside a merge"
+ok "commit-msg takes a merge subject only in a merge"
+
+printf 'Revert "chore: base"\n' > "$tmp/not-revert-msg"
+out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/not-revert-msg")"; rc=$?
+[ "$rc" -ne 0 ] || fail "commit-msg: a revert subject naming no reverted commit was taken"
+base_sha="$(git -C "$r" rev-parse HEAD)"
+for tail_text in '.' ', reversing'; do
+  printf 'Revert "chore: base"\n\nThis reverts commit %s%s\n' "$base_sha" "$tail_text" > "$tmp/revert-msg"
+  out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/revert-msg")"; rc=$?
+  [ "$rc" -eq 0 ] || fail "commit-msg: git's revert message was refused ($out)"
+done
+ok "commit-msg takes a revert subject only when it names the reverted commit"
+
 r="$(mkrepo jsonesc)"
 mkdir -p "$r/.himmel"
 printf '%s\n' '{"ticketRequired": true, "ticketPattern": "ACME\\.[0-9]+"}' > "$r/.himmel/config.json"
