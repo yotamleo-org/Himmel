@@ -735,7 +735,8 @@ test('higgsfield-skills@himmel vendors the Higgsfield skills, in the imagegen ad
   assert.equal(resolveProfile(REG, 'design', { installed: [] }).enabledPlugins['higgsfield-skills@himmel'] === true, false, 'design core leaves it off');
   assert.equal(resolveProfile(REG, 'design-imagegen', { installed: [] }).enabledPlugins['higgsfield-skills@himmel'], true);
   const policy = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'mcp-policy.json'), 'utf8'));
-  assert.ok(!Object.keys(policy.servers ?? policy).some((k) => /higgsfield/i.test(k)), 'no MCP policy row: the skills use no MCP');
+  const rows = Object.entries(policy.servers).filter(([k]) => /higgsfield/i.test(k)).flatMap(([, s]) => Object.values(s.tools));
+  assert.ok(rows.every((c) => c === 'destructive'), 'the only policy rows refuse the connector\'s delete tools: the skills use no MCP');
   const matrix = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'egress-matrix.json'), 'utf8'));
   assert.ok(matrix.providers?.higgsfield, 'egress-matrix provider row higgsfield');
   assert.ok(matrix.rules.some((r) => r.corpus === 'salus' && r.provider === 'higgsfield' && r.purpose === '*' && r.verdict === 'deny' && r.hard === true), 'hard salus x higgsfield deny');

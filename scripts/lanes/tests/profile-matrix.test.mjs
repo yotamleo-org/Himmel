@@ -384,6 +384,11 @@ test('one run writes page, entries and catalog', () => {
 
   const page = text(root, PAGE);
   const j = json(root);
+  for (const name of ['alpha', 'beta']) {
+    const expected = cellOf(j, name, 'codex').expected.skills;
+    assert.ok(expected.length > 0);
+    assert.deepEqual(jget(root, CDX).profiles[name].expectedSkills, expected);
+  }
   const rows = new Map(page.split('\n').filter((l) => l.startsWith('| `')).map((l) => {
     const c = l.split(/(?<!\\)\|/).map((s) => s.trim());
     return [c[1].replace(/`/g, ''), { antigravity: c[2], codex: c[3] }];
