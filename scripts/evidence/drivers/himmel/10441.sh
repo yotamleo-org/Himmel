@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# verify: feature
 # evidence: A bypass daemon started with --renew auto moves its lease end to seven days from now once it is inside the renew window, and one started with --renew tap does the same only after the operator's go code; each run writes a private expiry record naming the end and the renew form.
 # not-shown: the remote-setup status text and the config-ui Remote setup tile that read this record, which their own suites cover; a real Telegram bridge, which the stand-in send script replaces
 # mutate: scripts/station-ops/bypass-launchd.sh:1018
