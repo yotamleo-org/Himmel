@@ -7,6 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
 import { ageWords, listCounts, nowView, nowWords, orderChanged, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
@@ -895,4 +896,20 @@ test("the rows that make our own work faster get no place headings", () => {
 test("the person filter narrows the row total too", () => {
   const work = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] }).work;
   expect(listCounts(work, { who: "ann" }).total).toBe(1);
+});
+
+test("14220: the order of work holds the open dropped pieces, under their line or after the last one", () => {
+  const piece = (id: string, ticket: string | null, state: string) => ({ id, ticket, version: null, audit: "2026-01-01-made-up", key: id, text: `Piece ${id}`, worth: 3, state, who: "", waits: "", next: "", note: "" });
+  const pieces = [piece("on", "PROJ-1", "nobody"), piece("off", null, "waits"), piece("done", null, "main"), piece("gone", null, "letgo")];
+  const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }] };
+  const drops = dropsFor(order.rows, pieces);
+  expect(drops.under(order.rows[0])).toEqual(["Dropped: Piece on (nobody on it)"]);
+  expect((drops.rest as unknown as El[]).map((li) => li.dataset.work)).toEqual(["off"]);
+  const m = { ...model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
+  expect(listsDropped(m, {})).toBe(true);
+  expect(listsDropped(m, { q: "piece" })).toBe(false);
+  const beside = (listed: boolean) => (droppedRows(m, { all: "" }, () => {}, listed) as unknown as El[]).map((e) => e.textContent).join("");
+  expect(beside(false)).toContain("Piece off");
+  expect(beside(true)).not.toContain("Piece off");
+  expect(beside(true)).toContain("Piece gone");
 });

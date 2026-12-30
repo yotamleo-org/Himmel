@@ -76,7 +76,19 @@ export function droppedBlock(work, ui, go, now) {
     written: [writtenLine(work, "ledger", now), bar, ...said], rows: shown.map(rowOf), all: ui.all, go });
 }
 
-export function droppedRows(model, ui, go) {
+/** The order of work takes the open dropped pieces into itself, so it stays one list; a search or a ticket filter leaves them in their own blocks. */
+export const listsDropped = (model, ui) => !!model.order?.rows.length && !model.order.unread && !(ui.q ?? "").trim() && !TICKET_ONLY.some((k) => list(ui[k]).length);
+
+/** under = the pieces a row's tickets name, as text; rest = a row for each piece on no row. */
+export function dropsFor(rows, pieces) {
+  const open = droppedCounts(pieces).open.filter((p) => p.state !== "main"), named = new Set(rows.flatMap((r) => r.keys));
+  return {
+    under: (row) => open.filter((p) => p.ticket && row.keys.includes(p.ticket)).map((p) => `Dropped: ${p.text} (${STATES[p.state][1]})`),
+    rest: open.filter((p) => !named.has(p.ticket)).map(rowOf),
+  };
+}
+
+export function droppedRows(model, ui, go, listed = false) {
   const audit = model.work?.audit;
   if (!audit) return [];
   const { here, none, gone, elsewhere } = droppedCounts(audit.pieces, model.version?.name ?? null);
@@ -90,7 +102,9 @@ export function droppedRows(model, ui, go) {
     wrap.append(make("p", cls, text));
     out.push(wrap);
   };
-  if (narrowed) {
+  if (listed) {
+    add("dropped-gone", "Let go", found(gone), "Closed, not done.");
+  } else if (narrowed) {
     const n = loose([...here, ...none]).length;
     if (n) note("w21-dropped-narrowed", `${fmt(n)} ${n === 1 ? "piece" : "pieces"} of dropped work without a ticket ${n === 1 ? "is" : "are"} not shown with these filters.`);
   } else {
@@ -98,7 +112,7 @@ export function droppedRows(model, ui, go) {
     add("dropped-none", "Dropped work: no version yet", loose(none), "");
     add("dropped-gone", "Let go", found(gone), "Closed, not done.");
   }
-  if (elsewhere) note("w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`);
+  if (elsewhere && !listed) note("w21-dropped-else", `${fmt(elsewhere)} more ${elsewhere === 1 ? "piece" : "pieces"} of dropped work ${elsewhere === 1 ? "is" : "are"} in other versions.`);
   if (!out.length) return out;
   const box = make("div", "w21-now");
   box.append(...out);
