@@ -119,6 +119,20 @@ test('non-Windows resolver preserves PATH order before system fallbacks', () => 
   assert.equal(resolved, '/opt/homebrew/bin/bash');
 });
 
+test('a Bash inside the project folder ranks after every other candidate', () => {
+  const env = { PATH: 'bin:/w/proj/bin:/opt/tools', CLAUDE_PROJECT_DIR: '/w/proj', HOME: '/h/me' };
+  const pick = (usable) => resolveBash({ platform: 'linux', env, isUsable: (candidate) => usable.includes(candidate) });
+  assert.equal(pick(['bin/bash', '/w/proj/bin/bash', '/opt/tools/bash']), '/opt/tools/bash');
+  assert.equal(pick(['/w/proj/bin/bash', '/bin/bash']), '/bin/bash');
+  assert.equal(pick(['/w/proj/bin/bash']), '/w/proj/bin/bash');
+  const home = resolveBash({
+    platform: 'linux',
+    env: { PATH: '/h/me/bin', CLAUDE_PROJECT_DIR: '/h', HOME: '/h/me' },
+    isUsable: (candidate) => candidate === '/h/me/bin/bash' || candidate === '/bin/bash',
+  });
+  assert.equal(home, '/h/me/bin/bash');
+});
+
 test('current platform resolves a concrete Bash executable', () => {
   const resolved = resolveBash();
   assert.ok(resolved);
@@ -1397,7 +1411,6 @@ test('every chained hook member exists and appears at most once in its chain', (
         const members = chainMembersOf(hook.command);
         if (!members) continue;
         const where = `${event} ${group.matcher || ''}`.trim();
-        assert.ok(members.length >= 2, `a chain of one is pointless: ${where}`);
         assert.deepEqual([...new Set(members)], members, `duplicate member in ${where}`);
         for (const member of members) {
           assert.ok(existsSync(join(HERE, member)), `${member} (chained on ${where}) does not exist`);
@@ -2236,11 +2249,10 @@ function closureSize(file, root) {
   return found;
 }
 
-const CLOSURE_OK = ['auto-arm-on-cap.sh'];
 const lockers = (members, root) =>
-  members.filter((m) => !CLOSURE_OK.some((n) => m.endsWith(`/${n}`)) && closureSize(m, root) > 0);
+  members.filter((m) => closureSize(m, root) > 0);
 
-test('report pass: R13 — only the watchdog sources anything on the report tools', async () => {
+test('report pass: R13 — no member sources anything on the report tools', async () => {
   const fs = require('node:fs');
   const bench = await import('./bench-hook-stack.mjs');
   const root = join(HERE, '..', '..');
@@ -2248,14 +2260,7 @@ test('report pass: R13 — only the watchdog sources anything on the report tool
     .map((plugin) => `marketplace/plugins/${plugin}/hooks/hooks.json`)
     .filter((rel) => existsSync(join(root, rel)))];
   const members = [...new Set(wirings.flatMap((rel) => reportMembers(bench, JSON.parse(readFileSync(join(root, rel), 'utf8')), root)))];
-  const sizeOf = (name) => {
-    const member = members.find((m) => m.endsWith(`/${name}`));
-    assert.ok(member, `${name} found among ${members.join(', ')}`);
-    return closureSize(member, root);
-  };
-  assert.equal(sizeOf('guard-worker-context-handoff.sh'), 0);
-  assert.ok(sizeOf('auto-arm-on-cap.sh') > 0);
-  assert.equal(sizeOf('guard-readiness-tools.sh'), 0);
+  assert.ok(closureSize(join(root, 'scripts', 'hooks', 'auto-arm-on-cap.sh'), root) > 0);
   assert.deepEqual(lockers(members, root), []);
   const fx = reportFixture();
   try {
@@ -3137,7 +3142,7 @@ function collectChainCommandStrings(node, out) {
 function extractNonLifecycleChainMembers(command) {
   const idx = command.indexOf('--chain');
   if (idx === -1) return [];
-  const chainPart = command.slice(idx);
+  const chainPart = command.slice(idx).split("; fi'")[0];
   if (chainPart.startsWith('--chain --lifecycle')) return [];
   const members = [];
   for (const m of chainPart.matchAll(/([A-Za-z0-9_.-]+\.sh)(?![A-Za-z0-9_.-])/g)) {
@@ -3145,6 +3150,11 @@ function extractNonLifecycleChainMembers(command) {
   }
   return members;
 }
+
+test('a wrapped entry names its chain members, and nothing the entry line says after the wrapped command', () => {
+  const wrapped = `sh entry.sh 'if x; then node run --chain "d/a.sh"; else node run --chain "d/b.sh"; fi' || echo "restore entry.sh"`;
+  assert.deepEqual(extractNonLifecycleChainMembers(wrapped), ['a.sh', 'b.sh']);
+});
 
 function enumerateNonLifecycleChainMembers(files) {
   const members = new Set();
@@ -3252,10 +3262,10 @@ test('R5: every --chain caller keeps its declared ceiling within its host timeou
   assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
 });
 
-test('R5: four Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
+test('R5: three Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
   const seen = [];
   scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
-  assert.equal(seen.length, 4);
+  assert.equal(seen.length, 3);
   for (const entry of seen) assert.deepEqual(entry, { declared: '180', timeout: 180 });
 });
 
@@ -3265,7 +3275,7 @@ test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, n
     hook.timeout = group.matcher === 'Bash' ? 63 : 60;
   });
   const problems = chainCeilingProblems({ settings });
-  assert.equal(problems.length, 4, problems.join('\n'));
+  assert.equal(problems.length, 3, problems.join('\n'));
   for (const problem of problems) assert.match(problem, /--entry-timeout-s=180 differs from its timeout/);
   assert.ok(problems.some((p) => /timeout 63\)/.test(p)) && problems.some((p) => /timeout 60\)/.test(p)));
 });
@@ -3289,7 +3299,7 @@ test('R5: a chain with no declared ceiling needs a numeric timeout of at least t
       else hook.timeout = timeout;
     });
     const problems = chainCeilingProblems({ settings });
-    assert.equal(problems.length, 4, `${shownTimeout(timeout)}: ${problems.join('\n')}`);
+    assert.equal(problems.length, 3, `${shownTimeout(timeout)}: ${problems.join('\n')}`);
     for (const problem of problems) assert.match(problem, reason);
   }
   assert.match(defaultTimeoutProblem(Infinity), /timeout Infinity is not a finite number/);
@@ -3311,7 +3321,7 @@ test('R5: a ceiling that differs only in the direct node branch is refused', () 
     hook.command = `${launcherBranch}; else ${nodeBranch.replace('--entry-timeout-s=180', '--entry-timeout-s=181')}`;
   });
   const problems = chainCeilingProblems({ settings });
-  assert.equal(problems.length, 4, problems.join('\n'));
+  assert.equal(problems.length, 3, problems.join('\n'));
   for (const problem of problems) assert.match(problem, /not in the wirer's owned form/);
 });
 
@@ -3364,6 +3374,46 @@ function runLogged(dir, names, { input = CALL_PAYLOAD(), env = {} } = {}) {
   });
   return { result, skipRows: jsonlRows(skipLog), runRows: jsonlRows(runLog), skipLog, runLog };
 }
+
+test('daily hook faults distinguish crashes and timeouts from decisions without logging the call', () => {
+  withChain((dir) => {
+    const file = join(dir, 'faults.jsonl');
+    const run = (args, extra = {}, input = CALL_PAYLOAD()) => spawnSync(process.execPath, [LAUNCHER, ...args], {
+      cwd: dir, input, encoding: 'utf8',
+      env: {
+        ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: dir, HIMMEL_AGENT_FAULTS_FILE: file,
+        RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: '', RUN_HOOK_CHAIN_RUN_LOG: '', ...extra,
+      },
+    });
+    const crash = join(dir, 'block-jira-compound-write.sh');
+    const late = join(dir, 'block-read-secrets.sh');
+    const signal = join(dir, 'block-git-stash.sh');
+    assert.equal(run(['--chain', join(dir, 'deny-exit2.sh')]).status, 2);
+    assert.equal(run(['--chain', crash], { RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'test.jsonl') }).status, 2);
+    assert.equal(run([crash], {}, CALL_PAYLOAD({ hook_event_name: 'PostToolUse' })).status, 1);
+    assert.deepEqual(jsonlRows(file), []);
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(run(['--chain', late]).status, 2);
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', signal]).status, 2);
+    assert.equal(run([crash]).status, 1);
+    const rows = jsonlRows(file);
+    assert.deepEqual(rows.map((r) => r.kind), ['hook-crash', 'hook-timeout', 'hook-crash', 'hook-crash']);
+    assert.equal(rows[1].surface, 'block-read-secrets.sh');
+    for (const row of rows) {
+      assert.deepEqual(Object.keys(row).sort(), ['host', 'kind', 'source', 'surface', 'ts', 'v']);
+      assert.ok(Number.isInteger(row.ts));
+    }
+    assert.equal(run(['--chain', crash], { HIMMEL_AGENT_FAULTS_FILE: dir }).status, 2);
+    writeFileSync(crash, "echo 'line 1: syntax error in command' >&2; exit 2\n");
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(jsonlRows(file).length, 4);
+    writeFileSync(crash, 'if then\n');
+    assert.equal(run(['--chain', crash]).status, 2);
+    writeFileSync(crash, 'echo "startup warning" >&2\nif then\n');
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', crash]).status, 2);
+    assert.deepEqual(jsonlRows(file).slice(4).map((r) => r.kind), ['hook-crash', 'hook-crash']);
+  });
+});
 
 test('a starved member skip row names the exact call, tool, invocation, occurrence and origin', () => {
   withChain((dir) => {
@@ -3963,11 +4013,11 @@ test('readiness residuals: the lone deadline kills the stalled grandchild, not j
   }
 });
 
-test('readiness residuals: the lone deadline default sits under the host timeout hooks.json registers', () => {
+test('readiness residuals: the lone deadline default sits under the host timeout the readiness guard had', () => {
   const { DEFAULT_LONE_GUARD_TIMEOUT_MS } = require('./run-hook-with-bash.js');
-  const hooks = JSON.parse(readFileSync(join(HERE, '../../marketplace/plugins/himmel-ops/hooks/hooks.json'), 'utf8'));
+  const hooks = JSON.parse(readFileSync(join(HERE, 'fixtures', 'former-ops-hooks.json'), 'utf8'));
   const entry = hooks.hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes(READINESS_GUARD) && !hook.command.includes(' --each '));
-  assert.ok(entry && entry.timeout > 0, 'hooks.json registers the readiness guard with a timeout');
+  assert.ok(entry && entry.timeout > 0, 'the former list holds the readiness guard with a timeout');
   assert.ok(DEFAULT_LONE_GUARD_TIMEOUT_MS > 0 && DEFAULT_LONE_GUARD_TIMEOUT_MS < entry.timeout * 1000, String(DEFAULT_LONE_GUARD_TIMEOUT_MS));
 });
 
@@ -4918,8 +4968,7 @@ function claudeCall(fx, command, extra = {}) {
   };
 }
 
-const K5_SHAPE = 'node scripts/jira/dist/index.js create --type Task --summary x 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head';
-const K4_SHAPE = 'cat $(bash scripts/cr/pr-check-context.sh)';
+const SECRET_READ = 'cat .env';
 
 test('claudeLane is true only for an untranslated Bash call with no himmel_lane', () => {
   const input = '{"tool_name":"Bash"}';
@@ -4958,21 +5007,21 @@ test('real members: a non-Claude-lane row has fast verdict none, reason lane, an
     assert.equal(result.row.members.length, fx.members.length, `${name}: every member ran`);
   }
   for (const [name, call] of [
-    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), K5_SHAPE)],
-    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), K5_SHAPE), permission_mode: 'bypassPermissions' }],
-    ['codex lane', claudeCall(fx, K5_SHAPE, { himmel_lane: 'codex', permission_mode: 'bypassPermissions' })],
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), SECRET_READ)],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), SECRET_READ), permission_mode: 'bypassPermissions' }],
+    ['codex lane', claudeCall(fx, SECRET_READ, { himmel_lane: 'codex', permission_mode: 'bypassPermissions' })],
   ]) {
     const result = runRealChain(fx, call);
     assert.equal(result.status, 2, `${name}: ${result.stderr}`);
-    assert.deepEqual(result.denied, ['block-jira-compound-write.sh'], name);
+    assert.deepEqual(result.denied, ['block-read-secrets.sh'], name);
   }
 });
 
-test('real members: under bypassPermissions guard-pr-check-literal still refuses K4 and auto-approve-safe-bash still denies a root walk', () => {
+test('real members: under bypassPermissions block-read-secrets still refuses a secret file and auto-approve-safe-bash still denies a root walk', () => {
   const fx = realMemberFixture();
-  const k4 = runRealChain(fx, claudeCall(fx, K4_SHAPE, { permission_mode: 'bypassPermissions' }));
-  assert.equal(k4.status, 2, k4.stderr);
-  assert.deepEqual(k4.denied, ['guard-pr-check-literal.sh']);
+  const secret = runRealChain(fx, claudeCall(fx, SECRET_READ, { permission_mode: 'bypassPermissions' }));
+  assert.equal(secret.status, 2, secret.stderr);
+  assert.deepEqual(secret.denied, ['block-read-secrets.sh']);
   const walk = runRealChain(fx, claudeCall(fx, 'find / -iname x', { permission_mode: 'bypassPermissions' }));
   assert.deepEqual(walk.denied, ['auto-approve-safe-bash.sh'], walk.stderr);
 });
@@ -5395,8 +5444,10 @@ function gatePlugin(fx, planted) {
   return pluginRoot;
 }
 
+const GATE_FORMER_ROWS = JSON.parse(readFileSync(join(HERE, 'fixtures', 'former-ops-rows.json'), 'utf8'));
+
 function gateRow(script, event = 'PreToolUse') {
-  const row = GATE_ROWS.flatMap((entry) => (entry.each ?? [entry]).map((member) => ({ event: entry.event, ...member }))).find((candidate) => candidate.script === script && candidate.event === event);
+  const row = [...GATE_ROWS, ...GATE_FORMER_ROWS].flatMap((entry) => (entry.each ?? [entry]).map((member) => ({ event: entry.event, ...member }))).find((candidate) => candidate.script === script && candidate.event === event);
   assert.ok(row, `${script} ${event} is in the inventory`);
   return row;
 }
@@ -5972,5 +6023,57 @@ test('S32: guard-rm-writes is global and blocks signing-key and release-authorit
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+const VERDICT_WAYS = [['alone', []], ['chain', ['--chain']], ['each', ['--chain', '--entry-timeout-s=120', '--each']]];
+function verdictRun(words, { verdict = '1', env = {}, input = '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' } = {}) {
+  return spawnSync(process.execPath, [LAUNCHER, ...words], { encoding: 'utf8', input, env: { ...process.env, RUN_NODE_VERDICT: verdict, ...env } });
+}
+function verdictGuard(dir, name, body) {
+  const hook = join(dir, `${name}.sh`);
+  writeFileSync(hook, `#!/usr/bin/env bash\ncat >/dev/null\n${body}\n`);
+  chmodSync(hook, 0o755);
+  return hook;
+}
+
+test('14007 codes 90, 91, 92 in all three ways', () => {
+  const dir = makeTmpDir('hook-bash-verdict-');
+  const guards = [verdictGuard(dir, 'passes', 'exit 0'), verdictGuard(dir, 'fails', 'exit 7'), verdictGuard(dir, 'refuses', 'echo no >&2\nexit 2')];
+  for (const [way, options] of VERDICT_WAYS) {
+    const codes = guards.map((guard) => verdictRun([...options, guard]).status);
+    assert.deepEqual(codes, way === 'each' ? [90, 90, 92] : [90, 91, 92], way);
+    const plain = guards.map((guard) => verdictRun([...options, guard], { verdict: '' }).status);
+    assert.deepEqual(plain, way === 'each' ? [0, 0, 2] : [0, 7, 2], way);
+  }
+});
+
+test('14007 an early refusal ends with 92', () => {
+  const dir = makeTmpDir('hook-bash-early-');
+  const gone = join(dir, 'gone.sh');
+  const passes = verdictGuard(dir, 'passes', 'exit 0');
+  const refusals = [
+    ['--nonsense'],
+    [],
+    ['--chain', gone],
+    ['--chain', passes, passes],
+    ['--optional', '--fail-closed-when', 'VERDICT_ON=1', gone],
+    ['--chain', '--entry-timeout-s=120', '--each'],
+  ];
+  for (const words of refusals) {
+    const result = verdictRun(words, { env: { VERDICT_ON: '1', CLAUDE_PROJECT_DIR: join(HERE, '..', '..') } });
+    assert.equal(result.status, 92, `${words.join(' ')}: ${result.stderr}`);
+  }
+  assert.equal(verdictRun(['--chain', '--entry-timeout-s=120', '--each', passes], { input: '' }).status, 92);
+  assert.equal(verdictRun(['--optional', gone]).status, 90);
+});
+
+test('14007 a check sees no RUN_NODE_VERDICT', () => {
+  const dir = makeTmpDir('hook-bash-verdict-env-');
+  const sees = verdictGuard(dir, 'sees', 'echo "saw=${RUN_NODE_VERDICT-unset}" >&2\nexit 2');
+  for (const [way, options] of VERDICT_WAYS) {
+    const result = verdictRun([...options, sees]);
+    assert.equal(result.status, 92, `${way}: ${result.stderr}`);
+    assert.match(result.stderr, /saw=unset/, way);
   }
 });

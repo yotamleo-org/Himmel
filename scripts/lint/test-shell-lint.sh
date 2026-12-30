@@ -479,6 +479,39 @@ EOF
 OUT13C="$(bash "$LINT" "$B32P" 2>&1)"
 if grepq "$OUT13C" -F '[bash32]'; then fail "bash32 should not flag the leading-paren case form" "$OUT13C"; else pass "bash32 leaves the leading-paren case form alone"; fi
 
+printf '\nCase 13d: bash32 flags a double-quoted substitution with a quoted or escaped slash\n'
+B32Q="$TMP_ROOT/b32q.sh"
+B32U="$TMP_ROOT/b32u.sh"
+cat > "$B32Q" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+s="${s//\/\//\/}"
+u="${u/:/\/}"
+t="${t//"$d/"/x}"
+x="pre $(printf '%s' "${s//\/.\//\/}") post"
+refuse "${first//"$run/ev/driver.sh"/$path}" 1
+EOF
+tr -d '"' < "$B32Q" > "$B32U"
+OUT13D="$(bash "$LINT" "$B32Q" 2>&1)"
+for q_line in 3 4 5 6 7; do
+    if grepq "$OUT13D" -F "[bash32] line $q_line:"; then pass "bash32 flags the quoted form on line $q_line"; else fail "bash32 should flag line $q_line" "$OUT13D"; fi
+done
+OUT13E="$(bash "$LINT" "$B32U" 2>&1)"
+if grepq "$OUT13E" -F '[bash32]'; then fail "bash32 should pass the same text without double quotes" "$OUT13E"; else pass "bash32 passes the same text without double quotes"; fi
+B32S="$TMP_ROOT/b32s.sh"
+cat > "$B32S" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="${s//"$art_dir"/x/y}"
+b="${s//\//_}"
+c="${s%/*}/${s#*/}"
+d="${s/"${BASH_REMATCH[0]}"/}"
+f="${s//'\'//}"
+e='${s//\/\//\/}'
+EOF
+OUT13F="$(bash "$LINT" "$B32S" 2>&1)"
+if grepq "$OUT13F" -F '[bash32]'; then fail "bash32 should leave the portable quoted forms alone" "$OUT13F"; else pass "bash32 leaves the portable quoted forms alone"; fi
+
 printf '\nCase 14: echo-e detection\n'
 EFLAG="$TMP_ROOT/eflag.sh"
 cat > "$EFLAG" <<'EOF'
@@ -1183,7 +1216,7 @@ EOF
         fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
 fi
-HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
+HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
 GATE="$TMP_ROOT/gate"
@@ -1792,6 +1825,33 @@ OUT26="$(awk_bracket_slash "$TMP_ROOT/good.awk" "$TMP_ROOT/good.sh")"; EC26=$?
 if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 the bracket-slash scan passes the portable forms"; else fail "26 false positive, rc=$EC26" "$OUT26"; fi
 OUT26="$(cd "$REPO_ROOT" && git ls-files -z '*.awk' '*.sh' '*.bash' ':!scripts/lint/test-shell-lint.sh' ':!scripts/ci/run-unchecked-mktemp-under-bwk.sh' | xargs -0 bash -c "$(declare -f awk_bracket_slash)"'; awk_bracket_slash "$@"' _)"; EC26=$?
 if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 no awk regex literal ends early at a / inside a bracket (BSD awk: write [^\\/])"; else fail "26 BSD awk rejects an unescaped / in a bracket (write [^\\/]), rc=$EC26" "$OUT26"; fi
+
+printf '\nCase 27: copied-program detection\n'
+mkdir -p "$TMP_ROOT/c27"
+cat > "$TMP_ROOT/c27/test-copy.sh" <<'SH'
+cp "$(command -v bash)" "$d/claude"
+cp -p /bin/sh "$d/hook"
+cp "$BASH" "$d/agy"
+cp -- /bin/sh "$d/dash"
+SH
+cat > "$TMP_ROOT/c27/test-link.sh" <<'SH'
+ln -s "$(command -v bash)" "$d/claude"
+cp "$d/stub" "$d/codex"
+cp "$d/bin/claude" "$d/claude.ok"
+SH
+cp "$TMP_ROOT/c27/test-copy.sh" "$TMP_ROOT/c27/tool.sh"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/test-copy.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 1 ]; then pass "27a a test file that copies a system program fails"; else fail "27a expected rc 1, got $EC27" "$OUT27"; fi
+assert_contains "27b [copied-program] cites the command -v copy" "[copied-program] line 1" "$OUT27"
+assert_contains "27c [copied-program] cites the /bin copy" "[copied-program] line 2" "$OUT27"
+assert_contains "27d [copied-program] cites the \$BASH copy" "[copied-program] line 3" "$OUT27"
+assert_contains "27e [copied-program] cites the copy behind --" "[copied-program] line 4" "$OUT27"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/test-link.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 0 ]; then pass "27f a link and a copy of the test's own stub pass"; else fail "27f expected rc 0, got $EC27" "$OUT27"; fi
+assert_not_contains "27g a link and a copy of the test's own stub are clean" "[copied-program]" "$OUT27"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/tool.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 0 ]; then pass "27h a script that is not a test file passes"; else fail "27h expected rc 0, got $EC27" "$OUT27"; fi
+assert_not_contains "27i a script that is not a test file is not held to the rule" "[copied-program]" "$OUT27"
 
 printf '\n====================================\n'
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"

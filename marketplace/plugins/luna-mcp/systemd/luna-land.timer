@@ -1,0 +1,10 @@
+[Unit]
+Description=luna-land every two minutes
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

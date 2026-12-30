@@ -39,8 +39,8 @@ SHIM
 chmod +x "$TMP/safebin/cp"
 PATH="$TMP/safebin:$PATH"
 
-LOCK_TOKEN="cachyos-x8664""-pid801122"
-AWS_KEY="AKIA""IOSFODNN7""EXAMPLQ"
+LOCK_TOKEN="cachyos-x8664-pid$(printf '80%.0s' 1 2 3)"
+AWS_KEY="AKIA$(printf 'Z7Q2M5HX%.0s' 1 2)"
 
 cat >"$TMP/sender.sh" <<EOF
 #!/usr/bin/env bash
@@ -302,6 +302,17 @@ assert_has "T9b says the sweeper holds the lock" "busy (the vault sweeper holds 
 assert_eq "T9b no commit" "$before" "$(head_sha)"
 assert_eq "T9b config untouched" "" "$(git -C "$V" diff -- .pre-commit-config.yaml)"
 assert_eq "T9b nothing reported to the chief" "" "$(inbox)"
+
+mkdir -p "$TMP/badlock"
+printf '#!/bin/sh\n[ "$2" != "$BAD_FD" ] || exit 65\n' >"$TMP/badlock/flock"; chmod +x "$TMP/badlock/flock"
+out="$(BAD_FD=9 PATH="$TMP/badlock:$PATH" run_sut)"; rc=$?
+assert_eq "T9c a run lock call that fails exits 2" "2" "$rc"
+assert_eq "T9c and is reported, not read as busy" "ERR vault-stall: cannot take $S/run.lock (lock call exit 65)" "$out"
+out="$(BAD_FD=8 PATH="$TMP/badlock:$PATH" run_sut)"; rc=$?
+assert_eq "T9d a writer lock call that fails exits 2" "2" "$rc"
+assert_has "T9d and is reported" "/.git/vault-writer.lock (lock call exit 65)" "$out"
+assert_not_has "T9d it is not read as busy" "busy" "$out"
+assert_eq "T9d no commit" "$before" "$(head_sha)"
 
 out="$(run_sut --dry-run)"; rc=$?
 assert_eq "T10 exits 0" "0" "$rc"

@@ -102,18 +102,26 @@ fixture() {
 }
 
 echo "3. the auto-graders calibration plumbing drives the mocked api lanes with no collision"
+calibrations=()
 for s in $SUBSTRATES; do
   d="$(fixture "$s" "$(model_of "$s")")"
-  : >"$TMP/fake.log"
-  bash "$RUN" calibration "$d" --auto-graders --subject "$s" --json --no-ledger >"$TMP/cal.json" 2>"$TMP/cal.err"; rc=$?
+  : >"$d/fake.log"
+  LQ_FAKE_LOG="$d/fake.log" bash "$RUN" calibration "$d" --auto-graders --subject "$s" --json --no-ledger >"$d/cal.json" 2>"$d/cal.err" &
+  calibrations+=("$!")
+done
+i=0
+for s in $SUBSTRATES; do
+  d="$TMP/fx-$s"
+  wait "${calibrations[i]}"; rc=$?
+  i=$((i + 1))
   sv="$(dg_vendor "$s")"
   clash=0
   while read -r _ m _; do
     [ -z "$m" ] || [ "$(dg_vendor "$m")" != "$sv" ] || clash=1
-  done <"$TMP/fake.log"
+  done <"$d/fake.log"
   check "$s: exit 0 (never 64), every grader call is another vendor, 6 calls" \
-    '[ "$rc" -eq 0 ] && [ "$clash" -eq 0 ] && [ "$(wc -l <"$TMP/fake.log" | tr -d " ")" -eq 6 ]'
-  [ "$rc" -eq 0 ] || sed 's/^/    cal: /' "$TMP/cal.err"
+    '[ "$rc" -eq 0 ] && [ "$clash" -eq 0 ] && [ "$(wc -l <"$d/fake.log" | tr -d " ")" -eq 6 ]'
+  [ "$rc" -eq 0 ] || sed 's/^/    cal: /' "$d/cal.err"
 done
 d="$(fixture claude-api "$(model_of claude)")"
 : >"$TMP/fake.log"

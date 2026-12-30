@@ -2,8 +2,8 @@
 # Retry a failing bun suite once, preserving the caller's working directory.
 # Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
 # Exit: 0 passed (first try or on the single retry), 1 the bucket JUnit reports could
-# not be merged, 2 usage or a refused exempt
-# file, 86 the witness found a write into the live himmel state in an attempt (a
+# not be merged, 2 usage or a refused exempt file, 124 no time left in the job,
+# 86 the witness found a write into the live himmel state in an attempt (a
 # first-attempt hit is never retried), any other code the failing retry's bun rc (a
 # bun that exits 86 with no witness hit is retried, and its own 86 passes through).
 # A suite directory with several test files runs as up to BUN_TEST_JOBS (default 4,
@@ -37,6 +37,22 @@ case "${BUN_TEST_LIMIT_S:-}" in
      [ $((limit * 2)) -le "$total" ] || total=$((limit * 2)) ;;
 esac
 case "${BUN_TEST_TOTAL_S:-}" in ''|0*|*[!0-9]*) ;; *) total=$BUN_TEST_TOTAL_S ;; esac
+mark_no_result() {
+  [ -n "${NO_RESULT_DIR:-}" ] || return 0
+  if ! { mkdir -p "$NO_RESULT_DIR" && printf '%s\n' "$suite" >> "$NO_RESULT_DIR/no-result.txt"; }; then
+    printf 'WARN: could not write %s/no-result.txt\n' "$NO_RESULT_DIR" >&2
+  fi
+}
+case "${BUN_JOB_STARTED:-}" in
+  ''|0*|*[!0-9]*) ;;
+  *) left=$((BUN_JOB_STARTED + 1500 - $(date +%s)))
+     if [ "$left" -le 0 ]; then
+       printf '[TIMEOUT] %s — the job has used its 25 minutes, no bun process was started\n' "$suite"
+       mark_no_result
+       exit 124
+     fi
+     [ "$left" -ge "$total" ] || total=$left ;;
+esac
 cat > "$logs/trace.ts" <<'TS'
 import { beforeEach } from "bun:test";
 import { writeFileSync } from "node:fs";
@@ -65,6 +81,7 @@ done
 [ "$junit" -eq 0 ] && [ -z "$outfile" ] || { [ "$junit" -eq 1 ] && [ -n "$outfile" ]; } || eligible=0
 if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
   : > "$logs/sizes"
+  : > "$logs/split"
   if find "$dir" \( -name node_modules -o -name '.?*' \) -prune -o -type f \( -name '*.test.*' -o -name '*_test.*' -o -name '*.spec.*' -o -name '*_spec.*' \) -print > "$logs/found"; then
   while IFS= read -r f; do
     case "${f##*.}" in ts|tsx|js|jsx|mjs|cjs|mts|cts) ;; *) continue ;; esac
@@ -74,17 +91,30 @@ if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
       case "$f" in $pat) skip=1 ;; esac
     done
     [ "$skip" -eq 0 ] || continue
-    printf '%s %s\n' "$(wc -c < "$f")" "$f" >> "$logs/sizes"
+    parts=$(sed -n 's/^const RUN_PARTS = \([2-8]\);$/\1/p' "$f" | head -n 1)
+    if [ -n "$parts" ]; then
+      printf '%s %s\n' "$parts" "$f" >> "$logs/split"
+    else
+      printf '%s %s\n' "$(($(wc -c < "$f")))" "$f" >> "$logs/sizes"
+    fi
   done < "$logs/found"
   fi
   nfiles=$(wc -l < "$logs/sizes")
-  if [ "$nfiles" -ge 2 ]; then
+  if [ "$nfiles" -ge 2 ] || [ -s "$logs/split" ]; then
     nb=$jobs
     [ "$nb" -le "$nfiles" ] || nb=$nfiles
     sort -k1,1nr -k2 "$logs/sizes" | awk -v n="$nb" -v d="$logs" '
       { sz = $1; sub(/^[0-9]+ /, ""); best = 1
         for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
         load[best] += sz + 1; print (substr($0, 1, 1) == "/" ? "" : "./") $0 > (d "/files." best) }'
+    while read -r parts f; do
+      case "$f" in /*) ;; *) f="./$f" ;; esac
+      for p in $(seq 1 "$parts"); do
+        nb=$((nb + 1))
+        printf '%s\n' "$f" > "$logs/files.$nb"
+        printf '%s/%s\n' "$p" "$parts" > "$logs/part.$nb"
+      done
+    done < "$logs/split"
   fi
 fi
 if [ "$nb" -eq 1 ]; then
@@ -108,6 +138,8 @@ run_bucket() {
   [ "$lim" -le "$limit" ] || lim=$limit
   [ "$lim" -ge 1 ] || lim=1
   export BUN_TEST_TRACE="$logs/$i.$a.file"
+  export BUN_TEST_PART=1/1
+  [ ! -s "$logs/part.$i" ] || BUN_TEST_PART=$(<"$logs/part.$i")
   rm -f "$logs/$i.xml"
   while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
@@ -121,6 +153,7 @@ run_bucket() {
     file="none (no test had started)"
     [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
     said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"
+    : > "$logs/$i.$a.stopped"
     if [ "$nb" -eq 1 ]; then
       printf '\n%s\n' "$said" | tee -a "$logs/$i.$a.log"
     else
@@ -134,10 +167,14 @@ run_bucket() {
   return "$rc"
 }
 run_round() {
-  local a="$1" i
+  local a="$1" i k n=$jobs
   shift
-  for i in "$@"; do
-    ( run_bucket "$i" "$a"; echo $? > "$logs/$i.$a.rc" ) &
+  local round=("$@")
+  [ "$n" -le "$#" ] || n=$#
+  for ((k = 0; k < n; k++)); do
+    ( for ((i = k; i < ${#round[@]}; i += n)); do
+        ( run_bucket "${round[i]}" "$a"; echo $? > "$logs/${round[i]}.$a.rc" )
+      done ) &
   done
   wait
   if [ "$nb" -gt 1 ]; then
@@ -156,6 +193,17 @@ bucket_rc() {
   fi
   case "$v" in ''|*[!0-9]*) v=1 ;; esac
   printf '%s' "$v"
+}
+only_time() {
+  local i a found
+  for i in "$@"; do
+    [ "$(bucket_rc "$i" 2)" -ne 0 ] || continue
+    for a in 1 2; do
+      [ -e "$logs/$i.$a.stopped" ] || return 1
+      grep -Eq '\(fail\)|^# Unhandled error between tests' "$logs/$i.$a.log"; found=$?
+      [ "$found" -eq 1 ] || return 1
+    done
+  done
 }
 merge_junit() {
   [ "$nb" -gt 1 ] && [ -n "$outfile" ] || return 0
@@ -225,6 +273,7 @@ done
 for i in "${failed[@]}"; do
   rc=$(bucket_rc "$i" 2)
   [ "$rc" -ne 0 ] || continue
+  if only_time "${failed[@]}"; then mark_no_result; fi
   printf '[FAIL] %s — failed both attempts (first rc=%s, retry rc=%s)\n' "$suite" "$(bucket_rc "$i" 1)" "$rc"
   finish "$rc"
 done

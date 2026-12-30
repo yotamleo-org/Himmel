@@ -94,7 +94,7 @@ if stale:
     bad("C4 ci-gate needs jobs that do not exist: " + " ".join(stale))
 
 alias = {"bun-suites": "bun-suites-result"}
-standalone = ("codeowner-review-gate", "pr-title-lint")
+standalone = ("codeowner-review-gate", "pr-title-lint", "pr-policy-gate", "ci-gate")
 uncovered = []
 for ctx in required_contexts:
     if ctx in standalone:

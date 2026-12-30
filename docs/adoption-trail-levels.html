@@ -305,25 +305,29 @@ p.ok b { color: var(--ship); font-weight: 600; }
     <ol class="steps">
       <li class="step"><div>
         <h3>Install the tools</h3>
-        <p>git, node with npm, jq, python3 and Claude Code. The installer stops and tells you if git, bash, jq, python3 or npm/bun is missing.</p>
+        <p>git, node with npm, jq, python3 and Claude Code. The installer stops and tells you if git, bash, jq, python3 or npm/bun is missing. You also need <a href="https://t3.codes">T3 Code</a>: a chief and its workers run as T3 Code threads. The installer does not check for it, and the guards and commit checks work without it.</p>
         <div class="tabs">
           <input type="radio" name="os" id="os-linux" checked>
           <input type="radio" name="os" id="os-mac">
           <div class="tablist"><label for="os-linux">Linux</label><label for="os-mac">macOS</label></div>
           <div class="tabpanel tp-linux">
             <div class="io cmd"><span class="lab">Run · Debian or Ubuntu, needs sudo</span><pre><code><span class="p">$ </span>sudo apt-get update
-<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3
+<span class="p">$ </span>sudo apt-get install -y nodejs npm git jq python3 curl
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash</code></pre></div>
             <p>Ubuntu's <code>nodejs</code> package ships without npm, hence the separate name.</p>
           </div>
           <div class="tabpanel tp-mac">
-            <div class="io cmd"><span class="lab">Run · with Homebrew</span><pre><code><span class="p">$ </span>brew install node git jq python bash uv
+            <div class="io cmd"><span class="lab">Run first · Homebrew, on its own</span><pre><code><span class="p">$ </span>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code></pre></div>
+            <p>It asks for your password and a key press. Wait until it has finished, then run the next block.</p>
+            <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>eval "$(/opt/homebrew/bin/brew shellenv)" &amp;&amp; echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+<span class="p">$ </span>brew install node git jq python bash uv
 <span class="p">$ </span>curl -fsSL https://claude.ai/install.sh | bash
-<span class="p">$ </span>uv tool install pre-commit</code></pre></div>
-            <p>The bash and python3 that macOS ships are too old for some himmel scripts.</p>
+<span class="p">$ </span>uv tool install pre-commit
+<span class="p">$ </span>echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile</code></pre></div>
+            <p>Skip the first block if <code>brew --version</code> already answers. Intel Macs are not supported. These lines assume zsh, the Mac default; in bash, write <code>~/.bash_profile</code> where they say <code>~/.zprofile</code>. The bash and python3 that macOS ships are too old for some himmel scripts.</p>
           </div>
         </div>
-        <p class="ok"><span><b>Success:</b> if <code>claude</code> is not found, open a new terminal and it will be.</span></p>
+        <p class="ok"><span><b>Success:</b> open a new terminal; <code>claude --version</code> prints a version.</span></p>
       </div></li>
       <li class="step"><div>
         <h3>Sign in to Claude Code</h3>
@@ -335,6 +339,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
       <li class="step"><div>
         <h3>Make a spare project</h3>
         <p>One empty commit on <code>main</code>. No remote is needed: without one, himmel cuts worktrees from your local <code>main</code>.</p>
+        <p>If you have never used git on this computer, set your name first: <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "you@example.com"</code>.</p>
         <div class="io cmd"><span class="lab">Run</span><pre><code><span class="p">$ </span>mkdir ~/himmel-trial
 <span class="p">$ </span>cd ~/himmel-trial
 <span class="p">$ </span>git init -b main
@@ -505,15 +510,15 @@ DRY: Reconcile report - ledger …, 96 units
 </div>
 </details>
 <details class="lvl trk-core" id="m-guardrails" data-track="core">
-<summary><span class="alias" id="lvl-1"></span><span class="lk">2</span><span class="lt"><strong>Ship with guardrails</strong><span>Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is on by default.</span></span><span class="lc"></span></summary>
+<summary><span class="alias" id="lvl-1"></span><span class="lk">2</span><span class="lt"><strong>Ship with guardrails</strong><span>Edits and commits on your main branch, direct pushes to main and reads of secret files are refused. A guard against destructive shell commands is a separate plugin you turn on.</span></span><span class="lc"></span></summary>
 <div class="lvl-body">
 <p class="outcome">Every change Claude makes lands on its own branch in its own worktree, and the moves that can hurt a project are refused before they run.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p>Included in the starter install, the destructive-command guard too.</p></dd>
+<dt>Turn it on</dt><dd><p>Included in the starter install. The destructive-command guard is a separate plugin you turn on.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Worktree isolation</span></summary>
-<div class="cd"><p>Claude may not edit files while your checkout is on main. The refusal names the command that cuts a worktree: <code>bash scripts/worktree.sh feat/&lt;scope&gt;</code>.</p></div>
+<div class="cd"><p>Claude may not edit files in your main checkout, whatever branch it is on. The refusal names the command that cuts a worktree: <code>bash scripts/worktree.sh feat/&lt;scope&gt;</code>.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Secret-file protection</span></summary>
@@ -525,7 +530,7 @@ DRY: Reconcile report - ledger …, 96 units
 </details></li>
 <li><details class="comp">
 <summary><span class="cn">Destructive-command guard</span></summary>
-<div class="cd"><p>On by default. It refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p></div>
+<div class="cd"><p>Off until you turn it on: run the installer without <code>--scope</code> and answer yes to the himmel-guard question, or add <code>--with-guard-plugin</code> to <code>adopt.sh</code>. Then it refuses <code>rm -rf</code>, <code>git reset --hard</code>, <code>git clean -f</code>, force pushes and similar before the command runs. To run one on purpose, start Claude Code with <code>DESTRUCTIVE_OK=1</code> for that session.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn"><code>/pr-check</code> review panel</span></summary>
@@ -639,7 +644,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="lvl-body">
 <p class="outcome">A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p><code>/handover-setup</code> once in your project. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
+<dt>Turn it on</dt><dd><p><code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Session handover</span></summary>
@@ -663,11 +668,13 @@ Open a PR from a worktree branch instead.</code></pre></div>
 </details></li>
 </ul></dd>
 <dt>Try it</dt><dd class="example"><p><b>End a session so the next one can pick up</b></p>
-<div class="io say"><span class="lab">Once, in a Claude session in your project</span><pre><code><span class="p">› </span>/handover-setup</code></pre></div>
-<p>Choose where notes live: a <code>handovers/</code> folder in the repo, or a separate git repo.</p>
+<div class="io cmd"><span class="lab">Once, from your project</span><pre><code><span class="p">$ </span>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code></pre></div>
+<p>This chooses where notes live: a folder in your vault or in a separate git repo.</p>
+<div class="io say"><span class="lab">Once, in Claude Code</span><pre><code><span class="p">› </span>/plugin</code></pre></div>
+<p>In the menu that opens, install <code>handover@himmel</code> for this project.</p>
 <div class="io say"><span class="lab">At the end of each session</span><pre><code><span class="p">› </span>/handover</code></pre></div>
-<p>It saves what you did and where you left off, and confirms the saved note. A fresh session resumes from it.</p></dd>
-<dt>You need</dt><dd><ul><li>A place for the notes: a folder in the repo or a separate git repo.</li></ul></dd>
+<p>It writes into an item you already track: what you did and where you left off, and confirms the saved note. A fresh session resumes from it.</p></dd>
+<dt>You need</dt><dd><ul><li>A place for the notes: a folder in your vault or in a separate git repo.</li></ul></dd>
 <dt>Setup time</dt><dd><p>Not measured yet.</p></dd>
 <dt>What it costs</dt><dd><ul><li>A shift uses your Claude usage while you are away; the preflight stops it before your own budget runs out.</li></ul></dd>
 <dt>Turn it off</dt><dd><p>Nothing runs until you start a shift; <code>/stop</code> ends one.</p></dd>
@@ -725,7 +732,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="io cmd"><span class="lab">Run from your own terminal, not inside Claude</span><pre><code><span class="p">$ </span>node ~/himmel/scripts/himmelctl/bin.js ui</code></pre></div>
 <div class="io out"><span class="lab">You see one link</span><pre><code>http://127.0.0.1:37931/agui/#t=…</code></pre></div>
 <p>Open it in your browser. The port and the key after <code>#t=</code> change each launch, and the page only answers on your own machine. It stops after 30 idle minutes or on Ctrl-C.</p></dd>
-<dt>You need</dt><dd><ul><li>bun; the first launch builds the fleet page.</li><li>A ticket tracker the chief can read.</li></ul></dd>
+<dt>You need</dt><dd><ul><li>bun; the first launch builds the fleet page.</li><li>A ticket tracker the chief can read.</li><li><a href="https://t3.codes">T3 Code</a>: the chief and its workers run as T3 Code threads.</li></ul></dd>
 <dt>Setup time</dt><dd><p>Not measured yet.</p></dd>
 <dt>What it costs</dt><dd><ul><li>Each worker is a full Claude session: a fleet spends your usage several times faster, and the preflight holds new workers back when it runs low.</li></ul></dd>
 <dt>Turn it off</dt><dd><p>Close the chief and its workers; Ctrl-C stops the fleet view. Nothing keeps running on its own.</p></dd>

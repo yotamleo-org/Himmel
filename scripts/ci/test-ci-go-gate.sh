@@ -16,7 +16,7 @@
 #       exactly one job under its literal name, and no required name resolves for
 #       two jobs
 #   G5  schedule and workflow_dispatch each run every heavy and cheap job
-#       (plan and plugin-version-bump are pull_request-only)
+#       (plugin-version-bump is pull_request-only)
 #   G8  every pull_request event shares the PR's concurrency group, cron keeps ci-<run_id>
 #   G9  every job is classified cheap or heavy (a new job forces a decision)
 #   G10 the security invariants are in the ci.yml header comment
@@ -62,7 +62,7 @@ HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "hook-lib-su
          "observability-and-himmelctl-suites", "bun-suites",
          "node-suites", "other-js-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 EXEMPT = {"guard-corpus-full"}
-PR_ONLY = {"plan", "plugin-version-bump"}  # their base condition already names pull_request
+PR_ONLY = {"plugin-version-bump"}  # their base condition already names pull_request
 fails = 0
 def ok(m): print("ok - " + m)
 def bad(m):
@@ -246,7 +246,7 @@ for g in pr_events:
         if runs(j, g):
             names.setdefault(name_of(j, g), []).append(j)
     for ctx in sorted(required):
-        if ctx.startswith(("codeowner-review-gate", "pr-title-lint")):
+        if ctx.startswith(("codeowner-review-gate", "pr-title-lint", "pr-policy-gate")):
             continue
         if ctx == "bun-suites (ubuntu-latest)":
             if not runs("bun-suites", g):
@@ -323,7 +323,7 @@ else:
     ok("G11 every required cheap job runs on a plain push when ci-quick passed every group")
 
 req_jobs = sorted({c.split(" (")[0] for c in required
-                   if not c.startswith(("codeowner-review-gate", "pr-title-lint"))} & set(jobs))
+                   if not c.startswith(("codeowner-review-gate", "pr-title-lint", "pr-policy-gate"))} & set(jobs))
 bad13 = []
 for ctx0 in pr_events:
     for j in req_jobs:

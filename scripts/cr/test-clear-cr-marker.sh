@@ -80,6 +80,8 @@ build_repo_template() {
         || { echo "FAIL: cp review-round.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/ledger-amend-auth.js" "$REPO_TEMPLATE/scripts/cr/ledger-amend-auth.js" \
         || { echo "FAIL: cp ledger-amend-auth.js into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$SCRIPT_DIR/../lib/model-family.cjs" "$REPO_TEMPLATE/scripts/lib/model-family.cjs" \
+        || { echo "FAIL: cp model-family.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$LOCK_LIB" "$REPO_TEMPLATE/scripts/lib/shared-branch-lock.sh" \
         || { echo "FAIL: cp shared-branch-lock.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$DEFAULT_BASE_LIB" "$REPO_TEMPLATE/scripts/lib/review-default-base.sh" \
@@ -151,7 +153,7 @@ write_floor_artifact() {
     local tmp="$1" head="$2" hash="${3:-}" unsigned="${4:-}" base art
     git -C "$tmp" push -q origin main >/dev/null 2>&1
     base=$(git -C "$tmp" rev-parse --verify refs/heads/main)
-    [ -n "$hash" ] || hash=$(git -C "$tmp" diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
+    [ -n "$hash" ] || hash=$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
     mkdir -p "$tmp/.git/cr-floor"
     art="$tmp/.git/cr-floor/$head.json"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -1161,6 +1163,20 @@ write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
 run_clear "$tmp" 14 "cross-model required + claude-only floor → exit 14"
 if marker_exists "$tmp"; then pass; else fail "cross-model required, claude-only: marker must REMAIN"; fi
 rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
+pin_dir=$(fixture_mktemp_dir) || exit 1
+printf '{"version":1,"ledger_path":"%s","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00"}}}\n' \
+    "$pin_dir/ledger.json" > "$pin_dir/config.json"
+export HIMMEL_API_CREDIT_CONFIG="$pin_dir/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$pin_dir/snapshot.json"
+node "$SCRIPT_DIR/../lib/api-affinity.mjs" set --kind critic --model claude-opus-5-6 --account A --ttl 3600
+if [ "$(node "$SCRIPT_DIR/../lib/api-affinity.mjs" get --kind critic --model claude-opus-5-6)" = A ]; then pass; else fail "N3c: the critic pin must be live"; fi
+run_clear "$tmp" 14 "N3c: a live critic pin + claude-only floor → exit 14"
+if marker_exists "$tmp"; then pass; else fail "N3c: a live critic pin must not clear the marker"; fi
+unset HIMMEL_API_CREDIT_CONFIG HIMMEL_API_CREDIT_SNAPSHOT
+rm -rf "$tmp" "$pin_dir"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
@@ -3015,7 +3031,7 @@ sha=$(git -C "$tmp" rev-parse HEAD); mid=$(git -C "$tmp" rev-parse HEAD~1)
 write_marker "$tmp" "$sha"
 mkdir -p "$tmp/.git/cr-floor"
 printf '{"schema":1,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","findings":[]}\n' \
-    "$sha" "$mid" "$(git -C "$tmp" diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
+    "$sha" "$mid" "$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "5x floor artifact based on a mid-branch commit -> exit 14"
@@ -3031,7 +3047,7 @@ sha=$(git -C "$tmp" rev-parse HEAD); mid=$(git -C "$tmp" rev-parse HEAD~1)
 write_marker "$tmp" "$sha"
 mkdir -p "$tmp/.git/cr-floor"
 printf '{"schema":1,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","findings":[]}\n' \
-    "$sha" "$mid" "$(git -C "$tmp" diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
+    "$sha" "$mid" "$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "5y base on a local main holding a mid-branch commit -> exit 14"
@@ -3837,9 +3853,13 @@ for legacy_slot in codex coderabbit; do
     legacy_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
     HOME="$legacy_home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage \
         --branch feat/x --kind-of model --family google --model gemini-4-neon --source t3:fixture --actor launcher >/dev/null || exit 1
-    HOME="$legacy_home" run_clear "$tmp" 0 "C4 legacy $legacy_slot, with lineage" --dry-run
+    legacy_want=0
+    [ "$legacy_slot" != coderabbit ] || legacy_want=14
+    HOME="$legacy_home" run_clear "$tmp" "$legacy_want" "C4 legacy $legacy_slot, with lineage" --dry-run
     stamped_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
-    if [ "$stamped_clear" = "$legacy_clear" ]; then
+    if [ "$legacy_slot" = coderabbit ]; then
+        case "$stamped_clear" in *"writer family 'google'"*) pass ;; *) fail "C4 $legacy_slot: the refusal names the writer family" ;; esac
+    elif [ "$stamped_clear" = "$legacy_clear" ]; then
         pass
     else
         fail "C4 changed the key-unset gate output for $legacy_slot"
@@ -3928,9 +3948,13 @@ for slot in codex coderabbit; do
     family_repo "" || exit 1
     write_ledger "$tmp" "$(avail_reason "$sha" "$slot" ok)"
     family_stamp t3:fixture gemini-4-neon
-    family_clear "$tmp" 0 "C4 key unset, google lineage, $slot-only head"
-    if marker_exists "$tmp"; then fail "C4 $slot-only head: marker should be gone"; else pass; fi
-    golden_check "C4 $slot-only head" "$(golden_for "$slot")"
+    if [ "$slot" = coderabbit ]; then
+        family_refuses "$tmp" "C4 key unset, google lineage, $slot-only head" "writer family 'google'"
+    else
+        family_clear "$tmp" 0 "C4 key unset, google lineage, $slot-only head"
+        if marker_exists "$tmp"; then fail "C4 $slot-only head: marker should be gone"; else pass; fi
+        golden_check "C4 $slot-only head" "$(golden_for "$slot")"
+    fi
     rm -rf "$tmp"
 done
 
@@ -4836,7 +4860,7 @@ single_artifact() {
     local t="$1" head="$2" model="$3" fam="$4" base hash art
     git -C "$t" push -q origin main >/dev/null 2>&1
     base=$(git -C "$t" rev-parse --verify refs/heads/main)
-    hash=$(git -C "$t" diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
+    hash=$(git -C "$t" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
     mkdir -p "$t/.git/cr-floor"
     art="$t/.git/cr-floor/$head.json"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"%s","family":"%s","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -5062,6 +5086,156 @@ write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" sug 'scripts/cr/x.sh:42 already guards it')"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
+rm -rf "$tmp"
+
+writer_case() {
+    local name="$1" want="$2" text="$3" author
+    family_repo "" "${W_REQ:-}" "${W_FB:-}" || exit 1
+    write_ledger "$tmp" "${@:5}"
+    for author in $4; do family_stamp "t3:$author" "$author"; done
+    if [ "$want" = 0 ]; then family_clears "$tmp" "$name" "$text"; else family_refuses "$tmp" "$name" "$text"; fi
+}
+sha_slot() { family_slot "$1" "$2"; }
+sha=$TEMPLATE_SHA
+W_GPT=gpt-6.2-sol W_OPUS=claude-opus-5-5 W_BOTH="claude-opus-5-5 gpt-6.2-sol"
+W_C="$(sha_slot codex gpt-6.2-sol)" W_A="$(sha_slot claude claude-opus-5-5)" W_G="$(sha_slot gemini gemini-4-carbon)"
+writer_case "Wa gpt writer, codex only" 14 "writer family 'openai'" "$W_GPT" "$W_C"; rm -rf "$tmp"
+writer_case "Wb gpt writer, codex and claude" 0 "CR clean" "$W_GPT" "$W_C" "$W_A"; rm -rf "$tmp"
+writer_case "Wc claude writer, codex" 0 "CR clean" "$W_OPUS" "$W_C"; rm -rf "$tmp"
+writer_case "Wd no record, codex" 0 "CR clean" "" "$W_C"; rm -rf "$tmp"
+writer_case "We gemini writer, gemini only" 14 "writer family 'google'" gemini-4-neon "$W_G"; rm -rf "$tmp"
+writer_case "We2 gemini writer, codex" 0 "CR clean" gemini-4-neon "$W_G" "$W_C"; rm -rf "$tmp"
+writer_case "Wf2 claude and gpt writers, codex only" 0 "CR clean" "$W_BOTH" "$W_C"; rm -rf "$tmp"
+writer_case "Wf3 claude and gpt writers, claude only" 14 "writer family 'anthropic'" "$W_BOTH" "$W_A"; rm -rf "$tmp"
+W_REQ=1 writer_case "Wi1 claude writer, claude only, requirement on" 14 "no non-Claude" "$W_OPUS" "$W_A"; rm -rf "$tmp"
+writer_case "Wj a review withdrawn by record-failed does not count" 14 "writer family 'openai'" "$W_GPT" "$W_C" "$W_A" "$(avail_reason "$sha" claude unavailable record-failed)"; rm -rf "$tmp"
+writer_case "Wm claude-only install, requirement off" 0 "CR clean" "$W_OPUS" "$W_A"; rm -rf "$tmp"
+writer_case "Wm2 a skip row and CodeRabbit are no answer" 0 "CR clean" "$W_OPUS" "$W_A" "$(avail_reason "$sha" codex unavailable critic-skipped)" "$(avail_reason "$sha" coderabbit ok)"; rm -rf "$tmp"
+writer_case "Wm3 a codex timeout is an answer" 14 "writer family 'anthropic'" "$W_OPUS" "$W_A" "$(avail_reason "$sha" codex unavailable timeout)"; rm -rf "$tmp"
+writer_case "Wn unknown writer model" 14 "impl-family-unverified" auto "$W_C"; rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_ledger "$tmp" "$W_C"
+family_stamp t3:fixture gpt-6.2-sol
+family_void t3:fixture gpt-6.2-sol
+family_clears "$tmp" "Wv a voided writer is no writer" "CR clean"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_ledger "$tmp" "$W_C"
+family_stamp t3:fixture gpt-6.2-sol
+sed -E 's/"lineage_mac":"[0-9a-f]{64}"/"lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"/' \
+    "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
+family_refuses "$tmp" "Wh unsigned gpt row, codex" "signature does not verify: source=t3:fixture model=gpt-6.2-sol"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+mkdir -p "$tmp/.git/cr-impl-family/feat"; printf 'codex\n' > "$tmp/.git/cr-impl-family/feat/x"
+write_ledger "$tmp" "$W_C"
+family_stamp t3:a claude-opus-5-5
+family_stamp t3:b gpt-6.2-sol
+family_clears "$tmp" "Wk two writers, record file codex, codex reading" "CR clean"
+rm -rf "$tmp"
+
+stand_in() {
+    local name="$1" want="$2" text="$3" art="$4" author
+    family_repo "" "${W_REQ:-}" "${W_FB-claude-only}" || exit 1
+    case "$art" in
+        signed) write_floor_artifact "$tmp" "$sha" ;;
+        unsigned) write_floor_artifact "$tmp" "$sha" "" unsigned ;;
+    esac
+    write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)" "${@:6}"
+    for author in $5; do family_stamp "t3:$author" "$author"; done
+    if [ "$want" = 0 ]; then
+        family_clears "$tmp" "$name" "$text"
+    else
+        family_clear "$tmp" "$want" "$name"
+        if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "$text"; then pass; else fail "$name: marker must remain with [$text]"; fi
+    fi
+    rm -rf "$tmp"
+}
+for required in 1 ""; do
+    W_REQ=$required stand_in "Wg claude writer on the stand-in (flag=${required:-unset})" 0 "CR clean" signed "$W_OPUS"
+    W_REQ=$required stand_in "Wg2 gpt writer on the stand-in (flag=${required:-unset})" 0 "CR clean" signed "$W_GPT"
+    W_REQ=$required stand_in "Wg3 both writers on the stand-in (flag=${required:-unset})" 0 "codex(reason=quota-5h)" signed "$W_BOTH"
+done
+stand_in "Wg4 beside a CodeRabbit ok row" 0 "CR clean" signed "$W_BOTH" "$(avail_reason "$sha" coderabbit ok)"
+stand_in "Wg5 a lane failed on a timeout" 14 "writer family 'anthropic'" signed "$W_OPUS" "$(avail_reason "$sha" gemini unavailable timeout)"
+stand_in "Wg6 no stand-in artifact" 14 "writer family 'openai'" missing "$W_GPT"
+stand_in "Wg7 unsigned stand-in" 14 "writer family 'openai'" unsigned "$W_GPT"
+stand_in "Wg8 an unsettled stand-in finding" 15 "cf-1" signed "$W_GPT" \
+    "$(printf '{"kind":"finding","head":"%s","model":"claude-floor","finding_id":"cf-1","severity":"imp","file":"a.sh","line":1,"verdict":""}' "$TEMPLATE_SHA")"
+W_FB='' stand_in "Wg9 without the fallback setting" 14 "CR_FLOOR_FALLBACK" signed "$W_OPUS"
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+printf '%064d\n' 1 > "$tmp/home/.config/himmel/go-hmac.key"
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+HOME="$tmp/home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage --branch feat/x --kind-of model \
+    --family openai --model gpt-6.2-sol --source t3:fixture --actor launcher >/dev/null 2>&1 || fail "Ws lineage row"
+single_clear "$tmp" 0 "Ws declared single family with a gpt writer row -> exit 0"
+rm -rf "$tmp"
+
+stub_judge_go_at() {
+    local t="$1" at="$2"
+    mv "$t/scripts/cr/review-round.sh" "$t/scripts/cr/review-round.real.sh"
+    # shellcheck disable=SC2016  # the $-refs belong to the stub script being written
+    printf '#!/usr/bin/env bash\nif [ "${1:-}" = judge-go ]; then case " $* " in *" --head %s "*) echo jTEST/GO; exit 0 ;; *) echo "review-round: no judge GO at this head" >&2; exit 8 ;; esac; fi\nexec bash "${BASH_SOURCE[0]%%/*}/review-round.real.sh" "$@"\n' "$at" > "$t/scripts/cr/review-round.sh"
+}
+floor_case() {
+    make_repo || exit 1
+    review_b "$tmp" "$1" "echo the fix"
+    case "$2" in
+        tip) stub_judge_go_at "$tmp" "$B" ;;
+        reviewed) stub_judge_go_at "$tmp" "$sha" ;;
+        none) ;;
+    esac
+    [ "$3" = no ] || write_floor_artifact "$tmp" "$sha"
+    write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota)"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+floor_refused() {
+    local name="$1" head="$2"
+    if marker_exists "$tmp"; then pass; else fail "$name: marker must REMAIN"; fi
+    if grepq "$LAST_CLEAR_OUT" -F "no floor artifact at" && grepq "$LAST_CLEAR_OUT" -F "cr-floor/$head.json"; then pass; else
+        fail "$name: the refusal must name the artifact asked for ($head): $LAST_CLEAR_OUT"; fi
+}
+export CR_REQUIRE_CROSS_MODEL=1 CR_FLOOR_FALLBACK=claude-only
+
+floor_case f.txt tip yes
+run_clear "$tmp" 0 "14a judge GO at the tip + floor artifact at the reviewed head -> exit 0"
+if marker_exists "$tmp"; then fail "14a: marker must be cleared"; else pass; fi
+rm -rf "$tmp"
+
+floor_case merge none yes
+run_clear "$tmp" 14 "14b no judge GO: a merge tip still needs its own floor artifact -> exit 14"
+floor_refused 14b "$B"
+rm -rf "$tmp"
+
+floor_case f.txt none yes
+run_clear "$tmp" 14 "14c no judge GO: a fix commit after the reviewed head is refused -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "14c: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+floor_case merge reviewed yes
+run_clear "$tmp" 14 "14d a judge GO at another head does not move the floor artifact -> exit 14"
+floor_refused 14d "$B"
+rm -rf "$tmp"
+
+floor_case f.txt tip no
+run_clear "$tmp" 14 "14e judge GO at the tip but no floor artifact at the reviewed head -> exit 14"
+floor_refused 14e "$sha"
+rm -rf "$tmp"
+
+unset CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+review_b "$tmp" f.txt "echo the fix"
+stub_judge_go_at "$tmp" "$B"
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 0 "14f declared single family + judge GO at the tip + artifact at the reviewed head -> exit 0"
+if marker_exists "$tmp"; then fail "14f: marker should be GONE"; else pass; fi
 rm -rf "$tmp"
 
 echo

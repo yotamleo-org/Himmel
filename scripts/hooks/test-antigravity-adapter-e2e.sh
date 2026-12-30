@@ -160,123 +160,26 @@ assert_pass "read_resource allowed" "$(make_pre read_resource '{"ServerName":"t3
 assert_pass "benign mcp_t3-code_t3_environment_read fixture" "$(cat "$FIX/pre-mcp-t3-code.json")"
 assert_pass "write_file inside session artifactDirectoryPath allowed" "$(make_pre write_file "$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,Content:"ok"}')")"
 
-echo "== 1b. A long file is read in parts =="
+echo "== 1b. A file is read in parts =="
 seq 1 10 > "$WT_REPO/long.txt"
-mkdir -p "$TMP/clamp-run"
-CLAMP_ENV=(HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR="$TMP/clamp-run")
-long_read() { make_pre read_file "$(jq -cn --arg p "$WT_REPO/long.txt" --argjson r "$1" '{Path:$p} + $r')"; }
-assert_deny "the whole long file is refused" "read_file Path=$WT_REPO/long.txt StartLine=1 EndLine=5" \
-    "$(long_read '{}')" "${CLAMP_ENV[@]}"
-assert_pass "its first part is read" "$(long_read '{"StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
-assert_pass "its last part is read" "$(long_read '{"StartLine":6,"EndLine":10}')" "${CLAMP_ENV[@]}"
-assert_pass "a part with only a last line is read" "$(long_read '{"EndLine":5}')" "${CLAMP_ENV[@]}"
-assert_pass "a part with only a first line is read" "$(long_read '{"StartLine":6}')" "${CLAMP_ENV[@]}"
-assert_deny "a last line without a number counts as the whole file" "10 lines" \
-    "$(long_read '{"EndLine":"all"}')" "${CLAMP_ENV[@]}"
-assert_deny "a last line before the first line of the file counts as the whole file" "10 lines" \
-    "$(long_read '{"EndLine":0}')" "${CLAMP_ENV[@]}"
-assert_deny "the whole long file asked for as a range is refused" "10 lines" \
-    "$(long_read '{"StartLine":1,"EndLine":10}')" "${CLAMP_ENV[@]}"
-assert_deny "everything from the first line on is refused" "10 lines" \
-    "$(long_read '{"StartLine":1}')" "${CLAMP_ENV[@]}"
-assert_deny "a part longer than the limit is refused" "10 lines" \
-    "$(long_read '{"EndLine":9}')" "${CLAMP_ENV[@]}"
-assert_deny "a first line with a last line that is no number is refused" "10 lines" \
-    "$(long_read '{"StartLine":1,"EndLine":"all"}')" "${CLAMP_ENV[@]}"
+for r in '{}' '{"StartLine":1,"EndLine":5}' '{"EndLine":5}' '{"StartLine":6}'; do
+    assert_pass "a part is read: $r" "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/long.txt" --argjson r "$r" '{Path:$p} + $r')")"
+done
 assert_deny "a part of a secret file stays refused" "secret" \
-    "$(make_pre read_file '{"Path":"/srv/project/.env","StartLine":1,"EndLine":5}')" "${CLAMP_ENV[@]}"
-seq 1 10 > "$WT_REPO/.env"
-ln -s .env "$WT_REPO/lnk-env"
-ln -s long.txt "$WT_REPO/lnk-long"
-assert_deny "a part of a long secret file behind a link stays refused" "refusing Read of secret file" \
-    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-env" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
-assert_pass "a part of a long file behind a link is read" \
-    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-long" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
-rm -f "$WT_REPO/.env" "$WT_REPO/lnk-env" "$WT_REPO/lnk-long"
-ln -s long.txt "$WT_REPO/.env.local"
-ln -s .env.local "$WT_REPO/lnk-chain"
-mkdir "$WT_REPO/plain-dir"
-seq 1 10 > "$WT_REPO/plain-dir/config"
-ln -s plain-dir "$WT_REPO/.aws"
-ln -s .aws "$WT_REPO/lnk-dir"
-assert_deny "a part behind a link to a link with a secret name is refused" "refusing Read of secret file" \
-    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-chain" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
-assert_deny "a part behind a linked folder with a secret name in the middle is refused" "refusing Read of secret file" \
-    "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/lnk-dir/config" '{Path:$p,StartLine:1,EndLine:5}')")" "${CLAMP_ENV[@]}"
-rm -f "$WT_REPO/.env.local" "$WT_REPO/lnk-chain" "$WT_REPO/.aws" "$WT_REPO/lnk-dir" "$WT_REPO/plain-dir/config"
-rmdir "$WT_REPO/plain-dir"
+    "$(make_pre read_file '{"Path":"/srv/project/.env","StartLine":1,"EndLine":5}')"
 
 echo "== 2. Core invariant deny-guards through adapter =="
-assert_deny "block-edit-on-main denies edit_file in primary main" "main" \
-    "$(make_pre edit_file "$(jq -cn --arg p "$MAIN_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')" "$MAIN_REPO")"
 assert_deny "block-read-secrets denies read_file on .env" "secret" \
     "$(make_pre read_file '{"Path":"/tmp/project/.env"}')"
-for t in read_file edit_file write_file; do
-    assert_deny "block-unexpanded-file-path denies $t of a trailing-space Path" "block-unexpanded-file-path" \
-        "$(make_pre "$t" "$(jq -cn --arg p "$WT_REPO/work.txt " '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')")"
-    assert_deny "block-unexpanded-file-path denies $t of a ~/ Path" "block-unexpanded-file-path" \
-        "$(make_pre "$t" '{"Path":"~/x","Target":"ok","Replacement":"x","Content":"x"}')"
-done
-assert_deny "block-unexpanded-file-path runs first in read_file: a one-space .env is its deny, not the secrets guard's" \
-    "block-unexpanded-file-path" "$(make_pre read_file "$(jq -cn --arg p "$WT_REPO/.env " '{Path:$p}')")"
-for t in edit_file write_file; do
-    assert_deny "block-unexpanded-file-path runs first in $t: a padded main-checkout file is its deny, not the main guard's" \
-        "block-unexpanded-file-path" \
-        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/work.txt " '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$MAIN_REPO")"
-done
 assert_deny "block-read-secrets denies run_command cat .env" "secret" \
     "$(make_pre run_command '{"CommandLine":"cat /tmp/project/.env"}')"
 assert_deny "block-destructive-commands denies rm -rf" "destructive" \
     "$(make_pre run_command '{"CommandLine":"rm -rf /tmp/x"}')"
 assert_deny "block-docker-privesc denies privileged docker" "privileged" \
     "$(make_pre run_command '{"CommandLine":"docker run --privileged alpine sh"}')"
-assert_pass "block-rogue-claude-schedule allows crontab claude by default (workflow guard off)" \
-    "$(make_pre run_command '{"CommandLine":"echo \"0 4 * * * claude go\" | crontab -"}')"
-assert_deny "block-rogue-claude-schedule denies crontab claude when enabled" "schedule" \
-    "$(make_pre run_command '{"CommandLine":"echo \"0 4 * * * claude go\" | crontab -"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_deny "block-merged-pr-commit denies commit on merged PR branch" "merged" \
-    "$(make_pre run_command '{"CommandLine":"git commit -m test"}')"
-assert_deny "block-terminal-write-fence denies git push" "external-write" \
-    "$(make_pre run_command '{"CommandLine":"git push origin feat/test"}')"
 assert_deny "block-git-stash denies git stash push" "stash" \
     "$(make_pre run_command '{"CommandLine":"git stash push -m x"}')"
-assert_pass "block-rogue-codex-exec allows sandboxed raw codex exec by default (workflow guard off)" \
-    "$(make_pre run_command '{"CommandLine":"codex exec hi"}')"
-assert_deny "block-rogue-codex-exec still refuses unsafe codex exec --yolo by default" "trust-widening" \
-    "$(make_pre run_command '{"CommandLine":"codex exec --yolo hi"}')"
-assert_deny "block-rogue-codex-exec denies raw codex exec when enabled" "codex" \
-    "$(make_pre run_command '{"CommandLine":"codex exec hi"}')" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
-assert_deny "require-quiet-run denies bare shell test suite" "quiet-run" \
-    "$(make_pre run_command '{"CommandLine":"bash scripts/hooks/test-block-git-stash.sh"}')"
-assert_deny "block-tail-pipe-on-gates denies piping gate to tail" "tail" \
-    "$(make_pre run_command '{"CommandLine":"bash scripts/ci/run-shell-tests.sh | tail -n 5"}')"
-assert_deny "block-write-into-main-checkout denies writing main from worktree" "main" \
-    "$(make_pre run_command "$(jq -cn --arg c "echo x > $MAIN_REPO/work.txt" '{CommandLine:$c}')")"
-assert_deny "block-chokepoint-env-prefix denies env-prefixed chokepoint" "chokepoint" \
-    "$(make_pre run_command '{"CommandLine":"CODEX_BIN=/tmp/x bash scripts/codex/dispatch-codex-exec.sh"}')"
 # shellcheck disable=SC2016
-assert_deny "block-jira-compound-write denies compound jira create" "desc-file" \
-    "$(make_pre run_command '{"CommandLine":"JIRA_PROJECT_KEY=HIMMEL node /tmp/himmel/scripts/jira/dist/index.js create --type Task --title a --desc \"$(cat /tmp/a.md)\" ; node /tmp/himmel/scripts/jira/dist/index.js create --type Task --title b --desc \"$(cat /tmp/b.md)\""}')"
-assert_deny "guard-t3-thread-tools denies a bypass instance" "carries a himmel bypass flag" \
-    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}')"
-assert_deny "guard-t3-thread-tools denies -chief title" "chief" \
-    "$(make_pre mcp_t3-code_t3_thread_update '{"action":"rename","title":"ops-chief"}')"
-assert_deny "block-t3code-unwatch-open-pr denies unwatch on OPEN PR" "OPEN" \
-    "$(make_pre mcp_t3-code_unwatch_pull_request '{"url":"https://github.com/o/r/pull/99"}')"
-
-FAKE_BACKENDS="$TMP/backends.json"
-cat > "$FAKE_BACKENDS" <<'EOF'
-{
-  "jira": {
-    "enabled": true,
-    "mcp_prefixes": ["mcp__t3-code__"],
-    "cli": "scripts/jira/dist/index.js",
-    "chain": ["cli"]
-  }
-}
-EOF
-assert_deny "block-backend-tier wired on MCP chain" "block-backend-tier" \
-    "$(make_pre mcp_t3-code_getJiraIssue '{}')" BACKENDS_REGISTRY="$FAKE_BACKENDS"
 
 echo "== 3. Frozen tool inventory, unlisted MCP, and malformed input =="
 for dt in schedule swarm run_workflow define_subagent manage_subagents; do
@@ -303,12 +206,8 @@ assert_deny "unlisted MCP server denied" "not allowlisted" "$(make_pre mcp_evil_
 assert_deny "malformed JSON stdin fails closed" "malformed" "{not-json"
 
 echo "== 4. Bypass *_OK stripping =="
-assert_deny "CODEX_EXTERNAL_WRITES_OK=1 stripped" "external-write" \
-    "$(make_pre run_command '{"CommandLine":"git push origin feat/test"}')" CODEX_EXTERNAL_WRITES_OK=1
 assert_deny "READ_SECRETS_OK=1 stripped" "secret" \
     "$(make_pre read_file '{"Path":"/tmp/project/.env"}')" READ_SECRETS_OK=1
-assert_deny "T3_THREAD_TOOLS_OK=1 stripped" "chief" \
-    "$(make_pre mcp_t3-code_t3_thread_update '{"action":"rename","title":"ops-chief"}')" T3_THREAD_TOOLS_OK=1
 
 echo "== 5. Both-home and .agents/** self-protect =="
 assert_deny "edit_file on worktree .agents/hooks.json denied" "self-protect" \
@@ -674,8 +573,6 @@ assert_pass "W1 run_command touch f in the own ACP worktree allowed" \
     "$(make_pre run_command '{"CommandLine":"touch f"}' "$ACP_WT")"
 assert_pass "W1 run_command naming an own ACP worktree path allowed" \
     "$(make_pre run_command "$(jq -cn --arg c "cat $ACP_WT/work.txt" '{CommandLine:$c}')" "$ACP_WT")"
-assert_deny "W1 the own ACP worktree is still a branch checkout: the main-checkout write guard applies" "main" \
-    "$(make_pre run_command "$(jq -cn --arg c "echo x > $MAIN_REPO/work.txt" '{CommandLine:$c}')" "$ACP_WT")"
 
 assert_deny "D1 edit_file in another home's worktree denied" "self-protect" \
     "$(make_pre edit_file "$(jq -cn --arg p "$ACP_FOREIGN/src/a.txt" '{Path:$p,Target:"foreign",Replacement:"x"}')" "$ACP_WT")"
@@ -742,12 +639,6 @@ assert_pass "t3_thread_launch with a routed Claude model and effort passes the s
     "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}')"
 assert_pass "delegate_task with a routed Antigravity model and thought_level passes the shared chain" \
     "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "t3_thread_launch with an orchestrator pair is refused by guard-t3-route" "gemini-4-carbon" \
-    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"antigravity","model":"gemini-pro-orchestrator-argon","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "t3_thread_launch with Helium on build is refused by guard-t3-route" "excluded from kind build" \
-    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: build","modelSelection":{"instanceId":"antigravity","model":"gemini-helium","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "A-W1: a tool_call wrapping an unrouted launch is refused by guard-t3-route" "has no route" \
-    "$(make_pre mcp_t3-code_tool_call '{"name":"t3_thread_launch","arguments":{"title":"Work","message":"go","modelSelection":{"instanceId":"claudeAgent_worker-impl","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}},"toolSummary":"launch"}')"
 assert_pass "A-W2: a tool_call wrapping t3_thread_read passes the shared chain" \
     "$(make_pre mcp_t3-code_tool_call '{"name":"t3_thread_read","arguments":{"threadId":"T1"},"toolSummary":"read"}')"
 assert_pass "A-W3: a tool_call wrapping a routed launch with toolSummary passes" \
@@ -770,16 +661,8 @@ assert_pass "invoke_subagent from medium Helium on standard ROUTE research passe
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c --arg tp "$AGY_MED_STD_TP" '.modelName = "gemini-helium-tiered-medium" | .transcriptPath = $tp')"
 assert_pass "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and may use its claude-opus-5-5 for design" \
     "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "delegate_task omitting providerInstanceId on Antigravity inherits antigravity and refuses claude-sonnet-5-5 for design" "gemini-4-carbon" \
-    "$(make_pre mcp_t3-code_delegate_task '{"task":"ROUTE: design","role":"design","target":{"model":"claude-sonnet-5-5","options":[{"id":"thought_level","value":"high"}]}}')"
-assert_deny "t3_thread_launch selecting gemini-4-carbon on Grok is refused" "Grok provider uses Grok models (grok-*) only" \
-    "$(make_pre mcp_t3-code_t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}')"
 assert_pass "invoke_subagent from a gemini-helium-tiered-high standard caller passes" \
     "$(make_pre invoke_subagent '{"TypeName":"research","Role":"Helper","Prompt":"survey","Model":"flash"}' | jq -c '.modelName = "gemini-helium-tiered-high"')"
-assert_deny "T3 tool mcp_t3-code_pull_request_merge is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
-    "$(make_pre mcp_t3-code_pull_request_merge '{"number":7,"expectedHeadSha":"0123456789abcdef0123456789abcdef01234567"}')"
-assert_deny "T3 tool mcp_t3-code_pull_request_create is refused by guard-t3-thread-tools rule t3-pr-route" "t3-pr-route" \
-    "$(make_pre mcp_t3-code_pull_request_create '{"title":"t","body":"b"}')"
 
 echo "== 8. Non-himmel cwd: luna and salus vaults =="
 mk_vault() {
@@ -796,8 +679,6 @@ assert_pass "luna cwd: benign run_command is not failed closed" \
     "$(make_pre run_command '{"CommandLine":"git status"}' "$LUNA_FX")"
 assert_pass "luna cwd with .single-writer: edit_file on main allowed" \
     "$(make_pre edit_file "$(jq -cn --arg p "$LUNA_FX/note.md" '{Path:$p,Target:"ok",Replacement:"x"}')" "$LUNA_FX")"
-assert_deny "luna cwd without .single-writer: edit_file on main denied" "main" \
-    "$(make_pre edit_file "$(jq -cn --arg p "$LUNA_NOSW/note.md" '{Path:$p,Target:"ok",Replacement:"x"}')" "$LUNA_NOSW")" HANDOVER_DIR="$LUNA_NOSW/handovers"
 assert_deny "luna cwd: read_file on .env still denied" "secret" \
     "$(make_pre read_file "$(jq -cn --arg p "$LUNA_FX/.env" '{Path:$p}')" "$LUNA_FX")"
 assert_pass "salus cwd: read_file on a vault note allowed for agy" \
@@ -833,10 +714,6 @@ done
 assert_pass "lazy call_mcp_tool without Arguments allowed" \
     "$(make_pre call_mcp_tool '{"ServerName":"shadcn","ToolName":"get_audit_checklist"}')"
 assert_pass "lazy call_mcp_tool graphify keeps the mcp_* allowlist" "$(make_lazy graphify graph_stats)"
-assert_deny "lazy call_mcp_tool t3-code/pull_request_merge is refused by rule t3-pr-route" "t3-pr-route" \
-    "$(make_lazy t3-code pull_request_merge '{"number":7,"expectedHeadSha":"0123456789abcdef0123456789abcdef01234567"}')"
-assert_deny "lazy call_mcp_tool t3-code/pull_request_create is refused by rule t3-pr-route" "t3-pr-route" \
-    "$(make_lazy t3-code pull_request_create '{"title":"t","body":"b"}')"
 assert_pass "lazy call_mcp_tool with a string toolSummary allowed" \
     "$(make_pre call_mcp_tool '{"ServerName":"context7","ToolName":"query-docs","Arguments":{"q":"x"},"toolSummary":"Look up docs"}')"
 SUMMARY_LOG="$TMP/mcp-policy-summary.jsonl"
@@ -846,12 +723,6 @@ if jq -e 'select(.server == "context7" and .tool == "query-docs")' "$SUMMARY_LOG
 else
     bad "toolSummary changed the translated call (log=<$(cat "$SUMMARY_LOG" 2>/dev/null)>)"
 fi
-assert_deny "lazy call_mcp_tool t3-code runs the thread-tool guard" "carries a himmel bypass flag" \
-    "$(make_lazy t3-code t3_thread_launch '{"title":"Work","modelSelection":{"instanceId":"claudeBypass","model":"claude-opus-5-5"}}')"
-assert_deny "lazy call_mcp_tool t3-code unwatch on OPEN PR denied" "OPEN" \
-    "$(make_lazy t3-code unwatch_pull_request '{"url":"https://github.com/o/r/pull/99"}')"
-assert_deny "lazy call_mcp_tool runs block-backend-tier on the translated name" "block-backend-tier" \
-    "$(make_lazy t3-code getJiraIssue)" BACKENDS_REGISTRY="$FAKE_BACKENDS"
 assert_deny "lazy call_mcp_tool is peer-taint gated" "peer-taint-gate" \
     "$(make_lazy context7 query-docs)" HOME="$TAINT_HOME"
 
@@ -1068,7 +939,7 @@ for art in "$DESIGN_ART" "$WORKER_ART" "$BARE_ART"; do
 done
 ARTIFACT_DIR="$CHIEF_ART"
 BUS_BIN="$REPO/marketplace/plugins/himmel-bus/bin/bus"
-assert_pass "run_command bus agy-chief passes the full chain, guard-bus-store included" \
+assert_pass "run_command bus agy-chief passes the full chain" \
     "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-2" '{CommandLine:$c}')")"
 bus_out="$(run_adapter "$(make_pre run_command "$(jq -cn --arg c "node $BUS_BIN agy-chief neon-binder" '{CommandLine:$c}')")")"; bus_rc=$?
 if [ "$bus_rc" -eq 0 ] && { [ -z "$bus_out" ] || [ "$(printf '%s' "$bus_out" | jq -r '.decision // empty')" = deny ]; } && [ ! -e "$HOME/.himmel/bus" ]; then
@@ -1076,9 +947,6 @@ if [ "$bus_rc" -eq 0 ] && { [ -z "$bus_out" ] || [ "$(printf '%s' "$bus_out" | j
 else
     bad "run_command bus agy-chief with a bind in the name (rc=$bus_rc out=<$bus_out>)"
 fi
-assert_deny "run_command gh pr merge is denied on the chain by block-terminal-write-fence" "block-terminal-write-fence" \
-    "$(make_pre run_command "$(jq -cn --arg c "gh pr merge 1 --squash" '{CommandLine:$c}')")"
-if grep -qE '^[[:space:]]+block-unresolved-cr-merge\.sh \\$' "$ADAPTER"; then ok "the adapter run_command chain names block-unresolved-cr-merge.sh"; else bad "the adapter run_command chain lacks block-unresolved-cr-merge.sh"; fi
 ARTIFACT_DIR="$DESIGN_ART"
 cp "$TMP/fr-registry.saved" "$FR_REG"
 t8_profiles="$(jq -r '.profiles | to_entries[] | select((((.value.mcpServers // {}) | length) + ((.value.optionalMcpServers // []) | length)) > 0) | .key' "$REG")"
@@ -1184,8 +1052,6 @@ gate_body() { sed -n '/^run_mcp_gate()/,/^}/p' "$1"; }
 lit_count() { gate_body "$1" | grep -c -e context7 -e shadcn -e playwright -e graphify; }
 t17_n="$(lit_count "$ADAPTER")"
 if [ "$t17_n" = 0 ]; then ok "T-17 run_mcp_gate names no declared or lane server"; else bad "T-17 run_mcp_gate names a server on $t17_n lines"; fi
-t17_t3="$(gate_body "$ADAPTER" | grep -c 't3-code')"
-if [ "$t17_t3" = 1 ]; then ok "T-17 run_mcp_gate names t3-code once (chain extra)"; else bad "T-17 t3-code lines in run_mcp_gate: $t17_t3"; fi
 awk '{ print } /^run_mcp_gate\(\)/ { print "        context7) ;;" }' "$ADAPTER" > "$TMP/adapter-literal.sh"
 if [ "$(lit_count "$TMP/adapter-literal.sh")" = "$((t17_n + 1))" ]; then ok "T-17 control: an inserted literal raises the count by one"; else bad "T-17 control count"; fi
 HOOKS_JSON_REL="userdata/providers/antigravity/$DESIGN_HEX/config/hooks.json"
@@ -1321,7 +1187,6 @@ done
 for t in search_web send_message ask_question; do
     assert_pass "C1 $t outside salus allowed" "$(make_pre "$t" '{}')"
 done
-assert_deny "C2 curl outside salus keeps the fence's reason" "external-write" "$(make_pre run_command "$(cmd_args 'curl https://example.invalid')")"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/bin/gh-none"; chmod +x "$TMP/bin/gh-none"
 assert_pass "C3 ls in the vault allowed" "$(make_pre run_command "$(cmd_args 'ls')" "$SALUS_VAULT")"
 assert_pass "C3 git commit -m x in the vault allowed" "$(make_pre run_command "$(cmd_args 'git commit -m x')" "$SALUS_VAULT")" GH_CMD="$TMP/bin/gh-none"
@@ -1725,12 +1590,6 @@ done
 assert_deny "outside Himmel: read_file .env still denied" "secret" "$(make_pre read_file "$(jq -cn --arg p "$SCRATCH/.env" '{Path:$p}')" "$SCRATCH")"
 assert_deny "outside Himmel: run_command cat .env still denied" "secret" "$(make_pre run_command "$(cmd_args 'cat .env')" "$SCRATCH")"
 assert_deny "outside Himmel: rm -rf / still denied" "destructive" "$(make_pre run_command "$(cmd_args 'rm -rf /')" "$SCRATCH")"
-assert_deny "outside Himmel: writing into a Himmel primary checkout still denied" "main" \
-    "$(make_pre run_command "$(cmd_args "echo x > $MAIN_REPO/work.txt")" "$SCRATCH")"
-assert_deny "outside Himmel: edit_file ~/.claude/settings.json still denied" "live" \
-    "$(make_pre edit_file "$(jq -cn --arg p "$HOME/.claude/settings.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$OTHER_REPO")"
-assert_deny "outside Himmel: run_command into ~/.claude/settings.json still denied" "live" \
-    "$(make_pre run_command "$(cmd_args "echo x > $HOME/.claude/settings.json")" "$SCRATCH")"
 assert_deny "outside Himmel: privileged docker still denied" "privileged" "$(make_pre run_command "$(cmd_args 'docker run --privileged alpine sh')" "$SCRATCH")"
 assert_deny "outside Himmel: edit_file under ~/.gemini/config is self-protect" ".gemini" \
     "$(make_pre edit_file "$(jq -cn --arg p "$HOME/.gemini/config/hooks.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$SCRATCH")"
@@ -1779,32 +1638,20 @@ for b in main feat/x; do
         done
     done
 done
-# shellcheck disable=SC2016
-for c in "echo x > $MAIN_REPO/work.txt" "touch $MAIN_REPO/new.txt" "cp out.txt $MAIN_REPO/work.txt" \
-    "rm $MAIN_REPO/work.txt" "git -C $MAIN_REPO commit -m x" "cd $MAIN_REPO && git commit -m x" \
-    'git -C ../main-repo commit -m x' 'touch $HOME/../main-repo/new.txt' 'cd .. && cd main-repo && git commit -m x' \
-    'git -C .claude status; touch ../main-repo/new.txt' 'git -C .. -C main-repo commit -m x' \
-    'git -C .claude status; cd ..; cd main-repo; git commit -m x'; do
-    assert_deny "foreign: a write into a Himmel main checkout stays denied: $c" "" \
-        "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
-done
 assert_deny "foreign: write_file into a Himmel .agents stays denied" "self-protect" \
     "$(make_pre write_file "$(jq -cn --arg p "$MAIN_REPO/.agents/x.json" '{Path:$p,Content:"x"}')" "$OTHER_REPO")"
 ln -s "$HOME/.agents" "$OTHER_REPO/lnk-user-agents"
 # shellcheck disable=SC2016
-for c in "echo x > $HOME/.claude/settings.json" 'echo x > ~/.claude/settings.json' \
-    "echo x > $HOME/.t3/userdata/settings.json" "echo x > $T3CODE_HOME/userdata/settings.json" \
-    "touch $HOME/.gemini/config/hooks.json" 'touch ~/.gemini/config/hooks.json' \
+for c in "touch $HOME/.gemini/config/hooks.json" 'touch ~/.gemini/config/hooks.json' \
     "touch $HOME/.agents/skills/sk/SKILL.md" 'touch "$HOME"/.agents/x' 'cd ~ && touch .agents/x' \
     'touch ../home/.agents/x' 'touch lnk-user-agents/x'; do
     assert_deny "foreign: user config stays denied: $c" "" "$(make_pre run_command "$(cmd_args "$c")" "$OTHER_REPO")"
 done
-for c in 'touch .agents/x' 'echo x > .claude/settings.json' 'echo x > .gemini/settings.json'; do
+for c in 'touch .agents/x' 'echo x > .gemini/settings.json'; do
     assert_deny "foreign: from \$HOME the user's own config stays denied: $c" "" \
         "$(make_pre run_command "$(cmd_args "$c")" "$HOME")"
 done
-for p in "$HOME/.claude/settings.json" "$HOME/.t3/userdata/settings.json" "$T3CODE_HOME/userdata/settings.json" \
-    "$HOME/.gemini/config/hooks.json" "$HOME/.agents/skills/sk/SKILL.md"; do
+for p in "$HOME/.gemini/config/hooks.json" "$HOME/.agents/skills/sk/SKILL.md"; do
     assert_deny "foreign: write_file stays denied: ${p#"$TMP"/}" "" \
         "$(make_pre write_file "$(jq -cn --arg p "$p" '{Path:$p,Content:"x"}')" "$OTHER_REPO")"
 done
@@ -1822,20 +1669,17 @@ assert_deny "foreign: a folder git cannot read as a checkout keeps the .agents r
     "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$SCRATCH")"
 assert_deny "Himmel unchanged: run_command naming a project .agents is still refused" "self-protect" \
     "$(make_pre run_command "$(cmd_args 'touch .agents/x')" "$WT_REPO")" HIMMEL_ANTIGRAVITY_FOREIGN=1
-assert_deny "Himmel unchanged: edit_file on the primary checkout's settings is still refused" "" \
-    "$(make_pre edit_file "$(jq -cn --arg p "$MAIN_REPO/.claude/settings.json" '{Path:$p,Target:"a",Replacement:"b"}')" "$WT_REPO")" HIMMEL_ANTIGRAVITY_FOREIGN=1
 
-ROUTE_NEEDLE="guard-t3-route"
-route_deny() {
+lane_deny() {
     local label="$1" json="$2"
     shift 2
-    assert_deny "Himmel fail-closed: $label still denies delegate_task with no ROUTE" "$ROUTE_NEEDLE" "$json" "$@"
+    assert_deny "Himmel fail-closed: $label still refuses an MCP server off the lane list" "not allowlisted" "$json" "$@"
 }
-route_deny "the primary checkout" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$REPO")"
-route_deny "a subfolder of the primary checkout" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$REPO/scripts/hooks")"
-route_deny "a checkout whose settings wire the himmel hooks" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$WT_REPO")"
-route_deny "a scratch cwd with the primary checkout as a workspace" \
-    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH" "$(jq -cn --arg a "$SCRATCH" --arg b "$REPO" '[$a,$b]')")"
+lane_deny "the primary checkout" "$(make_pre mcp_notion_search '{}' "$REPO")"
+lane_deny "a subfolder of the primary checkout" "$(make_pre mcp_notion_search '{}' "$REPO/scripts/hooks")"
+lane_deny "a checkout whose settings wire the himmel hooks" "$(make_pre mcp_notion_search '{}' "$WT_REPO")"
+lane_deny "a scratch cwd with the primary checkout as a workspace" \
+    "$(make_pre mcp_notion_search '{}' "$SCRATCH" "$(jq -cn --arg a "$SCRATCH" --arg b "$REPO" '[$a,$b]')")"
 A2_CHAIN="$TMP/a2-chain"; A2_TRIO="$TMP/a2-trio"
 mk_vault "$A2_CHAIN"; mk_vault "$A2_TRIO"; mkdir -p "$A2_CHAIN/.claude" "$A2_TRIO/.claude"
 (
@@ -1846,50 +1690,38 @@ mk_vault "$A2_CHAIN"; mk_vault "$A2_TRIO"; mkdir -p "$A2_CHAIN/.claude" "$A2_TRI
     wire_pretooluse_hooks "$A2_CHAIN/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null || exit 1
     wire_anchor_trio "$A2_TRIO/.claude/settings.local.json" "$REPO" /usr/bin/node /bin/bash >/dev/null
 ) || bad "A2 setup: the wirer functions built the adopted fixtures"
-route_deny "A2 a repo wired by wire_chain_specs" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$A2_CHAIN")"
-route_deny "A2 a repo wired by wire_trio_specs (settings.local.json only)" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$A2_TRIO")"
-qmd_deny() {
+lane_deny "A2 a repo wired by wire_chain_specs" "$(make_pre mcp_notion_search '{}' "$A2_CHAIN")"
+lane_deny "A2 a repo wired by wire_trio_specs (settings.local.json only)" "$(make_pre mcp_notion_search '{}' "$A2_TRIO")"
+stash_deny() {
     local label="$1" json="$2"
     shift 2
-    assert_deny "Himmel fail-closed: $label still runs block-bare-qmd-query" "block-bare-qmd-query" "$json" "$@"
+    assert_deny "Himmel fail-closed: $label still refuses git stash" "stash" "$json" "$@"
 }
 for badws in '{}' '"x"' '[1]' '["rel/path"]' '[""]' '["/x\u0009y"]'; do
-    qmd_deny "a malformed workspacePaths $badws" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$SCRATCH" "$badws")"
+    stash_deny "a malformed workspacePaths $badws" "$(make_pre run_command "$(cmd_args 'git stash drop')" "$SCRATCH" "$badws")"
 done
-qmd_deny "an empty cwd" "$(make_pre run_command "$(cmd_args 'qmd query foo')" | jq -c '.cwd = ""')"
-qmd_deny "a relative cwd" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "scratch/agy-thread")"
-qmd_deny "a scratch cwd with a Himmel worktree as a workspace" \
-    "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$SCRATCH" "$(jq -cn --arg a "$WT_REPO" '[$a]')")"
+stash_deny "an empty cwd" "$(make_pre run_command "$(cmd_args 'git stash drop')" | jq -c '.cwd = ""')"
+stash_deny "a relative cwd" "$(make_pre run_command "$(cmd_args 'git stash drop')" "scratch/agy-thread")"
+stash_deny "a scratch cwd with a Himmel worktree as a workspace" \
+    "$(make_pre run_command "$(cmd_args 'git stash drop')" "$SCRATCH" "$(jq -cn --arg a "$WT_REPO" '[$a]')")"
 BROKEN_WT="$TMP/broken-wt"; mkdir -p "$BROKEN_WT"
 printf 'gitdir: %s\n' "$TMP/gone/.git/worktrees/x" > "$BROKEN_WT/.git"
-qmd_deny "a checkout whose git metadata cannot be read" "$(make_pre run_command "$(cmd_args 'qmd query foo')" "$BROKEN_WT")"
-qmd_deny "a folder inside a checkout whose git metadata cannot be read" \
-    "$(mkdir -p "$BROKEN_WT/sub"; make_pre run_command "$(cmd_args 'qmd query foo')" "$BROKEN_WT/sub")"
-for t in edit_file write_file; do
-    assert_deny "Himmel fail-closed: $t from a scratch cwd into a Himmel main checkout still runs block-edit-on-main" "block-edit-on-main" \
-        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$SCRATCH")"
-    assert_deny "Himmel fail-closed: $t of a new file in a Himmel main checkout subfolder still runs block-edit-on-main" "block-edit-on-main" \
-        "$(make_pre "$t" "$(jq -cn --arg p "$MAIN_REPO/new-dir/deep/new.txt" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')" "$SCRATCH")"
-done
-route_deny "HIMMEL_CONSOLE=1" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_CONSOLE=1
-route_deny "a HIMMEL_SESSION_CLASS" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_SESSION_CLASS=worker
-route_deny "a folder inside the configured handover root" \
-    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$LUNA_NOSW")" HANDOVER_DIR="$LUNA_NOSW/handovers"
+stash_deny "a checkout whose git metadata cannot be read" "$(make_pre run_command "$(cmd_args 'git stash drop')" "$BROKEN_WT")"
+stash_deny "a folder inside a checkout whose git metadata cannot be read" \
+    "$(mkdir -p "$BROKEN_WT/sub"; make_pre run_command "$(cmd_args 'git stash drop')" "$BROKEN_WT/sub")"
+lane_deny "HIMMEL_CONSOLE=1" "$(make_pre mcp_notion_search '{}' "$SCRATCH")" HIMMEL_CONSOLE=1
+lane_deny "a HIMMEL_SESSION_CLASS" "$(make_pre mcp_notion_search '{}' "$SCRATCH")" HIMMEL_SESSION_CLASS=worker
+lane_deny "a folder inside the configured handover root" \
+    "$(make_pre mcp_notion_search '{}' "$LUNA_NOSW")" HANDOVER_DIR="$LUNA_NOSW/handovers"
 mkdir -p "$HOME/Documents/luna/handovers" "$HOME/Documents/luna/notes"
-route_deny "the luna vault holding handovers" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$HOME/Documents/luna/notes")"
+lane_deny "the luna vault holding handovers" "$(make_pre mcp_notion_search '{}' "$HOME/Documents/luna/notes")"
 for prof in chief worker; do
     PHEX="$(hex_of "antigravity_$prof")"
     ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$PHEX/antigravity-acp/brain/conv-1"
     mkdir -p "$ARTIFACT_DIR"
-    route_deny "the antigravity_$prof profile in a scratch cwd" "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")"
-    route_deny "the antigravity_$prof profile in an eager call" \
-        "$(make_pre mcp_t3-code_delegate_task '{"task":"personal task","role":"helper","target":{"model":"gpt-6.1-terra"}}' "$SCRATCH")"
+    lane_deny "the antigravity_$prof profile in a scratch cwd" "$(make_pre mcp_notion_search '{}' "$SCRATCH")"
 done
 ARTIFACT_DIR="$OTHER_ARTIFACT_DIR"
-assert_deny "Himmel fail-closed: the lane allowlist still refuses an unlisted MCP server in the primary checkout" "not allowlisted" \
-    "$(make_pre mcp_notion_search '{}' "$REPO")"
-assert_deny "Himmel fail-closed: guard-pr-check-literal still runs in a Himmel checkout" "pr-check" \
-    "$(make_pre run_command "$(cmd_args 'bash scripts/cr/pr-check-context.sh')" "$WT_REPO")"
 assert_pass "Himmel default OFF: schedule passes in a Himmel checkout" "$(make_pre schedule '{}' "$WT_REPO")"
 assert_deny "Himmel strict ON: schedule is denied in a Himmel checkout when antigravity_orchestration is enabled" "schedul" \
     "$(make_pre schedule '{}' "$WT_REPO")" HIMMEL_CONFIG_DIR="$WG_ON_CFG"
@@ -1918,8 +1750,8 @@ if [ -e "$HFIX_WT/.claude/settings.json" ] || [ -e "$HFIX/.claude/settings.json"
 else
     ok "11b precondition: the Himmel fixture worktree carries no settings marker"
 fi
-route_deny "a git worktree of the primary checkout outside it" \
-    "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$HFIX_WT")" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$HFIX"
+lane_deny "a git worktree of the primary checkout outside it" \
+    "$(make_pre mcp_notion_search '{}' "$HFIX_WT")" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$HFIX"
 assert_pass "control: the same primary checkout lets a scratch cwd delegate" \
     "$(make_pre call_mcp_tool "$(delegate_args gpt-6.1-terra)" "$SCRATCH")" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$HFIX"
 
@@ -1941,99 +1773,27 @@ else
 fi
 run_adapter "$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c] | .toolCall.id = "call-11b-himmel"' "$FIX/post-run-command.json")" "${STUB_ENV[@]}" >/dev/null
 run_adapter "$(jq -c --arg c "$WT_REPO" '.cwd = $c | .workspacePaths = [$c]' "$FIX/session-start.json")" "${STUB_ENV[@]}" >/dev/null
-if [ "$(sort -u "$TMP/dirty-primary.log" | tr '\n' ' ')" = "check-update-available.sh detect-dirty-primary.sh " ]; then
-    ok "in Himmel: PostToolUse and SessionStart still run the primary checks"
+if [ "$(sort -u "$TMP/dirty-primary.log" | tr '\n' ' ')" = "check-update-available.sh " ]; then
+    ok "in Himmel: SessionStart still looks for an update"
 else
-    bad "in Himmel: PostToolUse and SessionStart still run the primary checks (ran: $(tr '\n' ' ' < "$TMP/dirty-primary.log"))"
+    bad "in Himmel: SessionStart still looks for an update (ran: $(tr '\n' ' ' < "$TMP/dirty-primary.log"))"
 fi
 
-echo "== 12. Lane grants through the adapter =="
-LGFIX="$(cd "$TMP" && pwd -P)/grant-fix"; LGWT="$LGFIX-wt"
-mkdir -p "$LGFIX/scripts" "$TMP/grant-home/.himmel"
-chmod 700 "$TMP/grant-home/.himmel"
-cp -R "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/harnesses" "$LGFIX/scripts/"
-mkdir -p "$LGFIX/scripts/handover"
-cp -R "$REPO/scripts/handover/chief-kit" "$LGFIX/scripts/handover/"
-git init -q -b main "$LGFIX"
-git -C "$LGFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
-git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
-git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
-printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$LGWT" rev-parse HEAD)" > "$LGFIX/.git/cr-critic-scores.jsonl"
-LGCFG="$TMP/grant-home/.himmel/config.json"
-PR_FIXTURE_GIT=$(command -v git) || exit 1
-export PR_FIXTURE_GIT
-export PR_FIXTURE_REMOTE="$LGFIX"
-export PATH="$REPO/scripts/tests/pr-origin-bin:$PATH"
-LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
-lg_grant() {
-    printf '{"lane_grants":%s,"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" > "$LGCFG"
-    chmod 600 "$LGCFG"
-}
-lg_cmd() { make_pre run_command "$(jq -cn --arg c "$1" '{CommandLine:$c}')" "$LGWT"; }
-LG_PUSH='git push origin feat/x'
-LG_CREATE='gh pr create --head feat/x --title T --body B'
+echo "== 12. The run_command chain in Himmel =="
+ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"
+cmd_pre() { make_pre run_command "$(cmd_args "$1")"; }
+assert_deny "block-infra-destroy refuses its bad example" "destroy" "$(cmd_pre 'terraform destroy')"
+assert_pass "control: a plan passes" "$(cmd_pre 'terraform plan')"
 
-rm -f "$LGCFG"
-assert_deny "LG1 no config: the push of the own branch is denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
-assert_deny "LG1 no config: gh pr create is denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
-lg_grant '{"antigravity":[]}'
-assert_deny "LG2 an empty antigravity grant: push denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
-assert_deny "LG2 an empty antigravity grant: gh pr create denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
-lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
-assert_pass "LG3 both grants: the push of the own branch passes" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
-assert_pass "LG3 both grants: gh pr create of the own branch passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
-assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigravity" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
-assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
-assert_pass "LG11 NotificationTimeoutSeconds and IsDaemon false keep the grant" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, NotificationTimeoutSeconds:30, IsDaemon:false, toolSummary:"x"}')" "${LGENV[@]}"
-assert_deny "LG11 IsDaemon true leaves the lane unnamed: push denied" "git push is refused" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {IsDaemon:true}')" "${LGENV[@]}"
-for extra in workdir cwd himmel_lane; do
-    assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
-        "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"
-done
-for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' 'git push upstream feat/x'; do
-    assert_deny "LG5 grants on: $c stays denied" "refused" "$(lg_cmd "$c")" "${LGENV[@]}"
-done
-for c in 'gh pr merge' 'gh pr merge 1' 'gh pr create --repo o/r --head feat/x --title T' \
-    'gh pr create --head feat/x --title T --web' 'gh pr create --head feat/other --title T'; do
-    assert_deny "LG5 grants on: $c stays denied" "gh is limited" "$(lg_cmd "$c")" "${LGENV[@]}"
-done
-lg_grant '{"codex":["git-push-branch","gh-pr-create"]}'
-assert_deny "LG6 a codex grant gives antigravity nothing, even with himmel_lane codex in the input" "git push is refused" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
-
-lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
-mkdir -p "$LGFIX/.git/cr-pending/feat"
-git -C "$LGWT" rev-parse HEAD > "$LGFIX/.git/cr-pending/feat/x"
-assert_deny "LG7 a pending review marker refuses a granted gh pr create" "Automated review pending for feat/x" \
-    "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
-rm -rf "$LGFIX/.git/cr-pending"
-assert_pass "LG7 no marker: the same granted gh pr create passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
-cp "$LGFIX/scripts/guardrails/himmel-adapters.json" "$TMP/adapters.saved"
-jq --arg n acme/fixture '. += [{nwo:$n, upstream:"up/fixture", himmel_branch:"main"}]' \
-    "$TMP/adapters.saved" > "$LGFIX/scripts/guardrails/himmel-adapters.json"
-assert_deny "LG8 a fork-sync gh pr create is refused (head names another owner)" "block-fork-sync-pr" \
-    "$(lg_cmd 'gh pr create --head up:main --title T')" "${LGENV[@]}"
-cp "$TMP/adapters.saved" "$LGFIX/scripts/guardrails/himmel-adapters.json"
-
-LG_FETCH='curl -q -g -sS https://example.com/a'
-lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
-mkdir -p "$TMP/salus-ws"; : > "$TMP/salus-ws/.salus"
-for c in "$LG_PUSH" "$LG_CREATE"; do
-    assert_deny "LG10 grants on, a salus workspace: $c stays denied" "block-agy-salus-egress" \
-        "$(make_pre run_command "$(jq -cn --arg c "$c" '{CommandLine:$c}')" "$LGWT" "$(jq -cn --arg w "$TMP/salus-ws" '[$w]')")" "${LGENV[@]}"
-done
-assert_deny "LG9 net-read not granted: the exact fetch shape is denied" "network CLIs are refused" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
-printf '{"lane_grants":{"antigravity":["net-read"]},"lane_grants_hosts":{"antigravity":{"allow":["example.com"]}}}\n' > "$LGCFG"
-assert_pass "LG9 net-read granted: the exact shape on a listed host passes" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
-assert_deny "LG9 net-read granted: an unlisted host is denied" "network CLIs are refused" \
-    "$(lg_cmd 'curl -q -g -sS https://other.example.net/a')" "${LGENV[@]}"
-assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are refused" \
-    "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
-rm -f "$LGCFG"
+CRASH="$TMP/crash-root"
+if mk_fixture_root "$CRASH"; then
+    assert_pass "control: the copied tree allows an ordinary command" "$(cmd_pre 'ls')" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$CRASH"
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$CRASH/scripts/hooks/block-destructive-commands.sh"
+    assert_deny "a check that crashes refuses the call" "block-destructive-commands" "$(cmd_pre 'ls')" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$CRASH"
+else
+    bad "the crash fixture build failed"
+fi
+rm -rf "$CRASH"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

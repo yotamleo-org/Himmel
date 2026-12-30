@@ -17,10 +17,10 @@ const tokenOnlyInFragment = (href: string) => {
 };
 
 test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
-  const rail = ["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Tool health", "Workflow", "Cost", "Health", "Agent setup", "Docs"];
+  const rail = ["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Tool health", "Workflow", "Cost", "Health", "Agent setup", "Docs"];
   expect(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", token: TOKEN, current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
-  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 6), "Run", ...rail.slice(6)]);
+  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 7), "Run", ...rail.slice(7)]);
 });
 
 test("the rail has one Board entry and no separate Roadmap or Kanban entry", () => {
@@ -60,12 +60,12 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
-  applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
+  STALE_LINK: "", applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
 };
 
 async function landedOn(hash: string) {
@@ -187,12 +187,12 @@ test("the console rail markup holds the same child ids on Health as on Board, an
 test("railItems(p) is the page ids plus the docs link for every page", () => {
   const ids = PAGES.map((x) => x.id);
   for (const p of PAGES) expect((nav as any).railItems(p.id, undefined, LAYERS)).toEqual([...ids, "docs"]);
-  expect((nav as any).railItems("run", undefined, LAYERS)).toEqual([...ids.slice(0, 6), "run", ...ids.slice(6), "docs"]);
+  expect((nav as any).railItems("run", undefined, LAYERS)).toEqual([...ids.slice(0, 7), "run", ...ids.slice(7), "docs"]);
   for (const p of PAGES) expect(railIds(railOf(p.id))).toEqual((nav as any).railItems(p.id, undefined, LAYERS));
 });
 
 const AREA_PAGES = {
-  status: ["status", "board"],
+  status: ["status", "board", "judges"],
   configuration: ["config", "agentsetup"],
   telemetry: ["shift", "report", "fleet", "toolhealth", "workflow", "cost", "health"],
 };

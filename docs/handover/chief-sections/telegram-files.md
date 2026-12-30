@@ -131,7 +131,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   The hand command stays for any other page and for a return in flight when this landed. Reports, logs and audits under no such path send
   as before.
 - **Read send and sign ask.** The check above is the **sign ask**: it applies only to
-  `send-file --sign <chat_id> <path>`, the form the spec-sign copy (`spec-cc.sh`) runs, and a refusal there
+  `send-file --sign <chat_id> <path>`, and a refusal there
   stands. A send **without `--sign`** is for reading: a page that passes the check goes as above, with its verdicts
   in the caption; a `.md` or `.html` spec or plan page that does not pass (its name opens with a ticket key, or a critic file,
   a `spec-source` marker or a plan critic governs it) goes marked **DRAFT, not for signing**, in the caption and at the top of the
@@ -205,8 +205,20 @@ each flag once. Both together, an empty, repeated or trailing-comma key, or a mi
 `--verbatim-file` for a spec the operator marked as his, and `--source-root <path>` names where the spec's citations
 are read: the primary or a registered live linked worktree of this repository (default: the primary).
 
+A later critic return that read another paper of the ticket refuses the signature (`ambiguous or unaccounted latest
+return`). The chief can read it and name it: `--read-return <absolute path>=<sha256>`, once per return, on
+`release operator spec` with a chief signature and `HIMMEL_CONSOLE=1`; the `--verbatim-file` must hold each sha256. The
+verifier takes the same flag with `--keys`. The
+signed proof pins each named return, the command prints it with its last line, and the signature goes stale when
+a named return changes or another one arrives. A return is refused when it read the paper being signed, belongs to another
+ticket or has another hash, when its one `Reviewed:` line is anything but `spec <sha256>` or `spec <sha256>, plan <sha256>` (a plan
+return needs both), or when its last line is no verdict of its kind. The refusal names one later return at a time, so look for all
+of them before you write the decision's text. `release sign-check` and `sign-launch.sh` have no such flag, so no
+signer is started for such a paper.
+
 **2. The producer route and its order.** Only `jira release operator spec` takes it, and only after the normal
-residual-disposition check has refused. One key runs the shipped `--key` verifier first; only when that verifier exits
+residual-disposition check has refused. One key runs the shipped `--key` verifier first (with `--read-return` it
+goes straight to v2); only when that verifier exits
 non-zero does the engine try `--keys <K>` (v2). Two or more keys go to v2 only. A timeout, a spawn error (no `bun`, output
 over the bound), a child killed by a signal, output that is not JSON, and a proof that fails validation, the binding to
 the signing inputs or the pin check are final and never retried on v2. When v2 was tried, a refusal reads

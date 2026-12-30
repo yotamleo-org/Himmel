@@ -156,14 +156,6 @@ scripts/handover/chief/test-chief-b.sh	271
 scripts/handover/chief/test-chief-c.sh	545
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	20
 scripts/handover/chief/test-chief.sh	241
-scripts/handover/test-arm-resume-1879.sh	216
-scripts/handover/test-arm-resume-bus-rebind.sh	21
-scripts/handover/test-arm-resume-context.sh	38
-scripts/handover/test-arm-resume-cron.sh	41
-scripts/handover/test-arm-resume-fast.sh	345
-scripts/handover/test-arm-resume-identity.sh	40
-scripts/handover/test-arm-resume-proxy.sh	21
-scripts/handover/test-arm-resume-queue-lock.sh	87
 scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-generate-morning-briefing.sh	37
 scripts/handover/test-handover-root-dotenv.sh	10
@@ -282,7 +274,6 @@ scripts/machine-setup/test-install-plugins-ondemand.sh	20
 scripts/machine-setup/test-install-plugins-provenance.sh	23
 scripts/machine-setup/test-machine-setup-hermetic.sh	14
 scripts/observability/test-tool-call-census.sh	11
-scripts/parity/test-t13b-daemon-prose.sh	9
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	12
 scripts/qmd/test-ensure-qmd-daemon.sh	163
 scripts/qmd/test-qmd-jina-gate.sh	26

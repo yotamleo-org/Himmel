@@ -966,7 +966,7 @@ assert_rc 0 "fully trusted worktree dispatches" "16b rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then pass "codex invoked when hooks are trusted"; else fail "16b codex not invoked"; fi
 
 : > "$LOG"
-trust_config "$TRUST_WT" 3
+trust_config "$TRUST_WT" - - "pre_tool_use:3:0"
 run_trust "$TRUST_WT"
 assert_rc 2 "a single untrusted PreToolUse hook refuses" "16c rc=$RC out=$OUT"
 case "$OUT" in *"pre_tool_use:3:0"*) pass "refusal names the missing hook key";; *) fail "16c out: $OUT";; esac
@@ -1193,13 +1193,13 @@ trust_keyed "$PRIM/.codex/hooks.json" "$PRIM" "$TRUST_HOME/config.toml"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 0 "18c linked worktree equal to the trusted primary dispatches" "rc=$RC out=$OUT"
-sed 's/guard-worker-context-handoff.sh/guard-worker-context-handoff-v2.sh/' "$PRIM/.codex/hooks.json" > "$PRIM_WT/.codex/hooks.json"
+sed 's/mcp-policy.sh/mcp-policy-v2.sh/' "$PRIM/.codex/hooks.json" > "$PRIM_WT/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 2 "18d a worktree hooks.json edited away from the primary refuses" "rc=$RC out=$OUT"
 case "$OUT" in *"differs"*"primary"*) pass "18d refusal says the primary's hooks are the ones in effect";; *) fail "18d out: $OUT";; esac
 cp "$REAL_HOOKS" "$PRIM_WT/.codex/hooks.json"
-sed 's/guard-worker-context-handoff.sh/guard-worker-context-handoff-v2.sh/' "$REAL_HOOKS" > "$PRIM/.codex/hooks.json"
+sed 's/mcp-policy.sh/mcp-policy-v2.sh/' "$REAL_HOOKS" > "$PRIM/.codex/hooks.json"
 : > "$LOG"
 run_trust "$PRIM_WT"
 assert_rc 2 "18e a primary edited under a stale worktree copy refuses" "rc=$RC out=$OUT"
@@ -1915,7 +1915,7 @@ const CODE = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
 const nap = ms => new Promise(done => setTimeout(done, ms));
 const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
 const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
-const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch (e) { if (e.code === "ENOENT") return 0; throw e; } };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const send = (row, signal) => { try { process.kill(row.child.pid, signal); } catch {} };
 const rows = [];
@@ -1982,6 +1982,98 @@ for row in 'one SIGTERM' 'one SIGINT' 'one SIGHUP' 'held SIGTERM' 'held SIGINT' 
     "$row|0 of "*) pass "$what" ;;
     *) fail "$what - lost ${got:-no result: $(cat "$TMP/stops/result")}" ;;
   esac
+done
+
+echo "--- 23: a stop signal as codex starts, and as the clean-up begins"
+cat > "$TMP/stops/before.sh" <<'EOF'
+trap 'if [[ "$BASH_COMMAND" == *STDIN_BRIEF*"-eq 0"* ]] && [ -n "${OUTPUT_PID:-}" ]; then
+  : > "$STOP_ROW/held"
+  n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
+fi' DEBUG
+EOF
+cat > "$TMP/stops/reap.sh" <<'EOF'
+: > "$STOP_ROW/held"
+n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
+: > "$STOP_ROW/reaped"
+EOF
+cat > "$TMP/stops/early.sh" <<'EOF'
+trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
+  n=0; while [ ! -s "$STOP_ROW/pid" ] && [ "$n" -lt 200 ]; do sleep 0.05; n=$((n + 1)); done
+  [ ! -s "$STOP_ROW/pid" ] || : > "$STOP_ROW/held"
+  n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
+fi' DEBUG
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho $$ > "$STOP_ROW/pid"\n' > "$TMP/stops/codex-ends"
+: > "$TMP/stops/late.sh"
+chmod +x "$TMP/stops/codex-ends"
+cat "$TMP/stops/early.sh" - > "$TMP/stops/twice.sh" <<'EOF'
+trap() {
+  if [ -z "$1" ] && [ -e "$STOP_ROW/sent" ] && [ ! -e "$STOP_ROW/held2" ]; then
+    : > "$STOP_ROW/held2"
+    n=0; while [ ! -e "$STOP_ROW/sent2" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
+  fi
+  builtin trap "$@"
+}
+EOF
+cat > "$TMP/stops/window.js" <<'EOF'
+const { spawn } = require("child_process");
+const fs = require("fs"), path = require("path");
+const [root, dispatch, wt, reap] = process.argv.slice(2);
+const CODE = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
+const nap = ms => new Promise(done => setTimeout(done, ms));
+const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
+const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch (e) { if (e.code === "ENOENT") return 0; throw e; } };
+(async () => {
+  for (const [moment, codex, hold] of [["before", "codex", "before.sh"], ["early", "codex", "early.sh"], ["late", "codex-ends", "late.sh"], ["group", "codex-ends", "late.sh"], ["twice", "codex", "twice.sh"]]) {
+    const cleanup = moment === "late" || moment === "group";
+    for (const signal of Object.keys(CODE)) {
+      const dir = path.join(root, `${moment}-${signal}`), jobs = path.join(dir, "jobs"), bad = [];
+      fs.mkdirSync(dir);
+      const out = fs.openSync(path.join(dir, "out"), "w");
+      const child = spawn("bash", [dispatch, "--worktree", wt, "--model", "qwen-plus", "do-it"], {
+        detached: true, stdio: ["ignore", out, out],
+        env: { ...process.env, STOP_ROW: dir, BASH_ENV: path.join(root, hold), CODEX_EXEC_TIMEOUT: "20", CODEX_BIN: path.join(root, codex),
+          CODEX_JOBS_DIR: jobs, CODEX_REAP_HELPER: cleanup ? path.join(root, "reap.sh") : reap, HIMMEL_FLOW_RUNS_LEDGER: path.join(dir, "ledger") },
+      });
+      let rc;
+      child.on("exit", (code, sig) => { rc = sig || code; });
+      if (!await until(() => fs.existsSync(path.join(dir, "held")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held");
+      try { process.kill(moment === "group" ? -child.pid : child.pid, signal); } catch { bad.push("signal not sent"); }
+      fs.writeFileSync(path.join(dir, "sent"), "");
+      if (moment === "twice") {
+        if (!await until(() => fs.existsSync(path.join(dir, "held2")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held again");
+        try { process.kill(child.pid, signal === "SIGINT" ? "SIGTERM" : "SIGINT"); } catch { bad.push("second signal not sent"); }
+        fs.writeFileSync(path.join(dir, "sent2"), "");
+      }
+      if (!await until(() => rc !== undefined, 30000)) bad.push("launcher still running");
+      const pid = Number(read(path.join(dir, "pid")));
+      if (moment === "before" && pid) bad.push("codex started");
+      if (moment !== "before" && (!Number.isSafeInteger(pid) || pid <= 1)) bad.push("no valid codex pid");
+      if (cleanup && !fs.existsSync(path.join(dir, "reaped"))) bad.push("cleanup interrupted");
+      if (pid > 1 && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
+      try { process.kill(-child.pid, "SIGKILL"); } catch {}
+      if (entries(jobs)) bad.push("live job entry");
+      if (moment === "twice" && !entries(path.join(jobs, "failed"))) bad.push("no failed job entry");
+      const end = read(path.join(dir, "ledger")).trim().split("\n").filter(Boolean).map(JSON.parse).filter(row => row.ev === "end");
+      if (end.length !== 1 || end[0].exit_code !== CODE[signal] || end[0].outcome !== "error") bad.push("wrong end row");
+      if (rc !== CODE[signal]) bad.push(`exit ${rc}`);
+      if (bad.length) bad.push(`end rows: ${JSON.stringify(end)}`);
+      console.log(`${moment} ${signal}|${bad.join(", ") || "ok"}`);
+    }
+  }
+  process.exit(0);
+})();
+EOF
+node "$TMP/stops/window.js" "$TMP/stops" "$DISPATCH" "$WT" "$REAP_STUB" > "$TMP/stops/window" 2>&1 || true
+for stop in SIGTERM SIGINT SIGHUP; do
+  if grep -qx "before $stop|ok" "$TMP/stops/window"; then pass "23d $stop before launch: codex never starts"; else fail "23d $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "early $stop|ok" "$TMP/stops/window"; then pass "23a $stop before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "late $stop|ok" "$TMP/stops/window"; then pass "23b $stop as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "group $stop|ok" "$TMP/stops/window"; then pass "23e $stop to the whole group lets cleanup finish"; else fail "23e $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "twice $stop|ok" "$TMP/stops/window"; then pass "23c $stop again as the clean-up of a deferred stop begins: codex ends, the job entry is kept as failed"; else fail "23c $stop: $(cat "$TMP/stops/window")"; fi
 done
 
 echo

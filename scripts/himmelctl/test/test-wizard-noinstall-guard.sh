@@ -26,6 +26,7 @@ allow_full="$work/allow-full.txt"
 cat > "$allow_full" <<'NAMES'
 check-user-slug.sh
 preflight-adopter.sh
+user-scope-install.sh
 setup.sh
 adopt.sh
 wire-luna-vault.sh
@@ -50,6 +51,7 @@ unwire-pretooluse-hooks.sh
 unwire-statusline.sh
 seed-worktree-local.sh
 policy.mjs
+t3-update-compare.sh
 NAMES
 
 extract_script_targets() {

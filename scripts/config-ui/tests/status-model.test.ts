@@ -109,16 +109,24 @@ test("a step row with actor proof is an owed proof, as close-facts.sh says", () 
 
 const HEAD = "a".repeat(40), OLD = "b".repeat(40);
 const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
-const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), ...x });
+const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], signed: [], parked: [], gone: [], ...x });
 const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
 const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
+const read = (rows: { key: string; branch?: string }[] = [], unread = false) => ({ rows, unread });
+const WAITS = (x = {}) => ({ blocked: read(), proofs: read(), ...x });
 const world = (issues: Partial<Issue>[], x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(issues.map((i) => [`PROJ-${i.k}`, issue(i)])), current: "v0.9.1", versions: [{ n: "v0.9.0", rel: true, date: "" }, { n: "v0.9.1", rel: false, date: "" }, { n: "v0.9.2", rel: false, date: "" }] },
-  db: db(), git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: null, sources: SOURCES, slug: "Example/Repo", ...x,
+  db: db(), git: new Map(), t3: [], workers: {}, promises: null, owed: [], questions: [], specsRead: true, waits: WAITS(), github: null, sources: SOURCES, slug: "Example/Repo", ...x,
 });
 const NOW = Date.parse("2026-01-15T12:00:00Z");
 const build = (f: Facts, version: string | null = null) => buildStatus(f, version, NOW);
 const find = (f: Facts, key: string, version: string | null = null) => build(f, version).model.tickets.find((t) => t.key === key)!;
+
+test("a list for you that could not be read is not called healthy", () => {
+  const at = new Date(NOW).toISOString();
+  const rows = [{ id: "l", type: "list", state: "open", owner: null, changed: "", body: { text: "needs", written: at, failed: at } }];
+  expect(build(world([{ k: 1 }], { db: db({ rows }) })).model.owed.state).toBe("failed");
+});
 
 test("two open pull requests on one ticket keep their own step", () => {
   const f = world([{ k: 1 }], { db: db({ prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-1")], queue: [{ repo: "example/repo", pr: 8, state: "in_flight" }] }), workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "running" }] } });
@@ -217,6 +225,66 @@ test("Jira's word alone carries a note, and a hold says what it waits for", () =
   expect(build(f).model.tickets.map((t) => t.note)).toEqual(["Jira says so; no building session or pull request seen", undefined, "Waiting for the chief’s decision", "Waiting for another change to merge"]);
 });
 
+const hold = (ticket: string, kind: string) => ({ ticket, kind, reviewBy: null });
+const unsigned = (key: string, actor: OwedItem["actor"] = "operator"): OwedItem => ({ actor, source: "unsigned spec", key, title: "x", ctx: "x", act: "sign the spec" });
+const decide = (key: string) => ({ id: `v-${key}`, kind: "proof", key, actor: "chief", action: "validate-proof", text: "x" });
+const countOf = (f: Facts, id: string, version: string | null = null) => build(f, version).model.stages.flatMap((s) => s.steps).find((s) => s.id === id)?.count;
+
+test("a record of its own gives each of nine steps its ticket", () => {
+  const rows: [string, Partial<Issue>, Partial<Facts>][] = [
+    ["todo/held", {}, { db: db({ holds: [hold("PROJ-1", "operator")] }) }],
+    ["todo/locked", {}, { db: db({ holds: [hold("PROJ-1", "file-collision")] }) }],
+    ["todo/sign", { labels: ["phase:design"] }, { questions: [unsigned("PROJ-1")] }],
+    ["todo/proof", { labels: ["phase:build"] }, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }],
+    ["todo/decide", { labels: ["phase:build"] }, { owed: [decide("PROJ-1")] }],
+    ["agent/blocked", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }],
+    ["checks/parked", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], parked: [{ repo: "example/repo", name: "7" }] }) }],
+    ["go/signed", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], signed: [{ pr: 7, head: HEAD }] }) }],
+  ];
+  for (const [step, jira, x] of rows) {
+    const f = world([{ k: 1, ...jira }], x);
+    expect([step, find(f, "PROJ-1").step, countOf(f, step)]).toEqual([step, step, 1]);
+    expect([step, countOf(world([{ k: 1, ...jira }]), step)]).toEqual([step, 0]);
+  }
+});
+
+test("a record that was not read leaves its step without a number, and a last good number stays", () => {
+  const failed = (id: SrcId) => ({ ...SOURCES, [id]: { state: "error" as const, stale: false } }), db0 = ["todo/held", "todo/locked", "checks/parked", "go/signed"];
+  const rows: [string[], Partial<Facts>][] = [
+    [db0, { db: null }], [db0, { sources: failed("db") }],
+    [["todo/sign"], { questions: null }], [["todo/sign"], { specsRead: false }],
+    [["todo/decide"], { owed: null }], [["todo/decide"], { sources: failed("owed") }],
+    [["todo/proof", "agent/blocked"], { waits: undefined }],
+    [["todo/proof"], { waits: WAITS({ proofs: read([], true) }) }], [["agent/blocked"], { waits: WAITS({ blocked: read([], true) }) }],
+  ];
+  for (const [ids, x] of rows) for (const id of ids) expect([id, countOf(world([{ k: 1 }], x), id)]).toEqual([id, null]);
+  expect(countOf(world([{ k: 1 }, { k: 2, fv: ["v0.9.2"] }]), "todo/sign", "v0.9.2")).toBeNull();
+  expect(countOf(world([{ k: 1 }], { sources: failed("db"), db: db({ holds: [hold("PROJ-1", "gate")] }) }), "todo/held")).toBe(1);
+});
+
+test("a ticket that is further on, or whose record is over, is not counted a second time", () => {
+  const open = db({ prs: [dbPr(7, "PROJ-1")] });
+  const rows: [string, Partial<Issue>, Partial<Facts>, string][] = [
+    ["a hold with an open pull request", {}, { db: { ...open, holds: [hold("PROJ-1", "operator")] } }, "checks/unknown"],
+    ["a held file with an open pull request", {}, { db: { ...open, holds: [hold("PROJ-1", "file-collision")] } }, "checks/unknown"],
+    ["an unsigned design with an open pull request", {}, { db: open, questions: [unsigned("PROJ-1")] }, "checks/unknown"],
+    ["a design that a chief signs", {}, { questions: [unsigned("PROJ-1", "chief")] }, "todo/ready"],
+    ["a proof run of a ticket that is built again", PROG, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }, "agent/building"],
+    ["a recommendation on a ticket that is built again", PROG, { owed: [decide("PROJ-1")] }, "agent/building"],
+    ["a blocked start after a new session took over", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }), t3: [node("PROJ-1 Build it")] }, "agent/building"],
+    ["a blocked start of a ticket Jira still shows as to do", {}, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }, "agent/blocked"],
+    ["a parked pull request in the queue", {}, { db: { ...open, parked: [{ repo: "example/repo", name: "7" }], queue: [{ repo: "example/repo", pr: 7, state: "in_flight" }] } }, "go/queue"],
+    ["a parked number of another repository", {}, { db: { ...open, parked: [{ repo: "example/other", name: "7" }] } }, "checks/unknown"],
+    ["a go for an older head", {}, { db: { ...open, signed: [{ pr: 7, head: OLD }] } }, "checks/unknown"],
+    ["a go on a change that fails now", {}, { db: { ...open, signed: [{ pr: 7, head: HEAD }] }, workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "red" }] } }, "checks/failing"],
+  ];
+  for (const [why, jira, x, want] of rows) {
+    const f = world([{ k: 1, ...jira }], x), steps = build(f).model.stages.flatMap((s) => s.steps);
+    expect([why, find(f, "PROJ-1").step, steps.reduce((n, s) => n + (s.count ?? 0), 0)]).toEqual([why, want, 1]);
+  }
+  expect(build(world([{ k: 1, ...DONE }], { db: db({ holds: [hold("PROJ-1", "operator")] }), owed: [decide("PROJ-1")], questions: [unsigned("PROJ-1")] })).closed.tickets.map((t) => t.step)).toEqual(["done/merged"]);
+});
+
 test("notes hold one entry for each kind, with a count and the refs behind it", () => {
   const f = world([{ k: 1, ...DONE }, { k: 2 }, { k: 3, sn: "Won't Do", cat: "Done" }], {
     db: db({ prs: [dbPr(7, "PROJ-2"), dbPr(9, null), dbPr(12, null)], tickets: [{ key: "PROJ-2", state: "none", malformed: true }],
@@ -234,7 +302,7 @@ test("notes hold one entry for each kind, with a count and the refs behind it", 
   expect(m.notReady).toEqual([{ id: "c", key: "PROJ-2", text: "Look at it", reason: "action next-step" }]);
 });
 
-test("13230: with two steps written, eight needs become 2 ready, 2 covered and 6 not ready, and the notes stay", () => {
+test("with two steps written, eight needs become 2 ready, 2 covered and 6 not ready, and the notes stay", () => {
   const row = (id: string, n: number, x = {}) => ({ id, kind: "step", actor: "operator", key: `PROJ-${n}`, text: `Need ${id}`, was: [], ...x });
   const written = (id: string, n: number, answers: string) => row(id, n, { action: "next-step", next_action: `Do ${id}`, capability: "own-account", due: "2026-01-20", answers });
   const outside = (source: OwedItem["source"], n: number, title: string): OwedItem => ({ actor: "operator", source, key: `PROJ-${n}`, title, ctx: title, act: "answer" });
@@ -262,7 +330,7 @@ test("without Jira an open subtask or pull request keeps a wrapped ticket open",
   const { model: m, closed } = build(f, "v0.9.1");
   expect(closed.tickets.map((t) => t.key)).toEqual(["PROJ-1"]);
   expect(Object.fromEntries(m.tickets.map((t) => [t.key, t.step]))).toEqual({
-    "PROJ-2": "todo/part", "PROJ-3": "checks/unknown", "PROJ-4": "agent/building", "PROJ-5": "agent/building", "PROJ-6": "agent/building", "PROJ-7": "todo/ready", "PROJ-8": "todo/part", "PROJ-9": "todo/waits", "PROJ-20": "checks/unknown",
+    "PROJ-2": "todo/part", "PROJ-3": "checks/unknown", "PROJ-4": "agent/building", "PROJ-5": "agent/building", "PROJ-6": "agent/building", "PROJ-7": "todo/ready", "PROJ-8": "todo/part", "PROJ-9": "todo/held", "PROJ-20": "checks/unknown",
   });
   expect([m.version, m.versions]).toEqual([null, []]);
   expect(ticketMore(f, "PROJ-1")).toMatchObject({ done: true, version: null });
@@ -274,4 +342,29 @@ test("the page of one ticket works for any version", () => {
   expect(ticketMore(f, "PROJ-6")).toEqual({ key: "PROJ-6", title: "Open the calendar on today", type: "Story", jira: "To Do", version: "v0.9.2", done: false, merged });
   expect(ticketMore(f, "PROJ-7")!.version).toBe("old");
   expect(ticketMore(f, "PROJ-8")).toBeNull();
+});
+
+test("a new push drops a signed GO whether GitHub or the database saw it first", () => {
+  const oldDb = db({ prs: [dbPr(7, "PROJ-1", { head: OLD })], signed: [{ pr: 7, head: OLD }] });
+  const newDb = db({ prs: [dbPr(7, "PROJ-1", { head: HEAD })], signed: [{ pr: 7, head: OLD }] });
+  const gh = (head: string) => new Map([[7, { ci: "green" as const, conflict: false, branch: "feat/proj-1-x", title: "x", bot: false, head }]]);
+  expect(find(world([{ k: 1 }], { db: oldDb, github: gh(HEAD) }), "PROJ-1").step).toBe("go/green");
+  expect(find(world([{ k: 1 }], { db: newDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/green");
+  expect(find(world([{ k: 1 }], { db: oldDb, github: gh(OLD) }), "PROJ-1").step).toBe("go/signed");
+});
+
+test("a ticket-key hold parks a pull request whose ticket comes from the branch or title", () => {
+  const fromBranch = world([{ k: 1 }], { db: db({ prs: [dbPr(7, null, { branch: "feat/proj-1-work" })], parked: [{ repo: "example/repo", name: "PROJ-1" }] }) });
+  const fromTitle = world([{ k: 1 }], {
+    db: db({ prs: [dbPr(8, null, { branch: "misc" })], parked: [{ repo: "example/repo", name: "PROJ-1" }] }),
+    github: new Map([[8, { ci: "green", conflict: false, branch: "misc", title: "feat: [PROJ-1] add it", bot: false, head: HEAD }]]),
+  });
+  expect(find(fromBranch, "PROJ-1").step).toBe("checks/parked");
+  expect(find(fromTitle, "PROJ-1").step).toBe("checks/parked");
+});
+
+test("pending questions keep their reading mark even when an imported operator list is present", () => {
+  const rows = [{ id: "list:needs", type: "list", state: "open", owner: null, changed: "2026-01-15T11:55:00Z", body: { text: "needs", written: "2026-01-15T11:55:00Z" } }];
+  const f = world([{ k: 1 }], { db: db({ rows }), outsideReading: true, questions: null, specsRead: false });
+  expect(build(f).model.owed.reading).toEqual(["questions"]);
 });

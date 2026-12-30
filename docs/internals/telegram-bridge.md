@@ -15,9 +15,7 @@ crashes.
 > AND its `--dangerously-load-development-channels` prompt hangs an unattended
 > launch ([§ WS-C](#ws-c--why-no---channels-dev-channels-spike-result)). So the
 > anti-lockout default is a **PLAIN relaunch** — keep the bun bridge up, drop
-> `--channels`. `scripts/handover/arm-resume.sh` enforces this: it **refuses**
-> `--channels` (rc=5) while the bridge is live (`ARM_CHANNELS_OK=1` overrides,
-> after `bun supervisor.ts --kill`).
+> `--channels`.
 
 ## Cold-spawn-per-message delivery
 
@@ -238,6 +236,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:graphmap-semantic-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-semantic-luna scheduled worker reported a failure. |
 | `cadence:graph-config-unreadable` | monitor | `scripts/graphify/refresh-graph-map.sh` | The graph-config-unreadable scheduled worker reported a failure. |
 | `cadence:pipeline-harvest` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest scheduled worker reported a failure. |
+| `cadence:pipeline-harvest-enrich-queue` | monitor | `scripts/luna/enrich-queue-alert.sh` | The clip enrichment queue has not fallen for several nights. |
 | `cadence:pipeline-harvest-x-media` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest-x-media scheduled worker reported a failure. |
 | `cadence:pipeline-synthesize` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-synthesize scheduled worker reported a failure. |
 | `cadence:pipeline-health` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-health scheduled worker reported a failure. |
@@ -268,7 +267,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:grafana-Observability_scrape_target_or_expected_metrics_absent` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Observability scrape target or expected metrics absent. |
 | `cadence:grafana-DatasourceNoData` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: DatasourceNoData. |
 | `chief-status` | escalate | `docs/handover/running-a-chief.md` | A chief's status summary or merge report that needs no answer. |
-| `spec-cc` | escalate | `scripts/handover/chief-kit/spec-cc.sh` | The operator's copy of a core spec the chief signed: one text line, and the sealed page when one could be sent. The page file goes to the same `spec-copy` chat (the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright), or to the DM when none is set. |
+| `spec-cc` | escalate | `scripts/telegram/poller.ts` | The daily list of the core specs the chief signed. `spec-cc.sh` adds one row per signature to `consoles/spec-day.tsv` under the bridge root and sends nothing; the poller sends one message with every row signed before the last 18:00 local time, once. A page goes on request: the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright. |
 | `spec-signer` | escalate | `scripts/handover/chief-kit/spec-signer-alert.sh` | Who now signs the specs of a scope, or that the operator's signature was recorded. |
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |

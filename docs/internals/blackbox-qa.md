@@ -6,7 +6,7 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source, and `model-check-report.sh` for a registered model id, unless the tests go elsewhere ([below](#in-the-prepublish-check)) | `CONFIRMED` fails the prepublish check. A covered change without a run that counts is not merged |
+| TLA+ registry and real-code replay | Q2 | **Live.** By hand for a change to a registered source, and `model-check-report.sh` for a registered model id ([below](#before-a-merge)) | A covered change without a run that counts is not merged |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
@@ -28,7 +28,7 @@ No model is called. The same paths always give the same answer, with the rule, t
 | Q2 | Rerun the model and replay it on real code | A source path in `model-registry.json` |
 | Q3 | Run the proof in a real session, daemon or VM before the go | `qa-triggers.json` and `scripts/verify/live-targets.json` |
 
-A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 17 of 21, and the manifest marks the four it misses.
+A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 13 of 21, and the manifest marks the eight it misses.
 
 ## The verdict contract
 
@@ -95,43 +95,26 @@ The suites are code from the pull request. Where `bwrap` works, they run without
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
 
-### In the prepublish check
+### Before a merge
 
 A model covers a change when a changed path, old or new name, is a source it is matched to (`synced.blobs`) or one of its own files under `scripts/`, in main's registry.
 
-With `check --tests github`, and with `PREPUBLISH_OFFBOX` on `google` or `boat-google`, no replay is started on your computer. The run of a covered change goes to Boat, when `PREPUBLISH_LEFT_OUT` is on `boat`: in the start that carries the suites GitHub leaves out, else in a start of its own. The model files of the covering models that are kept in the state repo are sent there after a secret scan and deleted from the machine afterwards. The files kept in this repository are taken from main's commit, so a change cannot alter the model that judges it; the result names every such file that the change alters or deletes. The machine runs the replay only when it can box it off from the network.
-
-A kept result that counts is used again and starts nothing. A `v 3` certificate for a covered change has one line:
-
-| Line | Meaning |
-|---|---|
-| `ran boat model-replay <models>` | a result that counts is kept, from a run on Boat |
-| `ran here model-replay <models>` | a result that counts is kept, from a run on this computer |
-| `ran owed model-replay <models>: the merge waits for the run on Boat` | none is kept; the check printed `SKIP model-replay owed: <models>: <reason>` |
+The check before the upload starts no replay. Run `scripts/qa/qa-model-replay.mjs` for a covered change by hand, where tests may run.
 
 Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, a time limit reached before TLC started, or an answer without a known verdict means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
 
-Otherwise the check runs the replay on your computer after the suites pass, with the registry of the primary checkout, the model files of this repository from main's commit, and 900 seconds for all models together (`--budget-s`). Its kept result counts at point 19 like one from Boat.
-
-| Result | Printed | Blocks |
-|---|---|---|
-| `CONFIRMED` | `FAIL model-replay` with the evidence path | yes |
-| every model `CLEAR-BOUNDED` | `PASS model-replay` | no |
-| anything else, a timeout or a crash | `NOTE model-replay: not a pass` with the reason | no |
-| no registered source touched | `SKIP model-replay no-registered-model` | no |
-
-The result stays in the repository's common git folder as `qa-replay/<head>.json`, with its evidence beside it, for 30 days. A second check of the same head, merge base and registry uses it again, unless it was `CONFIRMED` or a run hit an infrastructure fault. The judge brief names each model and its verdict from that file.
+The result stays in the repository's common git folder as `qa-replay/<head>.json`, with its evidence beside it, for 30 days. The judge brief names each model and its verdict from that file.
 
 ### The registry
 
 Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
 
-`scripts/qa/model-registry.json` holds 25 checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. `SpendLedger.tla` is new and lives in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+`scripts/qa/model-registry.json` holds the checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database are not in this registry: they live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md), and no merge waits for them. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:
 
-- **Most models are behind the code.** Every model except `api-credit-ledger` was last matched to older source, so a model that holds gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
-- **Eleven checks have a known witness.** They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
+- **Many models are behind the code.** Such a model, even one that holds, gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
+- **Some checks have a known witness** (`expect: witness` in the registry). They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
 - **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
 
 ### Registering a model
@@ -220,6 +203,57 @@ node scripts/qa/qa-scorecard.mjs [--since <utc time>] [--json]    # 1 when the b
 ### The benchmark
 
 `scripts/qa/benchmark-manifest.json` freezes 22 escaped bugs and 8 clean cases with their commits. One bug is quarantined because its origin is unknown. All are `recorded`, taken from earlier audits. None becomes `verified` until its red and fixed sides have been replayed. The manifest also lists the two proof-drain waves and the Status page audit, with the VM hours that were written down. Their token counts were not. Log them with `qa-ledger.mjs cost` under the same label to fill the gap. The hours already written down stay.
+
+## The quality tables
+
+Every test file and proof script has a feature on record. `scripts/qa/qa-test-record.mjs` builds the record from the tree. No copy of it is committed.
+
+```bash
+node scripts/qa/qa-test-record.mjs build                    # path, kind, feature, tier, seconds
+node scripts/qa/qa-test-record.mjs report                   # files per feature and kind, helpers, stale rows
+node scripts/qa/qa-test-record.mjs lint                     # the three feature files and the helper list
+node scripts/qa/qa-test-record.mjs check --branch           # what the pre-push entry runs
+node scripts/qa/qa-test-record.mjs check --diff A..B        # what CI runs on a pull request
+```
+
+### Giving a test a feature
+
+The slugs are in `scripts/qa/features.txt`. The first of these that applies wins:
+
+1. A line of its own among the first 30, holding a comment leader (`#`, `//`, `*` or `--`) and `feature: <slug>`.
+2. The row `folder/<TAB>slug` of the longest folder in `scripts/qa/feature-map.tsv`. A proof script uses the folder of the file it breaks (`# mutate:`).
+3. A row in `scripts/qa/feature-legacy.tsv`. That file holds old files only and takes no new row.
+
+A file with a test's name that is a helper gets a row `path<TAB>reason` in `scripts/ci/non-test-files.txt`.
+
+### What a refusal means
+
+`check` refuses only what the change added. A breach that the base already holds is not charged to it. A clone with no `origin/main`, or a branch that shares no commit with it, has no base to compare with, so `check --branch` judges every file of the pushed commit there.
+
+| Line | Remedy |
+|---|---|
+| `no feature: add the line ...` | do what the line says: the header line, or the folder row when the whole folder is one feature |
+| `unknown-slug` | use a slug of `features.txt` |
+| `catch-all` | a row for `scripts/` or the root is not allowed; name a deeper folder |
+| `not-a-folder` | end the folder row with `/` |
+| `malformed` | give the row its two columns, separated by one tab |
+| `duplicate` | keep one row per key |
+| `order` | keep the rows sorted |
+| `no-reason` | give the helper row its reason |
+| `row-added` | do not add to `feature-legacy.tsv`; use a header line or a folder row |
+| `missing` | restore the removed file |
+
+A `STALE` line from `lint` names a row that matches no tracked file. It refuses nothing.
+
+### The other tables
+
+| Question | Command |
+|---|---|
+| causes of a NO-GO | `scripts/ci/ship-loop-measure.py`, from the cause line `scripts/handover/chief-kit/write-verdict.sh` signs |
+| critics' scores | `scripts/cr/cr-scores.sh` |
+| refusals per guard | `scripts/eval/guard-fp-eval.mjs --dry-run` (without that flag it files tickets) |
+| red at night in a suite a pull request skipped | `scripts/ci/nightly-catch.sh` |
+| the test estate and its features | `scripts/qa/qa-test-record.mjs report` |
 
 ## Left for Slice 2
 

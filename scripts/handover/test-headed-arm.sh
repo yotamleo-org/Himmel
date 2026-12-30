@@ -178,7 +178,8 @@ contains "happy path: clears an inherited NO_COLOR"        "$rec1" "-u NO_COLOR"
 contains "happy path: passes --separate (own process, not a hand-off)" "$rec1" "--separate"
 contains "happy path: forces session persistence"       "$rec1" "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 contains "happy path: carries the session name via -n"  "$rec1" "-n PROJ-9999-worker"
-contains     "happy path: carries the default model (Opus parent)" "$rec1" "claude-opus-5-6"
+chief_model="$(HIMMEL_POLICY_FOLLOWS_HOME=1 node "$HERE/../lanes/route.mjs" ask --kind chief --no-lanes | jq -r '.model // empty')"
+contains     "happy path: the default model is the router's chief model" "$rec1" "--model ${chief_model:-none-from-the-router} "
 not_contains "happy path: default model is not Fable"   "$rec1" "claude-fable-5-1"
 contains "happy path: doc reaches the prompt"            "$rec1" "load some/handover-doc.md and continue"
 contains     "happy path: default context passes autocompact auto" "$rec1" "--autocompact auto"
@@ -2850,12 +2851,19 @@ wait_record "$d" || true
 check "cs7 the off switch under a consult launches" "$rc7" 0
 d="$tmp/cs7-shadow"; mk_stub "$d" 1 alive HIMMEL-cs7shadow; cs_fixture "$d"
 mkdir -p "$d/shadow"
-for _x in busctl timeout; do printf '#!/bin/sh\ntouch "%s/ran-%s"\n' "$d/shadow" "$_x" > "$d/shadow/$_x"; chmod 755 "$d/shadow/$_x"; done
+for _x in busctl timeout; do
+  cat > "$d/shadow/$_x" <<EOF
+#!/bin/sh
+case "\$0:\$#:\$1" in */timeout:1:--version) [ -x /usr/bin/timeout ] || exit 1 ;; esac
+touch "$d/shadow/ran-$_x"
+EOF
+  chmod 755 "$d/shadow/$_x"
+done
 rc7=0
 env -u HEADED_ARM_CPUSLICE -u HEADED_ARM_BUSCTL -u HEADED_ARM_TIMEOUT HEADED_ARM_CGROUP_ROOT="$d/cg" PATH="$d/shadow:$PATH" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d/proc" HEADED_ARM_LOCK_DIR="$d/locks" \
   bash "$SCRIPT" HIMMEL-cs7shadow "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
 wait_record "$d" || true
-check "cs7 a PATH-shadowed busctl and timeout are never executed" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
+check "cs7 the launcher uses neither PATH-shadowed busctl nor timeout" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
 not_contains "cs7 a PATH-shadowed binary is never a command word in the launch argv" "$(cat "$d/record" 2>/dev/null)" " $d/shadow/"
 if [ -x /usr/bin/busctl ] && [ -x /usr/bin/timeout ]; then
   contains "cs7 the wrapper is started by the fixed bash, busctl and timeout, not a PATH lookup" "$(cat "$d/record" 2>/dev/null)" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh /usr/bin/busctl /usr/bin/timeout "

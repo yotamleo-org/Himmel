@@ -45,7 +45,7 @@ CLASSES = {"queue", "audit", "telemetry", "state"}
 BOUND_RE = re.compile(r"^(unbounded|max_bytes:[1-9][0-9]*|days:[1-9][0-9]*|drain|last-run|upsert)$")
 MIN_ENVELOPE = {"v", "ts", "host", "source", "kind"}
 # The nine ledgers that pre-date the registry; only these may be grandfathered.
-LEGACY = {"flow-runs", "quota-gauge", "ci-queue", "session-runs", "tool-call-census",
+LEGACY = {"flow-runs", "quota-gauge", "session-runs", "tool-call-census",
           "classifier-denials", "cadence-bank", "cadence-alerts",
           "hook-chain-skips"}
 
@@ -287,7 +287,7 @@ if command -v node >/dev/null 2>&1; then
   fi
   echo "drift controls clean"
 
-  if ! node "$DIR/writer-rotation.test.mjs"; then
+  [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if ! node "$DIR/writer-rotation.test.mjs"; then
     echo "FAIL test-ledgers-registry"
     exit 1
   fi

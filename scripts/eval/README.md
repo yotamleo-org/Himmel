@@ -10,6 +10,7 @@ A new count that reads recorded sessions asks [`scripts/lib/session_pick.py`](..
 | `qmd-quality/` | qmd retrieval: hit@1, hit@5 and MRR per mode, plus latency | `scores.tsv`, `latency.tsv` |
 | `docs-review/` | the `docs-reviewer` skill on frozen docs PRs: the operator's points found, the code fix named, BLOCKING true against false | a hand-scored result per case (no ledger row) |
 | `guard-corpus/` | a hook change, base vs head, over a command corpus | `diff` stdout plus a `JSON` line |
+| `guard-replay.mjs build`, `shapes`, `run` and `weekly` | the commands guards really refused and allowed: `build` writes a private corpus into a new folder, `~/.himmel/state/guard-replay/` by default (an existing folder is refused), from the hook run log and the session transcripts, leaving out rows that match the secret rules; `shapes` counts fixed shape classes per guard, for writing made-up test rows without showing a real one; `run` replays it through the base and head copy of each changed guard with `guard-corpus/diff`. The corpus holds real commands and stays on the station. Limit: a call made outside the known checkouts is replayed from the primary root (`build` counts such rows), so a guard that decides by directory may see other conditions than it once did. `weekly` (run or scheduled by `guard-refusals-cadence.sh`) prints refusals per guard against its ceiling and owner from `guard-ceilings.tsv` | counts per guard from `build`; `diff` verdict lines from `run` (row numbers, no commands) |
 | `scrape-bench/` | scrape providers on a fixed URL set | one JSONL row per URL |
 | `retrieval-eval/` | `retrieval-eval.py`: grep, qmd-lex, qmd-hybrid, graphify and combined (plus opt-in qmd-hybrid-norerank) on transcript-mined questions: hit@k, reason-carried, tokens and ms; `census` counts qmd and graphify use per session role: sessions per route, failures by cause, used (v2 credits path, ticket key and note title apart), rtk-wrapped sweeps, miss-then-grep per route; `--ledger` appends one aggregate-only `retrieval-census` row, `--sample N --seed S` draws a stratified sample to hand-label, `--agreement FIXTURE` scores the census against `retrieval-eval/fixtures/census-labelled-2026-11-26.jsonl` | `results.jsonl`, `scores.tsv` |
 | `retrieval-eval/answer-ab.py` | tokens per file hit, end to end: a haiku answerer on the questions it fails closed-book, with no retrieval, grep, path + ident-grep, graphify or fused output pasted in; total session tokens per file hit per arm; opt-in realistic worker-session arms (vanilla, fused-cached, bm25-rerank, vec-rerank) priced per call from usage | `table.tsv`, `results.jsonl`, ledger row `answer-ab` |
@@ -266,7 +267,7 @@ Two opt-in flags measure the cache the way a user meets it:
 The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 
 ```bash
-HIMMEL_BILLED_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
+HIMMEL_BILLED_OK=1 HIMMEL_OPENROUTER_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
   --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
   --pool 75 --n 75 --max-usd 32
@@ -489,7 +490,8 @@ Records go to the `eval-changes` ledger (`$HIMMEL_EVAL_CHANGES_LEDGER`, else
 `~/.himmel/eval-changes.jsonl`). The daily failure review
 (`worker-digest/failure_review.py`) runs this step after the friction
 subsection and shows what it wrote under `### Eval feedback`. Its friction
-run passes `--record`, so `friction.py` appends one `eval: friction` row per
+run passes `--record`, so `friction.py`, which reads only the sessions that
+`scripts/lib/session_pick.py` names, appends one `eval: friction` row per
 run (`tool_calls`, refusals by verdict, `over_deny_share`,
 `over_deny:<source>/<class>`). `tool_calls` counts every `tool_result` in the
 same transcript window, including successful, failed and denied calls; it
@@ -813,7 +815,7 @@ env assignment or `rtk` wrapper, and `worker-graph.sh`, `leg-graph.sh` and `qmd-
 (by bash, sh or their own path) read as `graphify` and `qmd`, so those rows count calls by
 tool, approximately (the `qmd` row holds every verb, not only searches; a quoted mention
 or a here-doc line that begins like a call also counts).
-`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]... [--handovers DIR]` is
+`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]...` is
 read-only: it scans the journals changed in the last N days (default 7) under every
 `~/.claude*/projects` (one lane each: claude, codex, ...), session journals and subagent
 journals apart, and prints per scope (all projects, himmel projects), lane, kind and role
@@ -827,11 +829,8 @@ ambiguous, is a `wrapper_miss`, an honest no-answer, not a `wrapper_fail`), and 
 rests on answered graph calls). The qmd
 table has the journals with a qmd call, with a qmd search and with an answered one (`with_search_ok`,
 `search_ok_pct`, the decision numbers), and the calls split into search
-verbs (`query`, `search`, `vsearch`, `deep_search`) against every other verb, shell against mcp. A third
-table reads the `graph-qmd:` Results bullets of the handover docs under `--handovers` (default
-`$HANDOVER_DIR`) per role: used or cited, called only, none found, n/a shipping, and docs with
-no bullet as no data, not zero. `--until-epoch EPOCH` ends the N-day window at that instant (to re-run a past window); `--min-tools N` keeps journals that ran at least N tools. The
-`counted:`, `bullets:` and `not counted:` lines it prints say where it over- or undercounts.
+verbs (`query`, `search`, `vsearch`, `deep_search`) against every other verb, shell against mcp. `--until-epoch EPOCH` ends the N-day window at that instant (to re-run a past window); `--min-tools N` keeps journals that ran at least N tools. The
+`counted:` and `not counted:` lines it prints say where it over- or undercounts.
 
 Why a guard refused: the page joins each counted refusal to its hook-chain row
 by call id. The reason rows count only refusals with such a row; the rest are
@@ -882,7 +881,9 @@ python3 scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-10-01 
 python3 scripts/eval/worker-digest/worker_ledger.py validate ~/.himmel/leg-failures.jsonl
 ```
 
-`backfill` digests every main journal whose first timestamp is on or after
+`backfill` asks `scripts/lib/session_pick.py` which sessions it may open and
+prints how many were left out; without an answer it opens none and exits 1. Of
+those sessions it digests every main journal whose first timestamp is on or after
 `--since` (a worker, a chief, a judge or an interactive session; the worker and
 ticket come from a `customTitle` of the form `<TICKET>-N<n>-...`, when there is
 one), reading the journals only. Only `~/.claude/projects` is scanned by default; a lane config

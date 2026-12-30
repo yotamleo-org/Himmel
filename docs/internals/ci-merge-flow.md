@@ -10,15 +10,14 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 A PR runs `ci.yml` as a `pull_request` event, which can check out a merge ref rather than
 the PR head (the `plugin-version-bump` job pins the head sha explicitly for that reason),
-and some jobs run only for pull requests. Main runs `ci.yml` on a schedule, a sweep cron
-roughly every 7 h plus a nightly, with a different job set, and `workflow_dispatch` for a
-run on a selected ref; the completed run's `headSha` names the exact commit it covered.
-There is no `push` trigger: per-merge runs on main
-cost about 2,300 runner hours on the green ones alone and competed with PR runs for the
-account's runner slots. The price is that a break on main surfaces up to a nominal 7 h
-later (GitHub fires schedules late on this repo, so the real gap can reach about 11 to
-12 h) and spans every merge since the previous run; the sweep prints that range and the
-main-red issue names it.
+and some jobs run only for pull requests. Main runs `ci.yml` after a merge, on a sweep
+cron roughly every 7 h plus a nightly, with a different job set, and on
+`workflow_dispatch` for a run on a selected ref; the completed run's `headSha` names the
+exact commit it covered. At most one push run (first attempt) goes at a time and only the newest merge
+waits behind it, so a break on main surfaces within about two run lengths and can span
+several merges; the run prints that range and the main-red issue names it. A merge that
+was superseded while waiting has no run of its own. A red push run does not block a
+merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
 
 Because main is verified separately, a PR does **not** have to contain the current tip of
 main before it merges. Strict ("require branches to be up to date") is **off** on both the
@@ -55,11 +54,11 @@ failed in a second step, a rollup that failed in another step, the runner's
 `ERROR: run budget` or `STOPPED:` line, a job missing from the failed log and a job list
 that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
-not a block. A green merge onto a red main still means fix main first: the chief triages
-it below.
+not a block. A red main never stops all merges: the chief triages it below and the repair
+comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
-because there is no push trigger to re-check main at the fix; a failed dispatch is a WARN
+because the push run for that merge may wait behind a busy one; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
 
 First classify the red, then act:
@@ -85,6 +84,31 @@ Before acting on a red, check what it actually is:
 - A worker that finds a general red it did not cause sends the chief one
   `MAIN-RED <job> <failing case> caused-by: #<pr>` (or `caused-by: unknown`); the chief
   has it fixed once, not once per worker.
+
+## Take back or repair
+
+When a merge breaks main, the chief weighs it and writes one line why. In doubt, take it
+back. Repair instead when the fix is smaller than the reversal is safe to reason about,
+when a later change builds on the broken one, or when the change touches the safety checks
+on commands or the database. Workflow and CI script files can be taken back, the list the
+proof reads cannot. The change that was taken back comes in again as a new pull
+request with all the normal checks.
+
+The chief's three steps, for the merged PR `<n>`:
+
+1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
+   number and head.
+2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
+3. `merge-on-green.sh <reversal-pr> --go <the file go.sh printed>`.
+
+`take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
+on today's main and holds nothing else; both programs ask it, so no judge, recording or
+upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
+(the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`,
+`not-squash`.
+GitHub's required checks still apply and nothing passes branch protection; if no run
+starts, the merge does not happen. `break-glass.sh revert-main` stays the operator's own
+way for the newest merge.
 
 ## Quarantine
 
@@ -127,8 +151,10 @@ Quarantine is how a test-only red stops blocking the fleet without hiding.
 
 ## When a branch merges main in
 
-Strict is off, so a branch merges main in only for a reason. Each reason below is a
-deliberate merge commit, never a rebase and never a force-push.
+Strict is off, so a green PR merges as it is although main has moved: nobody merges main
+in, starts a fresh run or runs a combined test only for that. A branch merges main in only
+for a reason. Each reason below is a deliberate merge commit, never a rebase and never a
+force-push.
 
 1. **Real conflicts.** Git cannot merge the branch cleanly.
 2. **A needed fix on main.** Your PR is red from a break it inherited and main has since
@@ -163,9 +189,8 @@ suite with an `interaction-add: <suite path>` line and can never remove one.
 `home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
 record. A floor of more than 10 suites, or an estimated 120 seconds from
 `scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
-(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
-and re-running its checks, which loses no recall because the classification stays
-`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
+(exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
+is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
 prints the next command. In shadow the gate's answer refuses no merge; a caller still
@@ -213,6 +238,11 @@ Report them side by side, never merged into one word:
 ```text
 main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 ```
+
+A push, scheduled or hand-started `ci.yml` run on main that fails or times out at its first
+attempt repeats its failed jobs once by itself (the job `rerun-once` in
+`main-sweep-red.yml`), and main counts as red until that second attempt, or a newer run on
+main, has ended green.
 
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.

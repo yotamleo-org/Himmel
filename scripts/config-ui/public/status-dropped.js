@@ -1,7 +1,7 @@
 // The Dropped work section of Now: every piece of the audits in one state, with counts, a search and filters.
 import { btn, fmt, list, make, pick, press } from "./status.js";
 import { field } from "./status-breakdown.js";
-import { block, more, writtenLine } from "./status-now.js";
+import { ageWords, block, more, writtenLine } from "./status-now.js";
 
 const STATES = { nobody: ["Nobody on it", "nobody on it"], working: ["Being worked on", "being worked on"], waits: ["Has an owner and waits", "waits"], part: ["Part on main", "part on main"], main: ["On main", "on main"], letgo: ["Let go", "let go"] };
 const NOTED = { main: "On main with ", letgo: "Let go: " };
@@ -68,6 +68,7 @@ export function droppedBlock(work, ui, go, now) {
     ...(audits.length > 1 ? [field("Audit", "w21-fld-sel", pick("Audit", [["", "All audits"], ...audits.map((a) => [a, a])], da, (next) => go({ da: next })))] : []),
   );
   const said = [
+    ...audits.filter((a) => work.failed?.[`audit:${a}`]).map((a) => make("p", "w21-warn", `${a} could not be read since ${ageWords(now - Date.parse(work.failed[`audit:${a}`]))} ago, so its pieces are as they were before.`)),
     ...(missing ? [make("p", "w21-warn", `${fmt(missing)} ${missing === 1 ? "piece" : "pieces"} of the audit could not be taken in and ${missing === 1 ? "is" : "are"} not counted here.`)] : []),
     ...(state || q || ui.dw || da ?[make("p", "", shown.length ? `${fmt(shown.length)} ${shown.length === 1 ? "piece matches" : "pieces match"}.` : "No piece matches.")] : []),
   ];

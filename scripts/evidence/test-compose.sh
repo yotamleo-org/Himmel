@@ -65,7 +65,6 @@ mkdir -p "$FX/scripts/evidence/drivers/test"
 printf '#!/usr/bin/env bash\n# evidence: the fixture claim\n# not-shown: the fixture path\n# size: 160x45\n# mutate: app.txt::v1\necho fixture\n' > "$FX/$DRV"
 fg add -A && fg commit -q -m driver
 HEAD40="$(fg rev-parse HEAD)"
-HEAD12="${HEAD40:0:12}"
 BLOB="$(fg rev-parse "HEAD:$DRV")"
 fg update-ref refs/remotes/origin/main "$HEAD40"
 OTHER40=1111111111111111111111111111111111111111
@@ -174,7 +173,8 @@ pair() {
     mkside "$BF" before "${2-}"; mkside "$AF" after "${3-}"
 }
 OUTA=()
-cb() { OUT="$(node "$CMP" build --ticket TEST-1 --pr 12 --slug "$SLUG" --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" "${OUTA[@]}" "$@" 2>&1)"; RC=$?; }
+cb() { build_pr 12 "$@"; }
+build_pr() { local pr="$1"; shift; OUT="$(node "$CMP" build --ticket TEST-1 --pr "$pr" --slug "$SLUG" --base "$BASE40" --head "$HEAD40" --before "$BF" --after "$AF" "${OUTA[@]}" "$@" 2>&1)"; RC=$?; }
 vf() { OUT="$(node "$CMP" verify "$@" 2>&1)"; RC=$?; }
 refused() {
     if [ "$RC" -eq "$2" ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-REFUSED $3" && [ ! -e "$OD/gate.json" ]; then pass "$1"; else bad "$1 (rc=$RC, wanted $2 $3; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
@@ -623,6 +623,7 @@ if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q "^EVIDENCE-BUILD ok"; then 
 vf "$B" --test-mode --pin-ref HEAD
 vok "(f) the built bundle verifies with --test-mode --pin-ref HEAD"
 cat > "$SUITE/chk.mjs" <<'JS'
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 const [dir, slug, host, head, base, blob] = process.argv.slice(2);
 const m = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
@@ -630,7 +631,9 @@ const g = JSON.parse(readFileSync(`${dir}/gate.json`, 'utf8'));
 const fail = (w) => { console.error(`bad: ${w}`); process.exit(1); };
 const names = ['before-screenshot.png', 'before-recording.mp4', 'before-transcript.txt', 'after-screenshot.png', 'after-recording.mp4', 'after-transcript.txt', 'driver.sh', 'manifest.json', 'before-after.mp4'];
 if (m.schema !== 1 || m.kind !== 'himmel-pr-evidence' || m.ticket !== 'TEST-1' || m.slug !== slug || m.pr !== 12 || m.base !== base || m.head !== head || m.host !== host) fail('identity');
-if (m.tag !== `ev-test-1-${head.slice(0, 12)}` || m.marker !== `<!-- himmel:evidence-${head} -->`) fail('tag or marker');
+const identity = { ticket: 'TEST-1', slug, pr: 12, base, head };
+const suffix = createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 12);
+if (m.tag !== `ev-test-1-${suffix}` || m.marker !== `<!-- himmel:evidence-${head} -->`) fail('tag or marker');
 for (const k of ['sandbox', 'toolchain', 'test']) if (m[k] !== m.sides.before[k] || m[k] !== m.sides.after[k]) fail(`stamp ${k}`);
 if (m.driver.blob !== blob || m.sides.before.driver_blob !== blob || m.sides.after.driver_blob !== blob) fail('driver blob');
 for (const s of ['before', 'after']) {
@@ -705,11 +708,34 @@ rm -rf "$STATE/TEST-1"
 pair k2 "{$MJ}" "{$MJ}"
 OUTA=()
 cb "${PIN[@]}"
-D="$STATE/TEST-1/$HEAD12"
-if [ "$RC" -eq 0 ] && [ -f "$D/manifest.json" ] && [ -f "$D/gate.json" ]; then pass "(k2) the default path is \$EVIDENCE_STATE_DIR/TEST-1/<head12>/"; else bad "(k2) default path (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+D="${OUT##*EVIDENCE-BUILD ok }"
+if [ "$RC" -ne 0 ] || [[ "$D" != "$STATE/TEST-1/"* ]] || [ ! -f "$D/manifest.json" ] || [ ! -f "$D/gate.json" ]; then
+    bad "(k2) default bundle missing (rc=$RC; got: $OUT)"
+    exit 1
+fi
+tag="$(jq -er .tag "$D/manifest.json")" || exit 1
+[ "$D" = "$STATE/TEST-1/${tag#ev-test-1-}" ] || bad "(k2) bundle directory and release suffix disagree"
+cp "$D/manifest.json" "$SUITE/pr12.json"
+build_pr 13 "${PIN[@]}"
+other="${OUT##*EVIDENCE-BUILD ok }"
+if [ "$RC" -eq 0 ] && [ "$other" != "$D" ] && jq -e --arg old "$tag" '.pr == 13 and .tag != $old' "$other/manifest.json" >/dev/null; then
+    pass "(k2) a replacement PR on the same head has its own directory and release tag"
+    vf "$other" --test-mode --pin-ref HEAD
+    vok "(k2) replacement bundle verifies"
+else
+    bad "(k2) replacement PR collided with the original (rc=$RC; got: $OUT)"
+fi
+build_pr 13 "${PIN[@]}" --out "$D"
+if [ "$RC" -eq 2 ] && [[ "$OUT" == *"EVIDENCE-REFUSED unsafe-out-dir"* ]] && cmp -s "$D/manifest.json" "$SUITE/pr12.json"; then
+    pass "(k2) an explicit collision refuses without changing the original"
+else
+    bad "(k2) original bundle was not protected (rc=$RC; got: $OUT)"
+fi
+vf "$D" --test-mode --pin-ref HEAD
+vok "(k2) the original still verifies"
 printf '{}\n' > "$D/published.json"; printf 'stale\n' > "$D/EVIDENCE.final.md"; printf 'stale\n' > "$D/zz-stale.txt"
 cb "${PIN[@]}"
-if [ "$RC" -eq 0 ] && [ ! -e "$D/published.json" ] && [ ! -e "$D/EVIDENCE.final.md" ] && [ ! -e "$D/zz-stale.txt" ] && [ -f "$D/manifest.json" ]; then pass "(k2) a matching manifest.json lets a rebuild clear the stale files"; else bad "(k2) rebuild over manifest.json (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
+if [ "$RC" -eq 0 ] && [ "${OUT##*EVIDENCE-BUILD ok }" = "$D" ] && [ "$(jq -r .tag "$D/manifest.json")" = "$tag" ] && [ ! -e "$D/published.json" ] && [ ! -e "$D/EVIDENCE.final.md" ] && [ ! -e "$D/zz-stale.txt" ] && [ -f "$D/manifest.json" ]; then pass "(k2) a matching manifest.json lets a rebuild clear the stale files"; else bad "(k2) rebuild over manifest.json (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi
 rm -f "$D/manifest.json"; printf '{}\n' > "$D/published.json"; printf 'stale\n' > "$D/EVIDENCE.final.md"
 cb "${PIN[@]}"
 if [ "$RC" -eq 0 ] && [ ! -e "$D/published.json" ] && [ ! -e "$D/EVIDENCE.final.md" ] && [ -f "$D/manifest.json" ]; then pass "(k2) a matching gate.json alone also lets a rebuild clear the stale files"; else bad "(k2) rebuild over gate.json (rc=$RC; got: $(printf '%s' "$OUT" | head -3 | tr '\n' '|'))"; fi

@@ -9,7 +9,6 @@ REPO=$(cd "$HERE/../.." && pwd -P)
 scrub_override_env
 HOOK="$HERE/guard-judge-write-scope.sh"
 LAUNCHER="$HERE/run-hook-with-bash.js"
-SETTINGS="$REPO/.claude/settings.json"
 JUDGE_DIR_SH="$REPO/scripts/judge-dir.sh"
 WRITE_VERDICT="$REPO/scripts/handover/chief-kit/write-verdict.sh"
 HEAD40=0123456789abcdef0123456789abcdef01234567
@@ -50,12 +49,7 @@ new_root() {
     NEXT_UID=$((NEXT_UID + 1))
 }
 
-chain_cmd=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[].command' "$SETTINGS")
-MEMBERS=()
-for w in $(printf '%s\n' "${chain_cmd#*; else }" | grep -o '\$CLAUDE_PROJECT_DIR/scripts/hooks/[A-Za-z0-9._-]*\.sh'); do
-    MEMBERS+=("$REPO/${w#\$CLAUDE_PROJECT_DIR/}")
-done
-[ "${#MEMBERS[@]}" -ge 2 ] || { echo "FATAL: no Edit|Write|MultiEdit|NotebookEdit chain read from $SETTINGS"; exit 1; }
+MEMBERS=("$HOOK")
 
 pass=0
 fail=0
@@ -163,12 +157,6 @@ if [ "$RC" = 2 ] && fence_named W6-dotdot; then
     ok "W6-dotdot (the fence alone: rc 2, the fence's deny)"
 else
     bad "W6-dotdot: want the fence's own deny (rc 2), got rc=$RC: $(head -c 300 "$T/err-W6-dotdot")"
-fi
-run_chain W6-dotdot-chain "$(wpayload judge-ro aj1 Write "$JD/../j9101/evidence.md")"
-if [ "$RC" = 2 ] && grep -q 'block-unexpanded-file-path: the file path is not in the form' "$T/err-W6-dotdot-chain"; then
-    ok "W6-dotdot-chain (chain rc 2, the long-path guard's form deny comes first)"
-else
-    bad "W6-dotdot-chain: want the long-path guard's form deny (chain rc 2), got rc=$RC: $(head -c 300 "$T/err-W6-dotdot-chain")"
 fi
 fence_denies W7-sh-name "$(wpayload judge-ro aj1 Write "$JD/evidence.sh")"
 mkdir -p "$T/hroot/tuser/himmel/verdicts/Hj9101a"
@@ -601,6 +589,26 @@ if grep -q 'if none is running, remove that directory' "$T/err-H17-held-lock"; t
 else
     bad "H17-b-the-deny-names-the-recovery"
 fi
+
+echo "=== D: a spec in specs/design/ (12545) is scoped like one in designs/"
+CK3="$project-9714"
+mkdir -p "$SPECS/design" "$SPECS/redesign"
+CA3="$SPECS/design/$CK3-d.md"
+CS3="$SPECS/ledgers/spec-rounds/$CK3/closure-scope.json"
+printf -- '---\ntickets: %s\n---\n# D\n' "$CK3" > "$CA3"
+for n in 1 2 3 4; do seal_on "$CA3.critic-spec-r$n.md" "SPEC CLEAN" "" "$CA3"; done
+seal_on "$CA3.critic-spec-r5.md" "SPEC FINDINGS 1" "- **M1** (major) still open" "$CA3"
+route closure-pack "$CK3" spec --specs "$SPECS" --writer
+denied_for() { fence_denies "$1" "$3"; if grep -qF "$2" "$T/err-$1"; then ok "$1-reason"; else bad "$1-reason: want '$2', got: $(head -c 300 "$T/err-$1")"; fi; }
+
+chain_allows D1-writer-listed-spec-in-design "$(wpayload closure-writer da Edit "$CA3")"
+chain_allows D1-b-critic-listed-verdict-in-design "$(wpayload closure-critic dc Write "$CA3.critic-spec-r6.md")"
+denied_for D2-writer-unlisted-spec-in-design 'is not listed under' "$(wpayload closure-writer da Edit "$SPECS/design/$CK3-other.md")"
+cp "$CS3" "$T/scope3.keep" || { echo "FATAL: cannot keep the scope record"; exit 1; }
+jq --arg p "$SPECS/redesign/$CK3-d.md" '.editable += [$p]' "$T/scope3.keep" > "$CS3" || { echo "FATAL: cannot list the redesign path"; exit 1; }
+denied_for D3-writer-folder-that-only-ends-in-design 'is not in a specs' "$(wpayload closure-writer da Edit "$SPECS/redesign/$CK3-d.md")"
+rm -f "$CS3"
+denied_for D4-writer-design-spec-without-a-record 'has no live scope record' "$(wpayload closure-writer da Edit "$CA3")"
 
 echo "=== J: the judge agent (13150) gets the judge-ro fence: one evidence file in a judge dir, never a repo file"
 JDJ=$(judge_dir 9201) || { echo "FATAL: judge-dir.sh made no dir for J"; exit 1; }

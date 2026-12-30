@@ -96,17 +96,24 @@ SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REF^{commit}") \
 if [ "$INSTALL_FROM" = aur ]; then
     GUEST_USER=builder
 else
-    SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
-    SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+    . "$REPO_ROOT/scripts/lib/vm-mode.sh"
+    vm_pool_load
+    if [ -n "$VM_POOL_ERROR" ]; then
+        echo "provenance-roundtrip.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2
+        exit 2
+    fi
+    SOURCE_VM="$VM_POOL_SOURCE"
+    SNAPSHOT="$VM_POOL_SNAPSHOT"
     if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
         GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
     else
         GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
 import json, sys
-u = json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("user")
+d = json.load(open(sys.argv[1]))
+u = (d.get(sys.argv[2]) or d.get("ubuntu_new", {})).get("user")
 sys.exit(1) if not u else print(u)
 ' "$REPO_ROOT/scripts/lib/vms.json" "$SOURCE_VM" 2>/dev/null) \
-            || fail "no 'user' for '$SOURCE_VM' in scripts/lib/vms.json"
+            || fail "no 'user' for '$SOURCE_VM' or 'ubuntu_new' in scripts/lib/vms.json"
     fi
 fi
 case "$GUEST_USER" in ''|*[!A-Za-z0-9._-]*) fail "invalid guest user '$GUEST_USER'" ;; esac
@@ -290,11 +297,14 @@ if [ "$PROFILE" = all ]; then
         step "profile-$scope" "jq --arg v $GHOME/luna '$OVERLAY' $INSTALLED_ROOT/docs/setup/profiles/adopter-$scope.install-profile.json >$WORKDIR/profile-all-$scope.json"
     done
 fi
+SEARCH_ARG=" --without-search"
+[ "$WITH_QMD" = 0 ] || SEARCH_ARG=""
 echo "[env] $ENV_CMD"
 for scope in project user; do
     INSTALL_ARGS=""
     [ "$PROFILE" != all ] || INSTALL_ARGS="--from-profile $WORKDIR/profile-all-$scope.json"
-    INSTALL_CMD="cd $GHOME/proj && $ENV_CMD $RUN_BIN install ${INSTALL_ARGS:+$INSTALL_ARGS }--scope $scope >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
+    SEAM=""; [ "$scope" != user ] || SEAM="HIMMEL_USER_SCOPE_INSTALL=1 "
+    INSTALL_CMD="cd $GHOME/proj && $ENV_CMD $SEAM$RUN_BIN install ${INSTALL_ARGS:+$INSTALL_ARGS }--scope $scope$SEARCH_ARG >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
     step "install-$scope" "$INSTALL_CMD"
 done
 
@@ -375,7 +385,7 @@ if [ -n "$S2A_CASE" ]; then
     RETAINED_DIR_1=$(vm_ssh "find $GHOME/.himmel -maxdepth 1 -type d -name 'retained-*' 2>/dev/null | head -n1")
     [ "$RETAINED_COUNT_1" -ge 1 ] || fail "s2a case b: expected a retained-* dir after the first --keep-backups purge, found none"
     echo "[s2a] case=b retained-after-first-purge=$RETAINED_COUNT_1 dir=$RETAINED_DIR_1"
-    step s2a-reinstall "cd $GHOME/proj && $ENV_CMD $RUN_BIN install --scope project >$WORKDIR/install-s2a-reinstall.log 2>&1; rc=\$?; sed 's/^/[install-s2a-reinstall-log] /' $WORKDIR/install-s2a-reinstall.log; exit \$rc"
+    step s2a-reinstall "cd $GHOME/proj && $ENV_CMD $RUN_BIN install --scope project$SEARCH_ARG >$WORKDIR/install-s2a-reinstall.log 2>&1; rc=\$?; sed 's/^/[install-s2a-reinstall-log] /' $WORKDIR/install-s2a-reinstall.log; exit \$rc"
     UN2_OUT=$(guest_ssh "$UNINSTALL_CD && $UNINSTALL_INVOKE >$WORKDIR/uninstall-2.log 2>&1; rc=\$?; sed 's/^/[uninstall-2-log] /' $WORKDIR/uninstall-2.log; exit \$rc")
     UN2_RC=$?
     printf '%s\n' "$UN2_OUT"
@@ -415,7 +425,9 @@ ASSERT_OUT=$(guest_ssh "HIMMEL_RT_GUEST=1 RT_PURGE=$PURGE RT_PROFILE=$PROFILE RT
 printf '%s\n' "$ASSERT_OUT"
 
 if [ "$CLONE_GONE" = 1 ] && [ "$PURGE" = 1 ]; then
-    HIMMEL_LIST=$(vm_ssh "find -L $GHOME/.himmel -mindepth 1 2>/dev/null | LC_ALL=C sort")
+    HIMMEL_LIST=$(vm_ssh "if [ -e $GHOME/.himmel ] || [ -L $GHOME/.himmel ]; then find -L $GHOME/.himmel -mindepth 1; fi" | LC_ALL=C sort)
+    list_rc=$?
+    [ "$list_rc" -eq 0 ] || fail "clone-gone --purge-state listing failed (rc=$list_rc)"
     HIMMEL_LIST_LINE=$(printf '%s' "$HIMMEL_LIST" | tr '\n' ' ')
     echo "[clone-gone-purge] ~/.himmel contents: ${HIMMEL_LIST_LINE:-(empty)}"
     UNEXPECTED=$(printf '%s\n' "$HIMMEL_LIST" | grep -vxF "$GHOME/.himmel/config.json" | grep -v '^$' || true)

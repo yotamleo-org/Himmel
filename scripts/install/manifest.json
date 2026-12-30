@@ -95,6 +95,7 @@
       "probe": { "type": "qmd-index", "collections": ["himmel", "luna", "skills"] },
       "install": { "type": "qmd" },
       "removable": "full-offboard-only",
+      "offboard": "keep",
       "provenance": { "kinds": ["collection"] }
     },
     {
@@ -108,6 +109,7 @@
       "repo": "himmel",
       "install": { "type": "qmd" },
       "removable": "full-offboard-only",
+      "offboard": "keep",
       "provenance": { "kinds": ["collection"] }
     },
     {

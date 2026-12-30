@@ -149,7 +149,7 @@ test("Spend per shift opens with the shift timeline and the chief chart, each se
   expect(spend).toContain('<td class="cseg" colspan="144" title="night: 10-26 20:00 to 10-27 08:00">night</td><td class="cseg" colspan="144" title="day: 10-27 08:00 to 10-27 20:00">day</td>');
   expect(spend).toMatch(/<span class="rp-tll">chiefs<\/span>/);
   expect(spend).toContain('<td class="cseg gap" colspan="3"></td><td class="cseg" colspan="8" title="HA: 00:35 to 01:16">HA</td>');
-  expect(spend).toContain('<td class="cseg" colspan="132" title="HK: 09:00 to 20:00">HK</td>');
+  expect(spend).toContain('<td class="cseg fut" colspan="132" title="HK: 09:00 to 20:00 (open at the close)">HK</td>');
   expect(spend).toContain('<div class="chain-axis"><span>20</span><span>02</span><span>08</span><span>14</span><span>20</span></div>');
   expect(spend.indexOf('class="rp-tl"')).toBeLessThan(spend.indexOf("<table"));
   expect(spend).not.toContain("style=");
@@ -193,12 +193,21 @@ test("a real report, whose shifts closed before its own day, still draws the shi
 
 test("every Chiefs row of the window is drawn, a chief on two shifts twice, none hidden behind a chief that runs to the close", () => {
   const spend = real71();
-  expect(spend.match(/<td class="cseg"[^>]*title="HIMMEL-nextleg-[^"]*"/g)).toHaveLength(10);
-  expect(spend).toContain(`title="${PK}: 20:00 to 08:00 (approx)">PK</td>`);
-  expect(spend).toContain(`title="${PK}: 08:00 to 20:00 (approx)">PK</td>`);
+  expect(spend.match(/<td class="cseg(?: fut)?"[^>]*title="HIMMEL-nextleg-[^"]*"/g)).toHaveLength(10);
+  expect(spend.match(/<td class="cseg fut"[^>]*title="HIMMEL-nextleg-[^"]*"/g)).toHaveLength(4);
+  expect(spend).toContain(`title="${PK}: 20:00 to 08:00 (approx) (open at the close)">PK</td>`);
+  expect(spend).toContain(`title="${PK}: 08:00 to 20:00 (approx) (open at the close)">PK</td>`);
   expect(spend).toContain('title="HIMMEL-nextleg-2026-11-03PM-roadmap-chief: 20:02 to 20:55">PM</td>');
   expect((spend.match(/>QD<\/td>/g) || []).length).toBe(2);
   expect((spend.match(/<span class="rp-tll">chiefs<\/span>/g) || []).length).toBe(1);
+});
+
+test("9361: a chief that only outlived its shift reads open at the close, never as having no end mark", () => {
+  const spend = real71();
+  const QG = "HIMMEL-nextleg-2026-11-04QG-roadmap-chief";
+  expect(spend).toContain(`<td class="cseg fut" colspan="2" title="${QG}: 07:48 to 08:00 (open at the close)">QG</td>`);
+  expect(spend).toContain(`title="${QG}: 08:00 to 08:14">QG</td>`);
+  expect(spend).not.toContain("no end mark");
 });
 
 test("a chief that crosses midnight is drawn for its real length", () => {
@@ -229,7 +238,7 @@ test("the Chiefs Length is the minutes across midnight, and says when the span i
   const html = realPage(gen);
   expect(html).toContain("<td>23:50 to 00:10</td><td>20 min</td>");
   expect(html).toContain("<td>05:45 to 06:18 (approx)</td><td>33 min (approx)</td>");
-  expect(html).toContain("<td>20:00 to 08:00 (approx)</td><td>720 min (approx)</td>");
+  expect(html).toContain("<td>20:00 to 08:00 (approx) (open at the close)</td><td>720 min (approx)</td>");
 });
 
 test("a report written on 1 January dates the December shifts in the year before", () => {
@@ -245,12 +254,22 @@ test("the spend table sits in a scroll box and is the wide kind", () => {
   expect(css).toMatch(/(^|\n)table\.wide\{[^}]*min-width:/);
 });
 
+test("report wide tables keep words whole inside their scroll box, and the squeezed-column e2e covers Morning report and Workflow Eval", () => {
+  const css = read("app.css");
+  expect(css).toMatch(/(^|\n)\.tw th,\.tw td\{[^}]*overflow-wrap:normal/);
+  expect(css).toMatch(/(^|\n)\.tw th\{[^}]*white-space:nowrap/);
+  const e2e = readFileSync(join(import.meta.dir, "e2e/tool-health-tables.e2e.ts"), "utf8");
+  expect(e2e).toContain("#/report");
+  expect(e2e).toContain("#/workflow/eval");
+  expect(e2e).toContain("Spend per shift");
+});
+
 test("the Chiefs table adds the length of each span after the span", () => {
   const html = page71();
   const chiefs = html.slice(html.indexOf("Chiefs</h2>"), html.indexOf("Spend per shift</h2>"));
   expect(chiefs).toMatch(/<th>Chief<\/th><th>Span<\/th><th>Length<\/th><th>PRs merged<\/th><th>Shift<\/th>/);
   expect(chiefs).toMatch(/<td>00:35 to 01:16<\/td><td>41 min<\/td><td>8<\/td>/);
-  expect(chiefs).toMatch(/<td>09:00 to 20:00<\/td><td>660 min<\/td>/);
+  expect(chiefs).toMatch(/<td>09:00 to 20:00 \(open at the close\)<\/td><td>660 min<\/td>/);
   expect(chiefs).toContain('<div class="tw"><table class="data wide">');
 });
 

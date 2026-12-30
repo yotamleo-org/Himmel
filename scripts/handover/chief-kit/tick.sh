@@ -86,12 +86,20 @@ tick_now_s() { printf -v tick_now '%(%s)T' -1 2>/dev/null || tick_now="$(date +%
 
 tick_section_refresh() {
     local base="$1" gap="$2" tried wait_s pid end
+    local -a session=(setsid -w)
     shift 2
     mkdir -p "${base%/*}" 2>/dev/null || return 0
-    tried="$(stat -c %Y "$base.tried" 2>/dev/null)" || tried=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never tried reads old
+    # shellcheck source=../../lib/portable-time.sh
+    . "$HERE/../../lib/portable-time.sh"
+    # shellcheck source=../../lib/flock.sh
+    . "$HERE/../../lib/flock.sh"
+    tried="$(portable_mtime "$base.tried")"
     [ $(( $(date +%s) - ${tried:-0} )) -ge "$gap" ] || return 0
     touch "$base.tried"
-    pid="$(tick_detach setsid -w flock -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
+    if ! command -v setsid >/dev/null 2>&1; then
+        session=(python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+    fi
+    pid="$(tick_detach "${session[@]}" "${HIMMEL_FLOCK_BIN:-flock}" -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache
     wait_s="${TICK_SECTION_WAIT:-3}"; case "$wait_s" in '' | *[!0-9]*) wait_s=3 ;; esac
     tick_now_s
     end=$(( tick_now + wait_s ))
@@ -873,6 +881,8 @@ two scans otherwise run one at a time. No probe spends more than a
 quarter of what is left of TICK_DEADLINE_SEC; a field past it reads ?/unknown. The tick also
 runs `scripts/worktree.sh prune` at most once an hour under a repository-shared lock;
 it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+this tick skipped because its lock call failed; a lock another run holds stays silent.
 
 With --doc, compact output also prints `ACTION handoff-over-budget=<bytes>/<limit>`
 when the console's own <doc stem>-HANDOFF.md is over HANDOFF_BUDGET_BYTES (6000), and
@@ -1151,7 +1161,7 @@ unresolved = []
 for key, reason in rows.items():
     owned = bool(re.match(r"(?:in-flight )?owned by (?!a live worker$).+", reason))
     inflight += int(owned)
-    holder = bool(re.search(r" held by (?:(?:live )?worker [\w.-]+|PR #\d+|series [\w.-]+)(?:$|\s)", reason)) or reason.startswith("stackable on ") or reason.startswith("held by fill-order ")
+    holder = bool(re.search(r" held by (?:(?:live )?worker [\w.-]+|PR #\d+|series [\w.-]+)(?:$|\s)", reason)) or reason.startswith("stackable on ") or reason.startswith(("held by fill-order ", "held by line "))
     blocker = bool(re.match(r"blocker-unknown [A-Z][A-Z0-9_]*-\d+", reason)) or (reason.startswith("blocker ") and bool(re.search(r"[A-Z][A-Z0-9_]*-\d+ \((?:(?!Done,|Closed,)[^()]+, live|reopened live)\)", reason)))
     sole = not (owned or holder or blocker) and key in decisions
     lh = hashlib.sha256(decisions[key].encode()).hexdigest()[:12] if sole else ""
@@ -4089,6 +4099,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
 fi
 
 wto_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-wt-orphans-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
+lock_failed=""
 if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
     (
         cd "$REPO" || exit 0
@@ -4113,7 +4124,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
             exit 0
         fi
         exec 8>>"$wts_stamp.lock" || exit 0
-        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
         if [ -e "$wts_stamp" ] && [ -n "$(find "$wts_stamp" -mmin -60)" ]; then exit 0; fi
         touch "$wts_stamp" || exit 0
         wts_bound="$(tick_bound 60)"
@@ -4121,7 +4132,7 @@ if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
         if timeout -k 2 "$wts_bound" bash "$REPO/scripts/worktree.sh" prune --time-budget "$wts_budget" --pr-cache "$wts_prs" >/dev/null 2>&1; then  # gnu-ok: console kit is Linux-only
             rm -f "$wto_cache"
         fi
-    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
+    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
 fi
 
 wto_summary=0
@@ -4276,9 +4287,8 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         pi_age() { local m; m="$(stat -c %Y "$1" 2>/dev/null)" || m=""; case "$m" in ''|*[!0-9]*) echo 999999999 ;; *) echo $(( $(date +%s) - m )) ;; esac; }  # gnu-ok: console kit is Linux-only
         if bash "$HERE/../../roadmap/plan-index.sh" --check "${pi_args[@]}" >/dev/null 2>&1; then
             plan_index_summary=ok
-        elif [ -d "$pi_out/.lock" ] || [ -d "$pi_out/.launch" ]; then
-            pi_lk="$pi_out/.lock"; [ -d "$pi_lk" ] || pi_lk="$pi_out/.launch"
-            if [ "$(pi_age "$pi_lk")" -ge 3600 ]; then plan_index_summary=FAIL:lock-stuck; else plan_index_summary=REFRESHING; fi
+        elif [ "$(pi_age "$pi_out/.lock")" -lt 3660 ] || [ "$(pi_age "$pi_out/.launch")" -lt 3660 ]; then
+            plan_index_summary=REFRESHING
         elif [ -f "$pi_out/.last-fail" ] && [ "$(pi_age "$pi_out/.last-fail")" -lt "$pi_min" ]; then
             plan_index_summary="FAIL:$(head -c 60 "$pi_out/.last-fail" 2>/dev/null | tr -c '[:alnum:] ._:-' '_')"
         elif [ -f "$pi_out/.fp" ] && [ -d "$pi_out/docs" ] && [ "$(pi_age "$pi_out/.fp")" -lt "$pi_min" ]; then
@@ -5326,7 +5336,17 @@ if [ "$burn" -eq 1 ]; then
     [ -n "$burn_summary" ] || burn_summary=none
 fi
 
-if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
+ciguard_rc=1
+if [ -n "$ciguard_base" ]; then
+    (
+        exec 9>>"$ciguard_base.lock" || exit 73
+        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+    ) 2>/dev/null
+    ciguard_rc=$?
+fi
+[ "$ciguard_rc" -le 1 ] || lock_failed="${lock_failed:+$lock_failed,}ci-guardrail:$ciguard_rc"
+if [ "$ciguard_rc" -eq 0 ]; then
     ciguard_alerts="$(grep '^ALERT [a-z0-9-]*=' "$ciguard_base.alerts.$$" || true)"  # swallow-ok: an empty queue prints nothing
     rm -f "$ciguard_base.alerts.$$"
 fi
@@ -5514,6 +5534,7 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$proof_escaped" ] || printf 'proof-escaped: %s\n' "$proof_escaped"
     [ -z "$proof_unwoken" ] || printf 'proof-unwoken: %s\n' "$proof_unwoken"
     [ -z "$proof_dated" ] || printf 'proof-dated: %s\n' "$proof_dated"
+    [ -z "$lock_failed" ] || printf 'lock failed: %s\n' "$lock_failed"
     printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
     [ -z "$flakes_tail" ] || printf 'suite flakes: %s\n' "${flakes_tail# flakes=}"
     [ "$effort_summary" = ok ] || printf 'effort: %s\n' "$effort_summary"
@@ -5674,6 +5695,7 @@ else
     compact_field dbot "$dbot_summary"
     compact_field wt-orphans "$wto_summary"
     compact_field wt-ceiling "$wtc_summary"
+    compact_field lock-failed "$lock_failed"
     compact_field focus "$focus_summary"
     compact_field sdrift "$sdrift_summary"
     compact_field stale "$stale_summary"
@@ -5735,6 +5757,7 @@ else
         printf 'ACTION wt-orphans=%s%s: bash %q prune --orphans lists them; bash %q prune reclaims the merged and detached ones, the rest need a wrap or a salvage\n' \
             "$wto_summary" "${wtc_summary:+ wt-ceiling=$wtc_summary}" "$REPO/scripts/worktree.sh" "$REPO/scripts/worktree.sh"
     fi
+    [ -z "$lock_failed" ] || printf 'ACTION lock-failed=%s: the lock call itself failed, so the job did not run; check the flock tool and the lock files in %q\n' "$lock_failed" "${TICK_STATE_DIR:-$HOME/.himmel/state}"
     if [ "$owed_stale_n" -gt 0 ]; then
         printf -v owed_stale_line 'ACTION owed-stale=%s:%s: ' "$owed_stale_n" "$owed_stale_ids"
         owed_stale_sep=''

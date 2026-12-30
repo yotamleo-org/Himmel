@@ -132,18 +132,19 @@ run_update() {
 }
 
 REAL_NPM="$(command -v npm 2>/dev/null || true)"
-mkdir -p "$TMP/shim"
-cat > "$TMP/shim/npm" <<EOF
+mkdir -p "$TMP/shim" || exit 1
+cat > "$TMP/shim/npm" <<EOF || exit 1
 #!/bin/sh
 if [ "\$1" = view ] && [ "\$2" = "@openai/codex" ]; then echo "\${STUB_CODEX_LATEST:-0.163.0}"; exit 0; fi
-[ -n "$REAL_NPM" ] && exec "$REAL_NPM" "\$@"
+if [ "\$1" = view ] && [ "\$2" = "@anthropic-ai/claude-code" ]; then echo "\${STUB_CLAUDE_LATEST:-0.0.1}"; exit 0; fi
+[ -n "$REAL_NPM" ] && exec $(printf '%q' "$REAL_NPM") "\$@"
 exit 127
 EOF
 cat > "$TMP/shim/codex" <<'EOF'
 #!/bin/sh
 echo "codex-cli ${STUB_CODEX_INSTALLED:-0.163.0}"
 EOF
-chmod +x "$TMP/shim/npm" "$TMP/shim/codex"
+chmod +x "$TMP/shim/npm" "$TMP/shim/codex" || exit 1
 export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex" CLAUDE_BIN="$TMP/not-installed"
 
 echo "Test 1: --help / -h print usage, exit 0, run nothing"
@@ -412,6 +413,16 @@ rc=0; out=$(CODEX_BIN="$TMP/no-such-codex" LUNA_VAULT_PATH="$TMP/vault" run_upda
 assert_eq "codex absent: rc 0" "0" "$rc"
 assert_contains "codex absent: row reports not on PATH" "^ *codex  *n/a .*not on PATH" "$out"
 assert_not_contains "codex absent: nothing behind" "  behind " "$out"
+
+echo "Test 9: the claude row follows the reported latest version"
+printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' > "$TMP/shim/claude-999"
+chmod +x "$TMP/shim/claude-999"
+rc=0; out=$(CLAUDE_BIN="$TMP/shim/claude-999" STUB_CLAUDE_LATEST=999.0.1 LUNA_VAULT_PATH="$TMP/vault" run_update "$fh8" "$TMP/claude-versions" --versions) || rc=$?
+assert_eq "claude stale: rc 1" "1" "$rc"
+assert_contains "claude stale: row behind installed vs latest" "^ *claude  *behind  *999\\.0\\.0  *999\\.0\\.1" "$out"
+rc=0; out=$(CLAUDE_BIN="$TMP/shim/claude-999" STUB_CLAUDE_LATEST=999.0.0 LUNA_VAULT_PATH="$TMP/vault" run_update "$fh8" "$TMP/claude-versions" --versions) || rc=$?
+assert_eq "claude current: rc 0" "0" "$rc"
+assert_contains "claude current: row current" "^ *claude  *current  *999\\.0\\.0" "$out"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

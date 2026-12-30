@@ -9,6 +9,7 @@
 #
 # Run: bash scripts/handover/chief-kit/test-gen-judge-brief.sh
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 KP=ACME
 export UNGUARDED_LAUNCH_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -54,6 +55,7 @@ GHEOF
 chmod +x "$WORK/stub-gh/gh"
 export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
 export GEN_JUDGE_BRIEF_INTERACTION=off
+export GEN_JUDGE_BRIEF_STATE=off
 
 cat > "$WORK/spec.json" <<EOF
 {"qid": "j2599a", "ticket": "ACME-3746", "pr": 2599, "head": "$HEAD40",
@@ -224,7 +226,7 @@ has "generated brief names the sha-pinned tree read" "$gb" "git show $HEAD40:<pa
 has "generated brief forbids FETCH_HEAD" "$gb" "never FETCH_HEAD"
 lacks "generated brief has no FETCH_HEAD tree read" "$gb" "git show FETCH_HEAD"
 lacks "generated brief gives no refspec fetch" "$gb" "refs/judge/pr-"
-for f in .claude/agents/judge.md .claude/agents/judge-ro.md docs/handover/chief-sections/judge.md docs/handover/judge-brief-template.md; do
+for f in .claude/agents/judge-ro.md docs/handover/chief-sections/judge.md docs/handover/judge-brief-template.md; do
     c="$(cat "$REPO_ROOT/$f")"
     has "$f names the sha-pinned read" "$c" "git cat-file -t <sha>"
     lacks "$f gives no refspec fetch" "$c" "refs/judge/pr-"
@@ -240,7 +242,7 @@ mkdir -p "$CREPO"
 ) || fail "ceilings fixture repo"
 CHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\tthe a.sh helper never handles CRLF\ta CRLF report\t\topen\t2026-11-08\t\t\n' > "$WORK/ceilings.tsv"
-cp "$(command -v bash)" "$WORK/claude"
+stand_in_program "$(command -v bash)" "$WORK/claude"
 sed -e "s/\"head\": \"$HEAD40\"/\"head\": \"$CHEAD\"/" -e 's/"qid": "j2599a"/"qid": "j2599c"/' "$WORK/spec.json" > "$WORK/cspec.json"
 cbrief() {
     local led=$1 letter=$2
@@ -285,6 +287,31 @@ cb="$(cbrief "$WORK/ceilings.tsv" H GEN_JUDGE_BRIEF_INTERACTION="$WORK/stub-inte
 has "interaction: an unreadable classify says not read" "$cb" "INTERACTION: not read (exit 2)"
 lacks "interaction: a spec with no pr carries no interaction item" "$nb" "Current-base interaction"
 
+ready_stub() {
+    printf '#!/usr/bin/env bash\ncat <<%s\n{"step":"%s","head_sha":"%s","note":%s}\n%s\n' "'EOF'" "$2" "$3" "$4" EOF > "$WORK/$1.sh"
+}
+ready_stub ready-runs ready "$CHEAD" '"{\"run_ids\":[\"run-a\",\"run-b\"],\"more\":true}"'
+ready_stub ready-none ready "$CHEAD" '"{\"run_ids\":[]}"'
+ready_stub ready-bare ready "$CHEAD" null
+ready_stub ready-old ready 1111111111111111111111111111111111111111 '"{\"run_ids\":[]}"'
+cb="$(cbrief "$WORK/ceilings.tsv" R GEN_JUDGE_BRIEF_STATE="$WORK/ready-runs.sh")"
+has "ready runs: the brief names the runs of the READY row" "$cb" "\`run-a\`, \`run-b\`"
+has "ready runs: a cut-short list says so" "$cb" "(cut short: older runs are not listed here)"
+has "ready runs: a cut-short list does not rule on its own" "$cb" "reads \`not proven\` only when neither a run row below with \`dirty\` false nor the runner's own record"
+cb="$(cbrief "$WORK/ceilings.tsv" S GEN_JUDGE_BRIEF_STATE="$WORK/ready-none.sh")"
+has "ready runs: a READY row with no run says none" "$cb" "failures included): none."
+has "ready runs: an empty list does not rule on its own" "$cb" "reads \`not proven\` only when neither a run row below with \`dirty\` false nor the runner's own record"
+cb="$(cbrief "$WORK/ceilings.tsv" V GEN_JUDGE_BRIEF_STATE="$WORK/ready-bare.sh")"
+lacks "ready runs: a READY row with no snapshot adds no item" "$cb" "READY row names"
+has "ready runs: control, the bare-row brief was written" "$cb" "j2599c"
+cb="$(cbrief "$WORK/ceilings.tsv" T GEN_JUDGE_BRIEF_STATE="$WORK/ready-old.sh")"
+lacks "ready runs: another head's READY row adds no item" "$cb" "READY row names"
+has "ready runs: control, that brief was written" "$cb" "j2599c"
+ready_stub ready-text ready "$CHEAD" '"a hand-written note"'
+cb="$(cbrief "$WORK/ceilings.tsv" U GEN_JUDGE_BRIEF_STATE="$WORK/ready-text.sh")"
+lacks "ready runs: a note that holds no run list adds no item" "$cb" "READY row names"
+has "ready runs: control, the text-note brief was written" "$cb" "j2599c"
+
 lacks "replay: a change no model covers carries no replay item" "$cb" "MODEL REPLAY"
 (cd "$CREPO" && mkdir -p scripts/handover && echo ':' > scripts/handover/queue-lock.sh && git add -A && git commit -qm lock) || fail "replay fixture commit"
 RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
@@ -298,7 +325,7 @@ chief-lock, newer than the model: "
 has "replay: the brief names each covering model and its newer files" "$cb" "
 queue-lock-lifecycle, newer than the model: scripts/handover/queue-lock.sh
 queue-lock-release, newer than the model: scripts/handover/queue-lock.sh"
-has "replay: an owed run is said to be owed and to stop the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+has "replay: a missing run is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
 mkdir -p "$WORK/qa"
 printf 'console.log(JSON.stringify({ base: "x", rules: [{ rule: "model:m" }] }));\n' > "$WORK/qa/qa-select.mjs"
@@ -336,7 +363,7 @@ has "replay: the item says an open result is not a pass" "$cb" "are not a pass a
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
 rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
 has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
-has "replay: a kept answer that does not count says the run is owed and stops the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+has "replay: a kept answer that does not count is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
 "
 lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"

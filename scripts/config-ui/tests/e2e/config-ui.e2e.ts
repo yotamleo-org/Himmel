@@ -1,6 +1,10 @@
 // the manual checklist for the config UI (PR 1841, bundles), automated.
 // Items 1-7 are the checklist; the last test is the safety contract.
 import { test, expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } from "./fixtures";
 import { eachAreaShowsOnlyItsLinks, openPage, railLabels } from "./nav-helper";
 
@@ -160,7 +164,7 @@ test("header without feed.himmel reads version unknown, never blank", async ({ p
 
 test("rail page links are [Configure, Board, Shift, Morning report, Fleet, Health, Agent setup, Docs] past the host-read Maintainer entries; Configure is current and the hash is #/config", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await eachAreaShowsOnlyItsLinks(page);
@@ -191,7 +195,7 @@ const openTile = (page: Page, tile: string) => page.locator(`[data-act="health-t
 
 test("health: Config to Health to browser back; aria-current follows; one header on both", async ({ page }) => {
   await openConfig(page);
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await openPage(page, "health");
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Health");
   expect(await page.evaluate(() => location.hash)).toBe("#/health");
@@ -202,6 +206,38 @@ test("health: Config to Health to browser back; aria-current follows; one header
   await page.goBack();
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await expect(page.locator("#h-configure")).toBeVisible();
+});
+
+function oldPartRepo(): string {
+  const repo = mkdtempSync(join(tmpdir(), "cfgui-e2e-repo-"));
+  mkdirSync(join(repo, "scripts/jira/src"), { recursive: true });
+  writeFileSync(join(repo, "scripts/jira/package.json"), "{}\n");
+  writeFileSync(join(repo, "scripts/jira/src/index.ts"), "export {};\n");
+  writeFileSync(join(repo, "scripts/himmel-update.sh"), [
+    "#!/usr/bin/env bash",
+    "set -e",
+    'cd "$(dirname "$0")/.."',
+    'mkdir -p scripts/jira/dist "$HOME/.himmel/state"',
+    "echo built > scripts/jira/dist/index.js",
+    'stamp="$HOME/.himmel/state/jira_cli-built-tree"',
+    'git ls-tree HEAD -- scripts/jira/src scripts/jira/package.json | git hash-object --stdin > "$stamp.new"',
+    'mv "$stamp.new" "$stamp"',
+  ].join("\n") + "\n");
+  for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "fixture"]]) execFileSync("git", ["-C", repo, ...args]);
+  return repo;
+}
+
+test("health: a built part older than the local copy offers Rebuild now", async ({ page }) => {
+  const repo = oldPartRepo();
+  try {
+    await openHealth(page, {}, { himmelRepo: repo });
+    const banner = page.getByTestId("update-banner");
+    await expect(banner).toContainText("Rebuild needed for Jira CLI");
+    await banner.getByRole("button", { name: "Rebuild now" }).click();
+    await expect.poll(() => existsSync(join(h.home, ".himmel/state/jira_cli-built-tree"))).toBe(true);
+    await page.locator('[data-act="refresh-health"]').click();
+    await expect(banner).toHaveCount(0);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
 test("health: reloading at #/health starts loadHealth without a page error", async ({ page }) => {
@@ -372,4 +408,41 @@ test("health: at 390 px the page does not scroll horizontally", async ({ page })
   await page.setViewportSize({ width: 390, height: 800 });
   await openHealth(page, {}, { ledger: LEDGER, handover: { bullet: "- 03:00 LIVE — x" }, prom: { alerts: [PAGE_ALERT] } });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+const PAPERS = [
+  { id: "made-up-1", repo: "demo", pr: 412, branch: "feat/made-up-export-a-calendar-with-a-very-long-branch-name-that-has-to-wrap", verdict: "NO-GO", cause: "defect", model: "made-up-model", writtenAt: "2026-10-01T12:00:00Z",
+    points: [{ kind: "why", text: "the export drops every event that repeats, so a weekly meeting shows once", state: "open" },
+      { kind: "repair", text: "expand repeats before writing, in src/export/calendar-file-writer.ts", state: "open" },
+      { kind: "place", text: "src/export/calendar-file-writer-with-a-path-long-enough-to-break.ts:118", state: "open" }] },
+  { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/made-up-colours", verdict: "GO", cause: null, model: "made-up-model", writtenAt: "2026-09-30T09:00:00Z",
+    points: [{ kind: "leftover", text: "ACME-12 the second colour list", state: "filed" }] },
+];
+const stub = (dir: string) => {
+  const cli = join(dir, "judges-stub.mjs");
+  writeFileSync(cli, [
+    "const [op] = process.argv.slice(2);",
+    'if (op === "list") console.log(' + JSON.stringify(JSON.stringify(PAPERS)) + ");",
+    'else process.stdout.write("# VERDICT made up\\n\\nnote: the whole paper, with one-very-long-unbroken-token-' + "x".repeat(120) + '\\n");',
+  ].join("\n"));
+  return { CONFIG_UI_JUDGES_CLI: cli };
+};
+
+test("the Judges page reads on a narrow dark screen and one tap shows the whole paper", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  h = await boot({}, { seedState: stub });
+  await page.goto(h.url + "&page=judges");
+  const cards = page.locator("#main article.jp");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("The judge said no: something in the change has to be fixed.");
+  await expect(cards.nth(1)).toContainText("The judge said yes.");
+  await expect(cards.nth(1)).toContainText("ticket filed");
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await wide()).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme ?? "dark")).toBe("dark");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-list-390.png"), fullPage: true });
+  await cards.first().locator("summary").click();
+  await expect(cards.first().locator("pre")).toContainText("the whole paper");
+  expect(await wide()).toBe(0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-paper-390.png"), fullPage: true });
 });

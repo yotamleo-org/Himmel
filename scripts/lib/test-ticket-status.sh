@@ -3,6 +3,7 @@
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2034  # TS_OWNER_HELD is read by ts_owner in the sourced lib
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/ticket-status.sh
@@ -12,6 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/ticket-status-test.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P) || exit 1
+base_path=$PATH
 fails=0
 check() {
     if [ "$2" = "$3" ]; then
@@ -1124,7 +1126,7 @@ live_doc="$tmp/live-doc.md"
 if [ ! -d /proc/self ]; then
     _ts_no_live_session_on "$live_doc"; check "live sessions: without /proc a doc is never reported free" "$?" 1
 else
-cp "$(command -v sleep)" "$tmp/claude"
+stand_in_program "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -1250,6 +1252,64 @@ check "memo: a failure keeps its exit status" "$rc1" 1
 check "memo: a failure is not remembered" "$(wc -l < "$memo_calls" | tr -d ' ')" 2
 MEMO_RC=0
 TS_MEMO_DIR=""
+
+gs="$tmp/gonesweep"
+mkdir -p "$gs/bin" "$gs/state/workers" "$gs/root"
+printf -- '- 10:00 LIVE — started\n' > "$gs/worker.md"
+printf '[{"number":7,"title":"fix: [ACME-9601] x","headRefOid":"abc123","baseRefName":"main","reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","name":"shell-unit","status":"IN_PROGRESS","conclusion":""}]}]\n' > "$gs/prs.json"
+cat > "$gs/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "pr list") case " $* " in *" merged "*) echo '[]' ;; *) cat "$GS/prs.json" ;; esac ;;
+    "pr checks") echo '[{"bucket":"pending","name":"shell-unit"}]' ;;
+    "api repos/{owner}/{repo}/commits/"*) echo '{"check_runs":[]}' ;;
+    "api graphql")
+        case " $* " in *" number="*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'; exit 0 ;; esac
+        echo '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":7,"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}]}}]}}}}' ;;
+    "api repos/{owner}/{repo}/rules/branches/"*) echo '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"shell-unit"}]}}]' ;;
+    "api repos/{owner}/{repo}/branches/"*) echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
+    *) echo "gh stub: unexpected $*" >&2; exit 1 ;;
+esac
+EOF
+cat > "$gs/jira.sh" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+    get) echo '{"fields":{"status":{"name":"IN CI"},"issuetype":{"name":"Task"},"labels":[]}}' ;;
+    list) printf 'ACME-9601\tTask\tIN CI\n' ;;
+    comment) echo 5001 ;;
+    *) exit 0 ;;
+esac
+EOF
+chmod +x "$gs/bin/gh" "$gs/jira.sh"
+gsweep() {
+    env -u TS_SNAPSHOT_DIR -u TS_EVENT -u HIMMEL_CONSOLE_DOC -u GH_TOKEN -u GITHUB_TOKEN -u GH_REPO \
+        PATH="$gs/bin:$base_path" GS="$gs" JIRA_PROJECT_KEY=ACME TICKET_STATUS_STATE_DIR="$gs/state" \
+        TICKET_STATUS_QUEUE_LOCK="$1" WORKER_SESSION_JIRA_CLI="$gs/jira.sh" \
+        TICK_TRACKER_MIRROR_DIR="$gs/mirror" HIMMEL_RELEASE_STATE_DIR="$gs/release" \
+        HIMMEL_ADMISSIONS_LEDGER="$gs/admissions.jsonl" HANDOVER_DIR="$gs/hroot" USER_SLUG=gsslug \
+        GH_READ_ENV_ROOT="$gs/root" HIMMEL_SECRETS_KEYRING=off \
+        bash "$HERE/../handover/chief-kit/status-sweep.sh" --repo acme/repo
+}
+gsrec="$gs/state/workers/ACME-9601.json"
+gthree() {
+    local out n i
+    funnels=0 rewrites=0
+    jq -nc --arg d "$gs/worker.md" '{key:"ACME-9601",doc:$d,docs:[$d],lock_seen:true,lock_gone_sweeps:0,prs:{}}' > "$gsrec"
+    for i in 1 2 3; do
+        jq -c '.last_event_ts = "unwritten"' "$gsrec" > "$gsrec.t" && mv "$gsrec.t" "$gsrec"
+        out=$(gsweep "$1" 2>&1)
+        n=$(sed -nE 's/.*funnel=([0-9]+).*/\1/p' <<<"$out")
+        check "9801 sweep $i prints a funnel count" "${n:+yes}" yes
+        funnels=$((funnels + ${n:-0}))
+        [ "$(jq -r .last_event_ts "$gsrec")" = unwritten ] || rewrites=$((rewrites + 1))
+    done
+}
+gthree "$tmp/lock-free.sh"
+check "9801 three sweeps over a gone worker: two funnel calls" "$funnels" 2
+check "9801 three sweeps over a gone worker: two record rewrites" "$rewrites" 2
+check "9801 the gone count is capped at 2" "$(jq -r '"\(.state)/\(.lock_gone_sweeps)"' "$gsrec")" wrapped/2
+gthree "$tmp/lock-held.sh"
+check "9801 control: a held lock is not counted" "$(jq -r '"\(.state)/\(.lock_gone_sweeps)"' "$gsrec")" live/0
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"

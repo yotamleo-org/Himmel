@@ -183,8 +183,9 @@ For `antigravity_design` that is `.../0a26fb5900d14a0aec6070688e23bf158dc4097e27
 
 `--apply` touches these paths in that home and nothing else:
 
-- `config/hooks.json`, through `scripts/antigravity/install-antigravity-backstop.sh` (that installer
-  also writes `~/.gemini/config/hooks.json` and every other provider home's `config/hooks.json`);
+- `config/hooks.json`, through `scripts/antigravity/install-antigravity-backstop.sh --home <home>`
+  (the installer wires that one home; it writes no bare, `~/.gemini` or other provider home, see
+  "The global backstop is opt-in");
 - `antigravity-acp/` (created mode 700 when missing) and `antigravity-acp/antigravity-oauth-token`, a
   symlink to the bare `antigravity` home's token (see "The login");
 - `config/skills.json`, a regular file (mode 600) written by atomic rename;
@@ -193,6 +194,29 @@ For `antigravity_design` that is `.../0a26fb5900d14a0aec6070688e23bf158dc4097e27
 
 The home is created mode 700 if missing. A pinned skill that is not cached is fetched with `git fetch`,
 so an offline `--apply` exits 2.
+
+## The global backstop is opt-in
+
+On a new install, Antigravity outside Himmel stays vanilla. A plain `install-antigravity-backstop.sh` run (the one
+`himmel-update` makes) wires nothing global there: it prints `SKIPPED` and exits 0. The profile homes
+(`antigravity_chief`, `antigravity_worker` and every other registry profile) are always wired: `--apply`
+passes `--home <home>` for exactly that home, and every plain run refreshes the profile homes that exist.
+
+A luna or medical vault and an adopted repo have no Antigravity hooks unless you ran `--enable-global` or
+work in a Himmel Antigravity profile. A medical vault needs one of the two before Antigravity opens it.
+
+| Command | Effect |
+|---|---|
+| `install-antigravity-backstop.sh --home <dir>` | wires `<dir>/config/hooks.json` only |
+| `install-antigravity-backstop.sh --enable-global` | writes the marker `~/.himmel/agy-global-backstop` (under `HIMMEL_CONFIG_DIR`), then wires `~/.gemini/config/hooks.json` and every provider home; later plain runs and `himmel-update` keep it wired |
+| `install-antigravity-backstop.sh --global` | the same wiring with no marker; the `~/.gemini` entry it writes is then kept like any existing one |
+| `install-antigravity-backstop.sh --disable-global` | removes the marker and only the `himmel-antigravity-backstop` key from `~/.gemini/config/hooks.json` and every non-registry provider home (including the bare `antigravity` home); a file left empty is deleted, any other hook stays; registry profile homes stay wired; it refuses, touching nothing, if the profile registry (`scripts/t3/antigravity-profiles.json` of the primary checkout) is missing or empty |
+
+`--check` and `--dry-run` write nothing in any mode. An existing machine whose `~/.gemini/config/hooks.json`
+already carries the entry is treated as before: every plain run, `himmel-update` included, refreshes it and the
+provider homes, until `--disable-global` runs. A provider home that carries the entry without one in
+`~/.gemini` keeps it and is refreshed the same way; nothing else is wired. A hooks file there that cannot
+be read is left as it is and named.
 
 ## The login
 
@@ -220,6 +244,28 @@ bare login too; if it renames on refresh, the link becomes the profile's own tok
 its own, kept). The mechanism is provisional until the operator's live check passes: delete the design
 home's own token, run `--apply`, start a thread on `antigravity_design`, expect no login prompt, then
 confirm the bare `antigravity` instance still works.
+
+## A test machine runs Antigravity on an OpenRouter key
+
+A test machine needs no Google sign-in for Antigravity: an OpenRouter key works through OpenRouter's Google-protocol
+address. Shown on 30 December 2026 with agy 1.6.5 and T3 Code 0.1.19-nightly.20261230.7005.
+
+The key never goes into the test machine. Start the machine with a key store that hands it a placeholder and puts the
+real value in on the way to `openrouter.ai`; below, "the placeholder" is that stand-in value. A machine with no such
+key store cannot use this way.
+
+In T3 Code, add an Antigravity provider instance with:
+
+- Sign-in method: Gemini API key, and the placeholder as the API key.
+- Environment variable `GOOGLE_GEMINI_BASE_URL=https://openrouter.ai/api`.
+- A model from agy's own list, for example `gemini-3.8-flash-low`. agy refuses OpenRouter's `google/...` names before
+  it sends any request.
+
+For `agy` alone, set `GEMINI_API_KEY` to the placeholder and `GOOGLE_GEMINI_BASE_URL` as above, and put
+`{"modelProvider":"gemini"}` in `~/.gemini/antigravity-cli/settings.json`.
+
+Shown: a plain reply through T3 Code's own server, and one tool call with `agy -p`. Not shown: a tool call through T3
+Code, images, other models. The calls are charged to the key.
 
 ## Why skills.json and not copied skills
 

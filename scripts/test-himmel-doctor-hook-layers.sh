@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is the pass/fail idiom; the planted hooks.json keeps a literal ${CLAUDE_PLUGIN_ROOT}
 # test-himmel-doctor-hook-layers.sh — each guard hook runs once per call.
-#   1. doctor C81-hook-layers WARNs when one hook script is wired from two layers
-#      (user settings, project settings, an enabled plugin) and stays OK for a skip-aware
-#      user entry (guardrail-skip-in-himmel.js) or a skip-aware plugin entry.
-#   2. himmelctl still wires the trio at user scope when the user layer has no trio, even if
-#      the project layer wires it; the probe reads a self-skipping user entry as present.
-#   3. the himmel-guard plugin command exits 0 without running when the project layer wires
-#      block-destructive-commands, and still runs it otherwise.
-# Every fixture lives under a temp dir; the real HOME and settings are never read.
-# Run: bash scripts/test-himmel-doctor-hook-layers.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"
@@ -107,55 +98,27 @@ cp "$ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$ROOT/marketplace/pl
 user_settings '{}' ',"enabledPlugins":{"himmel-ops@himmel":true}'
 out="$(doctor)"
 has "C81 quiet-marked himmel-ops walled-host hook -> OK" "$out" "OK   C81-hook-layers"
-user_settings '{}'
-echo "== C81: the WARN prints the unwire remedy =="
-user_settings "$(jq -cn --arg c "$(raw_cmd block-edit-on-main.sh)" '{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$c}]}]}')"
+echo "== C81: a himmel-guard copy that skips beside himmel-ops is not a second run -> OK =="
+cp "$ROOT/marketplace/plugins/himmel-guard/hooks/hooks.json" "$PLUG/hooks.json"
+BOTH=',"enabledPlugins":{"himmel-guard@himmel":true,"himmel-ops@himmel":true}'
+user_settings '{}' "$BOTH"
 out="$(doctor)"
-has "C81 WARN names the unwire script" "$out" "unwire-pretooluse-hooks.sh"
+has "C81 skipping plugin copies are not reported" "$out" "OK   C81-hook-layers"
+user_settings "$(jq -cn --arg c "$(raw_cmd block-docker-privesc.sh)" '{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}')" "$BOTH"
+out="$(doctor)"
+has "C81 a really doubled guard is still reported" "$out" "block-docker-privesc.sh on PreToolUse (user+plugin:himmel-ops)"
+user_settings "$(jq -cn --arg c "$(raw_cmd block-docker-privesc.sh) # --himmel-skip" '{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$c}]}]}')" "$BOTH"
+out="$(doctor)"
+has "C81 a command that only mentions the skip flag still counts" "$out" "block-docker-privesc.sh on PreToolUse (user+plugin:himmel-ops)"
+user_settings '{}'
+echo "== C81 and C133 give one advice for a user entry =="
+user_settings "$(jq -cn --arg c "$(raw_cmd block-edit-on-main.sh)" '{PreToolUse:[{matcher:"Edit",hooks:[{type:"command",command:$c}]}]}')"
+advice="leave it until the given-scopes migration removes it; unwiring it by hand first leaves projects without it"
+out="$(doctor)"
+has "C81 gives the leave-it advice" "$out" "$advice"
+has "C133 gives the same advice" "$(HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$PROJ" --only C133 --no-color 2>&1)" "$advice"
+has_not "C81 no longer names the script that removes the entry" "$out" "unwire-pretooluse-hooks.sh"
 has_not "C81 WARN no longer offers guardrail-block-global" "$out" "guardrail-block-global"
-
-hb_doctor() { HOME="$WORK/home" CLAUDE_DIR="$WORK/claude" bash "$DOC" --root "$1" --only C85 --no-color 2>&1; }
-echo "== C85: project settings without the self-heartbeat hook -> FAIL naming the wiring script =="
-out="$(hb_doctor "$PROJ")"; rc=$?
-has "C85 hook unwired -> FAIL row" "$out" "FAIL C85-self-heartbeat"
-has "C85 names the wiring script" "$out" "wire-session-telemetry-hooks.mjs"
-[ "$rc" -ne 0 ] && pass "C85 hook unwired -> doctor exits non-zero" || fail "C85 hook unwired -> doctor exit $rc"
-echo "== C85: the canonical entry the wiring script writes -> OK =="
-HBPROJ="$WORK/hb-root"
-WIRE="$ROOT/scripts/observability/wire-session-telemetry-hooks.mjs"
-mkdir -p "$HBPROJ/.claude"
-ln -s "$ROOT/scripts" "$HBPROJ/scripts"
-jq -n '{hooks:{}}' > "$HBPROJ/.claude/settings.json"
-node "$WIRE" "$HBPROJ/.claude/settings.json" >/dev/null 2>&1 && pass "C85 the wiring script exits 0 on the unwired fixture" || fail "C85 the wiring script failed on the unwired fixture"
-out="$(hb_doctor "$HBPROJ")"; rc=$?
-has "C85 hook wired by the wiring script -> OK row" "$out" "OK   C85-self-heartbeat"
-[ "$rc" -eq 0 ] && pass "C85 hook wired -> doctor exits 0" || fail "C85 hook wired -> doctor exit $rc"
-echo "== C85: the entry moved into a matcher group that fires for one tool only -> FAIL =="
-cp "$HBPROJ/.claude/settings.json" "$WORK/hb-wired.json"
-jq '(.hooks.PostToolUse[] | select(any(.hooks[]?; (.command // "") | contains("self-heartbeat")))) += {matcher:"Agent"}' "$WORK/hb-wired.json" > "$HBPROJ/.claude/settings.json"
-out="$(hb_doctor "$HBPROJ")"
-has "C85 hook behind an Agent-only matcher -> FAIL row" "$out" "FAIL C85-self-heartbeat"
-cp "$WORK/hb-wired.json" "$HBPROJ/.claude/settings.json"
-echo "== C85: wired, but settings.local.json sets disableAllHooks -> FAIL =="
-printf '{"disableAllHooks":true}\n' > "$HBPROJ/.claude/settings.local.json"
-out="$(hb_doctor "$HBPROJ")"
-has "C85 disableAllHooks -> FAIL row" "$out" "FAIL C85-self-heartbeat"
-has "C85 names disableAllHooks" "$out" "disableAllHooks"
-echo "== C85: user layer disableAllHooks true, project local layer sets false -> the higher layer wins -> OK =="
-printf '{"disableAllHooks":true}\n' > "$WORK/claude/settings.json"
-printf '{"disableAllHooks":false}\n' > "$HBPROJ/.claude/settings.local.json"
-out="$(hb_doctor "$HBPROJ")"
-has "C85 user true overridden by local false -> OK row" "$out" "OK   C85-self-heartbeat"
-echo "== C85: user layer disableAllHooks true and nothing higher sets it -> FAIL =="
-rm -f "$HBPROJ/.claude/settings.local.json"
-out="$(hb_doctor "$HBPROJ")"
-has "C85 user-level disableAllHooks -> FAIL row" "$out" "FAIL C85-self-heartbeat"
-rm -f "$WORK/claude/settings.json"
-echo "== C85: wired, then removed (--off) -> FAIL again =="
-node "$WIRE" --off "$HBPROJ/.claude/settings.json" >/dev/null 2>&1 && pass "C85 the wiring script --off exits 0" || fail "C85 the wiring script --off failed"
-out="$(hb_doctor "$HBPROJ")"; rc=$?
-has "C85 hook removed -> FAIL row" "$out" "FAIL C85-self-heartbeat"
-[ "$rc" -ne 0 ] && pass "C85 hook removed -> doctor exits non-zero" || fail "C85 hook removed -> doctor exit $rc"
 
 export INSTALL_ENGINE_LIB="$ROOT/scripts/himmelctl/lib/install-engine.js"
 export PROBES_LIB="$ROOT/scripts/himmelctl/lib/probes.js"

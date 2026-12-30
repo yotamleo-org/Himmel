@@ -221,7 +221,7 @@ _ts_repo_key() {
     u="${u%/}"; u="${u%.git}"
     case "$u" in *://*) u="${u#*://}"; scp=0 ;; esac
     case "${u%%/*}" in *@*) u="${u#*@}" ;; esac
-    [ "$scp" -eq 0 ] || u="${u/:/\/}"
+    [ "$scp" -eq 0 ] || u=${u/:/\/}
     r="${u##*/}"; rest="${u%/*}"
     [ "$rest" != "$u" ] || return 1
     o="${rest##*/}"
@@ -879,7 +879,7 @@ ts_derive() {
         if [ "$TS_LOCK_HELD" = yes ]; then
             TS_LOCK_SEEN=true; TS_GONE=0
         elif [ "$TS_LOCK_HELD" = no ] && [ "$TS_LOCK_SEEN" = true ]; then
-            [ "${TS_EVENT:-}" != sweep ] || TS_GONE=$((TS_GONE + 1))
+            [ "${TS_EVENT:-}" != sweep ] || [ "$TS_GONE" -ge 2 ] || TS_GONE=$((TS_GONE + 1))
             [ "$TS_GONE" -lt 2 ] || TS_WORKER_STATE=wrapped
         fi
     fi

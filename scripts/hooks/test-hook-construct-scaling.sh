@@ -174,7 +174,7 @@ gen() {
     [ "$bad" -eq 0 ] && pass "$line (<= ${RATIO_MAX}x, <= ${BUDGET_MS}ms)"
 }
 
-CHOKE=block-chokepoint-env-prefix.sh
+CHOKE=block-read-secrets.sh
 # shellcheck disable=SC2016  # generator units are command TEXT; nothing expands here
 {
     gen 'assign-only segments'      "$CHOKE" 'V=1; '                      12  ''           'true' ''

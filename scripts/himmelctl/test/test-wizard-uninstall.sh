@@ -277,7 +277,7 @@ build_fixture_qmd() {
     { "id": "fixture-unwire", "kind": "wiring", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "untracked.marker" }, "removable": "full-offboard-only" },
     { "id": "fixture-advise", "kind": "dep", "scopes": ["user"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "dep", "cmd": "node" }, "removable": "full-offboard-only", "offboard": "advise" },
     { "id": "qmd-binary", "kind": "dep", "scopes": ["user"], "profiles": ["luna", "all"], "deps": [], "probe": { "type": "cmd:has_qmd" }, "removable": "full-offboard-only", "offboard": "advise" },
-    { "id": "qmd-index", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": ["qmd-binary"], "probe": { "type": "qmd-index", "collections": ["himmel"] }, "removable": "full-offboard-only" },
+    { "id": "qmd-index", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": ["qmd-binary"], "probe": { "type": "qmd-index", "collections": ["himmel"] }, "removable": "full-offboard-only", "offboard": "keep" },
     { "id": "fixture-keep", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": [], "probe": { "type": "file-exists", "path": "{vaultPath}/.marker" }, "removable": "full-offboard-only", "offboard": "keep" }
   ]
 }
@@ -297,7 +297,7 @@ build_fixture_qmd_backslash() {
     { "id": "fixture-unwire", "kind": "wiring", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "untracked.marker" }, "removable": "full-offboard-only" },
     { "id": "fixture-advise", "kind": "dep", "scopes": ["user"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "dep", "cmd": "node" }, "removable": "full-offboard-only", "offboard": "advise" },
     { "id": "qmd-binary", "kind": "dep", "scopes": ["user"], "profiles": ["luna", "all"], "deps": [], "probe": { "type": "cmd:has_qmd" }, "removable": "full-offboard-only", "offboard": "advise" },
-    { "id": "qmd-index", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": ["qmd-binary"], "probe": { "type": "qmd-index", "collections": ["himmel"] }, "removable": "full-offboard-only" },
+    { "id": "qmd-index", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": ["qmd-binary"], "probe": { "type": "qmd-index", "collections": ["himmel"] }, "removable": "full-offboard-only", "offboard": "keep" },
     { "id": "fixture-keep", "kind": "vault", "scopes": ["user"], "profiles": ["luna", "all"], "deps": [], "probe": { "type": "file-exists", "path": "{vaultPath}/.marker" }, "removable": "full-offboard-only", "offboard": "keep" }
   ]
 }
@@ -320,15 +320,22 @@ set -e
 [ "$rcI1" -eq 0 ] || fail "caseI1: dry-run should exit 0 (got rc=$rcI1): $outI1"
 grepq "$outI1" -E -- "qmd-binary \\(${hI}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
   || fail "caseI1: expected qmd-binary's resolved path + size (got: $outI1)"
-grepq "$outI1" -E -- "qmd-index \\(${hI}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
-  || fail "caseI1: expected qmd-index's resolved path + size (got: $outI1)"
-grepq "$outI1" -F -- 'fixture-unwire,' \
+grepq "$outI1" -F -- 'qmd-fork, 10 B) [stays, unless --purge-state asks and you say yes]' \
+  || fail "caseI1: the plan must say the search tool stays unless --purge-state asks (got: $outI1)"
+grepq "$outI1" -F -- 'left untouched (your data): qmd-index, fixture-keep' \
+  || fail "caseI1: the plan must list the index as left untouched, without a path (got: $outI1)"
+grepq "$outI1" -F -- 'qmd-index (' \
+  && fail "caseI1: the plan must not show the index with the checkout's path (got: $outI1)"
+jq -e '[.items[] | select(.id == "qmd-index" or .id == "qmd-himmel-collection") | .offboard] == ["keep", "keep"]' \
+  "$repo_root/scripts/install/manifest.json" >/dev/null \
+  || fail "caseI1: the shipped manifest must keep both index items on uninstall"
+grepq "$outI1" -E -- ': fixture-unwire$' \
   || fail "caseI1: fixture-unwire must print bare, unchanged (got: $outI1)"
 grepq "$outI1" -F -- 'fixture-advise' \
   || fail "caseI1: fixture-advise must print bare, unchanged (got: $outI1)"
 grepq "$outI1" -F -- 'fixture-advise (' \
   && fail "caseI1: fixture-advise (non-qmd) must NOT gain a resolved-path suffix (got: $outI1)"
-echo "ok: caseI1 dry-run advisory plan shows qmd-binary/qmd-index's resolved path + on-disk size, other items unchanged"
+echo "ok: caseI1 dry-run advisory plan shows qmd-binary's resolved path + on-disk size and that it stays, the index as left untouched, other items unchanged"
 
 hI2="$work/hI2"; mkdir -p "$hI2"
 set +e
@@ -340,8 +347,6 @@ set -e
 [ "$rcI2" -eq 0 ] || fail "caseI2: dry-run should exit 0 (got rc=$rcI2): $outI2"
 grepq "$outI2" -E -- "qmd-binary \\(${hI2}[/\\\\]\\.himmel[/\\\\]qmd-fork, absent\\)" \
   || fail "caseI2: expected qmd-binary to print 'absent' for a missing path (got: $outI2)"
-grepq "$outI2" -E -- "qmd-index \\(${hI2}[/\\\\]\\.himmel[/\\\\]qmd-fork, absent\\)" \
-  || fail "caseI2: expected qmd-index to print 'absent' for a missing path (got: $outI2)"
 echo "ok: caseI2 dry-run advisory plan prints 'absent' when the qmd-fork path does not exist"
 
 if [ "$(id -u)" = 0 ]; then
@@ -394,8 +399,6 @@ set -e
 [ "$rcI5" -eq 0 ] || fail "caseI5: dry-run should exit 0 (got rc=$rcI5): $outI5"
 grepq "$outI5" -E -- "qmd-binary \\(${hI5}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
   || fail "caseI5: expected qmd-binary's backslash-separated {HOME} row to resolve to the real nested path + size (got: $outI5)"
-grepq "$outI5" -E -- "qmd-index \\(${hI5}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
-  || fail "caseI5: expected qmd-index's backslash-separated {HOME} row to resolve to the real nested path + size (got: $outI5)"
 echo "ok: caseI5 dry-run advisory plan resolves a {HOME}\\.himmel\\qmd-fork manifest row (backslash separator) to the real nested path + size, matching the forward-slash row in caseI1"
 
 binJ="$work/caseJ-bin"; mkdir -p "$binJ"

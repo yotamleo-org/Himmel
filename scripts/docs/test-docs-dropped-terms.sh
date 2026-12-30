@@ -25,7 +25,6 @@ docs/evals/review-panel.md	window covers three re-pins of the `codex` slug: gpt-
 docs/evals/review-panel.md	→ gpt-6-sol on 2026-09-23 (#1155), → gpt-6.1-sol on
 docs/evals/review-panel.md	| | gpt-6-sol (09-23 → 09-29) | gpt-6.1-sol (09-29 → 10-06) |
 docs/evals/review-panel.md	by 12 points, with intervals that do not overlap. gpt-6-sol also called one
-docs/getting-started.md	install profile lands, the Windows caveat, and the adaptation checklist for a
 docs/guide/installer-journey.html	<span class="d">  [ ] 2. add the vault's absolute path as a line in ~/.config/claude-glm/phi-roots</span>
 docs/guide/installer-journey.html	<span class="d">  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist</span>
 docs/guide/installer-journey.html	      term: function () { return [['d', '── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────'], ['d', '  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)'], ['d', '  [ ] 2. add the vault\'s absolute path as a line in ~/.config/claude-glm/phi-roots'], ['d', '  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist'], ['q', '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)'], ['in', '> no']]; },
@@ -35,7 +34,7 @@ docs/handover/afk-mode.md	written-deliverable padding (Opus 5 pads documents by 
 docs/handover/afk-mode.md	notification** (observed on Opus 4.8, community-measured, @PawelHuryn).
 docs/handover/afk-mode.md	header contract before invoking it. A wrong repo slug, an MSYS-mangled
 docs/handover/afk-mode.md	- **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
-docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-4 To Do rows in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
+docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-5 To Do items in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
@@ -296,7 +295,7 @@ docs/internals/lane-calibration.md	| [`gemini-4-carbon`](https://aistudio.google
 docs/internals/lane-calibration.md	| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
 docs/internals/lane-calibration.md	`high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
 docs/internals/lane-calibration.md	Opus 5.5, Anthropic reports 56 % on FrontierCode 2.0 at `medium` against 31 % for Opus 5.5, at a lower cost per rollout.
-docs/internals/lane-calibration.md	| deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	| deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api, one-shot | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 docs/internals/lane-calibration.md	or Opus 5.5 (Terminal-Bench 4.0: 39 % Haiku 5.5, 71 % Sonnet 5.5).
 docs/internals/lane-calibration.md	[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5#calibrate-effort)
 docs/internals/lane-calibration.md	read, $5 for a 5-minute write and $8 for a 1-hour write: the Opus 5.5 rate
@@ -316,7 +315,7 @@ docs/internals/lane-calibration.md	volume classification/extraction/routing is H
 docs/internals/lane-calibration.md	| Sonnet 5.5 medium | 4/4 | $0.955 | 241 | 4.25 / 5.00 / 4.25 / 4.75 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | 14/14 | $2.98 | 7.2 | 49 | 9 | 4.43 / 4.86 / 3.86 / 4.29 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
-docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api, one-shot | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 docs/internals/lane-calibration.md	| standard | google-antigravity | antigravity-t3 | claude-sonnet-5-5 (scoped) | impl, helper | medium, high | decision 2123 |
 docs/internals/lane-calibration.md	| deep | google-antigravity | antigravity-t3 | claude-opus-5-5 (scoped) | impl, think, helper | medium, high | decision 2123 |
 docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
@@ -361,6 +360,57 @@ repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.js
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
 jq '.family_defaults.gpt = "gpt-6.3-sol" | .models[0] |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" && mv "$tmp/repin.json" "$tmp/sm.json" || exit 1
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
+selectable_ids="$(jq -r '.models[] | select(.status == "selectable") | .id' "$ROOT/scripts/models/supported-models.json")" \
+  || { echo "not ok - cannot read the selectable model ids"; exit 1; }
+model_hits() {
+  local root=$1
+  shift
+  (cd "$root" && current_models_stale "$@") > "$tmp/stale-raw" || return 2
+  : > "$tmp/facts"
+  if [ -f "$root/docs/internals/lane-calibration.md" ]; then
+    awk '{ sub(/\r$/, "") }
+         $0 == "<!-- lane-facts:start -->" { s++; from = NR }
+         $0 == "<!-- lane-facts:end -->" { e++; to = NR }
+         END { if (s == 1 && e == 1 && from < to) print from, to }' \
+      "$root/docs/internals/lane-calibration.md" > "$tmp/facts" || return 2
+  fi
+  SELECTABLE="$selectable_ids" awk -F '\t' -v span="$(cat "$tmp/facts")" '
+    BEGIN { split(span, at, " "); n = split(ENVIRON["SELECTABLE"], id, "\n"); for (i = 1; i <= n; i++) ok[id[i]] = 1 }
+    !($1 == "docs/internals/lane-calibration.md" && $2 > at[1] + 0 && $2 < at[2] + 0 && ($3 in ok))' "$tmp/stale-raw"
+}
+
+pattern_hits() { grep -h -E "$PATTERN" "$1/$2" | awk -v f="$2" '{ print f "\t" $0 }'; }
+
+guide=docs/internals/lane-calibration.md
+sel="$(grep -Ex "$(current_models_family_regex)" <<< "$selectable_ids" | head -n 1)"
+[ -n "$sel" ] || bad "no selectable model id to test the lane facts exemption with"
+facts_case() {
+  local want=$1 name=$2 page=$3 out
+  shift 3
+  rm -rf "$tmp/fx"
+  mkdir -p "$tmp/fx/docs/internals" || exit 1
+  printf '%s\n' "$@" > "$tmp/fx/$page" || exit 1
+  if ! out=$(model_hits "$tmp/fx" "$page"); then bad "$name: the scan failed"; return; fi
+  out+=$(pattern_hits "$tmp/fx" "$page")
+  [ -z "$out" ] || out=refused
+  if [ "${out:-allowed}" = "$want" ]; then ok "$name"; else bad "$name: ${out:-allowed}, expected $want"; fi
+}
+open='<!-- lane-facts:start -->'
+close='<!-- lane-facts:end -->'
+facts_case allowed "a selectable id between the lane facts markers passes" "$guide" "$open" "| $sel |" "$close"
+facts_case allowed "markers with CRLF endings still count" "$guide" "$open"$'\r' "| $sel |"$'\r' "$close"$'\r'
+facts_case refused "a selectable id after CRLF markers is refused" "$guide" "$open"$'\r' "$close"$'\r' "$sel"$'\r'
+facts_case refused "a selectable id in another page is refused" docs/internals/other.md "$open" "| $sel |" "$close"
+facts_case refused "a selectable id before the markers is refused" "$guide" "$sel" "$open" "$close"
+facts_case refused "a selectable id after the markers is refused" "$guide" "$open" "$close" "$sel"
+facts_case refused "an id that is not selectable is refused inside the markers" "$guide" "$open" "claude-haiku-4-5" "$close"
+facts_case refused "a selectable id with no markers is refused" "$guide" "$sel"
+facts_case refused "a doubled start marker allows nothing" "$guide" "$open" "$open" "$sel" "$close"
+facts_case refused "a doubled end marker allows nothing" "$guide" "$open" "$sel" "$close" "$close"
+facts_case refused "an unclosed marker allows nothing" "$guide" "$open" "$sel"
+facts_case refused "reversed markers allow nothing" "$guide" "$close" "$sel" "$open"
+facts_case refused "a dropped platform is refused inside the markers" "$guide" "$open" "| $sel | Windows |" "$close"
+facts_case refused "a dropped lane is refused inside the markers" "$guide" "$open" "| $sel | GLM |" "$close"
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
 git -C "$ROOT" ls-files docs README.md site | grep -v '^docs/internals/' | grep -E '\.(md|mdx|html|astro)$' > "$tmp/user"
@@ -377,25 +427,64 @@ while IFS= read -r page; do
   [ -f "$ROOT/$page" ] || continue
   echo "$page" >> "$tmp/pages"
   grep -x -F -q "$page" "$tmp/scope" || continue
-  grep -h -E "$PATTERN" "$ROOT/$page" | awk -v f="$page" '{ print f "\t" $0 }' >> "$tmp/hits"
+  pattern_hits "$ROOT" "$page" >> "$tmp/hits"
 done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
-(cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
+model_hits "$ROOT" "${pages_arr[@]}" > "$tmp/stale-models" \
   || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
-awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
-  NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
-  {
-    line = substr($0, length($1) + 2); covered = 0
-    for (i = 1; i <= n; i++)
-      if (file[i] == $1 && line == text[i]) { covered = 1; used[i] = 1 }
-    if (!covered) print > found
-  }
-  END { for (i = 1; i <= n; i++) if (!(i in used)) print file[i] "\t" text[i] > stale }
-' "$tmp/allow" "$tmp/hits"
-touch "$tmp/found" "$tmp/stale"
+match_allow() {
+  awk -F '\t' -v found="$3" -v stale="$4" '
+    function norm(f, s) {
+      if (f == "docs/evals/README.md") {
+        gsub(/\037/, "\037\037", s)
+        gsub(/as of [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/, "as of \037D", s)
+      }
+      return s
+    }
+    NR == FNR { file[NR] = $1; raw[NR] = substr($0, length($1) + 2); text[NR] = norm($1, raw[NR]); n = NR; next }
+    {
+      line = norm($1, substr($0, length($1) + 2)); covered = 0
+      for (i = 1; i <= n; i++)
+        if (file[i] == $1 && line == text[i]) { covered = 1; used[i] = 1 }
+      if (!covered) print > found
+    }
+    END { for (i = 1; i <= n; i++) if (!(i in used)) print file[i] "\t" raw[i] > stale }
+  ' "$1" "$2"
+  touch "$3" "$4"
+}
+
+mkdir "$tmp/allow-fx"
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2026-12-06, n = 627 |\n' > "$tmp/allow-fx/a1"
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2027-01-15, n = 627 |\n' > "$tmp/allow-fx/h1"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h1" "$tmp/allow-fx/f1" "$tmp/allow-fx/s1"
+if [ ! -s "$tmp/allow-fx/f1" ] && [ ! -s "$tmp/allow-fx/s1" ]; then ok "match_allow ignores an as-of date refresh on docs/evals/README.md"
+else bad "match_allow rejects a date-only refresh on docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of 2027-01-15, n = 999 |\n' > "$tmp/allow-fx/h2"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h2" "$tmp/allow-fx/f2" "$tmp/allow-fx/s2"
+if [ -s "$tmp/allow-fx/f2" ] && [ -s "$tmp/allow-fx/s2" ]; then ok "match_allow still flags a non-date change on docs/evals/README.md"
+else bad "match_allow missed a non-date change on docs/evals/README.md"; fi
+
+printf 'docs/evals/review-panel.md\t| codex:gpt-6-sol | as of 2026-12-06 |\n' > "$tmp/allow-fx/a3"
+printf 'docs/evals/review-panel.md\t| codex:gpt-6-sol | as of 2027-01-15 |\n' > "$tmp/allow-fx/h3"
+match_allow "$tmp/allow-fx/a3" "$tmp/allow-fx/h3" "$tmp/allow-fx/f3" "$tmp/allow-fx/s3"
+if [ -s "$tmp/allow-fx/f3" ] && [ -s "$tmp/allow-fx/s3" ]; then ok "match_allow keeps exact date matching outside docs/evals/README.md"
+else bad "match_allow loosened date matching outside docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of tomorrow, n = 627 |\n' > "$tmp/allow-fx/h4"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h4" "$tmp/allow-fx/f4" "$tmp/allow-fx/s4"
+if [ -s "$tmp/allow-fx/f4" ] && [ -s "$tmp/allow-fx/s4" ]; then ok "match_allow rejects non-date text after as-of on docs/evals/README.md"
+else bad "match_allow accepted non-date text after as-of on docs/evals/README.md"; fi
+
+printf 'docs/evals/README.md\t| codex:gpt-6-sol | **70.7%%** | as of <date>, n = 627 |\n' > "$tmp/allow-fx/h5"
+match_allow "$tmp/allow-fx/a1" "$tmp/allow-fx/h5" "$tmp/allow-fx/f5" "$tmp/allow-fx/s5"
+if [ -s "$tmp/allow-fx/f5" ] && [ -s "$tmp/allow-fx/s5" ]; then ok "match_allow rejects literal as of <date> placeholder on docs/evals/README.md"
+else bad "match_allow accepted literal as of <date> placeholder on docs/evals/README.md"; fi
+
+match_allow "$tmp/allow" "$tmp/hits" "$tmp/found" "$tmp/stale"
 
 while IFS= read -r page; do
   found=$(awk -F '\t' -v p="$page" '$1 == p' "$tmp/found")

@@ -85,7 +85,7 @@ function cliAsync(w, args, env = {}) {
     let o = '', e = '';
     proc.stdout.on('data', (d) => { o += d; });
     proc.stderr.on('data', (d) => { e += d; });
-    proc.on('exit', (code, sig) => res({ status: code, signal: sig, stdout: o, stderr: e }));
+    proc.on('close', (code, sig) => res({ status: code, signal: sig, stdout: o, stderr: e }));
   }) };
 }
 const json = (r) => { assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout.trim().split('\n').at(-1)); };
@@ -538,15 +538,16 @@ function stubOracle(w, mode) {
 }
 const withOracle = (p, fn) => { const old = I.hooks.orphan; I.hooks.orphan = p; try { return fn(); } finally { I.hooks.orphan = old; } };
 const openRows = (w, cls) => rows(w.db, 'SELECT * FROM shadow_open WHERE class=? ORDER BY subject', [cls]);
-function renewAll(w, nowMs, skip = []) {
+function renewAll(w, nowMs, skip) {
   at(nowMs);
-  fenceTx(w, (tx) => {
-    for (const r of tx.all("SELECT scope, class FROM roster WHERE state='required'")) {
-      if (skip.some((s) => r.scope.startsWith(s))) continue;
-      const sample = r.scope.startsWith('jira-mirror:') ? nowMs - 2 * 3600000 : nowMs - 60000;
-      S.recordPair(tx, r.class, r.scope, true, isoOf(sample), { boot: 'b0', mono: cs(sample) });
-    }
-  });
+  fenceTx(w, (tx) => recordRenewals(tx, nowMs, skip));
+}
+function recordRenewals(tx, nowMs, skip = []) {
+  for (const r of tx.all("SELECT scope, class FROM roster WHERE state='required'")) {
+    if (skip.some((s) => r.scope.startsWith(s))) continue;
+    const sample = r.scope.startsWith('jira-mirror:') ? nowMs - 2 * 3600000 : nowMs - 60000;
+    S.recordPair(tx, r.class, r.scope, true, isoOf(sample), { boot: 'b0', mono: cs(sample) });
+  }
 }
 const DOC = '/a/doc.md';
 function startedWorld(days = 1, extraEntries = []) {
@@ -557,7 +558,13 @@ function startedWorld(days = 1, extraEntries = []) {
   runAt(w, 11, { entry: [{ prs: [prLine(8, 'ACME-8-x')] }] });
   assert.equal(count(w.db, "SELECT count(*) c FROM events WHERE kind='shadow.clock-start'"), 1);
   let t = min(11);
-  for (let k = 0; k < days * 144; k++) { t += 10 * 60000; renewAll(w, t); }
+  fenceTx(w, (tx) => {
+    for (let k = 0; k < days * 144; k++) {
+      t += 10 * 60000;
+      at(t);
+      recordRenewals(tx, t);
+    }
+  });
   return { w, t };
 }
 const diffEv = (subject, cls = 'a') => ({ ...SYS, kind: 'shadow.diff', subject, body: { class: cls, subject, since: isoOf(min(1)) } });

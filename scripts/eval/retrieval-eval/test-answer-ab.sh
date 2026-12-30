@@ -428,12 +428,18 @@ a = json.load(sys.stdin)
 log = os.path.join(os.environ["STUB_DIR"], "qmd-own-%s.log" % os.environ["QMD_URL"])
 open(log, "a").write(json.dumps(a) + "\n")
 own = ["scripts/eval/retrieval-eval/n%d.md" % i for i in range(a["limit"])]
-files = own if os.environ["QMD_URL"] == "limit" else own[:1] + ["docs/f%d.md" % i for i in range(a["limit"] - 1)]
-print(json.dumps([{"file": "qmd://himmel/" + f, "snippet": "x"} for f in files]))
+mode = os.environ["QMD_URL"]
+files = ["docs/f%d.md" % i for i in range(a["limit"])]
+if mode.startswith("limit"):
+    files = own
+elif not mode.startswith("clean"):
+    files = files[:1] + own[:1] + files[1:-1]
+print(json.dumps([{"file": "qmd://himmel/" + f, "snippet": "bank excerpt" if f in own else "x"} for f in files]))
 EOF
 chmod +x "$W/qmdown"
 repeat_run() {
-    QMD_URL="$1" RETRIEVAL_EVAL_QMD_CMD="$W/qmdown" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-$1" --arms fused-cached --model claude-sonnet-5-5 --pool 1 --n 1 --retrieval-timeout 5 --no-ledger > "$W/$1.txt" 2>&1
+    : > "$W/route.log"
+    QMD_URL="$1" RETRIEVAL_EVAL_QMD_CMD="$W/qmdown" python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-$1" --arms "${2:-fused-cached}" --model claude-sonnet-5-5 --pool 1 --n 1 --retrieval-timeout 5 --no-ledger > "$W/$1.txt" 2>&1
 }
 row() { python3 -I -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(eval(sys.argv[2]))' "$W/out-$1/results.jsonl" "$2"; }
 sent() { wc -l < "$W/qmd-own-$1.log" | tr -d ' '; }
@@ -442,6 +448,18 @@ eq "the fused route counts every qmd request it sent, the repeat too" "2 2 0" "$
 repeat_run limit
 eq "one question sends at most 3 qmd requests and the route call fails once" "3 3 1" "$(sent limit) $(row limit 'r["qmd_calls"]') $(row limit 'r["route_failed"]')"
 eq "the refusal names the answer run's own limit" "not sent: answer-ab limit of 3 qmd requests per question reached" "$(row limit 'r["tool_trace"][0]["failure"]')"
+
+for arm in bm25-rerank vec-rerank hybrid-rerank; do
+    repeat_run "clean-$arm" "$arm" || fail "$arm clean run"
+    eq "$arm keeps a clean reply" "1 1 docs/f0.md docs/f1.md docs/f2.md docs/f3.md docs/f4.md" "$(sent "clean-$arm") $(row "clean-$arm" 'r["qmd_calls"]') $(row "clean-$arm" '" ".join(r["tool_trace"][0]["files"])')"
+    cp "$W/route.log" "$W/clean-$arm.log"
+    repeat_run "$arm" "$arm" || fail "$arm refill run"
+    eq "$arm counts the refill" "2 2 0" "$(sent "$arm") $(row "$arm" 'r["qmd_calls"]') $(row "$arm" 'r["route_failed"]')"
+    eq "$arm refills without the bank file" "docs/f0.md docs/f1.md docs/f2.md docs/f3.md docs/f4.md" "$(row "$arm" '" ".join(r["tool_trace"][0]["files"])')"
+    if [ -s "$W/route.log" ] && cmp -s "$W/clean-$arm.log" "$W/route.log"; then pass "$arm returns exactly the clean excerpts"; else fail "$arm returned different excerpts"; fi
+    repeat_run "limit-$arm" "$arm" || fail "$arm limit run"
+    eq "$arm stops at the question limit" "3 3 1" "$(sent "limit-$arm") $(row "limit-$arm" 'r["qmd_calls"]') $(row "limit-$arm" 'r["route_failed"]')"
+done
 
 cat > "$W/qmd-trace" <<'EOF'
 #!/usr/bin/env bash
@@ -518,6 +536,8 @@ eq "failed_route_counted: the failed qmd call is one failure on each routed row,
 eq "the route record counts the arm in the ledger row" "6 6 3 6" "$(python3 -I -c 'import json,sys
 m = json.loads(open(sys.argv[1]).readline())["metrics"]
 print(m["hybrid-rerank.qmd_calls"], m["fused-cached.qmd_calls"], m["hybrid-rerank.route_failed"], m["fused-cached.graph_calls"])' "$W/ledger-route.jsonl")"
+rtt() { awk -F'\t' -v a="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $1==a{print $h[c]}' "$W/out-route/table.tsv"; }
+eq "table carries per-arm route_failed: 0 for clean vanilla, 3 for each failing routed arm" "0 3 3 3" "$(rtt vanilla route_failed) $(rtt bm25-rerank route_failed) $(rtt hybrid-rerank route_failed) $(rtt fused-cached route_failed)"
 eq "an arm whose every session called the route is tested" "1.0 0 None" "$(python3 -I -c 'import json,sys
 m = json.loads(open(sys.argv[1]).readline())["metrics"]
 print(m["hybrid-rerank.route_use"], m["hybrid-rerank.not_tested"], m.get("vanilla.route_use"))' "$W/ledger-route.jsonl")"

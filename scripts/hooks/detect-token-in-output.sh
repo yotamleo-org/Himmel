@@ -64,6 +64,10 @@ while [[ $rest =~ $scan_re ]]; do
             if [ "${#g}" -lt "${#cut}" ]; then cut=$g; fi
         fi
         if [ "$cut" != "$seg" ]; then t="ya29.$cut"; rest="${m#"$t"}$rest"; fi
+        more=${t:6}; split=${more//ya29./ ya29.}
+        if [ "$split" != "$more" ] && ! is_live_token "$t"; then
+            rest="${t:0:6}$split $rest"; continue
+        fi
     fi
     tail="${m#ghp_HIMMELFIXTURE}"
     [ "$tail" = "$m" ] || rest="$tail$rest"

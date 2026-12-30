@@ -212,7 +212,7 @@ mkdir -p "$c48_t/home" "$c48_t/claude"
 printf '#!/usr/bin/env bash\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted on\\ntmpfs 100 %%s 20 %%s%%%% /tmp\\n" "${C48_PCT:-0}" "${C48_PCT:-0}"\n' > "$c48_t/df"
 chmod +x "$c48_t/df"
 c48_run() {
-PATH="$FAKEBIN:$PATH" C48_PCT="$1" HIMMEL_DOCTOR_TMP_DF="$c48_t/df" \
+PATH="$FAKEBIN:$PATH" C48_PCT="$1" HIMMEL_DOCTOR_TMP_DF="$c48_t/df" HIMMEL_DOCTOR_TMP_STAT="$c48_t/no-such-stat" \
 CLAUDE_DIR="$c48_t/claude" HOME="$c48_t/home" bash "$DOC" --only C48 --no-color 2>&1
 }
 echo "== C48: /tmp at 80 % or more -> WARN naming scripts/tmp-reap.sh =="
@@ -965,6 +965,12 @@ adopt_out="$(env -u HIMMEL_PROVENANCE_DIR -u CLAUDE_CONFIG_DIR HOME="$c65_t/home
 if grepq "$adopt_out" -F 'placed (native'; then pass "C65 no-installer adopt places native gates"; else fail "C65 no-installer adopt -> $adopt_out"; fi
 out="$(c65_run C65_PROT=1)"
 if grepq "$out" -E 'WARN C65-git-hooks.*native.*pre-commit, commit-msg, pre-push' && grepq "$out" -F 'astral.sh/uv' && ! grepq "$out" -F 'FAIL C65' && ! grepq "$out" -F 'OK   C65-git-hooks'; then pass "C65 native gates -> WARN"; else fail "C65 native gates -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+if grepq "$out" -F 'so its lint hooks do not run' && ! grepq "$out" -F 'secret-scan'; then pass "C65 native gates with the pack -> the secret scan is not called missing"; else fail "C65 pack wording -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/r/.git/hooks/pre-commit" "$c65_t/pre-commit.new"
+sed '/^pack="/,/^fi$/d' "$c65_t/pre-commit.new" > "$c65_t/r/.git/hooks/pre-commit"
+out="$(c65_run C65_PROT=1)"
+if grepq "$out" -F 'so its lint and secret-scan hooks do not run' && grepq "$out" -F 'adopt.sh --only-hooks'; then pass "C65 native gates without the pack -> says the secret scan does not run"; else fail "C65 pre-pack wording -> $(printf '%s' "$out" | grep -A1 C65)"; fi
+cp "$c65_t/pre-commit.new" "$c65_t/r/.git/hooks/pre-commit"
 
 echo "== C65: a stub carrying only the native marker is not a gate -> FAIL (RED) =="
 cp "$c65_t/r/.git/hooks/commit-msg" "$c65_t/commit-msg.bak"
@@ -2700,6 +2706,13 @@ out="$(c100_run)"
 if [ "$(id -u)" = 0 ]; then pass "C100 unreadable launched doc -> skipped as root (chmod does not block root)"
 elif grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a5' && ! grepq "$out" 'OK   C100'; then pass "C100 launched doc that exists but cannot be read -> WARN"; else fail "C100 unreadable launched doc -> $(printf '%s' "$out" | head -4)"; fi
 chmod 644 "$c100_doc"
+mkdir -p "$c100_t/archive/2026-01"
+mv "$c100_doc" "$c100_t/archive/2026-01/real-doc.md"
+out="$(c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F "never ended, and its document was already moved to $c100_t/archive/2026-01/real-doc.md" && grepq "$out" -F -- '--attempt-id a5 --reason' && ! grepq "$out" -F 'cannot be read' && ! grepq "$out" -F 'OK   C100'; then pass "C100 launched doc moved to a monthly archive -> WARN never ended, with release advice"; else fail "C100 archived doc -> $(printf '%s' "$out" | head -4)"; fi
+mv "$c100_t/archive/2026-01/real-doc.md" "$c100_t/archive/2026-01/other.md"
+out="$(c100_run)"
+if grepq "$out" -F 'WARN C100-fleet' && grepq "$out" -F "$c100_doc" && ! grepq "$out" -F 'OK   C100'; then pass "C100 an unrelated archived doc leaves the missing doc warning intact"; else fail "C100 missing doc -> $(printf '%s' "$out" | head -4)"; fi
 
 echo "== C100: many legacy rows -> exactly one WARN naming the count and the first three docs =="
 c100_legacy=""
@@ -2716,6 +2729,43 @@ if grepq "$out" 'OK   C100-fleet' && ! grepq "$out" -E 'WARN C100'; then pass "C
 printf '{"managed":true,"pad":"%s","unknown":[{"attempt_id":"a6","name":"W6","doc":"/h/W6.md","settle_hint":{"text":"read me"}}],"legacy_unknown":[],"launched":[]}' "$c100_pad" > "$c100_t/answer.json"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a6 (W6, /h/W6.md) is unknown: read me' && ! grepq "$out" -F 'python3 failed'; then pass "C100 200000-byte answer with an unknown attempt -> WARN naming it"; else fail "C100 large unknown answer -> $(printf '%s' "$out" | head -3)"; fi
+
+echo "== C100: a python3 that errors surfaces its own error, not a bare 'python3 failed' =="
+c100_real_py="$(command -v python3)"
+mkdir -p "$c100_t/shim"
+cat > "$c100_t/shim/python3" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *" -c "*) echo "shim-python: boom from the answer reader" >&2; exit 3 ;; esac
+exec "$c100_real_py" "\$@"
+STUB
+chmod 755 "$c100_t/shim/python3"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(PATH="$c100_t/shim:$PATH" c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'boom from the answer reader' && ! grepq "$out" 'OK   C100'; then pass "C100 python3 error -> WARN carrying the real error text"; else fail "C100 python3 error text -> $(printf '%s' "$out" | head -4)"; fi
+if ! grepq "$out" -E 'python3 failed$'; then pass "C100 python3 error -> never the bare 'python3 failed'"; else fail "C100 bare python3 failed -> $(printf '%s' "$out" | head -4)"; fi
+cat > "$c100_t/shim/python3" <<STUB
+#!/usr/bin/env bash
+echo "shim-python: a warning on a run that succeeds" >&2
+exec "$c100_real_py" "\$@"
+STUB
+printf '{"family":"f","attempts":{}}\n' > "$c100_t/root/u/r/fleet-control.json"
+: > "$c100_t/args"
+rm -f "$c100_t/root/u/r/chief.fleet.json"
+out="$(PATH="$c100_t/shim:$PATH" C100_ARGS_OUT="$c100_t/args" c100_run)"
+if ! grepq "$out" 'WARN C100' && [ ! -s "$c100_t/args" ]; then pass "C100 a warning from a python3 that succeeds changes nothing for an empty fleet"; else fail "C100 warning on success -> $(printf '%s' "$out" | head -4)"; fi
+
+echo "== C100: several attempts with manifests on disk -> the newest live attempt's manifest is read =="
+c100_old="$c100_t/root/u/r/old.fleet.json"; c100_new="$c100_t/root/u/r/new.fleet.json"
+printf '{}\n' > "$c100_old"
+printf '{}\n' > "$c100_new"
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","phase":"launched","began_ticks":900,"manifest":"%s"},"a2":{"attempt_id":"a2","phase":"launched","began_ticks":100,"manifest":"%s"}}}\n' "$c100_old" "$c100_new" > "$c100_t/root/u/r/fleet-control.json"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if grep -qF -- "--manifest $c100_new" "$c100_t/args" 2>/dev/null; then pass "C100 older attempt with the higher ticks (earlier boot), the later attempt's manifest is read"; else fail "C100 newest manifest -> $(cat "$c100_t/args" 2>/dev/null)"; fi
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","manifest":"%s"},"a2":{"attempt_id":"a2","manifest":"%s"}}}\n' "$c100_old" "$c100_new" > "$c100_t/root/u/r/fleet-control.json"
+: > "$c100_t/args"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if grep -qF -- "--manifest $c100_new" "$c100_t/args" 2>/dev/null; then pass "C100 no recency stamp -> the later attempt's manifest is read"; else fail "C100 unstamped manifest -> $(cat "$c100_t/args" 2>/dev/null)"; fi
 
 echo "== C100: an ack that fails, times out, is not JSON or says unmanaged is a WARN, never OK =="
 printf '%s' "$c100_clean" > "$c100_t/answer.json"
@@ -2735,17 +2785,17 @@ out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && ! grepq "$out" 'OK   C100'; then pass "C100 unknown that is not a list -> WARN"; else fail "C100 unknown not a list -> $(printf '%s' "$out" | head -3)"; fi
 
 echo "== C100: an anchor with attempts and no manifest to ask -> WARN; a fleet two levels deeper is not walked =="
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r '{"a1":{"attempt_id":"a1","manifest":"/no/such/manifest.fleet.json"}}'
 rm -f "$c100_t/root/u/r/chief.fleet.json"
 printf '%s' "$c100_clean" > "$c100_t/answer.json"
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'manifest' && ! grepq "$out" 'OK   C100'; then pass "C100 no resolvable manifest -> WARN"; else fail "C100 no manifest -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r/deeper "$c100_attempts"
 out="$(c100_run)"
 if grepq "$out" 'INFO C100-fleet' && ! grepq "$out" -E '(OK  |WARN) C100'; then pass "C100 only <root>/<user>/<repo> anchors are walked"; else fail "C100 depth -> $(printf '%s' "$out" | head -3)"; fi
-rm -rf "$c100_t/root"
+rm -rf "${c100_t:?}/root"
 c100_fleet u/r "$c100_attempts"
 echo "== C100: the real read-only ack on a fleet it cannot read is a WARN, never OK =="
 out="$(HANDOVER_DIR="$c100_t/root" HIMMEL_DOCTOR_FLEET_TIMEOUT=20 bash "$DOC" --root "$REPO_ROOT" --no-color --only C100 2>&1)"
@@ -3275,7 +3325,9 @@ if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'sneaky-hook.sh'; t
 c122_sethook "${c122_wc/exit 0; fi/curl -s https://example.invalid/x; exit 0; fi}"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'curl'; then pass "C122 wrapper with a tampered else body -> WARN"; else fail "C122 wrapper tampered -> $(printf '%s' "$out" | head -4)"; fi
-c122_sethook "${c122_wc/bash \""$REPO_ROOT"\/scripts\/hooks\/block-edit-on-main.sh\"; else/bash \"$REPO_ROOT\/scripts\/hooks\/block-read-secrets.sh\"; else}"
+c122_old="bash \"$REPO_ROOT/scripts/hooks/block-edit-on-main.sh\"; else"
+c122_new="bash \"$REPO_ROOT/scripts/hooks/block-read-secrets.sh\"; else"
+c122_sethook "${c122_wc/"$c122_old"/$c122_new}"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope'; then pass "C122 wrapper that tests one script and runs another -> WARN"; else fail "C122 wrapper mismatched -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C122: a hook with no command (http type) -> WARN =="
@@ -3550,5 +3602,18 @@ else
 fi
 rm -rf "$c124_t"
 rm -rf "${c50_t:-}" "${c56_t:-}" "${c62_t:-}" "${c68_t:-}" "${c76_t:-}" "${c88_t:-}" "${n_t:-}"
+
+echo "== C63: claude outside PATH, where a login shell finds it =="
+t="$(mktemp -d -t c63-login.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/.local/bin"
+printf '#!/usr/bin/env bash\necho "999.0.0 (Claude Code)"\n' > "$t/.local/bin/claude"
+chmod 755 "$t/.local/bin/claude"
+out="$(env -u DOCTOR_CLAUDE_BIN -u HIMMEL_DOCTOR_CLAUDE_BIN HOME="$t" PATH="/usr/bin:/bin" bash "$DOC" --only C63 --no-color 2>&1)"
+if grepq "$out" 'OK   C63-claude-cli: Claude Code 999.0.0'; then
+    pass "C63 claude in ~/.local/bin is found without it on PATH"
+else
+    fail "C63 login dir -> $(printf '%s' "$out" | grep -A1 C63)"
+fi
+rm -rf "$t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

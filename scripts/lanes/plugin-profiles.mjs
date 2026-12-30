@@ -312,6 +312,14 @@ function validatePickerSpec(errors, name, spec) {
   }
 }
 
+function validateT3Entry(errors, name, spec, profiles) {
+  if (spec.t3Entry !== undefined && typeof spec.t3Entry !== 'boolean') errors.push(`profile "${name}" t3Entry must be a boolean`);
+  if (spec.replacedBy === undefined) return;
+  const to = typeof spec.replacedBy === 'string' && Object.hasOwn(profiles, spec.replacedBy) ? profiles[spec.replacedBy] : undefined;
+  if (spec.t3Entry !== false) errors.push(`profile "${name}" replacedBy needs t3Entry false`);
+  if (!to || to.t3Entry === false) errors.push(`profile "${name}" replacedBy must name a profile that has an entry`);
+}
+
 function validateProfileSpec(errors, name, spec, catalogSet, floorSet) {
   if (spec === null) {
     if (name !== 'operator') errors.push(`profile "${name}" must be { enable: [...] } — only "operator" may be null (the never-injected sentinel)`);
@@ -458,6 +466,7 @@ function validateProfiles(errors, registry, profiles, catalogSet, floorSet) {
   if (!Object.hasOwn(profiles, 'operator') || profiles.operator !== null) errors.push('profile "operator" must be present and null (the never-injected sentinel)');
   for (const [name, spec] of Object.entries(profiles)) {
     validateProfileSpec(errors, name, spec, catalogSet, floorSet);
+    if (spec !== null && typeof spec === 'object') validateT3Entry(errors, name, spec, profiles);
     if (spec?.gateAllow === true && registry.gateAllow === undefined) {
       errors.push(`profile "${name}" gateAllow requires the registry gateAllow list`);
     }
@@ -512,6 +521,17 @@ export function validateRegistry(registry) {
   return errors;
 }
 
+function validateAddedPlugins(registry, name, addPlugins) {
+  const catalogSet = new Set(registry.catalog ?? []);
+  for (const id of addPlugins) {
+    if (!ID_RE.test(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is not a valid plugin@marketplace id`);
+    if (!catalogSet.has(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is missing from catalog`);
+  }
+  if (name === 'graphify' && addPlugins.length) {
+    throw new Error('plugin-profiles: graphify cannot use --add-plugins');
+  }
+}
+
 export function resolveProfile(registry, name, opts = {}) {
   name = String(name);
   if (String(name).includes(',')) return composeProfiles(registry, name, opts);
@@ -520,11 +540,7 @@ export function resolveProfile(registry, name, opts = {}) {
     throw new Error(`plugin-profiles: unknown profile "${name}" (known: ${Object.keys(profiles).join(', ')})`);
   }
   const addPlugins = opts.addPlugins ?? [];
-  const catalogSet = new Set(registry.catalog ?? []);
-  for (const id of addPlugins) {
-    if (!ID_RE.test(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is not a valid plugin@marketplace id`);
-    if (!catalogSet.has(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is missing from catalog`);
-  }
+  validateAddedPlugins(registry, name, addPlugins);
 
   if (name === 'operator') {
     if (addPlugins.length) {
@@ -548,6 +564,16 @@ export function resolveProfile(registry, name, opts = {}) {
   for (const id of (Array.isArray(spec?.enable) ? spec.enable : [])) enabledPlugins[id] = true;
   for (const id of addPlugins) enabledPlugins[id] = true;
   for (const id of (registry.floor ?? [])) enabledPlugins[id] = true;
+  if (name === 'graphify') {
+    const submit = 'mcp__t3-code__t3_submit_output';
+    const command = `jq -se 'length == 1 and .[0].tool_name == "${submit}"' >/dev/null || exit 2`;
+    return {
+      enabledPlugins,
+      permissions: { allow: [submit], deny: [...READINESS_DENY, 'Skill', 'Task', 'ToolSearch'] },
+      hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] },
+      ...listingSettings(registry, [name], enabledPlugins, opts),
+    };
+  }
   if (spec?.readiness === true) {
     return { enabledPlugins, permissions: { allow: [...READINESS_GRANTS], deny: [...READINESS_DENY] }, ...listingSettings(registry, [name], enabledPlugins, opts) };
   }
@@ -569,13 +595,13 @@ export function resolveProfile(registry, name, opts = {}) {
   }
   const chiefAllow = spec?.chiefAllow === true ? (registry.chiefAllow ?? []) : [];
   const allow = [...chiefAllow, ...mcpAllow];
-  const permissions = { ...(allow.length ? { allow } : {}), ...denyOf(spec, true) };
+  const permissions = { ...(allow.length ? { allow } : {}), ...denyOf(spec) };
   return { enabledPlugins, ...(Object.keys(permissions).length ? { permissions } : {}), ...disableOf(spec), ...listingSettings(registry, [name], enabledPlugins, opts) };
 }
 
-const denyOf = (spec, foldDisallowed = false) => {
+const denyOf = (spec) => {
   const deny = Array.isArray(spec?.denyTools) ? [...spec.denyTools] : [];
-  if (foldDisallowed && Array.isArray(spec?.disallowedTools)) for (const t of spec.disallowedTools) if (!deny.includes(t)) deny.push(t);
+  if (Array.isArray(spec?.disallowedTools)) for (const t of spec.disallowedTools) if (!deny.includes(t)) deny.push(t);
   if (spec?.artifact !== true && !deny.includes('Artifact')) deny.push('Artifact');
   return deny.length ? { deny } : {};
 };
@@ -590,7 +616,7 @@ export function contextForProfile(registry, name) {
   return { contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard' };
 }
 
-export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
+export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', 'graphify', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
 
 function composeProfiles(registry, list, opts) {
   const members = list.split(',');

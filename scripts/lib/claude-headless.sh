@@ -287,13 +287,13 @@ reclaim_stale_lock() {
   if reclaim_use_flock; then
     (
       # prim-ok: non-blocking try-lock (-n) on a fd the surrounding subshell owns; with_lock only blocks and closes fd 9 for the command.
-      flock -n 9 || exit 0
+      flock -n 9 || { rc=$?; [ "$rc" -eq 1 ] && exit 0; exit "$rc"; }
       if [ -d "$ADMISSION_LOCK" ] && lock_is_stale; then
         seam reclaim-prerm
         echo "claude-headless.sh: admission lock held by dead/unrecorded pid — reclaiming stale lock" >&2
         rm -rf "$ADMISSION_LOCK" 2>/dev/null || true
       fi
-    ) 9>"$ADMISSION_LOCK.flock" 2>/dev/null
+    ) 9>"$ADMISSION_LOCK.flock" 2>/dev/null || die "cannot take $ADMISSION_LOCK.flock (lock call exit $?)"
     return 0
   fi
   # prim-ok: fail-open try-lock whose pid marker is displaced by steal_stale_reclaim_lock; with_lock waits and fails closed on a dead owner.
@@ -463,6 +463,7 @@ fi
 # shellcheck disable=SC1091,SC2031  # SC2031: ${!PREFIX*} parses as an empty-named var
 ( cd "$CWD" && { . "$REPO_ROOT/scripts/lib/native-auth-pin.sh" || exit 1; native_auth_pin_env
   _l="${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
+  if [[ -n $_l ]] && native_auth_pin_guest_key; then _l=$(native_auth_pin_left) || _l=unreadable; fi
   if [[ -n $_l && ${NATIVE_AUTH_PIN_KEEP_LOOPBACK_MOCK-} = 1 && -r /proc/net/dev && ${ANTHROPIC_BASE_URL-} != *@* ]] &&
      [[ ${ANTHROPIC_BASE_URL-} == http://127.0.0.1 || ${ANTHROPIC_BASE_URL-} == http://127.0.0.1[:/]* ||
         ${ANTHROPIC_BASE_URL-} == http://localhost || ${ANTHROPIC_BASE_URL-} == http://localhost[:/]* ]]; then

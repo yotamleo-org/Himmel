@@ -312,10 +312,10 @@ for pg in "$GS" "$INST" "$PAGE"; do
   else
     bad "$name never shows uninstall --yes (a bare uninstall aborts without a terminal)"
   fi
-  if grep -q -E 'TICKET_ID_REQUIRED=0' "$pg"; then
-    ok "$name states the ticket-reference prerequisite and its opt-out"
+  if grep -q -E 'wants a ticket reference|and a ticket reference such as' "$pg"; then
+    ok "$name states the ticket-reference prerequisite"
   else
-    bad "$name never says the installed commit gate wants a ticket reference (or TICKET_ID_REQUIRED=0)"
+    bad "$name never says the installed commit gate wants a ticket reference"
   fi
 done
 

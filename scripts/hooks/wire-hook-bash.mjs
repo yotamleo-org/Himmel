@@ -23,96 +23,23 @@ import configAudit from '../lib/config-audit.cjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OWNED_EVENTS = Object.freeze(new Set(['PreToolUse', 'PostToolUse', 'SessionStart', 'PostToolUseFailure', 'PermissionRequest']));
 export const EXPECTED_SCRIPT_ORDER = Object.freeze([
-  'guard-identical-denied-retry.sh',
-  'guard-merge-compound.sh',
   'auto-approve-safe-bash.sh',
-  'check-cr-marker-on-pr-create.sh',
-  'block-fork-sync-pr.sh',
-  'block-jira-compound-write.sh',
-  'block-tail-pipe-on-gates.sh',
-  'block-read-secrets.sh',
-  'read-clamp.sh',
-  'block-destructive-commands.sh',
-  'block-git-stash.sh',
-  'block-bare-qmd-query.sh',
-  'block-rogue-claude-schedule.sh',
-  'block-chokepoint-env-prefix.sh',
-  'require-quiet-run.sh',
-  'block-edit-live-settings.sh',
-  'block-write-into-main-checkout.sh',
-  'block-bank-lift-writes.sh',
-  'block-himmel-config-writes.sh',
-  'guard-relay-writes.sh',
-  'guard-bus-store.sh',
-  'block-subagent-release-operator.sh',
-  'block-station-load-test.sh',
-  'block-unbounded-tmp-walk.sh',
-  'guard-pr-check-literal.sh',
-  'guard-chief-ctl-role.sh',
-  'guard-outside-issue-create.sh',
-  'allow-thread-resolve.sh',
-  'approval-grant-check.sh',
   'block-read-secrets.sh',
   'block-destructive-commands.sh',
-  'block-git-stash.sh',
-  'block-rogue-claude-schedule.sh',
-  'block-chokepoint-env-prefix.sh',
-  'block-edit-live-settings.sh',
-  'block-unexpanded-file-path.sh',
+  'block-destructive-commands.sh',
   'block-read-secrets.sh',
-  'read-clamp.sh',
-  'block-unexpanded-file-path.sh',
-  'guard-judge-write-scope.sh',
-  'block-edit-on-main.sh',
-  'block-edit-live-settings.sh',
-  'guard-memory-capture.sh',
-  'block-bank-lift-writes.sh',
-  'block-himmel-config-writes.sh',
-  'guard-relay-writes.sh',
-  'guard-bus-store.sh',
-  'guard-decision-number.sh',
-  'block-new-comment-edit.sh',
-  'check-write-hold.sh',
-  'orchestrator-inline-guard.sh',
-  'block-worker-askuserquestion.sh',
-  'guard-worker-wakeup.sh',
-  'guard-worker-milestone-message.sh',
-  'guard-agent-model.sh',
-  'record-subagent-state.sh',
-  'redirect-webfetch-walled-hosts.sh',
-  'block-t3code-unwatch-open-pr.sh',
-  'guard-t3-thread-tools.sh',
-  'guard-t3-route.sh',
-  'block-backend-tier.sh',
+  'block-read-secrets.sh',
   'mcp-policy.sh',
-  'auto-arm-on-cap.sh',
-  'guard-worker-context-handoff.sh',
-  'block-subagent-park.sh',
-  'auto-arm-on-subagent-cap.sh',
-  'record-subagent-state.sh',
-  'trigger-cr-on-pr-create.sh',
-  'trigger-cr-on-push.sh',
-  'detect-dirty-primary.sh',
-  'memory-bash-line-check.sh',
-  'inject-search-tools-note.sh',
-  'check-hook-file-parse.sh',
-  'record-read-clamp.sh',
   'detect-token-in-output.sh',
-  'claudex-inbox-hook.sh',
   'bus-deliver-hook.sh',
   'check-update-available.sh',
   'inject-initiative.sh',
   'qmd-staleness-notice.sh',
   'graphify-freshness-advisory.sh',
-  'memory-index-state-notice.sh',
-  'claudex-inbox-sessionstart.sh',
   'bus-deliver-sessionstart.sh',
   'chief-compact-reinject.sh',
-  'record-subagent-state.sh',
   'remarks-hook.sh',
   'detect-token-in-output.sh',
-  'read-clamp-failure.sh',
-  'record-subagent-state.sh',
   'permission-allow-gate-shapes.sh',
   'afk-prompt-to-request.sh',
 ]);
@@ -204,7 +131,13 @@ const LEGACY_WIRED_RE = new RegExp(
 );
 
 const PHASE_DIR = join(HERE, '..', 'himmel', 'phase');
-const PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
+const FIRST_PHASE_RE = /^command -p sh -c 'exec bash -p "\$0" "\$@"' "\$CLAUDE_PROJECT_DIR\/scripts\/himmel\/phase-entry\.sh" (\w+) ([\w.-]+) ([1-9][0-9]*) '([\s\S]*)'$/;
+const PHASE_WRAPPER = "command -p sh -c 'b=$(p=$CLAUDE_PROJECT_DIR; cd -P -- \"$p\" 2>/dev/null && p=$PWD; case $p in (\"\") p=/ ;; (//*) p=${p#/} ;; esac; case \"$HOME/\" in (\"$p\"/*) p=/ ;; esac; IFS=:; set -f; for d in $PATH /bin /usr/bin; do case $d in (/*) cd -P -- \"$d\" 2>/dev/null || continue ;; (*) continue ;; esac; d=$PWD; case $d in (//*) d=${d#/} ;; esac; case $d/ in (\"$p\"/*) continue ;; esac; [ -f \"$d/bash\" ] && [ -x \"$d/bash\" ] && { printf %s \"$d/bash\"; exit; }; done); [ -n \"$b\" ] || { echo \"himmel: found no bash outside the project, so the checks were not run\" >&2; exit 127; }; exec \"$b\" -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\"";
+const PHASE_END = String.raw`; c=$?; case $c in 90) exit 0 ;; 2) ;; *) echo "himmel: the hook entry ended (code $c) without saying the checks ran, so this call is refused; restore it in your own terminal: git checkout -- scripts/himmel/phase-entry.sh" >&2 ;; esac; exit 2`;
+const PHASE_FORMS = [
+  { head: 'HIMMEL_ENTRY_VERDICT=1 ', end: PHASE_END, re: new RegExp(`^${PHASE_WRAPPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\w+) ([\\w.-]+) ([1-9][0-9]*) '([\\s\\S]*)'$`) },
+  { head: '', end: ' || exit 2', re: FIRST_PHASE_RE },
+];
 
 function phaseLines(file) {
   try {
@@ -219,9 +152,18 @@ const MISSING_WRAPPER = String.raw`[ -f "$CLAUDE_PROJECT_DIR/scripts/himmel/phas
 
 export function readPhaseEntry(command) {
   if (typeof command !== 'string') return null;
-  const end = ' || exit 2';
-  const refusing = command.startsWith(MISSING_WRAPPER) && command.endsWith(end);
-  const m = (refusing ? command.slice(MISSING_WRAPPER.length, -end.length) : command).match(PHASE_RE);
+  const refused = command.startsWith(MISSING_WRAPPER);
+  const rest = refused ? command.slice(MISSING_WRAPPER.length) : command;
+  let m = null;
+  let refusing = false;
+  for (const form of PHASE_FORMS) {
+    const head = refused ? form.head : '';
+    const end = refused ? form.end : '';
+    if (!rest.startsWith(head) || !rest.endsWith(end)) continue;
+    m = rest.slice(head.length, rest.length - end.length).match(form.re);
+    refusing = refused;
+    if (m) break;
+  }
   if (!m) return null;
   const [, event, key, limit, body] = m;
   const before = event === 'PreToolUse' || event === 'PermissionRequest';
@@ -299,6 +241,7 @@ const INSTALL_EVENT = Object.freeze({
 });
 
 const INSTALL_MATCHER = Object.freeze({
+  'bus-deliver-hook.sh': '*',
   'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',

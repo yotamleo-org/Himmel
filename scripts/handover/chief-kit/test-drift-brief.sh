@@ -126,6 +126,8 @@ contains 'the brief names a Needs-update row' "$(cat "$brief" 2>/dev/null)" 'tas
 contains 'the brief names a buffer-cleared hold row' "$(cat "$brief" 2>/dev/null)" 'oxlint'
 contains 'the brief reads the issue body, not only its metadata' "$(cat "$brief" 2>/dev/null)" '--json body'
 contains 'the brief lets an oxlint row edit its hook pin files' "$(grep '^> \*\*Writes:\*\*' "$brief" 2>/dev/null)" 'scripts/hooks/check-oxlint-hardening.sh'
+build_model="$(HOME="$W" HIMMEL_POLICY_FOLLOWS_HOME=1 node "$HERE/../../lanes/route.mjs" ask --kind build --no-lanes | jq -r '.model // empty')"
+same 'the brief names the model the router gives a build worker, and no other' "$(grep -oE 'claude-(opus|sonnet|haiku|fable)-[0-9-]+[0-9]' "$brief" | sort -u)" "${build_model:-none-from-the-router}"
 brief_before="$(cat "$brief" 2>/dev/null)"
 again_rc=0
 python3 -I "$GEN" brief --body-file "$DRIFT_BODY_FILE" --holds "$W/repo/scripts/upstreams/pin-holds.json" \

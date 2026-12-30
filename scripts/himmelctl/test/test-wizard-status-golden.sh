@@ -55,7 +55,9 @@ cp "$manifest_path" "$fixtureRepo/scripts/install/manifest.json"
 cp "$qmd_bin_lib" "$fixtureRepo/scripts/lib/qmd-bin.sh"
 cp "$repo_root/scripts/lib/qmd-bounded.sh" "$fixtureRepo/scripts/lib/qmd-bounded.sh"
 cp "$handover_path_lib" "$fixtureRepo/scripts/lib/handover-path.sh"
-printf '// fixture stub\n' > "$fixtureRepo/scripts/lib/statusline-stub.js"
+mkdir -p "$fixtureRepo/marketplace/plugins/claude-hud/dist"
+statuslineStub="$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js"
+printf '// fixture stub\n' > "$statuslineStub"
 fixtureRepo_w="$(winpath "$fixtureRepo")"
 
 targetGolden="$work/target"
@@ -64,6 +66,8 @@ baselineSettingsJson='{"statusLine":{},"hooks":{"PreToolUse":[]}}'
 printf '%s' "$baselineSettingsJson" > "$targetGolden/.claude/settings.json"
 
 homeDir="$work/home"; mkdir -p "$homeDir/.claude"
+export CLAUDE_CONFIG_DIR="$homeDir/.claude"
+printf '{"display":{"customLineCommand":"true"}}' > "$homeDir/.claude/claude-hud.json"
 cacheDir="$work/cache"; mkdir -p "$cacheDir"
 cacheDir_w="$(winpath "$cacheDir")"
 
@@ -180,7 +184,11 @@ cp "$cacheDir/state.json" "$work/state-luna.json"
 jq --arg key "$targetKey" '.targets[$key].profile = "core"' "$work/state-luna.json" > "$cacheDir/state.json"
 outCore=$(HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" run_status_full)
 assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a" # t13b-ok: asserts manifest row severities, starts nothing
+outCoreBunNone=$(run_status_full "$bunStub")
+assert_items_severity "$outCoreBunNone" "starter install with bun that never set up qmd" "qmd-binary:n/a" "qmd-daemon:n/a" # t13b-ok: asserts manifest row severities, starts nothing
+mkdir -p "$homeDir/.himmel/qmd-fork"
 outCoreBun=$(run_status_full "$bunStub")
+rmdir "$homeDir/.himmel/qmd-fork"
 assert_items_severity "$outCoreBun" "starter install with bun and a failed qmd setup" "qmd-binary:red" "qmd-daemon:degraded" # t13b-ok: asserts manifest row severities, starts nothing
 cp "$work/state-luna.json" "$cacheDir/state.json"
 rm -f "$work/state-luna.json"
@@ -205,8 +213,6 @@ assert_items_severity "$out2" "flip qmd-index" \
   "jira-cli-dist-build:red" "handover-wiring:red"
 echo "ok: flip 2/6 — qmd-index leaves the red set (qmd-binary necessarily follows: documented has_qmd precondition); the other four stay red"
 
-statuslineStub="$fixtureRepo/scripts/lib/statusline-stub.js"
-printf '// fixture stub\n' > "$statuslineStub"
 printf '{"statusLine":{"command":"node \\"%s\\""},"hooks":{"PreToolUse":[]}}' "$(winpath "$statuslineStub")" > "$targetGolden/.claude/settings.json"
 out3=$(run_status "" "")
 assert_items_severity "$out3" "flip wiring-statusline" \

@@ -340,6 +340,34 @@ go_fixred_gate() {
     fi
 }
 
+go_takeback_file() {
+    printf '%s/.locks/go/take-back.%s.%s\n' "$1" "$2" "$3"
+}
+
+go_takeback_gate() {
+    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4"
+    local go_file body="" merged="" why="" want="" got=""
+    go_file=$(go_takeback_file "${go_root:-<unresolved handover root>}" "$pr_num" "$head_sha")
+    if [ -n "$go_root" ]; then body=$(cat "$go_file" 2>/dev/null) || body=""; fi
+    merged=$(sed -n 's/^take-back=//p' <<< "$body")
+    why=$(sed -n 's/^why=//p' <<< "$body")
+    if [ -z "$go_root" ] || [ -z "$nwo" ] || [ -z "$why" ] || ! [[ $merged =~ ^[1-9][0-9]*$ ]] \
+            || ! grep -qxF "pr=$pr_num" <<< "$body" || ! grep -qxF "head=$head_sha" <<< "$body"; then
+        printf 'PR #%s at %s has no take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    fi
+    want=$(go_msg_mac himmel-go-takeback-v1 "$nwo|$pr_num|$head_sha|$merged|$why") || {
+        printf 'PR #%s at %s: cannot verify the take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    }
+    got=$(sed -n 's/^mac=//p' <<< "$body")
+    if [ -z "$got" ] || [ "$got" != "$want" ]; then
+        printf 'PR #%s at %s: the take-back approval (%s) was not written by go.sh --take-back.\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    fi
+    printf '%s\n' "$merged"
+}
+
 go_origin_slug() (
     local url slug host LC_ALL=C
     # shellcheck source=scripts/lib/git-clean.sh
@@ -356,7 +384,7 @@ go_origin_slug() (
 )
 
 go_branch_records() {
-    local files f hdr rc=0
+    local files f hdr rc=0 hits="" nul
     [ ! -L "$1" ] || return 2
     [ -e "$1" ] || return 0
     [ -d "$1" ] || return 2
@@ -365,11 +393,50 @@ go_branch_records() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         case "${f#"$1"/}" in */*/*) continue ;; */*) ;; *) continue ;; esac
-        hdr=$(go_header_lines "$f") || return 2
-        grep -q '^branch: ' <<< "$hdr" || continue
-        grep -q '^pr: ' <<< "$hdr" && continue
-        printf '%s\n' "$f"
+        hits+=$f$'\n'
     done <<< "$files"
+    [ -n "$hits" ] || return 0
+    nul=$(set -o pipefail; printf '%s' "$hits" | tr '\n' '\0' | xargs -0 cat | LC_ALL=C tr -cd '\000' | wc -c) || return 2
+    if [ "$nul" -ne 0 ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            hdr=$(go_header_lines "$f") || return 2
+            grep -q '^branch: ' <<< "$hdr" || continue
+            grep -q '^pr: ' <<< "$hdr" && continue
+            printf '%s\n' "$f"
+        done <<< "$hits"
+        return 0
+    fi
+    printf '%s' "$hits" | awk '{
+        f = $0; p = 0; d = 0; b = 0; pr = 0
+        while (!d && (r = (getline < f)) > 0) {
+            gsub(/\r/, "")
+            if ($0 ~ /^## Verdict[[:space:]]*$/ && !p) { p = 1; continue }
+            if (p == 1 && NF) { p = 2; continue }
+            if (p == 2) { if (NF) d = 1; p = 3; continue }
+            if (p == 3) {
+                if (!NF) { d = 1; continue }
+                if ($0 ~ /^branch: /) b = 1
+                if ($0 ~ /^pr: /) pr = 1
+            }
+        }
+        if (r < 0) exit 2
+        close(f)
+        if (b && !pr) print f
+    }' 2>/dev/null || return 2
+}
+
+_go_branch_candidates() {
+    local f text want sealed LC_ALL=C
+    want=$'\n'"branch: $2"$'\n'
+    sealed=$'\n''mac: [0-9a-f]{64}'$'\n''$'
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        text=""
+        if IFS= read -r -d '' text 2>/dev/null < "$f"; then printf '%s\n' "$f"; continue; fi
+        text=${text//$'\r'/}
+        if [[ ! ${text: -71} =~ $sealed || $'\n'$text == *"$want"* ]]; then printf '%s\n' "$f"; fi
+    done <<< "$1"
 }
 
 go_import_branch_nogos() (
@@ -377,6 +444,7 @@ go_import_branch_nogos() (
     set -o pipefail
     if [ "$#" -ge 6 ]; then files=$6
     else files=$(go_branch_records "$1") || exit 2; fi
+    files=$(_go_branch_candidates "$files" "$3") || exit 2
     trap '[ -z "$import_tmp" ] || rm -f "$import_tmp"' EXIT
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -464,7 +532,7 @@ go_verdict_scope() (
     printf '%s/%s' "$slug" "$bucket"
 )
 
-# go_trust_verdict <go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout>]]. Before
+# go_trust_verdict <go-root> <qid> <head-sha> <anchor> <pr> [<owner/name> [<checkout> [<word> [<base-sha>]]]]. Before
 # go.sh signs a trust-reviewed GO, the judge it names must have ruled GO on that
 # exact head. The verdict line is the first non-blank line under the `## Verdict`
 # heading (docs/handover/verdict-template.md), and it parses only as exactly
@@ -502,7 +570,7 @@ go_trust_verdict() {
         [ -n "$brec" ] || { printf 'no branch was given, so no branch verdict can be matched.\n'; return 2; }
         shift 2
     fi
-    local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
+    local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" base="${9:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
     local route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
@@ -604,7 +672,7 @@ go_trust_verdict() {
             printf 'a derivative carry requires an authoritative checkout.\n'
             return 2
         fi
-        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" "" "${8:-}" || return 3
+        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" "" "${8:-}" "$base" || return 3
         return 0
     fi
     printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
@@ -789,6 +857,8 @@ go_covering_go() (
     local LC_ALL=C v="$1/$2/verdicts" q z qids heads rc
     qids=$(go_pr_qids "$v" "$3" "$6") || { printf '%s\n' "$qids"; return 2; }
     local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
+    local protected_word
+    protected_word=$(go_protected_word "$4" "$7" "$6")
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -798,7 +868,7 @@ go_covering_go() (
             [ "$z" != "$5" ] || continue
             git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
             [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
-            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$(go_protected_word "$4" "$7" "$6")" >/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$protected_word" >/dev/null || continue
             _go_no_scope "$v" "$q" "$z" || continue
             if [ "$8" = real ]; then
                 rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
@@ -981,6 +1051,14 @@ go_protected_word() {
     printf protected
 }
 
+go_effort_counts() {
+    case "$1" in
+        high|xhigh) return 0 ;;
+        medium) [ -z "$(go_protected_word "$2" "$3" "$4" "${5:-}")" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 go_check_verdict_route() {
     local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
@@ -1017,7 +1095,9 @@ go_check_verdict_route() {
             printf 'judge route refused: a T3 or non-Claude merge-trust verdict requires a valid route_id (got none).\n'
             return 2
         fi
-        return 0
+        ! go_effort_counts "$veffort" "${6:-}" "$2" "$3" "${8:-}" || return 0
+        printf 'judge route refused: review effort %s is below the effort this change requires.\n' "${veffort:-absent}"
+        return 2
     fi
     vargs=("$route" "$3" "$session")
     [ -z "$vbranch" ] || vargs+=(--branch "$vbranch")
@@ -1513,6 +1593,10 @@ go_noop_carry() (
             *" $rf=$cm "*) ;;
             *) printf 'the carry record at %s names another main commit than the merge holds (%s)\n' "${rf:0:8}" "${cm:0:8}"; return 1 ;;
         esac
+        if [ -n "${11:-}" ] && ! { [[ "${11}" =~ ^[0-9a-f]{40}$ ]] && git_clean -C "$4" merge-base --is-ancestor "$cm" "${11}" 2>/dev/null; }; then
+            printf 'the main commit %s is not in the base GitHub names for this pull request (or that base could not be read, or git fetch origin is owed), so a judge must rule on %s itself\n' "${cm:0:8}" "${rf:0:8}"
+            return 1
+        fi
     done <<< "$chain"
     [ -z "$sup" ] || printf '%s' "$sup"
 )
@@ -1542,7 +1626,7 @@ go_merge_only() (
 )
 
 go_carry_gate() {
-    go_trust_verdict "$1" "$3" "$5" "$7" "$4" "${8:-}" "$6" || return 1
+    go_trust_verdict "$1" "$3" "$5" "$7" "$4" "${8:-}" "$6" "" "${9:-unread}" || return 1
 }
 
 go_stop_file() {
@@ -1563,12 +1647,18 @@ go_stop_file() {
     return 1
 }
 
-go_pr_hold() (
-    nwo=$1 pr=$2 anchor=$3 doc=$4
+go_pr_hold() {
+    _go_pr_hold "$1" "$2" "$3" "${4-}"
+}
+
+_go_pr_hold() (
+    keyless=0
+    [ "${1:-}" != --keyless-ok ] || { keyless=1; shift; }
+    nwo=$1 pr=$2 anchor=$3 doc=${4-}
     held() { printf '%s\n' "$1"; exit 0; }
-    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || title=""
+    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || held "cannot read PR $pr's title from GitHub"
     keys=$(printf '%s' "$title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
-    [ -n "$keys" ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
+    [ -n "$keys" ] || [ "$keyless" -eq 1 ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
     for key in $keys; do
         if [ -n "${JIRA_CMD:-}" ]; then
             out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
@@ -1585,6 +1675,7 @@ go_pr_hold() (
             esac
         done
     done
+    [ "$#" -ge 4 ] || exit 1
     [ -f "$doc" ] || held "the chief doc $doc is not a regular file"
     [ -r "$doc" ] || held "cannot read the chief doc $doc"
     holds=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
@@ -1627,8 +1718,9 @@ pr_files() (
     printf '%s\n' "$files"
 )
 
-# shellcheck disable=SC2034
 MERGE_CLASSES="tests"
+# shellcheck disable=SC2034
+MERGE_CLASSES+=" code"
 
 pr_class() (
     LC_ALL=C

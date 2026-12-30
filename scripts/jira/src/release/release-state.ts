@@ -1,21 +1,19 @@
 import { appendChain, type Chain } from './ledger.js';
 import { type Admission, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
-import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
+import { recordsOnly, terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
+import { type StrandedEdge, strandedBlockers } from './stranded.js';
 import { byTime, type EventRow, type IssueSnap, type Lease, type OperatorRow, type RequestRow, type RulingRow } from './types.js';
-import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
+import { factsOf, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
 import { boundAdd, boundRemoval, holdsBoth, keyNewestDecision, landed, newerElsewhere, observedOf, reached, repairOf, routeOf, untouched, type VoidRow } from './rule-apply.js';
-import { admissionsOrNull, type Ctx, f, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
+import { admissionsOrNull, type Ctx, f, latestOrEmpty, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
 import { wordsCandidates } from './bridge-words.js';
 
 export interface StateOut extends ReleaseState {
-  /** Per version: the keys of today's (UTC) operator decisions that add or move into it. */
   admissions_today: Record<string, number>;
-  /** owner_gone is present (true) only for a held lease whose recorded owner pid is absent on this host: the proof rm-run's own reclaim uses. */
   lease: (Omit<Lease, 'mac'> & { owner_pid?: number; owner_host?: string; owner_gone?: true }) | null;
   requests: { open: string[]; claimed: string[]; /** ts of the oldest open request, null with none. */ oldest_open: string | null; pending_keys: string[];
-    /** Bridge filings whose operator words `release operator bridge-words` can still record; absent with none. */
     words_pending?: number };
   current: string | null;
   heads: { rulings: string; operator: string; events: string; requests: string; mirror: string | null };
@@ -23,15 +21,12 @@ export interface StateOut extends ReleaseState {
   chief_placements: ChiefPlacement[];
   asks_apart: AskApart[];
   refused_asks: RefusedAsk[];
-  /** Every verified `words: 1` O- row: the records a hold line may cite. */
   words_records: WordsRecord[];
-  /** Open mirror keys labelled operator-directed or of priority High or Highest. */
   asks_operator_keys: string[];
-  /** Rulings whose newest phase is intent or applied: the Jira write, the admissions row or the receipt may still be owed. A normal rm-run replays each. */
   unfinished_rulings: UnfinishedRuling[];
-  /** Required-remainder children (request evidence `remainder: true`) of an open current-version parent that are open outside the version. A read of existing evidence: it admits nothing. */
   remainder_conflicts: RemainderConflict[];
-  /** Placement decisions the mirror shows unmatched; null when the mirror or a ledger cannot be read. A mirror read, not live: `jira release drift` reads Jira. */
+  /** Open tickets of a declared version that wait on one in a later or no version; null when the mirror or the ledger cannot be read. It admits nothing. */
+  stranded_blockers: StrandedEdge[] | null;
   decision_drift: StatusRow[] | null;
 }
 
@@ -41,17 +36,13 @@ export interface AskApart { key: string; ruling: string; version: string; parent
 
 export interface UnfinishedRuling {
   ruling: string; req: string; key: string; phase: 'intent' | 'applied' | 'void'; op: string;
-  /** replay: a normal rm-run finishes it. blocked: a move the key's mirror shows in neither end state with no journalled proof it is this ruling's own, or with an operator record newer than the ruling that puts the key elsewhere; the chief repairs it by hand. */
   status: 'replay' | 'blocked'; owner: 'release-manager' | 'chief'; next: string;
-  /** What the mirror shows of a blocked move; null otherwise. */
   observed: string | null;
 }
 
-/** A current-version parent whose recorded remainder sits outside the version: the contradiction, who owns it and the next command. */
 export interface RemainderConflict {
   parent: string; child: string; req: string; ruling: string | null;
   phase: 'open' | 'claimed' | 'held' | 'refused' | 'ruled'; owner: 'chief' | 'release-manager'; next: string;
-  /** What the mirror cannot say (the parent's or the child's state, or anything when it is unreadable); null when both are read. */
   unknown: 'parent' | 'child' | 'mirror' | null;
 }
 
@@ -156,7 +147,7 @@ export function state(ctx: Ctx): StateOut {
   const empty = {
     admissions_today: {}, lease: null, requests: { open: [], claimed: [], oldest_open: null, pending_keys: [] }, current: null,
     heads: { rulings: '', operator: '', events: '', requests: '', mirror: null }, priority_review: [], chief_placements: [], asks_apart: [],
-    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [], decision_drift: null,
+    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [], stranded_blockers: null, decision_drift: null,
   };
   if ('unknown' in l) return { ...unknownState(ctx.release, l.unknown), ...empty };
   const mirror = readMirror(ctx.mirrorRoot);
@@ -202,6 +193,7 @@ export function state(ctx: Ctx): StateOut {
     asks_operator_keys: asksOperatorKeys(mirror.issues),
     unfinished_rulings: unfinished,
     remainder_conflicts: remainderConflicts(l, mirror.issues, ctx.release, unfinished),
+    stranded_blockers: issues === null ? null : strandedBlockers(l, issues),
     decision_drift: issues === null || s.status === 'UNKNOWN' ? null
       : decisionDrift(decisionStatus(l, (k) => issues.get(k)?.fixVersions, (k) => terminalOf(issues.get(k)))),
   };
@@ -268,7 +260,7 @@ function unfinishedOf(rulings: Chain<RulingRow>, events: EventRow[], operator: O
     }
     const replay: UnfinishedRuling = { ...base, status: 'replay', owner: 'release-manager', next: `jira release rm-run ${ctx.release}`, observed: null };
     if (r.phase !== 'intent' || !snap || (lease && !lease.released && lease.epoch === r.epoch)) return replay;
-    if (landed(r.op, snap.fixVersions) || untouched(r.op, snap.fixVersions)) return replay;
+    if (recordsOnly(r) || landed(r.op, snap.fixVersions) || untouched(r.op, snap.fixVersions)) return replay;
     const refused = events.some((e) => e.kind === 'ruled' && e.ruling === r.id && e.readback === 'mismatch');
     const newer = newerElsewhere(operator, r);
     const both = holdsBoth(r, snap.fixVersions);

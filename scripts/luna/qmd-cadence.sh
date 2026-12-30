@@ -424,7 +424,11 @@ cron_install() {
 }
 
 cron_existing() {
-    printf '%s\n' "$CRON_TAB" | grep -F "$TASK_PREFIX" || true
+    printf '%s\n' "$CRON_TAB" | awk -v p="$TASK_PREFIX" '!/^[[:space:]]*#/ && index($0, p)'
+}
+
+cron_others() {
+    printf '%s\n' "$CRON_TAB" | awk -v p="$TASK_PREFIX" '/^[[:space:]]*#/ || !index($0, p)'
 }
 
 # shellcheck disable=SC2016  # single-quoted $log/$(date)/_rc are emitted literally for the runner's own /bin/sh
@@ -461,7 +465,14 @@ emit_runner() {
     printf '    echo "[fired $(date '\''+%%Y-%%m-%%d %%H:%%M:%%S'\'')]"\n'
     printf '    cd %s || exit 1\n' "$q_himmel"
     cadence_posix_worker_start "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" qmd-reindex HIMMEL-Qmd-Reindex
-    printf '    _rc=0; %s || _rc=$?\n' "$payload"
+    printf '    lock_refresh() {\n'
+    printf '        PATH="$PATH":%s/scripts/lib/flock-fallback flock -w 180 6 && return 0\n' "$q_himmel"
+    printf '        _l=$?\n'
+    printf '        if [ "$_l" = 1 ]; then echo "qmd-reindex: timed out waiting for $log.refresh.lock" >&2\n'
+    printf '        else echo "qmd-reindex: cannot take $log.refresh.lock (lock call exit $_l)" >&2; fi\n'
+    printf '        exit 75\n'
+    printf '    }\n'
+    printf '    _rc=0; ( lock_refresh; %s ) 6>>"$log.refresh.lock" || _rc=$?\n' "$payload"
     cadence_posix_worker_end "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" \
         "$(printf '%q' "$HIMMEL_ROOT/scripts/luna/cadence-alert.sh")" qmd-reindex
     printf '    if [ "$_rc" = 0 ]; then bash %q write qmd-reindex 0 ok || true; else bash %q write qmd-reindex "$_rc" failed "rc-$_rc" || true; fi\n' \
@@ -474,11 +485,11 @@ emit_runner() {
 cmd_status() {
     cron_read
     echo "qmd-cadence status:"
-    local entry sched n_entries dup=""
-    entry=$(printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_REINDEX" | head -1 || true)
-    if [ -n "$entry" ]; then
-        sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-        n_entries=$(printf '%s\n' "$CRON_TAB" | grep -cF "# $TASK_REINDEX" || true)
+    local entries sched n_entries dup=""
+    entries=$(printf '%s\n' "$CRON_TAB" | awk -v marker="# $TASK_REINDEX" '!/^[[:space:]]*#/ && index($0, marker)')
+    if [ -n "$entries" ]; then
+        sched=$(printf '%s\n' "$entries" | awk 'NR == 1 {print $1, $2, $3, $4, $5}')
+        n_entries=$(printf '%s\n' "$entries" | grep -c .)
         [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
         echo "ARMED      $TASK_REINDEX (cron: $sched)$dup$(task_summary "$TASK_REINDEX")"
     else
@@ -509,7 +520,7 @@ cmd_disarm() {
     fi
     local newtab
     newtab=$(mktemp -t qmd-cadence.cron.XXXXXX)
-    printf '%s\n' "$CRON_TAB" | grep -vF "$TASK_PREFIX" > "$newtab" || true
+    cron_others > "$newtab"
     cron_install "$newtab" || exit 4
     rm -f "$CRON_RUNNER"
     echo "qmd-cadence: cadence disarmed"
@@ -606,7 +617,7 @@ cmd_arm() {
     newtab=$(mktemp -t qmd-cadence.cron.XXXXXX)
     {
         if [ -n "$CRON_TAB" ]; then
-            printf '%s\n' "$CRON_TAB" | grep -vF "$TASK_PREFIX" || true
+            cron_others
         fi
         printf '%s\n' "$entry"
     } > "$newtab"

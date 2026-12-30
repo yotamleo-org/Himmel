@@ -5,6 +5,7 @@
 # Promise: a worker launch keeps its seeded settings, gates and lineage rows, and a signalled readiness launch leaves no lease behind.
 # Platform guard: POSIX bash 3.2+, as headed-arm.sh (konsole is Linux/KDE-only).
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -992,7 +993,7 @@ contains "54b ... saying only the chief launches it" "$out" "chief"
 rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
 check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
 mt_agy_dir="$tmp/mt-agy"; mkdir -p "$mt_agy_dir"
-cp "$(command -v bash)" "$mt_agy_dir/agy"
+stand_in_program "$(command -v bash)" "$mt_agy_dir/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$("$mt_agy_dir/agy" -c '. "$1"; agy_lane_role; :' agy "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
 rc=0
@@ -1029,10 +1030,10 @@ contains "54e ... naming the mismatch" "$out" "settings env"
 mt_repo_root="$(cd "$HERE/../../.." && pwd)"
 mt_hookw_doc="$tmp/mt-hookw.md"
 printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
-  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_doc"
+  '> profile: maintainer-hooks' '> **Maintainer:** hook-edit — fixture hook fix' '> **Writes:** scripts/hooks/block-infra-destroy.sh' > "$mt_hookw_doc"
 mt_hookw_plain_doc="$tmp/mt-hookw-plain.md"
 printf '%s\n' '---' "resume_cwd: $mt_repo_root" 'description: fixture brief' '---' '> **Prior art:** none found (qmd -c jira-himmel "fixture")' '' \
-  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-worker-write-fence.sh' > "$mt_hookw_plain_doc"
+  '> profile: worker-impl' '> **Writes:** scripts/hooks/block-infra-destroy.sh' > "$mt_hookw_plain_doc"
 rc=0; out="$(mt_dry "$mt_hookw_doc")" || rc=$?
 check "54f a hook-editing brief on maintainer-hooks launches from the chief's shell with no bypass in it: exit 0" "$rc" "0"
 contains "54f ... and the launch is the maintainer one" "$out" "maintainer: action=hook-edit"

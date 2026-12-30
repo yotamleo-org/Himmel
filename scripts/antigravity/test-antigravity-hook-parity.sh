@@ -56,8 +56,8 @@ assert_empty() {
 }
 
 CLAUDE_USER_SCOPE_SESSION_END_HOOK="end-session-wiki.sh"
-ANTIGRAVITY_ONLY="block-terminal-write-fence.sh block-antigravity-read-fence.sh block-agy-salus-egress.sh $CLAUDE_USER_SCOPE_SESSION_END_HOOK"
-ANTIGRAVITY_REQUIRED="block-unexpanded-file-path.sh block-edit-on-main.sh block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-backend-tier.sh block-docker-privesc.sh block-rogue-claude-schedule.sh block-merged-pr-commit.sh block-terminal-write-fence.sh block-edit-live-settings.sh block-chokepoint-env-prefix.sh block-rogue-codex-exec.sh require-quiet-run.sh block-tail-pipe-on-gates.sh block-jira-compound-write.sh block-write-into-main-checkout.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh detect-dirty-primary.sh record-hook-integrity.sh block-agy-salus-egress.sh detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
+ANTIGRAVITY_ONLY="block-git-stash.sh record-primary-baseline.sh block-antigravity-read-fence.sh block-agy-salus-egress.sh $CLAUDE_USER_SCOPE_SESSION_END_HOOK"
+ANTIGRAVITY_REQUIRED="block-read-secrets.sh block-antigravity-read-fence.sh block-graphify-egress.sh block-docker-privesc.sh mcp-policy.sh peer-taint-gate.sh peer-taint-resume.sh record-primary-baseline.sh record-hook-integrity.sh block-agy-salus-egress.sh detect-token-in-output.sh peer-taint-mark.sh phi-read-mark.sh"
 ANTIGRAVITY_POST_EXEMPT=""
 
 echo "== antigravity hook inventory parity =="
@@ -70,26 +70,8 @@ const required = new Set(process.env.ANTIGRAVITY_REQUIRED.split(/\s+/).filter(Bo
 const postExempt = new Set(process.env.ANTIGRAVITY_POST_EXEMPT.split(/\s+/).filter(Boolean));
 const claudeBashExempt = {
   "auto-approve-safe-bash.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
-  "allow-thread-resolve.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
-  "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
-  "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
-  "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "block-station-load-test.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "block-unbounded-tmp-walk.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
-  "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-chief-kill.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-chief-ctl-role.sh": "Chief role proof reads the Claude session id and role token; the Antigravity adapter passes its session id with the S6 wiring",
-  "guard-outside-issue-create.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
-  "guard-relay-writes.sh": "Chief relay role only; no Antigravity chief relay role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-judge-writes.sh": "Judge role only (plugin-local); no Antigravity judge role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-rm-writes.sh": "Release-manager role only (plugin-local); no Antigravity release-manager role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-readiness-tools.sh": "Native Claude readiness role only",
-  "block-subagent-release-operator.sh": "Relies on Claude agent_id payload field omitted by Antigravity (C-1215)",
-  "block-subagent-park.sh": "Relies on Claude agent_id and Monitor/run_in_background fields omitted by Antigravity (C-1215)",
-  "block-agent-native-egress.sh": "Plugin-local guard; Antigravity MCP allowlist denies agent-native-dispatch",
-  "block-busy-loop.sh": "Plugin-local guard outside scripts/hooks/",
-  "block-vault-sweep.sh": "Plugin-local guard outside scripts/hooks/"
+  "phase-entry.sh": "The entry that asks the himmel program, with no judgement of its own; the guards behind it are checked here by name",
+  "block-agent-native-egress.sh": "Plugin-local guard; Antigravity MCP allowlist denies agent-native-dispatch"
 };
 const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
 

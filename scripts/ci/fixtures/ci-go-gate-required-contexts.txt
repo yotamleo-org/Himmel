@@ -7,7 +7,6 @@ lanes-and-trust-suites
 leak-classes
 lint
 node-suites (bitbucket)
-node-suites (ci-orchestrator)
 node-suites (himmel-run)
 node-suites (jira)
 secret-scan
@@ -17,3 +16,5 @@ pr-title-lint
 unchecked-mktemp-range
 claude-startup
 git-env-scrub
+ci-gate
+pr-policy-gate

@@ -106,10 +106,11 @@ PR merged on green — never a direct push to `main` (asserted in
 
 ## The post-merge tick
 
-`scripts/luna/post-merge-refresh.sh` is a separate five-minute tick that refreshes the code graph (and, in `both` mode, the himmel keyword index plus an embed of every pending collection) after merges settle. The graph half makes no paid call; the embed uses the machine's configured embed model (on the station a remote one, under the egress gate), and costs about the same as the daily 05:00 run: each chunk is embedded once whenever it lands (a document edited again between two merges adds one embed per version). Nothing schedules it on its own; an operator schedules it:
+`scripts/luna/post-merge-refresh.sh` is a separate five-minute tick that refreshes the code graph (`graph`), the himmel keyword index plus an embed of every pending collection (`search`), or both (`both`) after merges settle. `search` builds and publishes no graph; of the steps [after the graph](#after-the-graph-publish-the-other-computer-pages-age) it runs only the fetch of `origin main` and the age alarm for the Jira copy, every 30 minutes. Luna and Jira pages wait for the scheduled search job, which has its own alarm. The graph half makes no paid call; the embed uses the machine's configured embed model (on the station a remote one, under the egress gate), and costs about the same as the daily 05:00 run: each chunk is embedded once whenever it lands (a document edited again between two merges adds one embed per version). Nothing schedules it on its own; an operator schedules it:
 
 ```bash
 bash scripts/luna/graphmap-cadence.sh post-merge graph   # code graph only
+bash scripts/luna/graphmap-cadence.sh post-merge search  # himmel search index only
 bash scripts/luna/graphmap-cadence.sh post-merge both    # code graph and keyword index
 bash scripts/luna/graphmap-cadence.sh post-merge off     # row, runner and registrations removed
 ```
@@ -124,11 +125,11 @@ The steps run under one lock (`after.lock` in the tick's state folder; a lock wh
 - **Age.** The tick raises `post-merge-stale-<graph|published|peer|search|jira>` through `cadence-alert.sh` when a merge is more than 2 hours old and a graph does not have it, when a changed page is waiting and the search index is more than 2 hours old, or when the Jira copy was last synced more than 2 hours ago (row `HIMMEL-JiraMirror`). It fetches `origin main` and `graph-data` every 30 minutes to see merges nobody pulled and graphs published elsewhere (alert `post-merge-fetch` after 3 failures).
 
 - **A bare runner.** `~/.claude/graphmap-cadence/post-merge-refresh.sh` appends to `post-merge-refresh.log` beside it (checked before each fire and moved to `.prev` once it passes 1 MB, so the live log can pass 1 MB by one fire's output), writes no flow rows and never clears an alert (the tick clears `post-merge-tick` itself on a clean pass). When the tick exits non-zero it raises `post-merge-tick` through `cadence-alert.sh`.
-- **What cron does not carry.** The runner pins at scheduling time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Scheduling refuses when `graphify` is not an absolute executable on `PATH`.
-- **Registration.** The task `HIMMEL-PostMergeRefresh` and the flows `post-merge-graph` (and `post-merge-keyword` in `both`) are registered with `cadence_seconds` 604800 and `stall_deadline_seconds` 3600. A stall deadline an operator already set on a flow is kept.
+- **What cron does not carry.** The runner pins at scheduling time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Scheduling refuses when `graphify` is not an absolute executable on `PATH`, except for `search`.
+- **Registration.** The task `HIMMEL-PostMergeRefresh` and its flows (`post-merge-graph` in `graph` and `both`, `post-merge-keyword` in `search` and `both`) are registered with `cadence_seconds` 604800 and `stall_deadline_seconds` 3600. A stall deadline an operator already set on a flow is kept.
 - **Lock alerts name the holder.** The 30-minute lock alert gives the pid of the live holder, since lock liveness is by pid alone.
 - **How far behind.** Merges close together are one run, keyword index first and code graph second. A busy machine defers a run until 30 minutes after the oldest merge it has not covered, then it runs at low priority whatever the load. A graph run over 5 minutes holds the next one for 30 minutes. A failed run backs off for up to an hour.
-- **Replaces the hourly run.** Where the tick is armed, `arm` sets up no `HIMMEL-GraphMapAst-Himmel` row and removes an existing one. A file changed in the primary checkout without a merge is mapped by the next merge's run. `post-merge off` does not bring the hourly row back; `arm --ast-only --force` does. `arm --rewrite-armed` leaves the crontab as it is.
+- **Replaces the hourly run.** Where the tick is armed as `graph` or `both`, `arm` sets up no `HIMMEL-GraphMapAst-Himmel` row and removes an existing one. A file changed in the primary checkout without a merge is mapped by the next merge's run. `post-merge off` does not bring the hourly row back; `arm --ast-only --force` does. `arm --rewrite-armed` leaves the crontab as it is.
 - **How old.** `graphmap-cadence.sh status` ends with one line: the age of the himmel code graph and of each search collection.
 
 ## The ledger
@@ -205,6 +206,35 @@ dedicated worktree and classifies its exit code. The backend is
 `claude-api` (API credit through the API lane; needs `HIMMEL_API_LANE=on` and `HIMMEL_API_ACCOUNT`, refuses rc 1
 otherwise; with `GRAPHIFY_API_BATCH=0` a failed chunk call follows the [API lane's fallback rule](api-lane.md), while the default batch mode submits through the Message Batches API and has no alert or fallback) or `ollama` (opt-in, local, needs a GPU); `api` and `cli` are
 aliases, resolved by `scripts/lib/llm-backend.sh`. Any other value refuses (rc 1) before any work.
+
+For the Himmel code graph, set `GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3` in the
+environment of the `claude-cli` pass to open a **Graphify extraction** thread
+per uncached chunk. The default is `direct`. Use T3 nightly
+`0.1.19-nightly.20261226.6833` or later with `thread start --local`,
+`--output-schema` and `--wait --json`. Register the primary checkout
+in T3 and use the same Claude subscription as the usage check. From the
+primary checkout, preview the profile update and then install it.
+
+```bash
+bash scripts/t3/provider-instances.sh --only claudeAgent_graphify --settings-file ~/.t3/userdata/settings.json
+bash scripts/t3/provider-instances.sh --only claudeAgent_graphify --apply --settings-file ~/.t3/userdata/settings.json
+```
+
+The `graphify` profile has an empty strict MCP configuration. Its
+`PreToolUse` hook permits only T3's `mcp__t3-code__t3_submit_output`.
+The instance defaults to `ENABLE_TOOL_SEARCH=false` so submission needs
+no tool lookup. Verify this setting and hook before enabling the route.
+That hook limits the tools the model can call, not the hooks Claude runs
+itself: the thread starts in the checkout, so the session-start and other
+hooks of the checkout and of the enabled plugins run as in any session there.
+The direct route uses a config folder without hooks.
+T3 keeps the prompt in the thread. Check usage there
+because the `claude-t3` graph log has no token counts from the provider.
+
+The pass skips unless the usage check says `PROCEED`. Stop an extraction
+in T3. Interrupting Graphify alone can leave a thread running. When
+Graphify reports failed chunks, the pass merges the good chunks, records
+the failed files for backoff and exits 5 without retrying via direct Claude.
 
 | rc | meaning | cadence result |
 |---|---|---|
@@ -287,12 +317,29 @@ for free.
 **Size.** GitHub refuses a file above 100 MB (104857600 bytes). The published
 `graph.json` is written without the blanks after commas and colons; the data
 and its order are those of the source, which stays as it is. The host-path and
-secret scans read the published form. Before the push the publisher compares
-every file with the limit. Above it, nothing is pushed, the message and the
-alert name the file, its size and the limit, and the last published graph stays
-on the branch. From 90 MB (94371840 bytes) on it warns on stderr and still
-publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and `GRAPH_CHANNEL_SIZE_WARN` set other
-byte values for a test.
+secret scans read that plain form, before it is packed.
+
+The graph goes up twice: as `graph.json.gz` (gzip level 9, with no time and no
+file name inside, so an unchanged graph gives the same bytes) and, while it is
+at or below the limit, as plain `graph.json`. `graph.json.sha256` holds the
+SHA-256 of the packed file and of its unpacked content. Once the plain file is
+above the limit, only the packed one is published, and the publisher says so. A
+graph above the 512 MiB that `himmel-update.sh` unpacks is not published at all
+(`GRAPH_CHANNEL_UNPACK_LIMIT` lowers it for a test). Neither side takes a
+host-path search that failed for a clean file.
+
+Before the push the publisher compares every file with the limit. A file other
+than the plain `graph.json` that is above it stops the publication: nothing is
+pushed, the message and the alert name the file, its size and the limit, and the
+last published graph stays on the branch. From 90 MB (94371840 bytes) on it
+warns on stderr and still publishes. `GRAPH_CHANNEL_SIZE_LIMIT` and
+`GRAPH_CHANNEL_SIZE_WARN` set other byte values for a test.
+
+**An installation with an older `himmel-update.sh`** reads only the plain
+`graph.json`. Once that file is no longer published, its run reports
+`graph-data has no graph.json`, stays AST-only and leaves the `graphify-out/` it
+has as it was. A run that is itself bringing the newer script can still report
+this, because it started as the old one; the next update takes the packed graph.
 
 **Fetching (every other station).** `himmel-update.sh` runs `sync_graph`
 after `sync_graphify`, and its status table shows a `graph` row. It fetches
@@ -305,6 +352,13 @@ after `sync_graphify`, and its status table shows a `graph` row. It fetches
   (`HIMMEL_UPDATE_GRAPH_MAX_BEHIND` changes the limit);
 - the fetched bytes contain no host path;
 - the `built_at_commit` file matches the commit inside `graph.json`.
+
+It takes `graph.json.gz` first, and plain `graph.json` only when the branch has
+no packed one. The packed file and its unpacked content must both match
+`graph.json.sha256`, and unpacking stops above 512 MiB
+(`HIMMEL_UPDATE_GRAPH_MAX_BYTES`). A packed graph that is damaged, too large or
+does not match installs nothing: the run names the reason and the graph already
+in `graphify-out/` stays.
 
 The files are staged in a temp folder, then moved into `graphify-out/`
 with one rename per file. The fetch then stamps the semantic manifest

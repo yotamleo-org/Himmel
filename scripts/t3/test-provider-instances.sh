@@ -202,6 +202,12 @@ for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgen
 done
 expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
 expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
+expect_eq "ordinary providers keep their tool search default" "$(env_of "$S" claudeAgent_alpha ENABLE_TOOL_SEARCH)" none
+G1="$T/graphify.json"
+echo '{}' > "$G1"
+expect_ok "Graphify instance: apply" env T3_PI_PROFILES=graphify bash "$GEN" --apply --only claudeAgent_graphify --settings-file "$G1"
+expect_eq "Graphify sees the result tool without ToolSearch" "$(env_of "$G1" claudeAgent_graphify ENABLE_TOOL_SEARCH)" false
+expect_eq "Graphify uses its dedicated settings" "$(launch_args "$G1" claudeAgent_graphify)" "--settings /stable/h1/graphify.json"
 E1="$T/env1.json"
 printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
 expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"
@@ -274,8 +280,8 @@ expect_ok "unprefixed instance named like a profile: apply" env T3_PI_PROFILES=a
 expect_eq "an instance that merely shares a profile's name gets no limits switch" "$(limits_of "$L3" alpha)" null
 L2="$T/limits2.json"
 printf '{"providerInstances":{}}' > "$L2"
-expect_ok "deny-only profile instance: apply" env T3_PI_PROFILES=alpha,operator bash "$GEN" --apply --settings-file "$L2"
-expect_eq "deny-only profile instance has the limits switch off" "$(limits_of "$L2" claudeAgent_operator)" false
+expect_ok "the null profile: apply" env T3_PI_PROFILES=alpha,operator bash "$GEN" --apply --settings-file "$L2"
+expect_eq "the null profile gets no instance" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$L2")" false
 
 cp "$S" "$T/after1.json"
 expect_ok "second apply exits 0" bash "$GEN" --apply --settings-file "$S"
@@ -316,7 +322,7 @@ expect_ok "retention leaves a malformed stamp alone" test -e "$RT/settings.json.
 expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.json.bak.20250101T000000Z"
 
 eo_out="$(env T3_PI_PROFILES="alpha,operator" bash "$GEN" --settings-file "$S" 2>&1)"; eo_rc=$?
-expect_eq "empty-resolving profile gets the deny-only instance, rc 0" "$eo_rc|$(grep -c 'carries the default Artifact deny only' <<<"$eo_out")" "0|1"
+expect_eq "a profile with no entry is not resolved, rc 0" "$eo_rc|$(grep -c 'carries the default Artifact deny only' <<<"$eo_out")" "0|0"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
 
 G="$T/gcp.json"
@@ -476,7 +482,7 @@ A="$T/artifact.json"; printf '{"providerInstances":{"claudeAgent":{"driver":"cla
 env T3_PI_PROFILES="user,code,operator" T3_PI_EMPTY_OK=operator bash "$RGEN" --apply --settings-file "$A" >/dev/null 2>&1
 expect_eq "default instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent)")" 0
 expect_eq "default instance keeps its other config" "$(jq -r '.providerInstances.claudeAgent.config.binaryPath' "$A")" /opt/claude
-expect_eq "no-settings profile instance denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_operator)")" 0
+expect_eq "the null profile has no instance beside the default one" "$(jq -r '.providerInstances | has("claudeAgent_operator")' "$A")" false
 expect_eq "profile without artifact: true denies Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_code)")" 0
 expect_eq "artifact: true profile (user) keeps Artifact" "$(artifact_of "$(settings_of "$A" claudeAgent_user)")" null
 printf '{"providerInstances":{}}' > "$A"
@@ -508,6 +514,7 @@ MP="$T/mh-p3.json"; printf '{"providerInstances":{}}' > "$MP"
 MH_S="$(cd "$REALREPO" && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks)"
 MH_M="$(cd "$REALREPO" && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks --mcp-config)"
 MH_SP="$PI_DIR/$(sha12 "$MH_S")/maintainer-hooks.json"
+MH_M="$(printf '%s' "$MH_M" | jq -c 'del(.mcpServers["himmel-bus"])')"
 MH_MP="$PI_DIR/mcp-$(sha12 "$MH_M")/maintainer-hooks.mcp.json"
 out="$(mh_run --maintainer-hooks --apply --settings-file "$MP" 2>&1)"; rc=$?
 expect_eq "P3 --maintainer-hooks --apply exits 0" "$rc" 0
@@ -552,7 +559,7 @@ expect_eq "P12 no other entry changed" "$(jq -S -c --arg id "$MID" '.providerIns
 MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
 nprof() { find "$HOME/.himmel/launch-profiles" -type f 2>/dev/null | wc -l | tr -d ' '; }
 nprof4="$(nprof)"
-err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK -u T3_PI_CODEX_PROFILES CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
+err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK -u T3_PI_CODEX_PROFILES -u HIMMEL_PROFILE_SETTINGS_DIR CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
 expect_eq "P4 CLAUDECODE set: --maintainer-hooks refused rc 2" "$rc" 2
 expect_ok "P4 the refusal names the Claude session" grep -q 'refused inside a Claude session' <<<"$err"
 expect_ok "P4 the settings file is untouched" cmp -s "$MP4" "$T/mh-p4.orig"
@@ -1290,11 +1297,11 @@ real_names() { env T3_PI_PROFILES=design,worker-docs,operator T3_PI_EMPTY_OK=ope
 AP='{"design":"agy purpose"}'
 CP_MAP='{"design":"codex purpose"}'
 fresh_as
-real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+real_names CSTUB_LIST="design plain" CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 fresh apply with purposes: rc 0" "$rc" 0
 expect_eq "P7 claude design label" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
 expect_eq "P7 claude worker-docs label" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
-expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" claudeAgent_operator)" "Claude (operator)"
+expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" codex_plain)" "Codex (plain)"
 expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 
@@ -1407,6 +1414,165 @@ expect_fail "12911: no listed folder is under the system temp dir" grep -q "^$SR
 expect_fail "12911: no mktemp call names the system temp dir" grep -q "$SR/ram" "$SR/mktemp.log"
 expect_eq "12911: the scratch folder is removed when the run ends" "$(ls -A "$SR/root")" ""
 expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" ""
+
+export NB="$T/nobus"
+NB_PROF="$HOME/.himmel/launch-profiles"
+mkdir -p "$NB"
+NB_WORKERS="worker-impl worker-docs worker-vm worker-e2e chief"
+NB_S="$NB/settings.json"; printf '{"providerInstances":{}}' > "$NB_S"
+printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
+env T3_PI_PROFILES="$(printf '%s' "$NB_WORKERS t3-relay" | tr ' ' ',')" bash "$RGEN" --apply --settings-file "$NB_S" >/dev/null 2>&1
+expect_eq "nobus: apply with the real profiles exits 0" "$?" 0
+rm -f "$CFG"
+mcp_of() { launch_args "$NB_S" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p'; }
+servers_of() { jq -c '.mcpServers | keys | sort' "$(mcp_of "$1")" 2>/dev/null; }
+want_of() { (cd "$REALREPO" && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs "$1" --mcp-config) | jq -c '.mcpServers | keys - ["himmel-bus"] | sort'; }
+for p in $NB_WORKERS; do
+    expect_eq "nobus: $p keeps every server but the bus" "$(servers_of "claudeAgent_$p")" "$(want_of "$p")"
+    f="$(mcp_of "claudeAgent_$p")"; d="${f%/*}"
+    expect_eq "nobus: $p file is named by its content" "${d##*/}" "mcp-$(sha12 "$(cat "$f")")"
+    expect_eq "nobus: $p file is beside the resolver's" "${d%/*}" "$NB_PROF"
+done
+expect_eq "nobus: the t3-relay entry keeps the bus" "$(servers_of claudeAgent_t3-relay)" '["himmel-bus"]'
+expect_eq "nobus: a _relay copy keeps the bus" "$(servers_of claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+shared="$(env -u CLAUDECODE bash "$REALREPO/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)"
+expect_eq "nobus: control: the file terminal launches use still has the bus" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["himmel-bus","qmd"]'
+
+cat > "$REPO/scripts/lanes/stub-7.sh" <<'RES'
+#!/usr/bin/env bash
+put() {
+  local h
+  if command -v sha256sum >/dev/null 2>&1; then h="$(printf '%s\n' "$2" | sha256sum | cut -c1-12)"
+  else h="$(printf '%s\n' "$2" | shasum -a 256 | cut -c1-12)"; fi
+  mkdir -p "$HOME/.himmel/launch-profiles/$1$h"
+  printf '%s\n' "$2" > "$HOME/.himmel/launch-profiles/$1$h/$3"
+  echo "$HOME/.himmel/launch-profiles/$1$h/$3"
+}
+if [ "${2:-}" = --mcp-config ]; then
+  put mcp- '{"mcpServers":{"himmel-bus":{"command":"x"}}}' "$1.mcp.json"; exit 0
+fi
+put "" '{}' "$1.json"
+RES
+NB_O="$NB/only.json"; printf '{"providerInstances":{}}' > "$NB_O"
+env PI_STUB=7 T3_PI_PROFILES=onlybus bash "$GEN" --apply --settings-file "$NB_O" >/dev/null 2>&1
+only_f="$(launch_args "$NB_O" claudeAgent_onlybus | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')"
+expect_eq "nobus: an only-bus profile gets the strict empty list" "$(jq -c . "$only_f" 2>/dev/null)" '{"mcpServers":{}}'
+expect_eq "nobus: the empty list is named by its content" "$(basename "$(dirname "$only_f")")" "mcp-$(sha12 "$(cat "$only_f")")"
+nb_refused() {
+    local n="$1" out rc; shift
+    printf '{"providerInstances":{}}' > "$NB/refused.json"
+    out="$(env PI_STUB=7 T3_PI_PROFILES=onlybus "$@" bash "$GEN" --apply --settings-file "$NB/refused.json" 2>&1)"; rc=$?
+    expect_eq "nobus: $n is refused" "$rc" 2
+    expect_ok "nobus: $n is named" grep -q "cannot write its T3 server list" <<<"$out"
+    expect_eq "nobus: $n leaves the settings alone" "$(cat "$NB/refused.json")" '{"providerInstances":{}}'
+}
+mkdir -p "$NB/nohash"
+printf '#!/bin/sh\nexit 1\n' > "$NB/nohash/sha256sum"; chmod +x "$NB/nohash/sha256sum"
+nb_refused "a hash that cannot be made" PATH="$NB/nohash:$PATH"
+cat > "$REPO/scripts/lanes/stub-8.sh" <<'RES'
+#!/usr/bin/env bash
+f="$(bash "${BASH_SOURCE[0]%/*}/stub-7.sh" "$@")" || exit 1
+[ "${2:-}" != --mcp-config ] || printf '{' > "$f"
+echo "$f"
+RES
+nb_refused "a list that cannot be read" PI_STUB=8
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+f="$(mcp_of claudeAgent_worker-impl)"
+expect_eq "nobus: the list folder is 700" "$(mode_of "$(dirname "$f")")" 700
+expect_eq "nobus: the list file is 600" "$(mode_of "$f")" 600
+
+NB_L="$NB/later.json"; printf '{"providerInstances":{}}' > "$NB_L"
+printf '{"t3":{"relay_instances":["claudeAgent_worker-impl"]}}' > "$CFG"
+nb_apply() { env T3_PI_PROFILES="$1" bash "$RGEN" --apply --settings-file "$NB_L" >/dev/null 2>&1; }
+later_servers() { jq -c '.mcpServers | keys | sort' "$(launch_args "$NB_L" "$1" | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')" 2>/dev/null; }
+nb_apply worker-impl,t3-relay
+nb_apply t3-relay
+expect_eq "nobus: an apply without the role exits 0" "$?" 0
+expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
+jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+expect_eq "nobus: the relay entry is taken out for the next row" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
+nb_apply t3-relay
+expect_eq "nobus: the apply that makes it anew exits 0" "$?" 0
+expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+
+cat > "$REPO/scripts/lanes/stub-9.sh" <<'RES'
+#!/usr/bin/env bash
+[ "${1:-}" = moved ] && [ "${2:-}" = --mcp-config ] || exec bash "${BASH_SOURCE[0]%/*}/stub-7.sh" "$@"
+[ ! -e "$NB/gone" ] || exit 1
+d="$HOME/.himmel/launch-profiles/moved-$(cksum < "$NB/list" | cut -d' ' -f1)"
+mkdir -p "$d" && cp "$NB/list" "$d/moved.mcp.json" && echo "$d/moved.mcp.json"
+RES
+NB_L="$NB/moving.json"; printf '{"providerInstances":{}}' > "$NB_L"
+printf '{"t3":{"relay_instances":["claudeAgent_moved"]}}' > "$CFG"
+mv_apply() { env PI_STUB=9 T3_PI_PROFILES="$1" bash "$GEN" --apply --settings-file "$NB_L" 2>&1; }
+printf '{"mcpServers":{"himmel-bus":{"command":"x"},"a":{"command":"a"}}}' > "$NB/list"
+mv_apply moved,other >/dev/null
+expect_eq "nobus: the apply with the moving role exits 0" "$?" 0
+printf '{"mcpServers":{"himmel-bus":{"command":"y"},"a":{"command":"a"},"b":{"command":"b"}}}' > "$NB/list"
+mv_apply other >/dev/null
+expect_eq "nobus: the apply that leaves it out exits 0" "$?" 0
+expect_eq "nobus: that copy has the bus of now" "$(jq -r '.mcpServers["himmel-bus"].command' "$(launch_args "$NB_L" claudeAgent_moved_relay | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')" 2>/dev/null)" y
+expect_eq "nobus: a _relay copy of a role left out has its base's list plus the bus" "$(later_servers claudeAgent_moved_relay)" '["a","himmel-bus"]'
+: > "$NB/gone"
+out="$(mv_apply other)"
+expect_eq "nobus: an apply with a role that no longer resolves exits 0" "$?" 0
+expect_eq "nobus: a role that no longer resolves leaves its _relay copy the bus" "$(later_servers claudeAgent_moved_relay)" '["a","himmel-bus"]'
+expect_ok "nobus: that copy is named" grep -q 'claudeAgent_moved_relay is left as it is' <<<"$out"
+jq 'del(.providerInstances["claudeAgent_moved_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+mv_apply other >/dev/null
+expect_eq "nobus: the next apply exits 0 too" "$?" 0
+expect_eq "nobus: and no _relay copy without the bus is made for it" "$(jq '.providerInstances|has("claudeAgent_moved_relay")' "$NB_L")" false
+rm -f "$NB/gone"
+printf '{"mcpServers":{"a":{"command":"a"}}}' > "$NB/list"
+mv_apply other >/dev/null
+expect_eq "nobus: an apply for a list without the bus exits 0" "$?" 0
+expect_eq "nobus: a role whose list has no bus still gets its _relay copy" "$(later_servers claudeAgent_moved_relay)" '["a"]'
+slim="$(launch_args "$NB_L" claudeAgent_moved | sed -n 's/.*--mcp-config \([^ ]*\) --strict-mcp-config.*/\1/p')"
+printf '{"mcpServers":{"z":{"command":"z"}}}' > "$slim"
+jq 'del(.providerInstances["claudeAgent_moved_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
+mv_apply other >/dev/null
+expect_eq "nobus: an apply over a changed stored list exits 0" "$?" 0
+expect_eq "nobus: no _relay copy is made from a changed stored list" "$(jq '.providerInstances|has("claudeAgent_moved_relay")' "$NB_L")" false
+rm -f "$CFG"
+
+mkdir -p "$NB/t3home/userdata"
+guard() {
+    cp "$1" "$NB/t3home/userdata/settings.json"
+    printf '{"tool_name":"mcp__t3-code__t3_thread_launch","tool_input":{"title":"Work","message":"go","modelSelection":{"instanceId":"%s","model":"m"}}}' "$2" \
+        | env -u T3_THREAD_TOOLS_OK -u HIMMEL_CONSOLE -u HIMMEL_CONSOLE_LEG -u T3M_DB T3CODE_HOME="$NB/t3home" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" \
+            bash "$HERE/../hooks/guard-t3-thread-tools.sh" 2>&1
+}
+for p in $NB_WORKERS; do
+    out="$(guard "$NB_S" "claudeAgent_$p")"; rc=$?
+    expect_eq "nobus: the launch guard allows claudeAgent_$p" "$rc|$out" "0|"
+done
+out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
+expect_eq "nobus: the launch guard allows an only-bus entry" "$rc|$out" "0|"
+printf ' ' >> "$only_f"
+out="$(guard "$NB_O" claudeAgent_onlybus)"; rc=$?
+expect_eq "nobus: control: a changed only-bus list is refused" "$rc" 2
+expect_ok "nobus: the only-bus refusal names the hash" grep -q 'does not match its resolved hash' <<<"$out"
+
+mkdir -p "$NB_PROF/mcp-ffffffffffff"
+for d in "$NB_PROF"/*/; do touch -t 200001010000 "${d%/}"; done
+mkdir -p "$NB/bin"
+for t in crontab atq at; do printf '#!/bin/sh\nexit 0\n' > "$NB/bin/$t"; chmod +x "$NB/bin/$t"; done
+env PATH="$NB/bin:$PATH" HIMMEL_PROFILE_SETTINGS_DIR="$NB_PROF" HIMMEL_PROFILE_GC_REF_FILES="$NB_S" bash "$HERE/../lanes/gc-launch-profiles.sh" >/dev/null 2>&1
+expect_eq "nobus: gc exits 0" "$?" 0
+expect_fail "nobus: control: gc removes a list nothing names" test -e "$NB_PROF/mcp-ffffffffffff"
+for p in $NB_WORKERS t3-relay worker-impl_relay; do
+    expect_ok "nobus: gc keeps the list the $p entry names" test -f "$(mcp_of "claudeAgent_$p")"
+done
+
+for p in $NB_WORKERS; do
+    f="$(mcp_of "claudeAgent_$p")"; cp "$f" "$NB/list.bak"
+    printf ' ' >> "$f"
+    out="$(guard "$NB_S" "claudeAgent_$p")"; rc=$?
+    expect_eq "nobus: control: claudeAgent_$p with one changed byte in its list is refused" "$rc" 2
+    expect_ok "nobus: the claudeAgent_$p refusal names the hash" grep -q 'does not match its resolved hash' <<<"$out"
+    cp "$NB/list.bak" "$f"
+done
 
 PF="$T/pin/settings.json"; mkdir -p "$T/pin"
 PIN_SEED="$T/orig.json"
@@ -1874,6 +2040,127 @@ w_reset working
 out="$(export T3_USERDATA="$T/VALMARK-ud" T3_SEND_PROJECT="$T/VALMARK-project" T3_SEND_BIN="$T/VALMARK-bin" T3_ACP_MCP_NODE="$T/VALMARK-node" T3_ACP_MCP_ENTRYPOINT="$T/VALMARK-entry" T3_PROC="$T/VALMARK-proc" T3_LIST_SHOW_TIMEOUT=VALMARK THREAD_LIST_SHOW_JOBS=VALMARK; w_run --apply)"; rc=$?
 w_part "Wv the thread list's own variables do not move the working answer" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 t3_stop
+
+RT="$T/retired"; mkdir -p "$RT"
+rt_seed() {
+    jq -n '{providerInstances:{
+        "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
+        "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
+        "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
+        "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},
+        "antigravity_lane-impl":{driver:"antigravity",enabled:true,environment:[{name:"HIMMEL_CONSOLE_LEG",value:"1"}]}}}' > "$RT/settings.json"
+}
+rt_has() { jq -r --arg i "$1" '.providerInstances | has($i)' "$RT/settings.json"; }
+rt_seed
+out="$(bash "$GEN" --apply --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt apply with no open thread exits 0" "$rc" 0
+for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; do
+    expect_eq "Rt the retired entry $id is removed" "$(rt_has "$id")" false
+done
+expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has antigravity_design-a11y)" true
+expect_ok "Rt the hand-made entry is named" grep -q 'antigravity_design-a11y is not an entry this program wrote' <<<"$out"
+expect_eq "Rt a hand-written launch line on a retired name stays" "$(rt_has claudeAgent_worker-eval)" true
+expect_ok "Rt the hand-written launch line is named" grep -q 'claudeAgent_worker-eval is not an entry this program wrote' <<<"$out"
+
+python3 -I - "$RT/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-done', 'done', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\",\"settledOverride\":\"settled\"}', NULL, NULL)")
+con.commit()
+PY
+rt_seed
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt an open thread ends the run with rc 5" "$rc" 5
+expect_eq "Rt the entry with the open thread stays" "$(rt_has claudeAgent_worker-bus)" true
+expect_eq "Rt the entry with only a settled thread is removed" "$(rt_has claudeAgent_worker-gcp)" false
+expect_ok "Rt the open thread is named" grep -q 'claudeAgent_worker-bus is kept.*still open (t-open)' <<<"$out"
+
+printf 'not a database' > "$RT/statev2.sqlite"
+rt_seed
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt unreadable thread state removes nothing" "$(rt_has claudeAgent_worker-gcp)" true
+expect_ok "Rt unreadable thread state is said" grep -q 'cannot be told which threads are open' <<<"$out"
+
+rm -f "$RT/statev2.sqlite"
+jq -n '
+  def args($p): "--settings /x/0123456789ab/" + $p + ".json";
+  def cx($extra): "-c \u0027skills.config=[]\u0027 -c \u0027mcp_servers.x.command=\"x\"\u0027" + $extra;
+  def mark($v): [{name:"HIMMEL_CONSOLE_LEG",value:$v}];
+  {providerInstances:{
+    "codex_worker-impl":{driver:"codex",enabled:true,displayName:"Codex (worker-impl — Code builds)",config:{launchArgs:cx("")},environment:mark("t3")},
+    "codex_worker-bus":{driver:"codex",enabled:true,config:{launchArgs:cx(" -c model=mine")}},
+    "codex_worker-vm":{driver:"codex",enabled:true,config:{launchArgs:cx(""),homePath:"/x/home"}},
+    "antigravity_lane-impl":{driver:"antigravity",enabled:true,displayName:"Antigravity (lane-impl)",environment:mark("1")},
+    "antigravity_worker-vm":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
+    "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp)",config:{launchArgs:args("worker-gcp")}},
+    "claudeAgent_worker-gcp_relay":{driver:"claudeAgent",enabled:true,displayName:"Claude (worker-gcp) + chief relay",config:{launchArgs:args("worker-gcp")}},
+    "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:args("worker-eval")},environment:[{name:"GCLOUD",value:"x"}]},
+    "antigravity_design-a11y":{driver:"antigravity",enabled:false},
+    "antigravity_design-trial":{driver:"antigravity",enabled:true,displayName:"mine",environment:mark("1")},
+    "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,accentColor:"#000",config:{launchArgs:args("worker-bus")}}}}' > "$RT/settings.json"
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt hand-changed entries do not fail the run" "$rc" 0
+for id in antigravity_lane-impl claudeAgent_worker-gcp claudeAgent_worker-gcp_relay; do
+    expect_eq "Rt the generated entry $id is removed" "$(rt_has "$id")" false
+done
+for id in antigravity_worker-vm antigravity_design-a11y antigravity_design-trial claudeAgent_worker-bus claudeAgent_worker-eval; do
+    expect_eq "Rt the hand-changed entry $id stays" "$(rt_has "$id")" true
+    expect_ok "Rt the hand-changed entry $id is named" grep -q "$id is not an entry this program wrote" <<<"$out"
+done
+for id in codex_worker-impl codex_worker-bus codex_worker-vm; do
+    expect_eq "Rt the Codex entry $id is never removed" "$(rt_has "$id")" true
+done
+
+jq -n --slurpfile c "$REPO/scripts/lanes/plugin-profiles.json" --slurpfile a "$REPO/scripts/t3/antigravity-profiles.json" --slurpfile x "$REPO/scripts/codex/codex-profiles.json" '
+  def names($r): ($r[0].profiles | keys_unsorted[]);
+  def mark($v): [{name:"HIMMEL_CONSOLE_LEG",value:$v}];
+  {providerInstances: ([
+    (names($c) | {key:("claudeAgent_" + .), value:{driver:"claudeAgent",enabled:true,
+        config:{launchArgs:("--settings /x/0123456789ab/" + (if . == "operator" then "artifact-deny" else . end) + ".json")}}}),
+    (names($a) | {key:("antigravity_" + .), value:({driver:"antigravity",enabled:true} + (if . == "chief" then {} else {environment:mark("1")} end))}),
+    (names($x) | {key:("codex_" + .), value:{driver:"codex",enabled:true,config:{launchArgs:"-c \u0027skills.config=[]\u0027"}}})
+  ] | from_entries)}' > "$RT/settings.json"
+cp "$RT/settings.json" "$RT/seeded.json"
+out="$(bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt every profile seeded: rc 0" "$rc" 0
+expect_eq "Rt the update removes exactly these" \
+    "$(jq -r --slurpfile now "$RT/settings.json" '.providerInstances | keys[] | select($now[0].providerInstances[.] == null)' "$RT/seeded.json" | LC_ALL=C sort | tr '\n' ' ')" \
+    "antigravity_design-a11y antigravity_design-reference antigravity_design-trial antigravity_lane-content antigravity_lane-impl antigravity_worker-docs antigravity_worker-eval antigravity_worker-gcp antigravity_worker-vm claudeAgent_worker-bus claudeAgent_worker-eval claudeAgent_worker-gcp "
+
+rt_seed
+python3 -I - "$RT/statev2.sqlite" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-open', 'still open', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-bus\"}', NULL, NULL)")
+con.commit()
+PY
+out="$(bash "$GEN" --apply --close-working-sessions --only claudeAgent_worker-gcp --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt --only is not failed by another entry's thread" "$rc" 0
+expect_eq "Rt --only removes the asked entry" "$(rt_has claudeAgent_worker-gcp)" false
+expect_eq "Rt --only leaves the other entry" "$(rt_has claudeAgent_worker-bus)" true
+
+rm -f "$RT/statev2.sqlite"
+rt_seed
+mkdir -p "$RT/shim"
+cat > "$RT/late.py" <<'PY'
+import sqlite3
+import sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id, title, created_at, updated_at, payload_json, deleted_at, archived_at)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-late', 'late', '', '', '{\"providerInstanceId\":\"claudeAgent_worker-gcp\"}', NULL, NULL)")
+con.commit()
+PY
+printf '#!/bin/sh\npython3 -I "%s" "%s"\nexec "%s" "$@"\n' "$RT/late.py" "$RT/statev2.sqlite" "$(command -v diff)" > "$RT/shim/diff"
+chmod +x "$RT/shim/diff"
+out="$(PATH="$RT/shim:$PATH" bash "$GEN" --apply --close-working-sessions --settings-file "$RT/settings.json" 2>&1)"; rc=$?
+expect_eq "Rt a thread opened during the run ends it with rc 2" "$rc" 2
+expect_eq "Rt a thread opened during the run keeps every entry" "$(rt_has claudeAgent_worker-gcp)" true
+expect_ok "Rt a thread opened during the run is said" grep -q 'a thread was opened on a retired entry' <<<"$out"
 
 
 echo "pass=$PASS fail=$FAIL"

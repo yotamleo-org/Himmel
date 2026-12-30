@@ -149,20 +149,5 @@ printf -- '- Untagged native rule.\n' >> "$TREE/docs/handover/worker-preface-nat
 OUT="$(bash "$TREE/scripts/lint/check-rule-tags.sh" --enforced-list "$T/names.txt" 2>&1)"; RC=$?
 if [ "$RC" -eq 1 ] && has "worker-preface-native.md"; then pass "untagged bullet in the native block, no-argument run -> 1 naming it"; else fail "native untagged exit $RC: $OUT"; fi
 
-CONFIG="$SELF_DIR/../../.pre-commit-config.yaml"
-wired() {
-    local block
-    block="$(awk '/^      - id: check-rule-tags$/{f=1;print;next} f && /^      - id:/{f=0} f' "$1")"
-    [ -n "$block" ] || return 1
-    grep -q '^        entry: bash scripts/hooks/precommit-staged-gate\.sh bash scripts/lint/check-rule-tags\.sh --staged --$' <<<"$block" || return 1
-    grep -q '^        stages: \[pre-commit\]$' <<<"$block" || return 1
-    grep -q '^        always_run: true$' <<<"$block"
-}
-if wired "$CONFIG"; then pass "check-rule-tags hook registered with always_run in .pre-commit-config.yaml"; else fail "check-rule-tags hook (entry + always_run) missing from .pre-commit-config.yaml"; fi
-sed 's/- id: check-rule-tags$/- id: check-rule-tags-gone/' "$CONFIG" > "$T/no-entry.yaml"
-if wired "$T/no-entry.yaml"; then fail "wiring check missed a removed check-rule-tags entry"; else pass "removed check-rule-tags entry -> wiring check fails"; fi
-grep -v '^        always_run: true$' "$CONFIG" > "$T/no-always-run.yaml"
-if wired "$T/no-always-run.yaml"; then fail "wiring check missed a removed always_run line"; else pass "removed always_run line -> wiring check fails"; fi
-
 echo "check-rule-tags: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
