@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
+# suite-sandbox: git-overlay
 # Hermetic test for refresh-graph-map.sh — stubs graphify (GRAPHIFY_MAP_BIN), no
 # network, no real vault. Run: bash scripts/graphify/test-refresh-graph-map.sh
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
@@ -1234,7 +1235,7 @@ if [ "\$1" != "cluster-only" ]; then
 else
   rm -f "\$target/graphify-out/.graphify_analysis.json"
 fi
-printf '{"nodes":[],"links":[]}' > "\$target/graphify-out/graph.json"
+printf '{"nodes":[{"id":"fresh","source_file":"notes/a.md"}],"links":[]}' > "\$target/graphify-out/graph.json"
 cat > "\$target/graphify-out/GRAPH_REPORT.md" <<'RPT'
 $REPORT_FIXTURE
 RPT
