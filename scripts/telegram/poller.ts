@@ -7,7 +7,7 @@ import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
-import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { routeToConsole, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, sendWaiting, noteLockdown, kindChat, readRoutes, loadClassTable, resolveKind, spoolMonitor, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
 import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
@@ -792,12 +792,21 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
 const groupNameOf = (out: { fallback_group?: unknown }): string =>
   typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
 
-async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown, react?: ReactDeps): Promise<void> {
+async function queueGroupFallback(root: string, out: { text?: string; kind?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown, react?: ReactDeps): Promise<void> {
   if (typeof messageId === "number") return;
   const dm = fallbackDm(out, react);
   if (dm === null) return;
   const text = `(the ${groupNameOf(out)} group did not take this) ${out.text ?? ""}`;
-  await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true);
+  await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true, undefined, typeof out.kind === "string" ? out.kind : undefined);
+}
+
+// A warning the operator's own chat does not take would reach nobody, so the monitoring chat hears that there is one. Its words stay out and are kept in a file here: they may hold a code or something private.
+async function monitorInstead(root: string, chat: number, out: { text?: string; kind?: unknown; fallback_chat?: unknown }): Promise<void> {
+  if (typeof out.kind !== "string" || out.fallback_chat !== undefined || ["chief-reply", "monitor-chat-down"].includes(out.kind)) return;
+  if (resolveKind(await loadClassTable(), out.kind)?.class !== "escalate" || chat !== operatorChatId(await loadAccess())) return;
+  await spoolMonitor(root, `The private chat did not confirm a message of the kind ${out.kind}. Its text is in unconfirmed.jsonl in the bridge's folder.`, out.kind);
+  await appendFile(join(root, "unconfirmed.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), kind: out.kind, text: out.text ?? "" })}\n`, { mode: 0o600 })
+    .catch((e) => logRedacted("[poller] the words of an unconfirmed warning could not be kept: " + e));
 }
 
 const GROUP_SEND_TRIES = 3;
@@ -916,6 +925,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
             const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep, react);
             if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId, react);
+            if (typeof messageId !== "number") await monitorInstead(root, meta.chat_id, out);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
           }
@@ -1606,11 +1616,9 @@ export async function replyViaOutbox(root: string, chat_id: number, text: string
   await appendOutboxLine(root, chat_id, { text, ...(kind ? { kind } : {}), ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
 }
 
-type NoticeDeps = Awaited<ReturnType<typeof noticeDeps>>;
 const noticeDeps = async () => ({ table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() });
-const queueNotice = async (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string, kind: string, deps: NoticeDeps): Promise<void> => {
-  await replyViaOutbox(root, to.chat, text, undefined, undefined, undefined, undefined, undefined, undefined, to.group ? { chat: dm, group: to.group } : undefined);
-  await copyToAlerts(root, kind, dm, text, deps);
+const queueNotice = async (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string, kind: string): Promise<void> => {
+  await replyViaOutbox(root, to.chat, text, undefined, undefined, undefined, undefined, undefined, undefined, to.group ? { chat: dm, group: to.group } : undefined, kind);
 };
 
 export function makeHeartbeatAlert(root: string, dm: () => number | null, route: typeof kindChat): AlertFn {
@@ -1619,7 +1627,7 @@ export function makeHeartbeatAlert(root: string, dm: () => number | null, route:
     if (chat === null) { console.error(`[poller] console ${name}'s wait heartbeat is stale (${ageSec}s) but there is no operator chat to alert`); return; }
     const text = `⚠️ chief "${name}"'s wait heartbeat has been stale for ${ageSec}s while its session is still running — the background waiter may have been silently killed. Check it.`;
     const deps = await noticeDeps();
-    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, deps), text, "chief-heartbeat-stale", deps);
+    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, deps), text, "chief-heartbeat-stale");
   };
 }
 export function makeRepeatedFailureAlert(root: string, dm: () => number | null, route: typeof kindChat): RepeatedFailureAlert {
@@ -1628,7 +1636,7 @@ export function makeRepeatedFailureAlert(root: string, dm: () => number | null, 
     if (chat === null) { logRedacted(`[poller] ${session} failed ${count}x with the same error but there is no operator chat to alert`); return; }
     const text = `⚠️ bridge: every dispatch for ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error}\nIf this names plugin-profiles or another module, restart-bridge.sh may clear it; check the poller log.`;
     const deps = await noticeDeps();
-    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, deps), text, "bridge-dispatch-failed", deps);
+    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, deps), text, "bridge-dispatch-failed");
   };
 }
 
@@ -1646,7 +1654,7 @@ export async function sendSpecDay(root: string, chat: number | null, now = new D
   const specs = [...new Set(rows.slice(sent, end).map((row) => { const [, title, keys] = row.split("\t"); return `- ${title} (${keys})`; }))];
   const text = `Signed under your standing approval, no action needed (${specs.length}):\n${specs.join("\n")}\nAsk the chief for any page.`;
   const deps = await noticeDeps();
-  await queueNotice(root, chat, kindChat("spec-cc", chat, text, deps), text, "spec-cc", deps);
+  await queueNotice(root, chat, kindChat("spec-cc", chat, text, deps), text, "spec-cc");
   await atomicWrite(`${list}.sent`, String(end));
 }
 
@@ -1716,7 +1724,7 @@ async function noteMonitorDown(root: string, dir: string, nowMs: number, chat: n
   try {
     const text = monitorChatDownText(reason, pending);
     const deps = await noticeDeps();
-    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, deps), text, "monitor-chat-down", deps);
+    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, deps), text, "monitor-chat-down");
   }
   catch (e) { monitorLastNoticeAt.delete(root); await unlink(marker).catch(() => {}); throw e; }
 }

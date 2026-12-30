@@ -1439,6 +1439,24 @@ EOF
   [ "$_unverified" -gt 0 ] && echo "  ($_unverified removed without identity verification — legacy record)"
 }
 
+save_live_copy() {
+  local live="$1" side="$2" tmp
+  [ -n "$live" ] && [ -f "$live" ] && [ ! -L "$side" ] || return 1
+  for tmp in "$side".tmp.*; do
+    case "${tmp##*.}" in *[!0-9]*) continue ;; esac
+    kill -0 "${tmp##*.}" 2>/dev/null || guarded run rm -f -- "$tmp"
+  done
+  if [ -e "$side" ]; then
+    [ ! -L "$live" ] && [ -f "$side" ] && [ ! "$side" -ef "$live" ] && cmp -s -- "$live" "$side"
+    return
+  fi
+  tmp="$side.tmp.$$"
+  guarded run rm -f -- "$tmp" || return 1
+  cp -p -- "$live" "$tmp" 2>/dev/null && cmp -s -- "$live" "$tmp" && guarded run mv -n -- "$tmp" "$side"
+  guarded run rm -f -- "$tmp"
+  [ ! -L "$side" ] && [ -f "$side" ] && cmp -s -- "$live" "$side"
+}
+
 ledger_apply_unit() {
   local u="$1" _step="${2:-[6/8]}" verdict action reason unit backup _ans _apply_args
   verdict=$(prov_read_verdict "$u") || { fail_step "$_step ledger verdict: could not read current state for a unit"; return 0; }
@@ -1494,8 +1512,7 @@ $unit"
               [rR]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
-                if [ -n "$_live" ] && [ -f "$_live" ] && [ ! -e "$_side" ] && [ ! -L "$_side" ] \
-                   && cp -p -- "$_live" "$_side" 2>/dev/null; then
+                if save_live_copy "$_live" "$_side"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" restore; then
                     echo "  restored $unit (from $backup)"
@@ -1521,8 +1538,7 @@ $unit"
               [dD]*)
                 _live=$(printf '%s' "$u" | jq -r '.path // empty')
                 _side="$_live.himmel-uninstall-backup"
-                if [ -n "$_live" ] && [ -f "$_live" ] && [ ! -e "$_side" ] && [ ! -L "$_side" ] \
-                   && cp -p -- "$_live" "$_side" 2>/dev/null; then
+                if save_live_copy "$_live" "$_side"; then
                   echo "  saved your current $unit to $_side"
                   if prov_read_apply "$u" remove; then
                     echo "  removed $unit"
@@ -3086,6 +3102,8 @@ else
   _reap="$(m_path "$_ix_reap")"
   _htmp="$(m_path "$_ix_htmp")"
   remove_own_file "$_reap"
+  remove_own_file "${_reap%/*}/state/tmp-reap.go"
+  remove_own_file "${_reap%/*}/state/tmp-reap.passes"
   if [ ! -L "${_reap%/*}" ] && [ ! -L "$_reap.d" ] && [ -d "$_reap.d" ]; then
     for _archive in "$_reap.d"/run.????????.gz; do
       [[ ${_archive##*/} =~ ^run\.[a-zA-Z0-9]{8}\.gz$ ]] || continue

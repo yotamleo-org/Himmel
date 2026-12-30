@@ -157,8 +157,8 @@ never spawns `claude` itself (it shells out to `hermes`), and the hermes
 gateway has no plugin-profile seam at all — both are out of scope until one
 exists to wire.
 
-`--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the three warn-only
-SessionStart hooks (graphify freshness, qmd staleness, where-are-we) for that
+`--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the two warn-only
+SessionStart hooks (qmd staleness, where-are-we) for that
 session only — a worker has one ticket and a chief to report to, and never acts
 on a warn-only hook.
 
