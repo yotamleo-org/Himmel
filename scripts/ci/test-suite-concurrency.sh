@@ -43,9 +43,10 @@ this_host() {
   printf '%s' "${HOSTNAME:-${COMPUTERNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 }
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export SUITE_HOST_LOCK="$WORK/host"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/suite-semaphore"
 
 new_sandbox() {
   local d
