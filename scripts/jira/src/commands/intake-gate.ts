@@ -24,10 +24,9 @@ export function chiefOverrideOf<T>(o: { chiefOverride?: T }): T | undefined {
  * Returns the trimmed reason; the ledger probe throws when no location is set
  * or the ledger cannot take an append, so no ticket is filed or moved without its row.
  */
-export function checkConsoleOverride(reason: string): string {
+export function checkConsoleOverride(reason: string, call = chiefCall()): string {
   const trimmed = reason.trim();
   if (!trimmed) throw new Error('--chief-override needs a reason');
-  const call = chiefCall();
   if (!call.chief) throw new Error(`--chief-override is for the console session only (${call.why})`);
   assertAdmissionsWritable();
   return trimmed;

@@ -520,7 +520,7 @@ gate or override row is appended after the edit reads back.
 `scripts/jira/src/commands/intake-gate.ts` (`frozenDate`, `assertIntakeGate`,
 `checkIntakeGate`, `checkConsoleOverride`).
 
-**Who is the chief.** A Claude thread in T3 is the chief when it is registered and active for this repository in `chief-target.json`: `scripts/jira/src/release/chief-thread.ts` proves it from the process tree and T3's database, and `HIMMEL_CONSOLE=1` counts for nothing there, nor in a Codex thread. Everywhere else the variable marks the chief. This covers `--chief-reason`, `--chief-override`, `version-defer` and `version-admit`.
+**Who is the chief.** A Claude thread in T3 is the chief when it is registered and active for this repository in `chief-target.json`: `scripts/jira/src/release/chief-thread.ts` proves it from the process tree and T3's database, and `HIMMEL_CONSOLE=1` counts for nothing there, nor in a Codex thread. Everywhere else the variable marks the chief, and so it does on a system without `/proc` (macOS), where no thread can be proven. This covers `--chief-reason`, `--chief-override`, `version-defer` and `version-admit`.
 
 **Who sets `HIMMEL_CONSOLE=1`.** `headed-arm.sh --role chief` exports it, so `chief.sh` carries it; the worker launcher scrubs it from a worker's environment. The chief admits a fix to a broken chief or operator flow itself, without the release manager. When the release manager rules an INTAKE `ADMIT`, `release apply` appends the `rm-admit` ledger row (`by` is the lease owner session, once per ruling), so the board counts it like a chief admission.
 
