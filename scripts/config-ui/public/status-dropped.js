@@ -83,7 +83,8 @@ const namedBy = (rows) => new Set(rows.flatMap((r) => r.keys));
 
 /** under = the pieces of a row's tickets, each said at the first row that names it; rest = a row for each piece of the version on no row, or none where rest is not wanted. */
 export function dropsFor(rows, pieces, version, rest = true) {
-  const open = droppedCounts(pieces).open, named = namedBy(rows);
+  const seen = new Set(), named = namedBy(rows);
+  const open = pieces.filter((p) => p.state !== "letgo" && !seen.has(`${p.ticket}\n${p.text}`) && seen.add(`${p.ticket}\n${p.text}`));
   const first = (p) => rows.find((r) => r.keys.includes(p.ticket));
   const here = (p) => version === undefined || version === null || p.version === version || (!p.ticket && p.version === "none");
   return {
