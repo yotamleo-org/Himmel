@@ -234,5 +234,17 @@ red event 38
 red started e1 w-1 1
 if [ "$rc" = 2 ]; then ok "no worker attaches to an episode that is past"; else bad "no worker attaches to an episode that is past"; fi
 
+fresh
+run 39 lint
+red event 39
+started e1 w-1
+threads "$(t chief-1 running),$(t w-1 running)"
+run 40 docs
+red event 40
+red hand e1 "to the chief"
+ack
+red next
+hasnt "a hand-over drops what waited for the old worker" "ORDER send w-1"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A push to main starts ci.yml in one queue that is not cancelled and its red run is reported; a red main then orders one new worker for the whole episode, sends later reds to that worker, starts none without an active chief and closes only with a lesson on a green main.
 # verify: feature
-# mutate: scripts/handover/chief-kit/red-main.sh:: and .state == \"active\"
+# mutate: scripts/handover/chief-kit/red-main.sh:: and .state == "active"
 # not-shown: a real push run, the queue GitHub keeps for the group, a real webhook delivery and a real worker (https://docs.github.com/actions); workflows are read here and GitHub and the thread list are stand-ins
 set -uo pipefail
 

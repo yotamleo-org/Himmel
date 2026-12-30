@@ -351,7 +351,8 @@ run_locked() {
         hand)
             [ "$#" -eq 2 ] || usage
             known "$1"
-            upd --arg e "$1" --arg l "$(flat "$2")" '.episodes |= map(if .id == $e then
+            upd --arg e "$1" --arg l "$(flat "$2")" '(.episodes[] | select(.id == $e) | .thread) as $t
+                | .lines |= map(select($t == null or .to != $t)) | .episodes |= map(if .id == $e then
                     (if .state == "past" then . else .state = "handed" end) | .thread = null | .claimed = 0 | .claim = 0 else . end)
                 | .lines += [{text: $l}]'
             flush_lines ;;
