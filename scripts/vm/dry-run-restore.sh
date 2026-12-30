@@ -7,7 +7,13 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 VM_NAME="${1:-}"
-SNAPSHOT="${2:-${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}}"
+. "$REPO_ROOT/scripts/lib/vm-mode.sh"
+vm_pool_load
+if [ -n "$VM_POOL_ERROR" ]; then
+    echo "dry-run-restore.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2
+    exit 2
+fi
+SNAPSHOT="${2:-$VM_POOL_SNAPSHOT}"
 [ -n "$VM_NAME" ] || { echo "usage: scripts/vm/dry-run-restore.sh <vm-name> [snapshot]" >&2; exit 2; }
 
 fail() {
