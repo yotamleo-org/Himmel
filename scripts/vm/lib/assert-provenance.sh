@@ -275,17 +275,25 @@ fi
 
 allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel|$H/\\.cache/uv|$H/\\.cache/pre-commit|$H/\\.local/share/uv|$H/\\.local/state/gh"
 [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/provenance(\\.jsonl)?|$H/\\.himmel/uninstall|$H/\\.himmel/provenance-backups"
+parents=""
 if [ "$QMD" = 1 ]; then
     fork="$H/.himmel/qmd-fork" link="$H/.bun/install/global/node_modules/@tobilu/qmd"
     if [ "$PURGE" != 1 ] || grep -qF -- "kept: $fork (" "$D/uninstall.log" 2>/dev/null; then allow="$allow|$H/\\.himmel/qmd-fork"; fi
     if [ "$PURGE" != 1 ] || { grep -qF -- "kept: $fork (" "$D/uninstall.log" && grep -qF -- "kept: $link (" "$D/uninstall.log" \
         && awk -F'\t' -v p="$link" -v t="$fork" '$1 == "l" && $4 == p && ($5 == t || $5 == t "/") { found = 1 } END { exit !found }' "$INV/inv-C/home.meta"; } 2>/dev/null; then
         allow="$allow|$H/\\.bun/install/global/node_modules/@tobilu/qmd"
+        dir="$link"
+        while [ "$PURGE" = 1 ] && [ "${dir%/*}" != "$H" ]; do
+            child="$dir" dir="${dir%/*}"
+            awk -F'\t' -v d="$dir/" -v c="$child" 'index($4, d) == 1 && $4 != c && index($4, c "/") != 1 { more = 1 } END { exit more }' "$INV/inv-C/home.meta" || break
+            parents="$parents|${dir//./\\.}"
+        done
     fi
 fi
 [ "$PROFILE" = all ] && allow="$allow|$H/luna"
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
+[ -z "$parents" ] || allow="$allow|^(${parents#|})\$"
 allow="$allow|^($H/\\.local/share|$H/\\.local/state|$H/\\.config/git|$H/\\.config/git/ignore)\$"
 [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
 allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"

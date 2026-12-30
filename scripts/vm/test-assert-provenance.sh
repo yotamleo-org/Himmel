@@ -403,6 +403,20 @@ for target in "$QF" "$QF/"; do
     kept_world "$target" "$NAMED_FORK" "$NAMED_LINK"
     has "--with-qmd, --purge-state: a named qmd-fork and its named symlink to ${target#"$H/"} pass" 'CHECK residue too-little PASS left '
 done
+parents_world() {
+    fresh
+    both "B C" d "$QF"; both "B C" l "$QG" x "$QF"
+    local p="$QG"
+    while [ "${p%/*}" != "$H" ]; do p="${p%/*}"; both "B C" d "$p"; done
+    [ -z "${1:-}" ] || both "B C" f "$1" left
+    printf '%s\n' "$NAMED_FORK" "$NAMED_LINK" >"$LB/uninstall.log"
+    run_assert core 1 1
+}
+parents_world
+has "--with-qmd, --purge-state: the parent folders of a named kept symlink pass" 'CHECK residue too-little PASS left '
+parents_world "${QG%/*}/leftover"
+has "--with-qmd, --purge-state: a file left beside the kept symlink FAILs" "$LEFT_LINK"
+has "--with-qmd, --purge-state: the folder that holds it is named" 'PATH residue left ~/\.bun/install/global/node_modules/@tobilu$'
 kept_world "$QF" "  kept: $QF/.himmel-build-ok (already-absent)" "$NAMED_LINK"
 has "--with-qmd, --purge-state: a kept qmd-fork the uninstall did not name FAILs" "$LEFT_FORK"
 has "--with-qmd, --purge-state: the symlink into a qmd-fork the uninstall did not name FAILs" "$LEFT_LINK"
