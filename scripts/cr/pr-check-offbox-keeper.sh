@@ -73,6 +73,19 @@ user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" 
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
+places=()
+mounted() {
+    places=()
+    while read -r _ at type options _; do
+        case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
+        case ",$options," in *,ro,*) continue ;; esac
+        printf -v at '%b' "$at"
+        places+=("$at")
+    done </proc/self/mounts
+    [ "${#places[@]}" != 0 ]
+}
+mounted || unfit "cannot read the mounts of this machine"
+for at in "${places[@]}"; do sudo -n find "$at" -maxdepth 1 >/dev/null 2>&1 || unfit "cannot look at the mounted place $at"; done
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
@@ -89,7 +102,7 @@ clean_up() {
         sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
-            if no_file / /run; then return 0; else return 1; fi
+            if mounted && no_file "${places[@]}"; then return 0; else return 1; fi
         fi
         sleep 1
     done
