@@ -182,7 +182,7 @@ Full methodology and failure taxonomy live in
 ## Quickstart (2 minutes, reversible)
 
 Try the guards, branch worktree flow, and local UI in a throwaway folder before
-adding himmel to a real repo. Uninstall removes everything cleanly.
+adding himmel to a real repo. Uninstall removes what it installed.
 
 **Requirements:** `node` (with `npm` or `bun`), `git`, `jq`, `python3`, and
 signed-in [Claude Code](https://claude.com/claude-code)
@@ -214,7 +214,7 @@ bash scripts/worktree.sh feat/try-himmel
 # 4. Open the local UI (from a terminal outside Claude Code)
 node ~/himmel/scripts/himmelctl/bin.js ui
 
-# 5. Remove everything cleanly whenever you want
+# 5. Uninstall (the trial worktree stays: git worktree remove --force .claude/worktrees/feat+try-himmel)
 node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run
 node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
