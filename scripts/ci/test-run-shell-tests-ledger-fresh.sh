@@ -101,7 +101,7 @@ scripts/guardrails/test-lesson-write-fence.sh	131
 scripts/handover/chief-kit/test-append-results.sh	43
 scripts/handover/chief-kit/test-auto-go-b.sh	261
 scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	299
+scripts/handover/chief-kit/test-auto-go-d.sh	178
 scripts/handover/chief-kit/test-auto-go-e.sh	211
 scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board.sh	106
@@ -120,7 +120,7 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handover-token-grammar.sh	29
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	16
-scripts/handover/chief-kit/test-headed-arm-worker.sh	279
+scripts/handover/chief-kit/test-headed-arm-worker.sh	188
 scripts/handover/chief-kit/test-holds.sh	112
 scripts/handover/chief-kit/test-judge-ladder.sh	13
 scripts/handover/chief-kit/test-live-state.sh	27
@@ -185,9 +185,6 @@ scripts/himmelctl/test/test-wizard-statusreport.sh	30
 scripts/himmelctl/test/test-wizard-vm-mode.sh	17
 scripts/hooks/test-auto-approve-safe-bash.sh	56
 scripts/hooks/test-auto-arm-on-cap.sh	9
-scripts/hooks/test-block-bank-lift-writes.sh	13
-scripts/hooks/test-block-bare-qmd-query.sh	145
-scripts/hooks/test-block-chokepoint-env-prefix.sh	188
 scripts/hooks/test-block-destructive-commands-a.sh	51
 scripts/hooks/test-block-destructive-commands-b.sh	61
 scripts/hooks/test-block-destructive-commands-c.sh	47
@@ -197,14 +194,11 @@ scripts/hooks/test-block-edit-live-settings.sh	257
 scripts/hooks/test-block-git-stash.sh	13
 scripts/hooks/test-block-graphify-egress.sh	20
 scripts/hooks/test-block-himmel-config-writes.sh	132
-scripts/hooks/test-block-jira-compound-write.sh	26
 scripts/hooks/test-block-primary-git-writes.sh	274
 scripts/hooks/test-block-read-secrets.sh	172
-scripts/hooks/test-block-tail-pipe-on-gates.sh	26
 scripts/hooks/test-block-terminal-write-fence.sh	41
 scripts/hooks/test-block-unresolved-cr-merge.sh	574
 scripts/hooks/test-block-vault-sweep.sh	14
-scripts/hooks/test-block-worker-write-fence.sh	16
 scripts/hooks/test-block-write-into-main-checkout-adopted.sh	16
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	158
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	148
@@ -225,10 +219,6 @@ scripts/hooks/test-escape-class-corpus.sh	65
 scripts/hooks/test-fork-precommit-core.sh	76
 scripts/hooks/test-guard-bus-store.sh	20
 scripts/hooks/test-guard-empty-expansion.sh	16
-scripts/hooks/test-guard-implementor-dispatch.sh	276
-scripts/hooks/test-guard-pr-check-literal.sh	105
-scripts/hooks/test-guard-relay-writes.sh	15
-scripts/hooks/test-guard-worker-context-handoff.sh	77
 scripts/hooks/test-hook-chain-latency.sh	112
 scripts/hooks/test-hook-construct-scaling.sh	80
 scripts/hooks/test-hook-rewrite-integrity.sh	38
@@ -288,7 +278,7 @@ scripts/test-adopt-hooks-chain.sh	72
 scripts/test-adopt-hooks-gates.sh	90
 scripts/test-adopt-merge-gate.sh	119
 scripts/test-adopt-provenance.sh	231
-scripts/test-adopt-sequences.sh	356
+scripts/test-adopt-sequences.sh	434
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-run.sh	14
 scripts/test-check-ci.sh	330
