@@ -281,7 +281,7 @@ own copy of the install. To remove it, run `git worktree remove --force
 
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each
-install profile lands, the Windows caveat, and the adaptation checklist for a
+install profile lands, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 
