@@ -128,6 +128,9 @@ STUB_RED_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run4.out" 2>&1; rc=$?
 check "run looks once for a red main; a failed look only warns" '[ "$rc" = 0 ] && [ "$(cat "$TMP/red.calls")" = look ] && grep -q "WARN state-feed: the look for a red main failed" "$TMP/run4.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
+printf 'console.log("state-cli", process.argv.slice(2).join(" "));\nprocess.exit(1);\n' >"$STUB/state-cli.js"
+STATE_FEED_STATE_CLI="$STUB/state-cli.js" bash "$CAD" run --repo "$TMP" >"$TMP/run5.out" 2>&1; rc=$?
+check "run records merged PRs once; a failed record only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-merges $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: merged pull requests were not recorded" "$TMP/run5.out"'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 

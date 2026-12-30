@@ -419,6 +419,55 @@ function statusEvents(rows, slg, rebase, schema) {
   return { events, diffs };
 }
 
+// Merges as GitHub reports them. GitHub does not say whether a merge completes its ticket, so a row from here
+// is never 'yes': the table holds yes or no, and unknown is a 'no' whose text says so.
+const MERGED_FLOOR = '2026-12-30T21:08:00Z';
+const MERGED_LIMIT = 100;
+
+export function importGithubMerges(db, repoDir, cursorFile) {
+  const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((r) => [r.key, r.value]));
+  if (meta.enabled !== '1' || Number(meta.schema_version) < 3) return 0;
+  const repo = repoId(repoDir);
+  if (!parseRepo(repo)) throw new StateDbError('bad-call', 'no GitHub repository for ' + repoDir);
+  let cursor = {};
+  try { cursor = JSON.parse(fs.readFileSync(cursorFile, 'utf8')) ?? {}; } catch (e) { if (e.code !== 'ENOENT' && e.name !== 'SyntaxError') throw e; }
+  const at = (s) => (typeof s === 'string' && ISO_RE.test(s) ? Date.parse(s) : NaN);
+  const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const started = Date.now();
+  const since = at(cursor.since) || Date.parse(MERGED_FLOOR);
+  const until = at(cursor.until) || null;
+  const range = until ? `${stamp(since)}..${stamp(until)}` : `>=${stamp(since)}`;
+  const gh = process.env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
+  const r = spawnSync(gh, ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `merged:${range}`,
+    '--limit', String(MERGED_LIMIT), '--json', 'number,title,mergeCommit,mergedAt'],
+  { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 8 * KB * KB, env: { ...process.env, GH_READ_NO_MAIN_FALLBACK: '1' } });
+  let prs = null;
+  try { if (r.status === 0) prs = JSON.parse(r.stdout); } catch { }
+  if (!Array.isArray(prs)) throw new StateDbError('bad-call', 'GitHub gave no list of merged pull requests: ' + (String(r.stderr ?? '').trim().split('\n').pop() || 'no error text'));
+  const { ids } = transact(db, (tx) => {
+    for (const pr of prs) {
+      const number = pr?.number, sha = String(pr?.mergeCommit?.oid ?? '').toLowerCase();
+      if (!(Number.isInteger(number) && number > 0) || !/^[0-9a-f]{40}$/.test(sha)) continue;
+      // A pull request that already has a record keeps it as it is, whoever wrote it.
+      if (tx.get('SELECT 1 x FROM merges WHERE repo=? AND number=?', [repo, number])) continue;
+      const keys = new Set(Array.from(String(pr.title ?? '').matchAll(/\[([A-Z][A-Z0-9]*-[0-9]+)\]/g), (m) => m[1]));
+      for (const ticket of keys) {
+        const event = { ...EV, kind: 'merge.recorded', subject: ticket, source: 'github', source_key: `gh:${repo}#${number}:${ticket}`,
+          body: { repo, number, ticket, sha, contract: 'no', remaining: `unknown: nothing says whether PR #${number} completes the ticket` } };
+        if (at(pr.mergedAt)) event.ts = pr.mergedAt;
+        tx.append(event);
+      }
+    }
+  }, { rows: true });
+  // A full page may have left some out: ask for half the span next time, and move on only past a whole one.
+  const next = prs.length >= MERGED_LIMIT
+    ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
+    : { since: stamp(until ?? Math.max(since, started - 3600000)) };
+  fs.writeFileSync(`${cursorFile}.tmp`, JSON.stringify(next) + '\n', { mode: 0o600 });
+  fs.renameSync(`${cursorFile}.tmp`, cursorFile);
+  return ids.length;
+}
+
 function splitLines(buf, base, slg) {
   const rows = [];
   let start = 0;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look. run-hourly: test run import, worktree inventory and prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, merged PRs -> merge records, hold-auto-release.sh, codex-reset-alert.ts, red-main.sh look. run-hourly: test run import, worktree inventory and prune, plan index.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -112,6 +112,8 @@ cmd_run() {
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
+    timeout -k 5 90 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" import github-merges "$repo" "$STATE_DIR/merged-cursor.json" \
+        || echo "WARN state-feed: merged pull requests were not recorded; the next run asks again"
     local work
     work="$(work_dir "$repo")"
     timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
