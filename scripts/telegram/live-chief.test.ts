@@ -1541,7 +1541,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
   });
 
   test("a send that is under way does not arrive when the access list is rewritten while T3 answers", async () => {
-    const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `touch -d '+1 minute' "$TELEGRAM_ACCESS_PATH"` }); const { cli } = fakeT3([thread(OLD)]);
+    const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `touch -t 203701010000 "$TELEGRAM_ACCESS_PATH"` }); const { cli } = fakeT3([thread(OLD)]);
     await withEnv({ ...env, TELEGRAM_ACCESS_PATH: accessList(["7"]) }, async () => {
       await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, spawnT3Send, { t3: cli });
       await chiefDeliveriesIdle();
