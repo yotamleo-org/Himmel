@@ -34,7 +34,8 @@ Do not take the expected hash from the damaged or incomplete history.
 ## Restore offline
 
 A client that opened the database before it was moved and is still running has
-its writes refused with `database-moved`. Start it again.
+its writes refused with `database-moved`. Start it again after the checks at the
+end of this section.
 
 Preserve the failed database and any `-wal`, `-shm` and `-journal` files
 together outside the database directory. Leave the destination empty.
