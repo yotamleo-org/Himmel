@@ -419,8 +419,6 @@ function statusEvents(rows, slg, rebase, schema) {
   return { events, diffs };
 }
 
-// Merges as GitHub reports them. GitHub does not say whether a merge completes its ticket, so a row from here
-// is never 'yes': the table holds yes or no, and unknown is a 'no' whose text says so.
 const MERGED_FLOOR = '2026-12-30T21:08:00Z';
 const MERGED_LIMIT = 100;
 
@@ -449,7 +447,6 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     for (const pr of prs) {
       const number = pr?.number, sha = String(pr?.mergeCommit?.oid ?? '').toLowerCase();
       if (!(Number.isInteger(number) && number > 0) || !/^[0-9a-f]{40}$/.test(sha)) continue;
-      // A pull request that already has a record keeps it as it is, whoever wrote it.
       if (tx.get('SELECT 1 x FROM merges WHERE repo=? AND number=?', [repo, number])) continue;
       const keys = new Set(Array.from(String(pr.title ?? '').matchAll(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/g), (m) => m[1].toUpperCase()));
       for (const ticket of keys) {
@@ -460,7 +457,6 @@ export function importGithubMerges(db, repoDir, cursorFile) {
       }
     }
   }, { rows: true });
-  // A full page may have left some out: ask for half the span next time, and move on only past a whole one.
   const next = prs.length >= MERGED_LIMIT
     ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
     : { since: stamp(until ?? Math.max(since, started - 3600000)) };
