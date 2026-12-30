@@ -87,7 +87,7 @@ func TestNoAnswerWhereTheScriptReadsMore(t *testing.T) {
 		return d, err
 	}}
 	w := scripttest.NewWorld(t, s)
-	wrapped := "bash -c 'cat <'\\''<EOF\n$(dropdb x)\nEOF'"
+	wrapped := "bash -c 'cat <''<EOF\n$(dropdb x)\nEOF'"
 	plain, read := "ls", "Read"
 	for name, c := range map[string]scripttest.Case{
 		"a substitution in a wrapped heredoc": {Tool: "Bash", Command: &wrapped},
