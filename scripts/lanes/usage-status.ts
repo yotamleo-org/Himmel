@@ -76,7 +76,8 @@ const CODEX_USAGE_TTL_DEFAULT_SECONDS = 6 * 60 * 60;
 const nowMs = Date.now();
 const env = process.env;
 const home = env.HOME ?? homedir();
-const claudeCache = defaultClaudeCachePath(env, process.platform);
+const optOutState = claudeOptOutState(env, nowMs);
+const claudeCache = (optOutState && env.CADENCE_USAGE_CACHE) || defaultClaudeCachePath(env, process.platform);
 const codexBankCachePath = env.CODEX_USAGE_CACHE || join(home, ".himmel", "cache", "codex-bank.json");
 const codexBankTtlSeconds = positiveEnvNumber(env.CODEX_USAGE_CACHE_TTL_SECONDS) ?? CODEX_USAGE_TTL_DEFAULT_SECONDS;
 
@@ -200,7 +201,6 @@ const { base, local } = readLaneRegistry();
 const targets = resolveBankTargets(base, local, BANK_IDS) as LaneQuotaTargets;
 const bankCache = new Map<BankId, DisplayResult>();
 let claudeSuffix: string | null = null;
-const optOutState = claudeOptOutState(env, nowMs);
 for (const { lane, bank, quota } of targets.withBank) {
   let result = bankCache.get(bank);
   if (!result) {

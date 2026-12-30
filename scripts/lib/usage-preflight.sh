@@ -218,19 +218,23 @@ emit() {
   printf '%s\n' "$1"
   exit 0
 }
-emit_unusable() {
-  [ "$opt_out" = true ] || emit "$1"
-  lift=true
+_opt_out_used_up() {
   local account
   account=$(current_account_hash)
-  if [ -n "$account" ] && jq -e --arg account "$account" --argjson now "$(date +%s)" '
+  [ -n "$account" ] && jq -e --arg account "$account" --argjson now "$(date +%s)" --argjson ceiling "$MAX_PCT" '
       def num: if type == "number" then . elif type == "string" then (try tonumber catch 0) else 0 end;
       def epoch: if type == "number" then . elif type != "string" then null
         elif test("\\A[0-9]+\\z") then tonumber
         else sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | (try fromdateiso8601 catch null) end;
-      .account == $account and any(.five_hour, .seven_day; type == "object" and (.utilization | num) >= 100
-        and ((.resets_at | epoch) as $at | $at == null or $at > $now))' "$CACHE" >/dev/null 2>&1; then
-    echo "bank-preflight: the last reading of this account is 100% and its reset is not known to have passed — skipping worker=$WORKER" >&2
+      def used_up($limit): type == "object" and (.utilization | num) >= $limit
+        and ((.resets_at | epoch) as $at | $at == null or $at > $now);
+      .account == $account and ((.five_hour | used_up($ceiling)) or (.seven_day | used_up(100)))' "$CACHE" >/dev/null 2>&1
+}
+emit_unusable() {
+  [ "$opt_out" = true ] || emit "$1"
+  lift=true
+  if _opt_out_used_up; then
+    echo "bank-preflight: the last reading of this account is at its limit and its reset is not known to have passed — skipping worker=$WORKER" >&2
     _third_party_fallback_hint
     emit SKIPPED-BANK
   fi
@@ -1044,6 +1048,7 @@ if [ "$LANE" = claudex ]; then
 fi
 
 is_num "$MAX_PCT" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_PCT '$MAX_PCT'" >&2; emit BANK-UNKNOWN; }
+[ "$opt_out" != true ] || MAX_PCT=$(awk -v b="$MAX_PCT" 'BEGIN{print (b>100 ? 100 : b+0)}')
 is_int "$MAX_AGE" || { echo "bank-preflight: invalid CADENCE_USAGE_MAX_AGE '$MAX_AGE'" >&2; emit BANK-UNKNOWN; }
 
 _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
@@ -1153,7 +1158,6 @@ if { . "$REPO/scripts/lib/usage-lift.sh"; } 2>/dev/null && usage_lift_valid "$CA
   lift=true
   [ "${USAGE_LIFT_FOLLOWED:-false}" = true ] && lift_followed=true
   if [ "$USAGE_LIFT_STANDING" = true ] && [ -z "${CADENCE_USAGE_MAX_PCT:-}" ]; then MAX_PCT=100; fi
-  if [ "$opt_out" = true ] && awk -v b="$MAX_PCT" 'BEGIN{exit !(b>100)}'; then MAX_PCT=100; fi
 fi
 over_fh=false; over_sd=false
 over "$fh" && over_fh=true
@@ -1162,6 +1166,7 @@ if [ "$lift" = true ]; then
 else
   over "$sd" && over_sd=true
 fi
+if [ "$opt_out" = true ] && ! _opt_out_used_up; then over_fh=false; over_sd=false; fi
 if [ "$over_fh" = true ] || [ "$over_sd" = true ]; then
   echo "bank-preflight: at/over ${MAX_PCT}% — skipping worker=$WORKER" >&2
   _third_party_fallback_hint

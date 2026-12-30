@@ -105,7 +105,8 @@ export function claudeOptOutState(env, nowMs) {
   if (!account || cache?.account !== account) return 'funded';
   const usedUp = [cache.five_hour, cache.seven_day].some((win) => {
     const resetsMs = parseResetsAtMs(win?.resets_at);
-    return Number(win?.utilization) >= 100 && (resetsMs === null || resetsMs > nowMs);
+    const used = win?.utilization;
+    return (typeof used === 'number' || typeof used === 'string') && Number(used) >= 100 && (resetsMs === null || resetsMs > nowMs);
   });
   return usedUp ? 'spent' : 'funded';
 }

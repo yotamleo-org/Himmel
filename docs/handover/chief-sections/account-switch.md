@@ -96,11 +96,9 @@ into. What it changes, and what still holds:
   set above it. The fleet's own target, a cap of 0, a paused fleet and every lock hold.
 - 100 percent of the current account refuses, also in an old reading until its reset
   has passed, and whatever ceiling is set, so no launch starts on extra usage.
-- `CADENCE_USAGE_MAX_PCT` set by hand below 100 still stops a launch on `five_hour`.
+- `CADENCE_USAGE_MAX_PCT` set by hand below 100 still stops a launch on `five_hour`,
+  also in an old reading.
   `LANE_FUNDED_MAX_PCT` below 100 no longer stops a Claude lane.
-- The helper-start hook (`guard-implementor-dispatch.sh`) takes its limits from the
-  override, but does not check which account a reading belongs to. Right after a switch
-  it can still refuse on the old account's numbers.
 - A cooldown in `provider-health.json` holds until its time. It is written by hand when
   a provider fails and names no account, so a switch cannot tell that it is over;
   delete the entry to end it.

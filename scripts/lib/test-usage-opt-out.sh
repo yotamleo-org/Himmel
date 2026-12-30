@@ -83,9 +83,11 @@ another account's value at 100|$OTHER 100 100 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
 an old value|$ME 10 99 7200 $AHEAD|0|BANK-STALE|PROCEED
 a damaged file|damaged|0|BANK-UNKNOWN|PROCEED
 a damaged number|$ME 10 \"1.2.3\" 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
+a list in place of a number|$ME 10 [100] 0 $AHEAD|0|BANK-UNKNOWN|PROCEED
 99, current|$ME 99 99 0 $AHEAD|0|PROCEED|PROCEED
 100 of the week, current|$ME 10 100 0 $AHEAD|0|SKIPPED-BANK|SKIPPED-BANK
 100 of five hours, current|$ME 100 10 0 $AHEAD|0|SKIPPED-BANK|SKIPPED-BANK
+100 of the week, current, reset passed|$ME 10 100 0 $PASSED|0|SKIPPED-BANK|PROCEED
 100 of the week, old|$ME 10 100 7200 $AHEAD|0|BANK-STALE|SKIPPED-BANK
 100 of five hours, old|$ME 100 10 7200 $AHEAD|0|BANK-STALE|SKIPPED-BANK
 100, old, reset not readable|$ME 10 100 7200 null|0|BANK-STALE|SKIPPED-BANK
@@ -115,6 +117,13 @@ for state in without untrusted set-by-another with; do
   check "opt-out $state: 100 of five hours under a ceiling set above 100" "$want" "$(launch CADENCE_USAGE_MAX_PCT=150)"
   fresh_run 0; cache "$ME" 95 10 0 "$AHEAD"
   check "opt-out $state: a five-hour ceiling set by hand still holds" SKIPPED-BANK "$(launch CADENCE_USAGE_MAX_PCT=90)"
+
+  fresh_run 0; cache "$ME" 95 10 7200 "$AHEAD"
+  want=BANK-STALE; [ "$state" != with ] || want=SKIPPED-BANK
+  check "opt-out $state: that ceiling and an old value" "$want" "$(launch CADENCE_USAGE_MAX_PCT=90)"
+  fresh_run 0; cache "$ME" 95 '"1.2.3"' 0 "$AHEAD"
+  want=BANK-UNKNOWN; [ "$state" != with ] || want=SKIPPED-BANK
+  check "opt-out $state: that ceiling beside a damaged number" "$want" "$(launch CADENCE_USAGE_MAX_PCT=90)"
 
   fresh_run 0; cache "$OTHER" 100 100 0 "$AHEAD"
   want=BANK-UNKNOWN; [ "$state" != with ] || want=PROCEED
@@ -169,6 +178,9 @@ for state in without untrusted set-by-another; do
   opt_out "$state"
   check "opted-out answers no: $state" no "$(opted_out)"
 done
+
+opt_out with; mv "$USAGE_LIFT_FILE" "$W/elsewhere.json"
+check "a file named only in the environment does not lift a fleet's target" refused "$(USAGE_LIFT_FILE="$W/elsewhere.json" activate)"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

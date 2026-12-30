@@ -36,6 +36,7 @@ const CASES = [
   ['an old value', reading(ME, 10, 99, { age: 7200 }), 'funded', 'funded'],
   ['a damaged file', '{"five_hour":{"utili', 'unknown', 'funded'],
   ['a damaged number', reading(ME, 10, '1.2.3'), 'unknown', 'funded'],
+  ['a list in place of a number', reading(ME, 10, [100]), 'unknown', 'funded'],
   ['99, current', reading(ME, 99, 99), 'funded', 'funded'],
   ['100, current', reading(ME, 10, 100), 'spent', 'spent'],
   ['100, old', reading(ME, 10, 100, { age: 7200 }), 'spent', 'spent'],
@@ -98,6 +99,7 @@ for (const [state, optOut] of Object.entries(OPT_OUTS)) {
     writeFileSync(join(dir, 'cache.json'), reading(ME, 10, 100));
     const run = station(optOut, reading(ME, 10, 20), {}, { CADENCE_USAGE_CACHE: join(dir, 'cache.json') });
     assert.deepEqual(answers(run), state === 'with' ? ['spent', 'spent', 'bank-spent'] : ['funded', 'funded', 'funded']);
+    assert.match(run('bun', join(LANES, 'usage-status.ts')).stdout, state === 'with' ? /^opus .*weekly used=100%/m : /^opus .*weekly used=20%/m);
   });
 
   test(`opt-out ${state}: a failed refresh after a switch: router`, () => {
