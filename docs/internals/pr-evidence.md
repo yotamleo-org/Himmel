@@ -130,7 +130,7 @@ No machine check proves that behaviour is unchanged. So a change whose driver sa
 
 | Profile | Caller | Reuse |
 |---|---|---|
-| `collect`, `prepublish` | `pr-check-prepublish.sh` | A signed receipt and a signed Before cache are reused. |
+| `collect`, `prepublish` | by hand | A signed receipt and a signed Before cache are reused. |
 | `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
 | `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 for `refactor`, with both outputs compared; After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
 
@@ -165,6 +165,10 @@ No layer prints a matched value. A finding is a class and a file (and line), nev
 ## Host and operator prerequisite
 
 The host is the public repository `yotamleo-org/himmel-evidence`, one prerelease per bundle. Everything it holds is public. Before the first live publish, confirm that the station `gh` token has upload access to it.
+
+Use the directory printed by `compose.mjs build`. The default directory and release tag share a 12-character fingerprint of the ticket, repository, PR number, base and head. A replacement PR for the same commit gets its own bundle. Retrying the same comparison selects the same location. Publishing still refuses to replace assets whose bytes differ.
+
+Earlier bundles used the first 12 characters of the head commit. Use their original paths and receipts for verification. The full commit IDs remain in each manifest.
 
 ## Proof binding
 

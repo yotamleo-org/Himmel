@@ -73,13 +73,16 @@ if [ "${HIMMEL_ADOPT_PLUGINS_GUEST:-}" = 1 ]; then
   echo "RESULT: $fails failure(s)"; exit 1
 fi
 
+. "$REPO/scripts/lib/vm-mode.sh"
+vm_pool_load
+if [ -n "$VM_POOL_ERROR" ]; then echo "adopt-plugins-e2e.sh: vm.pool config error: $VM_POOL_NOTE (see docs/setup/vms.md)" >&2; exit 2; fi
 VM="${1:-}"
 case "$VM" in
-  himmel-ar-[0-9]|himmel-ar-[0-9][0-9]|himmel-ci-[0-9]|himmel-ci-[0-9][0-9]) ;;
+  "$VM_POOL_PREFIX"[0-9]|"$VM_POOL_PREFIX"[0-9][0-9]|himmel-ci-[0-9]|himmel-ci-[0-9][0-9]) ;;
   *) echo "usage: adopt-plugins-e2e.sh [--billed] <vm>  (vm: himmel-ar-N or himmel-ci-N, never the golden image)" >&2; exit 2 ;;
 esac
 
-SNAPSHOT="${HIMMEL_ADOPT_PLUGINS_SNAPSHOT:-suite-ready-v4}"
+SNAPSHOT="${HIMMEL_ADOPT_PLUGINS_SNAPSHOT:-$VM_POOL_SNAPSHOT}"
 STAGE_PATHS=(scripts .claude docs/setup marketplace .nvmrc templates/luna-second-brain)
 
 vmsdk() {

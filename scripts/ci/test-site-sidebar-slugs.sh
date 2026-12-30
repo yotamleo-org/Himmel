@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# scripts/ci/test-site-sidebar-slugs.sh -- static suite for the docs site sidebar
-# Every `slug: '<x>'` (or double-quoted) in site/astro.config.mjs must resolve to a page the site
-# builds: an entry of site/allowlist.txt (slug derived as slugOf() in
-# site/src/plugins/remark-docs.mjs does) whose docs/ file exists, or the
-# generated `index`. A sidebar slug with no built page is a live 404 link.
-# Mutation controls prove the check fails on a fake slug and a missing doc; no network.
-#
-# Usage: bash scripts/ci/test-site-sidebar-slugs.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,25 +17,56 @@ slug_of() {
 }
 
 check() {
-    local cfg="$1" allow="$2" rel built slug
+    local cfg="$1" allow="$2" rel built slug pages links
+    pages=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$allow") || return 2
+    links=$(grep -oE "slug: ['\"][^'\"]+['\"]" "$cfg") || { [ "$?" -eq 1 ] || return 2; }
+    links=$(sed -e 's/^slug: .//' -e 's/.$//' <<< "$links") || return 2
     built=$'\nindex'
     while IFS= read -r rel; do
-        [ -f "$DOCS/$rel" ] || continue
+        [ -n "$rel" ] || continue
+        if [ "${3:-}" = --list-new-files ]; then
+            git cat-file -e "$rev:docs/$rel" 2>/dev/null || continue
+        else
+            [ -f "$DOCS/$rel" ] || continue
+        fi
         built="$built"$'\n'"$(slug_of "$rel")"
-    done < <(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$allow" | grep -vE '^(#|$)') # pipefail-ok: small input
+    done <<< "$pages"
     while IFS= read -r slug; do
-        grep -qxF -- "$slug" <<< "$built" || echo "sidebar-slug-not-built:$slug"
-    done < <(grep -oE "slug: ['\"][^'\"]+['\"]" "$cfg" | sed -e 's/^slug: .//' -e 's/.$//') # pipefail-ok: small input
+        [ -n "$slug" ] || continue
+        if [[ "$built"$'\n' != *$'\n'"$slug"$'\n'* ]]; then
+            echo "sidebar-slug-not-built:$slug"
+        fi
+    done <<< "$links"
 }
+
+if [ "${1:-}" = --list-new-files ]; then
+    [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || exit 2
+    rev="${3:-}"
+    missing=$(check "$2/site/astro.config.mjs" "$2/site/allowlist.txt" "$1") || exit 2
+    while IFS= read -r page; do
+        case "$page" in
+            docs/*.md)
+                slug=$(slug_of "${page#docs/}") || exit 2
+                if [[ $'\n'"$missing"$'\n' == *$'\n'"sidebar-slug-not-built:$slug"$'\n'* ]]; then
+                    printf '%s\n' "$page"
+                fi ;;
+        esac
+    done
+    exit 0
+fi
 
 [ -f "$CFG" ] && [ -f "$ALLOW" ] || { bad "config or allowlist missing"; exit 1; }
 n=$(grep -cE "slug: ['\"][^'\"]+['\"]" "$CFG")
 if [ "$n" -gt 0 ]; then ok "found $n sidebar slugs"; else bad "no sidebar slugs found in $CFG"; fi
 
-got=$(check "$CFG" "$ALLOW")
+got=$(check "$CFG" "$ALLOW") || exit 1
 if [ -z "$got" ]; then ok "every sidebar slug resolves to a built page"; else bad "unbuilt sidebar slugs: ${got//$'\n'/ }"; fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/sidebar-slugs.XXXXXX") || exit 1; trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=../lib/prim.sh
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+tmp="$(tmpdir)" || exit 1
+trap 'rm -rf "$tmp"' EXIT
 
 sed -e "s/slug: ['\"]credits['\"]/slug: 'no-such-page'/" "$CFG" > "$tmp/fake.mjs"
 if grep -qx 'sidebar-slug-not-built:no-such-page' <<< "$(check "$tmp/fake.mjs" "$ALLOW")"; then ok "control: fake slug detected"; else bad "control: fake slug NOT detected"; fi
@@ -54,6 +76,17 @@ if grep -qx 'sidebar-slug-not-built:no-such-page' <<< "$(check "$tmp/fake2.mjs" 
 
 grep -vxF 'credits.md' "$ALLOW" > "$tmp/allow.txt"
 if grep -qx 'sidebar-slug-not-built:credits' <<< "$(check "$CFG" "$tmp/allow.txt")"; then ok "control: dropped allowlist entry detected"; else bad "control: dropped allowlist entry NOT detected"; fi
+
+mkdir -p "$tmp/site" || exit 1
+: > "$tmp/site/allowlist.txt" || exit 1
+rc=0
+bash "$ROOT/scripts/ci/test-site-sidebar-slugs.sh" --list-new-files "$tmp" </dev/null >/dev/null 2>&1 || rc=$?
+printf '%s\n' 'export default []' > "$tmp/site/astro.config.mjs" || exit 1
+if [ "$rc" -eq 2 ] && got=$(check "$tmp/site/astro.config.mjs" "$tmp/site/allowlist.txt") && [ -z "$got" ]; then
+    ok "an empty sidebar has no missing slugs and an unreadable config returns 2"
+else
+    bad "expected no missing slugs for an empty sidebar and status 2 for an unreadable config"
+fi
 
 [ "$fails" -eq 0 ] || exit 1
 echo "all cases passed"

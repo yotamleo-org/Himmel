@@ -157,7 +157,7 @@ func newEntry(o Options, payload []byte) (*run, error) {
 		k, _, _ := strings.Cut(kv, "=")
 		r.envNames[k] = true
 	}
-	if r.bash = chain.ResolveBash(envValue(o.Env, "PATH")); r.bash == "" {
+	if r.bash = bashFor(o.Env); r.bash == "" {
 		return nil, errors.New("no usable Bash interpreter found")
 	}
 	payload, err := h.translate(payload)

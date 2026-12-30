@@ -32,6 +32,7 @@ def station_value(key, timeout=10):
     if ck in _cache:
         return _cache[ck]
     env = {k: v for k, v in os.environ.items() if k != 'BASH_ENV'}
+    env['LC_ALL'] = 'C'
     try:
         res = subprocess.run(
             ['bash', '--noprofile', '--norc', '-c', _SCRIPT, '_', _LOADER, key],
