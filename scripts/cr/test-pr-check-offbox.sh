@@ -142,7 +142,7 @@ build_tools() {
     local d="$WORK/make" name
     mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
-        stand_in go "$d/go/bin/go" && tar -czf "$WORK/tools/go" -C "$d" go &&
+        stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && tar -czf "$WORK/tools/go" -C "$d" go &&
         stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
         stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
@@ -2436,10 +2436,11 @@ case_machine_tools() {
     check "machine-tools: control: the pinned versions count" ran_at google
     mkdir -p "$WT/core" || exit 1
     write core/go.mod 'module unreachable'
-    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ]'
+    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ] && [ -d "$GOMODCACHE/made" ] && go version && gofmt && uv --version && claude --version &&
+grep -qxF "GOMODCACHE=$GOMODCACHE" "${GOMODCACHE%/gomod}/goroot/go.env"'
     ask google
     check "machine-tools: modules that cannot be fetched stop no run and change no checkout" ran_at google
-    check "machine-tools: a suite may not fetch another Go" says ok pass 0
+    check "machine-tools: a suite finds the tools, the fetched modules and settings that fetch no other Go" says ok pass 0
     machine_tool_case "wrong SHA-256" GO_LINUX_X64_SHA256 "$(printf '%064d' 0)" "cannot download go as pinned"
     machine_tool_case "another go" GO_VERSION 9.9.9 "not run: go wanted 9.9.9, found $(listed GO_VERSION)"
     machine_tool_case "another uv" UV_VERSION 9.9.9 "not run: uv wanted 9.9.9, found $(listed UV_VERSION)"

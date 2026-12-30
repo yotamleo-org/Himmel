@@ -55,7 +55,9 @@ tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
     unzip -q "$root/dl/bun" -d "$run/unzip" && install -m 755 "$run"/unzip/bun-*/bun "$run/bin/bun" && ln -s bun "$run/bin/bunx" &&
     install -m 755 "$root/dl/shfmt" "$run/bin/shfmt" &&
     unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" &&
-    tar -xzf "$root/dl/go" --no-same-owner -C "$run/bin/goroot" --strip-components=1 && ln -s goroot/bin/go "$run/bin/go" &&
+    tar -xzf "$root/dl/go" --no-same-owner -C "$run/bin/goroot" --strip-components=1 && ln -s goroot/bin/go "$run/bin/go" && ln -s goroot/bin/gofmt "$run/bin/gofmt" &&
+    { [ ! -f "$run/bin/goroot/go.env" ] || sed '/^GOTOOLCHAIN=/d; /^GOMODCACHE=/d' "$run/bin/goroot/go.env"; } >"$run/go.env" &&
+    printf '\nGOMODCACHE=%s\nGOTOOLCHAIN=local\n' "$run/bin/gomod" >>"$run/go.env" && cp "$run/go.env" "$run/bin/goroot/go.env" &&
     tar -xzf "$root/dl/uv" --no-same-owner -C "$run/bin" --strip-components=1 &&
     install -m 755 "$root/dl/claude" "$run/bin/claude" ||
     die "cannot unpack the tools"
@@ -88,8 +90,9 @@ for module in core controlplane; do
     [ -f "$co/$module/go.mod" ] || continue
     mkdir "$run/tmp/mod-$module" && cp "$co/$module/go.mod" "$run/tmp/mod-$module/" &&
         { [ ! -f "$co/$module/go.sum" ] || cp "$co/$module/go.sum" "$run/tmp/mod-$module/"; } || die "cannot copy the Go module files of $module"
-    (cd "$run/tmp/mod-$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-modcacherw GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
+    (cd "$run/tmp/mod-$module" && HOME="$run/home" GOTOOLCHAIN=local GOWORK=off GOFLAGS=-modcacherw GOPROXY=https://proxy.golang.org GOVCS='*:off' GOMODCACHE="$run/bin/gomod" "$run/bin/go" mod download) </dev/null >&2 ||
         echo "offbox-guest: cannot download the Go modules of $module, its suites run without them" >&2
+    rm -rf "${run:?}/tmp/mod-$module"
 done
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
 if [ "$mode" = setup ]; then
