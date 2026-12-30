@@ -462,6 +462,14 @@ run_test "invalid notes exits 1 in the open range, with no fallback and no trunc
   [ "$rc" -eq 1 ] && [ "$(cat CHANGELOG.md)" = keep ]
 '
 
+run_test "undated notes in the open range give the release note lines, not an error" '
+  setup_notes_repo "" && cd "$R" || exit 1;
+  git commit -q --allow-empty -m "feat: next" -m "## Release note" -m "- new: You can see this line." &&
+  bash "$GEN" && grep -qF "## [Unreleased]" CHANGELOG.md &&
+  grep -qxF -- "- You can see this line." CHANGELOG.md &&
+  ! grep -qF "A brand new thing" CHANGELOG.md
+'
+
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

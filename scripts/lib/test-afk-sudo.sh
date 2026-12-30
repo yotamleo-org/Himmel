@@ -446,8 +446,30 @@ done
 rm -f "$tmp/tg-fail-members"
 
 echo "== no code, a wrong code and an expired id all deny =="
+set_test_nonce() {
+    python3 -I -c 'import json, sys
+path, request, nonce = sys.argv[1:]
+with open(path) as f:
+    state = json.load(f)
+slot, = state["slots"]
+assert slot["id"] == request
+slot["nonce"] = nonce
+with open(path, "w") as f:
+    json.dump(state, f)' "$R/var/lib/himmel/afk-sudo/state.json" "$1" "$2" || exit 1
+}
+new_root numeric-nonce
+out=$(req 0); id=$(rid "$out")
+set_test_nonce "$id" 1234
+out=$(approve 1 "$id" "")
+assert_contains "digits alone are read as a code without a nonce" "result=bad-nonce" "$out"
+assert_eq "a numeric nonce alone runs nothing" "0" "$(runs)"
+assert_contains "the request is still pending" "result=pending" "$(h 2 status "$id")"
+assert_contains "the numeric nonce with a valid code approves" "result=ran" "$(approve 3 "$id" "$(code 3)")"
+assert_eq "only the complete approval ran the command" "1" "$(runs)"
+
 new_root deny
 out=$(req 0); id=$(rid "$out")
+set_test_nonce "$id" A1B2
 out=$(approve 1 "$id" "")
 assert_contains "no code denies" "result=no-code" "$out"
 out=$(approve 2 "$id" "$(code 2)")
@@ -461,7 +483,7 @@ assert_contains "the request is burned after a wrong code" "result=no-pending" "
 out=$(req 100); id=$(rid "$out")
 out=$(approve 221 "$id" "$(code 221)")
 assert_contains "an id past the 2-minute window denies" "result=expired" "$out"
-assert_contains "no denied case ran the command" "0" "$(runs)"
+assert_eq "no denied case ran the command" "0" "$(runs)"
 
 echo "== a valid code refused before its check is spent =="
 new_root spend

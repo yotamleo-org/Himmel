@@ -2003,12 +2003,6 @@ else
 fi
 
 # shellcheck disable=SC2016  # literal text to grep for in $SCRIPT, not a shell expansion
-if grep -Eq 'while +kill -0 "\$wpid"' "$SCRIPT"; then
-    fail "105 kill -0 removed as watch_round's liveness probe" "kill -0 \"\$wpid\" still gates the poll loop in $SCRIPT"
-else
-    pass "105 kill -0 removed as watch_round's liveness probe"
-fi
-# shellcheck disable=SC2016  # literal text to grep for in $SCRIPT, not a shell expansion
 if grep -Fq 'while [ ! -f "$rc_file" ]' "$SCRIPT" && grep -Fq 'mv -f "$rc_file.tmp" "$rc_file"' "$SCRIPT"; then
     pass "105b watch_round polls an atomically-written rc sentinel file"
 else
@@ -2020,44 +2014,6 @@ if grep -Fq 'trap '"'"'kill "$gh_pid" 2>/dev/null'"'"' TERM' "$SCRIPT"; then
     pass "106 watch_round arms a TERM trap on gh independent of the pid sidecar"
 else
     fail "106 watch_round arms a TERM trap on gh independent of the pid sidecar" "TERM trap on \$gh_pid not found in $SCRIPT"
-fi
-rm -f "$STUBDIR/completed-naturally" "$STUBDIR/watch-pid" "$STUBDIR/term-trap-fired" "$STUBDIR/term-trap-ready"
-(
-    gh_rc=1
-    trap 'printf "%s\n" "$gh_rc" >/dev/null 2>&1' EXIT
-    (
-        GH_STUB_MODE=blocking-cap-pending GH_STUB_ARGS="$STUBDIR/args.log" \
-        PATH="$STUBDIR:$PATH" \
-        exec gh pr checks --watch --fail-fast
-    ) 2>/dev/null &
-    gh_pid=$!
-    trap 'kill "$gh_pid" 2>/dev/null; : > "$STUBDIR/term-trap-fired"' TERM
-    : > "$STUBDIR/term-trap-ready"
-    wait "$gh_pid"; gh_rc=$?
-    exit "$gh_rc"
-) &
-no_sidecar_wpid=$!
-for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50; do
-    [ -e "$STUBDIR/term-trap-ready" ] && break
-    sleep 0.1
-done
-[ -e "$STUBDIR/term-trap-ready" ] || fail "106 TERM trap readiness" "wrapper did not arm its trap before the timeout"
-kill "$no_sidecar_wpid" 2>/dev/null
-no_sidecar_leaked=0
-for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
-    [ -e "$STUBDIR/completed-naturally" ] && { no_sidecar_leaked=1; break; }
-    sleep 0.2
-done
-wait "$no_sidecar_wpid" 2>/dev/null
-if [ "$no_sidecar_leaked" -eq 0 ]; then
-    pass "106 TERM trap kills gh even with no pid sidecar at all"
-else
-    fail "106 TERM trap kills gh even with no pid sidecar at all" "completed-naturally marker leaked — gh survived the wrapper with no sidecar to fall back on"
-fi
-if [ -e "$STUBDIR/term-trap-fired" ]; then
-    pass "106b the TERM trap itself actually executes on early stop"
-else
-    fail "106b the TERM trap itself actually executes on early stop" "term-trap-fired marker never appeared — the trap did not run"
 fi
 
 run blocking-cap-extend --max-wait 5

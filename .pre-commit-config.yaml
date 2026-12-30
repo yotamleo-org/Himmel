@@ -27,7 +27,7 @@ repos:
       - id: check-yaml
       - id: check-json
       # 516 tracked scripts reached main as mode 100644 because
-      # Windows never tracks +x; on Linux every direct invocation then fails
+      # some checkouts never track +x; on Linux every direct invocation then fails
       # rc=126 "Permission denied". A shebang'd file must be executable.
       - id: check-shebang-scripts-are-executable
 
@@ -702,6 +702,14 @@ repos:
         entry: bash scripts/lint/flag-parity.sh --staged --baseline scripts/lint/flag-parity-baseline.tsv
         pass_filenames: false
         files: '\.sh$|^docs/.*\.md$|^\.claude/commands/[^/]+\.md$|^marketplace/plugins/[^/]+/skills/.*SKILL\.md$'
+        stages: [pre-commit]
+
+      - id: exit-parity
+        name: a script's Exit header matches its exit codes (baseline only shrinks)
+        language: system
+        entry: bash scripts/lint/exit-parity.sh --staged --baseline scripts/lint/exit-parity-baseline.tsv
+        pass_filenames: false
+        files: '\.sh$|^scripts/lint/exit-parity-baseline\.tsv$'
         stages: [pre-commit]
 
       - id: command-positional-args
