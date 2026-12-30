@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { atomicWrite, defaultRoot } from "./bus";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { gitCleanEnv } from "../lanes/git-clean.mjs";
+import { resolveBash } from "../himmelctl/lib/helpers.js";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PART = "[A-Za-z0-9_.%-]+";
@@ -173,14 +174,14 @@ async function sendAlert(root: string, timeout: number, key?: string): Promise<n
   const tool = process.env.T3_SEND_BIN;
   const targets = tool ? ["chief-alert-t3", root, tool] : ["--real", "chief-alert-t3"];
   const guard = join(anchor, "scripts/lib/test-run-guard");
-  if (Bun.spawnSync(["bash", guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return 77;
+  if (Bun.spawnSync([resolveBash(), guard, "check", "--quiet", ...targets], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return 77;
   const live = await readLiveChief(root, process.env.T3_SEND_PROJECT || anchor);
   if (!live) return 3;
   const text = await Bun.stdin.text();
   if (!text.trim()) return 2;
   const idempotency = key ? ["--idempotency-key", key] : [];
   const script = join(anchor, "scripts/t3/t3-send.sh");
-  const p = Bun.spawn(["bash", script, ...idempotency, "--refuse-settled", "--refuse-retired", live.chief.thread, "-"], {
+  const p = Bun.spawn([resolveBash(), script, ...idempotency, "--refuse-settled", "--refuse-retired", live.chief.thread, "-"], {
     ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "ignore",
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
