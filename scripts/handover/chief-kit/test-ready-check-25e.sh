@@ -164,6 +164,7 @@ case_25e_optout_ui() {
     proof "$KP-100" "$OPT_UI"
     pass "25e-optout-ui control"
     verified "25e-optout-ui control" "scripts/config-ui/a.ts "
+    contains "25e-optout-ui control: Check 25 exempt" "$out" "[PASS] 25. evidence: not required"
     att 5 1 '.tests[0].statuses = ["failed"]'
     go
     check "25e-optout-ui" "$rc|${line%% on run*}" "1|[FAIL] 25e. journey j1 did not pass once"

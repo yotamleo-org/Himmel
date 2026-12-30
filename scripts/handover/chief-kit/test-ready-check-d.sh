@@ -39,10 +39,12 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
+OWN_C25="[FAIL] 25. evidence: unread (no ticket-status.sh or jira-project.sh at $own/scripts/lib)"
 OWN_C25E="[FAIL] 25e. unread keys"
 OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)
+$OWN_C25
 $OWN_C25E"
-check "own-checkout .env: only checks 23 and 25e fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "$OWN_C23"
+check "own-checkout .env: only checks 23 and 25 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "$OWN_C23"
 
 own_nohelper="$tmp/own-checkout-nohelper"
 cp -R "$own" "$own_nohelper"

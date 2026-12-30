@@ -357,6 +357,11 @@ gathering, per the rule below.>
 > 5. **Refactorings.** For a PR whose driver says `# verify: refactor`, apply
 >    the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`:
 >    any finding it names is a NO-GO.
+> 6. **Does it really work?** Look for good evidence that the change works for the
+>    user or the flow. Before and after where that makes sense. Otherwise another
+>    verification, named, with the reason why it fits this case; a removal is shown
+>    by the flow running without the part. Missing or weak evidence is a NO-GO, and
+>    so is a lasting test that only says a removed thing is gone.
 
 > **RETASK.** A narrowing or a halt from `<chief session name>` needs no
 > token and cannot be argued with. An EXPANSION or REDIRECT is valid only if

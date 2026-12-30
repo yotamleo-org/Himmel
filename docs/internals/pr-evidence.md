@@ -25,7 +25,7 @@ Each entry point compares its toolchain files with `refs/remotes/origin/main` an
 | 5 | `gate.sh` | The publish gate. Scans every byte about to be published, five ways, and fails closed. |
 | 6 | `publish.sh` | Uploads the gated bundle to the evidence host and posts one comment on the PR. When `gh pr comment --attach` is available it also uploads `before-after.mp4` as a GitHub attachment and puts that URL in the comment, so the video plays in the comment; otherwise the comment links the release copy. |
 | 7 | `prove.sh` | After merge, re-records at the merge commit and writes the proof artifact the proof ledger accepts. |
-| - | `required.sh` | Decides whether a PR needs evidence, and whether a PR comment satisfies it. Read by ready-check check 25e for a browser journey. |
+| - | `required.sh` | Decides whether a PR needs evidence, and whether a PR comment satisfies it. Read by ready-check check 25. |
 | - | `verify.py` | The one verifier. Prepublish, the rehearsal and ready-check check 26 all call it, so one driver gets one verdict. See [The unified verifier](#the-unified-verifier). |
 
 The pilot driver is `scripts/evidence/drivers/himmel/12408.sh`. It exercises `required.sh decide` and `match` on fixture files.

@@ -3527,7 +3527,8 @@
         "20": "e.verify.fail",
         "22": "e.verify.fail",
         "23": "e.verify.fail",
-        "24": "e.verify.fail"
+        "24": "e.verify.fail",
+        "25": "e.verify.fail"
       },
       "unmapped": {
         "4": "note only: the review readings recorded for the head, never a FAIL, so no workflow decision",

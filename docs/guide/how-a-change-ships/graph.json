@@ -959,7 +959,7 @@
               "next": "The worker fixes the one line that failed.",
               "source": {
                 "file": "scripts/handover/chief-kit/ready-check.sh",
-                "line": 2914,
+                "line": 3054,
                 "text": "echo \"READY-CHECK FAIL\""
               },
               "reach": {

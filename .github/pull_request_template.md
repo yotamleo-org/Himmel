@@ -19,3 +19,5 @@
 - [ ] Named below every suite whose outcome was not `pass` (including `pre-existing-base-fail`) or that I left to CI
 - [ ] Ran the other impacted suites I could
 - [ ] Checked the title with `scripts/lib/check-pr-title.sh`
+
+Evidence: <before and after, or which other verification, and why it fits>
