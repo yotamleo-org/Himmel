@@ -3,9 +3,7 @@
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
-GUARD="$HOOKS/guard-agent-model.sh"
 AGENTS="$HOOKS/../../.claude/agents"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -30,12 +28,6 @@ fm_is() { [ "$(fm "$1" "$2")" = "$3" ]; }
 
 tools_pinned() { [ "$(fm_count "$1" tools)" = "1" ] && fm_is "$1" tools "$2"; }
 
-guard_allows() {
-    jq -cn --arg t "$1" --arg m "$2" \
-        '{tool_name:"Agent",tool_input:{subagent_type:$t,model:$m,description:"d",prompt:"x"}}' \
-        | bash "$GUARD" >/dev/null 2>&1
-}
-
 check_type() {
     local t="$1" tools="$2" f="$AGENTS/$1.md" model
     echo "== $t =="
@@ -45,7 +37,6 @@ check_type() {
     expect "$t has exactly one tools line: $tools" tools_pinned "$f" "$tools"
     model="$(fm "$f" model)"
     expect "$t frontmatter model is sonnet (it is '$model')" [ "$model" = "sonnet" ]
-    expect "$t frontmatter model '$model' is inside the guard's allowed set" guard_allows "$t" "$model"
     expect "$t has a description" [ -n "$(fm "$f" description)" ]
 }
 

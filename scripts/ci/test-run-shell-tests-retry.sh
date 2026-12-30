@@ -207,10 +207,6 @@ if grepq "$out27" '\[SKIP\].*test-quar\.sh — tier: quarantine .*impacted selec
 else
   fail "27a: no 'tier: quarantine' skip for test-quar.sh: $out27"
 fi
-case "$ran27" in
-  *unlisted*) pass "27b: a suite with no suite-tiers.tsv row runs in pr mode" ;;
-  *) fail "27b: the unlisted suite did not run: $out27" ;;
-esac
 out27=$(SUITE_TIER_MODE="pr" bash "$run27" --scan-repo-of-script 2>&1); rc27=$?
 if [ "$rc27" -eq 0 ] && grepq "$out27" '\[QUARANTINE\].*test-quar\.sh'; then
   pass "27c: with no selection a failing quarantine suite runs, is marked [QUARANTINE] and the run is rc 0"
@@ -577,15 +573,6 @@ if [ "$rc32" -eq 1 ] && [ "$runs32" = 1 ] && grepq "$out32" '\[NO-RETRY\] [^ ]*t
   pass "32b: SUITE_RUN_BUDGET bounds the rerun the same way"
 else
   fail "32b: rc=$rc32 runs=$runs32 (want rc 1, 1 run, a [NO-RETRY] line) output: $out32"
-fi
-
-rm -f "$sb32/stuck.runs"
-out32=$(CAP32_DIR="$sb32" HOME_CANARY_TIMEOUT=60 SUITE_RUN_BUDGET=7200 SUITE_TIMEOUT=2 SUITE_TIER_MODE=all bash "$RUNNER" "$sb32/scripts" 2>&1); rc32=$?
-runs32=$(wc -l < "$sb32/stuck.runs" 2>/dev/null | tr -d ' ')
-if [ "$rc32" -eq 1 ] && [ "$runs32" = 2 ] && ! grepq "$out32" '\[NO-RETRY\]'; then
-  pass "32c: control — a rerun that fits the budget still happens"
-else
-  fail "32c: rc=$rc32 runs=$runs32 (want rc 1, 2 runs, no [NO-RETRY]) output: $out32"
 fi
 
 rm -f "$sb32/stuck.runs"

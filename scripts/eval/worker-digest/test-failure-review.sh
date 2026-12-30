@@ -667,28 +667,33 @@ check "no worker name beyond the sample reaches the JSON" '[ -f "$J92" ] && ! gr
 check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
 
 echo "10. the chief notice reaches a T3 chief that has no kit inbox"
-NT="$HERE/failure-route-notify.sh"; N3="$TMP/n3"; mkdir -p "$N3/consoles"
+NT="$HERE/failure-route-notify.sh"; N3="$TMP/n3"; mkdir -p "$N3/consoles" "$N3/bin"
 T3ID=4842b4c3-6ad4-4f7f-b9b4-009772e580c8
-printf '{"thread":"%s"}' "$T3ID" >"$N3/consoles/chief-neon.t3.json"
+printf '{"thread":"%s"}' "$T3ID" >"$N3/consoles/live-chief.json"
 : >"$N3/sweep"
 printf '#!/usr/bin/env bash\ncat "%s/sweep"\n' "$N3" >"$N3/sweep.sh"
-printf '#!/usr/bin/env bash\necho "no inbox for $1" >&2\nexit 1\n' >"$N3/inbox-fail.sh"
-printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$(cat)" >>"%s/t3.log"\n' "$N3" >"$N3/t3stub.sh"
-printf '#!/usr/bin/env bash\nexit 1\n' >"$N3/t3-fail.sh"
-chmod +x "$N3"/*.sh
+printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/inbox.log"\n' "$N3" >"$N3/inbox.sh"
+cat >"$N3/bin/bun" <<'EOF'
+#!/usr/bin/env bash
+[ "$3" = alert ] || exit 2
+printf '%s\n' "$(cat)" >>"$BRIDGE_ROOT/t3.log"
+exit "${T3_RC:-0}"
+EOF
+chmod +x "$N3"/*.sh "$N3/bin/bun"
 export CADENCE_ALERT_FILE="$N3/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$N3/alert-sent" CADENCE_ALERT_SEND_FAILED_MARK="$N3/send-failed"
-FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-fail.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/consoles" FAILURE_ROUTE_T3_SEND="$N3/t3stub.sh" \
-  bash "$NT" chief "failure-router: filed ACME-9 (denied/z)" >"$N3/out" 2>&1; rc=$?
-check "with no kit inbox and no live lock, the line goes to the registered T3 chief thread and exits 0" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "$T3ID|failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
-: >"$N3/t3.log"
-FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-fail.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/none" FAILURE_ROUTE_T3_SEND="$N3/t3stub.sh" \
-  bash "$NT" chief "failure-router: filed ACME-10 (denied/z)" >"$N3/out2" 2>&1; rc=$?
-check "with no T3 chief registered and no inbox, it still exits 1 and alerts" '[ "$rc" = 1 ] && [ ! -s "$N3/t3.log" ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
+notify_chief() {
+  PATH="$N3/bin:$PATH" BRIDGE_ROOT="$N3" T3_SEND_BIN="$N3/bin/bun" \
+    FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox.sh" \
+    bash "$NT" chief "$1"
+}
+notify_chief "failure-router: filed ACME-9 (denied/z)" >"$N3/out" 2>&1; rc=$?
+check "with no kit inbox, the line goes to the live T3 chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
 printf 'slug=u__himmel__kit-chief session=s3 host=h age=30s status=OK\n' >"$N3/sweep"
-printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/inbox.log"\n' "$N3" >"$N3/inbox-ok.sh"; chmod +x "$N3/inbox-ok.sh"
-FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-ok.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/consoles" FAILURE_ROUTE_T3_SEND="$N3/t3-fail.sh" \
-  bash "$NT" chief "failure-router: filed ACME-11 (denied/z)" >"$N3/out3" 2>&1; rc=$?
-check "a T3 send that fails falls back to the kit inbox of a live chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/inbox.log")" = "kit-chief|failure-router: filed ACME-11 (denied/z)" ]'
+T3_RC=1 notify_chief "failure-router: filed ACME-10 (denied/z)" >"$N3/out2" 2>&1; rc=$?
+check "an unconfirmed T3 send alerts the operator once" '[ "$rc" = 1 ] && [ ! -s "$N3/inbox.log" ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
+mv "$N3/consoles/live-chief.json" "$N3/consoles/old-chief.t3.json"
+notify_chief "failure-router: filed ACME-11 (denied/z)" >"$N3/out3" 2>&1; rc=$?
+check "only a legacy registration may use the kit inbox" '[ "$rc" = 0 ] && [ "$(cat "$N3/inbox.log")" = "kit-chief|failure-router: filed ACME-11 (denied/z)" ] && [ "$(wc -l <"$N3/t3.log")" -eq 2 ]'
 
 echo
 echo "test-failure-review:$PASS passed, $FAIL failed"

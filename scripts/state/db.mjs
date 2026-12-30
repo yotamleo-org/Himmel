@@ -694,6 +694,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     if (op === 'open') {
       if (type === 'chieforder') throw new StateDbError('bad-call', 'use lines.mjs cutover');
       if (type === 'line') throw new StateDbError('bad-call', 'a line is written with row line');
+      if (type === 'heading') throw new StateDbError('bad-call', 'the heading is written with row heading');
       if (type === 'run') throw new StateDbError('bad-call', 'only scripts/state/import-runs.mjs can write run rows');
       if (type === 'branch' || type === 'worktree') throw new StateDbError('bad-call', 'only scripts/state/tree-rows.mjs can write branch and worktree rows');
       if (['answer', 'answered_by', 'tries'].some((k) => Object.hasOwn(data, k))) throw new StateDbError('bad-call', 'a new row cannot carry an answer or attempts');
@@ -717,6 +718,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     const refuse = (why) => { throw new StateDbError('row-conflict', `row ${id} is ${why}`); };
     if (cur.type === 'chieforder') throw new StateDbError('bad-call', 'use lines.mjs rollback');
     if (cur.type === 'line') throw new StateDbError('bad-call', 'a line is written with row line');
+    if (cur.type === 'heading') throw new StateDbError('bad-call', 'the heading is written with row heading');
     if (prev !== undefined && prev !== cur.event_id) refuse(`${cur.state}; it changed after event ${prev}`);
     const old = JSON.parse(cur.body);
     const held = cur.state === 'claimed' && cur.owner !== actor && Date.parse(cur.claim_until) > Date.parse(now());
@@ -829,6 +831,31 @@ export function writeLine(db, { actor, role, id, back, data: input = {} }, { che
     if (!input.length || id !== undefined || back !== undefined) throw new StateDbError('bad-call', 'import needs new lines');
     if (tx.get("SELECT 1 FROM rows WHERE type='line' LIMIT 1")) throw new StateDbError('row-conflict', 'there are lines already; import-lines runs once');
     out = input.map((data) => put(tx, data));
+  }, { rows: true });
+  return out;
+}
+
+export function writeHeading(db, { actor, role, data = {} }, { check } = {}) {
+  if (typeof actor !== 'string' || !actor || clean(actor, 'actor', 'row') !== actor) throw new StateDbError('bad-call', 'invalid row actor');
+  if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
+  if (typeof check !== 'function') throw new StateDbError('bad-call', 'a row write needs its secret check');
+  const unknown = Object.keys(data).filter((k) => !['text', 'why'].includes(k));
+  if (unknown.length) throw new StateDbError('bad-call', `the heading has no ${unknown.join(', ')}`);
+  const { text, why } = clean(data, 'data', 'row');
+  if (!text?.trim() || !why?.trim()) throw new StateDbError('bad-call', 'the heading needs a text and why');
+  const id = 'heading', who = { actor, actor_role: role, trust: role === 'cron' ? 'exec' : 'claim', source: 'row' };
+  let out;
+  transact(db, (tx) => {
+    if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+    const cur = tx.get('SELECT event_id, body FROM rows WHERE id=?', [id]);
+    const before = cur && { text: JSON.parse(cur.body).text };
+    if (before?.text === text) { out = { id, existing: true }; return; }
+    const log = { write: tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n, why, ...(before ? { before } : {}) };
+    const body = { id, ...(cur ? { prev: cur.event_id, state: 'open' } : { type: 'heading' }), data: { text }, log };
+    const r = tx.append({ ...who, kind: cur ? 'row.set' : 'row.open', subject: id, body, source_key: rowKey({ id, prev: cur?.event_id ?? 0, state: 'open' }) });
+    if (r.duplicate) throw new StateDbError('row-conflict', 'the heading already had this change');
+    scan(check, tx, r.id);
+    out = { id, event_id: r.id };
   }, { rows: true });
   return out;
 }
