@@ -6,7 +6,7 @@
 set -u
 umask 077
 
-fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+fail() { echo "EVIDENCE-CLAIM fails: ${1//$'\n'/ }"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/state/lines.mjs ] || fail "no order of work lines at this ref"
