@@ -728,14 +728,18 @@ case "$last_line" in
     "EVIDENCE-CLAIM fails: "?*) claim="fails: ${last_line#EVIDENCE-CLAIM fails: }"; want_exit=1 ;;
 esac
 claim_kind="${claim%%:*}"
+mismatch() {
+    printf 'EVIDENCE-REFUSED claim-mismatch side=%s exit=%s\nrecord: claim line read: %s\n' "$side" "$drv_rc" "$last_line" >&2
+    exit 1
+}
 if [ "$mode" = verify ]; then
     [ -n "$claim" ] || refuse "no-claim"
-    [ "$claim_kind" = "$expect" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+    [ "$claim_kind" = "$expect" ] || mismatch
     [ "$drv_rc" -eq "$want_exit" ] || refuse "exit-mismatch side=$side exit=$drv_rc"
 else
     want_claim=holds
     { [ "$mode" = pr ] && [ "$side" = before ] && [ "$drv_class" != refactor ]; } && want_claim=fails
-    [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || refuse "claim-mismatch side=$side exit=$drv_rc" 1
+    [ -n "$claim" ] && [ "$claim_kind" = "$want_claim" ] && [ "$drv_rc" -eq "$want_exit" ] || mismatch
 fi
 
 out_dirty=1
