@@ -36,12 +36,11 @@ in place of `manual`). A paraphrase the worker copies faithfully is how a
 non-conforming trailer reaches the pre-push gate.
 
 **Search before you write the brief's Prior art line.** Workers and
-judges inherit that line, and chiefs searched the notes in 19 % of sessions and
-the graph in 7 % (the measured baseline). Run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "worker brief Prior art"`
-(tickets and PRs), the same with -c luna (specs, audits, decisions) and
-`bash <primary checkout>/scripts/graphify/worker-graph.sh explain "worker-graph.sh"` (structure). Those quoted words are an
-example: put this ticket's topic and symbol there. A bare
-`qmd` search is refused and a bare `graphify` call fails in a worktree. Cite
+judges inherit that line, and chiefs searched the notes in 19 % of sessions
+(the measured baseline). Run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "worker brief Prior art"`
+(tickets and PRs) and the same with -c luna (specs, audits, decisions). Those quoted words are an
+example: put this ticket's topic there. A bare
+`qmd` search is refused. Cite
 pointers with their source, never your conclusion; nothing found is
 `none found (<the query you ran>)`, and a miss is unproven. `chief-template.md` names the
 search under Dispatching a worker. Name the same route in the brief of any
@@ -264,15 +263,13 @@ line and no per-ticket reason.
     `BRIDGE_ROOT` is set and `HIMMEL_TEST_FIXTURE` is not `1`.
   - **The copy to the operator.** After your signature row is written and the
     lock is released, `operator spec` runs `scripts/handover/chief-kit/spec-cc.sh`
-    for 60 seconds at most, and the operator gets a copy of the spec. It sends
-    the minerva page (`<spec without .md>.html`) only when the row's SPEC critic
-    return seals it with a `CONTENT-SHA256` line and the page on disk still
-    hashes to it; the page goes to the spec-copy group beside its text line, or
-    to his direct chat when no spec-copy group is set, and the line says which.
-    Without a sealed page one text line names the spec path, its hash and why
-    no page went. His own signature sends no copy. A failed or hung copy never
-    blocks or undoes the signature: the command prints `WARN spec copy not sent`
-    with the resend command and exits 0. Run that line to resend.
+    for 60 seconds at most, which lists the spec by its first heading and keys.
+    Nothing is sent then. The operator gets one message a day, at 18:00 local
+    time, with every spec signed since the last one, in the spec-copy group or
+    in their direct chat when no spec-copy group is set. A page goes only when
+    they ask for it. Their own signature is not listed. A failed or hung listing
+    never blocks or undoes the signature: the command prints `WARN spec copy not
+    sent` with the resend command and exits 0. Run that line to list it.
   - **`signer-check`.** `jira release signer-check <K…> [--spec <file>]
     [--mirror <dir>]` prints, per key, `SIGNER <K> chief|operator <record
     id|default>`, `SIGNER <K> operator <record id> via <V>` (the key's chief
@@ -365,7 +362,7 @@ Dispatch a helper by its agent name (`subagent_type`) and still pass its
 `edit-runner` without `model: haiku` loses the Haiku exemption in
 `guard-implementor-dispatch.sh`. A named agent's row matches the `model:` and `effort:` lines in its
 `.claude/agents/<name>.md` frontmatter (`test-guard-agent-model.sh` checks it).
-Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
+Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. A closure check goes to `closure-critic` (minerva, Closure round recipe). The Fable deny in
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
@@ -515,17 +512,6 @@ pasted into the brief. Detail:
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
-
-**Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
-a profiled worker's system prompt starts with a repo map: the files of
-the worker's repo ranked by PageRank over its primary checkout's
-`graphify-out/graph.json`, each with its most-referenced symbols, capped at
-`WORKER_SESSION_REPO_MAP_TOKENS` (default 2000) tokens. It is built by
-`scripts/graphify/repo-map.py`; with no graph, or a generator still running after
-`WORKER_SESSION_REPO_MAP_TIMEOUT` (default 30) seconds, or on a host with no GNU `timeout` to bound
-it, the worker launches without it and the launch log says so. It stays off because the A/B on the K7 questions
-showed no gain: 15/15 answers found with and without it, at the
-same token cost.
 
 `headed-arm-worker.sh` exports `HIMMEL_CONSOLE_LEG=1`, which
 `block-worker-askuserquestion.sh` uses to structurally deny

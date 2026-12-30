@@ -30,7 +30,7 @@ function profileForVault(answers) {
 function optInFlags(answers, { repoRoot, env = process.env, scope } = {}) {
   const a = answers || {};
   const guard = a.guardPlugin === true && (scope || a.scope || 'project') === 'project';
-  let qmd = a.profile === 'operator' || a.profile === 'luna';
+  let qmd = a.profile === 'operator' || a.profile === 'luna' || a.qmd === true;
   let jira = a.profile === 'operator' || Boolean(a.commitRules && a.commitRules.tracker === 'jira');
   if (repoRoot) {
     const dir = env.QMD_CONFIG_DIR
@@ -44,7 +44,9 @@ function optInFlags(answers, { repoRoot, env = process.env, scope } = {}) {
     });
     jira = jira || fs.existsSync(path.join(repoRoot, 'scripts', 'jira', 'dist', 'index.js'));
   }
-  return [...(qmd ? ['--with-qmd'] : []), ...(jira ? ['--with-jira'] : []), ...(guard ? ['--with-guard-plugin'] : [])];
+  if (a.qmd === false && a.profile !== 'operator' && a.profile !== 'luna') qmd = false;
+  const bun = a.qmd === true;
+  return [...(qmd ? ['--with-qmd'] : []), ...(bun ? ['--with-bun'] : []), ...(jira ? ['--with-jira'] : []), ...(guard ? ['--with-guard-plugin'] : [])];
 }
 
 function displayPath(p) {

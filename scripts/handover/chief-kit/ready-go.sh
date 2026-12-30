@@ -15,7 +15,6 @@
 #
 # Output, one section per line:
 #   the ready-check.sh output, verbatim, then READY-GO PASS|FAIL
-#   COVERAGE: the ready-check item 7 line
 #   TRUST: none | not-adopted | hit <path> | refused <phase> <reason>
 #   TICKET: <KEY> <status> | <KEY> UNKNOWN | none  (the first key of the PR title)
 #   NEXT: ...  the go.sh command to run, then
@@ -89,7 +88,6 @@ if [ "$rc" -ne 0 ]; then
     exit 4
 fi
 echo "READY-GO PASS"
-printf 'COVERAGE: %s\n' "$(printf '%s\n' "$READY_OUT" | grep -E '^\[[A-Z]+\] 7\.' | head -n 1)"
 
 TRUST_RC=0
 # shellcheck source=scripts/lib/gate-repo-resolver.sh

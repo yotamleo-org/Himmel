@@ -50,7 +50,10 @@ ALTER TABLE orchestration_v2_projection_provider_turns ADD COLUMN run_attempt_id
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, provider TEXT, provider_thread_id TEXT, status TEXT, requested_at TEXT, completed_at TEXT, payload_json TEXT, provider_instance_id TEXT);
 CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, provider_thread_id TEXT, ordinal INTEGER, type TEXT, status TEXT, updated_at TEXT, payload_json TEXT);
 SQL
-sha_before=$(sha256sum "$T3_CTX_DB" | cut -d' ' -f1)
+# shellcheck source=../lib/sha256-bin.sh
+. "$HERE/../lib/sha256-bin.sh" || exit 1
+sha_before=$(sha256_hex "$T3_CTX_DB") || exit 1
+[[ -n "$sha_before" ]] || exit 1
 for expected in 'scanned_threads=7 cached_threads=0' 'scanned_threads=0 cached_threads=7'; do
     bash "$HERE/thread-context-table.sh" --json --stats > "$work/rows" 2> "$work/stats" || {
         rc=$?
@@ -59,7 +62,8 @@ for expected in 'scanned_threads=7 cached_threads=0' 'scanned_threads=0 cached_t
     }
     grep -Fx "$expected" "$work/stats" || exit 1
 done
-[[ "$sha_before" == "$(sha256sum "$T3_CTX_DB" | cut -d' ' -f1)" ]] || exit 1
+sha_after=$(sha256_hex "$T3_CTX_DB") || exit 1
+[[ "$sha_before" == "$sha_after" ]] || exit 1
 jq -e 'length == 7 and
     any(.[]; .thread_id == "t1") and all(.[]; has("limit") | not) and
     any(.[]; .instance_id == "claudeAgent_claude_design") and
@@ -548,18 +552,18 @@ check TC16-no-figure jq -e '.context_known == 0 and .used_tokens == null and .fi
 on one --thread un --json > "$work/one.json" 2> "$work/one.err"
 check TC16-unavailable-with-figure jq -e '.context_known == 1 and .used_tokens == 35000 and .first_used_tokens == 30000' "$work/one.json"
 on one --thread nosuch --json > "$work/one.json" 2> "$work/one.err"
-same TC16-unknown-thread "$?:$(wc -c < "$work/one.json")" "5:0"
+same TC16-unknown-thread "$?:$(wc -c < "$work/one.json" | tr -d ' ')" "5:0"
 on one --thread sa > /dev/null 2>&1
 same TC16-needs-json "$?" 2
 on one --thread sa --json --counts > /dev/null 2>&1
 same TC16-not-with-counts "$?" 2
 : > "$work/empty.db"
 on empty --thread sa --json > "$work/one.json" 2> "$work/one.err"
-same TC16-query-failed "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-query-failed "$?:$(wc -c < "$work/one.json" | tr -d ' ')" "2:0"
 same TC16-query-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
 
 T3_CTX_SQLITE3="echo" on one --thread sa --json > "$work/one.json" 2> "$work/one.err"
-same TC16-malformed-json "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-malformed-json "$?:$(wc -c < "$work/one.json" | tr -d ' ')" "2:0"
 same TC16-malformed-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
 
 exit "$fails"

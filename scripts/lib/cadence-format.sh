@@ -4,7 +4,7 @@
 #
 
 # shellcheck disable=SC2034  # consumed by sourcing scripts (pipeline-cadence/doctor/update)
-CADENCE_RUNNER_FORMAT_VERSION=34
+CADENCE_RUNNER_FORMAT_VERSION=35
 
 CADENCE_FORMAT_MARKER="himmel-cadence-runner-format:"
 

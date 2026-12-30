@@ -177,3 +177,15 @@ out=$(asked "$work/seen") || fail "installed before: $out"
 out=$(HIMMEL_USER_SCOPE_INSTALL=1 asked "$work/short") || fail "user-scope computer: $out"
 [ "$(questions "$out")" -gt 40 ] || fail "user-scope computer: want every question, got $(questions "$out")"
 echo "ok: a computer that already has himmel is asked as before"
+
+profile="$work/seen/.claude/himmel/install-profile.json"
+jq '.qmd = false' "$profile" > "$work/disabled.json" || fail "cannot set search choice"
+cp "$work/disabled.json" "$profile" || fail "cannot record search choice"
+out=$(install_in "$work/seen" --scope project) || fail "repeat install: $out"
+[[ "$out" == *'"qmd": false'* && "$out" != *--with-qmd* && "$out" != *--with-bun* ]] || fail "lost opt-out: $out"
+out=$(install_in "$work/seen" --from-profile "$repo_root/docs/setup/profiles/adopter-project.install-profile.json") || fail "explicit profile: $out"
+[[ "$out" == *--with-qmd*--with-bun* ]] || fail "explicit search selection ignored: $out"
+rc=0
+out=$(ctl_in "$work/seen" "$work/adopter" status --without-search) || rc=$?
+[[ "$rc" = 2 && "$out" == *"--without-search is not valid"* ]] || fail "status accepted install flag: $out"
+echo "ok: install remembers search choices and respects explicit overrides"

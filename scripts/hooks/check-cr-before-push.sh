@@ -197,8 +197,7 @@ resolve_diff_base() {
                 return 2
             fi
             scratch_ref="refs/cr/${url_hash}/fork-head"
-            # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-            if ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} git fetch --no-tags --quiet --no-write-fetch-head "$push_remote_url" "+HEAD:${scratch_ref}" 2>/dev/null; then
+            if ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} git fetch --no-tags --quiet --no-write-fetch-head "$push_remote_url" "+HEAD:${scratch_ref}" 2>/dev/null; then
                 diff_base="$scratch_ref"
                 return 0
             fi
@@ -281,8 +280,7 @@ verify_sha_is_reviewed() {
     local scrubbed_source
     scrubbed_source=$(scrub_endpoint "$fetch_source")
 
-    # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
-    ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} git fetch --quiet --no-tags --no-write-fetch-head "$fetch_source" "+refs/heads/${db}:${scratch_ref}" 2>/dev/null || fetch_rc=$?
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} git fetch --quiet --no-tags --no-write-fetch-head "$fetch_source" "+refs/heads/${db}:${scratch_ref}" 2>/dev/null || fetch_rc=$?
     if [ "$fetch_rc" -ne 0 ]; then
         echo "→ code-review: ${diff_desc}, but re-verifying against a FRESH fetch of ${scrubbed_source}'s ${db} failed (unreachable?) — refusing the push rather than trusting an unverifiable result (bypass with SKIP_CR=1 or git push --no-verify)" >&2
         return 2
@@ -303,7 +301,7 @@ verify_sha_is_reviewed() {
     fi
     if [ -n "$dual_scratch_ref" ]; then
         fetch_rc=0
-        ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} git fetch --quiet --no-tags --no-write-fetch-head "$dual_source" "+refs/heads/${db}:${dual_scratch_ref}" 2>/dev/null || fetch_rc=$?
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} git fetch --quiet --no-tags --no-write-fetch-head "$dual_source" "+refs/heads/${db}:${dual_scratch_ref}" 2>/dev/null || fetch_rc=$?
         if [ "$fetch_rc" -ne 0 ]; then
             echo "→ code-review: ${diff_desc} and ${scrubbed_source} confirmed it, but a FRESH fetch of ${dual_desc}'s ${db} failed (unreachable?) — refusing the push rather than trusting a single, possibly-repointed authority (bypass with SKIP_CR=1 or git push --no-verify)" >&2
             return 2
@@ -497,20 +495,19 @@ write_marker_for_branch() {
         return 0
     fi
 
-    if [ "$audit_kind" = full ]; then
-        local active_rc=0 lib="$SCRIPT_DIR/../lib/pr-head-reviewed.sh"
-        # shellcheck disable=SC1090,SC1091
-        if ! { [ -r "$lib" ] && . "$lib"; }; then echo "Missing review gate $lib" >&2; return 2; fi
-        pr_prepublish_active "$PWD" >/dev/null || active_rc=$?
-        if [ "$active_rc" != 3 ]; then
-            if [ "$active_rc" = 0 ] && pr_head_certified "$PWD" "$branch" "$local_sha"; then
-                echo "certified $branch at $local_sha" >&2
-                return 0
-            fi
-            # shellcheck disable=SC2016
-            echo 'run: bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> (emergency: SKIP_CR=1 git push)' >&2
-            return 2
-        fi
+    local active_rc=0 verdict="" lib="$SCRIPT_DIR/../lib/pr-head-reviewed.sh"
+    # shellcheck disable=SC1090,SC1091
+    if ! { [ -r "$lib" ] && . "$lib"; }; then echo "Missing review gate $lib" >&2; return 2; fi
+    pr_prepublish_active "$PWD" >/dev/null || active_rc=$?
+    if [ "$active_rc" = 0 ] && verdict=$(pr_head_certified "$PWD" "$branch" "$local_sha"); then
+        echo "certified $branch at $local_sha" >&2
+        return 0
+    fi
+    if [ "$audit_kind" = full ] && [ "$active_rc" != 3 ]; then
+        [ -z "$verdict" ] || printf '%s\n' "$verdict" >&2
+        # shellcheck disable=SC2016
+        echo 'run: bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> (emergency: SKIP_CR=1 git push)' >&2
+        return 2
     fi
     fast_local_prepush_gate "$db" "$base_sha" "$local_sha" || return $?
     git_dir=$(git rev-parse --git-common-dir)
