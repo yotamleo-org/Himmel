@@ -60,8 +60,8 @@ trap 'rm -f "$SHIPPED"' EXIT
 VENDORED_LIST="$(mktemp "${TMPDIR:-/tmp}/ws5-vendored-list.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 REMOVED="$(mktemp "${TMPDIR:-/tmp}/ws5-removed.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
 SHIPPED_KIND="$(mktemp "${TMPDIR:-/tmp}/ws5-shipped-kind.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
-T13A_BASE="$(mktemp "${TMPDIR:-/tmp}/ws5-t13a-base.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
-T13A_HEAD="$(mktemp "${TMPDIR:-/tmp}/ws5-t13a-head.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
+T13A_BASE="$SHIPPED.t13a-base"
+T13A_HEAD="$SHIPPED.t13a-head"
 trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$REMOVED" "$SHIPPED_KIND" "$T13A_BASE" "$T13A_HEAD"' EXIT
 while IFS= read -r f; do
     [ -n "$f" ] || continue
