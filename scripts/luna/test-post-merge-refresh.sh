@@ -554,11 +554,11 @@ row_stamp_untouched() {
 }
 
 row_no_merge_path_caller() {
-    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/(12695|13781|14332)\.sh$|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/station-ops/bypass-flag-tiers\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
+    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/(12695|13781|14332)\.sh$|scripts/lib/(observability-registry|test-observability-registry|test-doctor-luna-checks)\.sh|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/station-ops/bypass-flag-tiers\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
     local doctor='scripts/lib/doctor-luna-checks.sh' rest
-    rest=$(sed -E 's#state/post-merge-refresh([}"]|$)#\1#g' "$REPO_ROOT/$doctor" | grep -e 'post-merge-refresh' -e 'PostMergeRefresh' || true)
+    rest=$(sed -E -e 's#state/post-merge-refresh([}"]|$)#\1#g' -e 's#grep -qs -- .--halves search. "[^"]*/graphmap-cadence/post-merge-refresh\.sh"##' "$REPO_ROOT/$doctor" | grep -e 'post-merge-refresh' -e 'PostMergeRefresh' || true)
     hits=$(printf '%s\n' "$hits" | grep -Fvx "$doctor" || true)
     [ -z "$rest" ] || hits="${hits:+$hits
 }$doctor: $rest"
