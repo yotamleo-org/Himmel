@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, importGithubMerges, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 
@@ -271,7 +271,12 @@ function cmdSlice([, op, key, slice, spec, ...extra]) {
 }
 
 function cmdImport([, op, file, flag, ...extra]) {
-  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run]');
+  if (op === 'github-merges' && file && flag && !extra.length) {
+    const { db } = open(false);
+    if (db) out(`imported ${importGithubMerges(db, file, flag)} merge events`);
+    return 0;
+  }
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run] | import github-merges <repo-dir> <cursor-file>');
   const { events, incomplete } = mergeHistory(file);
   if (flag) out(`would consider ${events.length} merges`);
   else {
