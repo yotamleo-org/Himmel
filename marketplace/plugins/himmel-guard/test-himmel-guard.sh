@@ -129,6 +129,244 @@ for f in block-docker-privesc block-infra-destroy block-busy-loop block-token-sh
     want 2 "$(runs "$like" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$tmp/mutant/hooks/hooks.json:$tmp/mutant" "$ops_spec")" "mutant: without the skip $f runs twice"
 done
 
+sh_bin=$(command -v sh)
+wrapper=hooks/translate-tool-call.sh
+broken="$tmp/broken"
+short="$tmp/short"
+cp -R "$GUARD" "$broken"
+cp -R "$GUARD" "$short"
+sed 's/ limit=8 / limit=3 /' "$GUARD/$wrapper" > "$short/$wrapper"
+want 1 "$(diff "$GUARD/$wrapper" "$short/$wrapper" | grep -c '^>')" "no answer: the short-limit copy differs from the wrapper in one line"
+stand_in() {
+    local f="$1/hooks/fences/hooks/$2.sh"
+    [ "$2" != block-destructive-commands ] || f="$1/hooks/$2.sh"
+    if [ "$3" = missing ]; then rm -f "$f"; else printf '#!/usr/bin/env bash\n%s\n' "$3" > "$f"; fi
+}
+call() {
+    local cmd t0=$SECONDS
+    cmd=$(jq -r --arg f "$2.sh" '.hooks.PreToolUse[].hooks[].command | select(contains($f))' "$1/hooks/hooks.json")
+    call_rc=0
+    printf '%s' "$3" | (cd "$proj" && env -u HANDOVER_DIR -u HIMMEL_WORKER -u CLAUDE_CONFIG_DIR HOME="$tmp/profile-home" HIMMEL_REPO="$like" CLAUDE_PROJECT_DIR="$proj" CLAUDE_PLUGIN_ROOT="$1" PATH="${4:-$PATH}" ${sec:+SECONDS="$sec"} "$sh_bin" -c "$cmd") > "$tmp/call.out" 2> "$tmp/call.err" || call_rc=$?
+    call_secs=$((SECONDS - t0))
+}
+proj=$foreign
+sec=
+way_out='the user can turn the plugin off: type /plugin disable himmel-guard@himmel in Claude Code and then /reload-plugins, or run claude plugin disable himmel-guard@himmel in a terminal in the project'\''s folder and start Claude Code again.'
+refused() {
+    if [ "$call_rc" = 2 ] && grep -qF "himmel-guard: $1 could not answer ($2), so this call was not run." "$tmp/call.err" && grep -qF "$way_out" "$tmp/call.err"; then ok "$3"; else bad "$3 (rc $call_rc after ${call_secs}s: $(tail -n 2 "$tmp/call.err"))"; fi
+}
+gone() {
+    local p alive pids
+    [ -s "$1" ] || return 1
+    case "$1" in "$tmp"/*) pids=$(< "$1") ;; *) return 1 ;; esac
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        alive=0
+        for p in $pids; do ! kill -0 "$p" 2>/dev/null || alive=1; done
+        [ "$alive" = 1 ] || return 0
+        sleep 0.2
+    done
+    return 1
+}
+benign_for() {
+    case "$1" in
+        block-token-shaped-web-query) jq -nc '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:"himmel"}}' ;;
+        *) bash_payload "ls" ;;
+    esac
+}
+mark="$tmp/pids"
+hang="sleep 40 & echo \"\$\$ \$!\" > '$mark'; wait"
+
+for f in $FENCES; do
+    p=$(benign_for "$f")
+    stand_in "$broken" "$f" 'kill -s SEGV $$'
+    call "$broken" "$f" "$p"
+    refused "$f" "it ended with code 139" "no answer: $f killed by signal 11 is refused"
+    stand_in "$broken" "$f" 'exit 1'
+    call "$broken" "$f" "$p"
+    refused "$f" "it ended with code 1" "no answer: $f ending with 1 is refused"
+    stand_in "$broken" "$f" 'exit 127'
+    call "$broken" "$f" "$p"
+    refused "$f" "it ended with code 127" "no answer: $f ending with 127 is refused"
+    stand_in "$broken" "$f" missing
+    call "$broken" "$f" "$p"
+    refused "$f" "it ended with code 127" "no answer: $f with its file missing is refused"
+    rm -f "$mark"
+    stand_in "$short" "$f" "$hang"
+    call "$short" "$f" "$p"
+    refused "$f" "stopped after 3 seconds" "no answer: $f hanging is refused"
+    if [ "$call_secs" -le 5 ] && gone "$mark"; then ok "no answer: $f hanging ends in the limit plus 2 s and leaves no process"; else bad "no answer: $f hanging took ${call_secs}s or left a process"; fi
+    want block "$(jq -r --arg f "$f.sh" '.hooks.PreToolUse[].hooks[] | select(.command | contains($f)) | .onFailure // "unset"' "$GUARD/hooks/hooks.json")" "no answer: Claude Code is told to refuse when the $f hook fails"
+done
+
+f=block-docker-privesc
+p=$(benign_for "$f")
+rm -f "$mark"
+stand_in "$broken" "$f" "$hang"
+call "$broken" "$f" "$p"
+refused "$f" "stopped after 8 seconds" "no answer: the real 8 s limit refuses a hanging check"
+if [ "$call_secs" -ge 7 ] && [ "$call_secs" -le 10 ] && gone "$mark"; then ok "no answer: the real limit is 8 s and leaves no process"; else bad "no answer: the real limit took ${call_secs}s or left a process"; fi
+
+sec=100
+stand_in "$broken" "$f" 'exit 0'
+call "$broken" "$f" "$p"
+want 0 "$call_rc" "control: with SECONDS=100 in the environment an ordinary call passes"
+sec=-100
+rm -f "$mark"
+stand_in "$broken" "$f" "$hang"
+call "$broken" "$f" "$p"
+refused "$f" "stopped after 8 seconds" "no answer: with SECONDS=-100 in the environment a hanging check is still refused"
+if [ "$call_secs" -le 10 ] && gone "$mark"; then ok "no answer: with SECONDS=-100 the limit stays about 8 s"; else bad "no answer: with SECONDS=-100 it took ${call_secs}s or left a process"; fi
+sec=
+
+slow_jq() {
+    mkdir -p "$tmp/slow$1"
+    printf '#!/bin/sh\n/bin/sleep %s\nexec "%s" "$@"\n' "$1" "$(command -v jq)" > "$tmp/slow$1/jq"
+    chmod +x "$tmp/slow$1/jq"
+}
+slow_jq 1
+rm -f "$mark"
+stand_in "$broken" "$f" "$hang"
+call "$broken" "$f" "$p" "$tmp/slow1:$PATH"
+refused "$f" "stopped after 8 seconds" "no answer: a slow jq and a hanging check are refused"
+if [ "$call_secs" -lt 15 ] && { [ ! -s "$mark" ] || gone "$mark"; }; then ok "no answer: a slow jq and a hanging check end before 15 s"; else bad "no answer: a slow jq and a hanging check took ${call_secs}s or left a process"; fi
+slow_jq 2
+rm -f "$mark"
+stand_in "$broken" "$f" "echo started > '$mark'; exit 0"
+call "$broken" "$f" "$p" "$tmp/slow2:$PATH"
+refused "$f" "stopped after 8 seconds" "no answer: with the 8 s used up before the check starts, the call is refused"
+if [ ! -e "$mark" ]; then ok "no answer: with the 8 s used up, the check is not started"; else bad "no answer: with the 8 s used up, the check still started"; fi
+
+naps="$tmp/naps"
+mkdir -p "$tmp/spy"
+{ printf '#!/bin/sh\nnaps="%s"\n' "$naps"; cat <<'SPY'
+echo "$$ $PPID" >> "$naps"
+exec /bin/sleep "$@"
+SPY
+} > "$tmp/spy/sleep"
+chmod +x "$tmp/spy/sleep"
+waits="n=0; while [ ! -s '$naps' ] && [ \$n -lt 50 ]; do /bin/sleep 0.1; n=\$((n + 1)); done; exit 0"
+rm -f "$naps"
+stand_in "$broken" "$f" "$waits"
+call "$broken" "$f" "$p" "$tmp/spy:$PATH"
+if [ "$call_rc" = 0 ] && gone "$naps"; then ok "no answer: right after an ordinary answer no process is left, the watcher's sleep included"; else bad "no answer: after an ordinary answer a process is left (rc $call_rc)"; fi
+
+ours="$tmp/ours"
+cp -R "$GUARD" "$ours"
+proj=$like
+for g in $FENCES; do
+    rm -f "$naps" "$mark"
+    stand_in "$ours" "$g" "echo started > '$mark'; exit 2"
+    call "$ours" "$g" "$(payload_for "$g")" "$tmp/spy:$PATH"
+    if [ "$call_rc" = 0 ] && [ ! -e "$mark" ] && [ ! -e "$naps" ]; then ok "control: in a himmel project $g ends 0 and starts no check"; else bad "control: in a himmel project $g ends $call_rc or starts a process"; fi
+done
+proj=$foreign
+
+own() {
+    call_rc=0
+    call_secs=0
+    printf '%s' "$2" | env -u CLAUDE_PROJECT_DIR HOME="$tmp/profile-home" PATH="${3:-$PATH}" "$(command -v bash)" "$1/$wrapper" "$1/hooks/fences/hooks/$f.sh" > "$tmp/call.out" 2> "$tmp/call.err" || call_rc=$?
+}
+nojq="$tmp/nojq"
+mkdir -p "$nojq"
+for c in bash sh cat grep dirname; do ln -s "$(command -v "$c")" "$nojq/$c"; done
+call "$broken" "$f" "$p" "$nojq"
+refused "$f" "jq is not installed. Install it, or turn the plugin off" "own refusal: without jq"
+own "$GUARD" '{"hook_event_name":"PreToolUse","tool_name":"Shell","tool_input":"x"}'
+refused "$f" "the tool call could not be translated, see jq's error above" "own refusal: a tool call that cannot be translated"
+own "$GUARD" '{"hook_event_name":"PreToolUse","tool_name":"Bash","toolInputTruncated":true,"tool_input":{"command":"ls"}}'
+refused "$f" "the harness cut the tool input short, so no check can judge all of it" "own refusal: a tool input cut short"
+notable="$tmp/notable"
+cp -R "$GUARD" "$notable"
+rm -f "$notable/hooks/lib/harness-tool-map.json"
+own "$notable" "$p"
+refused "$f" "its tool table $(cd "$notable/hooks" && pwd)/lib/harness-tool-map.json is missing, unreadable or malformed" "own refusal: the tool table is missing"
+call_rc=0
+bash "$GUARD/$wrapper" < "$tmp/call.out" > /dev/null 2> "$tmp/call.err" || call_rc=$?
+refused "a check (none was named)" "no check was named" "own refusal: no check named"
+call_rc=0
+bash "$GUARD/$wrapper" "$GUARD/hooks/fences/hooks/$f.sh" < "$tmp" > /dev/null 2> "$tmp/call.err" || call_rc=$?
+refused "$f" "the hook payload could not be read" "own refusal: the payload cannot be read"
+
+unchanged() {
+    stand_in "$broken" "$f" "$1"
+    call "$broken" "$f" "$2"
+    if [ "$call_rc" = "$3" ] && [ "$(cat "$tmp/call.out")" = "$4" ] && [ "$(cat "$tmp/call.err")" = "$5" ] && [ "$call_secs" -le 2 ]; then ok "$6"; else bad "$6 (rc $call_rc after ${call_secs}s)"; fi
+}
+json='{"hookSpecificOutput":{"hookEventName":"PreToolUse"}}'
+unchanged 'exit 0' "$p" 0 '' '' "control: a check that allows passes unchanged and at once"
+unchanged 'echo no >&2; exit 2' "$p" 2 '' 'no' "control: a check that refuses passes unchanged"
+unchanged "printf '%s\\n' '$json'; exit 0" "$p" 0 "$json" '' "control: a check that allows and prints JSON passes unchanged"
+unchanged 'cat' "$p" 0 "$p" '' "control: a check that reads its input passes unchanged"
+unchanged 'cat' '[1]' 0 '[1]' '' "control: a check that reads a payload that is no tool call passes unchanged"
+stand_in "$broken" "$f" "printf '%s\\n' '$json'; kill -s SEGV \$\$"
+call "$broken" "$f" "$p"
+refused "$f" "it ended with code 139" "no answer: a check that prints and then dies is refused"
+rm -f "$mark"
+unchanged "sleep 40 >/dev/null 2>&1 & echo \$! > '$mark'; exit 0" "$p" 0 '' '' "control: an allow with a child left behind passes"
+if gone "$mark"; then ok "no answer: the child an ended check left behind is ended"; else bad "no answer: the child an ended check left behind still runs"; fi
+
+mutate() {
+    rm -rf "$tmp/nm"
+    cp -R "$short" "$tmp/nm"
+    sed "$1" "$short/$wrapper" > "$tmp/nm/$wrapper"
+    ! cmp -s "$short/$wrapper" "$tmp/nm/$wrapper" || bad "mutant: nothing was mutated ($1)"
+    rm -f "$mark"
+}
+IFS= read -r no_watcher <<'SED'
+s/^    (sleep "\$left".*&$/    : \&/
+SED
+mutate "$no_watcher"
+stand_in "$tmp/nm" "$f" "sleep 6; exit 0"
+call "$tmp/nm" "$f" "$p"
+want 0 "$call_rc" "mutant: without the watcher a slow check is waited for and lets the call run"
+IFS= read -r code_passed <<'SED'
+s/refuse "it ended with code \$rc"$/verdict=$rc; exit "$rc"/
+SED
+mutate "$code_passed"
+stand_in "$tmp/nm" "$f" 'kill -s SEGV $$'
+call "$tmp/nm" "$f" "$p"
+want 139 "$call_rc" "mutant: with the code passed on, a crash lets the call run"
+IFS= read -r one_process <<'SED'
+s/kill -KILL -- "-\$group"/kill -KILL "$group"/
+SED
+mutate "$one_process"
+stand_in "$tmp/nm" "$f" "$hang"
+call "$tmp/nm" "$f" "$p"
+if [ ! -s "$mark" ] || gone "$mark"; then bad "mutant: ending the check without its child left no process"; else ok "mutant: ending the check without its child leaves the child running"; fi
+for pid in $([ ! -f "$mark" ] || echo "$(< "$mark")"); do kill -KILL "$pid" 2>/dev/null; done
+rm -rf "$tmp/nm"
+cp -R "$GUARD" "$tmp/nm"
+IFS= read -r watcher_alone <<'SED'
+s/kill -KILL -- "-\$watcher"/kill -KILL "$watcher"/
+SED
+sed "$watcher_alone" "$GUARD/$wrapper" > "$tmp/nm/$wrapper"
+! cmp -s "$GUARD/$wrapper" "$tmp/nm/$wrapper" || bad "mutant: nothing was mutated (watcher)"
+rm -f "$naps"
+stand_in "$tmp/nm" "$f" "$waits"
+call "$tmp/nm" "$f" "$p" "$tmp/spy:$PATH"
+if [ ! -s "$naps" ] || gone "$naps"; then bad "mutant: ending the watcher alone left no sleep"; else ok "mutant: ending the watcher alone leaves its sleep running"; fi
+for pid in $([ ! -f "$naps" ] || echo "$(< "$naps")"); do kill -KILL "$pid" 2>/dev/null; done
+
+# shellcheck disable=SC2016
+dedupe='if grep -qs '\''block-destructive-commands.sh'\'' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; '
+plugin_file='"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_/-]+\.sh"'
+only_dedupe() {
+    jq -e --arg d "$dedupe" --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
+        | ([.[] | select((.command // "") | startswith($d))] | length) <= 1
+        and all(.[]; .type == "command" and (.command | ltrimstr($d) | test($shape)))' "$1" >/dev/null
+}
+if only_dedupe "$GUARD/hooks/hooks.json"; then ok "hooks.json reaches the project only for the dedupe check"; else bad "hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; cat \"${CLAUDE_PROJECT_DIR}/x\""' "$GUARD/hooks/hooks.json" >"$tmp/second-reach.json"
+if ! grep -q 'CLAUDE_PROJECT_DIR}/x' "$tmp/second-reach.json"; then bad "second-reach fixture not written"; elif only_dedupe "$tmp/second-reach.json"; then bad "a second reach into CLAUDE_PROJECT_DIR is accepted"; else ok "a second reach into CLAUDE_PROJECT_DIR is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; cat .claude/settings.json"' "$GUARD/hooks/hooks.json" >"$tmp/relative-reach.json"
+if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_dedupe "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./scripts/check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/script-reach.json"
+if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_dedupe "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/cwd-reach.json"
+if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_dedupe "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "\nbash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/line-reach.json"
+if ! grep -qF '\nbash ./check.sh' "$tmp/line-reach.json"; then bad "line-reach fixture not written"; elif only_dedupe "$tmp/line-reach.json"; then bad "a second line in a hook command is accepted"; else ok "a second line in a hook command is refused"; fi
+
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
 mkdir -p "$HOME"
@@ -145,7 +383,7 @@ root=$(cd "$(dirname "$hook")/.." && pwd)
 export CLAUDE_PLUGIN_ROOT="$root"
 
 cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$root/hooks/hooks.json")
-case "$cmd" in *CLAUDE_PROJECT_DIR/scripts*) bad "hooks.json reaches into project scripts";; *) ok "no project script reach";; esac
+if only_dedupe "$root/hooks/hooks.json"; then ok "the installed hooks.json reaches the project only for the dedupe check"; else bad "the installed hooks.json reaches into the project beyond the dedupe check"; fi
 ver=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json")
 if [ -n "$ver" ]; then ok "own version $ver"; else bad "no own version"; fi
 
