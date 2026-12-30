@@ -216,7 +216,7 @@ check "mr1 arm --unit merge-runner rc" "$rc" 0
 svc="$(cat "$MU/himmel-merge-runner.service")"
 contains "mr1 the service runs the scan from this checkout" "$svc" "ExecStart=/usr/bin/env bash $ROOT_REAL/scripts/handover/chief-kit/silent-go-merge.sh --go-scan --state %h/.himmel/state/cp/merge-runner.log"
 contains "mr1 the service keeps the children of a finished pass" "$svc" "KillMode=process"
-press="$(sed -n 's/^merge_tmo=.*CHIEF_SILENT_GO_TIMEOUT:-\([0-9]*\).*/\1/p'"$ROOT_REAL/scripts/handover/chief-kit/silent-go-merge.sh")"
+press="$(sed -n 's/^merge_tmo=.*CHIEF_SILENT_GO_TIMEOUT:-\([0-9]*\).*/\1/p' "$ROOT_REAL/scripts/handover/chief-kit/silent-go-merge.sh")"
 limit="$(sed -n 's/^TimeoutStartSec=//p' <<<"$svc")"
 check "mr1 a press started late in a pass ends inside the unit limit" "$(( ${limit:-0} > 600 + ${press:-999999} ))" 1
 contains "mr1 the service runs in the checkout" "$svc" "WorkingDirectory=$ROOT_REAL"

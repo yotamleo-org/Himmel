@@ -3538,6 +3538,19 @@ no_merge_call "T3: no merge call"
 MOG_ANCHOR_GIT=1 run_mog 0 "T6: a lone merge with main unmoved"
 turn_checks 1 "T6: no last look"
 
+follow_setup() {
+    local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
+    printf 'x\n' > "$1/t6-next" && $g -C "$1" add t6-next && $g -C "$1" commit -qm next \
+        && $g -C "$1" branch follow-next && $g -C "$1" reset -q --hard HEAD~1
+}
+follow_hook="$MOG_SUITE_TMP/follow.sh"
+cat >"$follow_hook" <<'EOF'
+#!/usr/bin/env bash
+git -C "$1" push -q origin "follow-next:refs/heads/$(git -C "$1" symbolic-ref --short HEAD)"
+EOF
+MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=follow_setup STUB_MERGE_HOOK="$follow_hook" run_mog 0 "T6: main moves by this merge"
+if [ "$(git -C "$LAST_TMP" rev-parse HEAD)" = "$(git -C "$LAST_TMP" rev-parse follow-next)" ]; then pass; else fail "T6: the main folder was not brought up to date after the merge"; fi
+
 turn_setup() {
     local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
     mkdir -p "$1/scripts/ci" && printf '^scripts/lib/\n' > "$1/scripts/ci/ci-trust-paths.txt" \

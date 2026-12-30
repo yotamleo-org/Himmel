@@ -707,6 +707,12 @@ _turn_held() {
 
 MOG_CI_RAN=0
 MOG_MERGED=0
+MOG_ANCHOR_OWN=0
+_turn_follow() {
+    [ "$MOG_ANCHOR_OWN" -eq 1 ] || return 0
+    _agit -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD >/dev/null 2>&1 5<&- 6>&- 7>&- \
+        || echo "merge-on-green: merged PR #$pr_num, but the main folder cannot be brought up to date (see why with: git -C $himmel_repo status -sb)." >&2
+}
 _mog_exit_work() {
     local key title
     _turn_release
@@ -1547,7 +1553,7 @@ _turn_after_wait() {
         if url=$(_agit config --local --get remote.origin.url); then
             url=${url%/}
             url=$(printf '%s' "${url%.git}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-            case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") foreign=0 ;; esac
+            case "$url" in *[/:]"$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')") foreign=0; MOG_ANCHOR_OWN=1 ;; esac
             tip=$(_agit ls-remote origin HEAD) || tip=""
             tip=${tip%%$'\t'*}
             [[ "$tip" =~ ^[0-9a-f]{40,64}$ ]] || _turn_later "main's tip cannot be read from origin" turn-tip-unread
@@ -1560,7 +1566,7 @@ _turn_after_wait() {
     [ "$MOG_TURN_WAITED" -eq 1 ] || [ "$moved" -eq 1 ] || [ "$foreign" -eq 1 ] || return 0
     if [ "$moved" -eq 1 ]; then
         _agit -c core.hooksPath=/dev/null pull -q --no-rebase --ff-only origin HEAD >/dev/null 2>&1 5<&- 6>&- 7>&- \
-            || _turn_later "the anchor cannot be fast-forwarded to main" turn-ff-failed
+            || _turn_later "the main folder cannot be brought up to date (see why with: git -C $himmel_repo status -sb)" turn-ff-failed
         tip=$(_agit rev-parse HEAD) || _turn_later "the anchor's new HEAD cannot be read" turn-head-unread
         names=$(_agit diff --no-renames --name-only "$MOG_ANCHOR_START" "$tip") \
             || _turn_later "what main changed cannot be read" turn-diff-failed
@@ -3561,6 +3567,7 @@ if [ "$merge_rc" -ne 0 ]; then
     fi
     if [ "$post_state" = "MERGED" ]; then
         MOG_MERGED=1
+        _turn_follow
         _turn_release
         _ic_receipt_once merged merged "$post_head"
         prune_merged_worktree "$head_branch" "$sha"
@@ -3617,6 +3624,7 @@ if [ "$merge_rc" -eq 0 ]; then
     fi
     if [ "$final_state" = "MERGED" ]; then
         MOG_MERGED=1
+        _turn_follow
         _turn_release
         _ic_receipt_once merged merged "$final_head"
         prune_merged_worktree "$head_branch" "$sha"
