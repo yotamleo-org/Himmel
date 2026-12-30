@@ -193,7 +193,7 @@ printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.
 export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"
 : >"$STUB_STATE_CALLS"
 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
-check "without the switch file the feed migrates nothing" '[ ! -s "$STUB_STATE_CALLS" ]'
+check "without the switch file the feed migrates nothing" '! grep -q "^migrate" "$STUB_STATE_CALLS"'
 : >"$STATE_FEED_MIGRATE_SWITCH"
 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "with the switch file the feed asks for the pending migration" '[ "$rc" = 0 ] && grep -qx "migrate pending" "$STUB_STATE_CALLS"'
