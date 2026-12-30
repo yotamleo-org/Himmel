@@ -38,16 +38,17 @@ the download.
 ### 1. Install the tools
 
 You need git, node with npm, jq, python3 and Claude Code. The installer
-checks for them and stops with install hints if one is missing.
+checks for them and stops with install hints if one is missing. You also need
+gitleaks before your first commit: the commit hook refuses without it.
 
 ```bash
 # Debian or Ubuntu (needs sudo); Ubuntu's nodejs package ships without npm
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq python3 curl
+sudo apt-get install -y nodejs npm git jq python3 curl gitleaks
 curl -fsSL https://claude.ai/install.sh | bash
 
 # macOS with Homebrew; the bash macOS ships works, but its python3 is too old for some scripts
-brew install node git jq python bash uv
+brew install node git jq python bash uv gitleaks
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
 # claude and pre-commit land in ~/.local/bin. Put that folder on your PATH.
@@ -204,7 +205,7 @@ refusal is the guardrail working, not an error. Leave Claude with `/exit`.
 Run from `~/try-himmel`. The installer places plain git hooks, and the commit hook
 refuses a commit made directly on `main`. (If your repository already has a
 `.pre-commit-config.yaml`, the hooks run what it lists instead.) Commit on a branch
-and fast-forward either way:
+and fast-forward either way. The commit hook also needs gitleaks (step 1):
 
 ```bash
 git switch -c chore/install-himmel
@@ -455,34 +456,17 @@ rules are yours to read and change:
   may refuse a command in an unattended session; that check is not himmel's.
   The full inventory:
   [`docs/internals/enforcement.md`](internals/enforcement.md).
-- **Nearly every guard has an off switch.** Each session hook is bypassed by an
-  env var set in the launching shell, e.g. `EDIT_ON_MAIN_OK=1 claude` to edit
-  `main`, or `READ_SECRETS_OK=1 claude` if the (deliberately strict)
-  secret-read guard blocks a file you need to inspect. A small set of gates is
-  deliberately hard (secret-leak scans, the human-only public merge). The
-  per-gate map, including that list, is in
-  [configuration.md](configuration.md); the
-  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery flow for
-  each guard.
-- **No surprise network or spend, with four named exceptions.** Optional
-  integrations are opt-in. Himmel gates headless Claude calls, and the local
-  Jira CLI talks only to your own Atlassian site. Each exception has an
-  [off switch](configuration.md).
-  - At session start, the update check periodically fetches from your clone's
-    remote. Installs without Git ask GitHub for the latest release.
-    Set `UPDATE_CHECK_DISABLE=1` in the launching shell to turn this off.
-  - If Codex is installed, session start also checks its hook approvals.
-    A signed-in Codex contacts chatgpt.com when the check starts it. Himmel
-    saves the answer for up to 24 hours per checkout and Codex home.
-    If the check fails, each session repeats “not checked” and the reason
-    until the next check.
-    Changes to hook files, plugin settings, approvals or project trust prompt
-    a new check. The same `UPDATE_CHECK_DISABLE=1` turns this off.
-  - In a himmel checkout, the usage-cap watchdog stops a session once when a
-    cap approaches and asks for a handover.
-    Set `AUTO_ARM_DISABLE=1` to turn it off.
-  - `/pr-check` runs external reviewers only where you configured their lane.
-    Set `CR_PROFILE=none` for a Claude-only review with no external spend.
+- **A refusal tells you what to do.** Each guard names the reason and the way on.
+  [configuration.md](configuration.md) lists every guard, and the
+  [`stuck-playbook`](internals/stuck-playbook.md) has the recovery steps.
+- **No surprise network or spend.** Optional integrations are opt-in, headless
+  Claude calls are gated, and the local Jira CLI talks only to your own Atlassian
+  site. In your project one exception remains: `/pr-check` runs an external
+  reviewer where you configured one (`CR_PROFILE=none` means Claude only). A
+  himmel checkout adds two at session start: an update check that fetches from
+  your clone's remote and, if Codex is installed, a check of its hook approvals,
+  for which a signed-in Codex contacts chatgpt.com. `UPDATE_CHECK_DISABLE=1`
+  turns both off. The settings are in [configuration.md](configuration.md).
 
 ## Where to go next
 
