@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# scripts/where-are-we/statusline-rollup.sh — detached epic-rollup refresh for the
-# status line. NETWORK-TOUCHING; never run on the status
-# line render path — the segment spawns this DETACHED + lock-gated.
-#
-# Resolves the ticket's parent epic (jira get --json → fields.parent.key) and
-# counts Done / total children (jira list --jql passthrough — the passthrough
-# OVERRIDES the default "To Do,In Progress" status filter so Done IS included).
-# Writes {epic,done,total,refreshed_at} atomically to --out. A burst of renders
-# triggers at most ONE refresh per key: the mkdir lock is the gate.
-#
-# `jira list` emits TSV (KEY \t TYPE \t STATUS-NAME \t TITLE), no --json and no
-# statusCategory — so Done is matched on the literal status NAME in column 3.
-# HIMMEL uses only To Do/In Progress/Done, so the literal match is exact here;
-# other projects with differently-named done states would undercount (documented).
-#
+# scripts/where-are-we/statusline-rollup.sh — detached, lock-gated epic-rollup cache refresh for the status line.
 # CLI: statusline-rollup.sh --key KEY --out CACHE_FILE [--jira-cmd "CMD"]
-# Env:  HIMMEL_WHERE_ARE_WE_ROLLUP_TTL   reaper threshold base (s, default 900)
-#       HIMMEL_WHERE_ARE_WE_JIRA_TIMEOUT per-jira-call timeout (s, default 8)
-# Test seam: --jira-cmd overrides the jira CLI (default the primary-checkout CLI).
 set -uo pipefail
 
 # shellcheck source=../lib/prim.sh
@@ -98,18 +81,12 @@ fi
 list_rc=0
 rows="$(run_jira list --jql "parent = $epic" --limit 500)" || list_rc=$?
 if [ "$list_rc" -ne 0 ]; then exit 0; fi
-done_n=0
-total_n=0
-while IFS="$(printf '\t')" read -r col1 _col2 col3 _rest; do
-    printf '%s' "$col1" | grep -qE '^[A-Z]+-[0-9]+$' || continue
-    total_n=$(( total_n + 1 ))
-    lc="$(printf '%s' "$col3" | tr '[:upper:]' '[:lower:]')"
-    if [ "$lc" = "done" ]; then
-        done_n=$(( done_n + 1 ))
-    fi
-done <<EOF
-$rows
-EOF
+counts="$(printf '%s\n' "$rows" | awk -F'\t+' '
+    { sub(/^\t+/, "") }
+    $1 ~ /^[A-Z]+-[0-9]+$/ { t++; if (tolower($3) == "done") d++ }
+    END { print d + 0, t + 0 }')" || exit 0
+done_n="${counts% *}"
+total_n="${counts#* }"
 
 write_cache "$epic" "$done_n" "$total_n"
 exit 0

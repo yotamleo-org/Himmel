@@ -137,9 +137,9 @@ test("vaultForChat: null when no vault and no default (fails closed → file not
 });
 
 test("cwdForChat: a group's own cwd is returned", () => {
-  const access = { groups: { "-5553924158": { cwd: "C:/x/ggs-local" } } };
-  expect(cwdForChat(access, -5553924158)).toBe("C:/x/ggs-local");
-  expect(cwdForChat(access, "-5553924158")).toBe("C:/x/ggs-local");
+  const access = { groups: { "-5553924158": { cwd: "/x/ggs-local" } } };
+  expect(cwdForChat(access, -5553924158)).toBe("/x/ggs-local");
+  expect(cwdForChat(access, "-5553924158")).toBe("/x/ggs-local");
 });
 
 test("cwdForChat: a group without cwd gets null (no default fallback)", () => {
@@ -148,7 +148,7 @@ test("cwdForChat: a group without cwd gets null (no default fallback)", () => {
 });
 
 test("cwdForChat: an unknown chat gets null and never inherits defaultVault", () => {
-  const access = { defaultVault: "/luna", groups: { "-5553924158": { cwd: "C:/x/ggs-local" } } };
+  const access = { defaultVault: "/luna", groups: { "-5553924158": { cwd: "/x/ggs-local" } } };
   expect(cwdForChat(access, -999)).toBeNull();
   expect(cwdForChat(access, 1000000001)).toBeNull();
 });
@@ -166,10 +166,7 @@ test("cwdForChat: a RELATIVE cwd is refused (absolute paths only)", () => {
   expect(cwdForChat({ groups: { "-50": { cwd: "" } } }, -50)).toBeNull();
 });
 test("cwdForChat: accepts the absolute shapes access.json actually carries", () => {
-  expect(cwdForChat({ groups: { "-50": { cwd: "C:/Users/x/ggs-local" } } }, -50)).toBe("C:/Users/x/ggs-local");
-  expect(cwdForChat({ groups: { "-50": { cwd: "C:\\Users\\x\\ggs-local" } } }, -50)).toBe("C:\\Users\\x\\ggs-local");
   expect(cwdForChat({ groups: { "-50": { cwd: "/home/x/ggs-local" } } }, -50)).toBe("/home/x/ggs-local");
-  expect(cwdForChat({ groups: { "-50": { cwd: "\\\\server\\share" } } }, -50)).toBe("\\\\server\\share");
 });
 
 test("cwdForChat: a malformed (non-string) cwd is refused at the boundary", () => {

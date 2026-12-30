@@ -45,6 +45,7 @@ has_branch() { git -C "$REPO" rev-parse --verify -q "refs/heads/$1" >/dev/null; 
 has_branch_in3() { git -C "$REPO3" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
+[ -d "$TMP_ROOT" ] || { echo "setup: mktemp -d failed" >&2; exit 1; }
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
@@ -53,6 +54,9 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 TMP_ROOT_UNIX="$TMP_ROOT"
 cd "$TMP_ROOT_UNIX" || exit 1
 
@@ -598,7 +602,12 @@ WT_S_AHEAD=$(mk_wt wt-s-ahead none/s-ahead)
 printf 'x\n' > "$WT_S_AHEAD/x.txt"; git -C "$WT_S_AHEAD" add x.txt; git -C "$WT_S_AHEAD" commit -q -m "ahead"
 backdate_wt "$WT_S_AHEAD"
 WT_S_IGN=$(mk_wt wt-s-ign none/s-ign);          backdate_wt "$WT_S_IGN"
-mkdir -p "$WT_S_IGN/.claude/logs"; printf '{}\n' > "$WT_S_IGN/.claude/settings.local.json"
+mkdir -p "$REPO/.claude" "$WT_S_IGN/.claude/logs"
+printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"}}\n' > "$REPO/.claude/settings.local.json"
+frg_check "$TMP_ROOT" "$REPO" || exit 1
+bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$WT_S_IGN" 2>/dev/null
+WT_S_HAND=$(mk_wt wt-s-hand none/s-hand);       backdate_wt "$WT_S_HAND"
+mkdir -p "$WT_S_HAND/.claude"; printf '{}\n' > "$WT_S_HAND/.claude/settings.local.json"
 WT_S_CL=$(mk_wt wt-s-cl none/s-cl);             backdate_wt "$WT_S_CL"
 mkdir -p "$WT_S_CL/.claude"; printf '{}\n' > "$WT_S_CL/.claude/settings.local.json"; printf 'n\n' > "$WT_S_CL/.claude/other.txt"
 WT_S_DD=$(mk_wt wt-s-dd none/s-dd);             backdate_wt "$WT_S_DD"
@@ -633,7 +642,10 @@ expect "12d: commits off main refused non-zero" "$out" rc_nonzero "$out"
 expect "12d: ahead worktree kept" "$out" is_dir "$WT_S_AHEAD"
 
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_S_IGN")
-expect "12e: ignored .claude/settings.local.json + logs/ do not block" "$out" is_gone "$WT_S_IGN"
+expect "12e: ignored seeded .claude/settings.local.json + logs/ do not block" "$out" is_gone "$WT_S_IGN"
+out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_S_HAND")
+expect "12e: a settings file our script did not write blocks" "$out" rc_nonzero "$out"
+expect "12e: hand-written settings worktree kept" "$out" is_dir "$WT_S_HAND"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_S_CL")
 expect "12e: another ignored file under .claude/ blocks" "$out" rc_nonzero "$out"
 expect "12e: .claude/other.txt worktree kept" "$out" is_dir "$WT_S_CL"

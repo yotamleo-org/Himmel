@@ -79,3 +79,11 @@ func RunConfig(args []string, stdout io.Writer) error {
 	}
 	return err
 }
+
+// RunState implements `himmel state`.
+func RunState(args, env []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return errors.New("usage: himmel state")
+	}
+	return dispatch.PortedState(env, stdout)
+}

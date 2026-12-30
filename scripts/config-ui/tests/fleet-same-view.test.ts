@@ -54,7 +54,7 @@ function station() {
   const census = join(d, "census.json"), script = join(d, "fleet.sh");
   writeFileSync(census, JSON.stringify({ census: "ok", sessions: NAMES.map((name, i) => ({ pid: String(i + 1), name, model: "opus", doc: i ? "" : doc, status: i ? "" : "READY" })) }));
   writeFileSync(script, `#!/bin/sh\ncat '${census}'\n`);
-  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000", CONFIG_UI_GITHUB_REPO: "acme/widgets" };
+  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), CONFIG_UI_GITHUB_REPO: "acme/widgets" };
   const read = async () => (await readFleet({ script, env, home: d, now: T0 + 3600_000, redact: (s) => s })).sessions.map((r) => ({ ...r, lastSeenAt: r.lastSeenAt === null ? null : "a time" }));
   const grow = () => {
     appendFileSync(file(1), a.got(40, "t7", LONG) + a.use(41, "t8", "mcp__x__y", { n: 1, words: "the first text", more: LONG }));

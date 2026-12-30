@@ -1,0 +1,46 @@
+name: install-daily
+
+on:
+  schedule:
+    - cron: '53 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.check }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        check: [session, upgrade]
+    env:
+      HIMMEL_SRC: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.1'
+      - name: Install the pinned claude CLI
+        timeout-minutes: 10
+        run: |
+          . scripts/machine-setup/installer-pins.sh
+          pin_fetch "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude" "$CLAUDE_LINUX_X64_SHA256" "$RUNNER_TEMP/claude"
+          sudo install -m 0755 "$RUNNER_TEMP/claude" /usr/local/bin/claude
+          claude --version
+      - name: A fresh project install and a session in it, scripted model
+        if: matrix.check == 'session'
+        run: /bin/bash scripts/vm/install-check/session.sh "$GITHUB_SHA" standin
+      - name: A fresh project install of this commit, an update to a newer one, uninstall
+        if: matrix.check == 'upgrade'
+        run: /bin/bash scripts/vm/install-check/upgrade.sh "$GITHUB_SHA"
+      - name: The logs of a failed run
+        if: failure()
+        run: for f in "$HOME"/trial/*.log; do echo "== $f"; tail -n 80 "$f"; done

@@ -607,8 +607,14 @@ $("$at" -c "$j" 2>/dev/null)" || DISK_REFS_UNKNOWN=1
 disk_unit_files_read() {
     local h="${TMP_REAP_HOME:-$HOME}" f files=""
     local x="${XDG_CONFIG_HOME:-$h/.config}"
-    for f in "$h"/.config/systemd/user/*.service "$h"/.config/systemd/user/*.d/*.conf "$x"/systemd/user/*.service "$x"/systemd/user/*.d/*.conf "$h"/.local/share/systemd/user/*.service "$h"/.local/share/systemd/user/*.d/*.conf "$h"/.claude/pipeline-cadence/*.sh "$h"/Library/LaunchAgents/*.plist; do
-        [ -f "$f" ] && files="$files$f
+    local d="${XDG_DATA_HOME:-$h/.local/share}"
+    for f in "$h"/.config/systemd/user/*.service "$h"/.config/systemd/user/*.d/*.conf "$x"/systemd/user/*.service "$x"/systemd/user/*.d/*.conf "$h"/.local/share/systemd/user/*.service "$h"/.local/share/systemd/user/*.d/*.conf "$d"/systemd/user/*.service "$d"/systemd/user/*.d/*.conf "$h"/.claude/pipeline-cadence/*.sh "$h"/Library/LaunchAgents/*.plist; do
+        [ -f "$f" ] || continue
+        case "$files" in *"
+$f
+"*|"$f
+"*) continue ;; esac
+        files="$files$f
 "
     done
     [ -n "$files" ] || return 0
@@ -690,11 +696,21 @@ disk_sweep() {
                 done
                 ;;
             run.*|quiet-run-*) disk_entry "$e" ;;
+            impacted-suites.*) disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
+            fast-local|tree-logs)
+                [ -d "$e" ] && [ ! -L "$e" ] || continue
+                if [ "${e##*/}" = tree-logs ]; then kids=("$e"/*); else kids=("$e"/*/*); fi
+                for k in "${kids[@]}"; do
+                    [ -d "$k" ] && [ ! -L "$k" ] && [ ! -L "${k%/*}" ] || continue
+                    disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"
+                done
+                ;;
             *) disk_family_entry "$e" ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
-             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \) -print0 2>/dev/null)
+             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
+             -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do

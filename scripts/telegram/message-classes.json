@@ -595,6 +595,16 @@
       }
     },
     {
+      "kind": "cadence:pipeline-harvest-enrich-queue",
+      "class": "monitor",
+      "sender": "scripts/luna/enrich-queue-alert.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:pipeline-harvest-x-media",
       "class": "monitor",
       "sender": "scripts/luna/pipeline-cadence.sh",

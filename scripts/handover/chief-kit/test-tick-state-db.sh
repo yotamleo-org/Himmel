@@ -20,6 +20,7 @@ BASE_SHA=b3135fe81b
 . "$SRC/scripts/lib/himmel-tmp.sh"
 SCR="$(himmel_tmp_mkdir tk8523)" || { echo "FAIL - himmel_tmp_mkdir"; exit 1; }
 export TMPDIR="$SCR" LC_ALL=C
+REAL_PGREP="$(command -v pgrep)"
 # shellcheck source=tick-test-fixture.sh
 . "$SUITE_HERE/tick-test-fixture.sh"
 trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
@@ -124,10 +125,10 @@ run_tick() {
 qhas() { [ -n "$(q "$1")" ]; }
 wait_for() { local n="$1" i=0; shift; while [ "$i" -lt $((n * 20)) ]; do "$@" && return 0; sleep 0.05; i=$((i + 1)); done; return 1; }
 settled() {
-    ! pgrep -f "$DB/drain.lock" >/dev/null 2>&1 && ! pgrep -f "_ $DB " >/dev/null 2>&1 && ! pgrep -f "himmel-state.mjs ingest" >/dev/null 2>&1
+    ! "$REAL_PGREP" -f "$DB/drain.lock" >/dev/null 2>&1 && ! "$REAL_PGREP" -f "_ $DB " >/dev/null 2>&1 && ! "$REAL_PGREP" -f "himmel-state.mjs ingest" >/dev/null 2>&1
 }
 
-wrapper_gone() { ! pgrep -f "_ $DB " >/dev/null 2>&1; }
+wrapper_gone() { ! "$REAL_PGREP" -f "_ $DB " >/dev/null 2>&1; }
 drained() { sleep 0.7; wait_for 60 settled; }
 walltime() { local a b; read -r a b < "$1.times"; awk -v a="$a" -v b="$b" 'BEGIN { printf "%.3f", b - a }'; }
 within_by() { awk -v x="$1" -v y="$2" -v m="$3" 'BEGIN { print (x <= y + m) ? 1 : 0 }'; }
@@ -554,6 +555,94 @@ POOL
     cat > "$SCR/tk8-pool13.old" <<'POOL'
     launch="${doc%/*}/launch-$label.sh"
 POOL
+    tk8_lock_blocks "$SCR/tk8-lock"
+    tk8_parked_blocks
+}
+tk8_lock_blocks() {
+    local SCR="$1"
+    mkdir -p "$SCR"
+    cat > "$SCR/tk8-pool14.new" <<'LOCK'
+it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+this tick skipped because its lock call failed; a lock another run holds stays silent.
+LOCK
+    printf '%s\n' "it reuses the existing sweep's dirty/locked/in-use gates without new removal logic." > "$SCR/tk8-pool14.old"
+    cat > "$SCR/tk8-pool15.new" <<'LOCK'
+lock_failed=""
+if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+LOCK
+    cat > "$SCR/tk8-pool15.old" <<'LOCK'
+if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+LOCK
+    cat > "$SCR/tk8-pool16.new" <<'LOCK'
+        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+LOCK
+    cat > "$SCR/tk8-pool16.old" <<'LOCK'
+        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+LOCK
+    cat > "$SCR/tk8-pool17.new" <<'LOCK'
+    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
+LOCK
+    cat > "$SCR/tk8-pool17.old" <<'LOCK'
+    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
+LOCK
+    cat > "$SCR/tk8-pool18.new" <<'LOCK'
+ciguard_rc=1
+if [ -n "$ciguard_base" ]; then
+    (
+        exec 9>>"$ciguard_base.lock" || exit 73
+        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+    ) 2>/dev/null
+    ciguard_rc=$?
+fi
+[ "$ciguard_rc" -le 1 ] || lock_failed="${lock_failed:+$lock_failed,}ci-guardrail:$ciguard_rc"
+if [ "$ciguard_rc" -eq 0 ]; then
+LOCK
+    cat > "$SCR/tk8-pool18.old" <<'LOCK'
+if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
+LOCK
+    cat > "$SCR/tk8-pool19.new" <<'LOCK'
+    [ -z "$lock_failed" ] || printf 'lock failed: %s\n' "$lock_failed"
+    printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
+LOCK
+    cat > "$SCR/tk8-pool19.old" <<'LOCK'
+    printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
+LOCK
+    cat > "$SCR/tk8-pool20.new" <<'LOCK'
+    compact_field lock-failed "$lock_failed"
+    compact_field focus "$focus_summary"
+LOCK
+    cat > "$SCR/tk8-pool20.old" <<'LOCK'
+    compact_field focus "$focus_summary"
+LOCK
+    cat > "$SCR/tk8-pool21.new" <<'LOCK'
+    [ -z "$lock_failed" ] || printf 'ACTION lock-failed=%s: the lock call itself failed, so the job did not run; check the flock tool and the lock files in %q\n' "$lock_failed" "${TICK_STATE_DIR:-$HOME/.himmel/state}"
+    if [ "$owed_stale_n" -gt 0 ]; then
+LOCK
+    cat > "$SCR/tk8-pool21.old" <<'LOCK'
+    if [ "$owed_stale_n" -gt 0 ]; then
+LOCK
+}
+tk8_parked_blocks() {
+    cat > "$SCR/tk8-pool14.new" <<'POOL'
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
+POOL
+    cat > "$SCR/tk8-pool14.old" <<'POOL'
+`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+POOL
+    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool15.new"
+    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool15.old"
+    cat > "$SCR/tk8-pool16.new" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
+POOL
+    cat > "$SCR/tk8-pool16.old" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+POOL
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool17.new"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool17.old"
 }
 tk8_unpool() {
     python3 -I -c '
@@ -562,11 +651,17 @@ text = open(sys.argv[1], encoding="utf-8").read()
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
+for n in map(str, range(14, 22)):
+    new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
     new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
+for n in map(str, range(14, 18)):
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg"
+' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
@@ -714,8 +809,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer and the blackbox sandbox builder with its suite aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/lib/review-paths\.tsv$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list and its path table, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite and the merge suite that builds an imported list aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi
@@ -1077,6 +1172,7 @@ if want_row TK12; then
     same 'TK12 an ingest paused at after-claim holds overflow.claimed' "$(spool_n '^overflow\.claimed$')" 1
     HIMMEL_STATE_TEST_PAUSE=after-final-check obs_run >/dev/null 2>&1
     same 'TK12 a producer whose lock wait expired created a new plain overflow' "$(spool_n '^overflow$')" 1
+    ok 'TK12 a wrapper paused before its exit is seen as alive' "$(wait_for 60 test -e "$DB/test-release/after-final-check.paused" && ! wrapper_gone && echo 1 || echo 0)"
     tk12_drain_done() { : >"$DB/test-release/after-final-check"; wrapper_gone; }
     ok 'TK12 the competing wrapper exited while the reference ingest stayed paused' "$(wait_for 60 test -e "$DB/test-release/after-final-check.paused" && wait_for 60 tk12_drain_done && echo 1 || echo 0)"
     rm -f "$DB/test-release/after-final-check" "$DB/test-release/after-final-check.paused"

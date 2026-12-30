@@ -36,7 +36,7 @@ function station() {
   chmodSync(script, 0o755);
   const wall = () => Date.now() + ahead;
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, now: wall, root: dir, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 60_000,
-    env: { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, XDG_STATE_HOME: join(dir, "state"), CONFIG_UI_IDLE_MS: "600000", HIMMEL_SECRETS_KEYRING: "off", HIMMEL_FLEET_BUS_WAIT_MS: "5000" } });
+    env: { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, XDG_STATE_HOME: join(dir, "state"), CONFIG_UI_IDLE_MS: "600000", HIMMEL_SECRETS_KEYRING: "off" } });
   cleanups.push(() => s.stop());
   let last = { status: 0, etag: "", age: NaN };
   const ask = async (etag = ""): Promise<Response> => {
