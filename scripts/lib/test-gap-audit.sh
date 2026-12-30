@@ -2,7 +2,7 @@
 # test-gap-audit.sh — hermetic cases for scripts/lib/gap-audit.sh:
 # the read-only gap-audit offer that himmel-update prints at the end of a run.
 # Every check is driven through an env seam (doctor json, qmd status text,
-# graphify-out dir, Jira mirror, RESUME detector, clock) — no real qmd, Jira,
+# Jira mirror, RESUME detector, clock) — no real qmd, Jira,
 # doctor or network. Bash 3.2 compatible.
 set -u
 
@@ -22,7 +22,7 @@ NOW=1760000000
 DAY=86400
 touch_at() { TZ=UTC touch -t "$(TZ=UTC date -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || TZ=UTC date -r "$2" +%Y%m%d%H%M.%S)" "$1"; }
 
-mkdir -p "$TMP/repo" "$TMP/go" "$TMP/mirror"
+mkdir -p "$TMP/repo" "$TMP/mirror"
 git -C "$TMP/repo" init -q 2>/dev/null
 printf '# fine\n' > "$TMP/repo/a.sh"
 git -C "$TMP/repo" add a.sh
@@ -32,21 +32,14 @@ cat > "$TMP/doctor-green.sh" <<EOF
 cat "$TMP/doctor-green.json"
 EOF
 printf 'Pending:  0 need embedding\n  luna (qmd://luna/)\n    Files:    9 (updated 5m ago)\n' > "$TMP/qmd-green.txt"
-printf '{}' > "$TMP/go/graph.json"
-printf '{}' > "$TMP/go/semantic-manifest.json"
-touch_at "$TMP/go/semantic-manifest.json" "$((NOW - 2 * DAY))"
-
 printf '%s %s\n' "2025-10-09T11:00:00Z" "$((NOW - 3600))" > "$TMP/stamp-fresh"
 LEDGER="$TMP/no-ledger.tsv"
-mkdir -p "$TMP/pub-home/.himmel" "$TMP/adopter-home" "$TMP/set-home/.himmel" "$TMP/no-env"
+mkdir -p "$TMP/home" "$TMP/no-env"
 : > "$TMP/no-env/.env"
-printf '{"graphify":{"semantic_api_ok":true}}\n' > "$TMP/pub-home/.himmel/config.json"
-printf '{"graphify":{"choices":{"version":1,"corpora":[],"primary":"subscription"}}}\n' > "$TMP/set-home/.himmel/config.json"
 run() {
-    env HOME="$TMP/pub-home" HIMMEL_CONFIG_DIR= HIMMELCTL_CACHE_DIR="$TMP/no-env" GAP_AUDIT_ROOT="$TMP/repo" GAP_AUDIT_NOW="$NOW" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
+    env HOME="$TMP/home" HIMMEL_CONFIG_DIR= HIMMELCTL_CACHE_DIR="$TMP/no-env" GAP_AUDIT_ROOT="$TMP/repo" GAP_AUDIT_NOW="$NOW" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
         GAP_AUDIT_DOCTOR_CMD="bash $TMP/doctor-green.sh" \
         GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-green.txt" GAP_AUDIT_QMD_STAMP="$TMP/stamp-fresh" \
-        GAP_AUDIT_GRAPH_OUT="$TMP/go" \
         GAP_AUDIT_MIRROR="$TMP/mirror" \
         GAP_AUDIT_RESUME_CMD="" JIRA_PROJECT_KEY="" \
         "$@" bash -c ". \"$LIB\"; gap_audit_offer" 2>&1
@@ -59,11 +52,11 @@ lacks "green: no audit offer" "$out" "Run the full audit"
 printf '%s\n' \
   '{"sev":"WARN","id":"C50-qmd-fork-stamp","msg":"qmd fork stale build","remedy":"re-run himmel-update"}' \
   '{"sev":"OK","id":"C56-qmd-orphans","msg":"none","remedy":""}' \
-  '{"sev":"WARN","id":"C33-graph-stale","msg":"graph stale: 40 commits behind","remedy":"bash scripts/graphify/ast-update.sh"}' > "$TMP/doctor-red.json"
+  '{"sev":"WARN","id":"C40-second-row","msg":"a second warning","remedy":"x"}' > "$TMP/doctor-red.json"
 sed "s#doctor-green.json#doctor-red.json#" "$TMP/doctor-green.sh" > "$TMP/doctor-red.sh"
 out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/doctor-red.sh")"
 has "doctor WARN qmd row surfaced" "$out" "C50-qmd-fork-stamp"
-has "doctor WARN graph row surfaced" "$out" "C33-graph-stale"
+has "a second doctor WARN row surfaced" "$out" "C40-second-row"
 has "doctor remedy printed" "$out" "re-run himmel-update"
 lacks "doctor OK row not listed" "$out" "C56-qmd-orphans"
 has "offer printed" "$out" "Run the full audit"
@@ -105,26 +98,6 @@ out="$(run GAP_AUDIT_QMD_STAMP= QMD_REFRESH_STAMP= QMD_INDEX_PATH="$TMP/qmd-dir/
 has "the stamp sits beside QMD_INDEX_PATH when no stamp path is set" "$out" "no successful qmd reindex since"
 out="$(run GAP_AUDIT_QMD_STAMP= QMD_REFRESH_STAMP= QMD_INDEX_PATH= INDEX_PATH="$TMP/qmd-dir/index.sqlite")"
 has "the stamp sits beside INDEX_PATH when QMD_INDEX_PATH is unset" "$out" "no successful qmd reindex since"
-
-rm -f "$TMP/go/semantic-manifest.json"
-out="$(run)"
-has "no semantic manifest flagged" "$out" "semantic manifest"
-printf '{}' > "$TMP/go/semantic-manifest.json"
-touch_at "$TMP/go/semantic-manifest.json" "$((NOW - 40 * DAY))"
-out="$(run)"
-has "old semantic manifest flagged" "$out" "40d"
-mkdir -p "$TMP/nogo"
-out="$(run GAP_AUDIT_GRAPH_OUT="$TMP/nogo")"
-lacks "no graph at all: graphify check skipped" "$out" "semantic manifest"
-rm -f "$TMP/go/semantic-manifest.json"
-out="$(run HOME="$TMP/adopter-home")"
-lacks "an AST-only adopter with no manifest reports no graphify gap" "$out" "semantic manifest"
-out="$(run HOME="$TMP/set-home")"
-lacks "an adopter whose route state is set reports none either" "$out" "semantic manifest"
-out="$(run)"
-has "the publisher with no manifest still reports it" "$out" "semantic manifest"
-printf '{}' > "$TMP/go/semantic-manifest.json"
-touch_at "$TMP/go/semantic-manifest.json" "$((NOW - 2 * DAY))"
 
 cat > "$TMP/resume.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -213,7 +186,7 @@ git -C "$TMP/repo" rm -q --cached b.sh c.sh
 mkdir -p "$TMP/sp ace/scripts"
 printf '#!/usr/bin/env bash\nprintf '"'"'{"sev":"WARN","id":"C40-spaced","msg":"ran from spaced path","remedy":"x"}\\n'"'"'\n' > "$TMP/sp ace/scripts/himmel-doctor.sh"
 out="$(env GAP_AUDIT_ROOT="$TMP/sp ace" GAP_AUDIT_NOW="$NOW" GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-green.txt" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
-    GAP_AUDIT_GRAPH_OUT="$TMP/nogo" GAP_AUDIT_MIRROR="$TMP/mirror" GAP_AUDIT_RESUME_CMD="" \
+    GAP_AUDIT_MIRROR="$TMP/mirror" GAP_AUDIT_RESUME_CMD="" \
     bash -c ". \"$LIB\"; gap_audit_offer" 2>&1)"
 has "default doctor runs from a path with spaces" "$out" "C40-spaced"
 
