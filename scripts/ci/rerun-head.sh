@@ -30,7 +30,7 @@
 # Run by the chief, and by .github/workflows/no-result-rerun.yml through no-result-rerun.sh.
 set -uo pipefail
 
-WORKFLOW="ci.yml"
+WORKFLOW="pr.yml"
 RUN_LIMIT=50
 PR_LIMIT=200
 RUN_FIELDS="databaseId,status,conclusion,event,headBranch,headSha,workflowName,attempt"
