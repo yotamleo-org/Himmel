@@ -6,7 +6,6 @@ import { renderReport } from "../public/report.js";
 import { renderShift } from "../public/shift.js";
 import { renderHealth } from "../public/health.js";
 import { renderConfigure } from "../public/setup.js";
-import { renderRoadmap, renderKanban } from "../public/roadmap.js";
 import { renderToolHealth } from "../public/tool-health.js";
 import { renderWorkflow } from "../public/workflow.js";
 
@@ -55,12 +54,10 @@ test("Health's project view: strip and tiles straight in the grid, the open tile
   expect(html).toMatch(/<button type="button" class="tile g-chk"[^>]*><span class="ic"[^>]*>/);
 });
 
-test("Configure, Roadmap, Kanban, Tool health and Workflow render their main column on the .pg grid", () => {
+test("Configure, Tool health and Workflow render their main column on the .pg grid", () => {
   const setupState = { plans: {}, reviewGate: { data: { reviewers: [], env: [], overlay: "critics.local.json" } } };
   const pages: [string, string][] = [
     ["Configure", renderConfigure({ rows: [] }, { tile: null, setup: null, state: setupState, msgs: {} })],
-    ["Roadmap", renderRoadmap(null, {})],
-    ["Kanban", renderKanban(null, {})],
     ["Tool health", renderToolHealth(null, "t")],
     ["Workflow", renderWorkflow()],
   ];

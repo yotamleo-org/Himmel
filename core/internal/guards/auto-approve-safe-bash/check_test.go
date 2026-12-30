@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -601,7 +600,6 @@ func (w world) input(c testCase) guards.Input {
 type result struct {
 	code           int
 	stdout, stderr string
-	cpu            time.Duration
 }
 
 func (w world) shell(tb testing.TB, c testCase) result {
@@ -623,7 +621,7 @@ func (w world) shell(tb testing.TB, c testCase) result {
 		tb.Errorf("%s: the script did not finish: %v", c.name, err)
 		return result{code: -1}
 	}
-	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String(), cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()}
+	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
 }
 
 func (w world) listing(tb testing.TB) string {
@@ -721,34 +719,4 @@ func TestGoAloneOnEveryCase(t *testing.T) {
 		})
 	}
 	wg.Wait()
-}
-
-func TestCost(t *testing.T) {
-	if os.Getenv("P3_COST") == "" {
-		t.Skip("asked for with P3_COST")
-	}
-	w := newWorld(t)
-	self := func() time.Duration {
-		var u syscall.Rusage
-		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
-			t.Fatal(err)
-		}
-		return time.Duration(u.Utime.Nano() + u.Stime.Nano())
-	}
-	const rounds, goRounds = 20, 2000
-	for i, line := range costLines {
-		c := testCase{name: "cost", payload: call(line, map[string]any{"cwd": "@W@"})}
-		var script time.Duration
-		for range rounds {
-			script += w.shell(t, c).cpu
-		}
-		in := w.input(c)
-		start := self()
-		for range goRounds {
-			if _, err := Check(in); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Logf("line %d: script %d us, go %d us of processor time per call", i+1, (script / rounds).Microseconds(), ((self() - start) / goRounds).Microseconds())
-	}
 }

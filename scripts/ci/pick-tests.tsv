@@ -7,9 +7,9 @@
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 ^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
 ^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
-# a package without a test command of its own
-^marketplace/plugins/(obsidian-triage/tools|telegram-himmel)$	no-test-command
-^scripts/(config-ui/agui-web|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
+# a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
+^marketplace/plugins/obsidian-triage/tools$	no-test-command
+^scripts/(config-ui/(agui-web|tests/e2e)|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
 ^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
