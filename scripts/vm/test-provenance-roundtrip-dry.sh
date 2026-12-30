@@ -271,7 +271,7 @@ else
     fail_case "D7c purge variant tag"; dump
 fi
 # shellcheck disable=SC2016 # $v is jq's
-ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed", graphmap: "armed"}'"'"
+ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed"}'"'"
 if [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-project.install-profile.json >/tmp/rt-work/profile-all-project.json")" -eq 1 ] \
    && [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-user.install-profile.json >/tmp/rt-work/profile-all-user.json")" -eq 1 ] \
    && grep '^SSH ' "$LOG" | grep 'profile-all-user.json' | grep -qF "$ov" \
@@ -561,6 +561,35 @@ if grep -q '^SSH .*find -L .*\.himmel -mindepth 1' "$LOG"; then
     pass "D17d clone-gone-purge listing uses find -L (traverses a symlinked ~/.himmel)"
 else
     fail_case "D17d clone-gone-purge listing did not use find -L"; dump
+fi
+
+FAKE_FAIL_MATCH='find -L ' run_rt "$ALL_PASS" f73a62f1 --clone-gone --purge-state
+if [ "$RC" -eq 2 ] \
+   && grep -qF 'clone-gone --purge-state listing failed (rc=7)' <<<"$OUT" \
+   && ! grep -q '^RESULT: PASS' <<<"$OUT"; then
+    pass "D17e clone-gone-purge SSH/find failure fails the run (rc 2) instead of passing as empty"
+else
+    fail_case "D17e clone-gone-purge ssh failure: rc=$RC"; dump
+fi
+
+FAKE_HIMMEL_CONTENTS=config run_rt "$ALL_PASS" f73a62f1 --clone-gone --purge-state
+remote_list_cmd=$(grep '^SSH ' "$LOG" | grep 'find -L ' | tail -n1 | sed 's/^SSH //')
+probe_home="$WORK/d17f-home"
+mkdir -p "$probe_home"
+remote_local_cmd=$(printf '%s\n' "$remote_list_cmd" | sed "s|/home/testuser|$probe_home|g")
+d17f_absent_out=$(sh -c "$remote_local_cmd" 2>&1); d17f_absent_rc=$?
+mkdir -p "$probe_home/.himmel"
+: > "$probe_home/.himmel/config.json"
+d17f_present_out=$(sh -c "$remote_local_cmd" 2>&1); d17f_present_rc=$?
+rm -rf "$probe_home/.himmel"
+ln -s "$probe_home/.himmel" "$probe_home/.himmel"
+d17f_broken_out=$(sh -c "$remote_local_cmd" 2>&1); d17f_broken_rc=$?
+if [ "$d17f_absent_rc" -eq 0 ] && [ -z "$d17f_absent_out" ] \
+   && [ "$d17f_present_rc" -eq 0 ] && [ "$d17f_present_out" = "$probe_home/.himmel/config.json" ] \
+   && [ "$d17f_broken_rc" -ne 0 ]; then
+    pass "D17f remote clone-gone-purge command succeeds on absent/valid ~/.himmel and exits nonzero when find -L fails"
+else
+    fail_case "D17f remote command behavior: absent=($d17f_absent_rc,'$d17f_absent_out') present=($d17f_present_rc,'$d17f_present_out') broken=($d17f_broken_rc,'$d17f_broken_out')"
 fi
 
 run_rt "$BOTH" f73a62f1 --install-from bogus

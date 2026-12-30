@@ -418,7 +418,7 @@ function hardeningChecklistLines(platform) {
     lines.push(`No OS-level machine-hardening checklist is published for '${p}'.`);
     lines.push('What you can configure for unattended runs today:');
     lines.push('  - scheduler backend (crontab on Linux and macOS): docs/setup/new-machine.md#4c-scheduler-backend');
-    lines.push('  - scheduled cadences (pipeline, qmd, graphmap, …): docs/cadences.md');
+    lines.push('  - scheduled cadences (pipeline, qmd, …): docs/cadences.md');
     lines.push('  - AFK shifts, handovers, and unattended workflow rules: docs/handover/afk-mode.md');
     lines.push('  - Telegram bridge user-unit persistence (Linux systemd --user + linger): docs/setup/new-machine.md#86-telegram-bridge-onboarding');
     lines.push('');

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 
@@ -285,10 +285,10 @@ function cmdImport([, op, file, flag, ...extra]) {
   return incomplete ? 1 : 0;
 }
 
-const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
+const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line|heading <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
+  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line', 'heading'].includes(op)) usage(ROW_USAGE);
   let a;
   try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
   if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
@@ -309,11 +309,30 @@ function cmdRow([, op, json, ...rest]) {
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
-  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
+  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : op === 'heading' ? D.writeHeading(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
     if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();
     throw e;
+  }
+  return 0;
+}
+
+const VC_USAGE = 'version-count list <version> | due | record <version> <came_in> <done> <open> | import <version> <trend-file>';
+function cmdVersionCount([, op, ...args]) {
+  const [version, ...rest] = args;
+  const good = op === 'due' ? !args.length : !!version?.trim() && (op === 'list' ? !rest.length
+    : op === 'import' ? rest.length === 1 : op === 'record' && rest.length === 3 && rest.every((n) => /^\d+$/.test(n)));
+  if (!good) usage(VC_USAGE);
+  const { R, db } = op === 'list' || op === 'due' ? openRead() : open(false);
+  if (!db && (op === 'record' || op === 'import')) throw new StateDbError('missing', 'no database');
+  if (!db) return noDb();
+  if (op === 'due') out(versionCountDue(db) ? 'yes' : 'no');
+  else if (op === 'list') out(JSON.stringify(D.versionCounts(db, version)));
+  else if (op === 'import') out(JSON.stringify(importVersionCounts(db, R.root, version, fs.readFileSync(rest[0], 'utf8'))));
+  else {
+    const [came_in, done, opened] = rest.map(Number);
+    out(JSON.stringify({ added: recordVersionCount(db, R.root, { version, came_in, done, open: opened }) }));
   }
   return 0;
 }
@@ -507,6 +526,7 @@ export function main(argv) {
     case 'proof': return cmdProof(pos);
     case 'go-step': return cmdGoStep(pos, flags);
     case 'where': return cmdWhere(pos);
+    case 'version-count': return cmdVersionCount(pos);
     case 'verify': return cmdVerify(flags);
     case 'ingest': return cmdIngest(flags);
     case 'cache-reset': return cmdCacheReset();
@@ -521,7 +541,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step version-count row slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 

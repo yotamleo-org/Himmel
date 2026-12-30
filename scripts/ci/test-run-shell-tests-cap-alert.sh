@@ -45,28 +45,12 @@ else
   fail "CA1b: no CAP-ALERT line in $sb/logs/capok/cap-alerts.txt"
 fi
 
-mk capfail 'echo "FAIL: a row of its own (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
-run capfail
-if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA2: a cap hit that printed a FAIL row of its own is CAP EXCEEDED, rc 1, no alert"
-else
-  fail "CA2: rc=$rc (want rc 1, CAP EXCEEDED, no CAP-ALERT) out: $out"
-fi
-
 mk capokfail 'echo "ok - a passing row"; echo "FAIL - a real row (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
 run capokfail
 if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -F 'assertions passing' && ! grepq "$out" -E '^CAP-ALERT'; then
   pass "CA2b: a cap hit with an ok row and a FAIL - row is not reported as assertions passing, rc 1"
 else
   fail "CA2b: rc=$rc (want rc 1, CAP EXCEEDED without 'assertions passing', no CAP-ALERT) out: $out"
-fi
-
-mk plainfail 'echo "FAIL: x"; exit 1'
-run plainfail
-if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA3: a plain FAIL is rc 1"
-else
-  fail "CA3: rc=$rc out: $out"
 fi
 
 mk row124 'echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1'

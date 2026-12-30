@@ -9,7 +9,13 @@
     },
     "docs/harness/claude-code.md": {
       "upstream": "289a9127a3597d7b3fbbe10c40aea4aea3f15cd5361a75be43806a07b96f634f",
-      "vendored": "de4d9f2ed3f5a8b25c9af8de21639d15c423dd84b0a36639a91ba88cb73ad724",
+      "vendored": "0657e3fd45021fd9077379551b4c1588b602d138c875be221e8b030d75975a82",
+      "upstreamExecutable": false,
+      "executable": false
+    },
+    "skills/arena/SKILL.md": {
+      "upstream": "24366948a9546dcb7dfc15a5cf7a4571edd917a8c1efef060b458a0fad608053",
+      "vendored": "1898239c4ca538559a82b5ef18b296c5166263be3a2fa0fbe613d3fe432f1c11",
       "upstreamExecutable": false,
       "executable": false
     },
@@ -21,7 +27,7 @@
     },
     "skills/blast-radius/SKILL.md": {
       "upstream": "4248d03e22365207d2e5f90c9542720f80a88a6b42fd542ef88dde3cf9f9223f",
-      "vendored": "2f14fef1f1ebc96af04b77c3d0ff7c9965fdf5a62e5980453d32c039da8a083a",
+      "vendored": "01e865ed78c9a7016b7e3cc839db7c2fd5ef4a322ae416177502e2c686d3789d",
       "upstreamExecutable": false,
       "executable": false
     },

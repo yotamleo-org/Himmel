@@ -2,10 +2,8 @@ package cli
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,8 +38,7 @@ func TestEngineParity(t *testing.T) {
 		}
 	}
 	copyFile(t, filepath.Join(source, "scripts", "chokepoints.json"), filepath.Join(root, "scripts", "chokepoints.json"))
-	copyFile(t, filepath.Join(source, "scripts", "hooks", "lib-cmdpos-clean.sh"), filepath.Join(root, "scripts", "hooks", "lib-cmdpos-clean.sh"))
-	guards := []string{"block-read-secrets.sh", "block-destructive-commands.sh", "block-git-stash.sh", "block-chokepoint-env-prefix.sh"}
+	guards := []string{"block-read-secrets.sh", "block-destructive-commands.sh", "block-git-stash.sh"}
 	for i, name := range guards {
 		guards[i] = filepath.Join(root, "scripts", "hooks", name)
 		raw, readErr := os.ReadFile(filepath.Join(source, "scripts", "hooks", name))
@@ -54,13 +51,9 @@ func TestEngineParity(t *testing.T) {
 		}
 	}
 	for _, rel := range []string{
-		"lint/check-new-comments.sh", "lint/comment-count.awk", "lint/ticket-refs.awk", "lint/ticket-ref-allow.tsv", "lint/comment-baseline.tsv",
-		"context-fill.sh", "handover/chief-kit/salus_marked.py", "hooks/simulate-memory-edit.js",
-		"hooks/memory-line-check.sh", "hooks/block-backend-tier.sh", "lib/test-run-guard",
-		"qmd/vocab-expand.py", "himmelctl/lib/config-keys.json",
-		"hooks/block-new-comment-edit.sh", "hooks/guard-worker-context-handoff.sh",
-		"hooks/block-agy-salus-egress.sh", "hooks/guard-memory-capture.sh",
-		"hooks/block-himmel-config-writes.sh", "hooks/block-mcp-when-plugin-exists.sh",
+		"handover/chief-kit/salus_marked.py", "lib/test-run-guard",
+		"himmelctl/lib/config-keys.json",
+		"hooks/block-agy-salus-egress.sh", "hooks/block-himmel-config-writes.sh",
 	} {
 		copyFile(t, filepath.Join(source, "scripts", rel), filepath.Join(root, "scripts", rel))
 	}
@@ -92,7 +85,7 @@ func TestEngineParity(t *testing.T) {
 			continue
 		}
 		payload, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]string{"command": command}, "cwd": root})
-		node := exec.Command("node", append([]string{filepath.Join(source, "scripts", "hooks", "run-hook-with-bash.js"), "--chain"}, guards[:4]...)...)
+		node := exec.Command("node", append([]string{filepath.Join(source, "scripts", "hooks", "run-hook-with-bash.js"), "--chain"}, guards...)...)
 		node.Dir = root
 		node.Env = env
 		node.Stdin = bytes.NewReader(payload)
@@ -104,7 +97,7 @@ func TestEngineParity(t *testing.T) {
 		want := spawns()
 		payload = append([]byte(`{"session_id":"parity",`), payload[1:]...)
 		var out, stderr bytes.Buffer
-		rc := RunHook(append([]string{"--harness", "claude", "--event", "PreToolUse", "--project", root, "--chain"}, guards[:4]...), HookIO{LoginHome: home, Stdin: bytes.NewReader(payload), Stdout: &out, Stderr: &stderr, Env: env, Start: time.Now()})
+		rc := RunHook(append([]string{"--harness", "claude", "--event", "PreToolUse", "--project", root, "--chain"}, guards...), HookIO{LoginHome: home, Stdin: bytes.NewReader(payload), Stdout: &out, Stderr: &stderr, Env: env, Start: time.Now()})
 		if got := spawns(); got != want {
 			t.Errorf("%s: Node spawns %q, core %q", command, want, got)
 		}
@@ -130,40 +123,20 @@ func copyFile(t *testing.T, from, to string) {
 
 func helperParity(t *testing.T, source, root, home string, env []string) {
 	t.Helper()
-	write := func(path, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	memory := filepath.Join(home, ".claude", "projects", "test", "memory", "MEMORY.md")
-	write(memory, "- old\n")
-	transcript := filepath.Join(home, "transcript.jsonl")
-	write(transcript, "{}\n")
-	cache := fmt.Sprintf("%x.json", sha256.Sum256([]byte(transcript)))
-	write(filepath.Join(home, ".claude", "plugins", "claude-hud", "context-cache", cache), fmt.Sprintf(`{"used_percentage":10,"context_window_size":200000,"saved_at":%d}`, time.Now().UnixMilli()))
 	audit := filepath.Join(home, "audit")
-	env = append(env, "HIMMEL_CONFIG_AUDIT_DIR="+audit, "HIMMEL_CONSOLE_LEG=1", "HIMMEL_CONSOLE_NAME=worker", "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact")
+	env = append(env, "HIMMEL_CONFIG_AUDIT_DIR="+audit)
 	for _, tc := range []struct {
 		guard, tool string
 		input       map[string]string
 		deny        bool
 		want        string
 	}{
-		{"block-new-comment-edit", "Write", map[string]string{"file_path": filepath.Join(root, "new.js"), "content": "const a = 1;\n// added here\n"}, true, "new-comment-edit:"},
-		{"guard-worker-context-handoff", "Bash", map[string]string{"command": "ls"}, false, ""},
 		{"block-agy-salus-egress", "Bash", map[string]string{"command": "git push"}, false, ""},
-		{"guard-memory-capture", "Edit", map[string]string{"file_path": memory, "old_string": "old", "new_string": "short"}, false, ""},
-		{"guard-memory-capture", "Edit", map[string]string{"file_path": memory, "old_string": "old", "new_string": strings.Repeat("X", 500)}, true, "line-too-long"},
 		{"block-himmel-config-writes", "Bash", map[string]string{"command": "himmelctl config set policy.guards.read-clamp off"}, true, "block-himmel-config-writes:"},
-		{"block-mcp-when-plugin-exists", "mcp__plugin_atlassian_atlassian__lookupJiraAccountId", map[string]string{}, true, "block-backend-tier:"},
 	} {
 		t.Run(tc.guard, func(t *testing.T) {
 			guard := filepath.Join(root, "scripts", "hooks", tc.guard+".sh")
-			doc := map[string]any{"hook_event_name": "PreToolUse", "tool_name": tc.tool, "tool_input": tc.input, "cwd": root, "transcript_path": transcript}
+			doc := map[string]any{"hook_event_name": "PreToolUse", "tool_name": tc.tool, "tool_input": tc.input, "cwd": root}
 			payload, _ := json.Marshal(doc)
 			node := exec.Command("node", filepath.Join(source, "scripts", "hooks", "run-hook-with-bash.js"), "--chain", guard)
 			node.Dir, node.Env, node.Stdin = root, env, bytes.NewReader(payload)

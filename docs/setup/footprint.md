@@ -95,6 +95,7 @@ let setup save your commit rules and other answers.
 |---|---|---|---|---|---|
 | The Telegram bridge process | — | user | himmel | Removed: stopped, not deleted | `bridge-process` |
 | The Telegram bridge's systemd user unit (Linux) | `~/.config/systemd/user/telegram-bridge.service` | user | himmel | Removed: disabled, then deleted | `bridge-unit` |
+| The Telegram bridge's LaunchAgent (macOS) | `~/Library/LaunchAgents/com.himmel.telegram-bridge.plist` | user | himmel | Unloaded and removed if it matches the install record. Any previous file is restored. Unrecorded or edited files stay in place. | `bridge-launchagent` |
 | Your Telegram pairing: the bot token and the access list | `~/.claude/channels/telegram/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-channel` |
 | The bridge's sessions, inbox and outbox | `~/.claude/handover/bridge/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-bridge` |
 | `HIMMEL-Resume-*` jobs that resume a session later | your cron and `at` queue | user | himmel | Removed | `scheduled-jobs` |
@@ -110,7 +111,7 @@ let setup save your commit rules and other answers.
 | The log of hook parser timeouts | `~/.local/state/himmel/` | user | himmel | Removed; the empty message folder in it goes too, and the folder stays while anything else is in it | `hook-timeout-log` |
 | The config audit's lock folder | `~/.himmel/state/config-audit/locks/` | user | himmel | Removed when empty | `config-audit-locks` |
 | himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
-| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
+| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/.himmel/state/tmp-reap.go`, `~/.himmel/state/tmp-reap.passes`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
 | The source stamps update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`) | user | himmel | Removed | `update-built-stamps` |
 | Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |

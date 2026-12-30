@@ -4,6 +4,7 @@
 # mutate: scripts/graphify/refresh-graph-map.sh::--evict-cache "$OUT_DIR/cache/semantic"
 # not-shown: a real graphify run and provider (https://pypi.org/project/graphifyy/). The extractor here is a fixture.
 set -uo pipefail
+export HIMMEL_BILLED_OK=1
 umask 077
 
 src=$PWD

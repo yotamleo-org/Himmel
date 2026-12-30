@@ -6,6 +6,7 @@ import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, se
 import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
+import { renderJudges } from "/judges.js";
 import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
@@ -19,8 +20,16 @@ const plainFetch = typeof window === "undefined" ? null : window.fetch;
 if (plainFetch) window.fetch = async (...args) => {
   const r = await plainFetch(...args);
   if (r && r.status === 503) r.clone().json().then((j) => showNotReady(j && j.error), () => {});
+  showKeyStore(r && r.headers && r.headers.get("x-himmel-key-store"));
   return r;
 };
+function showKeyStore(state) {
+  if (state !== "unread" || $("#key-store-unread")) return;
+  const el = document.createElement("div");
+  el.id = "key-store-unread"; el.className = "nodata"; el.textContent = "The key store or another secret source could not be read. Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 function showNotReady(text) {
   if (typeof text !== "string" || !text.startsWith("not ready yet") || $("#not-ready")) return;
   const el = document.createElement("div");
@@ -31,7 +40,7 @@ function showNotReady(text) {
 const themeStore = themeStorage();
 let theme = applyTheme(document.documentElement, storedTheme(themeStore));
 let layers, layersGen = 0;
-const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, graph: null, tile: null };
+const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, tile: null };
 let feed = null;
 let lastProbe = null;
 
@@ -68,7 +77,6 @@ let healthGen = 0;
 let reviewGateLoadGen = 0, reviewGateSaving = false;
 let apiRolesLoadGen = 0, apiRolesSaving = false;
 let fleetCapLoadGen = 0, fleetCapSaving = false;
-let graphLoadGen = 0, graphSaving = false;
 const thGet = (path) => async (q) => {
   const r = await fetch(path + (q ? "?" + q : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
   if (!r.ok) throw new Error(`${path} failed (${r.status})`);
@@ -105,9 +113,11 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let judgesModel = null, judgesGen = 0;
+const judgesView = { err: false, numbers: false, open: new Set(), texts: new Map() };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -116,6 +126,7 @@ const PAGES = [
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
+  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
@@ -337,9 +348,9 @@ function toast(t) {
 
 let readOnly = false;
 const WRITE_CONTROLS = [
-  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]', '[data-act="gc-save"]',
+  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
   '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
-  '[data-vm]', '[data-gc]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
+  '[data-vm]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
@@ -461,36 +472,6 @@ async function saveVm() {
   const { ok, j } = res;
   const edited = state.vm.draft && JSON.stringify(state.vm.draft) !== sent;
   state.vm = ok ? { data: j, error: null, draft: edited ? state.vm.draft : vmDraft(j), msg: { ok: true, text: "saved" } } : { ...state.vm, msg: { ok: false, text: j.error || "save failed" } };
-  paint();
-}
-
-const graphDraft = (d) => ({ roots: d.corpora.map((c) => c.root).join("\n"), primary: d.primary || "none", fallbacks: d.fallbacks.join(", "), cap: d.max_usd_per_pass == null ? "5.00" : String(d.max_usd_per_pass) });
-async function loadGraphChoices() {
-  const gen = ++graphLoadGen;
-  state.graph = { data: null, error: null };
-  try {
-    const r = await fetch("/api/graph-choices", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    const j = await r.json();
-    if (gen !== graphLoadGen) return;
-    state.graph = r.ok ? { data: j, error: null, draft: graphDraft(j) } : { data: null, error: j.error || `graph choices failed (${r.status})` };
-  } catch (_) { if (gen !== graphLoadGen) return; state.graph = { data: null, error: "graph choices: server unreachable" }; }
-  if (currentPage.id === "config") paint();
-}
-async function saveGraphChoices() {
-  const g = state.graph, d = g && g.draft;
-  if (!d || graphSaving) return;
-  graphSaving = true;
-  const named = Object.fromEntries(g.data.corpora.map((c) => [c.root, c.name]));
-  const corpora = d.roots.split("\n").map((r) => r.trim()).filter(Boolean).map((root) => (named[root] ? { name: named[root], root } : { root }));
-  const fallbacks = d.primary === "none" ? [] : d.fallbacks.split(",").map((v) => v.trim()).filter(Boolean);
-  const body = { corpora, primary: d.primary, fallbacks };
-  if ([d.primary, ...fallbacks].some((v) => /^[A-Z]$/.test(v))) body.max_usd_per_pass = d.cap.trim() === "" ? null : Number(d.cap);
-  const sent = JSON.stringify(d);
-  let res;
-  try { res = await post("/api/graph-choices", body); } finally { graphSaving = false; }
-  const { ok, j } = res;
-  const edited = state.graph.draft && JSON.stringify(state.graph.draft) !== sent;
-  state.graph = ok ? { data: j, error: null, draft: edited ? state.graph.draft : graphDraft(j), msg: { ok: true, text: "saved" } } : { ...state.graph, msg: { ok: false, text: j.error || "save failed" } };
   paint();
 }
 
@@ -753,6 +734,38 @@ async function loadSoaks() {
   } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
   if (currentPage.id === "soaks") paint();
 }
+async function loadJudges() {
+  const gen = ++judgesGen;
+  try {
+    const r = await fetch("/api/judges", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== judgesGen) return;
+    judgesModel = m; judgesView.err = false;
+    judgesView.texts.clear();
+    for (const id of judgesView.open) void loadPaper(id);
+  } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
+  if (currentPage.id === "judges") paint();
+}
+async function loadPaper(id) {
+  let text = null;
+  try {
+    const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (r.ok) text = (await r.json()).text;
+  } catch (_) {}
+  if (text !== null) judgesView.texts.set(id, text);
+  const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
+  if (pre) pre.textContent = text ?? "The paper could not be read.";
+}
+document.addEventListener("toggle", (e) => {
+  if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
+  const id = e.target.dataset && e.target.dataset.paper;
+  if (!id) return;
+  if (!e.target.open) { judgesView.open.delete(id); return; }
+  judgesView.open.add(id);
+  if (judgesView.texts.has(id)) e.target.querySelector("pre").textContent = judgesView.texts.get(id);
+  else void loadPaper(id);
+}, true);
 function costMount() {
   const main = $("#main");
   sizeBars(main);
@@ -988,7 +1001,6 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.vm === "mode" && state.vm && state.vm.draft) { state.vm.draft.mode = e.target.value; state.vm.msg = null; return paint(); }
-  if (e.target.dataset.gc === "primary" && state.graph && state.graph.draft) { state.graph.draft.primary = e.target.value; state.graph.msg = null; return paint(); }
   if (e.target.dataset.rs === "report_day" && state.reports && state.reports.draft) { state.reports.draft.report_day = e.target.value; state.reports.msg = null; return paint(); }
   if (e.target.dataset.rmHideDone !== undefined) { roadmapUi.hideDone = e.target.checked; return paint(); }
   if (e.target.dataset.rmHidePrev !== undefined) { roadmapUi.hidePrev = e.target.checked; return paint(); }
@@ -1104,7 +1116,6 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "drift-refresh") return void refreshDriftRun();
   if (b.dataset.act === "refresh-shift") return void loadShift();
   if (b.dataset.act === "vm-save") return void saveVm();
-  if (b.dataset.act === "gc-save") return void saveGraphChoices();
   if (b.dataset.act === "reports-save") return void saveReportSettings();
   if (b.dataset.act === "refresh-report") return void loadReport();
   if (b.dataset.act === "review-gate-save") return void saveReviewGate();
@@ -1179,8 +1190,6 @@ document.addEventListener("input", (e) => {
   const rf = e.target.dataset.rs;
   if (rf && rf !== "report_day" && state.reports && state.reports.draft) { state.reports.draft[rf] = e.target.value; return; }
   if (vf && vf !== "mode" && state.vm && state.vm.draft) { state.vm.draft[vf] = e.target.value; return; }
-  const gf = e.target.dataset.gc;
-  if (gf && gf !== "primary" && state.graph && state.graph.draft) { state.graph.draft[gf] = e.target.value; return; }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.rg === "model" && state.reviewGate && state.reviewGate.draft) {
     const x = state.reviewGate.draft.find((y) => y.slug === e.target.dataset.slug);

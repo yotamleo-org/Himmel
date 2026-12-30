@@ -86,8 +86,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > slash commands.
 
 > **Not itemized: `marketplace/plugins/pstack/skills/`**.
-> Twelve vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
-> (`/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
+> Thirteen vendored `cursor/plugins` pstack skills (pins in VENDORED.md), all `disable-model-invocation: true`
+> (`/arena`, `/correct`, `/reframe`, `/sharpen`, `/blast-radius`, `/create-verification-skill`,
 > `/maintain-verification-skill`, `/benchmark-checklist`,
 > `principle-explain-the-number`, `/in-your-own-words`, `/statechart`,
 > `/create-formal-verification-skill`, `/maintain-formal-verification-skill`):
@@ -192,6 +192,7 @@ the github-repo ingest skill these dispatch to.
 | Command | Description | Notes |
 |---|---|---|
 | /harvest-clips | Stage 1 — autonomous HARVEST pass: mark unharvested clips (`harvested_at:`), dispatch github URLs to `luna-ingest`, clip-body for the rest. Idempotent. |  |
+| /ingest-clip-repos | Use to ingest one GitHub project found in harvested clip bodies. | Run after extraction. Use `--dry-run` to preview the selection. |
 | /ig-media-enrich | IG media rung (after ig-embed): download reel/carousel media via Scrapling (cookieless), local faster-whisper transcript for reels, copy carousel slides into Clippings/_media/ + agent-read slide digest via the mechanical --apply-digest applier. Lean-invoke. |  |
 | /x-media-enrich | X/Twitter media rung (parity with ig-media-enrich): for X clips referencing video.twimg.com / pbs.twimg.com media with no media_enriched_at, download the tweet's video/GIF/images via Scrapling (cookieless), local faster-whisper transcript, first-frame screenshot for soundless GIF-like videos, copy images into Clippings/_media/ + agent-read slide digest via --apply-digest. --include-done drives the historical backfill. Lean-invoke. |  |
 | /triage-clips | Stage 2 — autonomous triage: summarize, infer tags, suggest Related Notes, extract action items → daily note, annotate promotion candidate, mark `processed: true`. Idempotent. |  |

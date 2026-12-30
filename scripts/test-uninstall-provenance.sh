@@ -34,6 +34,66 @@ himmelops_removed=$(jq -r '[.[] | select(.id=="himmel-ops@himmel")] | length==0'
 check "RED3 uninstall: ledger-preexisted plugin kept, himmel-installed plugin removed" \
   "$context7_kept $himmelops_removed" "true true"
 
+echo "==== RED3b: user plugin with project enablement ===="
+for mode3b in shared local; do
+  new_case "red3b-$mode3b"
+  project3b="$CASE_DIR/cwd"
+  mkdir -p "$project3b/.claude"
+  shared3b="$project3b/.claude/settings.json"
+  local3b="$project3b/.claude/settings.local.json"
+  args3b=(--scope local)
+  if [ "$mode3b" = shared ]; then args3b=(--scope project --strip-user-enable); fi
+  ( prov_begin --writer install-plugins.sh --target "$project3b" -- "${args3b[@]}" >/dev/null
+    prov_record register marketplace "$local3b" --unit himmel --scope project --class code \
+      --writer install-plugins.sh --row marketplaces --field 'cli_scope="local"' --field preexisted=false >/dev/null
+    if [ "$mode3b" = local ]; then
+      prov_end ok >/dev/null
+      prov_begin --writer install-plugins.sh --target "$project3b" -- --scope project >/dev/null
+    fi
+    prov_record create json-key "$shared3b" --unit /enabledPlugins --pre-absent --post-json '{}' \
+      --scope project --class code --row project-settings --writer install-plugins.sh >/dev/null
+    prov_end ok >/dev/null )
+  printf '{"enabledPlugins":{"extra@himmel":true}}\n' > "$shared3b"
+  printf '[{"id":"extra@himmel","scope":"user"}]\n' > "$CASE_PLUGINS_JSON"
+  printf '[{"name":"himmel"}]\n' > "$CASE_MARKETPLACES_JSON"
+  out3b=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-hooks)
+  rc3b=$?
+  if [ "$mode3b" = shared ]; then
+    check "RED3b shared: uninstall finishes" "$rc3b" 0
+    check "RED3b shared: plugin removal uses user scope" "$(grep -Fc 'claude plugin uninstall extra@himmel --scope user' <<< "$out3b")" 1
+    check "RED3b shared: marketplace removal uses local scope" "$(grep -Fc 'claude plugin marketplace remove himmel --scope local' <<< "$out3b")" 1
+  else
+    check "RED3b local: unrelated shared settings still halt uninstall" "$rc3b" 2
+  fi
+  check "RED3b $mode3b: project enablement survives" "$(jq -r '.enabledPlugins["extra@himmel"]' "$shared3b")" true
+done
+
+echo "==== RED3c: a project plugin recorded for another project ===="
+for where in other here again; do
+  new_case "red3c-$where"
+  here3c=$(cd "$CASE_DIR/cwd" && pwd -P)
+  recorded3c=$here3c
+  [ "$where" != other ] || recorded3c="$CASE_DIR/project-a"
+  mkdir -p "$recorded3c"
+  seeds3c=false
+  [ "$where" != again ] || seeds3c="true false"
+  ( prov_begin --writer install-plugins.sh -- seed-red3c >/dev/null
+    for pre3c in $seeds3c; do
+      prov_record register plugin - --unit himmel-ops@himmel --scope project --class code \
+        --writer install-plugins.sh --row plugins --field 'cli_scope="project"' --field preexisted="$pre3c" \
+        --field "project_path=\"$recorded3c\"" >/dev/null
+    done
+    prov_end ok >/dev/null )
+  jq -n --arg p "$here3c" '[{id:"himmel-ops@himmel",scope:"project",projectPath:$p}]' > "$CASE_PLUGINS_JSON"
+  out3c=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-hooks --skip-settings); rc3c=$?
+  left3c=$(jq 'length' "$CASE_PLUGINS_JSON")
+  want3c=1
+  [ "$where" = other ] || want3c=0
+  check "RED3c $where:uninstall finishes" "$rc3c" "0"
+  check "RED3c $where: plugins left in this project" "$left3c" "$want3c"
+  printf '%s\n' "$out3c" | grep -F 'himmel-ops@himmel' | sed 's/^/    | /'
+done
+
 echo "==== RED4: adopter-scripts file restore with backup+mode ===="
 new_case red4
 mkdir -p "$CASE_DIR/cwd/scripts"

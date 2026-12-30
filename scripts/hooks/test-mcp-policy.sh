@@ -58,6 +58,10 @@ for t in playwright__browser_run_code_unsafe playwright__browser_evaluate plugin
     run_hook "$(call "mcp__$t")"
     expect "shipped: mcp__$t denied by the policy alone" 2 destructive deny
 done
+for t in delete_folder delete_project elements_delete; do
+    run_hook "$(call "mcp__claude_ai_Higgsfield__$t")"
+    expect "shipped: mcp__claude_ai_Higgsfield__$t denied by the policy alone" 2 destructive deny
+done
 for srv in t3-code t3_code t3_code_direct; do
     run_hook "$(call "mcp__${srv}__t3_mcp_server_update")"
     expect "shipped: mcp__${srv}__t3_mcp_server_update denied by the policy alone" 2 destructive deny
@@ -66,6 +70,8 @@ for srv in t3-code t3_code t3_code_direct; do
     else
         bad "shipped: $srv MCP server update mode=$(field mode), want enforce"
     fi
+    run_hook "$(call "mcp__${srv}__t3_project_delete")"
+    expect "shipped: mcp__${srv}__t3_project_delete denied by the policy alone" 2 destructive deny
     run_hook "$(call "mcp__${srv}__t3_mcp_servers_read")"
     expect "shipped: mcp__${srv}__t3_mcp_servers_read allowed in observe mode" 0 unlisted-tool deny
 done

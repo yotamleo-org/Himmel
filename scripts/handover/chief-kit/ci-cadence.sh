@@ -15,8 +15,7 @@
 #                                   the station row for the ledger-drift check (see below)
 #
 # WATCHED: every workflow under .github/workflows with a `schedule:` trigger, listed in WORKFLOWS below
-# with its period in hours. The last SCHEDULED run (`--event schedule`) is the one that counts, so a
-# pull_request run of macos-cadence.yml that skipped for want of the ci:macos label never shows.
+# with its period in hours. The last SCHEDULED run (`--event schedule`) is the one that counts.
 #   RED     the run concluded failure or timed_out.
 #   SKIP    the run concluded skipped. A gate that skips on purpose (SNYK_TOKEN unset, a non-main ref) skips
 #           a STEP or a JOB and the run still concludes success, so a skipped run is always a wrong skip.
@@ -28,7 +27,7 @@
 # check-plugin-drift.sh, the guard fork-drift.yml runs); ledger-drift had no row, so `arm` installs a
 # daily cron row that runs scripts/ci/ledger-drift.sh and reports a failure through
 # scripts/luna/cadence-alert.sh. The crontab is edited ONLY through crontab_locked_rmw (the cadence lock).
-# Pages, ci-image, macos-cadence and the ci nightly are CI-only: watched here, not mirrored. The Snyk
+# Pages, ci-image and main-full are CI-only: watched here, not mirrored. The Snyk
 # station row belongs to snyk-scan-cadence.sh; this file only watches snyk-weekly.
 #
 # Exit (last/field/cause): 0 always, a failed read prints `?`. Exit (arm etc.): 0 ok; 1 usage; 2 no cron
@@ -47,7 +46,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
-WORKFLOWS="ci.yml:24 ledger-drift.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 macos-cadence.yml:96 snyk-weekly.yml:168"
+WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168"
 
 now() { local n="${CI_CADENCE_NOW:-}"; case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s\n' "$n" ;; esac; }
 
