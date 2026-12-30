@@ -128,6 +128,16 @@ describe("egress gate against synthetic matrices", () => {
     assert.equal((await egress.check("bad", GROK)).allow, false);
   });
 
+  it("write needs its own literal row", async (t) => {
+    const readOnly = await buildRepo(t, { corpus, matrix: { default: "deny", rules: [literalRule("himmel-code", GROK)] } });
+    assert.equal((await createEgress(readOnly).check("himmel", GROK, "luna-mcp-write")).allow, false);
+    const anyPurpose = await buildRepo(t, { corpus, matrix: { default: "deny", rules: [literalRule("himmel-code", GROK), { corpus: "himmel-code", provider: GROK, purpose: "*", verdict: "allow+log" }] } });
+    assert.equal((await createEgress(anyPurpose).check("himmel", GROK, "luna-mcp-write")).allow, false);
+    const writable = await buildRepo(t, { corpus, matrix: { default: "deny", rules: [{ ...literalRule("himmel-code", GROK), purpose: "luna-mcp-write" }] } });
+    assert.equal((await createEgress(writable).check("himmel", GROK, "luna-mcp-write")).allow, true);
+    assert.equal((await createEgress(writable).check("himmel", GROK)).allow, false);
+  });
+
   it("reloads a changed matrix without a restart", async (t) => {
     const repo = await buildRepo(t, { corpus, matrix: { default: "deny", rules: [literalRule("himmel-code", GROK)] } });
     const egress = createEgress(repo);
