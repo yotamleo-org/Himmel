@@ -245,6 +245,28 @@ its own, kept). The mechanism is provisional until the operator's live check pas
 home's own token, run `--apply`, start a thread on `antigravity_design`, expect no login prompt, then
 confirm the bare `antigravity` instance still works.
 
+## A test machine runs Antigravity on an OpenRouter key
+
+A test machine needs no Google sign-in for Antigravity: an OpenRouter key works through OpenRouter's Google-protocol
+address. Shown on 30 December 2026 with agy 1.6.5 and T3 Code 0.1.19-nightly.20261230.7005.
+
+The key never goes into the test machine. Start the machine with a key store that hands it a placeholder and puts the
+real value in on the way to `openrouter.ai`; below, "the placeholder" is that stand-in value. A machine with no such
+key store cannot use this way.
+
+In T3 Code, add an Antigravity provider instance with:
+
+- Sign-in method: Gemini API key, and the placeholder as the API key.
+- Environment variable `GOOGLE_GEMINI_BASE_URL=https://openrouter.ai/api`.
+- A model from agy's own list, for example `gemini-3.8-flash-low`. agy refuses OpenRouter's `google/...` names before
+  it sends any request.
+
+For `agy` alone, set `GEMINI_API_KEY` to the placeholder and `GOOGLE_GEMINI_BASE_URL` as above, and put
+`{"modelProvider":"gemini"}` in `~/.gemini/antigravity-cli/settings.json`.
+
+Shown: a plain reply through T3 Code's own server, and one tool call with `agy -p`. Not shown: a tool call through T3
+Code, images, other models. The calls are charged to the key.
+
 ## Why skills.json and not copied skills
 
 `skills.json` is a list of directories agy scans one level deep:

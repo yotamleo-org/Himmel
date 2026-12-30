@@ -25,6 +25,7 @@ no-session scripts/evidence/drivers/himmel/10667.sh
 no-session scripts/evidence/drivers/himmel/11096.sh
 no-session scripts/evidence/drivers/himmel/11433.sh
 no-session scripts/evidence/drivers/himmel/11645.sh
+no-session scripts/evidence/drivers/himmel/12153.sh
 no-session scripts/evidence/drivers/himmel/12779.sh
 no-session scripts/evidence/drivers/himmel/12802.sh
 no-session scripts/evidence/drivers/himmel/12803.sh

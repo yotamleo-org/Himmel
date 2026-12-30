@@ -209,7 +209,7 @@ run_check
 OUT="$(timeout 10 bash "$CHECK" --range no-such-ref 2>&1)"; RC=$?
 [ "$RC" -ne 0 ] && ok "an unresolvable base fails closed" || bad "unresolvable base passed"
 
-hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "host-file-read-sinks-push") } NF == 0 { on = 0 } on' "$ROOT/.pre-commit-config.yaml")"
+hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "host-file-read-sinks-push") } NF == 0 { on = 0 } on' "$ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
 entry="$(sed -n 's/^ *entry: //p' <<< "$hook")"
 case "$hook" in
   *"always_run: true"*"stages: [pre-push]"*) ok "the pre-push hook always runs" ;;

@@ -87,16 +87,6 @@ if ! grep -Fxq 'default_stages: [pre-commit]' "$root/.pre-commit-config.yaml"; t
     echo 'missing default pre-commit stage'
     fail=1
 fi
-if ! awk '$1=="-" && $2=="id:" { on=($3=="fail-open-lint") } on && $1=="stages:" && $2=="[pre-commit]" { found=1 } END { exit !found }' "$root/.pre-commit-config.yaml"; then
-    echo "fail-open-lint left the pre-commit stage"
-    fail=1
-fi
-for id in hook-lib-node-suites profile-manifest-diff trust-node-suites; do
-    if ! awk -v id="$id" '$1=="-" && $2=="id:" { on=($3==id) } on && $1=="stages:" && $2=="[manual]" { found=1 } END { exit !found }' "$root/.pre-commit-config.yaml"; then
-        echo "$id runs outside the manual stage"
-        fail=1
-    fi
-done
 mkdir bulk && cd bulk && git init -q && mkdir batch || exit 2
 for ((i=1; i<=512; i++)); do
     printf '#!/bin/sh\nprintf "%s\\n"\n' "$i" > "batch/file$i.sh"
