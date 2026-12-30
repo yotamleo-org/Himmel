@@ -209,8 +209,9 @@ clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
-that the runner flags as guard code stay off InstaBox. The snapshot must meet
-the upload check's package pins. A failed transfer, uncertain start or failed
+that the runner flags as guard code stay off InstaBox. The snapshot must run
+Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
+release. A failed transfer, uncertain start or failed
 command never switches services.
 
 The machine is deleted after the command and has a server expiry in case

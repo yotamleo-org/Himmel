@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# evidence: A push to main starts ci.yml; the first attempts of those runs share one concurrency group that is not cancelled in progress, a re-run and the other runs keep their own, main-sweep-red.yml reports a push run, and a newer green push run supersedes an older red one.
+# evidence: A push to main starts ci.yml in one queue that is not cancelled and its red run is reported; a red main then orders one new worker for the whole episode, sends later reds to that worker, starts none without an active chief and closes only with a lesson on a green main.
 # verify: feature
-# mutate: scripts/ci/main-sweep-red-issue.sh:: or .event == \"push\"
-# not-shown: a real push run and the queue GitHub keeps for the group (https://docs.github.com/actions); the expressions are read from the workflows and evaluated here
+# mutate: scripts/handover/chief-kit/red-main.sh:: echo "no active chief: nothing starts"
+# not-shown: a real push run, the queue GitHub keeps for the group, a real webhook delivery and a real worker (https://docs.github.com/actions); workflows are read here and GitHub and the thread list are stand-ins
 set -uo pipefail
 
 fail(){ echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 command -v node >/dev/null 2>&1 || fail "no node"
+command -v jq >/dev/null 2>&1 || fail "no jq"
 
 cat <<'JS' | node - || fail "not as claimed"
 const fs = require('fs');
@@ -37,4 +38,5 @@ check('a pull request run is not', reports('pull_request') === false);
 process.exit(bad ? 1 : 0);
 JS
 bash scripts/ci/test-main-sweep-red-issue.sh 2>&1 | grep -Fx "ok - a newer green push run supersedes an older red run" || fail "a newer green push run does not supersede an older red run"
+bash scripts/handover/chief-kit/test-red-main.sh || fail "the red-main worker orders are not as claimed"
 echo "EVIDENCE-CLAIM holds"
