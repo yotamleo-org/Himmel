@@ -317,8 +317,7 @@ worktree, and starts every codebase question with a sentence query. So himmel
 keeps the heading and its bullet structure but rewrites the routing bullet to
 agree with the Retrieval routing rule above it (`bash scripts/graphify/worker-graph.sh
 explain|path`). That rule, outside the section, is the routing a reinstall cannot
-remove. A reinstall puts the stock text back; `scripts/ci/test-check-taught-search-forms.sh`
-fails on a bare form in the section, so the rewrite is redone in that PR.
+remove. A reinstall puts the stock text back.
 `scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise
 `scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
 or a hook refusal names the Grep or Glob tool, which sessions here do not load,
