@@ -921,11 +921,11 @@
         }
       ],
       "synced": {
-        "commit": "c74856c025e42858741f63cd4418e701e3539aa3",
+        "commit": "e873777a6bab9124d8386af5174184406c94d1fc",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
-            "blob": "1cc697a32c3a761d590abd90753f91e672f33ec9"
+            "blob": "a02f9bbc6df45bca83986c64e22dcd42ae79f6c1"
           },
           {
             "path": "scripts/state/ingest.mjs",
@@ -940,7 +940,7 @@
             "blob": "2a6054616683275c619fedfe31b5dfbb722b1e1d"
           }
         ],
-        "note": "re-read at main: observe.sh and ingest.mjs unchanged; a writer now refuses a moved database before and after commit, which is an abort or a re-read entry the window refuses as stale; pr.seen and pr.gone unchanged; new row types are not ingested here"
+        "note": "re-read at e873777a6b: observe.sh changed one line in norm_path, same result on Linux, read window and spool untouched; ingest.mjs, db.mjs and reducers.mjs as matched before: a refused moved database is an abort or a re-read the window refuses as stale"
       },
       "replay": [
         {
