@@ -350,12 +350,17 @@ check "a wait on an unchanged pool: it waited its time" test "$(cat "$CASE/clock
 check "a wait on an unchanged pool: it looks twice, not every 5 s" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 rm "$CASE/bin/jq"
 clock "$T0"
-(for _ in $(seq 1200); do [ "$(cat "$CASE/clock")" -le $((T0 + 10)) ] 2>/dev/null || break; sleep 0.02; done
-    jq '.sandboxes[0].busy = null' "$CASE/pool/default/pool.json" >"$CASE/freed" && mv "$CASE/freed" "$CASE/pool/default/pool.json") &
+sleep 300 >/dev/null 2>&1 &
+holder=$!
+jq --argjson pid "$holder" '.sandboxes[0].busy.pid = $pid' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+(for _ in $(seq 1200); do [ "$(cat "$CASE/clock")" -le $((T0 + 10)) ] 2>/dev/null || break; sleep 0.02; done; kill "$holder") &
+freer=$!
 run --max-sandboxes 1 --wait-secs 1000 -- true
-wait
-check "a sandbox freed while a run waits: the run takes it" rc_is 0
-check "a sandbox freed while a run waits: no new start" said "reused bx_fake2"
+wait "$freer"
+kill "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
+check "a holder that dies while a run waits: the run takes its sandbox" rc_is 0
+check "a holder that dies while a run waits: no new start" said "reused bx_fake2"
 
 echo "== extra starts from the wallet =="
 new_case wallet
