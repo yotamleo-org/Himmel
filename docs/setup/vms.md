@@ -885,6 +885,22 @@ build `tahoe-dev-base-v2` in step 5 below:
    the block again. Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
    after a minute, run `tart stop tahoe-dev-base-v2`. Do not use the golden before it has stopped.
 
+**Refresh a golden.** On the Mac, one command brings a golden up to date:
+
+```bash
+bash scripts/vm/tart-refresh.sh tahoe-dev-base-v2
+```
+
+It updates a copy (the newest macOS of the same major version, then Homebrew's packages), boots a
+clone of that copy and reads its version. Only when the clone reports the expected version does the
+copy take the golden's name, and the old golden is then deleted. Otherwise the golden stays as it
+was, and the updated copy stays beside it as `<image>--refresh-new` for you to look at and delete.
+The golden must be stopped, and the Mac needs room for the copy.
+
+A guest that already exists keeps its old disk. To make `mac_tahoe` again from the refreshed
+golden, delete its working VM (`tart delete himmel-mac_tahoe`, which drops what is in it) and run
+`up`.
+
 `vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
 elsewhere). Once you have turned off password login, the `admin` password no longer works over
 SSH. It still exists, so a login at the VM's own screen still takes it. Keep a golden with the
