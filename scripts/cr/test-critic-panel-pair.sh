@@ -761,7 +761,7 @@ CR_LEDGER="$LEDGER" bash "$LAREAL" amend --branch feat/x --head "$H" --id "$id31
     || { echo "FAIL - QN31 fixture answer"; fails=$((fails + 1)); }
 run n31b both "FM_VMODE=refute" CR_REVIEW_ROUND=1
 check "QN31: the same round read again records cleanly" "$rc" "0"
-check "QN31: an answered point is not sent to the verifier" "$(qj '[pair.verify[0].sent, pair.verify[0].refuted]')" "[0,0]"
+check "QN31: an answered point is not sent to the verifier" "$(qj '(pair.verify || []).reduce((n, v) => n + v.sent, 0)')" "0"
 check "QN31: the booked answer is not written over" "$(qj 'r.filter((o) => o.kind === "amend" && o.set && o.set.verdict).map((o) => o.set.verdict)')" '["agreed"]'
 
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
