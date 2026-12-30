@@ -1636,6 +1636,39 @@ syncBuiltinESMExports();\n`);
   assert.match(readFileSync(`${ledger}.pid`, 'utf8'), /^[1-9]\d*\n$/);
 });
 
+test('credit recovery preserves a file moved into an old guard sidecar path during inspection', () => {
+  const { f, ledger, at } = layout();
+  staleLock(ledger);
+  const guard = guardOf(ledger, 0);
+  staleLock(guard);
+  const sidecar = `${guard}.pid`;
+  writeFileSync(sidecar, '99999999\n');
+  const record = at('other.json');
+  const contents = '{"existing":true}\n';
+  writeFileSync(record, contents);
+  const preload = at('replace.mjs');
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const { openSync, closeSync } = fs;
+let inspected;
+fs.openSync = (path, ...args) => {
+  const fd = openSync(path, ...args);
+  if (path === ${JSON.stringify(sidecar)} && !fs.existsSync(${JSON.stringify(ledger)})) inspected = fd;
+  return fd;
+};
+fs.closeSync = (fd) => {
+  closeSync(fd);
+  if (fd === inspected) {
+    inspected = undefined;
+    fs.renameSync(${JSON.stringify(record)}, ${JSON.stringify(sidecar)});
+  }
+};
+syncBuiltinESMExports();\n`);
+  const r = spawnSync(process.execPath, ['--import', preload, ...f.args('status')], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).verdict, 'PROCEED', r.stdout);
+  assert.equal(readFileSync(sidecar, 'utf8'), contents);
+});
+
 test('credit recovery distinguishes a reused PID from a live lock holder', () => {
   const { f, ledger } = layout();
   staleLock(ledger);

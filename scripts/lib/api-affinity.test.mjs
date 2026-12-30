@@ -436,7 +436,10 @@ test('S1 write: a snapshot published at the store path after the first read stay
   writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
 const real = fs.openSync;
 fs.openSync = (path, ...rest) => {
-  if (path === ${JSON.stringify(join(f.lock, 'pin.json'))}) fs.writeFileSync(${JSON.stringify(f.store)}, ${JSON.stringify(published)});
+  if (path === ${JSON.stringify(join(f.lock, 'pin.json'))} ||
+      (typeof path === 'string' && path.startsWith(${JSON.stringify(join(f.lock, 'pin-'))}) && path.endsWith('.tmp'))) {
+    fs.writeFileSync(${JSON.stringify(f.store)}, ${JSON.stringify(published)});
+  }
   return real(path, ...rest); };
 syncBuiltinESMExports();\n`);
   const r = spawnSync(process.execPath, ['--import', preload, SUT, ...setArgs()],
@@ -477,7 +480,8 @@ fs.mkdirSync = (path, options) => {
   return made;
 };
 fs.openSync = (path, ...args) => {
-  if (where === 'create' && path === ${JSON.stringify(join(f.lock, 'pin.json'))}) wait();
+  if (where === 'create' && (path === ${JSON.stringify(join(f.lock, 'pin.json'))} ||
+      (typeof path === 'string' && path.startsWith(${JSON.stringify(join(f.lock, 'pin-'))}) && path.endsWith('.tmp')))) wait();
   return real.openSync(path, ...args);
 };
 fs.fsyncSync = (fd) => { real.fsyncSync(fd); if (where === 'sync') wait(); };
@@ -625,6 +629,23 @@ test('S1 paused pin leaves the store and a replacement temporary file intact', a
   mkdirSync(f.lock);
   const next = join(f.lock, 'pin.json');
   writeFileSync(next, JSON.stringify(pinDoc({ account: 'C' })));
+  const replacement = tree(f.lock);
+  pin.go();
+  const { stderr } = await pin.end();
+  assert.equal(readFileSync(f.store, 'utf8'), before);
+  assert.deepEqual(tree(f.lock), replacement);
+  oneNote({ status: 0, stderr }, LOST_LOCK);
+});
+
+test('S1 paused pin cannot publish a replacement temporary file at rename', async () => {
+  const f = fixture();
+  store(f);
+  const before = readFileSync(f.store, 'utf8');
+  const pin = writer(f, true, 'B');
+  await pin.until('reached');
+  renameSync(f.lock, `${f.lock}.aside`);
+  mkdirSync(f.lock);
+  writeFileSync(join(f.lock, 'pin.json'), JSON.stringify(pinDoc({ account: 'C' })));
   const replacement = tree(f.lock);
   pin.go();
   const { stderr } = await pin.end();

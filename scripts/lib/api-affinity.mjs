@@ -1,5 +1,6 @@
 // The account pin store: affinity.json beside roles.json. One pin per kind and full model ID.
 // It holds no secret. `set` checks the store before replacing it and uses a lock without a PID sidecar.
+import { randomUUID } from 'node:crypto';
 import {
   closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync,
   renameSync, rmdirSync, statSync, unlinkSync, writeFileSync,
@@ -69,7 +70,7 @@ function get(env, key, now) {
   if (live(pin, now) && now - pin.since <= HOLD_S) console.log(pin.account);
 }
 
-function checkPaths(env, lockParent) {
+function checkPaths(env, lockParent, temporary) {
   let paths, roles;
   try {
     paths = creditPaths(env);
@@ -82,7 +83,7 @@ function checkPaths(env, lockParent) {
   const temp = join(lockParent ?? lock, 'pin.json');
   const protectedPaths = [[paths.roster, 'roster'], [paths.ledger, 'ledger'], [paths.snapshot, 'credit snapshot'], [roles, 'role map']];
   for (const [path, what] of protectedPaths) {
-    if ([store, lock, temp].some((mine) => samePlace(mine, path))) stop(`no pin written: ${path} is the configured ${what}`);
+    if ([store, lock, temp, temporary].some((mine) => mine && samePlace(mine, path))) stop(`no pin written: ${path} is the configured ${what}`);
   }
   for (const [path, what] of protectedPaths) {
     let stat;
@@ -130,7 +131,8 @@ function set(env, key, account, ttl, kept, now) {
     if (!sameFile(identity(lock), directory)) lost();
     const inside = realpathSync(lock);
     if (inside !== lock) stop(`no pin written: ${lock} moved while it was taken`);
-    if (checkPaths(env, inside).store !== store) stop(`no pin written: ${store} moved while the lock was taken`);
+    temp = join(inside, `pin-${randomUUID()}.tmp`);
+    if (checkPaths(env, inside, temp).store !== store) stop(`no pin written: ${store} moved while the lock was taken`);
     const recognized = () => {
       const found = readStore(store);
       if (found.problem) stop(`no pin written: ${store} ${found.problem}`);
@@ -143,20 +145,23 @@ function set(env, key, account, ttl, kept, now) {
     if (kept && now - own.since > HOLD_S) stop(`no pin written: the kept pin for ${key} is past its one-hour hold`);
     const next = Object.fromEntries(Object.entries(pins).filter(([, p]) => validPin(p) && live(p, now)));
     next[key] = { account, since: kept && own.account === account ? own.since : now, until: now + ttl };
-    temp = join(inside, 'pin.json');
     if (!sameFile(identity(lock), directory)) lost();
     const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       written = fstatSync(fd, { bigint: true });
+      if (!sameFile(identity(lock), directory)) lost();
       writeFileSync(fd, `${JSON.stringify({ version: 1, pins: next })}\n`);
       fsyncSync(fd);
     } finally { closeSync(fd); }
     if (!sameFile(identity(lock), directory)) lost();
     recognized();
-    if (checkPaths(env, inside).store !== store) stop(`no pin written: ${store} moved while it was written`);
+    if (checkPaths(env, inside, temp).store !== store) stop(`no pin written: ${store} moved while it was written`);
     if (!sameFile(identity(lock), directory)) lost();
     if (!sameFile(identity(temp), written)) stop(`no pin written: ${temp} moved while it was written`);
-    renameSync(temp, store);
+    try { renameSync(temp, store); } catch (e) {
+      if (!sameFile(identity(lock), directory)) lost();
+      throw e;
+    }
     written = undefined;
   } finally {
     try { if (written && sameFile(identity(temp), written)) unlinkSync(temp); } catch {}

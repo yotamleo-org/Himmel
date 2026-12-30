@@ -3,7 +3,7 @@
 // holder is not running, and only by the one taker that holds the reclaim guard for that lock.
 import { execFileSync } from 'node:child_process';
 import {
-  closeSync, constants, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync,
+  closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync,
   readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 
@@ -34,7 +34,7 @@ function inspectPidFile(file, holder) {
       ftruncateSync(fd);
       writeSync(fd, `${holder}\n`, 0);
     }
-    return pid;
+    return { pid, stat: current };
   } catch (e) {
     if (!writing && e.code === 'ENOENT') return null;
     const why = e.code ? `cannot be read or written (${e.code})` : e.message;
@@ -58,7 +58,7 @@ function lockFacts(lock, options) {
   let age = null, entries = null;
   try { age = Math.floor((Date.now() - statSync(lock).mtimeMs) / 1000); entries = readdirSync(lock).length; } catch {}
   const file = `${lock}.pid`;
-  const pid = options.spareForeignFile ? inspectPidFile(file) : holderPid(lock);
+  const pid = options.spareForeignFile ? inspectPidFile(file)?.pid ?? null : holderPid(lock);
   const alive = pid !== null && running(pid);
   let reused = false;
   if (options.spareForeignFile && alive && age > options.crashAfterS && entries === 0) {
@@ -72,8 +72,15 @@ function isCrashedLock(f, crashAfterS) {
 }
 function removeSidecar(lock, spareForeignFile) {
   const file = `${lock}.pid`;
-  if (spareForeignFile) inspectPidFile(file);
+  if (spareForeignFile) {
+    const seen = inspectPidFile(file)?.stat;
+    if (!seen) return true;
+    const current = lstatSync(file, { throwIfNoEntry: false });
+    if (!current) return true;
+    if (current.dev !== seen.dev || current.ino !== seen.ino || current.ctimeMs !== seen.ctimeMs) return false;
+  }
   try { unlinkSync(file); } catch { }
+  return true;
 }
 const lockId = (lock) => { const s = statSync(lock); return `${s.ino}-${Math.floor(s.mtimeMs)}`; };
 function saveHolder(lock, holder = process.pid, spareForeignFile) {
@@ -96,7 +103,7 @@ function takeGuard(stem, options) {
 }
 function removeGuards(guards, spareForeignFile) {
   for (const g of guards) {
-    try { removeSidecar(g, spareForeignFile); } catch { continue; }
+    try { if (!removeSidecar(g, spareForeignFile)) continue; } catch { continue; }
     try { rmdirSync(g); } catch { }
   }
 }
@@ -111,7 +118,7 @@ function reclaim(lock, options, onReclaim) {
     const unkeyed = `${lock}.reclaim`;
     const oldGuard = isCrashedLock(lockFacts(unkeyed, options), options.crashAfterS) ? [unkeyed] : [];
     if (lockId(lock) !== seen) return false;
-    removeSidecar(lock, options.spareForeignFile);
+    if (!options.spareForeignFile) removeSidecar(lock, false);
     rmdirSync(lock);
     onReclaim?.(f);
     removeGuards([...held.spent, ...oldGuard], options.spareForeignFile);
