@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -122,7 +123,9 @@ func TestExcerptHidesSecrets(t *testing.T) {
 }
 
 // The row goes through the real migration, so its CHECK constraints apply.
-func TestWriteStoresFailure(t *testing.T) {
+func TestWriteStoresFailure(t *testing.T) { synctest.Test(t, testWriteStoresFailure) }
+
+func testWriteStoresFailure(t *testing.T) {
 	migration, err := os.ReadFile("../../../scripts/storage/schema/telemetry/005-hook-runs.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +140,7 @@ func TestWriteStoresFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"PostToolUseFailure", "PostToolUse"} {
-		Write(path, Event{Harness: "claude", Name: name, Tool: "Bash", Version: "v", Verdict: "allow", Command: "ls x", Error: "Exit code 2\nls: x: No such file or directory", Start: time.Now()}, io.Discard)
+		closedWrite(t, path, Event{Harness: "claude", Name: name, Tool: "Bash", Version: "v", Verdict: "allow", Command: "ls x", Error: "Exit code 2\nls: x: No such file or directory", Start: time.Now()}, io.Discard)
 	}
 	var got string
 	rows := "SELECT group_concat(coalesce(fail_class,'-')||' '||coalesce(fail_exit,'-')||' '||coalesce(fail_program,'-')||' '||coalesce(fail_excerpt,'-'),';') FROM (SELECT * FROM hook_runs ORDER BY id)"
