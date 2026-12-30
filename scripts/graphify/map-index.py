@@ -16,7 +16,9 @@ prefixes, substrings and ties involving constructors or several repositories
 go to graphify.
 """
 import os
+import pathlib
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -54,18 +56,20 @@ def _tokens(text):
 
 def build(graph, graphify_bin):
     import fcntl
-    from pathlib import Path
-    from graphify.build import edge_datas, edge_lines
-    from graphify.cli import _load_cli_graph
-    from graphify.security import MAX_DETAIL_RATIONALE_CHARS, indent_continuation, sanitize_rationale
-    from graphify.serve import _confidence_tag, _node_fields
-
-    gp = Path(graph).resolve()
+    gp = pathlib.Path(graph).resolve()
     lock = open(gp.parent / f"{NAME}.lock", "w", encoding="utf-8")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return
+    for left_by_a_failed_build in gp.parent.glob(f"{NAME}.*.tmp"):
+        left_by_a_failed_build.unlink(missing_ok=True)
+
+    from graphify.build import edge_datas, edge_lines
+    from graphify.cli import _load_cli_graph
+    from graphify.security import MAX_DETAIL_RATIONALE_CHARS, indent_continuation, sanitize_rationale
+    from graphify.serve import _confidence_tag, _node_fields
+
     stamp = _stamp(gp)
     G = _load_cli_graph(gp)
     fields = _node_fields(G)
@@ -111,7 +115,10 @@ def _start_build(graph, graphify_bin):
     """Rebuild a stale index in the background, under graphify's own python."""
     with open(os.path.realpath(graphify_bin), "rb") as fh:
         first = fh.readline().decode("utf-8", "replace").strip()
-    interpreter = first[2:].strip() if first.startswith("#!") else ""
+    words = first[2:].split() if first.startswith("#!") else []
+    if len(words) > 1 and os.path.basename(words[0]) == "env":
+        words = [shutil.which(words[1]) or ""]
+    interpreter = words[0] if words else ""
     if "python" not in os.path.basename(interpreter) or not os.path.isfile(interpreter):
         return
     subprocess.Popen([interpreter, "-I", os.path.abspath(__file__), "build", graph, graphify_bin],
@@ -186,7 +193,7 @@ def explain(graph, graphify_bin, label, show_all):
     path = os.path.join(directory, NAME)
     if os.path.exists(os.path.join(directory, ".graphify_learning.json")):
         return FALLBACK
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True) if os.path.isfile(path) else None
+    db = sqlite3.connect(pathlib.Path(path).as_uri() + "?mode=ro", uri=True) if os.path.isfile(path) else None
     wanted = {"schema": str(SCHEMA), "graph": _stamp(graph), "graphify": _stamp(os.path.realpath(graphify_bin))}
     if db is None or dict(db.execute("SELECT k, v FROM meta")) != wanted:
         _start_build(graph, graphify_bin)
