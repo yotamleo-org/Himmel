@@ -1726,8 +1726,8 @@ WF_DISPATCH_EXEMPT="
 .github/workflows/ci-image.yml
 .github/workflows/codeowner-review-gate.yml
 .github/workflows/main-sweep-red.yml
-.github/workflows/pr-policy.yml
-.github/workflows/pr-title-lint.yml
+.github/workflows/main-full.yml
+.github/workflows/pr.yml
 .github/workflows/release.yml
 "
 # shellcheck disable=SC2016  # the step name is the workflow's literal script line, $SUITES unexpanded
