@@ -111,6 +111,8 @@ case "${1:-}" in
 esac
 CRONTAB_STUB_EOF
 chmod 755 "$FAKE_CRONTAB"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SUITE_TMP/bin/atq"
+chmod 755 "$SUITE_TMP/bin/atq"
 
 REAL_JQ="$(command -v jq)"
 FAKE_JQ="$SUITE_TMP/bin/jq"

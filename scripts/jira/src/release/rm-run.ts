@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { appendChain, readChain, type Chain } from './ledger.js';
-import { effectOn, recordOf, terminalOf, type ReleaseState } from './reducer.js';
+import { effectOn, recordOf, recordsOnly, terminalOf, type ReleaseState } from './reducer.js';
 import { judgeOperatorRows } from './judge-input.js';
 import { currentFrozen } from './filing-rules.js';
 import type { Authority, IssueSnap, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
@@ -90,6 +90,7 @@ function deliveredDecision(now: Loaded, mirror: ReturnType<typeof readMirror>, q
 
 const isHold = (d: Decision): d is HoldDecision => d.outcome === 'HOLD';
 const isRefuse = (d: Decision): d is RefuseDecision => d.outcome === 'REFUSE';
+const isRecord = (d: Decision | undefined): boolean => d?.outcome === 'MOVE' && recordsOnly(d as RuledDecision);
 
 const authorityOf = (d: RuledDecision): Authority =>
   ({ kind: d.authority ?? 'rm', ref: d.ref ?? null, ...(d.blocks ? { blocks: d.blocks } : {}), ...(d.delivered ? { delivered: d.delivered } : {}) });
@@ -376,12 +377,8 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
         lines.push(`PENDING ${id}: ${(e as Error).message}`);
       }
     }
-    const seen = new Set<string>();
-    const claimed: RequestRow[] = [];
-    for (const q of claim(rctx, o.onlyKeys)) {
-      if (seen.has(q.key)) unclaim(rctx, q.req);
-      else { seen.add(q.key); claimed.push(q); }
-    }
+    const answered = new Set<string>();
+    const claimed = claim(rctx, o.onlyKeys);
     if (claimed.length) {
       const now = loadOrThrow(ctx);
       const mirror = readMirror(ctx.mirrorRoot);
@@ -429,6 +426,11 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
       }
       for (const q of claimed) {
         halt();
+        if (answered.has(q.key)) {
+          unclaim(rctx, q.req);
+          continue;
+        }
+        answered.add(q.key);
         let id: string;
         let d = delivered.get(q.req) ?? decisions.find((x) => x?.req === q.req);
         const pulled = isPullRequest(q);
@@ -451,6 +453,7 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
             continue;
           }
           if (isHold(d)) {
+            answered.delete(q.key);
             if (isPlacement(q)) {
               const n = reopenHeld(rctx, q.req, d.reason);
               if (n >= PLACEMENT_HOLDS) {
@@ -469,6 +472,11 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
             authority: authorityOf(d),
           }).id;
         } catch (e) {
+          if (isRecord(d)) {
+            answered.delete(q.key);
+            lines.push(`HELD ${q.req}: the move of ${q.key} is not recorded, stays open: ${(e as Error).message}`);
+            continue;
+          }
           lines.push(`REFUSED ${q.req}: ${(e as Error).message}`);
           if (d || pulled) refuse(rctx, q.req, (e as Error).message);
           continue;

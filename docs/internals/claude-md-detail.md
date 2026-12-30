@@ -252,23 +252,16 @@ Code comments: keep list only, never ticket/review history. No added line of any
 - **Vault content** (clips, notes, daily entries) → stays in luna. [prose]
 
 ### Retrieval routing
-Three organs, in order. **`MEMORY.md` routes, it does not store** — on a
+Two organs, in order. **`MEMORY.md` routes, it does not store** — on a
 surprising harness or tool symptom, read the theme topic file its keyword names
 before improvising; that read is the primary path. **qmd finds content** —
 second hop (cross-repo, historic), via
 `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a bare qmd call is
 refused; `--collections` is not a qmd flag — silently ignored, searching
 everything while looking scoped); a qmd miss is not evidence a fact is absent.
-**graphify explains structure**
-(`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
-sentence is noise, and the bare `graphify` form fails in a worktree; root
-`CLAUDE.md` carries this routing under `## WORKFLOWS`, outside the installer-owned
-`## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
-merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
-An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
 Luna's hot cache
 `~/Documents/luna/hot.md` comes before crawling luna `index.md`. Extraction runs
-on scratchpad copies, **never live vaults**. A live external URL is none of the three organs' job — `WebFetch` it directly.
+on scratchpad copies, **never live vaults**. A live external URL is neither organ's job — `WebFetch` it directly.
 
 ## WORKFLOWS
 

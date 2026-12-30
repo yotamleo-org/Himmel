@@ -43,11 +43,14 @@ assert_not_has() {
 FAILED=0
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-plugins-suite.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/bin" "$TMP/home"
-export HOME="$TMP/home"
-export CLAUDE_CALL_LOG="$TMP/claude.log"
-export STUB_PLUGINS_JSON="$TMP/plugins.json"
-export STUB_MARKETPLACES_JSON="$TMP/marketplaces.json"
+mkdir -p "$TMP/bin"
+stub_state() {
+    mkdir -p "$TMP/$1/home" || exit 1
+    export HOME="$TMP/$1/home"
+    export CLAUDE_CALL_LOG="$TMP/$1/claude.log"
+    export STUB_PLUGINS_JSON="$TMP/$1/plugins.json"
+    export STUB_MARKETPLACES_JSON="$TMP/$1/marketplaces.json"
+}
 export STUB_FAIL_IDS="" STUB_ADD_NAME="himmel"
 cat > "$TMP/bin/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
@@ -117,6 +120,9 @@ run_case() {
     calls=$(cat "$CLAUDE_CALL_LOG")
 }
 
+removal_cases() {
+local FAILED=0
+stub_state removal
 reset_case
 jq -n --arg p "$PWD" '["handover@himmel", "notes@obsidian-skills", "review@claude-plugins-official"]
     | map({id:., scope:"project", projectPath:$p})' > "$STUB_PLUGINS_JSON"
@@ -231,7 +237,12 @@ assert_has "P6 marketplaces-only removes" 'plugin marketplace remove himmel' "$c
 assert_not_has "P6 marketplaces-only never uninstalls" 'plugin uninstall' "$calls"
 run_case --plugins-only --marketplaces-only
 assert_rc "P6 conflicting phases rejected" 2 "$rc"
+return "$FAILED"
+}
+removal_cases &
+removal_pid=$!
 
+stub_state preview
 reset_case
 printf '[{"id":"handover@himmel","scope":"user"}]\n' > "$STUB_PLUGINS_JSON"
 run_case --dry-run
@@ -482,6 +493,7 @@ STUB_FAIL_IDS='himmel'
 run_case_ledger "$LEDGER10" --marketplaces-only
 assert_rc "L11 failed recorded-scope removal exits 1" 1 "$rc"
 
+wait "$removal_pid" || FAILED=$((FAILED + $?))
 echo ""
 if [ "$FAILED" -eq 0 ]; then echo 'ALL PASS'; else echo "$FAILED FAILURE(S)"; fi
 exit $((FAILED > 0))
