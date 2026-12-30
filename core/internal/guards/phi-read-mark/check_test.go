@@ -74,3 +74,19 @@ func TestSameMarkAsScript(t *testing.T) {
 		t.Error("no case was marked")
 	}
 }
+
+// A list folder named "." is not proven absent in a folder that cannot be entered.
+func TestWorkingFolderThatCannotBeEntered(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root enters every folder")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	c := &call{input: guards.Input{Dir: dir}}
+	if c.provable(".") {
+		t.Error("the missing list was trusted")
+	}
+}
