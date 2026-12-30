@@ -420,20 +420,21 @@ done
 
 guest_run() {
   (
-    url="$1"; token="$2"; marks="$3"
+    url="$1"; token="$2"; marks="$3"; owner="${4:-$(id -u)}"
+    [ -z "${5:-}" ] || shopt -s "$5"
     export ANTHROPIC_BASE_URL="$url" ANTHROPIC_AUTH_TOKEN="$token" ANTHROPIC_API_KEY=k ANTHROPIC_MODEL=m CLAUDE_CODE_USE_BEDROCK=1
     . "$lib"
     case "$marks" in
       real) ;;
-      *) eval "native_auth_pin_guest_files() { NATIVE_AUTH_PIN_GUEST_ID='$td/$marks/identity'; NATIVE_AUTH_PIN_GUEST_ENV='$td/$marks/env'; }" ;;
+      *) eval "native_auth_pin_guest_files() { NATIVE_AUTH_PIN_GUEST_ID='$td/$marks/identity'; NATIVE_AUTH_PIN_GUEST_ENV='$td/$marks/env'; NATIVE_AUTH_PIN_GUEST_OWNER='$owner'; }" ;;
     esac
     native_auth_pin_env; prc=$?
-    native_auth_pin_left
+    left=$(native_auth_pin_left 2>/dev/null)
     kept=partial
     bash "$td/present.sh" ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN 2>/dev/null && kept=kept
     bash "$td/absent.sh" ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN 2>/dev/null && kept=stripped
     bash "$td/absent.sh" ANTHROPIC_API_KEY ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK 2>/dev/null && rest=absent || rest=survived
-    echo "$prc $kept $rest [$NATIVE_AUTH_PIN_LEFT]"
+    echo "$prc $kept $rest [$left]"
   )
 }
 
@@ -461,8 +462,20 @@ check "G9 this computer, the same variables set by hand: stripped" "$(guest_run 
 check "G10 the mark's place cannot be set from the environment" \
   "$(export NATIVE_AUTH_PIN_GUEST_ID="$td/guest/identity" NATIVE_AUTH_PIN_GUEST_ENV="$td/guest/env"; guest_run "$or" ibsec_made real)" "0 stripped absent []"
 check "G11 outside a guest the planted pair is named as left over" \
-  "$(export ANTHROPIC_BASE_URL="$or" ANTHROPIC_AUTH_TOKEN=ibsec_handmade; . "$lib"; native_auth_pin_left; echo "$NATIVE_AUTH_PIN_LEFT")" \
+  "$(export ANTHROPIC_BASE_URL="$or" ANTHROPIC_AUTH_TOKEN=ibsec_handmade; . "$lib"; native_auth_pin_left)" \
   "ANTHROPIC_AUTH_TOKENANTHROPIC_BASE_URL"
+check "G12 the mark's files belong to another user: stripped" "$(guest_run "$or" ibsec_made guest "$(($(id -u) + 1))")" "0 stripped absent []"
+chmod o+w "$td/quoted/env"
+if [ -n "$(find "$td/quoted/env" -perm -0002)" ]; then
+  check "G13 a mark file that others may write: stripped" "$(guest_run "$or" ibsec_made quoted)" "0 stripped absent []"
+fi
+check "G14 an address in other letters under nocasematch: stripped" "$(guest_run https://openrouter.ai/API ibsec_made guest "" nocasematch)" "0 stripped absent []"
+check "G15 a token in other letters under nocasematch: stripped" "$(guest_run "$or" ibsec_MADE guest "" nocasematch)" "0 stripped absent []"
+check "G16 the guest's key file never shows in a shell trace" \
+  "$(echo "export OTHER_API_KEY=ibsec_unrelated" >> "$td/guest/env"; { set -x; guest_run "$or" ibsec_made guest; } 2>&1 | grep -c ibsec_unrelated)" "0"
+check "G17 a look-alike the pin cannot unset is still named as left over" \
+  "$(export ANTHROPIC_BASE_URL=https://lookalike.example/api; . "$lib"; readonly ANTHROPIC_BASE_URL; native_auth_pin_left)" \
+  "ANTHROPIC_BASE_URL"
 
 rm -rf "$td"
 if [ "$fails" -eq 0 ]; then

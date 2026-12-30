@@ -334,7 +334,7 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
     # shellcheck source=scripts/lib/native-auth-pin.sh
     # shellcheck disable=SC1091
     . "$REPO/scripts/lib/native-auth-pin.sh" 2>/dev/null || PIN_OK=0
-    [ "$PIN_OK" = "1" ] && { native_auth_pin_env; native_auth_pin_left; [[ -z "$NATIVE_AUTH_PIN_LEFT" ]] || PIN_OK=0; }
+    [ "$PIN_OK" = "1" ] && { native_auth_pin_env; LEFT=$(native_auth_pin_left) || LEFT=unreadable; [[ -z "$LEFT" ]] || PIN_OK=0; }
     if [ "$PIN_OK" != "1" ]; then
         row claude-print SKIP - 0 0 "native-auth pin unavailable"
     elif [ "$BANK" = "PROCEED" ] || [ "$BANK" = "BANK-UNKNOWN" ]; then
@@ -343,8 +343,8 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
         CL_START=$(date +%s)
         (
             cd "$DEMO" || exit 2
-            native_auth_pin_left
-            if [[ -z "$NATIVE_AUTH_PIN_LEFT" ]]; then
+            LEFT=$(native_auth_pin_left) || LEFT=unreadable
+            if [[ -z "$LEFT" ]]; then
                 # launch-profile-ok: the demo proves the PreToolUse hook chain fires; a profile would change what it measures
                 env "${INERT_ENV[@]}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$WORKER_SESSION_TIMEOUT"} claude -p "$PROMPT" \
                     --model haiku --permission-mode default --output-format json

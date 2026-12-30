@@ -6,25 +6,38 @@
 native_auth_pin_guest_files() {
   NATIVE_AUTH_PIN_GUEST_ID=/etc/instabox/identity
   NATIVE_AUTH_PIN_GUEST_ENV=/run/instabox/secrets/env
+  NATIVE_AUTH_PIN_GUEST_OWNER=0
+}
+
+native_auth_pin_guest_sealed() {
+  [[ -n $(command -p find "$1" -maxdepth 0 -type f -user "$2" ! -perm -0020 ! -perm -0002 2>/dev/null) ]]
 }
 
 native_auth_pin_guest_key() {
-  local NATIVE_AUTH_PIN_GUEST_ID NATIVE_AUTH_PIN_GUEST_ENV _body _nl=$'\n'
+  local NATIVE_AUTH_PIN_GUEST_ID NATIVE_AUTH_PIN_GUEST_ENV NATIVE_AUTH_PIN_GUEST_OWNER _token _want
   native_auth_pin_guest_files
-  [[ ${ANTHROPIC_BASE_URL-} == "https://openrouter.ai/api" &&
-     ${ANTHROPIC_AUTH_TOKEN-} == ibsec_* && ${ANTHROPIC_AUTH_TOKEN-} != *[!A-Za-z0-9_-]* &&
-     -f $NATIVE_AUTH_PIN_GUEST_ID && -r $NATIVE_AUTH_PIN_GUEST_ENV ]] &&
-    _body=$_nl$(<"$NATIVE_AUTH_PIN_GUEST_ENV")$_nl && _body=${_body//[\'\"]/} &&
-    [[ $_body == *"${_nl}export OPENROUTER_TEST_API_KEY=${ANTHROPIC_AUTH_TOKEN-}${_nl}"* ]]
+  [ "${ANTHROPIC_BASE_URL-}" = "https://openrouter.ai/api" ] || return 1
+  _token=${ANTHROPIC_AUTH_TOKEN-}
+  [[ $_token == ibsec_* && $_token != *[!A-Za-z0-9_-]* ]] || return 1
+  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ID" "$NATIVE_AUTH_PIN_GUEST_OWNER" || return 1
+  native_auth_pin_guest_sealed "$NATIVE_AUTH_PIN_GUEST_ENV" "$NATIVE_AUTH_PIN_GUEST_OWNER" || return 1
+  _want="export OPENROUTER_TEST_API_KEY="
+  command -p grep -qxF -e "$_want$_token" -e "$_want'$_token'" -e "$_want\"$_token\"" "$NATIVE_AUTH_PIN_GUEST_ENV" 2>/dev/null
+}
+
+native_auth_pin_guest_keeps() {
+  [ "$1" = ANTHROPIC_BASE_URL ] || [ "$1" = ANTHROPIC_AUTH_TOKEN ]
 }
 
 native_auth_pin_left() {
-  local _name _guest=0
-  NATIVE_AUTH_PIN_LEFT="${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
+  local _name _guest=0 _left
+  _left="${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}"
   native_auth_pin_guest_key && _guest=1
   for _name in "${!ANTHROPIC_@}"; do
-    [[ $_guest == 1 && ( $_name == ANTHROPIC_BASE_URL || $_name == ANTHROPIC_AUTH_TOKEN ) ]] || NATIVE_AUTH_PIN_LEFT+=$_name
+    if [ "$_guest" = 1 ] && native_auth_pin_guest_keeps "$_name"; then continue; fi
+    _left+=$_name
   done
+  printf '%s' "$_left"
 }
 
 native_auth_pin_env() {
@@ -58,7 +71,7 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
-    [[ $_keep_guest = 1 && ( $_name == ANTHROPIC_BASE_URL || $_name == ANTHROPIC_AUTH_TOKEN ) ]] && continue
+    if [ "$_keep_guest" = 1 ] && native_auth_pin_guest_keeps "$_name"; then continue; fi
     unset "$_name" || _failed=1
   done
   _name=_name
@@ -71,7 +84,7 @@ native_auth_pin_env() {
     if [[ $_keep_mock = 1 ]]; then
       case "$_name" in ANTHROPIC_BASE_URL | ANTHROPIC_API_KEY) continue ;; esac
     fi
-    [[ $_keep_guest = 1 && ( $_name == ANTHROPIC_BASE_URL || $_name == ANTHROPIC_AUTH_TOKEN ) ]] && continue
+    if [ "$_keep_guest" = 1 ] && native_auth_pin_guest_keeps "$_name"; then continue; fi
     _failed=1
   done
   [[ $_failed = 0 ]]
