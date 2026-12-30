@@ -2298,6 +2298,7 @@ case_guest_limit() {
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
     check "guest-limit: the machine is clean" clean_machine "$M1"
     swap "$CLIENT" 'limit 45' 'limit 90'
+    publish "$CASE_NAME"
     jobs_are ok red long
     ask google
     check "guest-limit: a cut set of suites: the machine marks where the kill began" grep -q '^OFFBOX-OVER ' "$OUT/logs/batch.log"
