@@ -681,7 +681,7 @@ ensure_git_exclude() {
 PRE_EDITED=0
 shared_file_hashes() {
   local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; do
+  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; do
     [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
   done
   return 0
@@ -696,11 +696,11 @@ mark_install_pending() {
 }
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  USER_EDITED="$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt | cut -c4- | tr '\n' ' ')"
+  USER_EDITED="$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
   [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
   if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; then
+     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; then
     return 0
   fi
   PRE_EDITED=1
@@ -1648,6 +1648,7 @@ do_core() {
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
     trap '[[ $? -eq 0 ]] || mark_install_pending' EXIT
+    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
     seed_merge_trust_paths
     seed_claude_only_critics
@@ -1699,7 +1700,6 @@ do_core() {
   write_standalone_bundle_core
   if [[ $FILL_ENV -eq 1 ]]; then fill_env_core; fi
   if [[ "$SCOPE" == "project" ]]; then
-    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     ensure_worktreeinclude
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2

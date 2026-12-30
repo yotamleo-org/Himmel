@@ -194,6 +194,7 @@ chmod +x "$work/failbin/claude"
 if PATH="$work/failbin:$PATH" HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" >/dev/null 2>&1; then
   fail "fixture: a failing plugin step did not stop the install"
 fi
+grep -qx '.claude/settings.local.json' "$ts/.git/info/exclude" || fail "a stopped install left the local settings file unignored"
 HOME="$base_home" bash "$adopt" --profile core --scope project --target "$ts" --commit-install >/dev/null
 [ "$(git -C "$ts" log --oneline | wc -l)" -eq 2 ] || fail "a repeat after a stopped install did not make the install commit"
 echo "ok: a repeat after a stopped install commits the install"
