@@ -200,3 +200,6 @@ board-sector-picker-offers-the-user-s-areas	browser	scripts/config-ui/tests/e2e/
 sign-in-holds-after-a-restart	browser	scripts/config-ui/tests/e2e/settings.e2e.ts::a sign-in still holds after the server restarts	^scripts/config-ui/(login\.ts|token-file\.ts|server\.ts|public/login\.(html|js))$
 status-typed-wait-reads-waiting	browser	scripts/config-ui/tests/e2e/status.e2e.ts::a line with a typed wait reads as waiting in the work rows	^scripts/config-ui/status-db\.ts$
 status-nightly-audit-line	browser	scripts/config-ui/tests/e2e/status.e2e.ts::the nightly audit line shows its count under Fleet health and nothing from the report	^scripts/config-ui/status-reader\.ts$
+status-ticket-counts-asked-suites	browser	scripts/config-ui/tests/e2e/status.e2e.ts::the ticket page counts a pass only for a suite the run asked for	^scripts/config-ui/status-runs\.ts$
+settings-j3-the-remote-setup-tile	browser	scripts/config-ui/tests/e2e/settings.e2e.ts::J3. the Remote setup tile shows each part's state and its next action, and a failed read says so (proof shots with E2E_SHOTS)	^scripts/config-ui/(setup\.ts|server\.ts|public/setup\.js)$
+config-ui-health-a-built-part-older-than-the-lo	browser	scripts/config-ui/tests/e2e/config-ui.e2e.ts::health: a built part older than the local copy offers Rebuild now	^scripts/config-ui/(freshness|rebuild-run)\.ts$

@@ -1,8 +1,8 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
@@ -17,7 +17,8 @@ import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
-import { acquireLock, runChild, type Lock } from "./lock";
+import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
+import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
@@ -57,7 +58,7 @@ import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
-import { accountCreate, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
+import { accountCreate, remoteSetup, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
 const LOOPBACK = "127.0.0.1";
@@ -76,6 +77,7 @@ export const IDLE_TIMEOUT_S = 255;
 const IDLE_MARGIN_S = 10;
 const PREVIEW_TTL_MS = 5 * 60 * 1000;
 const VERIFY_TIMEOUT_MS = 200_000;
+const REMOTE_TIMEOUT_MS = 15_000;
 export const REPROBE_BUDGET_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const HISTORY_MS = 30_000;
@@ -139,6 +141,65 @@ const AGUI_MISSING = `<!doctype html><meta charset="utf-8"><title>AG-UI page not
 bun install
 bun run build</pre>
 `;
+const AGUI_MISSING_READONLY = `<!doctype html><meta charset="utf-8"><title>AG-UI page not built</title>
+<h1>The AG-UI page is not built</h1>
+<p>This himmel install is in a read-only prefix, so first-use build cannot write the page here.</p>
+<p>Install or copy himmel into a writable directory, or ask whoever manages the install prefix to build the AG-UI page once.</p>
+`;
+const AGUI_LOCK_WAIT_MS = 5 * 60_000;
+const AGUI_LOCK_POLL_MS = 50;
+
+function dirReadOnly(dir: string): boolean {
+  try {
+    accessSync(dir, fsConstants.W_OK);
+    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "EACCES" || code === "EPERM" || code === "EROFS";
+  }
+}
+function nearestExistingDir(p: string): string | null {
+  let cur = resolve(p);
+  for (;;) {
+    try {
+      if (statSync(cur).isDirectory()) return cur;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM") return cur;
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+}
+function isPrefixReadOnly(dist: string, web: string): boolean {
+  const dirs = [nearestExistingDir(dist), nearestExistingDir(web)];
+  if (existsSync(dist)) dirs.push(nearestExistingDir(dirname(resolve(dist))));
+  return dirs.some((d) => d !== null && dirReadOnly(d));
+}
+function isAguiBuilt(dist: string): boolean {
+  return existsSync(join(dist, ".agui-sources")) && existsSync(join(dist, "index.html"));
+}
+function sleepSync(ms: number): void {
+  if (typeof Bun !== "undefined" && typeof Bun.sleepSync === "function") Bun.sleepSync(ms);
+  else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function acquireAguiBuildLock(dist: string, waitMs = AGUI_LOCK_WAIT_MS): Lock | { busy: string } {
+  const lockPath = join(dirname(resolve(dist)), ".agui-build.lock");
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const lock = acquireLock(lockPath);
+    if (!("busy" in lock)) return lock;
+    if (lock.busy.includes("interrupted") || Date.now() >= deadline) return lock;
+    sleepSync(AGUI_LOCK_POLL_MS);
+  }
+}
+function aguiRunError(status: 400 | 404 | 409, census: Fleet["census"] | "failed"): { status: 400 | 404 | 409 | 503; body: string } {
+  if (status === 400) return { status, body: "bad run id" };
+  if (status === 409) return { status, body: "run id is ambiguous" };
+  if (census !== "ok") return { status: 503, body: census === "degraded" ? "fleet census degraded" : "fleet census unavailable" };
+  return { status: 404, body: "no such run" };
+}
 
 const BUILD_STEP = "cd scripts/config-ui/agui-web && bun run build";
 function aguiSourceGone(dist: string, web: string): boolean {
@@ -177,7 +238,11 @@ function staleBanner(html: string, dist: string, web: string): string {
 function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
   let root: string;
   try { root = realpathSync(dist); statSync(join(root, "index.html")); }
-  catch { return new Response(AGUI_MISSING, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }); }
+  catch {
+    let html = AGUI_MISSING;
+    if (isPrefixReadOnly(dist, web)) html = AGUI_MISSING_READONLY;
+    return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
   let rel: string;
   try { rel = decodeURIComponent(path.slice("/agui/".length)) || "index.html"; } catch { return new Response("not found", { status: 404 }); }
   let real: string;
@@ -216,7 +281,7 @@ function devGraphFile(dir: string, path: string): Response {
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; hostname?: string; env?: Env; onIdle?: () => void;
-  root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number;
+  root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
@@ -257,8 +322,12 @@ export function stationRoot(checkout: string): string {
 }
 function gitCommonDir(checkout: string): string {
   try {
-    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
   } catch { return ""; }
+}
+function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...rest } = env;
+  return rest;
 }
 
 export type Progress = { i: number; n: number; source: string };
@@ -318,6 +387,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
+  const rebuildLockPath = join(stateDir, "rebuild.lock");
+  const locked = async (write: () => Response | Promise<Response>): Promise<Response> => {
+    const lock = writeLock();
+    if ("busy" in lock) return json({ error: lock.busy }, 409);
+    try { return await write(); } finally { lock.release(); }
+  };
+  const writeLock = (): Lock | Busy => {
+    const lock = acquireLock(lockPath);
+    if ("busy" in lock || !lockLive(rebuildLockPath)) return lock;
+    lock.release();
+    return { busy: "a rebuild is running" };
+  };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
@@ -407,7 +488,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     let p: Resolved;
     try { p = resolveAction(table, b.action, b.target, b.value); }
     catch (e) { if (e instanceof ActionError) return json({ error: e.message }, 400); throw e; }
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = await runChild(p.dryArgv, childOpts(p, lock)); } finally { lock.release(); }
@@ -425,7 +506,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (!p || p.expires <= now()) { previews.delete(id); return json({ error: "preview id missing, expired or used" }, 409); }
     if (b.action !== p.action || b.target !== p.target || (b.value ?? null) !== p.value) return json({ error: "preview id is bound to a different action" }, 409);
     if (p.consent.kind === "typed" && b.consent !== p.consent.expect) return json({ error: "typed consent does not match" }, 403);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     previews.delete(id);
     let before, r, after, failed = false, counted = false;
@@ -450,7 +531,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const req = parseLocalWrite(b);
     if ("error" in req) return json({ error: req.error }, 400);
     if (!(await trackerSources(senv(), trackerRoot)).includes("local")) return json({ error: "the local tracker is not this project's tracker" }, 403);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let res: WriteResult | undefined;
     try { res = await applyLocalWrite(req, { env, root: trackerRoot, onSpawn: lock.setGroup }); } catch { } finally { lock.release(); }
@@ -475,7 +556,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const onBoard = boardProjects(wenv, opts.projects);
     const project = onBoard.find((p) => p.key === projectKeyOf(req.key, onBoard.map((x) => x.key)));
     if (!project) return json({ error: "the key's project is not on the Board" }, 400);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     const mirrorDir = project.dir;
     const childEnv = { ...wenv, JIRA_PROJECT_KEY: project.key };
@@ -541,6 +622,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return driftRefreshing.then((body) => json(redactOut(body)), () => json({ state: "failed", reason: "internal error" }, 500));
   }
 
+  let remoting: Promise<Record<string, unknown>> | null = null;
   let verifying: Promise<Record<string, unknown>> | null = null;
   function verifyRoute(): Promise<Response> {
     verifying ??= verifyDoctor({ env, doctor: env.HIMMEL_REPORT_DOCTOR || join(stationRoot(root), "scripts", "himmel-doctor.sh"), cwd: root, timeoutMs: opts.verifyTimeoutMs ?? VERIFY_TIMEOUT_MS, redact: redactOut })
@@ -549,7 +631,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
 
   function setupWriteRoute(write: () => SecretResult): Response {
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = write(); } finally { lock.release(); }
@@ -690,6 +772,22 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }).finally(() => { fleetRun = null; });
     warmSecretLiterals();
     return fleetRun;
+  }
+  async function resolveAguiRun(run: string): Promise<{ path: string } | { status: 400 | 404 | 409 | 503; body: string }> {
+    const home = env.HOME || homedir();
+    const discover = (): Promise<Fleet["census"] | "failed"> => fleetOnce().then((f) => f.census, () => "failed" as const);
+    let found = await resolveJournal(home, run);
+    let census: Fleet["census"] | "failed" = "ok";
+    if ("status" in found && found.status === 404) {
+      const joined = fleetRun !== null;
+      census = await discover();
+      found = await resolveJournal(home, run);
+      if (joined && "status" in found && found.status === 404) {
+        census = await discover();
+        found = await resolveJournal(home, run);
+      }
+    }
+    return "path" in found ? found : aguiRunError(found.status, census);
   }
   const mode = readOnly ? "ro" : "rw";
   const redaction = () => `${literalsEpoch}.${seen.size}`;
@@ -893,15 +991,57 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
         return json(redactOut(readToolInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
       }
+      if (path === "/api/rebuild-stale") {
+        if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+        if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
+        if (req.headers.get("content-type") !== "application/json") return new Response("json only", { status: 415 });
+        const repo = env.HIMMEL_REPO || stationRoot(root);
+        const script = join(repo, "scripts/himmel-update.sh");
+        if (!existsSync(script)) return json({ error: "Updater missing from checkout" }, 404);
+        const lock = acquireLock(rebuildLockPath);
+        if ("busy" in lock) return json({ error: lock.busy }, 409);
+        if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
+        const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
+        const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath, rebuildLockPath, lock.token];
+        try {
+          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: ["ignore", "pipe", "ignore"] });
+          const started = new Promise<boolean>((done) => {
+            const late = setTimeout(() => done(false), Number(env.CONFIG_UI_START_MS) || 10_000);
+            const settled = (ok: boolean) => { clearTimeout(late); done(ok); };
+            child.stdout?.once("data", (d) => settled(String(d).startsWith("started\n")));
+            child.once("close", () => settled(false));
+            child.once("error", () => settled(false));
+          });
+          child.once("error", lock.release);
+          child.once("exit", () => {
+            const settle = () => { if (groupAlive(child.pid ?? 0)) setTimeout(settle, 200).unref(); else lock.release(); };
+            settle();
+          });
+          if (!child.pid) { lock.release(); return json({ error: "Could not start updater" }, 500); }
+          lock.setGroup(child.pid);
+          const ran = await started;
+          child.stdout?.destroy();
+          child.unref();
+          if (!ran) {
+            try { process.kill(-child.pid, "SIGKILL"); } catch { }
+            return json({ error: "Could not start updater" }, 500);
+          }
+          return json({ started: "rebuild-stale", note: "Updater started. It can put a rebuild off; if the banner stays, read the update log under ~/.himmel/logs." }, 202);
+        } catch {
+          lock.release();
+          return json({ error: "Could not start updater" }, 500);
+        }
+      }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth] = await Promise.all([
+        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
           Promise.resolve(readBank(env)),
           readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
+          readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1042,14 +1182,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path.startsWith("/api/agui/")) {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const run = path.slice("/api/agui/".length);
-        let found = await resolveJournal(env.HOME || homedir(), run);
-        if ("status" in found && found.status === 404) {
-          const joined = fleetRun !== null;
-          await fleetOnce().catch(() => undefined);
-          found = await resolveJournal(env.HOME || homedir(), run);
-          if (joined && "status" in found && found.status === 404) { await fleetOnce().catch(() => undefined); found = await resolveJournal(env.HOME || homedir(), run); }
-        }
-        if ("status" in found) return new Response(found.status === 400 ? "bad run id" : found.status === 404 ? "no such run" : "run id is ambiguous", { status: found.status });
+        const found = await resolveAguiRun(run);
+        if ("status" in found) return new Response(found.body, { status: found.status, headers: { "cache-control": "no-store" } });
         active++;
         const body = guardStream(journalStream(found.path, {
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
@@ -1064,6 +1198,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (state.choices.forge.error) state.choices.forge.error = redactOut(state.choices.forge.error);
         return json(state);
       }
+      if (path === "/api/setup/remote" && req.method === "GET") {
+        remoting ??= remoteSetup({ env, script: env.CONFIG_UI_REMOTE_SETUP || join(stationRoot(root), "scripts", "remote-setup", "remote-setup.sh"), cwd: env.CONFIG_UI_REMOTE_SETUP ? root : stationRoot(root), timeoutMs: opts.remoteTimeoutMs ?? REMOTE_TIMEOUT_MS, redact: redactOut })
+          .finally(() => { remoting = null; });
+        return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
+      }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
@@ -1073,23 +1212,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
+      if (lockLive(rebuildLockPath)) return json({ error: "a rebuild is running" }, 409);
       const text = await req.text();
       if (text.length > MAX_BODY) return json({ error: "body too large" }, 413);
       let b: unknown;
       try { b = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
-      if (path === "/api/review-gate") return saved(writeGate(env, b as Record<string, unknown>));
-      if (path === "/api/api-roles") return saved(await saveRoles(b as Record<string, unknown>, env));
-      if (path === "/api/graph-choices") return saved(await writeGraph(b as Record<string, unknown>, env, { session }));
-      if (path === "/api/fleet-cap") {
-        const lock = acquireLock(lockPath);
-        if ("busy" in lock) return json({ error: lock.busy }, 409);
-        let c;
-        try { c = writeCap(capEnvFile(), env, b as Record<string, unknown>); } finally { lock.release(); }
-        return saved(c);
-      }
-      if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") return saved(writeVm(b as Record<string, unknown>, { session }));
+      if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
+      if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
+      if (path === "/api/graph-choices") return locked(async () => saved(await writeGraph(b as Record<string, unknown>, env, { session })));
+      if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
+      if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
+      if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
@@ -1137,13 +1271,21 @@ export function launchUrl(base: string, token: string, o: { landing: "fleet" | "
 
 export function rebuildAguiIfStale(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
   if (existsSync(join(dist, "index.html")) && !aguiStale(dist, web)) return;
-  log("himmelctl: ui: rebuilding the AG-UI page");
+  if (isPrefixReadOnly(dist, web)) throw new Error(`the AG-UI install prefix is read-only (${web})`);
+  const lock = acquireAguiBuildLock(dist);
+  if ("busy" in lock) throw new Error(`could not lock the AG-UI build: ${lock.busy}`);
   try {
-    buildAgui(web);
-  } catch {
-    log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
-    execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
-    execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+    if (existsSync(join(dist, "index.html")) && !aguiStale(dist, web)) return;
+    log("himmelctl: ui: rebuilding the AG-UI page");
+    try {
+      buildAgui(web);
+    } catch {
+      log("himmelctl: ui: the AG-UI build failed; reinstalling its packages once and retrying");
+      execFileSync("bun", ["install", "--force", "--frozen-lockfile"], { cwd: web, stdio: ["ignore", 2, 2] });
+      execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
+    }
+  } finally {
+    try { lock.release(); } catch { }
   }
 }
 
@@ -1152,18 +1294,86 @@ function buildAgui(web: string): void {
   execFileSync("bun", ["run", "build"], { cwd: web, stdio: ["ignore", 2, 2] });
 }
 
-export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB): void {
-  if (existsSync(join(dist, ".agui-sources"))) return;
-  const hadPage = existsSync(join(dist, "index.html"));
+type DistBefore = { state: "absent" } | { state: "dir"; entries: Set<string> } | { state: "error"; reason: string };
+
+type DistStat = { isDirectory(): boolean; isSymbolicLink?: () => boolean };
+
+function probeDistBefore(dist: string, stat: (p: string) => DistStat = lstatSync): DistBefore {
+  let st: DistStat;
+  try {
+    st = stat(dist);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "absent" };
+    return { state: "error", reason: (e as Error).message };
+  }
+  if (st.isSymbolicLink?.()) {
+    try {
+      st = statSync(dist);
+    } catch (e) {
+      return { state: "error", reason: (e as Error).message };
+    }
+  }
+  if (!st.isDirectory()) return { state: "error", reason: `${dist} is not a directory` };
+  try {
+    return { state: "dir", entries: new Set(readdirSync(dist)) };
+  } catch (e) {
+    return { state: "error", reason: (e as Error).message };
+  }
+}
+
+function cleanPartialDist(dist: string, before: { state: "absent" } | { state: "dir"; entries: Set<string> }): void {
+  try {
+    if (before.state === "absent") {
+      rmSync(dist, { recursive: true, force: true });
+      return;
+    }
+    for (const name of readdirSync(dist)) {
+      if (!before.entries.has(name)) rmSync(join(dist, name), { recursive: true, force: true });
+    }
+  } catch { }
+}
+
+function runFirstUseBuild(log: (m: string) => void, dist: string, web: string, stat: (p: string) => DistStat = lstatSync): void {
+  if (isAguiBuilt(dist)) return;
+  const before = probeDistBefore(dist, stat);
+  if (before.state === "error") {
+    log(`himmelctl: ui: skipped first-use AG-UI build (${before.reason}); the server starts without it`);
+    return;
+  }
+  const hadPage = before.state === "dir" && existsSync(join(dist, "index.html"));
+  if (before.state === "dir" && !hadPage && before.entries.has(".agui-sources")) {
+    try { rmSync(join(dist, ".agui-sources"), { force: true }); before.entries.delete(".agui-sources"); } catch { }
+  }
   log("himmelctl: ui: building the AG-UI page (first use, about a minute)");
   try {
     buildAgui(web);
   } catch (e) {
     log(`himmelctl: ui: building the AG-UI page failed (${(e as Error).message}); the server starts without it. Build it by hand: ${BUILD_STEP}`);
-    if (!hadPage && !existsSync(join(dist, ".agui-sources"))) {
-      try { rmSync(dist, { recursive: true, force: true }); } catch { }
-    }
+    if (!hadPage && !isAguiBuilt(dist)) cleanPartialDist(dist, before);
   }
+}
+
+const READONLY_PREFIX_MSG = (web: string) =>
+  `himmelctl: ui: the AG-UI page is not built and the install prefix is read-only (${web}); install himmel in a writable directory or have the prefix owner build it`;
+
+export function buildAguiIfMissing(log: (m: string) => void, dist = AGUI_DIST, web = AGUI_WEB, stat: (p: string) => DistStat = lstatSync): void {
+  if (isAguiBuilt(dist)) return;
+  if (isPrefixReadOnly(dist, web)) { log(READONLY_PREFIX_MSG(web)); return; }
+  let lock: Lock | { busy: string };
+  try {
+    lock = acquireAguiBuildLock(dist);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    log(code === "EACCES" || code === "EPERM" || code === "EROFS"
+      ? READONLY_PREFIX_MSG(web)
+      : `himmelctl: ui: building the AG-UI page failed (${(e as Error).message}); the server starts without it. Build it by hand: ${BUILD_STEP}`);
+    return;
+  }
+  if ("busy" in lock) {
+    log(`himmelctl: ui: skipped first-use AG-UI build (${lock.busy}); the server starts without it`);
+    return;
+  }
+  try { runFirstUseBuild(log, dist, web, stat); } finally { try { lock.release(); } catch { } }
 }
 
 async function readPassword(): Promise<string> {
@@ -1207,24 +1417,26 @@ if (import.meta.main) {
   const i = process.argv.indexOf("--port");
   const a = process.argv.indexOf("--agui");
   const service = process.argv.includes("--service");
+  const aguiWeb = process.env.CONFIG_UI_AGUI_WEB || AGUI_WEB;
+  const aguiDist = join(aguiWeb, "dist");
   let fixed: string | undefined;
   if (service) {
     try {
       fixed = readOrCreateToken(join(process.env.HOME || homedir(), ".himmel", "state", "ui-token"), newToken);
-      rebuildAguiIfStale((m) => console.error(m));
+      rebuildAguiIfStale((m) => console.error(m), aguiDist, aguiWeb);
     } catch (e) {
       console.error(`himmelctl: ui: ${(e as Error).message}`);
       process.exit(1);
     }
   }
-  if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m));
+  if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
   const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
-  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(AGUI_DIST, "index.html")), agui });
+  const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });
   console.log(service ? url.split("#")[0] : url);
-  const stale = url.includes("/agui/") ? aguiStaleWarning() : null;
+  const stale = url.includes("/agui/") ? aguiStaleWarning(aguiDist, aguiWeb) : null;
   if (stale) console.error(stale);
   process.on("SIGINT", () => process.exit(0));
   process.on("SIGTERM", () => process.exit(0));

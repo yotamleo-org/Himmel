@@ -6,7 +6,7 @@ import { describe, it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildLanding, gitEnv, openLandRepo, type LandRepo } from "../src/land/build.js";
 import { put, scratch } from "./helpers.js";
-import { makeVault, request, stamped, type Vault } from "./land-helpers.js";
+import { fullDiskPath, makeVault, request, stamped, type Vault } from "./land-helpers.js";
 
 const merge = fileURLToPath(new URL("../../scripts/land-merge.sh", import.meta.url));
 const failed = fileURLToPath(new URL("../../scripts/land-failed.sh", import.meta.url));
@@ -25,11 +25,11 @@ interface Rig {
   hook(body: string): Promise<void>;
 }
 
-async function rig(t: TestContext): Promise<Rig> {
+async function rig(t: TestContext, created = "new.md", text = "new\n"): Promise<Rig> {
   const v = await makeVault(t, { "a.md": "one\n" });
   await v.commit("older.md", "x\n");
   const repo = await openLandRepo(v.land, v.root);
-  const items = [request({ action: "create", path: "new.md", result: stamped("new\n") }), request({ path: "a.md", base: "one\n", result: "two\n" })].map((r) => ({ request: r, mode: "go" as const, reason: null }));
+  const items = [request({ action: "create", path: created, result: stamped(text) }), request({ path: "a.md", base: "one\n", result: "two\n" })].map((r) => ({ request: r, mode: "go" as const, reason: null }));
   const commit = (await buildLanding(repo, items, new Map(), () => async () => null)).commit as string;
   return {
     v,
@@ -157,6 +157,20 @@ describe("land-merge.sh", () => {
       assert.equal(r.v.git("rev-parse", "main"), main);
     });
   }
+
+  it("exits 3 when a new name differs only in a long s", async (t) => {
+    const r = await rig(t, "news.md");
+    await r.v.put("new\u017f.md", "mine\n");
+    assert.equal(await r.run(), 3);
+  });
+
+  it("exits 5 when the merge stops half way and leaves changed files", async (t) => {
+    const r = await rig(t, "new.md", "x".repeat(200_000));
+    const main = r.v.git("rev-parse", "main");
+    assert.equal(await r.run({ PATH: await fullDiskPath(r.v) }), 5);
+    assert.equal(r.v.git("rev-parse", "main"), main);
+    assert.equal(await r.v.read("a.md"), "two\n");
+  });
 
   it("exits 4 when main is not the landing afterwards", async (t) => {
     const r = await rig(t);

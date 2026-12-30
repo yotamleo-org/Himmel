@@ -367,6 +367,8 @@ if [ "$_graphify_rc" -eq 0 ] && [ -f "$OUT_DIR/graph.json" ]; then
   [ -n "$_size_skip" ] \
     || python3 "$(dirname "${BASH_SOURCE[0]}")/graph-size.py" record "$OUT_DIR" --keep-floor >&2 \
     || echo "ast-update: WARN could not record the graph size in $OUT_DIR" >&2
+  python3 -I "$(dirname "${BASH_SOURCE[0]}")/map-index.py" start "$OUT_DIR/graph.json" "$(command -v "$_graphify_bin")" \
+    || echo "ast-update: WARN could not start the explain index; the first explain starts it" >&2
 fi
 if [ "$_graphify_rc" -eq 0 ]; then
   if [ "${#_force_args[@]}" -gt 0 ] && [ -d "$OUT_DIR" ]; then
