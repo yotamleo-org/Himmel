@@ -45,7 +45,7 @@ function boot(extra: { noIdle?: boolean; kstub?: Record<string, string> } = {}) 
 }
 
 test("the setup answer says the keyring is absent only when there is none", async () => {
-  const b = boot();
+  const b = boot({ kstub: { HIMMEL_SECRETS_KEYRING: "" } });
   expect((await b.state()).keyringAbsent).toBe(false);
   writeFileSync(join(dirname(b.k.store), "kbin", "busctl"), "#!/bin/sh\nexit 1\n");
   rmSync(join(b.home, "Library", "Keychains", "login.keychain-db"), { force: true });
