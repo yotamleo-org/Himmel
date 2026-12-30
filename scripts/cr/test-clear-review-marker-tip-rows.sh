@@ -371,7 +371,7 @@ jg_case() {
     mkdir -p "$tmp/.git/cr-review-rounds/feat"
     printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
     printf '3\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
-    rm -rf "$jg_home/root" "$jg_home/tmp"
+    rm -rf "${jg_home:?}/root" "${jg_home:?}/tmp"
     mkdir -p "$jg_home/root" "$jg_home/tmp"
     JG_PRS='[{"number":1}]' JG_PR_RC=0 JG_TMPDIR=""
     JG_THREADS=$(jg_threads)
