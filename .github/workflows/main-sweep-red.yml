@@ -50,10 +50,10 @@ jobs:
           RUN_ID: ${{ inputs.run }}
         run: |
           for _ in $(seq 60); do
-            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .status)" != completed ] || exit 0
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '"\(.status) \(.head_branch) \(.path | split("@")[0])"')" != "completed main .github/workflows/ci.yml" ] || exit 0
             sleep "${WAIT_SEC:-5}"
           done
-          echo "::error::run $RUN_ID has not ended"
+          echo "::error::run $RUN_ID has not ended, or is no run of ci.yml on main"
           exit 1
       - name: Open, refresh or close the main-red issue
         env:

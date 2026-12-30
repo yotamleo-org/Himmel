@@ -86,6 +86,8 @@ count push 10 '[{"event":"workflow_dispatch","conclusion":"cancelled","head_sha"
 is "a cancelled run and a pull request's run are no full run" "repos/o/r/compare/aaa...main" "$(cat "$T/runs.compared")"
 count push 10 '[{"event":"workflow_dispatch","conclusion":"startup_failure","head_sha":"bbb"},{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]' > /dev/null
 is "a run that GitHub could not start is no full run" "repos/o/r/compare/aaa...main" "$(cat "$T/runs.compared")"
+count schedule 1 '[{"event":"push","conclusion":"failure","head_sha":"bbb"},{"event":"workflow_dispatch","conclusion":"success","head_sha":"aaa"}]' > /dev/null
+is "the red mark of a ci.yml that GitHub refuses is no full run" "repos/o/r/compare/aaa...main" "$(cat "$T/runs.compared")"
 is "the night starts it at one commit and leaves the store out" "workflow run ci.yml --repo o/r --ref main -f store=ignore" "$(count schedule 1 "$last")"
 is "the night starts nothing when main did not move" "" "$(count schedule 0 "$last")"
 is "no earlier run: it starts" "$use" "$(count push 0 '[]')"

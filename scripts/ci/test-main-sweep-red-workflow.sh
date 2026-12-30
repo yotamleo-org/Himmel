@@ -84,7 +84,7 @@ if issue_has '^ +run: bash scripts/ci/main-sweep-red-issue\.sh "[$]RUN_ID"$' \
 else
   bad "must run scripts/ci/main-sweep-red-issue.sh with inputs.run or workflow_run.id"
 fi
-if issue_has 'GH_TOKEN: \$\{\{ github\.token \}\}'; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
+if [ "$(grep -cE '^ +GH_TOKEN: \$\{\{ github\.token \}\}$' <<< "$issue_job")" -eq 2 ]; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
 
 report="$(sed -e '/^[[:space:]]*#/d' "$CI_YML" | awk '$0 == "  main-sweep-report:" { f = 1; next } f && /^ ? ?[^ ]/ { f = 0 } f')"
 if has '^  workflow_dispatch:$' && has '^      run:$' && ! has '^  push:$' \
@@ -98,11 +98,11 @@ fi
 
 wait_dir="$(mktemp -d "${TMPDIR:?}/main-sweep-wait.XXXXXX")" || exit 1
 awk '/^        run: [|]$/ { f = 1; next } f && /^ ? ? ? ? ? ? ? ?[^ ]/ { exit } f { sub(/^          /, ""); print }' <<< "$issue_job" > "$wait_dir/wait.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'echo x >> "$ASKED"' '[ "$(grep -c x "$ASKED")" -lt "$ENDS_AT" ] && echo in_progress || echo completed' > "$wait_dir/gh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo x >> "$ASKED"' 'state=completed; [ "$(grep -c x "$ASKED")" -ge "$ENDS_AT" ] || state=in_progress' 'jq -nr --arg s "$state" --arg b "${BRANCH:-main}" "{status: \$s, head_branch: \$b, path: \".github/workflows/ci.yml@main\"} | $4"' > "$wait_dir/gh"
 chmod +x "$wait_dir/gh"
 waited() { rm -f "$wait_dir/asked"; PATH="$wait_dir:$PATH" ASKED="$wait_dir/asked" ENDS_AT="$1" WAIT_SEC=0 RUN_ID=5 GITHUB_REPOSITORY=o/r bash "$wait_dir/wait.sh" > /dev/null 2>&1; echo "$? $(grep -c x "$wait_dir/asked")"; }
-if [ "$(waited 3)" = "0 3" ] && [ "$(waited 999)" = "1 60" ]; then
-  ok "a handed in run is read only after its end"
+if [ "$(waited 3)" = "0 3" ] && [ "$(waited 999)" = "1 60" ] && [ "$(BRANCH=topic waited 1)" = "1 60" ]; then
+  ok "a handed in run is read only after its end, and only a run of main"
 else
   bad "the issue job must wait for the end of a handed in run: $(waited 3), $(waited 999)"
 fi
