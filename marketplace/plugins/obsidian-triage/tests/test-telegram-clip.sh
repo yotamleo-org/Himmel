@@ -12,12 +12,6 @@ tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 export LUNA_STATE_DIR="$tmpdir/luna-state"
 
-# shellcheck source=../../../../scripts/lib/tests/suite-refuse.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../../../../scripts/lib/tests/suite-refuse.sh"
-no_yaml=0
-if suite_lacks "rows 'written clip frontmatter is valid YAML' and 'adversarial sender round-trips through YAML': needs the js-yaml package, which tools/ensure-deps.sh installs from the network" test -f "$TOOLS_DIR/node_modules/js-yaml/package.json"; then no_yaml=1; fi
-
 pass=0
 fail=0
 assert() {
@@ -157,7 +151,7 @@ const fm = t.slice(4, t.indexOf('\n---', 4));
 yaml.load(fm);
 console.log('valid');
 ") >"$tmpdir/_tc_yaml" 2>&1
-[ "$no_yaml" -eq 1 ] || assert "written clip frontmatter is valid YAML" valid "$(cat "$tmpdir/_tc_yaml")"
+assert "written clip frontmatter is valid YAML" valid "$(cat "$tmpdir/_tc_yaml")"
 
 echo "Test 7: --text-file"
 node "$SCRIPT" --vault "$VAULT" --sender a --msg-id 700 --text-file "$tmpdir/nope.txt" >/dev/null 2>&1
@@ -195,7 +189,7 @@ const t = readFileSync(process.env.CLIPF,'utf8').replace(/\r\n/g,'\n');
 const fm = yaml.load(t.slice(4, t.indexOf('\n---', 4)));
 console.log(fm.telegram_sender === 'a\"b\\\\c' ? 'match' : 'MISMATCH:'+fm.telegram_sender);
 ") >"$tmpdir/_tc_sender" 2>&1
-[ "$no_yaml" -eq 1 ] || assert "adversarial sender round-trips through YAML" match "$(cat "$tmpdir/_tc_sender")"
+assert "adversarial sender round-trips through YAML" match "$(cat "$tmpdir/_tc_sender")"
 
 echo "Test 10: OBSIDIAN_VAULT_PATH"
 out="$(OBSIDIAN_VAULT_PATH="$VAULT" node "$SCRIPT" --sender a --msg-id 1000 --text 'env vault' 2>&1)"; rc=$?

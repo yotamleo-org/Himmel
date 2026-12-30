@@ -8,11 +8,6 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.173] — 2026-12-30
-
-### Changed
-- Two of the template's own test scripts run where the checkout is read-only. Nothing changes for a vault.
-
 ## [0.4.171] — 2026-12-30
 
 ### Fixed

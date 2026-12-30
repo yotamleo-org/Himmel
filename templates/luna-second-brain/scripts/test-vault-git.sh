@@ -34,18 +34,6 @@ command -v gitleaks >/dev/null 2>&1 || {
   exit 0
 }
 
-offline_sandbox() {
-  [ "${GITHUB_ACTIONS:-}" != true ] || return 1
-  local m=/run/.himmel-suite-sandbox
-  [ -f "$m" ] && [ ! -L "$m" ] && [ ! -w "$m" ] || return 1
-  [ "$(cat "$m" 2>/dev/null)" = "himmel-suite-sandbox v1" ] && [ "$(wc -c <"$m")" -le 24 ] || return 1
-  ! git ls-remote --exit-code https://github.com/pre-commit/pre-commit-hooks HEAD >/dev/null 2>&1
-}
-if offline_sandbox; then
-  echo "SKIP: NO VERDICT: all rows — the vault's pre-commit hooks are fetched from github.com, and the closed test sandbox has no network; GitHub runs this in full"
-  exit 0
-fi
-
 export USER_SLUG="${USER_SLUG:-luna-test}"
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-luna-test}"
 export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-luna-test@example.com}"
