@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/state/tree-rows.mjs::    close(cur, { end: main.has
 # not-shown: the live database, the real repository, a second computer over a real ssh connection; nothing runs the pass by itself yet
-set -u
+set -u -o pipefail
 ROOT="${EVIDENCE_REPO:-.}"
 cd "$ROOT" || { echo "setup: no checkout"; exit 2; }
 ROOT="$PWD"

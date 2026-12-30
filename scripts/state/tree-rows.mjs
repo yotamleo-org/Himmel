@@ -26,7 +26,7 @@ printf '%s\\n%s\\n%s\\n' "$(uname -n)" "$common" "$(git config remote.origin.url
 printf '%s' "$2"
 git for-each-ref refs/heads --format='%(objectname)%09%(committerdate:iso-strict)%09%(refname:lstrip=2)'
 printf '%s' "$2"
-git for-each-ref refs/heads --merged="$base" --format='%(objectname)'
+git rev-list "$base"
 printf '%s' "$2"
 git worktree list --porcelain -z
 printf '%s' "$2"
@@ -80,15 +80,6 @@ export function readGit(repo, ssh = null) {
   return { machine, common, slug: parseRepo(origin), branches, worktrees, merged: new Set(merged.split('\n')) };
 }
 
-function onMain(repo) {
-  for (const ref of ['refs/remotes/origin/main', 'refs/heads/main']) {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'].includes(k)));
-    const r = spawnSync('git', ['-C', repo, 'rev-list', ref], { env, encoding: 'utf8', maxBuffer: 1 << 28 });
-    if (r.status === 0) return new Set(r.stdout.split('\n'));
-  }
-  throw new StateDbError('read-failed', 'no main branch to compare with');
-}
-
 const ticketOf = (name, key) => {
   const m = name.match(new RegExp(`(?:^|[^a-z0-9])${key}-([0-9]+)`, 'i'));
   return m ? `${key}-${m[1]}` : '';
@@ -110,8 +101,9 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
   const repo = git.common;
   const ofRepo = (list) => (list ?? []).filter((p) => p.repo.toLowerCase() === git.slug);
   const onIt = (head) => main.has(head) || git.merged.has(head);
+  const { machine } = git;
   const live = (type, field) => new Map(rows.filter((r) => r.type === type && r.body.host === host && r.state !== 'gone').map((r) => [r.body[field], r]));
-  const holders = new Map([...git.worktrees.values()].filter((t) => t.branch && t.made_by).map((t) => [t.branch, t.made_by]));
+  const holders = new Map([...git.worktrees.values()].filter((t) => t.branch && t.made_by && !t.prunable).map((t) => [t.branch, t.made_by]));
   const open = (type, state, data) => changes.push({ kind: 'row.open', type, state, data: filled(data) });
   const set = (cur, state, data) => {
     if (state !== cur.state || Object.keys(data).length) changes.push({ kind: 'row.set', type: cur.type, id: cur.id, prev: cur.event_id, state, data });
@@ -129,7 +121,7 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
       const s = seed?.get(name);
       const sorted = s && head.startsWith(s.head) ? s : {};
       open('branch', fresh ?? sorted.state ?? 'underway', {
-        host, repo, name, head, ticket: ticketOf(name, key), holder: holders.get(name), pr: pr || sorted.pr, waits: sorted.waits, why: sorted.why, proof: sorted.proof, at,
+        host, machine, repo, name, head, ticket: ticketOf(name, key), holder: holders.get(name), pr: pr || sorted.pr, waits: sorted.waits, why: sorted.why, proof: sorted.proof, at,
       });
       continue;
     }
@@ -141,7 +133,7 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
       else state = fresh ?? 'underway';
     } else if (landed && !HELD.includes(state)) state = 'merged';
     else if (pr && (state === 'underway' || state === 'built')) state = 'pr';
-    else if (!pr && state === 'pr' && cur.body.pr && (prs.ended.has(cur.body.pr) || open_.some((p) => String(p.number) === cur.body.pr))) {
+    else if (!pr && state === 'pr' && cur.body.pr && (prs.ended.has(`${git.slug}#${cur.body.pr}`) || open_.some((p) => String(p.number) === cur.body.pr))) {
       state = 'underway';
       want.pr = '';
     }
@@ -153,7 +145,7 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    const landed = onIt(cur.body.head) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => String(p.number) === cur.body.pr);
+    const landed = onIt(cur.body.head) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
@@ -163,7 +155,7 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
     const state = t.locked === undefined ? 'present' : 'locked';
     const want = { branch: t.branch, head: t.head, locked: t.locked ?? '', prunable: t.prunable };
     if (t.made_by) Object.assign(want, { made_by: t.made_by, made: t.made });
-    if (!cur) open('worktree', state, { host, repo, path: dir, ...want });
+    if (!cur) open('worktree', state, { host, machine, repo, path: dir, ...want });
     else set(cur, state, differing(cur.body, want));
   }
   for (const [dir, cur] of treeRows) if (!git.worktrees.has(dir)) close(cur, { end: 'gone' });
@@ -197,7 +189,7 @@ function readState(R, withPrs = true) {
     const landed = Number(meta.schema_version) < 3 ? new Set() : new Set(db.prepare('SELECT repo, number FROM merges').all().map((m) => `${m.repo}#${m.number}`));
     for (const p of withPrs ? db.prepare('SELECT repo, number, branch, head, gh_state FROM prs').all() : []) {
       if (p.gh_state === 'open') add(open, p);
-      else ended.add(String(p.number));
+      else ended.add(`${p.repo.toLowerCase()}#${p.number}`);
       if (landed.has(`${p.repo}#${p.number}`)) add(merged, p);
     }
     return { rows: readRows((sql) => db.prepare(sql).all()), prs: { open, merged, ended } };
@@ -227,15 +219,19 @@ export function sync({ repo, ssh, sshRepo, seed = null, key = process.env.JIRA_P
   const R = D.resolveRoot();
   const state = readState(R);
   if (seed && state.rows.some((r) => r.type === 'branch')) throw new StateDbError('row-conflict', 'there are branch rows already; fill runs once');
-  const main = onMain(repo);
   const sources = [{ host: os.hostname(), repo, seed }];
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
   const changes = [], failed = [];
+  let main = new Set();
   for (const s of sources) {
     let git;
     try { git = readGit(s.repo, s.ssh); } catch (e) { failed.push(e.message); continue; }
     if (s.ssh && git.machine === os.hostname()) { failed.push(`${s.host} is this computer; its rows would be written twice`); continue; }
     if (state.rows.some((r) => r.body.host === s.host && r.state !== 'gone' && r.body.repo !== git.common)) { failed.push(`the rows of ${s.host} are of another checkout than the one read`); continue; }
+    if (state.rows.some((r) => r.state !== 'gone' && r.body.host !== s.host && r.body.machine === git.machine && r.body.repo === git.common)) {
+      failed.push(`the checkout read as ${s.host} has its rows under another name`); continue;
+    }
+    if (!s.ssh) main = git.merged;
     changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key }));
   }
   const skipped = leftOut(R, changes, scan);
@@ -272,7 +268,7 @@ export function main(argv) {
   if (verb === 'list') {
     const rows = list({ type: flags.type ?? (flags.ownerless ? 'branch' : null), states: flags.state?.split(','), host: flags.host, ownerless: flags.ownerless });
     if (flags.json) process.stdout.write(`${JSON.stringify(rows)}\n`);
-    else for (const r of rows) process.stdout.write(`${[r.body.host, r.type, r.body.name ?? r.body.path, r.state, r.body.head ?? '', r.body.ticket ?? '', r.body.holder ?? r.body.made_by ?? '', r.body.at ?? '', r.body.why ?? ''].join('\t')}\n`);
+    else for (const r of rows) process.stdout.write(`${[r.body.host, r.type, r.body.name ?? r.body.path, r.state, r.body.head ?? '', r.body.ticket ?? '', r.body.holder ?? r.body.made_by ?? '', r.body.at ?? '', r.body.why ?? ''].map((v) => v.replace(/[\t\r\n]/g, ' ')).join('\t')}\n`);
     return 0;
   }
   const t0 = performance.now();

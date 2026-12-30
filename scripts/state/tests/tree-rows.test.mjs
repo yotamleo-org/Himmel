@@ -233,6 +233,7 @@ test('T13 a maker stamped after the row holds the branch, and a removed folder s
   assert.equal(s.branch('late').body.holder, 'thread-b');
   fs.rmSync(dir, { recursive: true });
   s.pass();
+  assert.equal(s.branch('late').body.holder, '');
   assert.equal(s.rows('--type', 'worktree').find((r) => r.body.path === dir).body.prunable, 'yes');
 });
 
@@ -310,4 +311,28 @@ test('T18 a second computer that is this one is refused, and its own main counts
   g('update-ref', 'refs/remotes/origin/main', 'HEAD');
   s.pass('--ssh', 'other', '--ssh-repo', 'far-repo');
   assert.equal(s.branch('landed', '--host', 'other').state, 'merged');
+});
+
+test('T19 the same second checkout under another name is refused', () => {
+  const s = sandbox();
+  s.pass('--ssh', 'other');
+  const r = s.tree('sync', '--repo', s.repo, '--ssh', 'alias');
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /under another name/);
+  assert.equal(s.rows('--host', 'alias').length, 0);
+});
+
+test('T20 a deleted branch whose head is on the second computer main closes as merged', () => {
+  const s = sandbox();
+  const far = path.join(s.home, 'far-repo');
+  execFileSync('git', ['clone', '-q', s.repo, far], { env: s.env });
+  const g = (...a) => execFileSync('git', ['-C', far, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { env: s.env });
+  g('checkout', '-q', '-b', 'later');
+  g('commit', '-q', '--allow-empty', '-m', 'two');
+  s.pass('--ssh', 'other', '--ssh-repo', 'far-repo');
+  g('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  g('checkout', '-q', 'main');
+  g('branch', '-q', '-D', 'later');
+  s.pass('--ssh', 'other', '--ssh-repo', 'far-repo');
+  assert.equal(s.branch('later', '--host', 'other', '--state', 'gone').body.end, 'merged');
 });
