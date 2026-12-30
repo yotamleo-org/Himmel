@@ -56,7 +56,7 @@ run_install() {
         HIMMEL_LUNA_CONFIG_PATH="$(winpath "$home/.himmel/config.json")" \
         HIMMELCTL_BIN_DIR="$(winpath "$home/bin")" \
         HIMMELCTL_INTERACTIVE=0 HIMMELCTL_REPO_ROOT="$(winpath "$clone")" \
-        "$node_bin" "$wizard" install --scope user "$@" </dev/null 2>&1 )
+        "$node_bin" "$wizard" install --scope user --without-search "$@" </dev/null 2>&1 )
 }
 
 validates() {

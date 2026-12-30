@@ -20,6 +20,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/dependabot-go-test.XXXXXX")" || { echo "FAIL: 
 trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd)"
 export HOME="$tmp/home"; mkdir -p "$HOME/.config/himmel"
+export HIMMEL_ROUTE_LEDGER="$tmp/route-ledger.jsonl"
 mkdir -p "$tmp/ghr-root"; export GH_READ_ENV_ROOT="$tmp/ghr-root" HIMMEL_SECRETS_KEYRING=off GH_READ_QUIET=1
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 
@@ -225,7 +226,10 @@ chmod +x "$tmp/bin/judge-call"
 export DEPENDABOT_JUDGE_CALL="$tmp/bin/judge-call" GO_GATE="$HERE/../lib/go-gate.sh" VSCOPE
 export CR_PROFILE=none; unset CR_MERGE_GATE_OK
 export STUB_JUDGED="$tmp/judged" STUB_MERGED="$tmp/merged"
+export ROUTE_ASK_LOG="$tmp/route-asks"
 cat > "$tmp/route-ok.mjs" <<'JS'
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
 process.stdout.write(JSON.stringify({ model: 'stub-routed-model', effort_sent: 'stub-effort' }));
 JS
 cat > "$tmp/route-fail.mjs" <<'JS'
@@ -250,6 +254,7 @@ check    "5: sweep exits 0" "$rc" "0"
 check    "5: a green dependency-only PR is judged once" "$(judged)" "1"
 contains "5: the judge runs on the routed model with a 0.50 budget" "$(cat "$STUB_JUDGED")" "--model stub-routed-model --max-budget-usd 0.50"
 contains "5: the judge runs on the routed effort" "$(cat "$STUB_JUDGED")" "--effort stub-effort"
+check    "5: the sweep asks for its own kind and records the ask" "$(cat "$ROUTE_ASK_LOG")" "ask --kind dependabot-judge --no-lanes --record"
 check    "5: the dependabot-go row is recorded" "$(jq -r 'select(.kind=="dependabot-go") | "\(.pr) \(.head)"' "$LEDGER")" "$PR $SHA"
 check    "5: it is merged now at the judged head, never left on auto-merge" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 contains "5: the summary counts it" "$out" "dependabot-go sweep: merged=1 skipped=0"
@@ -318,6 +323,11 @@ check    "5: a router failure runs no judge call (fail closed)" "$(judged)" "0"
 check    "5: a router failure merges nothing" "$(merged)" ""
 contains "5: a router failure says so" "$out" "route.mjs gave no model"
 check    "5: a router failure leaves no claim held" "$(find "$(dirname "$LEDGER")/dependabot-judged" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+sreset; export DEPENDABOT_ROUTE_MJS="$HERE/../lanes/route.mjs"
+HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$tmp/no-lane-policy.json" sweep
+contains "5: the real row gives the model and effort the site used before the row" "$(cat "$STUB_JUDGED")" "--model $(jq -r .alias.sonnet "$HERE/../lanes/routing-table.json") --max-budget-usd 0.50 --effort medium"
+check    "5: the ledger names the site's row" "$(jq -r 'select(.event=="ask") | "\(.rule) \(.asked.kind)"' "$HIMMEL_ROUTE_LEDGER")" "O1 dependabot-judge"
 export DEPENDABOT_ROUTE_MJS="$tmp/route-ok.mjs"
 
 sreset; export DEPENDABOT_JUDGE_CALL="$tmp/bin/no-such-judge"

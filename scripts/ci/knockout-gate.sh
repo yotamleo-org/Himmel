@@ -40,9 +40,15 @@ base=$(git merge-base "$base" "$head") || fail no-merge-base
 work=$(tmpdir) || fail scratch-create
 work=$(cd "$work" && pwd) || fail scratch-unreadable
 tree="$work/tree"
+suite_pid=''
+end_suite() {
+    [ -z "$suite_pid" ] || kill -KILL -- "-$suite_pid" 2>/dev/null || true
+    suite_pid=''
+}
 cleanup() {
     local rc=$?
     trap - EXIT HUP INT TERM
+    end_suite
     if [ -e "$tree/.git" ]; then
         git -C "$root" worktree remove --force "$tree" || rc=1
     fi
@@ -120,8 +126,18 @@ cap_for() {
     done
     echo "$suite_timeout"
 }
+output_cap=1048576
+print_capped() {
+    local file="$1" size="$2" half=$((output_cap / 2))
+    [ "$size" -gt 0 ] || return 0
+    if [ "$size" -le "$output_cap" ]; then head -c "$size" "$file"; return; fi
+    head -c "$half" "$file"
+    printf '\nknockout-gate: output cut: %s of %s was %s bytes, %s from its middle are not printed (the exit code stands)\n' \
+        "${file##*/}" "$3" "$size" "$((size - output_cap))"
+    tail -c "+$((size - half + 1))" "$file" | head -c "$half"
+}
 run_suites() {
-    local phase="$1" suite command rc cap
+    local phase="$1" suite command rc cap out_size err_size
     n=0
     while IFS= read -r suite; do
         [ -n "$suite" ] || continue
@@ -130,10 +146,19 @@ run_suites() {
         command="${cmds[$n]}"
         rc=0
         cap=$(cap_for "$suite")
-        (cd "$tree" && timeout -k 5 "$cap" bash -c "$command" < /dev/null) 2> "$work/stderr" || rc=$?
-        cat "$work/stderr" >&2
+        rm -f -- "$work/stdout" "$work/stderr" || fail scratch-write
+        set -m
+        (cd "$tree" && exec timeout -k 5 "$cap" bash -c "$command" < /dev/null) >> "$work/stdout" 2>> "$work/stderr" &
+        suite_pid=$!
+        set +m
+        wait "$suite_pid" || rc=$?
+        end_suite
+        out_size=$(($(wc -c < "$work/stdout")))
+        err_size=$(($(wc -c < "$work/stderr")))
+        print_capped "$work/stdout" "$out_size" "$suite"
+        print_capped "$work/stderr" "$err_size" "$suite" >&2
         [ -z "${skip[$n]:-}" ] || continue
-        if grep -q 'impacted-suites: FAIL_INSTALL' "$work/stderr"; then
+        if [ "$err_size" -gt 0 ] && grep -q 'impacted-suites: FAIL_INSTALL' < <(head -c "$err_size" "$work/stderr"); then
             [ "$phase" = baseline ] || fail "deps-install-failed $suite"
             set_aside "deps-install-failed $suite"
             continue
