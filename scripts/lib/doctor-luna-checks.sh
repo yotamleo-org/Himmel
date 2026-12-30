@@ -96,7 +96,7 @@ luna_check_clip_relevance() {
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-clip-relevance "jq missing — job status file not read"; return; }
     local f now rc status err run_ts age fix here=0
     _luna_clip_installed || here=$?
-    [ "$here" != 1 ] || { emit INFO C135-luna-clip-relevance "not switched on here: no runner and no crontab entry for clip-relevance, so there is no real run on record" "bash $REPO_ROOT/scripts/luna/clip-relevance-cadence.sh status"; return; }
+    [ "$here" != 1 ] || { emit INFO C135-luna-clip-relevance "not switched on here: no runner and no crontab entry for clip-relevance" "bash $REPO_ROOT/scripts/luna/clip-relevance-cadence.sh status"; return; }
     f="$(_luna_jobs_dir)/clip-relevance.json"
     fix="bash $REPO_ROOT/scripts/statusline/usage-cache-producer.sh && bash $REPO_ROOT/scripts/lib/usage-preflight.sh   # refresh the usage bank cache, expect PROCEED; then run ~/.claude/clip-relevance-cadence/clip-relevance-cadence.sh"
     if [ ! -f "$f" ]; then
