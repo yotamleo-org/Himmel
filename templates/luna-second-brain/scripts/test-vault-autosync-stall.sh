@@ -500,33 +500,33 @@ fx_commit_ahead() {
   git -C "$FV" commit -q -m "landed elsewhere" --no-verify
 }
 
-mkfix s27
+mkfix s40
 git -C "$FV" branch -q -u origin/main
 fx_commit_ahead
 fx_sync
-assert_eq "S27 main ahead with a clean tree is pushed" "yes" "$(fx_synced)"
+assert_eq "S40 main ahead with a clean tree is pushed" "yes" "$(fx_synced)"
 
-mkfix s28
+mkfix s41
 git -C "$FV" branch -q -u origin/main
 fx_commit_ahead
 printf 'template edit\n' >"$FV/docs/guide.md"
 fx_sync
-assert_eq "S28 main ahead with only a changed template file is pushed" "yes" "$(fx_synced)"
-assert_eq "S28b the template file is not committed" " M docs/guide.md" "$(git -C "$FV" status --porcelain)"
+assert_eq "S41 main ahead with only a changed template file is pushed" "yes" "$(fx_synced)"
+assert_eq "S41b the template file is not committed" " M docs/guide.md" "$(git -C "$FV" status --porcelain)"
 
-mkfix s29
+mkfix s42
 git -C "$FV" branch -q -u origin/main
 fx_sync
-assert_eq "S29 not ahead: no push" "0" "$(grep -c 'pushed to' "$FX_OUT")"
+assert_eq "S42 not ahead: no push" "0" "$(grep -c 'pushed to' "$FX_OUT")"
 
-mkfix s30
+mkfix s43
 git -C "$FV" branch -q -u origin/main
 git -C "$FV" checkout -q -b side
 git -C "$FV" branch -q -u origin/main
 fx_commit_ahead
 fx_sync
-assert_eq "S30 another branch ahead with a clean tree: no push" "0" "$(grep -c 'pushed to' "$FX_OUT")"
-assert_eq "S30b and the remote has not moved" "no" "$(fx_synced)"
+assert_eq "S43 another branch ahead with a clean tree: no push" "0" "$(grep -c 'pushed to' "$FX_OUT")"
+assert_eq "S43b and the remote has not moved" "no" "$(fx_synced)"
 
 G="$TMP/gi"
 git init -q -b main "$G"
