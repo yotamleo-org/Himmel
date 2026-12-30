@@ -85,8 +85,10 @@ out=$(status_from "$repo_root") || fail "b: status failed: $out"
 [ "$(jq --arg p "$s1" '[.items[] | select(.project == $p)] | length' <<< "$out")" -gt 0 ] || fail "b: no row for $s1: $out"
 [ "$(rows "$out" '[.items[] | select(.project != null and (.id == "jira-cli-dist-build" or .id == "pre-commit" or (.id | startswith("qmd"))))] | length')" = 0 ] \
   || fail "b: an item the install never gave is judged: $out"
-jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "wiring-statusline") | .severity] == ["n/a"]' <<< "$out" >/dev/null \
+jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "wiring-statusline") | [.severity, .actual]] == [["n/a","n/a"]]' <<< "$out" >/dev/null \
   || fail "b: user status line missing or judged: $out"
+out_projects=$(cd "$s1" && node "$wizard" projects) || fail "b: projects failed"
+grep -qF 'wiring-statusline  n/a' <<< "$out_projects" || fail "b: projects flagged inherited command: $out_projects"
 cmp "$work/user-before.json" "$HOME/.claude/settings.json" || fail "b: user settings changed"
 [ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" = green ] || fail "b: hooks not green: $out"
 ok "b: from the clone the recorded project is judged, not the clone, and the own status line is left alone"
@@ -99,6 +101,8 @@ out=$(status_from "$repo_root") || fail "custom status failed"
 jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "wiring-statusline") | .severity] == ["n/a"]' <<< "$out" >/dev/null \
   || fail "custom script was counted as Himmel wiring: $out"
 ( cd "$s1" && node "$wizard" ensure --items wiring-statusline --yes ) || fail "custom status ensure failed"
+plan=$(cd "$s1" && node "$wizard" ensure --profile luna --items wiring-statusline --prune --dry-run) || fail "custom status prune preview failed: $plan"
+[[ "$plan" != *"unwire wiring-statusline"* && "$plan" != *"wiring-statusline: recorded"* ]] || fail "custom command proposed for removal: $plan"
 cmp "$work/own.json" "$local_settings" || fail "ensure rewrote a custom command"
 
 rm -f "$s1/.git/hooks/pre-commit" || fail "c: cannot remove the hook"
