@@ -276,6 +276,10 @@ printf '3\n' > "$PMR_STATE/keyword.fails"
 contains "6 RED control: 3 failures before any head watermark exists must FAIL" "$(doctor C138)" "FAIL C138-himmel-index-freshness: qmd refresh failed 3 times"
 printf '2\n' > "$PMR_STATE/keyword.fails"
 lacks "6 two failures do not FAIL" "$(doctor C138)" "refresh failed"
+rm -f "$PMR_STATE/keyword.fails"
+printf '3\n' > "$PMR_STATE/graph.fails"
+lacks "6 the failure count of the old code graph refresh is not judged" "$(doctor C138)" "refresh failed"
+rm -f "$PMR_STATE/graph.fails"
 
 unset HIMMEL_JOBS_DIR
 job_status_write defdir 0 ok

@@ -62,6 +62,7 @@ mkcase() {
     cm "$BASE" README.md
     W0="$LAST"
     : > "$C/calls.log"
+    : > "$C/crontab"
     sed 's/^  golden:/  himmel:/' "$GOLDEN_INDEX" > "$C/cfg/index.yml"
     : > "$C/cache/index.sqlite"
     printf 'ok' > "$C/qmd.mode"
@@ -129,7 +130,7 @@ tick() {
         PMR_NOW="$NOW" PMR_LOAD=0 PMR_ALERT="$C/bin/alert" PMR_REINDEX_LOCK="$C/reindex.lock" \
         PMR_LAG="$C/bin/lag.py" QMD_CONFIG_DIR="$C/cfg" INDEX_PATH="$C/cache/index.sqlite" \
         PMR_REINDEX="$SCRIPT_DIR/qmd-reindex.sh" QMD_REINDEX_BUSY_WAIT_SECS=0 \
-        HIMMEL_FLOW_RUNS_LEDGER="$C/flow.jsonl" "$@" \
+        HIMMEL_FLOW_RUNS_LEDGER="$C/flow.jsonl" PMR_CRONTAB="cat $C/crontab" "$@" \
         bash -c 'PMR_ARMED_PID=$$; export PMR_ARMED_PID; bash "$@"; rc=$?; exit "$rc"' runner "$TICK_BIN" --halves "$halves" 2>&1)
     TICK_RC=$?
 }
@@ -567,6 +568,97 @@ row_old_runner_modes() {
     assert_eq "old_runner_modes: its watermark is untouched" "$W0" "$(sha_of_qmd)"
 }
 
+arm() { printf '%s\n' "* * * * * /x/job.sh # $1" >> "$C/crontab"; }
+mt() { python3 -I -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$1" "$2"; }
+with_origin() {
+    g init -q --bare "$C/origin.git"
+    git -C "$C/primary" remote add origin "$C/origin.git"
+    g -C "$C/primary" push -q origin main
+}
+origin_main() { git -C "$C/primary" rev-parse refs/remotes/origin/main; }
+merge_elsewhere() {
+    LAST=$(GIT_AUTHOR_DATE="@$1 +0000" GIT_COMMITTER_DATE="@$1 +0000" g -C "$C/primary" commit-tree "HEAD^{tree}" -p "$LAST" -m "origin $1")
+    g -C "$C/primary" push -q "$C/origin.git" "$LAST:refs/heads/main"
+}
+
+row_fetches_origin_every_30_minutes() {
+    mkcase fetch30; seed; with_origin
+    git -C "$C/origin.git" branch graph-data main
+    merge_elsewhere $((BASE+100)); local first="$LAST"
+    NOW=$((BASE+1000)); tick search
+    assert_eq "fetches_origin: a merge nobody pulled is seen" "$first" "$(origin_main)"
+    assert_eq "fetches_origin: the branch of the code map is not fetched" none "$(git -C "$C/primary" rev-parse -q --verify refs/remotes/origin/graph-data || echo none)"
+    merge_elsewhere $((BASE+1100))
+    NOW=$((BASE+2799)); tick search
+    assert_eq "fetches_origin: not again within 30 minutes" "$first" "$(origin_main)"
+    NOW=$((BASE+2800)); tick search
+    assert_eq "fetches_origin: again after 30 minutes" "$LAST" "$(origin_main)"
+}
+
+row_lost_origin_is_a_failed_fetch() {
+    mkcase noorigin; seed
+    printf '%s\n' "$BASE" > "$C/state/watch.fetch"
+    NOW=$((BASE+2000)); tick search
+    NOW=$((BASE+2100)); tick search
+    assert_contains "lost_origin: a failed fetch backs off" "fetch hold=backoff" "$TICK_OUT"
+    NOW=$((BASE+2400)); tick search
+    assert_eq "lost_origin: two failed fetches do not alert" 0 "$(nalerts 'fail post-merge-fetch')"
+    NOW=$((BASE+3100)); tick search
+    assert_eq "lost_origin: three failed fetches alert" 1 "$(nalerts 'fail post-merge-fetch')"
+    with_origin
+    NOW=$((BASE+5000)); tick search
+    assert_eq "lost_origin: a fetch that works clears it" 1 "$(nalerts 'clear post-merge-fetch')"
+}
+
+row_stale_pages_alarm() {
+    mkcase stalepages; seed
+    mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    : > "$C/jira/T-1.md"; mt "$C/jira/T-1.md" $((BASE+10))
+    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
+    NOW=$((BASE+7300)); tick search
+    assert_eq "stale_pages_alarm: no alarm about a job that is not scheduled" 0 "$(nalerts 'post-merge-stale')"
+    arm HIMMEL-Qmd-Reindex; arm 'HIMMEL-JiraMirror (note)'
+    NOW=$((BASE+7000)); tick search
+    assert_eq "stale_pages_alarm: nothing is stale under two hours" 0 "$(nalerts 'fail post-merge-stale')"
+    NOW=$((BASE+7300)); tick search
+    assert_eq "stale_pages_alarm: the search index" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    assert_eq "stale_pages_alarm: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+    assert_eq "stale_pages_alarm: no other age alarm" 2 "$(nalerts 'fail post-merge-stale')"
+    : > "$C/cache/refresh-stamp"; mt "$C/cache/refresh-stamp" 2000000000; mt "$C/jira/.cursor.json" $((BASE+7300))
+    : > "$C/alerts.log"
+    NOW=$((BASE+7400)); tick search
+    assert_eq "stale_pages_alarm: both are cleared once refreshed" 2 "$(nalerts 'clear post-merge-stale')"
+}
+
+row_cut_off_collection_list_is_unreadable() {
+    mkcase cutlist; seed; arm HIMMEL-Qmd-Reindex; arm HIMMEL-JiraMirror
+    printf 'collections:\n  him' > "$C/cfg/index.yml"
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" 2000000000
+    NOW=$((BASE+1000)); tick search
+    assert_eq "cut_off_list: no alarm is cleared" 0 "$(( $(nalerts 'clear post-merge-stale-search') + $(nalerts 'clear post-merge-stale-jira') ))"
+    NOW=$((BASE+8300)); tick search
+    assert_eq "cut_off_list: the search alarm" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    assert_eq "cut_off_list: the Jira alarm" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+}
+
+row_crontab_not_read_fails_the_tick() {
+    mkcase cronread; seed
+    printf '#!/bin/sh\necho "crontab: permission denied" >&2\nexit 1\n' > "$C/bin/crontab-broken"; chmod +x "$C/bin/crontab-broken"
+    NOW=$((BASE+1000)); tick search PMR_CRONTAB="$C/bin/crontab-broken"
+    assert_eq "crontab_not_read: an unreadable crontab fails the tick" 1 "$TICK_RC"
+    assert_eq "crontab_not_read: so the runner's tick alert is not cleared" 0 "$(nalerts 'clear post-merge-tick')"
+    NOW=$((BASE+1100)); tick search PMR_CRONTAB="$C/bin/no-such-crontab -l"
+    assert_eq "crontab_not_read: a missing crontab program fails the tick" 1 "$TICK_RC"
+    printf '#!/bin/sh\nexit 1\n' > "$C/bin/crontab-mute"; chmod +x "$C/bin/crontab-mute"
+    NOW=$((BASE+1300)); tick search PMR_CRONTAB="$C/bin/crontab-mute"
+    assert_eq "crontab_not_read: exit 1 without a word fails the tick" 1 "$TICK_RC"
+    printf '#!/bin/sh\necho "no crontab for x" >&2\nexit 1\n' > "$C/bin/crontab-none"; chmod +x "$C/bin/crontab-none"
+    NOW=$((BASE+1600)); tick search PMR_CRONTAB="$C/bin/crontab-none"
+    assert_eq "crontab_not_read: an empty table is read" 0 "$TICK_RC"
+}
+
 row_sampler_runs_with_nothing_due() {
     mkcase sampleidle; seed
     NOW=$((BASE+1000)); tick search
@@ -920,7 +1012,8 @@ for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_cou
     reindex_lock_dead_does_not_skip merge_runs_embed_once reindex_lock_live_skips_embed embed_busy_is_skip \
     failed_embed_is_handled no_paid_call stamp_untouched no_merge_path_caller third_failure_alerts success_clears \
     hold_neither_alerts_nor_clears twelve_skips_alert alert_once_per_streak unwritable_state_dies \
-    clean_exit_clears_tick_alert old_runner_modes sampler_runs_with_nothing_due no_index_no_sample sampler_after_keyword \
+    clean_exit_clears_tick_alert old_runner_modes fetches_origin_every_30_minutes lost_origin_is_a_failed_fetch \
+    stale_pages_alarm cut_off_collection_list_is_unreadable crontab_not_read_fails_the_tick sampler_runs_with_nothing_due no_index_no_sample sampler_after_keyword \
     missing_lag_script_is_error sampler_real_call_line only_real_run_writes_row db_busy_is_skip \
     deadline_without_signature_is_fail busy_timeout_and_deadline_passed backoff_after_failure backoff_caps_at_an_hour \
     watermark_moved_before_lock_skips load_defers_then_runs primary_off_main_skips runs_at_low_priority \

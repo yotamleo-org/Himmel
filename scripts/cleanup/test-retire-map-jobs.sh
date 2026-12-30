@@ -31,7 +31,7 @@ esac
 SH
 chmod +x "$W/bin/crontab"
 export QMD_CADENCE_CRONTAB="$W/bin/crontab"
-unset QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR
+unset QMD_CADENCE_BAT_DIR GRAPHMAP_BAT_DIR GRAPH_CHOICES_BAT_DIR CADENCE_ALERT_DEDUPE_DIR CADENCE_ALERT_STREAK_DIR
 
 new_home() {
     C="$W/$1"; H="$C/home"; M="$H/.claude/graphmap-cadence"; G="$H/.claude/graph-choices-cadence"; Q="$H/.claude/qmd-cadence"
@@ -41,6 +41,12 @@ new_home() {
 runner() { printf '#!/bin/sh\nexit 0\n' > "$1"; chmod +x "$1"; }
 tick_runner() { printf '#!/bin/sh\n# himmel-post-merge-mode: %s\nexit 0\n' "$1" > "$M/post-merge-refresh.sh"; chmod +x "$M/post-merge-refresh.sh"; }
 retire() { OUT="$(bash "$RETIRE" "$@" 2>&1)"; RC=$?; }
+alarms() { (cd "$H/.himmel/state/cadence-alert-sent" && ls | tr '\n' ' ' | sed 's/ $//'); }
+raise_alarms() {
+    local worker
+    mkdir -p "$H/.himmel/state/cadence-alert-sent"
+    for worker in "$@"; do : > "$H/.himmel/state/cadence-alert-sent/$worker.0123456789abcdef"; done
+}
 snapshot() { (cd "$C" && find . -type f ! -name lock ! -name 'tab.writes' -exec cksum {} + | sort -k3); }
 
 old_install() {
@@ -145,6 +151,40 @@ new_home sched; tick_runner both
 printf '*/9 * * * * %s # HIMMEL-PostMergeRefresh\n' "$M/post-merge-refresh.sh" > "$TAB"
 retire
 eq "sched: is kept" "*/9 * * * * $Q/post-merge-refresh.sh # HIMMEL-PostMergeRefresh" "$(cat "$TAB")"
+
+OLD_ALARMS="graph-publish-repo graphmap-ast-himmel post-merge-after post-merge-graph post-merge-pages post-merge-peer post-merge-publish post-merge-stale-graph post-merge-stale-peer post-merge-stale-published"
+TICK_ALARMS="post-merge-fetch post-merge-keyword post-merge-stale-jira post-merge-stale-search post-merge-tick"
+words() { tr ' ' '\n' <<<"$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
+for mode in both graph; do
+    echo "== open alarms, the refresh in mode $mode"
+    old_install "alarms-$mode" "$mode"
+    # shellcheck disable=SC2086  # lists of names
+    raise_alarms $OLD_ALARMS $TICK_ALARMS qmd-reindex
+    : > "$H/.himmel/state/cadence-alert-sent/post-merge-graph.fedcba9876543210"
+    want_cleared="$OLD_ALARMS"; want_open="$TICK_ALARMS qmd-reindex"
+    if [ "$mode" = graph ]; then want_cleared="$OLD_ALARMS $TICK_ALARMS"; want_open="qmd-reindex"; fi
+    before="$(alarms)"
+    retire --check
+    line="$(grep 'the alarms: ' <<<"$OUT")"
+    eq "alarms $mode: --check names each once, in one line" "$(words "$want_cleared")" "$(words "${line#*would clear the alarms: }")"
+    eq "alarms $mode: --check clears none" "$before" "$(alarms)"
+    retire
+    line="$(grep 'the alarms: ' <<<"$OUT")"
+    eq "alarms $mode: the run names them" "$(words "$want_cleared")" "$(words "${line#*cleared the alarms: }")"
+    eq "alarms $mode: those another program still clears stay open" "$(words "$want_open")" "$(words "$(alarms | sed 's/\.[0-9a-f]*//g')")"
+    retire
+    has "alarms $mode: a second run finds nothing" "none left from an earlier version" "$OUT"
+done
+
+echo "== a refresh the user commented out"
+new_home paused; tick_runner both
+printf '#* * * * * %s # HIMMEL-PostMergeRefresh\n' "$M/post-merge-refresh.sh" > "$TAB"
+snapshot > "$W/snap"
+retire
+eq "paused: exits 0" 0 "$RC"
+snapshot > "$W/snap2"
+same "paused: its row stays as it was" "$W/snap" "$W/snap2"
+kept "paused: and so does the runner it names" "$M/post-merge-refresh.sh"
 
 echo "== an install that never had the jobs"
 new_home clean; rmdir "$M" "$G"

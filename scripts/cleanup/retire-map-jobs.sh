@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # retire-map-jobs.sh [--check]: himmel-update runs this to take the code map's scheduled jobs off an install that still has them.
-# It removes the crontab rows and runners the map's cadences wrote and their observability entries, and turns a post-merge refresh row that kept the search index fresh into the row of post-merge-cadence.sh.
+# It removes the crontab rows and runners the map's cadences wrote and their observability entries, clears the alarms only those jobs raised, and turns a post-merge refresh row that kept the search index fresh into the row of post-merge-cadence.sh.
 # A commented-out row, a row that does not call one of those runners, logs and every map folder stay. --check only says what it would do. A crontab that cannot be read or written: a warning, nothing changed, exit 0.
 set -uo pipefail
 
@@ -108,6 +108,24 @@ unregister() {
     if [ "$TICK_ACTION" = graph ] && grep -qxF -- "$TICK_TASK" <<<"$tasks"; then forget "" "$TICK_TASK"; fi
 }
 
+clear_alarms() {
+    local file worker found=" "
+    for file in "${CADENCE_ALERT_DEDUPE_DIR:-${HOME:-}/.himmel/state/cadence-alert-sent}"/*; do
+        worker="${file##*/}"; worker="${worker%.*}"
+        case "$worker" in
+            graphmap-* | graph-publish-* | post-merge-graph | post-merge-publish | post-merge-peer | post-merge-pages | post-merge-after) ;;
+            post-merge-stale-graph | post-merge-stale-published | post-merge-stale-peer) ;;
+            post-merge-*) [ "$TICK_ACTION" = graph ] || continue ;;
+            *) continue ;;
+        esac
+        case "$found" in *" $worker "*) continue ;; esac
+        found="$found$worker "
+        [ "$CHECK" -eq 1 ] || bash "$HERE/../luna/cadence-alert.sh" clear "$worker"
+    done
+    [ "$found" != " " ] || return 0
+    if [ "$CHECK" -eq 1 ]; then say "would clear the alarms:${found% }"; else say "cleared the alarms:${found% }"; fi
+}
+
 remove_runner() {
     [ -e "$1" ] || return 0
     if [ -n "$(active_rows "$1")" ]; then
@@ -154,6 +172,7 @@ else
     fi
 fi
 unregister
+clear_alarms
 
 [ "$TICK_ACTION" != search ] || DROP="${DROP:+$DROP$'\n'}$TICK_ROWS"
 [ -z "$DROP" ] || CRON_TAB="$(drop_rows)"

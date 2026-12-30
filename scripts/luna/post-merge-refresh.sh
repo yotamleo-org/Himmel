@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exit: 0 for every handled outcome (a hold, a skip and a failed run included);
-# 1 when the tick cannot work (no primary checkout or main, or a failed lock
-# call); 2 on usage or an unarmed caller; 3 when keyword-lag.py is missing.
+# 1 when the tick cannot work (no primary checkout or main, an unreadable
+# crontab, or a failed lock call); 2 on usage or an unarmed caller; 3 when keyword-lag.py is missing.
 set -u
 
 pmr_decide() {
@@ -60,6 +60,8 @@ LOAD_DEFER_MAX_SECS=1800
 LOCK_ALERT_SECS=1800
 SKIP_ALERT_COUNT=12
 FLOW_TASK="HIMMEL-PostMergeRefresh"
+STALE_SECS=7200
+FETCH_SECS=1800
 
 PMR_STATE="${PMR_STATE:-$HOME/.himmel/state/post-merge-refresh}"
 PMR_ALERT="${PMR_ALERT:-$HERE/cadence-alert.sh}"
@@ -99,8 +101,8 @@ st_put() {
 st_rm() { rm -f "$PMR_STATE/$1"; }
 
 alert_fail() {
-    local reason="$1" cause="$2" action="$3"
-    "$PMR_ALERT" fail post-merge-keyword "$reason" "$PMR_LOG" "$cause" "$action" >/dev/null 2>&1 || true
+    local step="$1" reason="$2" cause="$3" action="$4"
+    "$PMR_ALERT" fail "post-merge-$step" "$reason" "$PMR_LOG" "$cause" "$action" >/dev/null 2>&1 || true
 }
 alert_clear() { "$PMR_ALERT" clear "$1" >/dev/null 2>&1 || true; }
 
@@ -113,7 +115,7 @@ pmr_skip() {
     if [ "$prev_reason" = "$reason" ] && [ -n "$prev_count" ]; then count=$((prev_count + 1)); else count=1; fi
     st_put keyword.skips "$reason $count"
     if [ "$count" -ge "$SKIP_ALERT_COUNT" ]; then
-        alert_fail "skipping for $reason" "the keyword refresh has skipped for $reason $count ticks running" "read $PMR_LOG and clear the cause"
+        alert_fail keyword "skipping for $reason" "the keyword refresh has skipped for $reason $count ticks running" "read $PMR_LOG and clear the cause"
     fi
 }
 
@@ -278,18 +280,18 @@ flow_rows() {
 }
 
 wait_gate_holds() {
-    local now="$1" retry
-    retry=$(st_get keyword.retry)
-    if [ -n "$retry" ] && [ "$now" -lt "$retry" ]; then log "keyword hold=backoff until=$retry"; return 0; fi
+    local step="$1" now="$2" retry
+    retry=$(st_get "$step.retry")
+    if [ -n "$retry" ] && [ "$now" -lt "$retry" ]; then log "$step hold=backoff until=$retry"; return 0; fi
     return 1
 }
 
 pmr_backoff() {
-    PMR_FAILS=$(st_get keyword.fails); PMR_FAILS=$(( ${PMR_FAILS:-0} + 1 ))
-    st_put keyword.fails "$PMR_FAILS"
+    PMR_FAILS=$(st_get "$1.fails"); PMR_FAILS=$(( ${PMR_FAILS:-0} + 1 ))
+    st_put "$1.fails" "$PMR_FAILS"
     PMR_DELAY=3600
     if [ "$PMR_FAILS" -le 4 ]; then PMR_DELAY=$((300 << (PMR_FAILS - 1))); fi
-    st_put keyword.retry $(($1 + PMR_DELAY))
+    st_put "$1.retry" $(($2 + PMR_DELAY))
 }
 
 pmr_keyword() {
@@ -328,7 +330,7 @@ pmr_keyword() {
         [ -z "$w" ] || log "keyword watermark $w is not an ancestor of main; running whole once"
     fi
 
-    if wait_gate_holds "$now"; then return 0; fi
+    if wait_gate_holds keyword "$now"; then return 0; fi
     if reindex_lock_is_live; then pmr_skip reindex-lock; return 0; fi
     writer=$(index_writer_pid)
     if [ -n "$writer" ]; then log "keyword index write lock held by pid $writer"; pmr_skip writer-lock; return 0; fi
@@ -350,20 +352,20 @@ pmr_keyword() {
         case "$acquired" in '' | *[!0-9]*) acquired="$now" ;; esac
         if [ $((now - acquired)) -ge "$LOCK_ALERT_SECS" ] && [ "$(st_get keyword.lockalert)" != "$acquired" ]; then
             st_put keyword.lockalert "$acquired"
-            alert_fail "lock held over 30 minutes" "the keyword refresh lock $lock has been held since $acquired by live pid $holder" "wait, or stop pid $holder"
+            alert_fail keyword "lock held over 30 minutes" "the keyword refresh lock $lock has been held since $acquired by live pid $holder" "wait, or stop pid $holder"
         fi
         pmr_skip live-lock
         return 0
     elif [ "$rc" = "$LOCK_DEAD" ]; then
         log "keyword ERR dead lock holder: $lock is left in place; remove that directory to resume"
-        alert_fail "dead lock holder" "lock $lock names a process that is gone" "remove the directory $lock"
+        alert_fail keyword "dead lock holder" "lock $lock names a process that is gone" "remove the directory $lock"
         pmr_skip dead-lock
         return 0
     fi
     st_rm keyword.lockalert
     st_rm keyword.defer
     if [ "$(st_get qmd_head_sha)" != "$w" ]; then log "keyword hold=raced"; return 0; fi
-    if wait_gate_holds "$now"; then return 0; fi
+    if wait_gate_holds keyword "$now"; then return 0; fi
 
     if command -v flock >/dev/null 2>&1; then
         exec 8>"$PMR_STATE/qmd.flock"
@@ -412,13 +414,137 @@ pmr_keyword() {
     if qmd_output_is_busy "$out"; then pmr_skip db-busy; return 0; fi
 
     st_rm keyword.skips
-    pmr_backoff "$end"
+    pmr_backoff keyword "$end"
     flow_rows "$start" "$end" "$rc" "$w" "$main"
     log "keyword fail rc=$rc from=$w to=$main failures=$PMR_FAILS retry_in=${PMR_DELAY}s"
     if [ "$PMR_FAILS" -ge 3 ]; then
-        alert_fail "repeated failed refreshes" "$PMR_FAILS failed refreshes in a row, the latest exited $rc for $w..$main" "read $PMR_LOG"
+        alert_fail keyword "repeated failed refreshes" "$PMR_FAILS failed refreshes in a row, the latest exited $rc for $w..$main" "read $PMR_LOG"
     fi
     return 0
+}
+
+pmr_crontab() {
+    local cmd err="$PMR_STATE/crontab.err" rc
+    read -ra cmd <<<"${PMR_CRONTAB:-crontab -l}"
+    PMR_CRON_ROWS=$(LC_ALL=C "${cmd[@]}" 2>"$err")
+    rc=$?
+    [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -qi 'no crontab' "$err"; }
+}
+
+pmr_armed() {
+    grep -qE "^[[:space:]]*[^#[:space:]].*# $1([[:space:]]|\$)" <<<"$PMR_CRON_ROWS"
+}
+
+pmr_page_dirs() {
+    local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
+    [ -r "$cfg" ] || return 1
+    awk -v only="${1:-}" '
+        function bare(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2); return s }
+        /^  [^ #].*:[ \t]*$/ { n = $0; sub(/:[ \t]*$/, "", n); n = bare(n) }
+        /^    path:/ {
+            p = $0; sub(/^    path:/, "", p); p = bare(p)
+            if (p == "") next
+            any = 1
+            if (n ~ /^jira-/ || (only != "jira" && n == "luna")) { found = 1; print p }
+        }
+        END { if (!any || (only == "jira" && !found)) exit 1 }' "$cfg"
+}
+
+pmr_pages_newer() {
+    local dirs d hit found=1
+    dirs=$(pmr_page_dirs) || return 2
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        hit=$(find "$d" -name '.?*' -prune -o \( -type d -o -name '*.md' \) -newer "$1" -print 2>/dev/null) || return 2
+        [ -z "$hit" ] || found=0
+    done <<<"$dirs"
+    return "$found"
+}
+
+pmr_stamp_sync() {
+    local marker="$PMR_STATE/pages.ok" stamp
+    stamp="$(dirname "$(pmr_index)")/refresh-stamp"
+    if [ -e "$stamp" ] && { [ ! -e "$marker" ] || [ "$stamp" -nt "$marker" ]; }; then touch -r "$stamp" "$marker"; fi
+}
+
+pmr_fetch_due() { local last; last=$(st_get watch.fetch); [ $(($(pmr_now) - ${last:-0})) -ge "$FETCH_SECS" ]; }
+
+pmr_fetch() {
+    local now rc
+    now=$(pmr_now)
+    if wait_gate_holds fetch "$now"; then return 0; fi
+    git -C "$PMR_PRIMARY" remote get-url origin >/dev/null 2>&1 || [ -n "$(st_get watch.fetch)" ] || return 0
+    st_put fetch.retry $((now + 300))
+    pmr_bounded 120 env GIT_TERMINAL_PROMPT=0 git -C "$PMR_PRIMARY" fetch --quiet --no-write-fetch-head origin \
+        +refs/heads/main:refs/remotes/origin/main >/dev/null 2>&1
+    rc=$?
+    if [ "$rc" = 0 ]; then
+        st_put watch.fetch "$now"
+        st_rm fetch.fails; st_rm fetch.retry
+        alert_clear post-merge-fetch
+        log "fetch ok"
+        return 0
+    fi
+    pmr_backoff fetch "$(pmr_now)"
+    log "fetch fail rc=$rc failures=$PMR_FAILS retry_in=${PMR_DELAY}s"
+    [ "$PMR_FAILS" -lt 3 ] || alert_fail fetch "repeated failures" "origin main cannot be fetched, so the health check of the search index may miss newer merges" "read $PMR_LOG"
+}
+
+pmr_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; } # gnu-ok: the BSD form follows
+
+pmr_aged() { [ -e "$1" ] && [ $(($(pmr_now) - $(pmr_mtime "$1"))) -gt "$STALE_SECS" ]; }
+
+pmr_unknown() {
+    local first
+    first=$(st_get "watch.$1.since")
+    if [ -z "$first" ]; then first=$(pmr_now); st_put "watch.$1.since" "$first"; fi
+    VERDICT=""
+    [ $(($(pmr_now) - first)) -le "$STALE_SECS" ] || VERDICT=1
+}
+
+pmr_stale() {
+    local what="$1" cause="$2"
+    case "$VERDICT" in
+        1)
+            log "stale $what: $cause"
+            alert_fail "stale-$what" "older than 2 hours" "$cause" "read $PMR_LOG" ;;
+        0) alert_clear "post-merge-stale-$what" ;;
+    esac
+}
+
+pmr_watch() {
+    local marker="$PMR_STATE/pages.ok" d dirs rc unread
+    if ! pmr_crontab; then
+        TICK_FAILED=1
+        log "ERR cannot read the crontab; no fetch and no age alarm"
+        return 0
+    fi
+    pmr_fetch
+    if pmr_armed HIMMEL-Qmd-Reindex; then
+        pmr_stamp_sync
+        rc=2
+        if dirs=$(pmr_page_dirs) && [ -z "$dirs" ]; then rc=1
+        elif [ -e "$marker" ]; then pmr_pages_newer "$marker"; rc=$?; fi
+        case "$rc" in
+            0) st_rm watch.search.since; VERDICT=0; ! pmr_aged "$marker" || VERDICT=1 ;;
+            1) st_rm watch.search.since; VERDICT=0 ;;
+            *) pmr_unknown search ;;
+        esac
+        pmr_stale search "Luna or Jira pages changed, or cannot be read, and the search index is more than 2 hours old"
+    fi
+    if pmr_armed HIMMEL-JiraMirror; then
+        if dirs=$(pmr_page_dirs jira); then
+            VERDICT=0; unread=0
+            while IFS= read -r d; do
+                [ -n "$d" ] || continue
+                if [ ! -e "$d/.cursor.json" ]; then unread=1; elif pmr_aged "$d/.cursor.json"; then VERDICT=1; fi
+            done <<<"$dirs"
+            if [ "$unread" = 1 ] && [ "$VERDICT" = 0 ]; then pmr_unknown jira; else st_rm watch.jira.since; fi
+        else
+            pmr_unknown jira
+        fi
+        pmr_stale jira "the Jira copy has not been synced for more than 2 hours, or its sync mark cannot be read"
+    fi
 }
 
 pmr_sample() {
@@ -440,6 +566,7 @@ pmr_keyword
 lock_release
 pmr_sample
 SAMPLE_RC=$?
+if pmr_fetch_due; then pmr_watch; fi
 if [ "$SAMPLE_RC" = 3 ]; then exit 3; fi
 [ "$TICK_FAILED" = 0 ] || exit 1
 alert_clear post-merge-tick
