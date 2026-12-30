@@ -50,7 +50,7 @@ build_tree() {
     suite flake '[ -e flake.log ] || { : >flake.log; exit 1; }'
     suite nap 'timeout 1 sleep 5'
     suite slow 'sleep 20'
-    suite long 'sleep 300'
+    suite unending 'sleep 300'
     suite dark 'exit 0'
     suite stray 'echo left >stray.txt'
     suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
@@ -2297,14 +2297,12 @@ case_guest_limit() {
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
     check "guest-limit: the machine is clean" clean_machine "$M1"
-    swap "$CLIENT" 'limit 45' 'limit 90'
-    publish "$CASE_NAME"
-    jobs_are ok red long
+    jobs_are ok red unending
     ask google
     check "guest-limit: a cut set of suites: the machine marks where the kill began" grep -q '^OFFBOX-OVER ' "$OUT/logs/batch.log"
     check "guest-limit: a cut set of suites: the finished one passes" says ok pass 0
     check "guest-limit: a cut set of suites: the failed one is red" says red red 7
-    check "guest-limit: a cut set of suites: the unfinished one has no result" says long cut - "not finished before the limit"
+    check "guest-limit: a cut set of suites: the unfinished one has no result" says unending cut - "not finished before the limit"
 }
 refusal() {
     local label=$1 said=$2
