@@ -860,3 +860,10 @@ a.tl{color:var(--ink);font-family:var(--font-mono)}.dim{color:var(--dim)}
 .st-node-n{font:700 14px var(--font-mono)}
 .st-gate{font-size:var(--fs-sm);color:var(--muted);border-top:1px dashed var(--rule);padding-top:4px}
 .st-wave h3{display:flex;gap:var(--s1);align-items:center}
+.jp-page{max-width:46rem}
+.jp h3{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.jp-say{margin:0 0 var(--s1)}
+.jp-points{margin:var(--s1) 0;padding-left:1.1rem}
+.jp-points li{margin:var(--s1) 0}
+.jp summary{cursor:pointer;min-height:36px;display:list-item;align-content:center;color:var(--accent)}
+.jp-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-xs);margin:var(--s1) 0 0}
