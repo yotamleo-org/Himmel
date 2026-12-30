@@ -367,7 +367,6 @@ check "R4b: a newline-less cut-off last line is ignored -> X still open -> rc 1"
 contains "R4b: names X" "$out" "LIVE-SUBAGENT X judge-ro Judge q1"
 contains "R4b: from the record" "$out" "live-subagents-source=record"
 
-# The rows below write the record by hand: they pin how the reader treats it.
 start_X() { reset_record; make_fixproj; session_line; rec_line open agent:X; }
 edit_wiring() { jq "$1" "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"; }
 
@@ -438,7 +437,7 @@ rm -f "$POISON"
 R_FN="$(awk '/^poison_dirs\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$LS")"
 pd_out() { (unset HIMMEL_SUBAGENT_STATE_DIR; eval "$R_FN"; if [ "$1" = set ]; then XDG_RUNTIME_DIR="$W/xdg"; else unset XDG_RUNTIME_DIR; fi; poison_dirs) 2>/dev/null; }
 check "R3p: the poison dirs do not depend on XDG_RUNTIME_DIR" "$(pd_out set)" "$(pd_out unset)"
-contains "R3p: the /tmp poison dir is uid-named" "$(pd_out unset)" "/tmp/himmel-subagent-poison-$(id -u)"
+contains "R3p: the fallback poison dir is uid-named" "$(pd_out unset)" "/himmel-subagent-poison-$(id -u)"
 
 start_X
 edit_wiring 'del(.hooks.SubagentStop)'
