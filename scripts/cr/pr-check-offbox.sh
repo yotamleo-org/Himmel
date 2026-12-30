@@ -514,7 +514,7 @@ pin_rows() {
         shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
         go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
         uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
-        claude "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
+        'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
     [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
