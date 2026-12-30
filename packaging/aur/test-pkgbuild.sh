@@ -108,9 +108,9 @@ check_static() {
   check_print_only "$HERE/himmel.install"
   want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
   got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
-  in_range "$got" "$want" && ok "pkgver ($got) is VERSION ($want) or an earlier version, none before $OLDEST" || bad "pkgver is newer than VERSION, older than $OLDEST, or no version" "PKGBUILD tag '$got', VERSION '$want'"
+  in_range "$got" "$want" && ok "pkgver ($got) is not newer than VERSION ($want) and not older than $OLDEST" || bad "pkgver is newer than VERSION, older than $OLDEST, or no version" "PKGBUILD tag '$got', VERSION '$want'"
   in_range 1.1.3 1.1.3 && in_range 1.1.3-pre.1 1.1.4 && ! in_range 1.1.2 1.1.4 && ! in_range 1.1.5-pre.1 1.1.4 && ! in_range '' 1.1.4 \
-    && ok "RED: a version before $OLDEST, one after VERSION and an empty one are refused" || bad "the range of accepted versions is wrong"
+    && ok "RED: a version older than $OLDEST, one newer than VERSION and an empty one are refused" || bad "the range of accepted versions is wrong"
   n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
   [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
   urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
