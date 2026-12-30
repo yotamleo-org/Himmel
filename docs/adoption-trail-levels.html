@@ -644,7 +644,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="lvl-body">
 <p class="outcome">A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p><code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: <code>claude plugin install handover@himmel --scope project</code>. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
+<dt>Turn it on</dt><dd><p><code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. <code>/handover</code> needs a plugin a starter install leaves out: in Claude Code, open <code>/plugin</code> and install <code>handover@himmel</code> for this project. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Session handover</span></summary>
@@ -670,7 +670,8 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <dt>Try it</dt><dd class="example"><p><b>End a session so the next one can pick up</b></p>
 <div class="io cmd"><span class="lab">Once, from your project</span><pre><code><span class="p">$ </span>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code></pre></div>
 <p>This chooses where notes live: a folder in your vault or in a separate git repo.</p>
-<div class="io cmd"><span class="lab">Once, from your project</span><pre><code><span class="p">$ </span>claude plugin install handover@himmel --scope project</code></pre></div>
+<div class="io say"><span class="lab">Once, in Claude Code</span><pre><code><span class="p">› </span>/plugin</code></pre></div>
+<p>In the menu that opens, install <code>handover@himmel</code> for this project.</p>
 <div class="io say"><span class="lab">At the end of each session</span><pre><code><span class="p">› </span>/handover</code></pre></div>
 <p>It writes into an item you already track: what you did and where you left off, and confirms the saved note. A fresh session resumes from it.</p></dd>
 <dt>You need</dt><dd><ul><li>A place for the notes: a folder in your vault or in a separate git repo.</li></ul></dd>
