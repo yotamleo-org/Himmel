@@ -13,7 +13,8 @@ REPO_REAL="$(cd "$HERE/../../.." && pwd -P)"
 tmp="$(himmel_tmp_mkdir branch-owners)" || { echo "test-branch-owners: himmel_tmp_mkdir failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home"; mkdir -p "$HOME"
+export HOME="$tmp/home" TMPDIR="$tmp/tmp" HIMMEL_WORKTREE_LOG_DIR="$tmp/worktree-logs"; mkdir -p "$HOME" "$TMPDIR"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME CHIEF_CONTEXT CHIEF_CTL_ROLE_OK HIMMEL_CP_TOKEN_FILE INVOCATION_ID
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" HANDOVER_REGISTRY="$tmp/no-registry.json" BRIDGE_ROOT="$tmp/bridge"
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
