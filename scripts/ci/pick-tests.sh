@@ -54,7 +54,9 @@ awk '
             for (i = 1; i <= found; i++) {
                 if (list[i] == "") continue
                 t = base(list[i]); sub(/\.(sh|ps1|py|mjs|js|ts|tsx)$/, "", t); sub(/^test[-_]/, "", t); sub(/\.(test|spec)$/, "", t)
-                if (t ~ word) pick(list[i], "named for " path)
+                if (t !~ word) continue
+                if (pkg != "" && list[i] !~ /\.(sh|ps1|py)$/ && index(list[i], pkg "/") == 1) hit = 1
+                else pick(list[i], "named for " path)
             }
         }
         for (r = 1; r <= rows; r++) {

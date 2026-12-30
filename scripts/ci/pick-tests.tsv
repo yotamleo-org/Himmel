@@ -8,5 +8,9 @@
 ^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh
+^scripts/cr/pr-check-offbox[^/]*\.sh$	scripts/cr/test-pr-check-offbox*.sh
+^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh
+^(\.claude/settings\.json|docs/internals/lane-parity\.md|marketplace/plugins/[^/]+/hooks/.*)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
+^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run.sh
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
-^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/lib/test-driver-key-store.sh
+^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
