@@ -368,7 +368,7 @@ function unclosedItems(doc: string, env: Env): OwedItem[] {
   }
   return items;
 }
-export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown; next_action?: unknown; capability?: unknown; answers?: unknown; was: string[] };
+export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown; next_action?: unknown; capability?: unknown; answers?: unknown; mark?: string; was: string[] };
 type CloseRow = { superseded_by?: unknown; key?: unknown };
 export function readLedger(bucket: string): { rows: LedgerRow[]; damaged: number } {
   let text: string;

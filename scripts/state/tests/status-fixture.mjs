@@ -18,7 +18,6 @@ export function dirs(scratch) {
 }
 
 const ghPr = (number, headRefName, title, x = {}) => ({ number, headRefName, title, author: { login: 'human', is_bot: false }, mergeable: 'MERGEABLE', statusCheckRollup: [], ...x });
-/** A gh that answers `pr list` from a file. By default no pull request has a check. */
 export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')]) {
   const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json');
   fs.writeFileSync(rows, JSON.stringify(prs));
@@ -45,19 +44,32 @@ export function pieceRows(scratch, now = new Date()) {
 }
 
 /** The work lists as the importer turns them into rows. */
-export function workRows(now = new Date()) {
+export function workRows(now = new Date(), waves = false) {
   const piece = (id, what, state, owner, hours, x = {}) => JSON.stringify({ id, what, kind: 'work', state, owner, waits: '', next: '', where: '', ts: Math.round(now.getTime() / 1000) - hours * 3600, ...x });
   const list = (text) => ({ src: `list:${text}`, type: 'list', state: 'open', data: { text, written: new Date(now.getTime() - 600_000).toISOString() } });
   return [
-    ...ledgerRows([piece('L1', 'Draw the month faster', 'running', 'builder-1', 1, { next: 'measure it', where: 'PROJ-11' }), piece('L2', 'Import events from a phone', 'waiting', 'builder-2', 2, { waits: 'the file reader' }),
-      piece('L3', 'Print the calendar', 'open', '', 30), piece('L4', 'Mail the weekly report', 'running', 'builder-3', 9)].join('\n')),
+    ...ledgerRows([piece('L1', 'Draw the month faster', 'running', 'builder-1', 1, { next: 'measure it', where: 'PROJ-11', place: 5, rank: 1 }), piece('L2', 'Import events from a phone', 'waiting', 'builder-2', 2, { waits: 'the file reader', wakes: 'main:PROJ-2', place: 2 }),
+      piece('L3', 'Print the calendar', 'open', '', 30), piece('L4', 'Mail the weekly report', 'running', 'builder-3', 9, { place: 5 }),
+      ...(waves ? [piece('L5', 'Translate the menu', 'open', 'builder-4', 1, { wakes: 'row:L1', place: 5 }), piece('L6', 'Add a dark colour set', 'waiting', 'builder-4', 1, { wakes: 'person:Ann', place: 3 }),
+        piece('L7', 'Check the printed page', 'waiting', 'builder-5', 1, { wakes: 'row:L3 + run:nightly', where: 'PR 14' }), piece('L8', 'Finish the faster month', 'open', 'builder-1', 1, { wakes: 'main:#14', where: 'PROJ-11' }),
+        piece('L9', 'Draw the year', 'waiting', 'builder-6', 1, { wakes: 'row:L10' }), piece('L10', 'Draw the week', 'waiting', 'builder-6', 1, { wakes: 'row:L9' }),
+        piece('L11', 'Share a month', 'waiting', 'builder-6', 1, { wakes: 'row:L99 + judge' })] : [])].join('\n')),
     ...needRows('## Now, when awake\n1. **Swap the account** on both computers.\n2. **Try the new command.** Type `calendar --month`, then say what you see.\n\n## Later\n3. **Read the short text.** Yes or no.\n'),
     ...orderRows('### In front\n| # | What | Tickets | State | Owner |\n|---|---|---|---|---|\n| 1 | Cheaper checks | 13 | with the judge | builder-1 |\n'),
     ...['ledger', 'needs', 'order'].map(list),
   ];
 }
 
-export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, pieces = false, now = new Date() } = {}) {
+/** Three more pull requests on their way to the merge, one with a go for an older head, and one with a review: events for seedStatusDb. */
+export function wayEvents(now = new Date()) {
+  const at = (hours) => new Date(now.getTime() - hours * 3_600_000).toISOString(), [B, C, D] = ['b', 'c', 'd'].map((x) => x.repeat(40));
+  const step = (key, number, head_sha, name, hours) => ['pr.go_step', key, { number, head_sha, step: name }, at(hours)];
+  const seen = (number, branch, head, hours) => ['pr.seen', `o/n#${number}`, pr('o/n', number, branch, { head }), at(hours)];
+  return [seen(21, 'proj-1-month', B, 90), step('PROJ-1', 21, B, 'go-signed', 72), seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), seen(22, 'proj-7-print', D, 26), step('PROJ-2', 12, HEAD, 'judge', 5)];
+}
+
+/** events = more rows of [kind, subject, body, ts], in the order they are written. */
+export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, waves = false, pieces = false, events = [], now = new Date() } = {}) {
   const d = dirs(scratch);
   fs.chmodSync(scratch, 0o700);
   fs.mkdirSync(d.home, { recursive: true, mode: 0o700 });
@@ -98,13 +110,20 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
           ev('pr.seen', 'o/n#15', pr('o/n', 15, 'proj-8-work'), ts),
         ]) tx.append(e);
       }
+      for (const e of events) tx.append(ev(...e));
     }, { fence: { generation: 1, run: 'seed-run' } });
   }
-  if (work) apply(null, db, changes([], { rows: workRows(now), read: [] }), () => {});
+  if (work) apply(null, db, changes([], { rows: workRows(now, waves), read: [] }), () => {});
   if (pieces) apply(null, db, changes([], pieceRows(scratch, now)), () => {});
   if (enabled) transact(db, (tx) => tx.cache("UPDATE ingest_runs SET ended=?, outcome='complete' WHERE run='seed-run'", [ts]), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
   return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: seedGithub(scratch) } };
+}
+
+export function addEvents(scratch, build, now = new Date()) {
+  const db = openWriter(dirs(scratch).dbPath), ts = now.toISOString();
+  transact(db, (tx) => { for (const [kind, subject, body] of build({ pr, rec, hold })) tx.append(ev(kind, subject, body, ts)); }, { fence: { generation: 1, run: 'seed-run' } });
+  db.close();
 }
 
 export function addTicket(scratch, key, now = new Date()) {
@@ -113,7 +132,7 @@ export function addTicket(scratch, key, now = new Date()) {
   db.close();
 }
 
-const issue = (n, title, x = {}) => {
+export const issue = (n, title, x = {}) => {
   const f = { status: 'To Do', cat: 'To Do', res: null, fv: ['v1.9.1'], labels: [], type: 'Story', priority: 'Medium', parent: null, sector: 'Calendar', blockedBy: [], ...x };
   const j = JSON.stringify;
   return `---\nkey: "PROJ-${n}"\ntype: ${j(f.type)}\nstatus: ${j(f.status)}\nstatusCategory: ${j(f.cat)}\npriority: ${j(f.priority)}\nlabels: ${j(f.labels)}\nfixVersions: ${j(f.fv)}\nparent: ${j(f.parent)}\n`
@@ -142,7 +161,6 @@ const THREADS = [
   ['t-review', 'Judge PR #12 (PROJ-2 count)', 'running'], ['t-idle', 'PROJ-3 Build repeat rules', 'completed'], ['t-lost', 'PROJ-777 Build nothing', 'running'],
 ];
 
-/** The other sources beside the database: a Jira copy, merged pull requests, T3 sessions, worker records, promises and a ledger. */
 export function seedSources(scratch, { now = new Date() } = {}) {
   const at = (name) => path.join(scratch, name), put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
   const mirror = at('jira-copy'), repo = at('merged-repo'), t3 = at('t3-home'), state = at('ticket-state'), bucket = at('bucket');
@@ -184,5 +202,5 @@ export function seedSources(scratch, { now = new Date() } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [scratch, mode] = process.argv.slice(2);
-  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work', pieces: mode === 'pieces' })));
+  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' || mode === 'waves', waves: mode === 'waves', pieces: mode === 'pieces', events: mode === 'way' ? wayEvents() : [] })));
 }

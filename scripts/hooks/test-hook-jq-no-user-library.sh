@@ -64,8 +64,6 @@ marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
-scripts/cr/pr-check-offbox.sh	static:needs-live-state	-	-
-scripts/cr/pr-check-prepublish.sh	static:needs-live-state	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
 scripts/handover/chief-kit/ask-mirror.sh	pending	-	-
@@ -192,7 +190,6 @@ scripts/hooks/trigger-cr-on-push.sh	static:needs-live-state	-	-
 scripts/lib/afk-sudo-request	pending	-	-
 scripts/lib/attest-trailers.sh	pending	-	-
 scripts/lib/bash-ast.sh	pre-bash-stash	-	call:bash_ast_positions
-scripts/lib/cgroup-run.sh	pending	-	-
 scripts/lib/chokepoint-seam-guard.sh	pending	-	-
 scripts/lib/ci-green-gate.sh	pending	-	-
 scripts/lib/coderabbit-body-findings.sh	pending	-	-
@@ -214,12 +211,8 @@ scripts/lib/update-channel.sh	pending	-	-
 scripts/lib/usage-cache-identity.sh	pending	-	-
 scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
-scripts/lib/vm-places.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
-scripts/vm/boat/boat-pool.sh	pending	-	-
-scripts/vm/google/google-pool.sh	pending	-	-
-scripts/vm/try-install.sh	pre-bash	pool	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 
@@ -228,18 +221,6 @@ scripts/lib/afk-sudo-request	run	scripts/hooks/approval-grant-request.sh:194
 scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcement-writes.sh:68
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
-scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-before-push.sh:510
-scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create.sh:285
-scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
-scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
-scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
-scripts/cr/pr-check-offbox.sh	run	scripts/cr/pr-check-prepublish.sh:748
-scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
-scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
-scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
-scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
-scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:144
-scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:1029
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

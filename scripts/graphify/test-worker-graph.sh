@@ -260,5 +260,48 @@ if [ "$rc" = 0 ] && ! grep -q 'freshness unknown' "$T/err"; then
   pass "B2 built_at_commit at front of large graph.json still read via full-file fallback"
 else fail "B2 rc=$rc err='$(cat "$T/err")'"; fi
 
+mkdir -p "$T/idx"
+printf '{"nodes":[],"built_at_commit": "%s"}\n' "$BASE" > "$T/idx/graph.json"
+python3 -I - "$KIT/scripts/graphify/map-index.py" "$T/idx" "$T/bin/graphify" <<'PY'
+import importlib.util, os, sqlite3, sys
+spec = importlib.util.spec_from_file_location("map_index", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+d = sys.argv[2]
+db = sqlite3.connect(os.path.join(d, m.NAME))
+db.executescript(m.DDL)
+for nid, label, source in (("a", "one.sh", "a/one.sh"), ("b", "twin()", "a/x.sh"), ("c", "twin()", "b/y.sh")):
+    bare = label.rstrip("()")
+    db.execute("INSERT INTO node VALUES(?,?,?,'L1','code','','c','',1,?,?,?,?,?,?,'','')",
+               (nid, label, source, label, bare, m._tokens(label), nid, nid, m._tokens(source)))
+db.execute("INSERT INTO conn VALUES('a',0,'out','twin()','calls','EXTRACTED','a/one.sh','a/one.sh:L2')")
+db.executemany("INSERT INTO meta VALUES(?,?)", [("schema", str(m.SCHEMA)),
+               ("graph", m._stamp(os.path.join(d, "graph.json"))),
+               ("graphify", m._stamp(os.path.realpath(sys.argv[3])))])
+db.commit()
+PY
+irun() { (cd "$T/wt" && HOME="$T/home" HIMMEL_CONFIG_DIR="$T/home/.himmel" XDG_DATA_HOME="$T/xdg" WORKER_GRAPH_OUT="$T/idx" PATH="$T/bin:$PATH" bash "$SCRIPT" "$@" 2>"$T/err"); }
+
+out="$(irun explain one.sh)"; rc=$?
+if [ "$rc" = 0 ] && [ "${out%%$'\n'*}" = "Node: one.sh" ] && [ "${out##*$'\n'}" = "  --> twin() [calls] [EXTRACTED] a/one.sh:L2" ]; then
+  pass "I1 explain answers from the index without graphify"
+else fail "I1 rc=$rc out='$out'"; fi
+
+out="$(irun explain twin)"; rc=$?
+if [ "$rc" = 3 ] && [ "${out%%$'\n'*}" = "Ambiguous: 'twin' matches 2 nodes in different files." ]; then
+  pass "I2 a name in two files is refused from the index as graphify refuses it"
+else fail "I2 rc=$rc out='$out'"; fi
+
+printf '{"nodes":[ ],"built_at_commit": "%s"}\n' "$BASE" > "$T/idx/graph.json"
+out="$(irun explain one.sh)"; rc=$?
+if [ "$rc" = 0 ] && [ "${out#STUB }" != "$out" ]; then
+  pass "I3 a map newer than the index goes to graphify"
+else fail "I3 rc=$rc out='$out'"; fi
+
+out="$(python3 -I "$KIT/scripts/graphify/map-index.py" start "$T/idx/graph.json" "$T/bin/graphify" 2>&1)"; rc=$?
+if [ "$rc" = 0 ] && [ -z "$out" ] && [ ! -e "$T/idx/graph-index.sqlite.lock" ]; then
+  pass "I4 start builds nothing for a graphify that is not a python script"
+else fail "I4 rc=$rc out='$out'"; fi
+
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"

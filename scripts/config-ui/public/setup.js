@@ -159,15 +159,15 @@ function verifyStep(v) {
   return `${head}${summary}${rows || `<p class="sub" role="status">Nothing to fix.</p>`}${run("run again")}`;
 }
 
-const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope" };
-const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶" };
+const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope", remote: "Remote setup" };
+const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶", remote: "↔" };
 const isJira = (s) => s.name.startsWith("JIRA_");
 const jiraShown = (setup, s) => (setup.commit.tracker !== "local" && setup.commit.tracker !== "none") || s.status === "set";
 const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" && (!isJira(s) || jiraShown(setup, s)));
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-function tileValue(id, { setup, state }) {
+function tileValue(id, { setup, state, remote }) {
   const ok = setup && !setup.error;
   if (id === "secrets") {
     const own = ok ? savedHere(setup) : [];
@@ -179,11 +179,16 @@ function tileValue(id, { setup, state }) {
     return d ? d.reviewers.filter((r) => r.enabled !== false).map((r) => `${REVIEWER_NAME[r.slug] || r.slug} ${r.required ? "must pass" : "notes"}`).join(" · ") : "";
   }
   if (id === "tracker") return ok ? TRACKER_NAME[setup.commit.tracker] || "not set" : "";
+  if (id === "remote") {
+    const r = remote;
+    return r && r.parts ? `${r.parts.filter((p) => p.state === "ok").length} of ${r.parts.length} ready` : "";
+  }
   const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data, rp = state.reports && state.reports.data;
   return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
 }
 
-function tileChip(id, { state, setup }) {
+function tileChip(id, { state, setup, remote }) {
+  if (id === "remote") return remote && remote.parts && remote.parts.some((p) => p.state === "partial" || p.state === "error") ? `<span class="m diff">check</span>` : "";
   if (id === "secrets") {
     const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
     if (t && t.status !== "set") return `<span class="m diff">Telegram not set</span>`;
@@ -416,7 +421,31 @@ function scopePanel({ setup, feed, state }) {
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }
 
-const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel };
+const REMOTE_CHIP = { ok: ["ok", "ready"], partial: ["warn", "partly set up"], "not set": ["warn", "not set"], off: ["off", "off"], skipped: ["off", "later"], error: ["fail", "unreadable"] };
+const REMOTE_UNAVAILABLE = { spawn: "the status helper could not be started", timeout: "the status helper did not answer in time", exit: "the status helper could not read this station", parse: "the status helper's answer could not be read" };
+const REMOTE_STATUS_CMD = "bash scripts/remote-setup/remote-setup.sh status";
+const guideHref = (g) => { const m = /^docs\/(.+)\.md(#.*)?$/.exec(g || ""); return m ? docsHref(`/${m[1]}/${m[2] || ""}`) : ""; };
+
+function remoteRow(p) {
+  const [cls, label] = REMOTE_CHIP[p.state] || ["warn", p.state];
+  const next = p.command ? copyCommand(p.command, "copy next command") : p.state === "ok" || p.state === "skipped" ? "" : `<span class="ro">Finish part 1 first</span>`;
+  const guide = p.guide ? (guideHref(p.guide) ? `<a class="ro" href="${esc(guideHref(p.guide))}" target="_blank" rel="noopener">${esc(p.guide)}</a>` : `<span class="ro">${esc(p.guide)}</span>`) : "";
+  return `<div class="srow" data-remote-part="${p.part}"><span class="id">${p.part}. ${esc(p.name)}</span>
+    <span class="det"><span class="st ${cls}">${esc(label)}</span> ${esc(p.detail)}${p.command ? ` · next: <code>${esc(p.command)}</code>` : ""}</span>
+    <span class="acts">${next}${guide}</span></div>`;
+}
+
+function remotePanel({ remote }) {
+  const head = `<p class="sub">The remote pieces of this station, read live from <code>${REMOTE_STATUS_CMD}</code>. This page changes nothing: copy a command and run it in your own Terminal. No token or secret is shown here.</p>`;
+  const again = `<button class="btn" type="button" data-act="remote-refresh">check again</button>`;
+  if (!remote) return `${head}${loading("the remote setup status")}`;
+  if (remote.error) return `${head}<div class="nodata" role="alert">${esc(remote.error)}</div>${again}`;
+  if (remote.unavailable) return `${head}<div class="nodata" role="alert">${esc(REMOTE_UNAVAILABLE[remote.unavailable.kind] || "the status helper gave no answer")}. Run ${copyCommand(REMOTE_STATUS_CMD)} in your Terminal.</div>${again}`;
+  return `${head}${remote.parts.map(remoteRow).join("")}${again}
+    <p class="foot"><b>Read from</b> <code>${REMOTE_STATUS_CMD} --json</code> · each part's own command in your Terminal sets it up</p>`;
+}
+
+const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
 
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };

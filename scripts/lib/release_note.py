@@ -55,12 +55,14 @@ def not_plain(text):
     return [m[0] for pattern in NOT_PLAIN for m in pattern.finditer(text)]
 
 
-def render(log):
+def render(log, audience=None):
     found = {kind: [] for kind, _ in SECTIONS}
     silent = 0
-    for body in log.split("\x1e")[1:]:
+    for entry in log.split("\x1e")[1:]:
+        body, _, paths = entry.partition("\x1f")
         listed = False
-        for kind, text in block(body)[0]:
+        seen = audience is None or any(noticeable(p, audience) for p in paths.splitlines() if p)
+        for kind, text in block(body)[0] if seen else []:
             words = not_plain(text)
             if words:
                 print(f"release-note: left out, '{words[0]}' in: {text}", file=sys.stderr)
@@ -75,7 +77,8 @@ def render(log):
     if silent:
         noun = "change" if silent == 1 else "changes"
         verb = "is" if silent == 1 else "are"
-        print(f"\n{silent} merged {noun} without a release note {verb} not listed here.")
+        kind = "without a release note" if audience is None else "that you will not notice"
+        print(f"\n{silent} merged {noun} {kind} {verb} not listed here.")
 
 
 def matches(glob, path):
@@ -122,8 +125,9 @@ def check(body, paths, audience):
 
 
 def main(argv):
-    if argv[1:] == ["render"]:
-        render(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    if argv[1:2] == ["render"] and len(argv) <= 3:
+        audience = json.loads(Path(argv[2]).read_text(encoding="utf-8")) if len(argv) == 3 else None
+        render(sys.stdin.buffer.read().decode("utf-8", "replace"), audience)
         return 0
     if len(argv) == 5 and argv[1] == "check":
         body, paths, audience = (Path(a).read_text(encoding="utf-8") for a in argv[2:])
@@ -131,7 +135,7 @@ def main(argv):
         for reason in reasons:
             print(f"release-note: {reason}")
         return 1 if reasons else 0
-    print("Usage: release_note.py render < log | check <body> <changed-files> <audience.json>", file=sys.stderr)
+    print("Usage: release_note.py render [<audience.json>] < log | check <body> <changed-files> <audience.json>", file=sys.stderr)
     return 2
 
 
