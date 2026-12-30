@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # handover/auto-commit — auto-branch + commit + push handover mutations.
-#
-# v2 replaces the v1 direct-main path
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -441,18 +439,28 @@ if [ "${HANDOVER_WORKER_SPLIT_OK:-}" != "1" ]; then
     fi
 fi
 
-if git -C "$handover_repo" diff --cached --quiet; then
+commit_paths=()
+# shellcheck disable=SC2329,SC2317
+_collect_commit_path() {
+    commit_paths[${#commit_paths[@]}]="$1"
+}
+_hp_collect_or_die _collect_commit_path diff --cached --no-renames --name-only
+
+if [ "${#commit_paths[@]}" -eq 0 ]; then
     echo "auto-commit: no *.md changes to commit — nothing to do."
     exit 0
 fi
 
-if ! git -C "$handover_repo" commit -m "handover: ${MESSAGE}" 2>/tmp/auto-commit.err.$$; then
+err_dir=$(tmpdir) || { echo "ERR auto-commit: could not create temp folder for git errors" >&2; exit 1; }
+trap 'rm -rf "$err_dir"' EXIT
+err_file="$err_dir/git.err"
+if ! git -C "$handover_repo" --literal-pathspecs commit -m "handover: ${MESSAGE}" -- "${commit_paths[@]}" 2>"$err_file"; then
     echo "ERR auto-commit: git commit failed:" >&2
-    cat /tmp/auto-commit.err.$$ >&2
-    rm -f /tmp/auto-commit.err.$$
+    cat "$err_file" >&2
+    rm -f "$err_file"
     exit 4
 fi
-rm -f /tmp/auto-commit.err.$$
+rm -f "$err_file"
 
 new_sha=$(git -C "$handover_repo" rev-parse --short HEAD)
 if [ -n "$target_branch" ]; then
@@ -467,13 +475,13 @@ if [ "$DO_PUSH" -eq 1 ]; then
     else
         push_args=(--no-progress)
     fi
-    if ! git -C "$handover_repo" push "${push_args[@]}" 2>/tmp/auto-commit.err.$$; then
+    if ! git -C "$handover_repo" push "${push_args[@]}" 2>"$err_file"; then
         echo "ERR auto-commit: git push failed (commit ${new_sha} is local-only):" >&2
-        cat /tmp/auto-commit.err.$$ >&2
-        rm -f /tmp/auto-commit.err.$$
+        cat "$err_file" >&2
+        rm -f "$err_file"
         exit 5
     fi
-    rm -f /tmp/auto-commit.err.$$
+    rm -f "$err_file"
     pr_open_script="$SCRIPT_DIR/pr-open.sh"
     if [ -n "$target_branch" ] \
         && [ "${HANDOVER_PR_AUTO:-1}" != "0" ] \

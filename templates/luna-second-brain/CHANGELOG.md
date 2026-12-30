@@ -8,11 +8,16 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.174] — 2026-12-30
+## [0.4.175] — 2026-12-30
 
 ### Changed
 - The force-push and push-target checks find their own folder the same way whatever folder search path (CDPATH) the shell exports.
 - The push-guard suite's end-to-end part keeps only the template's local hooks, so it needs no download and runs without a network, and it pushes with CDPATH exported.
+
+## [0.4.173] — 2026-12-30
+
+### Fixed
+- Automatic sync now pushes `main` when it is ahead of its remote copy and there is nothing new to commit, so commits made by another program reach the remote.
 
 ## [0.4.171] — 2026-12-30
 
