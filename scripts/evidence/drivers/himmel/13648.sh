@@ -45,7 +45,7 @@ pool() {
     : >"$fake/calls.log"
     env -i PATH="$PATH" HOME="$case_dir/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \
         HIMMEL_BOAT_EVIDENCE="$case_dir/evidence" HIMMEL_BOAT_POOL_STATE="$case_dir/pool" HIMMEL_BOAT_CLOCK="$case_dir/clock" \
-        bash scripts/vm/boat/boat-pool.sh run --billed "$@" >"$case_dir/out" 2>"$case_dir/err"
+        bash scripts/vm/boat/boat-pool.sh run --billed --pool default "$@" >"$case_dir/out" 2>"$case_dir/err"
     rc=$?
     calls="$(grep -c . "$fake/calls.log")"
 }
