@@ -524,4 +524,20 @@ check "RED84: the late save is untouched" "$(cat "$DEST84.himmel-uninstall-backu
 check "RED84: the live file is untouched" "$(cat "$DEST84")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
 check "RED84: no temporary copy is left" "$([ -e "$DEST84.himmel-uninstall-backup.tmp" ] && echo yes || echo no)" "no"
 
+echo "==== RED85: a copy that is not the live file never becomes the save ===="
+new_case red85
+DEST85="$CASE_DIR/cwd/scripts/red85.sh"
+seed_modified_unit "$DEST85"
+mkdir -p "$CASE_DIR/shortcp"
+cat > "$CASE_DIR/shortcp/cp" <<STUB
+#!/usr/bin/env bash
+for last; do :; done
+case "\$last" in *.himmel-uninstall-backup.tmp*) printf 'half' > "\$last"; exit 0 ;; esac
+exec "$(command -v cp)" "\$@"
+STUB
+chmod +x "$CASE_DIR/shortcp/cp"
+PATH="$CASE_DIR/shortcp:$PATH" RUN_TTY_ANSWER=$'y\nr' run_uninstall --skip-tasks --skip-plugins --skip-hooks >/dev/null
+check "RED85: the live file is untouched" "$(cat "$DEST85")" "$(printf '#!/bin/sh\necho operator-edited-after-install')"
+check "RED85: no save is left" "$([ -e "$DEST85.himmel-uninstall-backup" ] && echo yes || echo no)" "no"
+
 uninstall_prov_finish
