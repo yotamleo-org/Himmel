@@ -18,7 +18,7 @@ export type DbFacts = {
   rows: DbRow[]; orderUnread?: boolean;
   signed: { pr: number; head: string }[];
   parked: { repo: string; name: string }[];
-  gone: { repo: string; branch: string }[];
+  gone: { repo: string; branch: string; number?: number; created?: string; left?: string }[];
   /** Every recorded merge step, the oldest first: GitHub can list a pull request before the database does. */
   steps?: GoStep[];
   /** When the present head of an open pull request was first seen, by owner/name#12. */
@@ -104,7 +104,8 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
       parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
-      gone: all("SELECT repo, branch FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch })),
+      gone: all("SELECT p.repo, p.branch, p.number, p.created_at, e.ts FROM prs p LEFT JOIN events e ON e.id = p.event_id WHERE p.gh_state <> 'open' ORDER BY p.repo, p.number")
+        .map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at, left: p.ts })),
       steps: all(`SELECT subject, json_extract(body, '$.number') AS number, json_extract(body, '$.step') AS step, json_extract(body, '$.head_sha') AS head, ts FROM events
         WHERE kind = 'pr.go_step' ORDER BY id`)
         .map((e) => ({ ticket: e.subject, number: e.number, step: e.step, head: e.head, at: e.ts })),

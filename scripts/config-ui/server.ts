@@ -36,7 +36,6 @@ import { readJudgePaper, readJudges, spawnJudges } from "./judges";
 import { creditExpiry } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
-import { readStepTimes } from "./step-times";
 import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
@@ -914,7 +913,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
-      if (part === "chain") return json(redactOut(status.chainNotes()));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
@@ -1117,10 +1115,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
         return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
-      }
-      if (path === "/api/step-times") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

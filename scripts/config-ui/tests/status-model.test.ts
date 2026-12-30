@@ -170,10 +170,13 @@ test("children and waiting tickets of another version are in outside", () => {
   expect(find(f, "PROJ-1")).toMatchObject({ blockedBy: ["PROJ-4", "PROJ-999"], step: "todo/ready", openSubtasks: 1 });
 });
 
-test("a planned change of the chain has its title and status in outside", () => {
-  const f = world([{ k: 1 }, { k: 2, fv: ["v0.9.2"], title: "A change", ...PROG }, { k: 3, fv: ["v0.9.2"] }], { planned: ["PROJ-1", "PROJ-2", "PROJ-999"] });
-  expect(Object.keys(build(f).model.outside)).toEqual(["PROJ-2"]);
-  expect(build(f).model.outside["PROJ-2"]).toMatchObject({ title: "A change", jira: "In Progress" });
+test("the time from upload to merged is the middle value of the changes merged in the last day", () => {
+  const at = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+  const gone = (number: number, created: number, left: number, repo = "Example/Repo") => ({ repo, branch: `b${number}`, number, created: at(created), left: at(left) });
+  const merged = (...numbers: number[]) => new Map([["PROJ-1", numbers.map((number) => ({ number, day: "2026-01-01", title: "t" }))]]);
+  const f = world([{ k: 1 }], { git: merged(1, 2, 3, 4, 6), db: db({ gone: [gone(1, 2, 1), gone(2, 5, 2), gone(3, 12, 2), gone(4, 90, 40), gone(5, 9, 1), gone(6, 8, 1, "Other/Repo")] }) });
+  expect(build(f).model.shipped).toEqual({ minutes: 180, changes: 3 });
+  expect(build(world([{ k: 1 }])).model.shipped).toBeNull();
 });
 
 test("each ticket is counted once, dropped ones are in no total, and owed is in no sum", () => {

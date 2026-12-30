@@ -37,8 +37,6 @@ export type Facts = {
   waits?: Waits;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
-  /** The tickets of the planned chain steps, from the private chain file. */
-  planned?: string[];
   /** The overlay of the fill-order record, as its own export gave it. */
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   /** The newest merged pull requests, newest first, each with its local day. */
@@ -58,7 +56,7 @@ type Row = [stage: keyof typeof UI.stageLabels, steps: [name: string, live: bool
 const STAGES: Row[] = [
   ["todo", [["backlog", true], ["design", true], ["sign", true], ["signed", true], ["ready", true], ["waits", true], ["held", true], ["locked", true], ["part", true], ["last", true], ["proof", true], ["decide", true], ["brief", false]]],
   ["agent", [["dispatch", false], ["building", true], ["blocked", true], ["testing", false], ["stuck", false], ["parked", false]]],
-  ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["limit", false], ["prepush", false], ["rebase", false], ["held", false]]],
+  ["built", [["slot", false], ["vm", false], ["local", false], ["fix", false], ["prepush", false], ["rebase", false], ["held", false]]],
   ["review", [["open", true], ["threads", false], ["conflict", true]]],
   ["checks", [["running", true], ["failing", true], ["unknown", true], ["parked", true]]],
   ["go", [["green", true], ["queue", true], ["ready", false], ["check", false], ["judge", false], ["signed", true]]],
@@ -167,6 +165,14 @@ function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): 
 }
 
 const push = <K, V>(of: Map<K, V[]>, k: K, v: V) => { const list = of.get(k); if (list) list.push(v); else of.set(k, [v]); };
+
+function shippedOf(f: Facts, now: number): StatusModel["shipped"] {
+  const merged = new Set([...(f.git?.values() ?? [])].flat().map((m) => m.number));
+  const took = (f.db?.gone ?? []).filter((g) => same(g.repo, f.slug) && merged.has(g.number!) && now - Date.parse(g.left ?? "") < 86_400_000)
+    .map((g) => (Date.parse(g.left!) - Date.parse(g.created ?? "")) / 60_000).filter((m) => m >= 0).sort((a, b) => a - b);
+  const half = took.length >> 1;
+  return took.length ? { minutes: Math.round(took.length % 2 ? took[half] : (took[half - 1] + took[half]) / 2), changes: took.length } : null;
+}
 
 function recordsOf(f: Facts): (key: string, holds: string[]) => Recorded {
   const gone = new Set((f.db?.gone ?? []).filter((g) => same(g.repo, f.slug)).map((g) => g.branch));
@@ -314,7 +320,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   if (work) for (const r of [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting]) {
     for (const a of r.after) if ("key" in a) mention(a.key);
   }
-  for (const k of f.planned ?? []) mention(k);
   for (const [key, i] of issues) {
     if (shown.has(key)) continue;
     if (i.parent && shown.has(i.parent)) mention(key, { parent: i.parent });
@@ -366,6 +371,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
+    shipped: shippedOf(f, now),
     way: db && wayOf(db, prs, (key) => issues.get(key)?.title ?? null),
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),

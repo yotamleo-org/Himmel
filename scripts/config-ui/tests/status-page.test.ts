@@ -34,7 +34,7 @@ const realDocument = page.document;
 beforeEach(() => { page.document = { createElement: (tag: string) => new El(tag) }; });
 afterEach(() => { page.document = realDocument; });
 
-const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null, chainNotes: null };
+const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null };
 type Patch = Record<string, unknown>;
 const draw = (ui: Patch, m: object = model) => {
   const went: Patch[] = [], go = (p: Patch) => { went.push(p); };
@@ -72,7 +72,7 @@ test("a hollow step is a dash in Breakdown and on the ticket page", () => {
   const real = el.marked("step", "go/green")[0];
   expect(real.textContent).toBe("0CI passed");
   const built = (count: number | null) => {
-    const stages = model.stages.map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "built/limit" ? { ...x, live: true, count } : x)) }));
+    const stages = model.stages.map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "built/prepush" ? { ...x, live: true, count } : x)) }));
     return draw({}, { ...model, stages }).el.marked("stage", "built").find((e) => e.className === "w21-sh")!.tags("b")[0].textContent;
   };
   expect([built(0), built(null)]).toEqual(["0", "–"]);

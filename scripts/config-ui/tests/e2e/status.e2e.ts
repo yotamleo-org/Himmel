@@ -258,24 +258,6 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   expect(problems).toEqual([]);
 });
 
-test("Workflow counts a blocked start and a proof run from this station's records, and shows the time for each step", async ({ page }) => {
-  problems = [];
-  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  h = await boot({}, { seedState: (dir) => JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env });
-  const state = join(h.home, ".himmel/state");
-  for (const dir of ["denial-acks", "proof-launch", "config-ui"]) mkdirSync(join(state, dir), { recursive: true });
-  writeFileSync(join(state, "denial-acks/feat+proj-1-x.page"), "class=SHIP-STEP\nts=1000\n");
-  writeFileSync(join(state, "proof-launch/PROJ-7-a-1.json"), '{"key":"PROJ-7","outcome":"launched"}\n');
-  writeFileSync(join(state, "config-ui/steps.json"), JSON.stringify({ written: "2026-12-30T10:00:00Z", note: "Made-up numbers.", steps: [{ name: "Signed to merged", before: 8, now: 4 }] }));
-  await page.goto(`${h.url}&page=status`);
-  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
-  await page.evaluate(() => { location.hash = "#/status?view=workflow"; });
-  await expect(page.locator('.pele-node[data-id="x8"]')).toContainText("1 ticket", { timeout: 30_000 });
-  await expect(page.locator('.pele-node[data-id="x23"]')).toContainText("1 ticket");
-  await expect(page.locator(".w21-times tr").nth(1)).toHaveText("Signed to merged8 min4 min");
-  expect(problems).toEqual([]);
-});
-
 test("13493: a picked step shows its groups with their counts", async ({ page }) => {
   await open(page, "jira");
   await page.locator('button.w21-ss[data-step="review/open"]').click();
@@ -303,25 +285,6 @@ test("Live, Waves and Workflow switch cleanly and show the database's items", as
   await expect(status(page)).toHaveAttribute("data-view", "workflow");
   await view(page, "breakdown");
   await expect(stage(page, "todo")).toHaveText("3");
-  expect(problems).toEqual([]);
-});
-
-test("Workflow toggles Whole chain, Main line and By short step, each with live counts", async ({ page }) => {
-  await open(page, "populated");
-  await view(page, "workflow");
-  if (VIEWS_READY) {
-    const look = (name: string) => page.getByRole("button", { name, exact: true });
-    for (const name of ["Whole chain", "Main line"]) {
-      await look(name).click();
-      await expect(look(name)).toHaveAttribute("aria-pressed", "true");
-      await expect(page.locator(".w21-workflow svg").first()).toContainText("Building");
-      await expect(page.locator(".w21-workflow svg").first()).toContainText("1 ticket");
-    }
-    await look("By short step").click();
-    for (const id of ["todo/waits", "todo/held"]) await expect(page.locator(`.w21-workflow [data-step="${id}"]`).first()).toContainText("1");
-    await expect(page.locator('.w21-workflow [data-step="agent/building"]').first()).toContainText("1");
-  }
-  await expect(status(page)).toHaveAttribute("data-view", "workflow");
   expect(problems).toEqual([]);
 });
 
@@ -500,7 +463,7 @@ const brokenWords = (rows: Locator) => rows.evaluateAll((els) => els.flatMap((el
   return cut;
 }));
 
-test("tables never break a word mid-letter in Breakdown, Live and By short step at 1440 and 390 px", async ({ page }) => {
+test("tables never break a word mid-letter in Breakdown, Live and Workflow at 1440 and 390 px", async ({ page }) => {
   test.setTimeout(60_000);
   await open(page, "multi");
   for (const width of [1440, 390]) {
@@ -515,9 +478,8 @@ test("tables never break a word mid-letter in Breakdown, Live and By short step 
     }
     await view(page, "workflow");
     if (VIEWS_READY) {
-      await page.getByRole("button", { name: "By short step", exact: true }).click();
-      await expect(page.locator(".w21-workflow [data-step]").first()).toBeVisible();
-      expect(await brokenWords(page.locator(".w21-workflow [data-step]"))).toEqual([]);
+      await expect(page.locator(".w21-ship > li").first()).toBeVisible();
+      expect(await brokenWords(page.locator(".w21-ship > li"))).toEqual([]);
     }
   }
   expect(problems).toEqual([]);

@@ -67,6 +67,8 @@ export type StatusModel = {
   /** One row per open PR in this repository. Null until GitHub has answered. */
   openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
   promises: { n: number; part: string; text: string; shown: boolean }[];
+  /** Upload to merged, the middle value of the changes merged in the last day. null = the record holds none. */
+  shipped: { minutes: number; changes: number } | null;
   /** null = the state database gave nothing. */
   way: Way | null;
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
