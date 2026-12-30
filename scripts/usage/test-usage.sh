@@ -1690,6 +1690,15 @@ ixturn "$IX2" 23
 ixrc=0; FAULT=rename PATH="$ROOT/fault:$PATH" ixrun "$IXA" || ixrc=$?
 check "saved state: a failed digest rename stops the commit and a retry appends once" "1/0/0/same/yes" "$ixrc/$(ixstep)/$(ixsaved)"
 
+mkdir -p "$IX/badgrep"
+# shellcheck disable=SC2016  # the shim's own $vars
+printf '#!/bin/sh\ncase "$*" in *leg_kind*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v grep)" > "$IX/badgrep/grep"
+chmod +x "$IX/badgrep/grep"
+rm -f "$IXA.record-stamp"; ixturn "$IX2" 24
+ixrc=0; PATH="$IX/badgrep:$PATH" ixrun "$IXA" || ixrc=$?
+check "saved state: a failed leg kind read stops the run" "1" "$ixrc"
+check "saved state: and the next run equals a full-read run" "0/0/same" "$(ixstep)"
+
 ixc=0; arcompact "$IXA" >/dev/null 2>&1 || ixc=$?; arcompact "$IXB" >/dev/null 2>&1 || ixc=$?
 ixh="$(cksum < "$IXA/records.jsonl")"
 check "saved state: after a real compaction the run equals a full-read run and appends nothing (control)" "0/0/0/same/$ixh" "$ixc/$(ixstep)/$(cksum < "$IXA/records.jsonl")"

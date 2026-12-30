@@ -292,7 +292,7 @@ read_kinds() {
   [ -f "$CF" ] || return 0
   { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
     | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
-    | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+    | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || die "cannot read the stored leg kinds in $CF"
 }
 
 leg_kinds() {
