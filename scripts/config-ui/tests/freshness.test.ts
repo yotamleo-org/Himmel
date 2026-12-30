@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readFreshness } from "../freshness";
 import { startServer, stationRoot } from "../server";
+import { groupAlive } from "../lock";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -114,9 +115,9 @@ test("an inherited GIT_DIR does not redirect the reading to another repository",
 });
 
 const TOKEN = "t".repeat(64);
-function boot(f: ReturnType<typeof fixture>, extra: { noIdle?: boolean; path?: string } = {}) {
+function boot(f: ReturnType<typeof fixture>, extra: { noIdle?: boolean; path?: string; startMs?: string } = {}) {
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, ...(extra.noIdle ? { noIdle: true } : {}),
-    env: { PATH: extra.path ?? process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", HOME: f.home, HANDOVER_DIR: join(f.d, "h"), HIMMEL_REPO: f.root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1" } });
+    env: { PATH: extra.path ?? process.env.PATH, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_START_MS: extra.startMs, HOME: f.home, HANDOVER_DIR: join(f.d, "h"), HIMMEL_REPO: f.root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1" } });
   const base = "http://127.0.0.1:" + s.port;
   const h = { "X-Himmel-Token": TOKEN };
   const post = (path: string) => fetch(base + path, { method: "POST", headers: { ...h, Origin: base, "Content-Type": "application/json" }, body: "{}" });
@@ -243,6 +244,40 @@ test("a scope that cannot start is an error, not a started rebuild", async () =>
   try {
     expect((await s.post("/api/rebuild-stale")).status).toBe(500);
     expect(audit(f)).toEqual([]);
+  } finally { s.stop(); }
+});
+
+test("a launcher that prints and fails has not started the updater", async () => {
+  const f = fixture();
+  script(join(f.root, "scripts/himmel-update.sh"), "true");
+  const s = boot(f, { noIdle: true, path: stubBin(f, "systemd-run", "echo noise; exit 1") });
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(500);
+  } finally { s.stop(); }
+});
+
+test("a rebuild that cannot be recorded does not start", async () => {
+  const f = fixture();
+  const ran = join(f.d, "ran");
+  script(join(f.root, "scripts/himmel-update.sh"), ': > "' + ran + '"');
+  mkdirSync(join(f.home, ".himmel/state/config-ui/actions.jsonl"), { recursive: true });
+  const s = boot(f);
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(500);
+    await until(() => !existsSync(lockFile(f, "rebuild.lock")));
+    expect(existsSync(ran)).toBe(false);
+  } finally { s.stop(); }
+});
+
+test("a launcher that is too slow is stopped, so no rebuild runs after the error", async () => {
+  const f = fixture();
+  const ran = join(f.d, "ran"), pid = join(f.d, "pid");
+  script(join(f.root, "scripts/himmel-update.sh"), ': > "' + ran + '"');
+  const s = boot(f, { noIdle: true, startMs: "300", path: stubBin(f, "systemd-run", 'echo $$ > "' + pid + '"; sleep 1; while [ "$1" != -- ]; do shift; done; shift; exec "$@"') });
+  try {
+    expect((await s.post("/api/rebuild-stale")).status).toBe(500);
+    await until(() => !groupAlive(Number(readFileSync(pid, "utf8"))));
+    expect(existsSync(ran)).toBe(false);
   } finally { s.stop(); }
 });
 

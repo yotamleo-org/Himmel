@@ -43,6 +43,7 @@ for tool in bun npm systemctl curl claude; do cp "$RS_BIN/logged-tool" "$RS_BIN/
 rm -f "$RS_BIN/logged-tool"
 cat > "$RS_BIN/ps" <<'STUB'
 #!/bin/sh
+case "$*" in *pgid=*) echo ' 4321'; exit 0 ;; esac
 [ -z "${PS_ROWS:-}" ] || printf '%s\n' "$PS_ROWS"
 exit 0
 STUB
@@ -185,6 +186,8 @@ make_rs_repo
 run_rs RS_SEE_LOCK="$RS_BASE/seen-lock"
 assert_eq "rebuild: write lock held during the build" "yes" "$([ -s "$RS_BASE/seen-lock" ] && echo yes || echo no)"
 assert_eq "rebuild: write lock freed afterwards" "no" "$([ -e "$RS_HOME/.himmel/state/config-ui/write.lock" ] && echo yes || echo no)"
+
+assert_eq "rebuild: write lock names the process group, so a surviving build keeps it" "4321" "$(awk '{print $3}' "$RS_BASE/seen-lock")"
 
 echo "Test 6: a failing bundle build is reported, the other components still run, rc 1"
 make_rs_repo

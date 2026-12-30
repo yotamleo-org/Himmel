@@ -925,7 +925,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         try {
           const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: ["ignore", "pipe", "ignore"] });
           const started = new Promise<boolean>((done) => {
-            const late = setTimeout(() => done(false), 10_000);
+            const late = setTimeout(() => done(false), Number(env.CONFIG_UI_START_MS) || 10_000);
             const settled = (ok: boolean) => { clearTimeout(late); done(ok); };
             child.stdout?.once("data", (d) => settled(String(d).startsWith("started\n")));
             child.once("close", () => settled(false));
