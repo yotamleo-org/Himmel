@@ -1,8 +1,8 @@
 # gitleaks config for the luna second-brain vault.
 # Keeps the full built-in ruleset and only adds a path allowlist for the
-# vendored third-party Obsidian plugin bundles shipped under .obsidian/plugins/
-# (and the opt-in github-sync plugin's generated assets
-# under optional/plugins/github-sync/ instead). Those bundles are minified
+# third-party Obsidian plugin bundles that older vaults may still hold under
+# .obsidian/plugins/ (and the generated assets of the once opt-in github-sync
+# plugin under optional/plugins/github-sync/). Those bundles are minified
 # upstream code; gitleaks' generic-api-key rule flags high-entropy minified
 # identifiers (e.g. node-forge's pki.setRsaPrivateKey in
 # obsidian-local-rest-api) as false-positive "secrets". The pre-commit

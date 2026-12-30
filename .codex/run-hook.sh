@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# himmel Codex hook wrapper; Codex selects this file through command.
-#
-# Resolve + run the adapter, which runs the guardrail and translates an exit-2
-# block into the JSON deny Codex understands.
-HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
-CLAUDE_PROJECT_DIR="$(cd "$HOOK_DIR/.." && pwd)"
+# Codex project hooks export the checkout root and pass the chain name to the adapter.
+case "$0" in
+  -*|*$'\n'*) HOOK_DIR="$(dirname "$0")" ;;
+  */*) HOOK_DIR=${0%/*}; HOOK_DIR=${HOOK_DIR:-/} ;;
+  *) HOOK_DIR=. ;;
+esac
+if [[ $HOOK_DIR == /*/.codex && $HOOK_DIR != *//* && $HOOK_DIR != */./* &&
+      $HOOK_DIR != */../* && $HOOK_DIR != *$'\n'* && ! -o physical ]]; then
+  CLAUDE_PROJECT_DIR=${HOOK_DIR%/*}
+else
+  HOOK_DIR="$(cd "$HOOK_DIR" && pwd)"
+  CLAUDE_PROJECT_DIR="$(cd "$HOOK_DIR/.." && pwd)"
+fi
 export CLAUDE_PROJECT_DIR
 HIMMEL_CODEX_HOOK_LIFECYCLE=""
 export HIMMEL_CODEX_HOOK_LIFECYCLE
