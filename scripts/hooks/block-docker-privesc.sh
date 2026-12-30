@@ -64,7 +64,9 @@ if ! input=$(cat); then
     # swallow-ok: read -d '' returns 1 at EOF
     IFS= read -r -d '' rest || true
     input+=$rest
-    if ! printf '%s' "$input" | jq -e . >/dev/null 2>&1; then
+    parse_rc=0
+    printf '%s' "$input" | jq -e . >/dev/null 2>&1 || parse_rc=$? # swallow-ok: the rc is read next
+    if [ "$parse_rc" -ne 0 ] && [ "$parse_rc" -lt 124 ]; then
         [ "${DOCKER_PRIVESC_OK:-0}" = "1" ] && exit 0
         echo "block-docker-privesc: cat failed and this call could not be read whole; refusing. Try again. If it stays, run 'cat --version' in your own terminal and repair cat, or bypass with DOCKER_PRIVESC_OK=1 in the shell that launched the session." >&2
         exit 2
