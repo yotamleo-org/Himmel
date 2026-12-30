@@ -17,7 +17,7 @@ PREFACE = re.compile(
     r"^> predecessor's learnings (?:are )?in \*\*(?:(?P<digest>[^*]+-DIGEST\.md)"
     r"\*\* and the full HANDOFF \*\*)?(?P<handoff>[^*]+-HANDOFF\.md)\*\* (?:and )?win where they$"
 )
-TITLE = re.compile(r"# .+ — CHIEF — successor to (.+\.md) \(fill signal .+\)")
+TITLE = re.compile(r"# .+ — CHIEF — successor to (.+?\.md)(?: \(fill signal .+\))?")
 ID = re.compile(r"o[1-9][0-9]*")
 ROW = re.compile(r"- (o[1-9][0-9]*) (?:ticket|proof|ruling|step), owed since \S+ by .+?: .+")
 OPEN = re.compile(r"Open rows of (.+/owed\.jsonl); close each with a key, sha or decision id \(chief-sections/owed\.md\):")
@@ -53,7 +53,7 @@ def predecessor(doc, allow_first=False):
             preface.append(line.rstrip("\n"))
     refs = [line for line in preface if line.startswith("> predecessor's learnings")]
     if (allow_first and refs == ["> predecessor's learnings in **none** win where they"]
-            and re.fullmatch(r"# .+ — CHIEF — successor to none — [^(]+ \(fill signal .+\)", preface[0])):
+            and re.fullmatch(r"# .+ — CHIEF — successor to none — [^(]+?(?: \(fill signal .+\))?", preface[0])):
         return None
     match = PREFACE.fullmatch(refs[0]) if len(refs) == 1 else None
     title = TITLE.fullmatch(preface[0]) if preface else None
@@ -154,15 +154,19 @@ def open_rows(ledger, handoff, owed_sections):
     return indexed
 
 
-def snapshot_line(row):
+def matches_snapshot(row, line):
     epoch = row["epoch"]
+    key = f" (key {row['key']})" if row.get("key") else ""
+    body = row["text"].replace("\t", " ")
+    prefix = f"- {row['id']} {row['kind']}, owed since "
+    suffix = f" by {row['chief']}{key}: {body}"
+    if line == f"{prefix}{epoch}{suffix}":
+        return True
     try:
         stamp = datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
     except (ValueError, OverflowError, OSError):
-        stamp = str(epoch)
-    key = f" (key {row['key']})" if row.get("key") else ""
-    body = row["text"].replace("\t", " ")
-    return f"- {row['id']} {row['kind']}, owed since {stamp} by {row['chief']}{key}: {body}"
+        return False
+    return line == f"{prefix}{stamp}{suffix}"
 
 
 def actor(row):
@@ -180,7 +184,7 @@ def preview(text, limit):
 
 def print_index(rows, old_rows, args):
     changed = {row["id"] for row in rows if old_rows is not None
-               and old_rows.get(row["id"]) != snapshot_line(row)}
+               and not matches_snapshot(row, old_rows.get(row["id"]))}
     counts = Counter(actor(row) for row in rows)
     recent = Counter(actor(row) for row in rows if row["id"] in changed)
     comparison = f"{len(changed)} new or changed" if old_rows is not None else "change status unknown"

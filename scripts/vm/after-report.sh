@@ -47,7 +47,12 @@ vm_env_init
 # shellcheck source=scripts/vm/vm-lock.sh
 . "$REPO_ROOT/scripts/vm/vm-lock.sh"
 
-MAX="${HIMMEL_VM_AR_MAX:-2}"
+vm_pool_load
+if [ -n "$VM_POOL_ERROR" ]; then
+    echo "after-report.sh: vm.pool config error: $VM_POOL_NOTE (fix ~/.himmel/config.json, docs/setup/vms.md)" >&2
+    exit 2
+fi
+MAX="$VM_POOL_MAX"
 case "$MAX" in
     ''|*[!0-9]*|0)
         echo "after-report.sh: HIMMEL_VM_AR_MAX must be a positive integer, got '$MAX'" >&2
@@ -55,8 +60,8 @@ case "$MAX" in
         ;;
 esac
 
-SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
-SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+SOURCE_VM="$VM_POOL_SOURCE"
+SNAPSHOT="$VM_POOL_SNAPSHOT"
 VMS_JSON="$REPO_ROOT/scripts/lib/vms.json"
 
 if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
@@ -66,9 +71,9 @@ else
     GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-u = d.get(sys.argv[2], {}).get("user")
+u = (d.get(sys.argv[2]) or d.get("ubuntu_new", {})).get("user")
 sys.exit(1) if not u else print(u)
-' "$VMS_JSON" "$SOURCE_VM" 2>/dev/null) || fail "no literal 'user' set for '$SOURCE_VM' in scripts/lib/vms.json — that JSON field is the single line to fix"
+' "$VMS_JSON" "$SOURCE_VM" 2>/dev/null) || fail "no literal 'user' set for '$SOURCE_VM' or 'ubuntu_new' in scripts/lib/vms.json — that JSON field is the single line to fix"
 fi
 
 vm_slot_acquire
@@ -183,7 +188,9 @@ if [ -z "$TICKET" ]; then
     TICKET=$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9' '-' | tr '[:upper:]' '[:lower:]' | sed -E 's/-+/-/g; s/^-|-$//g')
 fi
 TS=$(date +%Y%m%d-%H%M%S)
-LOCAL_LOG="/tmp/quiet-run-ar-${TICKET}-${TS}.log"
+LOG_DIR="${HOME:?}/.himmel/state/vm-logs"
+vm_private_dir "$LOG_DIR" || fail "cannot use the run-log folder $LOG_DIR (a symbolic link, not owned by this user, or not creatable)"
+LOCAL_LOG="$LOG_DIR/quiet-run-ar-${TICKET}-${TS}.log"
 REMOTE_LOG="himmel-ar-run.log"
 SUITE_TIMEOUT="${HIMMEL_VM_AR_SUITE_TIMEOUT:-3600}"
 

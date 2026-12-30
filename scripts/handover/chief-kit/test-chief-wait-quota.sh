@@ -176,7 +176,7 @@ check "(i4) no claimed copy is left" "" "$(find "$Q/blocked" -name '.claim*' 2>/
 sample "$I" "$M" "$WORK/i4-5.out"
 check "(i4) no second wake on the next sample" "running" "$rc"
 WL="$(grep -m 1 '^WAKE ready' "$WORK/i4-4.out")"
-check "(i4) waiter.md's shape holds before the tail" "yes" "$(printf '%s\n' "${WL% after-quota=*}" | grep -qE '^WAKE ready [0-9]+ [0-9a-f]{40} ready-check=(PASS|FAIL) ci=(GREEN|RED|PENDING|PAUSED) coverage=(PASS|FAIL) disposition=(ok|open:[0-9?]+) out=[^ ]+$' && echo yes)"
+check "(i4) waiter.md's shape holds before the tail" "yes" "$(printf '%s\n' "${WL% after-quota=*}" | grep -qE '^WAKE ready [0-9]+ [0-9a-f]{40} ready-check=(PASS|FAIL) ci=(GREEN|RED|PENDING|PAUSED) disposition=(ok|open:[0-9?]+) out=[^ ]+$' && echo yes)"
 check "(i4) the out= reader gets the file, not the tail" "$I.wait.ready-77" "$(printf '%s\n' "$WL" | sed -n 's/.* out=\([^ ]*\).*/\1/p')"
 check "(i4) judge.md's disposition= reader reads one value" "1" "$(printf '%s\n' "$WL" | grep -oE 'disposition=(ok|open:[0-9?]+)' | grep -c .)"
 
@@ -355,10 +355,11 @@ REAL_TIMEOUT="$(command -v timeout)"; export REAL_TIMEOUT  # gnu-ok: Linux-only 
 mkdir -p "$WORK/tbin"
 printf '#!/usr/bin/env bash\ncase " $* " in *ready-check*) printf "%%s\\n" "$3" >> "%s/timeout-bounds" ;; esac\nexec "$REAL_TIMEOUT" "$@"\n' "$WORK" > "$WORK/tbin/timeout"
 chmod +x "$WORK/tbin/timeout"
-printf '#!/usr/bin/env bash\necho "[FAIL] 1 stub"; exit 1\n' > "$WORK/ready-check-fail.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${READY_CHECK_DEADLINE:-unset}" > "%s/told"\necho "[FAIL] 1 stub"; exit 1\n' "$WORK" > "$WORK/ready-check-fail.sh"
 fleet bound N1 "READY 77 $SHA GREEN"
 sample "$I" "$M" "$WORK/bound.out" PATH="$WORK/tbin:$PATH" CHIEF_WAIT_READY_CHECK="$WORK/ready-check-fail.sh"
 check "(bound) the outer timeout is READY_CHECK_DEADLINE + 15" "165" "$(head -n 1 "$WORK/timeout-bounds" 2>/dev/null)"
+check "(bound) 11402: ready-check is told the waiter's own 150 s" "150" "$(cat "$WORK/told" 2>/dev/null)"
 
 fleet i6 N1 "READY 77 $SHA GREEN"
 rm -rf "$Q/blocked"

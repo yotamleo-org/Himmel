@@ -891,7 +891,7 @@ cmd_prove() {
     while [ "$#" -gt 0 ]; do
         case "$1" in --judge) judge="${2:-}"; shift 2 || exit 2 ;; *) echo "current-base-interaction: unknown argument $1" >&2; exit 2 ;; esac
     done
-    caller_refused && { echo "current-base-interaction: prove is chief-only - a console leg or relay never produces combined proof" >&2; exit 3; }
+    caller_refused && { echo "current-base-interaction: prove is chief-only - a chief-spawned worker or relay never produces combined proof" >&2; exit 3; }
     prepare "$pr" "$head"
     run_classify "" "$judge" || true
     case "$CLASS" in
@@ -1132,10 +1132,10 @@ cmd_status() {
         res=$(rec_field "$f" result); kind=$(rec_field "$f" kind)
         case "$res" in
             PASS) psha=$(sha256_stdin < "$f"); st_done 0 compatible "$psha" - -; printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$psha"; exit 0 ;;
-            FAIL) DISP=material; status_refuse fail "the PR fails with main merged in: merge main in and fix" 1 ;;
+            FAIL) DISP=material; status_refuse fail "advice only: a green PR merges as it is (decision 2531); the proof fails with main merged in, so repair main after the merge" 1 ;;
             BLOCKED)
                 DISP="unproven:blocked-$kind"
-                [ "$kind" != budget ] || status_refuse blocked-budget "the floor is over budget: merge main into the branch, then re-run its checks" 1
+                [ "$kind" != budget ] || status_refuse blocked-budget "advice only: a green PR merges as it is (decision 2531); the floor is over budget, so nothing was proven" 1
                 status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
             *) DISP="unproven:blocked-$kind"; status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
         esac

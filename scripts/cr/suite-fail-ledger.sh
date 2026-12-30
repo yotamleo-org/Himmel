@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # scripts/cr/suite-fail-ledger.sh [<ledger>] — read the CI failure ledger that
-# ready-check's item 19 appends: how often a suite left to CI
+# ci-fail-record.sh appends: how often a suite left to CI
 # failed there, and how often that failure cost an extra round (a new push).
 #
 # Ledger: <ledger>, else ~/.himmel/state/suite-evidence/ci-failures.jsonl. Rows:
 #   fail   {repo, pr, head, suite, run, rc} — a suite left to CI failed at a PR head
-#   round  {repo, pr, head, next}           — that PR moved from <head> to <next>
+#   round  {repo, pr, head, next}           — that PR moved from <head> to <next>; unselected rows are not counted
 # A failure counts once per (repo, pr, head, suite, run); a head counts once per
 # (repo, pr, head); it cost an extra round when a round row names it.
 # Report-only: exit 0 with a missing or empty ledger, 2 on a usage error.

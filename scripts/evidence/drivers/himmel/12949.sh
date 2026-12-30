@@ -2,7 +2,7 @@
 # evidence: t3-send.sh caps its first thread lookup and its send at 20 s by default with or without GNU timeout, and normalises a padded or junk T3_SEND_TIMEOUT; the chief waiter still wakes on a merged or closed watched PR, read over REST.
 # not-shown: a live T3 server or a live GitHub (https://docs.github.com/en/rest/pulls), which stubs stand in; the inotifywait wake and the thread list query, merged earlier
 # verify: fix
-# mutate: scripts/t3/t3-send.sh:57
+# mutate: scripts/t3/t3-send.sh::case "$SEND_TIMEOUT" in ''|*[!0-9]*) SEND_TIMEOUT=20 ;; *) SEND_TIMEOUT=$((10#$SEND_TIMEOUT)) ;; esac
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

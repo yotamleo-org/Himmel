@@ -191,13 +191,15 @@ _gu_fallback() {
 }
 
 _gu_flatten_params() {
-    local s=$1 re='\$\{[^}]*\}' out=''
-    while [[ $s =~ $re ]]; do
-        # shellcheck disable=SC2016 # a literal ${GU}, expanded by nobody
-        out=$out${s%%"${BASH_REMATCH[0]}"*}'${GU}'
-        s=${s#*"${BASH_REMATCH[0]}"}
-    done
-    GU_FLAT=$out$s
+    local LC_ALL=C part out=''
+    # shellcheck disable=SC2016 # a literal ${GU}, expanded by nobody
+    while IFS= read -r -d '}' part; do
+        case "$part" in
+            *'${'*) out+=${part%%'${'*}'${GU}' ;;
+            *) out+="$part}" ;;
+        esac
+    done <<<"$1"
+    GU_FLAT=$out${part%$'\n'}
 }
 
 _gu_strip_heredocs() {

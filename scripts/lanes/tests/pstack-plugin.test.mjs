@@ -1,7 +1,6 @@
 // scripts/lanes/tests/pstack-plugin.test.mjs
-// pstack ships as ONE opt-in himmel marketplace plugin, vendored at a
-// pinned upstream commit, enabled for interactive sessions only and absent from
-// every lean worker/lane profile, so removing it is a single disable.
+// pstack ships as one opt-in himmel marketplace plugin at a pinned upstream commit,
+// enabled for interactive sessions only and absent from lean worker/lane profiles.
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync, lstatSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { resolveProfile } from '../plugin-profiles.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -111,9 +110,14 @@ test('every vendored file matches the byte-verified pinned inventory', () => {
   const manifest = JSON.parse(readFileSync(join(PLUGIN, 'vendor-hashes.json'), 'utf8'));
   assert.equal(manifest.pin, PIN);
   const files = ['LICENSE'];
+  const installed = join('skills', 'statechart', 'scripts', 'node_modules');
+  const tracked = spawnSync('git', ['ls-files', '--', installed], { cwd: PLUGIN, encoding: 'utf8' });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  assert.equal(tracked.stdout, '', `${installed}: installed packages must not be tracked`);
   for (const folder of ['skills', 'docs']) {
     for (const name of readdirSync(join(PLUGIN, folder), { recursive: true })) {
       const path = join(folder, name);
+      if (path === installed || path.startsWith(installed + sep)) continue;
       const stat = lstatSync(join(PLUGIN, path));
       assert.ok(!stat.isSymbolicLink(), `${path}: symlink not in pinned inventory`);
       if (stat.isFile()) files.push(path);
@@ -200,8 +204,4 @@ if (['statechart.ts', 'worker.ts', 'java.ts'].includes(basename(process.argv[1] 
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-});
-
-test('plugin.json keeps the release-managed version 0.2.2', () => {
-  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.2.2');
 });

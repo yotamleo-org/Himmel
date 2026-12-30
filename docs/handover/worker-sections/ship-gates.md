@@ -1,7 +1,26 @@
 # Worker shipping gates
 
-1. Commit with the ticket key and the required first-commit attestations.
-2. Run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
+1. Before committing, run `node scripts/new-file-lists.mjs` on your staged files and bring a patch for each protected list it names.
+   Commit with the ticket key and the required first-commit attestations.
+2. First use the change for real, on a rented or separate test machine, and write `review-packet.md` in the root
+   of your worktree (git ignores it). No review round and no judge brief starts without it:
+
+   ```text
+   ## test runs
+   - <test file> <green|red> <log sum>           (or: none, because <reason>)
+   ## real use
+   machine: a rented or separate test machine
+   command: <what a person or the system starts>
+   log: <path of a log that contains the head>
+   effect: <one sentence>
+   seen: <10+ characters copied from the log that show the effect>
+   (or: real use: none, because <tests-only|text-only, or both> or <after-merge TICKET-KEY>)
+   ```
+
+   A help call or a test suite is not a real use: start the feature itself. `none, because` is for a change
+   that has nothing to start: `tests-only`, `text-only` (both for a change that holds text and tests), or
+   `after-merge` with the ticket key under which the real use is owed, when it can only run once it is on main.
+   Then run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
    to suites that cover the feature or fix. When a fix changes a test, run that
    suite before review, using the VM route if it touches the host.
 3. Push after review clears. Clear the review marker after the first push, then open the PR with
@@ -30,14 +49,19 @@
    pr=<number> head=<sha>` for that confirmed park, not a claim that the PR merged.
 4. After the PR opens and after each later push, run
    `bash scripts/handover/chief-kit/ready-check.sh --only 7 <pr>` and fix
-   any coverage issues it reports.
+   what it reports.
 5. Confirm `/pr-check` cleared for this head. As final CI starts, send
    `JUDGE-REQUEST <pr> <head>` per the [lane instructions](judge-request.md)
    if the PR changes a path in the default branch’s `scripts/ci/ci-trust-paths.txt`
    (check both names of a rename) or the lane requires a signed verdict.
    If the diff or trust list cannot be verified, request the judge.
    Run `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
-   On exit 0 for the same head, post READY directly if no judge is required.
+   On exit 0 for the same head, with or without a judge, run
+   `bash scripts/handover/chief-kit/row.sh ready <pr>` from your worktree: it records READY as a row,
+   with the test runs imported for that head, and a judge brief written after that names them. On its
+   exit 0 send no READY message; on exit 9, if no judge is required, post READY as a message; on exit 3
+   mend or wait for what it names, then run it again. A lane whose READY is a doc bullet writes the
+   bullet as well, once no judge is owed.
 
 A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
 `ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the

@@ -1,4 +1,5 @@
 """Read pending local lifecycle events; execution stays in the existing relay."""
+import fcntl
 import json
 import hashlib
 import os
@@ -158,6 +159,27 @@ def write_if_changed(path, text):
     os.replace(tmp, path)
 
 
+def merge_handled(path, entries):
+    lock_path = Path(str(path) + '.lock')
+    with open(lock_path, 'a+') as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            seen = set(path.read_text().splitlines()) if path.exists() else set()
+            added = [e for e in entries if e not in seen]
+            if not added:
+                return
+            payload = ''.join(f'{line}\n' for line in added).encode()
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+            try:
+                written = os.write(fd, payload)
+                if written != len(payload):
+                    raise OSError(f'short write to {path}: {written} of {len(payload)} bytes')
+            finally:
+                os.close(fd)
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
+
+
 def candidates(fleet, inbox, last):
     data = json.loads(Path(fleet).read_text())
     workers = data.get('workers', data.get('legs')) if isinstance(data, dict) else None
@@ -178,6 +200,7 @@ def candidates(fleet, inbox, last):
                 acks[fields[0]] = (int(fields[1]), fields[2])
     handled_path = Path(inbox + '.wait.r0')
     handled = set(handled_path.read_text().splitlines()) if handled_path.exists() else set()
+    known = frozenset(handled)
     observed_path = Path(inbox + '.wait.ready-docs')
     observed = json.loads(observed_path.read_text()) if observed_path.exists() else {}
     current = {}
@@ -236,6 +259,10 @@ def candidates(fleet, inbox, last):
         current[label] = dict(previous, unread=False) if replaced else dict(ready=ready_events)
         cleanup = [(n, marker) for n, marker in matches if marker != 'READY']
         floor = cleanup[-1][0] if cleanup else 0
+        if worker.get('t3_kind') == 'ask' and cleanup:
+            n, marker = cleanup[-1]
+            item = f"{label} {marker} {summary['sums'][str(n)]}"
+            handled.add(item)
         if worker.get('t3_kind') != 'ask' and cleanup and matches[-1][0] == floor:
             n, marker = cleanup[-1]
             digest = summary['sums'][str(n)]
@@ -278,6 +305,8 @@ def candidates(fleet, inbox, last):
             record.pop('cursor', None)
     write_if_changed(observed_path, json.dumps(current))
     write_if_changed(ready, ''.join(f'{label}\t{cursor}\n' for label, cursor in cursors.items() if label in current))
+    if handled - known:
+        merge_handled(handled_path, sorted(handled - known))
     pivot = next((i + 1 for i, event in enumerate(events) if event[0] == last), 0)
     for label, marker, n in events[pivot:] + events[:pivot]:
         output = Path(inbox + '.wait.le-' + label)

@@ -19,13 +19,16 @@ cat >"$tmp/bin/gh" <<'STUB'
 echo "$*" >>"$GH_STUB_LOG"
 [ -n "${GH_STUB_FAIL:-}" ] && exit 1
 case "$1 $2" in
+    "api --hostname")
+        [ -z "${GH_STUB_DURING:-}" ] || eval "$GH_STUB_DURING" >/dev/null 2>&1
+        printf '%s\n' "${GH_STUB_HEAD:-}" ;;
     "search issues") printf '%s\n' "${GH_STUB_ISSUES:-[]}" ;;
     "search prs") printf '%s\n' "${GH_STUB_PRS:-[]}" ;;
     *) exit 9 ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh"
-unset GH_STUB_FAIL GH_STUB_ISSUES GH_STUB_PRS
+unset GH_STUB_FAIL GH_STUB_ISSUES GH_STUB_PRS GH_STUB_DURING
 export PATH="$tmp/bin:$PATH" GH_STUB_LOG="$tmp/gh.log" HIMMEL_STATE_DIR="$tmp/state"
 REC="$tmp/state/outside-issue-search/TICKET_A/o__r.json"
 
@@ -140,6 +143,93 @@ check "failed search after a new record: no record file" "$([ -e "$REC" ] && ech
 : >"$tmp/gh.log"
 bash "$SUT" --repo o/r --ticket TICKET_A --query "the alpha and beta" --action new >/dev/null 2>&1
 check "pair builder skips stop words" "$(grep -c -E -- '-- alpha beta$' "$tmp/gh.log")" 2
+
+export GH_STUB_HEAD=0123456789abcdef0123456789abcdef01234567
+OLD=1111111111111111111111111111111111111111
+WIT="$tmp/state/outside-issue-search/TICKET_A/o__r.witness"
+wit() { bash "$SUT" --witness --repo o/r --ticket TICKET_A --sha "${1-$GH_STUB_HEAD}" --command "${2-node repro.js}" --failure "${3-TypeError at line 3}" >"$tmp/wit.out" 2>&1; }
+said() { grep -c -- "$1" "$2"; }
+
+rm -rf "$tmp/state"
+wit
+rc=$?
+check "witness: no search record refused" "$rc:$(said 'run the search first' "$tmp/wit.out"):$([ -e "$WIT" ] && echo yes || echo no)" "1:1:no"
+mk TICKET_A "alpha browse crash" new
+: >"$tmp/gh.log"
+wit
+check "witness: exit 0" "$?" 0
+check "witness: fields" "$(jq -r '[.repo,.ticket,.sha,.command,.failure]|join("|")' "$WIT" 2>/dev/null)" "o/r|TICKET_A|$GH_STUB_HEAD|node repro.js|TypeError at line 3"
+check "witness: time recorded" "$(jq -r '(.created_at|test("Z$")) and (.created_epoch > 0)' "$WIT" 2>/dev/null)" true
+check "witness: HEAD read from GitHub" "$(grep -c '^api --hostname github.com repos/o/r/commits/HEAD' "$tmp/gh.log")" 1
+wit "$OLD"
+rc=$?
+check "witness: sha that is not HEAD refused, no record" "$rc:$(said 'is not the default-branch HEAD' "$tmp/wit.out"):$([ -e "$WIT" ] && echo yes || echo no)" "1:1:no"
+wit abc123
+rc=$?
+check "witness: short sha refused" "$rc:$(said 'full 40-hex' "$tmp/wit.out")" "2:1"
+GH_STUB_FAIL=1 wit
+rc=$?
+check "witness: gh failure refused" "$rc:$(said 'cannot read the HEAD' "$tmp/wit.out")" "1:1"
+for bad in "" "   " TODO tbd N/A "..." "<command you ran>"; do
+    wit "$GH_STUB_HEAD" "$bad"
+    rc=$?
+    check "witness: command [$bad] refused" "$rc:$(said '^outside-issue-search: --command is empty or a placeholder' "$tmp/wit.out")" "2:1"
+    wit "$GH_STUB_HEAD" "node repro.js" "$bad"
+    rc=$?
+    check "witness: failure [$bad] refused" "$rc:$(said '^outside-issue-search: --failure is empty or a placeholder' "$tmp/wit.out")" "2:1"
+done
+bash "$SUT" --help >"$tmp/wit.out" 2>&1
+check "usage says a witness is a claim" "$(said 'not proof that the command ran' "$tmp/wit.out")" 1
+
+nw() { chk --need-action new --title 'alpha crash' --need-witness; }
+mk TICKET_A "alpha browse crash" new
+check "need-witness: none recorded, exit 8" "$(nw):$(said '^ticket=TICKET_A$' "$tmp/chk.err")" "8:1"
+wit
+check "need-witness: fresh witness, exit 0" "$(nw)" 0
+bash "$SUT" --repo o/r --ticket TICKET_A --query "alpha browse crash" --action new >/dev/null 2>&1
+check "need-witness: a new search drops the earlier witness, exit 8" "$(nw)" 8
+GH_STUB_DURING="bash '$SUT' --repo o/r --ticket TICKET_A --query 'alpha browse crash' --action new" wit
+check "witness during a rerun of the same search: recorded" "$?" 0
+check "need-witness: the same search rerun while the witness waits on GitHub, exit 8" "$(nw)" 8
+GH_STUB_DURING="bash '$SUT' --repo o/r --ticket TICKET_A --query 'alpha leak' --action new" wit
+check "witness during another search: recorded" "$?" 0
+check "need-witness: a search run while the witness waits on GitHub, exit 8" "$(chk --need-action new --title 'alpha leak' --need-witness)" 8
+mk TICKET_A "alpha browse crash" new
+wit
+cp "$WIT" "$tmp/good.witness" 2>/dev/null
+spoil() {
+    jq "$1" "$tmp/good.witness" >"$WIT" 2>/dev/null
+    check "need-witness: $2, exit 8" "$(nw):$(said "$3" "$tmp/chk.err")" "8:1"
+}
+spoil '.created_epoch -= 100000' "stale" 's old (max'
+spoil '.created_epoch += 100000' "future-dated" 'dated in the future'
+spoil '.repo = "o/other"' "other repo" 'is for another repo'
+spoil '.ticket = "TICKET_B"' "other ticket" 'malformed reproduction witness'
+spoil '.sha = "abc"' "bad sha" 'malformed reproduction witness'
+spoil '.failure = "TODO"' "placeholder failure" 'malformed reproduction witness'
+spoil 'del(.created_epoch)' "no time" 'malformed reproduction witness'
+spoil '.search_id = "0"' "another search's id" 'is for another search'
+{ cat "$tmp/good.witness"; printf 'junk\n'; } >"$WIT"
+check "need-witness: trailing junk, exit 8" "$(nw):$(said 'malformed reproduction witness' "$tmp/chk.err")" "8:1"
+printf 'not json\n' >"$WIT"
+check "need-witness: not JSON, exit 8" "$(nw):$(said 'malformed reproduction witness' "$tmp/chk.err")" "8:1"
+rm -f "$WIT"
+mk TICKET_A "alpha browse crash" new
+printf 'junk\n' >>"$REC"
+check "record with trailing junk refused" "$(chk --need-action new):$(said 'unreadable record' "$tmp/chk.err")" "1:1"
+wit
+rc=$?
+check "witness: record with trailing junk refused" "$rc:$(said 'run the search first' "$tmp/wit.out")" "1:1"
+rm -rf "$tmp/state"
+mk TICKET_C "alpha browse crash" new
+bash "$SUT" --witness --repo o/r --ticket TICKET_C --sha "$GH_STUB_HEAD" --command 'node repro.js' --failure 'crash' >/dev/null 2>&1
+check "need-witness: any matching record with a witness, exit 0" "$(nw):$(said 'TICKET_C/o__r.json' "$tmp/chk.out")" "0:1"
+check "need-witness without --need-action: exit 2" "$(chk --need-witness):$(said 'needs --check --need-action' "$tmp/chk.err")" "2:1"
+rm -rf "$tmp/state"
+mk TICKET_B "unrelated thing" link
+check "need-witness keeps exit 4" "$(chk --need-action new --title 'unrelated thing' --need-witness)" 4
+mk TICKET_A "alpha browse crash" new
+check "need-witness keeps exit 5" "$(chk --need-action new --title 'zebra giraffe' --need-witness)" 5
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all passed"

@@ -195,6 +195,14 @@ export function formatBankAnnotation(status) {
   return `[bank: unmeasurable — unrecognised status]`;
 }
 
+export function spentNote(detail, maxPct, windows) {
+  const used = [...String(detail).matchAll(/(\S+) used=([\d.]+)%/g)]
+    .filter((m) => !Array.isArray(windows) || windows.includes(m[1]))
+    .map((m) => Number(m[2]))
+    .filter((n) => n >= maxPct);
+  return used.length ? ` (${Math.max(...used)}% used, limit ${maxPct}%)` : '';
+}
+
 export function guardState(result, active, maxPct) {
   if (!active.ok) return 'unknown';
   const windows = (Array.isArray(active.path.windows) ? active.path.windows : [])

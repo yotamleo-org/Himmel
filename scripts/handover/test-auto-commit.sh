@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/handover/auto-commit.sh.
-#
-# Covers:
-#   1. Branch creation from ticket-tagged message
-#   2. Idempotent reuse on second mutation with the same ticket
-#   3. Untagged message falls back to handover/session-YYYY-MM-DD
-#   4. HANDOVER_DIRECT_MAIN=1 keeps v1 commit-on-current-branch behavior
-#   5. --no-push skips the push step
-#   6. --dry-run touches nothing
-#   7. Push lands the branch on the bare origin
-#
-# Self-contained — uses tmp git repos + bare-origin. No network.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -333,6 +322,22 @@ else
 fi
 assert_contains "sw1: commit subject is a handover commit" "handover:" "$(git -C "$SW_REPO" log -1 --pretty=%s)"
 
+sw_prepare main
+git -C "$SW_REPO" branch -q --set-upstream-to=origin/main main
+echo "sw push" > "$SW_REPO/handovers/$SLUG/sw8.md"
+rc=0
+out=$(
+    cd "$HIMMEL_FAKE"
+    # shellcheck disable=SC2030,SC2031  # subshell-scoped export is intentional
+    export HANDOVER_DIR="$SW_REPO/handovers"
+    env GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=t@test.com \
+        GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=t@test.com \
+        /bin/bash "$SCRIPT_UNDER_TEST" "ACME-571 push" 2>&1
+) || rc=$?
+printf '%s\n' "$out" | awk '{print "  > "$0}'
+assert_rc "sw8: single-writer push under /bin/bash exits 0" "0" "$rc"
+assert_eq "sw8: remote main equals local main" "$(git -C "$SW_REPO" rev-parse main)" "$(git -C "$SW_ORIGIN" rev-parse main)"
+
 sw_prepare handover/ACME-571-x
 echo "sw parked" > "$SW_REPO/handovers/$SLUG/sw2.md"
 sw2_before=$(git -C "$SW_REPO" rev-parse HEAD)
@@ -593,6 +598,16 @@ rc=0; out=$(run_ls_auto_commit bash "$SCRIPT_UNDER_TEST" --no-push "foo unnumber
 printf '%s\n' "$out" | awk '{print "  > "$0}'
 assert_rc "ls14: unnumbered worker-1 plus worker-2 bare stem still refuses" "8" "$rc"
 assert_eq "ls14: no commit created (HEAD unchanged)" "$ls14_before" "$(git -C "$LS_REPO" rev-parse HEAD)"
+
+ls_prepare
+echo "someone else's staged note" > "$LS_REPO/other-note.md"
+git -C "$LS_REPO" add -- other-note.md
+echo "own note" > "$LS_REPO/handovers/$SLUG/own [1].md"
+rc=0; out=$(run_ls_auto_commit bash "$SCRIPT_UNDER_TEST" --no-push "ACME-2000 own paths only" 2>&1) || rc=$?
+printf '%s\n' "$out" | awk '{print "  > "$0}'
+assert_rc "ls15: commits with another session's file staged" "0" "$rc"
+assert_eq "ls15: the commit holds only the handover file" "handovers/$SLUG/own [1].md" "$(git -C "$LS_REPO" show --name-only --pretty=format: HEAD)"
+assert_eq "ls15: the other staged file stays staged" "other-note.md" "$(git -C "$LS_REPO" diff --cached --name-only)"
 
 echo
 echo "===================================="

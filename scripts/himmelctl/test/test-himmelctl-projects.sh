@@ -49,6 +49,7 @@ mkdir -p "$node_dir" || fail "cannot create $node_dir"
 ln -s "$node_bin" "$node_dir/node" || fail "cannot link node"
 cat > "$core_bin/claude" <<STUB || fail "cannot write the claude stub"
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
 fi
@@ -100,7 +101,7 @@ PATH="$core_bin:$rest_path" exec bash "$adopt" "\$@"
 STUB
 chmod +x "$fixture/scripts/adopt.sh" "$fixture/scripts/setup.sh" || fail "chmod failed"
 s2="$work/s2"; new_repo "$s2"
-( cd "$s2" && HIMMELCTL_REPO_ROOT="$fixture" node "$wizard" install --scope project </dev/null ) > "$work/install-s2.log" 2>&1 \
+( cd "$s2" && HIMMELCTL_REPO_ROOT="$fixture" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install-s2.log" 2>&1 \
   || { cat "$work/install-s2.log" >&2; fail "b: himmelctl install --scope project failed"; }
 grep -q 'given projects: skipping' "$work/install-s2.log" || fail "b: the adopt under install had node, so it does not isolate bin.js's add-target"
 out=$(projects_json "$s2")
@@ -128,6 +129,44 @@ if [ "$n" -ne 1 ] || ! jq -e --arg s1 "$s1" '.given | has($s1)' "$state_file" >/
   fail "d: worktree add-target left $n entries: $(jq -c '.given | keys' "$state_file")"
 fi
 ok "d: add-target on a worktree leaves one entry, $s1"
+
+(
+  cd "$wt" || exit 1
+  HIMMELCTL_CACHE_DIR="$work/profile-cache" node "$statejs" add-target "$wt" --items graphify-mcp || exit 1
+  HIMMELCTL_CACHE_DIR="$work/profile-cache" node - "$statejs" "$repo_root/scripts/install/manifest.json" "$s1" <<'NODE'
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const state = require(process.argv[2]);
+const { statusReport, installedProjectsReport } = require(path.join(path.dirname(process.argv[2]), 'status-report.js'));
+const manifest = require(process.argv[3]);
+const primary = process.argv[4];
+const projects = state.listTargets();
+const answers = { scope: 'project', profile: 'starter', qmd: false };
+const station = ['qmd-binary', 'qmd-index'];
+for (const profile of ['core', 'all', 'luna']) {
+  const data = state.load();
+  const target = state.reconcileTarget(data, manifest, answers, { profile, scope: 'project' });
+  if (profile === 'core') {
+    assert.equal(target.items['graphify-mcp'].enabled, false);
+    assert.equal(target.items['wiring-statusline'].enabled, true);
+  }
+  state.save(data);
+  assert.deepEqual(Object.keys(data.targets), [primary]);
+  const report = installedProjectsReport({ manifest, answers, projects });
+  assert.deepEqual(report.items.filter(i => i.project).map(i => [i.project, i.id, i.desired]), [[primary, 'graphify-mcp', true]]);
+  const preview = statusReport({ manifest, scope: 'project', targetPath: process.cwd(), answers, state: data, itemIds: station });
+  for (const result of [report, preview]) {
+    assert.deepEqual(result.items.filter(i => station.includes(i.id)).map(i => i.desired), [profile !== 'core', profile !== 'core']);
+  }
+}
+const luna = { scope: 'project', profile: 'luna', vault: { mode: 'existing', path: path.join(process.env.HOME, 'vault') } };
+const own = installedProjectsReport({ manifest, answers: luna, projects: [] });
+assert.equal(own.items.find(i => i.id === 'qmd-index').desired, true, 'a luna install keeps its search index judged');
+NODE
+) || fail "linked checkout lost its profile or included ungiven items"
+out=$(cd "$repo_root" && HIMMEL_USER_SCOPE_INSTALL=1 node "$wizard" status --items wiring-statusline --json) || fail "legacy status failed"
+jq -e '[.items[] | [.project, .id]] == [[null,"wiring-statusline"]]' <<< "$out" >/dev/null || fail "given projects displaced user settings: $out"
+ok "d2: the explicit target profile controls shared search and only given project items are judged"
 
 station_state="$HOME/.claude/himmel/state.json"
 ( unset HIMMELCTL_CACHE_DIR; node "$statejs" add-target "$s1" --items wiring-pretooluse >/dev/null ) || fail "e: station add-target failed"
@@ -379,5 +418,16 @@ remove_cmd "$linked" "$linked" > "$work/u.log" 2>&1 && fail "u: remove through a
 [ "$(sha "$work/outside/settings.json")" = "$outside_sha" ] || fail "u: remove wrote through a linked .claude"
 grep -q 'is a symlink' "$work/u.log" || fail "u: the refusal does not name the symlink: $(cat "$work/u.log")"
 ok "u: a linked .claude folder is refused and the outside file is untouched"
+
+mp="$work/mp"; new_repo "$mp"; mkdir -p "$mp/.claude" || fail "v: cannot create $mp"
+mp_shared="$mp/.claude/settings.json"
+printf '{"extraKnownMarketplaces":{"himmel":{"source":{"source":"github","repo":"example/himmel"}}}}\n' > "$mp_shared"
+rows=$(station_rows "$mp") || fail "v: list mode failed"
+jq -e --arg w "$mp_shared" 'map([.kind, .key, .where]) == [["marketplace", "himmel", $w]]' <<< "$rows" >/dev/null \
+  || fail "v: want the one marketplace row of the shared file: $rows"
+mp_sha=$(sha "$mp_shared")
+remove_cmd "$mp" "$mp" > "$work/v.log" 2>&1 || { cat "$work/v.log" >&2; fail "v: projects remove on a marketplace-only sandbox failed"; }
+[ "$(sha "$mp_shared")" = "$mp_sha" ] || fail "v: projects remove changed the shared marketplace entry"
+ok "v: a marketplace entry alone is listed; projects remove accepts the project and leaves the entry"
 
 echo "PASS: test-himmelctl-projects.sh"

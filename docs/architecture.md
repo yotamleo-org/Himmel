@@ -50,7 +50,7 @@ flowchart TD
         H1[".claude/settings.json — the PreToolUse hook scripts,<br/>run as ONE chained dispatch per matcher; the first refusal wins<br/>block-edit-on-main · block-read-secrets · block-destructive-commands<br/>block-git-stash · require-quiet-run · guard-pr-check-literal<br/>block-backend-tier · check-cr-marker-on-pr-create<br/>auto-approve-safe-bash · …"]
         subgraph PLUG["plugin hook files"]
             H2["marketplace/plugins/himmel-ops/hooks/hooks.json<br/>PreToolUse guards<br/>block-docker-privesc · block-infra-destroy · block-merged-pr-commit<br/>block-unresolved-cr-merge · block-worker-write-fence<br/>guard-implementor-dispatch · guard-subagent-model · guard-judge-writes · …"]
-            HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(on in the settings template, so adopter projects get it by default)"]
+            HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(off until you turn it on)"]
             H2 ~~~ HG
         end
         H3["scripts/hooks/guardrail-block.mjs<br/>installs 3 of them into USER scope (~/.claude/settings.json):<br/>auto-approve-safe-bash · block-edit-on-main · block-read-secrets<br/>so they still fire outside a himmel checkout"]
@@ -152,10 +152,9 @@ flowchart TD
 
     subgraph C["continuity across sessions"]
         QL["scripts/handover/queue-lock.sh<br/>ONE writer per queue.<br/>Lock is a DIRECTORY (atomic mkdir);<br/>release needs the printed release-token"]
-        AR["scripts/handover/arm-resume.sh<br/>a scheduled launch through at / crontab;<br/>dedupes per handover, self-deletes its own slot"]
         RES["/handover-resume · /handover-resume-armed<br/>scripts/handover/resume*.sh"]
         NEXT["next session — reads the same markdown,<br/>resumes at the recorded stop point"]
-        QL --> AR --> NEXT
+        QL --> NEXT
         RES --> NEXT
     end
 
@@ -190,7 +189,7 @@ flowchart TD
 
     CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by scripts/handover/chief-kit/headed-arm-worker.sh)"]
     CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
-    CON -.->|"a parallel wave: started together,<br/>collision-checked, capped by HIMMEL_FLEET_CAP"| P2
+    CON -.->|"a parallel wave: started together,<br/>shared files shown, capped by HIMMEL_FLEET_CAP"| P2
 
     P1 --> GD["scripts/hooks/guard-implementor-dispatch.sh<br/>refuses an implementation-shaped native Agent dispatch<br/>(haiku and read-only helpers are exempt) and names the lane<br/>when an external implementation lane is ready and funded;<br/>otherwise refuses when Claude usage<br/>is ≥80% of the 5-hour window (IMPL_GUARD_HARD)<br/>or ≥85% of the weekly window (IMPL_GUARD_WEEKLY_HARD);<br/>with no live reset time it only warns"]
     GD --> NAT["native subagents — the default fleet<br/>haiku · sonnet · opus · fable<br/>every dispatch names its model"]
@@ -200,7 +199,7 @@ flowchart TD
     NAT --> RT["revision channel<br/>every brief carries a fresh token (nonce).<br/>EXPANSION / REDIRECT needs the echoed token;<br/>narrowing and halt are tokenless (fail-safe).<br/>An expansion or redirect arrives as a direct message, never in a tool result;<br/>a halt or narrowing is honored from any source."]
 
     subgraph RULES["worker rules"]
-        SW["single-writer<br/>many readers, ONE writer.<br/>Never fan parallel writes at one artifact."]
+        SW["single-writer<br/>many readers, ONE writer per worktree and state file.<br/>Shared files are settled at the merge."]
         QL["scripts/handover/queue-lock.sh<br/>one session per handover queue"]
         SW ~~~ QL
     end
@@ -315,7 +314,7 @@ flowchart TD
 
     ALERT --> TG["contact point: a webhook to<br/>scripts/observability/grafana-cadence-hook.ts →<br/>scripts/luna/cadence-alert.sh → Telegram"]
 
-    EXP -.-> M["metric families, for example:<br/>flow_run_in_flight · flow_run_outcome_total · flow_run_stalled_current<br/>session_active_total · session_dead_total · subagent_active_total<br/>himmel_tool_calls_total · himmel_tool_denials_total · himmel_tool_errors_total<br/>hook_chain_budget_events_recent · lane_quota_used_pct<br/>himmel_eval_metric_value · graphify_shipped_graph_age_seconds<br/>quiet_run_orphan_count · luna_git_unpushed_commits"]
+    EXP -.-> M["metric families, for example:<br/>flow_run_in_flight · flow_run_outcome_total · flow_run_stalled_current<br/>session_active_total · session_dead_total · subagent_active_total<br/>himmel_tool_calls_total · himmel_tool_denials_total · himmel_tool_errors_total<br/>hook_chain_budget_events_recent · lane_quota_used_pct<br/>himmel_eval_metric_value<br/>quiet_run_orphan_count · luna_git_unpushed_commits"]
 ```
 
 **The record that never gets written is the important one.** `SessionEnd` is a

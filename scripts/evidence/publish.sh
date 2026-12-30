@@ -288,7 +288,7 @@ if (cmd === 'sha') {
     const j = rj(a[0]);
     if (!isObj(j)) process.exit(1);
     const f = (v) => (typeof v === 'string' ? v : '');
-    process.stdout.write(`${[f(j.state), j.isCrossRepository === false ? 'false' : 'true', f(j.baseRefOid), f(j.headRefOid)].join('\n')}\n`);
+    process.stdout.write(`${[f(j.state), j.isCrossRepository === false ? 'false' : 'true', f(j.baseRefOid), f(j.headRefOid), f(j.title).split('\n')[0]].join('\n')}\n`);
 } else if (cmd === 'login') {
     const j = rj(a[0]);
     const l = isObj(j) && typeof j.login === 'string' ? j.login : '';
@@ -521,7 +521,7 @@ tp() {
     fi
     local op="$1"; shift
     case "$op" in
-        pr_view) "$GH_BIN" pr view "$1" --repo "$2" --json state,isCrossRepository,baseRefOid,headRefOid,mergeCommit 2>"$errf" ;;
+        pr_view) "$GH_BIN" pr view "$1" --repo "$2" --json state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title 2>"$errf" ;;
         user) "$GH_BIN" api user 2>"$errf" ;;
         host_commits) "$GH_BIN" api "repos/$1/commits?per_page=1" 2>"$errf" ;;
         release_view) "$GH_BIN" release view "$1" --repo "$2" --json assets 2>"$errf" ;;
@@ -551,6 +551,13 @@ pr_base="$(printf '%s\n' "$pr_lines" | sed -n 3p)"
 pr_head="$(printf '%s\n' "$pr_lines" | sed -n 4p)"
 [ "$pr_cross" = false ] || reject "fork-pr"
 [ "$pr_head" = "$head" ] || reject "stale-head"
+drv_header="$(bash "$ROOT/scripts/evidence/record.sh" --print-header "$snap/driver.sh" 2>&1)" || relay "$drv_header" 1
+if [ "$(printf '%s\n' "$drv_header" | awk -F'\t' '$1 == "verify" { print $2 }')" = refactor ]; then
+    title_type="$(printf '%s\n' "$pr_lines" | sed -n 5p)"
+    title_type="${title_type#"${title_type%%[![:space:]]*}"}"
+    title_type="$(printf '%s' "${title_type%%[(\!:]*}" | tr '[:upper:]' '[:lower:]')"
+    case "$title_type" in fix|feat) reject "title-mismatch" ;; esac
+fi
 if [ -n "$(nj field "$m" recorded_on)" ]; then
     [ "$pr_base" = "$(nj field "$m" base)" ] || reject "stale-base"
 fi
@@ -665,4 +672,9 @@ install_side() {
 install_side "$run/final/EVIDENCE.final.md" EVIDENCE.final.md || reject "install-failed"
 install_side "$run/final/gate.json" gate.json || reject "install-failed"
 install_side "$run/final/published.json" published.json || reject "install-failed"
+ticket="$(nj field "$m" ticket)"
+# shellcheck source=scripts/lib/go-step-record.sh
+if . "$HERE/../lib/go-step-record.sh" 2>/dev/null; then  # swallow-ok: recording a step is advisory and never fails a published recording
+    go_step_record "$ticket" "$pr" "$head" recorded
+fi
 printf 'EVIDENCE-PUBLISHED %s\n' "$url"

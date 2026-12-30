@@ -154,11 +154,20 @@ release is declared (`jira release state <R>` prints a status other than
 - **A RULING is a `RULING <id> <req> …` line printed by `rm-run`** for a
   request you wrote. `REFUSED <req>: <why>` is an engine refusal: the request is
   closed, so fix the cause (a missing sector, an uncovered authority) and file it
-  again, which opens a new request id. The door rules or refuses; it never
-  holds a request. `REFUSED <req>: the judge returned no decision` and `HELD <req>: <why>`
-  are the parked judge's results (the first leaves the request claimed for the next
-  `rm-run`; `HELD` means nothing was ruled): a version-repair request
-  is set aside as held and leaves the queue, and any other request stays claimed. A held one
+  again, which opens a new request id. `REFUSED <req>: the judge returned no decision`
+  is the parked judge's result and leaves the request claimed for the next `rm-run`.
+  `HELD <req>: <why>` is the door's line: nothing was ruled, and the request stays
+  open. It comes when there is no live read, when a REVERSION's ticket was moved
+  elsewhere, and when a finished move could not be recorded. The first ends by itself,
+  the last with its cause. For a ticket moved elsewhere, withdraw the request with
+  `jira release withdraw` and file a new one from where the ticket is now;
+  `--chief-reason` works only on that new request, and places the ticket when Jira
+  shows no version besides the two the request names. A request into a version
+  that is not current still stays open while Jira shows that version alone, unless
+  a standing operator ruling already placed the ticket there and none holds it in
+  the old version (between two later versions that ruling must have made this very
+  move); then the run closes it and cites that ruling. A version-repair request
+  is set aside as held and leaves the queue, and any other request stays claimed. A held repair
   shows in the repair's held list until an operator record answers it or the
   key's Fix Version changes again, and then a repair run withdraws it; you can
   also withdraw it with `jira release withdraw`. `PENDING <id>` is a ruling Jira did not fully take. If
@@ -182,6 +191,10 @@ release is declared (`jira release state <R>` prints a status other than
   `UNAPPLIED` reason, wait out a held lease or fix the cause, then run
   `jira release decision-apply <R> <O-id>`; `jira release drift <R>` lists what is
   still unapplied.
+- **A release log that no longer verifies at its last row**: `jira release unfork
+  <R> --log <requests|rulings|operator|events>` shows the row when two runs wrote
+  from the same state; `--apply` keeps a full copy, takes the row out and records
+  it. It refuses any other fault. Then run the command that wrote the row again.
 - **Declaring a release and freezing a baseline are operator acts**, done by
   you on an operator decision: `jira release operator declare <R> --versions
   <current>,<next> --decision <n> --verbatim-file <f>` (mode `observe` by
@@ -199,7 +212,15 @@ release is declared (`jira release state <R>` prints a status other than
   the last `TICK_RMRUN_MIN_SECS` seconds (default 600), it launches one detached
   `jira release rm-run <R>` for the `release:` line of the chief's doc
   (`,run` on the field marks the launch; the log is `tick-rm-run.log` in the
-  tick state dir). `rm-queue=off` means a declared release has no usable doc line,
+  tick state dir; it fills when a run ends). A launched `rm-run` or `repair` run that exits non-zero is
+  reported once, as `WARN release rm-run failed: ...` or
+  `WARN release repair <R> failed: ...` (every release folder is read), by the
+  next `tick.sh` you run yourself; past the newest 3 (per release for repairs,
+  in all for `rm-run`) they are only counted. The waiter's and the board's ticks leave them for you,
+  and no wake announces them. A run whose output cannot be copied into that log
+  keeps its `*.out.*` file even after exit 0. Individual warnings name the
+  retained files. The count of older failures omits their paths.
+  `rm-queue=off` means a declared release has no usable doc line,
   or the state read failed or returned non-OK; repair the wiring/read, not the lease.
   `rm-queue=?` means the tick's deadline cut the state read: it says nothing about
   the wiring, so retry on the next tick.
@@ -268,7 +289,7 @@ release is declared (`jira release state <R>` prints a status other than
   to its process: a pid counts as live only while it shows the recorded process
   identity; the tick retries it on a
   backoff from `TICK_RMRUN_MIN_SECS`, capped at 6 h, and `repair-run.log` holds its
-  stderr; it shows before any review too, but nothing launches without the marker),
+  stderr once it has ended; it shows before any review too, but nothing launches without the marker),
   `unavailable` (the tick wanted to launch and no launch attempt could be recorded:
   the CLI is absent, refused it or a run is alive), `unread` (no record can be read
   even through the CLI). Before each detached start the tick asks the CLI to record the

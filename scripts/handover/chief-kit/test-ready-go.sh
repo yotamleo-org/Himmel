@@ -6,7 +6,7 @@
 #   2. clean PR: ready-check lines, READY-GO PASS, COVERAGE, TRUST: none, TICKET,
 #      NEXT go.sh, and the exact SENDMESSAGE GO line.
 #   3. no --to/--token: the GO line is skipped, never guessed.
-#   4. no CR-ledger row at the head: ready-check FAILs -> exit 4, no GO line.
+#   4. no CR-ledger row at the head: a note; a merge state that is not clean: exit 4, no GO line.
 #   5. trust-path hit: TRUST: hit <path>, no plain GO line, the --trust-reviewed route.
 #   6. trust list unreadable: TRUST: refused, exit 5, no GO line.
 #   7. ticket: a Done ticket and an unreadable one print their state, a key-less title prints none.
@@ -49,8 +49,10 @@ mkdir -p "$ANCHOR/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$ANCHOR/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
 cp "$HERE/../../lib/pr_remainder.py" "$ANCHOR/scripts/lib/pr_remainder.py"
+cp "$HERE/../../lib/ticket-status.sh" "$HERE/../../lib/required-checks.sh" "$HERE/../../lib/prim.sh" "$HERE/../../lib/status-marker.sh" "$ANCHOR/scripts/lib/"
 cp "$HERE/../../lib/interaction-call.sh" "$HERE/../../lib/timeout-bin.sh" "$HERE/../../lib/himmel-tmp.sh" "$HERE/../../lib/handover-path.sh" "$ANCHOR/scripts/lib/"
 sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR/scripts/lib/interaction-gate.sh"
+mkdir -p "$ANCHOR/scripts/evidence"
 git -C "$ANCHOR" add -A
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q -m init
 git -C "$ANCHOR" remote add origin "$tmp/origin.git"
@@ -133,9 +135,8 @@ done
 
 run --contract yes --to ACME-9-worker --token BE-N1-abc 77 "$SHA"
 check "clean: exit 0" "$RC" "0"
-contains "clean: ready-check lines pass through" "$OUT" "[PASS] 4. CR ledger"
+contains "clean: ready-check lines pass through" "$OUT" "NOTE 4. recorded for this head"
 contains "clean: READY-GO PASS" "$OUT" "READY-GO PASS"
-contains "clean: COVERAGE line" "$OUT" "COVERAGE: [PASS] 7."
 contains "clean: TRUST none" "$OUT" "TRUST: none"
 contains "clean: TICKET key and status" "$OUT" "TICKET: ACME-1 In Review"
 contains "clean: NEXT is the relative form the chief allow rule matches" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
@@ -158,12 +159,16 @@ contains "foreign cwd: the GO line is printed" "$OUT" "SENDMESSAGE to=worker :: 
 
 export READY_STUB_HEAD="$SHA2"
 run --contract yes --to worker --token tok 77 "$SHA2"
-check "no CR row: exit 4" "$RC" "4"
-contains "no CR row: ready-check names check 4" "$OUT" "[FAIL] 4."
-contains "no CR row: READY-GO FAIL" "$OUT" "READY-GO FAIL"
-lacks "no CR row: no GO line" "$OUT" "SENDMESSAGE"
-lacks "no CR row: no NEXT" "$OUT" "NEXT:"
+check "no CR row: exit 0" "$RC" "0"
+contains "no CR row: ready-check says so" "$OUT" "NOTE 4. no reading recorded for this head"
 export READY_STUB_HEAD="$SHA"
+
+READY_STUB_MSS=DIRTY run --contract yes --to worker --token tok 77 "$SHA"
+check "not clean: exit 4" "$RC" "4"
+contains "not clean: ready-check names check 1" "$OUT" "[FAIL] 1."
+contains "not clean: READY-GO FAIL" "$OUT" "READY-GO FAIL"
+lacks "not clean: no GO line" "$OUT" "SENDMESSAGE"
+lacks "not clean: no NEXT" "$OUT" "NEXT:"
 
 export STUB_FILE=scripts/ci/ci-trust-paths.txt
 run --contract yes --to worker --token tok 77 "$SHA"
@@ -202,9 +207,7 @@ check "ledger: exit 0" "$RC" "0"
 contains "ledger: LEDGER line printed" "$OUT" "LEDGER: appended"
 contains "ledger: bullet in the doc" "$(cat "$DOC")" "ready-go PR 77 $SHA: ready-check PASS, trust none, ticket ACME-1"
 before=$(wc -l < "$DOC")
-export READY_STUB_HEAD="$SHA2"
-run --contract yes --ledger "$DOC" --to worker --token tok 77 "$SHA2"
-export READY_STUB_HEAD="$SHA"
+READY_STUB_MSS=DIRTY run --contract yes --ledger "$DOC" --to worker --token tok 77 "$SHA"
 check "ledger: a failing run appends nothing" "$(wc -l < "$DOC")" "$before"
 run --contract yes --ledger "$tmp/missing.md" 77 "$SHA"
 check "ledger: missing doc -> exit 2" "$RC" "2"
@@ -225,10 +228,8 @@ sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=shadow/' "$HERE/../../lib/interacti
 
 export READY_STUB_TITLE='fix(x): [ACME-1] a partial change'
 run --to worker --token tok --contract no 77 "$SHA"
-check "contract no, no remainder: exit 4" "$RC" "4"
-contains "contract no, no remainder: names item 17" "$OUT" "[FAIL] 17."
-lacks "contract no, no remainder: no NEXT" "$OUT" "NEXT:"
-lacks "contract no, no remainder: no GO line" "$OUT" "SENDMESSAGE"
+check "contract no, no remainder: exit 0" "$RC" "0"
+contains "contract no, no remainder: a note says that the ticket stays open" "$OUT" "NOTE 17. ACME-1 stays open"
 export READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 run --to worker --token tok --contract no 77 "$SHA"
 check "contract no, with Remaining: exit 0" "$RC" "0"
@@ -345,7 +346,8 @@ IHELPER
 READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=refuse run --contract yes --to worker --token tok 77 "$SHA"
 check    "interaction shadow: a refused status never fails the READY" "$RC" "0"
 contains "interaction shadow: the WARN line names the cause" "$OUT" "[WARN] 19. interaction (shadow): interaction"
-contains "interaction shadow: ready-go NEXT names prove before the go.sh line" "$OUT" "NEXT: interaction with main (interaction) - run: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
+contains "interaction shadow: ready-go gives advice before the go.sh line" "$OUT" "ADVICE: interaction with main (interaction) - no step before the merge; optional: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
+lacks    "interaction shadow: ready-go asks for no step" "$OUT" "NEXT: interaction with main"
 contains "interaction shadow: the go.sh line still follows" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh --contract yes 77 $SHA"
 READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=ok run --contract yes --to worker --token tok 77 "$SHA"
 check    "interaction pass: exit 0" "$RC" "0"
@@ -355,7 +357,7 @@ READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=release STUB_INTERACTION=refuse run -
 lacks    "interaction scope: a non-default base prints no interaction line" "$OUT" "19. interaction"
 READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=needs-proof run --contract yes --to worker --token tok 77 "$SHA"
 check    "RG2 shadow: a needs-proof status never fails the READY" "$RC" "0"
-contains "RG2 shadow: NEXT names prove" "$OUT" "NEXT: interaction with main (needs-proof) - run: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
+contains "RG2 shadow: the advice names prove" "$OUT" "ADVICE: interaction with main (needs-proof) - no step before the merge; optional: bash scripts/handover/chief-kit/current-base-interaction.sh prove 77 $SHA"
 sed 's/^INTERACTION_GATE=.*/INTERACTION_GATE=enforce/' "$HERE/../../lib/interaction-gate.sh" > "$ANCHOR_INT/scripts/lib/interaction-gate.sh"
 check "RG1 interaction anchor: the enforce phase line is explicit" "$(grep -c '^INTERACTION_GATE=enforce$' "$ANCHOR_INT/scripts/lib/interaction-gate.sh")" "1"
 READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=needs-proof run --contract yes --to worker --token tok 77 "$SHA"
@@ -366,6 +368,47 @@ READY_CHECK_ANCHOR="$ANCHOR_INT" STUB_BASE=main STUB_INTERACTION=refuse run --co
 check    "interaction enforce: a refused status fails the READY" "$RC" "4"
 contains "interaction enforce: the FAIL line names the cause" "$OUT" "[FAIL] 19. interaction: interaction"
 lacks    "interaction enforce: no GO line" "$OUT" "SENDMESSAGE"
+
+R13=$(ready_pass_proof "$READY_REPO" "$SHA" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+F13=$(ready_pass_proof "$READY_REPO" "$SHA" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+X13=$(ready_pass_proof "$READY_REPO" "$SHA" $'refactor\textra') || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+D13=$(ready_pass_commit "$READY_REPO" "$R13" "$READY_PASS_PROOF") || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+U13=$(ready_pass_commit "$READY_REPO" "$R13" scripts/x.sh x) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+ready_pass_ledger "$READY_REPO" "$R13" "$F13" "$X13" "$D13" "$U13"
+r13_run() { READY_STUB_HEAD="$1" run --contract yes --to worker --token tok 77 "$1"; }
+r13_run "$R13"
+contains "13383 a new refactoring script: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+contains "13383 ...because the header was read" "$OUT" "NOTE refactor proof: $READY_PASS_PROOF says # verify: refactor"
+contains "13383 ready-go prints the judge road for it" "$OUT" "NEXT: refactoring proof, or none could be ruled out - no plain GO"
+lacks    "13383 ...and no GO line" "$OUT" "SENDMESSAGE to="
+r13_run "$F13"
+contains "13383 a fix proof script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+header_fn() { sed -n '/^print_header() {$/,/^}$/p' "$1"; }
+h13=$(header_fn "$HERE/ready-check.sh")
+if [ -n "$h13" ] && [ "$h13" = "$(header_fn "$HERE/../../evidence/record.sh")" ]; then
+    echo "ok - 13383 the ready check reads a header as record.sh does"
+else
+    echo "FAIL - 13383 the ready check reads a header as record.sh does: the two print_header functions differ"; fails=$((fails+1))
+fi
+mkdir -p "$tmp/grepfail"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1:$*" in -qx:*refactor*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$tmp/grepfail/grep"
+chmod +x "$tmp/grepfail/grep"
+PATH="$tmp/grepfail:$PATH" r13_run "$F13"
+contains "13383 a header that cannot be searched: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+r13_run "$X13"
+contains "13383 a script whose header cannot be parsed: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+contains "13383 ...and the NOTE names it" "$OUT" "NOTE refactor proof: cannot parse the header of $READY_PASS_PROOF"
+git push -q origin "+$R13:refs/heads/main"
+r13_run "$U13"
+contains "13383 an unchanged refactoring script of the title's ticket: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+READY_STUB_TITLE='fix(x): ['"$KP"'-2]['"$KP"'-1] t (#1)' r13_run "$U13"
+contains "13383 the second of two title tickets: REFACTOR-PROOF yes" "$OUT" "REFACTOR-PROOF: yes"
+READY_STUB_TITLE='chore(deps): bump x' r13_run "$U13"
+contains "13383 a title without a ticket adds no script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+r13_run "$D13"
+contains "13383 a removed refactoring script: REFACTOR-PROOF no" "$OUT" "REFACTOR-PROOF: no"
+git push -q origin "+$(git rev-parse "$SHA^"):refs/heads/main"
 
 echo
 [ "$fails" -eq 0 ] && { echo "test-ready-go: all passed"; exit 0; }

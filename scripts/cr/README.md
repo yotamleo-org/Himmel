@@ -19,40 +19,42 @@ blocks (`--defer` closes a Suggestions-only round, `--defer-to <TICKET>` defers 
 ticket). Both reject a dirty tree and require a pushed head unless you pass
 `--prepublish`. They run their helpers from the
 `himmel_dir` the `HIMMEL_REPO` anchor's context script chose, the same rule as the runbook.
+The suite list is the exception: it comes from `HIMMEL_REPO` when the branch changes
+neither `impacted-suites.sh` nor `review-default-base.sh` and the checkout's two files
+equal those at `origin/<base>` as last fetched (`suite-list-dir.sh`). Updating a checkout
+that is behind saves a second run.
+When finish takes the list from `himmel_dir` instead, the fast tests run once per
+copy, so finish the review first and run `check` after it: two runs instead of three.
 
-## Review before pushing
+## The check before the upload
 
-Once the remote default branch contains `pr-check-prepublish.sh`, each full review
-needs a certificate for the branch and commit. Commit your changes and save the
-proposed title and body outside the worktree. Run the following from the repository root.
+Commit your change, save the title and the text of the pull request outside the
+worktree, and run this from the repository root:
 
 ```bash
 bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>
 ```
 
-Fix any failures. If evidence is required, the check runs the driver through
-`scripts/evidence/verify.py`. A driver the PR adds or edits carries
-`# verify: <class>` and `# mutate: <path>::<text>` (or `<path>:<line>`) header lines, naming a changed
-line whose removal breaks the claim; `--mutate` is retired and exits 2. When
-review is due, collect the findings on the local commit.
+It names everything that is red in one go:
 
-```bash
-bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" --prepublish
-```
+1. the text: the title with its ticket, the user summary, a `RED -> GREEN:` line for a
+   change of code, a `## Release note` block when a user can notice the change, and a `Co-Authored-By:` line with the model in a commit or the text;
+2. the form of the commit messages;
+3. ShellCheck on the shell files you touched;
+4. the secret scan and the scan for private text, over the files, the messages, the title
+   and the text.
 
-Adjudicate the findings, write the verdict and suite files, and finish the review.
+Only when these are green it runs the tests of the touched piece on a rented machine.
+`scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
+suite that takes longer than 90 seconds, it says so and leaves the tests to GitHub, where
+they run on the pull request.
 
-```bash
-bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --prepublish --head <sha> --verdicts <file> --suites <file>
-```
+The last line says `GREEN` when every chosen test ran and passed, and `UPLOAD ALLOWED, TESTS
+NOT RUN` or `SOME TESTS NOT RUN` when GitHub has to run them.
 
-Repeat `check` until it passes, then push and open the PR. A later commit needs
-a fresh check. The first run covers impacted suites and suites in each touched
-directory except the root and `scripts/`. Later runs reuse unaffected passes.
-Test-only edits of up to 40 lines can reduce the critic count if no file is
-deleted and the total line count does not shrink. They still require
-a response and the same checks. The push hook verifies the certificate and
-repeats the range and review gates locally.
+A green check writes a record for this exact commit. The push hook asks for it, and
+opening the pull request also needs the same title and text. After a new commit, run the
+check again. Reading and judging the change are not part of it.
 
 ## Live review-gate e2e
 
@@ -70,7 +72,7 @@ after). It refuses a repo named Himmel, the anchor's own origin, or a public rep
 
 What it asserts, in order:
 
-1. `ready-check.sh` FAILs on check 4 (no CR ledger row yet).
+1. `ready-check.sh` notes that no reading is recorded for the head yet (note 4).
 2. A posted inline review finding plus a ledger row: FAILs on check 3 (open thread).
 3. After the thread is resolved and the repo's own status context settles:
    `ready-check.sh` PASSes.

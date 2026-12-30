@@ -7,7 +7,7 @@
 # Nobody checks a Dependabot branch out, so review-round.sh judge-go (which needs
 # the branch in the working tree and a spent round cap) cannot record it. This
 # has ledger-append.sh append one `dependabot-go` row to the CR ledger; the
-# merge gate (review-merge-gate.sh) and ready-check row 4 read it for that head
+# merge gate (review-merge-gate.sh) reads it for that head
 # and that branch only. Refused, with the ledger untouched, unless ALL hold:
 #   1. the PR is open, its author is app/dependabot and its head is <head-sha>;
 #   2. every file the PR changes (renames' old names included, every page, the
@@ -64,7 +64,7 @@ ANCHOR="$(cd "$HERE/../.." && pwd)"
 ROUTE_MJS="${DEPENDABOT_ROUTE_MJS:-$ANCHOR/scripts/lanes/route.mjs}"
 route_ask() {
     local out
-    out="$(node "$ROUTE_MJS" ask --kind "$1" --no-lanes)" || return 1
+    out="$(node "$ROUTE_MJS" ask --kind "$1" --no-lanes --record)" || return 1
     ROUTED_MODEL="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)" || return 1
     ROUTED_EFFORT="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' effort_sent)" || return 1
 }
@@ -85,9 +85,14 @@ common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || c
 
 sweep_one() {
     local pr="$1" sha="$2" qid q jout state buckets now row gate grc=0 judged="$common/dependabot-judged"
+    local base="" in_scope="" later="" why=""
     skip() { echo "dependabot-go sweep: #$pr skipped - $*"; }
     case "$pr" in ''|0*|*[!0123456789]*) skip "not a PR number"; return 1 ;; esac
     [ "$3" = false ] || { skip "auto-merge is already on"; return 1; }
+    if [ "$IC_STATE" = on ] && ! sweep_other_repo; then
+        in_scope=1
+        base=$(sweep_base "$pr")
+    fi
     bash "$0" "$pr" "$sha" --check || { skip "not a dependency-only Dependabot PR at $sha"; return 1; }
     state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
     [ "$state" = "CLEAN $sha" ] || { skip "GitHub reports '${state:-unreadable}', not CLEAN at $sha"; return 1; }
@@ -108,7 +113,7 @@ sweep_one() {
         if grep -qx DIFF-UNREADABLE "$q" || [ "$(wc -c < "$q")" -gt 60000 ]; then
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
         fi
-        route_ask research || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
+        route_ask dependabot-judge || { rm -f "$q"; skip "route.mjs gave no model for the judge call, so none ran"; return 1; }
         { mkdir -p "$judged" && mkdir "$judged/$qid"; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
         if ! jout=$(bash "${DEPENDABOT_JUDGE_CALL:-$ANCHOR/scripts/api-lane/judge-call.sh}" --qid "$qid" --pr "$pr" --head "$sha" --question-file "$q" \
             --model "$ROUTED_MODEL" --max-budget-usd 0.50 --effort "$ROUTED_EFFORT" --timeout 600 --judge dbot-judge 2>&1); then
@@ -127,8 +132,61 @@ sweep_one() {
     [ -n "$row" ] || { skip "the dependabot-go row is not in the ledger"; return 1; }
     gate=$(cr_merge_gate "$pr") || grc=$?
     [ "$grc" -eq 0 ] || { skip "the CR merge gate did not allow the merge (rc=$grc): ${gate%%$'\n'*}"; return 1; }
-    "$GH" pr merge "$pr" --squash --match-head-commit "$sha" >/dev/null 2>&1 || { skip "GitHub refused the merge"; return 1; }
+    local run="" ic_rc=0 ic_reason="" t0=0 mrc=0 mout="" verdict=""
+    if [ "$IC_STATE" = unavailable ]; then
+        if ! sweep_other_repo; then skip "interaction gate unavailable"; return 1; fi
+    elif [ "$IC_STATE" = on ]; then
+        run="$(date +%s).${$}0$pr"
+        [ -n "$in_scope" ] || base=$(sweep_base "$pr")
+        interaction_call sweep "$run" call "$SWEEP_NWO" "$pr" "$sha" "$base" 120 || ic_rc=$?
+        case "$IC_RESULT" in would-refuse|refuse) [ -z "$IC_AUDIT" ] || echo "$IC_AUDIT" ;; esac
+        if [ "$ic_rc" -ne 0 ]; then
+            ic_reason=${IC_REASON:-refused}
+            interaction_receipt sweep "$run" "$pr" "$sha" - not-merged interaction-refused || true
+            skip "interaction gate: $ic_reason"; return 1
+        fi
+        if [ -n "$in_scope" ]; then
+            later=$(sweep_base "$pr")
+            if [ -z "$base" ] || [ -z "$later" ]; then
+                why="the base could not be read"
+            elif [ "$base" != "$later" ]; then
+                why="the base changed from $base to $later during the merge checks"
+            fi
+            if [ -n "$why" ]; then
+                [ "$IC_RESULT" = skip ] || interaction_receipt sweep "$run" "$pr" "$sha" - not-merged interaction-refused || true
+                skip "$why; the next sweep tries again"; return 1
+            fi
+        fi
+    fi
+    t0=$(date +%s)
+    mout=$("$GH" pr merge "$pr" --squash --match-head-commit "$sha" 2>&1) || mrc=$?
+    if [ "$IC_STATE" = on ] && [ "$IC_RESULT" != skip ]; then
+        verdict=$(interaction_cmd_verdict "$mrc" "$mout")
+        interaction_confirm "$SWEEP_NWO" "$pr" "$sha" "$base" "$verdict@$t0" || true
+    fi
+    [ "$mrc" -eq 0 ] || { skip "GitHub refused the merge"; return 1; }
     echo "dependabot-go sweep: #$pr merged at $sha (judge:$qid)"
+}
+
+sweep_base() {
+    local b
+    b=$("$GH" pr view "$1" --json baseRefName 2>/dev/null | jq -r '.baseRefName // ""' 2>/dev/null) || b=""  # swallow-ok: an empty base refuses or reads as unknown in the gate
+    printf '%s' "$b"
+}
+
+sweep_other_repo() {
+    local url onwo
+    [ -e "$ANCHOR/scripts/handover/chief-kit/go.sh" ] || return 0
+    url=$(git -C "$ANCHOR" config --local --get remote.origin.url 2>/dev/null) || url=""  # swallow-ok: an unreadable origin means not positively another repo
+    url=${url%/}; url=${url%.git}
+    case "$url" in
+        https://github.com/*) onwo=${url#https://github.com/} ;;
+        ssh://git@github.com/*) onwo=${url#ssh://git@github.com/} ;;
+        git@github.com:*) onwo=${url#git@github.com:} ;;
+        *) return 1 ;;
+    esac
+    [ -n "$SWEEP_NWO" ] || return 1
+    [ "$(printf '%s' "$onwo" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$SWEEP_NWO" | tr '[:upper:]' '[:lower:]')" ]
 }
 
 if [ "$MODE" = sweep ]; then
@@ -137,6 +195,17 @@ if [ "$MODE" = sweep ]; then
     if ! . "$ANCHOR/scripts/lib/review-merge-gate.sh" 2>/dev/null || ! declare -F cr_merge_gate >/dev/null 2>&1; then
         echo "dependabot-go sweep: cannot load scripts/lib/review-merge-gate.sh" >&2
         exit 2
+    fi
+    IC_STATE=off SWEEP_NWO=""
+    # shellcheck source=scripts/lib/interaction-call.sh
+    # shellcheck disable=SC1091
+    if [ -r "$ANCHOR/scripts/lib/interaction-call.sh" ] && . "$ANCHOR/scripts/lib/interaction-call.sh" 2>/dev/null && declare -F interaction_call >/dev/null 2>&1; then
+        IC_STATE=on
+    elif [ -e "$ANCHOR/scripts/handover/chief-kit/go.sh" ]; then
+        IC_STATE=unavailable
+    fi
+    if [ "$IC_STATE" != off ]; then
+        SWEEP_NWO=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || SWEEP_NWO=""  # swallow-ok: an empty nwo reads as unknown and refuses on a harness anchor
     fi
     list=$("$GH" pr list --author app/dependabot --state open --limit 100 --json number,headRefOid,autoMergeRequest \
         --jq '.[] | "\(.number) \(.headRefOid) \(.autoMergeRequest != null)"' 2>/dev/null) || { echo "dependabot-go sweep: cannot list the open Dependabot PRs" >&2; exit 2; }

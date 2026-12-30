@@ -64,9 +64,13 @@ for d in src tests systemd; do
   if [ -n "$(find "$HERE/$d" -type f -print -quit 2>/dev/null)" ]; then pass "$d/ has files to scan"; else fail "$d/ is empty"; fi
 done
 
-SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts"
+SUITES="audit.test.ts auth.test.ts cli.test.ts egress.test.ts indexes.test.ts land-build.test.ts land-hold.test.ts land-record.test.ts land-run.test.ts land-scripts.test.ts note-edit.test.ts outbox.test.ts overlay.test.ts paths.test.ts qmd-proxy.test.ts server.test.ts vault-fs.test.ts write-policy.test.ts"
 
-ts_files() { (cd "$1" && for f in *.ts; do [ -e "$f" ] && [ "$f" != helpers.ts ] && printf '%s\n' "$f"; done | sort); }
+if [ "$(uname -s)" = Linux ]; then
+  if command -v gitleaks >/dev/null 2>&1; then pass "gitleaks is available for the secret scan"; else fail "gitleaks is not on PATH"; fi
+fi
+
+ts_files() { (cd "$1" && for f in *.ts; do [ -e "$f" ] && [ "$f" != helpers.ts ] && [ "$f" != land-helpers.ts ] && printf '%s\n' "$f"; done | sort); }
 suites_match() { [ "$(ts_files "$1")" = "$(printf '%s\n' "$SUITES" | tr ' ' '\n' | sort)" ]; }
 
 mkdir -p "$tmp/stray"
@@ -77,15 +81,12 @@ if suites_match "$tmp/stray"; then pass "control: a complete suite directory mat
 if suites_match "$tmp/stray"; then fail "control: a stray test file outside the glob was not detected"; else pass "control: a stray test file outside the glob is detected"; fi
 if suites_match "$HERE/tests"; then pass "tests/ holds exactly the listed suites, so dist/tests/*.test.js runs all of them"; else fail "tests/ and the suite list differ"; fi
 
-plugin_version=$(grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' "$HERE/.claude-plugin/plugin.json" | head -1 | cut -d'"' -f4)
-package_version=$(grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' "$HERE/package.json" | head -1 | cut -d'"' -f4)
-if [ -n "$plugin_version" ] && [ "$plugin_version" = "$package_version" ]; then pass "plugin.json and package.json share version $plugin_version"; else fail "versions differ: plugin '$plugin_version' package '$package_version'"; fi
 if grep -qE '"name"[[:space:]]*:[[:space:]]*"luna-mcp"' "$HERE/.claude-plugin/plugin.json"; then pass "plugin.json names luna-mcp"; else fail "plugin.json does not name luna-mcp"; fi
 
 pin() { grep -qE "\"$1\"[[:space:]]*:[[:space:]]*\"$2\"" "$HERE/package.json"; }
-if pin '@modelcontextprotocol/server' '2\.4\.0'; then pass "the v2 server SDK is pinned exactly"; else fail "@modelcontextprotocol/server is not pinned to 2.4.0"; fi
+if pin '@modelcontextprotocol/server' '2\.6\.0'; then pass "the v2 server SDK is pinned exactly"; else fail "@modelcontextprotocol/server is not pinned to 2.6.0"; fi
 if pin zod '4\.6\.7'; then pass "zod is pinned exactly"; else fail "zod is not pinned to 4.6.7"; fi
-if pin typescript '7\.0\.2'; then pass "typescript is pinned exactly"; else fail "typescript is not pinned to 7.0.2"; fi
+if pin typescript '7\.1\.2'; then pass "typescript is pinned exactly"; else fail "typescript is not pinned to 7.1.2"; fi
 if pin yaml '2\.9\.1'; then pass "yaml is pinned exactly"; else fail "yaml is not pinned to 2.9.1"; fi
 if grep -q '"node_modules/yaml"' "$HERE/package-lock.json"; then pass "the lockfile resolves yaml"; else fail "the lockfile lacks yaml"; fi
 if grep -q 'parseDocument' "$HERE/src/paths.ts"; then pass "frontmatter is read with the yaml parser"; else fail "paths.ts does not use the yaml parser"; fi
@@ -135,6 +136,52 @@ esac
 for doc in 'luna-mcp-keys' 'luna-mcp-audit' 'systemctl --user' '/luna/health' 'LUNA_MCP_PUBLIC_URL' 'HIMMEL_REPO' 'QMD_HTTP_TOKEN_FILE' 'LUNA_MCP_KEYS_FILE' 'LUNA_MCP_AUDIT_FILE' 'QMD_CONFIG_FILE'; do
   if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
 done
+
+line='InaccessiblePaths=-%t/bus -%t/systemd -%h/.ssh'
+if grep -qxF -- "$line" "$unit"; then pass "unit sets $line"; else fail "unit lacks $line"; fi
+if [ "$(grep '^ReadWritePaths=' "$unit")" = 'ReadWritePaths=%h/.local/state/himmel' ]; then pass "unit leaves only the himmel state folder writable"; else fail "unit opens another writable path"; fi
+
+GIT_RE="[\"'\`]git([\"'\` ]|\$)"
+printf 'execFile("git", ["status"]);\n' > "$planted/git.ts"
+expect_hit "a git command" "$planted/git.ts" "$GIT_RE"
+check_none "the service runs no git" "$GIT_RE" "$HERE/src/server.ts" "$HERE/src/core" "$HERE/src/outbox.ts" "$HERE/src/write-policy.ts" "$HERE/src/note-edit.ts" "$HERE/src/egress.ts"
+
+for doc in 'LUNA_MCP_OUTBOX_DIR' 'LUNA_LAND_DIR' 'create_note' 'replace_note' 'edit_note' 'replace_section' 'append_note' 'set_frontmatter' 'move_note' 'list_writes' 'keys -- grant' 'keys -- ungrant' '--write luna' 'luna-mcp-write' 'landing job' 'gitleaks'; do
+  if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
+done
+timer="$HERE/systemd/luna-land.timer"
+for line in 'OnActiveSec=1min' 'OnUnitInactiveSec=2min' 'AccuracySec=5s'; do
+  if grep -qxF "$line" "$timer"; then pass "timer sets $line"; else fail "timer lacks $line"; fi
+done
+job="$HERE/systemd/luna-land.service"
+for line in 'OnFailure=luna-land-failed.service' 'Type=oneshot' 'EnvironmentFile=%h/.config/himmel/luna-mcp.env' 'ExecStart=/usr/bin/node %h/.local/share/himmel/luna-mcp/dist/src/cli/land.js run' 'NoNewPrivileges=yes' 'TimeoutStartSec=5min'; do
+  if grep -qxF -- "$line" "$job"; then pass "job unit sets $line"; else fail "job unit lacks $line"; fi
+done
+for line in 'EnvironmentFile=%h/.config/himmel/luna-mcp.env' 'ExecStart=/usr/bin/bash %h/.local/share/himmel/luna-mcp/scripts/land-failed.sh'; do
+  if grep -qxF -- "$line" "$HERE/systemd/luna-land-failed.service"; then pass "failure unit sets $line"; else fail "failure unit lacks $line"; fi
+done
+
+sink="$tmp/sink.sh"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"%s"\nexit "${SINK_RC:-0}"\n' "$tmp/sent" >"$sink"
+chmod +x "$sink"
+failed_job() { LUNA_LAND_DIR="$tmp/land" LUNA_LAND_ALERT_CMD="$sink" bash "$HERE/scripts/land-failed.sh"; }
+sent() { if [ -f "$tmp/sent" ]; then wc -l <"$tmp/sent" | tr -d ' '; else echo 0; fi; }
+SINK_RC=1 failed_job
+first_rc=$?
+SINK_RC=0 failed_job
+failed_job
+if [ "$first_rc" -ne 0 ] && [ "$(sent)" = 2 ]; then pass "a failed alert is tried again, a sent one is not repeated"; else fail "land-failed.sh sent $(sent) alerts, first rc $first_rc"; fi
+rm -f "$tmp/land/failed"
+failed_job
+if [ "$(sent)" = 3 ]; then pass "after a good run the next failure alerts again"; else fail "land-failed.sh did not alert after the marker was removed"; fi
+if grep -qE '^luna-land [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z: ' "$tmp/sent"; then pass "the failure alert carries its time"; else fail "the failure alert lacks a time"; fi
+
+for doc in 'LUNA_LAND_ALERT_CMD' 'LUNA_LAND_CLIPPINGS_OPEN' 'luna-land run' 'luna-land list' 'luna-land show' 'luna-land approve' 'luna-land reject' 'luna-land.timer' 'git revert' '50 MiB'; do
+  if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi
+done
+
+check_none "nothing still calls the service read-only" 'A read-only MCP|read-only QMD|Read-only HTTPS' "$HERE/README.md" "$HERE/systemd" "$HERE/.claude-plugin/plugin.json"
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
 echo "all passed"

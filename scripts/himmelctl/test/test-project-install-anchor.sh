@@ -50,6 +50,7 @@ build_hermetic_bin "$core_bin" bash git jq python3 grep sed cat cp mv rm ln mkdi
 mkdir -p "$node_dir" && ln -s "$node_bin" "$node_dir/node" || die "link node"
 cat > "$core_bin/claude" <<STUB || die "claude stub"
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$W/docs/setup/settings-template.json"
 fi
@@ -70,7 +71,7 @@ new_repo() {
   mkdir -p "$1" && git -C "$1" init -q && git -C "$1" commit -q --allow-empty -m init || die "repo $1"
 }
 install_into() {
-  ( cd "$1" && "${noclaude[@]}" node "$wizard" install --scope project </dev/null ) > "$work/install.log" 2>&1 \
+  ( cd "$1" && "${noclaude[@]}" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install.log" 2>&1 \
     || { cat "$work/install.log" >&2; die "himmelctl install --scope project in $1 failed"; }
 }
 conf="$HOME/.himmel/himmel.conf"

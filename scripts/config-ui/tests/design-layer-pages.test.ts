@@ -212,7 +212,8 @@ const OLD71 = REAL71
 
 test("an older shift and its chiefs are named on the page as in the tables, not on the chart", () => {
   const spend = real71(OLD71);
-  expect(spend).toContain('<p class="sub rp-tlcap">11-03 20:00 to 11-04 20:00, the 24 h that end when the last shift closed. 1 earlier shift and 2 chiefs are in the tables below, not on this chart.</p>');
+  expect(spend).toContain('<p class="sub rp-tlcap">11-03 20:00 to 11-04 20:00, the 24 h that end when the last shift closed. 1 earlier shift and 2 chiefs are in the tables, not on this chart.</p>');
+  expect(spend).not.toContain("in the tables below");
   expect(spend).not.toContain("OLD1");
   expect(spend).toContain("2 shifts: ");
 });
@@ -242,6 +243,16 @@ test("the spend table sits in a scroll box and is the wide kind", () => {
   const css = read("app.css");
   expect(css).toMatch(/(^|\n)\.tw\{[^}]*overflow-x:auto/);
   expect(css).toMatch(/(^|\n)table\.wide\{[^}]*min-width:/);
+});
+
+test("report wide tables keep words whole inside their scroll box, and the squeezed-column e2e covers Morning report and Workflow Eval", () => {
+  const css = read("app.css");
+  expect(css).toMatch(/(^|\n)\.tw th,\.tw td\{[^}]*overflow-wrap:normal/);
+  expect(css).toMatch(/(^|\n)\.tw th\{[^}]*white-space:nowrap/);
+  const e2e = readFileSync(join(import.meta.dir, "e2e/tool-health-tables.e2e.ts"), "utf8");
+  expect(e2e).toContain("#/report");
+  expect(e2e).toContain("#/workflow/eval");
+  expect(e2e).toContain("Spend per shift");
 });
 
 test("the Chiefs table adds the length of each span after the span", () => {

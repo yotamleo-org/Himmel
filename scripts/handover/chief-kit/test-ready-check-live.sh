@@ -8,8 +8,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-jira_db_bug_rows
-
 C26_ANCHOR="$tmp/c26-anchor"
 cp -R "$TP_ANCHOR" "$C26_ANCHOR"
 mkdir -p "$C26_ANCHOR/scripts/evidence" "$C26_ANCHOR/scripts/verify"
@@ -38,6 +36,23 @@ rc=0; out="$(run)" || rc=$?
 contains "26 live: an empty diff is not required" "$out" "[PASS] 26. not required (no runtime file)"
 check "26 live: exit 0" "$rc" "0"
 check "26 live: one ledger row, not-required" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "not-required "
+: > "$GH_LOG"
+rc=0; out="$(STUB_GH_124='--json author' run 2>&1)" || rc=$?
+check "11402 F1 check 26, the author: taken from the snapshot, never read again" "$rc $(grep -c -e '--json author' "$GH_LOG")" "0 0"
+c26_no_own_read() {
+    local label="$1" b_rc=0 o_rc=0
+    export STUB_AUTHOR=app/dependabot STUB_FILES=package.json
+    run >/dev/null 2>&1 || b_rc=$?
+    rm -f "$GH_LOG.124"
+    : > "$GH_LOG"
+    STUB_GH_124='^T=15 ' run >/dev/null 2>&1 || o_rc=$?
+    check "13869 $label: no read of its own, same exit code" "$([ -e "$GH_LOG.124" ] && echo made || echo none) $o_rc" "none $b_rc"
+    check "13869 $label: the file list is read once" "$(grep -c '^api --paginate repos/[^ ]*/pulls/[0-9]*/files ' "$GH_LOG")" "1"
+    unset STUB_AUTHOR STUB_FILES
+    rm -rf "$tmp/quota"
+}
+printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
+c26_no_own_read "check 26, a Dependabot PR"
 
 git -C "$REPO" checkout -q -b c26-runtime
 mkdir -p "$REPO/data"
@@ -71,6 +86,9 @@ rc=0; out="$(run)" || rc=$?
 contains "26c enforce: a missing gate-mode FAILs the same PR" "$out" "[FAIL] 26. no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"
 contains "26c enforce: and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
 check "26c enforce: exit 1" "$rc" "1"
+c26_no_own_read "check 26 enforced, a Dependabot PR"
+rm -f "$C26_LEDGER"
+rc=0; out="$(run)" || rc=$?
 check "26c enforce: the ledger row is fail" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "fail "
 
 printf 'enforce\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
@@ -187,17 +205,18 @@ done
 
 printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
 live_proof ""
+export STUB_PR_TITLE="fix(x): [$KP-100] live change"
 live_pr scripts/config-ui/public/a.js drv
 rc=0; out="$(run)" || rc=$?
 contains "c26-interval: a UI PR with a driver is unread ui-not-judged" "$out" "unread ui-not-judged"
-contains "c26-interval: and 25e blocks it" "$out" "[FAIL] 25e. required journey j1 not named"
+contains "c26-interval: and 25e blocks it" "$out" "[FAIL] 25e. no config-ui e2e run at the head"
 check "c26-interval: exit 1" "$rc" "1"
 live_pr scripts/config-ui/public/a.js none
 rc=0; out="$(run)" || rc=$?
 contains "c26-interval: a UI PR without a driver has no driver" "$out" "26. no driver"
-contains "c26-interval: and 25e blocks it too" "$out" "[FAIL] 25e. required journey j1 not named"
+contains "c26-interval: and 25e blocks it too" "$out" "[FAIL] 25e. no config-ui e2e run at the head"
 check "c26-interval: exit 1 without a driver" "$rc" "1"
-unset RUN_HOME STUB_FILES
+unset RUN_HOME STUB_FILES STUB_PR_TITLE
 
 unset READY_CHECK_LIVE_VERIFY READY_CHECK_ANCHOR
 reset_stubs
