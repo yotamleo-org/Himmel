@@ -86,6 +86,17 @@ out=$(status_from "$repo_root") || fail "b: status failed: $out"
 [ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" = green ] || fail "b: hooks not green: $out"
 ok "b: from the clone the recorded project is judged, not the clone, and the own status line is left alone"
 
+local_settings="$s1/.claude/settings.local.json"
+mkdir -p "$work/scripts/statusline" || fail "cannot create custom status folder"
+touch "$work/scripts/statusline/mine.js" || fail "cannot create custom status script"
+jq --arg cmd "node \"$work/scripts/statusline/mine.js\"" '.statusLine.command = $cmd' "$local_settings" > "$work/own.json" || fail "cannot set custom command"
+cp "$work/own.json" "$local_settings" || fail "cannot set project status line"
+out=$(status_from "$repo_root") || fail "custom status failed"
+jq -e --arg p "$s1" '[.items[] | select(.project == $p and .id == "wiring-statusline") | .severity] == ["n/a"]' <<< "$out" >/dev/null \
+  || fail "custom script was counted as Himmel wiring: $out"
+( cd "$s1" && node "$wizard" ensure --items wiring-statusline --yes ) || fail "custom status ensure failed"
+cmp "$work/own.json" "$local_settings" || fail "ensure rewrote a custom command"
+
 rm -f "$s1/.git/hooks/pre-commit" || fail "c: cannot remove the hook"
 out=$(status_from "$repo_root") || fail "c: status failed: $out"
 [ "$(rows "$out" '[.items[] | select(.id == "pre-commit-hooks") | .severity] | join(",")')" != green ] || fail "c: a removed hook still reads green: $out"
