@@ -999,6 +999,13 @@ test("Chains tab, burn-down: one point per day, the words match the last point, 
   expect(none).toContain("No merge recorded yet");
 });
 
+test("Chains tab, motion: an open link and the panel move, and reduced motion stops every animation", () => {
+  expect(chainsHtml()).toContain(`class="lk open"`);
+  const css = readFileSync(join(import.meta.dir, "../public/app.css"), "utf8");
+  expect(css).toMatch(/\.lk\.open[^{]*\{[^}]*animation:/);
+  expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important\}\}/);
+});
+
 test("Chains tab: with no running version the tab says so and shows no blocked count; with no registry it is words and no count", () => {
   const { version: _v, ...noVersion } = chainsLinked();
   const html = chainsHtml({}, noVersion);

@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+// @ts-ignore plain browser ES module, no types
+import { renderConfigure } from "../public/setup.js";
 
 const STUB = join(import.meta.dir, "stub-recorder.js");
 const TOKEN = "t".repeat(64);
@@ -93,6 +95,12 @@ test("the forge is detected from the project's origin and shown, never offered a
   expect((await boot(undefined, "git@github.com:me/repo.git").setup()).choices.forge).toEqual({ value: "github", error: null });
   expect((await boot(undefined, "").setup()).choices.forge).toEqual({ value: "local-git", error: null });
   expect((await boot().setup()).choices.forge).toEqual({ value: "none", error: null });
+});
+
+test("the Configure page shows the saved folder in its path form", async () => {
+  const setup = await boot("HANDOVER_DIR=/srv/state/handovers\n").setup();
+  const html: string = renderConfigure({ rows: [] }, { tile: "scope", setup, state: { open: new Set(), bundles: {}, filt: {}, plans: {} }, msgs: {} });
+  expect(html).toMatch(/data-path="handover-root" value="\/srv\/state\/handovers"/);
 });
 
 test("a path change runs its dry-run first, and only the bound preview runs the write", async () => {

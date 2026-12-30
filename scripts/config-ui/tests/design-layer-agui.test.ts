@@ -100,6 +100,15 @@ test("the Incoming queue draws every string as a text child, keeps queue order a
   }
 });
 
+test("the Fleet page mounts the Incoming queue after the Finished section, on the Fleet tab, and on a failed poll too", () => {
+  const src = readFileSync(join(SRC, "Fleet.tsx"), "utf8");
+  expect(src).toMatch(/import \{[^}]*\bIncomingQueue\b[^}]*\} from "\.\/Board"/);
+  const at = src.indexOf("<IncomingQueue");
+  expect(at).toBeGreaterThan(src.indexOf('<Section id="finished"'));
+  expect(at).toBeLessThan(src.indexOf("</>}", at));
+  expect(src.slice(src.lastIndexOf("{", at), at + 80)).toContain("(board?.queue || boardError) && <IncomingQueue queue={board?.queue} boardError={boardError} />");
+});
+
 test("the Fleet page passes board.sections_error to SectionsStrip and draws it as plain text only", () => {
   const fleet = readFileSync(join(SRC, "Fleet.tsx"), "utf8");
   expect(fleet).toContain("<SectionsStrip sections={board.sections} error={board.sections_error} />");

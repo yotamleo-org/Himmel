@@ -219,6 +219,18 @@ test("roadmap.ts falls back to the Jira theme label over the plan theme, and map
   expect(t).toEqual({ 1: "Fleet Ops", 2: "brand-new", 3: "tracker" });
 });
 
+test("the Kanban card carries a Sector select and a draggable card; columns are drop targets", () => {
+  const data = { state: "ok", versions: [{ n: "v1.1.2", rel: false, date: "", counts: {}, open: [] }], themes: ["(no sector)", "Visibility"],
+    tickets: [{ k: 7, t: "x", s: "To Do", b: "todo", v: 0, theme: 1, pv: null, drift: 0, labels: [], worker: null }], mirror: { count: 1, newest: "" } };
+  const html = renderKanban(data, { writes: true });
+  expect(html).toContain('draggable="true"');
+  expect(html).toContain('data-rm-drop="prog"');
+  expect(html).toMatch(/data-rm-theme-key="7"/);
+  expect(html).toContain(`aria-label="Sector of ${KP}-7"`);
+  expect(html).toContain('<option value="Visibility" selected>');
+  expect(renderKanban(data, {})).not.toContain('draggable="true"');
+});
+
 test("the no-sector bucket is offered disabled unless it is the card's group: the CLI cannot clear a Sector", () => {
   const data = { state: "ok", versions: [{ n: "v1.1.2", rel: false, date: "", counts: {}, open: [] }], themes: ["(no sector)", "Visibility"],
     tickets: [{ k: 7, t: "x", s: "To Do", b: "todo", v: 0, theme: 1, pv: null, drift: 0, labels: [], worker: null },
