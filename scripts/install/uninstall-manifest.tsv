@@ -63,7 +63,7 @@ hook-timeout-log	code	himmel-config	file	-	{HOME}/.local/state/himmel/bash-ast-t
 config-audit-locks	code	himmel-config	tree	-	{HOME}/.himmel/state/config-audit/locks	8	the lock folder of the config audit, removed only when empty	none
 tmp-reap-files	code	himmel-config	file	-	{HOME}/.himmel/tmp-reap.log	8	the hourly temp reaper's log, its archives in tmp-reap.log.d, the last-run stamp and the lock file, plus the archive and lock folders when empty	none
 himmel-tmp	code	himmel-config	tree	-	{HOME}/himmel_tmp	8	himmel's scratch folder, removed only when empty	none
-update-built-stamps	code	himmel-config	file	-	{HOME}/.himmel/state/marketplace-built-tree	8	the source stamps himmel-update writes (the *-built-tree files)	none
+update-built-stamps	code	himmel-config	file	-	{HOME}/.himmel/state/marketplace-built-tree	8	the source stamps himmel-update writes (the *-built-tree files) and its retry rows (external-refresh*.tsv)	none
 project-leftovers	code	project-repo	file	-	-	8	the folders install made in the project (only when empty) and the marker of an uncommitted install in .git	none
 standalone-uninstaller	state	himmel-provenance	tree	HIMMEL_PROVENANCE_DIR	{HOME}/.himmel/uninstall	8	the standalone uninstaller himmelctl copied beside the ledger so undo works after the clone is deleted (removed with --purge-state, last)	tree
 handover-registry	keep	handover	file	-	{HOME}/.claude/handover/registry.json	-	handover registry and handover state outside the bridge root	none

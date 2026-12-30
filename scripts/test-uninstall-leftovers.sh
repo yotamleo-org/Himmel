@@ -39,6 +39,8 @@ own_leftovers() {
   printf 'abc\n' > "$HOME/.himmel/state/marketplace-built-tree"
   printf 'abc\n' > "$HOME/.himmel/state/jira_cli-built-tree"
   printf 'abc\n' > "$HOME/.himmel/state/config-ui-built-tree"
+  : > "$HOME/.himmel/state/external-refresh.tsv"
+  : > "$HOME/.himmel/state/external-refresh-12345.tsv"
   mkdir -p "$HOME/himmel_tmp/locks"
   : > "$HOME/.himmel/tmp-reap.log"
   mkdir -p "$HOME/.himmel/tmp-reap.log.d" || exit 1
@@ -62,6 +64,8 @@ if install_and_uninstall own_leftovers; then
   gone "a: the update stamp of the marketplace is removed" "$HOME/.himmel/state/marketplace-built-tree"
   gone "a: the update stamp of the jira tool is removed" "$HOME/.himmel/state/jira_cli-built-tree"
   gone "a: the update stamp of the config UI is removed" "$HOME/.himmel/state/config-ui-built-tree"
+  gone "a: the update's retry rows are removed" "$HOME/.himmel/state/external-refresh.tsv"
+  gone "a: the update's retry rows of another profile are removed" "$HOME/.himmel/state/external-refresh-12345.tsv"
   gone "a: the empty scratch folder is removed" "$HOME/himmel_tmp"
   gone "a: the reaper's log is removed" "$HOME/.himmel/tmp-reap.log"
   gone "a: the reaper's archives and empty folder are removed" "$HOME/.himmel/tmp-reap.log.d"
