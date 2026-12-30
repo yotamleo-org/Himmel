@@ -10,9 +10,7 @@
 #     that qualify, null for one shape per qualifying rule (deleting a rule
 #     turns its row red);
 #   * chain rows run the real Bash PreToolUse members, read from
-#     .claude/settings.json, plus guard-bus-store.sh, through the runner. No
-#     hook list starts that guard; it is here as the probe, because its answer
-#     depends on the value of the loop variable. The loops a guard refused only
+#     .claude/settings.json, through the runner: the loops a guard refused only
 #     because of the loop variable are allowed, and every dangerous shape is
 #     still denied.
 #
