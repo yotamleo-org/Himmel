@@ -20,14 +20,16 @@ put() { { mkdir -p "$r/$(dirname "$1")" && printf '%s\n' "$2" > "$r/$1"; } || fa
 echo "1. the suite chooser"
 { mkdir -p "$r" && g init -q; } || fail "no fixture repository"
 put scripts/lib/bus 'echo one'
-put scripts/test-plain.sh 'B=bus
-. "$B"'
-put scripts/test-midline.sh 'B=bus
-true && source "$B"'
-put scripts/test-unsourced.sh 'B=bus
-echo "$B"'
-put scripts/test-comment.sh 'B=bus
-# . "$B"'
+for kind in plain midline unsourced comment; do
+    put "scripts/test-$kind.sh" "bash scripts/kit/$kind.sh"
+done
+put scripts/kit/plain.sh 'bus="$kit/../lib/bus"
+. "$bus"'
+put scripts/kit/midline.sh 'bus="$kit/../lib/bus"
+true && source "$bus"'
+put scripts/kit/unsourced.sh 'bus="$kit/../lib/bus"; . "$lib"'
+put scripts/kit/comment.sh 'bus="$kit/../lib/bus"
+echo ready # . "$bus"'
 put lib/thing.mjs 'export const a = 1;'
 put tests/named.test.mjs 'import { a } from "../lib/thing.mjs";'
 put tests/required.test.js 'const a = require("../lib/thing.mjs");'
