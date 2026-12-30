@@ -257,7 +257,9 @@
         ]
       },
       "provides": {
-        "plugins": [],
+        "plugins": [
+          "graphify@himmel"
+        ],
         "skills": [],
         "mcp": [
           "graphify"
@@ -369,7 +371,5 @@
       }
     }
   ],
-  "retiredCopies": [
-    "plugins:graphify@himmel"
-  ]
+  "retiredCopies": []
 }
