@@ -4,7 +4,7 @@ description: "Spawn N parallel candidates at the same task, pick a base, graft t
 disable-model-invocation: true
 ---
 
-<!-- Vendored from cursor/plugins pstack/skills/arena/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). Deviations: runners and judge come from himmel's model registry instead of fixed model names; the judge is from a family without a candidate; references to unshipped skills are replaced by standalone sentences; no /tmp path. -->
+<!-- Vendored from cursor/plugins pstack/skills/arena/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). Deviations: runners and judge come from himmel's model registry instead of fixed model names; the judge is from a family without a candidate; references to unshipped skills are replaced by standalone sentences; no /tmp path; the brief's wrapper is fitted to each model instead of one prompt for all. -->
 
 # Arena
 
@@ -12,7 +12,7 @@ Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Gra
 
 ## Phase A: Frame
 
-Every candidate gets the same prompt, so the prompt is the contract.
+Task, facts and definition of done are word for word the same for every candidate: they are the contract. Only the wrapper around them (structure, order, how to finish) is fitted to the model. Read `docs/internals/prompting-by-family.md` in the himmel checkout before you write the briefs.
 
 1. State the artifact each candidate is producing.
 2. Derive the rubric, 3-6 concrete gradeable criteria for what success looks like on *this* task. It is the picker's tool in Phase D. Candidates only see the task.
@@ -32,7 +32,7 @@ If a candidate produces no output, proceed with N-1 and note the dropout.
 
 ## Phase C: Cross-judge
 
-After all Phase B candidates complete, spawn one readonly judge. Its family is never one that produced a candidate, as long as this session can start another. `node scripts/lanes/route.mjs ask --kind judge` names the judge model and effort, and `ladder same <that model>` its match in every family. Use the first match, `band` `same`, from a family without a candidate that this session can start and that may see the content. If there is none, use the judge model itself and say that it shares a family with a candidate. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
+After all Phase B candidates complete, spawn one readonly judge. Its family is never one that produced a candidate, as long as this session can start another. `node scripts/lanes/route.mjs ask --kind judge` names the judge model and effort, and `ladder same <that model>` its match in every family. Use the first match, `band` `same`, from a family without a candidate that this session can start and that may see the content. If there is none, use the judge model itself and say that it shares a family with a candidate. Its brief follows the same rule as the candidates': the contract word for word, the wrapper fitted to its model. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
 
 ## Phase D: Pick a base
 
