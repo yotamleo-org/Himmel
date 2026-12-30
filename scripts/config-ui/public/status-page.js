@@ -329,6 +329,7 @@ export function statusPage(page) {
     times(r);
     failed = unknown = "";
     if (r.status === 304) {
+      if (has(ui.t)) readTicket(ui.t);
       if (closed?.tag !== answer.closedTag) {
         await readClosed(v, gen);
         if (gen !== reads) return;
