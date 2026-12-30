@@ -91,9 +91,11 @@ printf '%s\n' 'const versions = issue.fields.fixVersions;' > scripts/reader.ts |
 printf '%s\n' 'await setFixVersion(key, op, version);' > scripts/writer.ts || exit 1
 printf '%s\n' 'echo entry >> "$CR_LEDGER"' > scripts/record.sh || exit 1
 cp scripts/record.sh scripts/lib/test-reporter.sh || exit 1
-printf 'scratch=/%s/job\n' tmp > scripts/scratch.sh || exit 1
-printf 'scratch=/%s/dos\r\n' tmp > scripts/dos.sh || exit 1
-ln -s "/$(printf tmp)/target" scripts/link.sh || exit 1
+ram="$(sed -n 's/^PATH_RE=.*)(\(\/[a-z]*\)|.*/\1/p' "$root/scripts/lint/check-no-tmp-literal.sh")"
+[ -n "$ram" ] || fail 'the path pattern of the lint cannot be read'
+printf 'scratch=%s/job\n' "$ram" > scripts/scratch.sh || exit 1
+printf 'scratch=%s/dos\r\n' "$ram" > scripts/dos.sh || exit 1
+ln -s "$ram/target" scripts/link.sh || exit 1
 git add docs/guide scripts/lib/test-reporter.sh scripts/reader.ts scripts/writer.ts scripts/record.sh scripts/scratch.sh scripts/dos.sh scripts/link.sh || exit 1
 report 1
 has 'site/allowlist.txt'
