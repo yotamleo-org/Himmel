@@ -197,7 +197,7 @@ ahead of or diverged from a tag all live in
 knowing while migrating:
 
 - `install` defaults a **new** station's saved install-profile file to
-  `channel: stable`, and never overwrites a `channel` you already set.
+  `channel: pre`, and never overwrites a `channel` you already set.
 - `HIMMEL_UPDATE_CHANNEL` in the environment outranks that recorded value.
 
 State 3 is the caveat: anyone still on the pre-cutover remote has no release

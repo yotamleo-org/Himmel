@@ -119,6 +119,8 @@ FILL_ENV=0
 WITH_USER_RULES=0
 WITH_GRAPHIFY=0
 WITH_QMD=0
+QMD_READY=0
+WITH_BUN=0
 WITH_JIRA=0
 WITH_GUARD_PLUGIN=0
 SKIP_HOOKS=0
@@ -138,6 +140,7 @@ while [[ $# -gt 0 ]]; do
     --with-user-rules) WITH_USER_RULES=1; shift ;;
     --with-graphify)  WITH_GRAPHIFY=1; shift ;;
     --with-qmd)       WITH_QMD=1; shift ;;
+    --with-bun)       WITH_BUN=1; shift ;;
     --with-jira)      WITH_JIRA=1; shift ;;
     --with-guard-plugin) WITH_GUARD_PLUGIN=1; shift ;;
     --skip-hooks)     SKIP_HOOKS=1; shift ;;
@@ -396,7 +399,17 @@ require_tools() {
     echo "WARN: 'claude' not found — installing the harness-agnostic core only;" >&2
     echo "      skipping the Claude plugin-install step (Codex-only adopter is fine)." >&2
   fi
-  if ! command -v bun >/dev/null 2>&1; then
+  if [[ $WITH_QMD -eq 1 && $WITH_BUN -eq 1 ]] && ! command -v bun >/dev/null 2>&1; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "DRY: install Bun into ${BUN_INSTALL:-$HOME/.bun} (no sudo)"
+    else
+      # shellcheck source=scripts/lib/bun-install.sh
+      # shellcheck disable=SC1091
+      . "$SCRIPT_DIR/lib/bun-install.sh"
+      install_pinned_bun "$HIMMEL_ROOT" || echo "WARN: Bun could not be installed." >&2
+    fi
+  fi
+  if ! command -v bun >/dev/null 2>&1 && [[ "$DRY_RUN$WITH_QMD$WITH_BUN" != 111 ]]; then
     BUN_AVAILABLE=0
     if [[ "$WITH_QMD" -eq 1 ]]; then
       echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
@@ -987,8 +1000,19 @@ wire_qmd_boot_unit() {
     return 0
   }
   [[ -f "$ensure" ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf 'DRY: bash %q --install-boot-unit\n' "$ensure"
+    return 0
+  fi
   bash "$ensure" --install-boot-unit \
     || printf '  WARNING: qmd boot unit install failed — continuing. Retry: bash %q --install-boot-unit\n' "$ensure" >&2
+}
+
+start_qmd_server() {
+  local ensure="$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"
+  [[ -f "$ensure" ]] || return 0
+  bash "$ensure" \
+    || printf '  WARNING: the qmd server did not start — the next Claude session tries again. By hand: bash %q\n' "$ensure" >&2
 }
 
 wire_qmd_core() {
@@ -998,6 +1022,7 @@ wire_qmd_core() {
     return 0
   fi
   echo "──── Wiring qmd search ────"
+  echo "  Setting up local search downloads about 3 GB (qmd ~1 GB, small local models ~2.1 GB)."
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: bash $HIMMEL_ROOT/scripts/lib/fix-qmd-stub.sh"
   else
@@ -1006,8 +1031,13 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif ! qmd_fork_served; then
-    qmd_install || echo "  WARNING: qmd install failed — continuing without qmd." >&2
+  elif qmd_fork_served || qmd_install; then
+    QMD_READY=1
+  else
+    echo "  WARNING: qmd install failed — continuing without qmd." >&2
+  fi
+  if [[ $DRY_RUN -eq 0 && -x "$HOME/.local/bin/qmd" && ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+    printf "  To use qmd in other shells, add this to your shell profile: export PATH=%q:\"\$PATH\"\n" "$HOME/.local/bin"
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: qmd pull (downloads ~2.1 GB of embedding/rerank models)"
@@ -1029,9 +1059,10 @@ wire_qmd_core() {
     qmd_register_collection "$HIMMEL_ROOT" himmel || true
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
-    printf 'DRY: bash %q --install-boot-unit (Linux systemd user, unless qmd is switched off)\n' "$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: dry-run text naming the install script, starts nothing
+    wire_qmd_boot_unit
   elif has_qmd; then
     wire_qmd_boot_unit
+    start_qmd_server
   fi
 }
 
@@ -1723,11 +1754,9 @@ do_core() {
 }
 
 given_items_from_files() {
-  local settings="$TARGET/.claude/settings.json"
   [[ $DRY_RUN -eq 1 ]] && return 0
-  if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 && -s "$settings" ]]; then
-    jq -e '(.enabledPlugins // {}) | length > 0' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(claude-plugins-pluginSet)
-    jq -e '.enabledPlugins["himmel-ops@himmel"] == true' "$settings" >/dev/null 2>&1 && GIVEN_ITEMS+=(himmel-ops-plugin)
+  if [[ "${CLAUDE_AVAILABLE:-1}" -ne 0 ]]; then
+    GIVEN_ITEMS+=(claude-plugins-pluginSet himmel-ops-plugin)
   fi
   local ondemand="${HIMMEL_MCP_ONDEMAND_FILE:-$HOME/.config/himmel/mcp-on-demand.json}"
   if [[ $WITH_GRAPHIFY -eq 1 && -s "$ondemand" ]]; then
@@ -1782,4 +1811,7 @@ if [[ "$SCOPE" == project ]]; then
   reseed_worktrees
 fi
 copy_refused_exit
+if [[ $QMD_READY -eq 1 ]]; then
+  echo "Local search uses small local models. To change them: bash $HIMMEL_ROOT/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote"
+fi
 echo "──── Done ────"

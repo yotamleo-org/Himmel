@@ -13,9 +13,10 @@ export const ageWords = (ms) => {
 
 /** "Your own list was last written 3 minutes ago." */
 export function writtenLine(work, id, now) {
-  const at = Date.parse(work.lists[id] ?? ""), old = !Number.isFinite(at) || now - at > OLD[id];
-  const text = Number.isFinite(at) ? `${NAMES[id]} was last written ${ageWords(now - at)} ago${old ? ". It is old, so this may not be true any more" : ""}.` : `${NAMES[id]} cannot be read here.`;
-  const p = make("p", old ? "w21-written w21-warn" : "w21-written", text);
+  const at = Date.parse(work.lists[id] ?? ""), old = !Number.isFinite(at) || now - at > OLD[id], failed = Date.parse(work.failed?.[id] ?? "");
+  const written = Number.isFinite(at) ? `${NAMES[id]} was last written ${ageWords(now - at)} ago${old ? ". It is old, so this may not be true any more" : ""}.` : `${NAMES[id]} cannot be read here.`;
+  const text = Number.isFinite(failed) ? `${written} It could not be read since ${ageWords(now - failed)} ago, so what stands here is from before.` : written;
+  const p = make("p", old || Number.isFinite(failed) ? "w21-written w21-warn" : "w21-written", text);
   p.dataset.list = id;
   return p;
 }
@@ -52,8 +53,13 @@ const hasList = (work, id) => Number.isFinite(Date.parse(work.lists[id] ?? ""));
 
 export function nowWords(m, now = Date.now()) {
   const { work, asks } = m, listed = hasList(work, "ledger"), noList = !listed && `${NAMES.ledger} cannot be read here.`;
-  const lost = !noList && m.sources.db.state === "error" && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
-  const unread = unreadList(m) || (m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
+  const lost = !noList && (m.sources.db.state === "error" || !!work.failed?.ledger) && `${NAMES.ledger} could not be read again just now, so this is how it was before.`;
+  const unread = (work.failed?.needs && `${NAMES.needs} could not be read again, so something may wait for you that is not here.`) || unreadList(m) ||(m.owed.state === "absent" && !hasList(work, "needs") ? "There is no list for you on this machine." : "");
+  const behind = sentences([
+    work.failed?.order && `${NAMES.order} could not be read again just now, so this is how it was before.`,
+    !work.failed?.order && m.order?.unread && `${NAMES.order} could not be read, so it is not on this page.`,
+    Object.keys(work.failed ?? {}).some((id) => id.startsWith("audit:")) && "An audit could not be read again just now, so its pieces are as they were before.",
+  ]);
   const { running, waiting, merged, dropped, unstarted, faster, lost: left } = work, silent = new Set([...running, ...faster].filter((r) => r.why === "silent").map((r) => r.id)).size, nobody = dropped.length;
   const ready = asks.filter((a) => a.now !== false), later = asks.length - ready.length, unowned = faster.filter((r) => !r.who).length;
   const first = faster.find((r) => r.state === "running"), adrift = work.audit?.pieces.some((p) => p.state === "nobody");
@@ -73,11 +79,13 @@ export function nowWords(m, now = Date.now()) {
     ]),
     stuck: nobody || silent || noList || lost ? sentences([
       noList || lost,
+      behind,
       lost && !nobody && !silent && !left && !unowned && "Nothing was stuck then.",
       nobody && `Nobody works on ${pieces(nobody)} yet. The chief hands them out.`,
       silent && `${pieces(silent)} ${silent === 1 ? "is" : "are"} marked as running, but nothing was heard for over three hours.`,
-    ]) : left || unowned ? sentences([
-      unowned ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
+    ]) : left || unowned || behind ? sentences([
+      behind,
+      unowned || behind ? "Nothing on the list of open work is stuck." : "Nothing on this page is stuck.",
       unowned && `The order of work names nobody for ${pieces(unowned)}.`,
       left && `It is not known who has the ${pieces(left)} that could not be taken in.`,
     ]) : adrift ? "Nothing that runs was silent for over three hours." : "Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.",
@@ -163,7 +171,7 @@ export function listBlocks(m, ui, go, now = Date.now()) {
 
 export function nowView(m, ui, go, now = Date.now()) {
   const { work } = m, el = make("div", "w21-now"), words = nowWords(m, now), answers = make("div", "w21-answers");
-  const oldList = () => (hasList(work, "ledger") && now - Date.parse(work.lists.ledger) > OLD.ledger ? [writtenLine(work, "ledger", now)] : []);
+  const oldList = () => (hasList(work, "ledger") && (work.failed?.ledger || now - Date.parse(work.lists.ledger) > OLD.ledger) ?[writtenLine(work, "ledger", now)] : []);
   const answer = (id, title, text, ...more) => {
     const s = make("section");
     s.dataset.answer = id;

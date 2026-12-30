@@ -227,6 +227,21 @@ expect_rc2 empty-lanes --lanes ,
 expect_rc2 profile-conflict --from-profile "$work/nope.json" --with-codex
 expect_rc2 profile-conflict-lanes --from-profile "$work/nope.json" --lanes none
 
+for preset in luna operator; do
+  jq --arg preset "$preset" '.profile = $preset' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/$preset.json"
+  capture "$sA" "$hA" "$fA" --from-profile "$(winpath "$work/$preset.json")" --without-search
+  [[ "$rc" = 2 && "$out" == *'--without-search conflicts'* ]] || fail "$preset option conflict: $out"
+  jq '.qmd = false' "$work/$preset.json" > "$work/$preset-disabled.json"
+  capture "$sA" "$hA" "$fA" --from-profile "$(winpath "$work/$preset-disabled.json")"
+  [[ "$rc" = 2 && "$out" == *'invalid profile '*qmd* ]] || fail "$preset profile conflict: $out"
+done
+bad_home="$work/invalid-cache-home"
+mkdir -p "$bad_home" "$bad_home.himmelctl-cache"
+printf '{\n' > "$bad_home.himmelctl-cache/install-profile.json"
+capture "$sA" "$bad_home" "$fA" --scope project
+[[ "$rc" = 2 && "$out" == *"invalid profile "*install-profile.json* && "$out" != *SyntaxError* ]] || fail "bad prior search record: $out"
+echo "ok: required search and malformed prior choices produce installer diagnostics"
+
 for _dormant_pair in 'ollama:OLLAMA_LOCAL_LANE_OK' 'copilot:COPILOT_CLI_LANE_OK'; do
   _dl="${_dormant_pair%%:*}"; _de="${_dormant_pair##*:}"
   expect_rc2 "dormant-$_dl" --lanes "$_dl"

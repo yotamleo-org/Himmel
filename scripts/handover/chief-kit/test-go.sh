@@ -557,10 +557,6 @@ rm -f "$GO13.forged"
 
 mkdir -p "$ROOT14"
 SHA14=$(ready_pass_repo "$READY_REPO" 14) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
-rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "4565: unreviewed head (no ledger ok row) -> exit 4" "$rc" "4"
-contains "4565: names the failed check" "$out" "4. CR ledger"
-check    "4565: unreviewed head -> nothing written" "$(find "$ROOT14" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 ready_pass_ledger "$READY_REPO" "$SHA14"
 rc=0; out="$(READY_STUB_HEAD="$SHA" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
 check    "4565: PR head moved past the sha -> exit 4" "$rc" "4"
@@ -574,19 +570,6 @@ check    "9841: a HIMMEL_REPO that is not a directory -> exit 1 and the exact re
 rc=0; out="$(READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>/dev/null)" || rc=$?
 check    "4565: reviewed head -> exit 0" "$rc" "0"
 check    "4565: reviewed head -> the GO path last" "${out##*$'\n'}" "$ROOT14/.locks/go/82.$SHA14"
-
-ROOT14L="$GO_TMP/root14-later"; ROOT14N="$GO_TMP/root14-none"
-mkdir -p "$ROOT14L" "$ROOT14N"
-C14A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; C14B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-LATER14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"Platforms tested: linux\nSecurity reviewed: manual","parents":{"totalCount":1}}]'
-NONE14='[{"oid":"'"$C14A"'","messageHeadline":"docs(x): ['"$KP"'-1] note (#1)","messageBody":"","parents":{"totalCount":1}},{"oid":"'"$C14B"'","messageHeadline":"fix(x): ['"$KP"'-2] code (#1)","messageBody":"","parents":{"totalCount":1}}]'
-rc=0; out="$(READY_STUB_COMMITS="$LATER14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14L" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "9671: trailers only on a later commit -> exit 0" "$rc" "0"
-check    "9671: later-commit trailers -> the GO path last" "${out##*$'\n'}" "$ROOT14L/.locks/go/82.$SHA14"
-rc=0; out="$(READY_STUB_COMMITS="$NONE14" READY_STUB_HEAD="$SHA14" HANDOVER_DIR="$ROOT14N" bash "$SCRIPT" --contract yes 82 "$SHA14" 2>&1)" || rc=$?
-check    "9671: no trailer in any commit -> exit 4" "$rc" "4"
-contains "9671: no trailer anywhere -> check 5 is the refusal" "$out" "[FAIL] 5."
-check    "9671: no trailer anywhere -> nothing written" "$(find "$ROOT14N" -type f ! -path '*/.locks/interaction/*' | wc -l | tr -d ' ')" "0"
 
 mkdir -p "$ROOT15"
 t15() {

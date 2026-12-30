@@ -73,7 +73,7 @@ else
     fail "no reason field yields unknown (got $got)"
 fi
 
-SECRET="gh""p_$(rep A 36)"
+SECRET="ghp_$(rep A 36)"
 LOG2="$WORKDIR/c2.jsonl"
 run_hook "$(payload s2 /tmp/repo Bash "curl -H \"Authorization: token $SECRET\" https://api.github.com" '[Data Exfiltration]')" "$LOG2" >/dev/null
 if grep -qF "$SECRET" "$LOG2" 2>/dev/null; then
@@ -87,7 +87,7 @@ else
     fail "redaction marker present in place of the token"
 fi
 
-SECRET2="gh""p_$(rep C 36)"
+SECRET2="ghp_$(rep C 36)"
 LOG2B="$WORKDIR/c2b.jsonl"
 run_hook "$(payload s2b /tmp/repo Bash 'ls' "denied because $SECRET2 was found")" "$LOG2B" >/dev/null
 if grep -qF "$SECRET2" "$LOG2B" 2>/dev/null; then
@@ -101,7 +101,7 @@ else
     fail "redaction marker present in reason_tag fallback"
 fi
 
-SECRET3="gh""p_$(rep D 36)"
+SECRET3="ghp_$(rep D 36)"
 LOG2C="$WORKDIR/c2c.jsonl"
 run_hook "$(payload s2c /tmp/repo Bash 'ls' "[LEAK $SECRET3]")" "$LOG2C" >/dev/null
 if grep -qF "$SECRET3" "$LOG2C" 2>/dev/null; then
@@ -116,8 +116,8 @@ else
 fi
 
 LOG2D="$WORKDIR/c2d.jsonl"
-PEMBODY='MIIEowIBAAKCAQEAsecretsecretsecretsecretsecretsecretsecretsecret'
-PEMLBL="RSA PRIV""ATE KEY"
+PEMBODY="MIIEowIBAAKCAQEA$(rep secret 8)"
+PEMLBL="RSA PRIVATE KEY"
 run_hook "$(payload s2d /tmp/repo Bash "echo -----BEGIN $PEMLBL-----
 $PEMBODY
 anothersecretlineanothersecretlineanothersecretline
@@ -134,7 +134,7 @@ else
 fi
 
 LOG2E="$WORKDIR/c2e.jsonl"
-PEMBODY2='MIIEowIBAAKCAQEAsecretsecretsecretsecretsecretsecretsecretsecret'
+PEMBODY2="MIIEowIBAAKCAQEA$(rep secret 8)"
 run_hook "$(payload s2e /tmp/repo Bash "echo -----BEGIN OPENSSH PRIVATE KEY-----
 $PEMBODY2
 after this there is no end marker at all so this must all vanish" '[Data Exfiltration]')" "$LOG2E" >/dev/null
@@ -154,7 +154,7 @@ else
     fail "PEM redaction marker present for BEGIN with no END"
 fi
 
-SECRET4="github""_pat_11$(rep A 20)_$(rep B 74)"
+SECRET4="github_pat_11$(rep A 20)_$(rep B 74)"
 LOG2F="$WORKDIR/c2f.jsonl"
 run_hook "$(payload s2f /tmp/repo Bash 'ls' "denied because $SECRET4 was found")" "$LOG2F" >/dev/null
 if grep -qF "$SECRET4" "$LOG2F" 2>/dev/null; then
@@ -252,7 +252,7 @@ run_hook "$(payload sk /tmp/repo Bash 'psql --password --host db1' '[X]')" "$LOG
 if grep -qF -e '--host' "$LOGK" 2>/dev/null; then pass "a flag after a value-less --password survives"; else fail "a flag after a value-less --password survives"; fi
 
 LOG9="$WORKDIR/c9.jsonl"
-S9="gh""p_$(rep E 36)"
+S9="ghp_$(rep E 36)"
 run_hook "$(payload "sid-$S9" "/w/token=zzz/worktrees/slug-$S9" "Tool$S9" 'ls' '[X]')" "$LOG9" >/dev/null
 for leak_name in token zzz; do
     case "$leak_name" in token) leak="$S9" ;; *) leak="zzz" ;; esac
@@ -364,7 +364,7 @@ read -r b0 b1 b2 b3 < <(printf '%s' "$body" | gzip -c | tail -c 8 | head -c 4 | 
 c=$((b0 + b1 * 256 + b2 * 65536 + b3 * 16777216)); sum=""
 b62=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 for ((i = 0; i < 6; i++)); do sum="${b62:c%62:1}$sum"; c=$((c / 62)); done
-printf 'X=%s\n' "gh""p_$body$sum" >"$WORKDIR/live.txt"
+printf 'X=%s\n' "ghp_$body$sum" >"$WORKDIR/live.txt"
 if detect "$WORKDIR/live.txt" | grep -q 'TOKEN-IN-OUTPUT' && [ -s "$WORKDIR/sent.mark" ]; then pass "a run-time built token still alerts"; else fail "a run-time built token still alerts"; fi
 
 echo "----"
