@@ -11,12 +11,16 @@ want to land on the current installer without losing the wiring you have.
 The whole migration posture is one sentence: **converge in place with
 `himmelctl`, do not tear down and reinstall.** Every path below is additive.
 
+The commands below assume the himmel clone is at `~/himmel`; change that path if
+yours is elsewhere. Run them from your own project, not from the clone.
+The `git` commands of State 3 are the exception: run those in the himmel clone.
+
 ## Step 0 — which state are you in
 
 One command tells you, and it never writes anything you have to undo:
 
 ```bash
-node scripts/himmelctl/bin.js status
+node ~/himmel/scripts/himmelctl/bin.js status
 ```
 
 Two outcomes matter:
@@ -36,9 +40,12 @@ detection signal above, not a fault.
 | From-state | Detect | Converge | Rollback |
 |---|---|---|---|
 | **1.** Wired by the old `adopt.sh`, or copied by hand | Hook commands present in the target's `.claude/settings.json`, but `status` exits 2 | `install` (adopts in place), then `ensure` | Restore the backed-up `.claude/settings.json` |
-| **2.** A station set up by hand from the setup guide | Environment and tools are there, no repo wiring, `status` exits 2 | `install --scope user`, then `ensure` | Restore `~/.claude/settings.json` |
+| **2.** A station set up by hand from the setup guide | Environment and tools are there, no repo wiring, `status` exits 2 | `install --scope user` where `~/.claude/` already carries himmel, else `install --scope project` in each project; then `ensure` | Restore the settings file you changed |
 | **3.** `origin` still points at the pre-cutover remote | `git remote -v` names the old host | `git remote set-url origin <new-url>` + `git fetch --tags` — see below | Re-point `origin` back |
 | **4.** Older hook wiring under a current install record | `status` lists `red` items naming hooks | `ensure` | Restore the backed-up `.claude/settings.json` |
+
+If the project's settings file is committed to git, `ensure` refuses to write it and says
+so: run it again with `--write-tracked`, then review `git diff`.
 
 ## State 1 — wired by the old `adopt.sh`, or copied by hand
 
@@ -49,8 +56,8 @@ reconciling against an install profile it had to guess would be reconciling
 against fiction.
 
 ```bash
-node scripts/himmelctl/bin.js install --scope project
-node scripts/himmelctl/bin.js ensure
+node ~/himmel/scripts/himmelctl/bin.js install --scope project
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
 
 `install` is not a re-install here: it writes the record and adopts the wiring
@@ -68,18 +75,22 @@ either verb.
 This state is about **your own** repo. Inside a himmel checkout, `--scope
 project` is refused: that repo's `.claude/settings.json` is the source the
 installer generates from, not a target. Use `bash scripts/setup.sh` (the
-contributor gates) and then `install --scope user`; a contributor record
-probes the checkout's project-scope items from user scope.
+contributor gates), then install into your own project. A computer that already
+has himmel for every project can still use `install --scope user` there; a
+contributor record probes the checkout's project-scope items from user scope.
 
 ## State 2 — a station set up by hand from the setup guide
 
 Same missing record, different scope: the machine has the environment
-variables and the tools, but no repo carries the wiring, so you want the
-harness for every project on this machine.
+variables and the tools, but no repo carries the wiring, and the machine keeps
+himmel for every project. `--scope user` is accepted only where `~/.claude/`
+already carries himmel (for example `HIMMEL_REPO` under `env` in
+`~/.claude/settings.json`); a variable set only in your shell does not count.
+Elsewhere, install into each project with `--scope project`.
 
 ```bash
-node scripts/himmelctl/bin.js install --scope user
-node scripts/himmelctl/bin.js ensure
+node ~/himmel/scripts/himmelctl/bin.js install --scope user
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
 
 `--scope user` loads the shipped, placeholder-free adopter answers from
@@ -107,7 +118,7 @@ reds for items that do exist but were never wired into your settings. Both are
 the same class of drift, and both converge the same way:
 
 ```bash
-node scripts/himmelctl/bin.js ensure
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
 
 Do **not** hand-edit `.claude/settings.json` to chase the reds. `ensure`
@@ -137,23 +148,33 @@ per-item decisions with it.
 
 So: reserve `uninstall` → `install` for the case where `ensure` has printed the
 manual-convergence line above and the named items are ones you actually need.
-Even then, run `node scripts/himmelctl/bin.js uninstall --dry-run` first and
+Even then, run `node ~/himmel/scripts/himmelctl/bin.js uninstall --dry-run` first and
 read the plan.
 
 ## Rollback
 
-Back up one file before you start: **`.claude/settings.json`**: the project's,
-at project scope, or `~/.claude/settings.json` at user scope. It is what the
-tool-call hook wiring lives in, so restoring it undoes that wiring at that
-scope in one step. It is not the whole rollback story, and the paragraph after
-the snippet is precise about where it stops.
+Back up the settings files before you start: at project scope the project's
+**`.claude/settings.json`** and **`settings.local.json`** (the second
+holds the guard and session-start hooks), at user scope
+`~/.claude/settings.json`. They are what the tool-call hook wiring lives in, so
+restoring them undoes that wiring at that scope. It is not the whole rollback
+story, and the paragraph after the snippet is precise about where it stops.
 
 ```bash
-cp .claude/settings.json .claude/settings.json.bak            # project scope
-cp ~/.claude/settings.json ~/.claude/settings.json.bak         # user scope
+# project scope
+cp .claude/settings.json .claude/settings.json.bak
+cp .claude/settings.local.json ~/"$(basename "$PWD")-settings.local.json.bak"
+# user scope
+cp ~/.claude/settings.json ~/.claude/settings.json.bak
 ```
 
-Be honest about what that does and does not cover. Restoring the file removes
+The local file is private to this computer, so its copy goes to your home folder,
+outside the project, where `git add` cannot take it.
+
+A file that does not exist yet cannot be copied; to roll back, delete the one
+the install creates.
+
+Be honest about what that does and does not cover. Restoring a file removes
 the wiring for the hooks that file declares, so the **tool-call** hooks at that
 scope stop firing, immediately. Everything else survives it. The **git** gates
 do not live in that file: they are `.git/hooks/` scripts, and a commit or a push
@@ -162,7 +183,7 @@ scope: a user-scope install keeps wiring every repo on the machine after you
 restore a project's file. Nor does it touch installed marketplace plugins,
 scheduled jobs, or the install record in
 `${HIMMELCTL_CACHE_DIR:-~/.claude/himmel}/`. All of that is what
-`node scripts/himmelctl/bin.js uninstall` exists for, and it is the supported
+`node ~/himmel/scripts/himmelctl/bin.js uninstall` exists for, and it is the supported
 way to leave entirely. So treat the backup as a fast way to undo one scope's
 tool-call wiring, not as a rollback: for a clean slate, run `uninstall` rather
 than deleting things by hand.
@@ -200,6 +221,53 @@ clone path, an older instance's hud config, or a first wire. A re-run that
 changes neither leaves the caches alone, so converging a machine that is
 already on this clone costs a live session nothing. The hud rebuilds whatever
 it dropped on the next render.
+
+## An existing machine-wide install
+
+For a new install, use project scope (contributors to himmel itself: see
+[new-machine.md](new-machine.md)). A computer that already has himmel installed for
+every project keeps it, and update and repair go on as before. This section is
+for such a computer.
+
+### Change scope
+
+From the project's root:
+
+```bash
+himmelctl scope set project --dry-run
+himmelctl scope set project
+```
+
+The first command prints the plan. The second wires the new scope and
+unwires the old one, after you confirm. `himmelctl scope get` prints the scope
+you are on. If an item would end up wired in both scopes, the command refuses
+and changes nothing.
+
+Leaving a machine-wide install takes its guards away from every other project on
+the computer. With several projects, wire them first:
+`node ~/himmel/scripts/himmelctl/bin.js migrate-scopes --dry-run` prints the plan,
+`--adopt <path>` wires a project, and `--remove` drops the machine-wide wiring.
+
+### Optional user working principles
+
+`bash ~/himmel/scripts/adopt.sh --profile core --scope user --with-user-rules` adds the
+block of [the shared template](user-scope-claude-md-template.md) to your user rule
+files.
+
+### Hook owner
+
+A guard hook wired from two settings layers (user settings, project settings, an enabled plugin) runs twice per matching call: two bash startups, and two rows from a hook that logs. Each hook has one owner:
+
+| Where the session runs | Owner |
+|---|---|
+| Inside a himmel checkout | The project layer (`.claude/settings.json`). An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
+| A project you gave himmel (adopted at project scope) | That project's own `.claude/settings.json` and `.claude/settings.local.json`. |
+
+A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN. Running twice is slower but harmless: leave the raw user entry until the given-scopes migration removes it, because unwiring it by hand first leaves projects without it.
+
+`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `bash ~/himmel/scripts/lib/unwire-pretooluse-hooks.sh --sessionstart ~/.claude/settings.json`. Keep `--sessionstart`: without it the command removes the guards for tool calls from your user settings too.
+
+`bash ~/himmel/scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
 
 ## Where to go next
 

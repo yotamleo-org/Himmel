@@ -449,6 +449,24 @@ codex_waits() {
     STATUS_codex_setup="waiting"; DETAIL_codex_setup="$CODEX_WAIT"
 }
 
+clear_retired_harness_entries() {
+    local mode="$1"
+    local script="$ROOT/scripts/machine-setup/clear-retired-harness-entries.sh"
+    [ -f "$script" ] || return 0
+    echo ""
+    echo "==> retired Codex and Antigravity entries"
+    if [ "$mode" = "apply" ]; then
+        if codex_must_wait; then
+            codex_waits
+            return 0
+        fi
+        bash "$script" --apply || echo "    warn: clearing retired entries failed (non-fatal) — run bash scripts/machine-setup/clear-retired-harness-entries.sh --apply yourself." >&2
+    else
+        bash "$script" || echo "    warn: listing retired entries failed (non-fatal)." >&2
+    fi
+    return 0
+}
+
 update_codex() {
     local mode="$1"
     echo ""
@@ -1031,6 +1049,12 @@ _codex_unregistered() {
     return 2
 }
 
+prefetch_drift() {
+    [ -n "$UPD_FIFO_DIR" ] && command -v node >/dev/null 2>&1 || return 0
+    _drift_ctl_leaving_hermes status --json > "$UPD_FIFO_DIR/drift" 2>/dev/null 8>&- 9>&- &
+    DRIFT_PID=$!
+}
+
 report_drift() {
     local mode="${1:-apply}" json rows id sev detail
     DRIFT_LINES=""
@@ -1040,7 +1064,15 @@ report_drift() {
         echo "    skip: node not on PATH."; return 0
     fi
     ! skipped hermes || echo "    warn: hermes is left out of this drift read because of --skip hermes."
-    if json="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && rows="$(printf '%s' "$json" | _drift_rows)"; then
+    local status_rc=0
+    if [ -n "${DRIFT_PID:-}" ]; then
+        wait "$DRIFT_PID" || status_rc=$?
+        DRIFT_PID=""
+        json="$(cat "$UPD_FIFO_DIR/drift")" || status_rc=$?
+    else
+        json="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" || status_rc=$?
+    fi
+    if [ "$status_rc" -eq 0 ] && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
@@ -2418,6 +2450,19 @@ update_telegram_bridge() {
     return 0
 }
 
+_bun_has_apt() { command -v apt-get >/dev/null 2>&1; }
+
+_bun_install_hint() {
+    local pin="$1"
+    if _bun_has_apt; then
+        echo "bash scripts/machine-setup/ubuntu.sh   (installs the checksum-pinned bun${pin:+ $pin})"
+    elif [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+        echo "brew install oven-sh/bun/bun   (brew's current bun, which can be newer than the pin)"
+    else
+        echo "install bun ${pin:-at the .bun-version pin} with your package manager (docs/setup/new-machine.md)"
+    fi
+}
+
 report_qmd_bun_missing() {
     [ "${QMD_FORK_BUN_MISSING:-0}" = "1" ] || return 0
     echo ""
@@ -2426,7 +2471,7 @@ report_qmd_bun_missing() {
     echo "    on this machine until that is fixed. The status table below reports this as"
     echo "    'skipped', which looks like routine no-op — it is not."
     case "${QMD_FORK_MISSING_TOOLS:-}" in
-        *bun*) echo "    Install the pinned bun: bash scripts/machine-setup/ubuntu.sh (macOS: brew install oven-sh/bun/bun)   (see docs/setup/new-machine.md)" ;;
+        *bun*) echo "    Install bun: $(_bun_install_hint "")   (see docs/setup/new-machine.md)" ;;
     esac
     case "${QMD_FORK_MISSING_TOOLS:-}" in
         *git*) echo "    Install git via your OS package manager (see docs/setup/new-machine.md)" ;;
@@ -2702,15 +2747,29 @@ _ver_luna_row() {
 }
 
 _ver_pm_rows() {
-    local pm v
-    for pm in npm bun; do
-        if command -v "$pm" >/dev/null 2>&1; then
-            v=$("$pm" --version 2>/dev/null | head -1) || v=""
-            _ver_row "$pm" "${v:-?}" - info "no pin in this repo — self-upgrades on apply"
-        else
-            _ver_row "$pm" - - n/a "not on PATH"
-        fi
-    done
+    local v pin=""
+    if command -v npm >/dev/null 2>&1; then
+        v=$(npm --version 2>/dev/null | head -1) || v=""
+        _ver_row npm "${v:-?}" - info "ships with node; moves with the pinned node"
+    else
+        _ver_row npm - - n/a "not on PATH"
+    fi
+    [ -f "$ROOT/.bun-version" ] && pin="$(tr -d '[:space:]' < "$ROOT/.bun-version")"
+    if ! command -v bun >/dev/null 2>&1; then
+        _ver_row bun - "${pin:+.bun-version $pin}" n/a "not on PATH"
+        return 0
+    fi
+    v=$(bun --version 2>/dev/null | head -1) || v=""
+    if [ -z "$pin" ]; then
+        _ver_row bun "${v:-?}" - info "no .bun-version pin"
+        return 0
+    fi
+    case "$(_node_vs_pin "$v" "$pin")" in
+        behind)  _ver_row bun "$v" ".bun-version $pin" behind ;;
+        ahead)   _ver_row bun "$v" ".bun-version $pin" current "newer than the pin" ;;
+        match)   _ver_row bun "$v" ".bun-version $pin" current ;;
+        *)       _ver_row bun "${v:-?}" ".bun-version $pin" unknown "cannot compare these versions" ;;
+    esac
 }
 
 _ver_nongit_row() {
@@ -2872,9 +2931,9 @@ PY
         return 0
     fi
     echo "    checking $(printf '%s\n' "$entries" | grep -c .) tools against upstream..."
-    drift_out=$(bash "$guard" 2>&1 </dev/null) || true
     while IFS=$'\x1f' read -r name unattended; do
         [ -n "$name" ] || continue
+        drift_out=$(bash "$guard" --only "$name" 2>&1 </dev/null) || true
         line=$(printf '%s\n' "$drift_out" | grep -F -- "  $name: " | head -1)
         case "$line" in
             "  $name: CURRENT"*)
@@ -3226,8 +3285,39 @@ sync_marketplaces() {
         HIMMEL_UPDATE_CLAUDE_BIN="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" bash "$helper" --check || true
         return 0
     fi
-    HIMMEL_UPDATE_CLAUDE_BIN="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" bash "$helper" \
-        || echo "    warn: one or more marketplaces did not update — see above (the others were still attempted)." >&2
+    local names="" due="" n results rc=0 name verdict n_deferred=0
+    names="$(HIMMEL_UPDATE_CLAUDE_BIN="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" bash "$helper" --check 2>/dev/null | sed -n 's/^    \([^ ]\{1,\}\)$/\1/p')" || names=""
+    if [ -n "$names" ]; then
+        while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            if _ext_due "mkt:$n"; then
+                due="$due $n"
+            else
+                n_deferred=$((n_deferred + 1))
+                _ext_note "mkt:$n"
+            fi
+        done <<EOF
+$names
+EOF
+        if [ -z "$due" ]; then
+            echo "    $n_deferred manual-tier marketplace(s) refreshed within the TTL; --refresh-external forces."
+            return 0
+        fi
+    fi
+    results="$(mktemp -t himmel-mkt-results.XXXXXX)" || results=""
+    # shellcheck disable=SC2086
+    HIMMEL_UPDATE_MKT_RESULTS="$results" HIMMEL_UPDATE_CLAUDE_BIN="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}" bash "$helper" $due || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "    warn: one or more marketplaces did not update — see above (the others were still attempted)." >&2
+    fi
+    if [ -n "$results" ]; then
+        while IFS=' ' read -r name verdict; do
+            [ -n "$name" ] || continue
+            if [ "$verdict" = ok ]; then _ext_set "mkt:$name" - ok; else _ext_set "mkt:$name" - failed; fi
+        done < "$results"
+        rm -f "$results"
+    fi
+    _ext_save
     return 0
 }
 
@@ -3442,6 +3532,216 @@ EOF
     return 0
 }
 
+UPD_REFRESH_EXTERNAL="${UPD_REFRESH_EXTERNAL:-0}"
+UPD_EXT_ROWS=""
+UPD_EXT_LOADED=0
+UPD_EXT_DIRTY=0
+UPD_EXT_TTL=86400
+UPD_PLUG_CURRENT=0
+UPD_PLUG_DEFERRED=0
+
+_ext_file() {
+    local profile=""
+    [ -z "${CLAUDE_CONFIG_DIR:-}" ] || profile="-$(printf '%s' "$CLAUDE_CONFIG_DIR" | cksum | cut -d' ' -f1)"
+    printf '%s/external-refresh%s.tsv' "$(_rs_state_dir)" "$profile"
+}
+
+_ext_load() {
+    [ "$UPD_EXT_LOADED" -eq 0 ] || return 0
+    UPD_EXT_LOADED=1
+    local f h="${HIMMEL_UPDATE_EXTERNAL_TTL_HOURS:-24}"
+    case "$h" in
+        ''|*[!0-9]*)
+            echo "    warn: HIMMEL_UPDATE_EXTERNAL_TTL_HOURS='$h' is not a whole number; using 24." >&2
+            h=24 ;;
+    esac
+    UPD_EXT_TTL=$((10#$h * 3600))
+    f="$(_ext_file)"
+    UPD_EXT_ROWS=""
+    [ ! -f "$f" ] || UPD_EXT_ROWS="$(cat "$f" 2>/dev/null)" || UPD_EXT_ROWS=""
+}
+
+_ext_field() {
+    _ext_load
+    printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' -v i="$1" -v n="$2" '$1 == i {print $n; exit}'
+}
+
+_ext_due() {
+    _ext_load
+    [ "$UPD_REFRESH_EXTERNAL" != 1 ] || return 0
+    [ "$UPD_EXT_TTL" -ne 0 ] || return 0
+    local at
+    at="$(_ext_field "$1" 3)"
+    case "$at" in ''|*[!0-9]*) return 0 ;; esac
+    [ $(($(date +%s) - at)) -ge "$UPD_EXT_TTL" ]
+}
+
+_ext_set() {
+    _ext_load
+    UPD_EXT_ROWS="$({ printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' -v i="$1" '$1 != i && NF'; printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$(date +%s)" "$3"; })"
+    UPD_EXT_TOUCHED="${UPD_EXT_TOUCHED:-}$1	"
+    UPD_EXT_DIRTY=1
+}
+
+_ext_save() {
+    [ "$UPD_EXT_DIRTY" -eq 1 ] || return 0
+    local f tmp
+    f="$(_ext_file)"
+    mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
+    tmp="$f.$$"
+    if {
+        [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"
+        printf '%s\n' "$UPD_EXT_ROWS" | T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && ($1 in set)'
+    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+        UPD_EXT_DIRTY=0
+        return 0
+    fi
+    rm -f "$tmp"
+    echo "    warn: could not write $f; the next run retries every external item." >&2
+}
+
+_ext_note() {
+    local state at ago left now
+    state="$(_ext_field "$1" 4)"
+    case "$state" in failed|stale|gone) ;; *) return 0 ;; esac
+    at="$(_ext_field "$1" 3)"
+    case "$at" in ''|*[!0-9]*) return 0 ;; esac
+    now="$(date +%s)"
+    ago=$(((now - at) / 3600))
+    left=$(((UPD_EXT_TTL - (now - at) + 3599) / 3600))
+    [ "$left" -ge 0 ] || left=0
+    if [ "$state" != stale ]; then
+        echo "    $1: last attempt failed ${ago}h ago (retry after ${left}h, --refresh-external forces)"
+    else
+        echo "    $1: still behind after the last attempt ${ago}h ago (retry after ${left}h, --refresh-external forces)"
+    fi
+}
+
+_plugin_reg() {
+    jq -r --arg k "$2" '(.plugins[$k] // []) as $e | ([$e[] | select(.scope == "user")][0]) as $u | ($u // $e[0] // {}) as $x
+        | [(if $u != null then "1" else "0" end), ($x.version // ""), ($x.gitCommitSha // ""), ($x.installPath // "")] | join("|")' "$1" 2>/dev/null || true
+}
+
+_plugin_present() {
+    local hu ip
+    IFS='|' read -r hu _ _ ip <<<"$(_plugin_reg "$1" "$2")"
+    [ "$hu" = 1 ] && { [ -z "$ip" ] || [ -d "$ip" ]; }
+}
+
+_sha_match() {
+    local ver="$1" sha="$2" off="$3"
+    [ -z "$sha" ] || { [ "$sha" = "$off" ]; return; }
+    case "$ver" in ''|*[!0-9a-f]*) return 1 ;; esac
+    [ "${#ver}" -ge 7 ] && [ "${#ver}" -le 40 ] && [ "${off#"$ver"}" != "$off" ]
+}
+
+_plugin_offered() {
+    local spec="$1" name mp manifest="$ROOT/marketplace/.claude-plugin/marketplace.json" ent src v cfg known clone mj
+    name="${spec%@*}"
+    mp="${spec##*@}"
+    if [ "$mp" = himmel ]; then
+        [ -f "$manifest" ] || { echo none; return 0; }
+        ent="$(jq -c --arg n "$name" '[.plugins[]? | select(.name == $n)][0] // empty' "$manifest" 2>/dev/null)" || ent=""
+        [ -n "$ent" ] || { echo none; return 0; }
+        src="$(jq -r '.source | if type == "string" then . else "" end' <<<"$ent" 2>/dev/null)" || src=""
+        if [ -n "$src" ]; then
+            v="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || v=""
+            if [ -n "$v" ]; then echo "want $v"; else echo none; fi
+            return 0
+        fi
+        if [ "$(jq -r '.source | type' <<<"$ent" 2>/dev/null)" != object ]; then echo none; return 0; fi
+        v="$(jq -r '.source.sha // empty' <<<"$ent" 2>/dev/null)" || v=""
+        if [ -n "$v" ]; then echo "sha $v"; return 0; fi
+        v="$(jq -r '.source.ref // empty' <<<"$ent" 2>/dev/null)" || v=""
+        if [ -n "$v" ]; then echo "ref $v"; return 0; fi
+        echo unknown
+        return 0
+    fi
+    cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    known="$cfg/plugins/known_marketplaces.json"
+    clone=""
+    [ ! -f "$known" ] || clone="$(jq -r --arg m "$mp" '(.marketplaces // .)[$m].installLocation // empty' "$known" 2>/dev/null)" || clone=""
+    [ -n "$clone" ] || clone="$cfg/plugins/marketplaces/$mp"
+    mj="$clone/.claude-plugin/marketplace.json"
+    [ -f "$mj" ] || { echo unknown; return 0; }
+    ent="$(jq -c --arg n "$name" '[.plugins[]? | select(.name == $n)][0] // empty' "$mj" 2>/dev/null)" || ent=""
+    [ -n "$ent" ] || { echo unknown; return 0; }
+    v=""
+    if [ "$(jq -r '.source | type' <<<"$ent" 2>/dev/null)" != object ]; then
+        src="$(jq -r '.source | if type == "string" then . else "" end' <<<"$ent" 2>/dev/null)" || src=""
+        [ -z "$src" ] || v="$(jq -r '.version // empty' "$clone/$src/.claude-plugin/plugin.json" 2>/dev/null)" || v=""
+        [ -n "$v" ] || v="$(jq -r '.version // empty' <<<"$ent" 2>/dev/null)" || v=""
+    fi
+    if [ -n "$v" ]; then echo "want $v"; return 0; fi
+    v="$(jq -r '.source | objects | if .sha then "sha " + .sha elif .ref then "ref " + .ref else empty end' <<<"$ent" 2>/dev/null)" || v=""
+    echo "${v:-unknown}"
+}
+
+_plugin_due() {
+    local spec="$1" installed="${2:-}" kind off hasuser="0" iv="" is="" ip="" rstate rpin verdict="ext" missing=0
+    [ "$(_ext_field "$spec" 4)" != gone ] || return 0
+    read -r kind off <<<"$(_plugin_offered "$spec")"
+    off="${off:-}"
+    [ "$kind" != none ] || return 1
+    if [ -f "$installed" ]; then
+        IFS='|' read -r hasuser iv is ip <<<"$(_plugin_reg "$installed" "$spec")"
+        hasuser="${hasuser:-0}"
+    else
+        kind=unknown
+    fi
+    [ -z "$ip" ] || [ -d "$ip" ] || missing=1
+    rstate="$(_ext_field "$spec" 4)"
+    rpin="$(_ext_field "$spec" 2)"
+    case "$kind" in
+        want)
+            if [ "$hasuser" != 1 ]; then
+                case "$spec" in *@himmel) return 1 ;; esac
+            elif [ "$missing" -eq 0 ] && { [ "$iv" = "$off" ] || [ "$(_node_vs_pin "$iv" "$off")" = ahead ]; }; then
+                verdict=current
+            else
+                verdict=behind
+            fi ;;
+        sha)
+            if [ "$hasuser" = 1 ]; then
+                if _sha_match "$iv" "$is" "$off" && [ "$missing" -eq 0 ]; then verdict=current; else verdict=behind; fi
+            fi ;;
+        ref)
+            if [ "$rpin" = "$off" ] && [ "$missing" -eq 0 ] && [ "$rstate" = ok ] && ! _ext_due "$spec"; then verdict=current; else verdict=behind; fi ;;
+    esac
+    case "$verdict" in
+        current)
+            UPD_PLUG_CURRENT=$((UPD_PLUG_CURRENT + 1))
+            return 1 ;;
+        behind)
+            case "$rstate" in
+                stale|failed)
+                    if ! _ext_due "$spec" && { [ "$kind" = ref ] || [ "$rpin" = "$off" ]; }; then
+                        UPD_PLUG_DEFERRED=$((UPD_PLUG_DEFERRED + 1))
+                        _ext_note "$spec"
+                        return 1
+                    fi ;;
+            esac
+            return 0 ;;
+    esac
+    if _ext_due "$spec"; then return 0; fi
+    UPD_PLUG_DEFERRED=$((UPD_PLUG_DEFERRED + 1))
+    _ext_note "$spec"
+    return 1
+}
+
+_plugin_moved() {
+    local kind="$1" off="$2" b_ver="$3" b_sha="$4" installed="$5" spec="$6" ver sha ip
+    IFS='|' read -r _ ver sha ip <<<"$(_plugin_reg "$installed" "$spec")"
+    [ -z "$ip" ] || [ -d "$ip" ] || return 1
+    [ -n "$ver$sha" ] || return 1
+    case "$kind" in
+        want) [ "$ver" = "$off" ] || [ "$(_node_vs_pin "$ver" "$off")" = ahead ] ;;
+        sha) _sha_match "$ver" "$sha" "$off" ;;
+        ref) [ "$sha" != "$b_sha" ] ;;
+        *) [ "$sha" != "$b_sha" ] || [ "$ver" != "$b_ver" ] ;;
+    esac
+}
+
 update_installed_plugins() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
@@ -3460,32 +3760,11 @@ update_installed_plugins() {
         return 0
     fi
     local specs
-    local manifest="$ROOT/marketplace/.claude-plugin/marketplace.json" remote_names='[]'
-    if [ -f "$manifest" ]; then
-        remote_names="$(jq -c '[.plugins[]? | select(.source | type == "object") | .name]' "$manifest" 2>/dev/null)" || remote_names='[]'
-    fi
-    specs="$(jq -r --argjson remote "$remote_names" '.enabledPlugins // {} | keys[]
-        | select((endswith("@himmel") | not) or (sub("@himmel$"; "") as $n | $remote | index($n)))' "$settings" 2>/dev/null)" || {
+    specs="$(jq -r '.enabledPlugins // {} | keys[]' "$settings" 2>/dev/null)" || {
         echo "    skip: could not read enabledPlugins from $settings."
         return 0
     }
     local installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
-    local bumped="" name src want have
-    if [ -f "$manifest" ] && [ -f "$installed" ]; then
-        while IFS=' ' read -r name src; do
-            [ -n "$name" ] || continue
-            want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
-            have="$(jq -r --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user") | .version][0] // empty' "$installed" 2>/dev/null)" || have=""
-            if [ -n "$want" ] && [ -n "$have" ] && [ "$want" != "$have" ]; then
-                bumped="$bumped
-$name@himmel"
-            fi
-        done <<EOF
-$(jq -r --slurpfile s "$settings" '.plugins[]? | select(.source | type == "string") | .name as $n
-    | select(($s[0].enabledPlugins // {}) | has($n + "@himmel")) | "\($n) \(.source)"' "$manifest" 2>/dev/null)
-EOF
-    fi
-    specs="$(printf '%s%s\n' "$specs" "$bumped" | sed '/^$/d')"
     if [ -n "$specs" ] && [ -f "$installed" ]; then
         local kept="" n_skipped=0 spec_i
         while IFS= read -r spec_i; do
@@ -3505,29 +3784,156 @@ EOF
         specs="$(printf '%s' "$kept" | sed '/^$/d')"
         [ "$n_skipped" -eq 0 ] || echo "    $n_skipped enabled plugin(s) not installed, skipped."
     fi
+    local gone
+    _ext_load
+    gone="$(printf '%s\n' "$UPD_EXT_ROWS" | awk -F'\t' '$4 == "gone" {print $1}' | while IFS= read -r spec_i; do
+        jq -e --arg k "$spec_i" '.enabledPlugins[$k] == false' "$settings" >/dev/null 2>&1 || printf '%s\n' "$spec_i"
+    done)"
+    [ -z "$gone" ] || specs="$(printf '%s\n%s\n' "$specs" "$gone" | awk 'NF && !seen[$0]++')"
     if [ -z "$specs" ]; then
         echo "    no remote-sourced plugins installed."
         return 0
     fi
-    if [ "$mode" = "check" ]; then
-        echo "    would update:"
-        printf '%s\n' "$specs" | while IFS= read -r spec; do
-            [ -n "$spec" ] && echo "      $spec"
-        done
-        return 0
-    fi
-    local failed=""
+    UPD_PLUG_CURRENT=0
+    UPD_PLUG_DEFERRED=0
+    local due="" spec
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        set -- plugin update "$spec"
-        if [ -f "$installed" ] && jq -e --arg k "$spec" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1; then
-            set -- "$@" --scope user
+        if _plugin_due "$spec" "$installed"; then
+            due="$due$spec
+"
         fi
-        echo "    ==> claude $*"
-        "$claude_bin" "$@" </dev/null || failed="$failed $spec"
     done <<EOF
 $specs
 EOF
+    due="$(printf '%s' "$due" | sed '/^$/d')"
+    if [ "$mode" = "check" ]; then
+        if [ -z "$due" ]; then
+            echo "    no plugin needs an update ($UPD_PLUG_CURRENT current, $UPD_PLUG_DEFERRED deferred (TTL))."
+            return 0
+        fi
+        if upd_quiet; then
+            echo "    would update $(printf '%s\n' "$due" | grep -c .) plugin(s) — names are in the log."
+        else
+            echo "    would update:"
+        fi
+        printf '%s\n' "$due" | sed 's/^/      /' | upd_detail
+        return 0
+    fi
+    local failed="" out="" n_updated=0 n_behind=0 n_failed=0 kind off b_hu b_ver b_sha b_ip rstate rpin fpin rc here
+    while IFS= read -r spec; do
+        [ -n "$spec" ] || continue
+        read -r kind off <<<"$(_plugin_offered "$spec")"
+        off="${off:-}"
+        [ -f "$installed" ] || kind=unknown
+        rstate="$(_ext_field "$spec" 4)"
+        rpin="$(_ext_field "$spec" 2)"
+        IFS='|' read -r b_hu b_ver b_sha _ <<<"$(_plugin_reg "$installed" "$spec")"
+        fpin="${rpin:--}"
+        case "$kind" in want|sha) fpin="$off" ;; esac
+        set -- plugin update "$spec"
+        if [ "$rstate" = gone ] && [ "${b_hu:-}" = 0 ]; then
+            if out=$("$claude_bin" plugin install "$spec" </dev/null) && _plugin_present "$installed" "$spec"; then
+                n_updated=$((n_updated + 1))
+                _ext_set "$spec" - ok
+            else
+                printf '%s\n' "$out"
+                failed="$failed $spec"
+                n_failed=$((n_failed + 1))
+                _ext_set "$spec" "$fpin" gone
+            fi
+            continue
+        fi
+        if [ "${b_hu:-0}" = 1 ]; then
+            set -- "$@" --scope user
+        fi
+        printf '    ==> claude %s\n' "$*" | upd_detail
+        rc=0
+        out=$("$claude_bin" "$@" </dev/null) || rc=1
+        if [ "$rc" -ne 0 ]; then
+            failed="$failed $spec"
+            n_failed=$((n_failed + 1))
+            _ext_set "$spec" "$fpin" failed
+            printf '    ==> claude %s failed:\n%s\n' "$*" "$out"
+            continue
+        fi
+        [ -z "$out" ] || printf '%s\n' "$out" | upd_plugin_out
+        if _plugin_moved "$kind" "$off" "$b_ver" "$b_sha" "$installed" "$spec"; then
+            n_updated=$((n_updated + 1))
+            if [ "$kind" = ref ]; then _ext_set "$spec" "$off" ok; else _ext_set "$spec" - ok; fi
+            continue
+        fi
+        if [ -f "$installed" ] && [ "$(_plugin_reg "$installed" "$spec")" = "0|||" ]; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: the registry holds no record of $spec after the update"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        here=1
+        IFS='|' read -r _ _ _ b_ip <<<"$(_plugin_reg "$installed" "$spec")"
+        [ -z "$b_ip" ] || [ -d "$b_ip" ] || here=0
+        if [ "$kind" = unknown ] && [ "$here" = 1 ]; then
+            UPD_PLUG_CURRENT=$((UPD_PLUG_CURRENT + 1))
+            _ext_set "$spec" - ok
+            continue
+        fi
+        if [ "$kind" = ref ] && [ "$here" = 1 ] && { [ -z "$rstate" ] || [ "$rpin" = - ] || [ "$rpin" = "$off" ]; }; then
+            UPD_PLUG_CURRENT=$((UPD_PLUG_CURRENT + 1))
+            _ext_set "$spec" "$off" ok
+            continue
+        fi
+        if [ "${b_hu:-0}" != 1 ]; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $spec is not installed at user scope, so it is not reinstalled"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        if ! jq -e --arg k "$spec" '.enabledPlugins[$k] == true and ((.pluginConfigs // {}) | has($k) | not)' "$settings" >/dev/null 2>&1; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $spec is turned off or has saved options, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (this turns it on and drops its options)"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        if jq -e '[.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add > 0' "$b_ip/.claude-plugin/plugin.json" >/dev/null 2>&1; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $spec takes options of yours, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (a saved secret is dropped)"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        echo "    ==> reinstall $spec (the update did not move it to $off)"
+        if ! out=$("$claude_bin" plugin uninstall --keep-data "$spec" </dev/null); then
+            printf '%s\n' "$out"
+            echo "    ERROR: uninstall of $spec failed; it stays installed at its old version." >&2
+            chain_rc=1
+            n_failed=$((n_failed + 1))
+            _ext_set "$spec" "$fpin" failed
+            continue
+        fi
+        if ! out=$("$claude_bin" plugin install "$spec" </dev/null) \
+            && ! out=$("$claude_bin" plugin install "$spec" </dev/null); then
+            printf '%s\n' "$out"
+            echo "    ERROR: $spec was uninstalled but the reinstall failed — run: claude plugin install $spec" >&2
+            chain_rc=1
+            n_failed=$((n_failed + 1))
+            _ext_set "$spec" "$fpin" gone
+            continue
+        fi
+        [ -z "$out" ] || printf '%s\n' "$out" | upd_plugin_out
+        IFS='|' read -r _ _ _ b_ip <<<"$(_plugin_reg "$installed" "$spec")"
+        if _plugin_moved "$kind" "$off" "$b_ver" "$b_sha" "$installed" "$spec" \
+            || { [ "$kind" = ref ] && [ "$here" = 0 ] && [ -d "$b_ip" ] && { [ -z "$rstate" ] || [ "$rpin" = - ] || [ "$rpin" = "$off" ]; }; }; then
+            n_updated=$((n_updated + 1))
+            if [ "$kind" = ref ]; then _ext_set "$spec" "$off" ok; else _ext_set "$spec" - ok; fi
+        else
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $spec is at '${b_ver:-?}'${b_sha:+ ($b_sha)}, the marketplace offers $off"
+            if [ "$kind" = ref ]; then _ext_set "$spec" "${rpin:--}" stale; else _ext_set "$spec" "$off" stale; fi
+        fi
+    done <<EOF
+$due
+EOF
+    echo "    $UPD_PLUG_CURRENT current, $n_updated updated, $n_behind still behind, $n_failed failed, $UPD_PLUG_DEFERRED deferred (TTL)"
+    _ext_save
     if [ -n "$failed" ]; then
         echo "    warn: failed to update:$failed — run \`claude plugin update <spec>\` yourself." >&2
     fi
@@ -3584,35 +3990,44 @@ _is_linked_worktree() {
 }
 
 _prune_dead_project_entries() {
-    local mode="$1" installed="$2" paths p dead="" dead_json tmp
-    paths="$(jq -r '.plugins | to_entries[] | select(.key | endswith("@himmel")) | .value[]? | select(.scope != "user") | .projectPath // empty' "$installed" 2>/dev/null | sort -u)" || return 0
-    while IFS= read -r p; do
-        case "$p" in /*) [ -e "$p" ] || dead="$dead$p
-" ;; esac
-    done <<EOF
-$paths
-EOF
-    [ -n "$dead" ] || return 0
-    while IFS= read -r p; do
-        [ -n "$p" ] || continue
-        if [ "$mode" = "check" ]; then echo "    would prune @himmel plugin entries for missing path $p"; else echo "    prune @himmel plugin entries for missing path $p"; fi
-    done <<EOF
-$dead
-EOF
-    [ "$mode" = "check" ] && return 0
-    dead_json="$(printf '%s' "$dead" | jq -Rn '[inputs | select(length > 0)]')" || return 0
-    tmp="$installed.himmel-prune.$$"
-    if cp -p "$installed" "$tmp" 2>/dev/null && jq --argjson d "$dead_json" '.plugins |= with_entries(
-            if (.key | endswith("@himmel")) then
-                (.value | length) as $n
-                | .value |= map(select(.scope == "user" or ((.projectPath // "") as $pp | ($d | index($pp)) == null)))
-                | select($n == 0 or (.value | length) > 0)
-            else . end)' "$installed" > "$tmp" 2>/dev/null && mv -f "$tmp" "$installed"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
+    local mode="$1" installed="$2" helper="$ROOT/scripts/setup/dedupe-plugin-installs.sh" list tries=0 rc=1 line p kind
+    if [ ! -f "$helper" ]; then
+        echo "    warn: $helper not found; dead project entries were not pruned." >&2
         return 0
     fi
-    rm -f "$tmp"
-    echo "    ERROR: could not prune dead project entries from $installed" >&2
-    chain_rc=1
+    list="$(mktemp -t himmel-prune-list.XXXXXX)" || return 0
+    set -- --prune-worktrees --marketplace himmel --list-file "$list"
+    [ "$mode" = "check" ] || set -- "$@" --apply
+    while [ "$tries" -lt 2 ] && [ "$rc" -eq 1 ]; do
+        tries=$((tries + 1))
+        rc=0
+        HIMMEL_INSTALLED_PLUGINS_JSON="$installed" bash "$helper" "$@" >/dev/null 2>&1 || rc=$?
+        [ "$mode" != "check" ] || break
+    done
+    if [ "$rc" -ne 0 ]; then
+        rm -f "$list"
+        [ "$mode" = "check" ] && return 0
+        echo "    ERROR: could not prune dead project entries from $installed" >&2
+        chain_rc=1
+        return 0
+    fi
+    while IFS="$(printf '\t')" read -r _ _ p kind; do
+        [ -n "$p" ] || continue
+        printf '%s\t%s\n' "$kind" "$p"
+    done < "$list" | sort -u | while IFS="$(printf '\t')" read -r kind p; do
+        if [ "$kind" = linked-worktree ]; then line="entries for linked worktree $p"; else line="entries for missing path $p"; fi
+        if [ "$mode" = "check" ]; then echo "    would prune @himmel plugin $line"; else echo "    prune @himmel plugin $line"; fi
+    done
+    rm -f "$list"
+    return 0
+}
+
+plugin_prune() {
+    local mode="${1:-apply}"
+    local installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+    [ -f "$installed" ] || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    _prune_dead_project_entries "$mode" "$installed"
 }
 
 refresh_drifted_plugin_caches() {
@@ -4047,10 +4462,12 @@ report_toolchain() {
         case "$bun_verdict" in
             match|ahead)
                 echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
-                if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi ;;
+                local bun_note="$bun_ver"
+                [ "$bun_verdict" != ahead ] || bun_note="$bun_ver, newer than the .bun-version pin $bun_pin"
+                if [ "$mode" != "held" ]; then _probe_tool_row bun up-to-date "$bun_note"; fi ;;
             unknown)
                 echo "    bun '$bun_ver' cannot be compared with the .bun-version pin $bun_pin — report only."
-                if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
+                if [ "$mode" != "held" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
         esac
     else
         echo "    bun: not on PATH — the qmd fork update and the jira CLI's bun fallback are both disabled (see above)."
@@ -4399,10 +4816,15 @@ Options (any position):
   -v, -vv, -vvv, --verbose
                       print the full step-by-step output; the default shows
                       only changes, warnings, errors and the status table
+  (progress)          a progress line per step on a terminal, one plain line
+                      per step otherwise; long per-item output goes to the log
   --no-color          no ANSI color (also off when stdout is not a terminal or
                       NO_COLOR is set)
   --no-sudo           never run sudo; print the exact command instead (afk-sudo
                       root helper refresh)
+  --refresh-external  retry every external item now (manual-tier marketplaces,
+                      unversioned or project-only plugins, stale pins) instead of
+                      waiting out HIMMEL_UPDATE_EXTERNAL_TTL_HOURS
 
 Every real, --check and --only run writes its full transcript to
 himmel-update-YYYYMMDD-HHMMSS.log in the logs folder under ~/.himmel (mode 0600,
@@ -4411,6 +4833,9 @@ chosen step's output in full.
 
 Environment: HIMMEL_UPDATE_CHANNEL=stable|pre follows release tags instead of the
 branch upstream; HIMMEL_UPDATE_AUTOSTASH=1 autostashes a dirty tree around the pull.
+HIMMEL_UPDATE_EXTERNAL_TTL_HOURS=<n> (default 24, 0 = every run) is how long an
+external item waits before it is retried; its rows live in
+~/.himmel/state/external-refresh.tsv.
 HIMMEL_UPDATE_VM_ACK=<rollback point> is the operator ack for a VM-proof roll
 (toolchain) under vm.mode=none, honoured only with --only toolchain; under a
 vm.mode config error nothing rolls (docs/setup/vm-mode.md).
@@ -4420,6 +4845,12 @@ UPD_LATEST=""
 UPD_FULL=0
 UPD_FIFO_DIR=""
 UPD_SENTINEL=""
+UPD_MARK=""
+UPD_COLS=0
+UPD_BAR=0
+UPD_STEP=0
+UPD_STEPS=0
+DRIFT_PID=""
 UPD_AWK_PROG=''
 read -r -d '' UPD_AWK_PROG <<'AWK' || true
 function ccode(c) {
@@ -4430,7 +4861,33 @@ function ccode(c) {
     if (c == "H") return ESC "[1m"
     return ""
 }
+function clearbar() {
+    if (bar) printf "\r%s[K", ESC
+}
+function marked(rest,   kind, f, label, i, n, t, done, b, plain) {
+    kind = substr(rest, 1, 2); rest = substr(rest, 3)
+    if (kind == "d ") {
+        if (logfile != "") { print redact(rest) >> logfile; fflush(logfile) }
+        if (full) emit(rest, head_class(rest))
+        return
+    }
+    split(rest, f, " ")
+    n = f[1] + 0; t = f[2] + 0
+    label = rest; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", label)
+    plain = "[" n "/" t "] " label " (" f[3] "s)"
+    if (logfile != "") { print plain >> logfile; fflush(logfile) }
+    if (!bar) { emit(plain, "D"); return }
+    done = t > 0 ? int(n * 10 / t) : 0
+    b = ""
+    for (i = 1; i <= 10; i++) b = b (i <= done ? "#" : "-")
+    clearbar()
+    plain = sprintf("[%s] %s/%s %s (%ss)", b, n, t, label, f[3])
+    if (cols > 1) plain = substr(plain, 1, cols - 1)
+    printf "%s", plain
+    fflush()
+}
 function emit(s, c) {
+    clearbar()
     if (color && c != "N" && c != "B") print ccode(c) s ESC "[0m"
     else print s
     fflush()
@@ -4536,7 +4993,8 @@ BEGIN {
 }
 {
     line = $0
-    if (line == sent) { print "done" > ack; close(ack); next }
+    if (line == sent) { if (mode == "out") { clearbar(); fflush() } print "done" > ack; close(ack); next }
+    if (mark != "" && index(line, mark) == 1) { marked(substr(line, length(mark) + 1)); next }
     if (logfile != "") { print redact(line) >> logfile; fflush(logfile) }
     if (mode == "err" || full) { emit(line, head_class(line)); next }
     if (line ~ /^==> /) {
@@ -4564,9 +5022,36 @@ BEGIN {
 AWK
 
 upd_filter() {
+    local bar="$UPD_BAR"
+    [ "$1" != err ] || [ -t 2 ] || bar=0
     awk -v mode="$1" -v color="$UPD_COLOR" -v full="$UPD_FULL" -v logfile="$UPD_LOG" \
-        -v sent="$UPD_SENTINEL" -v ack="$UPD_FIFO_DIR/ack-$1" "$UPD_AWK_PROG"
+        -v bar="$bar" -v cols="$UPD_COLS" -v mark="$UPD_MARK" -v sent="$UPD_SENTINEL" -v ack="$UPD_FIFO_DIR/ack-$1" "$UPD_AWK_PROG"
 }
+
+upd_step() {
+    [ -n "$UPD_MARK" ] || return 0
+    UPD_STEP=$((UPD_STEP + 1))
+    printf '%ss %s %s %s %s\n' "$UPD_MARK" "$UPD_STEP" "$UPD_STEPS" "$SECONDS" "$1"
+}
+
+upd_detail() {
+    local l
+    while IFS= read -r l; do
+        printf '%s%s\n' "${UPD_LOG:+${UPD_MARK:+${UPD_MARK}d }}" "$l"
+    done
+}
+
+upd_plugin_out() {
+    local l
+    while IFS= read -r l; do
+        case "$l" in
+            *[Ww][Aa][Rr][Nn]*) printf '%s\n' "$l" ;;
+            *) printf '%s\n' "$l" | upd_detail ;;
+        esac
+    done
+}
+
+upd_quiet() { [ -n "$UPD_MARK" ] && [ -n "$UPD_LOG" ] && [ "$UPD_FULL" != 1 ]; }
 
 upd_paint() {
     if [ "$UPD_COLOR" = 1 ]; then
@@ -4645,6 +5130,8 @@ upd_setup_output() {
         fi
     fi
     exec 8>&1 9>&2
+    UPD_MARK="@@himmel-update-mark-$$-${RANDOM:-0}@@"
+    if [ "$UPD_TTY_OUT" = 1 ] && [ "${TERM:-}" != dumb ] && [ "$UPD_FULL" != 1 ]; then UPD_BAR=1; UPD_COLS=${COLUMNS:-$(tput cols 2>/dev/null || echo 80)}; fi
     upd_filter out < "$fifo/out" >&8 &
     upd_filter err < "$fifo/err" >&9 &
     exec > "$fifo/out" 2> "$fifo/err"
@@ -4665,6 +5152,7 @@ for upd_a in "$@"; do
         -v|-vv|-vvv|--verbose) UPD_VERBOSE=1 ;;
         --no-color) UPD_NO_COLOR=1 ;;
         --no-sudo) UPD_NO_SUDO=1 ;;
+        --refresh-external) UPD_REFRESH_EXTERNAL=1 ;;
         --skip) upd_skip_next=1; upd_skip_given="$upd_skip_given," ;;
         *) upd_args+=("$upd_a") ;;
     esac
@@ -4810,7 +5298,7 @@ if [ "${1:-}" = "--only" ]; then
         luna_template) update_luna_template apply || only_rc=1 ;;
         graphify)      sync_graphify ;;
         graph)         sync_graph apply ;;
-        marketplaces)  sync_marketplaces ;;
+        marketplaces)  UPD_REFRESH_EXTERNAL=1 sync_marketplaces ;;
         toolchain)     report_toolchain apply ;;
         clis)          sync_agent_clis apply || only_rc=1 ;;
         plugins)       report_plugin_gap ;;
@@ -4868,49 +5356,51 @@ fi
 
 UPD_CHAIN=(
     "hard|pull|update_pull|git pull --ff-only"
-    "hard|marketplace|update_marketplace apply|claude plugin marketplace update himmel"
-    "hard|jira_cli|update_jira_cli apply|jira CLI dist rebuild (scripts/jira/dist)"
-    "hard|qmd_fork|update_qmd_fork apply|qmd fork update"
-    "apart|hermes|run_hermes_step apply|hermes update"
-    "hard|luna_template|update_luna_template apply|luna template upgrade (LUNA_VAULT_PATH)"
+    "hard|marketplace|update_marketplace apply|claude plugin marketplace update himmel|marketplace"
+    "hard|jira_cli|update_jira_cli apply|jira CLI dist rebuild (scripts/jira/dist)|jira CLI"
+    "hard|qmd_fork|update_qmd_fork apply|qmd fork update|qmd"
+    "apart|hermes|run_hermes_step apply|hermes update|hermes"
+    "hard|luna_template|update_luna_template apply|luna template upgrade (LUNA_VAULT_PATH)|luna template"
 )
 UPD_MIGRATE=(
-    "soft|env_migration|run_env_migration apply|env file migration"
+    "soft|env_migration|run_env_migration apply|env file migration|.env migration"
     "soft|-|run_cron_runner_migration apply|scheduled job runner path migration"
 )
 UPD_TAIL=(
-    "hard|codex|update_codex apply|codex plugin re-sync of the default set, hooks.json sanitize"
-    "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop"
-    "soft|clis|sync_agent_clis apply|Claude Code and Codex programs"
+    "hard|codex|clear_retired_harness_entries apply|retired Codex and Antigravity entries|retired entries"
+    "hard|codex|update_codex apply|codex plugin re-sync of the default set, hooks.json sanitize|codex plugin"
+    "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
+    "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
     "hard|-|rewire_statusline|status line wiring in Claude settings"
     "hard|-|wire_self_heartbeat|queue lock heartbeat hook wiring"
-    "hard|graphify|sync_graphify|graphify program pin"
-    "soft|graph|sync_graph apply|published code graph"
-    "soft|config_ui|update_config_ui apply|config UI rebuild and restart"
-    "soft|statechart|update_statechart_renderer apply|statechart renderer"
-    "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart"
-    "soft|bypass_daemon|update_bypass_daemon apply|bypass daemon restart" # t13b-ok: names the existing step, starts nothing
-    "chain|cgroup_watch|update_cgroup_watch apply|memory watcher"
-    "soft|telegram|update_telegram_bridge apply|telegram bridge restart"
-    "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up"
-    "hard|-|install_missing_himmel_plugins apply|install of enabled himmel plugins that are missing"
-    "hard|-|update_installed_plugins apply|installed plugin version catch-up"
-    "hard|plugin-refresh|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh"
-    "hard|plugins|report_plugin_gap|plugin install state (report only)"
+    "hard|graphify|sync_graphify|graphify program pin|graphify"
+    "soft|graph|sync_graph apply|published code graph|graph data"
+    "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
+    "soft|statechart|update_statechart_renderer apply|statechart renderer|statechart renderer"
+    "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
+    "soft|bypass_daemon|update_bypass_daemon apply|bypass daemon restart|bypass launcher" # t13b-ok: names the existing step, starts nothing
+    "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
+    "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
+    "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
+    "hard|-|plugin_prune apply|dead project entries in the installed plugin list"
+    "hard|-|install_missing_himmel_plugins apply|install of enabled himmel plugins that are missing|missing plugins"
+    "hard|-|update_installed_plugins apply|installed plugin version catch-up|plugin versions"
+    "hard|plugin-refresh|refresh_drifted_plugin_caches apply|himmel plugin version and cache refresh|plugin caches"
+    "hard|plugins|report_plugin_gap|plugin install state (report only)|plugin set"
     "hard|-|reconcile_plugins apply|lean plugin set reconcile (writes only with HIMMEL_RECONCILE_PLUGINS)"
     "hard|-|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
     "hard|-|report_cadence_stale apply|stale scheduled job runners"
     "hard|-|report_qmd_bun_missing|qmd programs (report only)"
     "hard|-|report_required_tools|required tools (report only)"
-    "hard|afk_helper|update_afk_helper apply|afk-sudo root helper"
-    "hard|toolchain|report_toolchain apply|node, npm and bun toolchain"
-    "soft|tools|sync_probe_tools apply|station tools"
+    "hard|afk_helper|update_afk_helper apply|afk-sudo root helper|root helper"
+    "hard|toolchain|report_toolchain apply|node, npm and bun toolchain|toolchain"
+    "soft|tools|sync_probe_tools apply|station tools|station tools"
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
     "hard|-|ensure_bus_state_dirs|message bus state folders"
     "hard|-|report_qmd_daemon_restart|qmd daemon restart after a new build"
-    "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)"
-    "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3"
+    "hard|drift|report_drift apply|drift convergence (install profile, Codex registration, morning report job)|installer drift"
+    "soft|agy_profiles|sync_agy_profiles|Antigravity profiles in T3|harness profiles"
     "soft|t3_providers|sync_t3_providers|T3 provider instances"
     "soft|harness_links|sync_harness_links|skill links for other agents"
     "soft|tmp_reap|sync_tmp_reap|disk temp cleaner (hourly job)"
@@ -4922,7 +5412,8 @@ update_station_facts() {
 
 upd_run_step() {
     local how id cmd
-    IFS='|' read -r how id cmd _ <<<"$1"
+    IFS='|' read -r how id cmd _ label <<<"$1"
+    [ -z "$label" ] || upd_step "$label"
     skipped "$id" && return 0
     case "$how" in
         soft) $cmd || true ;;
@@ -4937,7 +5428,7 @@ upd_print_parts() {
     echo "==> what a real run goes through"
     echo "    - handover fleet manifest renames (rewrites *.fleet.json, keeps a backup)"
     for step in "${UPD_CHAIN[@]}" "${UPD_MIGRATE[@]}" "${UPD_TAIL[@]}"; do
-        IFS='|' read -r _ id _ part <<<"$step"
+        IFS='|' read -r _ id _ part _ <<<"$step"
         if skipped "$id"; then part="$part (left out with --skip)"; fi
         echo "    - $part"
     done
@@ -4949,7 +5440,9 @@ upd_print_parts() {
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     report_required_tools
+    UPD_STEPS=27
     check_pull_rc=0
+    upd_step "checkout"
     step pull check_pull || check_pull_rc=$?
     case "$check_pull_rc" in
         0) ;;
@@ -4960,34 +5453,63 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
             exit 0 ;;
         *) exit "$check_pull_rc" ;;
     esac
+    skipped drift-check || step drift prefetch_drift
+    upd_step "plugin set"
     step plugins report_plugin_gap
     reconcile_plugins check
     offer_retired_plugin_removal check
+    upd_step "marketplace"
     step marketplace update_marketplace check || true
+    upd_step "jira CLI"
     step jira_cli update_jira_cli check || true
+    upd_step "config UI"
     step config_ui update_config_ui check || true
+    upd_step "statechart renderer"
     step statechart update_statechart_renderer check || true
+    upd_step "bypass launcher"
     step bypass_daemon update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    upd_step "cgroup watch"
     step cgroup_watch update_cgroup_watch check || true
+    upd_step "telegram bridge"
     step telegram update_telegram_bridge check || true
+    upd_step "qmd"
     step qmd_fork update_qmd_fork check || true
+    upd_step "hermes"
     step hermes run_hermes_step check || true
+    upd_step "retired entries"
+    step codex clear_retired_harness_entries check
+    upd_step "codex plugin"
     step codex update_codex check || true
+    upd_step "antigravity backstop"
     update_antigravity_backstop check || true
+    upd_step "agent CLIs"
     step clis sync_agent_clis check || true
+    upd_step "luna template"
     step luna_template update_luna_template check || true
+    upd_step "marketplaces"
     step marketplaces sync_marketplaces check || true
+    upd_step "graph data"
     step graph sync_graph check || true
+    plugin_prune check || true
+    upd_step "missing plugins"
     install_missing_himmel_plugins check || true
+    upd_step "plugin versions"
     update_installed_plugins check || true
+    upd_step "plugin caches"
     step plugin-refresh refresh_drifted_plugin_caches check || true
     report_cadence_stale
     report_qmd_bun_missing
+    upd_step "root helper"
     step afk_helper update_afk_helper check
+    upd_step "toolchain"
     step toolchain report_toolchain check
+    upd_step "station tools"
     step tools sync_probe_tools check || true
+    upd_step "installer drift"
     skipped drift-check || step drift report_drift check
+    upd_step ".env migration"
     step env_migration run_env_migration check || true
+    upd_step "cron runners"
     run_cron_runner_migration check || true
     upd_print_parts
     print_status_table
@@ -5063,18 +5585,21 @@ report_running_sessions() {
 chain_rc=0
 SESSION_TABLE="$(_session_table | LC_ALL=C sort)"
 hermes_rc=0
+UPD_STEPS=29
 
+upd_step "checkout"
 PULL_HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
 chain_n=0
 for step in "${UPD_CHAIN[@]}"; do
     [ "$chain_rc" -eq 0 ] || break
     chain_n=$((chain_n + 1))
-    IFS='|' read -r how id cmd part <<<"$step"
+    IFS='|' read -r how id cmd part label <<<"$step"
     if skipped "$id"; then
         [ "$id" != pull ] || pull_floor_gate || chain_rc=1
         continue
     fi
     [ "$chain_n" -eq 1 ] && part="$part (branch: $branch)" || echo ""
+    [ -z "$label" ] || upd_step "$label"
     echo "==> [$chain_n/${#UPD_CHAIN[@]}] $part"
     if ! $cmd; then
         if [ "$how" = apart ]; then hermes_rc=1; else chain_rc=1; fi
@@ -5145,6 +5670,7 @@ ensure_bus_state_dirs() {
     return 0
 }
 
+UPD_STEP=7
 for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
