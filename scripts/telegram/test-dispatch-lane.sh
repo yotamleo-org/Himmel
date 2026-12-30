@@ -4,6 +4,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DISPATCH="${DISPATCH_LANE_UNDER_TEST:-$SCRIPT_DIR/dispatch-lane.sh}"
+case "$DISPATCH" in /*) ;; *) DISPATCH="$PWD/$DISPATCH" ;; esac
 TMP="$(mktemp -d "${TMPDIR:-${TEMP:-/tmp}}/dispatch-lane-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 pass=0
