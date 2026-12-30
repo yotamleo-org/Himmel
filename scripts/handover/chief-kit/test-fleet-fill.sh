@@ -526,7 +526,7 @@ ff_plan
 check "P-pool-budget: a configured build cap of 33 with 30 building gives 3 picks" "3" "$(ff_picks)"
 has "P-pool-budget: the warning names the cap and its source" "$FF_OUT" "WARN build-wip-cap build=30/33 source=config room=3"
 has "P-pool-budget: the deadline counts the capped picks" "$FF_OUT" "deadline_picks=3"
-lacks "P-pool-budget: 4 parked of 30 is no warning" "$FF_OUT" "parked-pr-cap"
+lacks "P-pool-budget: with no configured parked cap there is no warning" "$FF_OUT" "parked-pr-cap"
 ff_reset_state; ff_fleet 10; ff_env "HIMMEL_BUILD_WIP_CAP=30"
 ff_plan
 has "P-pool-budget: a full configured build pool is supply-short build-wip-cap" "$FF_OUT" "supply-short picks=0 slack=10 build-wip-cap"

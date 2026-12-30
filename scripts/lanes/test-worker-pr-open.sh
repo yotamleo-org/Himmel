@@ -88,9 +88,6 @@ for arg in "$@"; do
     previous="$arg"
 done
 case "$* " in
-    *"pr list"*"--json number --jq length"*)
-        echo "${STUB_OPEN_COUNT:-0}"
-        ;;
     *"pr list"*"--state open"*)
         if [ -n "${STUB_FIND_OPEN_STDERR:-}" ]; then
             echo "$STUB_FIND_OPEN_STDERR" >&2
@@ -155,27 +152,6 @@ run_sut() {
             bash "$SUT" "$@"
     )
 }
-
-mkdir -p "$TMP_ROOT/capcfg"
-cap_err() {
-    STUB_OPEN_COUNT="$1" HIMMEL_CONFIG_DIR="$TMP_ROOT/capcfg" run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>"$TMP_ROOT/cap.err"
-    local rc=$?
-    cat "$TMP_ROOT/cap.err"
-    return "$rc"
-}
-printf '{}\n' > "$TMP_ROOT/capcfg/config.json"
-err_pc1="$(cap_err 30)"; rc_pc1=$?
-if [ "$rc_pc1" = 0 ]; then pass "30 open pull requests refuse nothing"; else fail "30 open pull requests refuse nothing" "$err_pc1"; fi
-contains "30 open: one warning names the built-in cap" "$err_pc1" "WARN parked-pr-cap parked=30/30 source=default"
-case "$(cap_err 29)" in
-    *parked-pr-cap*) fail "29 open: no warning" ;;
-    *) pass "29 open: no warning" ;;
-esac
-printf '{"policy":{"HIMMEL_PARKED_PR_CAP":4}}\n' > "$TMP_ROOT/capcfg/config.json"
-contains "a configured parked cap still holds" "$(cap_err 4)" "WARN parked-pr-cap parked=4/4 source=config"
-: > "$ARGV_LOG"
-rm -f "${ARGV_LOG}.body"
-reset_ledger
 
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 cert_rows() {

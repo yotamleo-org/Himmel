@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 export const K = 5;
 export const CAP_MAX = 100000;
 
-const DEFAULT_PARKED_PR = 30;
 const PRIORITY_MAX = 1000;
 const PR_MAX = 2 ** 31;
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
@@ -174,7 +173,7 @@ export function plan(state, caps) {
   if (!isObj(caps)) fail('caps must be an object');
   const uncapped = caps.build_wip === null;
   const buildWip = uncapped ? CAP_MAX : checkCap(caps.build_wip, 'build_wip');
-  const parkedPr = checkCap(caps.parked_pr, 'parked_pr');
+  const parkedPr = caps.parked_pr === null ? CAP_MAX : checkCap(caps.parked_pr, 'parked_pr');
   if (caps.worktree_ceiling !== undefined && caps.worktree_ceiling !== null) checkCap(caps.worktree_ceiling, 'worktree_ceiling');
   const { tracks, focus, fairness, build, parked, waiting } = validateState(state);
   const embargo = focus !== null && focus.embargo;
@@ -262,7 +261,7 @@ export function plan(state, caps) {
     }
   }
 
-  const outCaps = { build_wip: caps.build_wip, parked_pr: parkedPr };
+  const outCaps = { build_wip: caps.build_wip, parked_pr: caps.parked_pr };
   if (caps.worktree_ceiling !== undefined) outCaps.worktree_ceiling = caps.worktree_ceiling;
   return {
     caps: outCaps,
@@ -325,7 +324,7 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
     return dflt;
   };
   const buildWip = cap('HIMMEL_BUILD_WIP_CAP', 'build_wip', null);
-  const parkedPr = cap('HIMMEL_PARKED_PR_CAP', 'parked_pr', DEFAULT_PARKED_PR);
+  const parkedPr = cap('HIMMEL_PARKED_PR_CAP', 'parked_pr', null);
 
   const wg = isObj(policy.workflowGuards) ? policy.workflowGuards : null;
   const ceilingEnabled = wg !== null && wg.worktree_ceiling === true;
@@ -347,8 +346,8 @@ export function resolveCaps({ env = process.env, configDir, ceilingCmd, ceiling,
     ceilingN = checkCap(Number(out), 'ceiling');
     sources.worktree_ceiling = 'command';
   }
-  if (ceilingN !== null && (buildWip ?? 0) + parkedPr > ceilingN) {
-    fail(`build_wip ${buildWip ?? 0} + parked_pr ${parkedPr} exceeds worktree_ceiling ${ceilingN}`);
+  if (ceilingN !== null && (buildWip ?? 0) + (parkedPr ?? 0) > ceilingN) {
+    fail(`build_wip ${buildWip ?? 0} + parked_pr ${parkedPr ?? 0} exceeds worktree_ceiling ${ceilingN}`);
   }
   return { build_wip: buildWip, parked_pr: parkedPr, worktree_ceiling: ceilingN, sources };
 }

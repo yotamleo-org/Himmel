@@ -3706,8 +3706,8 @@ def pool_budget_line():
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
         return '# pool-budget unknown: %s' % printable(e)
     sys.stderr.write(r.stderr)
-    return '# pool-budget build=%s/%s parked=%s/%d%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'] or '-',
-                                                         '?' if pr_unknown else len(parked), caps['parked_pr'], ' blocked=' + ','.join(blocked) if blocked else '')
+    return '# pool-budget build=%s/%s parked=%s/%s%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'] or '-',
+                                                         '?' if pr_unknown else len(parked), caps['parked_pr'] or '-', ' blocked=' + ','.join(blocked) if blocked else '')
 
 if pool_only:
     rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
