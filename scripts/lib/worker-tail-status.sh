@@ -42,11 +42,11 @@
 # every other marker (a LIVE after the halt too) is a worker still going.
 #
 # Source this file; it defines functions, runs nothing. Bash 3.2-compatible.
-_wts_src=${BASH_SOURCE[0]}
-case $_wts_src in */*) ;; *) _wts_src=./$_wts_src ;; esac
 # shellcheck source=scripts/lib/status-marker.sh
-[ ! -r "${_wts_src%/*}/status-marker.sh" ] || . "${_wts_src%/*}/status-marker.sh"
-unset _wts_src
+case ${BASH_SOURCE[0]} in
+    */*) [ ! -r "${BASH_SOURCE[0]%/*}/status-marker.sh" ] || . "${BASH_SOURCE[0]%/*}/status-marker.sh" ;;
+    *) [ ! -r ./status-marker.sh ] || . ./status-marker.sh ;;
+esac
 
 _wts_lines() {
     local doc
