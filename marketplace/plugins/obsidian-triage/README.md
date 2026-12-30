@@ -29,7 +29,7 @@ order, preserves their ranking, checks redirects and skips existing notes.
 The selector makes up to 20 GitHub lookups by default. Each ingest can make
 its own calls and follows up to one README reference. Use `--dry-run` to
 preview the selection without writing anything. Run the command again for the
-next batch.
+next project.
 
 Safety refusals are recorded in `<vault>/.harvest-body-repos.dismissed` so they
 leave room for later projects. To dismiss a project manually, run
