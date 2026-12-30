@@ -11,6 +11,7 @@ import { runChild } from "./lock";
 import * as store from "../himmelctl/lib/secret-store.js";
 import { readConfLayers } from "./conf-layers";
 import { telegramGroups } from "./telegram-groups";
+import { keyringState } from "../lib/resolve-secrets.mjs";
 import { projectModeForge } from "../lib/project-mode.mjs";
 import manifest from "../himmelctl/lib/secrets-manifest.json";
 import { REDACTED } from "../himmelctl/lib/redact.js";
@@ -114,6 +115,7 @@ export async function setupState(o: SetupOpts & AccountOpts) {
   const ctx = ctxOf(o);
   return {
     account: account(o),
+    keyringAbsent: (await keyringState(o.himmelRoot, o.env)) === "absent",
     secrets: entries.map((e) => ({ name: e.name, feature: e.feature ?? "", required: e.required ?? "", collect: e.collect, example: EXAMPLES[e.name] ?? "", ...secretState(e.name, ctx) })),
     commit: commitRules(o),
     testProject: confOf(o).JIRA_TEST_PROJECT?.trim() || null,

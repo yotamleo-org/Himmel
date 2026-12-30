@@ -45,6 +45,8 @@ RESYNC_SCRIPT="$HIMMEL_ROOT/scripts/upstreams/resync-fork.sh"
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
 
 FIRE_TIME="05:00"
 RESYNC_TIME="05:30"
@@ -301,7 +303,7 @@ cron_read() {
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t drift-fix-cadence.err.XXXXXX)
-    if ! "$CRONTAB_BIN" - < "$tab_file" 2>"$err_file"; then
+    if ! crontab_write "$CRONTAB_BIN" < "$tab_file" 2>"$err_file"; then
         echo "ERR drift-fix-cadence: crontab install failed:" >&2
         cat "$err_file" >&2
         echo "    rejected crontab left at: $tab_file" >&2
