@@ -144,7 +144,7 @@ test('the numbers count each judge answer once, by week, reason and model', (t) 
   paper(f.store, 'q1', 'judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
   paper(f.store, 'q2', 'judge', { at: '2026-01-06T10:00:00Z', ...yes('chief:claude-opus-5-5 (read the diff)') });
   paper(f.store, 'q3', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
-  paper(f.store, 'q1', 'import-pr7-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'lane-pr7', 'import-pr7-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
   paper(f.store, 'q2', 'bind-pr7-made-up', { at: '2026-01-07T10:00:00Z', ...yes('claude-opus-5-5') });
   paper(f.store, 'q2', 'delta-noop-made-up', { at: '2026-01-08T10:00:00Z', ...yes('claude-opus-5-5') });
   paper(f.store, 'q6', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
