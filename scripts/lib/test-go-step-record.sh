@@ -54,6 +54,8 @@ HIMMEL_GO_STEP_OFF=1 go_step_record T-4 11 "$SHA" ready
 check "switch on (=1): nothing written" "$(st go-step list | jq -c '[.[] | select(.ticket == "T-4")] | length')" 0
 HIMMEL_GO_STEP_OFF=0 go_step_record T-4 11 "$SHA" ready
 check "switch =0 still records" "$(st go-step get T-4 11 | jq -r .step)" ready
+go_step_record T-5 12 "$SHA" recorded
+check "the published recording step arrives" "$(st go-step get T-5 12 | jq -r .step)" recorded
 
 for f in scripts/handover/chief-kit/go.sh scripts/handover/merge-on-green.sh; do
   if grep -q 'go_step_record' "$REPO/$f"; then ok "$f calls go_step_record"; else bad "$f calls go_step_record"; fi
