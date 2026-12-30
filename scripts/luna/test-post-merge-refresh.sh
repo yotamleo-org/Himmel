@@ -678,6 +678,22 @@ row_search_only_arm_builds_no_map() {
     assert_eq "search_only_arm_builds_no_map: the map watermark is untouched" "$W0" "$(sha_of graph)"
 }
 
+row_search_only_arm_keeps_its_alarms() {
+    mkcase searchalarm; seed_both; with_origin
+    arm HIMMEL-JiraMirror; arm HIMMEL-GraphPublish-Himmel
+    mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
+    local new; new=$(GIT_COMMITTER_DATE="@$((BASE+100)) +0000" g -C "$C/primary" commit-tree "HEAD^{tree}" -p HEAD -m origin)
+    g -C "$C/primary" push -q origin "$new:refs/heads/main"
+    git -C "$C/primary" update-ref refs/remotes/origin/main "$W0"
+    NOW=$((BASE+8000)); tick search
+    assert_eq "search_only_alarms: a merge nobody pulled is fetched" "$new" "$(git -C "$C/primary" rev-parse refs/remotes/origin/main)"
+    assert_eq "search_only_alarms: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+    assert_eq "search_only_alarms: no alarm about a map" 0 "$(( $(nalerts 'fail post-merge-stale-graph ') + $(nalerts 'fail post-merge-stale-published ') ))"
+    assert_eq "search_only_alarms: nothing is published" 0 "$(ncalls cadence)"
+}
+
 row_sampler_runs_with_keyword_off() {
     mkcase samplegraph; seed_both
     NOW=$((BASE+1000)); tick graph
@@ -1438,7 +1454,7 @@ for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published
     reindex_lock_live_skips_embed embed_busy_is_skip failed_embed_is_handled no_paid_call \
     no_paid_call_real_ast stamp_untouched no_merge_path_caller third_failure_alerts success_clears \
     hold_neither_alerts_nor_clears twelve_skips_alert alert_once_per_streak unwritable_state_dies clean_exit_clears_tick_alert \
-    graph_only_arm_never_runs_qmd search_only_arm_builds_no_map sampler_runs_with_keyword_off no_index_no_sample \
+    graph_only_arm_never_runs_qmd search_only_arm_builds_no_map search_only_arm_keeps_its_alarms sampler_runs_with_keyword_off no_index_no_sample \
     sampler_after_keyword_before_graph missing_lag_script_is_error sampler_real_call_line only_real_run_writes_row db_busy_is_skip \
     promote_lock_is_skip deadline_without_signature_is_fail busy_timeout_and_deadline_passed \
     backoff_after_failure backoff_caps_at_an_hour watermark_moved_before_lock_skips slow_graph_floors_hourly load_defers_then_runs primary_off_main_skips \

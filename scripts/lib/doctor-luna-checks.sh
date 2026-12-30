@@ -273,6 +273,7 @@ _luna_check_head() {
 luna_check_index_freshness() {
     local any=1
     _luna_check_head qmd keyword && any=0
-    _luna_check_head graphify graph && any=0
+    grep -qs -- '--halves search' "${HOME:-}/.claude/graphmap-cadence/post-merge-refresh.sh" \
+        || { _luna_check_head graphify graph && any=0; }
     [ "$any" = 0 ] || emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha or graphify_head_sha watermark; the graph signal is C33-graph-stale"
 }

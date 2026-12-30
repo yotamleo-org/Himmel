@@ -267,6 +267,13 @@ printf '3\n' > "$PMR_STATE/keyword.fails"
 contains "6 RED control: 3 failures before any head watermark exists must FAIL" "$(doctor C138)" "FAIL C138-himmel-index-freshness: qmd refresh failed 3 times"
 printf '2\n' > "$PMR_STATE/keyword.fails"
 lacks "6 two failures do not FAIL" "$(doctor C138)" "refresh failed"
+rm -f "$PMR_STATE/keyword.fails"
+printf '3\n' > "$PMR_STATE/graph.fails"
+contains "6 a failing code graph refresh must FAIL" "$(doctor C138)" "FAIL C138-himmel-index-freshness: graphify refresh failed 3 times"
+mkdir -p "$HOME/.claude/graphmap-cadence"
+printf 'bash post-merge-refresh.sh --halves search\n' > "$HOME/.claude/graphmap-cadence/post-merge-refresh.sh"
+lacks "6 a search-only refresh owes no code graph" "$(doctor C138)" "graphify refresh failed"
+rm -f "$HOME/.claude/graphmap-cadence/post-merge-refresh.sh" "$PMR_STATE/graph.fails"
 
 unset HIMMEL_JOBS_DIR
 job_status_write defdir 0 ok

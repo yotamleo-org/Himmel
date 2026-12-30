@@ -994,6 +994,11 @@ post_merge_unregister() {
     observability_unregister_cadence post-merge-keyword ""
 }
 
+note_no_graph_refresh() {
+    grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_AST_HIMMEL" ] \
+        || echo "graphmap-cadence: nothing now refreshes the himmel code graph; for the hourly run: graphmap-cadence.sh arm --ast-only --force"
+}
+
 cmd_post_merge() {
     cron_read
     local newtab entry q_runner bash_bin dirs tmp graphify_bin
@@ -1011,8 +1016,7 @@ cmd_post_merge() {
         rm -f "$CRON_RUNNER_POST_MERGE"
         post_merge_unregister
         echo "graphmap-cadence: post-merge tick off"
-        grep -qE "^[[:space:]]*[^#[:space:]].*# ${TASK_AST_HIMMEL}\$" <<< "$CRON_TAB" && [ -x "$CRON_RUNNER_AST_HIMMEL" ] \
-            || echo "graphmap-cadence: nothing now refreshes the himmel code graph; for the hourly run: graphmap-cadence.sh arm --ast-only --force"
+        note_no_graph_refresh
         return 0
     fi
 
@@ -1069,6 +1073,7 @@ cmd_post_merge() {
     fi
     cadence_prov_record "$TASK_POST_MERGE"
     echo "graphmap-cadence: post-merge tick armed ($PM_MODE): every minute -> $CRON_RUNNER_POST_MERGE"
+    [ "$PM_MODE" != search ] || note_no_graph_refresh
 }
 
 disarm_remove_runners() {

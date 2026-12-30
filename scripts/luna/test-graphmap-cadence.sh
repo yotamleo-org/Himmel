@@ -1928,6 +1928,7 @@ assert_registry "keyword_flow_only_in_both: back to graph keeps the task" "any(.
 echo "TEST: post-merge search refreshes only the search index"
 rc=0; out=$(env OSTYPE=linux-gnu GRAPHMAP_CRONTAB="$PMCRON" GRAPHMAP_BAT_DIR="$PMDIR" PATH="$PATH_NOGRAPHIFY" "$REAL_BASH" "$SCRIPT" post-merge search 2>&1) || rc=$?
 assert_rc "post_merge_search: needs no graphify" 0 "$rc"
+assert_contains "post_merge_search: says that no job refreshes the code graph" "nothing now refreshes the himmel code graph" "$out"
 assert_contains "post_merge_search: the runner writes its mode" "# himmel-post-merge-mode: search" "$(pm_runner)"
 assert_contains "post_merge_search: the runner runs the search half only" "--halves search" "$(pm_runner)"
 assert_registry "post_merge_search: only the keyword flow is registered" 'any(.flows[]; .name == "post-merge-keyword") and all(.flows[]; .name != "post-merge-graph")'
