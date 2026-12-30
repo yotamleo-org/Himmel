@@ -5,7 +5,7 @@
 set -uo pipefail
 export OXLINT_FAIL_CLOSED=1
 lints=(history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity)
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes)
 
 die() { echo "lint-changed: $*" >&2; exit 2; }
 from_rules() {
@@ -56,6 +56,11 @@ run_lint() {
             if [ "$changed_only" = 1 ]; then bash scripts/lint/check-test-honesty.sh --files ${paths[@]+"${paths[@]}"}; else bash scripts/lint/check-test-honesty.sh; fi ;;
         shell-lint | flag-parity | exit-parity)
             bash "scripts/lint/$1.sh" --changed "$base..HEAD" --baseline "scripts/lint/$1-baseline.tsv" ;;
+        pip-hashes)
+            from_rules scripts/hooks/check-pip-hashes.sh || return
+            git diff --name-only --diff-filter=d -z "$base" HEAD -- 'requirements*.txt' '*/requirements*.txt' > "$tmp/requirements" || return
+            while IFS= read -r -d '' p; do paths+=("$p"); done < "$tmp/requirements"
+            bash "$gate/scripts/hooks/check-pip-hashes.sh" ${paths[@]+"${paths[@]}"} ;;
         *) echo "no lint has this name" >&2; return 2 ;;
     esac
 }

@@ -37,7 +37,7 @@ lints() { bash scripts/ci/lint-changed.sh "$t/scratch" "$@" > "$t/out" 2>&1; }
 red() { grep -q "^FAIL $1 (exit 1):" "$t/out"; }
 
 git checkout -q -b clean && echo 'echo b' >> scripts/x/a.sh && echo more >> docs/x.md && git commit -qam clean || exit 2
-lints main && [ "$(grep -c '^PASS ' "$t/out")" = 15 ]; say $? "a clean change passes the 15 lints"
+lints main && [ "$(grep -c '^PASS ' "$t/out")" = 16 ]; say $? "a clean change passes the 16 lints"
 
 git checkout -q -b faults main || exit 2
 key=HIMMEL
@@ -51,10 +51,11 @@ printf "const u = 'https://%s.github.io/Repo/';\n" someone > scripts/x/new.mjs
 printf 'new.%s\n' exe > scripts/x/list.txt
 printf 'npx %s\n\nbash scripts/x/a.sh --no-such-flag\n' vitest > docs/x.md
 { printf -- '---\nname: y\ndescription: Use when y.\n---\n'; head -c 30000 /dev/zero | tr '\0' 'a' | fold -w 80; } > marketplace/plugins/x/skills/y/SKILL.md
+printf 'left-pad==1.0\n' > docs/requirements-x.txt
 git add -A && git commit -qm faults || exit 2
 lints main; [ "$?" = 1 ]; say $? "a change with faults is red"
 for name in history-comments new-ticket-ids new-comments go-comments env-values platform-dropped no-tmp-literal no-npx-test-tools \
-    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity; do
+    skill-size oxlint-complexity oxlint-hardening test-honesty shell-lint flag-parity exit-parity pip-hashes; do
     if [ "$name" = go-comments ] && ! command -v go > /dev/null; then
         grep -q '^FAIL go-comments (exit 2):' "$t/out" && grep -q 'no go toolchain' "$t/out"
         say $? "go-comments is red without Go and says so; its own fault can only show where Go is"
