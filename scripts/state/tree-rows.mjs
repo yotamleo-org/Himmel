@@ -298,7 +298,7 @@ export function waiting(R = D.resolveRoot()) {
       steps.get(b.number).push({ id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts });
     }
   } finally { db.close(); }
-  const byHead = (list) => list.reduce((m, s) => m.set(s.head, [...(m.get(s.head) ?? []), s]), new Map());
+  const byHead = (list) => list.reduce((m, s) => { if (!m.has(s.head)) m.set(s.head, []); m.get(s.head).push(s); return m; }, new Map());
   const earlyAt = byHead(steps.get(0) ?? []), mergedAt = byHead([...steps].flatMap(([n, list]) => (n ? list.filter((s) => !wordsOf(s.step).next) : [])));
   const due = (r) => {
     const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
