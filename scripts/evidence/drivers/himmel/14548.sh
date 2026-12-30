@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || { echo "setup: no checkout"; exit 2; }
 repo="$PWD"
-for t in node jq; do command -v "$t" >/dev/null 2>&1 || { echo "setup: $t is not on PATH"; exit 2; }; done
+for t in node jq stat; do command -v "$t" >/dev/null 2>&1 || { echo "setup: $t is not on PATH"; exit 2; }; done
 w="$(mktemp -d "${TMPDIR:?}/ev-14548.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home" TZ=UTC

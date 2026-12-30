@@ -458,7 +458,7 @@ if [ "${#TFILES[@]}" -gt 0 ]; then
     while IFS= read -r f; do
       d="${f%/*}"
       while [ -n "$d" ] && [ ! -d "$d" ]; do d="${d%/*}"; done
-      if [ -e "$f" ] || [ ! -x "${d:-/}" ]; then die "cannot read the transcripts' sizes: $f"; fi
+      if [ -e "$f" ] || [ -L "$f" ] || [ ! -x "${d:-/}" ]; then die "cannot read the transcripts' sizes: $f"; fi
     done < "$WORK/unsized.txt"
   fi
 fi

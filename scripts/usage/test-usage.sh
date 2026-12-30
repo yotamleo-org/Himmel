@@ -1894,16 +1894,22 @@ DF="$M1/dfv"; DFP="$DF/projects/slug"; mkdir -p "$DF/bin"
 printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*|*"%%z %%m %%N"*) [ -z "${VANISH:-}" ] || rm -f "$VANISH"; [ -z "${NOSIZE:-}" ] || exit 1; [ -z "${LOCKDIR:-}" ] || chmod a-x "$LOCKDIR" ;; esac\nexec "%s" "$@"\n' \
   "$(command -v stat)" > "$DF/bin/stat"; chmod +x "$DF/bin/stat"
 m1lg_write "$DF" a
-dfv=0; NOSIZE='' VANISH="$DFP/$LAT/subagents/agent-la.jsonl" PATH="$DF/bin:$PATH" m1run "$DF/store" "$DF/projects" || dfv=$?
+dfv=0; NOSIZE='' LOCKDIR='' VANISH="$DFP/$LAT/subagents/agent-la.jsonl" PATH="$DF/bin:$PATH" m1run "$DF/store" "$DF/projects" || dfv=$?
 check "vanished file: one removed between the listing and the size read is skipped" "0/gone/yes" \
   "$dfv/$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$([ "$(dfcalls 2026-11-04)" -gt 0 ] && echo yes || echo no)"
-dfv=0; VANISH='' NOSIZE=1 PATH="$DF/bin:$PATH" m1run "$DF/present" "$DF/projects" || dfv=$?
+dfv=0; VANISH='' LOCKDIR='' NOSIZE=1 PATH="$DF/bin:$PATH" m1run "$DF/present" "$DF/projects" || dfv=$?
 check "vanished file: a present file whose size cannot be read still fails the run" "failed/yes" \
   "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
 dfwant="failed/yes"; [ "$(id -u)" != 0 ] || dfwant="passed/no"
 dfv=0; VANISH='' NOSIZE='' LOCKDIR="$DF/projects" PATH="$DF/bin:$PATH" m1run "$DF/locked" "$DF/projects" || dfv=$?
 chmod u+x "$DF/projects"
 check "vanished file: a folder above that loses search permission still fails the run" "$dfwant" \
+  "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
+mkdir -p "$DF/away"; arow "$LAT" 2026-11-04T10:00:11.000Z ln1 "$OP" 10 1 100 0 0 > "$DF/away/t.jsonl"
+ln -s "$DF/away/t.jsonl" "$DFP/linked.jsonl"
+dfv=0; VANISH='' NOSIZE='' LOCKDIR="$DF/away" PATH="$DF/bin:$PATH" m1run "$DF/linked" "$DF/projects" || dfv=$?
+chmod u+x "$DF/away"; rm "$DFP/linked.jsonl"
+check "vanished file: a linked transcript whose folder cannot be searched still fails the run" "$dfwant" \
   "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
 rm "$DF/bin/stat"
 
