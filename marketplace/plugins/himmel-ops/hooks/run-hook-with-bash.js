@@ -261,8 +261,8 @@ function parseEachMembers(words) {
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index];
     if (!word.startsWith('--')) {
-      const { hookArgs: [script], optional, failClosedWhen, himmelScope } = parseHookArgs([...options, word]);
-      members.push({ script, optional, failClosedWhen, himmelScope, windowMs: (windowS || DEFAULT_EACH_WINDOW_S) * 1000 });
+      const { hookArgs: [script], optional, failClosedWhen, himmelScope, unlessProjectRuns } = parseHookArgs([...options, word]);
+      members.push({ script, optional, failClosedWhen, himmelScope, unlessProjectRuns, windowMs: (windowS || DEFAULT_EACH_WINDOW_S) * 1000 });
       options = [];
       windowS = null;
     } else if (word.startsWith(`${EACH_WINDOW_OPTION}=`)) {
@@ -271,7 +271,7 @@ function parseEachMembers(words) {
       windowS = Number(text);
     } else if (word === '--fail-closed-when') {
       options.push(word, words[index += 1] || '');
-    } else if (word === '--himmel-scope' || word === '--optional') {
+    } else if (word === '--himmel-scope' || word === '--optional' || word === '--unless-project-runs') {
       options.push(word);
     } else {
       throw new Error(`unknown member option: ${word}`);
@@ -293,11 +293,17 @@ function parseHookArgs(argv) {
   let lifecycle = false;
   let entryTimeoutS = null;
   let himmelScope = false;
+  let unlessProjectRuns = false;
   let index = 0;
 
   while (index < argv.length && argv[index].startsWith('--')) {
     if (argv[index] === '--himmel-scope') {
       himmelScope = true;
+      index += 1;
+      continue;
+    }
+    if (argv[index] === '--unless-project-runs') {
+      unlessProjectRuns = true;
       index += 1;
       continue;
     }
@@ -343,7 +349,7 @@ function parseHookArgs(argv) {
   if (chain && hookArgs.some((arg) => arg.startsWith(ENTRY_TIMEOUT_OPTION))) {
     throw new Error(`${ENTRY_TIMEOUT_OPTION} must come right after --chain, before the members`);
   }
-  return { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS, himmelScope };
+  return { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS, himmelScope, unlessProjectRuns };
 }
 
 const MERGEABLE_TOP_KEYS = new Set(['hookSpecificOutput', 'systemMessage', 'continue', 'stopReason']);
@@ -1504,7 +1510,24 @@ function failClosedIsActive(when) {
   return Boolean(when) && process.env[when.name] === when.value;
 }
 
+// The project's own table runs this check, so this entry does not run it again.
+// Only Himmel's own table is believed, and only its Bash line before a call;
+// anything else, or a table that cannot be read, leaves the check to run here.
+function projectRuns(script) {
+  try {
+    const project = process.env.CLAUDE_PROJECT_DIR;
+    if (!project || himmelScopeOf(project) !== 'himmel') return false;
+    const table = JSON.parse(fs.readFileSync(path.join(project, '.claude', 'settings.json'), 'utf8'));
+    const named = '/scripts/hooks/' + path.basename(script) + '"';
+    return table.hooks.PreToolUse.some((entry) => typeof entry.matcher === 'string' && entry.matcher.split('|').includes('Bash')
+      && entry.hooks.some((hook) => hook.type === 'command' && hook.command.includes(named)));
+  } catch {
+    return false;
+  }
+}
+
 function resolveMember(spec, preRead) {
+  if (spec.unlessProjectRuns && projectRuns(spec.script)) return { exit: 0 };
   const active = failClosedIsActive(spec.failClosedWhen);
   let input = preRead;
   let untrusted = false;

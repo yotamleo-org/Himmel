@@ -183,6 +183,18 @@
           "order": 28,
           "timeout_ms": 9500,
           "look_for_approval": true
+        },
+        {
+          "script": "scripts/hooks/block-docker-privesc.sh",
+          "guard": "block-docker-privesc",
+          "order": 29,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-infra-destroy.sh",
+          "guard": "block-infra-destroy",
+          "order": 30,
+          "timeout_ms": 9500
         }
       ]
     }

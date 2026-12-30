@@ -27,3 +27,5 @@ guard-chief-ctl-role.sh
 guard-outside-issue-create.sh
 allow-thread-resolve.sh
 approval-grant-check.sh
+block-docker-privesc.sh
+block-infra-destroy.sh
