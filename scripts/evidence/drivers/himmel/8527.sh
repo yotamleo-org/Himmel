@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# verify: feature
-# evidence: an offline restore of a verified schema 2 backup keeps a question asked after the backup; in a second, fresh database the chief moves a line, a new process reads its rank, owner and reason after two feeds, and rollback returns that order to the file
-# not-shown: the live store, identity checks, schema 1 recovery, concurrent writers, damaged copies and the Status page, which has its own Chromium journey
-# mutate: scripts/state/lines.mjs::switchOrder(verb, words[0], opts);
+# verify: fix
+# evidence: a writer left open while its database is moved aside and restored is refused as "database-moved", and the restored store keeps the fresh write
+# not-shown: the live store, identity checks, schema 1 recovery, a move during the open or between the last check and the commit, damaged copies and the Status page, which has its own Chromium journey
+# mutate: scripts/state/db.mjs::if (file && (!file.id || fileId(file.path) !== file.id))
 set -uo pipefail
 
 (
@@ -50,14 +50,19 @@ export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state"
 node scripts/state/himmel-state.mjs enable >/dev/null || exit 2
 printf '%s\n' '{"order":"order.md"}' > "$w/work-import.json"
 cat > "$w/order.md" <<'ORDER'
+## In front since Monday
+- Drain first.
 ## In front: today
 | # | What | Owner |
 |---|---|---|
 | 1 | Bind | desk |
+
+Bound on Monday.
 ## Behind: tomorrow
 | # | What | Owner |
 |---|---|---|
-| 2 | Print | desk |
+| 4 | Print | desk |
+| 7 | Fold | desk |
 ORDER
 cp "$w/order.md" "$w/initial" || exit 2
 order() { node scripts/state/lines.mjs "$@"; }
@@ -69,10 +74,28 @@ for turn in 1 2; do
 done
 cmp -s "$w/initial" "$w/order.md" || fail "file changed"
 order show > "$w/order" || fail "cannot read the order"
-jq -e --arg id "$id" 'length == 2 and (.[0] | .id == $id and .rank == 1 and .place == "front" and .owner == "printer" and .why == "ready")' "$w/order" || fail "wrong first line"
+jq -e --arg id "$id" 'length == 3 and (.[0] | .id == $id and .rank == 1 and .place == "front" and .owner == "printer" and .why == "ready")' "$w/order" || fail "wrong first line"
 order rollback "$w" --by second > "$w/back" || fail "cannot export"
 jq -es 'length == 2 and .[0] == .[1]' "$w/order" "$w/back" || fail "order changed on export"
 grep -F '| 1 | Print |' "$w/order.md" || fail "moved line missing from file"
+grep -Fx 'Bound on Monday.' "$w/order.md" || fail "the note under the table is gone"
+mkdir "$w/second" || exit 2
+printf '%s\n' '{"order":"order.md"}' > "$w/second/work-import.json"
+cat > "$w/second/order.md" <<'ORDER'
+## In front: today
+| # | What | Owner |
+|---|---|---|
+| 1 | Bind | desk |
+2 | Stray | desk
+## Behind: tomorrow
+| # | What | Owner |
+|---|---|---|
+| 3 | Print | desk |
+ORDER
+export HIMMEL_STATE_DB_DIR="$w/second-state"
+node scripts/state/himmel-state.mjs enable >/dev/null || exit 2
+if order cutover "$w/second" --by first --owner desk > "$w/refused" 2>&1; then fail "took a list with a row it cannot read"; fi
+grep -F 'table row out of reach' "$w/refused" || fail "unexpected refusal"
 ) || exit $?
 
 (
@@ -93,6 +116,51 @@ RUN
 run node scripts/state/import-runs.mjs "$w" || fail "the runner file was not imported"
 case "$(run node scripts/state/himmel-state.mjs row list '{"type":"run","ticket":"DEMO-7"}')" in *'"state":"red"'*) ;; *) fail "the run is not listed by its ticket" ;; esac
 echo "The same change keeps the question and lists the test run by its ticket."
+) || exit $?
+
+(
+. scripts/lib/prim.sh || exit 2
+w="$(tmpdir)" || exit 2
+trap 'rm -rf "$w"' EXIT
+w="$(cd "$w" && pwd -P)" || exit 2
+mkdir "$w/home" || exit 2
+cat > "$w/stale.mjs" <<'STALE' || exit 2
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+const D = await import(pathToFileURL(path.resolve('scripts/state/db.mjs')).href);
+const [ledger, dir] = process.argv.slice(2);
+const dbPath = path.join(dir, 'himmel-state.db');
+const fail = (why) => { console.log(`EVIDENCE-CLAIM fails: ${why}`); process.exit(1); };
+const cli = (...args) => {
+  const r = spawnSync(process.execPath, ['scripts/state/himmel-state.mjs', ...args], { encoding: 'utf8' });
+  if (r.status !== 0) fail(`${args[0]}: ${r.stderr}`);
+  return r.stdout;
+};
+const write = (db, text) => D.writeRow(db, 'open', { actor: 'tester', role: 'worker', type: 'question', level: 1, data: { text } }, { check: () => {} });
+cli('enable');
+const old = D.openWriter(dbPath);
+write(old, 'Before?');
+cli('export', ledger);
+const saved = JSON.parse(cli('backup', 'verified', ledger));
+const aside = `${dbPath}.aside`;
+fs.mkdirSync(aside);
+for (const s of ['', '-wal', '-shm']) if (fs.existsSync(dbPath + s)) fs.renameSync(dbPath + s, path.join(aside, `himmel-state.db${s}`));
+cli('restore', saved.file, ledger, saved.hash);
+let refused = null;
+try { write(old, 'Stale?'); } catch (e) { refused = e.code; }
+if (refused !== 'database-moved') fail(`the writer left open was not refused (${refused ?? 'it was told the write was saved'})`);
+old.close();
+const fresh = D.openWriter(dbPath);
+write(fresh, 'Fresh?');
+const kept = fresh.prepare('SELECT body FROM rows ORDER BY event_id').all().map((r) => JSON.parse(r.body).text);
+if (kept.join(' ') !== 'Before? Fresh?') fail(`the restored store holds: ${kept.join(' ')}`);
+fresh.close();
+console.log('The writer left open was refused as database-moved. The restored store keeps the fresh write.');
+STALE
+HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" node "$w/stale.mjs" "$w/log" "$w/state" || exit $?
 ) || exit $?
 
 echo "EVIDENCE-CLAIM holds"

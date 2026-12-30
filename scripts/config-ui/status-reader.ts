@@ -2,19 +2,20 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readDbFacts } from "./status-db";
+import { readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
-import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore } from "./status-types";
+import { RUNS_SHOWN, ticketRuns } from "./status-runs";
+import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -40,15 +41,47 @@ type Questions = { items: OwedItem[]; missing: string[] };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|data|usr|private|Volumes))`;
+const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|srv|opt|etc|data|usr|private|Volumes))`;
+const QUOTED_OPEN = new RegExp(String.raw`(?:(?<=^|[^\p{L}\d\\])|(\\+))(["'\x60])(${ROOT}/)`, "gu");
+const WORD = /[\p{L}\d]/u;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const NOT_DISK = String.raw`(?<!/Volumes/[^/\n]*)`;
-const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
-const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
+const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)(?:[^\S\n]|,)`;
+const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*(?:\S/|\(file\)))`;
 const MORE = String.raw`(?!${NOT_DISK}${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
-const RELATIVE = String.raw`(?<![\w/]|https?://[\w.:%/\-]*)[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/]|https?://[\w.:%/\-]*)[\w.\-]+\.(?:md|jsonl)\b`;
-const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
-export const noPaths = (s: string) => s.replace(PATHS, "(file)");
+const RELATIVE = String.raw`(?<![\w/]|https?://[\w.:%/@+~\-]*)[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/]|https?://[\w.:%/@+~\-]*)[\w.\-]+\.(?:md|jsonl)\b`;
+const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu"), PATH_HERE = new RegExp(PATHS.source, "yu");
+
+function unescapedQuote(s: string, start: number, end: number, q: string): number {
+  for (let i = start; i < end; i++) {
+    if (s[i] !== q) continue;
+    let bs = 0;
+    while (s[i - 1 - bs] === "\\") bs++;
+    if (bs % 2 === 0 && (q !== "'" || !WORD.test(s[i + 1] ?? ""))) return i;
+  }
+  return -1;
+}
+
+function maskQuoted(s: string): string {
+  QUOTED_OPEN.lastIndex = 0;
+  let out = "", pos = 0, m: RegExpExecArray | null;
+  while ((m = QUOTED_OPEN.exec(s)) !== null) {
+    const [, slashes = "", q = "", root = ""] = m;
+    const escaped = slashes.length % 2 === 1, pathStart = m.index + m[0].length - root.length;
+    const nl = s.indexOf("\n", pathStart), lineEnd = nl === -1 ? s.length : nl;
+    PATH_HERE.lastIndex = pathStart;
+    PATH_HERE.test(s);
+    const close = unescapedQuote(s, PATH_HERE.lastIndex, lineEnd, q);
+    if (!escaped && close === -1) continue;
+    const stop = close === -1 ? lineEnd : close, next = close === -1 ? lineEnd : close + 1;
+    const cut = escaped && stop - pathStart >= 2 && s[stop - 2] === "\\" && s[stop - 1] === q ? stop - 2 : stop;
+    out += s.slice(pos, pathStart) + "(file)" + s.slice(cut, next);
+    pos = QUOTED_OPEN.lastIndex = next;
+  }
+  return pos === 0 ? s : out + s.slice(pos);
+}
+
+export const noPaths = (s: string) => maskQuoted(s).replace(PATHS, "(file)");
 
 /** A read that takes seconds, never waited for: the last answer while a new one is on its way, "reading" where there is none or only a much too old value. */
 function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>, fresh: () => void): () => Promise<Got<T>> {
@@ -89,6 +122,43 @@ class Source<T> {
     const old = this.limit !== null && this.state !== "absent" && this.state !== "reading" && (at === null || this.o.now() - Date.parse(at) > this.limit);
     return { state: this.state, ...(this.reason ? { reason: this.reason } : {}), ...(at ? { at } : {}), stale: old };
   }
+}
+
+function newDroppedWork(kinds?: Record<string, { new: number }>): string {
+  const parts: string[] = [];
+  let total = 0;
+  for (const kind of ["working copies", "missing work", "unowned", "stalled", "unreferenced commits"]) {
+    const n = kinds?.[kind]?.new;
+    if (n === undefined || !Number.isSafeInteger(n) || n < 0) return "";
+    total += n;
+    if (n) parts.push(n + " " + kind);
+  }
+  return ", " + total + " new" + (parts.length ? ": " + parts.join(", ") : "");
+}
+
+/** Only emit known labels and counts. Reports can include private locations. */
+export function auditNotes(dir: string, now: number, workers = join(import.meta.dir, "../audits")): StatusModel["notes"] {
+  const notes: StatusModel["notes"] = [];
+  for (const [name, title] of [["dropped-work", "Dropped work"], ["own-limits", "Public account details"], ["fleet-report", "Fleet cost"]]) {
+    const file = join(dir, name + ".json");
+    let text = "the last check was incomplete";
+    let tone: "bad" | "info" = "bad";
+    try {
+      if (!existsSync(file) && !(existsSync(dirname(dir)) && existsSync(join(workers, name + ".py")))) continue;
+      const { state, count, complete, report } = JSON.parse(readFileSync(file, "utf8"));
+      const age = now - complete * 1000;
+      if (!Number.isSafeInteger(complete) || !complete || age < 0 || age >= 48 * HOUR) text = "no complete check in two days";
+      else if (state === "ok" && count === 0) continue;
+      else if (state === "unset") { text = "not set up"; tone = "info"; }
+      else if (state === "found" && Number.isSafeInteger(count) && count > 0) {
+        text = count + (count === 1 ? " item needs review" : " items need review");
+        if (name === "dropped-work") text += newDroppedWork(report?.kinds);
+      }
+      if (name === "dropped-work" && state === "found") text += "; full list in ~/.himmel/state/station-checks/nightly/dropped-work-all.txt";
+    } catch { text = "the report could not be read"; }
+    notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });
+  }
+  return notes;
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
@@ -225,6 +295,14 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
     return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
+  const runsOf = (key: string): TicketRuns | null => {
+    try {
+      const { rows, total } = readTicketRuns(o.env, key, RUNS_SHOWN);
+      return ticketRuns(rows, total, plain);
+    } catch {
+      return null;
+    }
+  };
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);
     return bucket ? JSON.parse(readFileSync(join(bucket, PRIVATE_CHAIN), "utf8")) : null;
@@ -243,14 +321,22 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const key = JSON.stringify([asked ?? null, stamps()]);
     if (shared && shared.key === key && Math.abs(o.now() - shared.at) < KEEP_MS) return shared.out;
     const drop = () => { if (shared === run) shared = null; };
-    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => { if (reading) drop(); return buildStatus(f, version, o.now()); }) };
+    const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
+      if (reading) drop();
+      const result = buildStatus(f, version, o.now());
+      result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
+      return result;
+    }) };
     run.out.catch(drop);
     return (shared = run).out;
   };
   return {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
-    ticket: async (key) => ticketMore((await facts()).f, key),
+    ticket: async (key) => {
+      const more = ticketMore((await facts()).f, key);
+      return more && { ...more, runs: runsOf(key) };
+    },
     needs: async () => { const { asks, notReady, notes, owed } = (await build()).model; return { asks, notReady, notes, owed }; },
     chainNotes,
   };

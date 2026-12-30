@@ -686,7 +686,7 @@ function withDeclaredBashChain(edit, check) {
     const chainWord = /--chain (?:--entry-timeout-s=[0-9]+ )?"/;
     const group = settings.hooks.PreToolUse.find((g) => g.matcher === 'Bash' && g.hooks.some((h) => chainWord.test(String(h.command))));
     const hook = group.hooks.find((h) => chainWord.test(String(h.command)));
-    hook.command = hook.command.replaceAll(/--chain --entry-timeout-s=[0-9]+ "/g, '--chain "');
+    hook.command = (readPhaseEntry(hook.command)?.today ?? hook.command).replaceAll(/--chain --entry-timeout-s=[0-9]+ "/g, '--chain "');
     edit(hook);
     writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
     check(invoke('--check', fixture));

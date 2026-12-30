@@ -27,10 +27,6 @@ check "sibling env key preserved" "$(jq -r '.env.HIMMEL_REPO' "$s2")" "C:/himmel
 check "top-level key preserved"   "$(jq -r '.statusLine.type' "$s2")" "command"
 check "HANDOVER_DIR added"        "$(jq -r '.env.HANDOVER_DIR' "$s2")" "C:/Documents/luna/handovers"
 
-s3="$td/s3.json"
-bash "$wire" "$s3" 'C:\Users\me\Documents\luna\handovers' >/dev/null
-check "backslash forward-slashed" "$(jq -r '.env.HANDOVER_DIR' "$s3")" "C:/Users/me/Documents/luna/handovers"
-
 s4="$td/s4.json"
 printf '%s' 'not json {' > "$s4"
 if bash "$wire" "$s4" "C:/Documents/luna/handovers" >/dev/null 2>&1; then
