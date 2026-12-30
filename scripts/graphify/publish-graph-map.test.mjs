@@ -52,6 +52,11 @@ Nodes (20): p, q (+18 more)
 
 const parsed = parseReport(SAMPLE);
 
+const countsOnly = parseReport(SAMPLE.replace(/^(Nodes \(\d+\):).*$/gm, "$1"));
+ok(countsOnly.communities[0].name === "Big Cluster" && countsOnly.communities[0].nodeCount === 45, "published count-only rows keep the counts and the order");
+const countsMoc = renderMoc(countsOnly, { title: "T", slug: "t", date: "2026-07-09" });
+ok(countsMoc.includes("- **Big Cluster** (45)\n"), "a count-only row renders the count with no member sample");
+
 const s = statsFromSummary(parsed.summary);
 ok(s.nodes === 6275 && s.edges === 5865 && s.communities === 1527, "statsFromSummary parses nodes/edges/communities");
 
