@@ -139,7 +139,7 @@ rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T3d rc (degrade, not abort)"
 check "$(cat "$stdout_file")" "" "T3d stdout (findings discarded)"
 contains "$(cat "$stderr_file")" "panel-availability: codex unavailable (quota)" "T3d re-emits the availability line"
-contains "$(cat "$stderr_file")" "ready-check item 4 and the merge gate hold this head" "T3d names the hold"
+contains "$(cat "$stderr_file")" "the merge gate holds this head" "T3d names the hold"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T3d stub was never invoked"; fail=1; }
 [ ! -e "$ledger" ] || { echo "FAIL: T3d the lane wrote a ledger row of its own"; fail=1; }
 
@@ -148,7 +148,7 @@ rc=0
 ( cd "$repo" && TMPDIR="$tmp/no-such-dir" PATH="$SAFE_PATH" bash "$SUT" --head "$head_feat" --branch feat ) \
     >"$stdout_file" 2>"$stderr_file" || rc=$?
 check "$rc" "0" "T3e rc"
-contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - ready-check item 4" "T3e names the cause and the hold"
+contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - the merge gate holds" "T3e names the cause and the hold"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T3e the panel ran without a temp file"; fail=1; }
 
 mkdir -p "$tmp/rtk-stub" "$tmp/vanishing"
@@ -165,7 +165,7 @@ rc=0
     >"$stdout_file" 2>"$stderr_file" || rc=$?
 check "$rc" "0" "T3f rc"
 contains "$(cat "$stderr_file")" "panel-availability: codex unavailable (quota)" "T3f keeps the first run's availability row"
-contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - ready-check item 4" "T3f names the cause and the hold"
+contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - the merge gate holds" "T3f names the cause and the hold"
 
 origin_bare="$tmp/origin.git"
 git clone -q --bare "$repo" "$origin_bare"
@@ -222,7 +222,7 @@ rc=0
     >"$stdout_file" 2>"$stderr_file" || rc=$?
 check "$rc" "0" "T3j rc (a failed diff degrades, not aborts)"
 contains "$(cat "$stderr_file")" "git diff failed rc=" "T3j names the diff failure"
-contains "$(cat "$stderr_file")" "docs-audit: no critic ok row from this run - ready-check item 4 and the merge gate hold this head until a re-run records avail ok" "T3j names the hold"
+contains "$(cat "$stderr_file")" "docs-audit: no critic ok row from this run - the merge gate holds this head until a re-run records avail ok" "T3j names the hold"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T3j the panel ran after a failed diff"; fail=1; }
 
 set_policy 1
@@ -230,7 +230,7 @@ export CR_PROFILE=none
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T4 rc"
 check "$(cat "$stdout_file")" "" "T4 stdout"
-check "$(cat "$stderr_file")" "docs-audit: claude-only (CR_PROFILE=none) - cross-model critic not launched; marker stays closed under CR_REQUIRE_CROSS_MODEL until a non-Claude responder exists or CR_PROFILE is unset; with the policy off the marker clears and the merge gate passes, but ready-check item 4 still fails with no non-Claude row at the head" "T4 stderr"
+check "$(cat "$stderr_file")" "docs-audit: claude-only (CR_PROFILE=none) - cross-model critic not launched; marker stays closed under CR_REQUIRE_CROSS_MODEL until a non-Claude responder exists or CR_PROFILE is unset; with the policy off the marker clears and the merge gate passes" "T4 stderr"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T4 stub was invoked under CR_PROFILE=none"; fail=1; }
 
 set_policy ""
@@ -243,7 +243,7 @@ unset CR_PROFILE 2>/dev/null || true
 rc=$(run_sut --head "$head_main" --branch main)
 check "$rc" "0" "T5 rc"
 check "$(cat "$stdout_file")" "" "T5 stdout"
-check "$(cat "$stderr_file")" "docs-audit cross-model critic skipped: empty diff (marker will stay closed under CR_REQUIRE_CROSS_MODEL unless another non-Claude avail-ok row exists; ready-check item 4 fails this head on the same condition)" "T5 stderr"
+check "$(cat "$stderr_file")" "docs-audit cross-model critic skipped: empty diff (marker will stay closed under CR_REQUIRE_CROSS_MODEL unless another non-Claude avail-ok row exists)" "T5 stderr"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T5 stub was invoked on an empty diff"; fail=1; }
 
 set_policy 1
