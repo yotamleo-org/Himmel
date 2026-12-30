@@ -979,7 +979,7 @@ case_bot_allowlist_that_cannot_be_written_is_a_fix_and_writes_nothing() {
     set_getme 222 cand_bot
     run_sut "$T/in" bot
     check "exit 3" eq "$RC" 3
-    check "says the allowlist could not be written" starts "$LAST" "FIX: the allowlist could not be written"
+    check "says access.json changed" starts "$LAST" "FIX: access.json changed during pairing"
     check "nothing was written through the dangling link" test ! -e "$T/nowhere"
     check "no DONE line" eq "$(grep -c '^DONE:' "$T/out")" 0
 }
