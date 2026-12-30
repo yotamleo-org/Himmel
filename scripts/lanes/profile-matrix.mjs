@@ -611,6 +611,7 @@ function jsonCellOf(st, cell, wiring) {
     expected: launchable ? cell.out.expected : { skills: [], mcp: [] },
     reason: pendingSlice ? `generation lands in ${SLICE[h]}` : cell.reason,
     ticket: cell.ticket,
+    ...(launchable && st.finalEntries[h].get(cell.instance.slice(h.length + 1))?.t3Entry === false && { t3Entry: false }),
   };
 }
 
