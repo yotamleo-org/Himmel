@@ -5378,7 +5378,7 @@ UPD_TAIL=(
     "soft|config_ui|update_config_ui apply|config UI rebuild and restart|config UI"
     "soft|statechart|update_statechart_renderer apply|statechart renderer|statechart renderer"
     "soft|luna_mcp|update_luna_mcp|luna-mcp rebuild and restart|luna MCP"
-    "soft|bypass_daemon|update_bypass_daemon apply|bypass daemon restart|bypass launcher" # t13b-ok: names the existing step, starts nothing
+    "soft|-|run_launcher_step|bypass launcher restart|bypass launcher"
     "chain|cgroup_watch|update_cgroup_watch apply|memory watcher|cgroup watch"
     "soft|telegram|update_telegram_bridge apply|telegram bridge restart|telegram bridge"
     "hard|marketplaces|sync_marketplaces|installed marketplaces catch-up|marketplaces"
@@ -5408,6 +5408,10 @@ UPD_TAIL=(
 
 update_station_facts() {
     [ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
+}
+
+run_launcher_step() {
+    step bypass_daemon update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
 }
 
 restart_qmd_after_build() {
