@@ -67,7 +67,8 @@ while [ $# -gt 1 ]; do [ "$1" != -c ] || mark=$2; shift; done
 mkdir -p "$case_dir/far/home/$name" && echo "$name:x:1:1:$mark:$case_dir/far/home/$name:/bin/bash" >"$case_dir/far/users/$name"
 echo "$name" >>"$case_dir/far/made"'
     tool farbin getent 'cat "$case_dir/far/users/$2"'
-    tool farbin userdel 'name=${!#}; echo "$name" >>"$case_dir/far/removed"; rm -rf "$case_dir/far/users/$name" "$case_dir/far/home/$name"'
+    tool farbin userdel '[ ! -e "$case_dir/far/stuck" ] || exit 1
+name=${!#}; echo "$name" >>"$case_dir/far/removed"; rm -rf "$case_dir/far/users/$name" "$case_dir/far/home/$name"'
     tool farbin pkill 'exit 0'
     tool farbin find "args=(); while [ \$# -gt 0 ]; do args+=(\"\$1\"); [ \"\$1\" != -user ] || { args+=($(printf '%q' "$ME")); shift; }; shift; done
 exec $(printf '%q' "$REAL_FIND") \"\${args[@]}\""
@@ -142,6 +143,19 @@ echo 1 >"$FAR/rc-$T2"
 run run
 check "one red and one unreached is red" [ "$rc" = 1 ]
 check "and both reports hold it" [ "$(lines red)" = 1 ] && check "missing too" [ "$(lines missing)" = 3 ]
+
+new_case red-and-stuck
+echo 1 >"$FAR/rc-$T2"
+touch "$FAR/stuck"
+run run
+check "a red night stays red" [ "$rc" = 1 ]
+check "and the account left behind is reported too" [ "$(lines missing)" = 1 ]
+
+new_case unreadable-cron-path
+cp "$CASE/bin/pool" "$CASE/bin/po$(printf '\t')ol"
+NO_POOL=1 run arm --pool "$CASE/bin/po$(printf '\t')ol"
+check "a path cron's shell cannot read is refused" [ "$rc" = 2 ]
+check "and no row is written" [ ! -s "$CASE/cron" ]
 
 new_case same-machine
 echo station-id >"$FAR/machine-id"

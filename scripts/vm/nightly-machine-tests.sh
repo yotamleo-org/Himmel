@@ -230,7 +230,7 @@ cmd_run() {
     fi
 
     judge "$log" "${commit:-unknown}"
-    [ "$pool_rc" = 0 ] || [ "$ANY_RED" = 1 ] || ANY_MISSING=1
+    [ "$pool_rc" = 0 ] || ANY_MISSING=1
     result=green
     [ "$ANY_MISSING" = 0 ] || result=missing
     [ "$ANY_RED" = 0 ] || result=red
@@ -312,6 +312,7 @@ cmd_arm() {
     case "$env_part$script$log$pool" in *%*) echo "ERR $WORKER: a path holds a % that cron reads as a newline" >&2; exit 2 ;; esac
     RUN_ROW="$minute $hour * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") run --night --pool $(printf '%q' "$pool")$billed >>$(printf '%q' "$log") 2>&1 # $TASK"
     CHECK_ROW="$minute $(((hour + 7) % 24)) * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") check >>$(printf '%q' "$log") 2>&1 # $TASK-Check"
+    case "$RUN_ROW" in *"\$'"*) echo "ERR $WORKER: a path holds a character that cron's shell cannot read" >&2; exit 2 ;; esac
     if [ "$dry" = 1 ]; then
         printf 'DRY %s: would add\n%s\n%s\n' "$WORKER" "$RUN_ROW" "$CHECK_ROW"
         return 0
@@ -337,7 +338,7 @@ cmd_status() {
     else
         echo "not armed"
     fi
-    [ ! -f "$STATE_DIR/last-night" ] || echo "last night run finished $((($(now) - $(head -n 1 "$STATE_DIR/last-night")) / 3600)) h ago"
+    [ ! -f "$STATE_DIR/last-night" ] || echo "last night run finished $((($(now) - $(stamp last-night)) / 3600)) h ago"
     for page in "$STATE_DIR"/report-*.md; do
         [ ! -f "$page" ] || echo "open report $page"
     done
