@@ -599,7 +599,7 @@ test("with a picked step whose stage is still being read, no group is given a to
 });
 
 test("with a picked step whose stage is still being read, Show more counts nothing left", () => {
-  const unread = { ...like(500, (i) => (i % 2 ? { step: "review/open" } : {})) };
+  const unread = { ...like(500, (i) => (i % 2 ? { step: "review/open" } : {})), closed: [] };
   unread.stages = unread.stages.map((s) => (s.id === "review" ? { ...s, unread: true as const } : s));
   const said = (ui: Patch) => draw(ui, unread).el.find((e) => e.className === "w21-more").map((b) => b.textContent);
   expect(said({ by: "prio", step: "todo/design,review/open" })).toEqual(["Show more", "Show more"]);

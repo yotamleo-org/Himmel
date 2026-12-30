@@ -276,7 +276,7 @@ export function main(dir, repo, cache) {
     list.push(...counts);
     console.log(`import-work: ${want.rows.length} read, ${list.length - refused.length} written`);
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
-    for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);
+    for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f.replace(/^audit:[^:]*: /, '')}`);
     for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
     const kept = want.unlisted && have.some((r) => r.actor === ACTOR && r.state !== 'done' && /^(piece:|list:audit:)/.test(r.body.src));
     if (kept) console.error('import-work: work-import.json has no "audits" list, so no row of an audit is closed; "audits": [] closes them all');
