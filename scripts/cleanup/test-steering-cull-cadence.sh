@@ -27,6 +27,7 @@ cp "$DIR/steering-cull-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/lib/llm-backend.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/lib/cadence-format.sh" "$P/scripts/lib/"
+cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$REAL_ROOT/scripts/lib/prim.sh" "$P/scripts/lib/"
 printf '# project rules\n' > "$P/CLAUDE.md"
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
