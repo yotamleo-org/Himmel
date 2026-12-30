@@ -450,3 +450,31 @@ test('T25 with the pull request heads unreadable the pass still writes, says so,
   assert.match(r.stderr, /pull request heads were not read/);
   assert.deepEqual([s.branch('squashed').state, s.branch('later').state], ['merged', 'underway']);
 });
+
+test('T26 a name deleted while the pull request heads are unreadable stays open until they are read again', () => {
+  const s = sandbox();
+  s.pull(5, s.work('squashed'));
+  s.pass();
+  s.git('commit', '-q', '--allow-empty', '-m', 'feat: a (#5)');
+  s.git('branch', '-q', '-D', 'squashed');
+  fs.renameSync(s.hub, `${s.hub}.away`);
+  s.pass();
+  assert.equal(s.branch('squashed').state, 'underway');
+  fs.renameSync(`${s.hub}.away`, s.hub);
+  s.pass();
+  assert.equal(s.branch('squashed', '--state', 'gone').body.end, 'merged');
+});
+
+test('T27 a subject on main that names an open pull request does not make its head merged', () => {
+  const s = sandbox();
+  const head = s.work('still-open');
+  s.pull(9, head);
+  Object.assign(process.env, s.env);
+  const db = D.openWriter(s.dbPath);
+  D.acquireLease(db, 'r1');
+  D.write(db, [{ kind: 'pr.seen', subject: 'o/r#9', actor: 'f', actor_role: 'ingest', trust: 'claim', body: { repo: 'o/r', number: 9, branch: 'still-open', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-01T00:00:00Z', head } }], { fence: { generation: 1, run: 'r1' } });
+  db.close();
+  s.git('commit', '-q', '--allow-empty', '-m', 'docs: a note (#9)');
+  s.pass();
+  assert.equal(s.branch('still-open').state, 'pr');
+});
