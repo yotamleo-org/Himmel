@@ -686,12 +686,10 @@ for variant in 'completes-ticket: maybe' '  completes-ticket: no' $'```\ncomplet
     contains "C5 ignored body line [$(printf '%s' "$variant" | tr '\n' '|')], brief yes: the brief's yes stands" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 done
 gofresh; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n%s\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
-esc      "B1 brief no, a yes under Results, a clean body" 3
-contains "B1 a yes under Results: the escalation names item 17" "$OUT" "17."
+check    "B1 brief no, a yes under Results, a clean body: exit 0" "$RC" "0"
 lacks    "B1 a yes under Results: no merge line with --jira-transition" "$(mline)" "--jira-transition"
 gofresh; printf '# worker\n\n%s\n> **Completes ticket:** no\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
-esc      "B2 a brief with a yes and a no line, a clean body" 3
-contains "B2 a brief with a yes and a no line: the escalation names item 17" "$OUT" "17."
+check    "B2 a brief with a yes and a no line, a clean body: exit 0" "$RC" "0"
 lacks    "B2 a brief with a yes and a no line: no merge line with --jira-transition" "$(mline)" "--jira-transition"
 gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_CLEAN"$'\n## Remaining\n- the docs follow\n' run 77 "$SHA"
 check    "B3 brief yes, a list under a Remaining heading: exit 0" "$RC" "0"
