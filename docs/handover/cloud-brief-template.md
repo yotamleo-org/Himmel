@@ -154,8 +154,7 @@ below are the background and the plugin-free variant.
       and work there (the repo's edit-on-main guard denies edits in the cloud's
       primary clone, even on a feature branch).
       If repo retrieval is needed, run `bash scripts/cloud/setup-env.sh` inside
-      this worktree first. Query `graphify query "<question>" --graph graphify-out/graph.json`,
-      not the unclassified cached `/tmp` graph. Search with
+      this worktree first. Search with
       `bash scripts/lib/qmd-bounded.sh search "<terms>" -c himmel`, never bare
       qmd search or a vault collection. Batch independent searches and reads into one response. The wrapper finds the installed bun-global
       tool even without a qmd shim on PATH.
@@ -225,8 +224,7 @@ completes-ticket: yes|no
 ```
 
 - **One line per ask** of each cited ticket, each `done` or `deferred → HIMMEL-<n>`
-  (the chief's ready-check fails a missing section, a deferred key
-  that does not exist and one already Done). The chief files a follow-up
+  (the judge reads it against the ticket). The chief files a follow-up
   ticket for every ask the brief scopes out BEFORE writing the brief and names
   each key in `## The change`; the session writes it as `deferred → HIMMEL-<n>`.
   An ask is never silently dropped: no key to name means the ask belongs in the

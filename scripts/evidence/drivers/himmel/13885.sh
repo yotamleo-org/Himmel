@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# verify: feature
-# evidence: on a scratch state database the work lists become rows, a second run writes nothing, an ended piece of work closes its row, and a point taken off the operator's list is closed; the model of the Status page, run by Bun (https://bun.com/docs/runtime), then shows exactly the operator's open points, and each open piece of work under who has it or that nobody has
+# verify: fix
+# evidence: on a scratch state database the work lists become rows, a second run writes nothing, an ended piece of work closes its row, and a point taken off the operator's list is closed; the model of the Status page, run by Bun (https://bun.com/docs/runtime), then shows exactly the operator's open points, and each open piece of work under who has it or that nobody has; a list for the operator that cannot be read is then not called healthy, the page's first view names it, and the next good import takes that back
 # tools: bun
-# mutate: scripts/config-ui/status-work.ts::const kept = (state: string) =>
-# not-shown: the live lists and database, the cadence that runs this every 5 minutes, and the page drawn in a browser (the Playwright suite, https://playwright.dev, drives that); the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
+# mutate: scripts/state/import-work.mjs::if (cur?.body.failed) data.failed = '';
+# not-shown: the live lists and database, the cadence that runs this every 5 minutes, and the page drawn in a browser (the Playwright suite, https://playwright.dev, drives that); the link to Fleet health and the group numbers, which have their own test rows; the secret scan needs gitleaks on the machine (https://github.com/gitleaks/gitleaks)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -60,7 +60,9 @@ need:Read the text: open" ] || fail "the point that was taken off is not closed"
 echo "the Status page's model over the same database"
 js="$(cat <<'JS'
 const { readDbFacts } = await import(`${process.env.UI}/status-db.ts`), { buildStatus } = await import(`${process.env.UI}/status-model.ts`);
-const src = { state: "ok" }, db = readDbFacts(process.env);
+const { openWriter, resolveRoot } = await import(`${process.env.UI}/../state/db.mjs`);
+const keep = openWriter(resolveRoot({ env: process.env }).dbPath), src = { state: "ok" }, db = readDbFacts(process.env);
+keep.close();
 const { model } = buildStatus({ jira: null, db, git: null, t3: null, workers: null, promises: null, owed: [{ id: "o1", kind: "step", actor: "operator", key: "PROJ-1", text: "Not on the list", was: [] }], github: null, slug: null,
   sources: Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((k) => [k, src])) }, null, Date.now());
 console.log(`needs you: ${model.asks.map((a) => a.text).join(", ")}`);
@@ -74,4 +76,33 @@ running: Piece L3 with thread-9
 waiting: none
 unstarted: Piece L4 with builder-2
 dropped: Piece L2" ] || fail "the page does not show exactly the open points and the open work"
+look="$(cat <<'JS'
+const { readDbFacts } = await import(`${process.env.UI}/status-db.ts`), { buildStatus } = await import(`${process.env.UI}/status-model.ts`);
+const { nowWords } = await import(`${process.env.UI}/public/status-now.js`), { openWriter, resolveRoot } = await import(`${process.env.UI}/../state/db.mjs`);
+const keep = openWriter(resolveRoot({ env: process.env }).dbPath), db = readDbFacts(process.env);
+keep.close();
+const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((k) => [k, { state: "ok" }]));
+const { model } = buildStatus({ jira: null, db, git: null, t3: null, workers: null, promises: null, owed: [], github: null, slug: null, sources }, null, Date.now());
+console.log(`${model.owed.state}: ${nowWords(model).you}`);
+JS
+)"
+said() { words="$(HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" UI="$PWD/scripts/config-ui" bun -e "$look")" || fail "the page's model could not be run"; echo "  $words"; }
+
+echo "the list for you is finished"
+printf '# List\n\n## Done\n- the text was read\n' >"$w/lists/needs.md"
+import
+said
+case "$words" in "ok: "*) ;; *) fail "a list that was read is not called healthy" ;; esac
+
+echo "a new point in a form the reader does not know, the import fails"
+printf '# List\n\n## Now\nSwap the account\n\n## Done\n- the text was read\n' >"$w/lists/needs.md"
+at scripts/state/import-work.mjs "$w/lists" >/dev/null 2>&1 && fail "the unreadable list was imported"
+said
+case "$words" in "failed: Your own list could not be read again"*) ;; *) fail "an unread list is still called healthy" ;; esac
+
+echo "the point is written as a point, the import works again"
+printf '# List\n\n## Now\n1. **Swap the account**\n\n## Done\n- the text was read\n' >"$w/lists/needs.md"
+import
+said
+case "$words" in "ok: "*) ;; *) fail "the mark stays after a good read" ;; esac
 echo "EVIDENCE-CLAIM holds"

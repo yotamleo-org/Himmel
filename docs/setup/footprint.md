@@ -58,22 +58,25 @@ and are outside the starter uninstall manifest.
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
 
-## Only with qmd search
+## Local search and Bun
 
-You get these with `--with-qmd` or the `luna` profile.
+When you had no Bun, the starter install adds the pinned release in `~/.bun` and
+a link to it at `~/.local/bin/bun`. Uninstall never touches them: remove them
+yourself.
+A starter install, `--with-qmd` and the `luna` profile set these up.
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
-| The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes what this install created | `qmd-fork` |
+| The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes it only if install created it and you answer yes when asked. The index stays | `qmd-fork` |
 | The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
 | The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-With qmd search, the install downloads about 3 GB in all: the qmd clone
+Unless you pass `--without-search`, the starter install downloads about 3 GB in all: the qmd clone
 above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
 cache and are listed under [Never touched](#never-touched). The install also
-registers a `himmel` collection in `~/.config/qmd`. The qmd search server
-(port 8181) starts at your next login; the qmd plugin also starts it at each
-Claude Code session where that plugin is enabled. A starter project enables only the
+registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
+server running on port 8181; the qmd plugin starts it again at each Claude Code
+session where that plugin is enabled. A starter project enables only the
 `himmel-ops` plugin. `himmelctl status` shows `qmd-binary`, `qmd-himmel-collection` and
 `qmd-daemon` for the project.
 
@@ -107,7 +110,7 @@ let setup save your commit rules and other answers.
 | The log of hook parser timeouts | `~/.local/state/himmel/` | user | himmel | Removed; the empty message folder in it goes too, and the folder stays while anything else is in it | `hook-timeout-log` |
 | The config audit's lock folder | `~/.himmel/state/config-audit/locks/` | user | himmel | Removed when empty | `config-audit-locks` |
 | himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
-| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed; the lock folder when empty | `tmp-reap-files` |
+| The hourly temp reaper's files | `~/.himmel/tmp-reap.log`, `~/.himmel/tmp-reap.log.d/run.????????.gz`, `~/.himmel/state/tmp-reap-last.json`, `~/himmel_tmp/locks/tmp-reap-cadence.lock` | user | himmel | Removed. The archive and lock folders go only when empty. | `tmp-reap-files` |
 | The source stamps update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`) | user | himmel | Removed | `update-built-stamps` |
 | Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |

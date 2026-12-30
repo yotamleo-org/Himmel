@@ -1739,7 +1739,7 @@ describe("write tools", () => {
     }
     assert.equal((await w.call("create_note", { path: "30-resources/other.md", content: "x\n" })).status, 403);
     assert.equal((await w.call("create_note", { path: "30-Resources/Fresh/n.md", content: "x\n" })).status, 200);
-    for (const path of ["30-Resources/Fresh/n.md", "30-Resources/fresh/other.md", "30-Resources/Fresh/N.md"]) {
+    for (const path of ["30-Resources/Fresh/n.md", "30-Resources/fresh/other.md", "30-Resources/Fre\u017fh/other.md", "30-Resources/Fresh/N.md"]) {
       assert.equal((await w.call("create_note", { path, content: "x\n" })).status, 409, path);
     }
     assert.equal((await w.requests()).length, 1);

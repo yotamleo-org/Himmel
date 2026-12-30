@@ -79,6 +79,22 @@ user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" 
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
+places=()
+mounted() {
+    places=()
+    while read -r _ at type options _; do
+        case "$type" in proc | sysfs | cgroup | cgroup2 | securityfs | debugfs | tracefs | configfs | pstore | efivarfs | bpf | fusectl | devpts | binfmt_misc | autofs | selinuxfs | nsfs | rpc_pipefs) continue ;; esac
+        case ",$options," in *,ro,*) continue ;; esac
+        printf -v at '%b' "$at"
+        case "$at" in /run/user/*) continue ;; esac
+        places+=("$at")
+    done </proc/self/mounts
+    [ "${#places[@]}" != 0 ]
+}
+mounted || unfit "cannot read the mounts of this machine"
+for at in "${places[@]}"; do sudo -n find "$at" -maxdepth 1 >/dev/null 2>&1 || unfit "cannot look at the mounted place $at"; done
+first=("${places[@]}")
+still() { local at all; all=$(printf '%s\n' "${places[@]}"); for at in "${first[@]}"; do grep -qxF -- "$at" <<<"$all" || return 1; done; }
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
 no_user() { getent passwd "$user" >/dev/null; [ "$?" = 2 ]; }
 no_file() {
@@ -95,7 +111,7 @@ clean_up() {
         sudo -n rm -rf "${kept:?}" >/dev/null 2>&1
         sudo -n userdel -r "$user" >/dev/null 2>&1
         if gone; then
-            if no_file / /run; then return 0; else return 1; fi
+            if mounted && still && no_file "${places[@]}"; then return 0; else return 1; fi
         fi
         sleep 1
     done
@@ -207,7 +223,7 @@ plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.U
 system_bin=/usr/local/bin
 enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" "$(command -v sudo)" -n -H -u "$user")
 as_test() {
-    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
+    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" GOMODCACHE="$kept/bin/gomod" GOTOOLCHAIN=local USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }
@@ -359,14 +375,17 @@ if ! cmp -s "$own/sources" "$own/copy"; then
     die "the folder of the programs is refused: its copy differs from the source at ${differs%%$'\t'*}"
 fi
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
+[ ! -L "$kept/bin" ] && [ ! -L "$kept/bin/goroot" ] && [ ! -L "$kept/bin/goroot/go.env" ] || die "the folder of the programs is refused: Go's settings are a link"
+sed "s|^GOMODCACHE=.*|GOMODCACHE=$kept/bin/gomod|" "$kept/bin/goroot/go.env" >"$own/go.env" && sudo -n install -m 644 "$own/go.env" "$kept/bin/goroot/go.env" ||
+    die "cannot point Go at the kept module cache"
 sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
 sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot put the programs on the system path"
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
-    at awk base64 bash bison bun bwrap column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks gzip hexdump install ip jq killall less \
-    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip \
+    at awk base64 bash bison bun bwrap claude column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks go gofmt gzip hexdump install ip jq killall less \
+    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
 if [ "$place" = boat ] && awk -F '\t' -v suite="$guest_suite" '$2 == suite {found = 1} END {exit !found}' "$own/js"; then

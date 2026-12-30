@@ -338,7 +338,7 @@ function toast(t) {
 let readOnly = false;
 const WRITE_CONTROLS = [
   '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]', '[data-act="gc-save"]',
-  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]',
+  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
   '[data-vm]', '[data-gc]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
@@ -872,7 +872,7 @@ async function writeRoadmap(t, change) {
     t.theme = i;
   }
   paint();
-  if (j.mirror === "refreshed" || local) loadRoadmap();
+  if (j.mirror === "refreshed" || local) { loadRoadmap(); loadBoard(); }
 }
 const COLS_BY_ID = { todo: "To Do", prog: "In Progress", rev: "In Review", ci: "IN CI", done: "Done", wont: "wont do" };
 let rmDrag = null;
@@ -997,7 +997,7 @@ document.addEventListener("change", (e) => {
   if (e.target.dataset.rmChain !== undefined) { roadmapUi.chain = e.target.value || null; return paint(); }
   if (e.target.dataset.rmFind !== undefined) { roadmapUi.find = e.target.value.trim() || null; return paint(); }
   const f = e.target.dataset.rmFilter;
-  if (f) { roadmapUi[f] = e.target.value === "" ? null : Number(e.target.value); return paint(); }
+  if (f) { roadmapUi[f] = e.target.value === "" ? null : f === "project" ? e.target.value : Number(e.target.value); return paint(); }
   const th = e.target.dataset.th;
   if (th === "src" || th === "sort") { thUi[th] = e.target.value || (th === "sort" ? "failed" : null); return paint(); }
   const name = e.target.dataset.toolFilter;
@@ -1131,6 +1131,14 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "logout") return void logout();
   if (b.dataset.act === "setup-verify") return void runVerify();
+  if (b.dataset.act === "rebuild-stale") {
+    b.disabled = true;
+    return void post("/api/rebuild-stale", {}).then((r) => {
+      toast(r.ok ? r.j.note : r.j.error);
+      if (r.ok) setTimeout(loadHealth, 15000);
+      else b.disabled = readOnly;
+    });
+  }
   if (b.dataset.act === "remote-refresh") { remote = null; paint(); return void loadRemote(); }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));

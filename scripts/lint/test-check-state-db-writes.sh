@@ -216,6 +216,12 @@ put "$GO" "$HERE_LINE
 put "$CK/lib/a.sh" 'node lib/b.mjs'
 put "$CK/lib/b.mjs" "$READ"
 closure_refuses "I3 source, node, import chain is refused and named" "$CK/lib/b.mjs:1"
+gates
+put "$GO" 'HERE="$(CDPATH='\'''\'' cd -- "$(dirname "$0")" && pwd)"
+. "$HERE/lib/a.sh"'
+put "$CK/lib/a.sh" 'node lib/b.mjs'
+put "$CK/lib/b.mjs" "$READ"
+closure_refuses "I3 source behind a folder line with CDPATH cleared is followed" "$CK/lib/b.mjs:1"
 for spelling in 'bash -c '\''. "$1"'\'' _ lib/a.sh' 'exec node lib/b.mjs' 'bash <<EOF
 node lib/b.mjs
 EOF'; do

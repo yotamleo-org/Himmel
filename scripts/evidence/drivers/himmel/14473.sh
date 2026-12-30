@@ -26,14 +26,13 @@ ONE=$(mk -m "Merge main" -p "$P" -p "$M1" "$(git -C "$REPO" merge-tree --write-t
 BYTE=$(mk -m "Merge main" -p "$P" -p "$M1" "$(tree_with "$ONE" docs/fixture.md altered)")
 git -C "$REPO" push -qf origin "$M1:refs/heads/main"
 git -C "$REPO" update-ref refs/remotes/origin/main "$M1"
-mkdir -p "$tmp/ev-mirror" "$tmp/evbin"
-printf "## Proof\n\nRun the suite and read the output.\n" > "$tmp/ev-mirror/$KP-100.md"
+mkdir -p "$tmp/evbin"
 jq -n --arg b "$(printf "before and after\n[manifest.json](u) sha256 \140%064d\140\n\n<!-- himmel:evidence-%s -->\n" 7 "$P")" \
     "[{author_association:\"MEMBER\",html_url:\"https://example.invalid/c/1\",body:\$b}]" > "$tmp/ev.json"
 printf "%s\n" "#!/usr/bin/env bash" "case \"\$*\" in" "    \"api repos/\"*\"/issues/\"*\"/comments\"*) cat \"$tmp/ev.json\"; exit 0 ;;" "esac" "exec \"$tmp/bin/gh\" \"\$@\"" > "$tmp/evbin/gh"
 chmod +x "$tmp/evbin/gh"
 export STUB_OR_BASE_SHA="$M1" PATH="$tmp/evbin:$PATH"
-line() { SHA="$1"; reset_stubs; RUN_JIRA_MIRROR="$tmp/ev-mirror" run 2>&1 | grep -m1 -F "] 25. "; }
+line() { SHA="$1"; reset_stubs; STUB_RED="" run 2>&1 | grep -m1 -F "] 25. "; }
 clean=$(line "$ONE")
 byte=$(line "$BYTE")
 echo "clean merge of main: $clean"

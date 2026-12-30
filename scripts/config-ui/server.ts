@@ -1,7 +1,7 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { accessSync, constants as fsConstants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
@@ -17,13 +17,14 @@ import secretsManifest from "../himmelctl/lib/secrets-manifest.json";
 import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved } from "./actions";
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
-import { acquireLock, runChild, type Lock } from "./lock";
+import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
+import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
-import { journalStream, resolveJournal } from "./agui/sse";
+import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
@@ -34,6 +35,7 @@ import { readSoaks, spawnStateCli } from "./soaks";
 import { creditExpiry } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
+import { readStepTimes } from "./step-times";
 import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
@@ -100,6 +102,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
+  "/status-items.js": ["status-items.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
   "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
@@ -321,8 +324,12 @@ export function stationRoot(checkout: string): string {
 }
 function gitCommonDir(checkout: string): string {
   try {
-    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], env: withoutGitEnv(process.env) }).trim();
   } catch { return ""; }
+}
+function withoutGitEnv<T extends Record<string, string | undefined>>(env: T) {
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, ...rest } = env;
+  return rest;
 }
 
 export type Progress = { i: number; n: number; source: string };
@@ -382,6 +389,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const stateDir = join(env.HOME || homedir(), ".himmel", "state", "config-ui");
   const lockPath = join(stateDir, "write.lock");
   const auditPath = join(stateDir, "actions.jsonl");
+  const rebuildLockPath = join(stateDir, "rebuild.lock");
+  const locked = async (write: () => Response | Promise<Response>): Promise<Response> => {
+    const lock = writeLock();
+    if ("busy" in lock) return json({ error: lock.busy }, 409);
+    try { return await write(); } finally { lock.release(); }
+  };
+  const writeLock = (): Lock | Busy => {
+    const lock = acquireLock(lockPath);
+    if ("busy" in lock || !lockLive(rebuildLockPath)) return lock;
+    lock.release();
+    return { busy: "a rebuild is running" };
+  };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
@@ -471,7 +490,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     let p: Resolved;
     try { p = resolveAction(table, b.action, b.target, b.value); }
     catch (e) { if (e instanceof ActionError) return json({ error: e.message }, 400); throw e; }
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = await runChild(p.dryArgv, childOpts(p, lock)); } finally { lock.release(); }
@@ -489,7 +508,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (!p || p.expires <= now()) { previews.delete(id); return json({ error: "preview id missing, expired or used" }, 409); }
     if (b.action !== p.action || b.target !== p.target || (b.value ?? null) !== p.value) return json({ error: "preview id is bound to a different action" }, 409);
     if (p.consent.kind === "typed" && b.consent !== p.consent.expect) return json({ error: "typed consent does not match" }, 403);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     previews.delete(id);
     let before, r, after, failed = false, counted = false;
@@ -514,7 +533,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const req = parseLocalWrite(b);
     if ("error" in req) return json({ error: req.error }, 400);
     if (!(await trackerSources(senv(), trackerRoot)).includes("local")) return json({ error: "the local tracker is not this project's tracker" }, 403);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let res: WriteResult | undefined;
     try { res = await applyLocalWrite(req, { env, root: trackerRoot, onSpawn: lock.setGroup }); } catch { } finally { lock.release(); }
@@ -539,7 +558,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const onBoard = boardProjects(wenv, opts.projects);
     const project = onBoard.find((p) => p.key === projectKeyOf(req.key, onBoard.map((x) => x.key)));
     if (!project) return json({ error: "the key's project is not on the Board" }, 400);
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     const mirrorDir = project.dir;
     const childEnv = { ...wenv, JIRA_PROJECT_KEY: project.key };
@@ -614,7 +633,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   }
 
   function setupWriteRoute(write: () => SecretResult): Response {
-    const lock = acquireLock(lockPath);
+    const lock = writeLock();
     if ("busy" in lock) return json({ error: lock.busy }, 409);
     let r;
     try { r = write(); } finally { lock.release(); }
@@ -805,12 +824,17 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env);
     const dirs = [join(home, ".claude", "sessions")];
     const paths = [...dirs, ...(store ? [store] : [])];
+    let journals: ReturnType<typeof resolveJournals> | undefined;
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
       if (r.pid !== null) paths.push(...dirs.map((d) => join(d, `${r.pid}.json`)), ...(proc ? [join(proc, String(r.pid), "cmdline")] : []));
       const run = r.run;
-      const journal = run ? await lookUp(`run:${run}`, () => resolveJournal(home, run).then((f) => ("path" in f ? f.path : null))) : null;
+      const journal = run ? await lookUp(`run:${run}`, async () => {
+        journals ??= resolveJournals(home, fleet.sessions.map((s) => s.run));
+        const found = (await journals).get(run);
+        return found && "path" in found ? found.path : null;
+      }) : null;
       if (journal) paths.push(...(await sessionFiles(journal)).paths);
     }));
     return paths.sort();
@@ -891,6 +915,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (part === "chain") return json(redactOut(status.chainNotes()));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
+        if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
         return more ? json(redactOut(more)) : json({ error: "no such ticket" }, 404);
       }
       if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
@@ -974,15 +999,57 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
         return json(redactOut(readToolInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
       }
+      if (path === "/api/rebuild-stale") {
+        if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+        if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
+        if (req.headers.get("content-type") !== "application/json") return new Response("json only", { status: 415 });
+        const repo = env.HIMMEL_REPO || stationRoot(root);
+        const script = join(repo, "scripts/himmel-update.sh");
+        if (!existsSync(script)) return json({ error: "Updater missing from checkout" }, 404);
+        const lock = acquireLock(rebuildLockPath);
+        if ("busy" in lock) return json({ error: lock.busy }, 409);
+        if (lockLive(lockPath)) { lock.release(); return json({ error: "another action is running" }, 409); }
+        const scope = opts.noIdle && Bun.which("systemd-run", { PATH: env.PATH ?? "" }) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] : [];
+        const argv = [...scope, process.execPath, join(import.meta.dir, "rebuild-run.ts"), script, auditPath, rebuildLockPath, lock.token];
+        try {
+          const child = spawn(argv[0], argv.slice(1), { cwd: repo, env: withoutGitEnv(env), detached: true, stdio: ["ignore", "pipe", "ignore"] });
+          const started = new Promise<boolean>((done) => {
+            const late = setTimeout(() => done(false), Number(env.CONFIG_UI_START_MS) || 10_000);
+            const settled = (ok: boolean) => { clearTimeout(late); done(ok); };
+            child.stdout?.once("data", (d) => settled(String(d).startsWith("started\n")));
+            child.once("close", () => settled(false));
+            child.once("error", () => settled(false));
+          });
+          child.once("error", lock.release);
+          child.once("exit", () => {
+            const settle = () => { if (groupAlive(child.pid ?? 0)) setTimeout(settle, 200).unref(); else lock.release(); };
+            settle();
+          });
+          if (!child.pid) { lock.release(); return json({ error: "Could not start updater" }, 500); }
+          lock.setGroup(child.pid);
+          const ran = await started;
+          child.stdout?.destroy();
+          child.unref();
+          if (!ran) {
+            try { process.kill(-child.pid, "SIGKILL"); } catch { }
+            return json({ error: "Could not start updater" }, 500);
+          }
+          return json({ started: "rebuild-stale", note: "Updater started. It can put a rebuild off; if the banner stays, read the update log under ~/.himmel/logs." }, 202);
+        } catch {
+          lock.release();
+          return json({ error: "Could not start updater" }, 500);
+        }
+      }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth] = await Promise.all([
+        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
           Promise.resolve(readBank(env)),
           readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
+          readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1048,6 +1115,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
         return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
+      }
+      if (path === "/api/step-times") {
+        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
       }
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1153,23 +1224,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
+      if (lockLive(rebuildLockPath)) return json({ error: "a rebuild is running" }, 409);
       const text = await req.text();
       if (text.length > MAX_BODY) return json({ error: "body too large" }, 413);
       let b: unknown;
       try { b = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
-      if (path === "/api/review-gate") return saved(writeGate(env, b as Record<string, unknown>));
-      if (path === "/api/api-roles") return saved(await saveRoles(b as Record<string, unknown>, env));
-      if (path === "/api/graph-choices") return saved(await writeGraph(b as Record<string, unknown>, env, { session }));
-      if (path === "/api/fleet-cap") {
-        const lock = acquireLock(lockPath);
-        if ("busy" in lock) return json({ error: lock.busy }, 409);
-        let c;
-        try { c = writeCap(capEnvFile(), env, b as Record<string, unknown>); } finally { lock.release(); }
-        return saved(c);
-      }
-      if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") return saved(writeVm(b as Record<string, unknown>, { session }));
+      if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
+      if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
+      if (path === "/api/graph-choices") return locked(async () => saved(await writeGraph(b as Record<string, unknown>, env, { session })));
+      if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
+      if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
+      if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
