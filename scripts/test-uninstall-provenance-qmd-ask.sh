@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # the CASE_* values and lib are read by run_uninstall in the sourced fixture
 # test-uninstall-provenance-qmd-ask.sh -- the RED38-RED40 cases (the question before the qmd checkout goes, what stays and is named).
+# feature: install
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

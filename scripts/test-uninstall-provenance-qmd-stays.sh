@@ -2,6 +2,7 @@
 # shellcheck disable=SC2034 # the CASE_* values and lib are read by run_uninstall in the sourced fixture
 # test-uninstall-provenance-qmd-stays.sh -- the RED42 cases (what an old install record, a moved pin, a tag, a stash and INDEX_PATH do to a removal).
 # Promise: uninstall never offers to delete a user's own qmd clone or their commits, asks about himmel's clone after a pin update, and keeps every folder INDEX_PATH leads into.
+# feature: install
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
