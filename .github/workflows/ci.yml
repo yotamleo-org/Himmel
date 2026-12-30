@@ -1177,13 +1177,8 @@ jobs:
         if: ${{ !job.container.id }}
         with:
           node-version: '26.15.1'
-      # The bench-run-batch dispatch-luna tests shell out to
-      # scripts/lanes/bench/bank-snapshot.sh, which runs bun. Without bun the
-      # snapshot answers UNKNOWN for both banks and run-batch.sh correctly
-      # refuses to start a paid attempt — so those tests abort fail-closed
-      # before reaching their assertions and the job stays red. Installing bun
-      # keeps the retry-cap / resume / mid-batch-abort contract under a runner
-      # check; SKIP-guarding them instead would exit 0 with nothing exercised.
+      # The usage tests here run scripts/lanes/usage-status.ts with bun and skip
+      # their command line cases without it.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: ${{ !job.container.id }}
         with:
@@ -1501,14 +1496,6 @@ jobs:
       # has no package.json of its own and the suites run against the repo tree.
       - run: bash scripts/ci/run-bun-tests.sh scripts/telegram scripts/telegram --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram.xml"
         if: ${{ matrix.pkg == 'telegram' }}
-      # The luna source-identity suites (source-identity + backfill) gate
-      # scripts/vault/**. Runs from the repo root like the
-      # telegram suite (fixtures are repo-relative). Hermetic: a stub `gh` and a
-      # preloaded fetch stub, no network, no live vault.
-      # Both parts feed the already-required aggregate context.
-      - name: Vault tests (ubuntu only)
-        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
-        run: bash scripts/ci/run-bun-tests.sh scripts/vault/tests scripts/vault/tests --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-vault.xml"
       # The read-only config UI (auth/Host/redaction, idle exit,
       # render, the real `himmelctl ui` verb). Repo-root cwd like the suites
       # above; hermetic (stub feed via CONFIG_UI_HIMMELCTL, loopback only).
@@ -1537,7 +1524,7 @@ jobs:
           if [ '${{ matrix.pkg }}' = telegram ]; then
             reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-telegram.xml" .)
           else
-            reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml" scripts/luna-vitals --report bun "$RUNNER_TEMP/js-suite-report/bun-vault.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-config-ui.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml" marketplace/plugins/luna-correlate --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml" marketplace/plugins/telegram-himmel --report bun "$RUNNER_TEMP/js-suite-report/bun-observability.xml" .)
+            reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml" scripts/luna-vitals --report bun "$RUNNER_TEMP/js-suite-report/bun-config-ui.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml" marketplace/plugins/luna-correlate --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml" marketplace/plugins/telegram-himmel --report bun "$RUNNER_TEMP/js-suite-report/bun-observability.xml" .)
           fi
           bun scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-bun-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest

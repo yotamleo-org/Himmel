@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lanes/lib/burn-weights.sh - shared token-price weights for
-# worker-burn.sh and agg-burn.sh. Cache reads are the cheapest
+# scripts/lanes/lib/burn-weights.sh - token-price weights for
+# worker-burn.sh. Cache reads are the cheapest
 # token on the bill (0.05-0.1x a fresh input token, per model: see
 # cache-read-weights.tsv); cache writes are the
 # priciest (~1.25x); these are the coefficients cost-eq is computed with.

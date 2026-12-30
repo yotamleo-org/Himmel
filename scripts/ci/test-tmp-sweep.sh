@@ -185,18 +185,18 @@ rm -rf "$root_f" "$stub_f"
 
 echo "== Case G: narrowed prefixes =="
 root_g=$(mktemp -d "$TMPROOT/himmel-sweeptest.XXXXXX")
-mkdir -p "$root_g/bench-run-batch-abort-runs-AAAAAA" "$root_g/telegram-bus-AAAAAA" \
+mkdir -p "$root_g/lane-bank-missing-AAAAAA" "$root_g/telegram-bus-AAAAAA" \
          "$root_g/bench-marks-AAAAAA" "$root_g/lc-AAAAAA"
 stamp_g=$(date -d '10 hours ago' '+%Y%m%d%H%M' 2>/dev/null) || stamp_g=$(date -v-10H '+%Y%m%d%H%M' 2>/dev/null)
-for e in bench-run-batch-abort-runs-AAAAAA telegram-bus-AAAAAA bench-marks-AAAAAA lc-AAAAAA; do
+for e in lane-bank-missing-AAAAAA telegram-bus-AAAAAA bench-marks-AAAAAA lc-AAAAAA; do
     touch -t "$stamp_g" "$root_g/$e"
 done
 out=$(bash "$SWEEP" --root "$root_g" --older-than 6 --apply 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "narrowed-prefix apply rc=0"; else fail "narrowed-prefix apply rc=$rc: $out"; fi
-if [ ! -e "$root_g/bench-run-batch-abort-runs-AAAAAA" ]; then
-    pass "a folded template prefix (bench-run-batch-) still matches"
+if [ ! -e "$root_g/lane-bank-missing-AAAAAA" ]; then
+    pass "a folded template prefix (lane-bank-) still matches"
 else
-    fail "bench-run-batch- no longer matches its own template"
+    fail "lane-bank- no longer matches its own template"
 fi
 if [ ! -e "$root_g/telegram-bus-AAAAAA" ]; then
     pass "the renamed telegram-bus- template matches"

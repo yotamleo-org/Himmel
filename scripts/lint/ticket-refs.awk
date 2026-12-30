@@ -6,8 +6,7 @@
 #
 # diff / count  input is a unified diff (-U0); only added lines are judged.
 # tree          input is `git grep -n` output, path:line:text.
-# exempt        input is one path per line; prints those under a whole-file row
-#               (scripts/one-shot/no-markers.sh and harvest-ceilings.py verify).
+# exempt        input is one path per line; prints those under a whole-file row.
 # comment-exempt  like exempt, and also the paths under a `vendor` row: the files the
 #               new-comment gate (check-new-comments.sh) leaves out.
 # allow         scripts/lint/ticket-ref-allow.tsv: kind, path-regex, line-regex, reason.

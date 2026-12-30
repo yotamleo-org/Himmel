@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
-  HERE, LAUNCH, STRIP, MEASURE, STATE, DUMMY, SESSION_ARGV0, HIMMEL_REPO, fixture, FB_ON, FB_OK, CALL_FAIL,
+  HERE, LAUNCH, STRIP, STATE, DUMMY, SESSION_ARGV0, HIMMEL_REPO, fixture, FB_ON, FB_OK, CALL_FAIL,
   alerts, alertText, fbCalls, fbArgs, STDIN_ONLY, PROMPT, KEY_B, keyFiles, launch, ledgerAtCap, DEAD, keysUsed,
   exhaustedAt, EVAL_GRANT, REFUSED_FIRST, REFUSED_LATE, fourAccounts, closeWithin, proofFixture, PV,
 } from './testlib-claude-api.mjs';
@@ -364,25 +364,6 @@ test('two shared name lists match their originals', () => {
   assert.match(r.stdout, /^ANTHROPIC_BASE_URL=kept$/m);
 });
 
-test('measure-credit reads the key from a file, refreshes the snapshot and prints only outcome and cost', () => {
-  const f = fixture();
-  const keyFile = join(f.dir, 'key.env');
-  writeFileSync(keyFile, `ANTHROPIC_API_KEY=${DUMMY}\n`, { mode: 0o600 });
-  const env = { ...f.env, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' };
-  delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_LANE; delete env.HIMMEL_API_KEY_ID; delete env.HIMMEL_API_JOB_ID;
-  const r = spawnSync('bash', [MEASURE, 'A', 'key-a', keyFile, '1.75'], { env, encoding: 'utf8', argv0: SESSION_ARGV0 });
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^total_cost_usd=0\.012345$/m);
-  assert.match(r.stdout, /^is_error=false$/m);
-  for (const text of [r.stdout, r.stderr, f.record()]) assert.ok(!text.includes(DUMMY));
-  const seen = readFileSync(f.paths.env, 'utf8');
-  assert.match(seen, /^key_present=1$/m);
-  assert.match(seen, /^session_markers=0$/m);
-  assert.match(seen, /--model claude-haiku-5-5/);
-  assert.match(seen, /--max-budget-usd 0\.05/);
-  assert.equal(JSON.parse(readFileSync(f.paths.snapshot, 'utf8')).accounts.A.remaining_usd, '1.750000');
-});
-
 test('with no key in the caller env the launcher reads key-<account>.env beside the ledger, child env only', () => {
   const f = fixture();
   const r = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'B' });
@@ -696,13 +677,9 @@ test('auto routing refuses a caller-supplied key, which cannot follow the pick',
 test('a Console refresh does not count already-billed ledger spend twice', () => {
   const f = fixture();
   assert.equal(f.run().status, 0);
-  const keyFile = join(f.dir, 'key.env');
-  writeFileSync(keyFile, `ANTHROPIC_API_KEY=${DUMMY}\n`, { mode: 0o600 });
-  const env = { ...f.env };
-  delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_LANE; delete env.HIMMEL_API_KEY_ID; delete env.HIMMEL_API_JOB_ID;
-  const r = spawnSync('bash', [MEASURE, 'A', 'key-a', keyFile, '1.987655'], { env, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(f.status().spent_est_usd, '0.024690');
+  const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.987655'], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(f.status().spent_est_usd, '0.012345');
 });
 
 test('the key reaches claude through the environment only, never through any argv', () => {

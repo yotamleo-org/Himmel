@@ -8,9 +8,5 @@ scripts/evidence/fixtures/e2e-attest/specs/dup.e2e.ts	fixture: one empty browser
 scripts/evidence/fixtures/e2e-attest/specs/empty.e2e.ts	fixture: an empty module
 scripts/handover/chief-kit/fixtures/test-line-db.mjs	fixture tool that builds a scratch database
 scripts/jira/src/release/test-residual-fixtures.ts	data rows imported by other tests
-scripts/lanes/bench/fixtures/T8/input/tests/test_alpha.sh	input of a bench task; tests no product
-scripts/lanes/bench/fixtures/T8/input/tests/test_beta.sh	input of a bench task; tests no product
-scripts/lanes/bench/fixtures/T8/input/tests/test_gamma.sh	input of a bench task; tests no product
-scripts/lanes/bench/scorecard/fixtures/dead-parts/basic-repo/test-caller.sh	fixture of the dead-parts check
 scripts/lib/test-tmpdir.mjs	exports a temporary-folder helper; holds no test
 scripts/machine-setup/test-bootstrap.sh	installer script; no assertion

@@ -16,7 +16,6 @@ export const PROC = { skip: !existsSync('/proc/self/stat') && 'managed-fleet run
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const LAUNCH = join(HERE, 'claude-api.sh');
 export const STRIP = join(HERE, 'strip-env.sh');
-export const MEASURE = join(HERE, 'measure-credit.sh');
 export const STATE = join(HERE, '..', 'lib', 'api-credit-state.mjs');
 export const guardAcceptedScratchDir = (prefix) => {
   try { const root = join(userInfo().homedir, 'himmel_tmp'); mkdirSync(root, { recursive: true, mode: 0o700 }); return mkdtempSync(join(root, `run.${prefix}`)); }

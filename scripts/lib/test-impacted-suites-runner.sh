@@ -96,9 +96,6 @@ assert_runner "scripts/telegram .test.ts -> bun test --dots, repo root" \
     "scripts/telegram/foo.test.ts" \
     "bun test scripts/telegram/foo.test.ts --dots"
 
-assert_runner "scripts/vault/tests .test.ts -> bun test --dots, repo root" \
-    "scripts/vault/tests/foo.test.ts" \
-    "bun test scripts/vault/tests/foo.test.ts --dots"
 
 assert_runner "marketplace/plugins/luna-correlate .test.ts -> bun test, own cwd" \
     "marketplace/plugins/luna-correlate/tests/foo.test.ts" \
