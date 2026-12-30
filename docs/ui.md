@@ -302,7 +302,7 @@ Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
 open pull request marked at the step where it stands; a time is shown only where the state database measures one, which
-today is upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below

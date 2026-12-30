@@ -26,7 +26,7 @@ const standing = (p) => (p.draft ? ["upload", "Draft"]
           : p.ci === "running" ? ["checks", "Checks running"]
             : ["checks", p.ci === "none" ? "No checks yet" : "Checks not known"]);
 
-const took = (s) => (s ? `From upload until Himmel saw it merged: typically ${span(s.minutes * 60_000)}, over ${many(s.changes, "change")} of the last 24 hours.` : "");
+const took = (s) => (s ? `From upload to merged: typically ${span(s.minutes * 60_000)}, over ${many(s.changes, "change")} merged in the last 24 hours.` : "");
 
 function openAt(model, id) {
   const groups = new Map();

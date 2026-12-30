@@ -5,7 +5,7 @@ export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owe
 /** "review/open" */
 export type StepId = `${string}/${string}`;
 export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null };
-export type MergedPr = { number: number; day: string; title: string };
+export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 export type RunState = "waiting" | "running" | "green" | "red" | "stopped" | "noresult";
 export type TestRun = {
