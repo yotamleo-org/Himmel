@@ -41,9 +41,20 @@ unset HIMMEL_UPDATE_CHANNEL
 export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
-export CLAUDE_BIN="$TMP/not-installed"
+export CLAUDE_BIN="$TMP/not-installed" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/not-installed"
 export CODEX_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
+REAL_NPM="$(command -v npm 2>/dev/null || true)"
+if [ -n "$REAL_NPM" ]; then
+    mkdir -p "$TMP/npm-shim" || exit 1
+    cat > "$TMP/npm-shim/npm" <<NPM || exit 1
+#!/bin/sh
+[ "\$1" = view ] && exit 1
+exec $(printf '%q' "$REAL_NPM") "\$@"
+NPM
+    chmod +x "$TMP/npm-shim/npm" || exit 1
+    export PATH="$TMP/npm-shim:$PATH"
+fi
 
 # shellcheck source=lib/himmel-update-fixtures.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/himmel-update-fixtures.sh"
