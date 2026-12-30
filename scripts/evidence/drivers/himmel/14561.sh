@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: An update never uninstalls a plugin whose manifest it cannot read, keeps a retry record it cannot read, and restores a deleted plugin folder without an uninstall (https://github.com/yotamleo-org/Himmel).
-# verify: feature
+# verify: fix
 # feature: install
 # mutate: scripts/himmel-update.sh::NF && !($1 in set)' "$f"
 # not-shown: the real plugin command (https://docs.claude.com/en/docs/claude-code/plugins)
