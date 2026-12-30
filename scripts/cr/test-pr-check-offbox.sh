@@ -133,7 +133,7 @@ stand_in() {
     local real
     case "$1" in
         node | bun) real=$(command -v "$1") && printf '#!/bin/sh\nexec %s "$@"\n' "$real" >"$2" || printf '#!/bin/sh\nexit 1\n' >"$2" ;;
-        go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    mkdir -p "$GOMODCACHE/made"\n'
+        go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    [ "${GOPROXY:-} ${GOVCS:-} ${GOWORK:-} ${GOTOOLCHAIN:-}" = "https://proxy.golang.org *:off off local" ] || exit 1\n    mkdir -p "$GOMODCACHE/made"\n'
             printf '    : >"$GOMODCACHE/made/mod"\n'
             printf '    case "${GOFLAGS:-}" in *-modcacherw*) ;; *) chmod a-w "$GOMODCACHE/made" ;; esac\n'
             printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
