@@ -66,7 +66,7 @@ fails=$((fails + $(printf '%s\n' "$out" | grep -c '^FAIL')))
 refused() {
   local name=$1 tables=$2 registry=$3
   case "$(parity "$tables" "$registry")" in
-    *FAIL*) echo "ok   $name" ;;
+    *FAIL* | *"the wirer calls malformed"*) echo "ok   $name" ;;
     *) echo "FAIL $name: parity did not fail"; fails=$((fails + 1)) ;;
   esac
 }
@@ -110,6 +110,16 @@ change_wrapped '.command |= gsub("/record-read-clamp\\.sh"; "/check-hook-file-pa
 refused "a changed script in a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 change_wrapped '.timeout -= 1' || exit 1
 refused "a changed timeout on a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
+malformed() {
+  case "$(parity "$TMP/hand" "$ROOT/scripts/guardrails/guards.json")" in
+    *"the wirer calls malformed"*) echo "ok   $1" ;;
+    *) echo "FAIL $1: the extractor read it"; fails=$((fails + 1)) ;;
+  esac
+}
+change_wrapped '.command |= . + " || exit 2"' || exit 1
+malformed "a wrapped hook with a stray refusal is not read"
+change_wrapped '.command |= gsub(" PostToolUse record-read-clamp "; " Stop record-read-clamp ")' || exit 1
+malformed "a wrapped hook with another event word is not read"
 mv "$TMP/wrapped.json" "$claude" || exit 1
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"

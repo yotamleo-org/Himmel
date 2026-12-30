@@ -1817,7 +1817,7 @@ PYEOF
       if [ -f "$OUT_DIR/$_merge_state" ]; then cp "$OUT_DIR/$_merge_state" "$PROMOTE_STAGE/$_merge_state"; fi
     done
     _merge_rc=0
-    python3 "$HERE/semantic-merge.py" plan --root "$SCRATCH" --out "$PROMOTE_STAGE/merge-empty" --max-files 1000000 --plan "$PROMOTE_STAGE/plan.json" >/dev/null || _merge_rc=$?
+    python3 "$HERE/semantic-merge.py" plan --listing --root "$SCRATCH" --out "$PROMOTE_STAGE/merge-empty" --max-files 1000000 --plan "$PROMOTE_STAGE/plan.json" >/dev/null || _merge_rc=$?
     if [ "$_merge_rc" -eq 0 ]; then
       python3 - "$PROMOTE_STAGE" <<'MERGEPLANEOF' || _merge_rc=$?
 import json, os, sys
