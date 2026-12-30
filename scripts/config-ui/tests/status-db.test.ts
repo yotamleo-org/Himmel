@@ -124,7 +124,7 @@ test("the open work rows come with their owner, and a database without the rows 
   expect(log.some((s) => s.includes("FROM rows"))).toBe(false);
 });
 
-test("a go counts only while it is the last word on a head, a held number only while its list is active", () => {
+test("a go counts only while no step but a recording follows it on a head, a held number only while its list is active", () => {
   const dir = scratch(), s = seedStatusDb(dir, {}), step = (number: number, head_sha: string, name: string) => ["pr.go_step", "PROJ-2", { number, head_sha, step: name }];
   addEvents(dir, ({ pr }: any) => [
     ...["ready", "go-signed", "recorded"].map((name) => step(12, HEAD, name)), step(13, HEAD, "go-signed"), step(13, HEAD, "judge"),

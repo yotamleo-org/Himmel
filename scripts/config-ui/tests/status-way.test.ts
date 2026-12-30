@@ -210,12 +210,14 @@ test("every merge step that the state database accepts counts, and one without w
   expect(wordsOf("made-up-step")).toMatchObject({ said: "Made up step", next: ["the chief", "Check what comes next"] });
 });
 
-test("the last result of the checks counts, and a later step stays the furthest", () => {
+test("the last result of the checks counts, and a problem they found takes back the steps before it", () => {
   const said = (...names: string[]) => row(page(facts(names.map((name, i) => step("PROJ-2", 12, HEAD, name, 9 - i)))), 12);
   expect(said("reviewed", "checks-refused", "checks-passed")).toMatch(/Checks passedWaiting since .*Next: Report ready$/);
   expect(said("checks-passed", "checks-refused")).toMatch(/Checks found a problemWaiting since .*Next: Fix it and run the checks again$/);
   expect(said("checks-passed", "recorded")).toMatch(/Recording of the change publishedWaiting since .*Next: Finish the checks and report ready$/);
   expect(said("ready", "checks-passed", "recorded")).toContain("Agent ready to merge");
+  expect(said("ready", "go-signed", "checks-refused")).toContain("Checks found a problem");
+  expect(said("checks-refused", "ready")).toContain("Agent ready to merge");
 });
 
 test("a step from before the pull request counts for it at the same commit, and the ticket's record gives it no pull request number", () => {

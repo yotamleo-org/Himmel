@@ -25,14 +25,18 @@ const WORDS: Record<string, Step | undefined> = {
 const upper = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 /** A step without words here shows its plain name and is never taken for a merge. */
 export const wordsOf = (step: string): Step =>
-  WORDS[step] ?? { said: upper(step.replaceAll("-", " ")), next: [CHIEF, "Check what comes next"], again: [CHIEF, "Check what has to be repeated"] };
+  (Object.hasOwn(WORDS, step) && WORDS[step]) || { said: upper(step.replaceAll("-", " ")), next: [CHIEF, "Check what comes next"], again: [CHIEF, "Check what has to be repeated"] };
 const ORDER: string[] = GO_STEPS;
 const CHECK = "Check which commit is the present one";
 const NO_HEAD ="The present commit of this pull request is not recorded, so the step may have to be repeated";
 
 const isCheck = (s: GoStep) => s.step === "checks-passed" || s.step === "checks-refused";
-/** The checks can run more than once on a commit, so only their last result counts. */
-const furthest = (steps: GoStep[]) => steps.filter((s) => !isCheck(s) || s === steps.findLast(isCheck))
+/** The checks can run more than once on a commit: only their last result counts, and a problem they found takes back the steps before it. */
+function standing(steps: GoStep[]): GoStep[] {
+  const last = steps.findLastIndex(isCheck);
+  return steps[last]?.step === "checks-refused" ? steps.slice(last) : steps.filter((s, i) => !isCheck(s) || i === last);
+}
+const furthest = (steps: GoStep[]) => standing(steps)
   .reduce<GoStep | undefined>((a, s) => (a && ORDER.indexOf(a.step) >= ORDER.indexOf(s.step) ? a : s), undefined);
 const time = (s: { since: string }) => Date.parse(s.since);
 const later = (a: string, b: string | undefined) => (b && Date.parse(b) > Date.parse(a) ? b : a);
