@@ -270,15 +270,6 @@ assert_eq "the published body has one burn footer across both spellings" "1" \
 contains "the published body uses the current burn footer" "$(cat "${ARGV_LOG}.body")" "worker-burn:"
 not_contains "no pr edit is called on the create path" "$argv_a" "pr edit"
 
-err_red=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_red=$?
-assert_eq "missing RED-GREEN evidence is advisory" 0 "$rc_red"
-contains "missing RED-GREEN evidence warns for a code diff" "$err_red" "PR body has no RED-then-GREEN line"
-RED_GREEN_BODY="$TMP_ROOT/red-green-body.txt"
-{ printf '%sRED -> GREEN: a test failed before the change and passed after it\n\n## Ticket coverage\n- the ask: done\n\n' "$SUMMARY"; awk 'BEGIN { for (i=0; i<1400; i++) print "Additional verification details appear below the evidence summary." }'; } > "$RED_GREEN_BODY"
-err_green=$(run_sut "$TITLE_FILE" "$RED_GREEN_BODY" 2>&1 >/dev/null); rc_green=$?
-assert_eq "RED-GREEN evidence in a long body does not refuse publication" 0 "$rc_green"
-not_contains "RED-GREEN evidence in a long body avoids a false warning" "$err_green" "PR body has no RED-then-GREEN line"
-
 # The utility's OWN invocation (what a worker's Bash tool call actually contains)
 # is exactly two file paths — never the body text.
 inv_args=("$TITLE_FILE" "$BODY_FILE")
@@ -667,7 +658,7 @@ contains "update path edits the PR" "$(cat "$ARGV_LOG")" "pr edit 42"
 
 echo "TEST: in a repo whose opens need a certificate, an update gets the body check the certificate holds"
 BR_BODY="$TMP_ROOT/body-rules.txt"
-BR_RED='RED → GREEN: the new row failed before the change and passes after it'
+BR_PROOF=$'## Proof\nBefore: the row failed. After: it passes.'
 BR_REF="$REPO/.git/refs/remotes/origin/main"
 BR_MAIN=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
 BR_BLOB=$(echo certified | git -C "$REPO" hash-object -w --stdin) || exit 1
@@ -688,22 +679,22 @@ body_refused() {
     contains "$1: the refusal lists the rules" "$err_br" "Remaining: is a line of its own"
     not_contains "$1: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
 }
-body_update '- the ask: done' "$BR_RED"
+body_update '- the ask: done' "$BR_PROOF"
 assert_eq "a sound body: the update succeeds" "0" "$rc_br"
 contains "a sound body: the PR is edited" "$(cat "$ARGV_LOG")" "pr edit 42"
 body_update '- the ask: done' ''
-body_refused "no RED line" "a change of code needs a line"
+body_refused "no proof" "the body shows no proof"
 BR_ANCHOR="$HIMMEL_REPO"
 for BR_VALUE in "" "$TMP_ROOT"; do
     if [ -n "$BR_VALUE" ]; then export HIMMEL_REPO="$BR_VALUE"; BR_NAME="HIMMEL_REPO without the check"; else unset HIMMEL_REPO; BR_NAME="HIMMEL_REPO unset"; fi
-    body_update '- the ask: done' "$BR_RED"
+    body_update '- the ask: done' "$BR_PROOF"
     assert_eq "$BR_NAME, a sound body: the update succeeds" "0" "$rc_br"
     body_update '- the ask: done' ''
-    body_refused "$BR_NAME, no RED line" "a change of code needs a line"
+    body_refused "$BR_NAME, no proof" "the body shows no proof"
 done
 export HIMMEL_REPO="$BR_ANCHOR"
 echo broken > "$BR_REF"
-body_update '- the ask: done' "$BR_RED"
+body_update '- the ask: done' "$BR_PROOF"
 assert_eq "an unanswered question about the repo refuses the update" "1" "$rc_br"
 contains "an unanswered question about the repo: the refusal says so" "$err_br" "cannot tell whether this repo certifies PR bodies (exit 2)"
 not_contains "an unanswered question about the repo: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"

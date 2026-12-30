@@ -732,14 +732,10 @@ notcontains "RC19-10: an --only 7 run prints no item-19 line" "$OUT" "19. intera
 check "RC19-10: and makes no helper call" "$(wc -l < "$RC19_CALLS" | tr -d ' ')" "0"
 check "RC19-10: and writes no gate-log line" "$([ -e "$RC19_GLOG" ] && echo present || echo absent)" "absent"
 
-EV25_MIR="$tmp/ev25-mirror"
 EV25_LOG="$tmp/ev25-comments.log"
 EV25_COMMENTS="$tmp/ev25-comments.json"
 EV25_NEXT="$tmp/bin/gh"
-mkdir -p "$EV25_MIR" "$tmp/ev25bin"
-printf '## Proof\n\nRun the suite and read the output.\n' > "$EV25_MIR/$KP-100.md"
-printf '## Proof\n\nEvidence: none (class: macos; paths: scripts/) — macOS-only keychain path\n' > "$EV25_MIR/$KP-101.md"
-printf '## Proof\n\nEvidence: none (class: macos; paths: scripts/) — macOS-only keychain path\nEvidence: before-after\n' > "$EV25_MIR/$KP-103.md"
+mkdir -p "$tmp/ev25bin"
 cat > "$tmp/ev25bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -759,72 +755,48 @@ ev25_comments() {
 ev25() {
     local rc=0
     : > "$EV25_LOG"
-    out="$(PATH="$tmp/ev25bin:$PATH" EV25_LOG="$EV25_LOG" EV25_COMMENTS="$EV25_COMMENTS" EV25_NEXT="$EV25_NEXT" RUN_JIRA_MIRROR="$EV25_MIR" run 2>&1)" || rc=$?
+    out="$(PATH="$tmp/ev25bin:$PATH" EV25_LOG="$EV25_LOG" EV25_COMMENTS="$EV25_COMMENTS" EV25_NEXT="$EV25_NEXT" STUB_RED="${EV25_RED:-}" run 2>&1)" || rc=$?
     ev25_rc=$rc
     ev25_line=$(grep -F ' 25. ' <<< "$out" || true)
 }
 ev25_reads() { wc -l < "$EV25_LOG" | tr -d ' '; }
 
 reset_stubs
+EV25_NONE="[FAIL] 25. proof: none: write under '## Proof' in the PR body what the real thing did before and after, or one sentence that names the check that fits and why"
 printf '[]\n' > "$EV25_COMMENTS"
 ev25
-check "25 (a): a behaviour path with no marker FAILs" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted before/after evidence for head ${SHA:0:12}"
+check "25 (a): code without a proof FAILs" "$ev25_line" "$EV25_NONE"
 contains "25 (a): and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
 check "25 (a): one comment read" "$(ev25_reads)" "1"
+EV25_RED='\n## Proof\nBefore: it failed. After: it works.\n' ev25
+check "25 (a): a Proof part in the body passes" "$ev25_line" "[PASS] 25. proof: the body shows one; the judge says whether it fits, or the chief where no judge is owed"
+check "25 (a): and no comment read" "$(ev25_reads)" "0"
 ev25_comments MEMBER
 ev25
-check "25 (b): a trusted marker passes" "$ev25_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
+check "25 (b): a trusted recording passes without it" "$ev25_line" "[PASS] 25. proof: ok https://example.invalid/c/1"
 ev25_comments NONE
 ev25
-contains "25 (b): an untrusted author FAILs" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
+check "25 (b): an untrusted author FAILs" "$ev25_line" "$EV25_NONE"
 STUB_FILES="docs/x.md" ev25
-check "25 (c): docs-only is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: docs/test/chore only)"
+check "25 (c): docs-only is exempt" "$ev25_line" "[PASS] 25. proof: not required (exempt: docs/test/chore only)"
 check "25 (c): and no comment read" "$(ev25_reads)" "0"
 STUB_FILES="docs/x.md" STUB_RENAMES="docs/x.md scripts/x/run.sh" ev25
-contains "25 (c): a rename out of a behaviour path still needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
-STUB_PR_TITLE="feat(x): [$KP-101] thing" ev25
-check "25 (d): the opt-out line passes" "$ev25_line" "[PASS] 25. evidence: not required (opt-out: macOS-only keychain path)"
-check "25 (d): and no comment read" "$(ev25_reads)" "0"
-printf '## Proof\n\nEvidence: before-after\n' > "$EV25_MIR/$KP-104.md"
-chmod 000 "$EV25_MIR/$KP-104.md"
-if [ ! -r "$EV25_MIR/$KP-104.md" ]; then
-    STUB_FILES="docs/x.md" STUB_PR_TITLE="feat(x): [$KP-104] thing" ev25
-    check "25 (e): a mirror that cannot be read FAILs, never exempt" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-104: cannot read the Proof section of its jira mirror)"
-fi
-chmod 600 "$EV25_MIR/$KP-104.md"
-STUB_PR_TITLE="feat(x): [$KP-198] thing" ev25
-check "25 (e): a missing mirror file FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-198 jira mirror)"
-check "25 (e): and no comment read" "$(ev25_reads)" "0"
+check "25 (c): a rename out of a behaviour path still needs a proof" "$ev25_line" "$EV25_NONE"
 EV25_RL=1 ev25
-check "25 (f): a refused comment read is exit 2" "$ev25_rc" "2"
-contains "25 (f): the quota line" "$out" "QUOTA-PAUSE"
-notcontains "25 (f): and no 25 row" "$out" "[FAIL] 25."
+check "25 (d): a refused comment read is exit 2" "$ev25_rc" "2"
+contains "25 (d): the quota line" "$out" "QUOTA-PAUSE"
+notcontains "25 (d): and no 25 row" "$out" "[FAIL] 25."
 RUN_MODE=only7 ev25
-check "25 (g): --only 7 prints no 25 line" "$ev25_line" ""
-STUB_PR_TITLE="feat(x): [$KP-103] thing" ev25
-check "25 (h): conflicting Evidence lines FAIL" "$ev25_line" "[FAIL] 25. evidence: unreadable input ($KP-103: conflicting Evidence lines)"
-for ev25_f in AGENTS.md scripts/hooks/initiative-runbook.md; do
-    printf '[]\n' > "$EV25_COMMENTS"
-    STUB_FILES="$ev25_f" ev25
-    contains "25 (i): $ev25_f alone needs evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
-done
+check "25 (e): --only 7 prints no 25 line" "$ev25_line" ""
 for ev25_f in package.json requirements.txt; do
     STUB_AUTHOR=app/dependabot STUB_FILES="$ev25_f" STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
-    check "25 (j): a Dependabot $ev25_f PR is exempt" "$ev25_line" "[PASS] 25. evidence: not required (exempt: dependency-only PR)"
-    check "25 (j): and no comment read" "$(ev25_reads)" "0"
+    check "25 (f): a Dependabot $ev25_f PR is exempt" "$ev25_line" "[PASS] 25. proof: not required (exempt: dependency-only PR)"
 done
-STUB_FILES=package.json STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
-check "25 (j): the same keyless PR by another author FAILs" "$ev25_line" "[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
-STUB_PR_TITLE='chore: tidy with no key' ev25
-check "25 (k): a keyless title FAILs" "$ev25_line" "[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
-STUB_PR_TITLE="feat(x): [$KP-101] [$KP-100] thing" ev25
-contains "25 (l): the stricter second key requires evidence" "$ev25_line" "[FAIL] 25. evidence: FAIL no trusted"
-ev25_comments MEMBER
-STUB_PR_TITLE="feat(x): [$KP-101] [$KP-100] thing" ev25
-check "25 (l): with a trusted marker it passes" "$ev25_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
-STUB_PR_TITLE="feat(x): [$KP-101] [$KP-199] thing" ev25
-check "25 (l): the second key's missing mirror FAILs" "$ev25_line" "[FAIL] 25. evidence: unread ($KP-199 jira mirror)"
-check "25 (l): and no comment read" "$(ev25_reads)" "0"
+STUB_AUTHOR=app/dependabot STUB_FILES="package.json
+scripts/x/run.sh" STUB_PR_TITLE='chore(deps): bump x from 1.0.0 to 1.0.1' ev25
+check "25 (f): a Dependabot PR that also changes code is not" "$ev25_line" "$EV25_NONE"
+STUB_FILES_FAIL=1 ev25
+contains "25 (g): files that cannot be read FAIL" "$ev25_line" "[FAIL] 25. proof: unread"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

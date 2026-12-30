@@ -133,6 +133,20 @@ registry that is not one BOM-free JSON document is refused (rc 26). Add a rule
 by PR to `allow-rules.json`: that review is the control.
 The name is `allow-rule` in `TELEGRAM_AUTO_ACTIONS`, like the other break-glass ops.
 
+## The Needs you list: `needs-you.ts`
+
+The Status page's "Needs you" view reads one list, the `needs` file that
+`work-import.json` names in the state repo's `specs/status/`.
+
+- `bun scripts/telegram/needs-you.ts add "<text>"` numbers the point, adds it to
+  the first section and sends `Needs you <number>: <text>` to Telegram through
+  `chief-route.ts` (kind `chief-ask`).
+- `bun scripts/telegram/needs-you.ts close <number> "<answer>"` moves the point
+  under `## Done` with the answer. The view follows at the next state feed run.
+- `check` reads a reply on stdin. `scripts/hooks/stop-chief-telegram-reply.sh`
+  runs it for a registered T3 chief and stops the turn once when a question or a
+  `Needs you` line names no point that stands on the list.
+
 ## Human, quick commands (Linux, macOS)
 
 `restart-bridge.sh` covers happy-path start/run/stop/status, the stale-lock

@@ -61,14 +61,13 @@ test('a Tests: trailer also satisfies the receipt check', () => {
   assert.equal(r.verdict, 'PASS');
 });
 
-test('no-upstream + branch exists with commits ahead of origin/main: push-block hint', () => {
+test('no-upstream with local commits explains how to set the upstream', () => {
   const r = verifyReturn('glm/acme-1640-x', {
     exec: stubExec({ 'for-each-ref': '\n', 'rev-parse --verify': 'abc123\n', 'rev-list': '2\n' }),
   });
   assert.equal(r.verdict, 'FAILED');
   assert.equal(r.failedCheck, 'no-upstream');
-  assert.match(r.hint, /GLM lane push-block/);
-  assert.match(r.hint, /GLM lane push-block/);
+  assert.equal(r.hint, 'branch has local commits but no upstream — set the upstream before verifying again');
 });
 
 test('no-upstream + branch does NOT exist locally: no hint (the plain no-upstream case)', () => {

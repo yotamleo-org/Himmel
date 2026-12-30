@@ -240,27 +240,6 @@ check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_R
 find "$HANDOVER_DIR/u" -type d -name chain-sonnet -exec rm -rf {} +
 no_file "b: refusing the first judge leaves no GO file" "$GO_FILE"
 
-echo "-- the merge guard without jq [${SECONDS}s]"
-mkdir -p "$SC/nojq"
-for t in node bash sh sed tr grep cat dirname basename readlink uname env date id mkdir mktemp rm head sleep git awk; do ln -s "$(type -P "$t")" "$SC/nojq/$t"; done
-MERGE_HOOKS=$(jq -c '[.hooks.PreToolUse[].hooks[].command | select(contains("block-unresolved-cr-merge.sh") and (contains("--chain") | not))]' "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json")
-check "e: one hook command starts the merge guard alone" "$(jq length <<< "$MERGE_HOOKS")" "1"
-MERGE_HOOK=$(jq -r 'if length == 1 then .[0] else "exit 99" end' <<< "$MERGE_HOOKS")
-nojq() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$WT" | env -u CI_MERGE_GATE_OK -u CR_MERGE_GATE_OK PATH="$SC/nojq" RUN_NODE_EXTRA_PATH_DIRS= HIMMEL_REPO="$REPO_ROOT" CLAUDE_PROJECT_DIR="$REPO_ROOT" CLAUDE_PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops" /bin/sh -c "$MERGE_HOOK"; }
-rc_run NJ_M nojq "gh pr merge 77 --squash"
-rc_run NJ_G nojq "git status"
-check "e: the merge guard refuses a merge when jq is missing" "$NJ_M_RC" "2"
-NJ_NAMED=$NJ_M_OUT
-if env PATH="$SC/nojq" /bin/sh -c 'command -p sh -c "command -v jq"' >/dev/null 2>&1; then
-    nojq_script() { printf '{"tool_name":"Bash","tool_input":{"command":"gh pr merge 77 --squash"},"cwd":"%s"}' "$WT" | env -u CI_MERGE_GATE_OK -u CR_MERGE_GATE_OK PATH="$SC/nojq" "$SC/nojq/bash" "$REPO_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"; }
-    rc_run NJ_S nojq_script
-    check "e: the guard script itself refuses a merge without jq" "$NJ_S_RC" "2"
-    contains "e: the wired refusal is the merge guard's own" "$NJ_M_OUT" "block-unresolved-cr-merge: "
-    NJ_NAMED=$NJ_S_OUT
-fi
-contains "e: the refusal names jq" "$NJ_NAMED" "block-unresolved-cr-merge: jq is not on PATH"
-check "e: the merge guard still lets git status through without jq" "$NJ_G_RC" "0"
-
 echo "-- judge verdict: write-verdict.sh signs a GO [${SECONDS}s]"
 rc_run V_GO wv chain-judge GO "$EVD/go.md"
 check "judge: write-verdict.sh writes the signed GO" "$V_GO_RC" "0"

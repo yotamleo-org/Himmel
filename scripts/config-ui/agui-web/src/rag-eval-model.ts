@@ -3,7 +3,7 @@ export const NOT_MEASURED = "not measured yet";
 
 export type LedgerRow = {
   eval: string; ts: string; run_id: string; status: string; n: number; metrics: Record<string, number | null>;
-  protocol?: string; pilot?: PilotRow | null;
+  protocol?: string; pilot?: PilotRow | null; corpus?: string;
 };
 export type Split = { count: number; n: number };
 export type Measure = {
@@ -14,15 +14,16 @@ export type Route = { key: string; label: string; finds: Measure | null; findsGa
 export type RagEval = { bottomLine: string; sampleNote: string | null; routes: Route[]; newest: string | null; pilot: Pilot | null };
 
 const ROUTES: { key: string; label: string; finds: string | null; answers: string | null; findsGap?: string }[] = [
-  { key: "combined", label: "Combined: grep + qmd + graphify", finds: "combined", answers: "fused-cached" },
+  { key: "combined", label: "Combined: grep + qmd + graphify", finds: null, answers: "fused-cached" },
   { key: "qmd-hybrid", label: "qmd · hybrid + rerank", finds: "qmd-hybrid", answers: null },
   { key: "qmd-vec", label: "qmd · vector + rerank", finds: null, answers: "vec-rerank" },
-  { key: "qmd-lex", label: "qmd · keyword + rerank", finds: null, answers: "bm25-rerank" },
-  { key: "graphify", label: "graphify · query", finds: "graphify", answers: null },
-  { key: "grep", label: "Plain grep", finds: "grep", answers: null },
+  { key: "qmd-lex", label: "qmd · keyword", finds: "qmd-lex", answers: "bm25-rerank" },
+  { key: "graphify", label: "graphify · query", finds: "graphify-ast", answers: null },
+  { key: "grep", label: "Plain file search, on a small fixed copy", finds: "grep", answers: null },
   { key: "vanilla", label: "Vanilla Claude (no route tool)", finds: null, answers: "vanilla", findsGap: "no ranked list to score" },
 ];
 
+export const MIN_QUESTIONS = 19;
 const HIT_AT_5_LEGACY_NAME = "recall@5";
 const FILE_HIT_LEGACY_NAME = "correct";
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -33,7 +34,7 @@ const split = (count: number | null, n: number | null): Split | null => (count !
 
 function finds(rows: LedgerRow[], arm: string): Measure | null {
   const hit = (m: LedgerRow["metrics"], key: string) => num(m[`${key}.hit@5`]) ?? num(m[`${key}.${HIT_AT_5_LEGACY_NAME}`]);
-  const r = newest(rows, "retrieval-eval", (x) => hit(x.metrics, arm) !== null && (num(x.n) ?? 0) > 0);
+  const r = newest(rows, "retrieval-eval", (x) => x.corpus === "luna" && hit(x.metrics, arm) !== null && (num(x.n) ?? 0) >= MIN_QUESTIONS);
   if (!r) return null;
   const m = r.metrics, rate = hit(m, arm)!;
   const part = (s: string) => {
@@ -49,7 +50,7 @@ function finds(rows: LedgerRow[], arm: string): Measure | null {
 function answers(rows: LedgerRow[], arm: string): Measure | null {
   const size = (x: LedgerRow) => num(x.metrics[`${arm}.n`]) ?? num(x.n) ?? 0;
   const hits = (m: LedgerRow["metrics"], key: string) => num(m[`${key}.file_hit`]) ?? num(m[`${key}.${FILE_HIT_LEGACY_NAME}`]);
-  const r = newest(rows, "answer-ab", (x) => hits(x.metrics, arm) !== null && size(x) > 0);
+  const r = newest(rows, "answer-ab", (x) => hits(x.metrics, arm) !== null && size(x) >= MIN_QUESTIONS);
   if (!r) return null;
   const m = r.metrics, count = hits(m, arm)!, n = size(r);
   const mix = ["input", "output", "cache_read", "cache_creation"].map((k) => num(m[`${arm}.${k}`]));
@@ -67,15 +68,15 @@ const pct = (m: Measure) => `${Math.round(m.rate * 100)}%`;
 const of = (m: Measure) => `${m.count} of ${m.n}`;
 function bottomLine(by: Record<string, Route>): string {
   const parts: string[] = [];
-  const c = by.combined.finds, g = by.grep.finds;
-  if (c && g && c.runId === g.runId) parts.push(`Combined search finds the right file on ${pct(c)} of agent questions (${of(c)}), plain grep on ${pct(g)} (${of(g)})`);
+  const g = by.grep.finds, c = [by["qmd-hybrid"].finds, by["qmd-lex"].finds].find((m) => m && m.runId === g?.runId);
+  if (c && g) parts.push(`The notes search finds the right file on ${pct(c)} of real agent questions (${of(c)}), plain file search on ${pct(g)} (${of(g)})`);
   const a = by.combined.answers, v = by.vanilla.answers;
   if (a && v && a.runId === v.runId) {
     const [al, ah] = wilson(a.count, a.n), [vl, vh] = wilson(v.count, v.n);
     const word = al > vh ? "beats" : ah < vl ? "trails" : "ties";
-    parts.push(`on naming a gold file among up to 3 guesses in a Claude session, which does not check the answer, ${parts.length ? "it" : "combined search"} ${word} vanilla Claude, ${of(a)} against ${of(v)}${word === "ties" ? ", with overlapping 95% ranges" : ""}`);
+    parts.push(`on naming a gold file among up to 3 guesses in a Claude session, which does not check the answer, combined search ${word} vanilla Claude, ${of(a)} against ${of(v)}${word === "ties" ? ", with overlapping 95% ranges" : ""}`);
   }
-  if (!parts.length) return Object.values(by).some((r) => r.finds || r.answers) ? "Not enough has been measured yet to compare combined search with grep or vanilla Claude." : "Nothing has been measured yet, so no route can be compared.";
+  if (!parts.length) return Object.values(by).some((r) => r.finds || r.answers) ? "Not enough has been measured yet to compare the notes search with plain file search, or combined search with vanilla Claude." : "Nothing has been measured yet, so no route can be compared.";
   const line = parts.join("; ") + ".";
   return line[0].toUpperCase() + line.slice(1);
 }
