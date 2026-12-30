@@ -1168,6 +1168,29 @@ test("13210 H8: asks folded into one ticket row keep the earliest known age", ()
   expect(rowsOf([], [ask("a"), ask("b", 2000), ask("c", 1000)]).waiting[0].since).toBe(new Date(1_000_000).toISOString());
 });
 
+test("9361: a chief span with no end mark says so, one that only outlived the shift does not", () => {
+  const spans: Span[] = [
+    { name: "running", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: null, approx: false },
+    { name: "outlived", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: T("2026-12-09T21:00+01:00"), approx: false },
+    { name: "marked", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: T("2026-12-09T11:00+01:00"), approx: false },
+  ];
+  const c = chiefsOf(spans, [], T("2026-12-09T08:00+01:00"), T("2026-12-09T20:00+01:00"), T("2026-12-10T08:00+01:00"), OFF);
+  expect(c.chiefs.map((x) => [x.name, x.span.open ?? false])).toEqual([["running", true], ["outlived", false], ["marked", false]]);
+});
+
+test("the last progress stamp limits credit but only a dated end mark closes the report span", () => {
+  const spans = chiefSpans([
+    { name: "A-chief-2026-10-27", bucket: "himmel", text: doc("x", ["- 09:00 LIVE", "- 11:00 progress"]) },
+    { name: "B-chief-2026-10-27", bucket: "himmel", text: doc("x", ["- 10:00 LIVE", "- 12:00 WRAPPED"]) },
+  ], OFF, new Set());
+  const close = T("2026-10-27T20:00+01:00");
+  const { chiefs } = chiefsOf(spans, [], T("2026-10-27T08:00+01:00"), close, close, OFF);
+  expect(chiefs.map(({ span }) => [span.end, span.open ?? false])).toEqual([
+    ["2026-10-27T11:00+01:00", true],
+    ["2026-10-27T12:00+01:00", false],
+  ]);
+});
+
 const CUT_ID = "2026-10-27T08:00+01:00";
 const closedPage = (rows: Row[], id = CUT_ID) => renderShift(viewOf({ now: T("2026-10-29T00:00+01:00"), rows, snap: snap(null), id, merged: [], boards: [] }), {});
 function cutPoll(over: { now?: string; boards?: shiftMod.Board[]; t3?: () => Promise<Parameters<typeof rowsOf>[2] | undefined> }) {

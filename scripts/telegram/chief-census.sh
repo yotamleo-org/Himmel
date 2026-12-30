@@ -21,5 +21,5 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=../lanes/lib/claude-sessions.sh
 . "$REPO/scripts/lanes/lib/claude-sessions.sh"
-claude_sessions
+claude_sessions --registry
 exit $?

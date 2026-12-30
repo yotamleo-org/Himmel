@@ -682,7 +682,7 @@ cp "$tmp/pr_remainder.keep" "$ANCHOR/scripts/lib/pr_remainder.py"
 esc      "A7 the reader exits 2" 3
 contains "A7 the reader exits 2: says the remainder is unreadable" "$OUT" "remainder unreadable"
 for variant in 'completes-ticket: maybe' '  completes-ticket: no' $'```\ncompletes-ticket: no\n```' $'~~~\ncompletes-ticket: no\n~~~' $'```\nunclosed\ncompletes-ticket: no' $'```\n~~~\ncompletes-ticket: no\n~~~\n```' $'````\n```\ncompletes-ticket: no\n```\n````'; do
-    gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$variant"$'\n'"$BODY_CLEAN" run 77 "$SHA"
+    gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY=$'RED then GREEN: the new row failed before the change\n\n'"$variant"$'\n'"$BODY_CLEAN" run 77 "$SHA"
     contains "C5 ignored body line [$(printf '%s' "$variant" | tr '\n' '|')], brief yes: the brief's yes stands" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 done
 gofresh; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n%s\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"

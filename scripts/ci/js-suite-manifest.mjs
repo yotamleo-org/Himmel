@@ -18,8 +18,8 @@
 // Then: any failure is `ran 1`, a counted pass `ran 0` (with a skip too, also a
 // `::notice title=js-suite-mixed::<path>` on stdout), only skips `skip`, else no
 // line. A path resolves against its report's <cwd> and is kept only when
-// `git ls-files` lists it. A missing or unreadable report prints a ::warning and
-// gives no lines. Exit 0 once the arguments parse: a writer fault means fewer
+// `git ls-files` lists it. A missing report or cut Node stream adds "partial".
+// Exit 0 once the arguments parse: a writer fault means fewer
 // lines, so suites go local, never a red CI step.
 import { readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
@@ -59,14 +59,26 @@ function count(tally, absPath, kind, n = 1) {
 
 function readNode(text, cwd, tally) {
   const lastNesting = new Map();
+  let complete = false;
+  let damaged = false;
   for (const raw of text.split('\n')) {
+    if (!raw.trim()) continue;
+    if (complete) damaged = true;
     let e;
     try {
       e = JSON.parse(raw);
     } catch {
+      damaged = true;
       continue;
     }
-    if (!e || typeof e.file !== 'string') continue;
+    if (e?.complete === true) {
+      complete = true;
+      continue;
+    }
+    if (typeof e?.file !== 'string') {
+      damaged = true;
+      continue;
+    }
     const file = resolve(cwd, e.file);
     const nesting = Number.isInteger(e.nesting) ? e.nesting : 0;
     const prev = lastNesting.get(file);
@@ -79,6 +91,7 @@ function readNode(text, cwd, tally) {
       count(tally, file, 'pass');
     }
   }
+  return complete && !damaged;
 }
 
 function isParentTest(previousNesting, nesting) {
@@ -188,18 +201,21 @@ function main() {
         .filter(Boolean),
     );
     const tally = new Map();
+    let partial = false;
     for (const r of args.reports) {
       let text;
       try {
         text = readFileSync(r.file, 'utf8');
       } catch {
+        partial = true;
         warn(`cannot read the ${r.kind} report ${r.file}, so its suites go local`);
         continue;
       }
       try {
         reportCwd = resolve(r.cwd);
-        READERS[r.kind](text, reportCwd, tally);
+        if (READERS[r.kind](text, reportCwd, tally) === false) partial = true;
       } catch {
+        partial = true;
         warn(`cannot parse the ${r.kind} report ${r.file}, so its suites go local`);
       }
     }
@@ -229,6 +245,7 @@ function main() {
         lines.push(`skip ${rel}`);
       }
     }
+    if (partial) lines.push('partial');
     mkdirSync(dirname(resolve(args.out)), { recursive: true });
     writeFileSync(args.out, lines.length ? `${lines.join('\n')}\n` : '');
     process.stdout.write(`js-suite-manifest: ${lines.length} line(s) to ${args.out}\n`);

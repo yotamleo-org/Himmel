@@ -9,7 +9,7 @@ import { openReadOnly } from './open-readonly.mjs';
 import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, clean, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
-export const SCHEMA_MAX = 3;
+export const SCHEMA_MAX = 4;
 export const SCHEMA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema');
 export const SHADOW_DURABLE_FIELDS = ['state', 'generation', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'open', 'gaps', 'roster'];
 export const SHADOW_LIVE_FIELDS = ['clean_days', 'active', 'pairs', 'pending', 'pending_losses', 'departures', 'holds_off'];
@@ -369,6 +369,20 @@ export function migrate(db, { dir = SCHEMA_DIR, reducers = defaultReducers } = {
   }
 }
 
+
+export function cacheWrite(db, fn) {
+  refuseMovedDatabase(db);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    fn();
+    refuseMovedDatabase(db);
+    db.exec('COMMIT');
+    refuseMovedDatabase(db);
+  } catch (e) {
+    rollback(db);
+    throw wrap(e);
+  }
+}
 
 function rollback(db) { try { if (db.isTransaction) db.exec('ROLLBACK'); } catch { } }
 function wrap(e) {
@@ -901,7 +915,8 @@ export function replayAfterBackup(db, rows) {
   const applied = [];
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const t of CACHE_TABLES) db.exec(`DELETE FROM ${t}`);
+    const has = db.prepare("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?");
+    for (const t of CACHE_TABLES) if (has.get(t)) db.exec(`DELETE FROM ${t}`);
     let from = 0;
     for (const [at, r] of rows.entries()) {
       if (r.kind !== 'state.migrate') continue;

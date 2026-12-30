@@ -17,7 +17,6 @@ agents-md.bytes	5800	bytes	scripts/hooks/check-agents-md-fresh.sh	-ge 5800	prote
 gemini-md.bytes	2048	bytes	scripts/hooks/check-agents-md-fresh.sh	-ge 2048	protected
 llms.lines	60	lines	scripts/docs/check-llms-links.sh	MAX_LINES=60	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
 llms.words	600	words	scripts/docs/check-llms-links.sh	MAX_WORDS=600	protected	also applies to docs/setup/install.md and docs/setup/migrating.md in ci.yml
-skill-desc.chars.precommit	120	chars	.pre-commit-config.yaml	--max-desc 120	protected
 skill-desc.chars.ci	120	chars	.github/workflows/ci.yml	--max-desc 120	protected
 skill-body.warn-bytes	16000	bytes	scripts/lint/skill-lint.sh	SKILL_LINT_WARN_BYTES:-16000	protected
 skill-body.fail-bytes	20000	bytes	scripts/lint/skill-lint.sh	SKILL_LINT_FAIL_BYTES:-20000	protected

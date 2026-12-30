@@ -127,7 +127,7 @@ function done(proc) {
     let out = '', err = '';
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
-    proc.on('exit', (code, sig) => res({ code, sig, out, err }));
+    proc.on('close', (code, sig) => res({ code, sig, out, err }));
   });
 }
 const RUN_SCRIPT = 'const stub = makeStub(M, db, Number(E.G)); const out = I.run({ db, root: E.HIMMEL_STATE_DB_DIR, assess: stub }); console.log(JSON.stringify({ out, calls: stub.calls.map((c) => ({ ...c, h: undefined })) }));';
