@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/handover/chief-kit/orphan-loops.sh::if (name == "") name = record[$1]::if (name == "") name = ""
+# mutate: scripts/handover/chief-kit/orphan-loops.sh::if (name == "") name = record[$1]
 # evidence: A wait under a session without a -n name is listed under its thread title; a wait under no session is an orphan.
 # not-shown: The browser page, the Fleet server's own classification and a live T3 Code thread.
 set -uo pipefail
