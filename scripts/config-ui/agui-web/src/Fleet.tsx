@@ -335,7 +335,7 @@ function Waits({ waits, now }: { waits: ProcessOrphan[]; now: number }) {
   </table>;
 }
 
-const T3_ORDER: Record<T3Thread["state"], number> = { running: 0, blocked: 1, waiting: 2, settled: 3 };
+const T3_ORDER: Record<T3Thread["state"], number> = { running: 0, blocked: 1, waiting: 2, finished: 3, settled: 4 };
 function T3LiveCounts({ counts }: { counts: T3Counts | null }) {
   if (!counts) return <p className="quiet">T3 provider and role counts unavailable.</p>;
   if (!counts.total) return <p className="quiet">0 live T3 threads.</p>;
@@ -355,15 +355,17 @@ function T3Threads({ threads }: { threads: T3Thread[] | null }) {
     <thead><tr><th>thread</th><th>state</th><th>provider</th><th>age</th><th>pids</th></tr></thead>
     <tbody>{rows.map((t) => <tr key={t.threadId}>
       <td title={t.threadId}>{t.title || t.threadId}</td>
-      <td><span className={`state ${t.state === "running" ? "running" : t.state === "settled" ? "idle" : "waiting"}`}>{t.state}</span>{t.waitingOn && ` on a ${t.waitingOn}`}</td>
+      <td><span className={`state ${t.state === "running" ? "running" : t.state === "settled" || t.state === "finished" ? "idle" : "waiting"}`}>{t.state}</span>{t.waitingOn && ` on a ${t.waitingOn}`}</td>
       <td>{t.provider ?? ""}</td><td>{since(t.createdAt, Date.now())}</td><td>{t.pids.join(", ")}</td>
     </tr>)}</tbody>
   </table>;
 }
 
-const T3_CLS: Record<T3Node["state"], string> = { running: "running", waiting: "waiting", blocked: "blocked" };
+const T3_CLS: Record<T3Node["state"], string> = { running: "running", waiting: "waiting", blocked: "blocked", finished: "idle" };
+const WAITS_FOR: Record<string, string> = { answer: "waiting for an answer", GO: "waiting for the GO", CI: "waiting on CI", unknown: "waiting, for what is not known" };
+const t3Word = (n: T3Node) => n.state === "running" ? "working" : n.state === "blocked" ? "failed" : n.state === "finished" ? "finished" : WAITS_FOR[n.waits ?? "unknown"] ?? `waiting on a ${n.waits}`;
 const rollText = (r: T3Roll) => [
-  `${r.running} running`, `${r.idle} idle`, r.judges > 0 && plural(r.judges, "judge"), r.maintainers > 0 && plural(r.maintainers, "maintainer"),
+  `${r.running} working`, `${r.waiting} waiting`, `${r.finished} finished`, r.failed > 0 && `${r.failed} failed`, r.judges > 0 && plural(r.judges, "judge"), r.maintainers > 0 && plural(r.maintainers, "maintainer"),
   `${plural(r.openPrs, "open PR")}`, `${r.waitingGo} waiting on GO`,
 ].filter(Boolean).join(" · ");
 const t3Tip = (n: T3Node) => [n.threadId, n.instance, n.model].filter(Boolean).join(" · ");
@@ -383,13 +385,13 @@ function T3Leaf({ n, rows, token }: { n: T3Node; rows: Row[]; token: string }) {
             <span className="fleet-name" title={t3Tip(n)}>{n.title || n.ticket || "thread"}</span>
             <span className="fleet-chip">{n.role}</span>
           </span>
-          <span className="fleet-act">{`idle ${since(n.updatedAt, Date.now())} · age ${since(n.createdAt, Date.now())}`}</span>
+          <span className="fleet-act">{`changed ${since(n.updatedAt, Date.now())} ago · age ${since(n.createdAt, Date.now())}`}</span>
           <span className="fleet-actions">
             {local && <a className="fleet-link" href={rowHref(token, local) ?? undefined}>open</a>}
             {pr && (pr.url ? <a className="fleet-link" href={pr.url} target="_blank" rel="noreferrer">{`PR ${pr.number}`}</a> : <span className="fleet-age">{`PR ${pr.number}`}</span>)}
             {worker && <button type="button" className="bd-link" onClick={() => bctx.open(worker.worker, worker.stage)}>brief</button>}
           </span>
-          <span className={`state ${cls}`}>{n.state}</span>
+          <span className={`state ${cls}`}>{t3Word(n)}</span>
         </div>
       </div>
     </li>
@@ -406,7 +408,7 @@ function T3Sub({ sub, rows, token, bulk }: { sub: T3Group["subs"][number]; rows:
           <span className="fleet-name" title={t3Tip(sub.node)}>{sub.node.title}</span>
           <span className="fleet-chip">{sub.node.role}</span>
           <small className="fleet-chief-counts">{rollText(sub.roll)}</small>
-          <span className={`state ${T3_CLS[sub.node.state]}`}>{sub.node.state}</span>
+          <span className={`state ${T3_CLS[sub.node.state]}`}>{t3Word(sub.node)}</span>
         </summary>
         <ul className="fleet-rows fleet-kids" aria-label={`Under ${sub.node.title}`}>
           {sub.leaves.map((n) => <T3Leaf key={n.threadId} n={n} rows={rows} token={token} />)}

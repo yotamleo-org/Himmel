@@ -78,9 +78,17 @@ case "$1" in
       [ -n "$items" ] && items="$items,"
       items="$items"'{"id":"hermes-checkout","kind":"dep","desired":true,"actual":"degraded","severity":"red","detail":"hermes checkout broken"},{"id":"hermes-lanes","kind":"lane","desired":true,"actual":"degraded","severity":"red","detail":"hermes resolver broken"}'
     fi
-    printf '{"schemaVersion":1,"items":[%s]}\n' "$items" ;;
+    if [ -f "$FIX/project" ]; then
+      [ -n "$items" ] && items="$items,"
+      items="$items"'{"id":"wiring-pretooluse","desired":true,"actual":null,"severity":"red","detail":"missing wiring"}'
+      items=$(node -e 'console.log(JSON.parse(process.argv[1]).map(i => JSON.stringify({...i, project: process.argv[2]})).join(","))' "[$items]" "$(cat "$FIX/project")")
+    fi
+    gone=""
+    if [ -f "$FIX/gone" ]; then gone=',"gone":["/x/old app"]'; fi
+    printf '{"schemaVersion":1,"items":[%s]%s}\n' "$items" "$gone" ;;
   ensure)
     echo "$*" >> "$FIX/ensure.log"
+    pwd -P >> "$FIX/ensure.pwd"
     case "$*" in *pre-commit-hooks*) : > "$FIX/hooks/pre-commit" ;; esac
     # The real qmd flow registers collections via `qmd collection add`.
     case "$*" in *qmd-index*) qmd collection add skills; rm -f "$FIX/qmd-drift" ;; esac ;;
@@ -94,7 +102,7 @@ run_update() {
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
-reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck" "$FIX/hermes-drift"; }
+reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/gone" "$FIX/project" "$FIX/ensure.pwd" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck" "$FIX/hermes-drift"; }
 
 echo "drift pass: allow-listed item converges, credential red is reported"
 reset_fix
@@ -109,6 +117,34 @@ grep -q 'DRIFT' <<< "$OUT" && grep -q 'luna-sources' <<< "$OUT" \
     && assert_pass "credential red printed in the DRIFT block" || assert_fail "no DRIFT/luna-sources: $OUT"
 drift_block="$(printf '%s\n' "$OUT" | sed -n '/DRIFT/,$p')"
 if grep -q 'pre-commit-hooks' <<< "$drift_block"; then assert_fail "converged item still listed as drift"; else assert_pass "converged item absent from DRIFT block"; fi
+
+echo "a row of a recorded install is converged and remedied inside that project"
+reset_fix
+mkdir -p "$TMP/my app" || exit 1
+( cd "$TMP/my app" && pwd -P ) > "$FIX/project"
+run_update drift
+[ "$(cat "$FIX/ensure.pwd" 2>/dev/null)" = "$(cat "$FIX/project")" ] \
+    && assert_pass "ensure runs inside the project" || assert_fail "ensure ran in: $(cat "$FIX/ensure.pwd" 2>/dev/null)"
+grep -qF "remedy: cd $(printf '%q' "$(cat "$FIX/project")") && himmelctl status --items wiring-pretooluse  (then: himmelctl ensure --items wiring-pretooluse)" <<< "$OUT" \
+    && assert_pass "the project remedy quotes the path" || assert_fail "no project remedy: $OUT"
+grep -qF 'remedy: ensure cannot fix credentials' <<< "$OUT" \
+    && assert_pass "credential failures keep the manual remedy" || assert_fail "no credential remedy: $OUT"
+grep -qF "$(cat "$FIX/project"): 1 unhealthy" <<< "$OUT" \
+    && assert_pass "the row names the project" || assert_fail "project not named: $OUT"
+
+echo "a control character in a project path never selects another directory"
+reset_fix
+printf '%s\tother\n' "$TMP/my app" > "$FIX/project"
+run_update drift
+[ ! -s "$FIX/ensure.log" ] && grep -qF 'invalid project path' <<< "$OUT" \
+    && assert_pass "unsafe project row reported without ensure" || assert_fail "unsafe project handling: $OUT"
+
+echo "a recorded project that is gone is named"
+reset_fix
+: > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; : > "$FIX/gone"
+run_update drift
+grep -qF 'not checked: the recorded project /x/old app is gone' <<< "$OUT" \
+    && assert_pass "the gone project is named" || assert_fail "gone project not named: $OUT"
 
 echo "drift-check: read-only twin reports, changes nothing"
 reset_fix
