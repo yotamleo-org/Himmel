@@ -1258,12 +1258,12 @@ run never-register --grace 0
 assert_rc 2 "4b older-head rc 2"
 assert_err_has "older head oldoldol" "4b names the older head the newest run is on"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy with the diagnosed repository"
-assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no ci.yml run exists"
+assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no run of the checks exists"
 
 RUNS_OVERRIDE='json:{"workflow_runs":[]}'
 run never-register --grace 0
 assert_rc 2 "4c no-run rc 2"
-assert_err_has "no ci.yml run exists for PR 42" "4c names the missing run"
+assert_err_has "no run of the checks exists for PR 42" "4c names the missing run"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy with the diagnosed repository"
 assert_err_lacks "4c is not also reported as an older head" "contradictory diagnosis" -iF -- "older head"
 
