@@ -66,7 +66,45 @@ now() {
     BOAT_NOW="$NOW"
 }
 pause() {
-    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then now; printf '%s\n' $((NOW + $1)) >"$HIMMEL_BOAT_CLOCK"; else sleep "$1"; fi
+    if [ "$TEST" = 1 ] && [ -n "${HIMMEL_BOAT_CLOCK:-}" ]; then now; printf '%s\n' $((NOW + $1)) >"$HIMMEL_BOAT_CLOCK"; return; fi
+    if [ -n "${POOL:-}" ] && { [ -p "$POOL/tick" ] || mkfifo "$POOL/tick" 2>/dev/null || [ -p "$POOL/tick" ]; } && [ -r "$POOL/tick" ] && [ -w "$POOL/tick" ]; then
+        read -r -t "$1" <>"$POOL/tick" || :
+    else
+        sleep "$1"
+    fi
+}
+pool_text() {
+    POOL_TEXT=""
+    [ ! -e "$POOL/pool.json" ] || IFS= read -r -d '' POOL_TEXT <"$POOL/pool.json" || :
+}
+holders_alive() {
+    local rest="$1"
+    while [[ "$rest" =~ \"pid\":[[:space:]]*([0-9]+) ]]; do
+        kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || return 1
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+    done
+}
+before_expiry() {
+    local rest="$1" due
+    REPLY="$2"
+    now
+    while [[ "$rest" =~ \"until\":[[:space:]]*([0-9]+) ]]; do
+        due=$((BASH_REMATCH[1] + 1 - NOW))
+        [ "$due" -ge "$REPLY" ] || REPLY="$due"
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
+    done
+}
+wait_change() {
+    local began="$SECONDS"
+    SLEPT=0
+    while :; do
+        pause "$2"
+        SLEPT=$((SLEPT + $2))
+        [ "$SLEPT" -ge $((SECONDS - began)) ] || SLEPT=$((SECONDS - began))
+        [ "$SLEPT" -lt "$3" ] || return 0
+        pool_text
+        [ "$POOL_TEXT" = "$1" ] && holders_alive "$1" || return 0
+    done
 }
 
 boat_cli() {
@@ -1254,7 +1292,7 @@ offer_instabox() {
 }
 
 cmd_run() {
-    local rc tries=0 offered=0 head="" machine="" dest="" url=""
+    local rc tries=0 offered=0 head="" machine="" dest="" url="" seen="" left=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
@@ -1276,6 +1314,8 @@ cmd_run() {
     local before=""
     [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
     while [ -z "$INSTA_ID" ]; do
+        pool_text
+        seen="$POOL_TEXT"
         lease "$WT"
         rc=$?
         if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ "$PLACES" = "boat instabox" ]; then
@@ -1289,8 +1329,10 @@ cmd_run() {
             5) exit 2 ;;
             *)
                 [ "$WAITED" -lt "$WAIT" ] || { log "every sandbox is busy and the pool is full"; exit 125; }
-                pause 5
-                WAITED=$((WAITED + 5))
+                left=$((WAIT - WAITED))
+                before_expiry "$seen" $((left < 60 ? left : 60))
+                wait_change "$seen" 5 "$REPLY"
+                WAITED=$((WAITED + SLEPT))
                 tidy
                 continue ;;
         esac
@@ -1452,7 +1494,7 @@ cmd_status() {
 }
 
 cmd_reap() {
-    local rc left
+    local rc left next ttl
     need_cli
     setup
     if [ "$WATCH" = 0 ]; then
@@ -1466,9 +1508,16 @@ cmd_reap() {
     while :; do
         reap_pass quiet
         [ "$?" != 2 ] || die 2 "$MALFORMED"
-        left="$(state_read | jq '.sandboxes | length')" && [ -n "$left" ] || die 2 "$MALFORMED"
+        now
+        pool_text
+        ttl=null
+        [ "$IDLE_SET" = 0 ] || ttl="$IDLE_TTL"
+        next="$(state_read | jq -r --argjson ttl "$ttl" '"\(.sandboxes | length) \([.sandboxes[]
+            | if .busy != null then .busy.until + 1 elif .state == "warm" then .last_used + ($ttl // .idle_ttl) else 0 end] | min // 0 | floor)"')" &&
+            [ -n "$next" ] || die 2 "$MALFORMED"
+        left="${next% *}"
         if [ "$left" = 0 ]; then rm -f "$POOL/watcher.pid"; exit 0; fi
-        pause "$INTERVAL"
+        wait_change "$POOL_TEXT" "$INTERVAL" $((${next#* } - NOW))
     done
 }
 

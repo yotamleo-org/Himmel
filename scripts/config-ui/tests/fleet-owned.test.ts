@@ -50,7 +50,7 @@ function reader(h: Host, orphans: string[] = [], extra: Record<string, string | 
 
 test("12586: with a readable store a poll spawns neither thread reader; threads, counts and owned pids come from the store", async () => {
   const h = host();
-  const r = reader(h, ["pid=201 owner=ghost age=12m", "pid=9999 owner=ghost age=3m"]);
+  const r = reader(h, ["pid=201 owner=orphan age=12m", "pid=9999 owner=orphan age=3m"]);
   const f = await r.read();
   expect(r.spawned()).toEqual([]);
   expect(f.t3Tree!.nodes.map((n) => n.threadId).sort()).toEqual(["thr-a", "thr-b", CHIEF].sort());
@@ -94,6 +94,11 @@ test("Fleet leaves a resumed session unassigned when two threads claim its nativ
   expect(f.t3Threads!.flatMap((t) => t.pids)).not.toContain(400);
 });
 
+test("14535:a T3 wrapper under a live session is a wait that keeps its thread and shows the thread's title", async () => {
+  const f = await reader(host(), ["pid=201 owner=ACME-1_build_a age=40m session=4999"]).read();
+  expect(f.processOrphans).toMatchObject([{ pid: 201, kind: "wait", owner: "ACME-1 build a", thread: "thr-a" }]);
+});
+
 test("12586: a project root T3 has no record of is not read as every project's threads", async () => {
   const h = host();
   const r = reader(h, [], { T3_SEND_PROJECT: "/work/not-a-project" });
@@ -119,7 +124,7 @@ test("12586: a re-parented process and an ACP scope process are owned, never an 
     w.scopes["t3code-claude-bbbb.scope"].push(310, 311);
     w.scopes["t3code-acp-eeee.scope"] = [510];
   });
-  const f = await reader(h, ["pid=310 owner=ghost age=40m", "pid=510 owner=ghost age=40m", "pid=600 owner=ghost age=40m"]).read();
+  const f = await reader(h, ["pid=310 owner=orphan age=40m", "pid=510 owner=orphan age=40m", "pid=600 owner=orphan age=40m"]).read();
   expect(f.processOrphans!.map((o) => [o.pid, o.kind])).toEqual([[310, "t3"], [510, "t3"], [600, "orphan"]]);
   expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual([...BASE_OWNED, [310, "thr-b"], [311, "thr-b"], [510, null]].sort((a, b) => (a[0] as number) - (b[0] as number)));
 });
@@ -209,7 +214,7 @@ test("12586: on darwin owned pids come from the registry with ps and lsof, and n
 test("12586: a darwin fleet poll classifies owned pids from the registry and never builds a /proc or cgroup path", async () => {
   const h = host();
   const fs = recording();
-  const r = reader(h, ["pid=201 owner=ghost age=12m"], { T3_PROC: undefined, T3_CGROUP_APP_SLICE: undefined, CLAUDE_SESSIONS_PROC: undefined });
+  const r = reader(h, ["pid=201 owner=orphan age=12m"], { T3_PROC: undefined, T3_CGROUP_APP_SLICE: undefined, CLAUDE_SESSIONS_PROC: undefined });
   const f = await r.read({ platform: "darwin", fsx: fs, run: mac });
   expect(r.spawned()).toEqual([]);
   expect(sysPaths(fs.seen)).toEqual([]);
@@ -219,7 +224,7 @@ test("12586: a darwin fleet poll classifies owned pids from the registry and nev
 
 test("12586: a failed ps on darwin keeps the last known owned pids instead of showing live workers as orphans", async () => {
   const h = host();
-  const r = reader(h, ["pid=201 owner=ghost age=12m"], { T3_PROC: undefined, T3_CGROUP_APP_SLICE: undefined, CLAUDE_SESSIONS_PROC: undefined });
+  const r = reader(h, ["pid=201 owner=orphan age=12m"], { T3_PROC: undefined, T3_CGROUP_APP_SLICE: undefined, CLAUDE_SESSIONS_PROC: undefined });
   const first = await r.read({ platform: "darwin", fsx: realFs, run: mac });
   expect(first.processOrphans).toMatchObject([{ pid: 201, kind: "t3" }]);
   const second = await r.read({ platform: "darwin", fsx: realFs, run: async () => null });

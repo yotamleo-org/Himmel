@@ -243,7 +243,8 @@ them for operator review.
 ### Timeouts and queue order
 
 One run has a wall-clock budget, `X_MEDIA_BUDGET_S` (default 420 s), so a run
-ends inside one 600 s Bash tool call: no clip starts once the budget is spent,
+ends inside one 600 s Bash tool call (the nightly runner sets 1200 s and gives
+the call 1500 s): no clip starts once the budget is spent,
 and each subprocess timeout (download 3 min, each `ffmpeg` transcode/recompress
 5 min, whisper 30 min per video) is capped at the time left. The run then prints
 `x-media-fetch: N not started (budget ...)`; those clips are untouched and stay
@@ -259,6 +260,13 @@ tweet, then up to `X_MEDIA_SETTLE_MS` (default 8000) for its media requests.
 A subprocess that exceeds its cap is a retryable failure for that
 clip (it keeps `x_media_pending` and records `media_last_error`); the batch
 continues. `X_MEDIA_BUDGET_S=0` runs without a budget.
+The nightly harvest runner sets 1200.
+
+To check videos with sound by eye before many of them run, create the empty file
+`~/.himmel/state/x-media-sound-hold`. The next clip whose video has sound is
+written and the file names it (full path); every other one stays pending (`sound_held`) until you
+remove the file. A named clip that ends its run without a transcript is taken
+out of the file again.
 
 Clips are taken in this order: clips with known media that never failed, then
 clips that still need their one fxtwitter probe, then clips that already failed

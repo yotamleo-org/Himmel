@@ -4,23 +4,28 @@
 // checked-in fixture derived from a real `claude --output-format stream-json`
 // run (session ids/paths sanitized). NO live spawns here — the probe itself
 // is excluded from the CI node --test glob because it bills real usage.
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, chmodSync, cpSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { fileURLToPath } from 'node:url';
 import {
   parseStreamJsonLines, findInitEvent, findResultEvent, firstTurnTokens,
   pluginSourceDiff, namespaceExtras, evaluateProfile, formatNote, roleCoverageProblems, countLoadedSkills,
   parseProbeArgs, resolveLedgerTarget, buildLedgerRow, rankToolBytes, pickMainRequest, untrimmedSettings, formatToolBytes, trimmedProfileNames,
-  upstreamErrorBody, findContextUsage, userScopeSkillDirs, isNameOnlySkill, listingProblems, expectedSkillNames, installedVersionsOf, listingReport, requiredBudget, runtimeNamesOf, listingTokensByPlugin,
+  upstreamErrorBody, findContextUsage, userScopeSkillDirs, isNameOnlySkill, listingProblems, expectedSkillNames, installedVersionsOf, listingReport, requiredBudget, runtimeNamesOf, listingTokensByPlugin, routedModelArgs,
 } from '../profile-context-probe.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SAMPLE = readFileSync(join(HERE, 'fixtures', 'profile-context-probe-sample.jsonl'), 'utf8');
 const ENABLED = ['qmd@himmel', 'handover@himmel', 'himmel-ops@himmel'];
+const routeDir = makeTmpDir('probe-route-');
+process.env.HIMMEL_ROUTE_LEDGER = join(routeDir, 'route-ledger.jsonl');
+const stubRouter = (name, body) => { const p = join(routeDir, name); writeFileSync(p, body); return p; };
 
 test('parseStreamJsonLines parses the fixture into events, skipping blank lines', () => {
   const events = parseStreamJsonLines(SAMPLE + '\n\n');
@@ -586,11 +591,36 @@ test('the proxy error path answers with upstreamErrorBody and never the error st
   assert.doesNotMatch(src, /res\.end\(String\(e\)\)/);
 });
 
+test('routedModelArgs passes the router answer: the model, an effort only when one is named, and a throw on no model', () => {
+  const asks = join(routeDir, 'asks');
+  const logs = `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(asks)}, process.argv.slice(2).join(' '));\n`;
+  assert.deepEqual(routedModelArgs(stubRouter('model.mjs', `${logs}process.stdout.write('{"alias":"stub-alias","effort_sent":null}');\n`)), ['--model', 'stub-alias']);
+  assert.equal(readFileSync(asks, 'utf8'), 'ask --kind context-probe --no-lanes --record');
+  assert.deepEqual(routedModelArgs(stubRouter('effort.mjs', `process.stdout.write('{"alias":"stub-alias","effort_sent":"low"}');\n`)), ['--model', 'stub-alias', '--effort', 'low']);
+  assert.throws(() => routedModelArgs(stubRouter('fail.mjs', 'process.exit(3);\n')), /gave no model/);
+  assert.throws(() => routedModelArgs(stubRouter('empty.mjs', "process.stdout.write('{}');\n")), /gave no model/);
+});
+
+test('the real row answers what the probe ran before the row: haiku with no effort, and the ledger names the row', () => {
+  const vars = { HOME: routeDir, HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_LANE_POLICY_PATH: join(routeDir, 'no-lane-policy.json') };
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    assert.deepEqual(routedModelArgs(join(HERE, '..', 'route.mjs')), ['--model', 'haiku']);
+    assert.equal(JSON.parse(readFileSync(process.env.HIMMEL_ROUTE_LEDGER, 'utf8').trim()).rule, 'O9');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
 function runStubbedProbe(args) {
   const root = mkdtempSync(join(tmpdir(), 'probe-billed-'));
   try {
     const scripts = join(HERE, '..', '..');
-    for (const dir of ['lanes', 'lib']) cpSync(join(scripts, dir), join(root, 'scripts', dir), { recursive: true });
+    for (const dir of ['lanes', 'lib', 'models']) cpSync(join(scripts, dir), join(root, 'scripts', dir), { recursive: true });
+    const guardrails = join(root, 'scripts', 'guardrails');
+    mkdirSync(guardrails, { recursive: true });
+    for (const file of ['egress-matrix-eval.mjs', 'egress-matrix.json']) cpSync(join(scripts, 'guardrails', file), join(guardrails, file));
     mkdirSync(join(root, 'scripts', 'hooks'), { recursive: true });
     for (const f of ['run-hook-with-bash.js', 'hook-integrity.js']) cpSync(join(scripts, 'hooks', f), join(root, 'scripts', 'hooks', f));
     writeFileSync(join(root, 'scripts', 'lib', 'usage-preflight.sh'), 'echo PROCEED\n');
@@ -599,7 +629,10 @@ function runStubbedProbe(args) {
     mkdirSync(bin);
     writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho called >> "${calls}"\n`);
     chmodSync(join(bin, 'claude'), 0o755);
-    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: root };
+    const env = {
+      PATH: `${bin}:/usr/bin:/bin`, HOME: root, TMPDIR: root,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_LANE_POLICY_PATH: join(root, 'lane-policy.json'),
+    };
     const r = spawnSync(process.execPath, [join(root, 'scripts', 'lanes', 'profile-context-probe.mjs'), ...args], { env, encoding: 'utf8', timeout: 60_000 });
     let called = 0;
     try { called = readFileSync(calls, 'utf8').trim().split('\n').length; } catch (e) { if (e.code !== 'ENOENT') throw e; }

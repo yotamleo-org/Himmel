@@ -488,6 +488,7 @@ growth_excluded_p() {
     test_path_p "$1" && return 0
     case "$1" in
         fixtures/*|*/fixtures/*|testdata/*|*/testdata/*) return 0 ;;
+        scripts/evidence/drivers/*) return 0 ;;
     esac
     return 1
 }
@@ -3125,7 +3126,7 @@ EOF_R8
                         --stop growth --size0 "$size0_s0" --size "$start_size" --ratio "$growth_ratio" --floor "$growth_floor" >/dev/null \
                         || echo "review-round: NOTE: loop-stop row not recorded" >&2
                     start_unlock
-                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests and fixtures excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
+                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests, fixtures and proof scripts excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
                         "$branch" "$start_size" "$size0_s0" "${size0_h0:0:12}" "$growth_ratio" "$growth_floor" >&2
                     echo "Revert the out-of-scope additions or split the PR. If a judge rules the growth in scope, the chief re-baselines with grant-round.sh --rebaseline." >&2
                     exit 8
@@ -3869,7 +3870,7 @@ if [ "$explicit_defer" -eq 1 ]; then
     own_keys="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | grep "^$own_proj-" | sed -n '1p')" || own_keys=""
     own_keys="$own_keys"$'\n'"$(printf '%s\n' "$branch" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]')"
     if printf '%s\n' "$own_keys" | grep -E "^$own_proj-0*$own_num\$" >/dev/null; then
-        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); ready-check item 7 refuses a coverage line that defers to it. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
+        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); a ticket cannot be deferred to itself. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
         exit 6
     fi
 fi

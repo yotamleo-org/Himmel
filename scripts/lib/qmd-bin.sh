@@ -57,6 +57,9 @@
 # Named lib-dir var so the standalone-bundle closure walk follows this source.
 # Pure parameter expansion: a hermetic probe PATH may carry no dirname.
 _QMDBIN_LIB_DIR="${BASH_SOURCE[0]%/*}"
+if ! command -v bun >/dev/null 2>&1 && [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ]; then
+  export PATH="${PATH:+$PATH:}${BUN_INSTALL:-$HOME/.bun}/bin"
+fi
 [ "$_QMDBIN_LIB_DIR" = "${BASH_SOURCE[0]}" ] && _QMDBIN_LIB_DIR=.
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$_QMDBIN_LIB_DIR/qmd-bounded.sh"
@@ -94,10 +97,15 @@ _qmd_sqlite_binding() {
 }
 
 _qmd_sqlite_binding_ok() {
-  local probe probe_out
+  local probe probe_out old_node
   _QMD_BINDING_PROBE_ERR=""
   command -v node >/dev/null 2>&1 || return 0
-  probe="$(_qmd_fork_dir)/.himmel-binding-probe.cjs"
+  probe="$(_qmd_fork_dir)"
+  if [ -f "$probe/bun.lock" ] && [ ! -f "$probe/package-lock.json" ] && command -v bun >/dev/null 2>&1 \
+     && old_node="$(node -p 'Number(process.versions.node.split(".")[0]) < 22' 2>/dev/null)" && [ "$old_node" = true ]; then
+    return 0
+  fi
+  probe="$probe/.himmel-binding-probe.cjs"
   printf "new (require('better-sqlite3'))(':memory:');\nconsole.log('qmd-binding-ok');\n" > "$probe" 2>/dev/null || return 1
   probe_out="$(node "$probe" 2>&1)"
   rm -f -- "$probe"

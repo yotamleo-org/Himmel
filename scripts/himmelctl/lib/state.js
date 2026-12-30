@@ -63,11 +63,11 @@ function save(state) {
   });
 }
 
-function targetKeyForScope(scope) {
-  return scope === 'user' ? 'user' : path.resolve(process.cwd());
+function targetKeyForScope(scope, dir = process.cwd()) {
+  return scope === 'user' ? 'user' : givenKey(dir);
 }
 
-function itemMembership(item, profile, scope, cachedAnswers) {
+function itemMembership(item, profile, scope, cachedAnswers, targetPath = process.cwd()) {
   if (item.id === 'handover-wiring') {
     return Boolean(cachedAnswers.handover) && cachedAnswers.handover.mode !== 'none';
   }
@@ -75,7 +75,7 @@ function itemMembership(item, profile, scope, cachedAnswers) {
     const vault = cachedAnswers.vault;
     const usesFramework = Boolean(cachedAnswers.devOverlay) || Boolean(vault && vault.mode && vault.mode !== 'none');
     const shipsOwnConfig = scope === 'project'
-      && fs.existsSync(path.join(process.cwd(), '.pre-commit-config.yaml'));
+      && fs.existsSync(path.join(targetPath, '.pre-commit-config.yaml'));
     if (!usesFramework && !shipsOwnConfig) return false;
   }
   if (!item.profiles.includes(profile)) return false;
@@ -85,12 +85,12 @@ function itemMembership(item, profile, scope, cachedAnswers) {
     && item.contributorScopes.includes(scope);
 }
 
-function deriveTarget(manifest, cachedAnswers) {
+function deriveTarget(manifest, cachedAnswers, targetPath) {
   const profile = profileForVault(cachedAnswers);
   const scope = cachedAnswers.scope;
   const items = {};
   for (const item of manifest.items) {
-    const enabled = itemMembership(item, profile, scope, cachedAnswers);
+    const enabled = itemMembership(item, profile, scope, cachedAnswers, targetPath);
     items[item.id] = { enabled, overrides: {} };
   }
   return { profile, scope, items, lastEnsured: null };
@@ -176,11 +176,11 @@ function hasExplicitProfile(target) {
   return Boolean(target && target.profileSource === 'explicit');
 }
 
-function recordedDesired(target, entry, item, cachedAnswers) {
+function recordedDesired(target, entry, item, cachedAnswers, targetPath) {
   if (hasDeliberateOverride(entry)) return false;
   if (hasExplicitProfile(target)) return false;
   const profile = recordedProfileCategory(cachedAnswers);
-  return itemMembership(item, profile, cachedAnswers.scope, cachedAnswers);
+  return itemMembership(item, profile, cachedAnswers.scope, cachedAnswers, targetPath);
 }
 
 function additiveReconcile(target, manifest, cachedAnswers) {
@@ -382,7 +382,7 @@ function cli(argv) {
 }
 
 module.exports = {
-  load, save, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
+  load, save, targetKeyForScope, deriveTarget, ensureTarget, reconcileTarget, migrateTargetItems,
   itemMembership, hasDeliberateOverride, recordedProfileCategory, recordedDesired, additiveReconcile, dropRetiredItems,
   addTarget, removeTarget, listTargets, deleteTarget, userRecords, isMigratedOff, hasMigratedOff, carryMigratedOff, restoreTarget,
 };
