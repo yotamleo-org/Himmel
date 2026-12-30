@@ -456,7 +456,9 @@ if [ "${#TFILES[@]}" -gt 0 ]; then
     printf '%s\n' "${TFILES[@]}" | { grep -vxF -f <(cut -d' ' -f3- "$WORK/inv.txt") || [ $? -eq 1 ]; } > "$WORK/unsized.txt" \
       || die "cannot read the transcripts' sizes"
     while IFS= read -r f; do
-      if [ -e "$f" ] || { [ -d "${f%/*}" ] && [ ! -x "${f%/*}" ]; }; then die "cannot read the transcripts' sizes: $f"; fi
+      d="${f%/*}"
+      while [ -n "$d" ] && [ ! -d "$d" ]; do d="${d%/*}"; done
+      if [ -e "$f" ] || [ ! -x "${d:-/}" ]; then die "cannot read the transcripts' sizes: $f"; fi
     done < "$WORK/unsized.txt"
   fi
 fi

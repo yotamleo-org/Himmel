@@ -30,7 +30,7 @@ fs.openSync = (path, ...rest) => {
 syncBuiltinESMExports();
 V
 # shellcheck disable=SC2016  # the stubs' own $vars
-printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*) rm -f "$VANISH" ;; esac\nexec "%s" "$@"\n' "$real_stat" > "$w/bin/stat"
+printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*|*"%%z %%m %%N"*) rm -f "$VANISH" ;; esac\nexec "%s" "$@"\n' "$real_stat" > "$w/bin/stat"
 # shellcheck disable=SC2016  # the stubs' own $vars
 printf '#!/usr/bin/env bash\ncase "$*" in *window-pass.mjs*) exec "%s" --require "%s" "$@" ;; esac\nexec "%s" "$@"\n' "$node" "$w/vanish.cjs" "$node" > "$w/bin/node"
 
@@ -44,7 +44,8 @@ collect() {
     f="$p/${s}2.jsonl"
     VANISH="$f" PATH="$w/$stub/bin:$PATH" bash "$repo/scripts/usage/usage-compute.sh" --projects "$w/$stub/projects" --ledger "$w/ledger.jsonl" --store "$w/$stub/store" --budget-seconds 0 > "$w/$stub/log" 2>&1 || rc=$?
     [ ! -e "$f" ] || { echo "setup: the file was not removed"; exit 2; }
-    calls="$(bash "$repo/scripts/usage/usage-read.sh" --store "$w/$stub/store" --phase-cost 2>/dev/null | jq -s 'map(.calls) | add // 0')"
+    bash "$repo/scripts/usage/usage-read.sh" --store "$w/$stub/store" --phase-cost > "$w/$stub/rows" 2>/dev/null || { echo "the usage reader failed"; return 1; }
+    calls="$(jq -s 'map(.calls) | add // 0' "$w/$stub/rows")"
     echo "exit $rc, calls counted from the session that stayed: $calls"
     [ "$rc" = 0 ] && [ "$calls" = 1 ]
 }

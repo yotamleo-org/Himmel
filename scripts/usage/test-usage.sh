@@ -1891,14 +1891,19 @@ check "deleted file: the run after that keeps them too" "$df_before/2" "$(dfsum)
 
 DF="$M1/dfv"; DFP="$DF/projects/slug"; mkdir -p "$DF/bin"
 # shellcheck disable=SC2016  # the stub's own $vars
-printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*|*"%%z %%m %%N"*) [ -z "${VANISH:-}" ] || rm -f "$VANISH"; [ -z "${NOSIZE:-}" ] || exit 1 ;; esac\nexec "%s" "$@"\n' \
+printf '#!/usr/bin/env bash\ncase "$*" in *"%%s %%Y %%n"*|*"%%z %%m %%N"*) [ -z "${VANISH:-}" ] || rm -f "$VANISH"; [ -z "${NOSIZE:-}" ] || exit 1; [ -z "${LOCKDIR:-}" ] || chmod a-x "$LOCKDIR" ;; esac\nexec "%s" "$@"\n' \
   "$(command -v stat)" > "$DF/bin/stat"; chmod +x "$DF/bin/stat"
 m1lg_write "$DF" a
-dfv=0; VANISH="$DFP/$LAT/subagents/agent-la.jsonl" PATH="$DF/bin:$PATH" m1run "$DF/store" "$DF/projects" || dfv=$?
+dfv=0; NOSIZE='' VANISH="$DFP/$LAT/subagents/agent-la.jsonl" PATH="$DF/bin:$PATH" m1run "$DF/store" "$DF/projects" || dfv=$?
 check "vanished file: one removed between the listing and the size read is skipped" "0/gone/yes" \
   "$dfv/$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$([ "$(dfcalls 2026-11-04)" -gt 0 ] && echo yes || echo no)"
-dfv=0; NOSIZE=1 PATH="$DF/bin:$PATH" m1run "$DF/present" "$DF/projects" || dfv=$?
+dfv=0; VANISH='' NOSIZE=1 PATH="$DF/bin:$PATH" m1run "$DF/present" "$DF/projects" || dfv=$?
 check "vanished file: a present file whose size cannot be read still fails the run" "failed/yes" \
+  "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
+dfwant="failed/yes"; [ "$(id -u)" != 0 ] || dfwant="passed/no"
+dfv=0; VANISH='' NOSIZE='' LOCKDIR="$DF/projects" PATH="$DF/bin:$PATH" m1run "$DF/locked" "$DF/projects" || dfv=$?
+chmod u+x "$DF/projects"
+check "vanished file: a folder above that loses search permission still fails the run" "$dfwant" \
   "$([ "$dfv" = 0 ] && echo passed || echo failed)/$(grep -q "cannot read the transcripts' sizes" "$M1/err" && echo yes || echo no)"
 rm "$DF/bin/stat"
 
@@ -1924,6 +1929,8 @@ for case in "session:$LAT:1" "session:$LAT:4" "helper:$LAT/subagents/agent-la:4"
   dfv=0; VANISH="$DFP2/$rel.jsonl" VANISH_AT="$at" PATH="$DF/bin:$PATH" m1run "$DF2/store" "$DF2/projects" || dfv=$?
   check "vanished file: a $what file removed at its open number $at in the window pass is skipped" "0/gone" \
     "$dfv/$([ -e "$DFP2/$rel.jsonl" ] && echo there || echo gone)"
+  [ "$what" != helper ] || check "vanished file: the session of a removed helper file is still counted" "true" \
+    "$(m1rows "$DF2/store" | jq -s --arg s "$LAT" '[.[] | select(.session == $s) | .calls] | add > 0')"
 done
 }
 

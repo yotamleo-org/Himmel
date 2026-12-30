@@ -141,6 +141,7 @@ function foldStates({ projects, files, pending, states, emitted, intervals, 'out
     }
     keys.push(`${key}\n`);
     const { size } = stat;
+    let next;
     const replay = schema === '0' || schema === '1' || (schema === '2' && size < Number(saved));
     const start = replay ? 0 : Number(saved);
     if (size <= start) continue;
@@ -150,12 +151,12 @@ function foldStates({ projects, files, pending, states, emitted, intervals, 'out
       shared ??= { prices: loadPrices(), fmt: dayFormatter(), intervals: loadIntervals(intervals) };
       const state = loadState(replay ? null : join(states, `${key}.json`));
       const meta = transcriptMeta(path, state.fp ? '' : firstPromptClass(path, size));
-      const next = applyChunk(state, { chunk: path, base: start, start, end, meta, ...shared });
-      writeFileSync(join(outStates, `${key}.json`), `${JSON.stringify(next)}\n`);
+      next = applyChunk(state, { chunk: path, base: start, start, end, meta, ...shared });
     } catch (e) {
       if (isGone(path)) continue;
       throw new Error(`phase-cost pass failed on ${path} (exit ${e instanceof InputError ? e.exit : 1}): ${e.message}`);
     }
+    writeFileSync(join(outStates, `${key}.json`), `${JSON.stringify(next)}\n`);
     read += 1;
   }
   writeFileSync(outKeys, keys.join(''));
