@@ -48,7 +48,7 @@ for needle in \
   "--provider" \
   "--route-id" \
   "## Ticket coverage" \
-  "RED → GREEN:" \
+  "**The proof:**" \
   "impacted-suites.sh" \
   "{{STATE_DIR}}" \
   "t3_thread_send"; do

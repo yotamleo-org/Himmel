@@ -39,7 +39,7 @@ Map of the main pages under `docs/`. New here? Start at **[getting-started.md](g
 
 ## Daily use & reference
 
-- [state-recovery.md](state-recovery.md) — recover the state database through migration 003.
+- [state-recovery.md](state-recovery.md) — recover the state database through migration 004.
 - [glossary.md](glossary.md) — the one definition site for the handover vocabulary: the words for sessions that run other sessions and hand work on, such as chief, worker and judge.
 - [commands-catalog.md](commands-catalog.md) — every project-local slash command.
 - [tooling-catalog.md](tooling-catalog.md) — every tool, script, and plugin in active use.

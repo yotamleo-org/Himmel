@@ -201,4 +201,5 @@ scripts/luna/qmd-reindex.sh
 scripts/qmd/qmd-jina-gate.mjs
 scripts/qmd/vocab-expand.py
 scripts/station-ops/reap-orphan-scopes.sh
+scripts/evidence/required.sh
 scripts/evidence/verify.py

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: After enable, proof set and list work without an ingest lease on schema v3, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text; the Status page reads the lines from the local Jira copy and words them for the ticket page.
+# evidence: After enable, proof set and list work without an ingest lease on the current schema, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text; the Status page reads the lines from the local Jira copy and words them for the ticket page.
 # verify: feature
 # tools: bun
 # mutate: scripts/config-ui/status-jira.ts::return target || model ? { target: target ?? "sandbox", model: model ? model === "yes" : null } : undefined;
@@ -9,7 +9,7 @@ set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 root="$(pwd -P)"
-echo "1. the state proof CLI on schema v3"
+echo "1. the state proof CLI on the current schema"
 node --input-type=module <<'JS' || exit 1
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -35,7 +35,7 @@ try {
   const rows = JSON.parse(cli('proof', 'list'));
   assert.deepEqual(rows.map(r => [r.ticket, r.needs_model_call, r.proof_target]), [['T-1', 0, 'sandbox'], ['T-2', 1, 'container']]);
   const db = D.openReader(path.join(state, 'himmel-state.db'));
-  assert.equal(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '3');
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '4');
   assert.deepEqual(D.ticketProofMeta(db, { needs_model_call: true, proof_target: 'container' }).map(r => r.ticket), ['T-2']);
   db.close();
 } catch (e) {

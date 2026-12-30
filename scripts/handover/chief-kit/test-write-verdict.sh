@@ -1665,6 +1665,22 @@ check "a linked lane verdict folder refuses a GO for a pull request" "$rc" 7
 contains "...saying why" "$out" "unreadable branch verdicts"
 check "...and writes nothing" "$([ -e "$scope_dir/qlinked" ] && echo written || echo none)" none
 
+rm "$root/lane/$scope/verdicts"
+rows="$tmp/rows"
+with_rows() {
+    env -u TICKET_STATUS_STATE_DIR -u HIMMEL_JIRA_MIRROR HIMMEL_TMP_ROOT="$tmp" HIMMEL_STATE_DB_DIR="$rows" "$@"
+}
+mkdir -m 700 "$rows" || exit 1
+printf 'class: other\nclass-reason: fixture\nnote: the list is empty\n' > "$evd/rows.md"
+rc=0; out=$(with_rows node "$REPO/scripts/state/himmel-state.mjs" enable 2>&1) || rc=$?
+check "a sandboxed state database is enabled" "$rc" 0
+rc=0; out=$(HIMMEL_TMP_ROOT="$tmp" HIMMEL_STATE_DB_DIR="$rows" wv qrows NO-GO "$SHA_B" --evidence-file "$evd/rows.md" 2>&1) || rc=$?
+check "a paper is written with a database present" "$rc" 0
+case "$out" in *"database row"*) check "...and its row is added without a warning" warned quiet ;; *) check "...and its row is added without a warning" quiet quiet ;; esac
+out=$(with_rows node "$REPO/scripts/state/verdicts.mjs" head "$SHA_B" 2>&1)
+contains "...the row is found by its head" "$out" '"qid":"qrows"'
+contains "...with the paper's answer" "$out" '"verdict":"NO-GO"'
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1
