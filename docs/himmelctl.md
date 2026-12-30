@@ -37,6 +37,9 @@ ones change something.
 | `approve` / `deny` | yes | [internals/afk-sudo.md](internals/afk-sudo.md#approving-over-ssh) |
 | `report` | no | Secrets show presence, never values. See [ui.md](ui.md) |
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
+| `migrate-scopes` | `--adopt`, `--remove`, `--undo` (`--dry-run` only prints) | move several projects off a machine-wide install |
+| `cgroup` | see `himmelctl --help` | Linux memory limits for a station |
+| `t3-compact` | `apply`, `vacuum` | Linux: compact the T3 Code database |
 | `--version [--all]` | no | |
 
 Shared flags: `--dry-run` / `-n` prints the plan and changes nothing (for
@@ -127,6 +130,8 @@ settings the UI shows are read and written with:
 ```bash
 himmelctl config get <path>
 himmelctl config set <path> <value>
+himmelctl config list [<prefix>] [--json]
+himmelctl config reset <path> [--yes]
 ```
 
 The accepted value depends on the path:
@@ -138,12 +143,12 @@ The accepted value depends on the path:
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
 | `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, marks the operator view of the Status page; not set means `off`; `config get` prints `on` or `off` |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
-| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker; set-only |
-| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; set-only |
-| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing; set-only |
-| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH`; set-only |
-| `himmel.repo` | an existing absolute directory | `HIMMEL_REPO`; set-only |
-| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; set-only, and read back to confirm |
+| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker |
+| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference |
+| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
+| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
+| `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |
+| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; read back to confirm |
 
 Every path except `lanes.<id>` and `hooks.plugin.<name>` writes
 `~/.himmel/himmel.conf`, or `himmel.conf.local` when that file already sets the

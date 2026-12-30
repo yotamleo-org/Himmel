@@ -44,6 +44,9 @@ detection signal above, not a fault.
 | **3.** `origin` still points at the pre-cutover remote | `git remote -v` names the old host | `git remote set-url origin <new-url>` + `git fetch --tags` — see below | Re-point `origin` back |
 | **4.** Older hook wiring under a current install record | `status` lists `red` items naming hooks | `ensure` | Restore the backed-up `.claude/settings.json` |
 
+If the project's settings file is committed to git, `ensure` refuses to write it and says
+so: run it again with `--write-tracked`, then review `git diff`.
+
 ## State 1 — wired by the old `adopt.sh`, or copied by hand
 
 Your repo's `.claude/settings.json` already runs himmel hooks, but nothing on
@@ -81,8 +84,9 @@ contributor record probes the checkout's project-scope items from user scope.
 Same missing record, different scope: the machine has the environment
 variables and the tools, but no repo carries the wiring, and the machine keeps
 himmel for every project. `--scope user` is accepted only where `~/.claude/`
-already carries himmel (for example `HIMMEL_REPO`); elsewhere, install into each
-project with `--scope project`.
+already carries himmel (for example `HIMMEL_REPO` under `env` in
+`~/.claude/settings.json`); a variable set only in your shell does not count.
+Elsewhere, install into each project with `--scope project`.
 
 ```bash
 node ~/himmel/scripts/himmelctl/bin.js install --scope user
@@ -150,7 +154,7 @@ read the plan.
 ## Rollback
 
 Back up the settings files before you start: at project scope the project's
-**`.claude/settings.json`** and **`.claude/settings.local.json`** (the second
+**`.claude/settings.json`** and **`settings.local.json`** (the second
 holds the guard and session-start hooks), at user scope
 `~/.claude/settings.json`. They are what the tool-call hook wiring lives in, so
 restoring them undoes that wiring at that scope. It is not the whole rollback
@@ -236,6 +240,11 @@ unwires the old one, after you confirm. `himmelctl scope get` prints the scope
 you are on. If an item would end up wired in both scopes, the command refuses
 and changes nothing.
 
+Leaving a machine-wide install takes its guards away from every other project on
+the computer. With several projects, wire them first:
+`node ~/himmel/scripts/himmelctl/bin.js migrate-scopes --dry-run` prints the plan,
+`--adopt <path>` wires a project, and `--remove` drops the machine-wide wiring.
+
 ### Optional user working principles
 
 `bash ~/himmel/scripts/adopt.sh --profile core --scope user --with-user-rules` adds the
@@ -253,9 +262,9 @@ A guard hook wired from two settings layers (user settings, project settings, an
 
 A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.
 
-`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into `.claude/settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
+`inject-initiative` (SessionStart) is wired by `scripts/setup.sh`, by `adopt --scope user` and, into the project's `settings.local.json`, by a project install. It is not skipped for you: on a machine that also wired it at the user layer, remove that entry with `scripts/lib/unwire-pretooluse-hooks.sh`.
 
-`bash scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
+`bash ~/himmel/scripts/himmel-doctor.sh --only C81` WARNs and names any script wired from more than one layer. A user entry run through `guardrail-skip-in-himmel.js` and a plugin entry that reads the project settings do not count.
 
 ## Where to go next
 

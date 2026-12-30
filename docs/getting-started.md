@@ -39,10 +39,14 @@ the download.
 
 You need git, node with npm, jq, python3 and Claude Code. The installer
 checks for them. It stops with install hints if git, jq or python3 is missing. It also stops,
-and installs nothing, if Claude Code is missing and Codex is not there.
+and installs nothing, if Claude Code is missing and Codex is not there. A `--dry-run` does not make that last check.
 
 You also need [T3 Code](https://t3.codes): a chief and its workers run as T3 Code threads. The
 installer does not check for it, and the guards and commit checks work without it.
+
+Two more tools are used later, not by the install: [bun](https://bun.sh) runs the local UI
+(`himmelctl ui`), and [gh](https://cli.github.com) opens the pull request in "Your first loop"
+(run `gh auth login` once, in a terminal on this computer).
 
 On Debian or Ubuntu (needs sudo; Ubuntu's nodejs package ships without npm):
 
@@ -162,6 +166,10 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git status --short
 ```
 
+In a terminal the installer may ask `Commit the install on main now (the one allowed commit
+there)? [y/N]`: press Enter for no, because step 8 commits it. It may also offer to take
+secrets in the terminal; this trial needs none, so skip them.
+
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
@@ -273,10 +281,6 @@ name loses its uncommitted edits. The worktree from step 9 keeps its
 own copy of the install. To remove it, run `git worktree remove --force
 .claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
 
-On a Mac, the undo also prints `himmelctl: WARN: 1 himmel-owned item(s) still present after
-uninstall: wiring-pretooluse (present, user)`. If your `~/.claude/settings.json` holds no himmel
-hook, ignore it. The project files are removed all the same.
-
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each
 install profile lands, the Windows caveat, and the adaptation checklist for a
@@ -354,8 +358,8 @@ session (or a teammate) resumes with full context; see below.
 > **Handover in your own project.** The install copies `/handover-resume` and
 > `scripts/handover/set-handover-dir.sh`. Run
 > `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
-> to choose where notes live: a folder in your vault or a separate git repo
-> (recorded as `HANDOVER_DIR`), or a folder in the repo. `/handover` has no default: it writes into an existing tracked item,
+> to choose where notes live: the folder you name, in your vault, a separate
+> git repo or this repo, is recorded as `HANDOVER_DIR`. `/handover` has no default: it writes into an existing tracked item,
 > and a fresh project has none. Only a himmel checkout has been shown running the
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,

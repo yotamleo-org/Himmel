@@ -13,7 +13,7 @@ Complete checklist for getting a new machine to full working state.
 | **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites run on macOS twice a week, not on every PR: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
-**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, steps in the [README](../../README.md#quickstart); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
+**Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
 
 See [`docs/internals/harness-compat.md`](../internals/harness-compat.md) for the
 same tiering applied to hook/skill/agent compatibility.
@@ -31,7 +31,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 ## 1. Required environment
 
-`scripts/setup.sh` verifies these at step 0 and fails fast with install hints. Run `bash scripts/setup.sh` and the script tells you exactly what's missing.
+`scripts/setup.sh` checks `bash`, `git`, `node`, `npm`, `bun`, `python3`, `jq`, `gh` and `mktemp` at step 0, tries to install what is missing and stops with hints if one still is. It only notes a missing `claude`, and installs `pre-commit` later. Run `bash scripts/setup.sh` and the script tells you exactly what's missing.
 
 ### Foundational (every platform — verified at setup)
 
@@ -820,16 +820,17 @@ tool (git/jq/python3, or a JS package manager) is auto-fetched via the platform
 package manager when possible, else the wizard fails loud and points you at
 the required-environment table.
 
-The wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
-seeds the default answer at each later question, it never skips one), the scope
+With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
+seeds the default answer at each later question), the scope
 (`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on, graph choices,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
 shows the derived plan. On a new computer a plain `install` asks only the profile,
-the vault, the personal or medical vault, the secrets walk, the commit rules and the
-guard plugin; everything else takes its default and is listed at the end, and
-`install --ask-all` asks it all. The questions and their gating live in `scripts/himmelctl/lib/`
+the vault (and its path, when it exists already), the personal or medical vault, the
+secrets walk, whether to write the commit rules, and the guard plugin; everything
+else, the tracker and ticket ID choices included, takes its default and is listed at
+the end, and `install --ask-all` asks it all. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:
 
@@ -1163,8 +1164,9 @@ pre-commit run --all-files
 ```
 
 The Jira line needs Jira set up; skip it otherwise. On a fresh `main`
-checkout `pre-commit` reports some hooks as failed (the worktree-isolation hook
-always does on `main`); that does not mean the install failed.
+checkout the worktree-isolation hook always fails;
+`SKIP=worktree-isolation pre-commit run --all-files` leaves it out, and what
+still fails then is worth reading.
 
 ### Adopter config file — `~/.himmel/config.json`
 

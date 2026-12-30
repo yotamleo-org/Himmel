@@ -128,7 +128,7 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run
    the installer could not converge, each with a remedy line. The first line is
    the path of the full log.
 3. Read the `.env migration` block: it shows where each `.env` key would go
-   and, without `-y`, refuses and prints the command to rerun with `-y`; after a
+   and moves nothing without `-y`, a flag of `migrate-env.sh` and not of the update: it prints the command to run; after a
    move it names the backup path, and the restore command unless a backup scrub
    ran (a scrubbed backup is not a safe copy back; [detail](#the-env-migration)).
 4. If the graphify pin sync skipped because a Claude session was live, run
@@ -283,7 +283,7 @@ later steps), and `3` means the live-HOME safety fence refused a wet run.
 
 Under the hood it derives + confirms, then execs
 [`scripts/uninstall.sh`](../../scripts/uninstall.sh), a symmetric eight-step teardown of
-what `setup.sh`/`adopt` onboard. `bash scripts/uninstall.sh --help` states each step, the six
+what `setup.sh`/`adopt` onboard. `bash ~/himmel/scripts/uninstall.sh --help` states each step, the six
 rows a provenance ledger protects from guessing, and every flag. Telegram pairing + bridge
 state go only with `--purge-state`, and never while the bridge is still running. Invoke
 `uninstall.sh` directly for the manual or CI path, and skip steps with `--skip-plugins` /
@@ -294,13 +294,13 @@ confirm:
 
 ```bash
 # preview, nothing is executed
-bash scripts/uninstall.sh --dry-run
+bash ~/himmel/scripts/uninstall.sh --dry-run
 # remove code wiring, keep operator state
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes
+HIMMEL_UNINSTALL_REAL_HOME=1 bash ~/himmel/scripts/uninstall.sh --yes
 # also remove operator state + the provenance ledger
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state
+HIMMEL_UNINSTALL_REAL_HOME=1 bash ~/himmel/scripts/uninstall.sh --yes --purge-state
 # the same, keeping the ledger backup copies
-HIMMEL_UNINSTALL_REAL_HOME=1 bash scripts/uninstall.sh --yes --purge-state --keep-backups
+HIMMEL_UNINSTALL_REAL_HOME=1 bash ~/himmel/scripts/uninstall.sh --yes --purge-state --keep-backups
 ```
 
 The paths it acts on are listed in
@@ -809,7 +809,7 @@ himmelctl --version
 # plus one line per updatable component
 himmelctl --version --all
 # the same report, without himmelctl
-bash scripts/himmel-update.sh --versions
+bash ~/himmel/scripts/himmel-update.sh --versions
 ```
 
 `--version` prints the `VERSION` file, the `git describe --tags` string

@@ -34,8 +34,8 @@ cd <your-project>
 **Prerequisites**, checked by the installer, which fails fast with install
 hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
 your `PATH`; without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
-worktree-prune steps; `bun` is needed only for the optional extras (companion
-vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
+worktree-prune steps; `bun` is needed for the local UI (`himmelctl ui`) and the optional
+extras (companion vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
 project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
 must be there first. It then starts the install wizard in that folder, so do not run the install again. Without a terminal, for example when an assistant runs it, the wizard cannot ask and himmel is not installed: then run the command under [Install](#install).
@@ -89,7 +89,7 @@ separately: the **preset** is the shipped install-profile file that supplies
 answers (`--scope` loads one, `--from-profile <file>` loads another); the
 **installation scope** is where the harness is wired (your project); the
 **plugin profile** is which marketplace plugins are on (a starter install adds
-only a few; add another with `claude plugin install <name>@<marketplace> --scope project`). Detail
+one, `himmel-ops`; add another with `claude plugin install <name>@<marketplace> --scope project`). Detail
 and the exact values are in
 [What `profile` means](#what-profile-means-three-unrelated-things).
 
@@ -140,7 +140,7 @@ worktree. A project with no `origin` branches from the local `main`. The command
 differs.
 
 The path of your himmel download (the status line and `HIMMEL_REPO`) is written
-to `.claude/settings.local.json`, which the install adds to `.gitignore`. The
+to `settings.local.json` in the project's `.claude/` folder, which the install adds to `.gitignore`. The
 committed `.claude/settings.json` holds no path of this machine, so a teammate
 needs no edit: they run the install once in their clone.
 
@@ -323,8 +323,8 @@ written tracks the tip.
 - **Handover state:** the install copies the `/handover-resume` command and
   `scripts/handover/set-handover-dir.sh`. Run
   `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project to choose
-  where cross-session notes live: a folder in your vault or a separate git repo
-  (recorded as `HANDOVER_DIR`), or a folder in the repo. (`/handover-setup` needs
+  where cross-session notes live: the folder you name, in your vault, a
+  separate git repo or this repo, is recorded as `HANDOVER_DIR`. (`/handover-setup` needs
   the `handover@himmel` plugin, which a starter install does not enable.) A
   fresh clone has no handover root until you set one. Until then
   `handover_root` fails closed with a diagnostic

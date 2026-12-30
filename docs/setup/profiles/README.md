@@ -3,8 +3,9 @@
 Pick a starting point. You can move later.
 
 The installer's first question is the install profile. An install profile
-only fills in default answers. The installer still asks every question that
-applies to your answers, so you can change any answer as you go. Nothing is final: you can run the
+only fills in default answers. A first install on a computer asks only the
+main questions and takes the default for the rest, listing them at the end;
+`install --ask-all` asks every question that applies to your answers. Nothing is final: you can run the
 installer again, switch scope, or undo the whole install.
 
 The install profile is one of three separate choices. The second is the
@@ -96,7 +97,7 @@ A computer that already has himmel for every project (`user` scope, in
 | Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
 | Secrets | a file only you can read (mode 0600), never the answers file | the installer's secrets step, run from a plain terminal |
-| Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, whichever scope you install, so a scope move leaves them alone | edit the file; uninstall removes the block |
+| Four working principles: think first, keep it simple, change only what the task needs, check the result | `~/.claude/CLAUDE.md`, only if you add them (`adopt.sh --scope user --with-user-rules`, or copy the [template](../user-scope-claude-md-template.md)); a scope move leaves them alone | edit the file; uninstall removes a block the installer added |
 
 ## Move between them
 
@@ -132,8 +133,9 @@ plan. The second run finished with exit code 0 and changed these:
 - The notes vault was created at `~/Documents/luna` from the luna template. A
   `luna` search collection was added.
 - In the project, no file was added or removed. The committed `.claude/settings.json`
-  gains no vault path: `LUNA_VAULT_PATH` is kept in `himmel.conf` and copied into
-  `.claude/settings.local.json`.
+  gains no vault path. The path is recorded in `~/.himmel/config.json`; for sessions
+  to see it as `LUNA_VAULT_PATH`, run `himmelctl config set luna.vaultPath ~/Documents/luna`
+  and then the installer again.
 - The second install asked more than the first: the vault path, where VM
   checks run, a longer list of scheduled jobs, two health-data questions and
   the Telegram bridge. With the defaults accepted, every scheduled job and
@@ -155,7 +157,7 @@ himmelctl profile lean
 himmelctl profile enable humanizer@himmel
 ```
 
-A starter install adds only a few plugins; add another with
+A starter install enables one plugin, `himmel-ops`; add another with
 `claude plugin install <name>@<marketplace> --scope project`. On a computer with more
 installed, `lean` keeps only the everyday plugins on, so
 sessions start small. `full`: all installed ones are on, so more is ready and every

@@ -201,7 +201,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">2</span> Profile <small>how much to set up</small></summary>
-        <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.</p>
+        <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? profile [starter|luna|custom] (default: starter)</span>
 <span>  1) starter (recommended — press Enter) — guardrails, git gates and worktrees for this project</span>
 <span>  2) luna — starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets</span>
@@ -414,17 +414,17 @@
       </details>
       <details class="sstep">
         <summary><span class="n">18</span> Your first session <small>the loop starts</small></summary>
-        <p class="intro">The harness only acts inside a Claude Code session. Open one at the repo root and run one change through the loop.</p>
+        <p class="intro">The harness only acts inside a Claude Code session. Commit the install, cut a worktree, open a session in it and run one change through the loop.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="in">$ claude</span>
-<span class="in">&gt; /worktree my-first-change</span>
+<span class="in">$ bash scripts/worktree.sh feat/my-first-change</span>
+<span class="in">$ cd .claude/worktrees/feat+my-first-change &amp;&amp; claude</span>
 <span class="d">  …edit, commit, push…</span>
-<span class="in">&gt; /pr-check</span>
-<span class="in">&gt; /handover</span>
+<span class="in">&gt; /himmel-ops:pr-check</span>
 <span class="d"># later, to steer many sessions from one:</span>
-<span class="in">&gt; /chief new</span></pre></div>
+<span class="in">&gt; /himmel-ops:chief new</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>/worktree gives you an isolated branch, /pr-check reviews the diff, /handover saves where you stopped.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>worktree.sh gives you an isolated branch, /himmel-ops:pr-check reviews the diff.</li></ul></div>
         </div>
       </details>
   </section>
@@ -562,7 +562,7 @@
       term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? run this instead: it installs Node and starts the installer'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
       means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
-      intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.',
+      intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.',
       term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
       means: function () {
         var d = { starter: 'The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.',luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and three scheduled jobs: pipeline, qmd and graphmap.', custom: 'No seeding at all. Every question starts from its plain default.' };
@@ -695,9 +695,9 @@
       means: function () { return { see: ['One line naming the file and the keys written.'], does: ['Everyday settings are KEY=value lines in himmel.conf; an environment variable still wins over the file.'] }; } },
     // source: docs/getting-started.md §3; docs/daily-loop.md; docs/handover/running-a-chief.md
     { id: 'first', short: 'Your first session', sub: 'the loop starts', kind: 'info',
-      intro: 'The harness only acts inside a Claude Code session. Open one at the repo root and run one change through the loop.',
-      term: function () { return [['in', '$ claude'], ['in', '> /worktree my-first-change'], ['d', '  …edit, commit, push…'], ['in', '> /pr-check'], ['in', '> /handover'], ['d', '# later, to steer many sessions from one:'], ['in', '> /chief new']]; },
-      means: function () { return { see: ['Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.'], does: ['/worktree gives you an isolated branch, /pr-check reviews the diff, /handover saves where you stopped.' + (p.handover === 'external' ? ' Your handovers land in the external state repo.' : '')] }; } }
+      intro: 'The harness only acts inside a Claude Code session. Commit the install, cut a worktree, open a session in it and run one change through the loop.',
+      term: function () { return [['in', '$ bash scripts/worktree.sh feat/my-first-change'], ['in', '$ cd .claude/worktrees/feat+my-first-change && claude'], ['d', '  …edit, commit, push…'], ['in', '> /himmel-ops:pr-check'], ['d', '# later, to steer many sessions from one:'], ['in', '> /himmel-ops:chief new']]; },
+      means: function () { return { see: ['Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.'], does: ['worktree.sh gives you an isolated branch, /himmel-ops:pr-check reviews the diff.' + (p.handover === 'external' ? ' Your handovers land in the external state repo.' : '')] }; } }
   ];
 
   var cur = 0;
