@@ -25,6 +25,7 @@ if [ -z "$old" ]; then
     old="$(git -C "$top" describe --tags --abbrev=0 --match 'v*' "$commit^" 2>/dev/null)" || die "no release tag before $commit; name one with --from" 2
 fi
 old="$(git -C "$top" rev-parse --verify -q "$old^{commit}")" || die "no such old ref" 2
+[ "$old" != "$commit" ] || die "the old ref is the commit itself: that is not an update" 2
 git -C "$top" merge-base --is-ancestor "$old" "$commit" || die "$old is not an ancestor of $commit: that is not an update" 2
 url="${INSTALL_UPDATE_E2E_REPO:-$(git -C "$top" remote get-url origin | sed 's|^git@github\.com:|https://github.com/|')}"
 [ -n "$url" ] || die "this checkout has no origin to clone from" 2
@@ -51,10 +52,12 @@ if ! git -C "$top" merge-base --is-ancestor "$commit" origin/main 2>/dev/null; t
     git -C "$top" bundle create -q "$scratch/new.bundle" "$ref" --not origin/main || die "cannot bundle $commit" 3
 fi
 
-tar -cf - -C "$scratch" . | ssh "${opts[@]}" "$dest" 'rm -rf himmel-e2e && mkdir himmel-e2e && tar -xf - -C himmel-e2e' ||
+dir="himmel-e2e.${scratch##*.}"
+# shellcheck disable=SC2029
+tar -cf - -C "$scratch" . | ssh "${opts[@]}" "$dest" "mkdir $dir && tar -xf - -C $dir" ||
     die "cannot reach the machine or send the files" 3
 # shellcheck disable=SC2029
-ssh "${opts[@]}" "$dest" "bash himmel-e2e/guest.sh $commit $old '$url'" </dev/null
+ssh "${opts[@]}" "$dest" "bash $dir/guest.sh $commit $old '$url'" </dev/null
 rc=$?
 case $rc in
     0) echo "install-update-e2e: GREEN at $commit from $old" ;;

@@ -12,6 +12,7 @@ for used in "$HOME/himmel" "$HOME/.himmel" "$HOME/.claude/settings.json" "$HOME/
     [ ! -e "$used" ] || { echo "REFUSED: $used exists, so this is not a throwaway machine"; exit 2; }
 done
 ! command -v himmel >/dev/null 2>&1 || { echo "REFUSED: himmel is already on PATH"; exit 2; }
+[ -z "${CLAUDE_CONFIG_DIR:-}" ] || { echo "REFUSED: CLAUDE_CONFIG_DIR is set, so Claude settings live elsewhere"; exit 2; }
 
 missing=""
 for tool in git node jq python3 claude; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
@@ -68,7 +69,8 @@ fresh() {
     fi
     cd "$p" || exit 3
     check "install at project scope" node "$h/scripts/himmelctl/bin.js" install --scope project
-    check "a commit on main is refused" bash -c '! git commit --allow-empty -m "chore: try main #1"'
+    git commit --allow-empty -m "chore: try main #1" >"$here/refusal.txt" 2>&1 && echo "the commit went through" >"$here/refusal.txt"
+    check "a commit on main is refused" grep "Committing directly on 'main' is not allowed" "$here/refusal.txt"
     check "status" node "$h/scripts/himmelctl/bin.js" status
     listing installed
     echo "--- home folder, before the install -> after it"

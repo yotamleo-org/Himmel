@@ -58,6 +58,7 @@ row "no place set: nothing is started" test ! -e "$WORK/ssh.calls"
 
 host
 row "a green guest is green" test "$rc" -eq 0
+row "nothing is removed on the machine before the guest's own check" test "$(grep -c 'rm ' "$WORK/ssh.calls")" -eq 0
 row "the guest gets the commit and the old release" grep -qF "guest.sh $(git -C "$SRC" rev-parse HEAD) $(git -C "$SRC" rev-parse v1.0.0)" "$WORK/ssh.calls"
 row "the port of the entry is used" grep -qF -- "-p 2200" "$WORK/ssh.calls"
 SSH_GUEST_RC=1 host
@@ -66,6 +67,8 @@ SSH_GUEST_RC=255 host
 row "a lost machine is no verdict" test "$rc" -eq 3
 host --from HEAD v1.0.0
 row "an old ref that is not behind the commit is refused" test "$rc" -eq 2
+host --from HEAD HEAD
+row "an old ref equal to the commit is refused" test "$rc" -eq 2
 
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
@@ -74,7 +77,7 @@ cat >"$STUBS/node" <<'STUB'
 case "$*" in
     *" $STUB_FAILS"*) exit 1 ;;
     *"install --scope project"*)
-        mkdir -p .git/hooks; printf '#!/bin/sh\nexit 1\n' >.git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+        mkdir -p .git/hooks; printf '#!/bin/sh\necho "%s"\nexit 1\n' "$STUB_REFUSAL" >.git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
         printf '#!/bin/sh\nexit 0\n' >"$HOME/.local/bin/himmel"; chmod +x "$HOME/.local/bin/himmel" ;;
     *uninstall*) [ "$STUB_FAILS" = leftover ] || rm -f "$HOME/.local/bin/himmel" ;;
 esac
@@ -89,7 +92,7 @@ guest() {
     cp "$HERE/install-update-e2e-guest.sh" "$g/himmel-e2e/guest.sh"
     printf '[user]\n\tname = t\n\temail = t@example.invalid\n' >"$g/.gitconfig"
     [ -z "${USED:-}" ] || mkdir -p "$g/$USED"
-    out="$(HOME="$g" PATH=/usr/bin:/bin STUB_FAILS="${1:-nothing}" bash "$g/himmel-e2e/guest.sh" "$(git -C "$SRC" rev-parse HEAD)" "$(git -C "$SRC" rev-parse v1.0.0)" "$SRC" 2>&1)"
+    out="$(HOME="$g" PATH=/usr/bin:/bin CLAUDE_CONFIG_DIR="${CONFIG_DIR:-}" STUB_REFUSAL="${STUB_REFUSAL-ERROR: Committing directly on 'main' is not allowed.}" STUB_FAILS="${1:-nothing}" bash "$g/himmel-e2e/guest.sh" "$(git -C "$SRC" rev-parse HEAD)" "$(git -C "$SRC" rev-parse v1.0.0)" "$SRC" 2>&1)"
     rc=$?
 }
 
@@ -97,8 +100,14 @@ USED=.himmel guest
 row "a machine with Himmel on it is refused" test "$rc" -eq 2
 row "a refused machine runs no stage" lacks "=== STAGE"
 
+CONFIG_DIR=/elsewhere guest
+row "a machine with CLAUDE_CONFIG_DIR set is refused" test "$rc" -eq 2
+
 guest
 row "a guest where every step works is green" test "$rc" -eq 0
+
+STUB_REFUSAL="hook crashed" guest
+row "a commit refused for another reason is red" has "CHECK FAIL fresh: a commit on main is refused"
 
 guest "status"
 row "a failing status is red" test "$rc" -eq 1
