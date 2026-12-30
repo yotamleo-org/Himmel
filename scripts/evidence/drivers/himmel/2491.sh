@@ -9,6 +9,7 @@ repo="${EVIDENCE_REPO:-$(git rev-parse --show-toplevel)}"
 w="$(mktemp -d "${TMPDIR:?}/ev-2491.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci
+export GIT_AUTHOR_DATE='2000-01-01T00:00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00:00Z'
 
 vault="$w/vault"
 bail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
