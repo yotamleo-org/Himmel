@@ -7,8 +7,12 @@
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1
 
 crontab_write() {
-    local bin="$1" limit="${CRONTAB_WRITE_TIMEOUT:-60}" pid ticks=0 rc=0
-    "$bin" - <&0 &
+    local bin="$1" limit="${CRONTAB_WRITE_TIMEOUT:-60}" pid note ticks=0 rc=0
+    if [ "${CRONTAB_WRITE_UNAME:-$(uname -s 2>/dev/null)}" = Darwin ]; then
+        note="    macOS may now ask to let Terminal change a scheduled job. Without an answer the write stops after ${limit}s and the crontab stays as it was. To cancel, or if you press Ctrl-C while the question is open, choose Don't Allow."
+        { echo "$note" >/dev/tty; } 2>/dev/null || echo "$note" >&2
+    fi
+    (trap - INT QUIT; exec "$bin" -) <&0 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         if [ "$ticks" -ge $((limit * 10)) ]; then

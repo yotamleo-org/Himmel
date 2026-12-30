@@ -129,6 +129,34 @@ wait "$holder"
 check "waiting run finishes once the lock frees (rc 0)" 0 "$rc"
 check "waiting run then wrote its change" 1 "$(has '1 1 * * * a # HIMMEL-A')"
 
+for t in SteeringCull FailureReview GraphChoices GraphMap-Luna Pipeline-Harvest Qmd-Reindex TmpReap DriftFix UpstreamWatch; do
+    echo "0 1 * * * /bin/true # HIMMEL-$t"
+done > "$W/jobs"
+cat > "$W/hang" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-l" ]; then cat "$W/jobs"; else exec sleep 30; fi
+SH
+chmod +x "$W/hang"
+while read -r seam script; do
+    mkdir -p "$W/job-home"
+    env HOME="$W/job-home" "$seam=$W/hang" CRONTAB_WRITE_TIMEOUT=1 bash "$DIR/../$script" disarm >"$W/out" 2>&1 < /dev/null
+    if grep -qF 'no answer within 1s' "$W/out"; then
+        pass "$script stops a write that never answers"
+    else
+        fail "$script stops a write that never answers: $(cat "$W/out")"
+    fi
+done <<'JOBS'
+STEERING_CULL_CRONTAB cleanup/steering-cull-cadence.sh
+FAILREV_CRONTAB eval/worker-digest/failure-review-cadence.sh
+GRAPH_CHOICES_CRONTAB graphify/graph-choices-cadence.sh
+GRAPHMAP_CRONTAB luna/graphmap-cadence.sh
+PIPELINE_CRONTAB luna/pipeline-cadence.sh
+QMD_CADENCE_CRONTAB luna/qmd-cadence.sh
+TMP_REAP_CADENCE_CRONTAB luna/tmp-reap-cadence.sh
+DRIFTFIX_CRONTAB upstreams/drift-fix-cadence.sh
+UPSTREAMWATCH_CRONTAB upstreams/upstream-watch-cadence.sh
+JOBS
+
 echo
 [ "$FAILED" -eq 0 ] && echo "all passed" || echo "$FAILED failed"
 [ "$FAILED" -eq 0 ]
