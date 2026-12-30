@@ -263,13 +263,14 @@ export function waiting() {
   const due = (r) => {
     const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
     const mine = (s) => !r.body.ticket || s.ticket === r.body.ticket;
-    const own = pr ? steps.get(pr) ?? [] : [...steps].flatMap(([n, list]) => (n ? list.filter(mine) : []));
+    const own = pr ? steps.get(pr) ?? [] : [];
+    const landed = !pr && [...steps].some(([n, list]) => n && list.some((s) => mine(s) && s.head === r.body.head && !wordsOf(s.step).next));
     const early = (steps.get(0) ?? []).filter(mine);
     const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
-    if (here.some((s) => !wordsOf(s.step).next)) return null;
+    if (landed || here.some((s) => !wordsOf(s.step).next)) return null;
     const last = furthest(here);
     if (last) return [...wordsOf(last.step).next, last.at];
-    const older = pr ? own.filter((s) => wordsOf(s.step).next).at(-1) : undefined;
+    const older = own.filter((s) => wordsOf(s.step).next).at(-1);
     if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, Date.parse(older.at) > Date.parse(r.body.at) ? older.at : r.body.at];
     return [...((!open && UNRECORDED[r.state]) || [AGENT, 'not known']), r.body.at];
   };

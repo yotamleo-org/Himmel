@@ -389,6 +389,7 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
     ['landed', 'pr', '12', ['merged'], null],
     ['older-head', 'pr', '13', [], ['Report ready again', '']],
     ['landed-unnumbered', 'underway', '', [], null],
+    ['signed-unnumbered', 'underway', '', [], ['not known', '']],
   ];
   const heads = new Map(cases.map(([name]) => [name, s.work(name)]));
   const seed = path.join(s.root, 'seed.tsv');
@@ -407,6 +408,7 @@ test('T22 waits follows the state of the branch and the furthest step recorded a
   assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '14', heads.get('refused-late'), 'checks-passed').status, 0);
   assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '0', heads.get('refused-late'), 'checks-refused').status, 0);
   assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '20', heads.get('landed-unnumbered'), 'merged').status, 0);
+  assert.equal(s.run('himmel-state.mjs', 'go-step', 'set', 'PROJ-1', '21', heads.get('signed-unnumbered'), 'go-signed').status, 0);
   const r = s.tree('waits', '--json');
   assert.equal(r.status, 0, r.stderr);
   const list = JSON.parse(r.stdout);
