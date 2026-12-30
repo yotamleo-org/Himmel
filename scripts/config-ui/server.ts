@@ -464,10 +464,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
   };
   const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; await freshLiterals(); };
-  const listCurrent = () => !literalsFailed && !literalsDirty && now() - literalsAt < LITERALS_TTL_MS;
+  const listCurrent = () => readsApplied === readsStarted && !literalsFailed && !literalsDirty && now() - literalsAt < LITERALS_TTL_MS;
   const awaitList = async (again = false): Promise<boolean> => {
     if (again) literalsRun = null;
     if (again || !listCurrent()) await startLiteralsRead().done;
+    while (!literalsFailed && readsApplied < readsStarted && literalsRun) await literalsRun.done;
     return listCurrent();
   };
   const NOT_CURRENT = "the key list could not be read again; nothing is sent";
@@ -733,8 +734,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
   };
-  const maskAgain = async (res: Response, epoch: number, live: boolean): Promise<Response> => {
-    if ((epoch === literalsEpoch && storing === 0) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
+  const maskAgain = async (res: Response, epoch: number, live: boolean, seenThen: number): Promise<Response> => {
+    if ((epoch === literalsEpoch && storing === 0 && (!live || (listCurrent() && seen.size === seenThen))) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
     let text = await res.text();
     for (let round = 0; round < 3 && (round === 0 || epoch !== literalsEpoch); round++) {
       epoch = literalsEpoch;
@@ -1281,8 +1282,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     async fetch(req) {
       let res: Response;
       active++;
-      const epoch = literalsEpoch;
-      try { res = await maskAgain(await route(req), epoch, new URL(req.url).pathname.startsWith("/api/agui/")); } catch { res = json({ error: "internal error" }, 500); }
+      const epoch = literalsEpoch, seenThen = seen.size;
+      try { res = await maskAgain(await route(req), epoch, new URL(req.url).pathname.startsWith("/api/agui/"), seenThen); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
       if (literalsKnown && signedIn.has(req)) res.headers.set("x-himmel-key-store", signedIn.get(req) || storeUnread() ? "unread" : "read");

@@ -226,6 +226,8 @@ test("a lookup that fails, or a value on two lines, counts as unread; a name nob
   expect(await failures(broken)).toEqual([3]);
   expect(await failures(empty, { CREDENTIALS_DIRECTORY: creds })).toEqual([3]);
   expect(await failures(empty, { FIRECRAWL_API_KEY: "first\nsecond" })).toEqual([]);
+  chmodSync(join(creds, "FIRECRAWL_API_KEY"), 0o000);
+  if (process.getuid?.() !== 0) expect(await failures(empty, { CREDENTIALS_DIRECTORY: creds })).toEqual([3]);
 });
 
 test("the pages wait and say why when a lookup fails", async () => {
