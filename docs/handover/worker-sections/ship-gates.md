@@ -55,11 +55,12 @@
    (check both names of a rename) or the lane requires a signed verdict.
    If the diff or trust list cannot be verified, request the judge.
    Run `scripts/check-ci.sh <pr> --max-wait 3000` with `run_in_background`.
-   On exit 0 for the same head, and if no judge is required, run
+   On exit 0 for the same head, with or without a judge, run
    `bash scripts/handover/chief-kit/row.sh ready <pr>` from your worktree: it records READY as a row,
-   with the test runs imported for that head. On its exit 0 send no READY message; on exit 9 post
-   READY as a message; on exit 3 mend or wait for what it names, then run it again. A lane whose READY
-   is a doc bullet writes the bullet as well.
+   with the test runs imported for that head, and a judge brief written after that names them. On its
+   exit 0 send no READY message; on exit 9, if no judge is required, post READY as a message; on exit 3
+   mend or wait for what it names, then run it again. A lane whose READY is a doc bullet writes the
+   bullet as well, once no judge is owed.
 
 A finding from any gate (a CodeRabbit thread, a judge NO-GO, a red job, a failed
 `ready-check.sh --only 7`) is fixed at once. Do not wait for CI to finish: run the
