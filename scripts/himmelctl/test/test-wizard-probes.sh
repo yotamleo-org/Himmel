@@ -3968,11 +3968,42 @@ echo "$outCCb" | jq -e '.actual == "degraded" and (.detail | test("stale"; "i") 
 echo "ok: cadence real-runs (b) — armed but last run older than twice the interval reads stale"
 cc_clean
 
-cc_arm_all; cc_fresh_logs; echo '[exit rc=1]' > "$cc_bat/pipeline-fetch-health.log"
+cc_arm_all; cc_fresh_logs; printf 'ERR no room on the disk\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
 outCCc=$(run_cc "$work/cc-enabled.json")
 echo "$outCCc" | jq -e '.actual == "degraded" and (.detail | test("failing"; "i") and contains("rc=1"))' >/dev/null \
   || fail "cadence real-runs (c): a last line of [exit rc=1] should read degraded/failing (got: $outCCc)"
 echo "ok: cadence real-runs (c) — armed but the last run exited non-zero reads failing"
+echo "$outCCc" | jq -e '.detail | contains("ERR no room on the disk")' >/dev/null \
+  || fail "cadence real-runs (c2): a failed job must carry its last error line (got: $outCCc)"
+echo "ok: cadence real-runs (c2) — a failed job carries its last error line"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR the key was refused\n[PIPELINE-WORKER-FAILED harvest]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc3=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc3" | jq -e '.detail | contains("last error: ERR the key was refused")' >/dev/null \
+  || fail "cadence real-runs (c3): a failure marker must not stand in for the error above it (got: $outCCc3)"
+echo "ok: cadence real-runs (c3) — the line above a failure marker is the error"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc4=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc4" | jq -e '.detail | contains("ERR from the run before") | not' >/dev/null \
+  || fail "cadence real-runs (c4): a failed run with no output must not borrow an earlier run's line (got: $outCCc4)"
+echo "ok: cadence real-runs (c4) — a run with no output names no error"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[PIPELINE-WORKER-FAILED cd-vault]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc5=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc5" | jq -e '.actual == "degraded" and (.detail | contains("cd-vault") and (contains("ERR from the run before") | not))' >/dev/null \
+  || fail "cadence real-runs (c5): a silent failure must not borrow the run before it (got: $outCCc5)"
+echo "ok: cadence real-runs (c5) — a failure with no output of its own names no earlier line"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf '== 2026-01-01T00:00:00Z run start\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc6=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc6" | jq -e '.actual == "degraded" and (.detail | contains("rc=1") and (contains("run start") | not))' >/dev/null \
+  || fail "cadence real-runs (c6): a run's start line is not its error (got: $outCCc6)"
+echo "ok: cadence real-runs (c6) — a start line is not an error"
 cc_clean
 
 cc_arm_all; cc_fresh_logs; echo dup > "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"

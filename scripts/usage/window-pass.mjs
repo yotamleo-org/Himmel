@@ -21,6 +21,13 @@ function parsed(line) {
 function jsonOr(path, fallback) {
   try { return json(path); } catch { return fallback; }
 }
+const isGone = (path) => !statSync(path, { throwIfNoEntry: false });
+function unlessGone(path, read, fallback) {
+  try { return read(); } catch (e) {
+    if (isGone(path)) return fallback;
+    throw e;
+  }
+}
 
 const CRC = Uint32Array.from({ length: 256 }, (_, i) => {
   let c = i << 24;
@@ -134,6 +141,7 @@ function foldStates({ projects, files, pending, states, emitted, intervals, 'out
     }
     keys.push(`${key}\n`);
     const { size } = stat;
+    let next;
     const replay = schema === '0' || schema === '1' || (schema === '2' && size < Number(saved));
     const start = replay ? 0 : Number(saved);
     if (size <= start) continue;
@@ -143,11 +151,12 @@ function foldStates({ projects, files, pending, states, emitted, intervals, 'out
       shared ??= { prices: loadPrices(), fmt: dayFormatter(), intervals: loadIntervals(intervals) };
       const state = loadState(replay ? null : join(states, `${key}.json`));
       const meta = transcriptMeta(path, state.fp ? '' : firstPromptClass(path, size));
-      const next = applyChunk(state, { chunk: path, base: start, start, end, meta, ...shared });
-      writeFileSync(join(outStates, `${key}.json`), `${JSON.stringify(next)}\n`);
+      next = applyChunk(state, { chunk: path, base: start, start, end, meta, ...shared });
     } catch (e) {
+      if (isGone(path)) continue;
       throw new Error(`phase-cost pass failed on ${path} (exit ${e instanceof InputError ? e.exit : 1}): ${e.message}`);
     }
+    writeFileSync(join(outStates, `${key}.json`), `${JSON.stringify(next)}\n`);
     read += 1;
   }
   writeFileSync(outKeys, keys.join(''));
@@ -178,14 +187,12 @@ function helperRun(base, use, agent) {
   const transcript = join(base, `agent-${agent}.jsonl`);
   const meta = jsonOr(join(base, `agent-${agent}.meta.json`), null);
   if (!isObject(meta) || !isFile(transcript) || typeof use.id !== 'string' || meta.toolUseId !== use.id) return unjoined;
-  const turns = assistantLinesOf(transcript);
+  const turns = unlessGone(transcript, () => assistantLinesOf(transcript), null);
+  if (turns === null) return unjoined;
   return { eff: lastTurn(turns), meta_type: or(meta.agentType, ''), ...callCounts(turns) };
 }
 
-function routeFacts(projects, { unit, files }) {
-  const rel = files.find((f) => !f.sub)?.rel;
-  const path = rel === undefined ? null : join(projects, rel);
-  if (path === null || !isFile(path)) return '';
+function routeFactsOf(path, unit) {
   const turns = [];
   const uses = [];
   const agents = new Map();
@@ -209,6 +216,13 @@ function routeFacts(projects, { unit, files }) {
   const base = join(path.replace(/\.jsonl$/, ''), 'subagents');
   const calls = uses.map((use) => ({ ...use, ...helperRun(base, use, agents.get(use.id)) }));
   return `${JSON.stringify({ session: unit, first, top: lastTurn(turns), calls })}\n`;
+}
+
+function routeFacts(projects, { unit, files }) {
+  const rel = files.find((f) => !f.sub)?.rel;
+  const path = rel === undefined ? null : join(projects, rel);
+  if (path === null || !isFile(path)) return '';
+  return unlessGone(path, () => routeFactsOf(path, unit), '');
 }
 
 function linkTranscripts(projects, shim, units) {

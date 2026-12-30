@@ -5,8 +5,8 @@ import { cpus, homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
+import { t3Owners } from "../config-ui/agui/fleet";
 import { CHROME_UNIT } from "../config-ui/station-pressure";
-import { readPrivateFile } from "../config-ui/token-file";
 import { append } from "./cgroup-sampler";
 
 type Env = Record<string, string | undefined>;
@@ -29,7 +29,6 @@ export type Options = {
 
 const INTERVAL_MS = 5_000;
 const M = 1024 ** 2;
-const DEFAULT_PORT = 47391;
 
 export type SliceCaps = { CPUWeight: number; CPUQuota: number; IOWeight: number; MemoryHigh: number; MemoryMax: number };
 const SLICE_SHAPE = {
@@ -311,19 +310,6 @@ function readJournal(since: number): Oom[] | null {
   });
 }
 
-async function fetchFleet(env: Env): Promise<unknown> {
-  try {
-    const unit = read(join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-ui.service")) ?? "";
-    const port = Number(/--service --port (\d+)/.exec(unit)?.[1] ?? DEFAULT_PORT);
-    const token = readPrivateFile(join(home(env), ".himmel", "state", "ui-token"), "token file", "delete it")?.trim();
-    if (!token) return null;
-    const r = await fetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000) });
-    return r.ok ? await r.json() : null;
-  } catch {
-    return null;
-  }
-}
-
 const KEEP_MS = 60_000;
 const NEW_SCOPE_MS = 35_000;
 
@@ -356,7 +342,7 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
     return 0;
   }
   const state: State = {};
-  const fleet = keptFleet(() => fetchFleet(o.env), userRoot(o.env));
+  const fleet = keptFleet(() => t3Owners({ script: join(import.meta.dir, "../config-ui/fleet.sh"), env: o.env }, (title) => title), userRoot(o.env));
   for (;;) {
     try {
       await tick({ env: o.env, fleet, state });

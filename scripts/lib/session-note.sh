@@ -92,7 +92,7 @@ ${raw_body}"
 > _Transcript unavailable._"
     fi
 
-    cat <<EOF
+    sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' <<EOF
 ---
 date: ${NOW_ISO}
 type: session

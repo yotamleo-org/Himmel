@@ -37,9 +37,13 @@ ones change something.
 | `approve` / `deny` | yes | [internals/afk-sudo.md](internals/afk-sudo.md#approving-over-ssh) |
 | `report` | no | Secrets show presence, never values. See [ui.md](ui.md) |
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
+| `migrate-scopes` | `--adopt`, `--remove`, `--undo` (`--dry-run` only prints) | move several projects off a machine-wide install |
+| `cgroup` | see `himmelctl --help` | Linux memory limits for a station |
+| `t3-compact` | `apply`, `vacuum` | Linux: compact the T3 Code database |
 | `--version [--all]` | no | |
 
-Shared flags: `--dry-run` / `-n` prints the plan and changes nothing,
+Shared flags: `--dry-run` / `-n` prints the plan and changes nothing (for
+`update` it prints only the command it would run),
 `--json` gives machine-readable output on `status`, `report` (which requires
 it), `deps status` and `gaps`, `--yes` skips the confirmation on `ensure`,
 `deps ensure`, `deps upgrade`, `scope set` and `uninstall`, and `--items <a,b>` scopes `status` / `ensure` to the listed item
@@ -89,7 +93,8 @@ unless you pass `--purge-state`. `--yes` is required when non-interactive.
 <project|user>` re-projects the install: it wires the target scope **and**
 unwires the old one, with an interactive confirm (`--yes` skips it,
 `--dry-run` prints the plan). It refuses to leave any item wired in both scopes
-(fail-closed).
+(fail-closed). `scope set user` is refused on a computer that does not already
+have himmel for every project.
 
 | Exit | Meaning |
 |---|---|
@@ -119,12 +124,14 @@ and `gaps` read.
 Bare `himmelctl config` asks nothing: it prints the link to the UI Configure
 page, where himmel capabilities are toggled without hand-editing files. When
 the UI service is not installed it says how to open the UI (`himmelctl ui`, or
-`himmelctl ui --service install` to keep it running). For scripts, the same
+`himmelctl ui --service install` to keep it running, on Linux). For scripts, the same
 settings the UI shows are read and written with:
 
 ```bash
 himmelctl config get <path>
 himmelctl config set <path> <value>
+himmelctl config list [<prefix>] [--json]
+himmelctl config reset <path> [--yes]
 ```
 
 The accepted value depends on the path:
@@ -136,12 +143,12 @@ The accepted value depends on the path:
 | `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; `config get` prints `on` or `off` |
 | `status.operatorView` | `on` / `off` | `HIMMEL_STATUS_OPERATOR_VIEW`, marks the operator view of the Status page; not set means `off`; `config get` prints `on` or `off` |
 | `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
-| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker; set-only |
-| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; set-only |
-| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing; set-only |
-| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH`; set-only |
-| `himmel.repo` | an existing absolute directory | `HIMMEL_REPO`; set-only |
-| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; set-only, and read back to confirm |
+| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker |
+| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference |
+| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing |
+| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH` |
+| `himmel.repo` | an existing absolute directory | `HIMMEL_REPO` |
+| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; read back to confirm |
 
 Every path except `lanes.<id>` and `hooks.plugin.<name>` writes
 `~/.himmel/himmel.conf`, or `himmel.conf.local` when that file already sets the
@@ -157,7 +164,7 @@ Operates on the toolchain declared in `scripts/install/deps.json`.
 | Verb | Effect |
 |---|---|
 | `deps status` | Read-only version and presence check; `--json` for scripts |
-| `deps ensure` | Install MISSING deps through their per-OS recipe |
+| `deps ensure` | Install MISSING deps through their per-OS recipe. On a Mac with Homebrew's Python, `uv` and `pre-commit` fail through `pip`: use `brew install uv` and `uv tool install pre-commit` |
 | `deps upgrade` | Bump present deps toward latest; qmd's model pull (about 2 GB) is gated behind a prompt or `--with-models` |
 
 ## `gaps`
@@ -271,5 +278,5 @@ above. The rest:
 | `--read-only` | `ui` | Serve GET and HEAD only (every other request gets 403) and build nothing. The one `ui` start allowed inside a Claude session with no override, when given without `--port`, `--agui` or `--service`: it serves the checkout whose `bin.js` runs it (from a worktree, `node scripts/himmelctl/bin.js ui --read-only` at its root; the PATH `himmelctl` serves the checkout it is installed from) on a free `127.0.0.1` port. Not valid with `--service` |
 | `--port N` | `ui` | Serve on that port (0-65535) |
 | `--agui [<session-id>\|latest]` | `ui` | Print the AG-UI run page URL for that session (`latest`: the newest transcript); with no id, the fleet page |
-| `--service install\|uninstall\|status\|url` | `ui` | Run the UI as an always-on systemd user unit (`himmel-ui.service`) on a fixed port with a stable token; `url` prints the bookmarkable URL |
+| `--service install\|uninstall\|status\|url` | `ui` | Run the UI as an always-on systemd user unit (`himmel-ui.service`) on a fixed port with a stable token; `url` prints the bookmarkable URL. Linux with systemd only: on a Mac run `himmelctl ui` |
 | `--deep` | `report` | Add the wiring rows to the config feed |
