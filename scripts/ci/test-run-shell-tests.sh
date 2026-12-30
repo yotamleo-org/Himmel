@@ -2568,7 +2568,7 @@ hl_body='ev_ start; sleep 2; ev_ end'
 hl_held='ev_ start; held_ "$sb/locks_b.out" "$sb/t" "$sb/tmproot"'
 
 if [ -z "$hl_flock" ]; then
-  echo "  SKIP (no flock): Cases 40, 40a, 40b, 40d, 42-46"
+  echo "  SKIP (no flock): Cases 40, 40a, 40d, 42-46"
 else
   echo "== Case 40: a run-alone suite never overlaps a suite of another slot =="
   for hl_first in normal alone; do
