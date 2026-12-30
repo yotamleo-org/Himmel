@@ -3572,14 +3572,14 @@ _ext_save() {
     mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
     tmp="$f.$$"
     if {
-        [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"
+        { [ ! -f "$f" ] || T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && !($1 in set)' "$f"; } &&
         printf '%s\n' "$UPD_EXT_ROWS" | T="${UPD_EXT_TOUCHED:-}" awk -F'\t' 'BEGIN{split(ENVIRON["T"], a, "\t"); for (k in a) set[a[k]]=1} NF && ($1 in set)'
     } > "$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then # prim-ok: the himmel-update suites run a copy of this script in a clone with no prim.sh
         UPD_EXT_DIRTY=0
         return 0
     fi
     rm -f "$tmp"
-    echo "    warn: could not write $f; the next run retries every external item." >&2
+    echo "    warn: could not save $f; it is left as it was." >&2
 }
 
 _ext_note() {
@@ -3781,6 +3781,10 @@ EOF
     local due="" spec
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
+        if [ "$(_ext_field "$spec" 4)" = gone ] && [[ "$(_plugin_reg "$installed" "$spec")" == 0\|* ]] \
+            && jq -e --arg k "$spec" '.enabledPlugins[$k] == false' "$settings" >/dev/null 2>&1; then
+            continue
+        fi
         if _plugin_due "$spec" "$installed"; then
             due="$due$spec
 "
@@ -3870,20 +3874,27 @@ EOF
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        if ! jq -e --arg k "$spec" '.enabledPlugins[$k] == true and ((.pluginConfigs // {}) | has($k) | not)' "$settings" >/dev/null 2>&1; then
+        if ! jq -e --arg k "$spec" --argjson here "$here" '.enabledPlugins[$k] == true and ($here == 0 or ((.pluginConfigs // {}) | has($k) | not))' "$settings" >/dev/null 2>&1; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec is turned off or has saved options, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (this turns it on and drops its options)"
             _ext_set "$spec" "$fpin" stale
             continue
         fi
-        if jq -e '[.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add > 0' "$b_ip/.claude-plugin/plugin.json" >/dev/null 2>&1; then
+        local man="$b_ip/.claude-plugin/plugin.json"
+        if [ "$here" = 1 ] && [ -e "$man" ] && ! jq -e 'type == "object"' "$man" >/dev/null 2>&1; then
+            n_behind=$((n_behind + 1))
+            echo "    still behind: $man cannot be read, so $spec is not reinstalled"
+            _ext_set "$spec" "$fpin" stale
+            continue
+        fi
+        if [ "$here" = 1 ] && jq -e '[.userConfig, .channels[]?.userConfig] | map(. // {} | length) | add > 0' "$man" >/dev/null 2>&1; then
             n_behind=$((n_behind + 1))
             echo "    still behind: $spec takes options of yours, so it is not reinstalled — by hand: claude plugin uninstall --keep-data $spec, then claude plugin install $spec (a saved secret is dropped)"
             _ext_set "$spec" "$fpin" stale
             continue
         fi
         echo "    ==> reinstall $spec (the update did not move it to $off)"
-        if ! out=$("$claude_bin" plugin uninstall --keep-data "$spec" </dev/null); then
+        if [ "$here" = 1 ] && ! out=$("$claude_bin" plugin uninstall --keep-data "$spec" </dev/null); then
             printf '%s\n' "$out"
             echo "    ERROR: uninstall of $spec failed; it stays installed at its old version." >&2
             chain_rc=1
@@ -3894,10 +3905,10 @@ EOF
         if ! out=$("$claude_bin" plugin install "$spec" </dev/null) \
             && ! out=$("$claude_bin" plugin install "$spec" </dev/null); then
             printf '%s\n' "$out"
-            echo "    ERROR: $spec was uninstalled but the reinstall failed — run: claude plugin install $spec" >&2
+            echo "    ERROR: the reinstall of $spec failed — run: claude plugin install $spec" >&2
             chain_rc=1
             n_failed=$((n_failed + 1))
-            _ext_set "$spec" "$fpin" gone
+            if [ "$here" = 1 ]; then _ext_set "$spec" "$fpin" gone; else _ext_set "$spec" "$fpin" failed; fi
             continue
         fi
         [ -z "$out" ] || printf '%s\n' "$out" | upd_plugin_out

@@ -765,7 +765,8 @@ printf '{"version":2,"plugins":{"gone@himmel":[{"scope":"user","version":"1.0.0"
 : > "$W/stub/fail/gone@himmel.install-once"
 : > "$W/stub/note/gone@himmel"
 out_o="$(HIMMEL_UPDATE_VERBOSE=0 wrun)"
-assert_contains "(o) it is reinstalled" "uninstall --keep-data gone@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(o) it is reinstalled" "plugin install gone@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_not_contains "(o) without an uninstall, which would drop saved options" "plugin uninstall" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
 if [ "$(grep -c '^plugin install gone@himmel' "$W_LOG")" = 2 ]; then assert_pass "(o) a failed install is retried once"; else assert_fail "(o) install calls: $(cat "$W_LOG")"; fi # read-sink-ok: a log the test itself wrote
 assert_contains "(o) a reinstall warning reaches the terminal" "REINSTALL-NOTE" "$out_o"
 assert_not_contains "(o) and it is not counted as updated" "1 updated" "$out_o"
@@ -905,6 +906,42 @@ mkdir -p "$(dirname "$W_TSV")"
 printf 'lost@himmel\t-\t%s\tgone\n' "$(date +%s)" > "$W_TSV"
 wrun >/dev/null
 assert_contains "(w) it is installed" "plugin install lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+
+echo "Test: (14561 a) a manifest that cannot be parsed stops the reinstall; a readable one does not"
+wnew x
+wmanifest '[{"name":"bad","source":{"source":"url","url":"https://example.invalid/x.git","sha":"'"$SHA_B"'"}},{"name":"fine","source":{"source":"url","url":"https://example.invalid/y.git","sha":"'"$SHA_B"'"}}]'
+mkdir -p "$W_HOME/inst/bad/.claude-plugin" "$W_HOME/inst/fine/.claude-plugin"
+printf '{"name":"bad",\n' > "$W_HOME/inst/bad/.claude-plugin/plugin.json"
+printf '{"name":"fine"}\n' > "$W_HOME/inst/fine/.claude-plugin/plugin.json"
+printf '{"enabledPlugins":{"bad@himmel":true,"fine@himmel":true}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"bad@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}],"fine@himmel":[{"scope":"user","version":"1.0.0","gitCommitSha":"%s","installPath":"%s"}]}}\n' "$SHA_A" "$W_HOME/inst/bad" "$SHA_A" "$W_HOME/inst/fine" > "$W_REG"
+out_x="$(wrun)"
+assert_not_contains "(14561 a) the unparsable one is not uninstalled" "uninstall --keep-data bad@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(14561 a) the control is still reinstalled" "uninstall --keep-data fine@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(14561 a) it says why" "cannot be read" "$out_x"
+
+echo "Test: (14561 b) a retry record that cannot be read is not replaced"
+wnew y
+wmanifest '[]'
+printf '{"enabledPlugins":{"ok@x":true}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"ok@x":[{"scope":"user","version":"1.0.0"}]}}\n' > "$W_REG"
+mkdir -p "$(dirname "$W_TSV")"
+printf 'other@x\t-\t1\tgone\n' > "$W_TSV"
+chmod 000 "$W_TSV"
+wrun >/dev/null
+chmod 600 "$W_TSV"
+assert_contains "(14561 b) the old row survives" "gone|" "$(wrow other@x)"
+
+echo "Test: (14561 c) a turned-off plugin with a project record is not installed again"
+wnew z
+wmanifest '[{"name":"lost","source":{"source":"url","url":"https://example.invalid/u.git","sha":"'"$SHA_B"'"}}]'
+printf '{"enabledPlugins":{"lost@himmel":false}}\n' > "$W_HOME/.claude/settings.json"
+printf '{"version":2,"plugins":{"lost@himmel":[{"scope":"project","projectPath":"/x","version":"1.0.0"}]}}\n' > "$W_REG"
+mkdir -p "$(dirname "$W_TSV")"
+printf 'lost@himmel\t%s\t1\tgone\n' "$SHA_B" > "$W_TSV"
+wrun >/dev/null
+assert_not_contains "(14561 c) no install" "plugin install lost@himmel" "$(cat "$W_LOG")" # read-sink-ok: a log the test itself wrote
+assert_contains "(14561 c) the record stays for when it is turned on" "gone|" "$(wrow lost@himmel)"
 
 echo ""
 echo "=== $pass passed, $fail failed ==="
