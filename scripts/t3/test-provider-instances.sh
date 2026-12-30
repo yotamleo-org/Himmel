@@ -1887,6 +1887,7 @@ rt_seed() {
         "claudeAgent_worker-gcp":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-gcp.json",usageLimits:false}},
         "claudeAgent_worker-bus":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/0123456789ab/worker-bus.json --mcp-config /x/mcp-0123456789ab/worker-bus.mcp.json --strict-mcp-config"}},
         "antigravity_design-a11y":{driver:"antigravity",enabled:true,config:{binaryPath:"/x/mine"}},
+        "claudeAgent_worker-eval":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/by-hand/worker-eval.json"}},
         "antigravity_lane-impl":{driver:"antigravity",enabled:true,environment:[{name:"HIMMEL_CONSOLE_LEG",value:"1"}]}}}' > "$RT/settings.json"
 }
 rt_has() { jq -r --arg i "$1" '.providerInstances | has($i)' "$RT/settings.json"; }
@@ -1898,6 +1899,8 @@ for id in claudeAgent_worker-gcp claudeAgent_worker-bus antigravity_lane-impl; d
 done
 expect_eq "Rt a hand-made entry on a retired name stays" "$(rt_has antigravity_design-a11y)" true
 expect_ok "Rt the hand-made entry is named" grep -q 'antigravity_design-a11y is not an entry this program wrote' <<<"$out"
+expect_eq "Rt a hand-written launch line on a retired name stays" "$(rt_has claudeAgent_worker-eval)" true
+expect_ok "Rt the hand-written launch line is named" grep -q 'claudeAgent_worker-eval is not an entry this program wrote' <<<"$out"
 
 python3 -I - "$RT/statev2.sqlite" <<'PY'
 import sqlite3
