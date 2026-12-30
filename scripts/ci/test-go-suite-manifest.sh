@@ -73,6 +73,7 @@ cat > events.jsonl <<'EOF'
 {"Package":"example.org/mod/skipped","Test":"TestCase","Action":"skip"}
 {"Package":"example.org/mod/skipped","Action":"pass"}
 {"Package":"example.org/mod/failed","Test":"TestCase","Action":"run"}
+{"Package":"example.org/mod/failed","Test":"TestCase","Action":"pass"}
 {"Package":"example.org/mod/failed","Action":"fail"}
 {"Package":"example.org/mod/ok","Test":"TestCase","Action":"pass"}
 {"Package":"example.org/mod/ok","Action":"pass"}
