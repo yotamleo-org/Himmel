@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: launch-guard passes a non-himmel project on the given-scopes list that carries the adopted chain, with no handover registry entry and no user-layer hooks, and refuses the same project unlisted with the spec's text.
 # not-shown: a real adopt run (test-launch-guard-check.sh holds it), the picker and adopter readers, the VM run and macOS
 set -u

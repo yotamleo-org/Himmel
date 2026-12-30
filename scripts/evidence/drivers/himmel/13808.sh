@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# feature: install
 # evidence: after an install that stopped at the plugin step, the next run of adopt.sh still offers the install commit.
 # verify: fix
 # mutate: scripts/adopt.sh::    save_install_marker .claude/settings.json scripts/ci/ci-trust-paths.txt
