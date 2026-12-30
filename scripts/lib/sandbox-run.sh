@@ -9,7 +9,9 @@
 # Darwin confines writes to private scratch; outputs use stdout/stderr only.
 set -uo pipefail
 
+setup_marker=''
 closed_fds_exec() (
+    [ -z "$setup_marker" ] || exec 2>&4
     [ -d /dev/fd ] && [ -r /dev/fd ] || { printf 'sandbox-run: /dev/fd is unreadable; cannot close caller descriptors\n' >&2; exit 125; }
     for fd in /dev/fd/*; do
         fd=${fd##*/}
@@ -19,7 +21,7 @@ closed_fds_exec() (
         esac
         eval "exec ${fd}>&-" || { printf 'sandbox-run: cannot close caller descriptor %s\n' "$fd" >&2; exit 125; }
     done
-    if [ -n "${setup_marker:-}" ]; then
+    if [ -n "$setup_marker" ]; then
         printf '%s\n' "$BASHPID" > "$setup_marker.pid" || { printf 'sandbox-run: cannot write the launch pid\n' >&2; exit 125; }
         exec 3> "$setup_marker" || { printf 'sandbox-run: cannot open the setup marker\n' >&2; exit 125; }
     fi
@@ -284,7 +286,7 @@ setup_marker="$scratch_root/setup-marker"
 end_stuck_setup </dev/null >/dev/null 2>&1 &
 watch_pid=$!
 exec 4>&2
-{ closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
+closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
     --die-with-parent --new-session --cap-drop ALL --disable-userns \
     --proc /proc --remount-ro /proc --dev /dev --remount-ro /dev \
@@ -294,7 +296,7 @@ exec 4>&2
     --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
     --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
     --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
-    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3; exec 3>&-; exec "$@"' sh "$@" 2>&4; } 2>/dev/null
+    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
 rc=$?
 exec 4>&-
 kill "$watch_pid" 2>/dev/null
