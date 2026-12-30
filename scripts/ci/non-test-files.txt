@@ -1,0 +1,16 @@
+controlplane/internal/auth/fakes_test.go	fakes and the env helper for the auth tests; no test function
+controlplane/internal/route/fakes_test.go	in-memory fakes and request helpers; no test function
+core/internal/cli/pins_test.go	pin helpers for the report tests; no test function
+scripts/eval/review-panel/test_review_panel_lib.sh	sourced library of helpers; no test rows
+scripts/evidence/drivers/himmel/12838.check.py	helper that the proof script 12838.sh starts
+scripts/evidence/fixtures/e2e-attest/specs/basic.e2e.ts	fixture: made-up browser cases
+scripts/evidence/fixtures/e2e-attest/specs/dup.e2e.ts	fixture: one empty browser case
+scripts/evidence/fixtures/e2e-attest/specs/empty.e2e.ts	fixture: an empty module
+scripts/handover/chief-kit/fixtures/test-line-db.mjs	fixture tool that builds a scratch database
+scripts/jira/src/release/test-residual-fixtures.ts	data rows imported by other tests
+scripts/lanes/bench/fixtures/T8/input/tests/test_alpha.sh	input of a bench task; tests no product
+scripts/lanes/bench/fixtures/T8/input/tests/test_beta.sh	input of a bench task; tests no product
+scripts/lanes/bench/fixtures/T8/input/tests/test_gamma.sh	input of a bench task; tests no product
+scripts/lanes/bench/scorecard/fixtures/dead-parts/basic-repo/test-caller.sh	fixture of the dead-parts check
+scripts/lib/test-tmpdir.mjs	exports a temporary-folder helper; holds no test
+scripts/machine-setup/test-bootstrap.sh	installer script; no assertion
