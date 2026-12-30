@@ -15,7 +15,7 @@ unfit() { fail "$1"; }
 sudo() { [ "$1" != -n ] || shift; "$@"; }
 find() {
     local at
-    case " $* " in *" -maxdepth 0 "*) return 0 ;; esac
+    case " $* " in *" -maxdepth 1 "*) return 0 ;; esac
     for at in "$@"; do
         case "$at" in -*) break ;; esac
         [ "$at" != "$left" ] || echo "$at/left"
@@ -26,7 +26,7 @@ left=""
 block="$(sed -n '/^places=()/,/^for at in /p' "$keeper")"
 eval "${block//\/proc\/self\/mounts/\"\$w/table\"}"
 eval "$(sed -n '/^no_file() {$/,/^}$/p' "$keeper")"
-args="$(sed -n 's/^ *if no_file \(.*\); then return 0; else return 1; fi$/\1/p' "$keeper")"
+args="$(sed -n 's/^ *if mounted \&\& no_file \(.*\); then return 0; else return 1; fi$/\1/p' "$keeper")"
 [ -n "$args" ] || fail "the last look is not found in the program"
 declare -a look
 eval "look=($args)"

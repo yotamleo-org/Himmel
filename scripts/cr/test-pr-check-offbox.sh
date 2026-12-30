@@ -255,7 +255,8 @@ case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
     fi
     [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
 esac
-if [ "${2:-} ${3:-}" = "-maxdepth 0" ]; then
+[ "${2:-} ${3:-}" != "-maxdepth 0" ] || exit 0
+if [ "${2:-} ${3:-}" = "-maxdepth 1" ]; then
     [ ! -e "$HOME/.machine/unreadable" ] || [ "$1" != "$(cat "$HOME/.machine/unreadable")" ] || exit 1
     exit 0
 fi
@@ -2324,7 +2325,15 @@ PASSED
     rm "$M1/left-on"
     mounts_of "/srv/closed fuse.made-up rw" >"$M1/table"
     echo /srv/closed >"$M1/unreadable"
-    refusal "mounted-places: a place that cannot be read" "cannot look at the mounted place /srv/closed"
+    refusal "mounted-places: a place that cannot be listed" "cannot look at the mounted place /srv/closed"
+    rm "$M1/unreadable"
+    mounts_of >"$M1/table"
+    echo /srv/late >"$M1/left-on"
+    write "$T/test-ok.sh" 'echo "none /srv/late ext4 rw 0 0" >>"${HOME%/users/*}/table"'
+    : >"$M1/sessions"
+    ask google
+    check "mounted-places: a place mounted during the run: the run counts" ran_at google
+    check "mounted-places: a place mounted during the run: it is marked" test -e "${M1%/*}/.offbox-unclean"
 }
 case_next_machine() {
     real_places
