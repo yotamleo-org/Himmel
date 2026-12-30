@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { loadRoots } from "../vault-fs.js";
 import { checkWritePath, createSecretScan, findCaseVariant, type SecretScan } from "../write-policy.js";
 import { buildLanding, checkLanding, git, landedIds, LandFault, openLandRepo, type Item, type Landing, type LandRepo } from "./build.js";
 import { createJudge, TOO_LARGE } from "./hold.js";
-import { openRecord, withLandLock, yesHash, type Blobs, type LandRecord, type Yes } from "./record.js";
+import { openRecord, replaceFile, withLandLock, yesHash, type Blobs, type LandRecord, type Yes } from "./record.js";
 
 export const MAX_WRITES_PER_RUN = 50;
 export const MAX_HELD_PER_KEY = 50;
@@ -232,7 +232,7 @@ async function reportHalfWay(deps: LandDeps): Promise<void> {
     if (e.code === "ENOENT") return null;
     throw e;
   });
-  if (!commit) return;
+  if (commit === null) return;
   const landed = (await git(["-C", deps.vault, "merge-base", "--is-ancestor", commit, "refs/heads/main"])).code === 0;
   if (!landed) {
     const text = `luna-land ${new Date(deps.now()).toISOString()}: landing ${commit} stopped half way and may have left changed files in the vault. Look at git status there and put the half-landed notes back`;
@@ -245,7 +245,7 @@ async function reportHalfWay(deps: LandDeps): Promise<void> {
 
 async function mergeIntoVault(deps: LandDeps, repo: LandRepo, commit: string): Promise<boolean> {
   const mark = join(deps.dir, "half-way");
-  await writeFile(mark, commit);
+  await replaceFile(mark, commit);
   const code = await new Promise<number>((done) => {
     execFile(script("land-merge.sh"), [deps.vault, repo.path, commit], { env: { ...process.env, NODE: process.execPath }, timeout: MERGE_TIMEOUT_MS }, (error) =>
       done(error === null ? 0 : typeof error.code === "number" ? error.code : 1),
