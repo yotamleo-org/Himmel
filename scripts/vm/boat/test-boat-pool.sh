@@ -2819,9 +2819,40 @@ warm_rows() {
     fake '.starts.hour.used = 59'
     pool acquire --billed
     check "one start left in the hour window: admitted" rc_is 0
-    fake '.starts.hour.used = 0 | .starts.minute.used = 11'
+    new_case window-minute
+    fake '.starts.minute.used = 11'
     pool acquire --billed
     check "one start left in the minute window: admitted" rc_is 0
+    check "one start left in the minute window: a start was sent" calls_are new 1
+
+    local verb
+    for verb in run fanout; do
+        new_case "gate-wait-$verb"
+        pool acquire --billed
+        fake '.starts.day.used = .starts.day.limit'
+        edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 200)}"
+        jq '.decision = "no"' "$CASE/evidence/gates/golive.json" >"$CASE/no.json"
+        (for _ in $(seq 1200); do
+            if [ "$(cat "$CASE/clock")" -gt "$((T0 + 10))" ] 2>/dev/null; then mv "$CASE/no.json" "$CASE/evidence/gates/golive.json"; exit; fi
+            sleep 0.02
+        done) &
+        if [ "$verb" = run ]; then
+            run --wait-secs 1000 -- true
+        else
+            echo scripts/t/test-ok.sh >"$CASE/suites"
+            pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --wait-secs 1000
+        fi
+        wait
+        check "a gate withdrawn while a $verb waits: exit 2" rc_is 2
+        check "a gate withdrawn while a $verb waits: named" said "is not yes"
+    done
+
+    new_case swap-waits
+    pool acquire --billed --count 2
+    edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 12)} | .sandboxes[1].config = \"held\""
+    fake '.starts.day.used = .starts.day.limit'
+    run --max-sandboxes 2 --wait-secs 55 -- true
+    check "a swap that gets no start: the run waits for the busy machine" said "reused bx_fake1 (0 starts)"
 
     new_case own-defaults
     seeded default 70

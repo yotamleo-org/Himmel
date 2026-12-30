@@ -492,6 +492,7 @@ matching_busy() {
 still_allowed() {
     local missing
     [ "$PLAN" != paid100 ] || return 0
+    now
     missing="$(boat_start_gates_missing "$PLAN")" && die 2 "gate $missing is not yes"
     return 0
 }
@@ -1274,7 +1275,7 @@ instabox_eligible() {
     texts="$branch $texts"
     named="$texts"
     if [ -z "$branch" ] && ! git -C "$repo" merge-base --is-ancestor "$head" "$main"; then
-        names=$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname:short)' refs/heads refs/remotes) || return 1
+        names=$(awk '!/^[(]/ { print $1 }' <<<"$aliases") || return 1
         named="$named $names" texts="$texts $aliases"
     fi
     ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$named" | sed -n '1s/.*-//p')

@@ -212,7 +212,7 @@ most the last 16 MiB.
 
 The branch or commit must name a ticket. A worktree without a branch name goes by
 its commits and by the branches that hold its commit. A worktree whose head moved
-after the first check, or that has a file marked `assume-unchanged` or
+while its files were being checked, or that has a file marked `assume-unchanged` or
 `skip-worktree`, is refused. When the shared policy refuses, the message ends with
 the rule in one word. The pool checks
 `~/.himmel/state/never-boat` and runs the same `insta_may` function as
