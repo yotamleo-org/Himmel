@@ -900,8 +900,8 @@ done
 lr "hy-ok" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 -- --arms qmd-hybrid
 eq "luna_hybrid_refuses_without_billed_ok: HIMMEL_BILLED_OK=1 lets it run, against the luna collection with a lex and a vec search" "0 luna lex,vec" "$? $(py -c 'import json,sys
 c = json.loads(open(sys.argv[1]).readline()); print(c[0][0], ",".join(c[1]))' "$W/lqmd-hy-ok.log")"
-lr "arms" "QMD_URL=$SU" -- --arms grep
-eq "luna_arms_listed: a himmel arm under --corpus luna is a usage error that names the four luna arms" "64 1" "$? $(grep -c 'known: qmd-hybrid,qmd-lex,graphify-ast,fused-no-grep' "$W/lr-arms.txt")"
+lr "arms" "QMD_URL=$SU" -- --arms path
+eq "luna_arms_listed: a himmel arm under --corpus luna is a usage error that names the luna arms" "64 1" "$? $(grep -c 'known: qmd-hybrid,qmd-lex,graphify-ast,fused-no-grep,grep' "$W/lr-arms.txt")"
 lr "arms-default" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 --
 eq "luna_arms_listed: with no --arms the run takes all four, and the row records the luna corpus" "0 qmd-hybrid,qmd-lex,graphify-ast,fused-no-grep luna luna" "$? $(py -c 'import json,sys
 c = json.loads(open(sys.argv[1]).readline())["config"]; print(",".join(c["arms"]), c["corpus"], c["collection"])' "$W/ledger-arms-default.jsonl")"
@@ -916,6 +916,31 @@ eq "the luna rows carry the question's source, the corpus and a degraded flag" "
 r = [json.loads(x) for x in open(sys.argv[1])]; print(r[0]["source"], r[1]["source"], r[0]["corpus"], r[0]["degraded"])' "$W/lout-lex/results.jsonl")"
 lr "gr" -- --arms graphify-ast
 eq "graphify-ast reads the scratch graph through WORKER_GRAPH_OUT and needs no billed opt-in" "0 $W/lgraph-out" "$? $(sort -u "$W/lgraph-gr.log")"
+mkdir -p "$W/copy/luna/notes" "$W/copy/other"
+echo "the halt rule stops relay work" > "$W/copy/luna/notes/alpha.md"; echo "relay batches" > "$W/copy/other/gamma.md"
+printf '%s\n' '{"id":"c1","q":"halt rule","gold":["notes/alpha.md"],"reason":[]}' '{"id":"c2","q":"relay batches","gold":["gamma.md"],"reason":[],"collection":"other"}' > "$W/lbank-copy.jsonl"
+LBANK="$W/lbank-copy.jsonl" lr "copy" -- --arms grep --copy "$W/copy"
+eq "luna_grep_on_copy: each question searches its own collection's folder of the copy, and the row keeps the run's collection" "0 notes/alpha.md gamma.md 1.0 luna" "$? $(py -c 'import json,sys
+r = [json.loads(x) for x in open(sys.argv[1])]; l = json.loads(open(sys.argv[2]).readline())
+print(",".join(r[0]["files"]), ",".join(r[1]["files"]), l["metrics"]["grep.hit@5"], l["config"]["collection"])' "$W/lout-copy/results.jsonl" "$W/ledger-copy.jsonl")"
+lr "copy-none" -- --arms grep
+eq "luna_grep_on_copy: without --copy it is a usage error" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
+mkdir -p "$W/copy-bare"
+lr "copy-none" -- --arms grep --copy "$W/copy-bare"
+eq "luna_grep_on_copy: a copy without the collection's folder is a usage error, not a run of misses" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
+mkdir -p "$W/vault/.obsidian" "$W/vault/luna" "$W/vault/sub/luna" "$R/luna"; ln -s "$W/vault/sub" "$W/copylink"
+for c in "$W/vault" "$W/vault/sub" "$W/copylink" "$R"; do
+    lr "copy-live" -- --arms grep --copy "$c"
+    eq "luna_grep_refuses_live: --copy ${c#"$W"/} is a vault or checkout, refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
+done
+mkdir -p "$W/parent/luna/live/.obsidian" "$W/linked"; ln -s "$W/vault/sub/luna" "$W/linked/luna"
+for c in "$W/parent" "$W/linked"; do
+    lr "copy-live" -- --arms grep --copy "$c"
+    eq "luna_grep_refuses_live: a vault below --copy ${c#"$W"/}, or a linked collection folder, is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
+done
+printf '%s\n' '{"id":"p1","q":"halt rule","gold":["a.md"],"reason":[],"collection":"../vault/sub/luna"}' > "$W/lbank-path.jsonl"
+LBANK="$W/lbank-path.jsonl" lr "copy-live" -- --arms grep --copy "$W/copy"
+eq "luna_grep_refuses_live: a path as a question's collection is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
 rm -f "$W/git-grep.log"
 PATH="$W/nogrep:$PATH" lr "fng" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 -- --arms fused-no-grep
 eq "fused_no_grep_excludes_grep: no grep runs, and the list is the rank fusion of the hybrid and AST lists alone" "0 absent notes/alpha.md,notes/gamma.md" "$? $(absent "$W/git-grep.log") $(py -c 'import json,sys

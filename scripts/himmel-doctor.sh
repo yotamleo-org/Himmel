@@ -330,6 +330,26 @@ EOF
     fi
 }
 
+_c7_batch_lookup() {
+    # shellcheck disable=SC2016
+    local root="$1" q='query($owner:String!,$name:String!' body="" i=0 b tcmd out
+    local -a args=()
+    shift
+    for b in "$@"; do
+        q="$q,\$b$i:String!"
+        body="$body b$i:pullRequests(headRefName:\$b$i,states:MERGED,first:1){totalCount}"
+        args+=(-f "b$i=$b")
+        i=$((i + 1))
+    done
+    q="$q){repository(owner:\$owner,name:\$name){$body}}"
+    tcmd="$(_bs_timeout_cmd)"
+    out="$(cd "$root" 2>/dev/null && ${tcmd:+"$tcmd" "${BRANCH_SHIPPED_TIMEOUT:-10}"} "${GH_CMD:-gh}" api graphql \
+        -f "query=$q" -F 'owner={owner}' -F 'name={repo}' "${args[@]}" 2>/dev/null)"
+    printf '%s' "$out" | jq -rRs --argjson n "$i" '(try fromjson catch {}) as $r | range($n)
+        | . as $i | (($r | .data?.repository?["b\($i)"]?.totalCount?) // null) as $c
+        | if ($c | type) != "number" then "unknown" elif $c > 0 then "merged" else "none" end' 2>/dev/null
+}
+
 check_c7() {
     local wt_root="${DOCTOR_WORKTREE_ROOT:-$REPO_ROOT}"
     # shellcheck source=scripts/lib/branch-shipped.sh
@@ -338,6 +358,9 @@ check_c7() {
 
     local warned=0 info_emitted=0
     local wt_path="" wt_branch="" is_locked=0 is_detached=0
+    local n=0 probe_until="" probe_secs="${DOCTOR_C7_PROBE_SECS:-15}"
+    local -a paths=() branches=()
+    case "$probe_secs" in ''|*[!0-9]*) probe_secs=15 ;; *) probe_secs=$((10#$probe_secs)) ;; esac
 
     _c7_eval_record() {
         [ -n "$wt_path" ] || return 0
@@ -353,27 +376,41 @@ check_c7() {
         if [ "$is_detached" = 1 ] || [ -z "$wt_branch" ]; then
             return 0
         fi
-        branch_has_merged_pr "$wt_branch" "$wt_root"
-        local brc=$?
-        if [ "$brc" -eq 0 ]; then
-            local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
-            if [ -n "$(git -C "$wt_path" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
-                c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
-            elif [ -n "$(git -C "$wt_path" ls-files --others --exclude-standard 2>/dev/null)" ]; then
-                c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
-            fi
-            emit WARN C7-shipped \
-                "worktree $wt_path (branch $wt_branch) maps to a MERGED PR — shipped work lingering" \
-                "$c7_remedy"
-            warned=$((warned+1))
-        elif [ "$brc" -eq 2 ]; then
-            if [ "$info_emitted" -eq 0 ]; then
-                emit INFO C7-shipped \
-                    "merged-PR worktree scan skipped (forge unreachable)" \
-                    "ensure gh is authenticated and retry; or manually prune stale worktrees"
-                info_emitted=1
-            fi
+        paths[n]="$wt_path"; branches[n]="$wt_branch"; n=$((n + 1))
+    }
+
+    _c7_git() {
+        local left=$((probe_until - SECONDS)) tcmd
+        [ "$left" -gt 0 ] || return 1
+        tcmd="$(_bs_timeout_cmd)"
+        ${tcmd:+"$tcmd" "$left"} git -C "$@" 2>/dev/null
+    }
+
+    _c7_warn_shipped() {
+        local path="$1" branch="$2" dirty untracked
+        local c7_remedy="verify, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        [ -n "$probe_until" ] || probe_until=$((SECONDS + probe_secs))
+        if ! dirty="$(_c7_git "$path" status --porcelain --untracked-files=no)"; then
+            c7_remedy="state not read: check git status there, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        elif [ -n "$dirty" ]; then
+            c7_remedy="worktree has uncommitted changes — /clean refuses to prune it; move them OFF this merged branch (git switch -c <new-branch>, or stash) then re-run /clean — do NOT just commit in place, a non-github prune ignores the moved tip and would delete the commit with the branch"
+        elif ! untracked="$(_c7_git "$path" ls-files --others --exclude-standard)"; then
+            c7_remedy="state not read: check git status there, then prune with /clean (dry-runs first); do NOT reuse this branch name"
+        elif [ -n "$untracked" ]; then
+            c7_remedy="worktree has UNTRACKED files — /clean prunes it only if they are known-disposable tool strays, and refuses them as forgotten work otherwise; dry-run /clean first, and move anything worth keeping OFF this merged branch before pruning"
         fi
+        emit WARN C7-shipped \
+            "worktree $path (branch $branch) maps to a MERGED PR — shipped work lingering" \
+            "$c7_remedy"
+        warned=$((warned+1))
+    }
+
+    _c7_skipped() {
+        [ "$info_emitted" -eq 0 ] || return 0
+        emit INFO C7-shipped \
+            "merged-PR worktree scan skipped (forge unreachable)" \
+            "ensure gh is authenticated and retry; or manually prune stale worktrees"
+        info_emitted=1
     }
 
     while IFS= read -r line; do
@@ -397,6 +434,48 @@ check_c7() {
 $(git -C "$wt_root" worktree list --porcelain 2>/dev/null)
 EOF
     _c7_eval_record
+
+    local i=0 j forge asked=0 looked=0 silent=0 answered verdict
+    forge="$(cd "$wt_root" 2>/dev/null && forge_detect 2>/dev/null)" || forge=""
+    if [ "$forge" = github ] && command -v jq >/dev/null 2>&1; then
+        local -a ask=() ask_at=()
+        for ((j = 0; j < n; j++)); do
+            case "${branches[j]}" in main|master|HEAD) continue ;; esac
+            ask[asked]="${branches[j]}"; ask_at[asked]=$j; asked=$((asked + 1))
+        done
+        while [ "$i" -lt "$asked" ]; do
+            answered=0; j=$i
+            while IFS= read -r verdict; do
+                case "$verdict" in
+                    merged) _c7_warn_shipped "${paths[ask_at[j]]}" "${ask[j]}"; answered=$((answered + 1)) ;;
+                    none) answered=$((answered + 1)) ;;
+                esac
+                j=$((j + 1))
+            done <<< "$(_c7_batch_lookup "$wt_root" "${ask[@]:i:100}")"
+            looked=$((looked + answered))
+            [ "$answered" -gt 0 ] || silent=$((silent + 1))
+            [ "$silent" -lt 2 ] || break
+            i=$((i + 100))
+        done
+        if [ "$looked" -lt "$asked" ]; then
+            if [ "$looked" -eq 0 ]; then
+                _c7_skipped
+            else
+                HEAVY_INCOMPLETE=1
+                emit WARN C7-shipped "merged-PR worktree scan is not judged healthy: looked at $looked of $asked branches" \
+                    "retry: bash scripts/himmel-doctor.sh --only C7"
+                warned=$((warned + 1))
+            fi
+        fi
+    else
+        for ((j = 0; j < n; j++)); do
+            branch_has_merged_pr "${branches[j]}" "$wt_root"
+            case $? in
+                0) _c7_warn_shipped "${paths[j]}" "${branches[j]}" ;;
+                2) _c7_skipped ;;
+            esac
+        done
+    fi
 
     if [ "$warned" -eq 0 ] && [ "$info_emitted" -eq 0 ]; then
         emit OK C7-shipped "no lingering merged-PR worktrees"
@@ -911,6 +990,15 @@ check_c23() {
     n_aged="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="UNLANDED-LIVE" && $5=="1"' | grep -c . || true)"
     n_landed="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | grep -c . || true)"
     n_stale="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="STALE"' | grep -c . || true)"
+    local partial
+    partial="$(printf '%s\n' "$tsv" | sed -n 's/^PARTIAL \([0-9]*\) \([0-9]*\)$/\1 of \2/p')"
+    if [ -n "$partial" ]; then
+        HEAVY_INCOMPLETE=1
+        emit WARN C23-unlanded \
+            "unlanded-work scan ran out of time, not judged healthy: looked at $partial unmerged branches, at least ${n_aged:-0} aged unlanded among them" \
+            "bash scripts/himmel-doctor.sh --only C23   # alone it has no time budget"
+        return
+    fi
     if [ "${n_aged:-0}" -gt 0 ]; then
         emit WARN C23-unlanded \
             "$n_aged aged unlanded local branch(es) (of $n_unlanded unlanded, ${n_landed:-0} landed-elsewhere, ${n_stale:-0} stale) — work committed but never opened as a PR, sitting past the age threshold" \
@@ -1861,7 +1949,7 @@ c100_python_error() {
 }
 
 check_c100_fleet() {
-    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader
+    local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader held
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     root="$(doctor_handover_root 2>/dev/null)" || root=""
     if [ -z "$root" ] || [ ! -d "$root" ]; then
@@ -1940,7 +2028,21 @@ PY
             found=1; continue
         fi
         answer_reader="$(cat <<'PY'
-import os, sys, json
+import glob, os, re, sys, json
+
+def readable(path):
+    return os.path.isfile(path) and os.access(path, os.R_OK)
+
+def archived_copy(doc):
+    if not isinstance(doc, str) or not doc or '\x00' in doc or os.path.lexists(doc):
+        return None
+    parent, name = os.path.split(doc)
+    archive = os.path.join(parent, 'archive')
+    for month in sorted(glob.glob(os.path.join(glob.escape(archive), '*'))):
+        path = os.path.join(month, name)
+        if re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', os.path.basename(month)) and readable(path):
+            return path
+    return None
 
 def clean(value):
     text = str(value).replace('\x00', '\\0').replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
@@ -1966,12 +2068,16 @@ for item in data['legacy_unknown']:
     print('\t'.join(['LEGACY', clean(item.get('doc')), clean(item.get('label')), clean(item.get('attempt_id'))]))
 for item in data['launched']:
     doc = item.get('doc')
-    if not isinstance(doc, str) or '\x00' in doc or not os.path.isfile(doc) or not os.access(doc, os.R_OK):
+    moved = archived_copy(doc)
+    if moved:
+        print('\t'.join(['MOVED', clean(item.get('attempt_id')), clean(item.get('name')), clean(moved)]))
+    elif not isinstance(doc, str) or '\x00' in doc or not readable(doc):
         print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
 PY
 )"
         picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
+        held="the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id"
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in
                 '') ;;
@@ -1980,7 +2086,9 @@ PY
                              "read the hint; a settle is typed by the chief, never by hand-editing $anchor"; found=1 ;;
                 LEGACY) legacy_n=$((legacy_n + 1)); [ "$legacy_n" -gt 3 ] || legacy_docs="$legacy_docs${legacy_docs:+, }$b ($c)"; found=1 ;;
                 UNREAD) emit WARN C100-fleet "launched fleet attempt $b ($c) names a doc that cannot be read: $d" \
-                            "the attempt still holds a family slot; the end refuses while the worker lives (owner, session or a process carrying the attempt id); release it by its id with: bash $(printf '%q' "$SELF_DIR/handover/chief-kit/fleet-manifest.sh") attempt end $(printf '%q' "$manifest") --attempt-id $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                            "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
+                MOVED) emit WARN C100-fleet "launched fleet attempt $b ($c) never ended, and its document was already moved to $d" \
+                           "$held $(printf '%q' "$b") --reason <word>"; found=1 ;;
             esac
         done <<< "$picked"
         if [ "$legacy_n" -gt 0 ]; then
@@ -4063,14 +4171,18 @@ check_c58_mcp_sdk_v1() {
 }
 
 check_c48_tmp_usage() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" pct
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
     pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
     case "$pct" in ''|*[!0-9]*) return 0 ;; esac
-    if [ "$((10#$pct))" -ge 80 ]; then
-        emit WARN C48-tmp-usage "/tmp is ${pct}% full (warn at 80%)" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
+    type="$("$stat_bin" -f -c %T /tmp 2>/dev/null)" || type=""
+    case "$type" in
+        tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
+    esac
+    if [ "$((10#$pct))" -ge "$over" ]; then
+        emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
     else
-        emit OK C48-tmp-usage "/tmp is ${pct}% full (warn at 80%)"
+        emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
     fi
 }
 
@@ -5275,6 +5387,7 @@ check_c101_guard_refusals() {
     if [ ! -f "$file" ] || ! rows="$(jq -rR '
         def token: if type != "string" then "non-token" elif . == "" then "-" elif test("\\A[A-Za-z0-9_.,:-]{1,120}\\z") then . else "non-token" end;
         fromjson? | objects | select(.kind == "refusal" and has("guard") and has("rule"))
+        | .rule |= (if type == "string" then sub(" \\((env|session-db)\\)\\z"; "") else . end)
         | [(.guard | token), (.rule | token), (.instance // "" | token)] | @tsv' "$file" 2>/dev/null)"; then
         emit INFO C101-guard-refusals "$file could not be read -- not judged"
         return 0
@@ -6251,7 +6364,9 @@ run_heavy() {
         { . "$SELF_DIR/lib/prim.sh" && HEAVY_DIR="$(tmpdir)"; } || { HEAVY_DIR=""; "$fn"; return; }
     fi
     rows="$HEAVY_DIR/$id.rows"
-    "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
+    local -a budget=()
+    case "$id" in C23|C42) budget=(env "UNLANDED_BUDGET_SECS=$((HEAVY_T * 2 / 3))") ;; esac
+    ${budget[@]+"${budget[@]}"} "$_TIMEOUT_BIN" -k 2 "$HEAVY_T" bash "$SELF_DIR/$(basename "${BASH_SOURCE[0]:-$0}")" \
         --only "$id" --json --no-color --root "$REPO_ROOT" >"$rows" 2>/dev/null </dev/null &
     HEAVY_JOBS="$HEAVY_JOBS$!|$id|$label|$rows"$'\n'
 }
@@ -6265,6 +6380,7 @@ heavy_join() {
         while IFS= read -r row; do
             [ -n "$row" ] || continue
             n=$((n+1))
+            case "$row" in *"not judged healthy: looked at "*|*"SWEEP-ERROR (sweep) partial"*) HEAVY_INCOMPLETE=1 ;; esac
             emit "$(jq -r '.sev' <<< "$row")" "$(jq -r '.id' <<< "$row")" "$(jq -r '.msg' <<< "$row")" "$(jq -r '.remedy' <<< "$row")"
         done < "$rows"
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then

@@ -147,7 +147,6 @@ scripts/ci/test-knockout-gate.sh	pr	trust-path
 scripts/ci/test-ledger-drift.sh	pr	trust-path
 scripts/ci/test-lockfile-advisory-floor.sh	pr	trust-path
 scripts/ci/test-macos-breakage.sh	pr	trust-path
-scripts/ci/test-macos-cadence-workflow.sh	pr	trust-path
 scripts/ci/test-main-sweep-red-issue.sh	pr	trust-path
 scripts/ci/test-main-sweep-red-workflow.sh	pr	trust-path
 scripts/ci/test-orphan-census.sh	pr	trust-path
@@ -156,7 +155,6 @@ scripts/ci/test-os-verify-workflow.sh	pr	trust-path
 scripts/ci/test-pages-workflow.sh	pr	trust-path
 scripts/ci/test-plan-shards.sh	pr	trust-path
 scripts/ci/test-pr-plan.sh	pr	trust-path
-scripts/ci/test-pr-title-lint-trigger.sh	pr	trust-path
 scripts/ci/test-queue-latency.sh	pr	trust-path
 scripts/ci/test-rerun-head.sh	pr	trust-path
 scripts/ci/test-rerun-no-result.sh	pr	trust-path
@@ -177,7 +175,6 @@ scripts/ci/test-run-shell-tests-scanroot.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-timing.sh	pr	trust-path
 scripts/ci/test-run-shell-tests.sh	pr	trust-path
 scripts/ci/test-shard-manifest-verify.sh	pr	static-gate
-scripts/ci/test-shell-extended-nightly-issue.sh	pr	trust-path
 scripts/ci/test-shell-unit-dispatch-name.sh	pr	trust-path
 scripts/ci/test-shellcheck-pr-range.sh	pr	trust-path
 scripts/ci/test-site-sidebar-slugs.sh	pr	trust-path
@@ -1250,7 +1247,6 @@ scripts/lib/test-cr-first-release.sh	pr	trust-path
 scripts/himmelctl/test/test-install-ui-handoff.sh	pr	guard
 scripts/guardrails/test-settings-waiter-allow.sh	pr	guard
 scripts/ci/test-billed-optin.sh	pr	trust-path
-scripts/ci/test-ci-go-gate.sh	pr	trust-path
 scripts/lanes/bench/scorecard/test-review-rounds.sh	local	behaviour suite, new
 marketplace/plugins/obsidian-triage/tests/test-transcribe-device.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/steering-cull/test-steering-cull.sh	local	behaviour suite, new
@@ -1260,8 +1256,6 @@ scripts/setup/test-dedupe-plugin-installs.sh	local	behaviour suite, new
 scripts/himmelctl/test/test-wizard-qmd-himmel-collection.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-drift-summary.sh	local	new, behaviour suite for drift-summary.mjs and known-bugs-sync.sh, no gate role
 scripts/test-doctor-status-drift.sh	local	new, behaviour suite for the doctor C80 status-drift check, no gate role
-scripts/ci/test-macos-cadence-concurrency.sh	pr	trust-path
-scripts/ci/test-macos-cadence-matrix.sh	pr	trust-path
 scripts/ci/test-yaml-to-json.sh	pr	trust-path
 scripts/lib/test-afk-sudo.sh	pr	trust-path
 scripts/lib/test-config-audit.sh	pr	trust-path
