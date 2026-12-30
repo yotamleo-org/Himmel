@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a key may hand in a write only with the permission; a waiting write lands as one commit, a write to a file that steers agents waits for a yes, an unsaved local change stays, and a run whose git cannot list a folder stops without touching the note.
-# verify: fix
-# mutate: marketplace/plugins/luna-mcp/src/land/build.ts::"ls-tree"
+# verify: feature
+# mutate: marketplace/plugins/luna-mcp/src/land/hold.ts::"a file that steers agents"
 # not-shown: the HTTP and MCP routes and the key tool (https://modelcontextprotocol.io/specification)
 # not-shown: the argument schemas and the YAML library, both replaced by small stand-ins here (https://zod.dev, https://eemeli.org/yaml)
 # not-shown: the secret scan, replaced by one that finds nothing (https://github.com/gitleaks/gitleaks)
