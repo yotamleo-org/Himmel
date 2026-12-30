@@ -166,7 +166,7 @@ worktree_maintenance() {
     [[ "$budget" =~ ^[0-9]+$ ]] || budget=240
     budget=$((10#$budget))
     : > "$log" || return 0
-    [ "${DOCTORCAD_WORKTREE_PRUNE:-on}" != off ] || { printf '%s skipped: DOCTORCAD_WORKTREE_PRUNE=off\n' "$(date +%FT%T)" >> "$log"; return 0; }
+    bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" prune-allowed 2>> "$log" || { printf '%s skipped: DOCTORCAD_WORKTREE_PRUNE=off\n' "$(date +%FT%T)" >> "$log"; return 0; }
     [ -f "$wt" ] || { printf '%s skipped: no worktree.sh at the primary checkout\n' "$(date +%FT%T)" >> "$log"; return 0; }
     tmo="$(command -v timeout || command -v gtimeout || true)"
     out="$(cd "$root" && ${tmo:+"$tmo" -k 5 "$((budget + 60))"} bash "$wt" prune --apply --time-budget "$budget" </dev/null 9>&- 2>&1)" || rc=$?

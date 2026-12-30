@@ -56,10 +56,9 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 | Tool | How |
 |---|---|
-| `at` + `atd` running | `sudo apt install at && sudo systemctl enable --now atd` (or distro equivalent). Required by `scripts/handover/arm-resume.sh` for cron-armed Claude relaunches. |
 | `realpath -m` (coreutils) | Default on most distros. |
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
-| `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.14.1. |
+| `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.15.0. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
 | `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify (status row `graphify skipped uv missing`) and it never installs. |
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
@@ -75,8 +74,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tools from Homebrew | Run `brew install node git gh jq python bash uv coreutils shfmt shellcheck gitleaks bun`. Homebrew's installer also installs the Xcode command line tools. |
 | `claude` | Install it with `curl -fsSL https://claude.ai/install.sh \| bash`. It lands in `~/.local/bin`. See [Put `~/.local/bin` on your `PATH`](#put-localbin-on-your-path-macos). |
 | git identity | A new Mac has none. See [Set a git identity](#set-a-git-identity-macos). |
-| `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend-auto-arm-resume). |
-| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`arm-resume.sh`, `auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
+| `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
+| `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
 | `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
 | `bun` | Run `brew install bun`. Without bun, the install skips qmd search and prints `'bun' not found — qmd search will be skipped`. |
@@ -158,8 +157,7 @@ The Ubuntu path. Steps 1-3 are the standard installs of uv, pre-commit, bun and 
 # 0. Prerequisites apt owns. node alone is NOT enough: Ubuntu's nodejs
 #    package has no npm, and the install preflight hard-fails without it.
 sudo apt-get update
-sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks at
-sudo systemctl enable --now atd          # arm-resume's scheduler backend
+sudo apt-get install -y nodejs npm git jq gh shellcheck gitleaks
 
 # 0b. npm 11+. Ubuntu's apt npm is 9.2.0, whose bundled registry key EXPIRED
 #     2025-01-29 — the pre-push `npm audit signatures` gate then refuses every
@@ -497,24 +495,6 @@ above): `claude plugin enable <name>` also needs `"<name>": true` under
 drops it back to the floor; `claude plugin disable <name>` mirrors this with
 `false` there, or the next reconcile brings it back.
 
-**arm-resume on Linux.** Needs `at` + a running `atd`. On Arch/CachyOS:
-`sudo pacman -S at && sudo systemctl enable --now atd`; `cronie` is the
-weaker fallback when `at` is absent (see
-[§4c](#4c-scheduler-backend-auto-arm-resume) above). The POSIX
-launcher in `scripts/handover/arm-resume.sh`'s `schedule_arm` submits an
-`at -t <timestamp>` heredoc job whose body is a plain `claude ... --model
-...` invocation: no controlling terminal, nothing opens a window.
-`--dry-run` is side-effect-free (it prints the exact job body and "dry-run
-complete (no changes made)" without touching the `at` queue) and is the safe
-way to see what an arm will actually run. Because the fired session has no
-TTY/stdin, any permission-gated action it hits resolves as a silent DENY at
-rc=0 after a ~3s stdin watchdog rather than hanging. Pass `--automerge` if
-the arm must push a dependency chain through green PRs unattended (it sets
-`ARMAUTOMERGE=1` + `CR_MERGE_GATE_OK=1` on the launched session); without it
-the script only WARNs and the dependency chain stops at the first green PR. `.env`'s
-`ARMAUTOMERGE` is only the **default** used when `--automerge` was not passed
-on this invocation; an explicit flag always wins over it.
-
 **Node cron jobs crash under cronie on Arch/CachyOS.** The packaged
 `cronie.service` can run with `MemoryDenyWriteExecute=yes`, `PrivateTmp=yes`
 and `ProtectProc=invisible`. V8 needs memory that is both writable and
@@ -581,7 +561,6 @@ and runs on Arch only. Every other tracked script runs on macOS system bash
 
 ### Other tools
 
-- **Obsidian:** https://obsidian.md (for luna vault).
 - **Claude Code CLI:** see foundational table above.
 
 ### The .env split: what moves, what stays, and a mismatch
@@ -728,7 +707,7 @@ chose per worker, and it does not reliably change the context window. Set the mo
 it is observable, at arming.
 
 Context mode is an **arming-time** choice instead: `--context 1m|standard` on
-`scripts/handover/arm-resume.sh` (7th positional on `headed-arm.sh`), defaulting
+`headed-arm.sh` (its 7th positional), defaulting
 to `standard` for every arm, chief or not; a chief (armed
 through `chief.sh`, which has no `--context` flag of its own) can still
 opt into `1m` via `CHIEF_CONTEXT=1m` in the launching shell. The measured
@@ -827,7 +806,10 @@ seeds the default answer at each later question, it never skips one), the scope
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
-shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
+shows the derived plan. On a new computer a plain `install` asks only the profile,
+the vault, the personal or medical vault, the secrets walk, the commit rules and the
+guard plugin; everything else takes its default and is listed at the end, and
+`install --ask-all` asks it all. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:
 
@@ -1248,20 +1230,20 @@ opt-in default-OFF is preserved; uncomment one line to enable.
 `scripts/uninstall.sh` step `[6/8]` is the symmetric teardown: it removes exactly
 what setup/adopt wired (preserving your non-himmel keys); `--skip-settings` keeps it.
 
-### 4c. Scheduler backend (auto-arm resume)
+### 4c. Scheduler backend
 
-The usage-cap auto-resume (`auto-arm-on-cap` → `arm-resume.sh`) schedules a
-relaunch via the OS scheduler. The watchdog hook is wired above, but the
-*scheduler backend* it relies on must exist or the armed resume silently never
+Scheduled cadence jobs (`scripts/luna/pipeline-cadence.sh`) run through the OS
+scheduler. The *scheduler backend* must exist or a scheduled job silently never
 fires:
 
-- **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
-  (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
-  enable --now atd`. (crontab is only a weaker fallback when `at` is absent.)
+- **Linux:** the cadence jobs use your user crontab, so a cron daemon must be
+  running. `at` + `atd` is only needed for a one-shot job you schedule yourself,
+  such as the command `scripts/handover/schedule-resume.sh` prints
+  (`sudo apt install -y at && sudo systemctl enable --now atd`).
   On Arch/CachyOS, `cronie.service` can also stop every Node cron job: the
   **C146-cronie-compat** check finds it, and the fix is under "Node cron jobs
   crash under cronie on Arch/CachyOS" above.
-- **macOS:** uses `crontab`, which ships with the system. Armed resumes use cron
+- **macOS:** uses `crontab`, which ships with the system. Scheduled jobs use cron
   there, not `at`. There is nothing to install or enable. Cron cannot read
   `~/Documents`, `~/Desktop` or `~/Downloads`: see the macOS notes under
   [1. Required environment](#per-platform-additions).
@@ -1416,8 +1398,6 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
 | `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
-| `obsidian` (Steph Ango's skills) | its own marketplace, `kepano/obsidian-skills` (not in the himmel marketplace) | `claude plugin marketplace add kepano/obsidian-skills`, then `claude plugin install obsidian@obsidian-skills` | `obsidian-markdown`, `obsidian-bases`, `json-canvas`, `obsidian-cli`, `defuddle`. `obsidian-triage` can use `obsidian-markdown` for proper OFM when editing clipped notes (recommended, not required — fallback documented in the command body) |
-| `claude-obsidian` | himmel marketplace (sources upstream `AgriciDaniel/claude-obsidian`, tag-pinned) | `/plugin install` after adding himmel marketplace | Wiki query, save, ingest, lint, autoresearch. Companion to `obsidian-triage` — `wiki-query` optionally powers richer Related Notes inference |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 
@@ -1532,7 +1512,7 @@ This is the **NOT INSTALLED** tier of the two-tier profile above:
 none of these plugins are keys of `onDemandPlugins`, so
 re-enabling one here is a full `claude plugin install`, not just an
 `enable`. `docs/setup/settings-template.json` ships **lean**: the re-enableable
-`@claude-plugins-official` plugins and `obsidian@obsidian-skills` are `false` in
+`@claude-plugins-official` plugins are `false` in
 `enabledPlugins`, so every adopter and every re-provisioned machine gets the minimal set by
 default. (`pr-review-toolkit` is also `false` but not re-enabled here: `/pr-check`
 dispatches `pr-review-toolkit:*` agents only when `CR_CLAUDE_AGENTS=1`.)
@@ -1560,9 +1540,6 @@ that need one:
   hint while it is off.
 - `hookify`: scaffolds hooks from a prompt; dev-authoring only.
 - `security-guidance`: redundant with himmel's CR gate; see the note below.
-- `obsidian@obsidian-skills`: `claude plugin marketplace add kepano/obsidian-skills`, then
-  `claude plugin install obsidian@obsidian-skills --scope user`. `obsidian-triage` falls
-  back to plain markdown without it; enable it if you need proper OFM parity.
 
 > **Note:** `scripts/machine-setup/install-plugins.sh`
 > calls `claude plugin install` for the union of
@@ -1622,24 +1599,19 @@ back.
 ### Install sequence
 
 ```bash
-# himmel marketplace (carries handover + obsidian-triage + claude-obsidian)
+# himmel marketplace (carries handover + obsidian-triage)
 # inside Claude Code:
 #   /plugin marketplace add /path/to/Himmel/marketplace
 #   /plugin install handover
 #
 #   # Optional — Web Clipper triage stack (skip if §5a was skipped)
 #   /plugin install obsidian-triage
-#   /plugin install claude-obsidian     # AgriciDaniel/claude-obsidian (upstream), tag-pinned
-#   # obsidian (kepano) is NOT in the himmel marketplace — install from its own:
-#   /plugin marketplace add kepano/obsidian-skills && /plugin install obsidian@obsidian-skills
 ```
 
 After restoring plugins, verify skills load:
 ```
 /triage-clips --dry-run    # from obsidian-triage; should exit 0 with "no Clippings/" or per-clip preview
 ```
-
-Note: `claude-obsidian` is pinned to an immutable **tag** in himmel's `marketplace/.claude-plugin/marketplace.json` per supply-chain policy (a bare commit SHA is not installable). To update it, follow the Pin update workflow in `marketplace/plugins/obsidian-triage/README.md`. `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.
 
 ### Scope: user vs project
 
@@ -1677,11 +1649,7 @@ claude plugin marketplace add /path/to/Himmel/marketplace
 # --scope project (this repo's .claude/settings.json, shared on clone)
 claude plugin install handover@himmel         --scope user
 claude plugin install obsidian-triage@himmel  --scope user
-claude plugin install claude-obsidian@himmel  --scope user
 claude plugin install himmel-ops@himmel       --scope user
-# obsidian (kepano) is NOT in himmel's marketplace — install from its own:
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills --scope user
 # optional operator-coupled fork: telegram-himmel@himmel
 ```
 
@@ -1706,11 +1674,11 @@ them.
 
 ### Troubleshooting: `Host key verification failed` on plugin install
 
-Every `@himmel` plugin installs from the **local** marketplace clone except
-`claude-obsidian`, which is sourced from a separate GitHub repo and is the only
-one Claude Code must `git clone` over the network. himmel's manifest now points
-it at an explicit **HTTPS** url so a fresh machine clones over HTTPS (no SSH
-host key needed). If you still hit:
+Most `@himmel` plugins install from the **local** marketplace clone. The
+vendored third-party ones (for example `impeccable` or `plannotator-effective-html`)
+are sourced from a separate GitHub repo, so Claude Code must `git clone` them over
+the network. himmel's manifest points each at an explicit **HTTPS** url so a fresh
+machine clones over HTTPS (no SSH host key needed). If you still hit:
 
 ```
 Failed to clone repository: ... No ED25519 host key is known for github.com
@@ -1724,7 +1692,7 @@ once, then retry the install:
 
 ```bash
 ssh-keyscan github.com >> ~/.ssh/known_hosts
-claude plugin install claude-obsidian@himmel --scope user
+claude plugin install impeccable@himmel --scope user
 ```
 
 ### Remove / move between scopes
@@ -1890,7 +1858,6 @@ the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 
 **Luna vault:**
 - [ ] `pre-commit run --all-files` passes in Luna vault
-- [ ] `/obsidian-daily` creates today's note in Luna
 
 **Luna cadence (only if `pipeline` was armed in the wizard's cadences question):**
 - [ ] `node scripts/himmelctl/bin.js status --items cadence-armed,engine-allowlist,luna-sources` reports `green`/`n/a`, not `red`

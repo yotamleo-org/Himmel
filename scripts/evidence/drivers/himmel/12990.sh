@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The message-channel census suite ships with no active rows, reports only live hits (never the history classes, its own path or a thread_send tool name), counts and lists per row and stops on a failed search; the round-trip harness reports ok, mismatch and no-run, settles its thread and calls no T3 without --send-real.
-# mutate: scripts/t3/test-message-channels.sh:28
+# mutate: scripts/t3/test-message-channels.sh::scripts/evidence/drivers/*) return 0 ;;
 # not-shown: the real T3 server round trip on a VM and the base census counts, which need the himmel-ops:vm guest and the full tracked tree
 set -u
 

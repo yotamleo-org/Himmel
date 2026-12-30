@@ -113,7 +113,7 @@ top-tier parent is the anti-pattern** — exception and budget in [enforcement.m
 
 Invariants (not model-tuned): spawn depth and concurrency are capped by
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`.
-Every himmel launcher (worker-claude-launcher.sh, headed-arm.sh, arm-resume.sh,
+Every himmel launcher (worker-claude-launcher.sh, headed-arm.sh,
 chief.sh's printed chief line) sets them from `scripts/lib/subagent-caps.sh`:
 spawn depth **2** (main → child → grandchild; the measured nested-vs-flat
 overhead is 1.63-1.84×, against a harness default of 3) and concurrency **20**

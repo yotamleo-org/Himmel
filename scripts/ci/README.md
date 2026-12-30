@@ -32,7 +32,7 @@ jobs into one result.
 
 | Job | What it runs |
 |-----|-------------|
-| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the three lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
+| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
 | `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over the PR range on a pull request, over every tracked file otherwise (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. |
 | `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run,ci-orchestrator}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
@@ -49,10 +49,10 @@ jobs into one result.
 
 The jobs run with **zero `${{ secrets.* }}` interpolation** in `ci.yml`.
 No credentials, no `.env`, no API keys. The `secret-scan` check enforces this
-over `.github/workflows/` (three named lines in `snyk-weekly.yml`,
-`socket-scan.yml` and `model-nightly.yml` are allowed) — its step group runs inside `ci-quick`, and the
+over `.github/workflows/` (six named lines in `snyk-weekly.yml`,
+`socket-scan.yml`, `model-nightly.yml` and `jira-live.yml` are allowed) — its step group runs inside `ci-quick`, and the
 `secret-scan` job reports that result and fails the run if any
-interpolation beyond those three appears.
+interpolation beyond those six appears.
 
 The `shell-unit` job reflects this constraint: suites that need a live agent,
 hermes runtime, or network credentials are excluded via the SKIP_LIST.
@@ -80,7 +80,7 @@ That file also holds the `tier` and `tool` rows for the `SUITE_TIER` and
 `SUITE_REQUIRE_TOOL` tables.
 
 **Write entries repo-root-relative, and they are scan-root invariant.** An entry is spelled from the repo root —
-`scripts/handover/test-arm-resume.sh`, the same convention `SUITE_TIER`
+`scripts/hermes/test-invoke.sh`, the same convention `SUITE_TIER`
 already used — and is matched on a `/` boundary against each suite's full
 path under the *resolved* scan root. Two properties follow:
 
@@ -176,12 +176,10 @@ absent still loud-skips on the tool, even in `extended` mode — tier only
 decides whether a suite is *offered* to the later filters, not whether it
 ultimately runs.
 
-The production table currently carries four `extended` entries
-(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reasons in `suite-reasons.tsv`),
+The production table currently carries one `extended` entry
+(`SUITE_TIER_DEFAULT` in `run-shell-tests.sh`, reason in `suite-reasons.tsv`),
 assigned from measured per-suite cost under the >300s rule:
-`scripts/test-check-ci.sh` (559s), `scripts/handover/test-arm-resume-identity.sh`
-(814s), `scripts/handover/test-arm-resume-1879.sh` (843s) and its second half
-`scripts/handover/test-arm-resume-1879-b.sh`. Env-overridable
+`scripts/test-check-ci.sh` (559s). Env-overridable
 (`SUITE_TIER`), the same seam `SUITE_REQUIRE_TOOL` exposes, so the runner
 self-test can drive fast/extended deterministically without touching the
 production table.
@@ -259,6 +257,13 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
   flake, main red, no next push) and merges it in. Run it daily with `--since` about 7 days back (a
   day already read costs list calls only); a `--since` past the recorded window is refused. A rerun of
   a run older than the read window, and a next push more than 21 days late, are not seen.
+  A run already read is looked at again only when its branch has a later run.
+  A call that gets a 5xx or no answer (120 seconds) is tried three times. A collect stops reading
+  after 45 minutes so that the state is saved. Runs that could not be read (that, the call cap, or
+  a rate limit) are left out and listed in the state until a later collect has read them, however
+  old they are; until then each collect exits 4 and the table's
+  first line says how many runs it is missing. A run whose next-push comparison fails that way
+  keeps its events as compare-failed and is listed too.
 - `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether
   it was never a catch candidate in the recorded window.
 - `regret --cuts FILE --repo OWNER/NAME` lists later `fix(` PRs that touch the product files a

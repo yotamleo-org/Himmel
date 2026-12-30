@@ -321,16 +321,7 @@ sweeps them all in **one best-effort, dry-run-first pass** instead of running
    the upgrade reports "NOT writing the version stamp" every time). If the new
    template's semantic content already reached your `_CLAUDE.md` another way,
    resolve ours-wins (change nothing) and hand-stamp `.vault-template.json` to the
-   new version so the next sweep reports current. Note the upgrade refreshing
-   template-owned `.obsidian` files on a live vault is designed behavior, with
-   one consequence to check before committing the result: bundled plugin files
-   (`.obsidian/plugins/*/{main.js,manifest.json,styles.css}`) are
-   overwrite-class, so the upgrade can clobber a plugin you've since updated
-   with the template's OLDER bundled copy. If your installed plugin versions
-   are newer, restore the affected plugin paths from the timestamped pre-apply
-   backup (`~/.claude/luna-upgrade-backups/<vault-slug>/<timestamp>/`) before
-   committing, or abandon the whole upgrade with
-   `luna-upgrade-all.sh restore --vault <path>`.
+   new version so the next sweep reports current.
 
 It is **best-effort**: a vault with uncommitted git changes under a path the
 upgrade would touch (any path in its dry-run plan, the version stamp) still
@@ -846,15 +837,28 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `chief.sh --arm`, `headed-arm` and `arm-resume` launches refuse naming `claude
+  `chief.sh --arm` and `headed-arm` launches refuse naming `claude
   update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
   about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
-  current node the instant this runs; prints the `nvm`/`fnm` fix instead) and
-  self-upgrades npm/bun in place via their own built-in updaters. If `bun` is
+  current node the instant this runs). A full update, or `--only toolchain`
+  (rtk: `--only tools`), brings bun, uv, rtk and node up to the version Himmel
+  pins, never past it (on Linux with `gh` signed in the station-tools step
+  still takes rtk to its newest release), and never with `sudo`, where it
+  recognizes the install:
+  bun's own file in `~/.bun/bin`, uv's and rtk's in `~/.local/bin` (all from
+  their release, checked against its checksum and tried before the old file is
+  replaced; uv together with uvx), node from `nvm` or `fnm`
+  under your home folder (the new version becomes the default only if the one in
+  use was the default; nvm moves your global packages, and an fnm version with
+  global packages is left alone), and Homebrew when your user owns it and offers
+  exactly the pinned version. Everything else is left alone and named in the
+  output with the reason. A step that fails leaves the old program and says so.
+  `--dry-run` shows what would change and changes nothing. Programs already
+  running keep the version they started with. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
   routine no-op.

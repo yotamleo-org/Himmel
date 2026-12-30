@@ -9,7 +9,7 @@ export type MergedPr = { number: number; day: string; title: string };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 /** promise 0 = outside the promises */
 export type Base = { key: string; title: string; type: string; priority: string; area: string; labels: string[]; parent: string | null;
-  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[];
+  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[]; proof?: { target: string; model: boolean | null };
   dropped?: true };
 export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; prs: Pr[]; sessions: Session[]; openSubtasks: number };
 /** part=closed: { tag, tickets: Closed[] } */
@@ -24,8 +24,8 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
   /** Only on a point of the operator's own list: its heading there, its number, and whether it can be done now. */
   part?: string; no?: string; now?: boolean };
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
-/** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. */
-export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent" };
+/** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. stage = the word the chief wrote for a line of the order. */
+export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
 export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
 /** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
 export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };

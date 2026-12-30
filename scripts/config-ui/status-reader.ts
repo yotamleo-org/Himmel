@@ -3,9 +3,11 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
+import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
@@ -38,15 +40,47 @@ type Questions = { items: OwedItem[]; missing: string[] };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes))`;
+const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|srv|opt|etc|data|usr|private|Volumes))`;
+const QUOTED_OPEN = new RegExp(String.raw`(?:(?<=^|[^\p{L}\d\\])|(\\+))(["'\x60])(${ROOT}/)`, "gu");
+const WORD = /[\p{L}\d]/u;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const NOT_DISK = String.raw`(?<!/Volumes/[^/\n]*)`;
-const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
-const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*\S/)`;
+const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)(?:[^\S\n]|,)`;
+const SENTENCE = String.raw`[^/\n]*\s(?:is|are|was|were|has|have|then)\s[^/\n]*/[\w%\-]+(?![\w%\-/]|\.\w|[^\n]*(?:\S/|\(file\)))`;
 const MORE = String.raw`(?!${NOT_DISK}${SENTENCE})${SPACE}(?:${SPACE}|${NAME})*(?<![\s,][(\[{<=|]*)(?=/)`;
-const RELATIVE = String.raw`(?<![\w/]|https?://[\w.:%/\-]*)[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/]|https?://[\w.:%/\-]*)[\w.\-]+\.(?:md|jsonl)\b`;
-const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu");
-export const noPaths = (s: string) => s.replace(PATHS, "(file)");
+const RELATIVE = String.raw`(?<![\w/]|https?://[\w.:%/@+~\-]*)[\w.\-]+(?:/[\w.\-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/]|https?://[\w.:%/@+~\-]*)[\w.\-]+\.(?:md|jsonl)\b`;
+const PATHS = new RegExp(String.raw`${ROOT}(?:/${NAME}*)+(?:${MORE}(?:/${NAME}*)+)*|${RELATIVE}`, "gu"), PATH_HERE = new RegExp(PATHS.source, "yu");
+
+function unescapedQuote(s: string, start: number, end: number, q: string): number {
+  for (let i = start; i < end; i++) {
+    if (s[i] !== q) continue;
+    let bs = 0;
+    while (s[i - 1 - bs] === "\\") bs++;
+    if (bs % 2 === 0 && (q !== "'" || !WORD.test(s[i + 1] ?? ""))) return i;
+  }
+  return -1;
+}
+
+function maskQuoted(s: string): string {
+  QUOTED_OPEN.lastIndex = 0;
+  let out = "", pos = 0, m: RegExpExecArray | null;
+  while ((m = QUOTED_OPEN.exec(s)) !== null) {
+    const [, slashes = "", q = "", root = ""] = m;
+    const escaped = slashes.length % 2 === 1, pathStart = m.index + m[0].length - root.length;
+    const nl = s.indexOf("\n", pathStart), lineEnd = nl === -1 ? s.length : nl;
+    PATH_HERE.lastIndex = pathStart;
+    PATH_HERE.test(s);
+    const close = unescapedQuote(s, PATH_HERE.lastIndex, lineEnd, q);
+    if (!escaped && close === -1) continue;
+    const stop = close === -1 ? lineEnd : close, next = close === -1 ? lineEnd : close + 1;
+    const cut = escaped && stop - pathStart >= 2 && s[stop - 2] === "\\" && s[stop - 1] === q ? stop - 2 : stop;
+    out += s.slice(pos, pathStart) + "(file)" + s.slice(cut, next);
+    pos = QUOTED_OPEN.lastIndex = next;
+  }
+  return pos === 0 ? s : out + s.slice(pos);
+}
+
+export const noPaths = (s: string) => maskQuoted(s).replace(PATHS, "(file)");
 
 /** A read that takes seconds, never waited for: the last answer while a new one is on its way, "reading" where there is none or only a much too old value. */
 function behind<T>(every: number, now: () => number, get: () => Promise<Got<T>>, fresh: () => void): () => Promise<Got<T>> {
@@ -125,9 +159,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const h = await history.read();
     return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
   }
+  let orderFile: string | undefined;
   function readDb(): Got<Facts["db"] & {}> {
     try {
-      const facts = readDbFacts(o.env);
+      orderFile = undefined;
+      const facts = readDbFacts(o.env, (file) => { orderFile = file; });
       return { value: facts, at: facts.lastIngest, ...(facts.enabled ? {} : { state: "disabled" as const, reason: "the state database is switched off, so this is the last recorded data" }) };
     } catch (e) {
       if ((e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message))) return { value: null, reason: "there is no state database on this machine yet" };
@@ -136,7 +172,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   function readT3(): Got<Facts["t3"] & {}> {
     const store = t3StoreFile(o.env);
-    if (!store || !existsSync(store)) return { value: null, reason: "there is no T3 session store on this machine" };
+    if (!store || !mayExist(store)) return { value: null, reason: "there is no T3 session store on this machine" };
     const nodes = t3Nodes({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } }, o.redact);
     if (!nodes) throw new Error("the T3 session store cannot be read");
     return { value: nodes };
@@ -202,9 +238,12 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
-    const d = await db.read(readDb);
-    const lined = d?.rows.some((r) => r.type === "line");
-    const ordered: Got<Facts["order"]> = lined ? { value: null } : await readOrder(), order = ordered.value;
+    let d = await db.read(readDb);
+    const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
+    if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
+    const lined = unavailable || d?.rows.some((r) => r.type === "line");
+    const ordered: Got<Facts["order"]> = unavailable ? { value: { title: "The order of work", rows: [], unread: true } }
+      : lined ? { value: null } : await readOrder(), order = ordered.value;
     await turn();
     const s = await t3.read(readT3);
     await turn();
@@ -229,7 +268,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
-    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", t3File, t3File && t3File + "-wal",
+    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers")]);
   }
   const build = (asked?: string) => {
