@@ -33,7 +33,7 @@ export const ROLE_REQUIRES = {
   'worker-vm': ['himmel-ops@himmel', 'lean-skills@himmel'],
   'worker-gcp': ['himmel-ops@himmel', 'lean-skills@himmel'],
   'lane-review': ['lean-skills@himmel'],
-  auditor: ['graphify@himmel'],
+  auditor: ['himmel-ops@himmel'],
   'lane-content': ['obsidian-triage@himmel'],
   telegram: ['obsidian-triage@himmel'],
   chief: ['himmel-ops@himmel'],

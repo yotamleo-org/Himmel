@@ -110,6 +110,8 @@ RUNNER_SCRIPT="$REINDEX_SCRIPT"
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/crontab-locked-rmw.sh" || exit 4
 
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
@@ -406,7 +408,7 @@ cron_read() {
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t qmd-cadence.err.XXXXXX)
-    if ! "$CRONTAB_BIN" - < "$tab_file" 2>"$err_file"; then
+    if ! crontab_write "$CRONTAB_BIN" < "$tab_file" 2>"$err_file"; then
         echo "ERR qmd-cadence: crontab install failed:" >&2
         cat "$err_file" >&2
         rm -f "$err_file"

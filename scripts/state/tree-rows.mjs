@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import { parseRepo } from './reducers.mjs';
 import * as L from './ledger.mjs';
+import { AGENT, JUDGE, furthest, wordsOf } from './way-steps.mjs';
 
 const { StateDbError } = D;
 const TYPES = ['branch', 'worktree'];
@@ -214,10 +215,11 @@ function write(R, changes, seen, scan) {
   } finally { db.close(); }
 }
 
-export function sync({ repo, ssh, sshRepo, seed = null, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
+export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
   if (ssh === os.hostname()) throw new StateDbError('bad-call', '--ssh names this computer; its rows would be written twice');
   const R = D.resolveRoot();
   const state = readState(R);
+  if (kept && !state.rows.some((r) => r.type === 'branch')) return { events: 0, failed: [], leftOut: [] };
   if (seed && state.rows.some((r) => r.type === 'branch')) throw new StateDbError('row-conflict', 'there are branch rows already; fill runs once');
   const sources = [{ host: os.hostname(), repo, seed }];
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
@@ -245,8 +247,44 @@ export function list({ type = null, states = null, host = null, ownerless = fals
     && (host === null || r.body.host === host) && (!ownerless || (r.type === 'branch' && ['underway', 'built'].includes(r.state) && !r.body.holder)));
 }
 
+const UNRECORDED = { built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
+
+export function waiting() {
+  const R = D.resolveRoot();
+  const rows = readState(R, false).rows.filter((r) => r.type === 'branch' && ['underway', 'built', 'approved', 'pr'].includes(r.state));
+  const steps = new Map();
+  const db = D.openReader(R.dbPath);
+  try {
+    for (const e of db.prepare("SELECT id, subject, ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
+      const b = JSON.parse(e.body);
+      steps.set(b.number, [...(steps.get(b.number) ?? []), { id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts }]);
+    }
+  } finally { db.close(); }
+  const due = (r) => {
+    const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
+    const mine = (s) => !r.body.ticket || s.ticket === r.body.ticket;
+    const own = pr ? steps.get(pr) ?? [] : [];
+    const landed = !pr && [...steps].some(([n, list]) => n && list.some((s) => mine(s) && s.head === r.body.head && !wordsOf(s.step).next));
+    const early = (steps.get(0) ?? []).filter(mine);
+    const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
+    if (landed || here.some((s) => !wordsOf(s.step).next)) return null;
+    const last = furthest(here);
+    if (last) return [...wordsOf(last.step).next, last.at];
+    const older = own.filter((s) => wordsOf(s.step).next).at(-1);
+    if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, Date.parse(older.at) > Date.parse(r.body.at) ? older.at : r.body.at];
+    return [...((!open && UNRECORDED[r.state]) || [AGENT, 'not known']), r.body.at];
+  };
+  return rows.flatMap((r) => {
+    const next = due(r);
+    if (!next) return [];
+    const [desk, wait, since] = next;
+    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host }];
+  }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
+}
+
 const USAGE = [
-  'tree-rows sync [--repo DIR] [--ssh HOST [--ssh-repo DIR]]   one pass, writes only differences',
+  'tree-rows sync [--repo DIR] [--ssh HOST [--ssh-repo DIR]] [--kept]   one pass, writes only differences; --kept does nothing before the first fill',
+  'tree-rows waits [--json]   every unmerged branch: what it waits for, who, since when; ownerless first, then oldest',
   'tree-rows fill SEED [same options]   the first pass; SEED lines: name, head, state, why, proof, waits, pr (tab separated)',
   'tree-rows list [--type branch|worktree] [--state a,b] [--host H] [--ownerless] [--json]',
   '--ssh-repo is relative to the home folder there; the default is the place of --repo under the home folder here',
@@ -255,8 +293,8 @@ const USAGE = [
 export function main(argv) {
   const [verb, ...rest] = argv;
   const flags = {}, pos = [];
-  const valued = verb === 'list' ? ['type', 'state', 'host'] : ['repo', 'ssh', 'ssh-repo'];
-  const bare = verb === 'list' ? ['ownerless', 'json'] : [];
+  const valued = verb === 'list' ? ['type', 'state', 'host'] : verb === 'waits' ? [] : ['repo', 'ssh', 'ssh-repo'];
+  const bare = verb === 'list' ? ['ownerless', 'json'] : verb === 'waits' ? ['json'] : verb === 'sync' ? ['kept'] : [];
   for (let i = 0; i < rest.length; i++) {
     const name = rest[i].startsWith('--') ? rest[i].slice(2) : null;
     if (name === null) pos.push(rest[i]);
@@ -264,7 +302,13 @@ export function main(argv) {
     else if (valued.includes(name) && rest[i + 1] !== undefined) flags[name] = rest[++i];
     else throw new StateDbError('usage', USAGE);
   }
-  if (!['sync', 'fill', 'list'].includes(verb) || pos.length !== (verb === 'fill' ? 1 : 0) || (flags.type && !TYPES.includes(flags.type))) throw new StateDbError('usage', USAGE);
+  if (!['sync', 'fill', 'list', 'waits'].includes(verb) || pos.length !== (verb === 'fill' ? 1 : 0) || (flags.type && !TYPES.includes(flags.type))) throw new StateDbError('usage', USAGE);
+  if (verb === 'waits') {
+    const due = waiting();
+    if (flags.json) process.stdout.write(`${JSON.stringify(due)}\n`);
+    else for (const w of due) process.stdout.write(`${[w.wait, w.who || 'NOBODY', w.since, w.name, w.ticket, w.head.slice(0, 12), w.host].map((v) => v.replace(/[\t\r\n]/g, ' ')).join('\t')}\n`);
+    return 0;
+  }
   if (verb === 'list') {
     const rows = list({ type: flags.type ?? (flags.ownerless ? 'branch' : null), states: flags.state?.split(','), host: flags.host, ownerless: flags.ownerless });
     if (flags.json) process.stdout.write(`${JSON.stringify(rows)}\n`);
@@ -272,7 +316,7 @@ export function main(argv) {
     return 0;
   }
   const t0 = performance.now();
-  const r = sync({ repo: path.resolve(flags.repo ?? '.'), ssh: flags.ssh, sshRepo: flags['ssh-repo'], seed: verb === 'fill' ? readSeed(pos[0]) : null });
+  const r = sync({ repo: path.resolve(flags.repo ?? '.'), ssh: flags.ssh, sshRepo: flags['ssh-repo'], seed: verb === 'fill' ? readSeed(pos[0]) : null, kept: flags.kept === true });
   for (const line of r.failed) process.stderr.write(`tree-rows: ${line}; its rows stay\n`);
   for (const line of r.leftOut) process.stderr.write(`tree-rows: left out, the secret scan flags it: ${line}\n`);
   process.stdout.write(`tree-rows: ${r.events} events in ${Math.round(performance.now() - t0)} ms\n`);

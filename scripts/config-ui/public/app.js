@@ -20,8 +20,16 @@ const plainFetch = typeof window === "undefined" ? null : window.fetch;
 if (plainFetch) window.fetch = async (...args) => {
   const r = await plainFetch(...args);
   if (r && r.status === 503) r.clone().json().then((j) => showNotReady(j && j.error), () => {});
+  showKeyStore(r && r.headers && r.headers.get("x-himmel-key-store"));
   return r;
 };
+function showKeyStore(state) {
+  if (state !== "unread" || $("#key-store-unread")) return;
+  const el = document.createElement("div");
+  el.id = "key-store-unread"; el.className = "nodata"; el.textContent = "The key store or another secret source could not be read. Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 function showNotReady(text) {
   if (typeof text !== "string" || !text.startsWith("not ready yet") || $("#not-ready")) return;
   const el = document.createElement("div");

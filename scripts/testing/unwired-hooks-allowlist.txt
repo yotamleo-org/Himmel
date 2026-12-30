@@ -146,3 +146,4 @@ redirect-webfetch-walled-hosts.sh|taken out of the hook lists on purpose, the pr
 require-quiet-run.sh|taken out of the hook lists on purpose, the program stays
 trigger-cr-on-pr-create.sh|taken out of the hook lists on purpose, the program stays
 trigger-cr-on-push.sh|taken out of the hook lists on purpose, the program stays
+graphify-freshness-advisory.sh|stub: a session open during the update still names it, and its start chain refuses a missing file

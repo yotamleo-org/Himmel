@@ -6117,7 +6117,7 @@ check_c148_codex_hook_trust() {
                 else
                     emit WARN "$id" "Codex skips himmel plugin entry $c ($b, matcher $d): $e" "$fix"
                 fi ;;
-            unchecked) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
+            unchecked|note) emit INFO "$id" "not checked: $a" "fix that, then: bash scripts/himmel-doctor.sh --only C148" ;;
             trusted) [ "$rc" -eq 0 ] || continue; emit OK "$id" "Codex has all $a himmel hook entries approved" ;;
             *) continue ;;
         esac

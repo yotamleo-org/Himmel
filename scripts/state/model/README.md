@@ -74,3 +74,4 @@ and only the chart stays.
 
 | # | Pull request | What changed | Clear? | Why |
 |---|---|---|---|---|
+| 1 | #8963 | A query of what each branch waits for; the feed keeps the branch rows current | clear | Reads only, and writes branch rows through the pass the models do not describe, as their heads show |

@@ -175,7 +175,6 @@ scripts/ci/test-run-shell-tests-scanroot.sh	pr	trust-path
 scripts/ci/test-run-shell-tests-timing.sh	pr	trust-path
 scripts/ci/test-run-shell-tests.sh	pr	trust-path
 scripts/ci/test-shard-manifest-verify.sh	pr	static-gate
-scripts/ci/test-shell-unit-dispatch-name.sh	pr	trust-path
 scripts/ci/test-shellcheck-pr-range.sh	pr	trust-path
 scripts/ci/test-site-sidebar-slugs.sh	pr	trust-path
 scripts/ci/test-suite-concurrency.sh	pr	trust-path
@@ -761,7 +760,6 @@ scripts/hooks/test-escape-class-corpus.sh	local	behaviour suite, 0 catches in th
 scripts/hooks/test-fork-precommit-core.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-gen-changelog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-gitattributes-no-driver.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-graphify-freshness-advisory.sh	pr	guard
 scripts/hooks/test-guard-agent-model.sh	pr	guard
 scripts/hooks/test-guard-bus-store.sh	pr	guard
 scripts/hooks/test-guard-chief-dispatch.sh	pr	guard

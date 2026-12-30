@@ -2442,6 +2442,13 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" 
 else
     fail "C148 plugin -> rc=$rc $out"
 fi
+codex_stub_home "$t/untrusted-checkout" "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+rc=0; out="$(c148_run untrusted-checkout)" || rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" -F 'Codex lists no project hook entry for this checkout'; then
+    pass "C148 beside an unapproved plugin entry the untrusted checkout is still named"
+else
+    fail "C148 untrusted checkout -> rc=$rc $out"
+fi
 rc=0; out="$(c148_run ok "$t/no-such-codex")" || rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && ! grepq "$out" 'OK   C148'; then
     pass "C148 with no codex says it did not check, never OK"
@@ -2557,7 +2564,8 @@ row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run
 printf '%s\n' "$row" > "$t/tab"
 out="$(c152_run)"
 if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
-printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts/gone-c152.sh}" > "$t/tab"
+gone=scripts/gone-c152.sh
+printf '%s\n' "${row//scripts\/tmp-reap.sh/$gone}" > "$t/tab"
 out="$(c152_run)"
 if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
 spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
