@@ -231,11 +231,15 @@ check "RED42 index behind a folder link: still reached by its path" "$(_same42 "
 
 echo "==== RED43: linked folders, the audit folder, the search tool link and an empty folder ===="
 _left42() { [ -L "$1" ] && echo left || echo gone; }
-for _c in telegram bridge cadence cache; do
+_linked43="telegram bridge cadence cache"
+case "$(cd "$SUITE_TMP" && pwd -P)" in
+  /var/*|/private/var/*) _linked43=""; echo "n/a - RED43 linked folders: a folder under /var is refused before the index is looked at" ;;
+esac
+for _c in $_linked43; do
   new_case "linked-$_c"
   _dl43="$SUITE_TMP/set-elsewhere-$_c"
-  _index42 "$CASE_DIR/elsewhere/my.db"
-  ln -s "$CASE_DIR/elsewhere" "$_dl43"
+  _index42 "$SUITE_TMP/real-elsewhere-$_c/my.db"
+  ln -s "$SUITE_TMP/real-elsewhere-$_c" "$_dl43"
   case "$_c" in
     telegram) CASE_TG_DIR="$_dl43" ;;
     bridge) CASE_BRIDGE_DIR="$_dl43" ;;
@@ -246,6 +250,8 @@ for _c in telegram bridge cadence cache; do
   unset CASE_TG_DIR CASE_BRIDGE_DIR CASE_CACHE_DIR QMD_CADENCE_BAT_DIR
   check "RED43 linked $_c folder on the index path: exit status" "$rc42" "0"
   check "RED43 linked $_c folder on the index path: the link stays" "$(_left42 "$_dl43")" "left"
+  check "RED43 linked $_c folder on the index path: kept for the index" \
+    "$(_has42 "$out42" "kept: $_dl43 (INDEX_PATH leads into it")" "1"
 done
 
 new_case audit-elsewhere
