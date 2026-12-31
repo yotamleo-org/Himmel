@@ -76,7 +76,7 @@
       "label": "vault auto-commit stall watch",
       "script": "scripts/luna/vault-stall-cadence.sh",
       "description": "every 15 min: detect a stalled vault auto-commit, remediate only known-benign pre-commit refusals under handovers/ (shellcheck/check-json exclude, closed-shape gitleaks allowlist), alert on everything else without the secret",
-      "doc_note": "Triggers when staged paths have a newest commit older than `VAULT_STALL_MIN` minutes (default 25) or a path first seen staged that long ago has been in no commit since (a repair commit restarts the wait); tells the live chief what it repaired. Works alongside `vault-sweep-cadence.sh`. `arm --vault <path>`",
+      "doc_note": "Triggers when paths are staged and either the newest commit is older than `VAULT_STALL_MIN` minutes (default 25), or a path that a pass first saw staged that long ago has been in no commit since, so another writer's commit does not hide the stall; the check's own repair commit restarts that wait. Tells the live chief what it repaired. Works alongside the vault sweeper (`vault-sweep-cadence.sh`), which is the vault's committer. `arm --vault <path>`",
       "requires": "vault",
       "recommended": false,
       "vm_proof": true

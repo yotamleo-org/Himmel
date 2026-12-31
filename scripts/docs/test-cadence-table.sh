@@ -70,7 +70,7 @@ rc=$?
 if [ "$rc" -eq 0 ] && bash "$GEN" --check --root "$f" >/dev/null 2>&1 \
     && grep -qF "Hand-written intro above." "$f/docs/cadences.md" \
     && grep -qF "Hand-written text below." "$f/docs/cadences.md" \
-    && grep -qF '| `demo` | `scripts/demo/job.sh` | always | Daily demo check. Extra note |' "$f/docs/cadences.md"; then
+    && grep -qF '| `demo` | demo job | `scripts/demo/job.sh` | always | Daily demo check. Extra note |' "$f/docs/cadences.md"; then
     ok "2 regeneration renders table and keeps surrounding prose"
 else
     bad "2 regeneration" "rc=$rc out=$out"
@@ -199,10 +199,25 @@ else
     bad "10 recommended drift" "rc=$rc: $err"
 fi
 bash "$GEN" --root "$f_rec" >/dev/null 2>&1
-if grep -qF "The one wizard-recommended cadence." "$f_rec/docs/cadences.md" && bash "$GEN" --check --root "$f_rec" >/dev/null 2>&1; then
+if grep -qF "Marked recommended in the registry." "$f_rec/docs/cadences.md" && bash "$GEN" --check --root "$f_rec" >/dev/null 2>&1; then
     ok "11 recommended text is generated from registry recommended field"
 else
     bad "11 recommended render" "missing generated recommended phrase"
+fi
+
+python3 -I - "$f_rec/scripts/himmelctl/lib/cadence-registry.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+data = json.load(open(p, encoding="utf-8"))
+data["cadences"][0]["label"] = "renamed demo job"
+json.dump(data, open(p, "w", encoding="utf-8"), indent=2)
+PY
+err=$(bash "$GEN" --check --root "$f_rec" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [[ "$err" == *"is stale"* ]]; then
+    ok "12 changing label in registry fails --check"
+else
+    bad "12 label drift" "rc=$rc: $err"
 fi
 
 echo "passed=$pass failed=$fail"

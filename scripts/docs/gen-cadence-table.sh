@@ -84,12 +84,11 @@ if not isinstance(rows, list) or not rows:
     sys.exit(1)
 
 seen = set()
-rec_count = sum(1 for r in rows if isinstance(r, dict) and r.get("recommended") is True)
 lines = [
     f"_Generated from `{REGISTRY}` by `{GEN}`. Edit the registry and run `bash {GEN}`._",
     "",
-    "| Id | Script | Offered when | What it does |",
-    "|---|---|---|---|",
+    "| Id | Label | Script | Offered when | What it does |",
+    "|---|---|---|---|---|",
 ]
 
 for idx, row in enumerate(rows):
@@ -97,10 +96,12 @@ for idx, row in enumerate(rows):
         problems.append(f"{REGISTRY}: row {idx} is not an object")
         continue
     cid = row.get("id")
+    label = row.get("label")
     script = row.get("script")
     desc = row.get("description")
     doc_note = row.get("doc_note")
     recommended = row.get("recommended", False)
+    vm_proof = row.get("vm_proof", False)
     if not isinstance(cid, str) or not cid.strip():
         problems.append(f"{REGISTRY}: row {idx} lacks a non-empty string id")
         continue
@@ -108,6 +109,9 @@ for idx, row in enumerate(rows):
         problems.append(f"{REGISTRY}: duplicate cadence id '{cid}'")
         continue
     seen.add(cid)
+    if not isinstance(label, str) or not label.strip():
+        problems.append(f"{REGISTRY}: row '{cid}' lacks a non-empty string label")
+        continue
     if not isinstance(script, str) or not script.strip():
         problems.append(f"{REGISTRY}: row '{cid}' lacks a non-empty string script")
         continue
@@ -120,16 +124,20 @@ for idx, row in enumerate(rows):
     if not isinstance(recommended, bool):
         problems.append(f"{REGISTRY}: row '{cid}' recommended must be a boolean")
         continue
+    if not isinstance(vm_proof, bool):
+        problems.append(f"{REGISTRY}: row '{cid}' vm_proof must be a boolean")
+        continue
     if not os.path.isfile(os.path.join(root, script)):
         problems.append(f"{REGISTRY}: row '{cid}' names missing script '{script}'")
     when = offered_when(row)
     summary = capitalize_first(desc)
     if recommended:
-        rec_text = "The one wizard-recommended cadence" if rec_count == 1 else "Wizard-recommended cadence"
-        summary = summary.rstrip(".") + ". " + rec_text
+        summary = summary.rstrip(".") + ". Marked recommended in the registry"
+    if vm_proof:
+        summary = summary.rstrip(".") + ". Pre-selected only when a VM route is active"
     if doc_note and doc_note.strip():
         summary = summary.rstrip(".") + ". " + doc_note.strip()
-    lines.append(f"| `{cell(cid)}` | `{cell(script)}` | {cell(when)} | {cell(summary)} |")
+    lines.append(f"| `{cell(cid)}` | {cell(label)} | `{cell(script)}` | {cell(when)} | {cell(summary)} |")
 
 target = os.path.join(root, PAGE)
 if os.path.islink(target):

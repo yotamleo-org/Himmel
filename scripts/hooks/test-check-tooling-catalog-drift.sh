@@ -118,9 +118,9 @@ git add docs/assets/safety-layers.svg
 reject 'python3 scripts/docs/render-readme-charts.py'
 git reset -q
 
-mkdir -p scripts/demo
+mkdir -p scripts/demo scripts/himmelctl/lib docs
 printf '#!/usr/bin/env bash\nexit 0\n' > scripts/demo/job.sh
-printf '{"cadences":[{"id":"demo","label":"demo","script":"scripts/demo/job.sh","description":"daily demo","requires":"none","recommended":false}]}\n' > scripts/himmelctl/lib/cadence-registry.json
+printf '{"cadences":[{"id":"demo","label":"demo","script":"./scripts/demo/job.sh","description":"daily demo","requires":"none","recommended":false}]}\n' > scripts/himmelctl/lib/cadence-registry.json
 printf '# Cadences\n\n<!-- BEGIN GENERATED cadence-table -->\n<!-- END GENERATED cadence-table -->\n' > docs/cadences.md
 bash scripts/docs/gen-cadence-table.sh >/dev/null
 git add scripts/demo/job.sh scripts/himmelctl/lib/cadence-registry.json docs/cadences.md

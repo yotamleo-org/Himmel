@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -83,7 +84,7 @@ if cadence in tracked or cadence in deleted or "docs/cadences.md" in tracked:
         cad_data = json.loads(staged("scripts/himmelctl/lib/cadence-registry.json") or "{}")
         cad_rows = cad_data.get("cadences") if isinstance(cad_data, dict) else None
         if isinstance(cad_rows, list):
-            cad_scripts = [r["script"] for r in cad_rows if isinstance(r, dict) and isinstance(r.get("script"), str)]
+            cad_scripts = [posixpath.normpath(r["script"]) for r in cad_rows if isinstance(r, dict) and isinstance(r.get("script"), str)]
     except (ValueError, TypeError, AttributeError):
         cad_scripts = []
     check(["bash", cadence], ["docs/cadences.md", "scripts/himmelctl/lib/cadence-registry.json"], existence=cad_scripts)
