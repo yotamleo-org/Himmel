@@ -592,7 +592,7 @@ def build_rows(digest, who):
     lane = launch_lane(digest, who)
     config["lane"] = lane
     profile = who.get("profile") or launch_profile(who)
-    role = _sid_launch(session)[1]
+    role = who.get("launch_role") or _sid_launch(session)[1]
     if role:
         meta["launch_role"] = role
     if profile:
@@ -693,6 +693,8 @@ def _anchored_who(who, current):
     kept.update({k: meta.get(k) for k in ("cli_version", "effort")})
     if isinstance(meta.get("profile"), str) and PROFILE.match(meta["profile"]):
         kept["profile"] = meta["profile"]
+    if meta.get("launch_role") in ("chief", "judge", "worker", "release-manager", "critic"):
+        kept["launch_role"] = meta["launch_role"]
     if current.get("lane") not in (None, "unknown"):
         kept["lane"] = current["lane"]
     return dict(who, **kept)
@@ -716,7 +718,7 @@ def _launch_gained(eval_ledger, erow):
         return False
     old = old[-1]
     return ((old.get("lane") == "unknown" and erow["lane"] != "unknown")
-            or (not (old.get("meta") or {}).get("profile") and bool(erow["meta"].get("profile"))))
+            or any(not (old.get("meta") or {}).get(k) and erow["meta"].get(k) for k in ("profile", "launch_role")))
 
 
 def record(digest, who, failures_ledger, eval_ledger):
