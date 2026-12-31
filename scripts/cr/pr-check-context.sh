@@ -541,7 +541,7 @@ scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json 
 scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/open-readonly.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs scripts/state/tree-rows.mjs scripts/state/way-steps.mjs
 scripts/statusline/usage-cache-producer.sh scripts/skill-index/build-skill-index.sh scripts/skill-index/ensure-skill-index.sh
 scripts/handover/chief-kit/priority.sh scripts/handover/chief-kit/fill_order.py
-scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh
+scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh scripts/t3/t3-send.sh scripts/hooks/t3-maintainer-lib.sh scripts/lanes/escalation-policy.mjs
 scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/openrouter-cost.sh
 scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json
 scripts/observability/quota-sources.ts
@@ -588,7 +588,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/statusline/usage-cache-producer.sh'
     ':(top)scripts/skill-index/build-skill-index.sh' ':(top)scripts/skill-index/ensure-skill-index.sh'
     ':(top)scripts/handover/chief-kit/priority.sh' ':(top)scripts/handover/chief-kit/fill_order.py'
-    ':(top)scripts/t3/thread-list.sh' ':(top)scripts/t3/thread-slots.sh' ':(top)scripts/t3/chief-send.sh' ':(top)scripts/t3/t3-send.sh' ':(top)scripts/hooks/t3-maintainer-lib.sh'
+    ':(top)scripts/t3/thread-list.sh' ':(top)scripts/t3/thread-slots.sh' ':(top)scripts/t3/chief-send.sh' ':(top)scripts/t3/t3-send.sh' ':(top)scripts/hooks/t3-maintainer-lib.sh' ':(top)scripts/lanes/escalation-policy.mjs'
     ':(top)scripts/lanes/usage-status.ts' ':(top)scripts/lanes/bank-status-core.mjs' ':(top)scripts/lanes/funded-max-pct.mjs' ':(top)scripts/lanes/openrouter-cost.sh'
     ':(top)scripts/lanes/resolve.mjs' ':(top)scripts/lanes/check.mjs' ':(top)scripts/lanes/probe.mjs'
     ':(top)scripts/lanes/set-lane-override.mjs' ':(top)scripts/lanes/profile-managed.cjs' ':(top)scripts/himmelctl/lib/config-keys.json'
