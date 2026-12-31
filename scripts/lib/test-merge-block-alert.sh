@@ -46,6 +46,7 @@ cat > "$TMP/bin/t3-send" <<'EOF'
 #!/usr/bin/env bash
 bridge="${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
 printf '%s\n' "$3" >> "$bridge/t3-calls"
+printf '%s\n' "${T3_SEND_PROJECT-none}" >> "$bridge/t3-projects"
 [ -z "${MBA_SEND_HANG:-}" ] || exec sleep 10
 [ -z "${MBA_SEND_RC:-}" ] || exit "$MBA_SEND_RC"
 mkdir -p "$bridge/sent"
@@ -54,7 +55,7 @@ EOF
 chmod +x "$TMP/bin/t3-send"
 export MERGE_BLOCK_ALERT_T3_SEND="$TMP/bin/t3-send"
 export MERGE_BLOCK_ALERT_HANDOVER_DIR="$TMP/no-handovers"
-unset MBA_STUB_BRANCH MBA_HANDOVER_ROOT
+unset MBA_STUB_BRANCH MBA_HANDOVER_ROOT T3_SEND_PROJECT
 
 ACCESS="$TMP/access.json"
 printf '{"allowFrom":["-100777","555","666"]}\n' > "$ACCESS"
@@ -211,6 +212,7 @@ rc=$?
 eq "8: returns 0" 0 "$rc"
 eq "8: no operator DM" 0 "$(count "$CASE/alerts.log")"
 eq "8: exactly one chief-inbox line" 1 "$(chief_lines "$CASE")"
+eq "8: the send sets no project, which t3-send refuses inside a session" none "$(cat "$CASE/bridge/t3-projects")"
 if grep -q '\[merge-watch octo/demo#42\] MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/bridge/sent/opsdesk"; then pass; else fail "8: chief line carries the merge-watch tag and text (got: $(cat "$CASE/bridge/sent/opsdesk" 2>/dev/null))"; fi
 
 else
@@ -255,35 +257,6 @@ LONGHEAD=$(printf '%235s' '' | tr ' ' 'a')
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 "$LONGHEAD" "rule"
 eq "12: watch-sentinel name-too-long falls back to operator DM" 1 "$(count "$CASE/alerts.log")"
 eq "12: no chief-inbox line" 0 "$(chief_lines "$CASE")"
-
-new_case c13
-f="$CASE/opsdesk.md"; : > "$f"
-(
-    # shellcheck disable=SC1090
-    . "$LIB"
-    _mba_append_if_exists "$f" "- line one"
-)
-rc=$?
-eq "13: appends to an existing file, returns 0" 0 "$rc"
-eq "13: the line landed" "- line one" "$(cat "$f")"
-eq "13: the append adds its own trailing newline" "- line one
-x" "$(cat "$f"; echo x)"
-(
-    # shellcheck disable=SC1090
-    . "$LIB"
-    _mba_append_if_exists "$f" "- line two"
-)
-eq "13: a second append lands on its OWN line, not concatenated onto the first" "- line one
-- line two" "$(cat "$f")"
-f2="$CASE/ghost.md"
-(
-    # shellcheck disable=SC1090
-    . "$LIB"
-    _mba_append_if_exists "$f2" "- line one"
-)
-rc2=$?
-eq "13: a missing file returns nonzero" 1 "$rc2"
-eq "13: a missing file is NOT created" "absent" "$([ -e "$f2" ] && echo present || echo absent)"
 
 new_case c14
 mkdir -p "$CASE/home/.claude/handover/bridge/consoles"

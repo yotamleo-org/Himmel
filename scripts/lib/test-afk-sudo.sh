@@ -2258,6 +2258,14 @@ assert_eq "RED: a granted hash does not allow other bytes" "" "$(ghook 5 approva
 assert_eq "RED: another session's call gets no allow" "" "$(GS=S2 ghook 5 approval-grant-check.sh "$GCMD")"
 assert_contains "the exact retry gets one allow" "$ALLOW" "$(ghook 6 approval-grant-check.sh "$GCMD")"
 assert_eq "RED: the reused grant gives no allow" "" "$(ghook 7 approval-grant-check.sh "$GCMD")"
+# shellcheck disable=SC2016 # the variables belong to the generated stub
+printf '#!/bin/sh\ncat >> "%s/thread-${3##*:}"\n' "$tmp" > "$tmp/fakesudo/t3-send"
+chmod 0755 "$tmp/fakesudo/t3-send"
+printf '{"thread":"thread:mcp:chief-A"}\n' > "$tmp/bridge/consoles/chief-A.t3.json"
+HIMMEL_DETACH_INLINE=1 MERGE_BLOCK_ALERT_T3_SEND="$tmp/fakesudo/t3-send" ghook 8 approval-grant-request.sh "cat /etc/shadow" >/dev/null
+told=$(cat "$tmp/thread-chief-A" 2>/dev/null)
+assert_contains "RED: a refused ask reaches the chief's T3 thread" "[afk-grant-refused] AFK grant refused" "$told"
+assert_contains "RED: and says that the chief is told" "its chief is told" "$told"
 
 new_root ghdesc; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 assert_eq "T9: the hook with a token in its description prints nothing" "" "$(GD="Pushes with $TOK" ghook 0 approval-grant-request.sh "$GCMD")"

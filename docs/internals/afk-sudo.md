@@ -404,32 +404,32 @@ approval, and the worker's retry passes the classifier for that one call.
    approval or a denial to the monitoring chat, an expiry to the operator's chat). The chief `<C>` is the current
    one: `HIMMEL_CONSOLE_NAME` names the launching chief, and each
    `consoles/<chief>.md.handover` marker chief.sh writes at a succession is followed while
-   the successor's inbox exists. A name that is not a plain session name (a `/`, `..` or
+   the successor is known there. A name that is not a plain session name (a `/`, `..` or
    any character outside `[A-Za-z0-9._-]`) is no chief and is never followed.
    - `result=pending`: the card (`afk-sudo-request --card`: id, session, chief, Approve /
-     Deny); one line appended to the chief's bridge inbox, which wakes its waiter:
+     Deny); one line to the chief's registered T3 thread:
      "[afk-grant-request] AFK grant <id> asked on the phone: session <S> had <head>
      refused by the classifier as [<category>]; approve or deny it there before
      <HH:MM>, or it expires and nothing runs"; and one detached waiter (`--watch`) that
      polls `afk-sudo status <id>` until the request ends and posts one outcome line,
      `grant <id> for <head> [<category>] from session <S> (chief <C>) <outcome>`, both
-     through the bridge outbox and into the current chief's bridge inbox:
+     through the bridge outbox and to the current chief's T3 thread:
      `approved: that session's next identical call runs once` (kind
      `afk-grant-approved`), `denied, nothing ran` or `approved but refused by the
      helper (<result>), nothing ran` (kind `afk-grant-denied`), `expired, nothing ran`
      (kind `afk-grant-expired`). The waiter gives up at the expiry plus 130 s.
    - any other result (busy, rate-limited, `notice-failed`, `no-notice-bot`, a floor
      refusal): one line through the bridge outbox as kind `afk-grant-refused`, also
-     appended to the chief's bridge inbox: "AFK grant refused, no ask was sent and
+     sent to the chief's T3 thread: "AFK grant refused, no ask was sent and
      nothing ran: session <S> (chief <C>) had <head> refused by the classifier as
      [<category>]; <why>", the head in backticks. `<head>` is the program's basename
      (plus the next word's for a runner such as bash or npx, unless that word is a flag
      or carries a quote), never an argument. A never-remote result says its rule and
      that the call can never be approved from the phone, so the worker must take another
      route.
-   - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own chief inbox
-     `~/.claude/handover/bridge/consoles/<its -n name>.md` exists is a chief and routes
-     its own ask. Any other session files nothing; it gets one `afk-grant-refused` line
+   - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own chief record
+     `~/.claude/handover/bridge/consoles/<its -n name>.t3.json` (or `.md`) exists is a
+     chief and routes its own ask. Any other session files nothing; it gets one `afk-grant-refused` line
      saying no ask was sent, naming it, the command head and the category, only when
      `afk-sudo mode` reports `enabled=true` and `grant_enabled=true`.
    - grants off (`grant-disabled`, `disabled`, or a `mode` that does not report both

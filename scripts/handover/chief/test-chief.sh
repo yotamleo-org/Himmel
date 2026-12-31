@@ -252,7 +252,7 @@ leak_free() {
     matches="$(leak_scan "$1" | grep -vc 'leak-pattern-allow')"
     [ "$matches" = "0" ] && echo yes || echo no
 }
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token7a" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
@@ -1529,18 +1529,17 @@ man77C="${doc77C%.md}.fleet.json"
 chief next --bucket fleet77dst2 --doc "$doc77A" >/dev/null 2>&1
 check "77 no predecessor manifest: successor gets none (no-op)" "$([ -e "$man77C" ] && echo yes || echo no)" "no"
 manifest_lines77() {
-    printf '%s/%s/%s' \
-        "$(grep -Fc -- "--workers-from \"$1\"" "$2" 2>/dev/null)" \
+    printf '%s/%s' \
         "$(grep -Fc -- "**Your manifest:** \`$1\`" "$2" 2>/dev/null)" \
         "$(grep -Fc -- "$1" "$2" 2>/dev/null)"
 }
-check "77 no predecessor manifest: step 10 names the successor's own manifest path (arm command and Your manifest line)" \
-    "$(manifest_lines77 "$man77C" "$doc77C")" "1/1/2"
+check "77 no predecessor manifest: step 10 names the successor's own manifest path once, on the Your manifest line" \
+    "$(manifest_lines77 "$man77C" "$doc77C")" "1/1"
 printf '{"schema":1,"workers":["/x/worker.md"]}\n' > "$man77A"
 chief next --bucket fleet77dst --doc "$doc77A" >/dev/null 2>&1
 check "77 manifest is copied to the successor's stem" "$(jq -c 'del(.carried_from, .carried_at)' "$man77B" 2>/dev/null)" '{"schema":1,"workers":["/x/worker.md"]}'
 check "77 the predecessor's manifest is left in place (copy, not rename)" "$([ -f "$man77A" ] && echo yes)" "yes"
-check "77 successor step 10 names the carried manifest path (arm command and Your manifest line)" "$(manifest_lines77 "$man77B" "$doc77B")" "1/1/2"
+check "77 successor step 10 names the carried manifest path once, on the Your manifest line" "$(manifest_lines77 "$man77B" "$doc77B")" "1/1"
 check "77 no unrendered {{FLEET_MANIFEST}} left in the successor doc" "$(grep -Fc '{{FLEET_MANIFEST' "$doc77B" 2>/dev/null)" "0"
 w77="$tmp/w77"; mkdir -p "$w77"
 orig77="$w77/ACME-10257-BL1a-owed-2026-11-23.md"; res77="${orig77%.md}-RESUME.md"
@@ -1704,7 +1703,7 @@ na_check() {
     done < <(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d')
 }
 na_ids="$(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d' | sed 's/ |.*//' | tr '\n' ' ')"
-check "120 T9 the list has exactly the 32 act ids, 1 to 11 and 13 to 33" "$na_ids" "$(seq 1 33 | grep -vx 12 | tr '\n' ' ')"
+check "120 T9 the list has exactly the 31 act ids, 1 to 33 without 12 and 16" "$na_ids" "$(seq 1 33 | grep -vx -e 12 -e 16 | tr '\n' ' ')"
 check "120 T9 every row holds on the successor doc" "$(na_check "$docB120" "$REPO_REAL" | tr '\n' ' ')" ""
 check "120 T9 the block itself is not in the doc" "$(grep -c 'needed-to-act' "$docB120")" "0"
 cp "$docB120" "$tmp/mut-fixed.md"; cp "${docB120%.md}.must.txt" "${tmp}/mut-fixed.must.txt"; cp "${docB120%.md}.action-zero.txt" "${tmp}/mut-fixed.action-zero.txt"
