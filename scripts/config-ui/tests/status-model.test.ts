@@ -375,7 +375,9 @@ test("pending questions keep their reading mark even when an imported operator l
 test("14220: a line says its state and what it waits for, and a ticket named only in its sentence changes neither", () => {
   const line = (id: string, rank: number, body: Record<string, unknown>) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, ...body } });
   const rows = [line("a", 1, { runs: "merged:PROJ-9", sentence: "Begins after PROJ-2." }), line("b", 2, { sentence: "BEING BUILT: half done", runs: "now" }), line("c", 3, { sentence: "PROJ-1 is done." })];
-  const got = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model.order!.rows.map((r) => [r.title, r.state, r.wait]);
+  const { order, top } = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model;
+  expect(top!.front.filter((r) => r.now).map((r) => r.title)).toEqual(["b"]);
+  const got = order!.rows.map((r) => [r.title, r.state, r.wait]);
   expect(got).toEqual([["a", "waits", "PROJ-9 to be on main"], ["b", "being built", undefined], ["c", "not known", undefined]]);
 });
 

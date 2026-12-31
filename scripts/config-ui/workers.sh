@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # workers.sh — read-only workers view for the config UI's Health page.
-# Composes the existing owners and parses nothing itself: the handover root from
-# `load_dotenv HANDOVER_DIR` + `handover_root`, the workers from `fleet-manifest.sh
-# list`, each worker's status from `worker_tail_status` and description from
-# `worker_description`. Prints one JSON object:
-#   {"manifest": "<path>", "workers": [{"doc": "<path>", "status": "<marker>", "description": "<text>"}]}
-#   {"manifest": null, "workers": []}     no *.fleet.json under the root
-# Exit 3 when there is no handover root. `himmelctl ui` is launched without
-# HANDOVER_DIR, and a bare handover_root would fall back to a worktree's
-# handovers/ stub, so resolve from the station anchor: the
-# primary checkout, the parent of git's common dir.
+# Exit: 0 printed, 1 the fleet manifest could not be listed, 3 no handover root.
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 common=$(git -C "$self" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && anchor=$(cd "$common/.." && pwd) || anchor=$(cd "$self/../.." && pwd)
 

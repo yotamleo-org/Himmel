@@ -823,7 +823,6 @@ install_plugins() {
   [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
   if [[ "$SCOPE" == "project" ]]; then
     args+=(--strip-user-enable)
-    [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
     [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
@@ -1048,7 +1047,7 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif qmd_fork_served || qmd_install; then
+  elif qmd_install; then
     QMD_READY=1
   else
     echo "  WARNING: qmd install failed — continuing without qmd." >&2

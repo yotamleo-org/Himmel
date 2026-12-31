@@ -1,12 +1,5 @@
-// every opt-in / opt-out toggle the chief offers, end to end through the REAL himmelctl and the
-// real server routes: preview -> run -> (1) the setting is written, (2) its owner reads it back, (3) a reload
-// (the run's `after` re-probe AND a fresh GET /api/feed) shows the new state; then the opposite flip, checked
-// the same way. The toggles are the feed's `control.class: "toggle"` rows: cadence.arm/disarm, plugin.enable/
-// disable, config.lanes on/off, config.initiative on/off. profile.set is in the action table, but no feed row
-// offers it, so it is not a chief toggle and is not tested here.
-// Hermetic: a temp HOME, a fake crontab/claude/qmd/graphify first on PATH (plus each cadence's *_CRONTAB seam),
-// HIMMELCTL_REPO_ROOT = a temp tree of symlinks (so `config set` writes its .env and lanes.local.json there,
-// never in the checkout), and a stub doctor (the full feed must not run the real one).
+// Every toggle the chief offers, both ways, through the real himmelctl and the real server routes: written, read back by
+// its owner, and shown after a reload.
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";

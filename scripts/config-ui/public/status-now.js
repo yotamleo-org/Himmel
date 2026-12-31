@@ -185,7 +185,7 @@ export function orderChanged({ at, why }, now) {
 const openList = (go) => btn("w21-btn", "Open your list", () => go({ view: "needs" }));
 
 function topBlock(m, go, now) {
-  const { top, work } = m, asked = askWords(m), box = make("div", "w21-plan"), front = make("ol");
+  const { top, work } = m, asked = askWords(m), box = make("div", "w21-plan");
   const warn = (text) => make("p", "w21-written w21-warn", text);
   const names = (list) => {
     const ul = make("ul");
@@ -203,13 +203,21 @@ function topBlock(m, go, now) {
   if (stale) box.append(warn(stale));
   if (work.failed?.ledger) box.append(warn(lostWords(m) || `${NAMES.ledger} cannot be read here.`));
   if (work.lost) box.append(warn(leftOut(work.lost)));
-  front.append(...top.front.map(({ title, note }) => {
-    const li = make("li"), words = make("div");
-    words.append(make("b", "", title), ...(note ? [make("p", "", note)] : []));
-    li.append(words);
-    return li;
-  }));
-  part("front", "In front now", top.front.length ? front : make("p", "", "Nothing is in front."));
+  const front = part("front", "In front now"), cards = make("ol"), later = make("ol");
+  for (const [i, line] of top.front.entries()) {
+    const li = make("li");
+    li.value = i + 1;
+    li.append(make("b", "", line.title));
+    if (line.note) li.append(make("p", "", line.note));
+    (line.now ? cards : later).append(li);
+  }
+  if (!top.front.length) front.append(make("p", "", "Nothing is in front."));
+  if (cards.children.length) front.append(cards);
+  if (later.children.length) {
+    const next = make("details", "w21-next");
+    next.append(make("summary", "", `Next: ${later.children.length} more`), later);
+    front.append(next);
+  }
   const old = hasList(work, "needs") ? writtenLine(work, "needs", now) : null;
   const you = part("you", "Needs you", ...(asked.first ? [make("p", "", asked.first)] : []), ...(asked.later ? [make("small", "", `${asked.later}.`)] : []), ...(asked.unread ? [warn(asked.unread)] : []),
     ...(old?.className.includes("w21-warn") ? [old] : []), ...(m.asks.length ? [openList(go)] : []));
