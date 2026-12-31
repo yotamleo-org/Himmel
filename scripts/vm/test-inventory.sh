@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
 # test-inventory.sh — hermetic coverage for scripts/vm/lib/inventory.sh and
-# scripts/vm/lib/invdiff.py (copied from the earlier
-# round-trip harness). Runs the guest-side inventory against a FIXTURE $HOME
-# on this host: one changed byte in one file must move exactly one line of
-# home.sha, and invdiff.py must name that path. No VM, no network; `sudo` is a
-# no-op shim so /etc is never read.
-#
-# Platform guard (linux-only): the inventory runs on an Ubuntu guest (GNU find
-# -printf, sha256sum).
-#
-# Usage: bash scripts/vm/test-inventory.sh
+# scripts/vm/lib/invdiff.py.
+# Platform guard (linux-only): the inventory needs GNU find and sha256sum.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

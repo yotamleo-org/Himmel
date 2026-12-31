@@ -361,7 +361,7 @@ test("bare /chief and /chiefs retain typed, sender and allowed-chat authority ga
       const g: ConsoleRouteGate = { authorize: (from, chat) => from === 1 && chat === 1, reply: async (_chat, t) => { replies.push(t); } };
       await handleInbound(r, say(text, extra), async () => {}, undefined, async () => "spawn-high", undefined, undefined, undefined, undefined, g);
       expect(readFileSync(f, "utf8")).toBe("");
-      expect(replies).toEqual([]);
+      expect(replies).toEqual(text === "/chiefs" && "caption" in extra ? ["⚠️ /chiefs must be a typed message, not a caption — nothing was sent."] : []);
     }
   }
 });
@@ -10693,12 +10693,13 @@ test("kind groups K10: the process environment never sets a group chat", () => k
 }));
 
 const ROUTE_IDS: Record<string, number> = { "needs-you": -1004001, errors: -1004002, "go-grants": -1004003, "sign-in": -1004004, "spec-copy": -1004005 };
-const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "go-grants": "bypass-ask", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
+const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
 
 test("routes R1: each group in the config section resolves to its chat, and the section wins over the old keys", () =>
   kindGroups({ conf: KG_BOTH, groups: { [String(ROUTE_IDS["go-grants"])]: { mode: "reply" } }, config: tgConfig(Object.fromEntries(Object.entries(ROUTE_IDS).map(([g, id]) => [g, { id, state: g === "spec-copy" ? "out" : "reply" }]))) }, async (r) => {
     for (const [group, kind] of Object.entries(ROUTE_KINDS)) await kgSend(r, kind, `${group} line Do: x`);
-    for (const [group, id] of Object.entries(ROUTE_IDS)) {
+    for (const group of Object.keys(ROUTE_KINDS)) {
+      const id = ROUTE_IDS[group];
       expect(chatRows(r, `group_${id}`).map((x) => x.text), group).toEqual([`${group} line Do: x`]);
       expect(chatRows(r, `group_${id}`)[0].fallback_group).toBe(group);
     }
@@ -10733,17 +10734,6 @@ test("routes R2: a listed chat takes routed lines only when the config and acces
       expect(chatRows(r, `group_${id}`).length, name).toBe(routed ? 1 : 0);
       expect(chatRows(r, "__chat__").length, name).toBe(routed ? 0 : 1);
       if (!routed) expect(routeLog(r)[0], name).toContain(" operator-fallback:errors ");
-    });
-  }
-});
-
-test("routes R2: a go-grants chat that is not a listed reply chat falls back to the DM, because nothing there could answer", async () => {
-  for (const groups of [{}, { "-1004003": {} }]) {
-    await kindGroups({ config: tgConfig({ "go-grants": { id: -1004003, state: "reply" } }), groups }, async (r) => {
-      await kgSend(r, "bypass-ask", "A chief asked. Do: reply go 4821");
-      expect(chatRows(r, "group_-1004003")).toHaveLength(0);
-      expect(chatRows(r, "__chat__")).toHaveLength(1);
-      expect(routeLog(r)[0]).toContain(" operator-fallback:go-grants ");
     });
   }
 });

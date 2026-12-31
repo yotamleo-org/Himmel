@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # the bash -c bodies expand in the child, on purpose
-# uninstall.sh's RUNTIME real-home refusal — a fence-lifted
-# (HIMMEL_UNINSTALL_REAL_HOME=1) wet run whose $HOME claims to be scratch but
-# RESOLVES into the real home (a symlink portal, a nested .claude portal, an
-# override target aimed into the real .claude) is refused rc=3 before any step.
-#
-# NO row here resolves, links to or runs against the operator's real home. The
-# "real home" every portal points at is a FAKE under this suite's $TMP, named
-# to uninstall.sh through the additive HIMMEL_UNINSTALL_TEST_REAL_HOME seam
-# (it ADDS a protected home; the passwd home stays protected regardless). Each
-# refusal row asserts the fake's sentinels survive.
+# test-uninstall-real-home-runtime.sh — tests uninstall.sh's runtime real-home refusal on portals resolving into a protected home.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

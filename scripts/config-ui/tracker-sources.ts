@@ -1,8 +1,4 @@
 // tracker-sources.ts — which trackers the UI can read for Roadmap and Kanban, and the GitHub issues reader.
-// trackerSources() is the one predicate: the rail shows Roadmap and Kanban only when it lists something. A source
-// the UI cannot read right now (no mirror, an empty local store, gh unauthenticated) is not listed; TRACKER=none is listed as
-// "none" so both pages can say no tracker is configured. Read-only: gh is only ever asked to list issues, the local store is
-// read through the tracker seam (local-tracker.ts), and the Jira CLI is never touched here.
 import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";

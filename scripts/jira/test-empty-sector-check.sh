@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-empty-sector-check.sh: empty-sector-check.sh lists the open tickets with an empty Sector, exits 1 when
-# there are any and 0 when there are none, and writes nothing. A stub CLI plays `jira list`.
-#
-# Run: bash scripts/jira/test-empty-sector-check.sh
+# there are any and 0 when there are none, and writes nothing.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/empty-sector-check.sh"

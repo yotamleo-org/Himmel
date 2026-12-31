@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/test-qmd-bin.sh — smoke test for qmd-bin.sh resolver.
-#
-# Validates:
-#   1. qmd_install_hint emits the bun command (no npm).
-#   2. qmd_cmd prefers the bun install when both bun-qmd and PATH-qmd exist.
-#   3. qmd_cmd falls through to PATH qmd when bun install is absent.
-#   4. qmd_cmd returns 127 when no qmd is available.
-#   5. has_qmd matches qmd_cmd --version success.
 
 set -uo pipefail
 
@@ -48,8 +41,8 @@ assert "default QMD_FORK_REF is a full 40-hex SHA" \
 default_repo="$(env -u QMD_FORK_REPO bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_fork_repo')"
 assert "default QMD_FORK_REPO is the carried fork yotamleo-org/qmd (decision 517)" \
   test "$default_repo" = "https://github.com/yotamleo-org/qmd.git"
-assert "default QMD_FORK_REF is the fork PR #58 squash merge on himmel-main-upstream-2.9.0" \
-  test "$default_ref" = "cbf4fe3642694974847222ab7468fad3bfb7e40a"
+assert "default QMD_FORK_REF is the fork PR #68 squash merge on himmel-main-upstream-2.9.0" \
+  test "$default_ref" = "f305d3f725e2610f28de6f98c1f47b2a7a4bd6b1"
 mcp_fixture="$SCRIPT_DIR/fixtures/qmd-fork-mcp-server-lock.txt"
 assert "the MCP server lock fixture was taken at the pinned fork commit" \
   test "$(sed -n '1s/^fork-sha //p' "$mcp_fixture")" = "$default_ref"

@@ -57,10 +57,15 @@ export function validateMachines(doc) {
 }
 
 export function loadMachines(path = defaultConfigPath()) {
-  if (!existsSync(path)) return { machines: [], errors: [`config not found: ${path}`] };
+  if (!existsSync(path)) return { machines: [], missing: true, errors: [`config not found: ${path}`] };
   let doc;
-  try { doc = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { return { machines: [], errors: [`config is not JSON: ${e.message}`] }; }
+  try { doc = JSON.parse(readFileSync(path, 'utf8')); } catch { return { machines: [], errors: ['cannot read the file as JSON'] }; }
   return validateMachines(doc);
+}
+
+export function listError({ missing, errors }) {
+  const reason = missing ? 'Missing machine list' : `Invalid machine list: ${errors[0]}`;
+  return `${reason.replace(/[\r\n]+/g, ' ')}. For an example run node scripts/lanes/balance-machines.mjs init-example`;
 }
 
 const slotsOf = (occ, id) => Math.max(0, Number(occ?.[id]?.activeSlots) || 0);
@@ -190,8 +195,9 @@ export function main(argv, out = (s) => process.stdout.write(`${s}\n`), err = (s
   if (cmd === 'init-example') { out(JSON.stringify(EXAMPLE_REGISTRY, null, 2)); return 0; }
   if (!['validate', 'pick', 'status'].includes(cmd)) { err(USAGE); return 2; }
   const cfg = o.config || defaultConfigPath();
-  const { machines, errors } = loadMachines(cfg);
-  if (errors.length) { for (const e of errors) err(`invalid machine registry: ${e}`); return 2; }
+  const config = loadMachines(cfg);
+  if (config.errors.length) { err(listError(config)); return 2; }
+  const { machines } = config;
   if (cmd === 'validate') { out(`ok: ${machines.length} machines (${cfg})`); return 0; }
   let occupancy, quota;
   if (o['threads-file'] !== undefined && o['occupancy-json'] !== undefined) { err('bad input json: --threads-file and --occupancy-json are mutually exclusive'); return 2; }

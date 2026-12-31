@@ -1,28 +1,29 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/chain-plan.sh: the merge planner.
-# Reads a chain graph (chain-graph.py --json) and prints the order the chain's PRs should merge in.
-#
-#   chain-graph.py --open --json > graph.json
-#   chain-plan.sh --graph graph.json [--ready 3971,3972]      (--ready: PRs green and GO-able now)
-#   chain-plan.sh --evidence --graph graph.json [--ready ...]  only the MERGE-FORWARD lines, whatever the flag
-#   chain-plan.sh --go-check <pr> --graph graph.json          the pre-GO check, whatever the flag
-#
-# Output, one line each (nothing else on stdout):
-#   chain-plan: chain_merge_plan on
-#   ORDER <pr> <pr> ...                      every node, in merge order
-#   HOLD <pr> for <pr> (<kind> <det>)        an H1 or H2 successor waits for its predecessor
-#   MERGE-FORWARD <pr> after <pr> (S2 <det>) the later node of an S2 pair merges main forward once, after
-#                                            the last of its S2 predecessors, then re-runs its impacted
-#                                            suites; merge-forward-check.sh --chain-s2 derives the line itself
-# S1 and independent edges order nothing: those nodes merge as they go green.
-# The planner is chain-plan-core.sh (the order rules and --go-check are documented there). This wrapper adds the
-# `chain-plan: chain_merge_plan on` header line to the default plan, which stays the output contract of the plan
-# now that no flag gates it. --evidence and --go-check are dedicated views. The wrapper reads no flag
-# and no gate does: merge-forward-check.sh execs the core, not this file.
-#
-# Exit: 0 plan  1 cycle among the hard edges, or a --go-check REFUSE  2 usage or unreadable graph
 # Platform guard: bash, jq, awk.
+# Exit: 0 plan, 1 a cycle or a --go-check refusal, 2 usage or an unreadable graph.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+chain-plan.sh - the merge order of the open pull requests in a chain graph.
+
+usage: chain-plan.sh --graph <file> [--ready <pr,pr>]              the plan
+       chain-plan.sh --evidence --graph <file> [--ready <pr,pr>]   only its MERGE-FORWARD lines
+       chain-plan.sh --go-check <pr> --graph <file>                may this pull request merge now?
+
+<file> is the output of chain-graph.py --open --json. --ready names the pull requests that are green.
+  ORDER <pr> <pr> ...               every pull request, in merge order
+  HOLD <pr> for <pr>                wait for that one
+  MERGE-FORWARD <pr> after <pr>     then merge main into it once and run its suites again
+The go-check refuses a graph older than 30 minutes, and anything it cannot read.
+
+exit: 0 the plan, or the go-check passes; 1 a cycle, or the go-check refuses;
+      2 usage or an unreadable graph (this help too, so it never reads as a pass)
+HELP
+        exit 2 ;;
+esac
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 for a in "$@"; do case "$a" in --evidence|--go-check) exec bash "$SCRIPT_DIR/chain-plan-core.sh" "$@" ;; esac; done
 exec bash "$SCRIPT_DIR/chain-plan-core.sh" --flag-state on "$@"

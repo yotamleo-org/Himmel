@@ -4,7 +4,6 @@
 # It lives under .himmel/ so upstream never touches it and rebases stay clean;
 # the fork's own .pre-commit-config.yaml (if any) is left alone, but a clone runs
 # ONE config: append that file's repos: here, or its hooks stop running.
-# Security and process only: no lint, no formatting. A fork's own linters win.
 repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
@@ -21,12 +20,6 @@ repos:
 
   - repo: local
     hooks:
-      # commit-msg: conventional subject carrying a HIMMEL-<n> ticket; only the
-      # subjects git itself generates (Merge branch '..', Merge pull request #..,
-      # Merge remote-tracking branch '..', Revert "..") skip the ticket, so a
-      # hand-typed "Merge x" needs one. --multiline matches the whole message, so
-      # \A pins the check to the subject (a ticketed body line cannot satisfy it);
-      # --negate fails when there is no match.
       - id: himmel-ticket-id
         name: conventional commit subject with a HIMMEL-<n> ticket ID
         language: pygrep

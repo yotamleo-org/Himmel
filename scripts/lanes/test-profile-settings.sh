@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-profile-settings.sh -- profile-settings.sh names the generated
 # settings file by a hash of the resolved JSON, so two checkouts whose
-# plugin-profiles.json differ cannot rewrite a file an armed relaunch already
-# points at. Scratch HOME/dir only; never touches ~/.himmel/launch-profiles.
-# Usage: bash scripts/lanes/test-profile-settings.sh   (bash 3.2-safe)
+# plugin-profiles.json differ cannot rewrite a file an armed relaunch already uses.
 # shellcheck disable=SC2015  # ok() cannot fail; A && ok || bad is the intended guard
 set -uo pipefail
 
@@ -44,8 +42,8 @@ bash "$PS" no-such-profile >/dev/null 2>&1; rc=$?
 M=$(bash "$PS" chief --mcp-config); rc=$?
 [ "$rc" = 0 ] && ok "T6 chief --mcp-config rc=0" || bad "T6 rc=$rc"
 case "$M" in */chief.mcp.json) ok "T6 basename is <profile>.mcp.json" ;; *) bad "T6 basename: $M" ;; esac
-if [ -f "$M" ] && grep -q '"qmd"' "$M" && grep -q '"himmel-bus"' "$M" && ! grep -q '"graphify"' "$M"; then
-    ok "T6 file holds exactly the profile's servers (qmd, himmel-bus; no graphify)"
+if [ "$(python3 -c 'import json,sys; print(",".join(sorted(json.load(open(sys.argv[1]))["mcpServers"])))' "$M" 2>/dev/null)" = qmd ]; then
+    ok "T6 file holds exactly the profile's servers (qmd)"
 else bad "T6 file content wrong: $M"; fi
 if [ "$(stat -c %a "$M" 2>/dev/null || stat -f %Lp "$M")" = 600 ] && [ "$(stat -c %a "${M%/*}" 2>/dev/null || stat -f %Lp "${M%/*}")" = 700 ]; then
     ok "T6 mcp file is 0600 in a 0700 dir (inline credentials)"

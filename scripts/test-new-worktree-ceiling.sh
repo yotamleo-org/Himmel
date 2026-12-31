@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-new-worktree-ceiling.sh: _new-worktree.sh refuses to create a worktree
 # once the live count under .claude/worktrees reaches HIMMEL_WORKTREE_CEILING
-# (refuse, never degrade). Real scratch origin + scratch HOME; no network.
-#
-# Bash 3.2-safe; shellcheck-clean.
+# (refuse, never degrade).
 
 set -euo pipefail
 

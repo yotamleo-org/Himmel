@@ -175,6 +175,11 @@ if [ "$ARC" -eq 0 ]; then
   bash "$CAD" disarm >/dev/null 2>&1
   check "cadence disarm removes the entry and the runner" '! grep -q "HIMMEL-GuardFpEval" "$CR/tab" && [ ! -e "$TMP/runner/guard-fp-cadence.sh" ]'
 fi
+printf '00 08 * * 1 /x/guard-fp-cadence.sh # HIMMEL-GuardFpEval\n' >"$CR/tab"
+check "cadence status reports ARMED for live row" 'bash "$CAD" status | grep -q "^ARMED .*HIMMEL-GuardFpEval"'
+printf '  # 00 08 * * 1 /x/guard-fp-cadence.sh # HIMMEL-GuardFpEval\n' >"$CR/tab"
+check "cadence status reports not armed for commented-out row" 'bash "$CAD" status | grep -q "^not armed .*HIMMEL-GuardFpEval"'
+rm -f "$CR/tab"
 
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/notify"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/notify"; chmod +x "$STUB/notify"

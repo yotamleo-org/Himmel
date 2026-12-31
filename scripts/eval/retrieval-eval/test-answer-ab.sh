@@ -146,6 +146,7 @@ printf '#!/usr/bin/env bash\necho PROCEED\n' > "$W/pf-ok"
 printf '#!/usr/bin/env bash\necho REFUSE\n' > "$W/pf-no"
 chmod +x "$W/graph" "$W/qmd" "$W/claude" "$W/pf-ok" "$W/pf-no"
 export RETRIEVAL_EVAL_GRAPH_CMD="$W/graph" RETRIEVAL_EVAL_QMD_CMD="$W/qmd" CLAUDE_BIN="$W/claude" STUB_DIR="$W"
+unset USAGE_PREFLIGHT
 export BANK_PREFLIGHT="$W/pf-ok"
 export HIMMEL_EVAL_RUNS_LEDGER="$W/ledger.jsonl"
 mkdir -p "$W/bin"
@@ -188,7 +189,7 @@ if grep -q -- '--permission-mode dontAsk' "$W/argv.log" && grep -q -- '--output-
 if grep -q bypassPermissions "$W/argv.log"; then fail "no bypassPermissions"; else pass "no bypassPermissions"; fi
 if grep -q -- '--model claude-haiku' "$W/argv.log"; then pass "the answerer is haiku"; else fail "the answerer is haiku"; fi
 
-BANK_PREFLIGHT="$W/pf-no" python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-bank" > "$W/bank.txt" 2>&1
+USAGE_PREFLIGHT="$W/pf-no" python3 -I "$AB" run --repo "$R" --questions "$Q" --out "$W/out-bank" > "$W/bank.txt" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && [ -f "$W/out-bank/STOPPED" ]; then pass "bank refusal stops the run (rc $rc)"; else fail "bank refusal stops the run (rc $rc)"; fi
 

@@ -45,7 +45,8 @@ read_payload() {
       | (.tool_use_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) as $call
       | select($origin == "test" or $call != null)
       | {
-          origin: $origin,
+          origin: (if ((.session_id | type == "string" and length > 0 and (test("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\\A[0-9]{8}_[0-9]{6}_[0-9a-f]+\\z"; "i") | not))
+            or ($call != null and ($call | length) < 4)) then "test" else $origin end),
           event: (.hook_event_name | event_name),
           session: ((.session_id | ident("\\A[A-Za-z0-9_.:-]{1,128}\\z")) // "unknown"),
           callId: $call,
@@ -146,8 +147,18 @@ log_member() {
 }
 
 log_run() {
-  local exit_code="$1" file dir inv row
-  file="${RUN_HOOK_CHAIN_RUN_LOG:-$proj/.claude/logs/hook-runs.jsonl}"
+  local exit_code="$1" file dir inv row home="$proj" link=
+  if [ -f "$proj/.git" ]; then
+    IFS= read -r link < "$proj/.git" || true
+    link=${link#gitdir: }
+    link=${link%$'\r'}
+    case "$link" in /*|[A-Za-z]:*) ;; *) link="$proj/$link" ;; esac
+    case "$link" in
+      */.git/worktrees/*)
+        [ ! -f "${link%/.git/worktrees/*}/scripts/hooks/run-hook-with-bash.js" ] || home=${link%/.git/worktrees/*} ;;
+    esac
+  fi
+  file="${RUN_HOOK_CHAIN_RUN_LOG:-$home/.claude/logs/hook-runs.jsonl}"
   inv="$(exec od -An -N6 -tx1 /dev/urandom)"
   inv=${inv// /}
   inv=${inv//$'\n'/}
@@ -181,7 +192,7 @@ log_run() {
   if command -v timeout >/dev/null 2>&1; then
     timeout 2 tee -a "$file" <<< "$row" >/dev/null
   else
-    ( printf '%s\n' "$row" >> "$file" ) # a failed write must not reach the refusal's output
+    ( printf '%s\n' "$row" >> "$file" )
   fi
 }
 
