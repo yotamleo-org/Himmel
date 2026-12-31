@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Tests for follow-list-score.mjs — Task 7 `assemble` subcommand.
-# Reads <handle>.judgment.json + dossier JSON fixtures written directly to
-# disk (no live judge pass), ranks via follow-score.mjs's rankAccounts
-# against the real ./follow-overrides.json seed ({whitelist:["cyrilxbt"],
-# exclude:[]}), and asserts the regenerated ai-x-follow-list.md +
-# ai-x-follow-scores.md. Hermetic: no network. Cross-platform: bash on
-# Linux/macOS/Git-Bash. Uses node (not bun) for CI.
 
 set -u -o pipefail
 

@@ -46,7 +46,7 @@ build_path() {
 }
 
 stub1="$work/case1"; mkdir -p "$stub1"
-c1path=$(build_path "$stub1" bash git python3 npm -- jq)
+c1path=$(build_path "$stub1" bash git python3 npm -- jq claude)
 PATH="$c1path" command -v jq >/dev/null 2>&1 \
   && fail "case1 sanity: jq should be absent on the stub PATH"
 h1="$work/h1"; mkdir -p "$h1"
@@ -99,7 +99,7 @@ STUB
     ;;
   *) fail "case3: unsupported platform $(uname -s)" ;;
 esac
-c3path=$(build_path "$stub3" bash git python3 npm -- jq)
+c3path=$(build_path "$stub3" bash git python3 npm -- jq claude)
 PATH="$c3path" command -v jq >/dev/null 2>&1 \
   && fail "case3 sanity: jq should be absent before the install offer"
 h3="$work/h3"; mkdir -p "$h3"
@@ -119,7 +119,7 @@ grepq "$out" 'preflight OK' \
 echo "ok: case3 interactive -> exactly 1 $pkgmgr call + recheck passes -> preflight OK"
 
 stub4="$work/case4"; mkdir -p "$stub4"
-c4path=$(build_path "$stub4" bash git python3 npm -- jq)
+c4path=$(build_path "$stub4" bash git python3 npm -- jq claude)
 h4="$work/h4"; mkdir -p "$h4"
 c4_budget=15
 c4_out="$work/case4.out"

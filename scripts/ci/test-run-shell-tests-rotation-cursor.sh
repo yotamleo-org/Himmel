@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-rotation-cursor.sh — run-shell-tests.sh
-# resume rotation, sub-cases 17k-17m: the cursor FILE'S PATH —
-# what the runner refuses to follow, and how it keys one cursor per scan root.
-#
-# CASE 17 SPANS THREE FILES. If you grepped "Case 17" and landed here, the
-# other two are test-run-shell-tests-rotation.sh (17a-17f: the rotation
-# contract proper) and test-run-shell-tests-rotation-guards.sh (17g-17j: HOME
-# unset, narrowed plans). Split them because the sharded shell-unit job
-# parallelises across FILES, so one long file was the floor on every shard.
-#
-#   17k  a symlinked cursor path is refused outright, read or write, rather
-#        than followed through to overwrite whatever it targets (FIX 9).
-#   17l  two scan roots that collide under the lock's lossy slug ("a/b" vs a
-#        literal "a__b") still get distinct cursor files.
-#   17m  completing one root's run never clears or overwrites the other
-#        root's cursor (CodeRabbit Major finding on the cursor-key encoding).
-#
-# 17k drives the shared six-suite sandbox; 17l/17m build their own two-root
-# fixture. Shared fixtures, including mk_rotate_sandbox, are in
-# run-shell-tests-fixture.sh.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-rotation-cursor.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-rotation-cursor.sh: run-shell-tests.sh rotation cases 17k-17m: the cursor file path.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
