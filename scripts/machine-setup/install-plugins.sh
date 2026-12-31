@@ -38,7 +38,7 @@ Reads `enabledPlugins` (plugin@marketplace keys, installing entries flagged
 `true`), `onDemandPlugins` (unless `--plugin-set starter`), and
 `extraKnownMarketplaces` from the template, registers each marketplace via
 `claude plugin marketplace add`, sets `autoUpdate: true` on template-flagged
-marketplaces in the scope's settings file that have no value yet, and installs
+marketplaces that were not in the scope's settings file before, and installs
 each plugin via `claude plugin install <plugin>@<marketplace> --scope <scope>`.
 
 Usage:
@@ -61,8 +61,8 @@ Flags:
                        installed at USER scope, and the user `enabledPlugins`
                        keys this run added are removed again; those that were
                        there before stay. The template's true-flagged ids go to
-                       .claude/settings.json (in the Himmel checkout itself to
-                       .claude/settings.local.json); marketplace entries go to
+                       .claude/settings.json (not written in the Himmel
+                       checkout itself); marketplace entries go to
                        .claude/settings.local.json. On-demand ids are not written.
   --plugin-set starter With --strip-user-enable only: limit enabledPlugins to
                        the template's starterPlugins list and skip on-demand plugins.

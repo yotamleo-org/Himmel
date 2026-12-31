@@ -35,7 +35,8 @@ Exit codes:
   1  one or more lines unmatched
   2  usage, help, missing or unreadable inbox, missing folder, or
      sha256sum/grep failure
-An unreadable ledger file is skipped without a word; its lines count as unmatched.
+An unreadable ledger file is skipped without a word; inbox lines recorded only
+there count as unmatched.
 EOF
             exit 2 ;;
     esac

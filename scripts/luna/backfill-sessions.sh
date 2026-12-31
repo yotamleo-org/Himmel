@@ -225,7 +225,7 @@ Time box:
                          "backfill: partial" line is printed and the run exits 3; the
                          same command resumes ("resumed after N") and skips counted sessions.
                          No effect with --dry-run, --reheal, --recrystallize, --hermes-finalize
-                         (a bad value still exits 2).
+                         (a bad value still exits 2, except with --hermes-finalize).
 Exit codes: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).
 EOF
             exit 0

@@ -27,11 +27,11 @@ Routing:
     A WRAPPED message naming a proof handoff is checked via proof-validate.py.
   READY <pr> <head> -> when auto_go is on, runs auto-go.sh live and records an
     AUTO-GO, AUTO-GO-REFUSED, or STALE-READY bullet in the chief doc; when off,
-    launches auto-go.sh --dry-run detached (only when the message names the
-    worker's N label) and escalates marker-READY.
+    launches auto-go.sh --dry-run detached (only for a well-formed READY
+    line with exactly one N label in the message) and escalates marker-READY.
   HALTED -> escalates halted-closable when the doc ends on a terminal tail
     (WRAPPED, or another one with a free queue lock), else marker-HALTED (or
-    HANDLED noop if already closed).
+    HANDLED noop if closed and no longer listed).
   Other markers escalate (marker-<X>).
 
 When stacked_series is on, series-ledger.py routes "from" WRAPPED events to
@@ -48,8 +48,9 @@ Output:
   GO-WRITTEN / SENDMESSAGE lines (rc 11: GO written, bus send failed)
 
 Environment:
-  LE_STEP_BOUND  Seconds for wrap and close together (default 200). Keep it below
-                 the waiter's 240-second limit, so the verdict is still printed.
+  LE_STEP_BOUND  Seconds for wrap and close together (default 200). Keep it well
+                 below the waiter's 240 seconds (a stuck step gets 5 more), so
+                 the verdict is still printed.
 
 Exit codes:
   0   handled
