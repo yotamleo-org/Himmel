@@ -818,6 +818,9 @@ arow "$SLG" "$T":00.000Z l1 "$OP" 10 1 100 0 0 > "$PC2P/$LONGSLUG/$SLG/subagents
 pcstart "$SCH" chief
 pcstart "$SDF" judge
 pcstart "$SCR" worker
+SRC=aaaaaaaa-2222-4222-8222-00000000000f
+arow "$SRC" "$T":00.000Z rc1 "$OP" 10 1 100 0 0 > "$PC2S/$SRC.jsonl"
+HIMMELCTL_CACHE_DIR="$PCH/.claude/himmel" bash "$HERE/../handover/launch-record.sh" "run-$SRC" lane-review native worker "$SRC"
 SRP=aaaaaaaa-2222-4222-8222-00000000000e
 arow "$SRP" "$T":00.000Z rp1 "$OP" 10 1 100 0 0 > "$PC2S/$SRP.jsonl"
 HIMMELCTL_CACHE_DIR="$PCH/.claude/himmel" bash "$HERE/../handover/launch-record.sh" "run-$SRP" release-manager native worker "$SRP"
@@ -833,6 +836,7 @@ check "phase-cost: a worker's subagent is phase agent, counted" "subagent/agent/
 check "phase-cost: a brief-drafter is chief-turns, counted" "brief-drafter/chief-turns/counted/1" "$(pc2 agent-b1)"
 check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCR")"
 check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCS")"
+check "phase-cost: a review profile specializes the worker role" "critic/critic/counted/1" "$(pc2 "$SRC")"
 check "phase-cost: a release-manager profile specializes the worker role" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRP")"
 check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRM")"
 check "phase-cost: a worker titled with the word chief is class worker" "worker/boot/derived/1" "$(pc2 "$SDS")"

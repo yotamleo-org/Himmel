@@ -290,13 +290,15 @@ lrec --digest "$TMP/lp-$S2.json" --doc "$TMP/handovers/lp-by-doc.md" >/dev/null 
 lrec --digest "$TMP/lp-$S3.json" --kind release-manager >/dev/null 2>&1
 check "the session id carries its explicit role alongside the profile" 'jq -e "select(.run_id == \"$S1\") | .meta.launch_role == \"worker\"" "$LE" >/dev/null'
 check "no launch name: the launch record is found by the session id" 'jq -e "select(.run_id == \"$S1\") | .lane == \"native\" and .meta.profile == \"worker-impl\" and all(.meta.tool_health[]; .lane == \"native\" and .profile == \"worker-impl\")" "$LE" >/dev/null'
+check "a doc match retains the explicit role without an id" 'jq -e "select(.run_id == \"$S2\") | .meta.launch_role == \"worker\"" "$LE" >/dev/null'
 check "no launch name: the launch record is found by the doc stem" 'jq -e "select(.run_id == \"$S2\") | .lane == \"claudex\" and .meta.profile == \"worker-e2e\"" "$LE" >/dev/null'
 check "a session with no launch record stays unknown and names its kind" 'jq -e "select(.run_id == \"$S3\") | .lane == \"unknown\" and .meta.launch_gap == \"release-manager\"" "$LE" >/dev/null'
 check "a session with a launch record carries no launch_gap" 'jq -e "select(.run_id == \"$S1\") | (.meta | has(\"launch_gap\") | not)" "$LE" >/dev/null'
 lrec --digest "$TMP/lp-$S4.json" >/dev/null 2>&1
-printf 'headed-arm-worker: profile=worker-impl lane=claudex model=m role=worker session=lp-late session_id=%s launched=2026-10-23T00:00:00Z\n' "$S4" >"$TMP/cache/launch-logs/lp-late.log"
+printf 'headed-arm-worker: profile=lane-review lane=claudex model=m role=worker session=lp-late session_id=%s launched=2026-10-23T00:00:00Z\n' "$S4" >"$TMP/cache/launch-logs/lp-late.log"
 lrec --digest "$TMP/lp-$S4.json" >/dev/null 2>&1
 check "a session recorded unknown is recorded again once its launch record exists" '[ "$(jq -s "[.[] | select(.run_id == \"$S4\")] | map(.lane) | join(\",\")" -r "$LE")" = "unknown,claudex" ]'
+check "the review profile specializes the worker role" 'jq -s -e "[.[] | select(.run_id == \"$S4\")][-1].meta.launch_role == \"critic\"" "$LE" >/dev/null'
 check "a session recorded again does not repeat its failure rows" '[ "$(jq -s "[.[] | select(.session == \"$S4\")] | length" "$LF")" = "$(jq -s "[.[] | select(.session == \"$LP\")] | length" "$LF")" ]'
 lrec --digest "$TMP/lp-$S4.json" >/dev/null 2>&1
 check "and a third record of it changes nothing" '[ "$(jq -s "[.[] | select(.run_id == \"$S4\")] | length" "$LE")" = 2 ]'

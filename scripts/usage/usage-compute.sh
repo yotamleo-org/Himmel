@@ -509,7 +509,8 @@ fi
 { cat "$RLAUNCH"/*.log 2>/dev/null || true; } > "$WORK/rj-launch.log"
 echo '{}' > "$WORK/rj-launch.json"
 [ ! -s "$WORK/rj-launch.log" ] || jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
-  | { role: (if test("^headed-arm-worker: profile=release-manager ") then "release-manager"
+  | { role: (if test("^headed-arm-worker: profile=release-manager .* role=worker ") then "release-manager"
+               elif test("^headed-arm-worker: profile=lane-review .* role=worker ") then "critic"
                elif test("^headed-arm(-worker)?: ") then (capture(" role=(?<r>chief|worker|judge|critic|release-manager)( |$)").r // null) else null end),
       sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
       asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), launched: (capture(" launched=(?<t>[0-9TZ:-]+)").t // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]

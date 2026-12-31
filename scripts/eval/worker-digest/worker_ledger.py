@@ -442,8 +442,8 @@ def _launch_dir():
     return os.path.join(cache, "launch-logs")
 
 
-def _sid_launch(session):
-    """The log path and role for the session ID the launcher passed to Claude.
+def _sid_log(session):
+    """The launch log whose line names this session id (the id the launcher passes to claude), else None.
     Read once per process and logs directory: a backfill asks for every session."""
     d = _launch_dir()
     if d not in _SID_INDEX:
@@ -455,18 +455,16 @@ def _sid_launch(session):
                         m = LAUNCH_LINE.match(line) or CHIEF_LINE.match(line)
                         sid = m and LINE_SID.search(line)
                         if sid:
-                            role = re.search(r" role=(chief|judge|worker|release-manager|critic)(?: |$)", line)
-                            kind = role.group(1) if role else None
-                            index[sid.group(1)] = p, "release-manager" if m.group(1) == "release-manager" else kind
+                            index.setdefault(sid.group(1), p)
             except OSError:
                 continue
         _SID_INDEX.clear()
         _SID_INDEX[d] = index
-    return _SID_INDEX[d].get(session, (None, None))
+    return _SID_INDEX[d].get(session)
 
 
-def _read_launch_log(path):
-    profiles, lanes = set(), set()
+def _read_launch_log(path, session):
+    profiles, lanes, roles, keyed = set(), set(), set(), set()
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             m = LAUNCH_LINE.match(line) or CHIEF_LINE.match(line)
@@ -476,11 +474,21 @@ def _read_launch_log(path):
             lane = LINE_LANE.search(line)
             if lane:
                 lanes.add(lane.group(1))
-    return profiles, lanes
+            role = re.search(r" role=(chief|judge|worker|release-manager|critic)(?: |$)", line)
+            if role:
+                kind = role.group(1)
+                if kind == "worker":
+                    kind = {"release-manager": "release-manager", "lane-review": "critic"}.get(m.group(1), kind)
+                sid = LINE_SID.search(line)
+                if not sid:
+                    roles.add(kind)
+                elif sid.group(1) == session:
+                    keyed.add(kind)
+    return profiles, lanes, keyed or roles
 
 
 def _launch_lines(who):
-    """The launcher's per-session launch record as (profiles, lanes) seen across its lines, else None.
+    """The launcher's per-session launch record as (profiles, lanes, roles) seen across its lines, else None.
     The record is filed under the session name; a -RESUME doc's name is that name plus the suffix.
     Found by the launch name, else by the session id the launcher wrote, else by the doc's stem."""
     name = who.get("launch_name")
@@ -492,7 +500,7 @@ def _launch_lines(who):
         paths += [os.path.join(d, stem + ".log") for stem in dict.fromkeys((name, re.sub(r"-RESUME$", "", name)))]
 
     def by_sid():
-        sid = _sid_launch(who["session"])[0] if who.get("session") else None
+        sid = _sid_log(who["session"]) if who.get("session") else None
         return [sid] if sid else []
 
     def by_doc():
@@ -503,7 +511,7 @@ def _launch_lines(who):
     for step in (lambda: paths, by_sid, by_doc):
         for p in step():
             try:
-                return _read_launch_log(p)
+                return _read_launch_log(p, who.get("session"))
             except OSError:
                 continue
     return None
@@ -592,7 +600,8 @@ def build_rows(digest, who):
     lane = launch_lane(digest, who)
     config["lane"] = lane
     profile = who.get("profile") or launch_profile(who)
-    role = who.get("launch_role") or _sid_launch(session)[1]
+    roles = (_launch_lines(who) or (set(), set(), set()))[2]
+    role = who.get("launch_role") or (next(iter(roles)) if len(roles) == 1 else None)
     if role:
         meta["launch_role"] = role
     if profile:
