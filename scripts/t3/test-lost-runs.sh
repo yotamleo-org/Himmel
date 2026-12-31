@@ -1356,6 +1356,19 @@ def _(w):
     check("state that cannot be read is said in the report", (3, True), (w.rc, json.loads(Path(out).read_text())["error"]))
 
 
+@case("a run listed after its session ended is shown and told")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.thread("t")
+    w.turn("t")
+    w.list("t", {"taskId": "job"}, session="stopped")
+    out = str(w.home / "report.json")
+    check("it is only listed", "lost-run:session-unclear", w.look("--wake", "--chief-thread", "boss", "--report", out))
+    check("the report holds it with what it waited for", [("t", ["job"])], [(r["thread"], r["ids"]) for r in json.loads(Path(out).read_text())["rows"]])
+    check("and the chief is told", (1, True), (len(w.calls()), "t: lost-run (session-unclear)" in "".join(w.messages())))
+
+
 @case("arguments")
 def _(w):
     for wrong in (["--limit-minutes", "0"], ["--limit-minutes", "x"], ["--bucket", "/nowhere/at/all"], ["--wak"], ["more"]):

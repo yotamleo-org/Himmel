@@ -176,9 +176,9 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
     if (error) return note("T3's state could not be read");
     if (!rows.length) return [];
     const short = (id: string) => "…" + id.slice(-8);
-    const threads = (rows as { kind: string; thread: string; lead: string | null; since: string }[]).filter((r, i, all) => all.findIndex((o) => o.thread === r.thread) === i);
+    const threads = (rows as { kind: string; thread: string; lead: string | null; since: string; ids?: string[] }[]).filter((r, i, all) => all.findIndex((o) => o.thread === r.thread) === i);
     const each = threads.slice(0, 10).map((r) =>
-      `${short(r.thread)} ${STUCK[r.kind] ?? "stands still"} since ${r.since.slice(11, 16)} UTC (${r.lead ? "lead " + short(r.lead) : "no lead"})`);
+      `${short(r.thread)} ${STUCK[r.kind] ?? "stands still"}${r.ids?.length ? " (" + short(r.ids[0]) + ")" : ""} since ${r.since.slice(11, 16)} UTC (${r.lead ? "lead " + short(r.lead) : "no lead"})`);
     return note(each.join("; ") + (threads.length > 10 ? `; and ${threads.length - 10} more` : ""), threads.length);
   } catch { return note("the report could not be read"); }
 }

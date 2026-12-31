@@ -320,7 +320,7 @@ def findings(t3, thread, memory, limit, now):
     live = {i: task for i, task in memory["tasks"].items() if t3.session(task["session"]) in LIVE_SESSION}
     stale = {i: task for i, task in memory["tasks"].items() if i not in live}
     if stale:
-        found.append({"kind": "lost-run", "tasks": stale, "unclear": True, "seen": now,
+        found.append({"kind": "lost-run", "tasks": stale, "unclear": True, "stale": True, "seen": now,
                       "since": stamp(min(task["first"] for task in stale.values()))})
     endless = {i: task for i, task in live.items() if task["kind"] != "monitor" and not task["person"] and now - task["first"] >= limit}
     if endless:
@@ -490,7 +490,7 @@ def judge(t3, thread, memory, options, now, telling=False):
         else:
             since = finding["since"]
         rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "to": thread["id"], "since": since, "keys": due,
-                     "noted": finding.get("noted", False),
+                     "noted": finding.get("noted", False), "stale": finding.get("stale", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
                      "ids": [named(keys[key]) for key in shown], "names": shown})
     wait = person_finding(thread, memory)
@@ -639,10 +639,14 @@ def wake(t3, recipient, rows, memory, options, seen):
             row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
 
 
+def nobody_hears(row):
+    return row["verdict"] in UNHEARD or (row["verdict"] == "session-unclear" and row.get("stale", False))
+
+
 def tell_chief(t3, rows, memory, options):
     chief, due = options.chief, {}
     for row in rows:
-        if row["kind"] == "person" or row["verdict"] not in UNHEARD or chief in (row["thread"], row["to"]):
+        if row["kind"] == "person" or not nobody_hears(row) or chief in (row["thread"], row["to"]):
             continue
         fresh = [f"chief|{name}" for name in row["names"] if options.ledger.verdict(f"chief|{name}") is None]
         if fresh:
@@ -706,8 +710,8 @@ def look(options, home, t3):
     rows.sort(key=lambda row: (row["since"], row["thread"]))
     if options.report:
         report(options.report, rows=[{"kind": row["kind"], "verdict": row["verdict"], "thread": row["thread"],
-                                      "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"]}
-                                     for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN])
+                                      "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"], "ids": row["ids"]}
+                                     for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN or nobody_hears(row)])
         options.reported = True
     due = {}
     for row in rows if options.wake else ():

@@ -13,8 +13,8 @@ test("standing threads, an unreadable T3 and a stopped look each give their own 
     expect(stuckNotes(file, now * 1000)).toEqual([]);
     set({ complete: now, rows: [] });
     expect(stuckNotes(file, now * 1000)).toEqual([]);
-    set({ complete: now, rows: [{ kind: "approval", verdict: "wake", thread: "mcp:child-11112222", lead: "mcp:lead-33334444", since: "2026-12-31T08:22:37Z" }] });
-    expect(stuckNotes(file, now * 1000)[0].text).toBe("Waiting threads — …11112222 waits for an approval since 08:22 UTC (lead …33334444)");
+    set({ complete: now, rows: [{ kind: "approval", verdict: "wake", thread: "mcp:child-11112222", lead: "mcp:lead-33334444", since: "2026-12-31T08:22:37Z", ids: ["request-55556666"] }] });
+    expect(stuckNotes(file, now * 1000)[0].text).toBe("Waiting threads — …11112222 waits for an approval (…55556666) since 08:22 UTC (lead …33334444)");
     expect(stuckNotes(file, (now + 1800) * 1000)[0].text).toContain("30 minutes");
     set({ complete: now, error: true });
     expect(stuckNotes(file, now * 1000)[0].text).toContain("could not be read");
