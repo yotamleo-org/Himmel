@@ -1571,7 +1571,10 @@ mkdir -p "$IXP" "$IX/home" "$IX/bin" "$IX/agents" "$IX/handovers"
 for t in grep jq cat tail head sed awk; do
   { printf "#!/bin/sh\nREAL='%s'\nREADS='%s'\n" "$(command -v "$t")" "$IX/reads"
     cat <<'G'
-for a in "$@"; do case "$a" in */ix/ixa/records.jsonl) echo read >> "$READS" ;; esac; done
+for a in "$@"; do case "${0##*/}:$a" in
+  *:*/ix/ixa/records.jsonl) echo read >> "$READS" ;;
+  grep:*/ix/ixb/records.jsonl) echo "${LC_ALL:-unset}" >> "$READS.locale" ;;
+esac; done
 exec "$REAL" "$@"
 G
   } > "$IX/bin/$t"; chmod +x "$IX/bin/$t"
@@ -1615,6 +1618,11 @@ ixh="$(cksum < "$IXA/records.jsonl")"
 check "saved state: a run with nothing new equals a full-read run (control)" "0/0/same" "$(ixstep)"
 check "saved state: a run with nothing new does not read the record file" "unread" "$(ixread)"
 check "saved state: a run with nothing new appends nothing (control)" "$ixh" "$(cksum < "$IXA/records.jsonl")"
+printf 'unset LC_ALL\nreadonly LC_ALL\n' > "$IX/locale.sh"
+ixforget "$IXB"; : > "$IX/reads.locale"
+ixrc=0; BASH_ENV="$IX/locale.sh" PATH="$IX/bin:$PATH" ixrun "$IXB" || ixrc=$?
+check "saved state: a full read gives grep the C locale without changing the shell locale" "0/same/C" \
+  "$ixrc/$(ixsame)/$(sort -u "$IX/reads.locale")"
 ixturn "$IX1" 01; ixsess "$IX3" ACME-9953-N3-c
 check "saved state: a changed ticket and a new session equal a full-read run (control)" "0/0/same" "$(ixstep)"
 check "saved state: a normal run with new rows does not read the record file" "unread" "$(ixread)"
