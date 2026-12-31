@@ -5130,7 +5130,7 @@ if [ "$tick_fast" != 1 ] && [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; the
     (
         himmel_flock -n 9 || exit 0  # prim-ok: a second tick skips rather than waits, so one alert is not sent twice
         for credit_day in $(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --due 2>/dev/null); do  # gnu-ok: Linux-only kit (timeout); swallow-ok: an unread summary already stands as unknown in the api-credit line
-            CADENCE_ALERT_FILE=/dev/null timeout -k 1 "$(tick_bound 40)" bash "$REPO/scripts/luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $credit_day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page" >/dev/null 2>&1 9>&-  # gnu-ok: Linux-only kit (timeout); swallow-ok: an alert never changes the tick, and an unsent one is retried on the next tick
+            CADENCE_ALERT_FILE=/dev/null MERGE_BLOCK_ALERT_TIMEOUT_SECS=5 timeout -k 1 15 bash "$REPO/scripts/luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $credit_day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page" >/dev/null 2>&1 9>&-  # gnu-ok: Linux-only kit (timeout); swallow-ok: an alert never changes the tick, and an unsent one is retried on the next tick
         done
     ) 9>>"${HOME:-}/.himmel/state/api-credit-alert.lock"
 fi

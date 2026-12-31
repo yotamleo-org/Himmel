@@ -876,7 +876,8 @@ export function creditDue(summary) {
 export function creditLine(summary) {
   const unread = summary.verdict !== 'PROCEED' || summary.accounts.some((r) => r.state === 'invalid-reading' || r.state === 'no-reading');
   const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
-  const due = creditDue(summary).map((r) => `account ${r.account} loses about $${Math.max(1, Math.round(Number(r.projected_unused_usd)))} on ${
+  const sum = (usd) => (Number(usd) < 1 ? 'under $1' : `about $${Math.round(Number(usd))}`);
+  const due = creditDue(summary).map((r) => `account ${r.account} loses ${sum(r.projected_unused_usd)} on ${
     new Date(`${r.expires_on}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
   } (in ${days(r.days_left)}${r.reading_age_days === undefined ? '' : `, by a reading ${days(Math.max(1, r.reading_age_days))} old`})`);
   if (due.length) return `API credit will lapse unused: ${due.join('; ')}.${unread ? ' Some credit could not be read.' : ''}`;
