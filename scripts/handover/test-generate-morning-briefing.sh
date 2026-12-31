@@ -81,7 +81,8 @@ case "$1 $2" in
             fi
         elif printf '%s ' "$@" | grep -q -- '--state open'; then
             # The open-PR list: FAKE_GH_PR_OPENLIST, else the OPEN rows of the all-state fixture.
-            if [ -n "${FAKE_GH_PR_OPENLIST:-}" ]; then printf '%s\n' "$FAKE_GH_PR_OPENLIST"
+            if [ -n "${FAKE_GH_PR_OPENFILE:-}" ]; then cat "$FAKE_GH_PR_OPENFILE"
+            elif [ -n "${FAKE_GH_PR_OPENLIST:-}" ]; then printf '%s\n' "$FAKE_GH_PR_OPENLIST"
             else printf '%s' "${FAKE_GH_PR_ALL:-[]}" | jq -c '[.[] | select(.state == "OPEN")]'; fi
         else
             printf '%s\n' "${FAKE_GH_PR_ALL:-[]}"
@@ -1233,8 +1234,8 @@ assert_contains "open list: a closed PR still gets its row" "git push origin --d
 
 echo "TEST: an open branch in the first line of a long open list gets no delete command"
 OUT_RML="$TMP_ROOT/remote-stale-long.md"
-LONGOPEN=$(jq -nc '("x" * 200) as $x | [{headRefName: "old-open"}] + [range(440) | {headRefName: "\($x)-\(.)"}]')
-FAKE_GH_PR_ALL="$PRALL_NOOPEN" FAKE_GH_PR_OPENLIST="$LONGOPEN" run_day "$REMREPO" --out "$OUT_RML" >/dev/null || true
+jq -nc '("x" * 1000) as $x | [{headRefName: "old-open"}] + [range(440) | {headRefName: "\($x)-\(.)"}]' > "$TMP_ROOT/long-open.json"
+FAKE_GH_PR_ALL="$PRALL_NOOPEN" FAKE_GH_PR_OPENFILE="$TMP_ROOT/long-open.json" run_day "$REMREPO" --out "$OUT_RML" >/dev/null || true
 assert_contains "long open list: the report has its remote rows" "git push origin --delete old-closed" "$(cat "$OUT_RML" 2>/dev/null || true)"
 assert_absent "long open list: the open branch is not offered for deletion" "--delete old-open" "$(cat "$OUT_RML" 2>/dev/null || true)"
 
