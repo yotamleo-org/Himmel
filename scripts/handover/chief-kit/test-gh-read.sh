@@ -180,7 +180,7 @@ for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/c
         scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/handoff-facts.sh scripts/handover/chief-kit/holds.py \
         scripts/handover/chief-kit/model-check-report.sh scripts/handover/orphan-pr-check.sh scripts/handover/chief-kit/pr-stall.sh \
         scripts/handover/chief-kit/ready-go.sh scripts/handover/chief-kit/series-next.sh scripts/handover/chief-kit/series-publish.sh \
-        scripts/handover/chief-kit/shepherd.sh scripts/handover/chief-kit/station-sync.sh scripts/handover/chief-kit/status-drift.sh \
+        scripts/handover/chief-kit/shepherd.sh scripts/handover/station-sync.sh scripts/handover/chief-kit/status-drift.sh \
         scripts/handover/chief-kit/status-sweep.sh scripts/handover/chief-kit/stuck-scan.sh scripts/handover/chief-kit/tracker.py \
         scripts/handover/chief-kit/verdict-retention.sh scripts/handover/chief-kit/wrap-merged.sh; do
     if grep -q 'gh_read\|gh-read.sh\|GH_READ' "$REPO/$f"; then pass "B3 $f routes its reads through the helper"; else fail "B3 $f does not use the helper"; fi

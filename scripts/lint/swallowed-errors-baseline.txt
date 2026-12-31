@@ -104,7 +104,7 @@ scripts/handover/chief-kit/ready-go.sh	cmdsub-devnull	4
 scripts/handover/chief-kit/relay-batch.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/run-suite.sh	cmdsub-devnull	1
 scripts/handover/chief-kit/shepherd.sh	cmdsub-devnull	10
-scripts/handover/chief-kit/station-sync.sh	cmdsub-devnull	3
+scripts/handover/station-sync.sh	cmdsub-devnull	3
 scripts/handover/chief-kit/succession-tracker.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/tick.sh	cmdsub-devnull	61
 scripts/handover/chief-kit/tick.sh	true-after-read	2
