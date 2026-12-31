@@ -32,6 +32,7 @@ command -v python3 >/dev/null 2>&1 || { echo "gen-cadence-table: python3 require
 python3 -I - "$root" "$mode" <<'PY'
 import json
 import os
+import posixpath
 import sys
 import tempfile
 
@@ -45,7 +46,7 @@ END = "<!-- END GENERATED cadence-table -->"
 problems = []
 
 def cell(text):
-    return text.replace("|", "\\|").replace("\n", " ").strip()
+    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip()
 
 def capitalize_first(text):
     s = text.strip()
@@ -127,7 +128,8 @@ for idx, row in enumerate(rows):
     if not isinstance(vm_proof, bool):
         problems.append(f"{REGISTRY}: row '{cid}' vm_proof must be a boolean")
         continue
-    if not os.path.isfile(os.path.join(root, script)):
+    norm_script = posixpath.normpath(script)
+    if norm_script.startswith("/") or norm_script == ".." or norm_script.startswith("../") or not os.path.isfile(os.path.join(root, norm_script)):
         problems.append(f"{REGISTRY}: row '{cid}' names missing script '{script}'")
     when = offered_when(row)
     summary = capitalize_first(desc)
@@ -150,11 +152,15 @@ except OSError:
     print(f"gen-cadence-table: missing {PAGE}", file=sys.stderr)
     sys.exit(1)
 
-if committed.count(BEGIN) != 1 or committed.count(END) != 1 or committed.index(BEGIN) > committed.index(END):
-    problems.append(f"{PAGE} needs exactly one '{BEGIN}' followed by '{END}'")
+nl = "\r\n" if "\r\n" in committed else "\n"
+raw_lines = committed.split(nl)
+begin_idxs = [i for i, l in enumerate(raw_lines) if l == BEGIN]
+end_idxs = [i for i, l in enumerate(raw_lines) if l == END]
+if len(begin_idxs) != 1 or len(end_idxs) != 1 or committed.count(BEGIN) != 1 or committed.count(END) != 1 or begin_idxs[0] >= end_idxs[0]:
+    problems.append(f"{PAGE} needs exactly one standalone '{BEGIN}' line followed by '{END}'")
 else:
-    inner = committed[committed.index(BEGIN) + len(BEGIN):committed.index(END)]
-    if "<!-- BEGIN GENERATED" in inner or "<!-- END GENERATED" in inner:
+    inner_lines = raw_lines[begin_idxs[0] + 1:end_idxs[0]]
+    if any("<!-- BEGIN GENERATED" in l or "<!-- END GENERATED" in l for l in inner_lines):
         problems.append(f"{PAGE}: another generated block is nested inside '{BEGIN}'")
 
 if problems:
@@ -162,10 +168,8 @@ if problems:
         print(f"gen-cadence-table: {p}", file=sys.stderr)
     sys.exit(1)
 
-nl = "\r\n" if "\r\n" in committed else "\n"
-head, rest = committed.split(BEGIN, 1)
-_, tail = rest.split(END, 1)
-page = head + BEGIN + nl + nl.join(lines) + nl + END + tail
+rebuilt = raw_lines[:begin_idxs[0] + 1] + lines + raw_lines[end_idxs[0]:]
+page = nl.join(rebuilt)
 
 if mode == "check":
     if committed != page:

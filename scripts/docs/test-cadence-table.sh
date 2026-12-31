@@ -242,5 +242,38 @@ else
     bad "14 vm_proof render" "missing generated vm_proof phrase"
 fi
 
+f_inline=$(fixture inline)
+cat > "$f_inline/docs/cadences.md" <<'MD'
+# Cadences reference
+
+<!-- BEGIN GENERATED cadence-table -->
+Hand-written paragraph <!-- END GENERATED cadence-table -->
+MD
+err=$(bash "$GEN" --check --root "$f_inline" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [[ "$err" == *"standalone"* ]]; then
+    ok "15 marker embedded in prose fails instead of truncating text"
+else
+    bad "15 inline marker" "rc=$rc: $err"
+fi
+
+f_dotdot=$(fixture dotdot)
+python3 -I - "$f_dotdot/scripts/himmelctl/lib/cadence-registry.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+data = json.load(open(p, encoding="utf-8"))
+data["cadences"][0]["script"] = "scripts/missing-dir/../demo/job.sh"
+data["cadences"][0]["doc_note"] = "Line one\r\nLine two"
+json.dump(data, open(p, "w", encoding="utf-8"), indent=2)
+PY
+bash "$GEN" --root "$f_dotdot" >/dev/null 2>&1
+rc=$?
+has_cr=$(python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); print("yes" if b"\r" in d else "no")' "$f_dotdot/docs/cadences.md")
+if [ "$rc" -eq 0 ] && [ "$has_cr" = no ] && grep -qF "Line one Line two" "$f_dotdot/docs/cadences.md" && bash "$GEN" --check --root "$f_dotdot" >/dev/null 2>&1; then
+    ok "16 normalized parent-dir script path works and CRLF note strips CR"
+else
+    bad "16 normpath and CRLF cell" "rc=$rc has_cr=$has_cr"
+fi
+
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]
