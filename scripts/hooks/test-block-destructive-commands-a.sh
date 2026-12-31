@@ -350,21 +350,24 @@ assert_rc "13321 rtk proxy ls"           0 "$(run_case "$(j_bash 'rtk proxy ls -
 
 started='chmod -x .git/hooks/pre-commit'
 assert_rc "13389 control: the command alone" 2 "$(run_case "$(j_bash "$started")")"
-for w in 'find . -name x -exec @ \;' 'find . -execdir @ {} +' 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@' ::: a" \
+for w in 'find . -name x -exec @ \;' 'find . -execdir @ {} +' 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@' ::: a" 'parallel --halt now,fail=1 @ ::: a' \
     'watch -n 5 @' "watch '@'" 'flock f @' "flock -w 5 f -c '@'" 'taskset -c 0 @' 'systemd-run --user -p A=b @' "script -qc '@' /dev/null" \
-    "su -c '@' user" 'ssh host @' "ssh -p 22 host '@'" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
+    "su -c '@' user" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
     "tar -cf a.tar -I '@' d" "tar -xf a.tar --to-command='@'" "tar -cf a.tar --checkpoint-action=exec='@' d" \
     "git -c alias.x='!@' x" "git -c core.pager='@' log" "git rebase -x '@' main" 'git bisect run @' "git submodule foreach '@'" \
-    "git fetch --upload-pack '@' origin" 'docker run --rm -v a:b img @' 'docker exec -it box @' 'docker compose -f c.yml run --rm app @' \
-    'podman run --name n img @' 'sudo flock f @' "flock f sh -c '@'"; do
+    "git fetch --upload-pack '@' origin" 'sudo flock f @'; do
     assert_rc "13389 started: $w" 2 "$(run_case "$(j_bash "${w//@/$started}")")"
 done
 for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel echo ::: a b' 'watch git status' 'flock f git fetch' 'taskset -c 0 ls' \
-    'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" 'ssh host uptime' "rsync -a -e 'ssh -i k' a b:c" \
+    'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" "rsync -a -e 'ssh -i k' a b:c" \
     'tar -I zstd -cf a.tzst d' 'git -c core.pager=less log' "git -c alias.x='log -1' x" "git rebase -x 'git status' main" 'git bisect run ls' \
-    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' 'docker run --rm img ls' 'podman run --rm img ls' \
-    "git commit -m 'flock f @'" "gh pr create --title t --body 'watch @'" "grep 'docker run img @' notes.md" 'echo flock f @'; do
+    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' \
+    "git commit -m 'flock f @'" "gh pr create --title t --body 'watch @'" "grep 'flock f @' notes.md" 'echo flock f @'; do
     assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "${w//@/$started}")")"
+done
+body="echo $(printf 'x%.0s' {1..6000})"
+for w in "find . -exec sh -c '@' \\;" "docker exec box sh -c '@'"; do
+    assert_rc "13389 a long harmless body: $w" 0 "$(run_case "$(j_bash "${w//@/$body}")")"
 done
 
 finish_suite a

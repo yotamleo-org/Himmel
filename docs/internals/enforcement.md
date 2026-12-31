@@ -6648,11 +6648,13 @@ program name anywhere in the command and need no such step. Other spellings of t
 
 `guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
 table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
-`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh`, `rsync`, `tar`, `git` and `docker`/`podman`. The
-command found there goes through the same guard as if it had been typed alone. This also holds for a command that
-runs on another host or in a container. A new program is a new row in the table, in both copies, never a rule in one guard.
+`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh` (only its options `ProxyCommand` and `LocalCommand`),
+`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone, so for
+`require-quiet-run.sh` a suite started through `git bisect run` or `git rebase -x` needs the quiet run too. A new
+program is a new row in the table, in both copies, never a rule in one guard.
 
-Known limits: only what stands in the command line as a plain command is read. Program text in a language of its
+Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,
+`podman`). Only what stands in the command line as a plain command is read. Program text in a language of its
 own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
 are not in the table are not read.
 

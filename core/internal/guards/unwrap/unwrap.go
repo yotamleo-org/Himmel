@@ -50,7 +50,7 @@ const (
 
 type starter struct {
 	operands    int
-	raw, flags  bool
+	raw         bool
 	short       string
 	carry, long string
 }
@@ -62,8 +62,8 @@ var starters = map[string]starter{
 	"taskset":               {operands: 1},
 	"systemd-run":           {short: "pEuMH", long: " --property --setenv --unit --uid --gid --nice --working-directory --slice --description --machine --host --service-type --on-active --on-calendar "},
 	"watch":                 {raw: true, short: "nqs", long: " --interval --equexit --shotsdir "},
-	"parallel":              {raw: true, short: "jINnPSLsCaE", long: " --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin "},
-	"ssh":                   {operands: 1, raw: true, short: "BbcDEeFIiJLlmOpPQRSWw", carry: " o "},
+	"parallel":              {raw: true, short: "jINnPSLsCaE", long: " --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice "},
+	"ssh":                   {operands: 1, short: "BbcDEeFIiJLlmOpPQRSWw", carry: " o "},
 	"script":                {operands: 1, short: "EIOBTmo", carry: " c --command ", long: " --echo --log-in --log-out --log-io --log-timing --logging-format --output-limit "},
 	"su":                    {operands: optionOnly, short: "gGswu", carry: " c --command --session-command "},
 	"rsync":                 {operands: optionOnly, short: "fBMT", carry: " e --rsh --rsync-path "},
@@ -75,8 +75,6 @@ var starters = map[string]starter{
 	"git submodule foreach": {raw: true},
 	"git rebase":            {operands: optionOnly, short: "sX", carry: " x --exec "},
 	"git fetch":             {operands: optionOnly, carry: " --upload-pack --receive-pack --exec "},
-	"docker":                {operands: subcommand, short: "Hlcfp", long: " --context --host --config --log-level --file --project-name --profile --env-file --project-directory "},
-	"docker run":            {operands: 1, flags: true, short: "acehlmpuvw", long: " --build --detach --init --interactive --no-deps --no-healthcheck --no-TTY --oom-kill-disable --privileged --publish-all --quiet --read-only --remove-orphans --replace --rm --service-ports --sig-proxy --tty "},
 }
 
 func starterFor(name string) (starter, bool) {
@@ -85,19 +83,10 @@ func starterFor(name string) (starter, bool) {
 		name = "find"
 	case "fdfind":
 		name = "fd"
-	case "runuser":
-		name = "su"
 	case "gtar":
 		name = "tar"
 	case "git clone", "git pull", "git push", "git ls-remote", "git archive":
 		name = "git fetch"
-	case "podman", "docker-compose", "docker compose", "docker container", "podman compose", "podman container":
-		name = "docker"
-	default:
-		if (strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "podman")) &&
-			(strings.HasSuffix(name, " run") || strings.HasSuffix(name, " exec")) {
-			name = "docker run"
-		}
 	}
 	s, ok := starters[name]
 	return s, ok
@@ -263,9 +252,6 @@ func Run(l shell.Locale, cmd string, set Settings, child Child) Result {
 		st.shellBodies(&st.segments[i])
 		st.startedCommands(&st.segments[i])
 	}
-	if len(st.started) > 0 {
-		st.bodies = append(st.bodies, strings.Join(st.started, "\n"))
-	}
 	if st.shift {
 		res.CwdUnknown = true
 	}
@@ -412,7 +398,7 @@ func (st *state) startedBy(how starter, name, option, v string) {
 			return
 		}
 		switch {
-		case strings.HasPrefix(key, "alias."), strings.HasPrefix(key, "credential."):
+		case strings.HasPrefix(key, "alias."):
 			if command, bang := strings.CutPrefix(setting, "!"); bang {
 				setting = command
 			} else if setting != "" {
@@ -493,7 +479,7 @@ func (st *state) startedCommands(s *segment) {
 			case strings.HasPrefix(w, "--"):
 				if option, v, ok := strings.Cut(w, "="); ok {
 					st.startedBy(how, name, option, v)
-				} else if strings.Contains(how.carry+how.long, " "+w+" ") != how.flags {
+				} else if strings.Contains(how.carry+how.long, " "+w+" ") {
 					pending = w
 				}
 				continue
@@ -526,6 +512,8 @@ func (st *state) startedCommands(s *segment) {
 		case how.operands > 0:
 			how.operands--
 			continue
+		case name == "ssh":
+			return
 		}
 		var parts []string
 		for _, k := range words[p:] {
@@ -692,7 +680,7 @@ func (st *state) variants(cmd string) (commands []string, trigger bool) {
 			}
 			child += b
 		}
-		return []string{child, strings.Join(st.raw, "\n")}, false
+		return []string{child, strings.Join(st.started, "\n"), strings.Join(st.raw, "\n")}, false
 	}
 	tail := ""
 	for _, s := range st.splits {

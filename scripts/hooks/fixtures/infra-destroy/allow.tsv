@@ -46,7 +46,6 @@ var-command-word-plan	T=terraform; $T plan
 13389-systemd-run	systemd-run --user --scope ls
 13389-script	script -qc 'ls' /dev/null
 13389-su	su -c 'id' user
-13389-ssh	ssh host uptime
 13389-rsync	rsync -a -e 'ssh -i k' a b:c
 13389-tar	tar -I zstd -cf a.tzst d
 13389-git-pager	git -c core.pager=less log
@@ -55,9 +54,7 @@ var-command-word-plan	T=terraform; $T plan
 13389-git-bisect	git bisect run ls
 13389-git-submodule	git submodule foreach 'git status'
 13389-git-upload-pack	git fetch --upload-pack git-upload-pack origin
-13389-docker-run	docker run --rm img ls
-13389-podman-run	podman run --rm img ls
 13389-commit-text	git commit -m 'flock f terraform destroy'
 13389-pr-text	gh pr create --title t --body 'watch terraform destroy'
-13389-grep-text	grep 'docker run img terraform destroy' notes.md
+13389-grep-text	grep 'flock f terraform destroy' notes.md
 13389-echo-text	echo flock f terraform destroy

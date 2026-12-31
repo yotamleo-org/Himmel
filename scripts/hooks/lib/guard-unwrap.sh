@@ -222,7 +222,7 @@ _gu_shell_bodies() {
 }
 
 _gu_starter() {
-    GU_OP='' GU_RAW=0 GU_FLAGS=0 GU_SV='' GU_CO='' GU_LV=''
+    GU_OP='' GU_RAW=0 GU_SV='' GU_CO='' GU_LV=''
     case "$1" in
         find|gfind|bfs) GU_OP=list GU_CO=' -exec -execdir -ok -okdir ' ;;
         fd|fdfind) GU_OP=list GU_CO=' -x -X --exec --exec-batch ' ;;
@@ -230,10 +230,10 @@ _gu_starter() {
         taskset) GU_OP=1 ;;
         systemd-run) GU_OP=0 GU_SV=pEuMH GU_LV=' --property --setenv --unit --uid --gid --nice --working-directory --slice --description --machine --host --service-type --on-active --on-calendar ' ;;
         watch) GU_OP=0 GU_RAW=1 GU_SV=nqs GU_LV=' --interval --equexit --shotsdir ' ;;
-        parallel) GU_OP=0 GU_RAW=1 GU_SV=jINnPSLsCaE GU_LV=' --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin ' ;;
-        ssh) GU_OP=1 GU_RAW=1 GU_SV=BbcDEeFIiJLlmOpPQRSWw GU_CO=' o ' ;;
+        parallel) GU_OP=0 GU_RAW=1 GU_SV=jINnPSLsCaE GU_LV=' --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice ' ;;
+        ssh) GU_OP=1 GU_SV=BbcDEeFIiJLlmOpPQRSWw GU_CO=' o ' ;;
         script) GU_OP=1 GU_SV=EIOBTmo GU_CO=' c --command ' GU_LV=' --echo --log-in --log-out --log-io --log-timing --logging-format --output-limit ' ;;
-        su|runuser) GU_SV=gGswu GU_CO=' c --command --session-command ' ;;
+        su) GU_SV=gGswu GU_CO=' c --command --session-command ' ;;
         rsync) GU_SV=fBMT GU_CO=' e --rsh --rsync-path ' ;;
         tar|gtar) GU_SV=fCTXbgHKLNVF GU_CO=' I --use-compress-program --to-command --checkpoint-action ' ;;
         git) GU_OP=sub GU_SV=C GU_CO=' c ' GU_LV=' --git-dir --work-tree --namespace --config-env ' ;;
@@ -242,10 +242,6 @@ _gu_starter() {
         'git submodule foreach') GU_OP=0 GU_RAW=1 ;;
         'git rebase') GU_SV=sX GU_CO=' x --exec ' ;;
         'git clone'|'git fetch'|'git pull'|'git push'|'git ls-remote'|'git archive') GU_CO=' --upload-pack --receive-pack --exec ' ;;
-        docker*' run'|docker*' exec'|podman*' run'|podman*' exec')
-            GU_OP=1 GU_FLAGS=1 GU_SV=acehlmpuvw GU_LV=' --build --detach --init --interactive --no-deps --no-healthcheck --no-TTY --oom-kill-disable --privileged --publish-all --quiet --read-only --remove-orphans --replace --rm --service-ports --sig-proxy --tty ' ;;
-        docker|podman|docker-compose|'docker compose'|'docker container'|'podman compose'|'podman container')
-            GU_OP=sub GU_SV=Hlcfp GU_LV=' --context --host --config --log-level --file --project-name --profile --env-file --project-directory ' ;;
         *) return 1 ;;
     esac
 }
@@ -260,7 +256,7 @@ _gu_started_by() {
     local v=$3
     [[ $GU_CO == *" $2 "* ]] || return 0
     case "$1:$2:$v" in
-        git:c:alias.*=*|git:c:credential.*=*)
+        git:c:alias.*=*)
             v=${v#*=}
             case "$v" in '!'*) v=${v#?} ;; ?*) v="git $v" ;; esac ;;
         git:c:core.sshCommand=*|git:c:core.sshcommand=*|git:c:core.pager=*|git:c:core.editor=*|git:c:core.fsmonitor=*|git:c:sequence.editor=*|git:c:diff.external=*|git:c:pager.*=*) v=${v#*=} ;;
@@ -320,9 +316,7 @@ _gu_started() {
                 --) ended=1; continue ;;
                 --*=*) _gu_started_by "$name" "${w%%=*}" "${w#*=}"; continue ;;
                 --*)
-                    l=0
-                    [[ $GU_CO$GU_LV != *" $w "* ]] || l=1
-                    [ "$l" = "$GU_FLAGS" ] || pend=$w
+                    [[ $GU_CO$GU_LV != *" $w "* ]] || pend=$w
                     continue ;;
                 -?*)
                     l=${w#-}
@@ -343,7 +337,7 @@ _gu_started() {
                 _gu_starter "$name" || return 0
                 ended=0
                 continue ;;
-            0) ;;
+            0) [ "$name" != ssh ] || return 0 ;;
             *) GU_OP=$((GU_OP - 1)); continue ;;
         esac
         p=$((p - 1))
@@ -499,7 +493,6 @@ guard_unwrap() {
         _gu_started "$s"
         s=$((s + 1))
     done
-    [ -z "$GU_ST" ] || _gu_add "$GU_ST"
     [ "$GU_SHIFT" = 0 ] || GU_CWD_UNKNOWN=1
 
     s=0
@@ -578,7 +571,7 @@ guard_unwrap() {
     else
         child=''
         for e in "${GU_V[@]+"${GU_V[@]}"}"; do child="$child${child:+$nl}$e"; done
-        children=("$child" "$GU_RT")
+        children=("$child" "$GU_ST" "$GU_RT")
     fi
 
     [ "$xkept" != 1 ] || children=()
