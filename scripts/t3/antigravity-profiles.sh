@@ -41,7 +41,7 @@ Usage: antigravity-profiles.sh [mode] [--profile <name>]...     (default: --dry-
   --dry-run   print each profile's home, hooks, login, skills and MCP servers as --apply would write them
   --apply     create or update the homes: hooks, the shared login, skills.json, and mcp_config.json for a profile with
               MCP servers; missing pinned skills are fetched first, and a home's own login is kept
-  --check     exit 0 only if every home is as --apply would leave it. It does not look at ~/.gemini, where
+  --check     exit 0 if every home has the parts --apply installs. It does not look at ~/.gemini, where
               --apply refuses a linked folder when it has to link the login there
   --smoke     one PASS or FAIL line per thing a thread needs: login, hooks, skills, MCP servers, instance
   --resolve   print <skill dir><TAB><name> per skill of exactly one --profile; it may add links in the skill
