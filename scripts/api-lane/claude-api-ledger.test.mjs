@@ -720,13 +720,13 @@ test('the key reaches claude through the environment only, never through any arg
   assert.ok(!readFileSync(f.paths.env, 'utf8').split('\n').find((l) => l.startsWith('args=')).includes(KEY_B));
 });
 
-test('a refresh while the Console lags a fresh settlement still counts that settlement', () => {
+test('a reading entered by hand does not add back a settlement that finished before it', () => {
   const f = fixture();
   f.snapshot.accounts.A.remaining_usd = '1.91'; f.save();
   assert.equal(f.run().status, 0);
   const r = spawnSync(process.execPath, [join(HERE, 'grant-snapshot.mjs'), 'A', '1.91'], { env: f.env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.equal(f.status().spent_est_usd, '0.102345');
+  assert.equal(f.status().spent_est_usd, '0.090000');
 });
 
 test('a refresh holds the ledger lock and refuses while another writer has it', () => {

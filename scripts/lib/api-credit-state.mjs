@@ -173,9 +173,23 @@ function ledgerCheck(state) {
     }
   }
 }
-function totals(a, since) {
+function basis(s) {
+  const billed = Array.isArray(s.billed_jobs) ? s.billed_jobs : [];
+  if (s.entered_at !== undefined) return { since: s.entered_at, billed, mark: s.reconciled_spent_usd };
+  if (s.source === 'operator-console-snapshot' && s.pulled_at !== s.observed_at) return { since: s.observed_at, billed, mark: '0' };
+  return { since: s.starts_at, billed: undefined, mark: s.reconciled_spent_usd };
+}
+const endedAt = (j) => j.settled_at ?? (j.released ? j.reserved_at + j.timeout_s + KILL_GRACE : undefined);
+function totals(a, since, billed) {
   let spent = 0n, reserved = 0n;
-  for (const j of Object.values(a?.jobs ?? {})) {
+  for (const [key, j] of Object.entries(a?.jobs ?? {})) {
+    if (billed?.includes(key)) continue;
+    if (billed && !(Number.isSafeInteger(j.reserved_at) && j.reserved_at >= since)) {
+      const maximum = money(j.maximum_usd);
+      if (j.status !== 'settled') reserved += maximum;
+      else if (endedAt(j) >= since) spent += maximum > money(j.actual_usd) ? maximum : money(j.actual_usd);
+      continue;
+    }
     if (j.status === 'settled') {
       const amount = money(j.actual_usd);
       if (!(Number.isSafeInteger(since) && Number.isSafeInteger(j.reserved_at) && j.reserved_at < since)) spent += amount;
@@ -190,11 +204,12 @@ function snapshotRow(config, snapshot, a, account, now) {
   if (!object(s)) refuse('invalid-snapshot');
   identity(s, config);
   const grant = money(s.grant_usd), remaining = money(s.remaining_usd), cap = money(config.cap_usd);
-  const watermark = money(s.reconciled_spent_usd);
-  const { spent, reserved } = totals(a, s.starts_at);
+  const from = basis(s);
+  const watermark = money(from.mark);
+  const { spent, reserved } = totals(a, from.since, from.billed);
   if (remaining > grant || cap > grant || watermark > spent || watermark > grant - remaining) refuse('unreconciled-amounts');
   if (s.exclusive_org !== true || s.discrepancy !== false || a?.discrepancy || !SOURCES.includes(s.source)) refuse('unverified-or-discrepant');
-  for (const t of [s.starts_at, s.expires_at, s.observed_at]) {
+  for (const t of [s.starts_at, s.expires_at, s.observed_at, from.since]) {
     if (!Number.isSafeInteger(t) || t < 0) refuse('invalid-timestamp');
   }
   if (s.starts_at >= s.expires_at || s.starts_at > now || s.observed_at < s.starts_at) refuse('invalid-grant-interval');
@@ -610,7 +625,7 @@ export function creditState(command, options = {}, env = process.env) {
       save(statePath, state, lock, sentinels);
       return { verdict: a.discrepancy ? 'BANK-UNKNOWN' : 'PROCEED', account, job_id: options.id, reason: 'settled' };
     }
-    job.status = 'settled'; job.actual_usd = usd(actual);
+    job.status = 'settled'; job.actual_usd = usd(actual); job.settled_at = Math.floor(Date.now() / 1000);
     if (actual > money(job.maximum_usd)) a.discrepancy = true;
     save(statePath, state, lock, sentinels);
     return { verdict: a.discrepancy ? 'BANK-UNKNOWN' : 'PROCEED', account, job_id: options.id,
@@ -792,18 +807,27 @@ export function refreshSnapshot(env, account, { remaining, grant, starts, expire
     if (left > granted) refuse('unreconciled-amounts');
     const ledger = existsSync(ledgerPath) ? read(ledgerPath) : { version: 1, accounts: {} };
     ledgerCheck(ledger);
-    const { spent } = totals(ledger.accounts[account], s.starts_at);
-    const billed = granted - left;
-    const same = object(prior) && ['grant_usd', 'starts_at', 'expires_at'].every((k) => prior[k] === s[k]);
-    const was = same ? money(prior.reconciled_spent_usd) : 0n;
-    const step = [spent - was, billed - (same ? money(prior.grant_usd) - money(prior.remaining_usd) : 0n)]
-      .reduce((x, y) => (x < y ? x : y));
-    const mark = was + (step > 0n ? step : 0n);
-    s.reconciled_spent_usd = usd(mark);
+    const now = Math.floor(Date.now() / 1000);
+    if (!pulled && source === 'operator-console-snapshot') {
+      s.entered_at = now;
+      s.billed_jobs = Object.entries(ledger.accounts[account]?.jobs ?? {})
+        .filter(([, j]) => j.status === 'settled' && (j.reserved_at >= now || endedAt(j) >= now)).map(([key]) => key);
+      s.reconciled_spent_usd = usd(0n);
+      delete s.pulled_at;
+    } else {
+      const same = object(prior) && ['grant_usd', 'starts_at', 'expires_at'].every((k) => prior[k] === s[k]);
+      const from = same ? basis(prior) : { since: s.starts_at, billed: undefined, mark: '0' };
+      const { spent } = totals(ledger.accounts[account], from.since, from.billed);
+      const was = money(from.mark);
+      const step = [spent - was, granted - left - (same ? money(prior.grant_usd) - money(prior.remaining_usd) : 0n)]
+        .reduce((x, y) => (x < y ? x : y));
+      s.reconciled_spent_usd = usd(was + (step > 0n ? step : 0n));
+      if (from.billed) s.entered_at = from.since; else { delete s.entered_at; delete s.billed_jobs; }
+    }
     s.remaining_usd = usd(left);
-    s.observed_at = Math.floor(Date.now() / 1000);
+    s.observed_at = now;
     s.source = source;
-    if (pulled) s.pulled_at = s.observed_at;
+    if (pulled) s.pulled_at = now;
     snapshot.accounts[account] = s;
     writeFileSync(`${path}.${process.pid}.tmp`, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600 });
     renameSync(`${path}.${process.pid}.tmp`, path);
@@ -822,17 +846,18 @@ const UNUSED_WARN_PCT = 10;
 function expiryRow(c, s, a, account, now) {
   if (!object(s)) return { account, state: 'no-reading' };
   let grant, remaining, watermark;
+  const from = basis(s);
   try {
-    grant = money(s.grant_usd); remaining = money(s.remaining_usd); watermark = money(s.reconciled_spent_usd ?? '0');
+    grant = money(s.grant_usd); remaining = money(s.remaining_usd); watermark = money(from.mark ?? '0');
     identity(s, c);
-    for (const t of [s.starts_at, s.expires_at, s.observed_at]) if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
+    for (const t of [s.starts_at, s.expires_at, s.observed_at, from.since]) if (!Number.isSafeInteger(t) || t < 0 || t > 8640000000000) refuse('invalid-timestamp');
     if (remaining > grant || s.starts_at >= s.expires_at) refuse('unreconciled-amounts');
   } catch (e) { return { account, state: 'invalid-reading', reason: e.message }; }
   const reset = resetAt(c, account);
   const expires = reset !== null && s.starts_at < reset ? Math.min(s.expires_at, reset) : s.expires_at;
   const expiresOn = new Date(expires * 1000).toISOString().slice(0, 10);
   if (expires <= now) return { account, state: 'expired', expires_on: expiresOn };
-  const mine = a && a.organization_id === c.organization_id ? totals(a, s.starts_at) : { spent: 0n, reserved: 0n };
+  const mine = a && a.organization_id === c.organization_id ? totals(a, from.since, from.billed) : { spent: 0n, reserved: 0n };
   const consumed = grant - remaining + (mine.spent > watermark ? mine.spent - watermark : 0n);
   const left = grant - consumed - mine.reserved > 0n ? grant - consumed - mine.reserved : 0n;
   const elapsed = BigInt(Math.max(1, now - s.starts_at)), ahead = BigInt(expires - now);

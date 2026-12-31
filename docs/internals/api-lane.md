@@ -89,6 +89,14 @@ call's first request (one turn, zero tokens, zero cost: nothing ran, so no file 
 A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
 
+A reading entered by hand (`grant-snapshot.mjs <letter> <remaining-usd>`) is the truth for that
+account: what is left is that figure minus the jobs started at or after the entry. A job still open at
+the entry is not on the bill yet, so its reservation stays held, also after it finishes, until a later
+reading. Jobs that had finished before the entry, and jobs with no start time, are not subtracted. A
+reading already on record holds only the jobs that are still open. A pulled reading (`--pull`) stays
+cautious: it never raises the figure and keeps subtracting the local spend since the last entered
+reading that the cost report does not show yet.
+
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
 when it is empty, older than the mutex reclaim age (60 seconds by default, `HIMMEL_API_LOCK_RECLAIM_S`,
 decoupled from `HIMMEL_API_CALL_TIMEOUT_S` so a 24 hour batch timeout cannot wedge a crashed lock), and no recorded holder

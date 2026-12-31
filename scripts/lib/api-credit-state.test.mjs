@@ -230,7 +230,8 @@ test('outside consumption lowers headroom without double-counting reported local
   f.call('reserve', ['--id', 'job', '--usd', '0.50']);
   f.call('settle', ['--id', 'job', '--usd', '0.20', '--completion', 'verified']);
   f.snapshot.accounts.A.remaining_usd = '1.50';
-  f.snapshot.accounts.A.reconciled_spent_usd = '0.20'; f.save();
+  f.snapshot.accounts.A.reconciled_spent_usd = '0.20';
+  f.snapshot.accounts.A.pulled_at = f.snapshot.accounts.A.observed_at; f.save();
   assert.equal(f.call().spent_est_usd, '0.500000');
   assert.equal(f.call().available_est_usd, '0.500000');
   f.snapshot.accounts.A.reconciled_spent_usd = '0.21'; f.save();
@@ -1934,6 +1935,7 @@ test('under optional routing a fresh reading with too little left is only our es
 test('batch job kind holds maximum_usd past call timeout, never zero-sweeps, and settles late without already-settled', () => {
   const f = fixture();
   f.snapshot.accounts.A.starts_at = f.now - 200000;
+  f.snapshot.accounts.A.observed_at = f.now - 100000;
   f.save();
   f.env.HIMMEL_API_CALL_TIMEOUT_S = '60';
   const badKind = f.call('reserve', ['--id', 'bad-k', '--usd', '0.10', '--kind', 'bogus']);
@@ -2601,4 +2603,87 @@ test('L3: a repriced job gains one field and no kind', () => {
   released(f, 'late');
   f.call('settle', ['--id', 'late', '--usd', '0.12', '--completion', 'verified']);
   assert.deepEqual(Object.keys(jobOf(f, 'late')).sort(), ['actual_usd', 'maximum_usd', 'released', 'repriced', 'reserved_at', 'status', 'timeout_s']);
+});
+
+function surplus() {
+  const f = fixture();
+  const DAY = 86400;
+  f.config.accounts.A.cap_usd = '100.00';
+  Object.assign(f.snapshot.accounts.A, { grant_usd: '100.00', remaining_usd: '10.00',
+    starts_at: f.now - 10 * DAY, expires_at: f.now + 10 * DAY, observed_at: f.now - DAY });
+  f.save();
+  const job = (usd, at) => ({ status: 'settled', maximum_usd: usd, actual_usd: usd, ...(at === undefined ? {} : { reserved_at: at }) });
+  writeFileSync(f.paths.state, JSON.stringify({ version: 1, accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', discrepancy: false,
+    jobs: { older: job('30.00', f.now - 2 * DAY), untimed: job('20.00') } } } }));
+  const settle = (name, usd) => f.call('settle', ['--id', name, '--usd', usd, '--completion', 'verified']);
+  const spend = (name, usd) => { f.call('reserve', ['--id', name, '--usd', usd]); settle(name, usd); };
+  const open = (name, usd, at) => {
+    const ledger = JSON.parse(readFileSync(f.paths.state));
+    ledger.accounts.A.jobs[name] = { status: 'reserved', kind: 'batch', maximum_usd: usd, reserved_at: at };
+    writeFileSync(f.paths.state, JSON.stringify(ledger));
+  };
+  const enter = async (remaining) => {
+    const { refreshSnapshot } = await import(SUT);
+    assert.equal(refreshSnapshot(f.env, 'A', { remaining }).verdict, 'PROCEED');
+  };
+  const left = async () => {
+    const { creditExpiry } = await import(SUT);
+    return [f.call().available_est_usd, creditExpiry(f.env).accounts[0].remaining_usd];
+  };
+  const pull = async (cents) => {
+    const { pullSnapshot } = await import(SUT);
+    return pullSnapshot({ ...f.env, ANTHROPIC_ORG_A_KEY: FIXTURE_KEY }, 'A',
+      { fetchImpl: costStub([{ data: [bucket(cents)], has_more: false, next_page: null }]) });
+  };
+  return { ...f, DAY, settle, spend, open, enter, left, pull };
+}
+
+test('an entered reading is the truth: only what was started after it is subtracted', async () => {
+  const f = surplus();
+  await f.enter('80.00');
+  assert.deepEqual(await f.left(), ['80.000000', '80.000000']);
+  f.spend('after', '3.00');
+  assert.deepEqual(await f.left(), ['77.000000', '77.000000']);
+});
+
+test('a job open when the reading is entered stays held, also once it finishes, until a later reading', async () => {
+  const f = surplus();
+  f.open('running', '7.00', f.now - 2 * f.DAY);
+  await f.enter('80.00');
+  assert.deepEqual(await f.left(), ['73.000000', '73.000000']);
+  f.settle('running', '4.00');
+  assert.deepEqual(await f.left(), ['73.000000', '73.000000']);
+  await f.enter('76.00');
+  assert.deepEqual(await f.left(), ['76.000000', '76.000000']);
+});
+
+test('a call that died before the reading is not held, one still open at it is', async () => {
+  const f = surplus();
+  f.env.HIMMEL_API_CALL_TIMEOUT_S = '60';
+  const ledger = JSON.parse(readFileSync(f.paths.state));
+  ledger.accounts.A.jobs.dead = { status: 'reserved', maximum_usd: '9.00', reserved_at: f.now - f.DAY, timeout_s: 60 };
+  writeFileSync(f.paths.state, JSON.stringify(ledger));
+  await f.enter('80.00');
+  assert.deepEqual([f.call().available_est_usd, (await f.left())[1]], ['80.000000', '80.000000']);
+});
+
+test('a reading already on record needs no new entry to stop counting older spend', async () => {
+  const f = surplus();
+  f.open('running', '7.00', f.now - 2 * f.DAY);
+  f.snapshot.accounts.A.remaining_usd = '80.00';
+  f.snapshot.accounts.A.reconciled_spent_usd = '5.00';
+  f.save();
+  assert.deepEqual(await f.left(), ['73.000000', '73.000000']);
+  f.spend('after', '3.00');
+  assert.deepEqual(await f.left(), ['70.000000', '70.000000']);
+});
+
+test('a pull after an entered reading keeps its caution and does not bring the older spend back', async () => {
+  const f = surplus();
+  await f.enter('80.00');
+  f.spend('after', '3.00');
+  assert.equal((await f.pull('1000')).remaining_usd, '80.000000');
+  assert.deepEqual(await f.left(), ['77.000000', '77.000000']);
+  assert.equal((await f.pull('2300')).remaining_usd, '77.000000');
+  assert.deepEqual(await f.left(), ['77.000000', '77.000000']);
 });

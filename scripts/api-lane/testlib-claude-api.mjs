@@ -314,7 +314,7 @@ export function ledgerAtCap(f) {
   const accounts = {};
   for (const [name, cap] of [['A', '1.00'], ['B', '2.00']]) {
     accounts[name] = { organization_id: f.config.accounts[name].organization_id, cycle_id: f.config.accounts[name].cycle_id,
-      discrepancy: false, jobs: { 'spent-1': { status: 'settled', maximum_usd: cap, actual_usd: cap } } };
+      discrepancy: false, jobs: { 'spent-1': { status: 'settled', maximum_usd: cap, actual_usd: cap, reserved_at: f.now } } };
   }
   writeFileSync(f.paths.state, JSON.stringify({ version: 1, accounts }));
 }
