@@ -148,7 +148,7 @@ function funnel(vault, asOf, days) {
     const text = fs.readFileSync(path.join(clips, "_synthesis", name), "utf8");
     const { lines, bounds } = parse(text);
     let pageCites = false;
-    for (const m of text.matchAll(/\[\[([^\]|#]+)/g)) {
+    for (const m of text.matchAll(/\[\[([^\]|#\r\n]+)(?:[|#][^\]\r\n]*)?\]\]/g)) {
       const base = m[1].trim().split("/").pop().replace(/\.md$/, "");
       if (names.has(base)) {
         cited.add(base);
