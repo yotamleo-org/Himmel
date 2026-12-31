@@ -61,7 +61,7 @@ Run `node marketplace/plugins/himmel-bus/bin/bus <verb>`.
 `wait` defaults to 300 seconds. Exit **0** means it woke, **3**
 means it timed out (an already halted log times out), and any other non-zero
 exit is an error (unbound identity, bad `--timeout`). A log about to halt wakes
-it; the next hook run or `read()` persists the halt. `send` takes the body as a file; the body is
+it; the next `read()` persists the halt. `send` takes the body as a file; the body is
 limited to 64 KiB and the summary to 300 bytes, and a body over 1500 bytes
 needs `--summary`.
 

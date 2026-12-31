@@ -17,9 +17,9 @@ Delivery commits validate cursor shape and reject stale or halted cursors.
 An empty, malformed JSON or invalid-shaped persisted cursor wakes the reader;
 `read` persists a fail-closed halt and returns one explicit `notice` explaining
 that recovery will replay from the beginning. Subsequent reads return no records
-and no repeated notice; `pending` is false. The delivery hook (`lib/deliver.mjs`)
-and the MCP server's `read` (`server/index.mjs`) forward `notice` to the reader's
-console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the session's next hook run or `read()` persists the halt and prints the notice.
+and no repeated notice; `pending` is false. The MCP server's `read`
+(`server/index.mjs`) forwards `notice` to the reader's
+console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the next `read()` persists the halt and prints the notice.
 
 After investigating/repairing the cause, call `unhalt(root, name)` explicitly.
 It clears the halt flag and removes the session's read-by-hand marks
