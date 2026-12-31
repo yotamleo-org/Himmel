@@ -115,7 +115,7 @@ What to expect today:
 
 - **Many models are behind the code.** Such a model, even one that holds, gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
 - **Some checks have a known witness** (`expect: witness` in the registry). They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
-- **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
+- **Two have no planted control** (`fleet-fill`, `workflow-guards`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
 
 ### Registering a model
 
