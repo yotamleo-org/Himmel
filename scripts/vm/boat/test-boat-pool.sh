@@ -3711,7 +3711,7 @@ one_answer() {
     git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m planted-finding || exit 1
     PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
     refused_early "scan, a finding in a commit message"
-    (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true)
+    (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true && exit "$rc")
     rc=$?
     check "one answer: only scan takes commits" rc_is 2
     payload_case answer-archive
