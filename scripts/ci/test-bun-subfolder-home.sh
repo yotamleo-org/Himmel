@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)" || exit 1
