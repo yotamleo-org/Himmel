@@ -45,6 +45,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
 
   await page.goto(`${origin}/#t=${token}&page=shift`);
   await identity("status", "status");
+  await page.goto("about:blank");
   await page.goto(`${origin}/#t=${token}&page=report`);
   await identity("report-redirect", "status");
   await openPage(page, "fleet");
