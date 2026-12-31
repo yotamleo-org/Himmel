@@ -993,6 +993,58 @@ describe('keep record gate', () => {
   const kept = { comments: [note(CITES)] };
   const free = {};
 
+  const keepOp = { kind: 'decision', op: 'keep', keys: ['ACME-1'], from_v: 'v1.1.4', to_v: 'v1.1.4' };
+  const comments = () => mockRequest.mock.calls.filter((c) => c[0] === 'POST' && String(c[1]).endsWith('/comment'));
+
+  it('D1: a Done close of a ticket with a keep decision and no merged PR is refused and names the record', async () => {
+    const { appendOp } = keepFixture();
+    const id = appendOp(keepOp);
+    ghPrs.length = 0;
+    const r = await close(free, 'Done');
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain(`  keep record: ${id} (v1.1.3, `);
+    expect(r.err).toContain('--done-by');
+  });
+
+  it('D2: a merged PR naming the ticket in its title lets the Done close through', async () => {
+    const { appendOp } = keepFixture();
+    appendOp(keepOp);
+    ghPrs.splice(0, ghPrs.length, { number: 7, url: 'https://github.com/a/b/pull/7', title: 'fix(x): [ACME-1] done' });
+    const r = await close(free, 'Done');
+    ghPrs.length = 0;
+    expect(r).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('D3: a ticket with no keep decision closes as Done as before', async () => {
+    const { appendOp } = keepFixture();
+    appendOp({ ...keepOp, op: 'add', from_v: null });
+    ghPrs.length = 0;
+    expect(await close(free, 'Done')).toMatchObject({ code: 0, posts: 1 });
+  });
+
+  it('D4: --done-by a newer ticket closes a kept ticket and writes the proof on it', async () => {
+    const { appendOp } = keepFixture();
+    appendOp(keepOp);
+    ghPrs.length = 0;
+    mockRequest.mockClear();
+    wireKeep(free);
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) =>
+      path.endsWith('?fields=created')
+        ? { fields: { created: path.includes('ACME-90') ? '2026-12-01T00:00:00.000Z' : '2026-11-01T00:00:00.000Z' } }
+        : base(method, path, body));
+    await run('ACME-1', 'Done', '--done-by', 'ACME-90');
+    expect(moves()).toHaveLength(1);
+    expect(JSON.stringify(comments()[0]![2])).toContain('newer ticket ACME-90');
+  });
+
+  it('D5: a --done-by that is no proof sends nothing', async () => {
+    keepFixture();
+    const r = await close(free, 'Done', '--done-by', '../outside');
+    expect(r).toMatchObject({ code: 4, posts: 0 });
+    expect(r.err).toContain('is no proof');
+  });
+
   it('K2: a ruling that resolves lets the kept ticket close, and says what cleared it', async () => {
     keepFixture();
     const r = await close(kept, 'wont do', '--ruling', WONTDO);
@@ -1196,7 +1248,6 @@ describe('keep record gate', () => {
   const commentReads = () => mockRequest.mock.calls.filter((c) => String(c[1]).includes('/comment'));
 
   it.each([
-    ['To Do', 'Done'],
     ['To Do', 'In Progress'],
     ['Done', 'Closed'],
     ['Done', 'wont do'],
