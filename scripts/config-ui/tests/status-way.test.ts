@@ -9,7 +9,7 @@ import { ticketPage } from "../public/status-ticket.js";
 import { readDbFacts } from "../status-db";
 import { buildStatus, ticketMore, type Facts } from "../status-model";
 import type { Src, SrcId } from "../status-types";
-import { wordsOf } from "../status-way";
+import { PULL_STEPS, wordsOf } from "../status-way";
 // @ts-ignore plain ESM
 import { GO_STEPS } from "../../state/reducers.mjs";
 // @ts-ignore the fixture is plain ESM
@@ -169,10 +169,30 @@ test("a record over the limit says that it is cut, and one at the limit does not
   expect(full.textContent).not.toContain("Older ones");
 });
 
-test("every merge step has words for the record, and one without words shows its plain name", () => {
+test("every pull step renders through the way view and legacy merge steps keep words for the record", () => {
+  const github: Facts["github"] = new Map([[12, { ci: "none", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }]]);
+  for (const name of PULL_STEPS) {
+    const el = page(facts([pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: name, since: at(1), waits_for: "", hold_reason: "", checks: "none", conflict: "no", queued: name === "Queued to merge" ? "yes" : "no", merged_at: name === "Merged" ? at(1) : "" })], undefined, { github }));
+    if (name === "Merged") expect(sentence(el)).toContain("1 pull request is recorded as merged");
+    else expect(row(el, 12)).toContain(name);
+  }
   for (const name of GO_STEPS) expect(typeof wordsOf(name).said).toBe("string");
   expect(GO_STEPS.filter((name: string) => !wordsOf(name).next)).toEqual(["manual-merge", "merged"]);
   expect(wordsOf("made-up-step")).toMatchObject({ said: "Made up step", next: ["the chief", "Check what comes next"] });
+});
+
+test("an active queue hold overrides Checks passed without a pull row", () => {
+  const github: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+  ]);
+  const events: Event[] = [
+    ["queue.doc", "hold.md", { doc: "hold.md", repo: "o/n", state: "active" }, at(2)],
+    ["queue.held", "hold.md", { doc: "hold.md", name: "12" }, at(1)],
+  ];
+  const el = page(facts(events, undefined, { github }));
+  expect(row(el, 12)).toContain("On hold");
+  expect(row(el, 12)).not.toContain("Checks passed");
+  expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
 });
 
 test("a pre-PR event still renders in the ticket's record without a pull request number", () => {

@@ -134,7 +134,8 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const id = `${p.pr}@${p.head}`, word = p.ci as keyof typeof stepOfRecord;
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
-  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), pullRows = pullRowsOf(f.db?.rows ?? []);
+  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = new Set((f.db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
+  const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
   const own = new Map(saved.filter((p) => same(p.repo, slug)).map((p) => [p.number, p]));
@@ -148,12 +149,13 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
   return rows.map((p) => {
     const mine = same(p.repo, f.slug), live = mine ? f.github?.get(p.number) : undefined, ref = `${p.repo}#${p.number}`;
     const prHead = live?.head || p.head || "", pRow = pullRowFor(pullRows, p.repo, p.number, prHead);
-    const derived = pullStepOf({ row: pRow, gh: live, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), plain });
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
     const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : word === "none" ? "review/open" : "checks/unknown";
     const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null;
+    const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
+    const derived = pullStepOf({ row: pRow, gh: live, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
-    const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : go ? "go/signed" : seen;
+    const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : go ? "go/signed" : seen;
     const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
     const step: StepId = rowStep ?? baseStep;
     const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : p.draft;
@@ -429,7 +431,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   }
   const model: StatusModel = {
     top: topOf(db?.rows ?? [], db?.orderLog === null ? null : db?.orderLog ?? [], plain, now),
-    desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
+    desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: queue ?? null })),
     order: order ?? null,
     work,
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,

@@ -1167,7 +1167,8 @@ test("Live header counts only what its list shows with the version named, and op
     try {
       await status.load();
       const sub = host.find((e) => e.className === "w21-sub")[0];
-      expect(sub.textContent).toContain("35 rows of open work in v0.9.1");
+      expect(sub.textContent).toContain("30 of 35 rows of open work in v0.9.1");
+      expect(host.find((e) => e.className === "w21-live-count")[0].tags("b")[0].textContent).toBe("30");
       const bandSum = host.find((e) => e.className === "w21-band").reduce((n, b) => n + (Number(b.find((e) => e.className === "w21-n")[0]?.textContent) || 0), 0);
       expect(bandSum).toBe(35);
       expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(30);
@@ -1175,6 +1176,7 @@ test("Live header counts only what its list shows with the version named, and op
       expect(moreBtn.textContent).toBe("Show more · 5 left");
       moreBtn.onclick!();
       expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(35);
+      expect(host.find((e) => e.className === "w21-live-count")[0].textContent).toBe("35 rows of open work in v0.9.1");
       const otherBtn = host.tags("button").find((b) => b.textContent === "in other versions: 3")!;
       expect(otherBtn).toBeDefined();
       expect(host.find((e) => e.className.includes("w21-other-list"))).toHaveLength(0);
@@ -1290,6 +1292,60 @@ test("work rows pointing only at a merged red PR stay visible without CI failure
       await status.load();
       expect(host.marked("ticket", "bare-merged")).toHaveLength(1);
       expect(host.marked("ticket", "PROJ-7")[0].textContent).not.toContain("Failing in CI");
+    } finally { unmount(); }
+  });
+});
+
+test("Live header matches rendered tracks when one ticket groups multiple rows, and work-mode in other versions obeys stage, hidden and type filters", async () => {
+  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running", prs: number[] = []) => ({
+    id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
+    prs, ref: id, named: prs, after: [], tags: [], key, version, since: ago(1),
+  });
+  const t1 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-501", type: "Bug", step: "agent/building" };
+  const t2 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-502", type: "Story", step: "checks/running" };
+  const m = {
+    ...fixture.model,
+    tickets: [t1, t2],
+    openPullRequests: [
+      { repo: "example/repo", number: 601, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-601", scope: "elsewhere", pullStep: "Checks running" },
+    ],
+    otherLive: [
+      { key: "PROJ-601", title: "Other CI bug", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-602", title: "Other agent story", version: "v0.9.2", type: "Story", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
+    ],
+    work: {
+      ...WORK,
+      total: 5,
+      running: [
+        row("r1", "PROJ-501", "v0.9.1"),
+        row("r2", "PROJ-501", "v0.9.1"),
+        row("r3", "PROJ-502", "v0.9.1"),
+        row("o1", "PROJ-601", "v0.9.2", "running", [601]),
+        row("o2", "PROJ-602", "v0.9.2", "running"),
+      ],
+      waiting: [], unstarted: [], dropped: [],
+    },
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(2);
+      expect(host.find((e) => e.className === "w21-live-count")[0].textContent).toBe("2 tracks · 3 rows of open work in v0.9.1");
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 2");
+      host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside In CI")!.onclick!();
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(1);
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.onclick!();
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).toContain("Work o1");
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).not.toContain("Work o2");
+    } finally { unmount(); }
+  });
+  await onPage("#/status?view=live&v=v0.9.1&type=Bug&hide=agent", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
     } finally { unmount(); }
   });
 });

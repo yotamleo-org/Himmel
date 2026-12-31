@@ -1,5 +1,5 @@
 // The Live view: one track for each piece of open work, in three bands. Waves and Workflow share the small helpers and the header here.
-import { READY, brief, byPlace, inView, partitionWork, says, weigh, whose, withItems } from "./status-items.js";
+import { READY, brief, byPlace, inView, otherWorkEntry, partitionWork, says, weigh, whose, withItems } from "./status-items.js";
 import { filters, match } from "./status-breakdown.js";
 import { inPlace } from "./status-now.js";
 import { STOP, stageSum, stepCount, unreadMark } from "./status.js";
@@ -266,15 +266,29 @@ export function deskMessages(model, now = Date.parse(model.generatedAt)) {
   return [make("b", "", "Waiting messages"), list];
 }
 
+export const LIVE_PAGE = 30;
+
 export function liveData(given, ui) {
   const model = withItems(given), { here, other } = partitionWork(given);
   const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done") ?? null;
   const all = kept(model, ui).filter((t) => !stage || stageOf(t) === stage.id), mine = all.filter((t) => match(t, ui));
   const b = stage ? null : bands({ ...model, tickets: mine });
   const list = stage ? mine : [...b.now, ...b.queue, ...b.next];
-  const place = inPlace(ui), q = (ui.q ?? "").trim().toLowerCase();
-  const otherRows = other.filter((r) => place(r) && (!ui.who || (ui.who === "none" ? !r.who : r.who === ui.who)) && (!q || `${r.key ?? ""} ${r.ref} ${r.text}`.toLowerCase().includes(q)));
-  return { model, here, stage, all, mine, bands: b, list, count: weigh(list), otherRows };
+  const shown = Math.max(ui.lshown ?? 0, LIVE_PAGE);
+  const visible = stage
+    ? Math.min(mine.length, shown)
+    : Math.min(b.now.length, shown) + Math.min(b.queue.length, shown) + Math.min(b.next.length, shown);
+  const place = inPlace(ui), otherSeen = { ...ui, epics: null };
+  const otherByKey = new Map((given.otherLive ?? []).map((t) => [t.key, t]));
+  const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
+  const mergedNums = new Set((given.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
+  const openByNum = new Map((given.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));
+  const otherRows = other.filter((r) => {
+    if (!place(r) || (ui.who && (ui.who === "none" ? r.who : r.who !== ui.who))) return false;
+    const entry = otherWorkEntry(given, r, otherByKey, openByNum, mergedNums);
+    return (!stage || stageOf(entry) === stage.id) && match(entry, otherSeen);
+  });
+  return { model, here, stage, all, mine, bands: b, list, count: weigh(list), tracks: list.length, visible, otherRows };
 }
 
 export function live(given, ui, go) {
@@ -309,7 +323,7 @@ export function live(given, ui, go) {
     box.append(make("span", "w21-lbl", "Sort"), pick("Sort the tracks", [["step", "Step in the workflow"], ["changed", "Last changed"], ["jira", "Jira priority"], ["name", "Name"], ["blocks", "Most waiting on it"]], ui.lsort ?? "step", (v) => go({ lsort: v })), turn);
     return box;
   };
-  const shown = Math.max(ui.lshown ?? 0, 30);
+  const shown = Math.max(ui.lshown ?? 0, LIVE_PAGE);
   let first = true;
   const band = (id, name, count, note, tickets) => {
     const b = make("div", "w21-band");

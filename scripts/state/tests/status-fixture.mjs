@@ -198,10 +198,10 @@ export function seedSources(scratch, { now = new Date() } = {}) {
   fs.mkdirSync(path.join(t3, 'userdata'), { recursive: true });
   const db = new DatabaseSync(path.join(t3, 'userdata', 'statev2.sqlite'));
   db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT, provider_instance_id TEXT);
-    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT)`);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, requested_at TEXT)`);
   for (const [id, title, run] of THREADS) {
     db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,NULL,?,?,NULL,NULL,?,?)').run(id, 'p', title, '2026-01-15T08:00:00.000Z', '2026-01-15T09:00:00.000Z', JSON.stringify({ modelSelection: { model: 'model-a' } }), 'worker');
-    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?)').run(`${id}-r`, id, run);
+    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?,?)').run(`${id}-r`, id, run, '2026-01-15T08:00:00.000Z');
   }
   db.close();
 

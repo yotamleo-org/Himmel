@@ -8,7 +8,7 @@ const isOpen = (t) => stageOf(t.step) !== "done";
  * One card for each ticket the list names, one for each row without a ticket, and one for each open ticket of the version. An
  * arrow comes from what a row or a ticket waits for. missing: rows a row waits for that are not on the list.
  */
-export function cardsOf(work, tickets, outside) {
+export function cardsOf(work, tickets, outside, allOpenPrs = null) {
   const rows = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
   const cards = new Map(), byRef = new Map(), owner = new Map(), missing = [], done = new Set(tickets.filter((t) => !isOpen(t)).map((t) => t.key));
   for (const [k, o] of Object.entries(outside)) if (o.done) done.add(k);
@@ -25,7 +25,7 @@ export function cardsOf(work, tickets, outside) {
     c.ticket = t;
     for (const p of t.prs ?? []) own(p.number, c);
   }
-  const open = work.offRows && new Set([...work.offRows, ...rows.flatMap((r) => r.prs)]);
+  const open = allOpenPrs ?? (work.offRows && new Set([...work.offRows, ...rows.flatMap((r) => r.prs)]));
   const tie = (c, id, key) => { if (id !== c.id) c.after.add(card(id, key).id); };
   for (const c of [...cards.values()]) {
     for (const b of c.ticket?.blockedBy ?? []) if (!done.has(b) && (cards.has(b) || outside[b])) tie(c, b, b);
@@ -66,16 +66,32 @@ export function partitionWork(model) {
   };
 }
 
+export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums) {
+  const t = r.key ? otherByKey.get(r.key) : undefined;
+  const open = distinct(r.prs ?? []).filter((n) => !mergedNums.has(n));
+  const prs = open.map((number) => openByNum.get(number) ?? { step: "review/open" });
+  const after = new Set((r.after ?? []).map((a) => ("key" in a ? a.key : "pr" in a ? `#${a.pr}` : a.ref)));
+  const step = t ? (t.prs?.length || !prs.length ? t.step : furthestPr(prs)) : stepFor([r], prs, after);
+  return {
+    type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0,
+    ...(t ?? {}),
+    key: r.key ?? r.ref,
+    title: [r.ref, r.text, t?.title].filter(Boolean).join(" "),
+    step,
+  };
+}
+
 const made = new WeakMap();
 /**
  * The model with every row of the list on an entry in the form of a ticket: a row joins the ticket it names, and any other row
  * is an entry of its own. What an entry waits for and nobody has on the list is in outside.
  */
 export function withItems(model) {
-  const { here: work } = partitionWork(model);
+  const { here: work, other } = partitionWork(model);
   if (!work) return model;
   if (made.has(model)) return made.get(model);
-  const { cards, missing } = cardsOf(work, model.tickets, model.outside), outside = { ...model.outside };
+  const allOpenPrs = work.offRows && new Set([...work.offRows, ...[...work.dropped, ...work.unstarted, ...work.running, ...work.waiting, ...other].flatMap((r) => r.prs)]);
+  const { cards, missing } = cardsOf(work, model.tickets, model.outside, allOpenPrs), outside = { ...model.outside };
   const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
   const mergedNums = new Set((model.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
   const openByNum = new Map((model.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));

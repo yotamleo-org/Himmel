@@ -396,7 +396,7 @@ test("14220: a merged open ticket is on main in part, and a backlog ticket with 
   expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "part on main", undefined], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
 });
 
-test("pull row matching GitHub head is accepted while db prs lags, and old queue/parked entries do not apply without a pull row", () => {
+test("pull row matching GitHub head is accepted while db prs lags, active queue holds apply, and old merge_queue entries do not apply without a pull row", () => {
   const pullRow = (number: number, head: string, step: string, extra = {}) => ({
     id: `pull-${number}`, type: "pull", state: "open", owner: null, changed: "2026-01-15T11:00:00Z",
     body: { repo: "example/repo", number, ticket: `PROJ-${number}`, head, step, since: "2026-01-15T11:00:00Z", waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: step === "Queued to merge" ? "yes" : "no", merged_at: "", ...extra },
@@ -420,7 +420,7 @@ test("pull row matching GitHub head is accepted while db prs lags, and old queue
   expect(m.openPullRequests!.find((p) => p.number === 1)).toMatchObject({ step: "go/queue", pullStep: "Queued to merge" });
   expect(m.openPullRequests!.find((p) => p.number === 2)).toMatchObject({ step: "go/green", pullStep: "Checks passed" });
   expect(m.openPullRequests!.find((p) => p.number === 2)?.note).toBeUndefined();
-  expect(m.openPullRequests!.find((p) => p.number === 3)).toMatchObject({ step: "go/green", pullStep: "Checks passed" });
+  expect(m.openPullRequests!.find((p) => p.number === 3)).toMatchObject({ step: "checks/parked", pullStep: "On hold" });
   expect(m.openPullRequests!.find((p) => p.number === 4)?.pullStep).toBe("Merged");
   expect(m.otherLive!.map((t) => t.key)).toEqual(["PROJ-5", "PROJ-6"]);
 });
@@ -477,6 +477,35 @@ test("merged pull requests are excluded from work-row links, and otherLive keeps
   expect(o21.parent).toBe("PROJ-20");
   expect(o22.step).toBe("todo/backlog");
   expect(o22.parent).toBeNull();
+});
+
+test("active queue holds put a green pull request On hold without a pull row, and a failed T3 refresh keeps retained desk queues", () => {
+  const gh = new Map([
+    [7, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] held", bot: false, draft: false, head: HEAD }],
+    [8, { ci: "red" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] red", bot: false, draft: false, head: HEAD }],
+    [9, { ci: "green" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] other", bot: false, draft: false, head: HEAD }],
+  ]);
+  const retained = [
+    { ...node("Chief desk"), queue: { count: 2, oldest: NOW - 60_000 } },
+    { ...node("Idle desk"), queue: { count: 0, oldest: null } },
+  ];
+  const f = world([{ k: 1 }, { k: 2 }, { k: 3 }], {
+    github: gh,
+    db: db({
+      prs: [dbPr(7, "PROJ-1"), dbPr(8, "PROJ-2"), dbPr(9, "PROJ-3")],
+      parked: [{ repo: "example/repo", name: "7" }, { repo: "example/repo", name: "8" }, { repo: "example/other", name: "9" }],
+    }),
+    t3: retained,
+    sources: { ...SOURCES, t3: { state: "error", stale: false, reason: "busy" } },
+  });
+  const m = build(f).model;
+  expect(m.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "checks/parked", pullStep: "On hold" });
+  expect(m.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/failing", pullStep: "A check failed" });
+  expect(m.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ step: "go/green", pullStep: "Checks passed" });
+  expect(m.desks).toEqual([
+    { title: "Chief desk", queue: { count: 2, oldest: NOW - 60_000 } },
+    { title: "Idle desk", queue: { count: 0, oldest: null } },
+  ]);
 });
 
 test("unfinished work and review extras are counted apart on open tickets", () => {

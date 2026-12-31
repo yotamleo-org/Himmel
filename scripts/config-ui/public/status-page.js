@@ -197,7 +197,15 @@ export function statusPage(page) {
       const share = !filtered && !ui.place && !ui.who ? [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`] : [];
       const head = make("span", "w21-live-count");
       if (m.work) {
-        head.append(make("b", "", fmt(d.count)), ` ${d.count === 1 ? "row" : "rows"} of open work${inVer}${of}${by}`);
+        if (d.visible < d.tracks) {
+          head.append(make("b", "", fmt(d.visible)), d.count === d.tracks
+            ? ` of ${fmt(d.tracks)} rows of open work${inVer}${of}${by}`
+            : ` of ${fmt(d.tracks)} tracks · ${fmt(d.count)} rows of open work${inVer}${of}${by}`);
+        } else if (d.count !== d.tracks) {
+          head.append(make("b", "", fmt(d.visible)), ` ${d.visible === 1 ? "track" : "tracks"} · ${fmt(d.count)} rows of open work${inVer}${of}${by}`);
+        } else {
+          head.append(make("b", "", fmt(d.visible)), ` ${d.visible === 1 ? "row" : "rows"} of open work${inVer}${of}${by}`);
+        }
         const parts = d.bands ? [make("span", "", `${fmt(weigh(d.bands.now))} worked on now`), make("span", "", `${fmt(weigh(d.bands.queue))} waiting in a queue`), make("span", "", `${fmt(weigh(d.bands.next))} next in line`)] : [];
         return {
           count: inColumns(m, seen),
@@ -205,7 +213,9 @@ export function statusPage(page) {
           other: ui.showOther && otherCount ? otherVersionsBox(m, d.otherRows, []) : null,
         };
       }
-      head.append(make("b", "", fmt(d.count)), ` ${d.count === 1 ? "open ticket" : "open tickets"}${inVer}`);
+      head.append(make("b", "", fmt(d.visible)), d.visible < d.tracks
+        ? ` of ${fmt(d.tracks)} open tickets${inVer}`
+        : ` ${d.visible === 1 ? "open ticket" : "open tickets"}${inVer}`);
       return {
         count: inColumns(m, seen),
         sub: [...share, head, ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : []), ...otherBtn],
