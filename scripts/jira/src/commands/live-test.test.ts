@@ -97,6 +97,18 @@ describe('jira live-test --json', () => {
     await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
   });
 
+  it('--mark with an inherited CODEX_THREAD_ID marks only the worker T3_THREAD_ID', async () => {
+    vi.stubEnv('CODEX_THREAD_ID', 'launcher-codex');
+    vi.stubEnv('T3_THREAD_ID', 'worker-t3');
+    expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1')).own_keys).toEqual(['ACME-1']);
+    vi.stubEnv('CODEX_THREAD_ID', undefined as unknown as string);
+    expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
+    vi.stubEnv('T3_THREAD_ID', undefined as unknown as string);
+    vi.stubEnv('CODEX_THREAD_ID', 'launcher-codex');
+    expect(liveTestContext().set).toBe(false);
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+  });
+
   it('a mark made under an overridden config dir keeps that config dir without the override or under another one', async () => {
     vi.stubEnv('CODEX_THREAD_ID', 's-3');
     mkdirSync(join(dir, 'home', '.himmel'), { recursive: true });

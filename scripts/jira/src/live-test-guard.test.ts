@@ -263,6 +263,30 @@ describe('the session record a T3 start writes', () => {
     expect(context({ HIMMEL_CONFIG_DIR: dir, CODEX_THREAD_ID: 'launcher-1' }).set).toBe(false);
   });
 
+  it('keeps the parent session config dir when a child sharing HOME marks under another config dir', () => {
+    const home = temp('live-test-home-');
+    const parentDir = station({});
+    const childDir = station({});
+    const parent = claude(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${parentDir}`, 'CLAUDE_CODE_SESSION_ID=parent-1']);
+    const child = bash(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${childDir}`, 'CODEX_THREAD_ID=child-1']);
+    const root = fakeProc([init, parent, child, self(30, 20)]);
+    markSession('own=ACME-1,ACME-2', {
+      procRoot: fakeProc([init, parent, self(30, 10)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: parentDir, CLAUDE_CODE_SESSION_ID: 'parent-1' },
+    });
+    markSession('own=ACME-1', {
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: childDir, CODEX_THREAD_ID: 'child-1' },
+    });
+    expect(liveTestContext({
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: childDir, CODEX_THREAD_ID: 'child-1' },
+    })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: parentDir });
+  });
+
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
     const url = 'https://station.atlassian.net';
     const dir = marked('s-1', 'ACME-1\n');

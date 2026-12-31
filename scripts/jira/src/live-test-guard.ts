@@ -103,7 +103,7 @@ const validSessionId = (id: string | undefined): id is string =>
   !!id && id.length <= 240 && !id.includes('..') && SESSION_ID.test(id);
 
 const sessionIds = (env: NodeJS.ProcessEnv): string[] =>
-  [env.CODEX_THREAD_ID, env.CLAUDE_CODE_SESSION_ID, env.T3_THREAD_ID].filter(validSessionId);
+  [env.T3_THREAD_ID, env.CODEX_THREAD_ID, env.CLAUDE_CODE_SESSION_ID].filter(validSessionId);
 
 type SessionMark = { own: string; configDir: string };
 
@@ -194,7 +194,7 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     values.push(env.HIMMEL_JIRA_LIVE_TEST);
     configDir = dirOf(env);
   }
-  const ids = new Set(sessionIds(env));
+  const ancestorIds: string[] = [];
   const ancestorDirs: string[] = [];
   let ancestorMarked = false;
   if (!underTest(env)) {
@@ -207,7 +207,7 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
       const theirs = environOf(procRoot, pid);
       if (!theirs) { failed ||= claude; continue; }
       const theirIds = sessionIds(theirs);
-      for (const id of theirIds) ids.add(id);
+      ancestorIds.unshift(...theirIds);
       if (claude || theirIds.length > 0) ancestorDirs.unshift(...recordDirs(theirs));
       if (!claude || !theirs.HIMMEL_JIRA_LIVE_TEST) continue;
       values.push(theirs.HIMMEL_JIRA_LIVE_TEST);
@@ -216,6 +216,7 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     }
     if (next === 'malformed') failed = true;
   }
+  const ids = new Set([...ancestorIds, ...sessionIds(env)]);
   const dirs = new Set([...ancestorDirs, ...recordDirs(env)]);
   let markConfigDir: string | null = null;
   for (const d of dirs) {
