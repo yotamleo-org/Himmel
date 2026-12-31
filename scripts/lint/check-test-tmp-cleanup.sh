@@ -17,7 +17,6 @@ if [ "$have_shell" = 1 ]; then
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 
@@ -36,7 +35,8 @@ def calls(node, root=""):
                 if len(parts) == 1 and parts[0]["Type"] == "CmdSubst":
                     stmts = parts[0].get("Stmts", [])
                     if len(stmts) == 1:
-                        yield from calls(stmts[0]["Cmd"], node["Name"]["Value"])
+                        yield from calls(stmts[0].get("Cmd"), node["Name"]["Value"])
+                        yield from calls(stmts[0].get("Redirs"))
                         continue
             yield from calls(child)
 
@@ -45,37 +45,45 @@ def unwrap(args):
         wrapper = args.pop(0)
         if wrapper == "env":
             while args and (args[0].startswith("-") or "=" in args[0]):
-                if args.pop(0) in ("-u", "--unset", "-C", "--chdir") and args:
+                flag = args.pop(0)
+                if args and (flag in ("--unset", "--chdir") or re.fullmatch(r"-[i0v]*[uC]", flag)):
                     args.pop(0)
-        elif args and args[0] in ("-p", "--"):
-            args.pop(0)
+        else:
+            while args and args[0] in ("-p", "--"):
+                args.pop(0)
     return args
 
-def removes(action, root):
-    for cmd in re.split(r"[;&|\n]", action):
-        words = shlex.split(cmd, comments=True)
-        if not words or words[0] != "rm":
+def commands(source):
+    tree = json.loads(subprocess.check_output(["shfmt", "-ln", "bash", "--to-json"], input=source))
+    for call, root in calls(tree):
+        raw = [source[w["Pos"]["Offset"]:w["End"]["Offset"]].decode() for w in call.get("Args", [])]
+        words = unwrap([w[1:-1] if w.startswith(("'", '"')) and w.endswith(w[0]) else w for w in raw])
+        if words:
+            yield words, raw[-len(words):], root, call["Pos"]
+
+def removals(action, double):
+    if double:
+        action = re.sub(r'\\(["\\])', r'\1', action)
+    for words, raw, _, _ in commands(action.encode()):
+        if words[0] != "rm":
             continue
         recursive = False
-        for word in words[1:]:
+        for word, token in zip(words[1:], raw[1:]):
             recursive |= word == "--recursive" or bool(re.fullmatch(r"-[fRr]*[rR][fRr]*", word))
-            if recursive and word in ("$" + root, "${" + root + "}"):
-                return True
-    return False
+            if not recursive or (token.startswith("'") and not double):
+                continue
+            delayed = double and word.startswith("\\$")
+            if delayed:
+                word = word[1:]
+            yield word, double and not delayed
 
 def check(path):
     with open(path, "rb") as stream:
         source = stream.read()
-    tree = json.loads(subprocess.check_output(["shfmt", "-ln", "bash", "--to-json"], input=source))
     roots = []
-    action, early = "", 0
-    for call, root in calls(tree):
-        raw = [source[w["Pos"]["Offset"]:w["End"]["Offset"]].decode() for w in call.get("Args", [])]
-        words = unwrap([w[1:-1] if w.startswith(("'", '"')) and w.endswith(w[0]) else w for w in raw])
-        if not words:
-            continue
+    action = ""
+    for words, raw, root, pos in commands(source):
         cmd, *args = words
-        pos = call["Pos"]
         if os.path.basename(cmd) == "mktemp" and any(w == "--directory" or re.fullmatch(r"-[A-Za-z]*d[A-Za-z]*", w) for w in args):
             roots.append((root, pos))
         if cmd != "trap" or not args or re.fullmatch(r"-[pPl]+", args[0]):
@@ -88,10 +96,13 @@ def check(path):
         if not {"EXIT", "exit", "0"}.intersection(args if reset else args[1:]):
             continue
         action = "" if reset else args[0]
-        early = pos["Offset"] if raw[-len(args)].startswith('"') else 0
+        double = raw[-len(args)].startswith('"')
+        registered = pos["Offset"]
+    removed = dict(removals(action, double)) if action and roots else {}
     failed = False
     for root, pos in roots:
-        if not root or early > pos["Offset"] or not removes(action, root):
+        names = ("$" + root, "${" + root + "}")
+        if not root or not any(name in removed and (not removed[name] or registered > pos["Offset"]) for name in names):
             print(f"{path}:{pos['Line']}: temp dir with no cleanup: {root or 'unassigned'}")
             failed = True
     return failed
@@ -134,12 +145,17 @@ awk '
             if (!sub(/^[^\140]*\140/, "describe", code)) next
             tagged = 0
         }
-        gsub(/describe[.]each\140[^\140]*\140/, "describe", code)
-        if (code ~ /describe[.]each\140/) { tagged = 1; next }
-        gsub(/describe[.]each<[^>]+>/, "describe.each", code)
-        gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|\140([^\140\\]|\\.)*\140/, "", code)
+        gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047/, "", code)
         gsub(/\\\//, "_", code)
         sub(/\/\/.*/, "", code)
+        gsub(/describe([.](skip|only))+[.]each/, "describe.each", code)
+        if (code ~ /describe[.]each</) {
+            gsub(/=>/, "=", code)
+            while (gsub(/<[^<>]*>/, "", code)) {}
+        }
+        gsub(/describe[.]each\140[^\140]*\140/, "describe", code)
+        if (code ~ /describe[.]each\140/) { tagged = 1; next }
+        gsub(/\140([^\140\\]|\\.)*\140/, "", code)
         gsub(/(^|[;{}[:space:]])(const|let|var)[[:space:]]+/, ";", code)
         gsub(/[[:space:]]/, "", code)
         rest = code

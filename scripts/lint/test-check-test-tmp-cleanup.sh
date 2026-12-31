@@ -41,12 +41,37 @@ EOF
 row "a shell root without a matching exit trap fails" 1 "$W/test-shell.sh"
 sed 's/other/root/' "$W/test-shell.sh" >"$W/test-clean.sh"
 row "a shell root with its own exit trap passes" 0 "$W/test-clean.sh"
-for prefix in "env" "command" "TMPDIR=." "env TMPDIR=." "env -i" "env -u TMPDIR" "command -p" "TMPDIR=\"\$(pwd)\""; do
+for prefix in "env" "command" "TMPDIR=." "env TMPDIR=." "env -i" "env -u TMPDIR" "env -iu TMPDIR" "command -p" "command -p --" "TMPDIR=\"\$(pwd)\""; do
     sed "s/mktemp/$prefix mktemp/" "$W/test-shell.sh" >"$W/test-prefix.sh"
     row "$prefix mktemp needs cleanup" 1 "$W/test-prefix.sh"
     sed "s/mktemp/$prefix mktemp/" "$W/test-clean.sh" >"$W/test-prefix.sh"
     row "$prefix mktemp with cleanup passes" 0 "$W/test-prefix.sh"
 done
+cat >"$W/test-early.sh" <<'EOF'
+trap "rm -rf \"$root\"" EXIT
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
+EOF
+row "the directory was unset when the trap expanded it" 1 "$W/test-early.sh"
+{ tail -n 1 "$W/test-early.sh"; head -n 1 "$W/test-early.sh"; } >"$W/test-late.sh"
+row "expansion after allocation removes the directory" 0 "$W/test-late.sh"
+cat >"$W/test-deferred.sh" <<'EOF'
+trap "rm -rf \"\$root\"" EXIT
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
+EOF
+row "an escaped variable expands on exit" 0 "$W/test-deferred.sh"
+cat >"$W/test-read.sh" <<'EOF'
+content="$(<"$file")"
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
+trap 'echo "a;b"; rm -rf "$root"' EXIT
+EOF
+row "a redirect-only read and quoted separator leave cleanup intact" 0 "$W/test-read.sh"
+cat >"$W/test-read-doc.sh" <<'EOF'
+content="$(cat <<TEXT
+$(mktemp -d "$TMPDIR/root.XXXXXX")
+TEXT
+)"
+EOF
+row "expansions inside a redirected substitution are checked" 1 "$W/test-read-doc.sh"
 cat >"$W/test-ticks.sh" <<'EOF'
 root=`mktemp -d "$TMPDIR/root.XXXXXX"`
 EOF
@@ -97,7 +122,7 @@ sed '2s/^/# /' "$W/test-expansion.sh" >"$W/test-hash.sh"
 row "a hash in a heredoc does not suppress expansion" 1 "$W/test-hash.sh"
 echo "if true; then mktemp -d root.XXXXXX; fi" >"$W/test-then.sh"
 row "a bare allocation inside a branch still leaks" 1 "$W/test-then.sh"
-for reset in "false || trap - EXIT" "if true; then trap - EXIT; fi" "for i in 1; do trap - EXIT; done" "false || { trap - EXIT; return 1; }"; do
+for reset in "false || trap - EXIT" "if true; then trap - EXIT; fi" "for i in 1; do trap - EXIT; done" "false || { trap - EXIT; return 1; }" "command -p -- trap - EXIT"; do
     { cat "$W/test-clean.sh"; echo "$reset"; } >"$W/test-inline.sh"
     row "inline reset clears cleanup in $reset" 1 "$W/test-inline.sh"
 done
@@ -128,12 +153,14 @@ describe("right", () => {
 });
 EOF
 row "cleanup in a sibling group cannot cover the shared root" 1 "$W/blocks.test.ts"
-for modifier in skip only 'each([[1]])' 'each<[number]>([[1]])' "each\`a\`"; do
+for modifier in skip only 'each([[1]])' 'each<[number]>([[1]])' "each\`a\`" 'each<Record<string, string>>([{}])' 'each<{ fn: () => void }>(rows)' "only.each<T>\`a\`" 'skip.each<T>(rows)'; do
     sed "s/^describe(\"right\"/describe.$modifier(\"right\"/" "$W/blocks.test.ts" >"$W/sibling.test.ts"
     row "a describe.$modifier sibling cannot cover the shared root" 1 "$W/sibling.test.ts"
 done
 awk '/^describe\("right"/ { print "describe.each\140a"; print "1"; sub(/^describe/, "\140") } 1' "$W/blocks.test.ts" >"$W/multiline.test.ts"
 row "a multiline parameterized sibling cannot cover the shared root" 1 "$W/multiline.test.ts"
+{ echo "const x = 1; // describe.each\`"; cat "$W/leak.test.ts"; } >"$W/comment.test.ts"
+row "a tag inside a comment cannot hide the next allocation" 1 "$W/comment.test.ts"
 sed 's/afterEach(() => reset());/afterEach(() => rmSync(root, { recursive: true }));/' "$W/blocks.test.ts" >"$W/group.test.ts"
 row "cleanup in the same group covers the shared root" 0 "$W/group.test.ts"
 sed 's/^describe("left"/describe.each([[1]])("left"/' "$W/group.test.ts" >"$W/each.test.ts"
