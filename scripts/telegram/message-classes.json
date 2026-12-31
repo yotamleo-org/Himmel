@@ -631,6 +631,14 @@
       "sample": "graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route"
     },
     {
+      "kind": "cadence:api-credit",
+      "class": "escalate",
+      "group": "needs-you",
+      "sender": "scripts/handover/morning-report-cadence.sh",
+      "pin": "fail api-credit",
+      "sample": "api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page"
+    },
+    {
       "kind": "version-approval",
       "class": "escalate",
       "group": "needs-you",

@@ -30,6 +30,7 @@
 # Env seams: CP_STATE_DIR (default ~/.himmel/state/cp), GUARD_CHIEF_CTL_T3_DB (default
 #   ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite).
 # Exit 0 allow; 2 deny. Platform: bash 3.2-safe; python3 (sqlite3 module).
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 input=""
