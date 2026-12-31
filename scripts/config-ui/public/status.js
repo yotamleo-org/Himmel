@@ -119,9 +119,10 @@ export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === 
 export const isMergedPr = (p) => Boolean(p && (p.pullStep === "Merged" || p.step === "done" || (typeof p.step === "string" && p.step.startsWith("done/")) || p.merged === true));
 export function prBucket(p) {
   if (isMergedPr(p)) return null;
-  if (p.draft) return "upload";
+  const operator = p.awaitingApproval || p.pullStep === "Waiting for you";
+  if (p.draft) return !operator && (p.step === "checks/parked" || p.pullStep === "On hold") ? "hold" : "upload";
   if (p.step === "review/conflict") return "conflict";
-  if (p.awaitingApproval || p.pullStep === "Waiting for you") return "operator";
+  if (operator) return "operator";
   if (p.step === "checks/parked") return "hold";
   if (p.ci === "red" || p.step === "checks/failing") return "red-check";
   if (isQueuedPr(p)) return "queue";

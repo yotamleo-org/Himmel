@@ -599,3 +599,27 @@ test("Waiting for you and awaitingApproval precede checks/parked while genuinely
   expect(holdBd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort()).toEqual(["PROJ-11", "PROJ-5"]);
   expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
 });
+
+test("a ticket whose only pull request is a parked draft stays in On hold and in its Breakdown drill-down", () => {
+  const draftParked = pr(321, { step: "checks/parked", ci: "none", draft: true, ticket: "PROJ-11", scope: "here" });
+  const draftOnHold = pr(322, { step: "review/open", ci: "none", draft: true, pullStep: "On hold", ticket: null, scope: "unlinked" });
+  const draftWaiting = pr(323, { step: "checks/parked", ci: "none", draft: true, pullStep: "Waiting for you", ticket: null, scope: "unlinked" });
+  const draftPlain = pr(324, { step: "review/open", ci: "none", draft: true, ticket: null, scope: "unlinked" });
+  expect(prBucket(draftParked)).toBe("hold");
+  expect(prBucket(draftOnHold)).toBe("hold");
+  expect(prBucket(draftWaiting)).toBe("upload");
+  expect(prBucket(draftPlain)).toBe("upload");
+
+  const tickets = structuredClone(fixture.model.tickets).map((t) => (t.key === "PROJ-11" ? { ...t, step: "checks/parked", prs: [draftParked] } : t));
+  const model = makeModel({ tickets, openPullRequests: [draftParked] });
+  const holdPatches: any[] = [];
+  const holdRoot = workflow(model as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  expect(nodeById(holdRoot, "hold")!.textContent).toContain("2 tickets");
+  expect(nodeById(holdRoot, "upload")!.textContent).toContain("0 pull requests");
+  const holdPop = holdRoot.byClass("w21-spop")[0];
+  expect(holdPop.textContent).toContain("PROJ-11");
+  holdPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const holdBd = breakdown(model as any, holdPatches.at(-1), () => {}) as unknown as El;
+  expect(holdBd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort()).toEqual(["PROJ-11", "PROJ-5"]);
+  expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
+});

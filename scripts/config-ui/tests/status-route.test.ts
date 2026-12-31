@@ -2,7 +2,7 @@
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { startServer } from "../server";
@@ -450,10 +450,10 @@ test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.js
   expect(await res.json()).toEqual(canonical);
 });
 
-async function waitMainCi(b: ReturnType<typeof boot>) {
+async function waitMainCi(b: ReturnType<typeof boot>, ready = (m: StatusModel) => m.mainCi !== null) {
   let raw = await (await b.ask()).text();
   let m = JSON.parse(raw) as StatusModel;
-  for (let i = 0; i < 80 && m.mainCi === null; i++) {
+  for (let i = 0; i < 80 && !ready(m); i++) {
     await Bun.sleep(25);
     raw = await (await b.ask()).text();
     m = JSON.parse(raw) as StatusModel;
@@ -629,7 +629,7 @@ test("failed PR lookup on a cold load still preserves live main CI runs and stat
     { databaseId: 9055, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
   ]));
   writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; exit 0; fi\necho 'HTTP 502: bad gateway' >&2\nexit 1\n`, { mode: 0o755 });
-  const { m } = await waitMainCi(b);
+  const { m } = await waitMainCi(b, (x) => x.mainCi !== null && x.sources.github.state !== "reading");
   expect(m.sources.github.state).toBe("error");
   expect(m.openPullRequests).toBeNull();
   expect(m.mainCi?.running).toEqual([{ id: 9055, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
@@ -652,9 +652,13 @@ test("failed main-CI refresh clears stale running and failed runs instead of kee
   expect(initial.mainCi?.running).toEqual([{ id: 9200, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
   expect(initial.mainCi?.red).toEqual([{ id: "run-9190", runId: 9190, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
 
-  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then echo 'HTTP 502: bad gateway' >&2; exit 1; fi\ncat '${prRows}'\n`, { mode: 0o755 });
-  b.clock.ahead = 6 * 60_000;
-  const failedRefresh = await b.model();
+  // Two minutes is past the one-minute refresh but inside the window where a pending read still answers with the last good runs,
+  // so mainCi turns null only once the failed run lookup has settled, never while it is still pending.
+  const failed = join(b.dir, "run-lookup-failed");
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then touch '${failed}'; echo 'HTTP 502: bad gateway' >&2; exit 1; fi\ncat '${prRows}'\n`, { mode: 0o755 });
+  b.clock.ahead = 2 * 60_000;
+  const { m: failedRefresh } = await waitMainCi(b, (x) => x.mainCi === null);
+  expect(existsSync(failed)).toBe(true);
   expect(failedRefresh.sources.github.state).toBe("ok");
   expect(failedRefresh.openPullRequests?.map((p) => p.number)).toEqual([12]);
   expect(failedRefresh.mainCi).toBeNull();
