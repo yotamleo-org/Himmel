@@ -78,12 +78,12 @@ fi
 
 _classify_failure() {
     local content="$1"
-    if grep -Eiq -- "$_RE_SUBSTANTIVE" <<<"$content"; then
+    if grep -Eiq -- "$_RE_SUBSTANTIVE" < <(printf '%s\n' "$content"); then
         echo substantive; return
     fi
-    if grep -Eiq -- "$_RE_ENCODING" <<<"$content";  then echo encoding;   return; fi
-    if grep -Eiq -- "$_RE_LINT" <<<"$content";      then echo lint;       return; fi
-    if grep -Eiq -- "$_RE_DIFFRANGE" <<<"$content"; then echo "diff-range"; return; fi
+    if grep -Eiq -- "$_RE_ENCODING" < <(printf '%s\n' "$content");  then echo encoding;   return; fi
+    if grep -Eiq -- "$_RE_LINT" < <(printf '%s\n' "$content");      then echo lint;       return; fi
+    if grep -Eiq -- "$_RE_DIFFRANGE" < <(printf '%s\n' "$content"); then echo "diff-range"; return; fi
     echo substantive
 }
 

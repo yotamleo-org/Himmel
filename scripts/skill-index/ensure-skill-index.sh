@@ -23,7 +23,7 @@ if [ -z "$first_item" ]; then
 fi
 
 collections=$(qmd_cmd collection list) || exit $?
-if grep -q '^skills[[:space:]]' <<<"$collections"; then
+if grep -q '^skills[[:space:]]' < <(printf '%s\n' "$collections"); then
     qmd_cmd update -c skills
 else
     qmd_register_collection "$out_dir" skills

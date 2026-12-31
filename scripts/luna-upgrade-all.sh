@@ -326,7 +326,7 @@ parse_banner_version() {
 
 has_plan_lines() {
     local text="$1"
-    grep -qE '^ +(WRITE|MERGE-JSON|MERGE-3WAY|REPORT)' <<<"$text"
+    grep -qE '^ +(WRITE|MERGE-JSON|MERGE-3WAY|REPORT)' < <(printf '%s\n' "$text")
 }
 
 has_conflict_line() {
