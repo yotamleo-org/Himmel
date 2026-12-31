@@ -458,6 +458,19 @@ check "a place freed while another is booked wakes the waiter" wakes "$two,$book
 check "a sandbox that ran at the second look, then is gone wakes the waiter" wakes "$booked" "$(box n warm 5 '{"pid":1}')" ""
 check "a booking that is taken back does not wake the waiter" quiet "$taken $booked" "$taken $booked" "$taken"
 
+busy_case wait-asleep
+pool acquire --billed --count 2
+jq -c '.state = "stopped"' "$F/sandboxes/bx_fake2/meta.json" >"$CASE/meta" && cp "$CASE/meta" "$F/sandboxes/bx_fake2/meta.json"
+fake '.activeSandboxes = 100'
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 -- true
+once=$(grep -c x "$CASE/jq.log")
+check "a sleeping sandbox that may not wake: the wake is refused" said "admission refused: active-cap"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 --wait-secs 55 -- true
+check "a waiting run passed a sleeping sandbox over: it does not wake for it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
 busy_case wait-freed
 pool_changes "$others" $((T0 + 10)) ".sandboxes |= (.[:1] | map(if .busy.pid == $$ then .busy = null | .last_used = $((T0 + 10)) else . end))"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true

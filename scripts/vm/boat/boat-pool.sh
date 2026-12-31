@@ -110,7 +110,8 @@ offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use;
     [ "$N_ALL" -le "$ALL_MOST" ] || ALL_MOST="$N_ALL"
     [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
 }
-# $1 is the state before the lease, SEEN_AFTER the one after it; SAW_NONE says the lease found no idle sandbox.
+# $1 is the state before the lease, SEEN_AFTER the one after it; SAW_NONE says the lease found no idle sandbox
+# and passed none over.
 # False when the pool has an idle sandbox the waiting run did not pass over, or a kept sandbox and its place are
 # both gone since any look of this wait. A booking that is taken back does not count: each refused start makes
 # one, and waiting runs would wake each other; the longest sleep covers it.
@@ -540,7 +541,7 @@ lease() {
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
                 out: {action: "reuse", id: $pick.id, slot: $pick.slot, worktree: $pick.worktree}}
           elif $verb == "acquire" then {state: ., out: {action: "acquire"}}
-          elif (.sandboxes | length) < $max then {state: ., out: {action: "start"}}
+          elif (.sandboxes | length) < $max then {state: ., out: {action: "start", none: all(.sandboxes[]; .state != "warm" or .busy != null)}}
           else ([.sandboxes[] | select(.state == "warm" and .busy == null and .config != $config)] | sort_by(.last_used) | first) as $old
             | if $old == null then {state: ., out: {action: "full"}}
               else {state: (.sandboxes |= map(if .slot == $old.slot then .state = "reaping" | .busy = {pid: $pid, since: $now, until: ($now + 300)} else . end)),
@@ -566,6 +567,7 @@ lease() {
             } ;;
         acquire) start_one free || return; LEASE_ID="$NEW_ID"; return 0 ;;
         start)
+            [[ "$out" != *'"none":true'* || "${2:-[]}" != "[]" ]] || SAW_NONE=1
             start_one hold || {
                 rc=$?
                 [ "$rc" = 4 ] && [ -n "$CAPACITY" ] && matching_busy || return "$rc"
@@ -589,7 +591,10 @@ lease() {
             log "deleted idle $old_id of another configuration to make room"
             lease "$@"
             return ;;
-        full) SAW_NONE=1 CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
+        full)
+            [ "${2:-[]}" != "[]" ] || SAW_NONE=1
+            CAPACITY="every sandbox is busy and the pool is full"
+            return 3 ;;
         *) return 3 ;;
     esac
     if [ "$verb" = acquire ]; then
