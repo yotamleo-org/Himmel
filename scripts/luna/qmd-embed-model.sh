@@ -180,18 +180,16 @@ need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH
 index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
-    local uri_path
-    uri_path="$(python3 -I -c 'import os,sys; p=os.path.realpath(sys.argv[1]); print(p.replace("%","%25").replace("?","%3F").replace("#","%23").replace("\n","%0A"))' "$1")" || return 4
     if [ "${2:-}" = reembed ] || [ "${2:-}" = rw ]; then
+        local abs_path="$1"
+        case "$abs_path" in /*) ;; *) abs_path="$PWD/$abs_path" ;; esac
+        local uri_path="${abs_path//%/%25}"
+        uri_path="${uri_path//\?/%3F}"
+        uri_path="${uri_path//\#/%23}"
+        uri_path="${uri_path//$'\n'/%0A}"
         sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql"
     else
-        local out rc=0
-        out="$(sqlite3 -readonly -init /dev/null "$1" "$sql" 2>/dev/null)" || rc=$?
-        if [ "$rc" -eq 0 ]; then
-            [ -z "$out" ] || printf '%s\n' "$out"
-            return 0
-        fi
-        sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql" 2>/dev/null
+        sqlite3 -readonly -init /dev/null "$1" "$sql" 2>/dev/null
     fi
 }
 index_dims() {
@@ -491,12 +489,12 @@ cmd_swap() {
     fi
     gate_cfg="$(mktemp "${TMPDIR:-/tmp}/qmd-swap-gate.XXXXXX")" || die 5 "mktemp failed; cannot stage the egress check"
     [ ! -f "$cfg" ] || cp "$cfg" "$gate_cfg" || { rm -f "$gate_cfg"; die 5 "could not stage the config for the egress check; nothing was changed"; }
-    write_yml_embed "$gate_cfg" "$uri" "$copy" || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
+    QMD_JINA_GATE_RW_FALLBACK=1 write_yml_embed "$gate_cfg" "$uri" "$copy" || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
     rm -f "$gate_cfg"
     mv -f "$copy" "$live" || die 5 "the rename failed; the live index is unchanged (backup at $backup)"
     rm -f "$copy-wal" "$copy-shm" "$live-shm"
     if [ -n "${QMD_EMBED_SWAP_MID_HOOK:-}" ]; then bash -c "$QMD_EMBED_SWAP_MID_HOOK" || true; fi
-    write_yml_embed "$cfg" "$uri" \
+    QMD_JINA_GATE_RW_FALLBACK=1 write_yml_embed "$cfg" "$uri" \
         || die 5 "the index was swapped but the config write failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"
     local rc=0
     compare_index "$live" "$uri" rw || rc=$?
