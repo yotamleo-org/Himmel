@@ -20,17 +20,29 @@ const LABEL = { why: "Why", repair: "Repair", owed: "Still owed", place: "Where"
 const UNNAMED = "not recorded";
 const UPPER_TICKET = /\b(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)[A-Z]{2,}-[0-9]+\b/;
 const KNOWN_TICKET = /(?:^|[^a-z0-9])(himmel-[0-9]+)(?=$|[^a-z0-9])/i;
-const BRANCH_TICKET = /(?:^|\/)(?!(?:pr|utf|sha|iso|rfc|cve|md|aes|round|step|part|slice|feat|fix|chore|docs|test|ci|build|refactor|perf|revert)-)([a-z][a-z0-9]{1,11}-[0-9]+)(?=$|[^a-z0-9])/i;
+const BRANCH_TICKET = /(?:^|\/)(?!(?:pr|utf|sha|iso|rfc|cve|md|aes|round|step|part|slice|feat|fix|chore|docs|test|ci|build|refactor|perf|revert)-)([a-z]{2,12}-[0-9]+)(?=$|[^a-z0-9])/i;
+const EXPLICIT_TICKET = /^(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)([A-Z]{2,}-[0-9]+)$/i;
 
 export const headline = (p) => (p.verdict === "GO" ? "The judge said yes." : `The judge said no${CAUSE[p.cause] ? `: ${CAUSE[p.cause]}` : ""}.`);
 
 export function ticketOf(p) {
-  if (typeof p.ticket === "string" && UPPER_TICKET.test(p.ticket)) return p.ticket.match(UPPER_TICKET)[0];
+  if (typeof p.ticket === "string") {
+    const trimmed = p.ticket.trim();
+    const exact = trimmed.match(EXPLICIT_TICKET);
+    if (exact) return exact[1].toUpperCase();
+    const upper = trimmed.match(UPPER_TICKET);
+    if (upper) return upper[0];
+    const known = trimmed.match(KNOWN_TICKET);
+    if (known) return known[1].toUpperCase();
+  }
+  for (const text of [p.title, p.branch]) {
+    if (typeof text !== "string" || !text) continue;
+    const upper = text.match(UPPER_TICKET);
+    if (upper) return upper[0];
+    const known = text.match(KNOWN_TICKET);
+    if (known) return known[1].toUpperCase();
+  }
   const branch = typeof p.branch === "string" ? p.branch : "";
-  const upper = branch.match(UPPER_TICKET);
-  if (upper) return upper[0];
-  const known = branch.match(KNOWN_TICKET);
-  if (known) return known[1].toUpperCase();
   const lower = branch.match(BRANCH_TICKET);
   return lower ? lower[1].toUpperCase() : null;
 }
@@ -125,10 +137,8 @@ function weeksChart(weeks) {
     const total = w.go + w.nogo;
     const cx = round(left + slot * i + slot / 2);
     const x = round(cx - barW / 2);
-    const totalH = total ? Math.max(4, round((total / max) * chartH)) : 0;
-    const noH = w.nogo ? Math.max(3, Math.min(totalH, round((w.nogo / max) * chartH))) : 0;
-    const yesH = Math.max(0, round(totalH - noH));
-    const yesDraw = noH && yesH > 1 ? round(yesH - 1) : yesH;
+    const totalH = total ? Math.max(w.nogo && w.go ? 5 : 4, round((total / max) * chartH)) : 0;
+    const [noH, yesDraw] = splitWidths(w.nogo, w.go, totalH, 1, 2);
     const yTop = round(bottom - totalH);
     const yNo = round(bottom - noH);
     const d = week(w.from);

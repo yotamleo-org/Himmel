@@ -33,6 +33,7 @@ import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { resolveRoot } from "../state/db.mjs";
 import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
@@ -1009,14 +1010,40 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
   }
   let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
+  const judgesDbFile = (): string => {
+    try { return resolveRoot({ env }).dbPath; } catch {
+      return env.HIMMEL_STATE_DB_DIR
+        ? join(env.HIMMEL_STATE_DB_DIR, "himmel-state.db")
+        : join(env.HOME || homedir(), ".himmel", "state", "db", "himmel-state.db");
+    }
+  };
+  const judgesStamp = async (paths: string[]): Promise<string> =>
+    (await Promise.all(paths.map((p) => stat(p, { bigint: true }).then((s) => `${p}:${s.ino}:${s.size}:${s.mtimeNs}`, () => `${p}:-`)))).join("|");
   async function judgesRoute(req: Request): Promise<Response> {
     const url = new URL("/api/judges", req.url);
+    const cli = env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs");
+    const t3 = t3File(env);
+    const dbFile = judgesDbFile();
+    const faultsFile = join(stateDir, "judge-faults.json");
+    const paths = [dbFile, `${dbFile}-wal`, t3, `${t3}-wal`, faultsFile, cli];
+    const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
+    const stamp0 = await judgesStamp(paths);
+    const key0 = keyOf(jiraBase());
+    if (judgesServed && judgesServed.stamp === stamp0 && judgesServed.key === key0) {
+      return cached(req, judgesServed.etag, () => judgesServed.body);
+    }
     const read = async () => {
-      const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-      await run(["threads", t3File(env)]);
-      const data = redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) });
-      const body = JSON.stringify({ ...data, jiraBase: jiraBase() });
-      return { body, etag: weakEtag(url, body) };
+      const run = spawnJudges(cli, env);
+      await run(["threads", t3]);
+      const res = await readJudges(run);
+      const data = redactOut({ ...res, faults: readFaults(faultsFile) });
+      const jb = jiraBase();
+      const body = JSON.stringify({ ...data, jiraBase: jb });
+      const etag = weakEtag(url, body);
+      const after = await judgesStamp(paths);
+      judgesServed = res.state !== "error" ? { stamp: after, key: keyOf(jb), body, etag } : null;
+      return { body, etag };
     };
     const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
     return cached(req, etag, () => body);

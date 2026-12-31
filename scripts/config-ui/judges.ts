@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 type Env = Record<string, string | undefined>;
 export type JudgesRead = (args: string[]) => Promise<{ ok: true; out: string } | { ok: false; reason: string }>;
 export type JudgePoint = { kind: string; text: string; state: "open" | "filed" | "closed" };
-export type JudgePaper = { id: string; repo: string; pr: number; branch: string | null; verdict: "GO" | "NO-GO"; cause: string | null; model: string | null; writtenAt: string | null; points: JudgePoint[] };
+export type JudgePaper = { id: string; repo: string; pr: number | null; branch: string | null; ticket?: string | null; verdict: "GO" | "NO-GO"; cause: string | null; model: string | null; writtenAt: string | null; points: JudgePoint[] };
 
 const CLI_TIMEOUT_MS = 8000;
 const MAX_OUTPUT = 4 * 1024 * 1024;

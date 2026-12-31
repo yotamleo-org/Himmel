@@ -479,7 +479,40 @@ const stub = (dir: string) => {
   const cli = join(dir, "judges-stub.mjs");
   const data = join(dir, "judges-papers.json");
   const state = join(dir, "home", ".himmel", "state", "config-ui");
+  const dbDir = join(dir, "home", ".himmel", "state", "db");
+  const mirror = join(dir, "mirror");
   mkdirSync(state, { recursive: true });
+  mkdirSync(dbDir, { recursive: true });
+  mkdirSync(mirror, { recursive: true });
+  writeFileSync(join(dbDir, "himmel-state.db"), "v1");
+  writeFileSync(join(mirror, "ACME-412.md"), [
+    "---",
+    'key: "ACME-412"',
+    'type: "Bug"',
+    'status: "In Review"',
+    'statusCategory: "In Progress"',
+    'priority: "High"',
+    "labels: []",
+    'fixVersions: ["v1.1.3"]',
+    "parent: null",
+    'created: "2026-09-20T09:00:00.000+0000"',
+    'updated: "2026-10-01T12:00:00.000+0000"',
+    "resolution: null",
+    "links:",
+    "  blocks: []",
+    "  blocked_by: []",
+    "  relates: []",
+    "---",
+    "",
+    "# ACME-412: Export repeating calendar events",
+    "",
+    "## Description",
+    "",
+    "Repeating events should appear on every occurrence.",
+    "",
+  ].join("\n"));
+  writeFileSync(join(mirror, ".cursor.json"), JSON.stringify({ lastSync: "2026-10-01T12:00:00Z" }));
+  writeFileSync(`${mirror}.versions.tsv`, "v1.1.3\tfalse\t\n");
   writeFileSync(join(state, "judge-faults.json"), JSON.stringify(FAULTS));
   writeFileSync(data, JSON.stringify(PAPERS));
   writeFileSync(cli, [
@@ -536,8 +569,13 @@ test("the Judges page shows drawings, NO and YES columns, ticket links, and fits
   await expect(noCol.locator("article.jp").first().locator("pre")).toContainText("the whole paper");
   expect(await wide()).toBe(0);
   await noCol.locator("article.jp").first().locator("a[data-jp-board]").click();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/status?t=ACME-412");
-  await expect(page.locator("#w21-status")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("t"))).toBe("ACME-412");
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-view", "ticket");
+  await expect(page.locator("#w21-status h1")).toContainText("Export repeating calendar events");
+  await expect(page.locator("#w21-status .w21-ticket")).toBeVisible();
+  await expect(page.locator("#w21-status")).toContainText("ACME-412");
+  await expect(page.locator("#w21-status")).not.toContainText("Not found");
 });
 
 test("the Judges page refreshes by itself and keeps taps across repaints", async ({ page }) => {
@@ -558,6 +596,7 @@ test("the Judges page refreshes by itself and keeps taps across repaints", async
   await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/judges" && r.status() === 304, { timeout: 20_000 });
   const added = { id: "made-up-new", repo: "demo", pr: 499, branch: "fix/acme-499-live", verdict: "NO-GO", cause: "defect", model: "made-up-large-model", writtenAt: "2026-10-02T09:00:00Z", points: [{ kind: "why", text: "freshly arrived answer", state: "open" }] };
   writeFileSync(dataFile, JSON.stringify([added, ...PAPERS]));
+  writeFileSync(join(h.home, ".himmel", "state", "db", "himmel-state.db-wal"), "v2");
   await expect(noCol.locator("article.jp").first()).toContainText("demo #499", { timeout: 20_000 });
   await expect(noCol.locator("article.jp").first()).toContainText("freshly arrived answer");
   await expect(opened).toHaveAttribute("open", "");

@@ -234,3 +234,28 @@ test('with no session store there is nothing to read', (t) => {
   f.ok('himmel-state.mjs', 'enable');
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', path.join(f.scratch, 'none.sqlite'))), { written: 0 });
 });
+
+test('the list resolves real tickets from the database or paper header without guessing from epoch branches', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const bucket = path.join(f.store, 'user', 'himmel', 'verdicts');
+  const h1 = '1'.repeat(40), h2 = '2'.repeat(40), h3 = '3'.repeat(40), h4 = '4'.repeat(40);
+  paper(bucket, 'q1', 'judge', { head: h1, at: '2026-01-05T00:00:00Z', header: ['pr: 9339', 'branch: feat/e20-judges-14220', 'model: made-up-model'] });
+  paper(bucket, 'q2', 'judge', { head: h2, at: '2026-01-04T00:00:00Z', header: ['pr: 9340', 'branch: feat/e20-judges-9340', 'model: made-up-model'] });
+  paper(bucket, 'q3', 'judge', { head: h3, at: '2026-01-03T00:00:00Z', header: ['pr: 9341', 'branch: feat/e20-no-db-ticket', `ticket: ${TK}14222`, 'model: made-up-model'] });
+  paper(bucket, 'q4', 'judge', { head: h4, at: '2026-01-02T00:00:00Z', header: ['pr: 9342', 'branch: feat/e20-judges-9342', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', bucket);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-05T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('pr.seen', 'o/himmel#9339', { repo: 'o/himmel', number: 9339, branch: 'feat/e20-judges-14220', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-05T00:00:00Z', head: h1 });
+      ev('pr.go_step', `${TK}14220`, { number: 9339, head_sha: h1, step: 'judge' });
+      ev('merge.recorded', `${TK}14221`, { repo: 'o/himmel', number: 9340, ticket: `${TK}14221`, sha: h2, contract: 'yes' });
+      ev('pr.seen', 'o/himmel#9342', { repo: 'o/himmel', number: 9342, branch: 'feat/e20-judges-9342', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-02T00:00:00Z', head: h4 });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const rows = JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [p.pr, p.ticket]);
+  assert.deepEqual(rows, [[9339, `${TK}14220`], [9340, `${TK}14221`], [9341, `${TK}14222`], [9342, null]]);
+});

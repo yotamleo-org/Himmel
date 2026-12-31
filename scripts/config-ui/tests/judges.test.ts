@@ -126,32 +126,149 @@ test("GET /api/judges needs the token, serves jiraBase and ETag with 304, and se
   const list = await first.json();
   expect(list.state).toBe("ok");
   expect(list.jiraBase).toBe("https://jira.example.test");
-  const ran = readFileSync(calls, "utf8").split("\n");
+  const ran = readFileSync(calls, "utf8").split("\n").filter(Boolean);
   expect(ran[0]).toBe("threads " + join(dir, ".t3", "userdata", "statev2.sqlite"));
   expect(ran).toContain("list ");
+  expect(ran.length).toBe(3);
   expect(list.papers[0].pr).toBe(7);
   expect(list.numbers).toEqual(numbers);
   expect(list.faults).toEqual(faults);
   const second = await get("/api/judges", { "X-Himmel-Token": TOKEN, "If-None-Match": etag! });
   expect(second.status).toBe(304);
   expect(await second.text()).toBe("");
+  expect(readFileSync(calls, "utf8").split("\n").filter(Boolean).length).toBe(3);
   expect(await (await get("/api/judges/paper?id=known")).json()).toEqual({ text: "the whole paper" });
   expect((await get("/api/judges/paper?id=unknown")).status).toBe(404);
   expect((await get("/judges.js")).status).toBe(200);
 });
 
-test("ticketOf finds lowercase himmel tickets at any token boundary in a branch and links Board and Jira", () => {
+test("repeated unchanged /api/judges polls do not re-run the CLI until a source file changes, and errors are not cached", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "judges-cache-"));
+  dirs.push(dir);
+  const dbDir = join(dir, ".himmel", "state", "db");
+  const cfgDir = join(dir, ".himmel", "state", "config-ui");
+  mkdirSync(dbDir, { recursive: true });
+  mkdirSync(cfgDir, { recursive: true });
+  const dbFile = join(dbDir, "himmel-state.db");
+  const walFile = `${dbFile}-wal`;
+  const faultsFile = join(cfgDir, "judge-faults.json");
+  const modeFile = join(dir, "mode.json");
+  const calls = join(dir, "calls");
+  const cli = join(dir, "reader.mjs");
+  writeFileSync(dbFile, "v1");
+  writeFileSync(faultsFile, JSON.stringify(faults));
+  writeFileSync(modeFile, JSON.stringify({ fail: false, papers: [paper({ pr: 7 })] }));
+  writeFileSync(cli, [
+    'import { appendFileSync, readFileSync } from "node:fs";',
+    "const [op] = process.argv.slice(2);",
+    'appendFileSync(' + JSON.stringify(calls) + ', op + "\\n");',
+    'const cfg = JSON.parse(readFileSync(' + JSON.stringify(modeFile) + ', "utf8"));',
+    'if (cfg.fail && op === "list") { process.exitCode = 1; }',
+    'else if (op === "list") console.log(JSON.stringify(cfg.papers));',
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
+  ].join("\n"));
+  chmodSync(cli, 0o644);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN,
+    env: { PATH: process.env.PATH, HOME: dir, HANDOVER_DIR: dir, JIRA_BASE_URL: "https://jira.example.test", CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_JUDGES_CLI: cli } });
+  stops.push(() => s.stop());
+  const get = (headers: Record<string, string> = { "X-Himmel-Token": TOKEN }) => fetch("http://127.0.0.1:" + s.port + "/api/judges", { headers });
+  const count = () => readFileSync(calls, "utf8").split("\n").filter(Boolean).length;
+
+  const r1 = await get();
+  expect(r1.status).toBe(200);
+  const etag1 = r1.headers.get("etag")!;
+  expect(count()).toBe(3);
+
+  const r2 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag1 });
+  expect(r2.status).toBe(304);
+  const r3 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag1 });
+  expect(r3.status).toBe(304);
+  const r4 = await get();
+  expect(r4.status).toBe(200);
+  expect(count()).toBe(3);
+
+  writeFileSync(modeFile, JSON.stringify({ fail: false, papers: [paper({ pr: 8 })] }));
+  writeFileSync(walFile, "wal-change-1");
+  const r5 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag1 });
+  expect(r5.status).toBe(200);
+  const etag2 = r5.headers.get("etag")!;
+  expect(etag2).not.toBe(etag1);
+  expect((await r5.json()).papers[0].pr).toBe(8);
+  expect(count()).toBe(6);
+
+  writeFileSync(faultsFile, JSON.stringify({ ...faults, note: "updated faults note" }));
+  const r6 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag2 });
+  expect(r6.status).toBe(200);
+  expect((await r6.json()).faults.note).toBe("updated faults note");
+  expect(count()).toBe(9);
+
+  writeFileSync(modeFile, JSON.stringify({ fail: true, papers: [] }));
+  writeFileSync(walFile, "wal-change-2-error");
+  const r7 = await get();
+  expect(r7.status).toBe(200);
+  expect((await r7.json()).state).toBe("error");
+  const afterErr = count();
+  expect(afterErr).toBe(12);
+
+  writeFileSync(modeFile, JSON.stringify({ fail: false, papers: [paper({ pr: 9 })] }));
+  const r8 = await get();
+  expect(r8.status).toBe(200);
+  const body8 = await r8.json();
+  expect(body8.state).toBe("ok");
+  expect(body8.papers[0].pr).toBe(9);
+  expect(count()).toBe(15);
+});
+
+test("ticketOf prefers real ticket fields and finds lowercase himmel tickets without guessing epoch numbers", () => {
   const low = TK.toLowerCase();
+  expect(ticketOf({ ticket: `${TK}14220`, branch: "feat/e20-judges-14220" })).toBe(`${TK}14220`);
+  expect(ticketOf({ ticket: `${low}14220`, branch: "feat/e20-judges-14220" })).toBe(`${TK}14220`);
+  expect(ticketOf({ title: `feat(config-ui): [${TK}14220] Judges`, branch: "feat/e20-judges-14220" })).toBe(`${TK}14220`);
   expect(ticketOf({ branch: `t3/guards-${low}14298-single-entries` })).toBe(`${TK}14298`);
   expect(ticketOf({ branch: `t3/guards_${low}14298_fix` })).toBe(`${TK}14298`);
   expect(ticketOf({ branch: `${low}14298` })).toBe(`${TK}14298`);
   expect(ticketOf({ branch: "feat/e20-judges-14220" })).toBeNull();
+  expect(ticketOf({ branch: "feat/e20-14220" })).toBeNull();
   expect(ticketOf({ branch: `feat/not-${low}14298a` })).toBeNull();
   expect(ticketOf({ branch: `feat/x-pre${low}14298` })).toBeNull();
-  const row = paper({ id: "branch-mid", pr: 9100, branch: `t3/guards-${low}14298-single-entries` });
-  const html = renderJudges({ state: "ok", papers: [row], jiraBase: "https://jira.example.test" }, view());
+  const fromBranch = paper({ id: "branch-mid", pr: 9100, branch: `t3/guards-${low}14298-single-entries` });
+  const fromDb = paper({ id: "db-ticket", pr: 9339, branch: "feat/e20-judges-14220", ticket: `${TK}14220` });
+  const html = renderJudges({ state: "ok", papers: [fromBranch, fromDb], jiraBase: "https://jira.example.test" }, view());
   expect(html).toContain(`href="#/status?t=${TK}14298"`);
   expect(html).toContain(`href="https://jira.example.test/browse/${TK}14298"`);
+  expect(html).toContain(`href="#/status?t=${TK}14220"`);
+  expect(html).toContain(`href="https://jira.example.test/browse/${TK}14220"`);
+});
+
+test("weeksChart never draws a visible segment for a zero YES or zero NO count alongside a busy week", () => {
+  const skewedWeeks = {
+    go: 151,
+    nogo: 151,
+    weeks: [
+      { from: "2026-01-26", go: 0, nogo: 0 },
+      { from: "2026-01-19", go: 1, nogo: 0 },
+      { from: "2026-01-12", go: 150, nogo: 150 },
+      { from: "2026-01-05", go: 0, nogo: 1 },
+    ],
+    reasons: [],
+    models: [],
+  };
+  const html = renderJudges({ state: "ok", papers: [], numbers: skewedWeeks, faults: null }, view());
+  const weeksSvg = html.match(/<svg class="jn-weeks"[\s\S]*?<\/svg>/)?.[0] ?? "";
+  const groups = [...weeksSvg.matchAll(/<g>[\s\S]*?<\/g>/g)].map((m) => m[0]);
+  expect(groups.length).toBe(4);
+  expect(groups[0]).toContain("5 Jan");
+  expect(groups[0]).toContain('class="jn-bar-no"');
+  expect(groups[0]).not.toContain('class="jn-bar-yes"');
+  expect(groups[1]).toContain("12 Jan");
+  expect(groups[1]).toContain('class="jn-bar-no"');
+  expect(groups[1]).toContain('class="jn-bar-yes"');
+  expect(groups[2]).toContain("19 Jan");
+  expect(groups[2]).toContain('class="jn-bar-yes"');
+  expect(groups[2]).not.toContain('class="jn-bar-no"');
+  expect(groups[3]).toContain("26 Jan");
+  expect(groups[3]).not.toContain('class="jn-bar-no"');
+  expect(groups[3]).not.toContain('class="jn-bar-yes"');
 });
 
 test("splitBar and modelsChart clamp bar segments within the SVG viewport for 300 NO and 1 YES", () => {
