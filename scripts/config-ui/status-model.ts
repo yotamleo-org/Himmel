@@ -127,6 +127,13 @@ const ROW_STEP: Partial<Record<NonNullable<Pr["pullStep"]>, StepId>> = {
   "Waiting for you": "checks/parked",
 };
 
+const ROW_CI: Partial<Record<NonNullable<Pr["pullStep"]>, Pr["ci"]>> = {
+  "A check failed": "red",
+  "Checks running": "running",
+  "Checks passed": "green",
+  "Queued to merge": "green",
+};
+
 /** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>, plain?: (s: string) => string): Pr[] {
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
@@ -147,15 +154,18 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     }),
     ...saved.filter((p) => !same(p.repo, slug) || (f.sources.github.state === "error" && !github.has(p.number))),
   ] : saved;
+  const ghFresh = f.sources.github.state === "ok";
   return rows.map((p) => {
-    const mine = same(p.repo, f.slug), live = mine ? f.github?.get(p.number) : undefined, ref = `${p.repo}#${p.number}`;
-    const prHead = live?.head || p.head || "", pRow = pullRowFor(pullRows, p.repo, p.number, prHead);
+    const mine = same(p.repo, f.slug), rawLive = mine ? f.github?.get(p.number) : undefined, ref = `${p.repo}#${p.number}`;
+    const prHead = (ghFresh ? rawLive?.head || p.head : p.head || rawLive?.head) || "";
+    const live = rawLive && (!ghFresh && rawLive.head && prHead && !same(rawLive.head, prHead)) ? undefined : rawLive;
+    const pRow = pullRowFor(pullRows, p.repo, p.number, prHead);
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
     const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : word === "none" ? "review/open" : "checks/unknown";
-    const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null;
+    const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(rawLive?.title ?? "")].find(known) ?? null;
     const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
     const prDraft = live ? live.draft : p.draft;
-    const derived = pullStepOf({ row: pRow, gh: live, ghFresh: f.sources.github.state === "ok", head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: prDraft, workerCi: word, plain });
+    const derived = pullStepOf({ row: pRow, gh: live, ghFresh, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: prDraft, workerCi: word, plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
     const isDraft = derived && !("merged" in derived) && derived.step === "Draft";
     const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : isDraft ? "review/open" : go && !prDraft ? "go/signed" : seen;
@@ -166,8 +176,9 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
     const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
+    const resolvedCi: Pr["ci"] = !ghFresh && derived?.fromRow && !("merged" in derived) && ROW_CI[derived.step] ? ROW_CI[derived.step]! : word;
     return {
-      repo: p.repo, number: p.number, draft, step, ci: word,
+      repo: p.repo, number: p.number, draft, step, ci: resolvedCi,
       ...(note ? { note } : {}),
       ...(since ? { since } : {}),
       ...(who ? { who } : {}),

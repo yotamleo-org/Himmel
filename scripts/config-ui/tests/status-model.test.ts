@@ -529,6 +529,24 @@ test("active queue holds put a green pull request On hold without a pull row, an
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/unknown", draft: true });
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")).toMatchObject({ step: "checks/parked" });
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ step: "checks/parked", draft: true, pullStep: "On hold" });
+
+  const cachedGhError = build(world([{ k: 1 }, { k: 2 }], {
+    github: new Map([
+      [7, { ci: "red" as const, conflict: true, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: OLD }],
+      [8, { ci: "red" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+    ]),
+    db: db({
+      prs: [dbPr(7, "PROJ-1", { branch: "feat/proj-1", head: HEAD }), dbPr(8, "PROJ-2", { branch: "feat/proj-2", head: HEAD })],
+      rows: [
+        pullRow(7, HEAD, "Queued to merge", { ticket: "PROJ-1" }),
+        pullRow(8, HEAD, "Checks passed", { ticket: "PROJ-2", waits_for: "merge program", queued: "no" }),
+      ],
+    }),
+    sources: { ...SOURCES, github: { state: "error", stale: false, reason: "offline" } },
+  })).model;
+  expect(cachedGhError.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "go/queue", pullStep: "Queued to merge", ci: "green" });
+  expect(cachedGhError.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "go/green", pullStep: "Checks passed", ci: "green" });
+  expect(cachedGhError.notes.find((n) => n.id === "failing-checks")).toBeUndefined();
 });
 
 test("unfinished work and review extras are counted apart on open tickets", () => {

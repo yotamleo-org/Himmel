@@ -105,14 +105,17 @@ export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => s
   const pullRows = pullRowsOf(db?.rows ?? []), parked = new Set((db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
   const add = (who: string, step: WayStep) => groups.set(who, [...(groups.get(who) ?? []), step]);
   let landed = 0;
+  const ghFresh = live?.ghFresh ?? true;
   for (const pr of prs) {
     const ref = `${pr.repo}#${pr.number}`, { head: dbHead } = rows.get(ref) ?? {};
-    const mineRepo = sameText(pr.repo, live?.slug), gh = mineRepo ? live?.github?.get(pr.number) : undefined;
-    const head = gh?.head || dbHead || "", pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
+    const mineRepo = sameText(pr.repo, live?.slug), rawGh = mineRepo ? live?.github?.get(pr.number) : undefined;
+    const head = (ghFresh ? rawGh?.head || dbHead : dbHead || rawGh?.head) || "";
+    const gh = rawGh && (!ghFresh && rawGh.head && head && !sameText(rawGh.head, head)) ? undefined : rawGh;
+    const pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
     const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);
     const row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };
     const held = pr.ci !== "red" && pr.ci !== "running" && pr.step !== "review/conflict" && [pr.number, pr.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${pr.repo}#${name}`.toLowerCase()));
-    const derived = pullStepOf({ row: pRow, gh, ghFresh: live?.ghFresh ?? true, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, draft: gh ? gh.draft : pr.draft, workerCi: pr.ci, plain: live?.plain });
+    const derived = pullStepOf({ row: pRow, gh, ghFresh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, draft: gh ? gh.draft : pr.draft, workerCi: pr.ci, plain: live?.plain });
     if (derived && "merged" in derived) { landed++; continue; }
     if (derived) {
       add(derived.who, { ...row, said: derived.step, next: derived.next, since: derived.since, ...(derived.note ? { note: derived.note } : {}) });
