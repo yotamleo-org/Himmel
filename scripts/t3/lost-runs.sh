@@ -73,7 +73,7 @@ HOLD_SECONDS = 90
 APPROVAL_SECONDS = 300
 MAX_WAKES = 10
 UNHEARD = ("no-lead", "told-queued", "could-not-wake", "unknown-if-woken",
-           "parent-archived", "parent-settled", "parent-snoozed", "parent-stopped", "parent-asks")
+           "parent-archived", "parent-settled", "parent-snoozed", "parent-stopped", "parent-asks", "lost-question")
 SHOWN = (*UNHEARD, "wake", "wait", "next-time", "woken", "already-woken", "chief-waits")
 MAX_TRIES = 3
 RECORD_MAX, RECORD_KEPT = 4000, 2000
@@ -492,7 +492,7 @@ def judge(t3, thread, memory, options, now, telling=False):
         rows.append({"kind": finding["kind"], "verdict": verdict, "thread": thread["id"], "to": thread["id"], "since": since, "keys": due,
                      "noted": finding.get("noted", False),
                      "parent": (thread["body"].get("lineage") or {}).get("parentThreadId") or "-",
-                     "ids": [named(keys[key]) for key in shown]})
+                     "ids": [named(keys[key]) for key in shown], "names": shown})
     wait = person_finding(thread, memory)
     chief = chief_of(t3, thread, options) if wait else None
     if chief:
@@ -507,7 +507,7 @@ def judge(t3, thread, memory, options, now, telling=False):
         since = stamp(min(wait["tasks"][keys[key]]["first"] for key in shown))
         rows.append({"kind": "person", "verdict": verdict, "thread": thread["id"], "since": since, "keys": due,
                      "noted": False, "to": chief, "parent": chief,
-                     "ids": [named(keys[key]) for key in shown]})
+                     "ids": [named(keys[key]) for key in shown], "names": shown})
     rows += open_approvals(t3, thread, options, now)
     return rows
 
@@ -547,7 +547,7 @@ def open_approvals(t3, thread, options, now):
         if told == "already-woken" and is_unread(t3.thread(parent)):
             told = "told-queued"
         rows.append({"kind": "approval", "verdict": told or why_parent_is_not_told(t3, parent, options.waited) or "wake", "thread": thread["id"],
-                     "to": parent, "parent": parent, "since": stamp(since), "keys": [] if told else [key], "ids": [named(request)], "asks": named(kind),
+                     "to": parent, "parent": parent, "since": stamp(since), "keys": [] if told else [key], "ids": [named(request)], "names": [key], "asks": named(kind),
                      "task": "".join(f" (task {named(row[0])})" for row in t3.rows("task", thread["id"], parent))})
     return rows
 
@@ -644,17 +644,18 @@ def tell_chief(t3, rows, options):
     for row in rows:
         if row["kind"] == "person" or row["verdict"] not in UNHEARD or chief in (row["thread"], row["to"]):
             continue
-        key = f"chief|{row['kind']}|{row['thread']}|{','.join(row['ids'])}"
-        if options.ledger.verdict(key) is None:
-            due[key] = row
+        fresh = [f"chief|{name}" for name in row["names"] if options.ledger.verdict(f"chief|{name}") is None]
+        if fresh:
+            due[fresh[0]] = (row, fresh)
     if not due:
         return None
     with t3:
         if cannot_hear(t3, chief, options.kept.get(chief, {})):
             return None
-    keys = sorted(due)[:MAX_WAKES]
-    message = "Automatic note: these threads stand still and no other message reaches anybody about them.\n" + "\n".join(
-        f"{due[key]['thread']}: {due[key]['kind']} ({due[key]['verdict']}) since {due[key]['since']}" for key in keys)
+    picked = [due[key] for key in sorted(due)[:MAX_WAKES]]
+    keys = sorted(key for _, fresh in picked for key in fresh)
+    message = "Automatic note: these threads stand still, and no message about them is known to have reached anybody.\n" + "\n".join(
+        f"{row['thread']}: {row['kind']} ({row['verdict']}) since {row['since']}" for row, _ in picked)
     options.ledger.write("claimed", keys)
     result = send(chief, keys, message)
     if result != "unknown":
@@ -702,6 +703,10 @@ def look(options, home, t3):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
+    if options.report:
+        report(options.report, rows=[{"kind": row["kind"], "verdict": row["verdict"], "thread": row["thread"],
+                                      "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"]}
+                                     for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN])
     due = {}
     for row in rows if options.wake else ():
         if row["verdict"] == "wake":
@@ -721,10 +726,6 @@ def look(options, home, t3):
             told = tell_chief(t3, rows, options)
         except BROKEN as err:
             failure = err
-    if options.report and failure is None:
-        report(options.report, rows=[{"kind": row["kind"], "verdict": row["verdict"], "thread": row["thread"],
-                                      "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"]}
-                                     for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN])
     for row in rows:
         print("\t".join((row["kind"], row["verdict"], row["thread"], row["parent"], ",".join(row["ids"]), row["since"])))
     verdicts = [row["verdict"] for row in rows]

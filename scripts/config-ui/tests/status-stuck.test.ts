@@ -1,9 +1,9 @@
 // Promise: Status names each thread that stands still with its lead, and says so when nobody could look.
 import { test, expect } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stuckNotes } from "../status-reader";
+import { createStatusReader, stuckNotes } from "../status-reader";
 
 test("standing threads, an unreadable T3 and a stopped look each give their own line", () => {
   const dir = mkdtempSync(join(tmpdir(), "stuck-notes-"));
@@ -23,4 +23,15 @@ test("standing threads, an unreadable T3 and a stopped look each give their own 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the reader puts the line on the page", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "stuck-page-"));
+  try {
+    mkdirSync(join(dir, ".himmel/state/state-feed"), { recursive: true });
+    writeFileSync(join(dir, ".himmel/state/state-feed/waiting-threads.json"), JSON.stringify({ complete: 1000, error: true }));
+    const env = { HOME: dir, HIMMEL_JIRA_MIRROR: join(dir, "jira"), HIMMEL_STATE_DIR: join(dir, "state") };
+    const reader = createStatusReader({ env, senv: () => env, repo: dir, now: () => 1_000_000, redact: (s) => s });
+    expect((await reader.needs()).notes.map((n) => n.id)).toContain("stuck-threads");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

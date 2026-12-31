@@ -176,9 +176,10 @@ export function stuckNotes(file: string, now: number): StatusModel["notes"] {
     if (error) return note("T3's state could not be read");
     if (!rows.length) return [];
     const short = (id: string) => "…" + id.slice(-8);
-    const each = rows.slice(0, 5).map((r: { kind: string; thread: string; lead: string | null; since: string }) =>
+    const threads = [...new Map((rows as { kind: string; thread: string; lead: string | null; since: string }[]).map((r) => [r.thread, r])).values()];
+    const each = threads.slice(0, 10).map((r) =>
       `${short(r.thread)} ${STUCK[r.kind] ?? "stands still"} since ${r.since.slice(11, 16)} UTC (${r.lead ? "lead " + short(r.lead) : "no lead"})`);
-    return note(each.join("; ") + (rows.length > 5 ? `; and ${rows.length - 5} more` : ""), rows.length);
+    return note(each.join("; ") + (threads.length > 10 ? `; and ${threads.length - 10} more` : ""), threads.length);
   } catch { return note("the report could not be read"); }
 }
 
@@ -343,7 +344,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json")]);
   }
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);

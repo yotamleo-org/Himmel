@@ -91,7 +91,8 @@ printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\nexit "${STUB_LOST_RC:-
 export STATE_FEED_LOST_RUNS="$STUB/lost-runs" T3_SEND_DB="$TMP/t3.sqlite" CP_STATE_DIR="$TMP/cp"
 mkdir -p "$TMP/cp"
 : >"$T3_SEND_DB"
-printf '{"v":1,"chiefs":{"old":{"state":"retired","mode":"t3","registered_epoch":9,"threadId":"gone"},"c":{"state":"active","mode":"t3","registered_epoch":1,"threadId":"chief-1"}}}\n' >"$TMP/cp/chief-target.json"
+git -C "$TMP" init -q && git -C "$TMP" remote add origin https://example.invalid/o/r.git
+printf '{"v":1,"chiefs":{"old":{"state":"retired","mode":"t3","primary":true,"nwo":"o/r","registered_epoch":9,"threadId":"gone"},"side":{"state":"active","mode":"t3","primary":false,"nwo":"o/r","registered_epoch":8,"threadId":"side-1"},"far":{"state":"active","mode":"t3","primary":true,"nwo":"o/other","registered_epoch":7,"threadId":"far-1"},"c":{"state":"active","mode":"t3","primary":true,"nwo":"O/R","registered_epoch":1,"threadId":"chief-1"}}}\n' >"$TMP/cp/chief-target.json"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
