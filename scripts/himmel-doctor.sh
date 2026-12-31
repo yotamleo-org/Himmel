@@ -580,11 +580,12 @@ check_c12() {
 }
 
 check_c13() {
-    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" stale_user=0 stale_nonuser=0 served="" served_ver=""
+    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" stale_user=0 stale_nonuser=0 served="" served_ver="" installed=""
     if [ -n "${DOCTOR_HIMMEL_OPS_HOOKS_JSON:-}" ]; then
         hooks_files=("$DOCTOR_HIMMEL_OPS_HOOKS_JSON")
     else
-        local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json" pins="" cache_hooks=()
+        local pins="" cache_hooks=()
+        installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
         local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj
         if [ -r "$known" ]; then
             served="$(jq -r '.himmel.source | select(.source == "directory") | .path // empty' "$known" 2>/dev/null)"
@@ -640,7 +641,7 @@ EOF_CMDS
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
         [ "$stale_user" -eq 0 ] || stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
-        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }dry-run, then add --apply: bash \"$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh\" --plugin himmel-ops@himmel"
+        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }dry-run, then add --apply: HIMMEL_INSTALLED_PLUGINS_JSON=$(printf '%q' "$installed") bash $(printf '%q' "$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh") --prune-gone --marketplace himmel (and remove any remaining stale entries directly from $(printf '%q' "$installed"))"
         emit WARN C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
         emit OK C13-plugin-hooks "himmel-ops plugin hooks resolve in this checkout"
