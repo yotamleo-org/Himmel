@@ -76,7 +76,7 @@ df_detect() {
         [ -f "$root/$doc" ] || continue
         live_rows=$((live_rows + 1))
         if grep -qxF "$doc" < <(printf '%s\n' "$changed"); then continue; fi
-        hit="$(printf '%s\n' "$inscope" | grep -E "$re" | head -1)" || hit=""
+        hit="$(grep -m1 -E "$re" < <(printf '%s\n' "$inscope"))" || hit=""
         [ -n "$hit" ] || continue
         printf '%s\t%s\t%s\n' "$hit" "$doc" "source changed without updating doc"
     done < <(dgm_rows "$map" advise)
