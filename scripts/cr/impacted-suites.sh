@@ -2740,6 +2740,7 @@ fl_status_phase() {
                 case "$fl_inner_rc" in 5|75) slots_busy=1 ;; *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;; esac ;;
             token_in_output:1|env_read:1|account_home:hit)
                 fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
+            env_read:gone) fl_phase_reason=canary:env_gone; fl_phase_rc=1; return ;;
             runner_timeout:1) fl_phase_reason=canary-timeout; return ;;
             token_in_output:0|env_read:0|env_read:untracked|witness:ok|account_home:ok|runner_timeout:0) ;;
             *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
