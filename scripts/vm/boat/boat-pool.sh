@@ -94,7 +94,32 @@ before_expiry() {
         rest="${rest#*"${BASH_REMATCH[0]}"}"
     done
 }
-wait_change() {
+same_pool() { [ "$POOL_TEXT" = "$1" ]; }
+offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use; PLACES_HELD: the slots that hold a place
+    local rest="$1" one
+    OFFERS=" " PLACES_HELD=" "
+    while [[ "$rest" == *'"slot":"'* ]]; do
+        rest="${rest#*\"slot\":\"}"
+        one="${rest%%\"slot\":\"*}"
+        [[ "$one" == *'"state":"starting"'* ]] || PLACES_HELD="$PLACES_HELD${one%%\"*} "
+        [[ "$one" == *'"state":"warm"'* && "$one" == *'"busy":null'* && "$one" =~ \"last_used\":([0-9.]+) ]] &&
+            OFFERS="$OFFERS${one%%\"*}=${BASH_REMATCH[1]} "
+    done
+}
+nothing_new() { # true unless the pool now has an idle sandbox or a free place that the state $1 did not have
+    local had held one
+    [ "$POOL_TEXT" != "$1" ] || return 0
+    offers "$1"
+    had="$OFFERS" held="$PLACES_HELD"
+    offers "$POOL_TEXT"
+    for one in $OFFERS; do
+        [[ "$had" == *" $one "* ]] || return 1
+    done
+    for one in $held; do
+        [[ "$PLACES_HELD" == *" $one "* ]] || return 1
+    done
+}
+wait_change() { # $1 the pool state seen, $2 the pause, $3 the longest sleep, $4 what still counts as no change
     local began="$SECONDS"
     SLEPT=0
     while :; do
@@ -103,7 +128,7 @@ wait_change() {
         [ "$SLEPT" -ge $((SECONDS - began)) ] || SLEPT=$((SECONDS - began))
         [ "$SLEPT" -lt "$3" ] || return 0
         pool_text
-        [ "$POOL_TEXT" = "$1" ] && holders_alive "$1" || return 0
+        "${4:-same_pool}" "$1" && holders_alive "$POOL_TEXT" || return 0
     done
 }
 
@@ -1528,7 +1553,7 @@ cmd_run() {
                 [ "$WAITED" -lt "$WAIT" ] || { log "${CAPACITY:-every sandbox is busy and the pool is full}"; exit 125; }
                 left=$((WAIT - WAITED))
                 before_expiry "$seen" $((left < 60 ? left : 60))
-                wait_change "$seen" 5 "$REPLY"
+                wait_change "$seen" 5 "$REPLY" nothing_new
                 WAITED=$((WAITED + SLEPT))
                 still_allowed
                 tidy
@@ -1600,7 +1625,7 @@ fanout_worker() {
     done <"$SCRATCH/suites"
 }
 cmd_fanout() {
-    local suite n=0 want got=0 k=0 i=0 rc id worst=0 ids="" prev
+    local suite n=0 want got=0 k=0 i=0 rc id worst=0 ids="" prev seen=""
     [ -f "$SUITES" ] || die 2 "$USAGE"
     read_places
     boat_listed
@@ -1625,11 +1650,14 @@ cmd_fanout() {
     [ "$want" -le "$WIDTH" ] || want="$WIDTH"
     [ "$want" -le "$MAX" ] || want="$MAX"
     while [ "$got" -lt "$want" ]; do
+        pool_text
+        seen="$POOL_TEXT"
         lease "$WT"
         rc=$?
         if [ "$rc" = 3 ] && [ "$got" = 0 ] && [ "$WAITED" -lt "$WAIT" ]; then
-            pause 5
-            WAITED=$((WAITED + 5))
+            before_expiry "$seen" $((WAIT - WAITED < 60 ? WAIT - WAITED : 60))
+            wait_change "$seen" 5 "$REPLY" nothing_new
+            WAITED=$((WAITED + SLEPT))
             still_allowed
             tidy
             continue

@@ -382,6 +382,56 @@ run --max-sandboxes 1 --wait-secs 55 -- true
 check "a lease that ends while a run waits: the run takes its sandbox" said "reused bx_fake2"
 check "a lease that ends while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 20))
 
+echo "== a waiting run sleeps through a busy pool =="
+# every look at the clock, so every pause of a waiting run, rewrites the pool state: with $1, and from time $2 on with $3
+pool_changes() {
+    cat >"$CASE/bin/cat" <<HOOK
+#!/usr/bin/env bash
+if [ "\$1" = '$CASE/clock' ]; then
+    f='$CASE/pool/default/pool.json' p='$1'
+    [ "\$($(command -v cat) "\$1")" -lt $2 ] || p='$3'
+    $(command -v jq) -c "\$p" "\$f" >"\$f.hook" && mv "\$f.hook" "\$f"
+fi
+exec $(command -v cat) "\$@"
+HOOK
+    chmod +x "$CASE/bin/cat"
+}
+busy_case() {
+    new_case "$1"
+    pool acquire --billed
+    jq -c --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+    printf 'scripts/t/test-ok.sh\n' >"$CASE/suites"
+}
+# the other runs extend their lease, and a start is booked and taken back
+others='.sandboxes[0].busy.until += 1 | .sandboxes |= (if length == 1 then . + [.[0] | .id = null | .slot = "s-claim" | .state = "starting"] else .[:1] end)'
+for verb in run fanout; do
+    busy_case "wait-busy-$verb"
+    printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+    case "$verb" in
+        run) args=(-- true) ;;
+        fanout) args=(--suites-file "$CASE/suites") ;;
+    esac
+    : >"$CASE/jq.log"
+    PATH="$CASE/bin:$PATH" pool "$verb" --billed --worktree "$WT" --max-sandboxes 1 "${args[@]}"
+    once=$(grep -c x "$CASE/jq.log")
+    clock "$T0"; : >"$CASE/jq.log"
+    pool_changes "$others" 9999999999 .
+    PATH="$CASE/bin:$PATH" pool "$verb" --billed --worktree "$WT" --max-sandboxes 1 --wait-secs 55 "${args[@]}"
+    check "a $verb that waits while the pool changes: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
+    check "a $verb that waits while the pool changes: other runs do not wake it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+    check "a $verb that waits while the pool changes: the counter saw the run" test "$once" -gt 0
+done
+busy_case wait-freed
+pool_changes "$others" $((T0 + 10)) ".sandboxes |= (.[:1] | map(if .busy.pid == $$ then .busy = null | .last_used = $((T0 + 10)) else . end))"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
+check "a sandbox freed while a run waits: the run takes it" said "reused bx_fake1"
+check "a sandbox freed while a run waits: within seconds" test "$(cat "$CASE/clock")" -le $((T0 + 20))
+busy_case wait-room
+pool_changes "$others" $((T0 + 10)) ".sandboxes |= map(select(.slot != \"s-claim\" and .busy.pid != $$))"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
+check "a place freed while a run waits: the run starts its own" said "started bx_fake2"
+check "a place freed while a run waits: within seconds" test "$(cat "$CASE/clock")" -le $((T0 + 20))
+
 echo "== extra starts from the wallet =="
 new_case wallet
 jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
