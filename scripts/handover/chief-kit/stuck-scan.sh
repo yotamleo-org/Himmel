@@ -1,38 +1,31 @@
 #!/usr/bin/env bash
-# stuck-scan.sh — names In Progress / In Review / IN CI tickets that nobody
-# holds, and records a disposition for each one. READ-ONLY apart from `dispose`.
-#
-#   stuck-scan.sh [--mirror DIR] [--version V] [--min N] [--repo owner/name]
-#   stuck-scan.sh dispose <KEY> RESUME <worker> | BLOCKED-BY <ref> | OPERATOR <ask> | PARKED <reason>
-#
-# Scan: joins the Jira mirror (one <KEY>.md per issue), the live workers
-# (`pgrep -af 'claude .*-n HIMMEL-'`) and the open PRs (`gh pr list`). A ticket
-# in an in-work status, last updated more than --min minutes ago (default 30),
-# held by neither a live worker (session name HIMMEL-<n>-N...) nor an open PR
-# (key in its title or head branch) prints one line:
-#   STUCK <key> <status> <age>            age is Nm, Nh or Nd
-#   BLOCKED-BY <key> <ref>                its LATEST comment carries a line
-#                                         `DISPOSITION (...): BLOCKED-BY <ref>`
-#                                         and <ref> (a PR number or a ticket key)
-#                                         is still open
-# A BLOCKED-BY whose ref merged or closed is STUCK again, so a dependency-held
-# ticket is re-flagged once its blocker moves. A ref that is a ticket the mirror
-# does not know counts as closed (never hides work). --version V keeps only
-# tickets whose fixVersions lists V.
-#
-# dispose posts `DISPOSITION (<date>): <VERB> <arg>` on the ticket through the
-# jira CLI (a --comment-file body). It does not transition the ticket.
-#
-# Exit: 0 (also when nothing is stuck); 3 when gh or the process table cannot be
-# read, with `STUCK-UNKNOWN <what> failed` on stdout, never a silent empty list;
-# 2 usage.
-#
-# Test seams: STUCK_SCAN_NOW (ISO-8601 clock), STUCK_SCAN_MIRROR,
-# STUCK_SCAN_JIRA_CMD (command run as `<cmd> comment <KEY> --comment-file <f>`).
-#
-# PLATFORM GUARD: the chief kit is Linux-only. needs
-# gh, python3, and node for dispose.
+# stuck-scan.sh — names the tickets in progress that nobody holds, and records a disposition for each one.
+# PLATFORM GUARD: the chief kit is Linux-only.
+# Exit: 0 ok, also when nothing is stuck, 2 usage, 3 a source could not be read.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+stuck-scan.sh - tickets in progress that nobody holds, and a disposition for each one.
+
+usage: stuck-scan.sh [--mirror DIR] [--version V] [--min MINUTES] [--repo owner/name]
+       stuck-scan.sh dispose <KEY> RESUME <worker> | BLOCKED-BY <ref> | OPERATOR <ask> | PARKED <reason>
+
+The scan prints:
+  STUCK <key> <status> <age>   no live worker and no open pull request, unchanged for --min (30)
+  BLOCKED-BY <key> <ref>       its latest comment says so, and <ref> is still open; once <ref> is
+                               closed or unknown the ticket is STUCK again
+dispose writes the disposition as a comment on the ticket; it does not change its status.
+
+env:  STUCK_SCAN_MIRROR    the default mirror (else the project's)
+      STUCK_SCAN_PR_LIMIT  open pull requests read (default 1000); as many as that are STUCK-UNKNOWN
+exit: 0, also when nothing is stuck; 2 usage; 3 STUCK-UNKNOWN, a source could not be read.
+      dispose gives the exit code of the Jira command; 1 or 2 can also come before Jira is called
+      (no temporary file, or a wrong call).
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"

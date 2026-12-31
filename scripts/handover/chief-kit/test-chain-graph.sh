@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059
-# test-chain-graph.sh — Hermetic tests for chain-graph.py. Local git fixtures in a temp repo;
-# gh and the jira CLI are stubs reading a fixture dir (CHAIN_GRAPH_GH / CHAIN_GRAPH_JIRA), so the suite
-# never touches the network, Jira or GitHub.
-#
+# test-chain-graph.sh — Hermetic tests for chain-graph.py.
 # PLATFORM GUARD: The chief kit is Linux-only; this suite exercises a kit script.
 KP=HIMMEL
 set -uo pipefail

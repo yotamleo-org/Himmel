@@ -1,9 +1,5 @@
 #!/usr/bin/env node
 // scripts/lanes/build-class.mjs - the class of a build: many-file, spec-backed, bug-fix or ordinary.
-//   build-class.mjs --code-files N --type TYPE --spec yes|no
-//       prints the class; the first match in this order wins: five or more code files, a design spec, type Bug.
-//   build-class.mjs --ticket KEY --mirror DIR --specs DIR
-//       prints yes when a design spec names the ticket, or the ticket it is linked to in its mirror file, else no.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
@@ -69,6 +65,18 @@ export function hasDesignSpec(ticketKey, mirrorDir, specsDir) {
 }
 
 function main(argv) {
+  if (['-h', '--help'].includes(argv[0])) {
+    process.stdout.write(`build-class.mjs - the class of a build: many-file, spec-backed, bug-fix or ordinary.
+
+usage: build-class.mjs --code-files N --type TYPE --spec yes|no
+           prints the class; the first that fits: five or more code files, a design spec, type Bug
+       build-class.mjs --ticket KEY --mirror DIR --specs DIR
+           yes when a design spec names the ticket or one it is linked to in the mirror, else no
+
+exit: 0 the answer is printed; 2 usage
+`);
+    return 0;
+  }
   const a = {};
   for (let i = 0; i < argv.length; i += 2) {
     if (!argv[i].startsWith('--') || i + 1 >= argv.length) return usage(`bad argument ${argv[i]}`);
