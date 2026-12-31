@@ -79,8 +79,10 @@ cat >"$W/test-reset.sh" <<'EOF'
 root="$(mktemp -d "$TMPDIR/root.XXXXXX")"; trap 'rm -rf "$root"' EXIT
 EOF
 row "an exit trap after an assignment removes the root" 0 "$W/test-reset.sh"
-echo "trap - exit # reset" >>"$W/test-reset.sh"
-row "a trailing reset clears the exit trap" 1 "$W/test-reset.sh"
+sed 's/$/; trap - exit # reset/' "$W/test-reset.sh" >"$W/test-chained.sh"
+row "a trailing reset clears the exit trap" 1 "$W/test-chained.sh"
+echo "trap exit INT TERM" >>"$W/test-reset.sh"
+row "an interrupt trap leaves the exit trap intact" 0 "$W/test-reset.sh"
 echo "trap 0" >>"$W/test-clean.sh"
 row "a numeric reset clears the previous trap" 1 "$W/test-clean.sh"
 cat >"$W/regex.test.ts" <<'EOF'

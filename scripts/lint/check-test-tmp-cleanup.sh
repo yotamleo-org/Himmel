@@ -51,6 +51,7 @@ awk '
             action = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
             if (action !~ /[[:space:]](EXIT|exit|0)([[:space:]]+[[:alnum:]_]+)*[[:space:]]*$/) continue
             sub(/^[;&]?[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?/, "", action)
+            if (action !~ /^["\047-]/ && action !~ /^(EXIT|exit|0)[[:space:]]*$/) continue
             early = action ~ /^"/; registered = FNR
             sub(/^["\047]/, "", action)
             sub(/["\047][[:space:]]+[^"\047]*$/, "", action)
