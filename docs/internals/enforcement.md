@@ -2822,7 +2822,10 @@ still a miss. Other verbs
 (`status`, `update`, `embed`, `get`) and non-command-position text
 (`grep 'qmd query' log`) pass. The deny names the bounded replacement,
 `bash scripts/lib/qmd-bounded.sh <verb> …` (deadline `$QMD_TIMEOUT_SECS`, else
-300 s, killing the whole process group), or the `mcp__qmd__query` tool. A
+300 s, killing the whole process group), or the `mcp__qmd__query` tool. A plain
+`timeout` is not enough: the qmd launcher passes no signal on to the `bun` process it
+starts, so `timeout` ends the launcher and returns, and `bun`, which cannot react to the
+signal while it computes, runs on for hours. A
 must-run chain member in `run-hook-with-bash.js`: a starved run denies. Fails
 CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
 Bypass: `QMD_UNBOUNDED_OK=1` (launching shell).
