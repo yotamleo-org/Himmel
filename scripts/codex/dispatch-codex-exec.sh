@@ -73,13 +73,15 @@ Refused passthrough arguments:
 Behavior:
   Runs codex as a child process under a watchdog, logs start/end rows to the
   flow-runs ledger, records the child PID under CODEX_JOBS_DIR, reaps remaining
-  descendants on exit, and moves the job entry to $CODEX_JOBS_DIR/failed/ on
-  timeout or non-zero exit. A failed ledger write, PID record or reap does not change the exit code.
+  descendants on exit, and tries (best effort) to move the job entry to
+  $CODEX_JOBS_DIR/failed/ on timeout, signal, or non-zero exit (on failure it
+  warns and leaves the entry in place under $CODEX_JOBS_DIR). A failed ledger
+  write, PID record, job-entry move, or reap does not change the exit code.
 
 Environment:
-  CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400 (default
-                           1800) (no leading
-                           zeros: 00 is not refused and means no time at all).
+  CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400, at most
+                           six digits (default: 1800; 2-6 zeros such as 00
+                           are not refused and give a 0-second limit).
   CODEX_HOME               Codex config/auth dir (default: $HOME/.codex).
   CODEX_JOBS_DIR           Job registry dir (default:
                            $HOME/.himmel/state/codex-exec-jobs).

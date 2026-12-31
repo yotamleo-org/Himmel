@@ -54,23 +54,37 @@ Symmetric teardown of what setup.sh + install-plugins.sh onboard:
         setup.sh/adopt wired; himmel's own project settings are kept)
   [7/8] remove Claude marketplaces (only when no installed plugins remain)
   [8/8] remove the himmelctl cache + state dir ~/.claude/himmel
-         (install-profile.json, state.json)
+         (install-profile.json, state.json), the observability registry
+         (~/.himmel/observability.json), himmel shims/caches/leftovers,
+         and with --purge-state Himmel's configuration files
+         (~/.himmel/himmel.conf, himmel.conf.local, config.json), the
+         qmd boot unit/fork, provenance ledger/backups, and standalone
+         uninstaller
 
 Two removal choices, never conflated:
   default          himmel's OWN code — plugins, git hooks, settings.json
-                   wiring, scheduled jobs, marketplaces, the himmelctl cache.
-                   Operator STATE (telegram pairing + bridge state) is KEPT.
+                   wiring, scheduled jobs, marketplaces, the himmelctl cache,
+                   the observability registry, shims, and caches/leftovers.
+                   Operator STATE (telegram pairing, bridge state, Himmel's
+                   configuration files, qmd boot unit/fork, provenance ledger)
+                   is KEPT.
   --purge-state    additionally removes that operator state.
 Every surface either choice touches is listed in the path manifest
 scripts/install/uninstall-manifest.tsv, which THIS script reads (targets,
 code-vs-state class, printed footprint) — see HIMMEL_UNINSTALL_MANIFEST.
 
-Removes ONLY (the fixed target set, no discovery/globbing):
-  $HOME/.claude/channels/telegram (or $TELEGRAM_CHANNEL_DIR)   [state]
-  $HOME/.claude/handover/bridge   (or $BRIDGE_ROOT)            [state]
-  $HOME/.claude/himmel            (or $HIMMELCTL_CACHE_DIR)
+Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.tsv
+(no arbitrary discovery/globbing), including:
+  $HOME/.claude/channels/telegram  (or $TELEGRAM_CHANNEL_DIR)        [state]
+  $HOME/.claude/handover/bridge    (or $BRIDGE_ROOT)                 [state]
+  $HOME/.claude/himmel             (or $HIMMELCTL_CACHE_DIR)         [code]
+  $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
+  $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
+  plus the other manifest-listed cadence dirs, shims, caches, leftovers,
+  qmd boot unit/fork, provenance ledger/backups, and standalone uninstaller.
 An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
-$HOME/Documents) is refused unless it names exactly one of these three.
+$HOME/Documents) is refused unless it names one of the manifest's allowed
+target paths under $HOME.
 
 Destructive. Fail-closed: without --yes an interactive run prompts; a
 non-interactive run aborts (rc=2). --dry-run prints every action without
@@ -97,11 +111,13 @@ Flags:
   --dry-run              Print actions instead of running them.
   --yes                  Skip the confirmation prompt. --ask-search-tool: still ask about the qmd search tool.
   --purge-state          ALSO remove operator state: the telegram channel dir
-                         (bot token + access.json) and the bridge state.
-                         Without it that state is kept (the conservative
+                         (bot token + access.json), the bridge state, Himmel's
+                         configuration files ($HOME/.himmel/himmel.conf,
+                         himmel.conf.local, config.json), the qmd boot unit
+                         (and qmd fork if confirmed), the standalone
+                         uninstaller, and the provenance ledger + its backups,
+                         last. Without it that state is kept (the conservative
                          default); the bridge process is stopped either way.
-                         Also removes the provenance ledger + its backups,
-                         last.
   --keep-backups         Keep provenance-backups/ after a clean, ledger-
                          driven run instead of pruning it (backups are kept
                          on a halt regardless). Under --purge-state, retains
@@ -128,6 +144,8 @@ Env overrides (tests):
   HIMMEL_USER_SETTINGS — default $HOME/.claude/settings.json (the [6/8] target)
   HIMMELCTL_CACHE_DIR  — default $HOME/.claude/himmel (the [8/8] target;
                          same var himmelctl itself honors)
+  HIMMEL_OBSERVABILITY_CONFIG — default $HOME/.himmel/observability.json
+                         (the [8/8] observability registry target)
   HIMMEL_UNINSTALL_REPO_ROOT — fixture repo for scripts (
                          default is this script's repo), and also for
                          HOOKS_REPO_ROOT below (the [5/8] git-hooks target)

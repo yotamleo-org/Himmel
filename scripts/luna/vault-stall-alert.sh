@@ -17,11 +17,13 @@ Usage:
   vault-stall-alert.sh -h | --help
 
 Behavior:
-  For cadence:vault-stall alerts, records the signature of the last delivered
-  finding (stripping the "for N min" duration) in VAULT_STALL_ALERT_STATE when
-  the state path is set and its directory is writable. The same finding within
-  7 days exits 0 without sending again; a changed finding or one older than 7
-  days is sent. Failed or refused sends record nothing. Other alert kinds are
+  For cadence:vault-stall alerts, records the signature of the last finding
+  accepted by the sender (stripping the "for N min" duration) in
+  VAULT_STALL_ALERT_STATE when the state path is set and its directory is
+  writable — including when nothing was sent (queued, kept for monitoring, or
+  dropped as silent). The same finding within 7 days exits 0 without calling
+  the sender again; a changed finding or one older than 7 days is passed to
+  the sender. Failed or refused sends record nothing. Other alert kinds are
   not deduplicated here.
 
 Environment:
