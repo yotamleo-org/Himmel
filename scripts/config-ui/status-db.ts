@@ -46,7 +46,8 @@ function signedOf(rows: { number: number; head: string; step: string }[]): DbFac
 
 function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
-  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
+  const rows: DbRow[] = db.prepare(`SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL)
+    OR type = 'alert' AND (state <> 'done' OR julianday(json_extract(body,'$.over')) > julianday('now','-1 day')) ORDER BY event_id`).all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
   let order;
   try {

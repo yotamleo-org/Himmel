@@ -144,6 +144,16 @@ scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
+scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
+scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
+docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
+scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
+scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
+.claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
+.agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
+scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
+scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 

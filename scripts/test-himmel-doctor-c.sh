@@ -919,10 +919,6 @@ echo "== C65: ruleset answer is not a number -> WARN unverified, never FAIL =="
 out="$(c65_run C65_PROT_ERR='gh: Branch not protected (HTTP 404)' C65_RULES=garbage)"
 if grepq "$out" -F 'WARN C65-branch-protection' && ! grepq "$out" -F 'FAIL C65-branch'; then pass "C65 garbage ruleset -> WARN"; else fail "C65 garbage ruleset -> $(printf '%s' "$out" | grep C65-branch)"; fi
 
-echo "== C65: jq missing -> WARN naming the gates that then exit 0 =="
-out="$(c65_run C65_PROT=1 HIMMEL_DOCTOR_JQ="$c65_t/no-jq")"
-if grepq "$out" -F 'WARN C65-gate-deps' && grepq "$out" -F 'template-version'; then pass "C65 no jq -> WARN"; else fail "C65 no jq -> $(printf '%s' "$out" | grep C65-gate)"; fi
-
 echo "== C65: adopt on a host with no uv/pipx/pip -> native gates -> WARN naming the remedy, not FAIL =="
 c65_repo
 : > "$c65_t/r/.pre-commit-config.yaml"

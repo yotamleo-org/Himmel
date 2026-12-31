@@ -55,8 +55,7 @@ are in the header comment of its script.
 
 - **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
   `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
-  alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
-  `UPGRADE_GRAPHIFY_VERSION`), not repo pins. Restore `suite-ready-v4` and power
+  alone). The upgrade target is a stage input (`UPGRADE_AST_GREP_VERSION`), not a repo pin. Restore `suite-ready-v4` and power
   off after.
 - **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable

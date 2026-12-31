@@ -16,14 +16,10 @@ IDENT="${3:-$VM_MODE_IDENT}"
 SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
 REMOTE_DIR="/tmp/himmel-upgrade-vm"
 
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
-  if [ -z "${!v:-}" ]; then echo "upgrade-path-e2e: $v is required (station targets are stage inputs)" >&2; exit 2; fi
-done
-for v in UPGRADE_AST_GREP_VERSION UPGRADE_GRAPHIFY_VERSION; do
-  if ! [[ "${!v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "upgrade-path-e2e: $v '${!v}' is not a plain x.y.z version" >&2; exit 2
-  fi
-done
+if [ -z "${UPGRADE_AST_GREP_VERSION:-}" ]; then echo "upgrade-path-e2e: UPGRADE_AST_GREP_VERSION is required (a station target is an input)" >&2; exit 2; fi
+if ! [[ "$UPGRADE_AST_GREP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "upgrade-path-e2e: UPGRADE_AST_GREP_VERSION '$UPGRADE_AST_GREP_VERSION' is not a plain x.y.z version" >&2; exit 2
+fi
 
 # shellcheck disable=SC2086,SC2029  # $SSH_OPTS word-splits into flags; vars expand host-side on purpose
 ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
@@ -45,7 +41,7 @@ vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_
 
 OUT="$(mktemp "${TMPDIR:-/tmp}/upgrade-path-e2e.XXXXXX")" || exit 1
 trap 'rm -f "$OUT"' EXIT
-ssh_vm "UPGRADE_AST_GREP_VERSION='$UPGRADE_AST_GREP_VERSION' UPGRADE_GRAPHIFY_VERSION='$UPGRADE_GRAPHIFY_VERSION' bash $REMOTE_DIR/scripts/vm/upgrade-path-guest.sh $REMOTE_DIR" 2>&1 | tee "$OUT"
+ssh_vm "UPGRADE_AST_GREP_VERSION='$UPGRADE_AST_GREP_VERSION' bash $REMOTE_DIR/scripts/vm/upgrade-path-guest.sh $REMOTE_DIR" 2>&1 | tee "$OUT"
 rc="${PIPESTATUS[0]}"
 
 if [ "$rc" -eq 0 ]; then echo "==> upgrade-path stage PASSED"; else echo "==> upgrade-path stage FAILED (rc=$rc)" >&2; fi

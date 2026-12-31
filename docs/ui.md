@@ -33,7 +33,6 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Folders: handover notes and the luna vault (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Worker limit (Configure, Project scope tile) | The row is read-only. It shows the current and default limits. To change the limit, edit `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
-| Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing, and a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
 | Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/cr/critics.json` is never written | the next review round |
 
 The Review gate card lists the reviewers in the order they run, says in plain words what `hard`, `best-effort` and `advisory`
@@ -185,7 +184,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   Tracker includes **Every commit names a ticket**. In Project scope, use **preview** to see a dry run
   before changing **Handover root** or **luna vault path**. The Board only
   appears when the UI can read a tracker; the old `#/setup` route lands on `#/config`), `#/health` (one verdict:
-  All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search & graph; a tile
+  All clear / Needs a look / Act now, under four tiles, Checks, Usage, Scheduled jobs and Search; a tile
   opens its panel, one at a time, and Checks opens by itself only when something is wrong. The Checks panel holds
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
@@ -284,7 +283,9 @@ merged pull requests. `gh` tells, at most once a minute, whether the checks of a
 it conflicts; without it the page says "CI not known" instead of a zero.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has, work that has an
+going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
+row per cause with how often and since when, those that need you first; what ended within a day is folded
+([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last

@@ -11,10 +11,15 @@
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 (^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
+^(scripts|templates|marketplace)/(.*/)?test-[^/]*\.sh$	scripts/ci/test-impacted-selection.sh	wide
 ^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
 # a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
 ^marketplace/plugins/(himmel-ops/hooks|obsidian-triage/tools)$	no-test-command
 ^scripts/(config-ui/(agui-web|tests/e2e)|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
+^scripts/(check-ci\.sh|(cr|handover|hooks|lib)/.*\.(sh|py))$|^\.claude/commands/pr-check\.md$|^docs/handover/(worker-preface|chief-sections/[^/]+)\.md$|^\.pre-commit-config\.yaml$	scripts/docs/test-dev-graph.sh	wide
+^scripts/((antigravity|ci|codex|cr|handover|lanes|lib|setup|t3)/.*|quiet-run)\.sh$	scripts/lib/test-chokepoint-seam-guard.sh	wide
+^\.claude/(commands/[^/]+|skills/[^/]+/SKILL)\.md$|^(marketplace/)?plugins/[^/]+/skills/[^/]+/SKILL\.md$|^\.agents/(skills/|skills\.json$)|^scripts/t3/test-antigravity-design-manifest\.sh$	scripts/agents-md/test-skills.sh	wide
+(^|/)test[-_][^/]*\.sh$|\.(test|spec)\.(mjs|cjs|js|ts|tsx)$|(^|/)package\.json$	scripts/ci/test-check-double-start.sh	wide
 ^docs/guide/dev-graph/	scripts/docs/test-workflow-page-drift.sh
 ^scripts/config-ui/public/nav\.js$|^docs/ui\.md$	scripts/docs/test-check-llms-links.sh
 ^scripts/ci/(suite-durations\.tsv|run-shell-tests\.sh)$	scripts/ci/test-ledger-drift.sh

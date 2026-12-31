@@ -449,9 +449,8 @@ the worker's plugin set, appends the standing rules from
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
-roster: the implementation and docs profiles load `qmd` and `himmel-bus`, and
-the end-to-end profile also loads Playwright (a chief gets `qmd` and
-`himmel-bus` only). A worker dispatched WITHOUT the flag is
+roster: the implementation and docs profiles load `qmd`, and
+the end-to-end profile also loads Playwright (a chief gets `qmd` only). A worker dispatched WITHOUT the flag is
 unchanged in every respect, including its argv, so the worker system prompt rules must then be
 pasted into the brief. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
