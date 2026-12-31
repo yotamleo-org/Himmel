@@ -432,8 +432,8 @@ export function titleTickets(title) {
 export function completesTicket(pr, ticket) {
   const text = `${pr.title ?? ''}\n${pr.body ?? ''}`;
   return titleTickets(pr.title).has(ticket) && !/^\s*revert\b/i.test(pr.title)
-    && !/^[^\w\n]*completes[- ]ticket:[^\w\n]*no\b/im.test(text)
-    && (/^[^\w\n]*completes[- ]ticket:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining:[^\w\n]*(?!(?:none|nothing)(?: here| left)?\s*(?:[^\w\s]|$)(?!.*\b(?:but|except)\b))\w/im.test(text))
+    && !/^[^\w\n]*completes[- ]ticket[^\w\n:]*:[^\w\n]*no\b/im.test(text)
+    && (/^[^\w\n]*completes[- ]ticket[^\w\n:]*:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining[^\w\n:]*(?::|$)\W*(?!(?:none|nothing)(?: here| left)?\s*(?:[^\w\s]|$)(?!.*\b(?:but|except)\b))\w/im.test(text))
     && !new RegExp(`\\bpart\\s+of\\W+${ticket}\\b`, 'i').test(text);
 }
 
@@ -458,7 +458,9 @@ function settleTickets(run, repo, todo, save, list) {
         const done = status.statusCategory.key === 'done';
         if ((done && !merge.closing) || issuetype.name === 'Epic' || labels.some((l) => l.startsWith('operator'))) { settled(ticket); continue; }
         if (!merge.completes) {
-          run('bash', [process.env.STATE_FEED_TICKET_STATUS || path.join(HERE, '..', 'handover', 'chief-kit', 'worker-jira-status.sh'), ticket, '--event', 'sweep', '--repo', repo]);
+          const swept = run('bash', [process.env.STATE_FEED_TICKET_STATUS || path.join(HERE, '..', 'handover', 'chief-kit', 'worker-jira-status.sh'), ticket, '--event', 'sweep', '--repo', repo]);
+          // It ends with 0 on every failure and only says so.
+          if (swept.status !== 0 || /^WARN /m.test(swept.err)) throw new Error(swept.why);
           settled(ticket);
           continue;
         }
@@ -504,7 +506,7 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   const gh = process.env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
   const run = (cmd, args) => {
     const r = spawnSync(cmd, args, { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 8 * KB * KB, env: { ...process.env, GH_READ_NO_MAIN_FALLBACK: '1' } });
-    return { status: r.status, out: r.stdout, why: String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}` };
+    return { status: r.status, out: r.stdout, err: r.stderr, why: String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}` };
   };
   const project = process.env.WORKER_SESSION_JIRA_STATUS === '0' ? '' : process.env.JIRA_PROJECT_KEY;
   // Before the merged ones: a pull request that merges between the two reads is then in both, not in neither.

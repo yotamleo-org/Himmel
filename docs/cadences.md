@@ -91,7 +91,7 @@ requests into `observe.sh --ingest-now`, releases expired date holds
 runs the Codex reset alert, with no Claude session and no chief tick. A pull request
 merged since the last run is recorded, and the ticket in its title goes to Done with one
 line naming it. It stays open when the text has a line `completes-ticket: no` or
-`Remaining: <what is left>` or says `part of <ticket>`, when it has
+`Remaining: <what is left>`, has a heading `Remaining` with text under it, or says `part of <ticket>`, when it has
 another open pull request, or when it carries an operator label; what Jira refuses is tried again on the next run. A failed pull request read is tried once more in the same run; the
 alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).

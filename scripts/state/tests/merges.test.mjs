@@ -346,7 +346,7 @@ if (op === 'comments') console.log(it.line ?? '');
 if (op === 'comment' && it.mute) { it.line = rest.join(' '); it.mute = false; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); console.error('no answer'); process.exit(1); }
 if (op === 'transition') { it.done = true; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); if (it.lost) { console.error('no answer'); process.exit(1); } }
 `);
-  fs.writeFileSync(file('status.sh'), `echo "status $*" >>'${file('writes')}'\n`);
+  fs.writeFileSync(file('status.sh'), `echo "status $*" >>'${file('writes')}'\n[ ! -e '${file('warn')}' ] || { rm '${file('warn')}'; echo 'WARN worker-jira-status: not synced' >&2; }\n`);
   Object.assign(f.env, { STATE_FEED_JIRA: file('jira.mjs'), STATE_FEED_TICKET_STATUS: file('status.sh') }, project ? { JIRA_PROJECT_KEY: project } : {});
   open();
   say(issues);
@@ -411,6 +411,24 @@ test('a line whose answer was lost is not written a second time', (t) => {
   f.merge();
   assert.deepEqual(f.writes(), done(1, 11));
   assert.deepEqual(f.todo(), []);
+});
+
+test('a left part whose state could not be set is tried again', (t) => {
+  const f = tickets(t, { 'ACME-1': {} });
+  fs.writeFileSync(path.join(path.dirname(f.cursor), 'warn'), '');
+  const r = f.merge({ ...pr(11, 'fix: [ACME-1] a'), body: 'completes-ticket: no' });
+  assert.match(r.stderr, /ACME-1 is not settled after PR #11, the next run tries again: WARN worker-jira-status/);
+  assert.deepEqual(f.todo(), ['ACME-1']);
+  f.merge();
+  assert.equal(f.writes().length, 2);
+  assert.deepEqual(f.todo(), []);
+});
+
+test('a left part is seen in bold, in code and as a heading', async () => {
+  const { completesTicket } = await import('../ingest.mjs');
+  const says = (body) => completesTicket({ title: 'fix: [ACME-1] a', body }, 'ACME-1');
+  for (const body of ['**completes-ticket**: no', '`completes-ticket`: no', '**Remaining**: the page', '## Remaining\n\n- the page', 'Remaining:\n- the page']) assert.equal(says(body), false, body);
+  for (const body of ['**completes-ticket**: yes\n\n## Remaining\n\n- a look', '**Remaining**: none', '## Remaining\n\nNone.', 'The remaining rows pass.']) assert.equal(says(body), true, body);
 });
 
 test('after a full page no ticket is set until the rest is read, and the newest merge decides', (t) => {

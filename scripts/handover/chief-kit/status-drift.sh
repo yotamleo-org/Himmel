@@ -763,9 +763,16 @@ elif [ -r "$LOG" ]; then
 fi
 # A merge the state database holds needs no row either. One that closes its ticket counts only while another PR of the ticket is open.
 # swallow-ok: without the database the log's rows stand alone, as before
-mrows="$mrows"$'\n'"$(bounded 20 node "$HERE/../../state/himmel-state.mjs" merges 2>/dev/null \
-    | OPEN="$pr_keys" awk -F'\t' 'BEGIN { n = split(ENVIRON["OPEN"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], k, "\t"); open[k[1]] = 1 } }
+mdb=$(bounded 20 node "$HERE/../../state/himmel-state.mjs" merges 2>/dev/null)
+mrows="$mrows"$'\n'"$(printf '%s\n' "$mdb" | OPEN="$pr_keys" awk -F'\t' 'BEGIN { n = split(ENVIRON["OPEN"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], k, "\t"); open[k[1]] = 1 } }
         $3 != "closes" || $1 in open { print $1 "\t" $2 }')"
+# rc 0: the feed left ticket $1 open after its merge $2 because of an operator label.
+mnr_operator() {
+    case $'\n'"$mdb"$'\n' in *$'\n'"$1"$'\t'"$2"$'\tcloses\n'*) ;; *) return 1 ;; esac
+    if [ -r "$MIRROR_DIR/$1.md" ]; then grep -q '^labels: .*"operator' "$MIRROR_DIR/$1.md"; return; fi
+    # swallow-ok: an unreadable label keeps the row
+    ts_jira get "$1" --json 2>/dev/null | jq -e 'any(.fields.labels[]?; startswith("operator"))' >/dev/null 2>&1
+}
 MNR_BUDGET="${TICKET_STATUS_DRIFT_MNR_BUDGET:-40}"
 case "$MNR_BUDGET" in ''|*[!0-9]*) MNR_BUDGET=40 ;; esac
 mirror_read() {
@@ -809,6 +816,7 @@ case "$nmp" in
             mseen="$mseen $k"
             if [ "$mfile" = 1 ] || ts_read_jira "$k"; then
                 [ "$TS_J_TYPE" != Epic ] && [ "$(ts_rank "$TS_J_STATUS")" -ge 0 ] || continue
+                mnr_operator "$k" "$n" && continue
                 add MERGED-NO-ROW "$k" "PR #$n merged with no merge row and the ticket is $TS_J_STATUS: close the ticket or record the remainder" "merge-on-green.sh" "jira transition $k Done (work finished), or record the remainder as a partial"
             else
                 add HEALTH "$k" "status unknown (stage=get)" jira "$SWEEP_FIX"

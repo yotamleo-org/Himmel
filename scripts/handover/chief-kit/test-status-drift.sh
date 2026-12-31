@@ -786,6 +786,10 @@ check "3b: a merge that the state database holds is not MERGED-NO-ROW" "$(dcount
 printf '%s\t77\tcloses\n' "$K" > "$FX/db-merges"
 drift
 contains "3b: one that should have closed its ticket is, while the ticket is open" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K PR #77"
+printf 'operator-directed\n' > "$FX/labels.$K"
+drift
+check "3b: and not while an operator label keeps the ticket open" "$(dcount MERGED-NO-ROW)" 0
+rm "$FX/labels.$K"
 pr 78 "fix: [$K] second" 0000000000000000000000000000000000000078
 drift
 check "3b: and not while another PR of the ticket is open" "$(dcount MERGED-NO-ROW)" 0
