@@ -96,6 +96,20 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$ADAPTER" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: got $lang_seen"; fi
+
 run_adapter() {
     local json="$1"
     shift
@@ -536,6 +550,19 @@ if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ] && [ -f "$stop_note" ] &&
 else
     bad "Stop did not forward the capture payload (rc=$rc_stop)"
 fi
+
+ASK_Q="$TMP/ask-queue"
+ask_stop() {
+    { cat "$HOOKS/testdata/transcripts/antigravity-steps.jsonl"
+      jq -cn --arg t "$1" '{type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:4,content:$t}'; } > "$TMP/ask-steps.jsonl"
+    run_adapter "$(jq -c --arg cwd "$WT_REPO" --arg tr "$TMP/ask-steps.jsonl" '.cwd = $cwd | .transcriptPath = $tr' "$FIX/stop.json")" \
+        HIMMEL_STOP_QUEUE_DIR="$ASK_Q" HANDOVER_DIR="$TMP/no-handover" CLAUDE_END_SESSION_WIKI=0 >"$TMP/last.out"
+}
+ask_rows() { cat "$ASK_Q/queue.jsonl" 2>/dev/null | grep -c 'chief-ask-mirror-'; }
+ask_stop 'All merged.'
+if [ "$(ask_rows)" = 0 ]; then ok "Stop: a reply with no ask queues nothing"; else bad "Stop: a reply with no ask queued $(ask_rows) jobs"; fi
+ask_stop 'Needs you: approve it.'; rc_stop=$?
+if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ] && [ "$(ask_rows)" -ge 1 ]; then ok "Stop: a reply with Needs you: is handed to the ask mirror"; else bad "Stop: the ask was not handed on (rc=$rc_stop rows=$(ask_rows) err=<$(cat "$TMP/last.err")>)"; fi
 
 echo "== 7. S2b read fence, graphify-fence, and T3 MCP parity with the Claude lane =="
 assert_deny "read_file on T3 provider config/hooks.json denied by read fence" "provider home" \
@@ -1794,6 +1821,12 @@ else
     bad "the crash fixture build failed"
 fi
 rm -rf "$CRASH"
+
+echo "== Web search refusals =="
+FAKE_TOKEN="ghp_$(printf 'a%.0s' {1..36})"
+assert_deny "a token-shaped search query is refused" "block-token-shaped-web-query" \
+    "$(make_pre search_web "$(jq -cn --arg q "what is $FAKE_TOKEN" '{query:$q}')")"
+assert_pass "control: an ordinary search query passes" "$(make_pre search_web '{"query":"ghp token prefix"}')"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

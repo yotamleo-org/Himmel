@@ -16,7 +16,6 @@ echo "== clean settings (node resolvable) -> exit 0 =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "clean -> rc0"; else fail "clean -> rc=$rc; $(printf '%s' "$out" | grep FAIL)"; fi
-if grepq "$out" 'OK   C1-guardrail'; then pass "clean -> C1-guardrail OK (no guardrail block)"; else fail "clean -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
 echo "== counts file: full run writes it, subset run does not =="
@@ -51,7 +50,6 @@ if tsv_agrees_with_run "$ctl" "$ctl_out"; then fail "control: a same-sized last.
 WTD="$t/wt"
 if git -C "$REPO_ROOT" worktree add -q --detach "$WTD" HEAD 2>/dev/null; then
     cp "$REPO_ROOT/scripts/himmel-doctor.sh" "$REPO_ROOT/scripts/doctor-counts.sh" "$WTD/scripts/"
-    cp "$REPO_ROOT/scripts/graphify/check-graph-freshness.sh" "$REPO_ROOT/scripts/graphify/semantic-merge.py" "$WTD/scripts/graphify/"
     cp "$REPO_ROOT/scripts/lib/himmel-secrets" "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$WTD/scripts/lib/"
     (cd "$WTD" && RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMEL_DOCTOR_STATE_DIR="$t/wtstate" DOCTOR_OBSERVABILITY_SKIP=0 DOCTOR_ORPHAN_SCAN_SKIP=0 bash "$WTD/scripts/himmel-doctor.sh" --no-color >/dev/null 2>&1)
     if [ -n "$want" ] && [ "$(cat "$t/wtstate/counts" 2>/dev/null)" = "$want" ] && cmp -s "$t/full/last.tsv" "$t/wtstate/last.tsv"; then pass "a worktree run publishes the same counts and last.tsv as the primary run"; else fail "worktree run state differs from the primary run: '$(cat "$t/wtstate/counts" 2>/dev/null)' vs '$want'"; fi
@@ -67,28 +65,25 @@ txt="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home"
 js="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --json --no-color 2>/dev/null)"; rc_js=$?
 n_txt="$(grep -cE '^(FAIL|WARN|INFO|OK) ' <<< "$txt")"
 n_js="$(grep -c . <<< "$js")"
-if jq -e -s 'length > 0 and all(.[]; ((keys - ["repo"]) == ["id","msg","remedy","scope","sev"]) and (.sev | IN("FAIL","WARN","INFO","OK")))' <<< "$js" >/dev/null 2>&1; then
-    pass "--json -> every stdout line is a {sev,id,msg,remedy,scope[,repo]} object"
+if jq -e -s 'length > 0 and all(.[]; (keys == ["id","msg","remedy","scope","sev"]) and (.sev | IN("FAIL","WARN","INFO","OK")))' <<< "$js" >/dev/null 2>&1; then
+    pass "--json -> every stdout line is a {sev,id,msg,remedy,scope} object"
 else
     fail "--json -> stdout is not JSON lines: $(head -3 <<< "$js")"
 fi
-sc="$(jq -r 'select(.id | test("^C(22|38|44|45|52|80|83|86|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
-if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|52|80|86)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
-    pass "--json -> C22 C38 C44 C45 C52 C80 C83 C86 (and C40, C12) declare scope shared"
+sc="$(jq -r 'select(.id | test("^C(22|38|44|45|80|83|86|40|12)-")) | select(.scope != "shared") | .id' <<< "$js")"
+if [ -z "$sc" ] && [ "$(jq -r 'select(.id | test("^C(22|38|44|80|86)-")) | .id' <<< "$js" | grep -c .)" -ge 4 ]; then
+    pass "--json -> C22 C38 C44 C45 C80 C83 C86 (and C40, C12) declare scope shared"
 else
     fail "--json -> machine checks not declared shared: [$sc]"
 fi
-rp="$(jq -r 'select(.id | test("^C(33|70)-")) | select(.scope != "project" or .repo != "himmel") | .id' <<< "$js")"
-if [ -z "$rp" ] && [ "$(jq -r 'select(.id | test("^C(33|70)-")) | .id' <<< "$js" | grep -c .)" -ge 2 ]; then
-    pass "--json -> C33 and C70 are project rows that name the repo they judge"
-else
-    fail "--json -> C33/C70 do not declare project + repo himmel: [$rp]"
-fi
-if [ -z "$(jq -r 'select(.id | test("^C(33|70)-") | not) | select(.repo != null) | .id' <<< "$js")" ]; then pass "--json -> no other check names a repo"; else fail "--json -> a check other than C33/C70 names a repo"; fi
 if [ "$n_js" -eq "$n_txt" ] && [ "$n_txt" -gt 0 ]; then pass "--json -> $n_js rows = $n_txt text emits"; else fail "--json -> $n_js rows vs $n_txt text emits"; fi
 if [ "$rc_js" -eq "$rc_txt" ]; then pass "--json -> exit code matches text run ($rc_js)"; else fail "--json -> rc=$rc_js vs text rc=$rc_txt"; fi
 if grepq "$js" 'Summary:'; then fail "--json -> Summary line leaked to stdout"; else pass "--json -> Summary line kept off stdout"; fi
 rm -rf "$t"
+
+write_mcp_warn() {
+    printf '{ "mcpServers": { "obsidian-vault": { "command": "uvx", "args": ["x"] } }, "hooks": {} }\n' > "$1/settings.json"
+}
 
 echo "== C45: daily qmd refresh on this computer =="
 t="$(mktemp -d)" || exit 1
@@ -160,56 +155,34 @@ else fail "C45 symlink to a stale stamp -> $out"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
-t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" create
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" create
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'CREATE me/repo'; then pass "file-issue -> created"; else fail "file-issue -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue dedup (existing open issue) -> skip create =="
-t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" exists
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" exists
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'already exists' && ! grepq "$out" 'CREATE'; then pass "dedup -> skipped"; else fail "dedup -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh ABSENT -> graceful, no crash =="
 if PATH="$NOGH" bash -c 'git --version >/dev/null 2>&1 && jq --version >/dev/null 2>&1 && ! command -v gh >/dev/null 2>&1' 2>/dev/null; then
-    t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"
-    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
+    t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"
+    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
     if grepq "$out" 'gh not found' && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then pass "gh-absent -> graceful (rc=$rc)"; else fail "gh-absent -> rc=$rc; $(printf '%s' "$out" | tail -3)"; fi
     rm -rf "$t"
 else
     pass "gh-absent -> (skipped: could not build a gh-less PATH on this host)"
 fi
 
-echo "== C1-guardrail: guardrail block baked to a missing node -> FAIL C1-guardrail, rc 1 =="
-t="$(mktemp -d)"
-write_guardrail_settings "$t/claude" "$t/gone/node"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail'; then pass "guardrail stale node -> rc1, FAIL C1-guardrail"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
-echo "== C1-guardrail: guardrail block baked to a present node -> OK C1-guardrail =="
-_real_node="$(command -v node 2>/dev/null || true)"
-if [ -n "$_real_node" ]; then
-    t="$(mktemp -d)"
-    write_guardrail_settings "$t/claude" "$_real_node"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"
-    if grepq "$out" 'OK   C1-guardrail'; then pass "guardrail present node -> OK C1-guardrail"; else fail "guardrail present node -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
-    rm -rf "$t"
-else
-    pass "guardrail present node -> (skipped: no node on PATH here)"
-fi
-
-echo "== C1-guardrail: --fix re-bakes the stale guardrail node (faked Linux uname) =="
-t="$(mktemp -d)"
+echo "== C1-guardrail: an existing machine-wide guard on a missing node -> FAIL, --fix leaves it =="
+t="$(mktemp -d -t himmel-doctor-c1.XXXXXX)" || exit 1
 write_guardrail_settings "$t/claude" "$t/gone/node"
-PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color >/dev/null 2>&1
-if grep -q "$t/gone/node" "$t/claude/settings.json"; then
-    fail "--fix -> stale node path still present in settings.json"
-else
-    pass "--fix -> stale node path replaced"
-fi
-if grep -q 'guardrail-skip-in-himmel.js' "$t/claude/settings.json"; then pass "--fix -> guardrail wiring still present"; else fail "--fix -> guardrail wiring missing after re-bake"; fi
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail' && grepq "$out" -F "$t/gone/node" && grep -qF "$t/gone/node" "$t/claude/settings.json"; then pass "guardrail stale node -> FAIL, settings untouched"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
 c3_run() {
@@ -852,32 +825,15 @@ rm -rf "$t"
 echo "== C8: no armed cadence runners -> OK C8-cadence =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: no armed cadence runners (skipped)'; then pass "C8 -> OK (no runners)"; else fail "C8 -> $(printf '%s' "$out" | grep C8)"; fi
-rm -rf "$t"
-
-echo "== C8: stale graphmap runner -> WARN + graphmap re-arm hint =="
-t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/graphmap"; write_settings "$t/claude" "$WRAPPER"
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old graphmap\n' "$STALE_CADENCE_VER" > "$t/graphmap/graphmap-luna.sh"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
-if grepq "$out" 'WARN C8-cadence: graphmap-cadence runners are stale' \
-    && grepq "$out" 'bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed'; then
-    pass "C8 -> WARN (stale graphmap runner)"
-else
-    fail "C8 -> $(printf '%s' "$out" | grep C8)"
-fi
 rm -rf "$t"
 
 echo "== C8: stale qmd runner -> WARN + qmd re-arm hint =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/qmd"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old qmd\n' "$STALE_CADENCE_VER" > "$t/qmd/qmd-reindex.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     QMD_CADENCE_BAT_DIR="$t/qmd" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
@@ -893,7 +849,6 @@ echo "== C8: stale upstream-watch runner -> WARN + upstream-watch re-arm hint ==
 t="$(mktemp -d)" || exit 1; mkdir -p "$t/claude" "$t/uw"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old upstream-watch\n' "$STALE_CADENCE_VER" > "$t/uw/upstream-watch.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     QMD_CADENCE_BAT_DIR="$t/qmd-empty" UPSTREAMWATCH_BAT_DIR="$t/uw" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
@@ -905,26 +860,11 @@ else
 fi
 rm -rf "$t"
 
-echo "== C8: stale graph-choices runner -> WARN + graph-choices re-arm hint =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c8.XXXXXX")" || exit 1; mkdir -p "$t/claude" "$t/gc"; write_settings "$t/claude" "$WRAPPER"
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old graph-choices\n' "$STALE_CADENCE_VER" > "$t/gc/graph-choices.sh"
-out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" GRAPH_CHOICES_BAT_DIR="$t/gc" \
-    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
-    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
-if grepq "$out" 'WARN C8-cadence: graph-choices-cadence runners are stale' \
-    && grepq "$out" 'bash scripts/graphify/graph-choices-cadence.sh arm --force'; then
-    pass "C8 -> WARN (stale graph-choices runner)"
-else
-    fail "C8 -> $(printf '%s' "$out" | grep C8)"
-fi
-rm -rf "$t"
-
 echo "== C8: stale drift-fix runner -> WARN + drift-fix re-arm hint =="
 t="$(mktemp -d -t doctor-c8.XXXXXX)" || exit 1; mkdir -p "$t/claude" "$t/df"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old drift-fix\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
 if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
@@ -935,7 +875,7 @@ else
 fi
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current drift-fix\n' "$CADENCE_VER" > "$t/df/drift-fix.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
@@ -950,7 +890,6 @@ echo "== C8: pipeline-only current runner -> OK, no false nudges =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/pipeline"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current runner\n' "$CADENCE_VER" > "$t/pipeline/pipeline-harvest.sh"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline" \
-    GRAPHMAP_BAT_DIR="$t/graphmap-empty" \
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: pipeline-cadence runners current' \

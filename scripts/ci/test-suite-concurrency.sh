@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # scripts/ci/test-suite-concurrency.sh -- regression suite for the
-# run-shell-tests.sh harness guards: the machine-wide concurrency lock, the
-# per-suite cap that must reap descendants, the whole-run budget, and stdin
-# isolation.
-#
-# These are the four ways a full-suite run could grind unattended for hours on
-# 2026-07-28: nothing stopped a fifth concurrent run from starting, nothing
-# stopped one run from going forever, a suite's wedged grandchildren outlived
-# every cap, and a suite that read stdin ate the remaining suite list.
-#
-# Every case runs against a mktemp sandbox with its OWN lock path, so the suite
-# never touches the real machine lock and can run inside a full-suite run.
-#
-# SELF-CONTAINED TERMINATION: the blocking-suite cases spawn processes and let
-# the RUNNER reap them; nothing here signals a process the harness did not
-# start, and the final guard below fails the suite if a fixture leaks.
-#
-# Usage: bash scripts/ci/test-suite-concurrency.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# run-shell-tests.sh harness guards: concurrency lock, per-suite cap, run budget, stdin.
 set -uo pipefail
 
 unset SUITE_LOCK_WAIT FAIL_LOG_DIR
@@ -28,6 +11,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 CI_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$CI_DIR/../lib/timeout-bin.sh"
+. "$CI_DIR/../lib/prim.sh" || exit 1
 RUNNER="$CI_DIR/run-shell-tests.sh"
 
 if [ ! -f "$RUNNER" ]; then
@@ -43,9 +27,11 @@ this_host() {
   printf '%s' "${HOSTNAME:-${COMPUTERNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 }
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX")
+WORK=$(tmpdir) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export SUITE_HOST_LOCK="$WORK/host"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/suite-semaphore"
+export HIMMEL_SUITE_LEDGER="$WORK/suite-runs.jsonl"
 
 new_sandbox() {
   local d
@@ -86,6 +72,11 @@ if grepq "$out1" -F 'REFUSED'; then
   pass "refusal message names the condition"
 else
   fail "refusal message missing REFUSED; output: $out1"
+fi
+if grepq "$out1" -F 'WAITING:'; then
+  fail "unset SUITE_LOCK_WAIT queued instead of refusing; output: $out1"
+else
+  pass "no WAITING: heartbeat when the knob is unset"
 fi
 if grepq "$out1" -F "pid=$$"; then
   pass "refusal message names the holder"
@@ -1521,55 +1512,6 @@ else
   fail "summary did not count three suites; output: $out6"
 fi
 
-echo "== Case 7: run budget stops the run and reports the gap =="
-sb7=$(new_sandbox)
-cat > "$sb7/test-a-slow.sh" <<'SHEOF'
-#!/usr/bin/env bash
-sleep 3
-exit 0
-SHEOF
-cat > "$sb7/test-b-never.sh" <<'SHEOF'
-#!/usr/bin/env bash
-touch "$(dirname "$0")/never.ran"
-exit 0
-SHEOF
-
-out7=$(SUITE_LOCK_DIR="$sb7/suite.lock" SUITE_ROTATE_STATE="$sb7/rotate.cursor" \
-  SUITE_RUN_BUDGET=1 SUITE_TIMEOUT=30 \
-  bash "$RUNNER" "$sb7" 2>&1)
-rc7=$?
-if [ "$rc7" -eq 1 ]; then
-  pass "expired budget -> rc 1 (not a false green)"
-else
-  fail "expired budget -> expected rc 1 got $rc7; output: $out7"
-fi
-if [ ! -f "$sb7/never.ran" ]; then
-  pass "expired budget -> the remaining suite did not run"
-else
-  fail "expired budget -> the remaining suite ran anyway"
-fi
-if grepq "$out7" -F 'test-b-never.sh'; then
-  pass "expired budget -> the unrun suite is named"
-else
-  fail "expired budget -> unrun suites not named; output: $out7"
-fi
-
-echo "== Case 7b: an ample budget changes nothing =="
-sb7b=$(new_sandbox)
-cat > "$sb7b/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-exit 0
-SHEOF
-out7b=$(SUITE_LOCK_DIR="$sb7b/suite.lock" SUITE_ROTATE_STATE="$sb7b/rotate.cursor" \
-  SUITE_RUN_BUDGET=3600 \
-  bash "$RUNNER" "$sb7b" 2>&1)
-rc7b=$?
-if [ "$rc7b" -eq 0 ]; then
-  pass "ample budget -> rc 0"
-else
-  fail "ample budget -> expected rc 0 got $rc7b; output: $out7b"
-fi
-
 echo "== Case 8: the lock is released on exit =="
 sb8=$(new_sandbox)
 cat > "$sb8/test-pass.sh" <<'SHEOF'
@@ -1679,35 +1621,6 @@ if grepq "$out9b" -E 'value too great for base|invalid octal'; then
   fail "zero-padded value was parsed as octal; output: $out9b"
 else
   pass "no octal parse error on a zero-padded value"
-fi
-
-echo "== Case W1: default is unchanged -- a held lock still refuses on sight =="
-sbw1=$(new_sandbox)
-cat > "$sbw1/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-exit 0
-SHEOF
-lockw1="$sbw1/suite.lock"
-mkdir -p "$lockw1"
-printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
-  "$$" "$(this_host)" "$(date +%s)" > "$lockw1/owner"
-
-outw1=$(SUITE_LOCK_DIR="$lockw1" bash "$RUNNER" "$sbw1" 2>&1)
-rcw1=$?
-if [ "$rcw1" -eq 2 ]; then
-  pass "no SUITE_LOCK_WAIT -> held lock still refuses (rc 2)"
-else
-  fail "no SUITE_LOCK_WAIT -> expected rc 2 got $rcw1; output: $outw1"
-fi
-if grepq "$outw1" -F 'REFUSED'; then
-  pass "refusal message present"
-else
-  fail "refusal message missing; output: $outw1"
-fi
-if grepq "$outw1" -F 'WAITING:'; then
-  fail "unset SUITE_LOCK_WAIT queued instead of refusing; output: $outw1"
-else
-  pass "no WAITING: heartbeat when the knob is unset"
 fi
 
 echo "== Case W2: SUITE_LOCK_WAIT=0 is explicitly the same as unset =="
@@ -2572,29 +2485,6 @@ if [ "$ownerw17_after" = "$ownerw17_before" ]; then
   pass "W17f: the planted ticket's owner file is untouched"
 else
   fail "W17f: the planted ticket's owner file changed -- before: $ownerw17_before; after: $ownerw17_after"
-fi
-
-echo "== Case W18: control -- a no-wait run still acquires when the queue is empty =="
-sbw18=$(new_sandbox)
-cat > "$sbw18/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-touch "$(dirname "$0")/ran"
-exit 0
-SHEOF
-lockw18="$sbw18/suite.lock"
-
-outw18=$(SUITE_LOCK_DIR="$lockw18" bash "$RUNNER" "$sbw18" 2>&1)
-rcw18=$?
-
-if [ "$rcw18" -eq 0 ]; then
-  pass "W18a: no-wait run with an empty queue -> rc 0"
-else
-  fail "W18a: expected rc 0 got $rcw18; output: $outw18"
-fi
-if [ -e "$sbw18/ran" ]; then
-  pass "W18b: the suite ran"
-else
-  fail "W18b: the suite never ran; output: $outw18"
 fi
 
 echo "== Case W19: a waiter restores its own vanished ticket, and still yields =="

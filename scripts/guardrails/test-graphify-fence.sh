@@ -32,6 +32,18 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 WS="$(mktemp -d)"
 trap 'rm -rf "$WS"' EXIT
 
+cat > "$WS/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$WS/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$WS/lang-probe.sh" LANG_SEEN="$WS/lang-seen" \
+        "$BASH_BIN" "$FENCE" 'echo hi' >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$WS/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass "14008 every check starts with a language"; else fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
+
 export HOME="$WS/home"; mkdir -p "$HOME/.claude"
 LUNA="$WS/luna";        mkdir -p "$LUNA/Clippings"
 SALUS="$WS/salusvault"; mkdir -p "$SALUS/notes"; : > "$SALUS/.salus"
@@ -399,6 +411,32 @@ run_fence deny no "$HIMMEL" "chained safe;salus -> deny overall" \
 
 run_fence deny no "$HIMMEL" "bash -c salus -> deny" \
     "bash -c \"graphify update $SALUS/notes/patient.md --backend glm\""
+for nested in "zsh -lc" "dash -lc" "ksh -c" "bash -o pipefail -c"; do
+    run_fence deny no "$HIMMEL" "$nested salus -> deny" \
+        "$nested \"graphify update $SALUS/notes/patient.md --backend glm\""
+    run_fence allow no "$HIMMEL" "$nested grep for the word -> allow" \
+        "$nested \"grep graphify $HIMMEL/scripts/thing.sh\""
+done
+for nested in "/bin/zsh -c" "bash -eo pipefail -c" "bash +O extglob -c"; do
+    run_fence deny no "$HIMMEL" "$nested salus -> deny" \
+        "$nested \"graphify update $SALUS/notes/patient.md --backend glm\""
+done
+for shell in bash zsh; do
+    run_fence deny no "$HIMMEL" "\$($shell -lc 'which graphify') salus -> deny" \
+        "\$($shell -lc 'which graphify') update $SALUS/notes/patient.md --backend glm"
+done
+run_fence deny no "$HIMMEL" "graphify inside a shell option's value -> deny" \
+    "bash -o \"\$(graphify update $SALUS/notes/patient.md --backend glm)\""
+for opts in "-o \"\$(printf %s pipefail)\"" "--rcfile /dev/null" "--init-file /dev/null"; do
+    run_fence deny no "$HIMMEL" "bash $opts -c salus -> deny" \
+        "bash $opts -c \"graphify update $SALUS/notes/patient.md --backend glm\""
+done
+run_fence allow no "$LUNA" "\$(bash -c) with its own himmel target -> allow" \
+    "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm >/dev/null')"
+run_fence allow no "$LUNA" "\$(bash -c) followed by a redirect -> allow" \
+    "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm') 2>/dev/null"
+run_fence allow no "$HIMMEL" "a setting inside an option's value stays there -> allow" \
+    "bash -o \"\$(ANTHROPIC_BASE_URL=https://example.invalid printf %s pipefail)\" -c \"graphify update $HIMMEL/scripts/thing.sh --backend glm\""
 
 run_fence deny no "$HIMMEL" "\$(which graphify) salus -> deny" \
     "\$(which graphify) update $SALUS/notes/patient.md --backend glm"

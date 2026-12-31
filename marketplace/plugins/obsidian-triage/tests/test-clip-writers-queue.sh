@@ -14,7 +14,7 @@ assert() {
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/clip-writers.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home" XDG_STATE_HOME="$tmp/xdg" HARVEST_SCRAPE_DENY=all
+export HOME="$tmp/home" XDG_STATE_HOME="$tmp/xdg" HARVEST_SCRAPE_DENY=all IG_MEDIA_NO_SLEEP=1
 mkdir -p "$HOME"
 
 vault() {
@@ -75,6 +75,48 @@ printf -- '---\ntitle: i\nsource: https://www.instagram.com/p/ABC123/\ntype: ins
 node "$TOOLS/ig-embed-enrich.mjs" --vault "$V" >/dev/null 2>&1
 assert "queued" yes "$(queued "$note")"
 assert "state field written" yes "$([ -n "$(field "$note" enrichment_state)" ] && echo yes || echo no)"
+
+echo "rollback after an enrichment write"
+cat > "$tmp/interrupt.mjs" <<'EOF'
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const { writeFileSync, readFileSync } = fs;
+let written = false;
+fs.writeFileSync = (path, data, opts) => {
+  writeFileSync(path, data, opts);
+  if (path !== process.env.NOTE || written) return;
+  written = true;
+  if (process.env.EDIT === "yes") writeFileSync(path, "Edited by hand\n");
+};
+fs.readFileSync = (path, ...args) => {
+  if (written && path === process.env.NOTE && process.env.EDIT === "no") {
+    fs.readFileSync = readFileSync;
+    syncBuiltinESMExports();
+    throw new Error("interrupted verification");
+  }
+  return readFileSync(path, ...args);
+};
+syncBuiltinESMExports();
+EOF
+rollback() {
+  local writer="$1" edit="$2"
+  vault "rollback-$writer-$edit"
+  note="$V/Clippings/test.md"
+  printf -- '---\ntitle: t\nsource: %s\ntype: %s\n---\n\n# t\n' "$3" "$4" > "$note"
+  cp "$note" "$tmp/original"
+  out="$(NOTE="$note" EDIT="$edit" node --import "$tmp/interrupt.mjs" "$TOOLS/$writer.mjs" --vault "$V" 2>&1)"
+  if [ "$edit" = yes ]; then
+    assert "$writer skips rollback after an edit" yes "$(grep -qF 'post-write parse; clip changed after write; left in place' <<<"$out" && echo yes || echo no)"
+    assert "$writer keeps the edit in the clip" yes "$(printf 'Edited by hand\n' | cmp -s "$note" - && echo yes || echo no)"
+  else
+    assert "$writer reports rollback after a read error" yes "$(grep -qF 'post-write read; reverted): interrupted verification' <<<"$out" && echo yes || echo no)"
+    assert "$writer restores the original" yes "$(cmp -s "$note" "$tmp/original" && echo yes || echo no)"
+  fi
+}
+for edit in yes no; do
+  rollback fxtwitter-enrich "$edit" https://x.com/a/status/222 tweet
+  rollback ig-embed-enrich "$edit" https://www.instagram.com/p/ABC123/ instagram
+done
 
 echo "playwright-crawl-youtube"
 vault yt

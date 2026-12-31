@@ -1,92 +1,7 @@
 #!/usr/bin/env bash
 # pipeline-cadence.sh — arm/status/disarm the recurring clip-pipeline
 # cadence.
-#
-# The luna vault's runbooks table gives only loose guidance
-# (/synthesize-clips = "after a clip batch", vault-lint = "after
-# big ingests") — but nothing was scheduled; every run was operator-
-# remembered. The pipeline is idempotent at every stage by design
-# (markers: harvested_at, processed, synthesis dedup window, _done/
-# move) — exactly the cron-safe shape. This script registers the four
-# recurring jobs with the OS scheduler, following the
-# scripts/handover/arm-resume.sh precedent:
-#
-#   HIMMEL-Pipeline-FetchHealth daily  (default 03:30, after the harvest, no LLM)
-#       python fetch-health.py
-#   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
-#       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:05, model: routed)
-#       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
-#   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
-#       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
-#
-# Three more steps make no model call and run inside those runners, each bounded
-# by a per-run limit and each printing exactly one `[nightly-...]` line to the log:
-#   [nightly-feeds]    harvest runner, before the worker: feed-clip.mjs --cap N
-#   [nightly-promote]  synthesize runner, after the worker: synthesize-stubs.mjs
-#                      --apply --limit N (converging clips -> subject pages)
-#   [nightly-actions]  synthesize runner, after the promotion: apply-clip-actions.mjs
-#                      --apply --limit N (the daily note's fold/archive actions)
-# A step that fails prints `failed rc=N: <last line>` and a step whose tool is
-# not in the plugin prints `skipped: tool not installed`; neither changes the
-# runner's rc or stops the next step. The two writers also run on a night the
-# worker is skipped, and hold the vault's git index lock while they write so a
-# git-based sync cannot commit a half-applied state (a lock someone else holds
-# is waited for up to 120 s, then both steps skip with `vault sync busy`). Their ledgers are the tools' own
-# (.synthesize-stubs.ledger.jsonl, .apply-clip-actions.ledger.jsonl): --revert undoes a run.
-#
-# Defaults:
-# harvest+triage+ig-media-enrich daily at 02:00 (cheap, idempotent,
-# keeps the Clippings/ inbox flowing and drains pending Instagram media
-# across nights); synthesize+archive DAILY at 03:05 (off the vault sweep's */10 minute) — synthesis is now
-# cheap enough to run nightly once pinned to a cheap model, so cross-clip
-# themes surface without a week's lag (archive only graduates clips
-# synthesis has wikilinked, so it follows synth in the SAME session);
-# health WEEKLY on Sunday at 04:00 (the finding count barely moves week to
-# week; --health-day daily runs it every night); machine assumed awake. Every worker
-# launches with an explicit --model from route.mjs (kinds pipeline-harvest,
-# pipeline-synthesize and pipeline-health) so the cadence never inherits the operator's saved
-# default (the scarcest tier) — the cheap pins are what make the higher
-# frequencies affordable. All overridable via flags.
-#
-# The armed command is interactive-claude shaped — `claude "<prompt>"`
-# with stdin redirected from /dev/null (the bounded-run primitive: the session
-# runs the full turn, then exits clean). NOT headless (`-p`/`--print`)
-# (billing rule: headless invocations bill to a separate
-# Agent SDK credit bucket from 2026-06-15; interactive stays on Max
-# quota). Each task fires a runner .sh that
-# cd's into the luna vault so the obsidian-triage skills operate on the
-# right tree.
-#
-# macOS/Linux use crontab entries,
-# following the arm-resume.sh crontab-fallback precedent: each entry
-# fires a persistent runner .sh (log
-# rotation + fire stamp + cd into the vault + bounded claude run) and
-# carries a trailing `# HIMMEL-Pipeline-*` marker so dedup/status/
-# disarm can find it (cron hands the whole line to /bin/sh, which reads
-# the marker as a shell comment at fire time — same trick as
-# arm-resume's crontab entry).
-#
-# Usage:
-#   bash scripts/luna/pipeline-cadence.sh arm [--fetch-health-time HH:MM]
-#       [--harvest-time HH:MM] [--ig-limit N] [--synth-time HH:MM]
-#       [--health-time HH:MM] [--harvest-model M] [--synth-model M]
-#       [--health-model M] [--feed-cap N] [--promote-limit N]
-#       [--actions-limit N] [--x-media-limit N] [--vault PATH] [--force] [--dry-run]
-#   bash scripts/luna/pipeline-cadence.sh status
-#   bash scripts/luna/pipeline-cadence.sh disarm
-#
-# Test seams (used by test-pipeline-cadence.sh):
-#   PIPELINE_CRONTAB   — command invoked instead of `crontab`
-#   PIPELINE_BAT_DIR   — where the persistent runners (.sh) live
-#   PIPELINE_TRIAGE_TOOLS_DIR — the obsidian-triage tools dir the nightly steps call
-#
-# Exit codes (mirrors arm-resume.sh):
-#   0  done (armed / status printed / disarmed / dry-run)
-#   1  usage / input error
-#   2  env unusable (no crontab; unsupported platform; query tool errored)
-#   3  dedup block — HIMMEL-Pipeline-* task(s) already armed; use --force
-#   4  scheduler invocation failed (crontab rewrite)
+# Exit: 0 ok, 1 usage, 2 environment unusable, 3 already armed, 4 crontab not written.
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-Pipeline-"
@@ -124,6 +39,8 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/crontab-locked-rmw.sh" || exit 4
 
 # shellcheck source=../lib/flow-run-ledger.sh
 # shellcheck disable=SC1091
@@ -222,6 +139,19 @@ Flags (arm only, except --dry-run):
   --force                Replace existing HIMMEL-Pipeline-* tasks
   --dry-run              Print what would happen, touch nothing
                          (honored by arm AND disarm)
+
+Steps without a model run inside the harvest and synthesize tasks and print one
+`[nightly-...]` line each to the run log; a step that fails or is not installed
+stops nothing. nightly-promote and nightly-actions hold the vault's git index lock
+while they write, so a vault sync cannot commit half of a change. Undo their work
+with --revert <ledger> of synthesize-stubs.mjs and apply-clip-actions.mjs.
+
+Exit:
+  0  armed, disarmed, status printed or --dry-run
+  1  usage or input error
+  2  environment unusable (crontab, claude or python missing or unreadable)
+  3  already armed; use --force
+  4  the crontab could not be written
 EOF
 }
 
@@ -559,7 +489,7 @@ cron_read() {
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t pipeline-cadence.err.XXXXXX)
-    if ! "$CRONTAB_BIN" - < "$tab_file" 2>"$err_file"; then
+    if ! crontab_write "$CRONTAB_BIN" < "$tab_file" 2>"$err_file"; then
         echo "ERR pipeline-cadence: crontab install failed:" >&2
         cat "$err_file" >&2
         rm -f "$err_file"

@@ -1,21 +1,7 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034,SC2153,SC2154  # HBIN, U_BIN, calls and STUB_FAIL_IDS are set by the sourced testlib
-# State-touching invocations point TELEGRAM_CHANNEL_DIR + BRIDGE_ROOT at temp
-# dirs and pass --skip-tasks --skip-plugins --skip-hooks where destructive, so
-# the operator's real bridge, scheduled tasks, plugins, and git hooks are
-# never touched. Two deliberate exceptions: test 2 sets no env overrides (the
-# unknown flag must abort during arg parsing, before any state is read or
-# removed), and test 6 points TELEGRAM_CHANNEL_DIR at $HOME on purpose to
-# prove the suspicious-path guard refuses it (nothing is removed). The
-# bridge-stop step runs only against a stubbed `bun` + supervisor.pid seeded
-# in a temp BRIDGE_ROOT; scheduled-job discovery runs only against
-# PATH-stubbed atq/at/crontab under --dry-run — except 9e/9f, which
-# exercise the WET crontab rewrite against a stdin-capturing crontab stub
-# (PATH puts the stub first, so the real crontab is never invoked).
-# Partial-delete residue detection is not asserted here: bash has no portable
-# way to hold an open handle that blocks rm.
-# Usage: bash scripts/test-uninstall-b.sh
 # selector: names uninstall-plugins.sh install-plugins.sh unwire-himmel-repo.sh unwire-luna-vault.sh unwire-handover-dir.sh
+# State-touching uninstall.sh tests, run against temp dirs and stubs only.
+# shellcheck disable=SC2034,SC2153,SC2154  # HBIN, U_BIN, calls and STUB_FAIL_IDS are set by the sourced testlib
 set -uo pipefail
 
 CLI="$(cd "$(dirname "$0")" && pwd)/uninstall.sh"
@@ -66,6 +52,13 @@ for hook in commit-msg pre-push; do
     if [ ! -e "$U_REPO/.git/hooks/$hook" ]; then echo "PASS U4f native $hook removed"
     else echo "FAIL U4f native $hook survived"; FAILED=$((FAILED + 1)); fi
 done
+
+u_backup_fixture u43
+INDEX_PATH="$U_REPO/.git/hooks/pre-commit.himmel-backup" u_run
+assert_rc 'RED43 index at a hook backup: uninstall completes' 0 "$rc"
+assert_has 'RED43 index at a hook backup: named as kept' "kept: $U_REPO/.git/hooks/pre-commit.himmel-backup (INDEX_PATH leads into it" "$out"
+assert_not_has 'RED43 index at a hook backup: not moved' "restored: $U_REPO/.git/hooks/pre-commit (from pre-commit.himmel-backup)" "$out"
+unset INDEX_PATH
 
 u_backup_fixture u4g
 U4G_BEFORE="$TMP/u4g-hooks-before.txt"
@@ -507,7 +500,6 @@ if [ ! -L "$U_HOME/.codex/AGENTS.md" ] || [ "$(readlink "$U_HOME/.codex/AGENTS.m
 fi
 u_same 'uninstall preserves the linked target' "$U_HOME/owned-codex-rules" "$TMP/owned-codex-before"
 
-# U19 — operator text on BOTH sides of the block survives byte-identical.
 u_residue_fixture u19
 printf 'top\n' > "$U_HOME/.claude/CLAUDE.md"
 wire_user_claude_md "$U17_TEMPLATE" "$U_HOME/.claude/CLAUDE.md" >/dev/null

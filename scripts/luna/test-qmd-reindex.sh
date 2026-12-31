@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Unit tests for scripts/luna/qmd-reindex.sh.
-#
-# The runner is a deterministic two-step (`qmd update` then `qmd embed`) plus a
-# completeness assert (a second `qmd embed` that must report the all-clear).
-# The fake records every invocation to a call log, which is what lets us assert
-# ORDER (update before embed) and COUNT (dry-run invokes nothing; the happy path
-# embeds twice — once for real, once to verify).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -1311,5 +1305,56 @@ for ix in gmail salus; do
     assert_eq_empty "$ix remote env model: qmd never invoked" "$(calls)"
 done
 rm -rf "$HOME/.cache/qmd"
+
+echo "TEST: the daily refresh replaces stale skill entries before updating and tolerates a failed rebuild"
+skills="$TMP_ROOT/skill list"
+plugin="$HOME/.claude/plugins/cache/fixture/plug"
+commands="$plugin/2/commands"
+mkdir -p "$HOME/.config/qmd" "$plugin/1/commands" "$commands" "$skills"
+installed() { printf '{"version":2,"plugins":{"plug@fixture":[{"installPath":"%s"}]}}\n' "$plugin/$1" >"$HOME/.claude/plugins/installed_plugins.json"; }
+installed 1
+printf 'collections:\n  skills:\n    path: "%s"\n    pattern: "**/*.md"\n' "$skills" >"$HOME/.config/qmd/index.yml"
+printf 'old command\n' >"$plugin/1/commands/old.md"
+printf 'keep this note\n' >"$skills/note.md"
+(cd "$TMP_ROOT" && bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null)
+installed 2
+printf 'new command\n' >"$commands/new.md"
+
+reset_state
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" --no-cleanup 2>&1) || rc=$?
+assert_rc "incremental refresh rc" 0 "$rc"
+if [ -f "$skills/fixture_old.md" ] && [ ! -e "$skills/fixture_new.md" ]; then
+    pass "incremental refresh skips the skills rebuild"
+else
+    fail "incremental refresh skips the skills rebuild"
+fi
+
+reset_state
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
+assert_rc "daily refresh rc" 0 "$rc"
+case "$out" in
+    *"build-skill-index: wrote "*"qmd-reindex: [1/3] qmd update"*) pass "skills rebuilt before qmd update" ;;
+    *) fail "skills rebuilt before qmd update" ;;
+esac
+assert_contains "new command in the configured skill list" "name: fixture:new" "$(cat "$skills/fixture_new.md" 2>/dev/null || true)"
+if [ -e "$skills/fixture_old.md" ]; then fail "stale command removed"; else pass "stale command removed"; fi
+assert_contains "unrelated note kept" "keep this note" "$(cat "$skills/note.md" 2>/dev/null || true)"
+
+printf 'unrelated text\n' >"$skills/fixture_blocked.md"
+printf 'another command\n' >"$commands/blocked.md"
+reset_state
+rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
+assert_rc "failed skills rebuild leaves the reindex successful" 0 "$rc"
+assert_contains "failed skills rebuild warns" "WARN qmd-reindex: skill index rebuild failed" "$out"
+assert_contains "qmd still updated" "update" "$(calls)"
+assert_contains "the conflicting file was kept" "unrelated text" "$(cat "$skills/fixture_blocked.md")"
+
+rm -f "$skills/fixture_blocked.md" "$commands/blocked.md"
+printf 'changed command\n' >"$commands/new.md"
+mkdir -p "$TMP_ROOT/no-mv"
+printf '#!/bin/sh\nexit 1\n' >"$TMP_ROOT/no-mv/mv"
+chmod +x "$TMP_ROOT/no-mv/mv"
+(cd "$TMP_ROOT" && PATH="$TMP_ROOT/no-mv:$PATH" bash "$SCRIPT_DIR/../skill-index/build-skill-index.sh" --out "$skills" >/dev/null 2>&1) || true
+assert_contains "an interrupted write leaves the old entry whole" "new command" "$(cat "$skills/fixture_new.md")"
 
 summary

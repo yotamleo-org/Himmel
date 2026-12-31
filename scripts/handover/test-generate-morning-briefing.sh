@@ -81,7 +81,8 @@ case "$1 $2" in
             fi
         elif printf '%s ' "$@" | grep -q -- '--state open'; then
             # The open-PR list: FAKE_GH_PR_OPENLIST, else the OPEN rows of the all-state fixture.
-            if [ -n "${FAKE_GH_PR_OPENLIST:-}" ]; then printf '%s\n' "$FAKE_GH_PR_OPENLIST"
+            if [ -n "${FAKE_GH_PR_OPENFILE:-}" ]; then cat "$FAKE_GH_PR_OPENFILE"
+            elif [ -n "${FAKE_GH_PR_OPENLIST:-}" ]; then printf '%s\n' "$FAKE_GH_PR_OPENLIST"
             else printf '%s' "${FAKE_GH_PR_ALL:-[]}" | jq -c '[.[] | select(.state == "OPEN")]'; fi
         else
             printf '%s\n' "${FAKE_GH_PR_ALL:-[]}"
@@ -331,6 +332,14 @@ stale_tbl=$(printf '%s\n' "$file" | grep -E '^\| `' || true)
 # shellcheck disable=SC2016  # literal backtick-main-backtick in the table row, no expansion intended
 if grepq "$stale_tbl" -E '`main`'; then fail "stale flagged main"; else pass "main not flagged stale"; fi
 if grepq "$stale_tbl" 'feat/random-slug'; then fail "stale flagged OPEN-PR worktree"; else pass "open-PR worktree not flagged stale"; fi
+
+echo "TEST: a pull request list longer than a pipe holds, with the hit in its first line"
+OUT_LONG="$TMP_ROOT/long.md"
+LONGPRS=$(jq -nc '("x" * 180) as $x | [{number: 60, state: "MERGED", headRefName: "feat/acme-901-thing", title: "x"}] + [range(440) | {number: (. + 1000), state: "MERGED", headRefName: "\($x)-\(.)", title: "t"}]')
+rc=0
+FAKE_GH_PR_ALL="$LONGPRS" run_script --since "$MARKER" --out "$OUT_LONG" >/dev/null || rc=$?
+if [ "$rc" -eq 0 ]; then pass "long list: the report is written"; else fail "long list: the report is written" "rc=$rc"; fi
+assert_contains "long list: the merged branch is named" "PR #60 MERGED" "$(cat "$OUT_LONG" 2>/dev/null || true)"
 
 echo "TEST: non-github origin degrades gh sections without abort"
 REPO_BB="$TMP_ROOT/repo_bb"; cp -r "$REPO" "$REPO_BB"
@@ -1222,6 +1231,13 @@ rem4=$(grep -F '`origin/' "$OUT_RM4" || true)
 assert_absent   "open list: an open PR missing from the all-state list gets no row" "old-open" "$rem4"
 assert_absent   "open list: it gets no delete command" "--delete old-open" "$(cat "$OUT_RM4")"
 assert_contains "open list: a closed PR still gets its row" "git push origin --delete old-closed" "$rem4"
+
+echo "TEST: an open branch in the first line of a long open list gets no delete command"
+OUT_RML="$TMP_ROOT/remote-stale-long.md"
+jq -nc '("x" * 1000) as $x | [{headRefName: "old-open"}] + [range(440) | {headRefName: "\($x)-\(.)"}]' > "$TMP_ROOT/long-open.json"
+FAKE_GH_PR_ALL="$PRALL_NOOPEN" FAKE_GH_PR_OPENFILE="$TMP_ROOT/long-open.json" run_day "$REMREPO" --out "$OUT_RML" >/dev/null || true
+assert_contains "long open list: the report has its remote rows" "git push origin --delete old-closed" "$(cat "$OUT_RML" 2>/dev/null || true)"
+assert_absent "long open list: the open branch is not offered for deletion" "--delete old-open" "$(cat "$OUT_RML" 2>/dev/null || true)"
 
 echo "TEST: a branch missing from an all-state list that hit its cap is PR unknown, with no delete command"
 OUT_RM5="$TMP_ROOT/remote-stale5.md"

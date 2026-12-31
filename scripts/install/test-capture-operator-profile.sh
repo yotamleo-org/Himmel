@@ -1,52 +1,6 @@
 #!/usr/bin/env bash
 # test-capture-operator-profile.sh — hermetic suite for
 # scripts/install/capture-operator-profile.mjs.
-#
-# Hermetic via env overrides the script itself honors:
-#   HIMMEL_CAPTURE_REPO_ROOT   fixture repo root (.env, .env.example,
-#                              docs/setup/settings-template.json) — same
-#                              idiom as scripts/lib/load-dotenv.sh's --root
-#   CLAUDE_CONFIG_DIR          fixture ~/.claude (settings.json,
-#                              settings.local.json, handover/registry.json)
-#   TELEGRAM_ENV              fixture channels/telegram/.env
-#   HIMMEL_OBSERVABILITY_CONFIG  fixture observability.json
-#   LANES_REGISTRY             fixture lanes.json (moot here — the fixture
-#                              repo carries no scripts/lanes/resolve.mjs, so
-#                              the lane probe degrades gracefully; wired
-#                              anyway per the brief's fixture-point list)
-#   WHISPER_DIR                fixture whisper dir (empty -> "not found")
-#   PATH                       a stub `crontab` first on PATH
-#
-# Nothing here mutates machine state; every fixture lives under one mktemp
-# tree. Covers at minimum: (a) profile shape, (b) scrub self-test, (c)
-# --check exit 0/1 + named diff, (d) idempotence, (e) cadence armed/off from
-# a stubbed crontab, (f) a planted secret VALUE never appears in any output
-# while its NAME appears only in the delta's keysBeyondGeneratedBlock, (g)
-# assertScrubbed's failure message names a label + JSON path, never the
-# regex/matched text, (h) observability flow objects are reduced to names
-# (an extra field never leaks), (i) a degraded devOverlay probe exits 2
-# naming the field, (j) a failed scheduler query with no bridge-persistence
-# proof exits 2 naming alwaysOn, (k) a corrupt settings-template.json sets
-# templateReadFailed instead of reading as clean-empty, (l) a non-git repo
-# root still captures (the primaryCheckoutRoot fallback), FIX_REPO itself is
-# a real git checkout so the git-common-dir branch runs too, (m) crontab
-# error classification, (n) POSIX prefix-group cadence matching, (o) a
-# failed askable-lane read, (p) a malformed handover registry, (q) non-string
-# observability entries are dropped not leaked, plus: (t)
-# matchCadenceGroups skips commented-out crontab lines, (u) a malformed
-# observability.json is a read failure not present-and-empty, (v)
-# bridge holds only the fields the installer asks for, (w)
-# assertScrubbed catches a backslash-doubled home path, (x) --check never
-# echoes the caller-supplied path unscrubbed, plus:
-# (y) --check drift output scrubs the COMMITTED
-# profile's raw old value, not just the fresh capture, (z) a --check target
-# whose path embeds the real home dir scrubs the readFileSync error message
-# too, (aa) assertScrubbed's key-leak diagnostic scrubs the leaking KEY
-# itself before reporting it, plus tier-aware plugin drift:
-# (qq) a disabled onDemandPlugins spec is not in any drift bucket, (rr) an
-# enabled onDemandPlugins spec is reported in delta.plugins.onDemandEnabled
-# and excluded from enabledBeyondTemplate, (ss) a malformed onDemandPlugins
-# (non-object) degrades safely — no throw, no false-clean exemption.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -74,7 +28,7 @@ module.exports = { V1_LANES };
 EOF
 
 cat > "$FIX_REPO/scripts/himmelctl/lib/cadence-registry.json" <<'EOF'
-{ "cadences": [ { "id": "pipeline" }, { "id": "qmd" }, { "id": "graphmap" } ] }
+{ "cadences": [ { "id": "pipeline" }, { "id": "qmd" } ] }
 EOF
 
 cat > "$FIX_REPO/scripts/guardrails/lib.sh" <<'EOF'
@@ -256,9 +210,7 @@ const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const c = j.profile.cadences;
 const problems = [];
 if (c.pipeline !== 'armed') problems.push('pipeline should be armed (FetchHealth present), got ' + c.pipeline);
-for (const id of ['graphmap','qmd']) {
-  if (c[id] !== 'off') problems.push(id + ' should be off, got ' + c[id]);
-}
+if (c.qmd !== 'off') problems.push('qmd should be off, got ' + c.qmd);
 console.log(problems.join('|'));
 " <<< "$outA")
 if [ -z "$cadenceCheck" ]; then pass "case e: cadence armed/off reflects the stubbed crontab"; else fail "case e: cadence detection" "$cadenceCheck"; fi
@@ -439,19 +391,17 @@ fi
 matchCadenceOut=$("$node_bin" --input-type=module -e "
 import { pathToFileURL } from 'node:url';
 const { matchCadenceGroups } = await import(pathToFileURL(process.env.CAPTURE_SCRIPT_PATH).href);
-const text = '0 * * * * /usr/bin/HIMMEL-GraphMap-Refresh --quiet\n0 5 * * * HIMMEL-Qmd-Reindex some args here\n0 6 * * * HIMMEL-Pipeline-FetchHealth\n';
+const text = '0 * * * * /usr/bin/HIMMEL-Qmd-Refresh --quiet\n0 5 * * * HIMMEL-Qmd-Reindex some args here\n0 6 * * * HIMMEL-Pipeline-FetchHealth\n';
 const { cadences, taskDetail } = matchCadenceGroups(text);
 const problems = [];
-if (cadences.graphmap !== 'armed') problems.push('graphmap should be armed, got ' + cadences.graphmap);
 if (cadences.qmd !== 'armed') problems.push('qmd should be armed, got ' + cadences.qmd);
 if (cadences.pipeline !== 'armed') problems.push('pipeline should be armed, got ' + cadences.pipeline);
 if (cadences['drift-fix'] !== 'off') problems.push('drift-fix should be off, got ' + cadences['drift-fix']);
-if (JSON.stringify(taskDetail.graphmap) !== JSON.stringify(['HIMMEL-GraphMap-Refresh'])) problems.push('graphmap taskDetail should be just the token, got ' + JSON.stringify(taskDetail.graphmap));
-if (JSON.stringify(taskDetail.qmd) !== JSON.stringify(['HIMMEL-Qmd-Reindex'])) problems.push('qmd taskDetail should be just the token (no full cron line), got ' + JSON.stringify(taskDetail.qmd));
+if (JSON.stringify(taskDetail.qmd) !== JSON.stringify(['HIMMEL-Qmd-Refresh', 'HIMMEL-Qmd-Reindex'])) problems.push('qmd taskDetail should be just the tokens (no full cron line), got ' + JSON.stringify(taskDetail.qmd));
 console.log(problems.join('|'));
 " 2>&1) || true
 if [ -z "$matchCadenceOut" ]; then
-  pass "case n: matchCadenceGroups matches POSIX prefix groups (graphmap/qmd) by token, taskDetail names-only (no full cron line)"
+  pass "case n: matchCadenceGroups matches the POSIX prefix group (qmd) by token, taskDetail names-only (no full cron line)"
 else
   fail "case n: matchCadenceGroups prefix matching" "$matchCadenceOut"
 fi
@@ -515,7 +465,7 @@ fi
 commentedCronOut=$("$node_bin" --input-type=module -e "
 import { pathToFileURL } from 'node:url';
 const { matchCadenceGroups, filterCommentedLines, EXTRA_KNOWN_TASKS } = await import(pathToFileURL(process.env.CAPTURE_SCRIPT_PATH).href);
-const text = '# 0 3 * * * HIMMEL-DriftFix --disabled-comment\n  # 0 4 * * * HIMMEL-Qmd-Reindex --indented-comment\n0 5 * * * HIMMEL-GraphMap-Refresh\n0 6 * * * HIMMEL-ForkResync --active-extra-task\n';
+const text = '# 0 3 * * * HIMMEL-DriftFix --disabled-comment\n  # 0 4 * * * HIMMEL-Qmd-Reindex --indented-comment\n0 5 * * * HIMMEL-Pipeline-FetchHealth\n0 6 * * * HIMMEL-ForkResync --active-extra-task\n';
 const { cadences } = matchCadenceGroups(text);
 const activeLines = filterCommentedLines(text);
 const extraArmedTasks = EXTRA_KNOWN_TASKS.filter((n) => activeLines.some((line) => line.includes(n))).sort();
@@ -524,7 +474,7 @@ const commentedExtra = EXTRA_KNOWN_TASKS.filter((n) => filterCommentedLines(comm
 const problems = [];
 if (cadences['drift-fix'] !== 'off') problems.push('drift-fix should be off (commented-out line), got ' + cadences['drift-fix']);
 if (cadences['qmd'] !== 'off') problems.push('qmd should be off (indented commented-out line), got ' + cadences['qmd']);
-if (cadences['graphmap'] !== 'armed') problems.push('graphmap should be armed (a real active line), got ' + cadences['graphmap']);
+if (cadences['pipeline'] !== 'armed') problems.push('pipeline should be armed (a real active line), got ' + cadences['pipeline']);
 if (commentedExtra.includes('HIMMEL-ForkResync')) problems.push('HIMMEL-ForkResync should not be in extraArmedTasks (commented-out line), got ' + JSON.stringify(commentedExtra));
 if (!extraArmedTasks.includes('HIMMEL-ForkResync')) problems.push('HIMMEL-ForkResync should be in extraArmedTasks (active line), got ' + JSON.stringify(extraArmedTasks));
 console.log(problems.join('|'));

@@ -3,9 +3,8 @@
 #
 # Exit 0 when <dir> is the PRIMARY checkout of a registered himmel adopter repo:
 # its origin nwo is in scripts/guardrails/himmel-adapters.json (read from THIS
-# harness's primary checkout, which a worker never edits) AND its realpath is
-# listed in the handover registry. Both must hold: a clone anywhere with a
-# copied origin, or a sibling dir named like the adopter, is not in the registry.
+# harness's primary checkout, which a worker never edits) AND it is itself a
+# given scope (list-targets).
 # himmel's own primary checkout never matches.
 #
 # Shared by worker-pretrust.sh and block-write-into-main-checkout.sh; one match,
@@ -36,5 +35,7 @@ WT_URL="$origin_url" WT_REG="$harness_root/scripts/guardrails/himmel-adapters.js
     const want = m[1].toLowerCase();
     const reg = JSON.parse(require("fs").readFileSync(process.env.WT_REG, "utf8"));
     process.exit(Array.isArray(reg) && reg.some((e) => String(e.nwo).toLowerCase() === want) ? 0 : 1);' 2>/dev/null || exit 1
-bash "$(dirname "$0")/../register-state.sh" --check --repo-path "$abs" >/dev/null 2>&1 || exit 1
+rows="$(node "$(dirname "$0")/../../himmelctl/lib/state.js" list-targets --station --for "$abs" --json)" || exit 1
+WT_ROWS="$rows" WT_ABS="$abs" node -e '
+    process.exit(JSON.parse(process.env.WT_ROWS).some((r) => r.path === process.env.WT_ABS) ? 0 : 1);' 2>/dev/null || exit 1
 exit 0

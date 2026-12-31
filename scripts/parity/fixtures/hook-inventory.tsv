@@ -29,7 +29,6 @@ chief-compact-reinject	SessionStart	compact	open
 detect-token-in-output	PostToolUse	Bash|Read	open
 detect-token-in-output	PostToolUseFailure	Bash|Read	open
 ensure-qmd-daemon	SessionStart	*	open
-graphify-freshness-advisory	SessionStart	*	open
 inject-initiative	SessionStart	*	open
 inject-worktree-nudge	SessionStart	*	open
 mcp-policy	PreToolUse	mcp__.*(delete|Delete|trash|Trash|destructive|Destructive|send_message|reply|forward|share_file|t3_mcp_server_update|tool_call|javascript_tool|browser_evaluate|browser_run_code_unsafe).*	open

@@ -5,6 +5,7 @@
 # not-shown: the --max-wait spent inside a --grace window exit, which scripts/test-check-ci.sh cases GB-a to GB-c cover (https://github.com/yotamleo-org/Himmel)
 # not-shown: merge-on-green.sh making that call and waiting only on exit 2, 6, 7 or 64, which scripts/handover/test-merge-on-green-b.sh rows 12948-a to 12948-o cover (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

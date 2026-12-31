@@ -34,14 +34,12 @@ printf 'HIMMEL_INITIATIVE=execute,pr\nJIRA_API_TOKEN=%s\n' "$CANARY" > "$fixture
 homeDir="$work/home"
 mkdir -p "$homeDir/.claude" "$homeDir/.himmel/state/doctor-cadence"
 printf 'FAIL C44-skill-index\n' > "$homeDir/.himmel/state/doctor-cadence/last.tsv"
-mkdir -p "$homeDir/.claude/pipeline-cadence" "$homeDir/.claude/qmd-cadence" "$homeDir/.claude/graphmap-cadence"
+mkdir -p "$homeDir/.claude/pipeline-cadence" "$homeDir/.claude/qmd-cadence" "$homeDir/.claude/rollup-cadence"
 printf '[fired 2026-11-03 04:10:00]\nPIPELINE-WORKER-DONE\n[exit rc=0]\n' > "$homeDir/.claude/pipeline-cadence/pipeline-harvest.log"
 printf '[fired 2026-11-04 04:00:00]\nboom\n[exit rc=1]\n' > "$homeDir/.claude/pipeline-cadence/pipeline-health.log"
 printf '[fired 2026-11-05 09:00:00]\n[exit rc=0]\n' > "$homeDir/.claude/pipeline-cadence/pipeline-health.log.prev"
 printf '[fired 2026-11-04 05:00:00]\nqmd-reindex: start\n' > "$homeDir/.claude/qmd-cadence/qmd-reindex.log"
-: > "$homeDir/.claude/graphmap-cadence/graphmap-himmel.log"
-mkdir -p "$homeDir/.claude/graph-choices-cadence"
-printf "[fired 2026-11-06 04:40:00]\ngraph-choices-pass: c1 no-op\n[exit rc=0]\n" > "$homeDir/.claude/graph-choices-cadence/graph-choices.log"
+: > "$homeDir/.claude/rollup-cadence/rollup.log"
 cacheDir="$work/cache"; mkdir -p "$cacheDir"
 cat > "$cacheDir/install-profile.json" <<'JSON'
 {"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
@@ -61,8 +59,8 @@ STUB
 chmod +x "$stubDoctor"
 
 scriptRoot="$work/scripts-root"
-mkdir -p "$scriptRoot/scripts/luna" "$scriptRoot/scripts/graphify" "$scriptRoot/scripts/cleanup" "$scriptRoot/scripts/machine-setup" "$scriptRoot/scripts/eval"
-for s in luna/pipeline-cadence luna/qmd-cadence luna/graphmap-cadence graphify/graph-choices-cadence doctor-cadence eval/rollup-cadence; do
+mkdir -p "$scriptRoot/scripts/luna" "$scriptRoot/scripts/cleanup" "$scriptRoot/scripts/machine-setup" "$scriptRoot/scripts/eval"
+for s in luna/pipeline-cadence luna/qmd-cadence doctor-cadence eval/rollup-cadence; do
   cat > "$scriptRoot/scripts/$s.sh" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = status ] || exit 2
@@ -129,10 +127,10 @@ done
 manifest_n=$(jq '.items|length' "$repo_root/scripts/install/manifest.json")
 n_item=$(jq '[.rows[]|select(.source=="item")]|length' "$out")
 n_item_cad=$(jq '[.rows[]|select(.source=="cadence")]|length' "$out")
-[ "$n_item_cad" -eq 6 ] || fail "expected 6 cadence rows, got $n_item_cad"
-folded=$(jq -r '[.items[].id|select(.=="pipeline-cadence" or .=="graphmap-cadence" or .=="doctor-cadence" or .=="rollup-cadence")]|length' "$repo_root/scripts/install/manifest.json")
+[ "$n_item_cad" -eq 4 ] || fail "expected 4 cadence rows, got $n_item_cad"
+folded=$(jq -r '[.items[].id|select(.=="pipeline-cadence" or .=="doctor-cadence" or .=="rollup-cadence")]|length' "$repo_root/scripts/install/manifest.json")
 [ "$n_item" -eq $((manifest_n - folded)) ] || fail "item rows $n_item != manifest $manifest_n - folded $folded"
-pass "a1 item rows and 6 cadence rows"
+pass "a1 item rows and 4 cadence rows"
 
 [ "$(jq '[.rows[]|select(.source=="doctor")]|length' "$out")" -eq 3 ] || fail "doctor rows != 3"
 jq -e '[.rows[]|select(.id=="doctor:C3-luna")]|length==1' "$out" >/dev/null || fail "doctor:C3-luna row id"
@@ -159,11 +157,11 @@ classify() { "$node_bin" -e 'const f=require(process.argv[1]);const [src,id]=pro
 classifyJ() { "$node_bin" -e 'const f=require(process.argv[1]);const r=f.classifyRow(JSON.parse(process.argv[2]));console.log([r.scope,r.by,r.tile||"-"].join(" "))' "$repo_root/scripts/himmelctl/lib/config-feed.js" "$1"; }
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C12-gh-auth","scope":"shared","fix":{"remedy":"gh auth login"}}')" = "shared operator -" ] || fail "a4 gh auth"
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C12-gh-auth","scope":"shared","fix":{"remedy":""}}')" = "shared chief -" ] || fail "a4 an operator row with no command falls to the chief"
-for c in C38-uv C44-skill-index C45-qmd-daemon C52-graphify-ollama C83-qmd-embed-backlog C80-status-drift C86-morning-report C40-qmd-vec; do
+for c in C38-uv C44-skill-index C45-qmd-daemon C83-qmd-embed-backlog C80-status-drift C86-morning-report C40-qmd-vec; do
   row=$(printf '{"source":"doctor","id":"doctor:%s","scope":"shared","fix":{"remedy":""}}' "$c")
   [ "$(classifyJ "$row")" = "shared chief -" ] || fail "a4 $c declared shared reads $(classifyJ "$row")"
 done
-[ "$(classifyJ '{"source":"doctor","id":"doctor:C33-graph-stale","scope":"project","repo":"himmel","fix":{"remedy":""}}')" = "project chief -" ] || fail "a4 C33 declared project"
+[ "$(classifyJ '{"source":"doctor","id":"doctor:C3-luna","scope":"project","repo":"himmel","fix":{"remedy":""}}')" = "project chief -" ] || fail "a4 C3 declared project"
 [ "$(classifyJ '{"source":"doctor","id":"doctor:C77-undeclared","fix":{"remedy":""}}')" = "project chief -" ] || fail "a4 an undeclared doctor row defaults to the project"
 [ "$(classifyJ '{"source":"item","kind":"vault","id":"qmd-himmel-collection","healthScope":"project","fix":{"remedy":""}}')" = "project chief -" ] || fail "a4 an item healthScope beats its kind default"
 [ "$(classifyJ '{"source":"item","kind":"vault","id":"qmd-index","fix":{"remedy":""}}')" = "shared chief -" ] || fail "a4 an item with no healthScope keeps its kind default"
@@ -180,21 +178,31 @@ jq -e '.rows[]|select(.id=="doctor-cadence")|.fires.state=="yes" and (.fires.at|
 fires_of() { jq -c ".rows[]|select(.id==\"$1\")|.fires" "${2:-$out}"; }
 [ "$(fires_of pipeline-cadence)" = '{"state":"yes","evidence":"pipeline-health.log run log, exit rc=1","at":"2026-11-04T04:00:00.000Z"}' ] || fail "c pipeline fires: $(fires_of pipeline-cadence)"
 [ "$(fires_of qmd-cadence)" = '{"state":"yes","evidence":"qmd-reindex.log run log, no exit line (still running, or died)","at":"2026-11-04T05:00:00.000Z"}' ] || fail "c qmd fires: $(fires_of qmd-cadence)"
-jq -e '.rows[]|select(.id=="graphmap-cadence")|.fires.state=="no-run" and .fires.at==null and (.fires.evidence|contains("graphmap-cadence"))' "$out" >/dev/null || fail "c graphmap (empty log) fires: $(fires_of graphmap-cadence)"
-[ "$(fires_of graph-choices-cadence)" = '{"state":"yes","evidence":"graph-choices.log run log, exit rc=0","at":"2026-11-06T04:40:00.000Z"}' ] || fail "F1 graph-choices fires: $(fires_of graph-choices-cadence)"
-want_gc_cost="With no graph choice: a semantic pass that runs uses this machine's Claude subscription; usage is checked once, before the run starts, and the run does not stop if the budget runs out while it works."
-jq -e --arg w "$want_gc_cost" '.rows[]|select(.id=="graph-choices-cadence")|.control.cost==$w' "$out" >/dev/null || fail "F1 graph-choices cost is not the worst-case text: $(jq -r '.rows[]|select(.id=="graph-choices-cadence")|.control.cost' "$out")"
-jq -e '.rows[]|select(.id=="graph-choices-cadence")|.control.script=="scripts/graphify/graph-choices-cadence.sh"' "$out" >/dev/null || fail "F1 graph-choices row carries no script path"
-pass "F1 graph-choices reads its last run from its own log and carries its worst-case cost and script path"
-[ "$(jq '[.rows[]|select(.fires.state=="yes")]|map(.id)|sort|join(",")' "$out")" = '"doctor-cadence,graph-choices-cadence,pipeline-cadence,qmd-cadence"' ] || fail "fires=yes on a row other than doctor and the logged cadences"
-rm -rf "$homeDir/.claude/graphmap-cadence"
-run_report --items graphmap-cadence > "$work/nolog.json" 2> "$work/nolog.err" || { cat "$work/nolog.err" >&2; fail "report --items graphmap-cadence exited non-zero"; }
-jq -e '.rows[]|select(.id=="graphmap-cadence")|.fires.state=="no-run"' "$work/nolog.json" >/dev/null || fail "c graphmap (no log dir) fires: $(fires_of graphmap-cadence "$work/nolog.json")"
-pass "c fires: doctor yes from last.tsv, pipeline and qmd yes from their run logs, graphmap no-run"
-want_cost='free hourly structure refresh; on the publishing station only, a daily himmel extraction on the API lane or the subscription, as its runner was rendered; where the Luna map row is armed, a weekly Luna extraction on the subscription, after a usage check'
-got_cost=$(jq -r '.rows[]|select(.id=="graphmap-cadence")|.control.cost' "$out")
-[ "$got_cost" = "$want_cost" ] || fail "c graphmap cost text: $got_cost"
-pass "c the graphmap row states its cost exactly"
+jq -e '.rows[]|select(.id=="rollup-cadence")|.fires.state=="no-run" and .fires.at==null and (.fires.evidence|contains("rollup-cadence"))' "$out" >/dev/null || fail "c rollup (empty log) fires: $(fires_of rollup-cadence)"
+[ "$(jq '[.rows[]|select(.fires.state=="yes")]|map(.id)|sort|join(",")' "$out")" = '"doctor-cadence,pipeline-cadence,qmd-cadence"' ] || fail "fires=yes on a row other than doctor and the logged cadences"
+rm -rf "$homeDir/.claude/rollup-cadence"
+run_report --items rollup-cadence > "$work/nolog.json" 2> "$work/nolog.err" || { cat "$work/nolog.err" >&2; fail "report --items rollup-cadence exited non-zero"; }
+jq -e '.rows[]|select(.id=="rollup-cadence")|.fires.state=="no-run"' "$work/nolog.json" >/dev/null || fail "c rollup (no log dir) fires: $(fires_of rollup-cadence "$work/nolog.json")"
+pass "c fires: doctor yes from last.tsv, pipeline and qmd yes from their run logs, rollup no-run"
+
+qmdDir="$homeDir/.claude/qmd-cadence"
+cp "$qmdDir/qmd-reindex.log" "$work/qmd-reindex.keep"
+printf '[fired 2026-11-04 05:00:00]\nboom\n[exit rc=1]\n' > "$qmdDir/qmd-reindex.log"
+mkdir -p "$work/cron-bin"
+# shellcheck disable=SC2016  # the stub's own argument
+printf '#!/bin/sh\n[ "$1" != -l ] || { echo "no crontab for tester" >&2; exit 1; }\ncat >/dev/null\n' > "$work/cron-bin/crontab"
+chmod +x "$work/cron-bin/crontab"
+HOME="$homeDir" USERPROFILE="$homeDir" QMD_CADENCE_CRONTAB="$work/cron-bin/crontab" HIMMEL_CRONTAB_LOCK="$work/crontab.lock" \
+  HIMMEL_OBSERVABILITY_CONFIG="$work/observability.json" HIMMEL_PROVENANCE_DIR="$work/prov" \
+  bash "$repo_root/scripts/luna/post-merge-cadence.sh" on >/dev/null || fail "c the search refresh after a merge cannot be switched on"
+mergeLog=$(sed -n 's/^log=//p' "$qmdDir/post-merge-refresh.sh")
+[ -n "$mergeLog" ] || fail "c the runner of the search refresh names no log"
+printf '[fired 2026-11-04 06:00:00]\n[exit rc=0]\n' > "$mergeLog"
+run_report --items qmd-cadence > "$work/merge.json"
+[ "$(jq -r '.rows[]|select(.id=="qmd-cadence")|.fires.evidence' "$work/merge.json")" = 'qmd-reindex.log run log, exit rc=1' ] \
+  || fail "c a clean run after a merge hides the failed daily search run: $(fires_of qmd-cadence "$work/merge.json")"
+rm -f "$mergeLog" "$qmdDir/post-merge-refresh.sh"; mv "$work/qmd-reindex.keep" "$qmdDir/qmd-reindex.log"
+pass "c a failed daily search run still shows after a clean run of the search refresh"
 
 if grep -q "$CANARY" "$out"; then fail "canary leaked into report output"; fi
 jq -e '.rows[]|select(.id=="doctor:C9-leak")|(.installed.detail//"")+(.fix.remedy//"")+(.title//"")|contains("‹redacted›")' "$out" >/dev/null || fail "canary row not marked ‹redacted›"
@@ -214,7 +222,7 @@ leak=$( cd "$target" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
 pass "d2 RED control leaks with redaction off"
 
 : > "$doctorLog"; rm -f "$doctorLog"
-run_report --items graphmap-cadence,doctor-cadence > "$work/items.json"
+run_report --items qmd-cadence,doctor-cadence > "$work/items.json"
 [ ! -e "$doctorLog" ] || fail "cadence-only --items invoked the doctor"
 [ "$(jq '.rows|length' "$work/items.json")" -eq 2 ] || fail "--items returned $(jq '.rows|length' "$work/items.json") rows, want 2"
 run_report --items doctor:C3-luna > "$work/items2.json"
@@ -520,15 +528,15 @@ bl_root
 "$node_bin" "$bundle_lint" --root "$work/blr" >/dev/null 2>"$work/blr.err" || { cat "$work/blr.err" >&2; fail "k2 the fixture base does not pass (control)"; }
 printf '{"items":[{"id":"node"},{"id":"extra-item"}]}\n' > "$work/blr/scripts/install/manifest.json"
 bl_expect UNMAPPED 'UNMAPPED extra-item'
-bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","no*","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","graphmap-cadence","doctor-cadence","rollup-cadence"]}]}'
+bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","no*","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","doctor-cadence","rollup-cadence"]}]}'
 bl_expect MULTI 'MULTI node'
-bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","ghost-row","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","graphmap-cadence","doctor-cadence","rollup-cadence"]}]}'
+bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","ghost-row","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","doctor-cadence","rollup-cadence"]}]}'
 bl_expect DEAD 'DEAD all ghost-row'
-bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","graphmap-cadence","doctor-cadence","rollup-cadence"]},{"id":"all","title":"Again","rows":[]}]}'
+bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","doctor-cadence","rollup-cadence"]},{"id":"all","title":"Again","rows":[]}]}'
 bl_expect DUPLICATE 'DUPLICATE all'
-bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","graphmap-cadence","doctor-cadence","rollup-cadence"]},{"id":"unsorted","title":"Unsorted","rows":[]}]}'
+bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","doctor-cadence","rollup-cadence"]},{"id":"unsorted","title":"Unsorted","rows":[]}]}'
 bl_expect RESERVED 'RESERVED unsorted'
-bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","graphmap-cadence","doctor-cadence","rollup-cadence"]},{"id":"bare","title":"No rows"}]}'
+bl_root; bl_table '{"bundles":[{"id":"all","title":"All","rows":["node","doctor:*","probe-disagree:*","plugin:*","lane:*","flag:*","secret:*","initiative:*","pipeline-cadence","qmd-cadence","doctor-cadence","rollup-cadence"]},{"id":"bare","title":"No rows"}]}'
 bl_expect MALFORMED 'bare'
 pass "k2 bundle lint fails on UNMAPPED / MULTI / DEAD / DUPLICATE / RESERVED / malformed"
 bl_root

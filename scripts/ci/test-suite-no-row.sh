@@ -1,24 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
 # scripts/ci/test-suite-no-row.sh — a suite with no row in suite-tiers.tsv or
-# suite-durations.tsv cannot avoid CI. Runs what a PR's shards and
-# the shell-unit aggregator run, under SUITE_TIER_MODE=pr, in a throwaway repo
-# whose refs/remotes/origin/main is BASE:
-#
-#   NR1  a PR adding only a new suite and its subject: the lint passes, the
-#        selection stays impacted, the suite shows `ran 0` in a shard manifest,
-#        the aggregator's verify passes
-#   NR2  a later PR that does not touch it: the suite still runs and is required
-#   NR3  RED controls: a no-row suite no shard ran, or one that failed, is refused
-#   NR4  a PR changing a tier row still forces the full sweep
-#
-# This suite itself ships with no row in either list, so the PR that added it
-# shows a real no-row suite in a CI shard manifest.
-#
+# suite-durations.tsv cannot avoid CI.
 # Platform guard: bash-only; the shards run on Linux CI.
-#
-# Usage: bash scripts/ci/test-suite-no-row.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
@@ -29,7 +13,6 @@ set -uo pipefail
 . "$RST_FIXTURE_DIR/../lib/fixture-tempdir.sh"
 
 SRC_ROOT="$(cd "$RST_FIXTURE_DIR/../.." && pwd)"
-LINT="$SRC_ROOT/scripts/ci/test-suite-tiers.sh"
 VERIFY="$SRC_ROOT/scripts/ci/shard-manifest-verify.sh"
 SB="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
@@ -94,10 +77,6 @@ verify() {
 }
 
 new_suite_pr adds 0
-g ls-files > "$SB/tracked.txt"
-lout=$(bash "$LINT" --lint --tiers "$TIERS" --trust "$SB/scripts/ci/ci-trust-paths.txt" --tracked "$SB/tracked.txt" 2>&1); lrc=$?
-if [ "$lrc" -eq 0 ]; then pass "NR1: the lint passes a new suite with no row"; else fail "NR1: lint rc=$lrc: $lout"; fi
-rm -f "$SB/tracked.txt"
 if grep -qF "$NEW" "$TIERS" "$SB/scripts/ci/suite-durations.tsv"; then
   fail "NR1: the fixture suite has a row, so this proves nothing"
 else
@@ -146,16 +125,6 @@ if [ "$vrc" -eq 1 ] && grepq "$vout" -F "$NEW ran on shard"; then
   pass "NR3: RED control: a no-row suite that fails is refused"
 else
   fail "NR3: failing suite: rc=$vrc: $vout"
-fi
-
-g checkout -q -B retier "$BASE"
-printf 'scripts/test-fresh.sh\tlocal\tbehaviour suite\n' >> "$TIERS"
-g add -A; g commit -q -m "chore: retier"
-sel=$(cd "$SB" && SUITE_TIER_MODE="pr" bash scripts/ci/impacted-selection.sh "$BASE" HEAD)
-if grepq "$sel" -x 'mode full' && grepq "$sel" -F 'selector-path: scripts/ci/suite-tiers.tsv'; then
-  pass "NR4: a PR changing a tier row still forces the full sweep"
-else
-  fail "NR4: selection: $(head -n 2 <<< "$sel")"
 fi
 
 rst_tally

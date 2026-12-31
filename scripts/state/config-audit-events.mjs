@@ -99,17 +99,19 @@ const ops = {
     }));
   },
   drift({ station, files }) {
+    let passed;
     writing(station, (tx) => {
+      passed = 0;
       for (const { loss, seen, event, ...f } of files) {
         const row = recorded(tx, f.path);
-        if ((row?.event_id ?? null) !== event) continue;
+        if ((row?.event_id ?? null) !== event) { passed += 1; continue; }
         const reason = judge(row, { ...f, loss, seen });
         if (!reason) continue;
         const names = reason === 'first-seen' ? { added: undefined, removed: undefined, changed: undefined } : {};
         tx.append({ ...WATCHER, kind: 'config.drift', subject: subjectOf(f.path), body: { ...f, ...names, reason, sha_recorded: row?.sha } });
       }
     });
-    return reading(station, drifts);
+    return { ...reading(station, drifts), passed };
   },
   accept({ station, files, head, path: file }) {
     if (file) return acceptFile(station, file);

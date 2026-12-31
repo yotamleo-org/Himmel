@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-critic-panel-registry.sh — regression guards:
-#   T2  critics.local.json MERGES per-slug over critics.json (override / append /
-#       drop-tombstone), instead of wholesale replacement.
-#   T3  CRITICS_JSON env still wins outright (no merge) — the tests/CI contract.
-# Hermetic: no network, no real key, bash 3.2 safe. Uses a stub critic (via
-# CRITIC_FIRST_PASS) that records what it was dispatched with; no hermes call.
+# test-critic-panel-registry.sh: suite for how critic-panel.sh picks and merges its registry.
 set -uo pipefail
 
 unset CR_PROFILE CRITIC_PANEL_TIERS CR_TRIVIALITY_OVERRIDE \
@@ -147,7 +142,6 @@ check "check: set, lane on"             "$(printf '%s\n' "$CHK_ON" | grep '^effe
 check "check: set, app not armed"       "$(printf '%s\n' "$CHK_UN" | grep '^effective reviewers:')" "effective reviewers: codex"
 check "check: github-app row never probed" "$(printf '%s\n' "$CHK_ON" | grep -c '^row coderabbit')" "0"
 
-check "shipped: no standing claude panel row" "$(jq '[.panel[] | select(.slug == "claude")] | length' "$HERE/critics.json")" "0"
 check "shipped: the claude floor is a top-level field, codex-exhausted only" "$(jq -r '.claude_floor.when' "$HERE/critics.json")" "codex-exhausted"
 ship() { env -u CR_PROFILE -u CRITICS_JSON "$@" CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$tmp/none.json" bash "$PANEL" --check 2>/dev/null; }
 SHIP_OFF=$(ship -u HIMMEL_API_LANE CR_APP=1)

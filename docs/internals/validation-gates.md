@@ -254,16 +254,16 @@ dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
-A pull request starts `pr.yml`: the three required scans and the tests of its changed files (`scripts/ci/pick-tests.sh`). The full shell-unit run is `ci.yml`, on main, at every tenth merge;
+A pull request starts `pr.yml`: the three required scans, the lints of the changed lines and the tests of its changed files (`scripts/ci/pick-tests.sh`). The full shell-unit run is `ci.yml`, on main, at every tenth merge;
 `ready-check.sh` item 2 reads its verdict.
 
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
 FAIL row of its own in either run, is a `CAP-ALERT`: `run-shell-tests.sh` prints
 the line, counts the suite `ran 0` in the shard manifest and does not fail the
-run, except for a suite the diff changes or impacts on a pull-request run
-(`SUITE_IMPACTED_FROM_BASE` set), which fails the run and is named in a
-`CAP-FAIL` line. CI uploads the `CAP-ALERT` lines as a `cap-alerts-*`
+run. On a pull request GitHub's run fails on a suite that `--only-list` names,
+and a run with `SUITE_IMPACTED_FROM_BASE` set on one the diff changes or
+impacts; a `CAP-FAIL` line names it. CI uploads the `CAP-ALERT` lines as a `cap-alerts-*`
 artifact and writes a job-summary line for each shard that raised one.
 A suite that prints a FAIL row of its own makes the runner exit 1, cap hit or not. For a suite on a trust path
 (`scripts/ci/ci-trust-paths.txt`), a timed-out row (`got 124`) counts as a FAIL

@@ -1,8 +1,4 @@
-// roadmap.ts — the read-side behind GET /api/roadmap. The Jira mirror (or the GitHub issues, or the local tracker store's
-// items, read by the caller), the plan dir, the drift log and the workers are read LIVE on every request; nothing here
-// writes or executes anything. Semantics are a port of
-// scripts/handover/chief-kit/tracker.py (read_mirror, read_versions, bucket, jira_view, drift_log), which stays the
-// CLI/offline renderer and the drift log's only writer. legSync only PLANS Jira CLI argv: the chief kit is the one writer.
+// roadmap.ts — the read-side behind GET /api/roadmap.
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Section } from "./health-sources";
@@ -78,8 +74,13 @@ function verKey(v: string): [number, number, string] {
 }
 const verCmp = (a: string, b: string) => { const x = verKey(a), y = verKey(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
 
-/** The description's own `proof_target:` and `needs_model_call:` lines, as the Jira tool writes them; nothing when it has neither. */
-function proofOf(body: string): Issue["proof"] {
+/** What the Jira tool recorded in the file's head; a file written before that has only the description's own `proof_target:` and `needs_model_call:` lines. Nothing when there is neither. */
+function proofOf(head: string, body: string): Issue["proof"] {
+  if (/^proofTarget:/m.test(head)) {
+    const set = /^proofTarget: "(sandbox|container|microvm|full_vm)"$/m.exec(head)?.[1];
+    const call = /^needsModelCall: (true|false)$/m.exec(head)?.[1];
+    return set ? { target: detached(set), model: call ? call === "true" : null } : undefined;
+  }
   const description = body.split("\n## Comments\n")[0];
   const target = /^proof_target:[ \t]*(sandbox|container|microvm|full_vm)[ \t]*$/m.exec(description)?.[1];
   const model = /^needs_model_call:[ \t]*(yes|no)[ \t]*$/m.exec(description)?.[1];
@@ -125,7 +126,7 @@ export function mirrorEntry(file: string, project: string): MirrorEntry {
   if (hit?.stamp === stamp) return hit;
   const raw = readFileSync(file, "utf8");
   const parsed = parseIssue(raw, project);
-  const proof = parsed && proofOf(parsed.body);
+  const proof = parsed && proofOf(raw.split("\n---")[0], parsed.body);
   if (parsed && proof) parsed.proof = proof;
   if (parsed) parsed.body = detached((parsed.body.match(/\[worker-sync\] [^\n]*/g) ?? []).join("\n"));
   const made = { stamp, head: detached(raw.split("\n---")[0]), parsed };
