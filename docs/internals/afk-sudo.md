@@ -291,8 +291,9 @@ A known writer only writes its text argument down, so the four other rules do no
 Jira CLI `scripts/jira/dist/index.js` (the text of `comment`, and `--desc` and `--description` of `create` and `edit`).
 A request gets this reading only when it is one plain call, `bash <script> …` or `node <script> …` as an argument list or as
 one shell line (`JIRA_PROJECT_KEY=<KEY>` may lead it), and the script resolves to that file inside the checkout the
-root-owned config names in `helper_update.checkout`. A shell line with an operator, a `$`, a backtick or a backslash
-outside single quotes, or with any other assignment in front, is judged whole. What the results doc already holds is
+root-owned config names in `helper_update.checkout`. A shell line with an operator, a backtick, a `$(` or a `${`
+outside single quotes, or with any other assignment in front, is judged whole; a plain `$NAME` inside double quotes and
+an escaped `$`, backtick, quote or backslash run nothing and may stand in the text. What the results doc already holds is
 not read either, because that writer only adds a line to it. The program, every other argument, the
 text of every other file the request names and the stdin are judged as before; the script's own text is judged line by
 line. `main-history`, `oversize` and `never_remote_extra` still read everything. The request then goes to the operator,

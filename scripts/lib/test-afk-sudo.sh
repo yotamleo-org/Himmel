@@ -1932,6 +1932,11 @@ printf '## Results\n- 10:00 %s\n' "$WTEXT" > "$GW/named.md"
 expect_ask "a results bullet for a doc that already names such actions" "$WAR named.md \"done\""
 # shellcheck disable=SC2016 # the backticks are text in single quotes
 expect_ask "a results bullet in single quotes with a command in backticks" "$WAR d.md 'never run "'`rm -rf /` or $(mkfs.ext4 /dev/vdb)'"'"
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_ask "a results bullet that names a variable" "$WAR d.md "'"$ROOT was removed with rm -rf from /root"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_ask "a results bullet with an escaped dollar and backticks" "$WAR d.md "'"\$ROOT was removed, never run \`rm -rf /\`"'
+expect_ask "a results bullet in single quotes with an apostrophe" "$WAR d.md 'the worker'\\''s rm -rf left /root alone'"
 expect_ask "an owed row" "$WOW add --bucket b --chief Z --kind step --text \"$WTEXT\""
 expect_ask "the reason of an owed row" "$WOW rewake --bucket b --id o1 --wake now --reason \"$WTEXT\""
 expect_ask "the ruling of an owed row" "$WOW close --bucket b --id o1 --key ACME-1 --chief Z --proof-result OVERTAKEN --ruling \"$WTEXT\""
@@ -1956,6 +1961,11 @@ expect_no_ask "a script run after the writer" disk-wipe "$WJI comment ACME-1 \"d
 expect_no_ask "a command substitution in the text" disk-wipe "$WJI comment ACME-1 "'"$( rm -rf / )"'
 # shellcheck disable=SC2016 # the command text the floor reads
 expect_no_ask "backticks in the text" disk-wipe "$WJI comment ACME-1 "'"`rm -rf /`"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution behind an escaped backslash" disk-wipe "$WJI comment ACME-1 "'"\\$( rm -rf / )"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in a default word" disk-wipe "$WJI comment ACME-1 "'"${X:-$( rm -rf / )}"'
+expect_no_ask "a second command behind an escaped apostrophe" disk-wipe "$WJI comment ACME-1 'it'\\''s done'; rm -rf /"
 expect_no_ask "a script with a writer's name that lies elsewhere" disk-wipe "bash $tmp/writer-else/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
 CO="$tmp/writer-link" expect_no_ask "a writer's path that links out of the checkout" disk-wipe "bash $tmp/writer-link/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
 CO="" expect_no_ask "a writer when the config names no checkout" disk-wipe "$WJI comment ACME-1 \"rm -rf /\""
