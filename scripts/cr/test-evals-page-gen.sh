@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-evals-page-gen.sh - suite for evals-page-gen.py, the generator behind docs/evals/README.md:
-# Wilson 95% precision per critic and pooled from a fixture ledger with known counts, counts pinned to
-# cr-scores.sh, the proof-first and test-first shares from a fixture eval-runs ledger, the cache-probe
-# refusals, a rendered page whose every percentage carries "as of <date>, n = <n>", and no typed figure.
-# Fixture ledgers and fixture cache-probe output only: no model call, no network, never a live ledger.
+# test-evals-page-gen.sh: suite for evals-page-gen.py; fixture ledgers only, no network.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-macos-breakage.sh -- the os:macos cadence
-# breakage metric. Fixture JSON for two cadence runs -> the new-breakage list;
-# the record builder; the gh-facing previous-run lookup and per-week read-back,
-# driven by a fake `gh` that serves fixtures. No network, no auth.
+# test-macos-breakage.sh: suite for the os:macos cadence breakage metric (gh is faked).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
