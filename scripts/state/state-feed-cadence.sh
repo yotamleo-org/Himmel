@@ -99,7 +99,7 @@ stuck_threads() {
     chief="$(jq -r --arg n "$nwo" '[.chiefs[] | select(.state == "active" and .mode == "t3" and .primary == true and ((.nwo // "") | ascii_downcase) == ($n | ascii_downcase))] | max_by(.registered_epoch) | .threadId // empty' \
         "${CP_STATE_DIR:-${HOME:-}/.himmel/state/cp}/chief-target.json" 2>/dev/null)" || chief=""
     [ -z "$chief" ] || args+=(--chief-thread "$chief")
-    timeout -k 5 60 bash "$LOST_RUNS" "${args[@]}" </dev/null || echo "WARN state-feed: the look for threads that stand still did not finish"
+    HIMMEL_CHIEF_THREAD_ID="" T3_SEND_PROJECT="$1" timeout -k 5 60 bash "$LOST_RUNS" "${args[@]}" </dev/null || echo "WARN state-feed: the look for threads that stand still did not finish"
 }
 
 version_count() (

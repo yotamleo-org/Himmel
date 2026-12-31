@@ -639,7 +639,7 @@ def wake(t3, recipient, rows, memory, options, seen):
             row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
 
 
-def tell_chief(t3, rows, options):
+def tell_chief(t3, rows, memory, options):
     chief, due = options.chief, {}
     for row in rows:
         if row["kind"] == "person" or row["verdict"] not in UNHEARD or chief in (row["thread"], row["to"]):
@@ -650,11 +650,11 @@ def tell_chief(t3, rows, options):
     if not due:
         return None
     with t3:
-        if cannot_hear(t3, chief, options.kept.get(chief, {})):
+        if cannot_hear(t3, chief, memory.get(chief, {})):
             return None
     picked = [due[key] for key in sorted(due)[:MAX_WAKES]]
     keys = sorted(key for _, fresh in picked for key in fresh)
-    message = "Automatic note: these threads stand still, and no message about them is known to have reached anybody.\n" + "\n".join(
+    message = "Automatic note: these threads stand still and need a look.\n" + "\n".join(
         f"{row['thread']}: {row['kind']} ({row['verdict']}) since {row['since']}" for row, _ in picked)
     options.ledger.write("claimed", keys)
     result = send(chief, keys, message)
@@ -704,6 +704,7 @@ def look(options, home, t3):
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
     rows.sort(key=lambda row: (row["since"], row["thread"]))
     if options.report:
+        options.reported = True
         report(options.report, rows=[{"kind": row["kind"], "verdict": row["verdict"], "thread": row["thread"],
                                       "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"]}
                                      for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN])
@@ -723,7 +724,7 @@ def look(options, home, t3):
     told = None
     if options.wake and options.chief and failure is None:
         try:
-            told = tell_chief(t3, rows, options)
+            told = tell_chief(t3, rows, memory, options)
         except BROKEN as err:
             failure = err
     for row in rows:
@@ -773,7 +774,7 @@ def main():
     except BROKEN as err:
         reason = str(err) if isinstance(err, Unreadable) else f"T3's state or this script's record cannot be read ({type(err).__name__})"
     print(f"lost-runs: {reason}; nobody was woken after this", file=sys.stderr)
-    if options.report and reason != "another look is running":
+    if options.report and reason != "another look is running" and not getattr(options, "reported", False):
         try:
             report(options.report, error=True)
         except OSError:

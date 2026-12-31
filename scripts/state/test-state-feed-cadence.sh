@@ -87,7 +87,7 @@ printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-
 export STATE_FEED_LINE_PASS="$STUB/line-pass"
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/red.calls"\nexit "${STUB_RED_RC:-0}"\n' "$TMP" >"$STUB/red-main"
 export STATE_FEED_RED_MAIN="$STUB/red-main"
-printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\nexit "${STUB_LOST_RC:-0}"\n' "$TMP" >"$STUB/lost-runs"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\necho "$T3_SEND_PROJECT" >"%s/lost.project"\nexit "${STUB_LOST_RC:-0}"\n' "$TMP" "$TMP" >"$STUB/lost-runs"
 export STATE_FEED_LOST_RUNS="$STUB/lost-runs" T3_SEND_DB="$TMP/t3.sqlite" CP_STATE_DIR="$TMP/cp"
 mkdir -p "$TMP/cp"
 : >"$T3_SEND_DB"
@@ -133,6 +133,7 @@ git init -q "$TMP/origin" && git -C "$TMP/origin" remote add origin https://exam
 : >"$TMP/lost.calls"
 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP/origin" >/dev/null 2>&1
 check "run looks for threads that stand still and names the repo's active primary chief" 'grep -q -- "^--wake --report $TMP/state/waiting-threads.json --chief-thread chief-1$" "$TMP/lost.calls"'
+check "the look reads the project of the repo it was given" '[ "$(cat "$TMP/lost.project")" = "$TMP/origin" ]'
 : >"$TMP/lost.calls"
 STUB_LOST_RC=3 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/lost1.out" 2>&1; lost_rc=$?
 check "a failed look is a warning and not a failed run" '[ "$lost_rc" = "$rc" ] && grep -q "WARN state-feed: the look for threads" "$TMP/lost1.out"'
