@@ -449,6 +449,7 @@ cmd_arm_locked() {
     if ! mv -f "$tmp_runner" "$runner"; then
         rm -f "$tmp_runner" 2>/dev/null || true
         if [ ! -e "$runner" ]; then
+            # shellcheck disable=SC2329
             rb_locked_drop() {
                 local rb_cur rb_tab
                 rb_cur=$(LC_ALL=C "$CRONTAB_BIN" -l 2>/dev/null) || return 1
@@ -460,11 +461,8 @@ cmd_arm_locked() {
                 cron_install "$rb_tab"
             }
             local rb_ok=0
-            local rb_lock="${HIMMEL_CRONTAB_LOCK:-${HOME:-/tmp}/.himmel-crontab.lock}"
-            if command -v himmel_flock >/dev/null 2>&1; then
-                mkdir -p "$(dirname "$rb_lock")" 2>/dev/null || true
-                if ( exec 8>"$rb_lock"; himmel_flock 8; rb_locked_drop ); then rb_ok=1; fi
-            elif rb_locked_drop; then
+            local rb_lock="${HIMMEL_CRONTAB_LOCK:-${HOME:+$HOME/.himmel/state/crontab.lock}}"
+            if [ -n "$rb_lock" ] && mkdir -p "$(dirname "$rb_lock")" 2>/dev/null && with_lock "$rb_lock" rb_locked_drop; then
                 rb_ok=1
             fi
             if [ "$rb_ok" -eq 1 ]; then
