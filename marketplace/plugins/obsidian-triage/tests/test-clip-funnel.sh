@@ -198,6 +198,23 @@ outr="$(node "$TOOL" --vault "$R" --as-of "$D" 2>&1)"
 assert "intake: the artifact is not counted" "$(jget intake.clips "$out")" "$(jget intake.clips "$outr")"
 assert "the funnel is the same with and without it" "$out" "$outr"
 
+echo "Group 13: a synthesis page counts as cited movement only when it cites a processed clip"
+R="$tmp/uncited-synth"
+mkdir -p "$R/Clippings/_evidence" "$R/Clippings/_synthesis" "$R/50-Journal/Daily"
+printf -- '---\ntype: tweet\ntriaged_at: 2026-06-27\n---\n\nClip body.\n' > "$R/Clippings/_evidence/c1.md"
+printf -- '---\ndate: 2026-06-27\ntype: synthesis\n---\n\nLinks only [[Unrelated Note]].\n' > "$R/Clippings/_synthesis/s-uncited.md"
+outr="$(node "$TOOL" --vault "$R" --as-of "$D" 2>&1)"
+assert "uncited page: synthesis_pages still counts it" "1" "$(jget cited.synthesis_pages "$outr")"
+assert "uncited page: cited movement stays zero" "0" "$(jget cited.moved_in_window "$outr")"
+assert "uncited page: cited last stays null" "null" "$(jget cited.last "$outr")"
+assert "uncited page: cited stage is flagged stalled" "yes" "$(jget stalled "$outr" | grep -q '"cited"' && echo yes || echo no)"
+printf -- '---\ndate: 2026-06-27\ntype: synthesis\n---\n\nLinks [[Unrelated Note]] and [[Clippings/_evidence/c1]].\n' > "$R/Clippings/_synthesis/s-uncited.md"
+outr2="$(node "$TOOL" --vault "$R" --as-of "$D" 2>&1)"
+assert "citing page: synthesis_pages is unchanged" "1" "$(jget cited.synthesis_pages "$outr2")"
+assert "citing page: cited movement is one" "1" "$(jget cited.moved_in_window "$outr2")"
+assert "citing page: cited last records the page date" '"2026-06-27"' "$(jget cited.last "$outr2")"
+assert "citing page: cited stage is no longer stalled" "no" "$(jget stalled "$outr2" | grep -q '"cited"' && echo yes || echo no)"
+
 echo
 echo "test-clip-funnel: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
