@@ -467,6 +467,14 @@ describe('K9: jira move and the keep record on its source', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('refuses a move to the backlog that adds security to the target of a Medium Bug', async () => {
+    source('Bug', 'Medium');
+    await expect(cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--type', 'Task', '--labels', 'standalone,security',
+      '--sector', 'Ship loop'])).rejects.toThrow(/^exit /);
+    expect(errors()).toContain('enters the backlog only by an operator decision');
+    expect(writes()).toEqual([]);
+  });
+
   it('files the target with the source priority when --priority is not given', async () => {
     source('Task', 'High');
     await moveK9();
