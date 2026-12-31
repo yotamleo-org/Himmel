@@ -41,7 +41,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 # swallow-ok: stderr only; an unreadable manifest is named on the next line
-if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W W" "$manifest" >/dev/null 2>&1; then
+if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array"' "$manifest" >/dev/null 2>&1; then
     printf 'pr-stall: cannot read the manifest %s, so no owner is known and the chief is told nothing\n' "$manifest" >&2
     chief=""
 fi
