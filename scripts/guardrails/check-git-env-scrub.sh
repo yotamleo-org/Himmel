@@ -1,7 +1,82 @@
 #!/usr/bin/env bash
 # scripts/guardrails/check-git-env-scrub.sh — gate: trust-path git calls must
 # scrub the repository-redirecting GIT_* variables.
-# Exit: 0 = clean; 1 = unscrubbed/unexempted hit(s) outside the baseline, or stale baseline entries; 2 = usage/setup error.
+#
+# WHY: a git subprocess on a trust path inherits the caller's GIT_* env, so an
+# attacker-set value steers which repo/worktree/index/object store it actually
+# answers about (PR 1212 anchor-handoff.sh, PR 1217 plugin-profiles.mjs — both
+# this class). This gate stops a new unscrubbed call from landing.
+#
+# The scrub set is the 14 variables scripts/lib/git-clean.sh and
+# scripts/lanes/git-clean.mjs clear (GIT_NO_REPLACE_OBJECTS is deliberately
+# NOT in it). A hand scrub of only the original four no longer
+# counts.
+#
+# Trust paths (fixed, not discovered): scripts/handover/**, scripts/lanes/**,
+# scripts/hooks/**, scripts/cr/**, scripts/lib/go-gate.sh. Excluded within
+# those: test-*.sh, *.test.{mjs,js,cjs,ts}, test_*.py, and
+# anything under a fixtures/ or test-fixtures/ directory — those run git in
+# scratch fixtures by design.
+#
+# Scanned extensions: .sh .mjs .js .cjs .ts .py.
+#
+# Three detectors, deliberately different units:
+#
+#   shell (*.sh)   FILE-LEVEL. A file that invokes git must scrub the full set
+#                  ONCE, before that first invocation: `unset` of all 14
+#                  (several lines allowed), or sourcing scripts/lib/git-clean.sh
+#                  (a real `.`/`source` command) and calling git_env_scrub as a
+#                  command, or a per-call `env -u NAME ...` of all 14 on the
+#                  call itself, or an own-line `# git-env-ok: <reason>` comment.
+#                  An unset / git_env_scrub inside a function counts only when
+#                  that function is called before the first invocation.
+#                  A git invocation is `git`, `\git`, a path ending /git, a
+#                  variable assigned a git path (`G=$(command -v git)`) at
+#                  command position, or the same inside `bash -c '...'` /
+#                  `eval "..."` payloads. Line continuations are joined; a `#`
+#                  starts a comment only at a word start (`$#`, `${#x}` do not).
+#                  A shebang-less .sh that invokes git needs an own-line
+#                  `# sourced-lib: <reason>` marker (a bare marker fails).
+#
+#   JS (.mjs/.js/.cjs/.ts)  PER-CALL, token-based (strings, comments and
+#                  templates are real tokens, not regex text). Any call whose
+#                  first argument is the string 'git' (or 'git ...') — a spawn
+#                  primitive or a wrapper such as run('git', ...) — or a const
+#                  holding 'git', is a hit unless ALL 14 names appear in that
+#                  call's own paren-balanced argument span as real code (a bare
+#                  identifier, a quoted object key, or x['NAME']), or its line
+#                  carries a real trailing `// git-env-ok: <reason>` comment.
+#                  A nearby gitClean() call masks nothing.
+#
+#   py             FILE-LEVEL, like shell: all 14 names must appear in code
+#                  before the first git call, or `# git-env-ok: <reason>`.
+#
+# Exemption: a non-empty reason only — a bare marker still fails.
+#
+# Ratchet: scripts/guardrails/git-env-baseline.txt (`#` lines are comments).
+# `SHELL:<path>` / `FILE:<path>` grandfather a whole file; `JS:<path>:<hash>`
+# grandfathers one unscrubbed JS call by trimmed-line hash, WITH MULTIPLICITY.
+#
+# The gate does not trust its environment: it clears the GIT_* set from its own
+# process (keeping GIT_INDEX_FILE under --staged, where a hook legitimately
+# points it at the index being committed) and reads the baseline only from the
+# tracked default or an explicit --baseline FILE — never from an inherited
+# variable.
+#
+# Modes:
+#   [--baseline FILE] --staged        scan trust-path files as STAGED.
+#   [--baseline FILE] --tree [PATH...] scan trust-path files on disk; PATH args
+#                                      override the default trust-path set.
+#   [--baseline FILE] --files [FILE...] scan only the named files, keeping those
+#                                      that are trust-path scannable (a PR's
+#                                      changed files). A missing file fails
+#                                      closed; no files scans nothing; a baseline
+#                                      entry is judged stale only for a named
+#                                      file or one gone from disk.
+#   --emit-baseline                   print every hit's baseline key; exit 0.
+#
+# Exit: 0 = clean; 1 = unscrubbed/unexempted hit(s) outside the baseline;
+# 2 = usage/setup error.
 set -euo pipefail
 
 usage() {
@@ -12,18 +87,6 @@ usage() {
 SCRUB_VARS="GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT"
 
 BASELINE_ARG=""
-case "${1:-}" in
--h|--help)
-  cat <<'EOF'
-check-git-env-scrub.sh: gate that trust-path git calls clear the repository-redirecting GIT_* variables.
-Usage: check-git-env-scrub.sh [--baseline FILE] --staged | --tree [PATH...] | --files [FILE...] | --emit-baseline
---staged scans staged content, --tree the files on disk, --files only the named trust-path files.
-A `git-env-ok: <reason>` comment exempts one JavaScript call, or a whole shell or Python file (a bare marker fails).
-Exit: 0 clean, 1 unscrubbed calls outside the baseline or stale baseline entries, 2 usage or setup error.
---emit-baseline prints the baseline keys and exits 0.
-EOF
-  exit 2 ;;
-esac
 if [ "${1:-}" = "--baseline" ]; then
     [ "$#" -ge 2 ] || usage
     BASELINE_ARG="$2"

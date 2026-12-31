@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/guardrails/lib.sh.
-# Exit: 0 all cases pass, 1 a failed case or no fixture.
+#
+# Builds throwaway git repos, exercises each predicate, asserts rc.
+# Usage: bash scripts/guardrails/test-lib.sh
+#
+# Exit 0 if all cases pass, 1 otherwise.
+#
+# The linter cannot follow lib.sh when only this file is passed as input (the
+# test sources it dynamically via $REPO_ROOT / inside subshells, and the
+# pre-commit hook lints just the single changed file). SC1091 is info-only, so
+# disable it file-wide (directive must precede the first command) to keep a
+# test-only commit from being blocked.
 # shellcheck disable=SC1091
 set -uo pipefail
 
