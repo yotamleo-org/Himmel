@@ -4161,7 +4161,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/mo
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh"
 printf 'process.exit(0)\n' > "$PRIMARY/scripts/jira/dist/index.js"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/rulings-inbox.sh"
-git -C "$PRIMARY" add scripts/handover/rulings-inbox.sh scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/other.sh"
+git -C "$PRIMARY" add scripts/handover/other.sh scripts/handover/rulings-inbox.sh scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
 git -C "$PRIMARY" -c user.email=t@t -c user.name=t commit -q -m kit
 printf 'echo changed\n' >> "$PRIMARY/scripts/handover/chief-kit/modified.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/planted.sh"
