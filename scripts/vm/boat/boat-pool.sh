@@ -109,16 +109,16 @@ wait_change() {
 
 boat_cli() {
     set -- env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
-    if [ -z "${CLI_SECS:-}" ]; then
-        "$@"
-    elif command -v timeout >/dev/null 2>&1; then
-        timeout -k 2 "$CLI_SECS" "$@"
+    local secs=${CLI_SECS:-${CLI_LONG_SECS:-600}} foreground=--foreground
+    [ -z "${CLI_SECS:-}" ] || foreground=""
+    if command -v timeout >/dev/null 2>&1; then
+        timeout ${foreground:+"$foreground"} -k 2 "$secs" "$@"
     else
         python3 -I -c 'import subprocess, sys
 try:
     sys.exit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)
 except subprocess.TimeoutExpired:
-    sys.exit(124)' "$CLI_SECS" "$@"
+    sys.exit(124)' "$secs" "$@"
     fi
 }
 account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
@@ -964,7 +964,7 @@ prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$
 remote() {
     local id="$1"
     shift
-    boat_cli exec "$id" --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null
+    CLI_LONG_SECS=$((TIMEOUT + 60)) boat_cli exec "$id" --cwd "$DEST" --timeout "$TIMEOUT" -- "$@" </dev/null
 }
 
 reap_pass() {

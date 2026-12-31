@@ -56,10 +56,10 @@ check("Automation is still closed", screen.get("automation")?.open === false);
 
 console.log("4. a click whose toggle event arrives, then another tile, then this one again");
 draw();
-arrives(click("graph"));
+arrives(click("machine"));
 draw("tracker");
 draw();
-check("the opened block is still open", screen.get("graph")?.open === true);
+check("the opened block is still open", screen.get("machine")?.open === true);
 check("a block nobody touched is still closed", screen.get("answers")?.open === false);
 process.exit(bad ? 1 : 0);
 TS

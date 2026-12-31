@@ -924,6 +924,23 @@ function resolveSourceArg(arg, fileDir, root, assigns) {
   return { hits: [...found], bad };
 }
 
+const BREAKS_SOURCE = /(?:^|[^A-Za-z0-9_.\/-])(?:\.|source)(?:\s+(?:"[^"\\]*|'[^'\\]*|[^\s\\"']*(?:"[^"\\]*)?))?\\$/;
+const CONTINUES = /(?<!\\)(?:\\\\)*\\$/;
+
+function continuedSources(raw) {
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (/^\s*#/.test(raw[i]) || !BREAKS_SOURCE.test(raw[i])) continue;
+    const parts = [raw[i]];
+    let j = i;
+    while (CONTINUES.test(raw[j]) && j + 1 < raw.length) {
+      parts.push(parts.pop().slice(0, -1), raw[++j]);
+    }
+    if (j > i) out.push(parts.join(''));
+  }
+  return out;
+}
+
 function sourcedClosure(file, root) {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split('\n').filter((l) => !/^\s*#/.test(l));
@@ -934,7 +951,7 @@ function sourcedClosure(file, root) {
   const fileDir = path.dirname(file);
   const libs = new Set();
   const unresolved = [];
-  for (const line of lines) {
+  for (const line of [...lines, ...continuedSources(text.split('\n'))]) {
     for (const m of line.matchAll(SOURCE_CMD)) {
       const arg = firstShellWord(line.slice(m.index + m[0].length));
       const word = unquoteWord(arg);

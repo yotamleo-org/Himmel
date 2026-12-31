@@ -147,6 +147,9 @@ STUB_RED_RC=1 bash "$CAD" run --repo "$TMP" >"$TMP/run4.out" 2>&1; rc=$?
 check "run looks once for a red main; a failed look only warns" '[ "$rc" = 0 ] && [ "$(cat "$TMP/red.calls")" = look ] && grep -q "WARN state-feed: the look for a red main failed" "$TMP/run4.out"'
 STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
+printf 'console.log("state-cli", process.argv.slice(2).join(" "));\nprocess.exit(1);\n' >"$STUB/state-cli.js"
+STATE_FEED_STATE_CLI="$STUB/state-cli.js" bash "$CAD" run --repo "$TMP" >"$TMP/run5.out" 2>&1; rc=$?
+check "run records merged PRs once; a failed record only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-merges $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: merged pull requests were not recorded" "$TMP/run5.out"'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 
@@ -209,7 +212,7 @@ printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.
 export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"
 : >"$STUB_STATE_CALLS"
 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
-check "without the switch file the feed migrates nothing" '[ ! -s "$STUB_STATE_CALLS" ]'
+check "without the switch file the feed migrates nothing" '! grep -q "^migrate" "$STUB_STATE_CALLS"'
 : >"$STATE_FEED_MIGRATE_SWITCH"
 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "with the switch file the feed asks for the pending migration" '[ "$rc" = 0 ] && grep -qx "migrate pending" "$STUB_STATE_CALLS"'

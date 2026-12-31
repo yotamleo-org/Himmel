@@ -5,7 +5,7 @@ import { keepStream, ticketPage, ticketTop } from "./status-ticket.js";
 import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { columns, deskMessages, kept, live } from "./status-live.js";
 import { weigh, withItems } from "./status-items.js";
-import { nowView, totalLine, writtenLine } from "./status-now.js";
+import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
@@ -74,9 +74,9 @@ function recall(host, was, moved) {
  */
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "" };
-  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, stepTimes = null, more = {}, shownModel = null;
+  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
-  const asked = { chain: false, notes: false, times: false, more: new Set() };
+  const asked = { chain: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
   const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
@@ -88,7 +88,7 @@ export function statusPage(page) {
     if (now) ui = { ...ui, ...now };
     land();
   };
-  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, chainNotes, stepTimes, more }; };
+  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, more }; };
 
   function crumbsOf(m) {
     const home = [m.version ? versionName(m.version) : "All tickets", () => go({ ...CLEAR, t: "", sub: "", view: "breakdown" })];
@@ -171,7 +171,7 @@ export function statusPage(page) {
         keys.append(a);
       }
       const item = make("li"), name = make("div");
-      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
+      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), ...(row.wait ? [make("p", "", `Waits for ${row.wait}`)] : []), ...(row.onMain ? [make("p", "", row.onMain)] : []), keys);
       item.append(name);
       if (row.state) {
         const state = make("span", "", row.state);
@@ -193,8 +193,9 @@ export function statusPage(page) {
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, title: "Where things stand", sub: [], tail: [ages] }), now];
+      return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub: m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : [], tail: [ages] }), now];
     }
+    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));
@@ -284,7 +285,7 @@ export function statusPage(page) {
     else extras();
   }
 
-  /** What only some pages need: the chain file, its private notes, and the titles of one ticket's merged pull requests. */
+  /** What only some pages need: the chain file and the titles of one ticket's merged pull requests. */
   function extras() {
     const once = async (flag, get, put) => {
       if (asked[flag]) return;
@@ -297,9 +298,7 @@ export function statusPage(page) {
       compose();
       draw();
     };
-    if (ui.view === "workflow" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
-    if (ui.view === "workflow" && !has(ui.t)) once("notes", () => ask(queryOf("", { part: "chain" })), (v) => { chainNotes = v; });
-    if (ui.view === "workflow" && !has(ui.t)) once("times", () => fetch("/api/step-times", { headers: { "X-Himmel-Token": page.token }, cache: "no-store" }), (v) => { stepTimes = v; });
+    if (ui.view === "breakdown" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
     if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
   }
   async function readTicket(key) {

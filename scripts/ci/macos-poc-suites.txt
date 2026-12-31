@@ -136,7 +136,6 @@ scripts/install/test-capture-operator-profile.sh
 scripts/lanes/test-launch-site-profiles.sh
 scripts/luna/test-backfill-sessions.sh
 scripts/luna/test-crystallize-note.sh
-scripts/luna/test-graphmap-cadence.sh
 scripts/luna/test-qmd-cadence.sh
 scripts/observability/test-ledgers-registry.sh
 scripts/observability/test-promtool-validation.sh

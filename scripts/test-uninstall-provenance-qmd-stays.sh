@@ -155,10 +155,65 @@ _reg42="$HOME/.himmel/registry"
 ln -s "$_lost42" "$_reg42"
 out42=$(INDEX_PATH="$_reg42" HIMMEL_OBSERVABILITY_CONFIG="$_reg42" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc42=$?
 check "RED42 the index path's link is removed on the way: exit status" "$rc42" "0"
-check "RED42 the index path's link is removed on the way: the link is gone" "$([ -L "$_reg42" ] && echo left || echo gone)" "gone"
+check "RED42 a link on the index path that cannot be followed stays" "$([ -L "$_reg42" ] && echo left || echo gone)" "left"
 check "RED42 the index path's link is removed on the way: the index is untouched" "$(_same42 "$_lost42")" "same"
 check "RED42 the index path's link is removed on the way: the folder is still named unsearched" \
   "$(_has42 "$out42" "kept: $HOME/.himmel/state/config-audit/backups (could not be searched for an index")" "1"
+
+echo "==== RED43: every other step that deletes also leaves the index alone ===="
+_run43() { run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks "$@"; }
+
+new_case single-file-registry
+_index42 "$HOME/.himmel/registry.sqlite"
+out42=$(INDEX_PATH="$HOME/.himmel/registry.sqlite" HIMMEL_OBSERVABILITY_CONFIG="$HOME/.himmel/registry.sqlite" _run43); rc42=$?
+check "RED43 index at the observability registry: exit status" "$rc42" "0"
+check "RED43 index at the observability registry: the index is untouched" "$(_same42 "$HOME/.himmel/registry.sqlite")" "same"
+
+new_case single-file-config
+_index42 "$HOME/.himmel/himmel.conf"
+out42=$(INDEX_PATH="$HOME/.himmel/himmel.conf" _run43 --purge-state); rc42=$?
+check "RED43 index at a config file: exit status" "$rc42" "0"
+check "RED43 index at a config file: the index is untouched" "$(_same42 "$HOME/.himmel/himmel.conf")" "same"
+
+new_case own-file
+_index42 "$HOME/.himmel/cache/bank-monitor.state"
+ln -s "$HOME/.himmel/cache/bank-monitor.state" "$CASE_DIR/by-another-name"
+out42=$(INDEX_PATH="$CASE_DIR/by-another-name" _run43); rc42=$?
+check "RED43 index at a leftover file: exit status" "$rc42" "0"
+check "RED43 index at a leftover file: still reached by its path" "$(_same42 "$CASE_DIR/by-another-name")" "same"
+
+new_case audit-prune
+_old43="$HOME/.himmel/state/config-audit/backups/20000101T000000Z-0000"
+_index42 "$_old43/index.sqlite"
+touch -t 200001010000 "$_old43"
+printf 'A=1\n' > "$HOME/.himmel/himmel.conf"
+out42=$(INDEX_PATH="$_old43/index.sqlite" _run43 --purge-state); rc42=$?
+check "RED43 index in an old audit backup: exit status" "$rc42" "0"
+check "RED43 index in an old audit backup: the index is untouched" "$(_same42 "$_old43/index.sqlite")" "same"
+
+new_case dot-dot
+mkdir -p "$HOME/.claude/himmel" "$HOME/.claude/other"
+_index42 "$HOME/.claude/other/index.sqlite"
+_via43="$HOME/.claude/himmel/../other/index.sqlite"
+out42=$(INDEX_PATH="$_via43" _run43); rc42=$?
+check "RED43 index reached through ..: exit status" "$rc42" "0"
+check "RED43 index reached through ..: still reached by its path" "$(_same42 "$_via43")" "same"
+
+for _c in cache xdg project; do
+  new_case "unset-$_c"
+  _index42 "$HOME/.claude/himmel/real.sqlite"
+  _xdg43="$HOME/.cache"
+  case "$_c" in
+    xdg) _xdg43="$HOME/xdg"; _at43="$_xdg43/qmd/index.sqlite" ;;
+    cache) _at43="$HOME/.cache/qmd/index.sqlite" ;;
+    project) _at43="$CASE_DIR/cwd/.qmd/index.sqlite" ;;
+  esac
+  mkdir -p "$(dirname "$_at43")"
+  ln -s "$HOME/.claude/himmel/real.sqlite" "$_at43"
+  out42=$(unset INDEX_PATH; XDG_CACHE_HOME="$_xdg43" _run43); rc42=$?
+  check "RED43 INDEX_PATH unset, default index ($_c): exit status" "$rc42" "0"
+  check "RED43 INDEX_PATH unset, default index ($_c): still reached by its path" "$(_same42 "$_at43")" "same"
+done
 
 new_case skill-cache
 _index42 "$HOME/.himmel/cache/agy-skills/index.sqlite"
@@ -173,6 +228,67 @@ ln -s "$HOME/.claude/himmel" "$HOME/.claude/qmd-cadence/data"
 out42=$(INDEX_PATH="$HOME/.claude/qmd-cadence/data/search.db" run_uninstall --yes --skip-plugins --skip-hooks); rc42=$?
 check "RED42 index behind a folder link: exit status" "$rc42" "0"
 check "RED42 index behind a folder link: still reached by its path" "$(_same42 "$HOME/.claude/qmd-cadence/data/search.db")" "same"
+
+echo "==== RED43: linked folders, the audit folder, the search tool link and an empty folder ===="
+_left42() { [ -L "$1" ] && echo left || echo gone; }
+_out43="$(mktemp -d /tmp/uninstall-prov-out.XXXXXX)" || exit 1
+for _c in telegram bridge cadence cache; do
+  new_case "linked-$_c"
+  _dl43="$_out43/set-elsewhere-$_c"
+  _index42 "$_out43/real-elsewhere-$_c/my.db"
+  ln -s "$_out43/real-elsewhere-$_c" "$_dl43"
+  case "$_c" in
+    telegram) CASE_TG_DIR="$_dl43" ;;
+    bridge) CASE_BRIDGE_DIR="$_dl43" ;;
+    cadence) export QMD_CADENCE_BAT_DIR="$_dl43" ;;
+    cache) CASE_CACHE_DIR="$_dl43" ;;
+  esac
+  out42=$(INDEX_PATH="$_dl43/my.db" run_uninstall --yes --purge-state --skip-plugins --skip-hooks); rc42=$?
+  unset CASE_TG_DIR CASE_BRIDGE_DIR CASE_CACHE_DIR QMD_CADENCE_BAT_DIR
+  [ "$rc42" = 0 ] || printf '%s\n' "$out42" | grep -E 'ERROR|refus' >&2
+  check "RED43 linked $_c folder on the index path: exit status" "$rc42" "0"
+  check "RED43 linked $_c folder on the index path: the link stays" "$(_left42 "$_dl43")" "left"
+  check "RED43 linked $_c folder on the index path: kept for the index" \
+    "$(_has42 "$out42" "kept: $_dl43 (INDEX_PATH leads into it")" "1"
+done
+rm -rf -- "$_out43"
+
+new_case audit-elsewhere
+_old43="$CASE_DIR/audit/backups/20000101T000000Z-0000"
+_index42 "$_old43/index.sqlite"
+touch -t 200001010000 "$_old43"
+printf 'A=1\n' > "$HOME/.himmel/himmel.conf"
+out42=$(HIMMEL_CONFIG_AUDIT_DIR="$CASE_DIR/audit" INDEX_PATH="$_old43/index.sqlite" _run43 --purge-state); rc42=$?
+check "RED43 index in an audit folder set elsewhere: exit status" "$rc42" "0"
+check "RED43 index in an audit folder set elsewhere: the index is untouched" "$(_same42 "$_old43/index.sqlite")" "same"
+
+new_case default-with-env
+_index42 "$HOME/.claude/himmel/real.sqlite"
+mkdir -p "$CASE_DIR/cwd/.qmd"
+ln -s "$HOME/.claude/himmel/real.sqlite" "$CASE_DIR/cwd/.qmd/index.sqlite"
+out42=$(INDEX_PATH="$CASE_DIR/other.db" _run43); rc42=$?
+check "RED43 project index with INDEX_PATH set elsewhere: exit status" "$rc42" "0"
+check "RED43 project index with INDEX_PATH set elsewhere: still reached" "$(_same42 "$CASE_DIR/cwd/.qmd/index.sqlite")" "same"
+
+new_case reindex-db
+_index42 "$HOME/.claude/himmel/reindex.db"
+out42=$(unset INDEX_PATH; QMD_INDEX_PATH="$HOME/.claude/himmel/reindex.db" _run43); rc42=$?
+check "RED43 the reindex job's database (QMD_INDEX_PATH): exit status" "$rc42" "0"
+check "RED43 the reindex job's database (QMD_INDEX_PATH): untouched" "$(_same42 "$HOME/.claude/himmel/reindex.db")" "same"
+
+new_case empty-folder
+mkdir -p "$HOME/.himmel/cache"
+out42=$(INDEX_PATH="$HOME/.himmel/cache/later.sqlite" _run43); rc42=$?
+check "RED43 empty folder the index will be made in: exit status" "$rc42" "0"
+check "RED43 empty folder the index will be made in: stays" "$([ -d "$HOME/.himmel/cache" ] && echo yes || echo no)" "yes"
+
+_seed42 tool-link
+_tl43="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+check "RED43 search tool link: seeded" "$(_left42 "$_tl43")" "left"
+mv "$CASE_QMD_FORK_DIR" "$CASE_DIR/deleted-by-hand"
+out42=$(INDEX_PATH="$_tl43/index.sqlite" run_uninstall --yes "${_args42[@]}"); rc42=$?
+check "RED43 search tool link on the index path: exit status" "$rc42" "0"
+check "RED43 search tool link on the index path: stays" "$(_left42 "$_tl43")" "left"
 
 echo "==== RED42: a moved pin is himmel's, a stamp the user changed is not ===="
 _seed42 pin

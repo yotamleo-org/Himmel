@@ -46,6 +46,9 @@ build_tree() {
     suite unlisted 'exit 0'
     suite skip 'echo "SKIP x"'
     suite red 'exit 7'
+    suite flake '[ -e flake.log ] || { : >flake.log; exit 1; }'
+    suite slow 'sleep 20'
+    suite unending 'sleep 300'
     suite dark 'exit 0'
     suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
@@ -1042,6 +1045,21 @@ filter="del(.jobs[] | select(.kind == \"commands\"))"'
     check "limit-cut: a suite that did not start" says ok2 cut - "not finished before the limit"
     check "limit-cut: a file that was cut" says good.test.mjs cut - "not finished before the limit"
     check "limit-cut: a job that did not start" says commands cut - "not finished before the limit"
+    jobs_are ok ok2 dark slow flake skip
+    answer_here 'cut=true
+body() { [ "$1" = shell ] || return 0; echo "[PASS] scripts/t/test-ok.sh (1s)"; echo "[FAIL] scripts/t/test-ok2.sh (rc=1, 3s)"; echo "[FAIL] scripts/t/test-dark.sh (rc=137, 2s)"; printf "a line cut in the mid\nOFFBOX-OVER %s\n" "$nonce"; echo "[FAIL] scripts/t/test-slow.sh (rc=137, 9s)"; }
+manifest() { echo "ran 0 scripts/t/test-ok.sh"; echo "ran 1 scripts/t/test-ok2.sh"; echo "ran 137 scripts/t/test-dark.sh"; echo "ran 4 scripts/t/test-flake.sh"; echo "ran 137 scripts/t/test-slow.sh"; }
+last() { :; }'
+    check "limit-cut: in a log cut in the middle the finished suite passes" says ok pass 0
+    check "limit-cut: there a suite that failed before the cut is red" says ok2 red 1
+    check "limit-cut: there a suite ended by the limit itself has no result" says slow cut - "not finished before the limit"
+    check "limit-cut: there a suite killed before the limit is red" says dark red 137
+    check "limit-cut: there a failure that only the list names is red" says flake red 4
+    check "limit-cut: there a suite without a line has no result" says skip cut - "not finished before the limit"
+    answer_here 'cut=true
+first() { printf "OFFBOX-LOG %s %s %s %s\n" 9999 "$head" "$1" "$2"; }
+last() { :; }'
+    check "limit-cut: a cut log of another run gives no pass" says ok cut - "not finished before the limit"
 }
 case_order() {
     local order
@@ -2072,6 +2090,12 @@ case_guest_limit() {
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
     check "guest-limit: the machine is clean" clean_machine "$M1"
+    jobs_are ok red unending
+    ask google
+    check "guest-limit: a cut set of suites: the machine marks where the kill began" grep -q '^OFFBOX-OVER ' "$OUT/logs/batch.log"
+    check "guest-limit: a cut set of suites: the finished one passes" says ok pass 0
+    check "guest-limit: a cut set of suites: the failed one is red" says red red 7
+    check "guest-limit: a cut set of suites: the unfinished one has no result" says unending cut - "not finished before the limit"
 }
 refusal() {
     local label=$1 said=$2

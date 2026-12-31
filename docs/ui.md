@@ -115,7 +115,6 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Worker limit (read-only, writes return 405) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
 | VM mode | `/api/vm` | `scripts/config-ui/vm-config.ts` |
 | Reports and shifts settings (Configure) | `/api/report-settings` | `writeReports` in `scripts/config-ui/report-settings.ts` |
-| Graph choices (Configure, Project scope, Code graph) | `/api/graph-choices` | `writeGraph` in `scripts/config-ui/graph-config.ts` |
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 | Board lane move, card Sector | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
@@ -302,10 +301,19 @@ over a closed one: while an open row names a piece, a closed row's `"main": "par
 long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
 has somebody.
 
+Where the state database also holds the order of work, Now opens with that order in place of the three answers: the
+goal, when the order last changed and why, what is in front, what was in front in the last two days and is now behind,
+what is parked, and what needs you. The goal is one sentence, written with
+`node scripts/state/lines.mjs heading "<sentence>" --by <who> --why <words>`; a new one replaces it.
+
+In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
+known), what it waits for, and how many of its tickets are on main.
+
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
-next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
-of tickets in it now). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
+open pull request marked at the step where it stands; a time is shown only where the state database measures one, which
+today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
@@ -329,8 +337,7 @@ has, and the items that are not ready yet, each group with the reason. None of i
 be read the page says so and keeps the last good cards.
 
 With no Jira copy the page falls back to the state database, and
-with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
-/api/status?part=chain` answers `null` when it has none.
+with neither it says so and shows no ticket.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

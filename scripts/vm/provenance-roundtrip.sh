@@ -290,7 +290,7 @@ step seed "HIMMEL_RT_GUEST=1 RT_PROFILE=$PROFILE RT_QMD=$WITH_QMD bash $WORKDIR/
 step inventory-A "bash $WORKDIR/inventory.sh A"
 
 # shellcheck disable=SC2016 # $v is jq's, bound by --arg on the guest
-OVERLAY='.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed", graphmap: "armed"}'
+OVERLAY='.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed"}'
 if [ "$PROFILE" = all ]; then
     echo "[overlay] jq --arg v $GHOME/luna '$OVERLAY' $INSTALLED_ROOT/docs/setup/profiles/adopter-<scope>.install-profile.json"
     for scope in project user; do

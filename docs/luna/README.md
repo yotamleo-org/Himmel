@@ -33,10 +33,7 @@ luna runs one loop: capture, ingest, link, recall.
    triage adds related notes to each new clip, and synthesis writes pages
    about themes that repeat across clips. The vault-lint skill reports
    notes that no other note links to and links that point nowhere. It
-   changes no note. Once you schedule the vault graph
-   (`bash scripts/luna/graphmap-cadence.sh arm --luna-only`), graphify redraws the map of
-   those links daily, at no model cost, and once a week also reads the
-   notes for meaning.
+   changes no note.
 4. **Recall.** qmd searches the vault by words and by meaning, and
    re-indexes it every day. Claude calls it as a tool, and graphify
    follows the links from what qmd finds to the notes next to it.
