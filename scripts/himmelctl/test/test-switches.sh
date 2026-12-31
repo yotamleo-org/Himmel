@@ -194,6 +194,9 @@ for (const [, id, mode] of back.matchAll(/policy\.guards\.(\S+) (\S+)/g)) doc.po
 fs.writeFileSync(file, JSON.stringify(doc));' "$HOME/.himmel/config.json" "$SHARED_BACK"
 for id in $SHARERS; do check "the shown off command switches all of them off: $id" is "guard:$id" state off; done
 check "a switch that is off is offered enforce" has "$(json_get guard:agy-subagent-type back)" "policy.guards.agy-subagent-type enforce"
+printf '{"policy":{"guards":{"worktree-ceiling":"off"},"workflowGuards":[]}}' > "$HOME/.himmel/config.json"
+check "settings that cannot be read leave the check on" is guard:worktree-ceiling state on
+check "and its way back names the command that shows why" has "$(json_get guard:worktree-ceiling back)" "could not be read, so this check enforces; see what is wrong: himmelctl config list policy"
 check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
 check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
 STOP="$HERE/../../handover/chief-kit/stop.sh"

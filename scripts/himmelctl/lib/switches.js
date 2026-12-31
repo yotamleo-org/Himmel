@@ -174,6 +174,7 @@ function guardRow(guard, { root, config, set, legacy, registry }) {
     { cwd: root, encoding: 'utf8', timeout: 30000 });
   if (r.status !== 0) return listed(id, 'unreadable', where, 'himmelctl config list policy');
   const { value, layer } = JSON.parse(r.stdout);
+  if (layer === 'error') return listed(id, 'on', where, 'the settings could not be read, so this check enforces; see what is wrong: himmelctl config list policy');
   const sharers = registry.filter((g) => g.id === guard.id || (guard.legacyKey && g.legacyKey === guard.legacyKey));
   const own = (g) => set[g.id] ?? (legacy[g.legacyKey] === true ? 'enforce' : g.defaultMode);
   const change = value === 'off' ? [`${guard.id} enforce`] : sharers.filter((g) => own(g) !== 'off').map((g) => `${g.id} off`);
