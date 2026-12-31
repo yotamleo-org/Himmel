@@ -446,7 +446,9 @@ assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($ou
 printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
 for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash -c 'cd /srv/x && pytest'" '(cd /srv/x && export A=b && node --test)' \
     'cd /srv/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /srv/x && time bash scripts/test-x.sh' 'cd /srv/x && bash scripts/test-x.sh; echo rc=$?' \
-    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "bash -c 'cd /srv/x && pytest' | /usr/bin/tee tests.log" "bash -c 'cd /srv/x && pytest' >tests.log 2>&1; echo rc=\$?" "env A=b bash -c 'cd /srv/x && pytest'"; do
+    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "bash -c 'cd /srv/x && pytest' | /usr/bin/tee tests.log" "bash -c 'cd /srv/x && pytest' >tests.log 2>&1; echo rc=\$?" "env A=b bash -c 'cd /srv/x && pytest'" \
+    "bash -e -c 'pytest'" "bash -o pipefail -c 'pytest' >\"test output.log\"" "bash -c 'pytest' |& tee tests.log" "bash -c 'pytest' | tee>tests.log" \
+    "cd /srv/x && bash -c 'pytest'" 'cd /srv/x && pytest; echo "rc=$?" | tee tests.log'; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is a suite run"
@@ -454,7 +456,8 @@ for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash 
 done
 for c in 'cd /srv/x && bash scripts/x.sh' "bash -c 'cd /srv/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /srv/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
     "bash -c 'cd /srv/x && pytest' >tests.log && bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | tail -5; bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | ./scripts/x.sh|/usr/bin/tee tests.log" \
-    "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh"; do
+    "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh" \
+    "bash -c 'pytest' | bash -c 'scripts/x.sh'" "bash -c 'cd /srv/x && pytest | bash scripts/x.sh'" "bash -c 'pytest'; echo \"\$(scripts/x.sh)\""; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 0 "substance: '$c' starts the feature ($out)"

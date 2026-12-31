@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -35,9 +36,8 @@ WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
-SET_UP = re.compile(r'^(?:(?:cd|pushd|export|set|source|\.)(?:\s|$)|(?:echo|printf)(?!\S)[^|]*$|\w+=\S*$)')
-SHELL_C = re.compile(r"""^(?:\S*/)?(?:ba|z)?sh\s+-\w*c\s+(['"])(.*)\1(?:\s*(?:\d?>&\d|[\d&]?>>?\s*[^\s&;|]+|\|\s*(?:[^\s&;|]*/)?(?:tail|head|tee|grep|cat)(?!\S)[^&;|]*))*(?:\s*(?:&&|\|\||;)\s*(?:echo|printf)(?!\S)[^&;|]*)*$""")
-PREFIX = re.compile(r'^(?:(?:env|time|nice(?:\s+-n\s*\d+)?|timeout(?:\s+-\S+)*(?:\s+\d+[smhd]?)+|\w+=\S*)\s+)+')
+SET_UP = {'cd', 'pushd', 'export', 'set', 'source', '.', 'echo', 'printf'}
+READERS = {'tail', 'head', 'tee', 'grep', 'cat'}
 GIT_LOG = re.compile(r'^commit [0-9a-f]{12,40}(?: \(.*\))?\s*$')
 HASH = re.compile(r'\b[0-9a-f]{12,40}\b')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
@@ -172,19 +172,66 @@ def holds_substance(commit):
     return rc == 0 and 'FIXED_WAIVERS' in body
 
 
+def stages(command):
+    """The commands of a shell line, each as (its words, whether it reads a pipe). None when the quoting does not close."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ''
+    found, words, piped, target = [], [], False, False
+    try:
+        for token in lexer:
+            if not re.fullmatch(r'[();<>|&]+', token):
+                if not target:
+                    words.append(token)
+                target = False
+            elif '<' in token or '>' in token:
+                if words and words[-1].isdigit():
+                    words.pop()
+                target = True
+            else:
+                found.append((words, piped))
+                words, piped, target = [], token in ('|', '|&'), False
+    except ValueError:
+        return None
+    return found + [(words, piped)]
+
+
+def started(command):
+    """The commands a shell line starts, without set-up and without readers of another command's output."""
+    parts = stages(command)
+    if parts is None:
+        return [command]
+    found = []
+    for words, piped in parts:
+        while words and (words[0] in ('env', 'time', 'nice', 'timeout', '{', '}') or re.match(r'\w+=', words[0])):
+            if '$(' in words[0] or '`' in words[0]:
+                break
+            wrapper, words = words[0], words[1:]
+            while wrapper in ('env', 'time', 'nice', 'timeout') and words and re.match(r'-|\d+[smhd]?$', words[0]):
+                words = words[1:]
+        if not words:
+            continue
+        name, at = os.path.basename(words[0]), 1
+        if name in ('bash', 'sh', 'zsh', 'dash'):
+            while at < len(words) - 1 and words[at].startswith('-') and not re.match(r'-\w*c', words[at]):
+                at += 2 if words[at].endswith('o') else 1
+            if at < len(words) - 1 and re.match(r'-\w*c', words[at]):
+                found += started(words[at + 1])
+                continue
+        if (name in SET_UP or piped and name in READERS) and not any('$(' in w or '`' in w for w in words):
+            continue
+        found.append(' '.join(words))
+    return found
+
+
 def is_suite(command):
-    inner = SHELL_C.match(PREFIX.sub('', command.strip('` ')))
-    if inner:
-        return is_suite(inner.group(2))
     if runs_suite(command):
         return True
-    parts = [p.strip('(){} ') for p in re.split(r'&&|\|\||;', command.strip('` '))]
-    started = [p for p in parts if p and not SET_UP.match(p)]
-    return bool(started) and all(runs_suite(p) for p in started)
+    commands = started(command.strip('` '))
+    return bool(commands) and all(runs_suite(c) for c in commands)
 
 
 def runs_suite(command):
-    command = PREFIX.sub('', command.strip('` '))
+    command = re.sub(r'^(?:(?:env|nice(?:\s+-n\s*\d+)?|\w+=\S*)\s+)+', '', command.strip('` '))
     if SUITE_RUNNER.match(command):
         return True
     m = SCRIPT.match(command)
