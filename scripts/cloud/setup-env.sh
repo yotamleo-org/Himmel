@@ -68,11 +68,11 @@ done
 
 ROOT="${HIMMEL_CLOUD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 failed=0
-TMO=timeout   # gnu-ok: runs only on the Ubuntu 24.04 cloud VM (GNU coreutils, apt)
+TMO="timeout"   # gnu-ok: runs only on the Ubuntu 24.04 cloud VM (GNU coreutils, apt)
 
 if [ "$DRY" -eq 0 ]; then
   door_rc=0
-  PATH="$PATH:/usr/local/bin:/usr/bin:/bin" bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-run-guard" check --tool qmd setup-env "$ROOT/graphify-out" >&2 || door_rc=$?
+  PATH="$PATH:/usr/local/bin:/usr/bin:/bin" bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/test-run-guard" check --tool qmd setup-env "$ROOT" >&2 || door_rc=$?
   if [ "$door_rc" -eq 77 ]; then echo "setup-env: refused, nothing was set up" >&2; exit 77; fi
 fi
 
@@ -197,32 +197,6 @@ elif [ -f "$OT/ensure-deps.sh" ] || [ "$DRY" -eq 1 ]; then
   build_step obsidian-deps install "ensure-deps.sh" -- $TMO 120 bash "$OT/ensure-deps.sh"
 else
   plan obsidian-deps skip "no ensure-deps.sh in this tree"
-fi
-
-GV=""; GREF=""
-while IFS= read -r line; do
-  if [ -z "$GV" ] && [[ "$line" =~ GRAPHIFY_VERSION:-([0-9][0-9A-Za-z.+-]*)\} ]]; then GV="${BASH_REMATCH[1]}"; fi
-  if [ -z "$GREF" ] && [[ "$line" =~ GRAPHIFY_FORK_REF:-([0-9a-f]{40})\} ]]; then GREF="${BASH_REMATCH[1]}"; fi
-done < "$ROOT/scripts/lib/graphify-bin.sh" 2>/dev/null
-GCUR=""
-if have graphify; then
-  GCUR="$("$TMO" 20 graphify --version 2>/dev/null | head -n 1 | grep -oE '[0-9]+(\.[0-9]+)+(\+himmel\.[0-9]+)?' | head -n 1)"
-fi
-if have graphify && { [ -z "$GV" ] || [ -z "$GCUR" ] || [ "$GCUR" = "$GV" ]; }; then
-  plan graphify skip "present"
-elif [ -z "$GV" ]; then
-  plan graphify skip "no graphify pin in this tree"
-elif [ -n "$GREF" ]; then
-  GSPEC="graphifyy @ git+https://github.com/yotamleo-org/graphify@$GREF"  # env-literal-ok: the carried graphify fork
-  build_step graphify install "$GSPEC (himmel fork, pip, no backend extra)" -- $TMO 180 python3 -m pip install --disable-pip-version-check --break-system-packages "$GSPEC"
-else
-  build_step graphify install "graphifyy==$GV (pip, no backend extra)" -- $TMO 180 python3 -m pip install --disable-pip-version-check --break-system-packages "graphifyy==$GV"
-fi
-if have graphify || [ "$DRY" -eq 1 ]; then
-  # shellcheck disable=SC2016  # $1/$2 are the sh -c positional args
-  build_step graphify-graph build "graphify update . (AST-only, in $ROOT)" -- sh -c 'cd "$1" && "$2" 180 graphify update .' sh "$ROOT" "$TMO"
-else
-  plan graphify-graph skip "graphify absent"
 fi
 
 cloud_qmd() { QMD_TIMEOUT_SECS="${QMD_TIMEOUT_SECS:-180}" "$BASH" "$ROOT/scripts/lib/qmd-bounded.sh" "$@"; }

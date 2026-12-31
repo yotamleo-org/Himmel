@@ -14,17 +14,12 @@ node_modules/
 /.claude/settings.local.json.*
 # tokensave MCP code-graph state (local SQLite DB, session-generated — never commit).
 /.tokensave/
-# graphify knowledge-graph artifacts: this repo's derived graph is not
-# published, so the directory is ignored OUTRIGHT, nothing re-included.
-graphify-out/*
-# .claudeignore
-# graphify writes output files (graph.json, graphify-out/) into the workspace. Ignoring them keeps them out of file search and context. It is NOT a prompt-cache fix: a graph.json write does not invalidate a running session's prompt cache (measured: docs/internals/prompt-cache.md, eval no-invalidation). Add them to .claudeignore:
+# The output of the graphify program and the files its installer writes into a
+# checkout. .claudeignore keeps the output out of file search too.
 graph.json
 graphify-out/
 /.claude/skills/graphify/
-# graphify multi-harness init scatters per-machine integration files across the
-# repo. Regenerable via /graphify, same as the ignored skills dir
-# above.
+/marketplace/plugins/graphify/skills/
 /.github/copilot-instructions.md
 .agents/rules/graphify.md
 .agents/workflows/graphify.md
@@ -109,6 +104,7 @@ handovers/overnight-recovery-*.md
 !.codex/hooks.json
 !.codex/run-hook.sh
 !.codex/codex-hook-adapter.sh
+!.codex/verify-hooks.js
 !.codex/README.md
 .agents/skills/source-command-*/
 # himmel-contributor marker (opt-in; enables doc-guard gate) — never commit it

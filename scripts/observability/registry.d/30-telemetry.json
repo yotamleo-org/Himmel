@@ -361,17 +361,24 @@
     {
       "id": "hook-runs",
       "class": "telemetry",
-      "bound": "unbounded",
+      "bound": "days:90",
       "default_path": "<repo>/.claude/logs/hook-runs.jsonl",
       "override_env": "RUN_HOOK_CHAIN_RUN_LOG",
       "writer": "scripts/hooks/run-hook-with-bash.js",
       "readers": [
-        "scripts/eval/worker-digest/chain-incidents.mjs"
+        "scripts/eval/worker-digest/chain-incidents.mjs",
+        "scripts/eval/worker-digest/tool-health.mjs",
+        "scripts/eval/worker-digest/worker-digest.ts",
+        "scripts/eval/guard-replay.mjs",
+        "scripts/eval/guard-fp-eval.mjs",
+        "scripts/config-ui/health-sources.ts",
+        "scripts/config-ui/verify-chain-window.ts",
+        "scripts/observability/hook-log-rotate.mjs"
       ],
       "format": "jsonl",
-      "rotation": "incident-window-zst",
-      "rotation_active": false,
-      "retention": "unbounded",
+      "rotation": "daily-rename-gz",
+      "rotation_active": true,
+      "retention": "keep 90 days (8 days plain, then gzip; rotated by hook-log-rotate.mjs)",
       "schema_version": 1,
       "envelope": [
         "v",

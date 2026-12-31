@@ -306,8 +306,8 @@ def render_modular_tracks():
             "var(--hc-panel)",
             "Second Brain &amp; Mobile",
             "Cross-project Obsidian vault, local",
-            "search, code maps, and Telegram alerts.",
-            "qmd · graphify · Telegram bridge",
+            "search, and Telegram alerts.",
+            "qmd · Telegram bridge",
         ),
     ]
 
@@ -507,7 +507,7 @@ def render_what_runs_where():
             [
                 "Cross-project Obsidian vault",
                 "Cross-session markdown handovers",
-                "Local qmd search &amp; graphify maps",
+                "Local qmd search",
                 "Optional Telegram mobile alerts",
             ],
             "Not required — turn on anytime",
@@ -547,7 +547,7 @@ def render_what_runs_where():
             "isolated worktrees, commit/push checks, and the PR merge gate; the Shared ~/himmel Clone holds the "
             "shared engine on your machine (local UI, /pr-check review engine, chief/worker fleet, /afk-shift, "
             "and install/upgrade/uninstall); and the Optional Second Brain (luna install profile) adds an Obsidian "
-            "vault for cross-session handovers, qmd search, graphify maps, and Telegram mobile alerts."
+            "vault for cross-session handovers, qmd search, and Telegram mobile alerts."
         ),
         header_left="What runs where",
         header_right="Per-repo guards · shared local engine · optional vault",

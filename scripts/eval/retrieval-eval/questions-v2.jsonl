@@ -1,7 +1,6 @@
 {"id":"q01","kind":"why","src":"selfq","q":"why does block-graphify-egress exist and which corpora does it protect","gold":["scripts/guardrails/graphify-fence.sh","scripts/hooks/block-graphify-egress.sh"],"gold1":["docs/internals/enforcement.md","docs/internals/egress-matrix.md"],"reason":["salus","luna"]}
 {"id":"q02","kind":"why","src":"selfq","q":"why does a RETASK narrowing or halt need no token while an expansion does","gold":["docs/internals/retask-channel.md"],"gold1":["docs/handover/worker-preface.md","CLAUDE.md"],"reason":["mild DoS"]}
 {"id":"q03","kind":"what","src":"selfq","q":"how do a chief and a worker relate","gold":["docs/glossary.md","docs/handover/running-a-chief.md"],"gold1":["docs/handover/worker-preface.md","docs/architecture.md"],"reason":[]}
-{"id":"q04","kind":"why","src":"selfq","q":"how does graphify path traverse an entity named in several files","gold":["scripts/graphify/harden-graph.py","CLAUDE.md","AGENTS.md"],"reason":["canonical"]}
 {"id":"q05","kind":"why","src":"selfq","q":"why does the Jira transition at merge need the completes-ticket flag","gold":["docs/handover/worker-preface.md","scripts/handover/merge-on-green.sh"],"reason":["completes-ticket"]}
 {"id":"q06","kind":"how","src":"graphify","q":"how does the queue lock work","gold":["scripts/handover/queue-lock.sh","docs/internals/handover-system.md"],"gold1":["docs/handover/worker-preface.md"],"reason":[]}
 {"id":"q07","kind":"how","src":"graphify","q":"how does the RETASK channel nonce work","gold":["docs/internals/retask-channel.md"],"reason":["nonce"]}
@@ -27,24 +26,21 @@
 {"id":"q27","kind":"how","src":"grep","q":"how merge-on-green lets a PR declare itself the fix for a red main","gold":["scripts/handover/merge-on-green.sh","docs/internals/stuck-playbook.md"],"gold1":["docs/handover/worker-preface.md"],"reason":["Fixes-main-red"]}
 {"id":"q28","kind":"what","src":"grep","q":"convention marker for tree-walking test suites","gold":["scripts/cr/impacted-suites.sh"],"reason":["selector: tree-scan"]}
 {"id":"q29","kind":"where","src":"grep","q":"where is worker_tail_status defined","gold":["scripts/lib/worker-tail-status.sh"],"reason":[]}
-{"id":"q30","kind":"who-calls","src":"grep","q":"runner emitters that call observability_register_cadence for each cadence kind","gold":["scripts/lib/observability-registry.sh","scripts/handover/librarian-cadence.sh","scripts/luna-vitals/connectors/pull-cadence.sh","scripts/luna/graphmap-cadence.sh","scripts/luna/vault-stall-cadence.sh","scripts/upstreams/upstream-watch-cadence.sh"],"reason":[]}
+{"id":"q30","kind":"who-calls","src":"grep","q":"runner emitters that call observability_register_cadence for each cadence kind","gold":["scripts/lib/observability-registry.sh","scripts/handover/librarian-cadence.sh","scripts/luna-vitals/connectors/pull-cadence.sh","scripts/luna/vault-stall-cadence.sh","scripts/upstreams/upstream-watch-cadence.sh"],"reason":[]}
 {"id":"q31","kind":"who-calls","src":"grep","q":"which scripts reference relay-batch.sh","gold":["scripts/handover/chief-kit/chief-wait.sh","docs/handover/chief-sections/waiter.md","docs/internals/chief-ops-lane.md"],"reason":[]}
 {"id":"q32","kind":"where","src":"grep","q":"launch-profile-ok parser and reason rule","gold":["docs/internals/lane-calibration.md"],"reason":[]}
 {"id":"q33","kind":"where","src":"grep","q":"the thread-resolve helper for review threads","gold":["plugins/himmel-gh/lib/thread-resolve-action-cli.mjs","plugins/himmel-gh/graphql/resolve-thread.gql"],"reason":[]}
 {"id":"q34","kind":"how","src":"grep","q":"how queue-lock takeover claim release works","gold":["scripts/handover/queue-lock.sh"],"reason":[]}
 {"id":"q35","kind":"where","src":"grep","q":"platforms tested trailer recovery in the stuck playbook","gold":["docs/internals/stuck-playbook.md"],"gold1":["docs/handover/worker-preface.md"],"reason":[]}
 {"id":"q36","kind":"where","src":"grep","q":"git env scrub baseline ratchet","gold":["scripts/guardrails/check-git-env-scrub.sh","scripts/guardrails/git-env-baseline.txt"],"gold1":["docs/internals/enforcement.md"],"reason":[]}
-{"id":"q37","kind":"how","src":"grep","q":"semantic flag usage in the graph cadences","gold":["scripts/graphify/graph-cadence.sh","scripts/luna/graphmap-cadence.sh"],"reason":[]}
 {"id":"q38","kind":"where","src":"grep","q":"where is EGRESS REFUSED printed for qmd","gold":["scripts/lib/qmd-bin.sh","scripts/luna/qmd-reindex.sh"],"gold1":["docs/internals/environment-gotchas.md"],"reason":[]}
 {"id":"q39","kind":"where","src":"grep","q":"where is the sweep record form in write-verdicts","gold":["scripts/cr/write-verdicts.sh"],"reason":["sweep"]}
 {"id":"q40","kind":"where","src":"grep","q":"how many suite slots run at once and where is HIMMEL_SUITE_SLOTS read","gold":["scripts/lib/suite-semaphore.sh"],"reason":[]}
 {"id":"q41","kind":"where","src":"grep","q":"how security reviewed manual token is accepted","gold":["scripts/hooks/check-security-reviewed.sh"],"gold1":["CLAUDE.md"],"reason":["manual"]}
-{"id":"q42","kind":"where","src":"graphify","q":"wrapper to run graphify query from a worker worktree","gold":["scripts/graphify/worker-graph.sh"],"reason":[]}
 {"id":"q43","kind":"why","src":"grep","q":"why does qmd-bounded kill the whole process group instead of plain timeout","gold":["scripts/lib/qmd-bounded.sh"],"reason":["signal"]}
 {"id":"q44","kind":"why","src":"grep","q":"why must a gate command never be piped into tail","gold":["scripts/hooks/block-tail-pipe-on-gates.sh"],"gold1":["docs/handover/worker-preface.md"],"reason":["status of tail"]}
 {"id":"q45","kind":"why","src":"selfq","q":"why do attestation trailers belong in the first commit","gold":["CLAUDE.md","AGENTS.md","docs/setup/install.md"],"reason":["too late to teach"]}
 {"id":"q46","kind":"where","src":"grep","q":"guard that refuses a bare qmd search command","gold":["scripts/hooks/block-bare-qmd-query.sh"],"reason":[]}
-{"id":"q47","kind":"how","src":"graphify","q":"how is the stored rationale added to graphify query output","gold":["scripts/graphify/worker-graph.sh"],"reason":[]}
 {"id":"q48","kind":"what","src":"graphify","q":"what does the MUST_RUN chain do when a security guard times out","gold":["marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js","docs/internals/enforcement.md"],"reason":["deny"]}
 {"id":"q49","kind":"where","src":"grep","q":"which CI jobs run on self-hosted runners","gold":[".github/workflows/ci.yml"],"gold1":["docs/internals/ci-image.md"],"reason":[]}
 {"id":"q50","kind":"where","src":"qmd","q":"definition of chief, worker, judge, relay and chain","gold":["docs/glossary.md"],"reason":[]}

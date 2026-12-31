@@ -194,55 +194,12 @@ Re-measure with the `idle-gap` command below over the worker transcripts of the
 
 `scripts/api-lane/cache-report.mjs` groups `launches.jsonl` by kind, model and
 organization. It leaves out rows whose `lane` is `native`.
-On 2026-10-31 the untagged `other | sonnet` group (graphify's
-claude-api shim) read 3 % over 442 runs on one organization (19.5 M tokens written,
-0.6 M read) while `eval` read 91 %. Two fixes:
-
-- **Batch (`semantic-batch.mjs submit`).** The prompts of a batch share graphify's
-  fixed extraction instructions. The shared head, cut at the end of graphify's
-  "Now extract ..." paragraph (never later, so source text that opens every chunk
-  alike is not promoted to the system role), goes once as a `system` block with
-  `cache_control` `{type: ephemeral, ttl: 1h}`
-  and each chunk goes alone as the user message. A batch runs long, and the 1 h
-  write (2× input) pays back once the items share it (read 0.1×, or 0.05× on
-  Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6). The `custom_id`
-  and the hash check still cover the whole recorded text; prefix plus chunk
-  rebuilds it byte for byte. It fails closed to the unsplit prompt for a lone
-  prompt, no instruction boundary in the shared head, a prefix under 4000
-  characters, or a prompt that is only the prefix.
-  The batch cost counts a 1 h write at 2× via `usage.cache_creation`.
-- **Tags.** Every `claude-api.sh` caller sets `HIMMEL_API_KIND`: `graphify` (the
-  non-batch shim, whose fixed addendum now sits ahead of the chunk), `cull`
+- **Tags.** Every `claude-api.sh` caller sets `HIMMEL_API_KIND`: `cull`
   (steering cull), `probe` (credit measurement), `eval`, `judge`, `bulk`,
   `critic`. A call without one still logs `other`.
-
-### The non-batch graphify path
-
-The CLI caches on block boundaries and graphify sends one text block, so reordering
-alone cannot make a different chunk hit. A system prompt is its own block, shared
-across calls.
-
 - **Launcher.** `claude-api.sh` accepts `--append-system-prompt-file`, in both
   spellings, when the value is a readable regular file not starting with a dash.
   Anything else is refused, and every other dash flag stays refused.
-- **Shim.** With `GRAPHIFY_API_SYSTEM_PROMPT=1` on the synchronous path
-  (`GRAPHIFY_API_BATCH=0`), `semantic-update.sh` writes graphify's fixed instructions
-  and the addendum to one file per run, removed when the run ends, and leaves the
-  "Now extract ..." line and the chunk on stdin. A prompt without that line, or
-  whose fixed text differs from the run's file, is sent whole, as it is with the
-  knob unset.
-- **Extraction cache.** The knob's runs keep their answers in
-  `cache/semantic-r1-system`, because graphify's cache key cannot see the knob. Neither
-  mode replays the other's answers, so a failed proof leaves nothing in the default
-  cache.
-
-It is off by default because it is unproven: graphify's own source records that a
-system prompt once made the CLI answer conversationally, and that answer parses to
-nothing. The proof needs paid calls, so no live number exists yet and the 3 % above
-is still this path's reading.
-
-Limit: opt-in until the paid quality proof. Upgrade path: flip the default once
-the proof passes.
 
 ## Re-run
 

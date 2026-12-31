@@ -14,7 +14,7 @@ export TMPDIR="$root/tmp" SQLITE_TMPDIR="$root/tmp" HIMMEL_USAGE_STORE="$root/us
 export CR_LEDGER="$root/cr.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$root/hooks.jsonl" HIMMEL_LEDGER_REGISTRY="$root/registry.json"
 unset T3CODE_HOME
 rc=0
-node --test \
+bash ../lib/js-tests-end.sh -- node --test \
   tests/backup.test.mjs \
   tests/ingest-jsonl.test.mjs \
   tests/ingest-jsonl-resume.test.mjs \
@@ -22,6 +22,6 @@ node --test \
   tests/schedule.test.mjs \
   tests/schema-catalog.test.mjs \
   tests/telemetry.test.mjs || rc=1
-node --test tests/ingest-t3.test.mjs || rc=1
-node --test ../observability/tests/registry-ingest-cli.test.mjs || rc=1
+bash ../lib/js-tests-end.sh -- node --test tests/ingest-t3.test.mjs || rc=1
+bash ../lib/js-tests-end.sh -- node --test ../observability/tests/registry-ingest-cli.test.mjs || rc=1
 exit "$rc"

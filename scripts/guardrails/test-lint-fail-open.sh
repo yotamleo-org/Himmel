@@ -143,9 +143,8 @@ fi
 
 printf '\nCase 7: the dropped GLM and Codex launchers are not mandatory guard surfaces\n'
 NG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lint-noglm.XXXXXX")" || exit 1
-mkdir -p "$NG_DIR/scripts/guardrails" "$NG_DIR/scripts/hooks" "$NG_DIR/scripts/lanes" "$NG_DIR/scripts/graphify"
-if ! { cp "$SCRIPT_DIR/../graphify/refresh-graph-map.sh" "$NG_DIR/scripts/graphify/" \
-    && cp "$SCRIPT_DIR/lint-fail-open.sh" "$NG_DIR/scripts/guardrails/"; }; then
+mkdir -p "$NG_DIR/scripts/guardrails" "$NG_DIR/scripts/hooks" "$NG_DIR/scripts/lanes"
+if ! cp "$SCRIPT_DIR/lint-fail-open.sh" "$NG_DIR/scripts/guardrails/"; then
     fail "a tree without the launchers: fixture setup failed" "a cp into $NG_DIR did not complete"
 else
     run_lint --root "$NG_DIR"

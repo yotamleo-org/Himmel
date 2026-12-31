@@ -20,8 +20,7 @@ change's code-file count, ticket type and spec lookup in --specs (or LQ_SPECS_DI
 
 Hidden files are stored gzipped as tasks/<id>/hidden/<path>.ref.gz (mtime 0, so a
 re-emit is byte-identical): CI never discovers them as suites, the qmd index
-(**/*.md) and grep never see their text, and .graphifyignore keeps them out of
-the graph. The prompt carries the ticket summary and
+(**/*.md) and grep never see their text. The prompt carries the ticket summary and
 description with code blocks and failure text removed, plus the names of the
 checks the hidden tests add. It is written to tasks/<id>/fixture/prompt.md: the
 ticket text is recorded data, kept verbatim, as the docs gates treat fixtures.

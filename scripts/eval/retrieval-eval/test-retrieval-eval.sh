@@ -380,7 +380,7 @@ print(round(m.ndcg(["docs/lock.md"], {"gold": ["docs/lock.md"], "gold1": ["Docs/
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 n="$(py "$EV" check --repo "$REPO_ROOT" --questions "$HERE/questions.jsonl")"
-eq "shipped question set checks clean" "74 rc=0" "$n rc=$?"
+eq "shipped question set checks clean" "70 rc=0" "$n rc=$?"
 
 eq "shipped held-out slice: at least 20, half with no path or identifier word, none quoted elsewhere" "ok" "$(py -c 'import importlib.util,json,re,subprocess,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
@@ -481,6 +481,10 @@ eq "without rtk the run still exits 0" "0" "$?"
 eq "without rtk only the raw arm is scored" "grep" "$(awk -F'\t' 'NR>1{print $1}' "$W/outr3/scores.tsv" | tr '\n' ' ' | sed 's/ $//')"
 eq "without rtk the skip and its reason are printed" "1" "$(grep -c 'skipping grep-rtk: rtk is not on PATH' "$W/outr3.err")"
 eq "without rtk the ledger row records the skip" "rtk is not on PATH" "$(py -c 'import json,sys; print(json.loads(open(sys.argv[1]).readlines()[-1])["config"]["skipped"]["grep-rtk"])' "$W/ledger-14c.jsonl")"
+env -u RETRIEVAL_EVAL_GRAPH_CMD HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-14d.jsonl" PATH="$W/nortk" python3 -I "$EV" run --repo "$R" --questions "$W/qr.jsonl" --out "$W/outr4" --arms grep,graphify,combined > /dev/null 2> "$W/outr4.err"
+eq "without graphify the run still exits 0" "0" "$?"
+eq "without graphify only the other arm is scored" "grep" "$(awk -F'\t' 'NR>1{print $1}' "$W/outr4/scores.tsv" | tr '\n' ' ' | sed 's/ $//')"
+eq "without graphify both skips and their reason are printed" "2" "$(grep -c 'skipping [a-z]*: graphify is not on PATH' "$W/outr4.err")"
 
 eq "graph_built streams past 5 MiB and keeps the first stamp across a chunk boundary" "abc123def" "$(py -c 'import importlib.util,pathlib,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
@@ -916,6 +920,9 @@ eq "the luna rows carry the question's source, the corpus and a degraded flag" "
 r = [json.loads(x) for x in open(sys.argv[1])]; print(r[0]["source"], r[1]["source"], r[0]["corpus"], r[0]["degraded"])' "$W/lout-lex/results.jsonl")"
 lr "gr" -- --arms graphify-ast
 eq "graphify-ast reads the scratch graph through WORKER_GRAPH_OUT and needs no billed opt-in" "0 $W/lgraph-out" "$? $(sort -u "$W/lgraph-gr.log")"
+env -u HIMMEL_BILLED_OK -u RETRIEVAL_EVAL_GRAPH_CMD PATH="$W/nortk" QMD_URL="$SU" HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-nogr.jsonl" RETRIEVAL_EVAL_QMD_CMD="$W/lqmd" LQMD_LOG="$W/lqmd-nogr.log" \
+    python3 -I "$EV" run --corpus luna --repo "$R" --questions "$W/lbank.jsonl" --out "$W/lout-nogr" --arms qmd-lex,graphify-ast > "$W/lr-nogr.txt" 2>&1
+eq "without graphify a luna run asks for no graph and scores the other arm" "0 qmd-lex" "$? $(awk -F'\t' 'NR>1{print $1}' "$W/lout-nogr/scores.tsv" | tr '\n' ' ' | sed 's/ $//')"
 mkdir -p "$W/copy/luna/notes" "$W/copy/other"
 echo "the halt rule stops relay work" > "$W/copy/luna/notes/alpha.md"; echo "relay batches" > "$W/copy/other/gamma.md"
 printf '%s\n' '{"id":"c1","q":"halt rule","gold":["notes/alpha.md"],"reason":[]}' '{"id":"c2","q":"relay batches","gold":["gamma.md"],"reason":[],"collection":"other"}' > "$W/lbank-copy.jsonl"

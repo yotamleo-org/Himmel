@@ -123,8 +123,8 @@
 <text class="eyebrow mono" x="781.0" y="239" text-anchor="middle" fill="var(--hc-muted)">OPTIONAL · luna install profile</text>
 <text class="title" x="670" y="266">Second Brain &amp; Mobile</text>
 <text class="body" x="670" y="284">Cross-project Obsidian vault, local</text>
-<text class="body" x="670" y="299">search, code maps, and Telegram alerts.</text>
-<text class="meta mono" x="670" y="318">qmd · graphify · Telegram bridge</text>
+<text class="body" x="670" y="299">search, and Telegram alerts.</text>
+<text class="meta mono" x="670" y="318">qmd · Telegram bridge</text>
 <path class="bar" d="M 0.5 348 H 959.5 V 380 Q 959.5 391.5 948 391.5 H 12 Q 0.5 391.5 0.5 380 Z"/>
 <text class="sub" x="20" y="374">No Obsidian vault or Telegram bot needed to use core guards, cross-model review, or parallel workers.</text>
 <text class="sub mono" x="940" y="374" text-anchor="end">Uninstall removes everything</text>

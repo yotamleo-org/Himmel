@@ -18,6 +18,7 @@ import time
 KIT = pathlib.Path(__file__).resolve().parent
 REDACT = KIT.parent.parent / "lib" / "redact.sh"
 TITLE = re.compile(r"(?i)epoch \d+ chief($|,| takeover| handoff| handover| priorities)")
+RECORD = re.compile(r"[A-Za-z0-9:_%-][A-Za-z0-9:._%-]{0,199}")
 SINCE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d")
 PASTED = re.compile(r"<pasted_content[^>]*>.*?(</pasted_content[^>]*>|\Z)", re.S)
 STATES = ("open", "given", "done", "answered", "replaced")
@@ -29,6 +30,7 @@ ITEM = re.compile(r"i\d+")
 PASTE_TAG = re.compile(r"</?pasted_content[^>]*>")
 REPEAT_MIN = 80
 BUDGET = 8
+GROUP = 500
 DEADLINE = None
 
 
@@ -98,15 +100,27 @@ def t3_store():
     return store, db
 
 
+def on_record():
+    folder = pathlib.Path.home() / ".himmel" / "state" / "thread-docs"
+    found = set()
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            with contextlib.suppress(OSError):
+                if RECORD.fullmatch(name) and stat.S_ISREG((folder / name).lstat().st_mode):
+                    found.add(name)
+    return found
+
+
 def chief_session(session):
+    records = on_record()
     _, db = t3_store()
     found = db.execute(
-        "select t.title from orchestration_v2_projection_provider_threads p "
+        "select t.thread_id, t.title from orchestration_v2_projection_provider_threads p "
         "join orchestration_v2_projection_threads t on t.thread_id = p.thread_id "
         "where json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?",
         (session,),
     ).fetchall()
-    return any(TITLE.match(title) for (title,) in found)
+    return any(thread in records or TITLE.match(title or "") for thread, title in found)
 
 
 def handover_bucket():
@@ -134,19 +148,23 @@ def parsed(payload):
 
 def typed(since):
     store = pathlib.Path(os.environ.get("T3_USERDATA") or os.path.expanduser("~/.t3/userdata")) / "statev2.sqlite"
+    records = on_record()
     try:
         _, db = t3_store()
-        found = db.execute(
-            "select m.message_id, m.thread_id, m.payload_json, t.title from orchestration_v2_projection_messages m "
-            "join orchestration_v2_projection_threads t on t.thread_id = m.thread_id "
-            "where t.title like 'epoch %' and m.role = 'user' and m.created_at >= ? order by m.created_at, m.message_id",
-            (since,),
-        ).fetchall()
+        threads = db.execute("select thread_id, title from orchestration_v2_projection_threads").fetchall()
+        chiefs = [thread for thread, title in threads if thread in records or TITLE.match(title or "")]
+        found = []
+        for start in range(0, len(chiefs), GROUP):
+            group = chiefs[start:start + GROUP]
+            found += db.execute(
+                "select m.created_at, m.message_id, m.thread_id, m.payload_json from orchestration_v2_projection_threads t "
+                "cross join orchestration_v2_projection_messages m on m.thread_id = t.thread_id "
+                f"where t.thread_id in ({', '.join('?' * len(group))}) and m.role = 'user' and m.created_at >= ?",
+                (*group, since),
+            ).fetchall()
     except sqlite3.Error as error:
         fail(f"the T3 store {store} could not be read: {error}")
-    for ident, thread, payload, title in found:
-        if not TITLE.match(title):
-            continue
+    for _, ident, thread, payload in sorted(found, key=lambda row: row[:2]):
         message = parsed(payload)
         if message is None:
             print(f"remarks: WARN message {ident} in the T3 store cannot be read", file=sys.stderr)

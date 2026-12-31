@@ -24,7 +24,7 @@ function table(harness, rows) {
 function boundaries(p) {
   if (p.inherited) return "Operator settings";
   const denied = (p.denied ?? []).filter((t) => !(p.readOnly && ["Write", "Edit", "NotebookEdit"].includes(t)));
-  return [p.resultOnly && "Result tool only", p.probeOnly && "Probe tools only", p.readOnly && "Read-only", p.gate && "Worker gates", p.chief && "Chief gates",
+  return [p.probeOnly && "Probe tools only", p.readOnly && "Read-only", p.gate && "Worker gates", p.chief && "Chief gates",
     p.vm && "VM launch", p.workflowsDisabled && "Workflows disabled",
     denied.length && `Tools denied: ${denied.join(", ")}`].filter(Boolean).join(", ") || "Standard";
 }

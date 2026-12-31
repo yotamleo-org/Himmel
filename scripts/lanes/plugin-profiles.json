@@ -116,7 +116,6 @@
     "Bash(bash scripts/quiet-run.sh suite -- bash scripts/codex/test-*.sh)": "ship",
     "Bash(bash scripts/quiet-run.sh suite -- bash scripts/hermes/test-*.sh)": "ship",
     "Bash(bash scripts/quiet-run.sh suite -- bash scripts/himmelctl/test/test-*.sh)": "ship",
-    "Bash(bash scripts/quiet-run.sh suite -- bash scripts/graphify/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/handover/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/test-*.sh)": "ship",
@@ -131,7 +130,6 @@
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/codex/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/hermes/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/himmelctl/test/test-*.sh)": "ship",
-    "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/graphify/test-*.sh)": "ship",
     "Bash(bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\":*)": "ship",
     "Bash(bash scripts/lanes/worker-burn.sh:*)": "ship",
     "Bash(bash scripts/lanes/worker-pr-open.sh:*)": "ship",
@@ -191,20 +189,13 @@
     "qmd@himmel",
     "lean-skills@himmel"
   ],
-  "_comment_himmel_bus": "himmel-bus ships no plugin .mcp.json (a plugin-root token cannot be copied into a standalone --mcp-config, refuseIfPluginRootRef), so its stdio server is defined in mcpCatalog. The `${HIMMEL_REPO}` placeholder is resolved by collectMcpServerDefs to the primary checkout's absolute path (a launch with no resolvable checkout refuses), so the server starts from any cwd; mcpAllow names the tools allowed, in both the standalone and plugin-prefixed name forms, for a profile that lists the server. `npm --prefix` runs the plugin's own `start` script, which installs or reinstalls the locked deps when the installed runtime deps differ from the lockfile and then execs the server, the self-installing start-script pattern telegram-himmel and luna-correlate use.",
   "mcpCatalog": {
-    "himmel-bus": {
-      "command": "npm",
-      "args": ["--prefix", "${HIMMEL_REPO}/marketplace/plugins/himmel-bus", "run", "--silent", "start"]
-    },
     "playwright": {
       "command": "npx",
       "args": ["-y", "@playwright/mcp@0.0.83", "--headless"]
     }
   },
-  "mcpAllow": {
-    "himmel-bus": ["send", "read"]
-  },
+  "mcpAllow": {},
   "catalog": [
     "telegram@claude-plugins-official",
     "frontend-design@claude-plugins-official",
@@ -238,7 +229,6 @@
     "playground@claude-plugins-official",
     "qmd@qmd",
     "find-docs@himmel",
-    "graphify@himmel",
     "handover@himmel",
     "luna-correlate@himmel",
     "himmel-ops@himmel",
@@ -497,7 +487,7 @@
       "disableWorkflows": true,
       "_comment": "Lever 1, audited (2026-10-20, 1376 worker sessions over 14 days). A headed worker re-pays its whole fixed context on every API call of a session that runs for hours, so its budget is the legacy worker target (35000), not the lane-worker default (45000); the calibration audit retains this unmet target because the merged PR bodies cannot attribute three workers to this profile. Do NOT \"dedupe\" this into lane-impl: a lane worker and a headed worker are different callers, and headed-arm-worker.sh --profile names this one. Plugins = the floor (handover, himmel-ops: its hooks are guards, its skills are used; qmd) plus base's lean-skills (minerva's stages name its skills). No nativeDrop (decision 2923): a builder keeps lean-skills on every lane for the test-first and debugging skills. The i-have-adhd plugin is dropped from every profile and from the marketplace; the chief carries himmel's own reply-style brief instead. role-requires.mjs names himmel-ops for the worker family: a role with no required plugin gets no skillOverrides and lists 7.4k more first-turn tokens. mcpServers: --strict-mcp-config strips every MCP server not named here, plugin-bundled ones included; qmd is the one MCP server workers call (10 of 1376 sessions). context7 is left out: a worker fetching library docs uses the ctx7 CLI (the find-docs skill) through Bash, which needs no MCP server. MEASURED: dropping the user-level servers saved only 2.5k of first-turn context (73.0k to 70.5k); most of the floor is built-in tool schemas and skill/agent listings. Sibling profile worker-upstream was DROPPED: /drift-fix, /fork-resync and /upstream-file are repo-local .claude/commands/*.md, so it would be a second name for this manifest. worker-docs is back: it is the 200000 docs loop with no guard. An A/B arm needs the plain 200000 ceiling, so on a Sonnet 5.5 launch it runs here, never on worker-impl or worker-eval.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 55000,
       "contextMode": "standard",
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=1745, median first-request size 54149, range 26377-66366, rounded up to 55000. Was 35000 (n=0 attributable merged workers, kept under n<3)."
@@ -509,7 +499,7 @@
       "disableWorkflows": true,
       "_comment": "worker-impl for a hook-fixing worker. Same fields as worker-impl; the one difference is the settings env the resolver writes for this name on the native lane only (MAINTAINER_ENV in plugin-profiles.mjs): the hook-edit marker and the hook-integrity bypass, so the session running on that file needs no bypass-queue request. The env is never written by hand here, and the name cannot be composed in a profile list. profile-settings.sh refuses it unless the operator passes --allow-maintainer outside a Claude session, so a doc's profile line cannot relaunch it and only provider-instances.sh --maintainer-hooks gives T3 an instance of it. Any process that can run the resolver on this name or start claude on its settings file still gets the grant.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 55000,
       "contextMode": "standard"
     },
@@ -523,7 +513,7 @@
       "disableWorkflows": true,
       "_comment": "worker-impl for eval workers. Same plugins and MCP servers as worker-impl, but lean-skills stays off on the native lane so eval arms keep their baseline; see its _comment.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 55000,
       "contextMode": "standard"
     },
@@ -536,20 +526,20 @@
       "disableWorkflows": true,
       "_comment": "worker-impl for docs workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: docs stays at the 200000 loop on every model. Same plugins and MCP servers as worker-impl; see worker-impl's _comment.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 55000,
       "contextMode": "standard"
     },
     "worker-bus": {
       "t3Entry": false,
       "replacedBy": "worker-impl",
-      "purpose": "Himmel-bus integration builds",
+      "purpose": "Code builds, an older name for worker-impl",
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "The first profile on the himmel-bus MCP server; a later change put every headed worker profile on it, so this is now the same manifest as worker-impl, kept as a name existing briefs pass. himmel-bus in mcpServers is what makes headed-arm-worker.sh register the worker on the bus and bind its claude pid. A later change adds the himmel-bus tool allow entries via mcpAllow.",
+      "_comment": "The same manifest as worker-impl, kept as a name existing briefs pass.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 53000,
       "contextMode": "standard",
       "_comment_contextBudget": "2026-10-25: set from measured openings (scripts/eval/profile-openings.py, 14 days to 2026-10-25): n=7, median first-request size 52557, range 49808-63723, rounded up to 53000. Was 35000."
@@ -562,7 +552,7 @@
       "vmLaunch": true,
       "_comment": "worker-impl plus vmLaunchAllow, the one rule that lets a worker start claude sessions on a registered himmel test VM through scripts/vm/launch-guest.sh. headed-arm-worker.sh refuses this profile for a brief that names no VM from scripts/lib/vms.json. Every other profile stays without the rule.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 35000,
       "contextMode": "standard"
     },
@@ -575,8 +565,7 @@
       "enable": [],
       "mcpServers": [
         "qmd",
-        "playwright",
-        "himmel-bus"
+        "playwright"
       ],
       "contextBudget": 40000,
       "contextMode": "standard"
@@ -590,7 +579,7 @@
       "disableWorkflows": true,
       "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. It has no T3 entry: a terminal launch takes GCLOUD and GCP_WORKER_PROJECT (non-bypass names) from its shell, and in T3 the operator may set them in the claudeAgent_worker-impl environment, where every build thread then sees them; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",
       "enable": [],
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 55000,
       "contextMode": "standard"
     },
@@ -664,11 +653,11 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "t3-relay": {
-      "purpose": "T3 thread bus relay",
-      "_comment": "The on-demand T3 relay (operator decision 1219): a T3 thread on the claudeAgent_t3-relay provider instance that scripts/t3/provider-instances.sh generates from this entry. Allow-list: the floor plugins and the himmel-bus MCP server (its send and read tools via mcpAllow) and nothing else; T3 serves its own t3-code tools to every thread. drop removes lean-skills, the one non-floor id registry.base carries. No gateAllow (a relay has no gate-shaped calls), no keepalive, no background waits: docs/internals/t3-relay.md. Launched through scripts/t3/relay-launch.sh.",
+      "purpose": "T3 thread relay",
+      "_comment": "The on-demand T3 relay (operator decision 1219): a T3 thread on the claudeAgent_t3-relay provider instance that scripts/t3/provider-instances.sh generates from this entry. Allow-list: the floor plugins and the qmd MCP server and nothing else; T3 serves its own t3-code tools to every thread. drop removes lean-skills, the one non-floor id registry.base carries. No gateAllow (a relay has no gate-shaped calls), no keepalive, no background waits: docs/internals/t3-relay.md. Launched through scripts/t3/relay-launch.sh.",
       "enable": [],
       "drop": ["lean-skills@himmel"],
-      "mcpServers": ["himmel-bus"],
+      "mcpServers": ["qmd"],
       "denyTools": ["Agent", "Task"],
       "contextBudget": 45000,
       "contextMode": "standard"
@@ -692,14 +681,6 @@
       "contextBudget": 35000,
       "contextMode": "standard"
     },
-    "graphify": {
-      "purpose": "Extract a graph from supplied text with only the T3 result tool",
-      "enable": [],
-      "drop": ["lean-skills@himmel"],
-      "mcpServers": [],
-      "contextBudget": 35000,
-      "contextMode": "standard"
-    },
     "readiness": {
       "purpose": "Restricted readiness probe",
       "_comment": "the readiness role: floor plugins only and exactly two MCP tool grants, mcp__readiness__inspect and mcp__readiness__act, with every native tool denied. The registry holds NO server definition: the strict MCP config is generated per launch attempt (it binds a private adapter configuration) and worker-claude-launcher.sh refuses a launch whose config is not exactly that one server. mcpServers is therefore the empty list (a strict, empty fallback). Never composed (non-additive), never widened (no gateAllow, chiefAllow, vmLaunch, enable, denyTools or overlay); plugin-profiles.mjs validateReadinessSpec enforces each.",
@@ -720,8 +701,7 @@
       "_comment_chiefAllow": "chiefAllow renders the registry's chiefAllow list (the chief's go and merge rules) into this profile's permissions.allow; gateAllow stays false, so none of the worker ship-step rules reach a chief.",
       "chiefAllow": true,
       "disableWorkflows": true,
-      "_comment_mcpServers": "himmel-bus here is what makes chief.sh register the chief on the bus (role chief) and headed-arm.sh bind its claude pid; without it the edge table (worker to chief) has no chief end and every worker send fails with 'no edge'. A chief launches through headed-arm.sh (and chief.sh's printed line), which passes --mcp-config built from this list plus --strict-mcp-config, so only these servers load; an unresolvable entry refuses the launch.",
-      "mcpServers": ["qmd", "himmel-bus"],
+      "mcpServers": ["qmd"],
       "contextBudget": 50000,
       "contextMode": "standard",
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."

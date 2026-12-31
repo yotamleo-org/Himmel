@@ -14,7 +14,6 @@ seeded scripts/handover/chief-kit/series-next.sh
 seeded scripts/handover/chief-kit/shepherd.sh
 seeded scripts/telegram/dispatch-lane.sh
 seeded scripts/eval/lane-quality/run.sh
-seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh
 no-session scripts/cr/coderabbit-local.mjs
 no-session scripts/cr/impacted-suites.sh
@@ -42,7 +41,6 @@ no-session scripts/evidence/drivers/himmel/13752.sh
 no-session scripts/evidence/drivers/himmel/13979.sh
 no-session scripts/evidence/drivers/himmel/14124.sh
 no-session scripts/evidence/drivers/himmel/14432.sh
-no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
 no-session scripts/eval/sandbox-poc/probe.sh

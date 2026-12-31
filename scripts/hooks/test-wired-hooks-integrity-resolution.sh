@@ -70,7 +70,6 @@ uncovered() {
 WIRED_ALLOW='node "$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs"
 bun "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts"
 node "$CLAUDE_PROJECT_DIR/scripts/hooks/stop-queue.mjs" enqueue
-command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0
 node -e "(async()=>{const root=process.env.CLAUDE_PLUGIN_ROOT||process.env.PLUGIN_ROOT;if(root)await import(require('"'"'node:url'"'"').pathToFileURL(require('"'"'node:path'"'"').join(root,'"'"'hooks'"'"','"'"'always-on.mjs'"'"')).href)})().catch(()=>{})"'
 
 wired_scripts() {
@@ -214,6 +213,44 @@ CLOSURE_OUT=""
 sort -u "$CL" > "$CL.u"
 if unc="$(uncovered "$ROOT" "$CL.u")" && [ -z "$unc" ]; then ok "every closure file is selected by a scan_roots row"; else bad "closure files outside scan_roots coverage (add a row in scripts/cr/impacted-suites.sh): $(printf '%s' "$unc" | tr '\n' ' ')"; fi
 if [ "$N" -ge 10 ]; then ok "enumerated $N wired hook scripts"; else bad "only $N wired hook scripts enumerated (parser drift?)"; fi
+
+echo "== an unchanged tree refuses no wired hook, and a changed started helper is refused by name"
+mkdir -p "$FX/record" "$FX/nogit"
+printf '#!/bin/sh\nexit 1\n' > "$FX/nogit/git"
+chmod +x "$FX/nogit/git"
+printf '{"session_id":"head"}' | CLAUDE_PROJECT_DIR="$ROOT" HIMMEL_HOOK_INTEGRITY_DIR="$FX/record" bash "$ROOT/scripts/hooks/record-hook-integrity.sh"
+# shellcheck disable=SC2016  # node source, not shell
+printf '%s\n' "$SCRIPTS" | grep -v '/run-node\.sh$' | PATH="$FX/nogit:$PATH" CLAUDE_PROJECT_DIR="$ROOT" HIMMEL_HOOK_INTEGRITY_DIR="$FX/record" HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' node -e '
+  const fs = require("fs"), path = require("path");
+  const root = process.argv[1], records = process.env.HIMMEL_HOOK_INTEGRITY_DIR;
+  const m = require(path.join(root, "scripts/hooks/hook-integrity.js"));
+  const pins = {};
+  for (const rel of Object.keys(JSON.parse(fs.readFileSync(path.join(records, "head.json"), "utf8")).pins)) {
+    if (fs.existsSync(path.join(root, rel))) pins[rel] = m.gitBlobSha1(fs.readFileSync(path.join(root, rel)));
+  }
+  const verdict = (session, rel, held) => {
+    fs.writeFileSync(path.join(records, session + ".json"), JSON.stringify({ session_id: session, pins: held }));
+    return m.verifyProjectHookIntegrity(path.join(root, rel), session);
+  };
+  const named = [
+    ["scripts/hooks/guard-memory-capture.sh", "scripts/hooks/simulate-memory-edit.js"],
+    ["scripts/hooks/block-new-comment-edit.sh", "scripts/hooks/simulate-memory-edit.js"],
+    ["scripts/hooks/block-himmel-config-writes.sh", "scripts/lib/config-audit.sh"],
+  ];
+  const checks = new Set([...fs.readFileSync(0, "utf8").split("\n"), ...named.map(([check]) => check)].filter((rel) => rel.endsWith(".sh") && pins[rel]));
+  for (const rel of checks) {
+    const v = verdict("same", rel, pins);
+    console.log(v.ok ? `ok ${rel} passes on the unchanged tree` : `bad ${rel} is refused on the unchanged tree: ${v.relPath} ${v.reason}`);
+  }
+  named.forEach(([check, helper], i) => {
+    const v = verdict(`other${i}`, check, { ...pins, [helper]: "0".repeat(40) });
+    console.log(!v.ok && v.relPath === helper ? `ok ${check} is refused for a changed ${helper}` : `bad ${check} with a changed ${helper}: ${JSON.stringify([v.ok, v.relPath, v.reason])}`);
+  });
+  console.log(`${checks.size > 12 ? "ok" : "bad"} ${checks.size} recorded checks compared`);
+' "$ROOT" > "$FX/unchanged" 2>&1 || bad "the comparison did not run to its end"
+while read -r word rest; do
+  case "$word" in ok) ok "$rest" ;; *) bad "$word $rest" ;; esac
+done < "$FX/unchanged"
 
 echo "passed=$PASS failed=$FAIL"
 [ "$FAIL" -eq 0 ]
