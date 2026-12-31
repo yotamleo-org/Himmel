@@ -1,5 +1,5 @@
 {
-  "$comment": "Per-cadence wizard registry: one row per cadence UNIT (script-level granularity) the install wizard can offer to arm. bin.js's askCadences()/CADENCE_REGISTRY enumerate from this file; the menu is never a hardcoded list in bin.js. `script` is a repo-root-relative path to a cmd_arm()/cmd_status()/cmd_disarm() cadence script (test-wizard-cadence-registry.sh's staleness lint asserts both facts for every row). `requires`: 'vault' rows are only offered when vault!=='none'; 'env:<KEY>' rows are only offered when <KEY> is set in the primary checkout's .env (bin.js's offeredCadenceRows(), readEnvVarFile()); 'none' rows are always offered, filtered out otherwise in every case, so the answer stays genuinely undefined, never fabricated. `recommended` is a static per-row signal (today: only pipeline). The wizard's actual per-run pre-selected default comes from PROFILE_PRESETS[profile].cadenceIds in bin.js, not from this flag. `vm_proof` (optional boolean; today vault-stall only, which is gated on its VM proof) means arming the cadence on the station wants VM proof first: the row is still OFFERED, but askCadences() pre-selects it only when the vm.mode route (`scripts/lib/vm-mode.sh route`, always the resolver: on the config as written, or a temp copy with the wizard's vm answer applied, bin.js vmProofRoute()) is a VM (rc 0: local|remote); under vm.mode=none (rc 1) only an explicit selection arms it, under a resolver error (rc 2) it is not armable at all, and a non-interactive path (--from-profile) never arms it under none or error.",
+  "$comment": "Per-cadence wizard registry: one row per cadence UNIT (script-level granularity) the install wizard can offer to arm. bin.js's askCadences()/CADENCE_REGISTRY enumerate from this file; the menu is never a hardcoded list in bin.js. `script` is a repo-root-relative path to a cmd_arm()/cmd_status()/cmd_disarm() cadence script (test-wizard-cadence-registry.sh's staleness lint asserts both facts for every row). `requires`: 'vault' rows are only offered when vault!=='none'; 'env:<KEY>' rows are only offered when <KEY> is set in the primary checkout's .env (bin.js's offeredCadenceRows(), readEnvVarFile()); 'none' rows are always offered, filtered out otherwise in every case, so the answer stays genuinely undefined, never fabricated. `needs_git` (optional boolean) rows are offered only when the install is a git checkout. `recommended` is a static per-row signal (today: only pipeline). The wizard's actual per-run pre-selected default comes from PROFILE_PRESETS[profile].cadenceIds in bin.js, not from this flag. `vm_proof` (optional boolean; today vault-stall only, which is gated on its VM proof) means arming the cadence on the station wants VM proof first: the row is still OFFERED, but askCadences() pre-selects it only when the vm.mode route (`scripts/lib/vm-mode.sh route`, always the resolver: on the config as written, or a temp copy with the wizard's vm answer applied, bin.js vmProofRoute()) is a VM (rc 0: local|remote); under vm.mode=none (rc 1) only an explicit selection arms it, under a resolver error (rc 2) it is not armable at all, and a non-interactive path (--from-profile) never arms it under none or error.",
   "cadences": [
     {
       "id": "pipeline",
@@ -80,6 +80,15 @@
       "script": "scripts/observability/station-state-pulse.sh",
       "description": "every 15 min: sync the station to main, drain the owed spool, refresh usage, chief load, the Jira copy and the board, tell the running T3 chief about unsigned designs, and once a day report wrong ticket states and pull requests without an owner; silent on success, a CRITICAL alert on any failed step. User timer, else a cron line",
       "requires": "none",
+      "recommended": false
+    },
+    {
+      "id": "himmel-update",
+      "label": "hourly rebuild after updates",
+      "script": "scripts/himmel-update-cadence.sh",
+      "description": "hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron",
+      "requires": "none",
+      "needs_git": true,
       "recommended": false
     }
   ]
