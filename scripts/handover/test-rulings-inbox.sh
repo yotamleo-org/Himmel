@@ -7,13 +7,13 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/rulings-inbox.sh"
-RIF="$HERE/rulings-in-force.sh"
-# shellcheck source=../../lib/permission-test.sh
-. "$HERE/../../lib/permission-test.sh"
-# shellcheck source=../../lib/timeout-bin.sh
-. "$HERE/../../lib/timeout-bin.sh"
-# shellcheck source=../../lib/himmel-tmp.sh
-. "$HERE/../../lib/himmel-tmp.sh"
+RIF="$HERE/chief-kit/rulings-in-force.sh"
+# shellcheck source=../lib/permission-test.sh
+. "$HERE/../lib/permission-test.sh"
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh"
+# shellcheck source=../lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh"
 W="$(himmel_tmp_mkdir rulings-inbox-test)" || exit 1
 trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
