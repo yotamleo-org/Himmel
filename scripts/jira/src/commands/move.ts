@@ -242,11 +242,11 @@ export function registerMove(program: Command): void {
           };
           stepLabel = 'CHECK target create';
           try {
-            if (options.backlog) {
-              assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
-                priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
-            }
-            await runCreate(target, { check: true });
+            const assertSource = (): void => assertBacklogDecision({ type: src.fields.issuetype.name, decision: options.decision,
+              priority: src.fields.priority?.name, labels: src.fields.labels?.join(',') || undefined });
+            if (options.backlog) assertSource();
+            const checked = await runCreate(target, { check: true });
+            if (checked.disposition === 'checked' && checked.backlog) assertSource();
           } catch (e) {
             console.error(`jira move: the target create was refused, nothing was written: ${(e as Error).message}`);
             process.exit(1);

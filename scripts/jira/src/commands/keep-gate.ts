@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { request } from '../client.js';
@@ -190,7 +190,8 @@ async function findProof(key: string, ref: string, req: typeof request): Promise
     if (run('git', ['cat-file', '-t', `origin/main:${ref}`]).trim() !== 'blob') throw new Error('that path is not a file');
     return `file ${ref} on main`;
   } catch (e) {
-    if (!lstatSync(join(bucketDefault(), ref)).isFile()) throw e;
+    const file = join(realpathSync(bucketDefault()), ref);
+    if (realpathSync(file) !== file || !lstatSync(file).isFile()) throw e;
     return `file ${ref} in the state repo`;
   }
 }
@@ -215,7 +216,7 @@ export async function doneCheck(
   const unreadable = [...ledger.unreadable, ...comments.unreadable];
   if ((records.length === 0 && unreadable.length === 0) || options.merged()) return undefined;
   throw new KeepRecordRefused([
-    `REFUSED ${key} → ${t.name}: ${records.length > 0 ? 'the operator marked this ticket "keep"' : 'whether the ticket is marked "keep" cannot be read'}, and no merged pull request names it in its title.`,
+    `REFUSED ${key} → ${t.name}: ${records.length > 0 ? 'a "keep" record names this ticket, or a comment cites a record this station does not hold' : 'whether the ticket is marked "keep" cannot be read'}, and no merged pull request names it in its title.`,
     ...records.map((r) => `  keep record: ${r}`),
     ...unreadable.map((u) => `  keep record: unknown — ${u}`),
     `It closes as Done with a proof: pass --done-by <a merged pull request, a commit on main, a file on main or in the state repo, or a newer ticket>. ${NOT_SENT}`,

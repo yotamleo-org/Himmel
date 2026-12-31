@@ -439,13 +439,13 @@ describe('K9: jira move and the keep record on its source', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const source = (issuetype: string, priority: string) => {
+  const source = (issuetype: string, priority: string, labels: string[] = []) => {
     const base = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation((async (method: string, path: string, body?: never) => {
       const answer = await base(method, path, body);
       if (method === 'GET' && path.startsWith('/issue/ACME-2?fields=summary')) {
         const fields = (answer as { fields: Record<string, unknown> }).fields;
-        return { fields: { ...fields, issuetype: { name: issuetype }, priority: { name: priority }, labels: [] } };
+        return { fields: { ...fields, issuetype: { name: issuetype }, priority: { name: priority }, labels } };
       }
       return answer;
     }) as never);
@@ -455,6 +455,14 @@ describe('K9: jira move and the keep record on its source', () => {
     source('Bug', 'High');
     await expect(cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--backlog', '--proposed-version', 'backlog',
       '--why', 'later', ...extra])).rejects.toThrow(/^exit /);
+    expect(errors()).toContain('enters the backlog only by an operator decision');
+    expect(writes()).toEqual([]);
+  });
+
+  it('refuses a move that the rules would file to the backlog when the source is a security Bug', async () => {
+    source('Bug', 'Medium', ['security']);
+    await expect(cliK9(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--type', 'Task', '--labels', 'standalone',
+      '--sector', 'Ship loop'])).rejects.toThrow(/^exit /);
     expect(errors()).toContain('enters the backlog only by an operator decision');
     expect(writes()).toEqual([]);
   });

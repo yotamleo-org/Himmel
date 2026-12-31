@@ -108,7 +108,7 @@ export interface CreateOptions {
 export type CreateResult =
   | { disposition: 'created'; key: string }
   | { disposition: 'duplicate'; key: string }
-  | { disposition: 'checked' };
+  | { disposition: 'checked'; backlog?: true };
 
 export class CreateRefused extends Error {}
 
@@ -417,7 +417,9 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   preflightIntake(intake, fields, title, testProject);
   if (options.checkDuplicates && !testProject) await refuseOpenDuplicate(project, title, options);
   await applyReadiness(options, body.adf, fields, project, intake);
-  if (run.check) return { disposition: 'checked' };
+  const versioned = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.length;
+  const toBacklog = !versioned && (options.backlog === true || (rules?.placement.target === null && rules.placement.propose === undefined));
+  if (run.check) return toBacklog ? { disposition: 'checked', backlog: true } : { disposition: 'checked' };
 
   const writer = createWriterOf(options, { placed: fields['fixVersions'] !== undefined, inherited: inherited ?? closedParent?.fixVersion, residual, bugDefault, rules: rules?.target !== undefined });
   const result = await postIssue(fields, writer);
@@ -436,7 +438,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   const filedInto = filedAll[0] ?? null;
   await runSteps(key, afterCreateSteps(options, key, title, {
     overrideReason: testProject ? undefined : overrideReason, admission, words, wordsInto: filedInto, rules,
-    arrival: { versions: filedAll, mechanism: mechanismOf(writer) },
+    toBacklog, arrival: { versions: filedAll, mechanism: mechanismOf(writer) },
   }));
   return { disposition: 'created', key };
 }
@@ -480,7 +482,7 @@ function afterCreateSteps(
   o: {
     overrideReason?: string; admission?: Awaited<ReturnType<typeof checkIntakeGate>>;
     words?: VerifiedWords; wordsInto: string | null; rules?: RulesPlacement;
-    arrival: { versions: string[]; mechanism: string };
+    toBacklog: boolean; arrival: { versions: string[]; mechanism: string };
   },
 ): Step[] {
   const { overrideReason, admission, words, rules } = o;
@@ -525,7 +527,7 @@ function afterCreateSteps(
       for (const line of lines) console.error(line);
     }]);
   }
-  if (!o.arrival.versions.length && (options.backlog || (rules?.placement.target === null && rules.placement.propose === undefined))) {
+  if (o.toBacklog) {
     steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   return steps;
