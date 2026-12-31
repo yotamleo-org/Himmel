@@ -400,7 +400,12 @@ async function main(): Promise<void> {
   await program.parseAsync(process.argv);
 }
 
-main().catch((err: Error) => {
-  console.error(err.message);
+main().catch(async (err: unknown) => {
+  if (err instanceof Error && err.message === 'fetch failed') {
+    const { formatNetworkError } = await import('./client.js');
+    console.error(formatNetworkError(process.env.JIRA_BASE_URL, err));
+  } else {
+    console.error(err instanceof Error ? err.message : String(err));
+  }
   process.exit(1);
 });

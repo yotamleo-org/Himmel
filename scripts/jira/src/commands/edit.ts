@@ -15,7 +15,7 @@ import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
-import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion } from './versions.js';
+import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion, versionReadBackError } from './versions.js';
 import { PHASES, isPhaseLabel, phaseSwap, type Phase } from '../phase.js';
 import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, namesProofTarget, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
 import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
@@ -437,6 +437,24 @@ async function setProofMeta(key: string, options: EditOptions, fields: Record<st
   fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
 }
 
+async function fetchEditReadBack(
+  key: string,
+  names: string[],
+  fixVersion?: string,
+): Promise<{ fields?: Record<string, unknown> }> {
+  let got: { fields?: Record<string, unknown> };
+  try {
+    got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
+  } catch (e) {
+    if (fixVersion !== undefined) throw versionReadBackError(key, fixVersion, e);
+    throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
+  }
+  if (fixVersion !== undefined && !Array.isArray(got?.fields?.['fixVersions'])) {
+    throw versionReadBackError(key, fixVersion, new Error('read-back returned no fixVersions list'));
+  }
+  return got;
+}
+
 export function registerEdit(program: Command): void {
   program
     .command('edit <key>')
@@ -585,12 +603,7 @@ export function registerEdit(program: Command): void {
       }
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
-        let got: { fields?: Record<string, unknown> };
-        try {
-          got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
-        } catch (e) {
-          throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
-        }
+        const got = await fetchEditReadBack(key, names, options.fixVersion);
         const mismatches = verifyReadBack(key, options, fields, got.fields ?? {});
         const readBackVersions = got.fields?.['fixVersions'];
         const stillThere = Array.isArray(readBackVersions)
