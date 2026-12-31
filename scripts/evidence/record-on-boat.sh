@@ -85,6 +85,7 @@ script="$(node "$HERE/compose.mjs" boat-command "${record[@]}" --script)" && com
 size="$(printf '%s' "$command_text" | wc -c)"
 [ "$size" -le "$LIMIT" ] || refuse "command-too-long $size"
 
+scan=(--pool record-scan --payload "$out/stage")
 if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null; then
     common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" &&
         git clone -q --bare --shared "$common" "$out/bundle.git" &&
@@ -92,7 +93,9 @@ if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null;
         git -C "$out/bundle.git" bundle create -q "$out/stage/pin.bundle" refs/himmel-record/pin --not "$upstream" ||
         refuse "scratch-unavailable"
     rm -rf "$out/bundle.git"
+    scan+=(--commits "$upstream..$main")
 fi
+(cd "$ROOT" && bash scripts/vm/boat/boat-pool.sh scan "${scan[@]}" -- "$command_text" </dev/null) || refuse "scan-refused"
 
 pool="ev-${number:0:12}"
 if [ "$place" = boat ]; then
