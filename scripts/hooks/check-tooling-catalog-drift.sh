@@ -76,6 +76,16 @@ if profiles in tracked or profiles in deleted or "docs/profiles-catalog.md" in t
 team = "scripts/docs/gen-team-page.sh"
 check(["bash", team], re.findall(r'"((?:docs|scripts|\.claude)/[^"]+)"', staged(team)))
 
+cadence = "scripts/docs/gen-cadence-table.sh"
+if cadence in tracked or cadence in deleted or "docs/cadences.md" in tracked:
+    cad_scripts = []
+    try:
+        cad_data = json.loads(staged("scripts/himmelctl/lib/cadence-registry.json") or "{}")
+        cad_scripts = [r["script"] for r in cad_data.get("cadences", []) if isinstance(r, dict) and isinstance(r.get("script"), str)]
+    except ValueError:
+        cad_scripts = []
+    check(["bash", cadence], ["docs/cadences.md", "scripts/himmelctl/lib/cadence-registry.json"], existence=cad_scripts)
+
 # commands-catalog-drift already checks staged command edits. Its files filter
 # cannot see deletions or changes to the generator itself.
 commands = "scripts/lib/gen-commands-catalog.mjs"

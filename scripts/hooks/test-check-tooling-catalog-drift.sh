@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the pre-commit gate rejects stale staged docs even with an unstaged repair, and skips unrelated generators.
-# selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh check-dev-graph.sh
+# selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh gen-cadence-table.sh check-dev-graph.sh
 # selector: tree-scan
 set -Euo pipefail
 trap 'exit 1' ERR
@@ -21,6 +21,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 git -C "$root" ls-files -z -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
     scripts/lanes/routing-table.json scripts/t3/antigravity-profiles.json scripts/codex/codex-profiles.json docs/setup/profiles \
     docs/commands-catalog.md .claude/commands scripts/lib/gen-commands-catalog.mjs \
+    docs/cadences.md scripts/himmelctl/lib/cadence-registry.json \
     docs/profiles-catalog.md .claude/agents 'marketplace/plugins/*/agents/*.md' \
     'docs/assets/*.svg' | tar -C "$root" --null -T - -cf - | tar -xf - -C "$tmp"
 cd "$tmp" || exit 1
