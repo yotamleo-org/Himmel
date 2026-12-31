@@ -9,6 +9,7 @@ LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
 BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
 USAGE_PREFLIGHT="${LAUNCH_PREFLIGHT_USAGE_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}"
+LANES_JSON="${LAUNCH_PREFLIGHT_LANES_JSON:-$ROOT/scripts/lanes/lanes.json}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
 REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 # shellcheck source=../lib/prim.sh
@@ -156,23 +157,45 @@ check_route() {
     refuse R "ROUTE $kind: ${detail:-route.mjs verify refused the launch}"
 }
 
+antigravity_pool() {
+    [ -n "${1:-}" ] && [ -r "$LANES_JSON" ] || return 1
+    jq -er --arg m "$1" '.lanes[]? | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$LANES_JSON" 2>/dev/null
+}
+
 bank_route() {
-    local brief="$1" kind="$2" spent="${3:-codex-t3}" out rc=0
+    local brief="$1" kind="$2" spent="${3:-codex-t3}" spent_model="${4:-}" out rc=0 cand_lane cand_model spent_pool cand_pool
     [ -n "$kind" ] || return 1
     out="$(node "$ROUTE" verify --no-record --brief "$brief" --kind "$kind" --role t3 2>/dev/null)" || rc=$?
     [ "$rc" -eq 0 ] || return 1
-    printf '%s' "$out" | jq -er --arg spent "$spent" 'select(.ok == true and (.route.refusal // null) == null and ((.route.lane // "") | . != "" and . != $spent) and (.route.bank // "") != "spent" and (.route.model // "") != "") | "lane=\(.route.lane) model=\(.route.model)"' 2>/dev/null
+    cand_lane="$(printf '%s' "$out" | jq -er 'select(.ok == true and (.route.refusal // null) == null and (.route.bank // "") != "spent" and (.route.lane // "") != "" and (.route.model // "") != "") | .route.lane' 2>/dev/null)" || return 1
+    cand_model="$(printf '%s' "$out" | jq -er '.route.model // empty' 2>/dev/null)" || return 1
+    case "$spent" in
+        antigravity-t3*)
+            case "$cand_lane" in
+                antigravity-t3*)
+                    spent_pool="$(antigravity_pool "$spent_model")" || spent_pool=""
+                    cand_pool="$(antigravity_pool "$cand_model")" || cand_pool=""
+                    if [ -z "$spent_pool" ] || [ -z "$cand_pool" ] || [ "$spent_pool" = "$cand_pool" ]; then
+                        return 1
+                    fi ;;
+            esac ;;
+        *) [ "$cand_lane" != "$spent" ] || return 1 ;;
+    esac
+    printf 'lane=%s model=%s\n' "$cand_lane" "$cand_model"
 }
 
 check_antigravity_bank() {
-    local brief="$1" lane="$2" model="$3" kind="$4" ticket verdict target
+    local brief="$1" lane="$2" model="$3" kind="$4" ticket raw verdict target rc=0
     [ -n "$model" ] || return 0
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
-    verdict="$(CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null | tail -n 1)" || verdict=""
+    raw="$(CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null)" || rc=$?
+    verdict="$(printf '%s\n' "$raw" | tail -n 1)"
     case "$verdict" in
-        PROCEED) return 0 ;;
+        PROCEED)
+            if [ "$rc" -eq 0 ]; then return 0; fi
+            echo "PREFLIGHT WARN BANK unknown reason=\"antigravity quota verdict PROCEED with exit $rc\"" >&2 ;;
         SKIPPED-BANK)
-            if target="$(bank_route "$brief" "$kind" "$lane")"; then
+            if target="$(bank_route "$brief" "$kind" "$lane" "$model")"; then
                 refuse B "BANK reroute $target quota pool of $lane model=$model spent"
             else
                 refuse B "BANK defer lane=$lane model=$model quota pool spent or unreadable"
