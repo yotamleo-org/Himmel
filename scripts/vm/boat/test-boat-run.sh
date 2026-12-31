@@ -29,7 +29,6 @@ rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$WORK/err"; }
 empty_out() { [ ! -s "$WORK/out" ]; }
 
-# Run the checks outside driver namespaces once, before probing a missing tool.
 main_checks() {
 OR_KEY="sk-or-v1-$(printf %s {0..9} {a..z})"
 BOAT_KEY="boat_$(printf %s {0..9} {a..p})"
@@ -327,7 +326,6 @@ if [ "${#missing[@]}" -gt 0 ]; then
     exit
 fi
 
-# Spread adjacent (often equally expensive) cases across the six files.
 cases_for() {
     local part=${1##*/}
     case "$part" in
@@ -352,7 +350,6 @@ fi
 echo "== driver cases =="
 names="$(cases_for "$0")"
 JOBS="$(nproc)"
-# GitHub can run four suites together on the same four cores.
 [ "$JOBS" -le 2 ] || JOBS=2
 check "driver cases: the list is not empty" test -n "$names"
 for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
