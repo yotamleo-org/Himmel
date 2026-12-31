@@ -12,7 +12,7 @@ import { stationGrant } from './station-fallback.test.mjs';
 import {
   PROC, HERE, LAUNCH, STATE, DUMMY, SESSION_ARGV0, HIMMEL_REPO, fixture, managedFixture, managedEvidence,
   closeWithin, termMidCall, controlOf, slotsOf, receiptsOf, pausedAck, FB_ON, FB_OK, CREDIT_LOW, CALL_FAIL,
-  alerts, alertText, fbCalls, fbArgs, rows, native, keyNowhere, BUDGET_CAP, chiefBridge, inboxText, waitFile,
+  alerts, alertText, fbCalls, fbArgs, rows, native, keyNowhere, BUDGET_CAP, chiefBridge, sentText, retire,
   routeFixture, STDIN_ONLY, PROMPT, promptFiles, seenStdin, seenModes, withStdin, promptNowhere, keyFiles,
   launch, DEAD, alive, readyOrExit, HUNG_MS,
 } from './testlib-claude-api.mjs';
@@ -313,14 +313,14 @@ test('a failed call alerts once and falls back; a failing fallback returns its o
   assert.equal(rows(g).at(-1).outcome, 'sub-fallback-failed');
 });
 
-test('a budget-capped judge call alerts the chief inbox and does not page the operator', () => {
+test('a budget-capped judge call alerts the chief thread and does not page the operator', () => {
   const f = fixture();
   stationGrant(f.dir);
   const root = chiefBridge(f, ['test-chief']);
   const r = f.run(f.good, { ...FB_ON, HIMMEL_API_KIND: 'judge', BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'test-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1', STUB_FB_OUT: FB_OK });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(alerts(f).length, 0, 'the operator was paged for a chief-actionable failure');
-  const line = inboxText(root, 'test-chief');
+  const line = sentText(root, 'test-chief');
   assert.match(line, /\[api-lane call-failed\]/);
   assert.match(line, /kind judge, account A, call-failed \(exit 1\): the call exited 1 \(error_max_budget_usd\)/);
   assert.match(line, /fallback: running on the subscription/);
@@ -328,92 +328,51 @@ test('a budget-capped judge call alerts the chief inbox and does not page the op
   keyNowhere(f, r);
 });
 
-test('with no HIMMEL_CONSOLE_NAME the newest armed chief gets the call-failed alert', () => {
+test('with no HIMMEL_CONSOLE_NAME the newest registered chief gets the call-failed alert', () => {
   const f = fixture();
   const root = chiefBridge(f, ['old-chief', 'new-chief']);
-  const stamp = (n, hb) => writeFileSync(join(root, 'consoles', `${n}.md.wait`), `hb=${hb} pid=1 key=k tick=ok state=waiting\n`);
-  const now = Math.floor(Date.now() / 1000);
-  stamp('old-chief', now - 100);
-  stamp('new-chief', now - 5);
+  utimesSync(join(root, 'consoles', 'old-chief.t3.json'), 1e9, 1e9);
   const r = f.run(f.good, { BRIDGE_ROOT: root, STUB_OUT: CALL_FAIL, STUB_RC: '1' });
   assert.equal(r.status, 1, r.stderr);
   assert.equal(alerts(f).length, 0);
-  assert.match(inboxText(root, 'new-chief'), /call-failed/);
-  assert.equal(inboxText(root, 'old-chief'), '');
+  assert.match(sentText(root, 'new-chief'), /call-failed/);
+  assert.equal(sentText(root, 'old-chief'), '');
 });
 
-test('a named chief whose waiter exited on a non-wake reason, or whose wait file has no state, cannot swallow the alert', () => {
-  for (const tail of ['state=exited exit=stream-stop', 'state=exited exit=signal', 'state=exited', 'exit=wake-inbox']) {
+test('a retired chief, or a send nobody confirms, cannot swallow the alert: it pages the operator', () => {
+  for (const extra of [{}, { T3_SEND_RC: '1' }]) {
     const f = fixture();
     const root = chiefBridge(f, ['gone-chief']);
-    waitFile(root, 'gone-chief', tail);
-    const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'gone-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
+    if (!extra.T3_SEND_RC) retire(root, 'gone-chief');
+    const r = f.run(f.good, { ...extra, BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'gone-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
     assert.equal(r.status, 1, r.stderr);
-    assert.equal(alerts(f).length, 1, tail);
-    assert.equal(inboxText(root, 'gone-chief'), '', tail);
+    assert.equal(alerts(f).length, 1);
+    assert.equal(sentText(root, 'gone-chief'), '');
   }
 });
 
-test('the freshest heartbeat is skipped when its waiter exited: the alert goes to the armed chief, or pages the operator', () => {
+test('a retired named chief hands the alert to a registered chief instead of paging the operator', () => {
   const f = fixture();
-  const root = chiefBridge(f, ['a-armed-chief', 'z-exited-chief']);
-  writeFileSync(join(root, 'consoles', 'a-armed-chief.md.wait'), `hb=${Math.floor(Date.now() / 1000) - 300} pid=1 key=k tick=ok state=waiting\n`);
-  waitFile(root, 'z-exited-chief', 'state=exited exit=stream-stop');
-  const r = f.run(f.good, { BRIDGE_ROOT: root, STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
+  const root = chiefBridge(f, ['a-live-chief', 'z-retired-chief']);
+  retire(root, 'z-retired-chief');
+  const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'z-retired-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
   assert.equal(r.status, 1, r.stderr);
   assert.equal(alerts(f).length, 0);
-  assert.match(inboxText(root, 'a-armed-chief'), /call-failed/);
-  assert.equal(inboxText(root, 'z-exited-chief'), '');
-  const g = fixture();
-  const only = chiefBridge(g, ['z-exited-chief']);
-  waitFile(only, 'z-exited-chief', 'state=exited exit=signal');
-  assert.equal(g.run(g.good, { BRIDGE_ROOT: only, STUB_OUT: BUDGET_CAP, STUB_RC: '1' }).status, 1);
-  assert.equal(alerts(g).length, 1);
-  assert.equal(inboxText(only, 'z-exited-chief'), '');
+  assert.equal(sentText(root, 'z-retired-chief'), '');
+  assert.match(sentText(root, 'a-live-chief'), /call-failed/);
 });
 
-test('a waiter that exited on a wake reason is still armed and takes the alert', () => {
-  const f = fixture();
-  const root = chiefBridge(f, ['wake-chief']);
-  waitFile(root, 'wake-chief', 'state=exited exit=wake-inbox');
-  const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'wake-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
-  assert.equal(r.status, 1, r.stderr);
-  assert.equal(alerts(f).length, 0);
-  assert.match(inboxText(root, 'wake-chief'), /call-failed/);
-});
-
-test('a named chief whose waiter heartbeat is stale cannot swallow the alert: it pages the operator', () => {
-  const f = fixture();
-  const root = chiefBridge(f, ['stale-chief'], 7200);
-  const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'stale-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
-  assert.equal(r.status, 1, r.stderr);
-  assert.equal(alerts(f).length, 1);
-  assert.equal(inboxText(root, 'stale-chief'), '');
-});
-
-test('a stale named chief hands the alert to a fresh armed chief instead of paging the operator', () => {
-  const f = fixture();
-  const root = chiefBridge(f, ['stale-chief'], 7200);
-  writeFileSync(join(root, 'consoles', 'zfresh-chief.md'), '');
-  writeFileSync(join(root, 'consoles', 'zfresh-chief.md.wait'), `hb=0${Math.floor(Date.now() / 1000) - 5} pid=1 key=k tick=ok state=waiting\n`);
-  const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'stale-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
-  assert.equal(r.status, 1, r.stderr);
-  assert.equal(alerts(f).length, 0);
-  assert.equal(inboxText(root, 'stale-chief'), '');
-  assert.match(inboxText(root, 'zfresh-chief'), /call-failed/);
-});
-
-test('a call-failed alert with no chief inbox still pages the operator', () => {
+test('a call-failed alert with no registered chief still pages the operator', () => {
   const f = fixture();
   const root = chiefBridge(f, []);
   const r = f.run(f.good, { BRIDGE_ROOT: root, HIMMEL_CONSOLE_NAME: 'gone-chief', STUB_OUT: BUDGET_CAP, STUB_RC: '1' });
   assert.equal(r.status, 1, r.stderr);
   assert.equal(alerts(f).length, 1);
   assert.match(alertText(f), /call-failed/);
-  assert.equal(existsSync(join(root, 'consoles', 'gone-chief.md')), false, 'a missing chief inbox was created');
+  assert.deepEqual(readdirSync(join(root, 'consoles')), [], 'a chief record was created');
 });
 
-test('a live T3 chief takes a call failure before an armed inbox or the operator', () => {
+test('a live T3 chief takes a call failure before a registered chief or the operator', () => {
   for (const [t3Rc, output, paged] of [[0, BUDGET_CAP, 0], [1, BUDGET_CAP, 1], [0, CREDIT_LOW, 1]]) {
     const f = fixture();
     const root = chiefBridge(f, ['test-chief']);
@@ -428,11 +387,11 @@ test('a live T3 chief takes a call failure before an armed inbox or the operator
     if (output === CREDIT_LOW) assert.equal(existsSync(log), false);
     else assert.match(readFileSync(log, 'utf8'), /^\[api-lane call-failed\]/);
     assert.equal(alerts(f).length, paged);
-    assert.equal(inboxText(root, 'test-chief'), '');
+    assert.equal(sentText(root, 'test-chief'), '');
   }
 });
 
-test('an operator-actionable failure (credit gone, key rejected) pages the operator even with a chief inbox', () => {
+test('an operator-actionable failure (credit gone, key rejected) pages the operator even with a registered chief', () => {
   for (const out of [CREDIT_LOW, JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key' })]) {
     const f = fixture();
     const root = chiefBridge(f, ['test-chief']);
@@ -440,11 +399,11 @@ test('an operator-actionable failure (credit gone, key rejected) pages the opera
     assert.equal(r.status, 6, r.stderr);
     assert.equal(alerts(f).length, 1, out);
     assert.match(alertText(f), /rejected/);
-    assert.equal(inboxText(root, 'test-chief'), '', 'an operator-actionable alert reached the chief inbox');
+    assert.equal(sentText(root, 'test-chief'), '', 'an operator-actionable alert reached the chief');
   }
 });
 
-test('every account out of credit still pages the operator, chief inbox present', () => {
+test('every account out of credit still pages the operator, a chief registered', () => {
   const f = fixture();
   const root = chiefBridge(f, ['test-chief']);
   const marked = spawnSync(process.execPath, [STATE, 'exhausted'], { env: { ...f.env, HIMMEL_API_ACCOUNT: 'B' }, encoding: 'utf8' });
@@ -455,12 +414,12 @@ test('every account out of credit still pages the operator, chief inbox present'
   assert.doesNotMatch(r.stderr, /rotating this call/);
   assert.equal(alerts(f).length, 1);
   assert.match(alertText(f), /rejected/);
-  assert.equal(inboxText(root, 'test-chief'), '', 'an all-accounts-exhausted alert reached the chief inbox');
+  assert.equal(sentText(root, 'test-chief'), '', 'an all-accounts-exhausted alert reached the chief');
 });
 
 test('the alert-routing tests give the same answer when the caller TMPDIR is outside the guard scratch', () => {
   const home = userInfo().homedir;
-  const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a retired named chief hands)', join(HERE, 'claude-api.test.mjs')], {
     env: { PATH: process.env.PATH, HOME: home, TMPDIR: home }, encoding: 'utf8' });
   assert.equal(r.status, 0, `${r.error ?? ''}${r.stderr ?? ''}${(r.stdout ?? '').slice(-2000)}`);
   assert.match(r.stdout, /ℹ pass 2\b/);

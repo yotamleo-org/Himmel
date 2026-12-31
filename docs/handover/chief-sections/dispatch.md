@@ -12,4 +12,10 @@ Read on demand from the chief doc's `## On demand`, in the batch of your first d
 5. Record the thread id.
 6. File every follow-up with `jira create --follow-up-of <KEY>`.
 
+**The build and parked caps** come from `node scripts/lanes/pool-budget.mjs plan --state <file> [--ceiling <n>]`
+(its JSON is the decision; `room --build <n> --parked <n>` prints what is left of each). Neither cap has a built-in
+value. The fill planner (`chief-kit/fill_plan.py`) reads them on every fill: a configured build cap limits the picks,
+a full parked pool only warns (`WARN parked-pr-cap`). `next-dispatchable.sh --priority-pool-only` prints them as
+`# pool-budget build=<n>/<cap> parked=<n>/<cap>`, with `blocked=<reasons>` at or over a cap: advice, it withholds no row.
+
 Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md`).

@@ -39,7 +39,6 @@
 {"id":"h043","query":"which fields must a verdict file contain","lex":"verdict template VERDICT","collections":["himmel"],"expect":["himmel/docs/handover/verdict-template.md"]}
 {"id":"h044","query":"how does a release manager session work and when does it stop","lex":"release manager STANDBY protocol","collections":["himmel"],"expect":["himmel/docs/handover/rm-preface.md"]}
 {"id":"h045","query":"template for briefing a release manager worker","lex":"release-manager brief template","collections":["himmel"],"expect":["himmel/docs/handover/rm-brief-template.md"]}
-{"id":"h046","query":"how is a relay brief for the ops lane structured","lex":"relay brief template","collections":["himmel"],"expect":["himmel/docs/handover/relay-brief-template.md"]}
 {"id":"h047","query":"what does a cloud session have and what connectors does it lack","lex":"cloud brief template connectors","collections":["himmel"],"expect":["himmel/docs/handover/cloud-brief-template.md"]}
 {"id":"h048","query":"what sections belong in a worker brief","lex":"worker brief template ship contract","collections":["himmel"],"expect":["himmel/docs/handover/worker-brief-template.md"]}
 {"id":"h049","query":"what may a chief consult do and how does it answer","lex":"consult preface","collections":["himmel"],"expect":["himmel/docs/handover/consult-preface.md"]}
@@ -61,7 +60,6 @@
 {"id":"h065","query":"how are the handover root and the resume breadcrumb resolved","lex":"handover root resolver breadcrumb","collections":["himmel"],"expect":["himmel/docs/internals/handover-system.md"]}
 {"id":"h066","query":"what shapes can a minted handover token take","lex":"handover token grammar minting","collections":["himmel"],"expect":["himmel/docs/internals/handover-token-grammar.md"]}
 {"id":"h067","query":"why does a re-tasking message need a nonce","lex":"RETASK nonce threat model","collections":["himmel"],"expect":["himmel/docs/internals/retask-channel.md"]}
-{"id":"h068","query":"why is the ops lane the relay and what moves there","lex":"chief ops lane relay","collections":["himmel"],"expect":["himmel/docs/internals/chief-ops-lane.md"]}
 {"id":"h069","query":"what fields does a chief handoff state carry","lex":"handoff state rulings in flight","collections":["himmel"],"expect":["himmel/docs/handover/chief-handoff-template.md","himmel/docs/handover/chief-template.md"]}
 {"id":"h071","query":"a bash command is stopped by a permission prompt, what now","lex":"Symptom permission prompt Bash","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h072","query":"merge-on-green exits 22 with a main-red gate message","lex":"merge-on-green exit 22 main-red","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}

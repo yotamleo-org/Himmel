@@ -201,7 +201,6 @@ docs/handover/leg-preface-claudex.md	docs/handover/worker-preface-claudex.md	pat
 docs/handover/leg-preface-openrouter.md	docs/handover/worker-preface-openrouter.md	path	fail	W	never
 docs/handover/leg-preface.md	docs/handover/worker-preface.md	path	fail	W	never
 docs/handover/running-a-console.md	docs/handover/running-a-chief.md	path	fail	W	never
-docs/internals/console-ops-lane.md	docs/internals/chief-ops-lane.md	path	fail	W	never
 docs/internals/leg-context-guard.md	docs/internals/worker-context-guard.md	path	fail	W	never
 marketplace/plugins/himmel-ops/commands/console.md	marketplace/plugins/himmel-ops/commands/chief.md	path	fail	W	never
 marketplace/plugins/himmel-ops/scripts/legs.sh	marketplace/plugins/himmel-ops/scripts/workers.sh	path	fail	W	never

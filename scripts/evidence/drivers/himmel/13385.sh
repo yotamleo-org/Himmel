@@ -57,11 +57,10 @@ check_lock() {
 }
 export HIMMEL_TEST_FIXTURE=1
 export HIMMEL_RECOVER_ROOT="$w" HIMMEL_RECOVER_STATE="$w" PS_PRIMARY="$w" PS_STATE_DIR="$w"
-export SS_PRIMARY="$w" SS_STATE="$w/sync" CLOSE_SWEEP_STATE_DIR="$w"
+export SS_PRIMARY="$w" SS_STATE="$w/sync"
 mkdir -p "$w/var/lib/himmel"
 echo '{}' >"$w/var/lib/himmel/reboot-recover.json"
 check_lock recovery "$w/recover.lock" bash scripts/station-ops/recover.sh
 check_lock periodic "$w/station-periodic.lock" bash scripts/station-ops/periodic-state.sh run
 check_lock sync "$w/sync.lock" bash scripts/handover/chief-kit/station-sync.sh --heal --bucket "$w" --chief fixture
-check_lock sweep "$w/sweep.lock" bash scripts/handover/chief-kit/close-sweep.sh --drain
 echo "EVIDENCE-CLAIM holds"

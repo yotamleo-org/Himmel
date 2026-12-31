@@ -73,7 +73,6 @@ scripts/cr/test-panel-first-pass.sh	174
 scripts/cr/test-pr-check-context.sh	212
 scripts/docs/test-dev-graph.sh	6
 scripts/docs/test-docs-dropped-terms.sh	23
-scripts/eval/compaction-handoff/test-compaction-ab.sh	18
 scripts/eval/graphify-ab/test-graphify-ab.sh	9
 scripts/eval/guard-corpus/test-guard-corpus.sh	85
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	42
@@ -105,10 +104,6 @@ scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board.sh	106
 scripts/handover/chief-kit/test-brief-lint.sh	280
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	35
-scripts/handover/chief-kit/test-chief-wait-b.sh	392
-scripts/handover/chief-kit/test-chief-wait-pool.sh	379
-scripts/handover/chief-kit/test-chief-wait-r0.sh	362
-scripts/handover/chief-kit/test-chief-wait.sh	353
 scripts/handover/chief-kit/test-cr-disposition.sh	214
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	114
 scripts/handover/chief-kit/test-fleet.sh	15
@@ -140,7 +135,6 @@ scripts/handover/chief-kit/test-tick-rmqueue.sh	328
 scripts/handover/chief-kit/test-tick.sh	251
 scripts/handover/chief-kit/test-tracker.sh	27
 scripts/handover/chief-kit/test-worker-doc-lock.sh	11
-scripts/handover/chief-kit/test-worker-event.sh	47
 scripts/handover/chief-kit/test-worker-jira-status.sh	128
 scripts/handover/chief-kit/test-worker-pretrust.sh	72
 scripts/handover/chief-kit/test-wrap-merged.sh	101
@@ -271,7 +265,6 @@ scripts/test-check-ci.sh	330
 scripts/test-check-plugin-drift.sh	128
 scripts/test-claude-openrouter.sh	37
 scripts/test-clean-garden-accounting.sh	20
-scripts/test-codex-exec.sh	23
 scripts/test-doctor-cadence.sh	78
 scripts/test-e2e-provenance-settings.sh	17
 scripts/test-e2e-symmetry-isolation.sh	19
@@ -308,7 +301,6 @@ scripts/usage/test-usage.sh	191
 scripts/vm/test-after-report.sh	27
 scripts/vm/test-assert-provenance.sh	18
 scripts/vm/test-ci-runner.sh	12
-scripts/vm/test-codex-guest.sh	12
 scripts/vm/test-dry-run-restore.sh	11
 scripts/vm/test-provenance-roundtrip-dry.sh	53
 scripts/vm/test-vm-lock.sh	23

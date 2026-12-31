@@ -247,18 +247,18 @@ export const BRIDGES_TOP = guardAcceptedScratchDir('claude-api-bridges-');
 export const BRIDGES = join(BRIDGES_TOP, '.claude', 'worktrees', 'bridges');
 mkdirSync(BRIDGES, { recursive: true });
 process.on('exit', () => rmSync(BRIDGES_TOP, { recursive: true, force: true }));
-export const chiefBridge = (f, names, ageSecs = 5) => {
+export const chiefBridge = (f, names) => {
   const root = mkdtempSync(join(BRIDGES, 'bridge-'));
   mkdirSync(join(root, 'consoles'), { recursive: true });
   for (const n of names) {
-    writeFileSync(join(root, 'consoles', `${n}.md`), '');
-    writeFileSync(join(root, 'consoles', `${n}.md.wait`), `hb=${Math.floor(Date.now() / 1000) - ageSecs} pid=1 key=k tick=ok state=waiting\n`);
+    writeFileSync(join(root, 'consoles', `${n}.t3.json`), JSON.stringify({ thread: `thread:mcp:${n}` }));
   }
+  f.env.MERGE_BLOCK_ALERT_T3_SEND = join(root, 't3-send');
+  writeFileSync(f.env.MERGE_BLOCK_ALERT_T3_SEND, `#!/bin/bash\n[ -z "$ANTHROPIC_API_KEY" ] || exit 1\n[ -z "\${T3_SEND_RC:-}" ] || exit "$T3_SEND_RC"\ncat >> '${root}'/sent-"\${3##*:}"\n`, { mode: 0o700 });
   return root;
 };
-export const inboxText = (root, name) => readFileSync(join(root, 'consoles', `${name}.md`), 'utf8');
-
-export const waitFile = (root, name, tail) => writeFileSync(join(root, 'consoles', `${name}.md.wait`), `hb=${Math.floor(Date.now() / 1000) - 5} pid=1 key=k tick=ok ${tail}\n`);
+export const sentText = (root, name) => (existsSync(join(root, `sent-${name}`)) ? readFileSync(join(root, `sent-${name}`), 'utf8') : '');
+export const retire = (root, name) => writeFileSync(join(root, 'consoles', 'retired-chiefs.json'), JSON.stringify([`thread:mcp:${name}`]));
 
 export function routeFixture(access, dotenv) {
   const f = fixture();

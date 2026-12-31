@@ -671,6 +671,25 @@ printf '{"allowFrom":["-100777","555"]}\n' > "$TMP/k14/access.json"
 )
 has "14 the DM runs chief-route.ts reply --kind config-audit, text unchanged" "chief-route.ts reply --kind config-audit 555 a key was lost" "$(cat "$TMP/k14/bun.log" 2>/dev/null)"
 
+mkdir -p "$TMP/k14/bridge/consoles"
+printf 'old inbox\n' > "$TMP/k14/bridge/consoles/chief-a.md"
+# shellcheck disable=SC2016 # the variables belong to the generated stub
+printf '#!/usr/bin/env bash\n[ "$3" = thread:mcp:a ] && cat >> "%s"\n' "$TMP/k14/thread" > "$TMP/k14/bin/t3-send"
+chmod +x "$TMP/k14/bin/t3-send"
+loss_alert() (
+    unset HIMMEL_CONFIG_ALERT_CMD MERGE_BLOCK_ALERT_CMD HIMMEL_API_ALERT_CMD MERGE_WATCH_ALERT_BRIDGE_ROOT HIMMEL_CONSOLE_NAME
+    # shellcheck disable=SC1090
+    . "$CA"
+    BRIDGE_ROOT="$TMP/k14/bridge" TELEGRAM_ACCESS_PATH="$TMP/k14/no-access.json" \
+        MERGE_BLOCK_ALERT_T3_SEND="$TMP/k14/bin/t3-send" _ca_alert "a key was lost"
+)
+rc=0; loss_alert || rc=$?
+eq "14b an old chief inbox alone is no delivery" 1 "$rc"
+eq "14b and gets no line" "old inbox" "$(cat "$TMP/k14/bridge/consoles/chief-a.md")"
+printf '{"thread":"thread:mcp:a"}\n' > "$TMP/k14/bridge/consoles/chief-a.t3.json"
+rc=0; loss_alert || rc=$?
+eq "14c a registered chief's thread takes the alert" "0 [config-audit] a key was lost" "$rc $(cat "$TMP/k14/thread" 2>/dev/null)"
+
 new_station; put_station "$V1"
 st watch 2>/dev/null
 whole=$(cat "$S10/.himmel/config.json")

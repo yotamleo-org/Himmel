@@ -111,17 +111,6 @@ WORKER="$(cd "$(dirname "$WORKER")" && pwd -P)/${WORKER##*/}"
 # shellcheck source=scripts/handover/chief-kit/close-facts.sh
 . "$HERE/close-facts.sh" || fail retire "cannot load close-facts.sh" 3
 
-results_tail_status() {
-    local tmp out
-    if ! grep -qE '^## Results( |$)' "$1"; then worker_tail_status "$1"; return; fi
-    tmp="$(mktemp "${TMPDIR:-/tmp}/wrap-merged-results.XXXXXX")" || return 1
-    awk '/^## Results( |$)/ { seen = 1; keep = 1; next } /^## / { keep = seen && ($0 ~ /^## (Chief|Console) Rulings( |$)/); next } keep' "$1" > "$tmp" \
-        || { rm -f "$tmp"; return 1; }
-    out="$(worker_tail_status "$tmp")"
-    rm -f "$tmp"
-    printf '%s' "$out"
-}
-
 scratch_clone_check() {
     local raw paths clones="" orig stripped path root d up below g dir remotes remote out err unpushed
     local rc=0 tmo="${WM_FETCH_TIMEOUT:-30}"
@@ -239,7 +228,7 @@ retire_worker() {
     label="$(worker_label "$WORKER")"
     bash "$HERE/../queue-lock.sh" status "$WORKER" >/dev/null 2>&1 \
         || fail retire "the queue lock on $WORKER is not free" 3
-    marker="$(results_tail_status "$WORKER")" || fail retire "cannot read the ## Results section of $WORKER" 4
+    marker="$(worker_tail_status "$WORKER")" || fail retire "cannot read the ## Results section of $WORKER" 4
     worker_terminal_tail "$marker" free \
         || fail retire "the last Results marker-bullet of $WORKER is '${marker:-<none>}', not WRAPPED" 4
     scratch_clone_check

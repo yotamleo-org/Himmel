@@ -464,7 +464,7 @@ not_contains "feed: a missing file in ANOTHER repository is not file-gone" "$(lr
 { echo "$LHDR"; printf '"Check the zonkdrift wrapper handles empty input.",someone/Himmel,scripts/no-such-file-zz.sh,1,,u,"2","x","y","z"\n'; printf '"Check the quuxfold wrapper handles empty input.",,scripts/no-such-file-zz.sh,1,,u,"2","x","y","z"\n'; } > "$tmp/l-ident.csv"  # leak-allow: fixture rows with a foreign owner and an unknown repository
 not_contains "feed: a same-basename repository under another owner or an unknown repository is not file-gone" "$(lrun ident "$tmp/l-ident.csv")" "reason=file-gone"
 
-{ echo "$LHDR"; lrow 'Check the zonkdrift relay handles empty input.' 'scripts/handover/console-kit/relay-batch.sh' 2; lrow 'Check the quuxfold relay handles empty input.' 'scripts/handover/console-kit/no-such-file-zz.sh' 2; } > "$tmp/l-ck.csv"
+{ echo "$LHDR"; lrow 'Check the zonkdrift relay handles empty input.' 'scripts/handover/console-kit/worker-token.sh' 2; lrow 'Check the quuxfold relay handles empty input.' 'scripts/handover/console-kit/no-such-file-zz.sh' 2; } > "$tmp/l-ck.csv"
 lck="$(lrun ck "$tmp/l-ck.csv")"
 not_contains "feed: a console-kit path whose chief-kit file exists is not STALE" "$lck" "STALE row=1 "
 contains "feed: a console-kit path with no chief-kit counterpart is still file-gone" "$lck" "STALE row=2 uses=2 reason=file-gone"

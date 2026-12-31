@@ -41,7 +41,7 @@ Run these in order; write the result as the first `## Results` bullet.
    take it over.
 9. **Re-brief every inherited worker BEFORE you announce yourself**: each worker's brief
    names the predecessor (the one it last accepted). Ask the predecessor to re-brief each
-   **from its own socket**, naming yourself (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>`, `rotate <doc> --to <itself>`, `sent` on delivery (no record: mint by hand; bad relay: `reissue`).
+   **from its own socket**, naming yourself (the worker keeps its token; rotation is not a precondition); gone: `worker-token.sh current <doc>`, `rotate <doc> --to <itself>`, `sent` on delivery (no record: mint by hand; bad relay: `reissue`).
    A worker's quote-back is its `SUCCESSION accepted` Results bullet. The predecessor wraps right after its
    `RELAYED <n> of <m>`: send it no LIVE. Details:
    `chief-sections/successor-start.md`.
@@ -69,7 +69,6 @@ Run these in order; write the result as the first `## Results` bullet.
 workers: <none dispatched yet — else one entry per worker, in the format above>
 queue: <held queue-lock docs in launch order, or "none">
 last GO: <`<pr>:<sha>`, or "none this shift">
-acked: <relay escalation ids acked this shift (only when a relay is live), or "none">
 board: {{BOARD_URL}}
 tracker: {{TRACKER_URL}}
 {{CARRIED_LIVE_STATE}}
@@ -123,8 +122,6 @@ rule; batch rulings per decision point.
 - **Agent consent needs quote-back**; silence is non-consent. [prose]
 - **Shape refused:** `chief-sections/refused-shapes.md`. [prose]
 - **Never assume a lane is down:** diagnose local credential/config first. [prose]
-- **With a relay live, ack every escalation** (`ack <id>`), keep
-  ids on `acked:`, reply `duplicate <id>` to a repeat. [prose]
 - **Every judge question leaves four fields and persists its verdict**; a judge
   call is `judge-ro`, never built-in Explore: `chief-sections/judge.md`. [prose]
 - **With a release declared, every placement is a request to the release

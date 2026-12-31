@@ -267,7 +267,7 @@ These were the results on T3 `0.1.18-nightly.20261223.6701` on 24 December 2026.
 | `t3_thread_launch` without it | nothing (watched for 11 minutes) |
 | `delegate_task` | a notice with the child's last answer |
 
-- Set `notifyOnCompletion: true` on every top-level launch whose result you wait for. A relay needs no notice.
+- Set `notifyOnCompletion: true` on every top-level launch whose result you wait for.
 - Always read the report. The notice tells you how the first run ended, even on failure. Only the report
   tells you what the worker finished. End the brief and each later assignment with “Report to the launching
   thread with `t3_thread_send` and `mode: "steer"`. Never end silently.” Send that report even when

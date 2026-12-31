@@ -75,7 +75,8 @@ current_chief() {
     while :; do
         [ -f "$CONSOLES/$c.md.handover" ] && [ -r "$CONSOLES/$c.md.handover" ] || break
         next=$(sed -n 1p "$CONSOLES/$c.md.handover" | tr -d '[:space:]')
-        name_ok "$next" && [ -f "$CONSOLES/$next.md" ] || break
+        name_ok "$next" || break
+        [ -f "$CONSOLES/$next.md" ] || [ -f "$CONSOLES/$next.t3.json" ] || break
         case "$seen" in *" $next "*) break ;; esac
         seen="$seen$next "; c=$next
     done
@@ -137,15 +138,15 @@ command_head() {
     printf '%s' "${h:-unknown}"
 }
 notify() {
-    local op inbox=''
+    local op chief=''
     op=$(jq -r '.operator_id // empty' "$CONFIG" 2>/dev/null | grep -E '^-?[0-9]{1,20}$' | head -1)  # swallow-ok: no readable operator id means no send
-    name_ok "${2:-}" && inbox="$CONSOLES/$2.md"
-    [ -n "$op" ] || [ -n "$inbox" ] || return 0
+    name_ok "${2:-}" && chief="$2"
+    [ -n "$op" ] || [ -n "$chief" ] || return 0
     # shellcheck disable=SC2016
     detach_run bash -c '. "$1" || exit 0
         [ -z "$2" ] || _mba_send "$2" "$3" afk-grant-refused
-        [ -z "$4" ] || _mba_append_if_exists "$4" "- $(date +%H:%M) [afk-grant-refused] $3"' \
-        afk-grant-refused "$MBA" "$op" "$1" "$inbox"
+        [ -z "$4" ] || chief_alert "[afk-grant-refused] $3" "$4"' \
+        afk-grant-refused "$MBA" "$op" "$1" "$chief"
 }
 
 sname=''
@@ -160,7 +161,7 @@ chief=${HIMMEL_CONSOLE_NAME:-}
 name_ok "$chief" || chief=''
 if [ -n "$chief" ]; then
     chief=$(current_chief "$chief")
-elif [ -n "$sname" ] && [ -f "$CONSOLES/$sname.md" ]; then
+elif [ -n "$sname" ] && { [ -f "$CONSOLES/$sname.md" ] || [ -f "$CONSOLES/$sname.t3.json" ]; }; then
     chief=$(current_chief "$sname")
 else
     grants_on && notify "AFK grant from session $who refused, no ask was sent: the session has no chief to route the ask to, so the denied call \`$head\` [$category] was not filed"
@@ -196,15 +197,15 @@ case "$result" in
         detach_run bash "$REQ" --watch "$id" --expires "$expires" --operator "$op" --session "$who" --for "\`$head\` [$category]"
         until=$(date -d "@$expires" +%H:%M 2>/dev/null || date -r "$expires" +%H:%M 2>/dev/null)  # swallow-ok: GNU date, then BSD date; no time reads as empty
         # shellcheck disable=SC2016
-        name_ok "$chief" && detach_run bash -c '. "$1" || exit 0; _mba_append_if_exists "$2" "- $(date +%H:%M) [afk-grant-request] $3"' \
-            afk-grant-request "$MBA" "$CONSOLES/$chief.md" \
+        name_ok "$chief" && detach_run bash -c '. "$1" || exit 0; chief_alert "[afk-grant-request] $3" "$2"' \
+            afk-grant-request "$MBA" "$chief" \
             "AFK grant $id asked on the phone: session $who had \`$head\` refused by the classifier as [$category]; approve or deny it there before ${until:-its expiry}, or it expires and nothing runs"
         ;;
     grant-disabled | disabled) ;;
     *)
         rule=$(printf '%s\n' "$reply" | sed -n 's/^result=never-remote.* rule=\([a-z0-9-]*\).*/\1/p' | head -1)
         told="its chief is told"
-        [ -f "$CONSOLES/$chief.md" ] || told="its chief has no bridge inbox, so it is not told"
+        [ -f "$CONSOLES/$chief.t3.json" ] || told="its chief has no registered T3 thread, so it is not told"
         case "$result" in
             never-remote) why="the station's never-remote rule ${rule:-unknown} covers it, so it can never be approved from the phone: the worker must take another route; $told" ;;
             notice-failed) why="the approval helper could not send the ask to the phone (notice-failed)" ;;

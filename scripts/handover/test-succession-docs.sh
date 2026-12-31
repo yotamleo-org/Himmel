@@ -194,7 +194,7 @@ contains 'retask-channel.md: the chain path prices persistent authority, not one
 contains 'retask-channel.md: the accepted amplification is tracked' "$retask" 'tracked as a backlog ticket'
 contains 'retask-channel.md: the chain path says the named-sender check no longer binds' "$retask" 'no longer binds'
 contains 'chief-template.md: step 9 asks the predecessor to name the successor in its relay' "$step9" 'naming you'
-contains 'chief-template.md: handing over says each SENDMESSAGE line carries the successor and the worker token' "$(flat "$handing")" '(successor, worker'"'"'s token)'
+contains 'chief-template.md: handing over says each message carries the worker token from the record' "$(flat "$handing")" "its own token from \`bash scripts/handover/chief-kit/worker-token.sh current <doc>\`"
 contains 'chief-template.md: step 9 names the worker last accepted chief, not the brief' "$(flat "$step9")" 'names the predecessor (the one it last accepted)'
 contains 'retask-channel.md: relay (1) is from the session the worker last accepted' "$(flat "$retask")" 'from the session the worker last accepted'
 # shellcheck disable=SC2016  # literal backticks in the needle
@@ -242,7 +242,7 @@ for r in "step9:$retired_step9" "starts:$retired_starts" "step4:$retired_step4";
 done
 
 absent 'ACTION ZERO step 9 does not tell the successor to mint a fresh token per worker' "$step9" "$stale_rotate"
-contains 'successor-start: a relay MAY carry a fresh token but need not' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'MAY carry a fresh token from'
+contains 'successor-start: a relay carries no fresh token' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'A relay carries no fresh token'
 contains 'successor-start: rotation is not a precondition of succession' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'rotation is not a precondition'
 contains 'successor-start: the token chain defers to the preface as the authority' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'worker-preface.md'
 contains 'successor-start: only the chain form always rotates' "$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")" 'the token chain always rotates'
@@ -250,23 +250,14 @@ contains 'successor-start: only the chain form always rotates' "$(flat "$(cat "$
 step4="$(printf '%s\n' "$handing" | awk '/^4\. \*\*/ { f = 1 } /^5\. \*\*/ { f = 0 } f')"
 absent 'Handing over step 4 does not say the successor always hands over a fresh token' "$step4" "$stale_rotate"
 absent 'Handing over step 4 does not tell a successor to add a token to a native line by hand' "$step4" 'by hand to a native'
-contains 'Handing over step 4: native and claudex workers are not rotated on a bus succession' "$(flat "$step4")" 'native and claudex workers are not rotated'
-contains 'Handing over step 4: a failed record for a worker missing from Live state prints NOT-IN-LIVE-STATE' "$(flat "$step4")" "worker, \`NOT-IN-LIVE-STATE\` for one not in it: relay each **yourself**."
-contains 'Handing over step 4: a claudex worker gets a bus notice beside its inbox relay' "$(flat "$step4")" 'an inbox relay plus a bus notice each claudex one'
+contains 'Handing over step 4: a send that fails counts as unrelayed' "$(flat "$step4")" "a send that fails is that worker's \`unrelayed\`"
 
 absent 'running-a-chief Handing over does not say the successor always hands over a fresh token' "$running" "$stale_rotate"
-contains 'running-a-chief Handing over: a relay with no fresh token is complete' "$(flat "$running")" 'a relay with none is complete'
+contains 'running-a-chief Handing over: a relay with no fresh token is complete' "$(flat "$running")" 'the worker keeps its own'
 absent 'running-a-chief Handing over does not print a SendMessage for every native worker' "$(flat "$running")" 'SENDMESSAGE` line for each other'
 absent 'running-a-chief Handing over does not tell a successor to append a token by hand' "$(flat "$running")" 'appends the fresh token by hand'
-contains 'running-a-chief Handing over: a bus record relays each native worker' "$(flat "$running")" 'one himmel-bus relay record'
-contains 'running-a-chief Handing over: BUS-RELAY ok does not prove delivery' "$(flat "$running")" 'not that the worker saw it'
-contains 'running-a-chief Handing over: an UNCONFIRMED nonce shows a worker that never quotes back' "$(flat "$running")" 'shows one that never quotes back'
-contains 'running-a-chief Handing over: native and claudex workers are not rotated on a bus succession' "$(flat "$running")" 'native and claudex workers are not rotated'
-contains 'running-a-chief Handing over: a failed claudex notice prints only BUS-RELAY-FAIL, as the inbox relay already went' "$(flat "$running")" "A failed claudex notice record prints only \`BUS-RELAY-FAIL\`: that worker already has its inbox relay. A worker in the fleet manifest"
-notice="$(flat "$running")"; notice="${notice#*A failed claudex notice record}"; notice="${notice%%A worker in the fleet manifest*}"
-absent 'running-a-chief Handing over: a failed claudex notice names no SendMessage fallback' "$notice" 'sendmessage'
-contains 'running-a-chief Handing over: every NOT-IN-LIVE-STATE cause is named' "$(flat "$running")" "missing from Live state prints \`NOT-IN-LIVE-STATE\` when its record fails, when the chief has no bus identity, when it is a claudex worker, or when its session does not resolve: relay it by hand if it is live."
-contains 'running-a-chief Handing over: SKIPPED, UNRESOLVED and UNRESOLVED-LANE need a hand relay' "$(flat "$running")" "\`SKIPPED\`, \`UNRESOLVED\` and \`UNRESOLVED-LANE\` lines sent nothing: each needs a relay by hand."
+contains 'running-a-chief Handing over: an UNCONFIRMED nonce shows a worker that never quotes back' "$(flat "$running")" "a worker that did not quote back reads \`UNCONFIRMED\`"
+contains 'running-a-chief Handing over: a worker with no token to quote is unrelayed' "$(flat "$running")" 'with neither, that worker is unrelayed'
 
 absent 'handoff "How starts" does not tell the successor to rotate nonces' "$starts" "$stale_rotate"
 contains 'handoff "How starts": a relay MAY keep the worker token' "$(flat "$starts")" 'MAY keep'
@@ -344,8 +335,6 @@ contains 'ACTION ZERO step 9: LIVE is sent on the predecessor RELAYED line' "$st
 absent 'template Handing over: the outgoing chief no longer waits for each quote-back' "$(flat "$handing")" "Wait for each quote-back"
 contains 'template Handing over: the outgoing chief sends RELAYED to the successor' "$handing" 'RELAYED <n> of <m>'
 contains 'handoff "How starts": LIVE follows the predecessor RELAYED line' "$starts" 'RELAYED'
-# shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: FAILED-INBOX and UNRESOLVED are relayed by hand too' "$(flat "$step4")" '`FAILED-INBOX` and `UNRESOLVED` too'
 before 'Handing over: the last relay precedes the wrap' "$(flat "$handing")" 'your last relay' 'Wrap at once'
 succ_start="$(flat "$(cat "$DOCS/handover/chief-sections/successor-start.md")")"
 contains 'successor-start: the chief reads the quote-back bullets itself' "$succ_start" 'Nothing tallies the bullets for you'
@@ -354,16 +343,10 @@ contains 'successor-start: LIVE repeats the workers the RELAYED message names as
 contains 'successor-start: a predecessor already gone leaves the token chain to the successor' "$succ_start" 'send each the token-chain form yourself'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: the RELAYED message names each worker still unrelayed' "$(flat "$step4")" '`RELAYED <n> of <m>` naming any still unrelayed'
-# shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'Handing over step 4: on a failed run each undelivered worker gets a hand relay' "$(flat "$step4")" 'if the run fails, any undelivered'
-# shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: after a failed run every worker with no delivery line gets a hand relay' "$(flat "$running")" 'Then relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line'
-# shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
 contains 'running-a-chief Handing over: the successor relays a worker RELAYED names as not relayed' "$(flat "$running")" 'the successor sends a worker you named as not relayed the token-chain form itself'
 contains 'running-a-chief Handing over: the outgoing chief waits for no LIVE' "$(flat "$running")" 'You wait for no LIVE'
 
-contains 'Handing over step 4: ListAgents confirms the successor before the relay' "$step4" 'ListAgents'
+contains 'Handing over step 4: the successor thread runs before the relay' "$step4" "Once the successor's thread has started"
 contains 'Handing over step 4: the relay ends with the RELAYED message' "$step4" 'RELAYED'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'retask-channel Order: the outgoing chief relays once the successor holds its lock' "$(flat "$retask")" 're-briefs before it releases (once the successor holds its lock)'
@@ -424,8 +407,6 @@ contains 'pin: a token quote-back still goes only in the reply to the chief' "$(
 
 r12="$(flat "$running")"
 s9="$(flat "$step9")"
-contains 'running-a-chief: --fresh takes a label only' "$r12" '--fresh <label>'
-absent 'running-a-chief: the old --fresh <label>=<token> form is gone' "$running" '--fresh <label>=<token>'
 absent 'running-a-chief: no fresh token by direct message after the relay' "$running" 'goes to its worker by direct message'
 contains 'running-a-chief: the current token comes from the record' "$r12" 'worker-token.sh current'
 contains 'running-a-chief: the chain rotates to the successor itself' "$r12" 'rotate <doc> --to <itself>'
@@ -436,11 +417,11 @@ contains 'running-a-chief recovery: nothing wakes the chief, it reads the worker
 contains 'running-a-chief recovery: lists the candidates with tokens' "$recovery" 'worker-token.sh tokens <doc>'
 contains 'running-a-chief recovery: one probe per generation' "$recovery" 'LIVE — PROBE <g> ok'
 contains 'running-a-chief recovery: records the answer with set' "$recovery" 'worker-token.sh set <doc> <g>'
-contains 'chief-template step 9: --fresh <label>' "$s9" '--fresh <label>'
+contains 'chief-template step 9: the worker keeps its token' "$s9" 'the worker keeps its token'
 contains 'chief-template step 9: the current token comes from the record' "$s9" 'worker-token.sh current'
 contains 'chief-template step 9: the chain rotates to the successor itself' "$s9" 'rotate <doc> --to <itself>'
 absent 'chief-template step 9: no hand-minted fresh token' "$step9" 'token you mint'
-contains 'successor-start: fresh tokens come from --fresh <label>' "$succ_start" '--fresh <label>'
+contains 'successor-start: fresh tokens come from the token record' "$succ_start" 'worker-token.sh rotate <doc> --to <itself>'
 contains 'successor-start: the current token comes from the record' "$succ_start" 'worker-token.sh current'
 contains 'successor-start: the chain rotates to the successor itself' "$succ_start" 'rotate <doc> --to <itself>'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand

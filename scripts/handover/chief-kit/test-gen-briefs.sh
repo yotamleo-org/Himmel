@@ -215,6 +215,7 @@ if command -v flock >/dev/null 2>&1; then
 printf '%s\n' "$out" | grep '^bash scripts/handover/chief-kit/fleet-manifest.sh add ' > "$WORK/adds.txt"
 while IFS= read -r addline; do (cd "$REPO_ROOT" && eval "$addline" >/dev/null 2>&1); done < "$WORK/adds.txt"
 cp "$BUCKET/fleet.json" "$WORK/chief.fleet.json" 2>/dev/null
+[ "$(jq '.workers | length' "$BUCKET/fleet.json" 2>/dev/null)" = 2 ] && pass "both printed add lines run and record their worker" || fail "the printed add lines recorded: $(cat "$BUCKET/fleet.json" 2>/dev/null)"
 else
   echo "SKIP manifest add rows (no flock on this host, so fleet-manifest.sh writes no row)"
 fi

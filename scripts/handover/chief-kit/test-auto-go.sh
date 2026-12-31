@@ -1342,6 +1342,7 @@ for mint5 in other unset legacy; do
         HANDOVER_DIR="$tmp/ag5-unrelated" bash "$WT" rotate "$WORKER" --to AG5-successor >/dev/null 2>&1
         check "AG5: the handover rotation is recorded as pending" "$(bash "$WT" gen "$WORKER" 2>/dev/null)" "current=1 pending=2:AG5-successor state=ok"
         REC5="$(HANDOVER_DIR="$tmp/ag5-unrelated" bash "$WT" rotate "$WORKER" --to AG5-successor 2>/dev/null)"
+        HANDOVER_DIR="$tmp/ag5-unrelated" bash "$WT" sent "$WORKER" --to AG5-successor >/dev/null 2>&1
         printf -- '- 10:05 SUCCESSION accepted: AG5-successor replaces X\n' >> "$WORKER"
     fi
     run 77 "$SHA"

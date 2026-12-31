@@ -23,7 +23,6 @@ for row in \
     "opus 2 scripts/eval/prose-ablation/measure/judge.py" \
     "sonnet 1 scripts/eval/prose-ablation/measure/run_one.py" \
     "sonnet 1 scripts/eval/prose-ablation/measure/run_rep.sh" \
-    "sonnet 1 scripts/eval/relay-cost/run.sh" \
     "sonnet 2 scripts/eval/retrieval-eval/pilot/arms.json" \
     "sonnet 1 scripts/eval/retrieval-eval/pilot/judge.py"; do
     read -r family want file <<< "$row"
