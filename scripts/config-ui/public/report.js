@@ -178,8 +178,8 @@ function stale(list) {
   return `<div class="nodata" role="status">No report since ${esc(list.newest)}. The morning-report cadence has not run (doctor: WARN).</div>`;
 }
 
-function soFarView(sf, day, ui) {
-  const rows = sf.shifts.map((s) => `<tr><td><a href="${esc(ui.shiftHref)}/${encodeURIComponent(s.id)}">${esc(s.name)}</a></td><td>${esc(s.opened.slice(0, 16).replace("T", " "))} to ${esc(s.closed.slice(0, 16).replace("T", " "))}</td><td>${esc(s.why === "cut" ? "clock cut" : "idle hour")}</td><td>${s.chiefs}</td><td>${s.prs}</td></tr>`).join("");
+function soFarView(sf, day) {
+  const rows = sf.shifts.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.opened.slice(0, 16).replace("T", " "))} to ${esc(s.closed.slice(0, 16).replace("T", " "))}</td><td>${esc(s.why === "cut" ? "clock cut" : "idle hour")}</td><td>${s.chiefs}</td><td>${s.prs}</td></tr>`).join("");
   const body = sf.shifts.length
     ? `<table class="data"><thead><tr><th>Shift</th><th>Span</th><th>Closed by</th><th>Chiefs</th><th>PRs</th></tr></thead><tbody>${rows}</tbody></table>`
     : none("No shift has closed today yet.");
@@ -195,8 +195,8 @@ export function renderReport(list, view, ui) {
   const bar = stale(list);
   if (!view) return pg(`${head}${bar}${none("loading…")}`);
   if (view.state === "none") {
-    if (!list.days.length && day === list.today) return pg(`${head}${bar}${none("No report has been made yet. The morning-report cadence writes one a day.")}${soFarView(list.soFar, day, ui)}`);
-    if (day === list.today) return pg(`${head}${bar}${soFarView(list.soFar, day, ui)}`);
+    if (!list.days.length && day === list.today) return pg(`${head}${bar}${none("No report has been made yet. The morning-report cadence writes one a day.")}${soFarView(list.soFar, day)}`);
+    if (day === list.today) return pg(`${head}${bar}${soFarView(list.soFar, day)}`);
     return pg(`${head}${bar}<div class="empty" id="no-report"><b>No report was made for ${esc(longDay(day))}</b><br>Nothing was written that day: the cadence did not run, or no shift closed. A later report does not fill it in.</div>`);
   }
   const barText = view.bar.length ? `<div class="sub rp-bar">${view.bar.map((l) => `<div>${inline(l)}</div>`).join("")}</div>` : "";

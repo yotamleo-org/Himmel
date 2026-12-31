@@ -10,7 +10,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Cost, Health); Shift, Morning report, Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Morning report, Fleet, Tool health, Cost, Health); Morning report, Fleet, Tool health and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -18,8 +18,7 @@ they almost always mean the first one.
 
 Serves on `127.0.0.1` only (loopback), behind a per-launch token. It reads the
 same data as `himmelctl report --json`. Health, Tool health, Fleet and the
-inventory only display. Shift never changes configuration; its poll, `GET /api/shift`, only
-records a closed shift in `shifts.jsonl`. What can change something is on Configure and the Board's
+inventory only display. What can change something is on Configure and the Board's
 lanes; the table after the switches maps every action to its route. A switch shows its
 dry-run first, then, once confirmed, runs the `himmelctl` command printed under it and writes:
 
@@ -97,8 +96,6 @@ both pages say no tracker is configured rather than showing an empty board.
 In Project scope, open **Saved answers** to see **Your install answers**. These rows are read-only.
 
 Every write below is a `POST` behind the per-launch token or a login session, a same-origin check and a JSON-only body.
-The one exception is the Shift page's `GET /api/shift` poll, which records shift state and appends a closed shift to
-`shifts.jsonl` (`tick` in `scripts/config-ui/shift.ts`; under `--read-only` it writes nothing).
 This is the full set of `POST` routes, each mapped to the code that handles it:
 
 | Action | Route | Handled in |
@@ -158,13 +155,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   the Status page, the bell counts those you have not marked as seen, and **View settings**
   holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
   read, never zero. The counts are read again every minute while the tab is visible.
-- **Pages**: `#/shift` (the Shift page, first under Telemetry: a shift is the whole fleet between cuts, never one chief's run. It
-  shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
-  Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
-  closes at the last queue-lock release once nothing was held for 60 minutes, or at the 08:00 and
-  20:00 clock cuts once it is at least 4 hours old (all four numbers are set on Configure, under
-  Reports and shifts), and is recorded in `shifts.jsonl` under
-  `$HANDOVER_DIR`. Details: `scripts/config-ui/README.md`), `#/report` (the Morning report page:
+- **Pages**: `#/report` (the Morning report page, first under Telemetry:
   one report per day, read from the `morning-report-YYYY-MM-DD.md` files the generator writes under
   `$HANDOVER_DIR`, with a day selector, the window the report covers, five tiles (What shipped,
   Waits on you, Open PRs, What it spent, What runs next), a Chiefs table and a Spend per shift
@@ -174,7 +165,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   never saved. The day starts at local midnight on the station unless `report_day` is set to UTC on
   Configure; a new setting applies from the next report on and past reports keep their window. A
   shift whose close is written after midnight is counted in exactly one report. The page only
-  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`), `#/config` (Configure: five group tiles, Secrets, Review,
+  reads: `GET /api/reports` and `GET /api/report?day=YYYY-MM-DD`; old `#/shift` links redirect to
+  `#/status?view=live`), `#/config` (Configure: five group tiles, Secrets, Review,
   Tracker, Project scope and Remote setup, one open at a time. Close the open tile to see **Check this install**.
   Review keeps its six read-only settings under **Timeouts and tiers**. Secrets starts with Account,
   which creates the UI login once on a fresh install. The tile shows

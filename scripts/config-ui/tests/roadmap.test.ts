@@ -2296,3 +2296,9 @@ test("a secret stored after a Roadmap read is masked in the next one, and an edi
   s.put(2, issue(2, "In Progress", "In Progress", ["v1.1.2"], "Orphaned wOrk"));
   expect(await read()).toContain("Orphaned wOrk");
 });
+
+test("Board aside links waiting items to Status Needs you instead of the retired Shift page", () => {
+  const html = renderBoard(read(station()), { version: null, theme: null, v: "all", writes: true }, null);
+  expect(html).toContain('href="#/status?view=needs"');
+  expect(html).not.toContain('href="#/shift"');
+});

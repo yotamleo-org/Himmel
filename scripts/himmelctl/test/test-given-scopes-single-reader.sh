@@ -18,7 +18,6 @@ scripts/himmelctl/lib/install-engine.js
 scripts/himmelctl/lib/migrate-scopes.js'
 
 OTHER_STATE_JSON='scripts/codex/companion-liveness.sh
-scripts/config-ui/shift.ts
 scripts/handover/chief-kit/focus-refresh.sh
 scripts/handover/chief-kit/tick.sh
 scripts/himmel-doctor.sh
