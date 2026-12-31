@@ -442,8 +442,8 @@ def _launch_dir():
     return os.path.join(cache, "launch-logs")
 
 
-def _sid_log(session):
-    """The launch log whose line names this session id (the id the launcher passes to claude), else None.
+def _sid_launch(session):
+    """The log path and role for the session ID the launcher passed to Claude.
     Read once per process and logs directory: a backfill asks for every session."""
     d = _launch_dir()
     if d not in _SID_INDEX:
@@ -455,12 +455,13 @@ def _sid_log(session):
                         m = LAUNCH_LINE.match(line) or CHIEF_LINE.match(line)
                         sid = m and LINE_SID.search(line)
                         if sid:
-                            index.setdefault(sid.group(1), p)
+                            role = re.search(r" role=(chief|judge|worker|release-manager|critic)(?: |$)", line)
+                            index[sid.group(1)] = p, role.group(1) if role else None
             except OSError:
                 continue
         _SID_INDEX.clear()
         _SID_INDEX[d] = index
-    return _SID_INDEX[d].get(session)
+    return _SID_INDEX[d].get(session, (None, None))
 
 
 def _read_launch_log(path):
@@ -490,7 +491,7 @@ def _launch_lines(who):
         paths += [os.path.join(d, stem + ".log") for stem in dict.fromkeys((name, re.sub(r"-RESUME$", "", name)))]
 
     def by_sid():
-        sid = _sid_log(who["session"]) if who.get("session") else None
+        sid = _sid_launch(who["session"])[0] if who.get("session") else None
         return [sid] if sid else []
 
     def by_doc():
@@ -590,6 +591,9 @@ def build_rows(digest, who):
     lane = launch_lane(digest, who)
     config["lane"] = lane
     profile = who.get("profile") or launch_profile(who)
+    role = _sid_launch(session)[1]
+    if role:
+        meta["launch_role"] = role
     if profile:
         meta["profile"] = profile
     gap = None if profile or lane != "unknown" else who.get("kind") or "no-launch-record"
@@ -621,6 +625,8 @@ def digest_id(digest, lane, meta, causes):
     content = {k: digest.get(k) for k in keep}
     content["tool_health"] = meta.get("tool_health")
     content["attribution"] = {"lane": lane, "profile": meta.get("profile"), "launch_gap": meta.get("launch_gap")}
+    if "launch_role" in meta:
+        content["attribution"]["launch_role"] = meta["launch_role"]
     if causes:
         content["causes"] = causes
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

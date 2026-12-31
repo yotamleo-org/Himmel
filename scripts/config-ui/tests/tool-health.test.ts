@@ -453,6 +453,15 @@ test("roles map from the launch profile, sum to the fleet, and an unmapped profi
   expect(read(seedSplit(), new URLSearchParams({ team: "nonsense" })).selected.team).toBe("");
 });
 
+test("telemetry uses the recorded role even under a bare profile", async () => {
+  const env = seedSplit();
+  const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
+  rows[0].meta.launch_role = "judge";
+  for (const tool of rows[0].meta.tool_health) tool.profile = "bare";
+  writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map((r: any) => JSON.stringify(r)).join("\n") + "\n");
+  expect(await page(read(env))).toContain('data-cross-tab="judge native bare"');
+});
+
 test("telemetry warns when most sessions have no recorded role", async () => {
   const env = seedSplit();
   expect(await page(read(env))).not.toContain("Most session roles are unknown");

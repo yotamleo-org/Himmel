@@ -288,6 +288,7 @@ for s in "$S1" "$S2" "$S3" "$S4"; do jq -c --arg s "$s" '.session = $s | del(.la
 lrec --digest "$TMP/lp-$S1.json" >/dev/null 2>&1
 lrec --digest "$TMP/lp-$S2.json" --doc "$TMP/handovers/lp-by-doc.md" >/dev/null 2>&1
 lrec --digest "$TMP/lp-$S3.json" --kind release-manager >/dev/null 2>&1
+check "the session id carries its explicit role alongside the profile" 'jq -e "select(.run_id == \"$S1\") | .meta.launch_role == \"worker\"" "$LE" >/dev/null'
 check "no launch name: the launch record is found by the session id" 'jq -e "select(.run_id == \"$S1\") | .lane == \"native\" and .meta.profile == \"worker-impl\" and all(.meta.tool_health[]; .lane == \"native\" and .profile == \"worker-impl\")" "$LE" >/dev/null'
 check "no launch name: the launch record is found by the doc stem" 'jq -e "select(.run_id == \"$S2\") | .lane == \"claudex\" and .meta.profile == \"worker-e2e\"" "$LE" >/dev/null'
 check "a session with no launch record stays unknown and names its kind" 'jq -e "select(.run_id == \"$S3\") | .lane == \"unknown\" and .meta.launch_gap == \"release-manager\"" "$LE" >/dev/null'
