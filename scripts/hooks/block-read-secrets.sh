@@ -653,6 +653,7 @@ rs_edits_in_place() {
             words[k]=${toks[j]}; k=$((k + 1))
         fi
     done
+    case "$prog:${words[*]//[\'\"\\]/}" in sed:*--d*|*awk:*inplace::*) return 1 ;; esac
     for ((j = 0; j < k; j++)); do
         w=${words[j]//$'\r'/}
         if ! { [ "${#w}" -ge 2 ] && [ "${w:0:1}" = "'" ] && [ "${w: -1}" = "'" ] \
@@ -676,7 +677,7 @@ rs_edits_in_place() {
                     return 0 ;;
                 --expression|--file|--line-length) skip=value ;;
                 --expression=*|--file=*|--line-length=*) ;;
-                --quiet|--silent|--posix|--regexp-extended|--separate|--unbuffered|--null-data|--follow-symlinks|--sandbox|--debug) ;;
+                --quiet|--silent|--posix|--regexp-extended|--separate|--unbuffered|--null-data|--follow-symlinks|--sandbox) ;;
                 --*) return 1 ;;
                 -?*)
                     rest=${d#-}
@@ -693,8 +694,8 @@ rs_edits_in_place() {
             continue
         fi
         case "$d" in
-            --in-place) return 0 ;;
-            --include=inplace) break ;;
+            --in-place|--include=inplace) break ;;
+            --lint|--lint=*) ;;
             --include) skip=include ;;
             --include=*) ;;
             --field-separator|--assign|--file|--source|--load) skip=value ;;
