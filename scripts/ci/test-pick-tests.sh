@@ -123,6 +123,33 @@ if grep -q 'go test' "$repo/.github/workflows/pr.yml"; then
 else
     pass "pr.yml leaves the Go tests to their own workflow"
 fi
+cheap=$(awk '/^      - name: cheap checks of the whole tree$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
+cat > "$fx/condition" << 'TEXT'
+${{ !cancelled() }}
+TEXT
+if [ "$(sed -n 's/^        if: //p' <<< "$cheap")" = "$(cat "$fx/condition")" ]; then pass "the short checks of the whole tree run on every pull request"; else fail "the short checks have another condition, or are gone"; fi
+sed '1,/^        run: |$/d; s/^          //' <<< "$cheap" > "$fx/cheap"
+mkdir -p "$fx/stubs" "$fx/temp"
+cat > "$fx/stubs/bash" << 'STUB'
+#!/bin/sh
+case "${0##*/} $*" in
+    *"$BREAK"*) echo broken; exit 1 ;;
+    *version-write-lists*) echo '[]' ;;
+esac
+STUB
+cp "$fx/stubs/bash" "$fx/stubs/node"; cp "$fx/stubs/bash" "$fx/stubs/bun"; chmod +x "$fx/stubs/"*
+name=$(sed -n "s/.*--test-name-pattern '\([^']*\)' .*/\1/p" "$fx/cheap")
+if [ -n "$name" ] && grep -F "test('$name" "$repo/scripts/hooks/run-hook-with-bash.test.mjs" > /dev/null; then pass "the case picked by its name exists"; else fail "no test case is named '$name'"; fi
+printf 'scripts/a/test-run.sh\trun\t1\n' > "$fx/scripts/ci/final-check-scans.txt"
+shell=$(command -v bash)
+cheap_run() { ( cd "$fx" && BREAK="$1" RUNNER_TEMP="$fx/temp" PATH="$fx/stubs:$PATH" "$shell" -e "$fx/cheap" ) > "$fx/log" 2>&1; }
+if cheap_run nothing-breaks && [ "$(cat "$fx/temp/scans")" = scripts/a/test-run.sh ]; then pass "they are green when each of them is, and take the scans of the list"; else fail "the short checks are red without a reason: $(tail -n 3 "$fx/log")"; fi
+for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs run-hook-with-bash.test.mjs check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
+    named=$broken; [ "$broken" != version-write-lists.ts ] || named=writers_are_listed
+    if cheap_run "$broken"; then fail "the short checks are green although $broken is red"
+    elif [ "$(grep -c '^FAIL ' "$fx/log")" = 1 ] && grep '^FAIL ' "$fx/log" | grep -F "$named" > /dev/null; then pass "red when $broken is, and only for it"
+    else fail "red, but not for $broken alone: $(grep '^FAIL ' "$fx/log")"; fi
+done
 for module in core controlplane; do
     if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
         && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
