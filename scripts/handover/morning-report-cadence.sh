@@ -18,6 +18,8 @@ git_env_scrub
 # shellcheck source=../lib/crontab-locked-rmw.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 
 resolve_primary() {
     local common
@@ -125,11 +127,12 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local entry n dup="" root ho newest log mtime last
+    local entries entry n dup="" root ho newest log mtime last
     cron_read || return 1
-    entry="$(cron_entry | head -1)"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
-        n="$(cron_entry | grep -c . || true)" # swallow-ok: no match means zero entries
+        n="$(printf '%s\n' "$entries" | grep -c .)"
         [ "$n" -gt 1 ] && dup=" [DUPLICATE: $n cron entries]"
         echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$dup"
         log="$RUNNER_DIR/morning-report-cadence.log"
