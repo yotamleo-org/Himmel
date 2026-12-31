@@ -86,8 +86,6 @@ else
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-NOTICE="$HERE/../hooks/memory-index-state-notice.sh"
-GUARD="$HERE/../hooks/guard-memory-capture.sh"
 LIB="$HERE/../lib/memory-slug.sh"
 
 assert_has() { if grep -qF -- "$2" <<< "$3"; then echo "PASS $1"; else echo "FAIL $1 (missing: $2)"; FAILED=1; fi; }
@@ -200,23 +198,16 @@ st "$SB/no-such-store"; assert_rc "A8 plain audit on a missing dir exits 2" 2 "$
 R="$SB/a.b_c/repo"; mkdir -p "$R"; git init -q "$R"; R="$(cd "$R" && pwd -P)"
 exp="$SB/.claude/projects/$(printf '%s' "$R" | sed 's/[^A-Za-z0-9]/-/g')/memory"; mkdir -p "$exp"
 i=0; while [ "$i" -lt 61 ]; do printf -- '- directive %s\n' "$i"; i=$((i+1)); done > "$exp/MEMORY.md"
-n_out="$(cd "$R" && env -u MEMDIR -u CLAUDE_CONFIG_DIR -u CLAUDE_PROJECT_DIR bash "$NOTICE" </dev/null 2>&1)"
 a_out="$(cd "$R" && env -u MEMDIR -u CLAUDE_CONFIG_DIR MEMORY_AUDIT_SKIP_QMD=1 LUNA_VAULT_PATH="$VAULT" bash "$AUDIT" --structure 2>&1)"
-assert_has "A9 notice slug" "file: $exp/MEMORY.md" "$n_out"
 assert_has "A9 audit slug" "store: $exp" "$a_out"
 lib_slug="$(bash -c '. "$1" && memory_slug "$2"' _ "$LIB" "$R" 2>/dev/null)"
-assert_rc "A9 lib slug equals the notice slug" 0 "$([ "$lib_slug" = "$(printf '%s' "$R" | sed 's/[^A-Za-z0-9]/-/g')" ] && echo 0 || echo 1)"
+assert_rc "A9 lib slug" 0 "$([ "$lib_slug" = "$(printf '%s' "$R" | sed 's/[^A-Za-z0-9]/-/g')" ] && echo 0 || echo 1)"
 
 pin() { grep -oE '\$\{'"$2"':-[0-9]+\}' "$1" | head -1 | sed -E 's/.*:-([0-9]+)\}/\1/'; }
 for kv in MEMORY_LINE_CEIL=60 MEMORY_TOPIC_MAX=8192 MEMORY_LINE_MAX=200 MEMORY_BUDGET_BYTES=24400; do
     k="${kv%=*}"; want="${kv#*=}"
-    for f in "$GUARD" "$NOTICE" "$AUDIT"; do
-        got="$(pin "$f" "$k")"
-        case "$f" in
-            "$GUARD") [ -z "$got" ] && continue ;;
-        esac
-        assert_rc "A10 pin $k default $want in $(basename "$f")" 0 "$([ "$got" = "$want" ] && echo 0 || echo 1)"
-    done
+    got="$(pin "$AUDIT" "$k")"
+    assert_rc "A10 pin $k default $want in $(basename "$AUDIT")" 0 "$([ "$got" = "$want" ] && echo 0 || echo 1)"
 done
 
 ll() { LL_OUT="$(MEMDIR="$1" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --lost-lines "$2" 2>/dev/null)"; LL_RC=$?; }

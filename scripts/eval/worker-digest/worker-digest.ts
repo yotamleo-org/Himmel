@@ -92,7 +92,6 @@ const OPENINGS: [RegExp, string][] = [
   [/^You are a subagent \(worker\) — .* is DENIED here/, "block-subagent-park"],
   [/^You are the dispatching parent and this is implementation — DENIED/, "orchestrator-inline-guard"],
   [/^BLOCKED: unwatch_pull_request refused\b/, "block-t3code-unwatch-open-pr"],
-  [/^MEMORY CAPTURE DENIED\b/, "guard-memory-capture"],
   [/^new-comment-edit: /, "block-new-comment-edit"],
   [/^busy-loop guard: /, "block-busy-loop"],
   [/^judge write-deny: /, "guard-judge-writes"],

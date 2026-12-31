@@ -34,7 +34,6 @@ selector = root / 'scripts/cr/impacted-suites.sh'
 # probes. Every exception needs a live scan, and every live scan needs a reason.
 # Unknown roots are never exemptions.
 WHOLE_REPO = {
-    'scripts/agents-md/test-pointers.sh': 'pointers.sh inventories every tracked path to find CLAUDE.md siblings',
     'scripts/ci/test-tier-replay.sh': 'tier-replay.sh inventories every tracked suite for its trust-tier floor',
     'scripts/guardrails/test-leak-classes.sh': 'executed leak-classes.sh inventories the tracked git root in tree/ignore-removal modes; suite uses fixture repos',
     'scripts/himmelctl/test/test-versioned-layout.sh': 'fixture copies the tracked and untracked working tree',

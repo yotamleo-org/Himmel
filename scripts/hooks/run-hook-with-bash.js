@@ -380,7 +380,6 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'block-write-into-main-checkout.sh',
   'guard-relay-writes.sh',
   'block-edit-on-main.sh',
-  'guard-memory-capture.sh',
   'block-bare-qmd-query.sh',
   'block-bank-lift-writes.sh',
   'block-himmel-config-writes.sh',

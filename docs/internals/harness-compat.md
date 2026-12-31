@@ -86,14 +86,10 @@ leave them low-priority until there's demand.
 
 A scratch repo held one canary string per candidate file. Claude Code, Grok and
 Antigravity were asked to repeat the canaries they already held; for Codex the
-model-visible prompt input was searched instead. The machine-readable form is
-[`policy/load-map.json`](../../policy/load-map.json). Paths are relative to the
-launch directory unless they start with `~`. The user-level files held no canary
+model-visible prompt input was searched instead. The user-level files held no canary
 and rest on the harness naming the file, except Claude's project `MEMORY.md` and the
 two rules files of the T3-shaped Antigravity home, which did. A `sub/` instruction file was not
 loaded by any harness.
-
-Per harness (files loaded, files not loaded, whether a SessionStart hook can return context, probe id and version): `harnesses` and `rows` in [`policy/load-map.json`](../../policy/load-map.json).
 
 ## T3 harness configuration paths
 
@@ -712,7 +708,7 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 (observability, Claude-only events/plumbing), `trigger-cr-on-pr-create/push`
 (review-owed marker flow is Claude-driven), `block-jira-compound-write`,
 `block-tail-pipe-on-gates`,
-`block-chokepoint-env-prefix`, `guard-memory-capture`,
+`block-chokepoint-env-prefix`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
 needs the tool-name audit above first), `graphify` hook-guards
 (Claude-specific tooling), `qmd-staleness-notice`

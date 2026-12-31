@@ -15,9 +15,7 @@
 
 **Restore.** A file the pass added moves to `<snap>.removed-<UTC ts>/` (never
 deleted); a file someone else changed since the checkpoint is a **conflict**,
-printed and left untouched, and the exit code is 1 — merge those by hand. Only a
-restore done through the Write tool needs a relaunch with `MEMORY_CAPTURE_OK=1`.
-The pass itself never runs with it: only prose would govern it then.
+printed and left untouched, and the exit code is 1 — merge those by hand.
 
 **Explained-drops file.** Steps 5 and 6 rewrite, trim and delete lines, and
 `--lost-lines` matches whole lines, so every rewritten line prints as lost. As

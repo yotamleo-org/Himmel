@@ -26,8 +26,7 @@ not exist and when the CLI table drifts from the hook wiring.
 Claude Code reads the root `CLAUDE.md`. Codex, Grok Build, Copilot and
 Antigravity use the independently authored `AGENTS.md`. Trusted Grok also
 loads `CLAUDE.md`. Hermes reads `SOUL.md` for identity and per-context
-instruction files. The [startup probes](harness-compat.md#turn-0-load-probed-2026-12-01)
-record which files the tested harnesses actually loaded.
+instruction files.
 
 **The index shows the lane verdict; it is NOT the trust gate.** The lane
 verdict, which is not merge trust (the chief's GO is), is given by the lane gate in

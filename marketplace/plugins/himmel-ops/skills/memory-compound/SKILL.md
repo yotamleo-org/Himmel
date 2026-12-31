@@ -276,12 +276,6 @@ Then, in the index — matching the shipped post-migration format (`- [Title](to
   `[title](file.md)` links, so a bare path is (correctly) ignored.
 - **Directive-shaped** entry → a resident bare `- <directive> …` line ≤200 chars
   (no topic-file link; it must fire unprompted — see the shape triage in step 3).
-- **Compound is not exempt from `guard-memory-capture.sh`** and
-  must **not** be launched with its bypass (`MEMORY_CAPTURE_OK=1`) set. The snapshot
-  script's restore writes through the shell and needs no bypass; only a hand
-  restore through the Write tool does, in a separate session. If a legitimate multi-host fold exceeds the 400B growth cap
-  in one write, use the narrow waiver (growth cap relaxed only when *every* line
-  passes the 200-char rule), never a blanket bypass.
 
 ### 6. Trim topic files; delete only when fully graduated (after the gate)
 
