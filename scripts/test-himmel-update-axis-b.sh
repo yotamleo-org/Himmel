@@ -344,8 +344,9 @@ echo ""
 echo "Test 15: an update over an install with graphify keeps the program and all data"
 make_mock_clone
 CLONE15="$CHECKOUT_DIR"
-mkdir -p "$CLONE15/scripts/cleanup" "$CLONE15/scripts/himmelctl/lib"
+mkdir -p "$CLONE15/scripts/cleanup" "$CLONE15/scripts/himmelctl/lib" "$CLONE15/scripts/lib"
 cp "$SRC_SCRIPTS/cleanup/retire-map-program.mjs" "$CLONE15/scripts/cleanup/"
+cp "$SRC_SCRIPTS/lib/settings-lock.mjs" "$CLONE15/scripts/lib/"
 FH15="$TMP/home15"; PROJ15="$TMP/proj15"
 printf 'if (process.argv[2] === "list-targets") console.log(JSON.stringify([{ path: "%s" }])); else process.exit(1);\n' "$PROJ15" > "$CLONE15/scripts/himmelctl/lib/state.js"
 git -C "$CLONE15" add -A
@@ -366,7 +367,7 @@ cat > "$PROJ15/.claude/settings.json" <<'JSON'
  {"matcher":"Grep","hooks":[{"type":"command","command":"graphify hook-guard search"}]}]}}
 JSON
 cp "$FH15/.claude.json" "$TMP/claude15.json.before"
-map_lines() { printf '%s\n' "$1" | grep -c 'himmel no longer uses graphify' || true; }
+map_lines() { printf '%s\n' "$1" | grep -c 'Himmel no longer uses graphify' || true; }
 OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15" --check)"
 assert_eq "--check prints the line once" "1" "$(map_lines "$OUT")"
 OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15" --check --skip graphify)"; RC=$?
@@ -377,7 +378,8 @@ OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15")"; RC=$?
 assert_eq "update exits 0" "0" "$RC"
 assert_eq "update prints the line once" "1" "$(map_lines "$OUT")"
 assert_contains "the line says how to remove the program" "uv tool uninstall graphifyy" "$OUT"
-assert_contains "the line names the user's MCP entry" "the MCP entry graphify stays in $FH15/.claude.json" "$OUT"
+assert_contains "the line names the files it changed" "is gone from $FH15/.config/himmel/mcp-on-demand.json, $PROJ15/.claude/settings.json;" "$OUT"
+assert_not_contains "the line leaves the user's own file out" "$FH15/.claude.json" "$(printf '%s\n' "$OUT" | grep 'no longer uses graphify')"
 assert_eq "the program stays" "yes" "$([ -x "$BIN15/graphify" ] && echo yes)"
 assert_not_contains "uv is not asked for graphify" "graphify" "$(cat "$UV_LOG15")"
 assert_eq "both map folders stay" "map map" "$(cat "$FH15/graphify-out/graph.json" "$PROJ15/graphify-out/graph.json" | tr '\n' ' ' | sed 's/ $//')"
@@ -385,8 +387,7 @@ assert_eq "the user's MCP entry stays" "$(cat "$TMP/claude15.json.before")" "$(c
 assert_eq "only himmel's on-demand entry goes" "mine" "$(jq -r '.mcpServers | keys | join(",")' "$FH15/.config/himmel/mcp-on-demand.json")"
 assert_eq "only himmel's hook goes from a listed project" "graphify hook-guard search" "$(jq -r '.hooks.PreToolUse[].hooks[].command' "$PROJ15/.claude/settings.json")"
 OUT="$(PATH="$BIN15:$PATH" run_update "$CLONE15" "$FH15" "$STUB15")"
-assert_eq "a second update prints the line once" "1" "$(map_lines "$OUT")"
-assert_not_contains "a second update has no entry left to remove" "graphify entries himmel wrote" "$OUT"
+assert_eq "a second update has no entry left to remove" "0" "$(map_lines "$OUT")"
 
 echo ""
 echo "$pass passed, $fail failed"
