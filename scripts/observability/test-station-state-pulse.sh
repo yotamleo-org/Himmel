@@ -802,7 +802,7 @@ contains "33 a wrong ticket is named in the result, also with no chief doc" "$(c
 contains "33 with its owner" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "owner: ticket list owner"
 contains "33 and the age of the Jira copy" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "Jira copy: 5 h old"
 contains "33 the message names tickets and owner" "$(grep 'alert fail ticket_drift' "$PULSE_CALLS")" "ACME-7 NOBODY, ACME-8 DONE-WITH-OPEN-PR ticket list owner"
-check "33 and asks to be told every day" "$(tail -n 1 "$PULSE_CALLS.each")" "fail 1"
+check "33 and asks to be told every day" "$(grep '^fail ' "$PULSE_CALLS.each" | tail -n 1)" "fail 1"
 check "33 a finding is not a failed pulse" "$rc" 0
 DRIFT_RC=1 DRIFT_OUT="$WRONG" again
 lacks "33 the finding is sent once a day" "$calls" "alert fail"

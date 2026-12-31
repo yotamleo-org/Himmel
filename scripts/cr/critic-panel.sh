@@ -1262,7 +1262,7 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
         echo "critic-panel.sh: ledger append helper is not readable: $LEDGER_APPEND" >&2
         exit 5
     fi
-    export CR_TARGET_HEAD="$REVIEW_HEAD" CR_TARGET_BRANCH="$REVIEW_BRANCH" CR_LEDGER="$PANEL_LEDGER"
+    export REVIEW_ROOT CR_TARGET_HEAD="$REVIEW_HEAD" CR_TARGET_BRANCH="$REVIEW_BRANCH" CR_LEDGER="$PANEL_LEDGER"
     if [ -z "${CR_TARGET_PR:-}" ]; then
         CR_TARGET_PR="$(gh pr list --state open --head "$REVIEW_BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)"  # swallow-ok: no PR (or no gh) leaves the key empty
     fi

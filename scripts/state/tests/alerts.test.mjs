@@ -203,6 +203,23 @@ test('AL22 a list that comes once a day is one line for the chief every day, and
   assert.deepEqual([s.inbox().length, s.telegram().length, s.rows().map((r) => r.body.count)], [2, 0, [3]]);
 });
 
+test('AL25 what is told every time is told without a secret too, and is due again when it reached nobody', () => {
+  const secret = `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`;
+  const day = (s, d, log = '/x.log') => spawnSync('bash', [SINK, 'fail', 'ticket_drift', `3 to correct on ${d}`, log, 'A-1 A-2', 'act'], { env: { ...s.env, CADENCE_ALERT_EACH: '1', CADENCE_ALERT_EXIT_ON_SEND_FAIL: '1' } }).status;
+  for (const inbox of [true, false]) {
+    const s = sandbox({ inbox });
+    day(s, '2026-01-01', `/x/${secret}/a.log`);
+    day(s, '2026-01-02', `/x/${secret}/a.log`);
+    assert.ok(!JSON.stringify([s.rows(), s.inbox(), s.telegram()]).includes(secret));
+    assert.equal(s.inbox().length + s.telegram().length, 2);
+  }
+  const s = sandbox({ inbox: false });
+  fs.writeFileSync(s.at('down'), '');
+  assert.equal(day(s, '2026-01-01'), 1);
+  fs.rmSync(s.at('down'));
+  assert.deepEqual([day(s, '2026-01-01'), day(s, '2026-01-01'), s.telegram().length], [0, 0, 1]);
+});
+
 test('AL23 a private repository in a folder with another name gives its words to nobody', () => {
   const s = sandbox(), git = (...a) => assert.equal(spawnSync('git', a, { env: { ...s.env, GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.invalid', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.invalid' } }).status, 0);
   const main = s.at('my-salus'), tree = s.at('wt-1');

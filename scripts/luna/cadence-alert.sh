@@ -49,7 +49,7 @@ tell_chief() {
 
 tell() {
     local worker="$1" who id text sev="" kind="${CADENCE_ALERT_KIND:-cadence:for-you}"
-    case "$worker" in *-login-* | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac
+    case "$worker" in *-login-* | snyk-scan | graph-key-* | security-audit) kind="cadence:$(_slug "$worker")" ;; esac
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
     while IFS="$(printf '\t')" read -r who id text; do
@@ -64,19 +64,20 @@ EOF
 }
 
 escalate() {
-    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 by_chief=0 sev="" each="${CADENCE_ALERT_EACH:-0}"
+    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 sev="" each="${CADENCE_ALERT_EACH:-0}"
     [ "$worker" != security-audit ] || each=1
-    if lines="$(rows fail "$worker" "$reason" "$log" "$cause" "$todo")"; then
-        [ "$each" = 1 ] || { tell "$worker" "$lines"; return 0; }
-        : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
-        [ "$worker" = security-audit ] || by_chief=1
+    sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
+    [ "$each" = 0 ] || [ -e "$sentinel" ] || set -- "$@" each
+    if lines="$(rows fail "$@")"; then
+        [ "$each" = 0 ] || [ ! -e "$sentinel" ] || lines=""
+        tell "$worker" "$lines"
+        [ "$each" = 0 ] || [ "$send_rc" != 0 ] || : > "$sentinel"
+        return 0
     fi
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
-    sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
     [ ! -e "$sentinel" ] || return 0
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
-    [ "$told" = 1 ] || [ "$by_chief" = 0 ] || ! tell_chief "$text" "alert" || told=1
     [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || return 0
     : > "$sentinel" 2>/dev/null \
         || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2

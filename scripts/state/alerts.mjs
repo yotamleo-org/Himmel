@@ -66,10 +66,10 @@ const due = (b, at, beside) => !b.quiet && !within(b.claim, at, CLAIM_MS) && (!b
   && !beside.some((r) => within(r.body.told, at, DAY) || within(r.body.claim, at, CLAIM_MS));
 
 /** The change one more sighting makes to its row, or the new row. The call that finds it due claims the telling in the same write. */
-function seen(cur, { worker, cause, data }, at, rows, call) {
+function seen(cur, { worker, cause, data }, at, rows, call, each) {
   const was = cur?.body ?? { worker, cause, count: 0, first: at, since: at, told: '' };
   const next = { ...data, count: was.count + 1, last: at, over: '', ...(cur && cur.state !== 'open' ? { since: at } : {}) };
-  if (due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
+  if (each || due({ ...was, ...next }, at, besideOf(rows, was))) Object.assign(next, { claim: at, call });
   return cur ? { cur, kind: 'row.set', state: 'open', data: next } : { data: { ...was, ...next } };
 }
 const ended = (cur, at, why = '') => ({ cur, kind: 'row.close', state: 'done', data: { over: at, ...(why ? { ended: why } : {}) } });
@@ -127,11 +127,11 @@ function importHistory(R, db, { log, sent }, at) {
   }, plain);
 }
 
-function sight(R, db, sightings, at, call) {
+function sight(R, db, sightings, at, call, each = false) {
   const once = [...new Map(sightings.map((s) => [keyOf(s), s])).values()];
   writeEach(R, db, once, (rows, some) => {
     const have = new Map(rows.map((r) => [keyOf(r.body), r]));
-    return some.map((s) => seen(have.get(keyOf(s)), s, at, rows, call));
+    return some.map((s) => seen(have.get(keyOf(s)), s, at, rows, call, each));
   }, withheld);
 }
 
@@ -141,15 +141,15 @@ const messageOf = ({ worker, text, why, todo, log }) => [`${worker}: ${text.repl
 const tellLines = (db, worker, call) => readRows(db).filter((r) => r.state === 'open' && r.body.worker === worker && r.body.call === call && r.body.claim)
   .map((r) => [r.body.who, r.id, messageOf(r.body)].join('\t'));
 
-const USAGE = 'alert fail <worker> <reason> <log> <cause> <do> | off <worker> <text> <log> | findings <worker> <doctor output> | told <id> | untold <id> | clear <worker> | close <id> <why>';
+const USAGE = 'alert fail <worker> <reason> <log> <cause> <do> [each] | off <worker> <text> <log> | findings <worker> <doctor output> | told <id> | untold <id> | clear <worker> | close <id> <why>';
 
 /** Returns the lines to print. history: {log, sent} of cadence-alert.sh, read once, before the first row. */
 export function alert(R, db, [op, ...a], history = {}, at = D.now()) {
   const bad = () => { throw new StateDbError('usage', USAGE); }, call = crypto.randomInt(2 ** 40).toString(36);
-  if (op === 'fail' && a.length === 5) {
-    const [worker, reason, log, why, todo] = a;
+  if (op === 'fail' && (a.length === 5 || (a.length === 6 && a[5] === 'each'))) {
+    const [worker, reason, log, why, todo, each] = a;
     importHistory(R, db, history, at);
-    sight(R, db, partsOf(worker, flat(reason)).map((p) => sighting(worker, p, { log, why, todo })), at, call);
+    sight(R, db, partsOf(worker, flat(reason)).map((p) => sighting(worker, p, { log, why, todo })), at, call, !!each);
     write(R, db, (rows) => rows.filter((r) => r.state === 'open' && r.body.worker === worker && r.body.off).map((r) => ended(r, at)));
     return tellLines(db, worker, call);
   }
