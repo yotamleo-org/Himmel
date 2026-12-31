@@ -49,7 +49,7 @@ directly — one invocation site to audit instead of many
   `$HOME/.himmel/registry/live/<id>.json` (`claude-headless.sh`,
   header comment "Registry:" at line ~19).
 - **Fleet UI:** `fleet.mjs` models one row per *worker* — a handover doc, a
-  queue lock, a session name (`chief-kit/fleet.mjs:1-5, 427-444`). A `-p`
+  queue lock, a session name (`chief-kit/fleet.mjs`). A `-p`
   dispatch has none of those; it is a short-lived subprocess the wrapper
   itself tracks via the registry above, not a fleet row. **Unverified**:
   this is inferred from fleet.mjs's field model, not from an explicit

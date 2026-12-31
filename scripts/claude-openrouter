@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# claude-openrouter — thin launcher: Claude Code on the OpenRouter metered lane
-# (bash 3.2-safe), with TWO OpenRouter-specific gates:
-#   1. An egress-matrix consultation (HARD REQUIREMENT) — REFUSES fail-closed
+# claude-openrouter — launch Claude Code on the OpenRouter metered lane with egress-matrix and credit gates.
 # shellcheck disable=SC1091  # load-dotenv.sh path issue
 set -u
 
-# exposes a NATIVE Anthropic-compatible endpoint at https://openrouter.ai/api
 OPENROUTER_ANTHROPIC_BASE_URL="${OPENROUTER_ANTHROPIC_BASE_URL:-https://openrouter.ai/api}"
 # https://openrouter.ai/api/v1/models — 20 Anthropic models report
 OPENROUTER_MODEL="${OPENROUTER_MODEL:-anthropic/claude-opus-5.6}"
@@ -462,9 +459,7 @@ or_opus_label="$OPENROUTER_OPUS"
 export ANTHROPIC_DEFAULT_SONNET_MODEL_NAME="$or_sonnet_label"
 export ANTHROPIC_DEFAULT_OPUS_MODEL_NAME="$or_opus_label"
 export CLAUDE_CODE_AUTO_MODE_SERVER=0
-# Opus and Sonnet 5.6 and later answer HTTP 400 to any thinking type but
-# adaptive, and to sampling parameters or forced tool choice:
-# https://platform.claude.com/docs/en/about-claude/models/migration-guide
+# https://platform.claude.com/docs/en/about-claude/models/migration-guide — Opus and Sonnet 5.6+ reject non-adaptive thinking, sampling params, and forced tool choice (HTTP 400).
 or_adaptive_only() {
   local rest ver maj min
   rest="${1#anthropic/claude-}"

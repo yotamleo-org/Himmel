@@ -2,13 +2,7 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
 # test-drift-summary.sh — Exercises drift-summary.mjs (rows sorted into real, known checker bug
 # and transient; stale and unknown; the team-mode key) and known-bugs-sync.sh (the known-bug
-# file kept in step with the checker ticket's Jira links, the newer edit winning). A fake jira
-# (KBS_JIRA) answers `links` and `history --json` from fixture files and records every call, so
-# nothing reaches the live project. DRIFT_SUMMARY and KNOWN_BUGS_SYNC override the scripts under
-# test (the RED control: a missing script fails every row). bash 3.2-safe; times are set with touch -t
-# (BSD and GNU), so the suite runs on macOS and Linux.
-#
-# Run: bash scripts/handover/chief-kit/test-drift-summary.sh
+# file kept in step with the checker ticket's Jira links, the newer edit winning).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUM="${DRIFT_SUMMARY:-$HERE/drift-summary.mjs}"

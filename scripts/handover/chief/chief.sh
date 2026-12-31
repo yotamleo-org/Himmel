@@ -492,7 +492,7 @@ wrapped_open_prs_section() {
             [ "$(worker_tail_status "$ldoc")" = WRAPPED ] || continue
             # shellcheck disable=SC2013 # the words are bare digits
             for n in $(grep -oE '(READY|PR|#)[ #]*[0-9]+' "$ldoc" | grep -oE '[0-9]+$' | sort -u); do
-                printf '%s\n' "$open" | grep -qx "$n" || continue
+                grep -qx "$n" < <(printf '%s\n' "$open") || continue
                 mtime="$(date -r "$ldoc" '+%Y-%m-%d %H:%M' 2>/dev/null)" || mtime="unknown"
                 printf -- '- PR #%s (%s), orphan since %s: %s\n' "$n" "$label" "$mtime" "$ldoc"
                 found=1

@@ -494,7 +494,7 @@ cmd_pos() {
   local prog='s/^(([^"'"'"'\\]|\\.)*)("([^"\\$`]|\\.|\$[^("\\])*"|'"'"'[^'"'"']*'"'"')/\1_/'
   while IFS= read -r l; do
     b=$(printf '%s\n' "$l" | sed -E -e ':a' -e "$prog" -e 'ta')
-    printf '%s\n' "$b" | grep -qE -e "$src_re" && printf '%s\n' "$l"
+    grep -qE -e "$src_re" < <(printf '%s\n' "$b") && printf '%s\n' "$l"
   done
   return 0
 }
@@ -550,7 +550,7 @@ while IFS= read -r f; do
     fi
   fi
   [ -n "$lines" ] || continue
-  printf '%s\n' "$lines" | grep -qE '(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*)[A-Za-z0-9_.+-]*\.(sh|bash)' && run_all "variable-glued source name in $f"
+  grep -qE '(\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*)[A-Za-z0-9_.+-]*\.(sh|bash)' < <(printf '%s\n' "$lines") && run_all "variable-glued source name in $f"
 done <<EOF
 $changed
 EOF

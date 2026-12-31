@@ -100,7 +100,7 @@ report_plugin_gap() {
         if [ -n "$other" ]; then
             shadowed="$shadowed  $name  (currently: $other)
 "
-        elif printf '%s\n' "$installed_specs" | grep -Fxq "$name@$mp_name"; then
+        elif grep -Fxq "$name@$mp_name" < <(printf '%s\n' "$installed_specs"); then
             ok=$((ok + 1))
             iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .version // empty" "$installed_json" 2>/dev/null | tr -d '\r' || true)
             lp="$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json"
@@ -1261,7 +1261,7 @@ _rewire_statusline_file() {
     fi
 
     cur=$(jq -r '.statusLine.command? // ""' "$settings" 2>/dev/null || printf '')
-    if ! printf '%s' "$cur" | grep -Eq "$match_re"; then
+    if ! grep -Eq "$match_re" < <(printf '%s\n' "$cur"); then
         echo "    skip: statusLine not himmel-wired — leaving it alone."
         return 0
     fi
@@ -2295,7 +2295,7 @@ qmd_daemon_serving() {
             -H 'Accept: application/json, text/event-stream' \
             -d "$payload" "$url" 2>/dev/null)" || return 1
     fi
-    if printf '%s' "$body" | grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"'; then
+    if grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"' < <(printf '%s\n' "$body"); then
         return 0
     fi
     hostport="${url#*://}"; hostport="${hostport%%/*}"
@@ -2570,7 +2570,7 @@ update_luna_template() {
         return 0
     fi
     if [ "$rc" -eq 0 ]; then
-        if printf '%s' "$out" | grep -qi "already current"; then
+        if grep -qi "already current" < <(printf '%s\n' "$out"); then
             STATUS_luna_template="up-to-date"
         else
             STATUS_luna_template="updated"

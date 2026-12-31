@@ -21,8 +21,7 @@
 # file and its own scratchpad. It runs ahead of the mode 1 "release" prefilter.
 #
 # Delivered by the himmel-ops PLUGIN lane so mode 1 fires in every session,
-# inside a checkout or not. The plugin copy is byte-identical to this file and
-# sources nothing, for the same reason.
+# inside a checkout or not. The plugin copy is byte-identical to this file.
 #
 # Platform guard: any POSIX bash 3.2+.
 #
@@ -126,6 +125,7 @@ esac
 PFX="release write-deny: "
 [ "$SG" -eq 1 ] && PFX="signer write-deny: "
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-rm-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 deny() {
     local reason hint
     hint="authority files are written only by node <repo>/scripts/jira/dist/index.js release <sub>"

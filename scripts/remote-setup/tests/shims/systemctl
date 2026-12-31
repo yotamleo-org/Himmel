@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Test shim for systemctl. Unit state lives in $RST/units/<unit>.active|.enabled, every call
-# is logged to $RST/units.log. A unit with $RST/units/<unit>.startfail refuses to start.
-# enable/disable/restart/daemon-reload are understood; enable --now also starts the unit and disable --now
-# also stops it (without --now the running state is left alone, as the real systemctl does).
-# A unit with $RST/units/<unit>.stopfail refuses to stop or disable; $RST/units/daemon-reload.fail makes daemon-reload fail.
+# Test shim for systemctl: stores unit state in $RST/units/ and logs calls to $RST/units.log.
 RST=${RST:?RST must point at the test dir}
 printf 'systemctl %s\n' "$*" >> "$RST/units.log"
 mkdir -p "$RST/units"

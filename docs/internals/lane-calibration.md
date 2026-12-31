@@ -79,7 +79,8 @@ explicitly disabled here (it is gated behind the separate `design` profile).
 OR-union of the members' `enabledPlugins` (the floor stays on; a member's `drop`
 never turns off another member's `enable`), the de-duplicated `permissions.allow`
 union, the union of the `mcpServers` allowlists, and ONE skill-listing pass over
-the union of the members' required ids. Role/non-additive profiles refuse as
+the union of the members' required ids. `skillOverrides` can shorten the listing only for skills
+that no plugin brings; for a plugin's skills it does nothing. Role/non-additive profiles refuse as
 members. A consult is a short, read-only session
 ([`consult-preface.md`](../handover/consult-preface.md)).
 

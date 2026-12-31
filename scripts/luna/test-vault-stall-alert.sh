@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/luna/vault-stall-alert.sh must hand the message to the
-# operator's chat through the shared sender seam, and fail (non-zero) when it
-# cannot deliver, so vault-autosync.sh retries instead of marking the stall
-# episode alerted.
+# Tests for scripts/luna/vault-stall-alert.sh delivery and retry behaviour.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
