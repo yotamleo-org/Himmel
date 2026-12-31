@@ -39,6 +39,8 @@ export interface EditOptions {
   proofTarget?: ProofTarget;
 }
 
+const writesBody = (o: EditOptions): boolean => o.description !== undefined || o.appendSection !== undefined;
+
 const proofFlags = (o: EditOptions): boolean => o.needsModelCall !== undefined || o.proofTarget !== undefined;
 
 export function phaseUsage(o: EditOptions): string | undefined {
@@ -136,7 +138,7 @@ function readBackFieldNames(o: EditOptions): string[] {
     if (sev) names.push(sev);
   }
   if (o.title !== undefined) names.push('summary');
-  if (o.description !== undefined || o.appendSection !== undefined || proofFlags(o)) names.push('description');
+  if (writesBody(o) || proofFlags(o)) names.push('description');
   if (o.parent) names.push('parent');
   if (o.sector !== undefined) names.push(requireSectorField());
   if (o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined || o.phase !== undefined) {
@@ -195,7 +197,7 @@ function verifyReadBack(
     const actual = got['summary'] as string | undefined;
     if (actual?.trim() !== o.title.trim()) bad('title', o.title, actual);
   }
-  if (o.description !== undefined || o.appendSection !== undefined) {
+  if (writesBody(o)) {
     const want = adfText(sent['description']);
     const actual = adfText(got['description']);
     if (actual !== want) bad('description', want, actual);
@@ -326,7 +328,12 @@ function contractDiagnostics(t: Snapshot, body: BodyInput, sectors: readonly str
   return out;
 }
 
-async function checkEditContract(key: string, o: EditOptions, appended?: { base: unknown; description: unknown }): Promise<string[]> {
+interface Appended {
+  base: unknown;
+  description: unknown;
+}
+
+async function checkEditContract(key: string, o: EditOptions, appended?: Appended): Promise<string[]> {
   const sectorId = sectorField();
   let got: { fields?: Record<string, unknown> };
   try {
@@ -370,10 +377,23 @@ async function checkEditContract(key: string, o: EditOptions, appended?: { base:
 }
 
 const touchesContract = (o: EditOptions): boolean =>
-  o.description !== undefined || o.appendSection !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
+  writesBody(o) || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
-async function appendToDescription(key: string, markdown: string): Promise<{ base: unknown; description: unknown }> {
+function readBodies(options: EditOptions & { desc?: string; descFile?: string }): void {
+  if (options.descFile !== undefined) {
+    options.description = readBodyFile(options.descFile, '--desc-file');
+  } else if (options.desc !== undefined && options.description === undefined) {
+    options.description = options.desc;
+  }
+  if (options.appendSection === undefined) return;
+  if (options.description !== undefined) {
+    throw new Error('Edit --append-section is mutually exclusive with --desc, --description and --desc-file: it adds to the description, they replace it — pick one.');
+  }
+  options.appendSection = readBodyFile(options.appendSection, '--append-section');
+}
+
+async function appendToDescription(key: string, markdown: string, fields: Record<string, unknown>): Promise<Appended> {
   const added = markdownToAdf(markdown).content;
   if (added.length === 0) throw new Error(`Edit ${key}: the --append-section file is empty; nothing was changed.`);
   const got = await request<{ fields?: { description?: { content?: unknown[] } | null } }>('GET', `/issue/${key}?fields=description`);
@@ -381,7 +401,8 @@ async function appendToDescription(key: string, markdown: string): Promise<{ bas
   if (current === undefined) {
     throw new Error(`Edit ${key}: the read of the current ticket carried no description field; refusing to append blind.`);
   }
-  return { base: current, description: { type: 'doc', version: 1, ...current, content: [...(current?.content ?? []), ...added] } };
+  fields['description'] = { type: 'doc', version: 1, ...current, content: [...(current?.content ?? []), ...added] };
+  return { base: current, description: fields['description'] };
 }
 
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
@@ -477,24 +498,13 @@ export function registerEdit(program: Command): void {
         console.error(phaseRefusal);
         process.exit(2);
       }
-      if (options.descFile !== undefined) {
-        options.description = readBodyFile(options.descFile, '--desc-file');
-      } else if (options.desc !== undefined && options.description === undefined) {
-        options.description = options.desc;
-      }
-      if (options.appendSection !== undefined) {
-        if (options.description !== undefined) {
-          throw new Error('Edit --append-section is mutually exclusive with --desc, --description and --desc-file: it adds to the description, they replace it — pick one.');
-        }
-        options.appendSection = readBodyFile(options.appendSection, '--append-section');
-      }
+      readBodies(options);
       const dropFixVersions = options.residualOf === undefined ? [] : await stampResidual(key, options);
       if (options.affectsVersion !== undefined) {
         options.affectsVersion = await resolveAffectsVersion(projectFromKey(key), options.affectsVersion);
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
-      const appended = options.appendSection === undefined ? undefined : await appendToDescription(key, options.appendSection);
-      if (appended !== undefined) fields['description'] = appended.description;
+      const appended = options.appendSection === undefined ? undefined : await appendToDescription(key, options.appendSection, fields);
       if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);
