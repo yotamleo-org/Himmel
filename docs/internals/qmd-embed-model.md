@@ -39,6 +39,10 @@ in the index, whatever the dimensions:
 | `qmd-reindex.sh` (and so the qmd cadence) | refuses before `qmd update` (exit 7); an unreadable index only WARNs |
 | `himmel-doctor` row `C49-qmd-embed-model` | WARN |
 
+`qmd-reindex.sh` proves that an embed is complete by reading qmd's printed text, and
+exits 6 when it no longer knows the wording. It does not query the index tables on
+purpose: that would tie it to qmd's private schema and to a native SQLite driver.
+
 ## Capability classes
 
 `qmd-embed-model.sh capability` classifies the host. Only Qwen is gated; gemma

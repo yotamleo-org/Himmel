@@ -105,6 +105,16 @@ out=$(update_leg rewire_statusline) || fail "a: rewire_statusline failed: $out"
 jq -e --arg r "$repo_root" '.statusLine.command | contains($r)' "$user" >/dev/null || fail "a: the recorded statusLine was not rewired: $out"
 out=$(profile "$work/unlisted" 2>&1) || fail "a: plugin-profile failed in an unlisted folder while recorded: $out"
 grep -qx 'plugin enable github@claude-plugins-official --scope user' "$CLAUDE_LOG" || fail "a: plugin-profile did not write user scope: $out"
+(
+  . "$repo_root/scripts/lib/provenance.sh" || exit 1
+  export HIMMEL_PROVENANCE_NOW=2000-01-01T00:00:00Z
+  prov_begin --writer install-plugins.sh --target "$work" -- || exit 1
+  prov_record register plugin "$user" --unit extra@market --scope user --class code --row plugins \
+    --field 'cli_scope="user"' --field preexisted=false --writer install-plugins.sh || exit 1
+  prov_end ok
+) > /dev/null || fail "a: cannot write the install record"
+jq -n '{ version: 2, plugins: { "extra@market": [ { scope: "user", installedAt: "2000-01-01T00:00:00.000Z" } ] } }' \
+  > "$HOME/.claude/plugins/installed_plugins.json" || fail "a: cannot write the plugin ledger"
 out=$(reconcile 2>&1) || fail "a: reconcile failed: $out"
 jq -e '.enabledPlugins["extra@market"] == false' "$user" >/dev/null || fail "a: the recorded reconcile did not write the user file: $out"
 ok "a: recorded items are written as before"

@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# Tests for scripts/quiet-run.sh's argv path guard: refuses
-# ".." path components in any argv element, and (label "suite" only) requires
-# a git-tracked test-*.sh, or an untracked regular test-*.sh that
-# lies inside the current worktree, when argv is `bash <path> ...`.
-#
-# Usage: bash scripts/test-quiet-run.sh
-#
+# Tests for scripts/quiet-run.sh.
 # Platform guard: POSIX bash 3.2+, coreutils and git.
-#
-# Exit codes:
-#   0 - all cases passed
-#   1 - at least one case failed
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"

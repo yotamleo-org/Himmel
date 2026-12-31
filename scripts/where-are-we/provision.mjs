@@ -1,19 +1,4 @@
 // scripts/where-are-we/provision.mjs — L3 orchestrator-seam CLI.
-// Two verbs, the two directions of the push-side seam:
-//   slice --ledger <p> --for <KEY> [--index <f>]
-//                                             READ  → prints the KEY's slice
-//                                                    (empty on miss/contentless);
-//                                                    --index reads only the bytes
-//                                                    appended since the last run
-//   emit  --ledger <p> --key <KEY> [fields]   WRITE → appends ONE structured
-//                                                    record via appendRecords
-//   compact --ledger <p>                      WRITE → drops the records fold() no
-//                                                    longer reads; every slice
-//                                                    stays byte-identical
-// Pure logic lives in lib/provision.mjs; this is the thin impure seam. main()
-// takes injected deps (readRecords/appendRecords) so tests stay hermetic —
-// local-fs-only (a temp ledger), no network/collector surface. Mirrors
-// collect.mjs / index.mjs.
 import { isMain } from '../lib/is-main.mjs';
 import { readRecords } from './lib/ledger.mjs';
 import { appendRecords, compactLedger } from './lib/append.mjs';
@@ -21,6 +6,19 @@ import { fold } from './lib/fold.mjs';
 import { renderSlice, buildEmitRecord } from './lib/provision.mjs';
 import { sliceFromIndex } from './lib/slice-index.mjs';
 import { UsageError } from './lib/errors.mjs';
+
+const HELP = `Read or write one ticket's record in the where-are-we ledger.
+
+Usage: provision.mjs slice --ledger <file> --for <KEY> [--index <file>]
+         print the ticket's slice, empty when there is none. --index keeps a cache, so that a later run reads only
+         what was added; the first run, a replaced ledger or an unusable index reads the whole ledger
+       provision.mjs emit --ledger <file> --key <KEY> [fields]
+         append one record. Fields: --next-action <text>, --blockers <a;b>, --awaiting <a;b>,
+         --clear-next, --clear-blockers, --clear-awaiting
+       provision.mjs compact --ledger <file>
+         drop the records no slice reads any more
+
+Exit: 0 done, 1 an error.`;
 
 function parseList(s) {
   return String(s).split(';').map((x) => x.trim()).filter((x) => x.length > 0);
@@ -54,6 +52,7 @@ export function main(argv, deps = { readRecords, appendRecords, compactLedger })
   const compact = deps.compactLedger ?? compactLedger;
   const a = parseArgs(argv);
   const now = a.now ?? new Date().toISOString();
+  if (a.verb === '-h' || a.verb === '--help') return HELP;
 
   if (a.verb === 'slice') {
     if (!a.key) throw new UsageError('slice: --for <KEY> is required');

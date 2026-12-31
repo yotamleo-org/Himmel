@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # guest-exec.sh - the one sanctioned way for a worker to run a command inside a himmel
-# test VM. A thin wrapper over `vmsdk.py <vm> exec`, which refuses any target that
-# is not a running himmel test VM (registry port + loopback NAT forward readback)
-# and logs every command to ~/.himmel/vm/guest-exec.log.
-#
-# Usage: bash scripts/vm/guest-exec.sh <vm> [--sudo|--stdin] [--timeout N] -- <cmd> [args...]
+# test VM.
 set -uo pipefail
 
 usage() { echo "usage: guest-exec.sh <vm> [--sudo|--stdin] [--timeout N] -- <cmd> [args...]" >&2; exit 2; }

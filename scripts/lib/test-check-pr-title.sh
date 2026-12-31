@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lib/test-check-pr-title.sh — check-pr-title.sh validates
-# a PR-title string against the SAME conventional-commit + ticket regex
-# check-commit-msg.sh enforces on commits, by invoking that script on a
-# synthesized one-line message (the same reuse check-commit-range.sh already
-# does for a range) — so the shape lives in one place. No network.
+# test-check-pr-title.sh — check-pr-title.sh holds a PR title to the same rule as a commit subject.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

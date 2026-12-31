@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lanes/lib/worker-cost-row.sh - one worker's cost ledger row.
-#
-# Source this file; it defines functions and runs nothing. close-wrapped-worker.sh
-# appends the row at wrap; the ledger lives at
-# <handover root>/.ledger/leg-cost.jsonl (override: WORKER_SESSION_COST_LEDGER).
-#
-#   worker_cost_ledger_path [doc|stem]  prints the ledger path (under the doc's root)
-#   worker_cost_row <transcript> <worker doc path | worker stem>
-#                                    prints ONE compact JSON row, rc 1 + stderr
-#                                    on a meter failure. PR and the `class:` /
-#                                    `profile:` front-matter lines are read only
-#                                    when the second arg is a readable file.
-#
-# The meter is worker-burn.sh --raw (override: WORKER_SESSION_BURN_BIN, for tests). cost_eq is
-# its exact cost-eq field, priced per model (cache reads differ by model, so it cannot be
-# recomputed here from the summed counters).
-# Worker class: shepherd | impl | investigation | judge. Derived from the stem
-# (`-cloud-shepherd`), else the doc's `class:` front matter, else `unknown`.
-# Bash 3.2-compatible; needs jq.
 
 _LCR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lanes/lib/burn-weights.sh

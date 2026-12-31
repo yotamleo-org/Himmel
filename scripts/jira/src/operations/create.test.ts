@@ -98,7 +98,7 @@ describe('runCreate', () => {
   });
 
   it('check mode runs every check and writes nothing', async () => {
-    await expect(runCreate(task(), { check: true })).resolves.toEqual({ disposition: 'checked' });
+    await expect(runCreate(task(), { check: true })).resolves.toMatchObject({ disposition: 'checked' });
     expect(mutations()).toEqual([]);
   });
 

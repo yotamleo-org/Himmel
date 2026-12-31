@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # test-model-replay.sh — hermetic coverage for scripts/vm/lib/model-replay.sh.
-# A fake "model" (a counter-bumping command) stands in for the live call, so no
-# bank is spent: the cases prove the second run makes zero model calls and that
-# a changed input, a tampered recording or replay-only with no recording each
-# do the right thing.
-#
-# Usage: bash scripts/vm/test-model-replay.sh
 # shellcheck disable=SC2329  # the fake models are invoked indirectly by replay_run
 set -uo pipefail
 
