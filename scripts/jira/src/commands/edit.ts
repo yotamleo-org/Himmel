@@ -25,6 +25,7 @@ export interface EditOptions {
   severity?: string;
   title?: string;
   description?: string;
+  appendSection?: string;
   parent?: string;
   labels?: string;
   addLabels?: string;
@@ -108,10 +109,11 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
     opts.removeLabels === undefined &&
     opts.addFixVersion === undefined &&
     opts.phase === undefined &&
+    opts.appendSection === undefined &&
     !proofFlags(opts)
   ) {
     throw new Error(
-      'Edit requires at least one of --priority, --severity, --title, --desc, --parent, ' +
+      'Edit requires at least one of --priority, --severity, --title, --desc, --append-section, --parent, ' +
         '--labels, --add-labels, --remove-labels, --phase, --fix-version, --add-fix-version, --affects-version, --sector, --needs-model-call, or --proof-target',
     );
   }
@@ -134,7 +136,7 @@ function readBackFieldNames(o: EditOptions): string[] {
     if (sev) names.push(sev);
   }
   if (o.title !== undefined) names.push('summary');
-  if (o.description !== undefined || proofFlags(o)) names.push('description');
+  if (o.description !== undefined || o.appendSection !== undefined || proofFlags(o)) names.push('description');
   if (o.parent) names.push('parent');
   if (o.sector !== undefined) names.push(requireSectorField());
   if (o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined || o.phase !== undefined) {
@@ -193,7 +195,7 @@ function verifyReadBack(
     const actual = got['summary'] as string | undefined;
     if (actual?.trim() !== o.title.trim()) bad('title', o.title, actual);
   }
-  if (o.description !== undefined) {
+  if (o.description !== undefined || o.appendSection !== undefined) {
     const want = adfText(sent['description']);
     const actual = adfText(got['description']);
     if (actual !== want) bad('description', want, actual);
@@ -324,7 +326,7 @@ function contractDiagnostics(t: Snapshot, body: BodyInput, sectors: readonly str
   return out;
 }
 
-async function checkEditContract(key: string, o: EditOptions): Promise<string[]> {
+async function checkEditContract(key: string, o: EditOptions, appended: unknown): Promise<string[]> {
   const sectorId = sectorField();
   let got: { fields?: Record<string, unknown> };
   try {
@@ -347,7 +349,7 @@ async function checkEditContract(key: string, o: EditOptions): Promise<string[]>
     sector: o.sector !== undefined && sectors ? resolveSector(o.sector, sectors) : before.sector,
   };
   const was = contractDiagnostics(before, { format: 'adf', body: before.description }, sectors);
-  const will = contractDiagnostics(after, o.description !== undefined ? { format: 'markdown', body: o.description } : { format: 'adf', body: before.description }, sectors);
+  const will = contractDiagnostics(after, o.description !== undefined ? { format: 'markdown', body: o.description } : { format: 'adf', body: appended ?? before.description }, sectors);
   if (!holdsRemainderAndResidual(before.labels) && holdsRemainderAndResidual(after.labels)) {
     throw new Error(before.labels.includes('remainder')
       ? `${key} is a remainder of its parent, not a review residual; nothing changed`
@@ -365,8 +367,19 @@ async function checkEditContract(key: string, o: EditOptions): Promise<string[]>
 }
 
 const touchesContract = (o: EditOptions): boolean =>
-  o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
+  o.description !== undefined || o.appendSection !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
+
+async function appendToDescription(key: string, markdown: string): Promise<unknown> {
+  const added = markdownToAdf(markdown).content;
+  if (added.length === 0) throw new Error(`Edit ${key}: the --append-section file is empty; nothing was changed.`);
+  const got = await request<{ fields?: { description?: { content?: unknown[] } | null } }>('GET', `/issue/${key}?fields=description`);
+  const current = got.fields?.description;
+  if (current === undefined) {
+    throw new Error(`Edit ${key}: the read of the current ticket carried no description field; refusing to append blind.`);
+  }
+  return { type: 'doc', version: 1, ...current, content: [...(current?.content ?? []), ...added] };
+}
 
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
   const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
@@ -392,6 +405,11 @@ export function registerEdit(program: Command): void {
       '--desc-file <path>',
       'Read the markdown description from a file (overrides --desc/--description; ' +
         'keeps the shell command single-line for multi-line descriptions)',
+    )
+    .option(
+      '--append-section <path>',
+      'Add the markdown in this file to the end of the description; what the ticket already holds is sent back ' +
+        'as Jira returned it (mutually exclusive with --desc, --description and --desc-file)',
     )
     .option('--parent <key>', 'Parent issue key (e.g. epic) — re-parents the issue')
     .option(
@@ -461,11 +479,19 @@ export function registerEdit(program: Command): void {
       } else if (options.desc !== undefined && options.description === undefined) {
         options.description = options.desc;
       }
+      if (options.appendSection !== undefined) {
+        if (options.description !== undefined) {
+          throw new Error('Edit --append-section is mutually exclusive with --desc, --description and --desc-file: it adds to the description, they replace it — pick one.');
+        }
+        options.appendSection = readBodyFile(options.appendSection, '--append-section');
+      }
       const dropFixVersions = options.residualOf === undefined ? [] : await stampResidual(key, options);
       if (options.affectsVersion !== undefined) {
         options.affectsVersion = await resolveAffectsVersion(projectFromKey(key), options.affectsVersion);
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
+      const appended = options.appendSection === undefined ? undefined : await appendToDescription(key, options.appendSection);
+      if (appended !== undefined) fields['description'] = appended;
       if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);
@@ -502,7 +528,7 @@ export function registerEdit(program: Command): void {
       if (dropFixVersions.length > 0) {
         update['fixVersions'] = dropFixVersions.map((name) => ({ remove: { name } }));
       }
-      const current = touchesContract(options) ? await checkEditContract(key, options) : [];
+      const current = touchesContract(options) ? await checkEditContract(key, options, appended) : [];
       if (options.phase !== undefined) {
         const labelOps = [...((update['labels'] as unknown[] | undefined) ?? []), ...phaseSwap(current, options.phase as Phase | 'none').labels];
         if (labelOps.length > 0) update['labels'] = labelOps;

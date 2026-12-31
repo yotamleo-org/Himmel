@@ -29,53 +29,78 @@ const W = '\\p{L}\\p{N}';
 const INLINE_RE = new RegExp(
   '(\\*\\*[^*]+\\*\\*' +
     `|(?<![${W}_])__(?:[^_]|(?<=[${W}])_(?=[${W}]))+__(?![${W}_])` +
-    '|`[^`]+`|\\[[^\\]]+\\]\\([^)]+\\)|\\*[^*]+\\*' +
+    '|(?<!`)(?<ticks>`+)(?!`)[^]+?(?<!`)\\k<ticks>(?!`)|\\[(?<linked>`+)(?!`)[^]+?(?<!`)\\k<linked>\\]\\([^)]+\\)|\\[[^\\]]+\\]\\([^)]+\\)|\\*[^*]+\\*' +
     `|(?<![${W}_])_(?:[^_]|(?<=[${W}])_(?=[${W}]))+_(?![${W}_]))`,
   'gu',
 );
+
+const ESCAPABLE = '*_`[]#';
+const HELD_FIRST = 0xfdd0;
+
+function holdEscapes(text: string): string {
+  return text.replace(
+    /(`+)(?!`)[^]+?(?<!`)\1(?!`)|`+|((?:\\\\)*)\\([*_`[\]#])|((?:\\\\)+)(?=[*_`[\]#])/g,
+    (all: string, _ticks: string, odd: string | undefined, ch: string, even: string | undefined) => {
+      if (even !== undefined) return even.slice(even.length / 2);
+      if (odd === undefined) return all;
+      return odd.slice(odd.length / 2) + String.fromCharCode(HELD_FIRST + ESCAPABLE.indexOf(ch));
+    },
+  );
+}
+
+const releaseEscapes = (text: string): string =>
+  text.replace(/[\ufdd0-\ufdd5]/g, (c) => ESCAPABLE[c.charCodeAt(0) - HELD_FIRST]!);
+
+const unescapeLineStart = (line: string): string => line.replace(/^(\s*)\\(?=\\*[-+~])|^(\s*\d+)\\(?=\\*[.)])/, '$1$2');
+
+export const needsTickPad = (code: string): boolean => /^ *`|` *$/.test(code);
+
+function markedNode(tok: string, outer: Mark[]): InlineNode {
+  if (tok.startsWith('`')) {
+    const ticks = /^`+/.exec(tok)![0].length;
+    const code = tok.slice(ticks, -ticks);
+    const text = /^ [^]* $/.test(code) && needsTickPad(code) ? code.slice(1, -1) : code;
+    return { type: 'text', text: releaseEscapes(text), marks: [...outer.filter((m) => m.type === 'link'), { type: 'code' }] };
+  }
+  const link = /^\[((`+)(?!`)[^]+?(?<!`)\2|[^\]]+)\]\(([^)]+)\)$/.exec(tok);
+  const width = tok.startsWith('**') || tok.startsWith('__') ? 2 : 1;
+  const inner = link ? link[1] : tok.slice(width, -width);
+  const mark: Mark = link
+    ? { type: 'link', attrs: { href: releaseEscapes(link[3]) } }
+    : { type: width === 2 ? 'strong' : 'em' };
+  const marks = [...outer, mark];
+  const [nested] = inner.matchAll(INLINE_RE);
+  if (nested?.[0] === inner) {
+    const node = markedNode(inner, marks);
+    const types = node.marks!.map((m) => m.type);
+    if (new Set(types).size === types.length) return node;
+  }
+  return { type: 'text', text: releaseEscapes(inner), marks };
+}
 
 /**
  * Convert inline markdown markup (bold, italic, code, link) into ADF inline nodes.
  *
  * KNOWN LIMITATIONS:
- * - No recursion: `**bold *with italic* inside**` is parsed as a single strong run;
- *   the inner italic asterisks are consumed by the outer regex and not re-tokenized.
- * - No escaped delimiters: `\*literal\*` is treated like `*literal*` (parsed as italic).
  * - No multi-line marks: a mark must open and close on the same line. (The wider
  *   markdown parser flattens paragraphs first, so a line-broken mark in markdown
  *   source becomes a single line here and IS supported.)
- *
- * For documents that need full CommonMark fidelity, swap this for markdown-it's
- * inline tokenizer. Today's `jira-create` flow stays inside the supported subset.
  */
-function parseInline(text: string): InlineNode[] {
+function parseInline(source: string): InlineNode[] {
+  const text = holdEscapes(source);
   const out: InlineNode[] = [];
   let lastIdx = 0;
   for (const m of text.matchAll(INLINE_RE)) {
     if (m.index! > lastIdx) {
-      out.push({ type: 'text', text: text.slice(lastIdx, m.index) });
+      out.push({ type: 'text', text: releaseEscapes(text.slice(lastIdx, m.index)) });
     }
-    const tok = m[0];
-    if (tok.startsWith('**') || tok.startsWith('__')) {
-      out.push({ type: 'text', text: tok.slice(2, -2), marks: [{ type: 'strong' }] });
-    } else if (tok.startsWith('`')) {
-      out.push({ type: 'text', text: tok.slice(1, -1), marks: [{ type: 'code' }] });
-    } else if (tok.startsWith('[')) {
-      const lm = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (lm) {
-        out.push({ type: 'text', text: lm[1], marks: [{ type: 'link', attrs: { href: lm[2] } }] });
-      } else {
-        out.push({ type: 'text', text: tok });
-      }
-    } else if (tok.startsWith('*') || tok.startsWith('_')) {
-      out.push({ type: 'text', text: tok.slice(1, -1), marks: [{ type: 'em' }] });
-    }
-    lastIdx = m.index! + tok.length;
+    out.push(markedNode(m[0], []));
+    lastIdx = m.index! + m[0].length;
   }
   if (lastIdx < text.length) {
-    out.push({ type: 'text', text: text.slice(lastIdx) });
+    out.push({ type: 'text', text: releaseEscapes(text.slice(lastIdx)) });
   }
-  return out.length ? out : [{ type: 'text', text }];
+  return out.length ? out : [{ type: 'text', text: releaseEscapes(text) }];
 }
 
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -196,7 +221,7 @@ export function markdownToAdf(md: string): AdfDoc {
       paraLines.push(lines[i]);
       i++;
     }
-    blocks.push({ type: 'paragraph', content: parseInline(paraLines.join(' ')) });
+    blocks.push({ type: 'paragraph', content: parseInline(paraLines.map(unescapeLineStart).join(' ')) });
   }
 
   return { type: 'doc', version: 1, content: blocks };

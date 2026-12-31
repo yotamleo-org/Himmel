@@ -120,7 +120,7 @@ export function unresolved(files, tree) {
 export function askLines(description) {
   const lines = description.split('\n');
   const pick = (ls, re) => ls.filter((l) => re.test(l)).map((l) => l.trim());
-  const at = lines.findIndex((l) => /^\s*asks?\s*:/i.test(l));
+  const at = lines.findIndex((l) => /^[\s#*]*asks?\s*:/i.test(l));
   const under = at >= 0 ? pick(lines.slice(at + 1), /^\s*(\d+[.)]|[-*])\s/) : [];
   if (under.length) return under;
   const numbered = pick(lines, /^\s*\d+[.)]\s/);
