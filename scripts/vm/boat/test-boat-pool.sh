@@ -3705,7 +3705,7 @@ one_answer() {
     check "one answer: scan, commits without the binary file" rc_is 0
     PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
     refused_early "scan, a finding in a binary file that a later commit takes back"
-    (cd "$WT" && pool run --payload "$CASE/payload" --commits "$base..$commit" -- true)
+    (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true)
     rc=$?
     check "one answer: only scan takes commits" rc_is 2
     payload_case answer-archive

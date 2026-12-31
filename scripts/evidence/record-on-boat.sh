@@ -49,7 +49,7 @@ fi
 case "$place" in boat) service=Boat banner=BOAT ;; instabox) service=InstaBox banner=INSTABOX ;; *) usage ;; esac
 for t in gh "$place" jq git node; do command -v "$t" >/dev/null 2>&1 || refuse "tool-missing $t"; done
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || refuse "unsafe-out-dir"
-mkdir -p "$out/stage" || refuse "scratch-unavailable"
+mkdir -p "$out" && mkdir "$out/stage" || refuse "scratch-unavailable"
 
 view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title,headRefName)" || refuse "pr-metadata-unavailable"
 jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeCommit, title}' <<<"$view" >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
