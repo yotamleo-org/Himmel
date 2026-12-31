@@ -517,7 +517,6 @@ SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" --arg also "$ALSO" '
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
 INSTALL_PRE_LIST=()
-INSTALL_RC_LIST=()
 register_plugin() {
   prov_register plugin "$1" "$2" \
     --field "marketplace=$(jq -nc --arg v "${1##*@}" '$v')" \
@@ -527,13 +526,12 @@ while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
-  INSTALL_RC=0
-  run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE" || INSTALL_RC=$?
-  [[ $INSTALL_RC -ne 0 ]] || register_plugin "$SPEC" "$PLUGIN_PRE"
+  if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
+    register_plugin "$SPEC" "$PLUGIN_PRE"
+  fi
   INSTALL_SPEC_LIST+=("$SPEC")
   INSTALL_OUT_LIST+=("$RUN_STEP_OUT")
   INSTALL_PRE_LIST+=("$PLUGIN_PRE")
-  INSTALL_RC_LIST+=("$INSTALL_RC")
 done <<< "$SPECS"
 
 if [[ $DRY_RUN -eq 1 ]]; then
@@ -548,7 +546,7 @@ if LISTED=$(claude plugin list 2>&1 </dev/null); then
     grep -qxF "$SPEC" <<< "$LISTED" && continue
     echo "  plugin install retry in 2 seconds: $SPEC" >&2
     sleep 2
-    if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE" && [[ ${INSTALL_RC_LIST[$i]} -ne 0 ]]; then
+    if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
       register_plugin "$SPEC" "${INSTALL_PRE_LIST[$i]}"
     fi
     INSTALL_OUT_LIST[i]+=${RUN_STEP_OUT:+$'\n'$RUN_STEP_OUT}

@@ -120,11 +120,13 @@ chmod +x "$TMP/once-bin/claude"
 
 for first_rc in 1 0; do
   : > "$TMP/once-calls"; rm -f "$TMP/once-calls.installed"; rc_once=0
-  out_once=$(PATH="$TMP/once-bin:$PATH" STUB_CALLS="$TMP/once-calls" STUB_FIRST_RC="$first_rc" \
+  out_once=$(PATH="$TMP/once-bin:$PATH" STUB_CALLS="$TMP/once-calls" STUB_FIRST_RC="$first_rc" HIMMEL_PROVENANCE_DIR="$TMP/prov-$first_rc" \
              bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1) || rc_once=$?
   [ "$rc_once" -eq 0 ] || fail "a plugin that fails once (exit $first_rc) should end installed (got $rc_once): $out_once"
   [ "$(wc -l < "$TMP/once-calls")" -eq 2 ] || fail "a plugin that fails once (exit $first_rc) should be tried twice"
   grepq "$out_once" "plugin install retry in 2 seconds: foo@mp" || fail "the retry is not named (exit $first_rc)"
+  records=$(grep -rh '"foo@mp"' "$TMP/prov-$first_rc" | grep -c '"register"' || true)
+  [ "$records" -eq $((2 - first_rc)) ] || fail "the retry's success is not recorded (exit $first_rc): $records record(s)"
 done
 echo "ok: a plugin that fails once is installed by the retry, whatever its exit code"
 
