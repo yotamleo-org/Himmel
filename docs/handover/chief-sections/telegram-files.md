@@ -26,7 +26,7 @@ carries a `?`, the `WAKE telegram` block prints a `READ-BACK-OWED rb=<n> ask=<id
 after it (`reply-readback.sh`, run by `inbox-follow.sh`). Do not sign, GO or record a ruling on that
 ask yet. Send one line that says how you read it ("I read that as no: the rule stays High bugs
 only — right?") with `chief-route.ts reply`, then record the operator's answer with the command the
-line prints: `bash scripts/handover/chief-kit/reply-readback.sh confirm <inbox> <n> --words "<their
+line prints: `bash scripts/handover/reply-readback.sh confirm <inbox> <n> --words "<their
 words>"`. `reply-readback.sh open <inbox>` lists what is still owed; `check <inbox>` exits 3 while any
 mark is open. `rulings-in-force.sh record` runs `reply-readback.sh gate` and exits 3 the same way, on
 the inbox named by `--inbox`, else `HIMMEL_CHIEF_INBOX`, else `consoles/$CHIEF_NAME.md` in the bridge root.
