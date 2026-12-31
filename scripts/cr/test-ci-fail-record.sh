@@ -8,9 +8,10 @@ trap 'rm -rf "$work"' EXIT
 bad=0
 no() { echo "FAIL $*"; bad=1; }
 
-mkdir -p "$work/tree/scripts/cr" "$work/tree/scripts/ci" "$work/tree/scripts/lib" "$work/bin" "$work/repo" || exit 1
-cp "$root/scripts/cr/ci-fail-record.sh" "$work/tree/scripts/cr/" &&
-    cp "$root/scripts/lib/gh-read.sh" "$root/scripts/lib/timeout-bin.sh" "$root/scripts/lib/git-clean.sh" "$work/tree/scripts/lib/" || exit 1
+mkdir -p "$work/tree/scripts/handover" "$work/tree/scripts/cr" "$work/tree/scripts/ci" "$work/tree/scripts/lib" "$work/bin" "$work/repo" || exit 1
+cp "$root/scripts/handover/ci-fail-record.sh" "$work/tree/scripts/handover/" &&
+    cp "$root/scripts/cr/ci-fail-record.sh" "$work/tree/scripts/cr/" &&
+    cp "$root/scripts/lib/gh-read.sh" "$root/scripts/lib/timeout-bin.sh" "$root/scripts/lib/git-clean.sh" "$root/scripts/lib/himmel-tmp.sh" "$root/scripts/lib/own-tree.sh" "$work/tree/scripts/lib/" || exit 1
 printf 'scripts/t/test-listed.sh\trun\t1\nscripts/t/test-slowlisted.sh\tlong\t8\tfixture\n' > "$work/tree/scripts/ci/final-check-scans.txt"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -32,7 +33,7 @@ listed_sum=$(cksum < "$work/tree/scripts/ci/final-check-scans.txt")
 record() {
     [ -n "${2:-}" ] || rm -f "$work/ledger"
     out=$(cd "$work/repo" && PATH="$work/bin:$PATH" HEAD_SHA=$head RED="$1" READY_CHECK_FAIL_LEDGER="$work/ledger" \
-        CI_FAIL_RECORD_IMPACTED="${selection-$work/imp}" bash "$work/tree/scripts/cr/ci-fail-record.sh" o/r 7 "$head" 42 2>&1)
+        CI_FAIL_RECORD_IMPACTED="${selection-$work/imp}" bash "$work/tree/scripts/handover/ci-fail-record.sh" o/r 7 "$head" 42 2>&1)
     rc=$?
     [ "$rc" = 0 ] || no "exit $rc: $out"
     [ "$(cksum < "$work/tree/scripts/ci/final-check-scans.txt")" = "$listed_sum" ] || no "the scan list was changed"
@@ -106,6 +107,36 @@ printf '%s scripts/t/test-ran.sh 0\n' "$head" > "$work/repo/.git/cr-prepublish/f
 record "athead:3 listed:3"
 if says athead; then no "a scan listed at the head is named: $out"; fi
 says listed || no "a scan the list at the head lacks is not named: $out"
+
+rm -f "$work/ledger"
+mkdir -p "$work/htmp" || exit 1
+rc=0
+out=$(cd "$work/repo" && env -u TMPDIR PATH="$work/bin:$PATH" HIMMEL_TMP_ROOT="$work/htmp" HEAD_SHA="$head" RED="listed:3" READY_CHECK_FAIL_LEDGER="$work/ledger" \
+    CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/handover/ci-fail-record.sh" o/r 7 "$head" 42 2>&1) || rc=$?
+if [ "$rc" != 0 ] || ! row listed '.kind == "unselected"'; then no "unset TMPDIR fallback failed ($rc): $out"; fi
+
+rc=0
+out=$(cd "$work/repo" && env -u READY_CHECK_FAIL_LEDGER -u HOME PATH="$work/bin:$PATH" HEAD_SHA="$head" RED="listed:3" \
+    CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/handover/ci-fail-record.sh" o/r 7 "$head" 42 2>&1) || rc=$?
+if [ "$rc" != 0 ]; then no "unset HOME and ledger should exit 0 cleanly ($rc): $out"; fi
+
+rm -f "$work/ledger"
+rc=0
+out=$(cd "$work/repo" && PATH="$work/bin:$PATH" HEAD_SHA="$head" RED="listed:3" READY_CHECK_FAIL_LEDGER="$work/ledger" \
+    CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/cr/ci-fail-record.sh" o/r 7 "$head" 42 2>&1) || rc=$?
+if [ "$rc" != 0 ] || ! row listed '.kind == "unselected"'; then no "old scripts/cr/ci-fail-record.sh forwarder did not record row ($rc): $out"; fi
+
+mkdir -p "$work/fwd/scripts/cr" "$work/fwd/scripts/handover" || exit 1
+cp "$root/scripts/cr/ci-fail-record.sh" "$work/fwd/scripts/cr/ci-fail-record.sh" || exit 1
+cat > "$work/fwd/scripts/handover/ci-fail-record.sh" <<'SENTINEL'
+#!/usr/bin/env bash
+IFS='|'; printf 'forwarded:%s\n' "$*"
+exit 42
+SENTINEL
+chmod +x "$work/fwd/scripts/handover/ci-fail-record.sh" || exit 1
+fwd_rc=0
+fwd_out=$(bash "$work/fwd/scripts/cr/ci-fail-record.sh" "o/r" "7" "arg with space" 2>&1) || fwd_rc=$?
+[ "$fwd_rc:$fwd_out" = "42:forwarded:o/r|7|arg with space" ] || no "old scripts/cr/ci-fail-record.sh did not delegate to ../handover/ci-fail-record.sh (got $fwd_rc:$fwd_out)"
 
 [ "$bad" = 0 ] && echo "PASS ci-fail-record"
 exit "$bad"

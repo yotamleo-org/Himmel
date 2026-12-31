@@ -421,8 +421,10 @@ gate-edge	scripts/ci/impacted-selection.sh	bash "$tools/scripts/ci/impacted-sele
 gate-edge	scripts/ci/impacted-selection.sh	bash "$tools/scripts/cr/impacted-suites.sh"	scripts/cr/impacted-suites.sh	unresolved word
 gate-edge	scripts/ci/impacted-selection.sh	trap "rm -rf '$tools'"	-	non-literal trap
 gate-edge	scripts/ci/live-witness.sh	"$@"	-	variable or substitution in command position
-gate-edge	scripts/cr/ci-fail-record.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
-gate-edge	scripts/cr/cr-trigger-ledger.sh	. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh"	scripts/lib/flock.sh	unresolved word
+gate-edge	scripts/cr/ci-fail-record.sh	bash "$dir/handover/ci-fail-record.sh"	scripts/handover/ci-fail-record.sh	forwarder to moved helper
+gate-edge	scripts/cr/cr-trigger-ledger.sh	bash "$dir/handover/cr-trigger-ledger.sh"	scripts/handover/cr-trigger-ledger.sh	forwarder to moved helper
+gate-edge	scripts/handover/ci-fail-record.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/handover/cr-trigger-ledger.sh	. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh"	scripts/lib/flock.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	"$INTERACTION_GH"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$tl"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/current-base-interaction.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120}	-	variable or substitution in command position
