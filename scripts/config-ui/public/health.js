@@ -286,13 +286,11 @@ const cacheTrendHtml = (history) => history && history.length >= 2
 function cacheTableHtml(pc) {
   const rows = [...pc.sessions].sort((a, b) => Number((b.rewrites?.invalidated || 0) > 0) - Number((a.rewrites?.invalidated || 0) > 0) || String(a.session).localeCompare(String(b.session)));
   const bodyRows = rows.map((s) => cacheRow(s.session, s, (s.rewrites?.invalidated || 0) > 0 ? "invalidated" : "", ` data-session="${esc(s.session)}"`)).join("");
-  const label = pc.truncated > 0 ? `Sample total (${pc.fleet.sessions} of ${pc.total_files})` : `Fleet total (${pc.fleet.sessions})`;
-  const fleetRow = cacheRow(label, pc.fleet, "fleet", ` data-row="fleet"`);
+  const fleetRow = cacheRow(`Fleet total (${pc.fleet.sessions})`, pc.fleet, "fleet", ` data-row="fleet"`);
   return `<div class="scroll"><table class="data cache"><thead><tr><th>session</th><th>read ratio</th><th>ttl</th><th>compacted</th><th>invalidated</th><th>rewrite tokens</th></tr></thead><tbody>${bodyRows}${fleetRow}</tbody></table></div>`;
 }
 function cacheNotes(pc, hasTrend) {
   const parts = ["last 24h", `read from cache-probe summary${hasTrend ? " and cache-health history" : ""}`];
-  if (pc.truncated > 0) parts.push(`newest ${pc.total_files - pc.truncated} of ${pc.total_files} recent transcripts`);
   if (pc.skipped_files > 0) parts.push(`${pc.skipped_files} unreadable skipped`);
   return parts.join(" · ");
 }
@@ -302,10 +300,10 @@ function promptCacheHtml(health) {
   if (!health) body = nodata("loading");
   else if (!pc) body = nodata("prompt cache did not load");
   else if (pc.state !== "ok") body = `${cacheTrendHtml(pc.history)}${nodata(pc.reason || "no recent session transcripts")}`;
-  else if (!pc.sessions || !pc.sessions.length) body = `${cacheTrendHtml(pc.history)}<div class="empty">No sessions in the window.</div>`;
   else {
     const trend = cacheTrendHtml(pc.history);
-    body = `${trend}${cacheTableHtml(pc)}<div class="ro">${esc(cacheNotes(pc, Boolean(trend)))}</div>`;
+    const content = pc.sessions && pc.sessions.length ? cacheTableHtml(pc) : `<div class="empty">No sessions in the window.</div>`;
+    body = `${trend}${content}<div class="ro">${esc(cacheNotes(pc, Boolean(trend)))}</div>`;
   }
   return `<div class="card" id="prompt-cache"><h3>Prompt cache</h3>${body}</div>`;
 }

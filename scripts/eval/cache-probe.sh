@@ -72,8 +72,8 @@ EVENT_RAW=""; SINCE_RAW=""; UNTIL_RAW=""; HAS_SINCE=0; HAS_UNTIL=0; TURNS=3; MIN
 while [ $# -gt 0 ]; do
   case "$1" in
     --event) [ $# -ge 2 ] || die "--event needs a value"; EVENT_RAW="$2"; shift 2 ;;
-    --since) [ $# -ge 2 ] || die "--since needs a value"; SINCE_RAW="$2"; HAS_SINCE=1; shift 2 ;;
-    --until) [ $# -ge 2 ] || die "--until needs a value"; UNTIL_RAW="$2"; HAS_UNTIL=1; shift 2 ;;
+    --since) [ $# -ge 2 ] || die "--since needs a value"; [ -n "$2" ] || die "unparseable --since ''"; SINCE_RAW="$2"; HAS_SINCE=1; shift 2 ;;
+    --until) [ $# -ge 2 ] || die "--until needs a value"; [ -n "$2" ] || die "unparseable --until ''"; UNTIL_RAW="$2"; HAS_UNTIL=1; shift 2 ;;
     --turns) [ $# -ge 2 ] || die "--turns needs a value"; TURNS="$2"; shift 2 ;;
     --min-turns) [ $# -ge 2 ] || die "--min-turns needs a value"; MIN_TURNS="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -206,22 +206,27 @@ def changes($a; $b; $shapes; $byid):
     ($T | map(select(($since == null or .t >= $since) and ($until == null or .t <= $until)))) as $W
     | if ($W | length) == 0 then empty
       else
-        (($T | map(select(($until == null or .t <= $until) and .cc > 0)) | last) as $sw
-         | if $sw != null and $sw.h1 > 0 then 3600 else 300 end) as $sttl
+        (reduce $T[] as $x ({ ttl: 300, last_ttl: 300, prev: null, rw: [] };
+          (if .prev != null and ($since == null or $x.t >= $since) and ($until == null or $x.t <= $until)
+           then cls(.prev; $x; comp(.prev; $x); .ttl) else "kept" end) as $k
+          | (if $x.cc > 0 then (if $x.h1 > 0 then 3600 else 300 end) else .ttl end) as $nttl
+          | {
+              ttl: $nttl,
+              last_ttl: (if ($until == null or $x.t <= $until) then $nttl else .last_ttl end),
+              prev: $x,
+              rw: (.rw + (if $k != "kept" then [{ k: $k, cc: $x.cc }] else [] end))
+            }
+        )) as $st
         | ($W | map(.cr) | add // 0) as $wcr
         | ($W | map(.in + .cr + .cc) | add // 0) as $wall
-        | ([ range(1; $T | length) as $i
-             | $T[$i - 1] as $p | $T[$i] as $c
-             | select(($since == null or $c.t >= $since) and ($until == null or $c.t <= $until))
-             | { k: cls($p; $c; comp($p; $c); $sttl), cc: $c.cc }
-             | select(.k != "kept") ]) as $rw
+        | $st.rw as $rw
         | ($rw | map(select(.k == "ttl"))) as $rt
         | ($rw | map(select(.k == "compacted"))) as $rc
         | ($rw | map(select(.k == "invalidated"))) as $ri
         | {
             session: $sid,
             turns: ($W | length),
-            ttl_s: $sttl,
+            ttl_s: $st.last_ttl,
             cache_read: $wcr,
             total_tokens: $wall,
             read_ratio: (if $wall > 0 then ($wcr / $wall) else null end),

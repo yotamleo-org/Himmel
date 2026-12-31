@@ -41,8 +41,10 @@ eq "full summary: fleet rewrites" "$(jq_val "$out" '[.fleet.rewrites.ttl, .fleet
 eq "full summary: fleet rewrite_tokens" "$(jq_val "$out" '[.fleet.rewrite_tokens.ttl, .fleet.rewrite_tokens.compacted, .fleet.rewrite_tokens.invalidated, .fleet.rewrite_tokens.total]')" "[52000,20000,21500,93500]"
 
 eq "full summary: mixed counts and dedup" "$(jq_val "$out" '.sessions[] | select(.session=="mixed") | [.turns, .ttl_s, .cache_read, .total_tokens, .rewrites.ttl, .rewrites.compacted, .rewrites.invalidated, .rewrites.total]')" "[8,300,200500,296180,1,1,1,3]"
+eq "full summary: mixed read_ratio" "$(jq_val "$out" '.sessions[] | select(.session=="mixed") | (.read_ratio * 10000 | round) / 10000')" "0.677"
 eq "full summary: mixed rewrite_tokens" "$(jq_val "$out" '.sessions[] | select(.session=="mixed") | [.rewrite_tokens.ttl, .rewrite_tokens.compacted, .rewrite_tokens.invalidated, .rewrite_tokens.total]')" "[52000,20000,21500,93500]"
 eq "full summary: warm counts" "$(jq_val "$out" '.sessions[] | select(.session=="warm") | [.turns, .ttl_s, .cache_read, .total_tokens, .rewrites.total, .rewrite_tokens.total]')" "[2,3600,80500,81220,0,0]"
+eq "full summary: warm read_ratio" "$(jq_val "$out" '.sessions[] | select(.session=="warm") | (.read_ratio * 10000 | round) / 10000')" "0.9911"
 
 win=$(bash "$PROBE" summary --since 2026-01-01T00:08:00Z "$TMP/mixed.jsonl" "$TMP/warm.jsonl" 2>&1); rc=$?
 eq "windowed summary: exit 0" "$rc" "0"
@@ -64,15 +66,20 @@ case "$bad" in *"unparseable --since"*) pass "bad --since: names flag" ;; *) fai
 emptysince=$(bash "$PROBE" summary --since "" "$TMP/mixed.jsonl" 2>&1); rc=$?
 eq "empty --since: exit 64" "$rc" "64"
 case "$emptysince" in *"unparseable --since"*) pass "empty --since: names flag" ;; *) fail "empty --since: expected flag error, got '$emptysince'" ;; esac
+dupsince=$(bash "$PROBE" summary --since "" --since 0 "$TMP/mixed.jsonl" 2>&1); rc=$?
+eq "empty --since followed by valid: exit 64" "$rc" "64"
+case "$dupsince" in *"unparseable --since"*) pass "empty --since followed by valid: names flag" ;; *) fail "empty --since followed by valid: expected flag error, got '$dupsince'" ;; esac
 rev=$(bash "$PROBE" summary --since 2026-01-02T00:00:00Z --until 2026-01-01T00:00:00Z "$TMP/mixed.jsonl" 2>&1); rc=$?
 eq "reversed window: exit 64" "$rc" "64"
 case "$rev" in *"--since must be <= --until"*) pass "reversed window: names error" ;; *) fail "reversed window: expected order error, got '$rev'" ;; esac
 
 cp "$TMP/mixed.jsonl" "$TMP/mixed-late1h.jsonl"
-printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T01:00:00.000Z","message":{"id":"m9","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":10,"cache_read_input_tokens":22600,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_1h_input_tokens":500,"ephemeral_5m_input_tokens":0}}}}' >> "$TMP/mixed-late1h.jsonl"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:15:00.900Z","message":{"id":"m9","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":10,"cache_read_input_tokens":22600,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_1h_input_tokens":500,"ephemeral_5m_input_tokens":0}}}}' >> "$TMP/mixed-late1h.jsonl"
+samewin=$(bash "$PROBE" summary "$TMP/mixed-late1h.jsonl" 2>&1); rc=$?
+eq "late 1h write in same window: exit 0" "$rc" "0"
+eq "late 1h write in same window: earlier 6m gap stays ttl" "$(jq_val "$samewin" '.sessions[0] | [.ttl_s, .rewrites.ttl, .rewrites.invalidated]')" "[3600,1,1]"
 late=$(bash "$PROBE" summary --until 2026-01-01T00:15:00Z "$TMP/mixed-late1h.jsonl" 2>&1); rc=$?
-eq "late 1h write outside --until: exit 0" "$rc" "0"
-eq "late 1h write outside --until: keeps 300s ttl and ttl rewrite" "$(jq_val "$late" '.sessions[0] | [.ttl_s, .rewrites.ttl, .rewrites.invalidated]')" "[300,1,1]"
+eq "late 1h write at fractional second: earlier 6m gap stays ttl" "$(jq_val "$late" '.sessions[0] | [.rewrites.ttl, .rewrites.invalidated]')" "[1,1]"
 
 printf '{broken json\n' > "$TMP/corrupt.jsonl"
 partial=$(bash "$PROBE" summary "$TMP/mixed.jsonl" "$TMP/corrupt.jsonl" 2>/dev/null); rc=$?

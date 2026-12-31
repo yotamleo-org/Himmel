@@ -155,7 +155,6 @@ export function readStateHealth(repoRoot: string, env: Env, timeoutMs = WORKERS_
 }
 
 const CACHE_WINDOW_MS = 24 * 60 * 60 * 1000;
-const CACHE_MAX_FILES = 50;
 const CACHE_HISTORY_POINTS = 48;
 
 export type CacheHistoryPoint = { ts: number; hit_pct: number };
@@ -174,11 +173,11 @@ function collectJsonl(dir: string, sinceMs: number, out: { path: string; mtimeMs
   }
 }
 
-function recentJsonl(root: string, sinceMs: number): { files: string[]; totalFiles: number } {
+function recentJsonl(root: string, sinceMs: number): string[] {
   const found: { path: string; mtimeMs: number }[] = [];
   collectJsonl(root, sinceMs, found);
   found.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return { files: found.slice(0, CACHE_MAX_FILES).map((f) => f.path), totalFiles: found.length };
+  return found.map((f) => f.path);
 }
 
 function parseHistoryLine(line: string): CacheHistoryPoint | null {
@@ -198,12 +197,12 @@ export function readCacheHistory(env: Env): CacheHistoryPoint[] {
   return text.split("\n").flatMap((l) => { const p = l ? parseHistoryLine(l) : null; return p ? [p] : []; }).slice(-CACHE_HISTORY_POINTS);
 }
 
-function parseProbeSummary(out: string, history: CacheHistoryPoint[], sampledFiles: number, totalFiles: number): Section {
+function parseProbeSummary(out: string, history: CacheHistoryPoint[]): Section {
   try {
     const j = JSON.parse(out);
     if (j && typeof j === "object" && j.fleet && Array.isArray(j.sessions)) {
       const skipped = typeof j.skipped_files === "number" ? j.skipped_files : 0;
-      return { state: "ok", window: j.window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped, truncated: Math.max(0, totalFiles - sampledFiles), total_files: totalFiles };
+      return { state: "ok", window: j.window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped };
     }
   } catch { }
   return { state: "error", reason: "cache probe printed no summary JSON", history };
@@ -213,7 +212,7 @@ export function readPromptCache(script: string, env: Env, nowMs = Date.now(), ti
   const root = env.HIMMEL_CACHE_PROBE_DIR || join(env.HOME || homedir(), ".claude", "projects");
   const sinceMs = nowMs - CACHE_WINDOW_MS;
   const history = readCacheHistory(env);
-  const { files, totalFiles } = recentJsonl(root, sinceMs);
+  const files = recentJsonl(root, sinceMs);
   if (files.length === 0) return Promise.resolve({ state: "absent", reason: "no recent session transcripts", history });
   const args = [script, "summary", "--since", String(Math.floor(sinceMs / 1000)), "--until", String(Math.floor(nowMs / 1000)), ...files];
   return new Promise((resolve) => {
@@ -228,7 +227,7 @@ export function readPromptCache(script: string, env: Env, nowMs = Date.now(), ti
     child.on("error", () => finish({ state: "error", reason: "cache probe failed to start", history }));
     child.on("close", (rc) => {
       if (rc !== 0) return finish({ state: "error", reason: `cache probe exited ${rc}`, history });
-      finish(parseProbeSummary(out, history, files.length, totalFiles));
+      finish(parseProbeSummary(out, history));
     });
   });
 }

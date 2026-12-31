@@ -99,15 +99,15 @@ test("GET /api/health returns cache-probe summary and rolling history, and rende
   const html = renderHealth(null, j, { tile: "usage" });
   expect(html).toContain('id="prompt-cache"');
   expect(html).toContain("<h3>Prompt cache</h3>");
-  expect(html).toContain('<tr class="invalidated" data-session="mixed">');
-  expect(html).toContain('<tr data-session="warm">');
+  expect(html).toContain('<tr class="invalidated" data-session="mixed"><td>mixed</td><td>67.7%</td>');
+  expect(html).toContain('<tr data-session="warm"><td>warm</td><td>99.1%</td>');
   expect(html).toContain('<span class="pill fail">1</span>');
   expect(html).toContain('<tr class="fleet" data-row="fleet"><td>Fleet total (2)</td><td>74.5%</td>');
   expect(html).toContain('aria-label="fleet prompt-cache hit rate over time"');
   expect(html).toContain("<polyline");
 });
 
-test("prompt cache degrades to absent while keeping valid history, marks truncated samples, and escapes untrusted session names", async () => {
+test("prompt cache keeps history when absent, shows skipped files when all transcripts are corrupt, and escapes untrusted names", async () => {
   const hist = [
     JSON.stringify({ ts: 1767220000, overall: 91.2, roles: { worker: 91.2 } }),
     JSON.stringify({ ts: 1767223600, overall: 84.5, roles: { worker: 84.5 } }),
@@ -120,15 +120,20 @@ test("prompt cache degrades to absent while keeping valid history, marks truncat
   expect(absentHtml).toContain("No data:");
   expect(absentHtml).toContain('aria-label="fleet prompt-cache hit rate over time"');
 
+  const badServer = boot({ "corrupt.jsonl": "{broken json\n" });
+  const badHealth = await getHealth(badServer.port);
+  expect(badHealth.promptCache).toMatchObject({ state: "ok", sessions: [], skipped_files: 1 });
+  const badHtml = renderHealth(null, badHealth, { tile: "usage" });
+  expect(badHtml).toContain("No sessions in the window.");
+  expect(badHtml).toContain("1 unreadable skipped");
+
   const evil = `<img src=x onerror=alert(1)>`;
   const xssHtml = renderHealth(null, {
     bank: { state: "absent" },
     monitoring: { state: "absent" },
     promptCache: {
       state: "ok",
-      truncated: 12,
-      total_files: 62,
-      skipped_files: 1,
+      skipped_files: 0,
       fleet: { sessions: 1, turns: 2, cache_read: 1000, total_tokens: 2000, read_ratio: 0.5, rewrites: { ttl: 0, compacted: 0, invalidated: 1, total: 1 }, rewrite_tokens: { ttl: 0, compacted: 0, invalidated: 1000, total: 1000 } },
       sessions: [{ session: evil, turns: 2, ttl_s: 300, cache_read: 1000, total_tokens: 2000, read_ratio: 0.5, rewrites: { ttl: 0, compacted: 0, invalidated: 1, total: 1 }, rewrite_tokens: { ttl: 0, compacted: 0, invalidated: 1000, total: 1000 } }],
       history: [],
@@ -136,6 +141,4 @@ test("prompt cache degrades to absent while keeping valid history, marks truncat
   }, { tile: "usage" });
   expect(xssHtml).not.toContain("<img");
   expect(xssHtml).toContain("&lt;img");
-  expect(xssHtml).toContain("Sample total (1 of 62)");
-  expect(xssHtml).toContain("1 unreadable skipped");
 });
