@@ -34,7 +34,7 @@
 # WRAPPED nothing` still reads LIVE, never WRAPPED, because LIVE already
 # leads it. And an earlier bullet mentioning the word (a FINDING asking
 # whether to wait for WRAPPED, say) is never retroactively promoted -- only
-# the truly last bullet of what is read (the Results section and the rulings sections after it, or the whole doc when it has no Results section) is checked this way.
+# the truly last bullet in the doc is checked this way.
 #
 # worker_terminal_tail <tail marker> <lock state: free|held> is the ONE rule for "this worker is finished"
 # (exit 0): a WRAPPED tail, or a HALTED tail while the queue lock is free (the chief halted the worker and
@@ -43,8 +43,6 @@
 #
 # Source this file; it defines functions, runs nothing. Bash 3.2-compatible.
 
-# worker_doc_lines <doc>: the doc without the headings inside closed code fences. Bullets always stay, and a
-# fence that is never closed is plain text, so no fence can hide a status. The closer reads through it too.
 worker_doc_lines() {
     local doc line mark i j n=0 close=-1 fre='^ {0,3}(`{3,}|~{3,})(.*)$'
     local -a all
@@ -69,8 +67,6 @@ worker_doc_lines() {
     done
 }
 
-# worker_status_lines <doc> [whole]: the Results section and the rulings sections after it, or the whole doc when it has no
-# Results or on "whole", which worker_tail_status passes on.
 worker_status_lines() {
     local doc line scope seen=0 res='^## Results([[:space:]]|$)' rul='^## (Chief|Console) Rulings([[:space:]]|$)'  # old-term-ok
     doc=$(worker_doc_lines "$1") || return 1
