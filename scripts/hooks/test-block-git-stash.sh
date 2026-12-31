@@ -36,6 +36,20 @@ assert_rc() {
 
 j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
 assert_rc "bare git stash"            2 "$(run_case "$(j_bash 'git stash')")"
 for w in 'rtk' 'rtk proxy' 'rtk run' 'rtk bypass'; do
     assert_rc "13321 $w git stash pop" 2 "$(run_case "$(j_bash "$w git stash pop")")"

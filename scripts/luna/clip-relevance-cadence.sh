@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # clip-relevance-cadence.sh - the weekly clip-relevance pass on a schedule.
-#
-#   clip-relevance-cadence.sh arm [--day 0-6] [--time HH:MM] [--note-dir DIR] [--force] [--dry-run]
-#   clip-relevance-cadence.sh status
-#   clip-relevance-cadence.sh disarm [--dry-run]
-#   clip-relevance-cadence.sh note-path          take the note this run writes: <day>.md, or <day>-2.md, -3.md ... when one exists.
-#                                                The name is taken by creating the empty file, so two runs started together never
-#                                                share one (a run never replaces a note; the runner takes it and tells the model)
-#   clip-relevance-cadence.sh check <note>       lint a note; print the Telegram message it would send
-#   clip-relevance-cadence.sh finish <claude-rc> <claude-json> <note>   (the runner calls it after the model, with the note path it took before)
-#
-# `arm` and `disarm` touch only the one exact tagged, uncommented crontab row. Exit codes of arm: 0 ok, 1 or 2
-# usage or environment (a tool the runner calls that does not resolve on its PATH, named), 3 already armed (no --force), 4 crontab read or write, or runner write, failed, 5 more
-# than one live tagged row (crontab untouched), 77 test-run guard refusal. disarm: 0 ok or nothing armed, 4 crontab
-# read or write failed, 77 guard. status: 0, 1 when the crontab cannot be read. note-path: 0, 1 when no note folder resolves.
-# check: 0 valid note, 1 any problem (printed). finish: 0 message sent, or none sent because no candidate is [new]
-# (the note is still kept), 1 any failure (alerted); no other code.
-#
-# Seams (tests): CLIP_RELEVANCE_CRONTAB, _RUNNER_DIR, _NOTE_DIR, _SEND_CMD, _TODAY, _PREFLIGHT, _CLAUDE, _ROOT, _RUNNER_TOOLS,
-# plus cadence-alert.sh's CADENCE_ALERT_*. Platform: cron (Linux/macOS).
 set -uo pipefail
 
 TASK_NAME="HIMMEL-ClipRelevance"
@@ -318,8 +299,39 @@ cmd_disarm() {
     echo "clip-relevance-cadence: disarmed"
 }
 
+help() {
+    cat <<'EOF'
+Usage: clip-relevance-cadence.sh <arm|status|disarm|note-path|check|finish> [args]
+
+Schedule the weekly clip-relevance pass with cron (Linux/macOS).
+
+  arm [--day 0-6] [--time HH:MM] [--note-dir DIR] [--force] [--dry-run]
+                  install the weekly crontab entry (default: day 1, Monday, 08:15);
+                  --force replaces it. Needs JIRA_PROJECT_KEY.
+  status          say whether it is armed, and the last log line
+  disarm [--dry-run]
+                  remove the entry; nothing armed is fine
+  note-path       create this run's empty note and print its path; an existing
+                  note is never reused
+  check <note>    check a note and print the message it would send; sends nothing
+  finish <claude-rc> <claude-json> <note>
+                  called by the scheduled runner after the model run
+
+Exit:
+  arm        0 ok, 1 bad argument, 2 environment, 3 already armed (no --force),
+             4 crontab or runner could not be read or written, 5 more than one
+             live entry (crontab untouched), 77 refused by the test-run guard
+  status     0, or 1 when the crontab cannot be read
+  disarm     0 ok, 4 crontab could not be read or written, 77 test-run guard
+  note-path  0, or 1 when the note cannot be created
+  check      0 valid, 1 any problem (printed)
+  finish     0 message sent, or no candidate is new; 1 any failure (alerted)
+EOF
+}
+
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
+    -h|--help) help ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
     disarm) cmd_disarm "$@" ;;

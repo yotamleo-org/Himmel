@@ -2,44 +2,6 @@
 # scripts/t3/antigravity-profiles.sh - give T3 Code an Antigravity provider instance per himmel
 # profile (antigravity_<name>), with a private agy home that already has the himmel hooks and a
 # skills.json pointing at the profile's plugin skills.
-#
-# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --resolve] [--profile <name>]...
-#   --list     print the registry's profile names, one per line, and nothing else. rc 2 on a malformed
-#              registry or a profile named relay or ending _relay (a relay copy id would collide).
-#   --dry-run  (default) print, per profile, the instance id, home, whether the himmel backstop
-#              hooks are present and the skills.json that --apply would write. Creates, fetches
-#              and writes nothing.
-#   --apply    for each profile, in this order: create the home (mode 700), run the hook backstop
-#              installer, verify its himmel-antigravity-backstop key is in <home>/config/hooks.json,
-#              link antigravity-acp/antigravity-oauth-token to the bare home's, write
-#              <home>/config/skills.json and, when the profile names MCP servers,
-#              <home>/config/mcp_config.json (regular files, mode 600). Missing pinned skill
-#              checkouts are fetched into the cache first. No other file in the home is created,
-#              changed or deleted.
-#   --check    rc 0 iff every selected profile's home has the backstop key, a regular-file skills.json
-#              (and mcp_config.json when managed) equal to what --apply would write now with mode 600,
-#              and the shared login when the bare login exists. Writes and fetches nothing.
-#   --smoke    one PASS or FAIL line per link a thread on the profile needs: login, himmel hooks (a control
-#              read of the login file must be denied), skills, MCP servers, the T3 instance and its
-#              .t3.instance_narrow entry. rc 0 iff every line is PASS. Writes and fetches nothing, never
-#              opens the login file, and curls only an http(s) MCP server URL.
-#   --flag-on  rc 0 when the agy_design_profile flag is on, 1 off, 2 on a bad value (himmel-update reads it here).
-#   --profile  limit to one registry profile (repeatable); default is every profile.
-# Home: ${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256 hex of the instance id>.
-# Every skills.json entry path is a canonical directory. One that resolves under
-# <T3 home>/userdata/providers/antigravity, or has a path segment starting /.agents or /.gemini, is
-# refused (the himmel read fence and hook adapter deny those).
-# rc 0 ok; rc 1 --check not satisfied; rc 2 usage / missing jq / malformed registry or JSON input /
-# unknown fromProfile / pinned fetch or verify failure / backstop failure; rc 3 fence refusal
-# (nothing written); rc 96 seam guard refusal, in every mode (a registered seam differs from the
-# session's launch environment on the anchor copy, or the guard lib is missing; nothing run).
-# Env seams (tests): T3_AP_REGISTRY (registry; default antigravity-profiles.json beside this
-# script), T3_AP_PLUGIN_PROFILES (default scripts/lanes/plugin-profiles.json), T3_AP_BACKSTOP
-# (backstop command; default scripts/antigravity/install-antigravity-backstop.sh),
-# HIMMEL_AGY_SKILL_CACHE (default $HOME/.himmel/cache/agy-skills), T3_AP_ADAPTER (the adapter --smoke
-# compares; default scripts/hooks/antigravity-hook-adapter.sh). HOME and T3CODE_HOME as usual.
-# These five seams are registered in scripts/chokepoints.json: on the anchor checkout a value that
-# differs from the Claude session's launch environment exits 96 (scripts/lib/chokepoint-seam-guard.sh).
 # Platform: POSIX bash 3.2+, jq, git (--apply fetches pinned skills).
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -71,6 +33,28 @@ while [ $# -gt 0 ]; do
         --dry-run|--apply|--check|--list|--purposes|--flag-on|--smoke|--resolve)
             [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --purposes, --smoke, --resolve, --flag-on"
             MODE="${1#--}"; shift ;;
+        -h|--help)
+            cat <<'USAGE'
+antigravity-profiles.sh - give T3 Code one Antigravity instance and private home per himmel profile.
+
+Usage: antigravity-profiles.sh [mode] [--profile <name>]...     (default: --dry-run, every profile)
+  --dry-run   print each profile's home, hooks, login, skills and MCP servers as --apply would write them
+  --apply     create or update the homes: hooks, the shared login, skills.json, and mcp_config.json for a profile with
+              MCP servers; missing pinned skills are fetched first, and a home's own login is kept
+  --check     exit 0 if every home has the parts --apply installs. It does not look at ~/.gemini, where
+              --apply refuses a linked folder when it has to link the login there
+  --smoke     one PASS or FAIL line per thing a thread needs: login, hooks, skills, MCP servers, instance
+  --resolve   print <skill dir><TAB><name> per skill of exactly one --profile; it may add links in the skill
+              cache; a pinned skill that is not fetched yet is printed too and named on stderr
+  --list      print the profile names; exit 2 on a reserved name (relay, or ending in _relay)
+  --purposes  print the profiles' purposes as JSON
+  --flag-on   exit 0 when the agy_design_profile flag is on, 1 when it is off, 2 on a bad value
+
+Environment: T3CODE_HOME (default ~/.t3); docs/internals/t3-antigravity-profiles.md has the overrides for tests.
+Exit codes: 0 ok, 1 --check or --smoke failed, or --flag-on is off, 2 usage, bad input or a failed
+step, 3 a skill path the himmel fence refuses, 96 seam guard refusal.
+USAGE
+            exit 0 ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
         *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --purposes | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
     esac

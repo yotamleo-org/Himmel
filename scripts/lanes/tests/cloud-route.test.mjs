@@ -165,6 +165,13 @@ test('CLOUD-OK: URLs, slashed words and chief-supplied files are not unrecognise
   assert.equal(classifyTicket(tk({ description: 'Edit src/lib/widget.ts.', files: ['docs/x.md'] }), ctx()).class, 'CLOUD-OK');
 });
 
+test('an Asks: header printed as a markdown heading or in bold still opens the list', () => {
+  for (const head of ['## Asks:', '**Asks:**', '**Asks**:']) {
+    const d = `1. a numbered note\n\n${head}\n\n- one in scripts/a.sh\n- two\n- three\n- four`;
+    assert.match(classifyTicket(tk({ description: d }), ctx()).reason, /4 asks/, head);
+  }
+});
+
 test('header-less bulleted asks count toward the 3-ask limit', () => {
   const d = 'Edit scripts/a.sh.\n- one\n- two\n- three\n- four';
   const v = classifyTicket(tk({ description: d }), ctx());

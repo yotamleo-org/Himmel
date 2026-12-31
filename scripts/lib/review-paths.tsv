@@ -63,6 +63,8 @@ scripts/state/ledger.mjs
 scripts/state/open-readonly.mjs
 scripts/state/reducers.mjs
 scripts/state/shadow.mjs
+scripts/state/tree-rows.mjs
+scripts/state/way-steps.mjs
 scripts/statusline/usage-cache-producer.sh
 scripts/skill-index/build-skill-index.sh
 scripts/skill-index/ensure-skill-index.sh

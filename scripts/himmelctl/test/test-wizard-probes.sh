@@ -1047,6 +1047,13 @@ const ctx = { repoRoot: '$(winpath "$1")', targetPath: '$(winpath "$1")', scope:
 console.log(JSON.stringify(runProbe(item, ctx)));
 "
 }
+sh_own="$work/sh-own"; mkdir -p "$sh_own/.claude"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash /opt/my-hooks/block-read-secrets.sh"}]}]}}' > "$sh_own/.claude/settings.json"
+outSHo=$(sh_uninstall_probe "$sh_absent" "$sh_own")
+echo "$outSHo" | jq -e '.actual == "absent"' >/dev/null || fail "a user hook with the same name is not residue (got: $outSHo)"
+printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"bash /x/scripts/hooks/block-edit-on-main.sh --edited"}]}]}}' > "$sh_own/.claude/settings.json"
+outSHo=$(sh_uninstall_probe "$sh_absent" "$sh_own")
+echo "$outSHo" | jq -e '.actual == "degraded"' >/dev/null || fail "an edited guard on its own is residue (got: $outSHo)"
 outSHx=$(sh_uninstall_probe "$sh_present" "$sh_uhome")
 echo "$outSHx" | jq -e '.actual == "absent"' >/dev/null \
   || fail "uninstall completeness (ignoreProjectLayer): an emptied user layer is absent even when the checkout's own project layer wires the trio (got: $outSHx)"

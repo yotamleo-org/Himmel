@@ -15,9 +15,8 @@ Words follow the [glossary](glossary.md): the **chief** is the session that
 runs a shift, and each **worker** owns one ticket, one worktree and one pull
 request. Many identifiers still carry the older names. The chief's command, script and directories are already
 `/chief`, `chief.sh` and `chief-kit/`, but its markers say `console`
-(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG` (exported by
-`headed-arm-worker.sh`). A box shows the new word first and the identifier as it
-is today.
+(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG`. A box shows the new word first and
+the identifier as it is today.
 
 These are the structural views. Four **behavioural** chains already have
 diagrams in [`configuration.md`](configuration.md) and are not repeated here:
@@ -185,7 +184,7 @@ workers that must run in order, because each needs the one before it to merge.
 flowchart TD
     OP["operator"] --> CON["the chief<br/>runs the shift; holds no worktree<br/>(scripts/handover/chief/chief.sh,<br/>scripts/handover/chief-kit/)"]
 
-    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by scripts/handover/chief-kit/headed-arm-worker.sh)"]
+    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(started as a T3 thread)"]
     CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
     CON -.->|"a parallel wave: started together,<br/>shared files shown, capped by HIMMEL_FLEET_CAP"| P2
 

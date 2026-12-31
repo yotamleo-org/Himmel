@@ -1,7 +1,4 @@
 // semantic-batch.mjs and semantic-batch-shim.mjs against a stubbed Message Batches endpoint on loopback.
-// Dummy key and fixture credit config only: no provider call, no real credential.
-// Breaks caught: a resubmitted batch, a poll that never reaches results, a result merged under the wrong prompt,
-// a cost not at the batch rate, a key sent off-loopback, a credit-exhausted error not told apart from a retry.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';

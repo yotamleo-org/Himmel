@@ -9,8 +9,9 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter, resolveModel } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
+import { effectiveJudgeClass } from '../../lib/judge-calibration.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
 process.env.CLAUDE_USAGE_CACHE = join(bankHome, 'claude');
@@ -2455,4 +2456,16 @@ test('the enrichment script default Claude model is the one the pending row keep
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'luna', 'enrich-chat-notes.py'), 'utf8');
   assert.match(src, /DEFAULT_PROVIDER = "claude"/);
   assert.ok(src.includes(`"model": "${REAL.alias.haiku}"`), 'the script default is no longer the routed Haiku');
+});
+
+test('an older Claude model is on no work chain of the native Claude lanes, and its verdicts still have a class', () => {
+  for (const [lane, id, modelClass] of [['sonnet', 'claude-sonnet-5-5', 'standard'], ['opus', 'claude-opus-5-5', 'deep']]) {
+    for (const [chain, kind] of [['impl', 'build'], ['think', 'spec'], ['chief', 'chief']]) {
+      assert.ok(resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind, effort: 'medium', named: true }).refusal, `${id} for ${kind}`);
+    }
+    for (const chain of ['helper', 'api', 'one-shot']) {
+      assert.ok(!resolveModel(REGISTRY, { lane, model: id, modelClass, chain, kind: chain, effort: 'medium', named: true }).refusal, `${id} stays on ${chain}`);
+    }
+    for (const provider of ['anthropic', 'claude']) assert.equal(effectiveJudgeClass(provider, id, 'high', REGISTRY), modelClass);
+  }
 });

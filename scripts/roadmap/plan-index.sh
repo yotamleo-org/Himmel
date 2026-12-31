@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# plan-index.sh — Index the roadmap plan into the
-# `roadmap-plan` qmd collection, rebuilding only when something it depends on
-# changed. Same "no change = no rebuild" idea as tick.sh's tracker= freshness.
-#
-#   plan-index.sh --refresh [--force] --plan-dir D [--out DIR] [--watch P]...
-#   plan-index.sh --check             --plan-dir D [--out DIR] [--watch P]...
-#
-# --watch P (repeatable): the Jira mirror dir, a handover status file/dir, the
-# fleet manifest. Their size+mtime joins the plan files' content hashes in the
-# change key. --out defaults to ~/.himmel/state/roadmap-plan (outside any repo or
-# vault; docs land in <out>/docs, the graphify graph.json in
-# <out>/graph.json, the key in <out>/.fp, the doc-name manifest in <out>/.docs). The key is written ONLY
-# after the rebuild (docs AND graph: a failed emit fails the refresh) and the qmd
-# register+embed both succeed, so a failed run is retried next time; a missing or failing qmd exits non-zero. ROADMAP_QMD_BIN
-# overrides the qmd binary (test seam).
-#
-# Exit: 0 ok/unchanged (--check: fresh), 1 failure or (--check) stale, 2 usage.
+# plan-index.sh — index the roadmap plan into the `roadmap-plan` qmd collection, only when something it reads changed.
+# Exit: 0 rebuilt, unchanged or fresh, 1 stale or failed, 2 usage, 77 refused by the test-run guard.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,6 +16,21 @@ while [ $# -gt 0 ]; do
         --plan-dir) need "$@"; plan="$2"; shift ;;
         --out) need "$@"; out="$2"; shift ;;
         --watch) need "$@"; watches+=(--watch "$2"); shift ;;
+        -h|--help) cat <<'USAGE'
+Index the roadmap plan into the `roadmap-plan` qmd collection, only when something it reads changed.
+
+Usage: plan-index.sh --refresh [--force] --plan-dir D [--out DIR] [--watch P]...
+       plan-index.sh --check --plan-dir D [--out DIR] [--watch P]...
+
+  --refresh   rebuild when stale; with --force also when nothing changed
+  --check     only say whether the index is fresh
+  --watch P   a file or folder whose change also makes the index stale; may be given more than once
+  --out DIR   where the docs and graph.json go (default: ~/.himmel/state/roadmap-plan)
+
+ROADMAP_QMD_BIN names the qmd program (default: qmd).
+Exit: 0 rebuilt, unchanged or fresh, 1 stale or failed, 2 usage, 77 refused by the test-run guard.
+USAGE
+            exit 0 ;;
         *) echo "plan-index: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
