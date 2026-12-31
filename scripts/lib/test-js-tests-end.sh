@@ -26,5 +26,13 @@ for tool in node bun; do
     ! ends -- "${run[@]}" "$p$tool-whole.test.mjs" "$p$tool-early.test.mjs"; say $? "$tool: an early file beside a whole one is red"
     ! ends -- "${run[@]}" "$p$tool-red.test.mjs" && grep -q seen "$t/out"; say $? "$tool: a failing test stays red"
 done
+printf "import { test } from 'node:test';\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('pid', String(process.ppid));\ntest('long', () => new Promise((end) => setTimeout(end, 60000)));\n" > long.test.mjs
+bash "$here/js-tests-end.sh" -- node --test long.test.mjs > "$t/out" 2>&1 &
+starter=$!
+until [ -s pid ] || ! kill -0 "$starter" 2> /dev/null; do sleep 0.1; done
+kill "$starter"; wait "$starter"
+[ -s pid ] && ! kill -0 "$(cat pid)" 2> /dev/null; say $? "node: ending the starter ends node too"
+NODE_TEST_CONTEXT=child-v8 ends -- node --test node-early.test.mjs; [ "$?" = 1 ]; say $? "node: an early file is red inside another test run"
+FORCE_COLOR=1 ends -- bun test ./bun-whole.test.mjs; say $? "bun: a whole file is green with colours asked for"
 ends -- node x.mjs; [ "$?" = 2 ]; say $? "a call that runs no tests is refused"
 exit "$bad"

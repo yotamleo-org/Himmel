@@ -9,6 +9,8 @@ reporter="$(cd "$(dirname "${BASH_SOURCE[0]}")/../ci" && pwd)/node-suite-reporte
 . "$(dirname "${BASH_SOURCE[0]}")/prim.sh" || exit 1
 tmp=$(tmpdir) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+# The first makes node drop the reporters below, the others put colour codes before the line bun ends with.
+unset NODE_TEST_CONTEXT FORCE_COLOR CLICOLOR_FORCE
 case "${1:-}" in
     node)
         args=() seen=0
@@ -19,7 +21,10 @@ case "${1:-}" in
             args+=("--test-reporter=$reporter" "--test-reporter-destination=$tmp/events" --test-reporter=spec --test-reporter-destination=stdout)
         done
         if [ "$seen" = 1 ]; then
-            "${args[@]}"
+            trap 'kill "$child"; wait "$child"; exit 143' INT TERM
+            "${args[@]}" &
+            child=$!
+            wait "$child"
             exit
         fi ;;
     bun)
