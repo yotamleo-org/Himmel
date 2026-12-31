@@ -408,6 +408,10 @@ printf 'run of %s\nCompared commit %s\nCompared commit %040d\nthe page shows the
 use 'bash scripts/x.sh' 'the page shows the merge'
 ask
 assert_eq "$rc" 0 "substance: a comparison with another commit opens no run ($out)"
+printf 'run of %s\nrun of %040d\nCompared commit %s\nanother head printed this\n' "$(h)" 0 "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' 'another head printed this'
+ask
+assert_eq "$rc" 1 "substance: a later run that only mentions this head stays the later run"
 printf '%s\nthis head printed the new line\n%040d\nanother head printed this\n' "$(h)" 0 > "$tmp/s.log"
 use 'bash scripts/x.sh' 'another head printed this'
 ask

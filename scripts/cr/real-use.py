@@ -153,7 +153,7 @@ def only_after_head(seen, body, head):
         opens = m and (words or line.strip().lower() == m.group(0))
         if opens and head.startswith(m.group(0)):
             shape = words if shape is None else shape
-            current = True
+            current = current or words == shape
         elif opens and words == shape:
             current = False
         if seen in line:
