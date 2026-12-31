@@ -18,7 +18,7 @@ This page has two routes. Take the one that matches where you work.
 | You work in | Take | What your repo has |
 |---|---|---|
 | your own repo, with himmel installed by `himmelctl install` or `adopt.sh` | [the adopter route](#adopter-route-your-own-repo), seven short steps | The worktree scripts, the `commit-msg` and `pre-push` git hooks, the edit-on-main guard and the merge gate. No review-owed marker, no attestation trailers, and few of the slash commands (which ones: [commands-catalog.md](commands-catalog.md#which-commands-reach-an-adopted-repo)). |
-| a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | Everything, including the review gate and the attestation trailers. |
+| a checkout of himmel itself | [the contributor walkthrough](#contributor-walkthrough-the-full-loop-in-a-himmel-checkout) | The four pre-commit hooks, cross-model review before opening a PR, and PR CI. |
 
 The agent loop (chief, workers, judges) is drawn out
 in [the development graph](guide/dev-graph.html).
@@ -75,7 +75,7 @@ to handover, and explains every hook and gate you will hit along the way.
 By the end you will have run the real workflow on a real branch.
 
 This is the solo loop. Day to day you mostly type the goal and the slash
-commands (`/worktree`, `/pr-check`, `/clean`, `/handover`); Claude runs the
+commands (`/worktree`, `/clean`, `/handover`); Claude runs the
 git and `gh` commands shown here. They are spelled out so you can recognise
 each gate when it fires, and run a step by hand when you want to.
 
@@ -83,17 +83,14 @@ each gate when it fires, and run a step by hand when you want to.
 
 ## Toy change used throughout
 
-We will add a single line to `docs/contributing.md`. It is a docs-only
-change that touches no shell scripts, which keeps attestation simple; the
-differences for code or script changes are called out inline.
+We will add a single line to `docs/contributing.md`.
 
 ---
 
 ## 0. Start from a ticket
 
-Every commit subject and every PR title carries a ticket ID: the
-commit-message gate refuses a subject without one while
-`TICKET_ID_REQUIRED=1` (see step 4). So the loop starts in your tracker.
+Every commit subject and every PR title carries a ticket ID (see
+[contributing](contributing.md)). So the loop starts in your tracker.
 Search for an existing ticket that covers the change and extend it before
 filing a new one. This walkthrough uses `PROJ-289`.
 
@@ -186,183 +183,69 @@ for a feature change.
 
 ## 4. Commit
 
-The examples below use `PROJ-N` ticket IDs; they pass the gate when
-`JIRA_PROJECT_KEY=PROJ` (or a matching `TICKET_ID_PATTERN`) is set, as in
-[contributing](contributing.md).
+Use a conventional commit message with a ticket reference (see
+[contributing](contributing.md)):
 
 ```
 git add docs/contributing.md
 git commit -m "docs: [PROJ-289] toy change for daily-loop walkthrough"
 ```
 
-The **commit-msg gate** (`check-commit-msg.sh`) runs and validates:
+In this repository, `git commit` runs the four pre-commit hooks in
+[`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (`gitleaks`,
+`shellcheck`, `artifact-leakage`, and `leak-classes`). (An adopted project
+without its own `.pre-commit-config.yaml` gets plain git hooks from
+`himmelctl install`, including a local conventional-commit check.) When you
+open the pull request, `.github/workflows/pr.yml` runs the secret, leak, and
+security scans, the changed-file lints in `scripts/ci/lint-changed.sh`, the
+generated catalog checks, and the affected test suites.
 
-```
-Pattern:  type[(scope)][!]: [PROJ-N] message
-Types:    feat fix chore docs refactor test style perf ci build revert
-```
-
-If you get the format wrong you see:
-
-```
-COMMIT REJECTED: message does not match conventional commit format.
-
-  Required:  type(scope): message
-  Ticket:    required by default; TICKET_ID_REQUIRED=0 opts out
-
-  Types: feat fix chore docs refactor test style perf ci build revert
-
-  Examples:
-    feat(auth): [#12] add JWT validation
-    fix(api): PROJECT-23 correct status code on 404
-    chore: [#13] update dependencies
-
-  Got: my bad message
-```
-
-Fix the message and commit again. Once the format is valid the commit
-succeeds and pre-commit runs the commit-stage hooks listed in
-[`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (whitespace and
-format fixers, linters, gitleaks, and the repo's own checks).
-
-### Attestation trailers — when they are required
-
-Trailers go in the **commit body** (blank line after the subject), not in
-the subject line. They are required only in certain circumstances:
-
-| Change type | Trailer required |
-|---|---|
-| Touches a file matched by the [sensitive-file list](../scripts/lib/attest-trailers.sh) (`attest_files`), including `scripts/**` or `**/bin/*` | `Platforms tested: <os>` |
-| Touches any non-docs code (non-`*.md`/`*.txt`/`docs/`/`handovers/`) | `Security reviewed: <token>` |
-| Docs-only (`*.md`, `*.txt`, `docs/**`, `handovers/**`) | _neither required_ |
-
-Our toy change is docs-only, so it needs no trailers. For a change that DOES
-require them, the full commit looks like:
-
-```
-fix(scripts): PROJ-42 correct bash exit code
-
-Platforms tested: linux, macos
-Security reviewed: manual
-
-Co-Authored-By: Claude <noreply@anthropic.com>
-```
-
-Trailers go in the **first commit**, after you have tested and reviewed,
-never in a reactive amend. If you forget, add a **new commit** that only
-adds the trailer (amending is hard-blocked in auto-mode). Details:
-[docs/internals/stuck-playbook.md](internals/stuck-playbook.md).
-
-The accepted platform and security-review values are the two patterns at the
-top of [`scripts/lib/attest-trailers.sh`](../scripts/lib/attest-trailers.sh)
-(`ATTEST_PLATFORM_RE`, `ATTEST_SEC_TOKEN_RE`).
+Every commit body ends with a `Co-Authored-By:` line naming the model (see
+[AGENTS.md](../AGENTS.md)).
 
 ---
 
-## 5. Push
+## 5. Check and show the change works
+
+Run the proof and the tests of the piece you touched once, on a machine where
+tests may run. Then show end to end that the change works — a before-and-after
+recording where it fits, or another matching check with the reason. Without
+this proof the change does not move on to the reader and judge (`AGENTS.md`).
+
+---
+
+## 6. Independent reader and judge
+
+Before pushing, start two read-only sub-agents of your own, side by side
+(`AGENTS.md`):
+
+- A **reader** of another model family reads the diff (`.claude/agents/reader.md`).
+- A **judge** checks whether the change does what the ticket asks and whether
+  the proof shows it (`.claude/agents/judge.md`).
+
+Each answers with a short list of findings or `none`. Fix any findings, check
+again, and let the one who found it look at the fix before pushing.
+
+---
+
+## 7. Push and open the PR
+
+Once both reader and judge return clean:
 
 ```
 git push -u origin docs/daily-loop
-```
-
-Several **pre-push gates** run in sequence:
-
-| Gate | What it checks |
-|---|---|
-| `no-push-to-main` | Blocks pushes directly to `main`. |
-| `npm-audit` / `npm-licenses` / `npm-audit-signatures` | npm dependency hygiene on changed packages. |
-| `code-review-before-push` | Writes a review-owed marker (see below). |
-| `platforms-tested` | Shell/script changes need `Platforms tested:` attestation. |
-| `security-reviewed` | Non-docs changes need `Security reviewed:` attestation. |
-| `added-unwired-check` | A file the branch adds must be wired into its suite/inventory. |
-| `doc-guard-push` | An added command or skill needs its catalog entry. |
-| `template-version-push` | A template content change needs a `metadata.version` bump. |
-| `pr-mergeable-gate` / `no-force-push` | Branch not conflicting, no force-push. |
-
-For our docs-only change, `platforms-tested` and `security-reviewed` skip
-themselves (docs-only fast-path). The important gate is
-`code-review-before-push`.
-
-### The review-owed marker flow
-
-On push, `check-cr-before-push.sh` writes a marker file at
-`.git/cr-pending/docs/daily-loop`. It does NOT run a review;
-it flags that a review is owed. You see:
-
-```
-→ code-review: docs-audit marker written for docs/daily-loop (HEAD=abc1234). Run /pr-check (docs-audit lane: one code-reviewer with the docs charter) before opening the PR — docs are never zero-CR.
-```
-
-(Our toy change edits `docs/contributing.md`, a reviewable doc, so it gets a
-`docs-audit`-lane marker. A code diff would get a `full`-lane marker instead;
-a handover-state-only diff gets none.) Push succeeds either way — the marker
-is advisory at push time and becomes a hard block at PR creation time.
-
-> **Docs-only path:** Reviewable docs (`docs/`, repo
-> `*.md`/`*.txt`) are **never zero-CR**. The `code-review-before-push` gate
-> writes a **`docs-audit` marker** for them, so `gh pr create`
-> is blocked until `/pr-check` clears it. It is the same hard gate as code,
-> with a lighter lane: `/pr-check` reads the marker's `docs-audit` lane and applies
-> the docs charter (repo-claim accuracy — hooks/gates/flags/paths/commands vs
-> the actual code — dead links, stale file/flag/ticket refs, example
-> correctness, internal consistency; not prose nitpicks; `CLAUDE.md` →
-> `/claude-md-audit`) inline in your session, with no reviewer agent unless
-> `CR_CLAUDE_AGENTS=1` (then ONE `pr-review-toolkit:code-reviewer`). A
-> cross-model critic also runs unless `CR_PROFILE=none`. It does
-> not run the full lane's critic panel.
-> **Handover state stays exempt:** `handovers/` diffs (and handover/* state
-> commits) get NO marker: they are personal auto-committed state, not
-> reviewable docs.
-
----
-
-## 6. Run /pr-check
-
-A marker was written (reviewable docs → `docs-audit` lane; code → `full`
-lane), so run:
-
-```
-/pr-check
-```
-
-`/pr-check` reads the marker's lane: a `full`-lane marker runs the cross-model
-critic panel and adjudicates its findings; a `docs-audit`-lane marker (our toy
-docs change) applies the docs charter inline (see the callout above). Either
-way the marker is cleared only through `clear-review-marker.sh`, and only when
-there are no blocking findings, no unresolved review threads and every
-impacted suite passed. If findings are critical, address them before
-continuing.
-
-Reviews are counted in rounds: `/pr-check` prints `round N of 3` and, after
-round 3, allows one delta round scoped to what changed since; a further full
-round exits 8 and goes to you, or to the chief in a fleet run (`scripts/cr/review-round.sh`).
-An exit 8 with a `real-use:` line is different: the branch has not named a real use of the
-change yet. Use it, write the note to the path that line names
-(`~/himmel_tmp/review-packets/<branch>.md`) and run again.
-
-While the marker exists, `gh pr create` is blocked by the
-`check-cr-marker-on-pr-create` PreToolUse hook:
-
-```
-Automated review pending for docs/daily-loop (HEAD=abc1234). Run /pr-check (or /pr-review-toolkit:review-pr) first. After review passes, marker auto-clears.
-```
-
-You cannot open a PR until the marker is cleared by a passing review.
-
----
-
-## 7. Open the PR
-
-Once the marker is cleared (a marker is only ever skipped for a handover-only change):
-
-```
 gh pr create --title "docs: [PROJ-289] toy change for daily-loop walkthrough" \
   --body "Toy change per daily-loop walkthrough."
 ```
 
-The `protect-main` ruleset requires a pull request, resolved review threads,
-squash as the only merge method and a set of status checks. The ruleset holds
-the live values (the approving-review count and the check list), so read it with
+Branch protection on `main` blocks direct pushes, and the `protect-main`
+ruleset requires a pull request, resolved review threads, squash as the only
+merge method and a set of status checks. Once the PR opens,
+`.github/workflows/pr.yml` runs the secret, leak, and security scans (including
+`gitleaks`, lockfile integrity, and `npm audit`), the changed-file lints in
+`scripts/ci/lint-changed.sh`, the generated catalog checks, and the affected
+test suites. The ruleset holds the live values (the approving-review count and
+the check list), so read it with
 `gh api repos/:owner/:repo/rules/branches/main` rather than from this page. Wait
 for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
@@ -372,13 +255,10 @@ for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 Two kinds of reviewer look at a change:
 
-- **Critics** run inside `/pr-check` (step 6), before the PR exists: `codex`,
-  the critic row of `scripts/cr/critics.json`, and one Claude critic as the
-  fallback when codex is out of quota or no other critic could answer (the
-  file's `claude_floor`). Their findings
-  and your dispositions go to the CR ledger, stamped with the exact head.
-  When no critic lane is configured, `/pr-check` reviews the diff itself:
-  the claude-only floor. There is never "no review".
+- **Pre-push review** runs in step 6 (the cross-model reader and judge side by
+  side before push; for repositories using the `/pr-check` critic panel,
+  `scripts/cr/critics.json` configures its reviewers and `claude_floor`
+  fallback).
 - **CodeRabbit** is a GitHub App. It reviews the PR after `gh pr create`,
   posts review threads and a `CodeRabbit` commit status, and is read by
   `check-ci.sh` and the merge gate through `scripts/lib/coderabbit-signal.sh`. A repo
@@ -539,10 +419,10 @@ Full handover internals:
 /worktree docs/<slug>           # 2. create worktree (1 was the main-guard refusal)
 # edit files                    # 3. make the change
 git add …                       # (stage the change)
-git commit -m "type: message"   # 4. commit (commit-msg gate fires)
-git push -u origin <branch>     # 5. push (pre-push gates fire)
-/pr-check                       # 6. if marker was written: run review
-gh pr create …                  # 7. open PR
+git commit -m "type: message"   # 4. commit (four pre-commit hooks run)
+# run proof and end-to-end check # 5. verify before review
+# start reader and judge        # 6. cross-model reader + judge side by side
+git push -u origin <branch>     # 7. push and open PR (gh pr create)
 # resolve CodeRabbit threads    # 7a. review on the PR (the review gate)
 # wait for CI, then merge       # 8. merge (check-ci.sh; merge gates fire)
 # move the ticket               # 8a. close the ticket
@@ -555,8 +435,8 @@ gh pr create …                  # 7. open PR
 ## Hook and gate reference
 
 The hooks this walkthrough hit are each explained at the step where they fire.
-The live inventory is the `PreToolUse` arrays of `.claude/settings.json` and the
-gate ids in `.pre-commit-config.yaml` (the commit-msg and pre-push stages).
+The live inventory is the `PreToolUse` arrays of `.claude/settings.json`, the
+commit-stage gate ids in `.pre-commit-config.yaml`, and pull-request CI.
 
 Full enforcement detail: [docs/internals/enforcement.md](internals/enforcement.md).
 Recovery when stuck: [docs/internals/stuck-playbook.md](internals/stuck-playbook.md).

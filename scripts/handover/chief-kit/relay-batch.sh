@@ -382,7 +382,7 @@ if [ -f "$manifest" ]; then
         [ -n "$mlabel" ] || continue
         if wrapped "$mdoc"; then continue; fi
         total=$((total + 1))
-        if ! printf '%s\n' "$entries" | cut -d: -f1 | grep -Fxq -- "$mlabel"; then
+        if ! grep -Fxq -- "$mlabel" < <(printf '%s\n' "$entries" | cut -d: -f1); then
             pending=1; wanted=0
             case "$mlane" in
                 native|claudex)

@@ -388,29 +388,52 @@ cg_seed() {
     cg_row pages.yml completed success '9 hours' 104
     cg_row ci-image.yml completed success '3 days' 105
     cg_row snyk-weekly.yml completed failure '3 days' 107
+    cg_row config-ui-e2e.yml completed success '2 hours' 108
+    cg_row controlplane.yml completed success '2 hours' 109
+    cg_row core.yml completed success '2 hours' 110
+    cg_row docs-check.yml completed success '2 hours' 111
+    cg_row install-daily.yml completed success '2 hours' 112
+    cg_row jira-live.yml completed success '2 hours' 113
+    cg_row knockout-gate.yml completed success '2 hours' 114
+    cg_row model-nightly.yml completed success '2 hours' 115
+    cg_row proofs-nightly.yml completed success '2 hours' 116
+    cg_row timing-daily.yml completed success '2 hours' 117
 }
 cg_tick() { HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" "$@" 2>/dev/null; }
 cadence_of() { sed -nE 's/.* cadence=([^ ]*).*/\1/p'; }
 cg_seed
 cg_line="$(cg_tick | cadence_of)"
-for cg_name in main-full fork-drift pages ci-image snyk-weekly; do
+for cg_name in main-full fork-drift pages ci-image snyk-weekly config-ui-e2e controlplane core docs-check install-daily jira-live knockout-gate model-nightly proofs-nightly timing-daily; do
     contains "cadence= carries $cg_name" "$cg_line" "$cg_name:"
 done
+cg_repo_root="$(cd "$HERE/../../.." && pwd)"
+cg_sched="$(grep -l '^[[:space:]]*schedule:' "$cg_repo_root"/.github/workflows/*.yml | xargs -n1 basename | sort | paste -sd, -)"
+cg_watched="$(sed -n 's/^WORKFLOWS="\([^"]*\)"/\1/p' "$HERE/ci-cadence.sh" | tr ' ' '\n' | cut -d: -f1 | sort | paste -sd, -)"
+same 'ci-cadence.sh watches every scheduled workflow in .github/workflows' "$cg_watched" "$cg_sched"
 contains 'a failure run reads RED with its run id' "$cg_line" 'snyk-weekly:failure:3d:107:RED'
 contains 'a green run carries no flag' "$cg_line" 'main-full:success:3h:101,'
 contains 'verbose labels the field' "$(cg_tick --verbose)" 'ci cadence: main-full:success'
 cg_n="$(wc -l < "$cg9247/calls" | tr -d ' ')"
 cg_tick >/dev/null
 same 'a second tick inside the interval makes no gh call' "$(wc -l < "$cg9247/calls" | tr -d ' ')" "$cg_n"
-same 'the first read made one call per workflow' "$cg_n" '5'
+same 'the first read made one call per workflow' "$cg_n" '15'
 CI_CADENCE_INTERVAL_SEC=0 CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" >/dev/null 2>&1
-same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '10'
+same 'interval 0 reads again' "$(wc -l < "$cg9247/calls" | tr -d ' ')" '30'
 cg_seed; cg_row pages.yml completed skipped '4 hours' 204
 contains 'a skipped scheduled run reads SKIP' "$(cg_tick | cadence_of)" 'pages:skipped:4h:204:SKIP'
 cg_seed; cg_row snyk-weekly.yml completed success '3 days' 205
 not_contains 'a gated run that concluded success is not flagged' "$(cg_tick | cadence_of)" 'snyk-weekly:success:3d:205:'
 cg_seed; cg_row fork-drift.yml completed success '40 hours' 206
 contains 'a scheduled run older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'fork-drift:success:40h:206:MISSED'
+cg_seed; cg_row knockout-gate.yml completed success '40 hours' 208
+contains 'a newly covered scheduled workflow older than 1.5 periods reads MISSED' "$(cg_tick | cadence_of)" 'knockout-gate:success:40h:208:MISSED'
+cg_mvfail="$cg9247/mvfail"; mkdir -p "$cg_mvfail/bin"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$cg_mvfail/bin/mv"
+chmod +x "$cg_mvfail/bin/mv"
+printf '1\nstale.yml\tcompleted\tsuccess\t1\t9\n' > "$cg_mvfail/cache"
+cg_mv_rc=0; cg_mv_out="$(PATH="$cg_mvfail/bin:$PATH" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg_mvfail/cache" CI_CADENCE_INTERVAL_SEC=0 bash "$HERE/ci-cadence.sh" last 2>/dev/null)" || cg_mv_rc=$?
+same 'a failed cache mv prints ? instead of returning stale rows' "$cg_mv_rc:$cg_mv_out" '0:?'
+same 'a failed cache mv leaves no temp file behind' "$(find "$cg_mvfail" -maxdepth 1 -name 'cache.*' | wc -l | tr -d ' ')" '0'
 cg_seed; cg_row main-full.yml in_progress - '50 hours' 207
 not_contains 'a run still in progress is not flagged' "$(cg_tick | cadence_of)" '207:MISSED'
 cg_git="$cg9247/gitrepo"
@@ -496,6 +519,14 @@ contains 'the default time is 09:20' "$(cat "$sr/tab")" '20 09 * * * '
 sr_cad arm >/dev/null 2>&1
 same 'a second arm refuses with rc 3' "$?" '3'
 contains 'status says ARMED' "$(sr_cad status 2>&1)" 'ARMED      HIMMEL-LedgerDrift'
+printf '# 20 09 * * * /paused/runner.sh # HIMMEL-LedgerDrift\n' >> "$sr/tab"
+sr_status_with_comment="$(sr_cad status 2>&1)"
+contains 'commented copy beside live row stays ARMED' "$sr_status_with_comment" 'ARMED      HIMMEL-LedgerDrift'
+not_contains 'commented copy beside live row is not DUPLICATE' "$sr_status_with_comment" 'DUPLICATE'
+printf '0 1 * * * /other/job # HIMMEL-Other\n  # 20 09 * * * /paused/runner.sh # HIMMEL-LedgerDrift\n' > "$sr/tab"
+contains 'commented-only row reports not armed' "$(sr_cad status 2>&1)" 'not armed'
+printf '0 1 * * * /other/job # HIMMEL-Other\n' > "$sr/tab"
+sr_cad arm >/dev/null 2>&1
 sr_cad run >/dev/null 2>&1
 same 'run on a balanced ledger exits 0' "$?" '0'
 contains 'a clean run clears the alert' "$(cat "$sr/alerts")" 'clear ledger-drift'

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2181  # A && B || C and $? checks are intentional in the pass/fail reporting lines
 # test-judge-ladder.sh — judge-ladder.sh: tier order, the per-seat convening budget, and the
-# break-glass finding classes. Every path is a fixture. JUDGE_LADDER overrides the script under
-# test (the RED control: a missing script fails every row). bash 3.2-safe.
-#
-# Run: bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/test-judge-ladder.sh
+# break-glass finding classes.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${JUDGE_LADDER:-$HERE/judge-ladder.sh}"

@@ -254,7 +254,11 @@ export function seam(point) {
     for (;;) sleepSync(1000);
   }
   const rel = path.join(st.root, 'test-release', point);
+  if (fs.existsSync(rel)) return;
+  mkdir700(path.dirname(rel));
+  fs.writeFileSync(`${rel}.paused`, '', { flag: 'wx', mode: 0o600 });
   while (!fs.existsSync(rel)) sleepSync(10);
+  fs.unlinkSync(`${rel}.paused`);
 }
 
 

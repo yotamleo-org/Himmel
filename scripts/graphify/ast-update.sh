@@ -1,98 +1,45 @@
 #!/usr/bin/env bash
-# ast-update.sh — serialize the hourly free structural
-# (AST) graphify refresh against refresh-graph-map.sh's per-out-dir promote
-# lock.
-#
-# WHY: the hourly structural cadence worker used to fire bare `graphify update
-# <corpus> --force` directly, writing straight into <corpus>/graphify-out --
-# the SAME directory the weekly semantic worker writes through
-# refresh-graph-map.sh, which guards that directory with an exclusive
-# mkdir-based promote lock. The AST worker bypassed that lock entirely, and the
-# schedules overlap by construction (luna semantic fires Sunday 13:00, luna
-# AST fires :05 past every hour, landing inside a still-running semantic
-# refresh at 13:05 Sunday) -- distinct scheduler tasks are not otherwise
-# serialized, so last-writer-wins could discard the freshly-built semantic
-# layer. This wrapper takes the SAME lock, protocol-compatibly, before
-# touching graphify-out.
-#
-# PROTOCOL: mirrors refresh-graph-map.sh's _promote_lock_acquire/_release
-# EXACTLY (same $OUT_DIR/.promote.lock SHAPE, same mkdir-is-the-atomic-arbiter,
-# same owner token file, same "acquired" epoch stamp) so the two sides
-# interoperate. Read refresh-graph-map.sh's _promote_lock_acquire header
-# before touching this file -- duplication of that protocol here (rather than
-# a shared lib) is an accepted, documented cost (see commit body); refresh-
-# graph-map.sh itself is NOT modified.
-#
-# OUT_DIR resolution honours GRAPHIFY_OUT (graphify/paths.py: GRAPHIFY_OUT =
-# os.environ.get("GRAPHIFY_OUT", "graphify-out"), read by graphify itself at
-# import time) exactly the way `graphify update <corpus-root>` resolves its
-# OWN output dir (watch.py: out = watch_path / GRAPHIFY_OUT) -- a relative
-# name joins under corpus-root, an absolute path is used as-is (Python's `/`
-# join semantics on an absolute rhs discard the lhs entirely; mirrored below
-# with a bash case). A lock taken on a hardcoded <corpus-root>/graphify-out
-# when GRAPHIFY_OUT points elsewhere would guard a directory nobody is
-# writing to -- false serialization, worse than none because it LOOKS
-# correct. refresh-graph-map.sh resolves the same GRAPHIFY_OUT for
-# its OUT_DIR, promote lock and corpus exclusion. One asymmetry remains by
-# design -- it accepts only the RELATIVE form and refuses an ABSOLUTE
-# GRAPHIFY_OUT outright, because it extracts into a scratch copy and
-# promotes, and an absolute out dir would bypass both. So under an absolute
-# override the semantic worker does not run at all rather than writing a
-# directory this one is not locking; see that script's OUT_DIR block.
-#
-# POLICY DIFFERENCE from refresh-graph-map.sh's acquire: SKIP-not-wait. The
-# semantic side does a bounded spin (default 120s) because a stuck reader is
-# worth waiting out; the hourly structural worker is cheap (seconds) and fires
-# again in 60 minutes, so waiting buys nothing and risks stacking hourly runs
-# behind a long semantic extraction. Up to three mkdir attempts, retried only
-# while the lock dir is ABSENT (a retry there distinguishes "the
-# holder released in the window" from a real path failure; a lock that is
-# actually present is never waited on): held -> skip
-# LOUDLY (distinct exit 4, never exit 0 -- a skip that reads as success is
-# the exact failure mode this lock exists to eliminate); free -> acquire,
-# stamp, run, release on ANY exit (owner-tokened, so a takeover by the
-# semantic side while we're gone is never clobbered by our own release).
-#
-# INCREMENTAL BY DEFAULT, one --force run per 24 h per corpus: --force turns off
-# graphify's incremental mode (watch.py: incremental only when not force), so a
-# forced run walks the whole corpus, and graphify never AST-caches JS/TS
-# (extract.py _JS_CACHE_BYPASS_SUFFIXES), which is ~1,300 re-extractions on
-# himmel. Without it only the files that differ from the manifest are extracted.
-#
-# Usage: ast-update.sh <corpus-root>
-#
-# Exit: 0 ok (graphify update ran and succeeded); 1 usage error; 2 lock
-#   housekeeping failure (owner token could not be written); 3 FAILED -- a
-#   genuine filesystem error acquiring or stamping the lock (CORPUS_ROOT does
-#   not exist or is not a directory, OUT_DIR could not be created, the lock
-#   mkdir failed AND a probe directory could not be created in OUT_DIR either
-#   -- permissions, a bad GRAPHIFY_OUT path, a read-only mount, etc; a lock
-#   that merely came and went during acquire is contention and reports 4 -- or the
-#   mandatory "acquired" stamp could not be written, in which case the lock
-#   is released before exiting); 4 SKIPPED --
-#   promote lock held by a concurrent (semantic) refresh, nothing run this
-#   time (skip-not-wait; retried automatically on this corpus's next scheduled
-#   structural run -- hourly for himmel, DAILY for luna, so
-#   this wrapper must not promise an hour); 5 FAILED --
-#   `graphify update` itself ran and exited non-zero (its real exit code is
-#   logged to stderr, NEVER reused as this script's own exit status, and the
-#   graph it failed on is kept as graph.refused.<UTC>.json, newest three), or the
-#   graphify or `nice` executable is missing from PATH, or graph.json could not be snapshotted or its size recorded,
-#   have its restored semantic nodes set aside before the rebuild, or get them
-#   back after it, or the snapshot left by an interrupted rebuild could not be
-#   restored (that snapshot is kept, and every later run exits 5 until it
-#   restores). Exit 3
-#   is deliberately DISTINCT from exit 4: a real filesystem failure must
-#   never be reported as the benign "lock held, retry next run" skip -- that
-#   is the exact false-benign failure class this lock exists to eliminate.
-#   Exit 5 exists for
-#   the SAME reason on the other side of the call: `graphify update` can
-#   itself exit 4 (or any other code) for reasons of its own, and propagating
-#   that unchanged would let a genuine graphify failure masquerade as this
-#   script's benign lock-skip -- so ANY non-zero graphify exit is remapped to
-#   the fixed sentinel 5 here, never propagated as-is. Exit 4 mirrors
-#   graph-refresh.sh's exit-4-means-skipped convention.
+# ast-update.sh — serialize structural graphify updates against the semantic promote lock.
+# Exit: 0 ok; 1 usage; 2 lock owner error; 3 filesystem error; 4 lock held (skipped); 5 update/merge failed; 77 test guard.
 set -euo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+ast-update.sh — run an incremental structural `graphify update` while holding
+the shared promote lock (skip-not-wait on contention).
+
+Usage:
+  ast-update.sh <corpus-root>
+
+Behaviour:
+  Runs `graphify update` incrementally by default, forcing a full pass if the
+  24-hour stamp in the output dir (`$GRAPHIFY_OUT/.ast-forced-at`, written only
+  on success) is missing or >=24h old. Preserves semantic nodes across the
+  rebuild; on graphify failure restores the pre-rebuild graph (or keeps it as
+  graph.pre-ast.kept.json) and keeps up to 3 copies as graph.refused.<UTC>.json;
+  on post-rebuild semantic-merge failure, exits 5 with the rebuilt graph in
+  place and the old one kept as graph.pre-ast.kept.json.
+
+Environment:
+  GRAPHIFY_OUT                             Output dir name (default: graphify-out).
+                                           Relative names match [A-Za-z0-9][A-Za-z0-9._-]*
+                                           under <corpus-root>; absolute paths are used as-is.
+  GRAPHIFY_MAX_WORKERS                     Worker count 1..8 (default: 8).
+  GRAPHIFY_PROMOTE_LOCK_HEARTBEAT_SECONDS  Lock heartbeat interval in seconds (default: 60).
+
+Exit codes:
+  0   ok (graphify update ran and succeeded)
+  1   usage error
+  2   lock housekeeping failure (could not write owner token)
+  3   filesystem/path error (missing corpus, invalid GRAPHIFY_OUT, unwritable lock/out dir)
+  4   skipped — promote lock held or contended by a concurrent refresh
+  5   failed — graphify update exited non-zero (remapped to 5), missing graphify/nice,
+      or snapshot/size/semantic-merge failed
+  77  refused by test-run-guard
+EOF
+    exit 0 ;;
+esac
 
 CORPUS_ROOT="${1:-}"
 if [ -z "$CORPUS_ROOT" ]; then

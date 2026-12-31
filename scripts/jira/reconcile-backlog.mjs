@@ -1,29 +1,5 @@
 #!/usr/bin/env node
-// scripts/jira/reconcile-backlog.mjs. Pure-code backlog reconciler.
-//
-// Structural fix for Jira backlog drift: classify
-// every open ticket against the merged-commit corpus with the deterministic
-// rules in reconcile-lib.mjs, then comment+transition. No model calls.
-//
-// I/O only lives here; reconcile-lib.mjs stays a pure function library so
-// the evidence rule is unit-testable against fixtures. This file talks to:
-//   - the jira CLI's compiled client (dist/, built via `npm run build`) for
-//     reads (issue search, comments). No CLI verb exists for either, so we
-//     import the same request() the CLI commands use rather than duplicate
-//     auth/env handling.
-//   - the jira CLI itself, as a subprocess, for writes (comment/transition).
-//     That preserves its breadcrumb-writing and attestation conventions
-//     instead of bypassing them via a direct API call.
-//   - git, for the commit corpus (subject + body per commit on `main`).
-//
-// Usage:
-//   node reconcile-backlog.mjs [--apply] [--project HIMMEL] [--limit 2000]
-//     [--config reconcile-config.json] [--hygiene-doc <path>]
-//     [--commits-file <path>] [--jira-cli <path-to-dist/index.js>]
-//     [--only KEY1,KEY2,...]
-//
-// Default is --dry-run (no writes). Prints one JSON line per candidate
-// ticket to stdout, plus a summary line at the end.
+// scripts/jira/reconcile-backlog.mjs — classify open Jira tickets against merged commits and optionally comment/transition them.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -34,6 +10,44 @@ import { isMain } from '../lib/is-main.mjs';
 import { classifyTicket, findMatches, applyDisposition, buildEvidenceComment } from './reconcile-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+const HELP_TEXT = `reconcile-backlog.mjs — classify open Jira tickets against merged commits
+using deterministic rules in reconcile-lib.mjs (no model calls).
+
+WARNING: With --apply, posts comments and transitions tickets in Jira via the
+Jira CLI. Default is --dry-run (prints one JSON line per selected ticket plus a
+summary line whose total counts the whole fetched backlog; writes nothing).
+--apply requires ALL three safety flags: --hygiene-doc, --max-close, and --only.
+
+Usage:
+  node scripts/jira/reconcile-backlog.mjs [--apply | --dry-run] [--project <KEY>]
+    [--limit <N>] [--config <path>] [--hygiene-doc <path>] [--commits-file <path>]
+    [--jira-cli <path>] [--only KEY1,KEY2,...] [--max-close <N>]
+
+Options:
+  --dry-run             Classify and print JSON lines without writing (default)
+  --apply               Comment and transition matched tickets in Jira
+                        (requires --hygiene-doc, --max-close, and --only)
+  --project <KEY>       Jira project key (default: $JIRA_PROJECT_KEY; required)
+  --limit <N>           Max open issues to fetch (default: 2000)
+  --config <path>       Config JSON (default: scripts/jira/reconcile-config.json)
+  --hygiene-doc <path>  Markdown table of adjudicated tickets to leave alone
+                        (required with --apply; pass /dev/null if none applies)
+  --commits-file <path> TSV commit list (date<TAB>subject); default falls back
+                        to local \`git log --first-parent main\` (or HEAD if main
+                        is missing)
+  --jira-cli <path>     Compiled Jira CLI path (default: scripts/jira/dist/index.js)
+  --only K1,K2,...      Comma-separated ticket keys to process (required with --apply)
+  --max-close <N>       Non-negative cap on CLOSE transitions (required with --apply)
+  -h, --help            Show this help and exit 0
+
+Environment:
+  JIRA_PROJECT_KEY      Default Jira project key when --project is omitted
+
+Exit codes:
+  0  completed with zero failed ticket updates
+  1  usage error, missing required flag/file, or one or more apply failures
+`;
 
 export function parseArgs(argv) {
   const opts = {
@@ -49,6 +63,10 @@ export function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '-h' || a === '--help') {
+      process.stdout.write(HELP_TEXT);
+      process.exit(0);
+    }
     if (a === '--apply') opts.apply = true;
     else if (a === '--dry-run') opts.apply = false;
     else if (a === '--project') opts.project = argv[++i];

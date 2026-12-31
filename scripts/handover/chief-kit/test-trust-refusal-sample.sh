@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-trust-refusal-sample.sh - fixture suite for trust-refusal-sample.sh (slice 2 of the 24-hour trust run, sampler 3).
-# The first rows are the plan's control: one launch refusal, one known over-deny and the same classifier denial
-# in a transcript and in the denial log give three rows, the over-deny `false`. Hermetic: transcripts, denial log,
-# launch record and front-matter record are fixtures under fixtures/trust-refusal/; friction.py is the real reader.
-#
 # PLATFORM GUARD: the chief kit is Linux-only; this Bash 3.2 suite exercises that platform-specific script.
 set -uo pipefail
 

@@ -210,6 +210,9 @@ const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
 
+const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
+const isRemainder = (labels: string[]) => labels.includes("remainder");
+const isResidual = (labels: string[]) => !isRemainder(labels) && labels.some((l) => RESIDUAL_LABEL.test(l));
 const PLACES: OrderPlace[] = ["front", "behind", "parked"];
 function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
   const placed = rows.filter((r) => PLACES.includes(r.state as OrderPlace));
@@ -395,7 +398,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
       steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
-      total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length, owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
+      total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
+      remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
+      owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
       openPrs: prs.filter((p) => p.ticket && shown.has(p.ticket)).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },

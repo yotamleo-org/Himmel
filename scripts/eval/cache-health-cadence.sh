@@ -4,6 +4,8 @@ set -uo pipefail
 
 TASK_NAME="HIMMEL-CacheHealth"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 ALERT="$SCRIPT_DIR/../luna/cadence-alert.sh"
 STATE_DIR="${CACHE_HEALTH_STATE_DIR:-${HOME:-}/.himmel/state/cache-health}"
 CRONTAB_BIN="${CACHE_HEALTH_CRONTAB:-crontab}"
@@ -153,8 +155,11 @@ cmd_arm() {
 }
 
 cmd_status() {
+    local entries entry
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     [ ! -f "$STATE_DIR/metrics.json" ] || echo "  last run   $(date -r "$STATE_DIR/metrics.json" '+%Y-%m-%d %H:%M' 2>/dev/null)"
     return 0

@@ -62,7 +62,7 @@ inventory, and you can count it yourself:
 |---|---|---|
 | PreToolUse hook entries (project scope; one entry can chain several scripts) | `.claude/settings.json` | `jq '[.hooks.PreToolUse[].hooks[]] \| length' .claude/settings.json` |
 | PreToolUse guards (himmel-ops plugin) | `marketplace/plugins/himmel-ops/hooks/hooks.json` | `jq '[.hooks.PreToolUse[].hooks[]] \| length' marketplace/plugins/himmel-ops/hooks/hooks.json` |
-| pre-commit, pre-push and commit-msg gates | `.pre-commit-config.yaml` | `grep -c -E '^[[:space:]]*- id:' .pre-commit-config.yaml` (gate ids, all stages) |
+| pre-commit gates | `.pre-commit-config.yaml` | `grep -c -E '^[[:space:]]*- id:' .pre-commit-config.yaml` (commit-stage gate ids) |
 | CI jobs | `.github/workflows/ci.yml` | `sed -n '/^jobs:/,$p' .github/workflows/ci.yml \| grep -c -E '^  [A-Za-z0-9_-]+:[[:space:]]*$'` |
 
 Where each one fires, and how to get past it when it stops you for a good
@@ -175,7 +175,7 @@ render time.
   budget on the always-on instruction file, because every call pays for an
   instruction file that grows without limit. The budget is the
   `claude-md.himmel-bytes` row of `limits/soft.tsv`, which
-  `scripts/ci/check-claude-md-budget.sh` and a pre-commit gate read.
+  `scripts/ci/check-claude-md-budget.sh` reads.
 - **Linux and macOS.** Linux is checked on every PR and macOS on a scheduled
   run, with each change attesting the platform it was tested on. Windows is
   not supported; the README's
@@ -185,11 +185,11 @@ render time.
 
 ## What it costs
 
-- **Gates fire on you too.** `.pre-commit-config.yaml` registers dozens of
-  gate ids across the three git stages (count them with the command in the
-  table above), and some of them will stop a change you believe is fine. That is the design
-  working, and the recovery path is documented, but you will hit that friction
-  every day.
+- **Gates fire on you too.** `.pre-commit-config.yaml` registers four
+  commit-stage gates (secrets, leak classes, stray artifacts, and shellcheck),
+  and pull-request CI runs the rest; some of them will stop a change you
+  believe is fine. That is the design working, and the recovery path is
+  documented, so expect that friction.
 - **Setup is not one command for the full stack.** The portable core adopts
   into an existing repo in one command; the observability stack, the Telegram
   bridge, and the vault tooling are each separate, optional bring-ups.

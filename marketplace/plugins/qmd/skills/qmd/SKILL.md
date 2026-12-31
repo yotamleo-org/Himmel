@@ -69,6 +69,7 @@ When a query term is ambiguous, add `intent` to steer results:
   "searches": [
     { "type": "lex", "query": "performance" }
   ],
+  "collections": ["docs"],
   "intent": "web page load times and Core Web Vitals"
 }
 ```
@@ -104,7 +105,8 @@ Note: `-term` only works in lex queries, not vec/hyde.
 { "collections": ["docs", "notes"] }     // Multiple (OR)
 ```
 
-Omit to search all collections.
+Always pass a non-empty `collections` list (list multiple names to search
+across more than one collection).
 
 ### What works here (himmel fork, measured)
 
@@ -158,7 +160,7 @@ qmd multi-get notes/foo.md,notes/bar.md   # Comma-separated list, preserves orde
 ```bash
 curl -X POST http://localhost:8181/query \
   -H "Content-Type: application/json" \
-  -d '{"searches": [{"type": "lex", "query": "test"}]}'
+  -d '{"searches": [{"type": "lex", "query": "test"}], "collections": ["docs"]}'
 ```
 
 ## Setup

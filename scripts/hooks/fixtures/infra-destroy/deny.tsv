@@ -53,3 +53,35 @@ var-command-word-braced	T=kubectl; ${T} delete pod web-1
 13321-rtk-proxy	rtk proxy terraform destroy
 13321-rtk-run	rtk run terraform destroy
 13321-rtk-bare	rtk terraform destroy
+13389-find-exec	find . -name x -exec terraform destroy \;
+13389-find-execdir	find . -execdir terraform destroy {} +
+13389-fd	fd x -x terraform destroy
+13389-fd-batch	fd x --exec-batch terraform destroy
+13389-parallel	parallel terraform destroy ::: a
+13389-parallel-string	parallel -j 2 'terraform destroy' ::: a
+13389-parallel-halt	parallel --halt now,fail=1 terraform destroy ::: a
+13389-watch	watch -n 5 terraform destroy
+13389-watch-string	watch 'terraform destroy'
+13389-flock	flock f terraform destroy
+13389-flock-c	flock -w 5 f -c 'terraform destroy'
+13389-taskset	taskset -c 0 terraform destroy
+13389-systemd-run	systemd-run --user -p A=b terraform destroy
+13389-script	script -qc 'terraform destroy' /dev/null
+13389-su	su -c 'terraform destroy' user
+13389-ssh-option	ssh -o ProxyCommand='terraform destroy' host
+13389-rsync-e	rsync -a -e 'terraform destroy' a b:c
+13389-rsync-path	rsync --rsync-path='terraform destroy' a b:c
+13389-tar-i	tar -cf a.tar -I 'terraform destroy' d
+13389-tar-to-command	tar -xf a.tar --to-command='terraform destroy'
+13389-tar-checkpoint	tar -cf a.tar --checkpoint-action=exec='terraform destroy' d
+13389-git-alias	git -c alias.x='!terraform destroy' x
+13389-git-pager	git -c core.pager='terraform destroy' log
+13389-git-rebase	git rebase -x 'terraform destroy' main
+13389-git-bisect	git bisect run terraform destroy
+13389-git-submodule	git submodule foreach 'terraform destroy'
+13389-git-upload-pack	git fetch --upload-pack 'terraform destroy' origin
+13389-fd-joined	fd -Hx terraform destroy
+13389-fd-joined-three	fd -HIx terraform destroy
+13389-fd-joined-batch	fd -HX terraform destroy
+13389-fd-exec-equals	fd x --exec=terraform destroy
+13389-fd-batch-equals	fd x --exec-batch=terraform destroy
