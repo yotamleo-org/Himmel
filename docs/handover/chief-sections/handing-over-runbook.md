@@ -134,8 +134,8 @@ line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the succ
 (naming the workers you could not relay, and why: ACTION ZERO step 9), then run
 `chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
 the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
-successor sends a worker you named as not relayed the token-chain form itself, and the
-himmel-bus redirect delivers a late record to the live successor. A relay delivered is enough: a worker
+successor sends a worker you named as not relayed the token-chain form itself.
+A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
 without waiting for the quote-backs; workers that did not quote back are named
 on the successor's informational `WAKE succession partial`.

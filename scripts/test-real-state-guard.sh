@@ -376,18 +376,6 @@ else
   echo "SKIP - KT8 the two test switches: on a station test-run-guard answers first"
 fi
 
-echo "== inbox door"
-SEND="$root/scripts/handover/chief-kit/inbox-send.sh"
-INBOX="$HANDOVER_DIR/inbox/ACME-1-chief.md"
-rc=0; bash "$SEND" ACME-1-chief "from a test" >"$TMP/i.out" 2>&1 || rc=$?
-eq "I1 a test's send to a real inbox exits 77" "$rc" 77
-if [ -e "$INBOX" ]; then fail "I1 a test's send wrote the real inbox"; else pass "I1 a test's send wrote nothing"; fi
-has "I1 the refusal names the VM command" "$TMP/i.out" "scripts/vm/"
-as_session bash "$SEND" ACME-1-chief "from a session" >/dev/null 2>&1
-if grep -q 'from a session' "$INBOX" 2>/dev/null; then pass "I2 a real session's send arrives"; else fail "I2 a real session's send arrives"; fi
-HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "hermetic" >/dev/null 2>&1
-if grep -q hermetic "$TMP/hermetic-handovers/inbox/ACME-1-chief.md" 2>/dev/null; then pass "I3 a send to a temp root stays local"; else fail "I3 a send to a temp root stays local"; fi
-
 echo "== notifier door"
 NOTIFY="$root/scripts/eval/worker-digest/failure-route-notify.sh"
 SWEEP="$TMP/sweep"
@@ -403,12 +391,6 @@ reset
 rc=0; bash "$NOTIFY" intake K-1 "from a test" >"$TMP/n.out" 2>&1 || rc=$?
 eq "R2 the notifier's intake from a test exits 77" "$rc" 77
 eq "R2 the intake reaches no Jira CLI" "$(calls node)" 0
-reset
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nprintf "seam %%s\\n" "$*" >>"$REC"\n' >"$TMP/send-stub"
-chmod +x "$TMP/send-stub"
-FAILURE_ROUTE_SWEEP_CMD="$SWEEP" FAILURE_ROUTE_INBOX_SEND="$TMP/send-stub" bash "$NOTIFY" chief "seam" >/dev/null 2>&1
-eq "R3 a stubbed send keeps working for a hermetic test" "$(calls seam)" 1
 reset
 FAILURE_ROUTE_JIRA="$BIN/node" bash "$NOTIFY" intake K-1 "seam" >/dev/null 2>&1
 if [ "$(calls node)" -ge 1 ]; then pass "R4 a stubbed Jira keeps working for a hermetic test"; else fail "R4 a stubbed Jira keeps working for a hermetic test"; fi

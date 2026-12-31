@@ -30,13 +30,6 @@ fields: `hb=ok|skip`, `procs=0`, `models=none`, `ceiling=ok`, `atq=0`,
 unknown/error values remain visible. Missing `tick=` still means UNKNOWN,
 never proof that a monitor is running. `--verbose` keeps the explicit labels.
 
-`inbox=<label>:<bytes>/<cursor>` lists only inboxes with unread complete lines;
-no `inbox=` means none. It uses the hook's `.cursor/<session>` delivery cursor
-when present, otherwise the native follower's `<inbox>.cursor`. A wake cursor
-cannot mask rulings still pending hook delivery; empty, consumed and
-partial-line-only inboxes are omitted. Reading the snapshot never advances a
-cursor.
-
 All fields read by `chief-wait.sh` or `board.mjs` retain their values and
 order, even at defaults: `workers`, `livestate`, `prs`, `tails`, `workerset`,
 `board`, `tracker`, `vault`, `cloud`, `orphans-wip`, `vmrun`, `denials`, `usage`,
@@ -102,13 +95,7 @@ once on transition (after its normal debounce), not as the idle age grows.
 
 `focus=<state>` and `sdrift=<n>:<sig8>` are conditional too, from the `focus-state` file `focus-refresh.sh` writes beside your doc (`tick.sh` header, `focus=`). `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the FOCUS page is not current: re-run `focus-refresh.sh --doc <this file>`; `focus-drift.txt` beside your doc lists the `sdrift=` rows. `chief-wait.sh` does not wake on the tick fields; it wakes on a FAILED refresh, or one DIRTY for 10 minutes, by its own `--status` read.
 
-`busedge=MISSING:<label>[,...]` is conditional too: a held worker (lock FRESH or
-STALE) whose himmel-bus peer record is missing or names another chief (never
-adopted) has no edge to the live chief. It is
-absent when every held worker has a record naming this chief or the bus has no peers dir, and
-`chief-wait.sh` does not wake on it, so read it at the next tick.
-
-`wakerstate=<label>:rc3|rc4|capped[,...]` is conditional the same way: a held worker whose
+`wakerstate=<label>:rc3|rc4|capped[,...]` is conditional too: a held worker whose
 `bus-idle-waker` ended on rc 3 (konsole refuses sendText: the window predates
 `EnableSecuritySensitiveDBusAPI`, relaunch it) or rc 4 (the session is not the
 named claude). Its mail wakes nothing. `capped` is different: the waker is still

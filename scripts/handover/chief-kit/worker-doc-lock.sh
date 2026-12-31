@@ -4,15 +4,13 @@
 # append:
 #   append-results.sh   adds a bullet at the end of the Results section (an insert, or >> at EOF)
 #   headed-arm-worker.sh   rewrites the front matter (session_ids:)
-#   inbox-send.sh --doc rewrites the doc's "## Chief Rulings" section
 #   live-state.sh       rewrites a chief doc's `legs:` line
 # A rewrite reads the doc, writes a temp file and mv's it over the doc. An
 # append that lands after the read and before the mv is lost with the old
 # inode, unless the appender waits for the same lock as the rewriter.
 #
 # The lock is `flock -x` on fd 9, held on a file keyed by the doc's canonical
-# path in ${TMPDIR:-/tmp}/himmel-inbox-doc-$UID - the directory inbox-send.sh
-# has used, so it stays one lock, and nothing lands beside
+# path in ${TMPDIR:-/tmp}/himmel-inbox-doc-$UID, and nothing lands beside
 # the doc in the handover repo (a `<doc>.lock` sidecar would show as untracked
 # in the vault). The Edit tool and other hand edits take no lock; a rewriter
 # keeps its own re-check for those.

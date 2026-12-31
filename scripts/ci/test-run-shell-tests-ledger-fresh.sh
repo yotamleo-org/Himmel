@@ -138,7 +138,6 @@ scripts/handover/chief-kit/test-status-drift-b.sh	81
 scripts/handover/chief-kit/test-status-drift-c.sh	53
 scripts/handover/chief-kit/test-status-drift-d.sh	146
 scripts/handover/chief-kit/test-status-drift.sh	85
-scripts/handover/chief-kit/test-tick-busedge.sh	23
 scripts/handover/chief-kit/test-tick-deadwin.sh	20
 scripts/handover/chief-kit/test-tick-fields.sh	289
 scripts/handover/chief-kit/test-tick-nolive.sh	34
@@ -208,7 +207,6 @@ scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162
 scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	145
 scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	117
 scripts/hooks/test-block-write-into-main-checkout.sh	206
-scripts/hooks/test-bus-deliver-hook.sh	16
 scripts/hooks/test-cadence-approve-engines.sh	25
 scripts/hooks/test-check-cr-before-push.sh	27
 scripts/hooks/test-check-hook-file-parse.sh	11
@@ -217,7 +215,6 @@ scripts/hooks/test-crlf-boundary.sh	39
 scripts/hooks/test-end-session-wiki.sh	51
 scripts/hooks/test-escape-class-corpus.sh	65
 scripts/hooks/test-fork-precommit-core.sh	76
-scripts/hooks/test-guard-bus-store.sh	20
 scripts/hooks/test-guard-empty-expansion.sh	16
 scripts/hooks/test-hook-chain-latency.sh	112
 scripts/hooks/test-hook-construct-scaling.sh	80

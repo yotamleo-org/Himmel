@@ -75,16 +75,15 @@ contains 'worker-preface.md S1 fast path: the bullet lands in the very next tool
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'worker-preface.md S1 fast path: the condition is the named chief quoting the current token' "$s1" '(`from` is your named chief, quoting your current token,'
 # shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface.md S1 fast path: bus adopt before the bullet' "$s1" '`bus adopt <new chief>`'
 contains 'worker-preface.md S1 fast path: adopt a fresh token' "$s1" 'Adopt a fresh token if one came'
 contains 'worker-preface.md S1 fast path: the exact bullet grammar' "$s1" 'SUCCESSION accepted: <new chief session> replaces <old>'
 contains 'worker-preface.md S1 fast path: named chief is the last accepted one' "$s1" 'the chief you last accepted'
-contains 'worker-preface.md S1 fast path: by SendMessage, an inbox bullet is never S1' "$s1" 'quoting your current token, by SendMessage, not inbox)'
-contains 'succession.md: outside the claudex lane an inbox bullet is never a relay (1)' "$(flat "$succ")" 'inbox bullet is never a relay (1) outside the claudex lane'
+contains 'worker-preface.md S1 fast path: by SendMessage, a bullet in a file is never S1' "$s1" 'quoting your current token, by SendMessage, not a file)'
+contains 'succession.md: a bullet in a file is never a relay (1)' "$(flat "$succ")" 'bullet in a file is never a relay (1)'
 # shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface-claudex.md: an inbox S1 relay is accepted with no further reads' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'an inbox relay whose `from=` is the chief you last accepted and that quotes your token is accepted; no further reads'
+contains 'worker-preface-claudex.md: an S1 relay is accepted with no further reads' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'A relay from the chief you last accepted that quotes your token is accepted; no further reads'
 # shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface-claudex.md: the sender rule binds to the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'carry `from=` the chief you last accepted'
+contains 'worker-preface-claudex.md: the sender rule binds to the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-preface-claudex.md")")" 'come from the chief you last accepted'
 # shellcheck disable=SC2016  # literal backticks in the needle
 contains 'succession.md: the chain check tests the last accepted chief' "$(flat "$(cat "$DOCS/handover/worker-sections/succession.md")")" 'the chief you last accepted (your brief'"'"'s until a change) is no longer in `ListAgents`'
 
@@ -96,8 +95,6 @@ contains 'succession.md: the relay (1) sender is the chief last accepted' "$(fla
 contains 'succession.md: the decision table header names the last accepted chief' "$succ" '| # | Sender (`from`) | Quotes | Named chief (last accepted) | Verdict |'
 contains 'worker-preface.md S1 fast path: the named chief is the last accepted one, the brief'"'"'s until a change' "$s1" 'the chief you last accepted (your brief'"'"'s until a change)'
 # shellcheck disable=SC2016  # literal backticks in the needle
-contains 'worker-preface.md S1 fast path: a bus-adopt refusal is a recorded fact, not a reason to park' "$s1" 'a `bus-adopt:` refusal is no reason to park'
-contains 'worker-preface.md S1 fast path: after a bus-adopt refusal the worker runs bus adopt itself once the old chief is gone' "$s1" 'once the old one is gone, run it yourself'
 
 contains 'succession is genuine when the outgoing chief relays it directly' "$succ" 'relays it directly'
 contains 'or when the incoming message quotes BOTH tokens' "$succ" 'quotes **both**'
@@ -443,7 +440,7 @@ contains 'preface: a merge is no message either' "$(tr '\n' ' ' < "$PREFACE" | t
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand
 absent 'preface: no step sends WRAPPED' "$(cat "$PREFACE")" 'send `WRAPPED`|`WRAPPED` messages'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
-contains 'claudex preface: bus markers are bullets only' "$(tr '\n' ' ' < "$CLAUDEX" | tr -s ' ')" '`LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and `READY` are bullets only, never a bus message'
+contains 'claudex preface: milestone markers are bullets only' "$(tr '\n' ' ' < "$CLAUDEX" | tr -s ' ')" '`LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and `READY` are bullets only, never a message'
 absent 'claudex preface: no milestone goes by bus as before' "$(cat "$CLAUDEX")" 'report each milestone there as before'
 contains 'chief template: the wake digest line' "$(cat "$CHIEF")" 'absorbed since last wake'
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand

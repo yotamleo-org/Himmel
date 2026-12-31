@@ -8,13 +8,12 @@ resume_cwd: <repo-root>
 
 ## Chief Rulings
 
-A claudex worker (`scripts/claude-codex`) has no `ListAgents`/`SendMessage` reach
-— its rulings arrive via the inbox hook instead
-(`scripts/hooks/claudex-inbox-hook.sh`, fed by `inbox-send.sh`), delivered as
-`additionalContext` on the next tool result, no operator paste. A native worker
-gets rulings the normal way, via a direct `SendMessage`. Either way, this
-doc's own **## Chief Rulings** section (appended below as rulings land) is
-the record — check it, don't wait on it.
+A worker's rulings arrive as a direct message from its chief to the worker's
+own thread, with no operator paste: a native worker gets them by
+`SendMessage` or a T3 thread message, a worker on another lane by a T3
+thread message. Either way, this doc's own
+**## Chief Rulings** section is the record of any ruling
+noted here — check it, don't wait on it.
 
 report at MILESTONES only (LIVE, FINDING, RESOLVED, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
 

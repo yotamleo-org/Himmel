@@ -1444,9 +1444,9 @@ for p in $NB_WORKERS; do
     expect_eq "nobus: $p file is beside the resolver's" "${d%/*}" "$NB_PROF"
 done
 expect_eq "nobus: the t3-relay entry keeps the bus" "$(servers_of claudeAgent_t3-relay)" '["himmel-bus"]'
-expect_eq "nobus: a _relay copy keeps the bus" "$(servers_of claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: a _relay copy lists the servers of its profile" "$(servers_of claudeAgent_worker-impl_relay)" '["qmd"]'
 shared="$(env -u CLAUDECODE bash "$REALREPO/scripts/lanes/profile-settings.sh" worker-impl --mcp-config)"
-expect_eq "nobus: control: the file terminal launches use still has the bus" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["himmel-bus","qmd"]'
+expect_eq "nobus: control: the file terminal launches use lists the same" "$(jq -c '.mcpServers | keys | sort' "$shared")" '["qmd"]'
 
 cat > "$REPO/scripts/lanes/stub-7.sh" <<'RES'
 #!/usr/bin/env bash
@@ -1498,13 +1498,13 @@ later_servers() { jq -c '.mcpServers | keys | sort' "$(launch_args "$NB_L" "$1" 
 nb_apply worker-impl,t3-relay
 nb_apply t3-relay
 expect_eq "nobus: an apply without the role exits 0" "$?" 0
-expect_eq "nobus: its _relay copy keeps the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: its _relay copy lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 expect_eq "nobus: its plain entry stays without the bus" "$(later_servers claudeAgent_worker-impl)" '["qmd"]'
 jq 'del(.providerInstances["claudeAgent_worker-impl_relay"])' "$NB_L" > "$NB_L.new" && mv "$NB_L.new" "$NB_L"
 expect_eq "nobus: the relay entry is taken out for the next row" "$(jq '.providerInstances|has("claudeAgent_worker-impl_relay")' "$NB_L")" false
 nb_apply t3-relay
 expect_eq "nobus: the apply that makes it anew exits 0" "$?" 0
-expect_eq "nobus: a _relay copy first made without the role has the bus" "$(later_servers claudeAgent_worker-impl_relay)" '["himmel-bus","qmd"]'
+expect_eq "nobus: a _relay copy first made without the role lists the servers of its profile" "$(later_servers claudeAgent_worker-impl_relay)" '["qmd"]'
 
 cat > "$REPO/scripts/lanes/stub-9.sh" <<'RES'
 #!/usr/bin/env bash

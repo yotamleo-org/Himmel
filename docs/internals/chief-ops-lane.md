@@ -16,8 +16,8 @@ full-context turns: launch, end-of-turn text, wake). Measured launch-to-notifica
 No new role. The relay (`headed-arm-worker.sh --relay`, Sonnet, effort low, the
 `chief-relay` profile, [`relay-brief-template.md`](../handover/relay-brief-template.md))
 already has the right authority shape: it holds no chief lock, cannot run
-`go.sh` (`HIMMEL_CONSOLE_RELAY`), cannot send `inbox-send.sh --token` (Guard C),
-and cannot write the inbox, a worker doc or the chief rundir (Guard D). Its
+`go.sh` (`HIMMEL_CONSOLE_RELAY`),
+and cannot write a worker doc or the chief rundir (Guard D). Its
 escalation transport (`E-<relay>-<seq>`, ack, one re-send) is the hand-back
 channel. What it lacked was a bounded way to run a script and report. That is
 `chief-kit/ops-run.sh`.

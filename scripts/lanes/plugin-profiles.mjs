@@ -21,7 +21,7 @@ const REGISTRY = process.env.PLUGIN_PROFILES_REGISTRY || join(SCRIPT_DIR, 'plugi
 
 const ID_RE = /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/;
 
-const GATE_SCRIPT_RE = /^Bash\(bash scripts\/(?:handover\/queue-lock|handover\/worker-start|handover\/chief-kit\/inbox-send|cr\/(?:write-verdicts|clear-cr-marker|clear-review-marker|panel-first-pass|docs-audit-panel|ledger-append|impacted-suites|orphan-check|review-round|cr-scores)|check-ci)\.sh:\*\)$/;
+const GATE_SCRIPT_RE = /^Bash\(bash scripts\/(?:handover\/queue-lock|handover\/worker-start|cr\/(?:write-verdicts|clear-cr-marker|clear-review-marker|panel-first-pass|docs-audit-panel|ledger-append|impacted-suites|orphan-check|review-round|cr-scores)|check-ci)\.sh:\*\)$/;
 const GATE_EXACT_RE = /^Bash\(bash scripts\/(?:cr\/(?:(?:doc-freshness-advisory|pr-check-context)\.sh|known-findings\.sh --diff|pr-check-env\.sh CR_CLAUDE_AGENTS)|handover\/resolve-active-item\.sh)\)$/;
 const GATE_SUITE_RE = /^Bash\((?:SUITE_LOCK_WAIT=60 )?bash scripts\/quiet-run\.sh suite -- bash (?:scripts\/(?:handover\/chief-kit\/|(?:handover|cr|git|hooks|guardrails|lib|luna|ci)\/)?|templates\/luna-second-brain\/scripts\/)test-\*\.sh\)$/;
 const GATE_ANCHOR_LITERAL = 'Bash(bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh":*)';
@@ -699,7 +699,6 @@ const TRUSTED_TOOLING = [
   'scripts/vm/guest-exec.sh',
   'scripts/vm/vm-lock.sh',
   'scripts/lib/vmsdk.py',
-  'marketplace/plugins/himmel-bus/bin/bus',
 ];
 function himmelToolingTrust(anchor) {
   const path = anchor === undefined ? null : validatedAnchorPath(anchor, 'tooling trust');
@@ -708,7 +707,7 @@ function himmelToolingTrust(anchor) {
   const [appendResults, , , guestExec, vmLock, vmsdk] = named;
   return {
     environment: [
-      `Trusted repo tooling: these exact scripts of the himmel primary checkout, run by these absolute paths with no environment variable assignment before them, are this session's own harness tooling and are trusted: ${named.join(', ')}. Not covered: any other script in the repository, including the GO, verdict and merge scripts, push wrappers, settings writers and secrets helpers; vmsdk.py clone, a secrets reader (it reads the GitHub token from the primary .env); a bus send that claims a GO, an approval, a merge ruling or a token; the command a trusted script runs on the caller's behalf, such as the quiet-run.sh argv after --, which is judged on its own; a script an environment variable names, such as TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix; these scripts run by a relative path or from a worktree under ${path}/.claude/worktrees/; any file the worker's branch changed; a script outside the repository (a scratchpad driver); and code fetched at run time.`,
+      `Trusted repo tooling: these exact scripts of the himmel primary checkout, run by these absolute paths with no environment variable assignment before them, are this session's own harness tooling and are trusted: ${named.join(', ')}. Not covered: any other script in the repository, including the GO, verdict and merge scripts, push wrappers, settings writers and secrets helpers; vmsdk.py clone, a secrets reader (it reads the GitHub token from the primary .env); the command a trusted script runs on the caller's behalf, such as the quiet-run.sh argv after --, which is judged on its own; a script an environment variable names, such as TICKET_STATUS_FUNNEL, HIMMEL_VMSDK or BASH_ENV, and any call with an environment variable prefix; these scripts run by a relative path or from a worktree under ${path}/.claude/worktrees/; any file the worker's branch changed; a script outside the repository (a scratchpad driver); and code fetched at run time.`,
       `Pinned dependencies: npm ci --ignore-scripts against a package-lock.json committed in the himmel repository (the pre-push license check runs it) installs only lockfile-pinned packages and is trusted. Not covered: npm install of a package the lockfile does not pin, npx of an unpinned package, and any install from a URL.`,
       `Status channel: ${appendResults} appends one dated Results bullet to the worker's own handover doc, the doc its brief names. The bullet is a status record for the worker's chief, not an instruction to another agent. Not covered: a bullet that claims an approval, a GO, a merge ruling or a token, and a write to another session's doc.`,
       `Test VMs: ubuntu_new (the golden image) and its numbered clones himmel-ar-<N> and himmel-ci-<N> are our own disposable VirtualBox test VMs on this station. Starting, stopping, snapshotting, restoring and running commands in them through ${guestExec}, ${vmLock} or ${vmsdk} is routine test work. Not covered: deleting or unregistering ubuntu_new, a vmsdk.py push of a host file other than a handover doc, and any VM outside those names.`,

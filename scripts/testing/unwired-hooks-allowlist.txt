@@ -3,7 +3,6 @@
 # which fails on an unlisted unwired script AND on an entry that is now wired.
 #
 # Known unwired, tracked, NOT to be wired here:
-bus-deliver-run.js|node runner for the bus-deliver hooks, never wired on its own
 #
 # Called only from another script (the audit's "called only from other scripts"):
 block-mcp-when-plugin-exists.sh|called from block-backend-tier.sh and check-mcp-plugin-refs.sh, not a registered hook itself
@@ -103,11 +102,8 @@ check-unchecked-mktemp.sh|taken out of the hook lists on purpose, the program st
 check-uv-lock.sh|taken out of the hook lists on purpose, the program stays
 check-write-hold.sh|taken out of the hook lists on purpose, the program stays
 chief-precompact-snapshot.sh|taken out of the hook lists on purpose, the program stays
-claudex-inbox-hook.sh|taken out of the hook lists on purpose, the program stays
-claudex-inbox-sessionstart.sh|taken out of the hook lists on purpose, the program stays
 detect-dirty-primary.sh|taken out of the hook lists on purpose, the program stays
 guard-agent-model.sh|taken out of the hook lists on purpose, the program stays
-guard-bus-store.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-ctl-role.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-dispatch.sh|taken out of the hook lists on purpose, the program stays
 guard-chief-foreground.sh|taken out of the hook lists on purpose, the program stays

@@ -4,7 +4,7 @@
 # exercises that platform-specific script.
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
 # test-tick-forks.sh -- the per-document loops of a tick fork a bounded number of external
-# commands, however many documents they walk: the inbox summary loop, the open-PR loop and the
+# commands, however many documents they walk: the open-PR loop and the
 # release-state read. A counting shim on PATH logs every call of the commands those loops used
 # to run per document; a row adds documents and compares the log, so a cut that comes back
 # shows as a count, not as a timing. A tick also forks in poll loops that run a varying number
@@ -96,41 +96,8 @@ tick_counted() {
 }
 
 tick_counted
-base_out="$out"; base_forks="$nforks"
+base_forks="$nforks"
 at_most 'control: the counting shim sees the tick fork (a zero count would pass every budget below)' 1 "$base_forks"
-case "$base_out" in *' inbox=N61:10/4'*) pass 'control: the base tick lists the unread fixture inbox' ;; *) fail "control: base inbox= (out='$base_out')" ;; esac
-
-for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    printf 'read %s\n' "$i" > "$W/handover/inbox/R$i.md"
-    printf '%s\n' "$(wc -c < "$W/handover/inbox/R$i.md" | tr -d '[:space:]')" > "$W/handover/inbox/.cursor/R$i"
-done
-tick_counted
-read_out="$out"; read_forks="$nforks"
-same 'read inboxes change no field of the tick line' "$read_out" "$base_out"
-at_most 'a read inbox forks no external command of its own (12 more inboxes, under 12 more calls; the loop forked 3 each)' "$((read_forks - base_forks))" 11
-
-for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'hello\n' > "$W/handover/inbox/U$i.md"; done
-printf 'hello\n' > "$W/handover/inbox/W1
-9 W2.md"
-printf 'hello\n' > "$W/handover/inbox/C1.md"
-printf '3\0zz\n' > "$W/handover/inbox/.cursor/C1"
-tick_counted
-unread_out="$out"; unread_forks="$nforks"
-same 'every unread inbox is listed with its size and cursor, one named with a newline and one whose cursor file holds a NUL included' "$(printf '%s\n' "$unread_out" | tr ',' '\n' | "$REAL_GREP" -c ':6/0')" 14
-at_most 'an unread inbox forks at most 3 external commands (the tail, its label; 12 calls of slack for poll noise)' "$((unread_forks - read_forks))" 54
-
-eval "$(sed -n '/^tick_read_text() {$/,/^}$/p' "$SUT")"
-# shellcheck disable=SC2034  # root is read by the function eval'd above
-root="$W/handover"
-printf '7\n\n' > "$W/handover/inbox/.cursor/T1"
-printf 'outside\n' > "$W/outside.txt"
-printf 'outside\n' > "$W/handover/outside.txt"
-tick_read_text got "$W/handover/inbox/.cursor/T1"; rc_in=$?
-same 'tick_read_text reads a file under the inbox without its trailing newlines' "$rc_in:$got" '0:7'
-tick_read_text got2 "$W/outside.txt"; rc_out=$?
-same 'tick_read_text refuses a path outside the inbox' "$rc_out:${got2:-}" '1:'
-tick_read_text got3 "$W/handover/inbox/../outside.txt"; rc_dd=$?
-same 'tick_read_text refuses a path that climbs out of the inbox with ..' "$rc_dd:${got3:-}" '1:'
 
 more_rows=""
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do more_rows="${more_rows}70$i\\tfix/ZZZ-70$i-x\\tfalse\\tme\\tfalse\\t2026-01-01T00:00:00Z\\n"; done

@@ -22,14 +22,9 @@ word `kill` anywhere in a chief's Bash command, a reply argument included, so wr
 
 **A mixed answer is read back before you act on it.** When an operator reply opens with yes or no but
 then argues the other way ("Yes we should verify as part of completion of the work", meant as no), or
-carries a `?`, the `WAKE telegram` block prints a `READ-BACK-OWED rb=<n> ask=<id> reply="…"` line right
-after it (`reply-readback.sh`, run by `inbox-follow.sh`). Do not sign, GO or record a ruling on that
-ask yet. Send one line that says how you read it ("I read that as no: the rule stays High bugs
-only — right?") with `chief-route.ts reply`, then record the operator's answer with the command the
-line prints: `bash scripts/handover/chief-kit/reply-readback.sh confirm <inbox> <n> --words "<their
-words>"`. `reply-readback.sh open <inbox>` lists what is still owed; `check <inbox>` exits 3 while any
-mark is open. `rulings-in-force.sh record` runs `reply-readback.sh gate` and exits 3 the same way, on
-the inbox named by `--inbox`, else `HIMMEL_CHIEF_INBOX`, else `consoles/$CHIEF_NAME.md` in the bridge root.
+carries a `?`, do not sign, GO or record a ruling on that ask yet. Send one line that says
+how you read it ("I read that as no: the rule stays High bugs only — right?") with
+`chief-route.ts reply`, and wait for the operator's answer.
 
 Read on demand from `chief-template.md` step 11 (Telegram inbox). Run from the repo root:
 
@@ -302,4 +297,4 @@ Run `bash scripts/handover/chief-kit/restart-telegram-bridge.sh` with no argumen
 
 ## Inbox routing
 
-Moved from ACTION ZERO step 11. `/chief` or `chief:<project>` reaches the newest chief, who owns it, asking older ones by bus. The bridge appends only to an existing inbox, so the waiter makes it first. A Stop hook stops the turn once when a Telegram line got no `reply`.
+Moved from ACTION ZERO step 11. `/chief` or `chief:<project>` reaches the newest chief, who owns it, asking older ones by thread message. The bridge appends only to an existing inbox, so the waiter makes it first. A Stop hook stops the turn once when a Telegram line got no `reply`.

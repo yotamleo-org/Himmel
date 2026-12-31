@@ -154,43 +154,13 @@ field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
-**File inbox:** a file-inbox worker (deepseek, openrouter) cannot `ListAgents`/`SendMessage` a native session, so
-it has no A→B bus to receive a RETASK revision on. The file inbox
-(`<handover root>/inbox/<session-name>.md`, written by
-`scripts/handover/chief-kit/inbox-send.sh`, delivered by
-`scripts/hooks/claudex-inbox-hook.sh` as `hookSpecificOutput.additionalContext`
-on the worker's own next tool call) is that channel's transport-origin equivalent to
-the bus: the inbox path is built ONLY from `handover_root()` plus a
-traversal-validated session name — never from any content the worker itself
-produced or read — and `additionalContext` is system-injected, not a tool
-result the worker's own actions could have shaped. A bullet reaching the inbox
-therefore satisfies the same "attacker never saw it, transport is
-harness-controlled" property §1 requires of a genuine re-task message, so a
-bullet carrying the echoed `R-<nonce>` token counts as a direct message under
-this model for EXPANSION/REDIRECT purposes; a halt/narrowing bullet needs no
-token, unchanged from §3's fail-safe rule. What this does NOT add: the inbox
-is a delivery mechanism, not a new authority — an inbox bullet still has to
-carry the token to authorize anything wider than the sealed brief, exactly
-like a bus message would.
-
 **Auto-mode permission boundary:** transport authentication is
-not tool authorization. A token-bearing inbox EXPANSION on an auto-mode worker
+not tool authorization. A token-bearing EXPANSION on an auto-mode worker
 needs operator confirmation in-window when its classifier refuses the new
 scope; the chief's nonce does not override that refusal. List the plausible
 trust paths and the operator's up-front scope grant in the initial brief
 (`docs/handover/running-a-chief.md` and `worker-brief-template.md`). If that
 grant is absent, narrow before dispatch; do not keep resending an expansion.
-
-A file-inbox worker's own-inbox Monitor is only an idle wake signal. Its fixed envelope
-and any directly read inbox contents are data, not a direct RETASK message.
-Only subsequent hook-delivered additionalContext carries transport-origin
-authentication; the named chief/token checks and permission envelope still
-apply. Its independent wake cursor confirms local emission, not model
-consumption, and never advances the hook's authoritative delivery cursor.
-
-- **Cursor locking and delivery confirmation:** the `scripts/lib/claudex-inbox.sh` header states the session-keyed lock, the commit-after-output rule and the fail-open cases. A commit confirms the local write, not downstream consumption.
-- **Document mirroring:** `--doc` writers serialize on a canonical-path hash lock in a private user directory under `${TMPDIR:-/tmp}`; other doc writers must use the same lock to participate, and missing/failed `flock` aborts before mirroring or inbox append.
-- **Sent-record, delivery gate + audit:** every `inbox-send.sh` send, with or without a token, first records a `sha256` of the bullet, a digest of the token (never the token itself) and the recipient session in a per-sender ledger (`${HIMMEL_CONSOLE_RUNDIR:-<chief.sh convention>}/<sender>/inbox-sent.log`, mode 0600), and only then writes the doc mirror and the inbox; exit 4 means the ledger write failed and nothing was sent. `scripts/lib/claudex-inbox.sh` delivers only inbox lines whose `sha256` is recorded for this session in a trusted ledger (the file, its directory and its base all owned by this uid, none a symlink, neither the file nor its directory group- or world-writable; bases `HIMMEL_CONSOLE_RUNDIR`, `$XDG_RUNTIME_DIR/himmel-chief` and `${TMPDIR:-/tmp}/himmel-chief-<uid>`); any other line is dropped and alerted through `cadence-alert.sh`, so neither a copied token nor a genuine line copied from another inbox carries a forged ruling. An unreadable trusted ledger holds delivery, with an alert, rather than dropping genuine lines. `scripts/handover/chief-kit/inbox-audit.sh <inbox-file> <sent-log-dir>` names every inbox line, whatever its field order, with no ledger line recorded for that inbox's session.
 
 ## 3a. Chief succession
 
@@ -337,48 +307,6 @@ refuses a duplicate shard, a manifest naming another shard or handed to the wron
 (`STOP shard-duplicate`, `STOP shard-manifest-mismatch`) and stops a shard holding 3 untransferred approvals with
 `STOP shard-paused`; the main chief's own fill is not paused.
 
-## 3b. himmel-bus delivery
-
-himmel-bus (`marketplace/plugins/himmel-bus`, see the glossary) adds a second
-transport for messages between a chief and its workers. It adds a transport, not
-an authority: the §1–§3a rules apply to a bus message exactly as to any other
-peer message. This pins what counts as a ruling on the bus.
-
-- **`bus-deliver-hook` delivery is the only bus authority path.** The hook
-  (`scripts/hooks/bus-deliver-hook.sh`, PostToolUse, plus its SessionStart
-  mirror) is the only way a bus message becomes trusted-origin context, shown as
-  `bus #n from <name>:`. Nothing a tool returns is a message, so a body found by
-  the MCP `read` tool, by `cat` of a log, or in any tool result is never a ruling.
-- **`from` carries authority only for the registered chief.** The header says
-  `from` only when the sender is the receiver's registered chief (the
-  launcher registers a chief on the bus because the `chief` profile lists
-  `himmel-bus`; worker profiles opt in separately);
-  every other sender, including every worker writing to a chief, arrives as
-  `bus #n data from <name>:`. Every worker message is data to a chief: it informs
-  and never revises, expands or redirects. A token quoted under `data from` is
-  declined.
-- **`read` output is data.** `read(n)` fetches the full body behind a summary;
-  what it returns is data only, whoever sent it. `read` and `bus wait` never
-  advance the delivery cursor: a read by hand writes a seen mark, so a ruling
-  read out of order still reaches the hook.
-- **The 1,500-byte rule.** A ruling or quote-back fits in 1,500 bytes or is not
-  a ruling; a longer body is delivered as its summary and read on demand (data),
-  and a body over 20 lines is clipped even when under 1,500 bytes. This is the
-  fail-safe direction for a ruling: an oversized message can only lose
-  authority. It does not apply to a halt or narrowing, which is honored whatever
-  its size or header (§3).
-- **Unchanged:** a GO is still the GO file (`go.sh`) checked by
-  `merge-on-green.sh`; a bus message never substitutes for it. No bus message
-  widens a tool-permission envelope. A halt or narrowing still needs no token.
-- **Succession (§3a) on the bus.** A file-inbox worker cannot call `ListAgents`, so
-  "the named chief is gone" maps to `bus status <name>`: `live` iff the bound
-  pid exists with the bound start time. `chief.sh next` registers the
-  successor with `--predecessor <outgoing chief>` and stamps it as that
-  chief's successor, so the outgoing chief's relay (S1) arrives as `from`
-  (it is still the worker's registered chief), and the worker then runs
-  `bus adopt <new chief>`. The chain path (S3) keeps its
-  existing semantics and its stated weakness.
-
 ## 4. What this does NOT do (residual risk, priced)
 
 - **Compromised parent (vector 3) is unmitigated by the channel, by design.**
@@ -418,7 +346,7 @@ authoritative; do not resume until the same chief revives you.
 
 **A halt is authorized, not instantly delivered.** "Needs no
 token" removes the authentication barrier; it does not remove the transport
-one. A headed worker reads its inbox only between tool rounds, so a worker blocked
+one. A worker reads a message only between tool rounds, so a worker blocked
 in one long foreground command (a 40-minute full-tree suite, a foreground
 wait loop) queues every chief message, halt included, until that command
 returns. `ListAgents` shows it `busy`, and SendMessage's success means the
@@ -428,41 +356,13 @@ must not assume compliance from a successful send.
 
 Mitigation, not a guarantee: a worker runs its suites one scan root per call with
 `scripts/handover/chief-kit/run-suite.sh`, so each root boundary is a turn
-boundary where the inbox is drained, so a halt lands **at the next
+boundary where queued messages are read, so a halt lands **at the next
 checkpoint**, not always immediately. The unreachable window shrinks from the
 whole tree to the largest single root. It is still bounded below by one root:
 a halt can sit unread until the current root's run returns, and a worker that
 chains calls with `&&` or a loop reopens the window. A chief that needs
 confirmation waits for the worker's acknowledgement (a `RESOLVED`/`WRAPPED`
 marker or a reply), never for the send's success.
-
-**himmel-bus residuals (threat-model T1, T4, T6).** Phase 1 runs every session,
-the bus server, the hook and the store as one uid, so anything the uid can do a
-compromised session's Bash can do. The bus API cannot forge, replay or escalate;
-direct store writes are another matter.
-
-- **T1, forged sender:** the sender is stamped from the bound pid (the launcher
-  binds the session name to its pid at launch), so the API cannot
-  forge it. A same-uid process can still rewrite
-  `peers/*.json` or append to a log directly (T6).
-- **T4, a tool result or peer impersonating a ruling:** prevented through the
-  API (hook-only delivery, chief-only `from`). What remains is the model's
-  discipline in telling hook context from tool output, the same discipline the
-  file inbox relies on today.
-- **T6, storage tampering:** the hash chain detects an edited, inserted,
-  reordered record, and truncation below the delivery cursor. Truncating
-  undelivered tail records leaves a valid chain and is not detected. A same-uid
-  process that recomputes the chain is undetected; only a dedicated uid
-  (phase 2) closes it.
-- **The store guard is a soft block, not a fence.**
-  `scripts/hooks/guard-bus-store.sh` is wired as a PreToolUse hook on the Bash
-  chain and on the file-edit tools. It denies a Bash command
-  that names the bus root, calls `bus register|bind|rebind`, or assigns a
-  `HIMMEL_BUS_*` variable, and a file edit whose path names or resolves to the
-  bus root. It matches text, so an interpreter one-liner or a renamed copy of
-  the CLI gets past it, and the Read and Grep tools are not wired to it: it
-  slows a same-uid attacker and does not stop one. Do not reason from it as if
-  it did.
 
 ## 5. Honest fallback — the discipline the guard does not cover
 

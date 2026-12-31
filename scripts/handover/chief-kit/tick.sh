@@ -2064,16 +2064,6 @@ csv_add() {
     fi
 }
 
-tick_read_text() {
-    local __t=""
-    case "$2" in "$root/inbox/"*) ;; *) return 1 ;; esac
-    case "/${2#"$root/inbox/"}" in */../*|*/..) return 1 ;; esac
-    [ -r "$2" ] || return 1
-    ! IFS= read -r -d '' __t < "$2" || return 1
-    while [ "${__t%$'\n'}" != "$__t" ]; do __t="${__t%$'\n'}"; done
-    printf -v "$1" '%s' "$__t"
-}
-
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
 # shellcheck source=../../lib/worker-successor.sh
@@ -4814,24 +4804,6 @@ if [ -n "$crfirst_rows" ] && [ -z "${pr_read_failed:-}" ] && [ "$pr_repo" = "$RE
     case "$cf_val" in "") ;; '?') crfirst_tail=" crfirst=?" ;; *[!0-9A-Za-z:,._#-]*) ;; *) crfirst_tail=" crfirst=$cf_val" ;; esac
     crfirst_alerts="$(printf '%s\n' "$cf_out" | sed -n 's/^ALERT //p')"
 fi
-busedge_tail=""
-bus_peers_dir="${TICK_BUS_PEERS_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus/peers}"
-if [ -d "$bus_peers_dir" ]; then
-    busedge_val=""
-    be_console=""
-    [ -z "$console_doc" ] || be_console="\"console\":\"$(basename "$console_doc" .md)\""
-    while IFS=$'\t' read -r be_label be_lock be_cands; do
-        [ -n "$be_label" ] || continue
-        case "$be_lock" in FRESH|STALE) ;; *) continue ;; esac
-        be_found=""
-        for be_cand in ${be_cands//,/ }; do
-            [ -f "$bus_peers_dir/$be_cand.json" ] || continue
-            if [ -z "$be_console" ] || grep -qF -- "$be_console" "$bus_peers_dir/$be_cand.json"; then be_found=1; break; fi
-        done
-        [ -n "$be_found" ] || busedge_val="$(csv_add "$busedge_val" "$be_label")"
-    done <<< "$leg_candmap"
-    [ -z "$busedge_val" ] || busedge_tail=" busedge=MISSING:$busedge_val"
-fi
 wakerstate_tail=""
 bus_waker_dir="${TICK_BUS_WAKER_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
 if [ -d "$bus_waker_dir" ]; then
@@ -4960,31 +4932,6 @@ wrapped_open_tail=""
 fill="$(bash "$REPO/scripts/context-fill.sh" --percent 2>/dev/null)" || fill=""
 case "$fill" in ''|*[!0-9]*) fill='?' ;; esac
 
-inbox_summary=""
-if [ -n "$root" ] && [ -d "$root/inbox" ]; then
-    while IFS= read -r -d '' inbox_row; do
-        inbox_size="${inbox_row%% *}"
-        inbox_file="${inbox_row#* }"
-        [ -f "$inbox_file" ] && [ -r "$inbox_file" ] || continue
-        inbox_name="${inbox_file##*/}"
-        inbox_name="${inbox_name%.md}"
-        case "$inbox_size" in ''|*[!0-9]*) continue ;; esac
-        if [ -f "$root/inbox/.cursor/$inbox_name" ]; then
-            tick_read_text cursor "$root/inbox/.cursor/$inbox_name" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
-            case "$cursor" in ''|*[!0-9]*|????????????????*) cursor=0 ;; esac
-        else
-            tick_read_text cursor "$inbox_file.cursor" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
-            case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
-            [ "$cursor" -le "$inbox_size" ] || cursor=0
-        fi
-        [ "$inbox_size" -gt "$((10#$cursor))" ] || continue
-        inbox_unread="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
-        case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
-        inbox_label="$(worker_label "$inbox_name")"
-        inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
-    done < <(stat -L --printf='%s %n\0' -- "$root"/inbox/*.md 2>/dev/null)  # gnu-ok: Linux-only kit; swallow-ok: no inbox file leaves nothing to read
-fi
-[ -n "$inbox_summary" ] || inbox_summary=none
 
 fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 fleet_ckey="" fleet_cfile="" fleet_chit=0 fleet_out=""
@@ -5471,7 +5418,6 @@ if [ "$verbose" -eq 1 ]; then
     printf 'worker-session newest actionable bullets: %s\n' "$acts_summary"
     [ -z "$holds_summary" ] || printf 'worker-session holds: %s\n' "$holds_summary"
     case "$hreg_summary" in ''|0/0/0) ;; *) printf 'holds register (live-no-rows/stale/asks): %s\n' "$hreg_summary" ;; esac
-    printf 'inbox size/cursor: %s\n' "$inbox_summary"
     printf 'tick monitor: %s\n' "$tick_status"
     if [ "$burn" -eq 1 ]; then
         printf 'worker-session burn (first-turn/avg-ctx): %s\n' "$burn_summary"
@@ -5544,7 +5490,6 @@ if [ "$verbose" -eq 1 ]; then
     [ -z "$closable_tail" ] || printf 'closable windows: %s\n' "${closable_tail# closable=}"
     [ -z "$deadwin_tail" ] || printf 'dead windows: %s\n' "${deadwin_tail# deadwin=}"
     [ -z "$unclosed_tail" ] || printf 'unclosed windows: %s\n' "${unclosed_tail# unclosed=}"
-    [ -z "$busedge_tail" ] || printf 'bus edges: %s\n' "${busedge_tail# busedge=}"
     [ -z "$wakerstate_tail" ] || printf 'bus wakers: %s\n' "${wakerstate_tail# wakerstate=}"
     printf 'vault: %s\n' "$vault_summary"
     printf 'cloud: %s\n' "$cloud_summary"
@@ -5577,7 +5522,7 @@ else
     compact_field() {
         case "$1=$2" in
             *=|hb=ok|hb=skip|effort=ok|procs=0|models=none|ceiling=ok|atq=0|suites=0alive/0dead|\
-            ext-prs=none|dispatch=none|review=none|acts=none|inbox=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
+            ext-prs=none|dispatch=none|review=none|acts=none|tick=UNKNOWN|burn=none|orphans=none|nonces=ok|nonces=skip|\
             plan-index=ok|plan-index=skip|or=skip|fails=none|fails=skip|\
             versionless-done=0|versionless-done=skip|vmismatch=skip|leaks=0|leaks=skip|rm-queue=0|rm-queue=skip|wt-orphans=0|pool-closed=skip|pool-closed=0/*|prio=skip|pool-stale=skip|pool-changed=skip|pool-changed=0|pool-unheld=0|pool-unheld=skip|INTAKE=0|INTAKE=skip|chains=ok|chains=skip|residual-unversioned=skip|residual-unversioned=0|\
             focus=ok|sdrift=0:*|stale=0:*|hreg=0/0/0|vmorphan=skip|budget-watch=0) return ;;
@@ -5613,7 +5558,6 @@ else
     compact_field holds "$holds_summary"
     compact_field hreg "$hreg_summary"
     compact_field effort "$effort_summary"
-    compact_field inbox "$inbox_summary"
     compact_field tick "$tick_status"
     [ "$burn" -eq 0 ] || compact_field burn "$burn_summary"
     compact_field fleet "$fleet"
@@ -5704,7 +5648,7 @@ else
     compact_field vms "$vms_summary"
     compact_field vmorphan "$vmorphan_summary"
     parked_tail="$parked_tail$holdrel_tail"
-    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"

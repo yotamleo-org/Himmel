@@ -321,18 +321,7 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
+      "mcpServers": {},
       "t3Entry": false,
       "expectedSkills": [
         "brainstorming",
@@ -393,18 +382,7 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
+      "mcpServers": {},
       "t3Entry": false,
       "expectedSkills": [
         "brainstorming",
@@ -465,18 +443,7 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
+      "mcpServers": {},
       "t3Entry": false,
       "expectedSkills": [
         "brainstorming",
@@ -499,7 +466,7 @@
     },
     "worker-bus": {
       "generated": true,
-      "purpose": "Himmel-bus integration builds",
+      "purpose": "Code builds, an older name for worker-impl",
       "fromProfiles": [
         "worker-bus"
       ],
@@ -537,18 +504,7 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
+      "mcpServers": {},
       "t3Entry": false,
       "expectedSkills": [
         "brainstorming",
@@ -609,18 +565,7 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
+      "mcpServers": {},
       "t3Entry": false,
       "expectedSkills": [
         "brainstorming",
@@ -689,16 +634,6 @@
             "@playwright/mcp@0.0.83",
             "--headless"
           ]
-        },
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
         }
       },
       "t3Entry": false,
@@ -761,18 +696,7 @@
           ]
         }
       ],
-      "mcpServers": {
-        "himmel-bus": {
-          "command": "npm",
-          "args": [
-            "--prefix",
-            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
-            "run",
-            "--silent",
-            "start"
-          ]
-        }
-      },
+      "mcpServers": {},
       "t3Entry": false,
       "expectedSkills": [
         "brainstorming",

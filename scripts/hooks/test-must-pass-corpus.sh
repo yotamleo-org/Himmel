@@ -70,7 +70,6 @@ stub scripts/hooks/guard-identical-denied-retry.sh
 stub scripts/hooks/read-clamp.sh
 stub scripts/hooks/block-git-stash.sh 'jq'
 stub scripts/hooks/block-read-secrets.sh 'jq'
-stub scripts/hooks/guard-bus-store.sh 'bus_root=x'
 stub scripts/hooks/guard-relay-writes.sh 'INBOX=x'
 stub scripts/hooks/test-read-clamp.sh
 stub scripts/jira/dist/index.js

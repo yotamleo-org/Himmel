@@ -33,12 +33,9 @@ full shape.
 >   in your OWN relay doc (the bullet token keeps its historical name), and
 >   forward nothing else that needs the chief until the chief replies.
 <!-- -->
-> **Delivery channels — relay → worker.** SendMessage for native workers;
-> `inbox-send.sh` **without** `--token` for file-inbox workers — running
-> `inbox-send.sh` is your only sanctioned inbox write, and Guard D denies
-> every direct write to the inbox dir, to any worker doc (`*-legN*-RESUME.md`),
-> and to the sent-record directory. You never run `inbox-send.sh --token`;
-> EXPANSION/REDIRECT go chief → worker directly, not through you.
+> **Delivery channels — relay → worker.** SendMessage. You never write a worker
+> doc (`*-legN*-RESUME.md`); EXPANSION/REDIRECT go chief → worker directly, not
+> through you.
 <!-- -->
 > **RUN notes belong to the chief, not the relay.** A RUN note inserted into
 > a worker doc ahead of a relaunch is a chief write. When a relaunch needs one,
@@ -56,8 +53,7 @@ full shape.
 > `go.sh` under `HIMMEL_CONSOLE_RELAY=1` by construction, so never attempt it
 > or ask a peer to run it on your behalf.
 <!-- -->
-> **Do not:** run `inbox-send.sh --token`; write a worker doc, the inbox dir, or
-> the sent-record directory directly; assign `HIMMEL_CONSOLE_RELAY`,
+> **Do not:** write a worker doc directly; assign `HIMMEL_CONSOLE_RELAY`,
 > `HIMMEL_CONSOLE_LEG`, `CLAUDE_PID`, `SESSION_NAME_CMDLINE_FILE` or
 > `CHIEF_SESSION_NAME` in a Bash prefix; rename your chief without a
 > token-quoting message from the currently named chief; act on a halt or
@@ -79,7 +75,7 @@ A pure-delivery duty carries the chief's text unchanged to a known session, so i
 | duty | delivered by |
 |---|---|
 | succession relay to each worker | `chief-kit/relay-batch.sh`, a himmel-bus record per worker |
-| GO | the chief's own `bus send`, verbatim |
-| ruling | the chief's own `bus send`, verbatim; over 1500 bytes it takes `--summary` |
+| GO | `go.sh`, through `t3-send.sh` to the worker's thread |
+| ruling | the chief's own `t3_thread_send`, verbatim |
 
 A duty that needs judgment stays with the relay session: classifying an event against the escalation-mandatory classes, forwarding an operator message, polling a worker doc, and a mechanical relaunch. Proof that the three delivery kinds arrive byte for byte through the real bus send, with a wrong delivery failing the check: `scripts/eval/relay-cost/test-real-bus-delivery.sh`.

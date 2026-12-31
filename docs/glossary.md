@@ -47,7 +47,6 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **Arming** [scheduled launch] | Launching a headed or headless session on a schedule (`/chief new --arm`, `headed-arm.sh`). |
 | **Side session** [manual override] | An ad-hoc operator-side session: a whiteboard. It passes work to the chief as a ticket and a brief, never as a relayed ruling. |
 | **Succession** [shift handoff] | One chief handing over to the next: the outgoing one arms its successor and writes a HANDOFF (`/chief next`). Not a dependency chain: a dependency chain is workers. |
-| **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). Delivery is by hook (`bus-deliver-hook`), and a message is a ruling only under a `from` header from the receiver's registered chief (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
 
 **Not roles.** *Orchestrator* is a rule (`orchestrator-inline-guard`: a
 top-tier parent must not implement inline), not a session role; the word also
@@ -157,7 +156,7 @@ Names that stay as they are, and why. A rename slice and the old-term lint skip 
 | Queue lock on the **chief's** document | yes | no | no | no | no |
 | Queue lock on its **own** document | yes | yes | no (in-process child: no document, no lock) | yes | yes |
 | Run `go.sh` (write a GO) | yes | no | no | no | no |
-| Mint a token (nonce), send a token-quoting message (`inbox-send.sh --token`) | yes | no | no | no | no |
+| Mint a token (nonce), send a token-quoting message | yes | no | no | no | no |
 | Send tokenless messages (narrowing, halt, RUN notes) | yes | no | no | yes | to its chief |
 | Rule on a question | acts on the ruling | rules, advisory | rules, advisory | never | escalates |
 
@@ -165,8 +164,7 @@ A judge session is a worker kind, so it inherits the worker guards; a judge
 subagent runs inside the caller's process and holds nothing of its own.
 
 `go.sh` refuses under `HIMMEL_CONSOLE_LEG` (every chief-spawned session) and
-under `HIMMEL_CONSOLE_RELAY`; `inbox-send.sh` refuses `--token` under
-`HIMMEL_CONSOLE_RELAY`. The revision channel that these tokens belong to is in
+under `HIMMEL_CONSOLE_RELAY`. The revision channel that these tokens belong to is in
 [`internals/retask-channel.md`](internals/retask-channel.md).
 
 ## Judge: call and session
@@ -342,7 +340,7 @@ canonical term. Script names without a directory live in `scripts/hooks/`.
 | **Guard** | A PreToolUse hook that can deny a tool call before it runs (`block-*`, `guard-*`). It judges the call's text, not its effect. A `guard-` prefix or a "guard" in a file name does not mean this role: `stop-chief-idle-guard.sh` is a Stop hook, `check-doc-guard.sh` is a pre-commit and pre-push gate, and `parity_guard.py` is a Hermes hook. | gate (for a session hook) |
 | **Gate** | A check that stops work moving to its next stage: a git hook (commit, push), a CI job, or a precondition inside a chokepoint (the CR gate, the CI-green gate, the GO gate). | guard (for a git or CI check) |
 | **Fence** | A guard that confines writes or egress to an allowed set and that the session cannot lift (the terminal write-fence, the egress fences, the judge write fence). It fails closed. | wall |
-| **Speed bump** | A guard documented as stopping only the accidental shape; a determined caller can route around it (`block-himmel-config-writes.sh`, `guard-bus-store.sh`). Its header says so. | fence |
+| **Speed bump** | A guard documented as stopping only the accidental shape; a determined caller can route around it (`block-himmel-config-writes.sh`). Its header says so. | fence |
 | **Floor** | The deterministic minimum that still holds when every other layer is absent: the destructive-command floor (`block-destructive-commands.sh`, shared by Claude and Codex) and the single-writer force-push floor (`check-single-writer-push-floor.sh`). | baseline |
 | **Gate integrity** | A gate's own collaborators are fixed paths, never environment seams, so a contaminated environment cannot forge the evidence it reads. `clear-review-marker.sh` and `merge-on-green.sh` carry a `GATE INTEGRITY` note: the CR ledger path, `check-ci.sh` and `gh` are not overridable there. | — |
 | **Reviewer mode** | A reviewer's row in `scripts/cr/critics.json` says `hard`, `best-effort` or `advisory`. A hard reviewer that cannot review the head holds the merge; a best-effort one is relaxed (a NOTE) when it cannot review. A finding a hard or best-effort reviewer did post must be resolved either way. An advisory row's open findings print a NOTE until its `precision` reaches `advisory_precision_floor`; then the row is hard. Walkthrough: [daily-loop step 7a](daily-loop.md#7a-review-on-the-pull-request-coderabbit-and-the-review-gate). | soft gate |
@@ -416,7 +414,7 @@ comment is the retired code-comment marker, now a ceilings-ledger row.
 |---|---|---|---|
 | **marker** | Two things: a status marker and the CR marker. | Nothing else now. The other former uses are renamed: sentinel file, identity variable and ponytail comment. | A status marker is the leading word of a Results bullet. The CR marker is an untracked file under `.git/cr-pending/`. |
 | **verdict** | One disposition per review finding, written by `write-verdicts.sh`. | A judge's verdict file. The one-word answer `usage-preflight.sh` prints. These are three different objects. | A review verdict sits in the CR ledger. A judge verdict is a file written for one question (`handover/verdict-template.md`). The bank token is script output. |
-| **ledger** | The CR ledger, one row per critic that responded at a head. | The shadow ledger, the claudex inbox ledger, and the bank-preflight ledger row. | Name which one. The CR ledger is `cr-critic-scores.jsonl` in the git common dir. |
+| **ledger** | The CR ledger, one row per critic that responded at a head. | The shadow ledger and the bank-preflight ledger row. | Name which one. The CR ledger is `cr-critic-scores.jsonl` in the git common dir. |
 | **board** | The chief's board, a generated HTML page of fleet state. | The Jira board, set by `JIRA_BOARD_ID`. The chief's board does not replace it. | A `JIRA_BOARD_ID` or a Jira URL means the Jira board. |
 | **tracker** | The ticket backend a run uses, `TRACKER=jira\|local\|none`. | The roadmap page `tracker.py`, until its rename ticket lands. The version-first roadmap view. Neither is the `TRACKER` backend. | The `TRACKER` variable means the backend. A page or a ticket means one of the others. The page is `scripts/handover/chief-kit/tracker.py`. |
 | **profile** | A plugin profile: the plugin set a worker launches with (`--profile <name>`). | An install profile. An MCP profile. `CR_PROFILE`, the critic tier switch (`free,paid`, or `none` to skip the panel). The `himmelctl` install profile (`starter`, `luna`, `operator`, `custom`). The Hermes profile `himmel_agent`. | A `--profile` flag on a worker launcher means the plugin profile. `CR_PROFILE` is an env var read by `scripts/cr/critic-panel.sh` and set in `.env.example`. The `himmelctl` profile is a wizard answer (`docs/setup/new-machine.md`). The Hermes profile is in `docs/hermes-runbook.md`. The others live in `docs/setup/profiles/` and `.claude/mcp-profiles/profiles.json`. |

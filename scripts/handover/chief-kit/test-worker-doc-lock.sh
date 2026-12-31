@@ -9,7 +9,7 @@
 #   2. concurrent appends and rewrites: no bullet and no recorded id is lost
 #   3. the rewrite leaves no temp file and keeps the doc's mode
 #   4. no flock on PATH: append-results.sh and the rewrite still write, unlocked
-#   5. live-state.sh and inbox-send.sh --doc wait for the same lock
+#   5. live-state.sh waits for the same lock
 #
 # Never runs the launcher: the rewrite is called through the sourced helper.
 # Hermetic: temp dir only. Platform guard: bash 3.2+.
@@ -123,15 +123,6 @@ sleep 0.5
 check "5c live-state.sh waits while the lock is held" "$(grep -c '^workers: none old$' "$d5")" "0"
 : > "$tmp/release"; wait "$hp"; wait "$lp"
 check "5d live-state.sh rewrites once it is released" "$(grep -c '^workers: none old$' "$d5")" "1"
-d6="$tmp/d6.md"; mkdoc "$d6"
-mkdir -p "$tmp/root"
-rm -f "$tmp/held" "$tmp/release"; hold "$d6"; hp=$!
-wait_held
-HANDOVER_DIR="$tmp/root" bash "$HERE/inbox-send.sh" worker-six "ruling held" --doc "$d6" >/dev/null 2>&1 & ip=$!
-sleep 0.5
-check "5e inbox-send.sh --doc waits while the lock is held" "$(grep -c 'ruling held' "$d6")" "0"
-: > "$tmp/release"; wait "$hp"; wait "$ip"; ip_rc=$?
-check "5f inbox-send.sh --doc mirrors once it is released (rc 0)" "$ip_rc:$(grep -c 'ruling held' "$d6")" "0:1"
 
 fmsids() {
     python3 -I -c 'import sys,yaml

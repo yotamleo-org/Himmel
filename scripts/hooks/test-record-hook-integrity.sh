@@ -693,26 +693,6 @@ else
   bad "row24: rc=$rc24 (want 0) filter=$([ -e "$FILTER_MARKER24" ] && echo 'EXECUTED' || echo absent) sourced=$([ -e "$SRC_MARKER24" ] && echo 'EXECUTED' || echo absent) record=$(cat "$REC24" 2>/dev/null || echo '<NO FILE — integrity system disabled>')"
 fi
 
-P25="$(new_fixture row25 main)"
-mkdir -p "$P25/marketplace/plugins/himmel-bus/lib" "$P25/marketplace/plugins/himmel-bus/server"
-printf 'export const a = 1;\n' > "$P25/marketplace/plugins/himmel-bus/lib/deliver.mjs"
-printf 'notes\n' > "$P25/marketplace/plugins/himmel-bus/lib/README.md"
-printf 'export const b = 1;\n' > "$P25/marketplace/plugins/himmel-bus/server/index.mjs"
-git -C "$P25" -c user.email=t@t -c user.name=t add -A
-git -C "$P25" -c user.email=t@t -c user.name=t commit -q -m bus
-OUT25="$T/row25/out"
-run_recorder "$P25" "$OUT25" "sess-25"
-REC25="$OUT25/sess-25.json"
-if [ -f "$REC25" ] \
-  && [ "$(jq -r '.pins["marketplace/plugins/himmel-bus/lib/deliver.mjs"] // empty' "$REC25")" \
-     = "$(git -C "$P25" rev-parse HEAD:marketplace/plugins/himmel-bus/lib/deliver.mjs)" ] \
-  && [ -z "$(jq -r '.pins["marketplace/plugins/himmel-bus/lib/README.md"] // empty' "$REC25")" ] \
-  && [ -z "$(jq -r '.pins["marketplace/plugins/himmel-bus/server/index.mjs"] // empty' "$REC25")" ]; then
-  ok "row25: himmel-bus lib .mjs files pinned to their blob sha; other files there and server/ are not"
-else
-  bad "row25: pins=$(jq -c '.pins' "$REC25" 2>/dev/null || echo '<no record>')"
-fi
-
 PR1="$(new_fixture rowR1 main)"
 mkdir -p "$PR1/scripts/hooks/lib" "$PR1/marketplace/plugins/himmel-ops/hooks/lib"
 cp "$HOOKS_DIR/lib/harness-tool-translate.js" "$HOOKS_DIR/lib/harness-tool-map.json" "$PR1/scripts/hooks/lib/"
@@ -966,10 +946,10 @@ fi
 if /bin/bash -c '[ "${BASH_VERSINFO[0]}" -lt 4 ]' 2>/dev/null; then
   OUT26="$T/row26/out"
   printf '{"session_id":"sess-26"}' \
-    | CLAUDE_PROJECT_DIR="$P25" HIMMEL_HOOK_INTEGRITY_DIR="$OUT26" /bin/bash "$RECORDER" 2>"$T/row26.err"
+    | CLAUDE_PROJECT_DIR="$PR1" HIMMEL_HOOK_INTEGRITY_DIR="$OUT26" /bin/bash "$RECORDER" 2>"$T/row26.err"
   rc26=$?
   if [ "$rc26" -eq 0 ] \
-    && [ -n "$(jq -r '.pins["marketplace/plugins/himmel-bus/lib/deliver.mjs"] // empty' "$OUT26/sess-26.json" 2>/dev/null)" ]; then
+    && [ -n "$(jq -r '.pins["scripts/hooks/lib/harness-tool-translate.js"] // empty' "$OUT26/sess-26.json" 2>/dev/null)" ]; then
     ok "row26b: recorder under /bin/bash $(/bin/bash -c 'echo $BASH_VERSION') writes the pins"
   else
     bad "row26b: rc=$rc26 err=$(head -3 "$T/row26.err") record=$(cat "$OUT26/sess-26.json" 2>/dev/null || echo '<no record>')"

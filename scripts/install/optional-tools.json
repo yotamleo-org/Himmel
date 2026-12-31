@@ -30,7 +30,6 @@
       "hallmark@himmel",
       "handover@himmel",
       "hermes-artifact-design@himmel",
-      "himmel-bus@himmel",
       "himmel-guard@himmel",
       "himmel-ops@himmel",
       "hookify@claude-plugins-official",
@@ -104,7 +103,6 @@
       "writing-plans"
     ],
     "mcp": [
-      "himmel-bus",
       "qmd",
       "t3-code"
     ]

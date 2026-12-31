@@ -126,7 +126,7 @@ line and no per-ticket reason.
   `brief-lint`), merge and GO (`merge-on-green.sh`, `go`, `auto-go`,
   `ready-check`, `verdict-go`, the `pr-check-*` and `review-round` scripts), the
   release engine under `scripts/jira/src/release/` with `core-paths.txt` itself,
-  the bus plugin and the handover libraries (`handover-path`, `flags`), the hook
+  the handover libraries (`handover-path`, `flags`), the hook
   library and `.claude/settings.json`, `queue-lock.sh`, and minerva (its skill,
   command, spec-gate and trace-lint scripts and critic hook). A ticket is core
   when its brief's Writes match that list, or when it carries the Jira label
@@ -487,9 +487,8 @@ the worker's plugin set, appends the standing rules from
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
 `--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
-roster: the implementation and docs profiles load `qmd` and `himmel-bus`, and
-the end-to-end profile also loads Playwright (a chief gets `qmd` and
-`himmel-bus` only). A worker dispatched WITHOUT the flag is
+roster: the implementation and docs profiles load `qmd`, and
+the end-to-end profile also loads Playwright (a chief gets `qmd` only). A worker dispatched WITHOUT the flag is
 unchanged in every respect, including its argv, so the worker system prompt rules must then be
 pasted into the brief. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).

@@ -10,8 +10,8 @@ before your first message.
   wake a thread for an undeclared one lost with its session. Never for a dev server or subagent.
   Limits: `docs/internals/t3-watch-thread-status.md`. [prose]
 - **S1 relay** (`from` is your named chief, quoting your current token, by
-  SendMessage, not inbox): accept, no `ListAgents`, no `succession.md` read, no
-  reply; so is a `bus #N from <named chief>:` record, no token. [prose]
+  SendMessage, not a file): accept, no `ListAgents`, no `succession.md` read, no
+  reply. [prose]
 - Arm `check-ci.sh` with `run_in_background`. Merge-forward (never past a red you
   introduced): `worker-sections/ci-red.md`. [prose]
 - After merge, run `git -C <primary> pull --ff-only`. [prose]

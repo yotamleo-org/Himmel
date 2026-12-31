@@ -17,7 +17,7 @@
 # `see out file`. The full output is in <file>. rc: the script's own; 124 on
 # timeout; 2 refused/usage.
 #
-# What it never runs: go.sh, verdict-go.sh, write-verdict.sh, inbox-send.sh,
+# What it never runs: go.sh, verdict-go.sh, write-verdict.sh,
 # relay-batch.sh, anything that mints, rotates, quotes or adopts a token, writes
 # a GO or rules. `action-zero.sh --acquire` is refused: a lock the ops session
 # took would belong to the ops session, not the chief. The script name is a

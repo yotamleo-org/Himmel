@@ -2368,7 +2368,7 @@ report_qmd_daemon_restart() {
     echo "      bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh" # t13b-ok: printed restart hint naming the existing script
 }
 
-HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks marketplace/plugins/himmel-bus/lib"
+HOOK_PIN_PATHS="scripts/hooks scripts/guardrails scripts/lib scripts/handover marketplace/plugins/himmel-ops/hooks"
 report_session_restart_required() {
     [ -n "${CLAUDECODE:-}" ] || return 0
     [ -n "${PULL_HEAD_BEFORE:-}" ] || return 0
@@ -2382,7 +2382,7 @@ report_session_restart_required() {
     [ -z "$anchor" ] || [ "$after" != "$anchor" ] || return 0
     # shellcheck disable=SC2086  # fixed literal path list, split intentionally
     changed=$(git diff --name-only "$PULL_HEAD_BEFORE" "$after" -- $HOOK_PIN_PATHS 2>/dev/null) || return 0
-    changed=$(printf '%s\n' "$changed" | grep -E '\.sh$|^marketplace/plugins/himmel-bus/lib/[^/]+\.mjs$') || changed=''
+    changed=$(printf '%s\n' "$changed" | grep -E '\.sh$') || changed=''
     [ -n "$changed" ] || return 0
     echo ""
     echo "==> RESTART CLAUDE NOW — this session can no longer run Bash or Edit (#2591)"

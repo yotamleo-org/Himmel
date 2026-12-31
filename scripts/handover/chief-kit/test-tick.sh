@@ -455,7 +455,7 @@ fi
 gql_hm="$(date -d @1790000000 +%H:%M 2>/dev/null || date -r 1790000000 +%H:%M)"
 out="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"; rc=$?
 out="$(printf '%s\n' "$out" | sed 's/ reads=[^ ]*//')"
-expected='TICK 12:34 workers=N61:FRESH,N65:FREE livestate=skip procs=1,unwatched=N9 models=sonnet:1 atq=2 suites=1alive/0dead prs=#2247,#2250 unowned-prs=none usage=5h30/wk28/codex=5h12/wk34 fill=28 tails=N61:LIVE,N65:READY acts=N65:READY#1 inbox=N61:10/4 fleet=1/8 capacity=UNDERFILLED:7 gql=4321/'"$gql_hm"' workerset=skip board=skip tracker=skip vault=skip cloud=skip orphans-wip=skip pool=skip denials=none ciq=unknown ciguard=unknown cired=unknown vmrun=off overdue-proofs=0'
+expected='TICK 12:34 workers=N61:FRESH,N65:FREE livestate=skip procs=1,unwatched=N9 models=sonnet:1 atq=2 suites=1alive/0dead prs=#2247,#2250 unowned-prs=none usage=5h30/wk28/codex=5h12/wk34 fill=28 tails=N61:LIVE,N65:READY acts=N65:READY#1 fleet=1/8 capacity=UNDERFILLED:7 gql=4321/'"$gql_hm"' workerset=skip board=skip tracker=skip vault=skip cloud=skip orphans-wip=skip pool=skip denials=none ciq=unknown ciguard=unknown cired=unknown vmrun=off overdue-proofs=0'
 lines="$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')"
 if [ "$rc" -eq 0 ] && [ "$lines" = 1 ] && [ "$out" = "$expected" ]; then
     pass 'default run emits exactly the expected one batched line'
@@ -474,23 +474,6 @@ for kv in hb=ok ceiling=ok ext-prs=none tick=UNKNOWN orphans=none nonces=skip pl
     not_contains "compact line omits unconsumed default $kv" " $out " " $kv "
 done
 
-printf '10\n' > "$W/handover/inbox/.cursor/N61"
-printf 'partial' > "$W/handover/inbox/N66.md"
-: > "$W/handover/inbox/N67.md"
-not_contains 'all consumed or partial inboxes omit inbox= entirely' "$(bash "$SUT")" ' inbox='
-printf 'new\n' > "$W/handover/inbox/N66.md"
-contains 'a new inbox with no cursor surfaces its unread line' "$(bash "$SUT")" ' inbox=N66:4/0 '
-printf '4\n' > "$W/handover/inbox/N66.md.cursor"
-not_contains 'native follower cursor hides a consumed inbox' "$(bash "$SUT")" ' inbox='
-printf 'broken\n' > "$W/handover/inbox/N66.md.cursor"
-contains 'a corrupt native cursor means the line is unread' "$(bash "$SUT")" ' inbox=N66:4/0 '
-printf '0\n' > "$W/handover/inbox/.cursor/N66"
-printf '4\n' > "$W/handover/inbox/N66.md.cursor"
-contains 'hook delivery cursor wins over a follower wake cursor' "$(bash "$SUT")" ' inbox=N66:4/0 '
-printf '04\n' > "$W/handover/inbox/.cursor/N66"
-not_contains 'a leading-zero hook cursor is compared in decimal' "$(bash "$SUT")" ' inbox='
-printf '4\n' > "$W/handover/inbox/.cursor/N61"
-rm -f "$W/handover/inbox/N66.md" "$W/handover/inbox/N66.md.cursor" "$W/handover/inbox/.cursor/N66" "$W/handover/inbox/N67.md"
 
 weekly_only="$(STUB_USAGE_ROW='claudex funded measured weekly used=6% free=94% resets=2026-10-20T05:00:09.000Z' HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"
 case "$weekly_only" in

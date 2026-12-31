@@ -108,11 +108,6 @@ floor_rows jira-package-lock.pre-fix.json scripts/jira/package-lock.json zod 4.6
 floor_rows luna-correlate-bun.pre-fix.lock marketplace/plugins/luna-correlate/bun.lock zod 4.6.6 "$zod_adv"
 floor_rows telegram-himmel-bun.pre-fix.lock marketplace/plugins/telegram-himmel/bun.lock zod 4.6.6 "$zod_adv"
 floor_rows agui-web-bun.pre-fix.lock scripts/config-ui/agui-web/bun.lock zod 4.6.6 "$zod_adv"
-meets_floor "$REPO_ROOT/marketplace/plugins/himmel-bus/package-lock.json" zod 4.6.6
-case $? in
-  0) pass "marketplace/plugins/himmel-bus/package-lock.json resolves zod >= 4.6.6 ($zod_adv)" ;;
-  *) fail "marketplace/plugins/himmel-bus/package-lock.json is below the zod 4.6.6 floor or unreadable ($zod_adv)" ;;
-esac
 
 if [ "$failures" -eq 0 ]; then
   echo "all cases passed"

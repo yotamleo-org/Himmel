@@ -304,7 +304,6 @@ grant), so the operator can see what a running daemon holds.
 **Floor, never granted by a go code** (the operator launches these from their own
 shell): `EDIT_LIVE_SETTINGS_OK` (a live settings edit outlives the launch),
 `ENV_PREFIX_GUARD_OK` (one go would grant any seam variable unnamed),
-`BUS_STORE_GUARD_OK` (a worker could bind itself as its own chief),
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE` (a subagent could write an
 operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 `DOCKER_PRIVESC_OK` (root-equivalent), `READ_SECRETS_OK`, `ROGUE_SCHEDULE_OK`

@@ -28,14 +28,15 @@ SHA64=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 R32=R-0123456789abcdef0123456789abcdef
 
 node --input-type=module -e '
-const { formatRecord } = await import(process.argv[1]);
-const [chief, pad] = [process.argv[2], process.argv[3]];
+const formatRecord = (r, o) => [`bus #${r.n} ${r.c === 1 && r.f === o.console ? "" : "data "}from ${r.f}${o.re ? ` re #${o.re}` : ""}:`,
+  ...r.b.split("\n").map((l) => `| ${l}`)].join("\n");
+const [chief, pad] = process.argv.slice(1);
 process.stdout.write(JSON.stringify({
   c: formatRecord({ n: 9, f: chief, c: 1, b: "RULING-C narrow to file x, RETASK token P-N77-1a2b3c4d" }, { console: chief }),
   cbig: formatRecord({ n: 9, f: chief, c: 1, b: "RULING-C narrow to file x " + pad }, { console: chief }),
   d: formatRecord({ n: 10, f: "T-peer", c: 1, b: "PEER-D a peer note" }, { console: chief }),
   r: formatRecord({ n: 11, f: chief, c: 1, b: "RULING-R reply" }, { console: chief, re: 9 }),
-}));' "file://$ROOT/marketplace/plugins/himmel-bus/lib/deliver.mjs" "$CHIEF" "$(printf 'y%.0s' $(seq 1 1400))" >"$T/bus.json" \
+}));' "$CHIEF" "$(printf 'y%.0s' $(seq 1 1400))" >"$T/bus.json" \
     || { echo "test-hop-brief: formatRecord through node failed" >&2; exit 1; }
 
 cat >"$T/build.py" <<'PYEOF'
@@ -344,7 +345,6 @@ check "the same message before RULING-F: write exits 0 and lists it as sender un
 
 echo "bus-shape-pin, wake-line-pin, wrapper-start-pin, chief-clause-pin"
 check "bus-shape-pin: the head pattern matches the record without and the record with re" '[ "$(probe bus-head "$T/bus.json")" = True ]'
-check "bus-shape-pin: the read prefix occurs word for word in server/index.mjs" 'grep -qF "\`$(probe const READ_PREFIX)\${" "$ROOT/marketplace/plugins/himmel-bus/server/index.mjs"'
 check "wake-line-pin: the wake line occurs word for word in bus-idle-waker.sh" 'grep -qF "\"$(probe const WAKE_LINE)\"" "$ROOT/scripts/handover/bus-idle-waker.sh"'
 while IFS= read -r s; do
     check "wrapper-start-pin: \"$s\" occurs in usage-attribution.sh" 'grep -qF "startswith(\"$s\")" "$ROOT/scripts/lib/usage-attribution.sh"'

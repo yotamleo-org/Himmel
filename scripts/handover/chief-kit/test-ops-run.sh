@@ -6,7 +6,7 @@
 #
 # Cases:
 #   1. usage: no script                                        -> rc 2
-#   2. not on the allowlist (go.sh, inbox-send.sh, write-verdict.sh, a path)
+#   2. not on the allowlist (go.sh, write-verdict.sh, a path)
 #                                                              -> REFUSED, rc 2, nothing runs
 #   3. allowed script rc 0: ONE line, PASS, full output in the out file
 #   4. rc 10 -> ESCALATE; rc 1 -> FAIL; timeout -> TIMEOUT; each propagates its rc
@@ -29,7 +29,7 @@ contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] doe
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
 mkdir -p "$W/kit"
-for s in ready-check.sh worker-event.sh action-zero.sh go.sh inbox-send.sh write-verdict.sh; do
+for s in ready-check.sh worker-event.sh action-zero.sh go.sh write-verdict.sh; do
     cat > "$W/kit/$s" <<'STUB'
 #!/usr/bin/env bash
 echo "ran $(basename "$0") $*" >> "$OPS_CALLS"
@@ -47,7 +47,7 @@ run() { out="$(bash "$SCRIPT" "$@" 2>"$W/err")"; rc=$?; }
 
 run; check "1 no args rc" "$rc" 2
 
-for s in go.sh inbox-send.sh write-verdict.sh /etc/passwd ../go.sh; do
+for s in go.sh write-verdict.sh /etc/passwd ../go.sh; do
     : > "$OPS_CALLS"; run "$s" 1
     check "2 $s rc" "$rc" 2
     contains "2 $s line" "$out" "REFUSED"

@@ -84,8 +84,6 @@ scripts/handover/chief-kit/grant-round.sh	true-after-read	2
 scripts/handover/chief-kit/handoff-facts.sh	cmdsub-devnull	9
 scripts/handover/chief-kit/headed-arm-worker.sh	cmdsub-devnull	24
 scripts/handover/chief-kit/hook-copy-reaper.sh	cmdsub-devnull	1
-scripts/handover/chief-kit/inbox-audit.sh	cmdsub-devnull	1
-scripts/handover/chief-kit/inbox-send.sh	cmdsub-devnull	4
 scripts/handover/chief-kit/launch-cloud.sh	cmdsub-devnull	2
 scripts/handover/chief-kit/launch-cloud.sh	true-after-read	2
 scripts/handover/chief-kit/worker-digest-step.sh	cmdsub-devnull	9
@@ -200,7 +198,6 @@ scripts/hooks/block-worker-write-fence.sh	cmdsub-devnull	12
 scripts/hooks/block-worker-write-fence.sh	true-after-read	5
 scripts/hooks/block-write-into-main-checkout.sh	cmdsub-devnull	19
 scripts/hooks/block-write-into-main-checkout.sh	true-after-read	3
-scripts/hooks/bus-deliver-hook.sh	cmdsub-devnull	2
 scripts/hooks/cadence-approve-engines.sh	cmdsub-devnull	11
 scripts/hooks/cadence-approve-engines.sh	true-after-read	4
 scripts/hooks/cadence-deny-background.sh	cmdsub-devnull	2
@@ -257,8 +254,6 @@ scripts/hooks/check-unchecked-mktemp.sh	cmdsub-devnull	4
 scripts/hooks/check-unchecked-mktemp.sh	true-after-read	1
 scripts/hooks/check-update-available.sh	cmdsub-devnull	8
 scripts/hooks/check-update-available.sh	true-after-read	3
-scripts/hooks/claudex-inbox-hook.sh	cmdsub-devnull	1
-scripts/hooks/claudex-inbox-sessionstart.sh	cmdsub-devnull	1
 scripts/hooks/chief-compact-reinject.sh	cmdsub-devnull	1
 scripts/hooks/chief-precompact-snapshot.sh	cmdsub-devnull	7
 scripts/hooks/detect-dirty-primary.sh	cmdsub-devnull	6
@@ -268,7 +263,6 @@ scripts/hooks/end-session-wiki.sh	cmdsub-devnull	8
 scripts/hooks/end-session-wiki.sh	default-zero	2
 scripts/hooks/end-session-wiki.sh	true-after-read	2
 scripts/hooks/guard-agent-model.sh	cmdsub-devnull	2
-scripts/hooks/guard-bus-store.sh	cmdsub-devnull	7
 scripts/hooks/guard-chief-dispatch.sh	cmdsub-devnull	12
 scripts/hooks/guard-chief-dispatch.sh	true-after-read	9
 scripts/hooks/guard-chief-foreground.sh	cmdsub-devnull	6

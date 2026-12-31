@@ -61,8 +61,11 @@ check "relay-batch.sh printed a SendMessage relay quoting the current token" '[ 
 check "relay-batch.sh --fresh printed a fresh generation 2 token" '[ -s "$T/t2" ] && ! cmp -s "$T/t1" "$T/t2"'
 node --input-type=module -e '
 const fs = await import("node:fs");
-const { formatRecord, envelope } = await import(process.argv[1]);
-const [o, p, t] = process.argv.slice(2);
+const formatRecord = (r, o) => [`bus #${r.n} ${r.c === 1 && r.f === o.console ? "" : "data "}from ${r.f}${o.re ? ` re #${o.re}` : ""}:`,
+  ...r.b.split("\n").map((l) => `| ${l}`)].join("\n");
+const envelope = (event, text) => event === "PostToolUse"
+  ? JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }) : text;
+const [o, p, t] = process.argv.slice(1);
 const bus = fs.readFileSync(t + "/relay-bus.txt", "utf8").replace(/\n$/, "");
 const chiefRec = formatRecord({ n: 7, f: o, c: 1, b: bus }, { console: o });
 const peerRec = formatRecord({ n: 8, f: p, c: 1, b: bus.replace(/now [^.]+\./, "now " + p + ".") }, { console: o });
@@ -73,9 +76,9 @@ fs.writeFileSync(t + "/bus.json", JSON.stringify({
   data_chief: envelope("PostToolUse", chiefData),
   batch: envelope("SessionStart", [ruling, peerRec].join("\n")),
   ruling: envelope("SessionStart", ruling),
-}));' "file://$ROOT/marketplace/plugins/himmel-bus/lib/deliver.mjs" "$O" "$P" "$T" \
-    || { echo "test-compact-restore: deliver.mjs rendering failed" >&2; exit 1; }
-check "deliver.mjs rendered the bus records" '[ -s "$T/bus.json" ]'
+}));' "$O" "$P" "$T" \
+    || { echo "test-compact-restore: bus record rendering failed" >&2; exit 1; }
+check "the bus records of old transcripts were rendered" '[ -s "$T/bus.json" ]'
 
 cat >"$T/build.py" <<'PYEOF'
 import copy, json, os, sys

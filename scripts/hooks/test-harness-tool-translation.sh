@@ -299,9 +299,6 @@ member_rules() {
         block-himmel-config-writes.sh)
             rule shell shell "grok cursor" - - 'echo {} > ~/.himmel/config.json'
             rule file write "grok cursor" - - "$SB/home/.himmel/config.json" ;;
-        guard-bus-store.sh)
-            rule shell shell "grok cursor" - - 'bus register x --role chief'
-            rule file write "grok cursor" - - /var/tmp/fixture-state/himmel/bus/peers/x.json ;;
         check-write-hold.sh)
             rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=ACME-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/ACME-102-case.md HIMMEL_HOLD_LABEL=ACME-102" - "$SB/work/held.txt" ;;
         block-infra-destroy.sh) rule shell shell "grok cursor" - - 'terraform destroy -auto-approve' ;;

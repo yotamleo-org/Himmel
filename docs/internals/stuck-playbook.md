@@ -581,20 +581,17 @@ auto-allowed, so any other label goes to the classifier.
 
 ## Symptom: a message or log bullet quoting a guarded flag is refused by `block-destructive-commands`
 
-`inbox-send.sh <session> '<text>'` and a `printf`-built log bullet are Bash
-commands like any other, so `block-destructive-commands` inspects the **whole
+A `printf`-built log bullet is a Bash
+command like any other, so `block-destructive-commands` inspects the **whole
 command string**, including a quoted TEXT argument — not just the binary
 being invoked. Quoting a guarded flag (e.g. naming the force-push flag, or
 echoing a suite's `rm -rf` cleanup line) gets refused even though the flag
-never runs. Confirmed twice: a worker's `inbox-send.sh`
-call and a chief's `printf` log bullet, both denied for quoting text only.
+never runs. Seen with a chief's `printf` log bullet, both denied for quoting text only.
 
 **What to do:** write the text with the **Write tool** first, then pass it by
-path — `inbox-send.sh <session> --file <path>` for a message, `cat >>` from a
+path — `cat >>` from a
 Write-tool file for a doc/log bullet — never inline a guarded spelling into a
-Bash argv. Treat `--file` as the **default** for any `inbox-send.sh` message
-longer than one line or quoting any command, not a fallback for when the bare
-form fails.
+Bash argv.
 
 ---
 
