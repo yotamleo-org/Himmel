@@ -153,6 +153,8 @@ want 2 "$(fence_rc block-infra-destroy '{"tool_name":"Bash","tool_input":{"comma
 printf '%s\n' 'def broken' > "$tmp/jq-home/.jq"
 want 2 "$(fence_rc block-busy-loop '{"tool_name":"Bash","tool_input":{"command":"while true; do :; done"}}')" "12116 a jq library in the home folder that does not parse: a sleepless loop is still refused"
 want 2 "$(fence_rc block-docker-privesc "$privileged")" "12116 a jq library in the home folder that does not parse: docker run --privileged is still refused"
+hidden=$(printf '{"tool_name":"WebSearch","tool_input":{"query":"\\u0067hp_%s"}}' "$(printf 'a%.0s' {1..36})")
+want 2 "$(fence_rc block-token-shaped-web-query "$hidden")" "12116 a jq library in the home folder that does not parse: a web query with an escaped token shape is still refused"
 
 if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
 
