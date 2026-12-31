@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
+# test-doctor-status-drift.sh: the doctor's C80 status-drift check against planted files. bash 3.2-safe.
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
-# test-doctor-status-drift.sh — Exercises the doctor's C80 status-drift check against a planted
-# focus-drift.txt (HIMMEL_DOCTOR_FOCUS_DRIFT), a planted known-bug file (DRIFT_SUMMARY_KNOWN) and a
-# planted mirror, all under a temp HOME. The check reads the saved file and never re-runs the
-# drift pass. bash 3.2-safe.
-#
-# Run: bash scripts/test-doctor-status-drift.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"

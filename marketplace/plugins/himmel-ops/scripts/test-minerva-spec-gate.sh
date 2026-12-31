@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-minerva-spec-gate.sh — minerva-spec-gate.sh refuses the
-# Stage-2 spec critic unless the spec carries an estimate record (effort-assess
-# output that passed its DoD), an Alternatives section and a Definition-of-done
-# section. Fixtures: one missing each, then a filled one that passes.
+# minerva-spec-gate.sh refuses a spec without an estimate record, alternatives or a definition of done.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 gate="$here/minerva-spec-gate.sh"

@@ -847,7 +847,7 @@ if [ -n "$project_dir" ]; then
         if [ "${UNGUARDED_LAUNCH_OK:-}" = "1" ]; then
             echo "WARN unguarded launch of $_lg_name in $_lg_phys ($_lg_reason; UNGUARDED_LAUNCH_OK=1)" >&2
         else
-            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
             exit 18
         fi
     fi
