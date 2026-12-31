@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-new-worktree-no-atlassian.sh: a worktree the harness creates
-# must carry its own .claude/settings.local.json with the atlassian plugin set
-# false, so a session started there without a plugin profile does not inherit an
-# ancestor's `atlassian: true` and record a local-scope install per worktree.
-#
-# Self-contained: scratch HOME, scratch origin, no network. Bash 3.2-safe.
+# test-new-worktree-no-atlassian.sh: a harness worktree sets the atlassian plugin false for itself.
 
 set -uo pipefail
 

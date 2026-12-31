@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1090  # $LIB is the lib beside this suite, sourced into subshells
-# scripts/lib/test-ticket-id-internal.sh — suite for scripts/lib/ticket-id-internal.sh:
-# the tri-state ticket_id_author_class (0 external, 1 internal, 2 unknown) and the
-# unchanged ticket_id_author_is_external wrapper its CI callers use.
 # Platform guard: bash 3.2+.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
