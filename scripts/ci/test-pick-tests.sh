@@ -48,8 +48,6 @@ is "both together pick the folder and the test, which the check before the uploa
 is "a README there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
-mk docs/named.md; echo docs/named.md > "$fx/scripts/pkg/src/x.test.ts"; git -C "$fx" add -A
-is "a file that a test inside a package names picks the package, which installs what that test loads" "package:scripts/pkg " docs/named.md
 
 mk scripts/a/fixtures/test-made-up.mjs; mkdir -p "$fx/scripts/ci"; git -C "$fx" add -A
 is "a file named like a test is picked" "scripts/a/fixtures/test-made-up.mjs " scripts/a/fixtures/test-made-up.mjs
@@ -98,7 +96,7 @@ tree=$(git -C "$fx" write-tree)
 : > "$fx/scripts/pkg/other.test.mjs"
 is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
-    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\nscripts/pkg/other.test.mjs\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason"; else fail "named tree gave '$got'"; fi
+    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\npackage:scripts/pkg\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason, and a reader inside a package picks the package"; else fail "named tree gave '$got'"; fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
