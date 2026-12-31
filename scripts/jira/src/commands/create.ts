@@ -308,11 +308,12 @@ export async function applyVersions(
     let defaultVersion: string | undefined;
     try {
       defaultVersion = earliestUnreleased(await fetchVersions(project));
-    } catch {
-      defaultVersion = undefined;
+    } catch (e) {
+      const cause = e instanceof Error ? e.message : String(e);
+      throw new Error(`jira create: could not read versions for project ${project} (${cause}); nothing was created`, { cause: e });
     }
-    if (defaultVersion) fields['fixVersions'] = [{ name: defaultVersion }];
     if (defaultVersion) {
+      fields['fixVersions'] = [{ name: defaultVersion }];
       console.error(`jira: ${options.type} defaults to fixVersion ${defaultVersion}; --fix-version overrides`);
     } else {
       console.error(`jira: no unreleased version found; filing the ${options.type} with no fixVersion`);
