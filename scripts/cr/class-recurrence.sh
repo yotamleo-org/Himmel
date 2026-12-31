@@ -36,7 +36,8 @@ Per fired class, in order:
   1. a ticket labelled restructure-class-<id> exists  -> comment the evidence;
   2. the class has a member of the structural-fix epic (--members) -> label the member, comment;
   3. else file one ticket in the epic (at most 2 new per rolling week).
-Then every open residual of the class is folded into that ticket: a Relates
+Then the open, not-yet-folded residuals of the class (the query reads at most 500
+residuals) are folded into that ticket: a Relates
 link, the folded-into-<KEY> label and a RED row, in the Proof of a new ticket or in a
 comment on an existing one. A folded
 residual stays open and keeps its version.

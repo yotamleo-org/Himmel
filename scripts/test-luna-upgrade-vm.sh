@@ -15,7 +15,7 @@ Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
   Windows: bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 <key>
 
 Exit: 0 for help or all assertions passed, 1 for a failed assertion or copy, 2 for an invalid VM
-configuration, 3 for an unreachable or skipped VM; ssh's own code (255) if the connection breaks later.
+configuration, 3 for an unreachable or skipped VM; ssh's own code (255) if the connection breaks during the test run.
 EOF
     exit 0 ;;
 esac

@@ -60,7 +60,7 @@ Usage: cr-round-metrics.sh [--days N | --since ISO] [--now ISO-8601] [--known <k
        cr-round-metrics.sh --check-slices [--pr-title T] [--slices F]
 Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl),
 read-only and repeatable. Prints one JSON line, then one `cr-round-metrics:` summary line;
---per-branch prints one JSON line per branch, --check-slices one status line.
+--per-branch prints one JSON line per branch, --check-slices one status line, or its errors on stderr and exit 1.
 
 Same ledger semantics as cr-scores.sh: a finding row's verdict is empty until a later
 `amend` record sets it, so verdicts are amend-merged keyed on (target_head, finding_id,
