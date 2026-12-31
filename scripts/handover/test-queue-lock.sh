@@ -3504,6 +3504,28 @@ else
     fail "T10367 status: (rc=$rc out=$out)"
 fi
 
+l_lock two-legacy "$DEAD_TOKEN" "$DEAD_HOST"
+mv "$L_LK" "$F_HO/.locks/queue/a-legacy.lock"
+l_lock two-legacy 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/b-legacy.lock"
+out="$(bash "$LIB" status "$L_DOC" 2>/dev/null)"
+bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'foreign-host'; then
+    pass "T10367 two: a dead misplaced lock does not hide a held one"
+else
+    fail "T10367 two: (rc=$rc status=$out)"
+fi
+
+L_DOC="$L_DIR/empty.md"; : > "$L_DOC"
+L_LK="$F_HO/.locks/queue/lease-10367__empty.lock"; mkdir -p "$L_LK"
+out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q '"session":"second"' "$L_LK/owner.json"; then
+    pass "T10367 empty: an empty lock folder blocks nobody"
+else
+    fail "T10367 empty: (rc=$rc out=$out)"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+
 l_lock legacy-key 0f1e2d3c-aaaa-bbbb-cccc-000000000001 foreign-host
 mv "$L_LK" "$F_HO/.locks/queue/legacy-key.lock"
 out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?

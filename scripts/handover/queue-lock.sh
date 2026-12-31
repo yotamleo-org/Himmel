@@ -760,7 +760,8 @@ _ql_halted_marker() {
 }
 
 _ql_scan_pick() {
-    local lk first="" skip="${2:-}"
+    local lk first="" held="" skip="${2:-}" ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
+    case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
     while IFS= read -r lk; do
         [ -n "$lk" ] || continue
         if [ -n "$skip" ] && { [ "$lk" = "$skip" ] || [ "$lk" -ef "$skip" ]; }; then
@@ -771,10 +772,11 @@ _ql_scan_pick() {
             printf '%s' "$lk"
             return 0
         fi
+        [ -n "$held" ] || _ql_owner_provably_dead "$lk" "$ttl" "${3:-}" || held="$lk"
     done <<EOF
 $(_ql_scan_locks "$1")
 EOF
-    printf '%s' "$first"
+    printf '%s' "${held:-$first}"
 }
 
 _ql_token_dir() { printf '%s/himmel-queue-lock' "${XDG_RUNTIME_DIR:-/tmp}"; }
@@ -1167,20 +1169,21 @@ queue_lock_acquire() {
     now=$(_ql_now_iso)
     lock_root="$_QL_ROOT"
 
-    local legacy_lk
-    legacy_lk=$(_ql_scan_pick "$ho" "$lockdir")
+    local legacy_lk l_gen l_arbiter l_session l_host
     local ttl="${QUEUE_LOCK_TTL_SECONDS:-21600}"
     case "$ttl" in ''|*[!0-9]*) ttl=21600 ;; esac
-    if [ -n "$legacy_lk" ] && [ "${QUEUE_LOCK_TAKEOVER:-}" = "1" ] && ! _ql_lock_is_fresh "$legacy_lk" \
-        && ! _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; then
-        local l_session l_host
+    while :; do
+        legacy_lk=$(_ql_scan_pick "$ho" "$lockdir" acquire)
+        [ -n "$legacy_lk" ] && [ "${QUEUE_LOCK_TAKEOVER:-}" = "1" ] || break
+        l_gen=$(_ql_read_gen "$legacy_lk")
+        l_arbiter=$(_ql_read_arbiter "$legacy_lk")
         l_session=$(_ql_json_field "$legacy_lk/owner.json" session)
         l_host=$(_ql_json_field "$legacy_lk/owner.json" host)
-        _ql_release_remove "$legacy_lk" "$(_ql_read_gen "$legacy_lk")" "$(_ql_read_arbiter "$legacy_lk")" || return 2
+        if _ql_lock_is_fresh "$legacy_lk" || _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; then break; fi
+        _ql_release_remove "$legacy_lk" "$l_gen" "$l_arbiter" || return 2
         printf '%s took over from session=%s host=%s lock=%s reason=forced (QUEUE_LOCK_TAKEOVER=1, non-canonical key, owner not proven dead) new_session=%s new_host=%s\n' \
             "$now" "$l_session" "$l_host" "$legacy_lk" "$session" "$host" >> "$(dirname "$legacy_lk")/takeovers.log"
-        legacy_lk=""
-    fi
+    done
     if [ -n "$legacy_lk" ] && { _ql_lock_is_fresh "$legacy_lk" || ! _ql_owner_provably_dead "$legacy_lk" "$ttl" acquire; }; then
         echo "queue-lock: held under a non-canonical key by session=$(_ql_json_field "$legacy_lk/owner.json" session) host=$(_ql_json_field "$legacy_lk/owner.json" host) -- $legacy_lk"
         echo "Work is owned elsewhere: one doc, one lock. Its owner releases it by token (release <doc> <token>); check with: queue-lock.sh status <doc>"
@@ -1192,6 +1195,7 @@ queue_lock_acquire() {
         return 1
     fi
     local pub_rc=2
+    rmdir "$lockdir" 2>/dev/null
     if [ ! -e "$lockdir" ]; then
         pub_rc=0
         _ql_publish "$lockdir" "$session" "$host" "$ho" "$now" "$lock_root" || pub_rc=$?
@@ -1324,7 +1328,8 @@ queue_lock_acquire() {
         local t_doc=""
         if _ql_owner_provably_dead "$lockdir" "$ttl" acquire; then
             t_doc=$(_ql_json_field_str "$o_raw" handover)
-        elif [ "$dead" -eq 1 ]; then
+        fi
+        if [ "$dead" -eq 1 ] && { [ -z "$t_doc" ] || [ "$(cat "$lockdir/owner.json" 2>/dev/null)" != "$o_raw" ]; }; then
             _ql_takeover_claim_release "$claim" "$claim_token" || true
             echo "queue-lock: takeover aborted -- the owner showed a sign of life after it was read as dead; nothing was deleted" >&2
             return 2
