@@ -75,7 +75,7 @@ to handover, and explains every hook and gate you will hit along the way.
 By the end you will have run the real workflow on a real branch.
 
 This is the solo loop. Day to day you mostly type the goal and the slash
-commands (`/worktree`, `/pr-check`, `/clean`, `/handover`); Claude runs the
+commands (`/worktree`, `/clean`, `/handover`); Claude runs the
 git and `gh` commands shown here. They are spelled out so you can recognise
 each gate when it fires, and run a step by hand when you want to.
 
@@ -205,47 +205,47 @@ Every commit body ends with a `Co-Authored-By:` line naming the model (see
 
 ---
 
-## 5. Push
+## 5. Check and show the change works
+
+Run the proof and the tests of the piece you touched once, on a machine where
+tests may run. Then show end to end that the change works — a before-and-after
+recording where it fits, or another matching check with the reason. Without
+this proof the change does not move on to the reader and judge (`AGENTS.md`).
+
+---
+
+## 6. Independent reader and judge
+
+Before pushing, start two read-only sub-agents of your own, side by side
+(`AGENTS.md`):
+
+- A **reader** of another model family reads the diff (`.claude/agents/reader.md`).
+- A **judge** checks whether the change does what the ticket asks and whether
+  the proof shows it (`.claude/agents/judge.md`).
+
+Each answers with a short list of findings or `none`. Fix any findings, check
+again, and let the one who found it look at the fix before pushing.
+
+---
+
+## 7. Push and open the PR
+
+Once both reader and judge return clean:
 
 ```
 git push -u origin docs/daily-loop
-```
-
-Push your feature branch to `origin` (branch protection on `main` blocks direct
-pushes). Once you open the pull request, `.github/workflows/pr.yml` runs the
-secret, leak, and security scans (including `gitleaks`, lockfile integrity, and
-`npm audit`), the changed-file lints in `scripts/ci/lint-changed.sh`, the
-generated catalog checks, and the affected test suites.
-
----
-
-## 6. Run /pr-check
-
-Before opening the pull request, run a cross-model review of the branch —
-either via `/pr-check` (which runs the critic panel) or a cross-model reader
-and judge (`AGENTS.md`):
-
-```
-/pr-check
-```
-
-If findings come back, fix them, re-check, and let the reviewer look at the
-fix before opening the PR.
-
----
-
-## 7. Open the PR
-
-Once the review is clean:
-
-```
 gh pr create --title "docs: [PROJ-289] toy change for daily-loop walkthrough" \
   --body "Toy change per daily-loop walkthrough."
 ```
 
-The `protect-main` ruleset requires a pull request, resolved review threads,
-squash as the only merge method and a set of status checks. The ruleset holds
-the live values (the approving-review count and the check list), so read it with
+Branch protection on `main` blocks direct pushes, and the `protect-main`
+ruleset requires a pull request, resolved review threads, squash as the only
+merge method and a set of status checks. Once the PR opens,
+`.github/workflows/pr.yml` runs the secret, leak, and security scans (including
+`gitleaks`, lockfile integrity, and `npm audit`), the changed-file lints in
+`scripts/ci/lint-changed.sh`, the generated catalog checks, and the affected
+test suites. The ruleset holds the live values (the approving-review count and
+the check list), so read it with
 `gh api repos/:owner/:repo/rules/branches/main` rather than from this page. Wait
 for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
@@ -255,13 +255,10 @@ for CI with `scripts/check-ci.sh <pr>`, which blocks until the checks settle.
 
 Two kinds of reviewer look at a change:
 
-- **Critics** run inside `/pr-check` (step 6), before the PR exists: `codex`,
-  the critic row of `scripts/cr/critics.json`, and one Claude critic as the
-  fallback when codex is out of quota or no other critic could answer (the
-  file's `claude_floor`). Their findings
-  and your dispositions go to the CR ledger, stamped with the exact head.
-  When no critic lane is configured, `/pr-check` reviews the diff itself:
-  the claude-only floor. There is never "no review".
+- **Pre-push review** runs in step 6 (the cross-model reader and judge side by
+  side before push; for repositories using the `/pr-check` critic panel,
+  `scripts/cr/critics.json` configures its reviewers and `claude_floor`
+  fallback).
 - **CodeRabbit** is a GitHub App. It reviews the PR after `gh pr create`,
   posts review threads and a `CodeRabbit` commit status, and is read by
   `check-ci.sh` and the merge gate through `scripts/lib/coderabbit-signal.sh`. A repo
@@ -423,9 +420,9 @@ Full handover internals:
 # edit files                    # 3. make the change
 git add …                       # (stage the change)
 git commit -m "type: message"   # 4. commit (four pre-commit hooks run)
-git push -u origin <branch>     # 5. push feature branch
-/pr-check                       # 6. run cross-model review before opening the PR
-gh pr create …                  # 7. open PR
+# run proof and end-to-end check # 5. verify before review
+# start reader and judge        # 6. cross-model reader + judge side by side
+git push -u origin <branch>     # 7. push and open PR (gh pr create)
 # resolve CodeRabbit threads    # 7a. review on the PR (the review gate)
 # wait for CI, then merge       # 8. merge (check-ci.sh; merge gates fire)
 # move the ticket               # 8a. close the ticket
