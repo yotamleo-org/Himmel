@@ -33,7 +33,6 @@ python3 -I - "$root" "$mode" <<'PY'
 import json
 import os
 import posixpath
-import re
 import sys
 import tempfile
 
@@ -153,10 +152,21 @@ except OSError:
     print(f"gen-cadence-table: missing {PAGE}", file=sys.stderr)
     sys.exit(1)
 
-raw_lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n)", committed)
-rem = committed[sum(len(l) for l in raw_lines):]
-if rem:
-    raw_lines.append(rem)
+raw_lines = []
+pos = 0
+n = len(committed)
+while pos < n:
+    cr = committed.find("\r", pos)
+    lf = committed.find("\n", pos)
+    if cr == -1 and lf == -1:
+        raw_lines.append(committed[pos:])
+        break
+    if cr != -1 and (lf == -1 or cr < lf):
+        end = cr + 2 if cr + 1 < n and committed[cr + 1] == "\n" else cr + 1
+    else:
+        end = lf + 1
+    raw_lines.append(committed[pos:end])
+    pos = end
 stripped = [l.rstrip("\r\n") for l in raw_lines]
 begin_idxs = [i for i, l in enumerate(stripped) if l == BEGIN]
 end_idxs = [i for i, l in enumerate(stripped) if l == END]
