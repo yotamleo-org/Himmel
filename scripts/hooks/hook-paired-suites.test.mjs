@@ -9,7 +9,7 @@ import { EXPECTED_SCRIPT_ORDER } from './wire-hook-bash.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_HOOKS = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks');
 
-export const BASELINE_MAX = 5;
+export const BASELINE_MAX = 4;
 
 export function pluginHookScripts(source) {
   return [...source.matchAll(/script: '([^']+\.sh)'/g)].map((m) => m[1]);
