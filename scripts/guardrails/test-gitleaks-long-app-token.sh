@@ -8,7 +8,7 @@ if ! command -v gitleaks >/dev/null 2>&1; then
     echo "SKIP: gitleaks not installed on this host"
     exit 0
 fi
-WS="$(mktemp -d "${TMPDIR:-/tmp}/gitleaks-long-app-token.XXXXXX")" || exit 2
+WS="$(mktemp -d -t gitleaks-long-app-token.XXXXXX)" || exit 2
 trap 'rm -rf "$WS"' EXIT
 
 failures=0
