@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
+import { resolveBash } from './run-hook-with-bash.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WIRER = join(HERE, 'wire-plugin-hook-bash.mjs');
@@ -15,7 +16,8 @@ const WIRED_PREFIX = 'command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "$
 const SCOPE_LIB = '${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh';
 const gate = (flag) => `if command -p sh "${SCOPE_LIB}" skip${flag ? ` ${flag}` : ''}; then exit 0; fi; `;
 const SCOPED_PREFIX = `${WIRED_PREFIX}--himmel-scope `;
-const stripGate = (command) => command.replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '');
+const PEER_GATE = '[ -d "${HOME:-}/.himmel/peer-bridge" ] || exit 0; ';
+const stripGate = (command) => command.replace(PEER_GATE, '').replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '');
 
 const LEGACY_LAUNCHER_TOKENS = ['.', 'sh'];
 function legacyPrefix(token) {
@@ -399,7 +401,7 @@ test('the peer mark after a tool call starts nothing without a peer bridge, and 
         assert.equal(run.status, 0, run.stderr);
         return existsSync(join(dir, 'started'));
       };
-      const scriptStatus = () => spawnSync('bash', [script], { encoding: 'utf8', input: '<<<PEER-UNTRUSTED', env }).status;
+      const scriptStatus = () => spawnSync(resolveBash(), [script], { encoding: 'utf8', input: '<<<PEER-UNTRUSTED', env }).status;
       assert.equal(started(), false, event);
       assert.equal(scriptStatus(), 0);
       mkdirSync(join(dir, '.himmel'));

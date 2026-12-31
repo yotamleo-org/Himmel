@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { assertNoDuplicateInChain, assertNoRepeatedRun, assertOnlyHookCommandsChanged, assertPermissionsUnchanged, ENTRY_GATES, EXPECTED_SCRIPT_ORDER, readPhaseEntry } from './wire-hook-bash.mjs';
 import { ENTRY_GATES as PHASE_GATES, wrap } from '../himmel/go-phase.mjs';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
+import { resolveBash } from './run-hook-with-bash.js';
 
 const SANDBOX_HOME = makeTmpDir('wire-hook-bash-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: join(SANDBOX_HOME, '.gitconfig') });
@@ -43,7 +44,8 @@ function unwire(text) {
   for (const groups of Object.values(settings.hooks)) {
     for (const group of groups) {
       group.hooks = group.hooks.flatMap((hook) => {
-        const command = readPhaseEntry(hook.command)?.today ?? String(hook.command || '');
+        const whole = readPhaseEntry(hook.command)?.today ?? String(hook.command || '');
+        const command = Object.values(ENTRY_GATES).reduce((text, gate) => text.replace(gate, ''), whole);
         if (!command.startsWith(WIRED_LAUNCHER)) return [hook];
         const scripts = [...new Set(
           [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1])
@@ -661,7 +663,7 @@ test('the bus check after a tool call starts nothing without a bus name, and sta
   assert.equal(entryStarts(command, {}), '');
   assert.equal(entryStarts(command, { HIMMEL_BUS_NAME: '' }), '');
   assert.match(entryStarts(command, { HIMMEL_BUS_NAME: 'peer' }), /bus-deliver-hook\.sh/);
-  const script = spawnSync('bash', [join(HERE, 'bus-deliver-hook.sh')], { encoding: 'utf8', input: '{}', env: { PATH: process.env.PATH, HOME: SANDBOX_HOME } });
+  const script = spawnSync(resolveBash(), [join(HERE, 'bus-deliver-hook.sh')], { encoding: 'utf8', input: '{}', env: { PATH: process.env.PATH, HOME: SANDBOX_HOME } });
   assert.deepEqual([script.status, script.stdout, script.stderr], [0, '', '']);
 });
 
