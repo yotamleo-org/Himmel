@@ -1337,10 +1337,10 @@ queue_lock_acquire() {
         rm -rf "$lockdir" 2>/dev/null
         pub_rc=0
         _ql_publish "$lockdir" "$session" "$host" "$ho" "$now" "$lock_root" || pub_rc=$?
-        [ "$pub_rc" -eq 2 ] || _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
         if [ "$pub_rc" -eq 1 ]; then
             _ql_takeover_claim_release "$claim" "$claim_token" || true
             echo "queue-lock: takeover FAILED -- the new lock could not be written and published (disk full? permissions?); nothing is acquired" >&2
+            _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
             return 1
         fi
         if [ "$pub_rc" -eq 0 ]; then
@@ -1353,6 +1353,7 @@ queue_lock_acquire() {
             echo "queue-lock: acquired (session=$session host=$host)"
             _ql_arms_retire_both "$ho" "$ho_raw" "$_QL_ROOT"
             echo "release-token: \`$session\`"
+            _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
             return 0
         fi
         _ql_takeover_claim_release "$claim" "$claim_token" || true
