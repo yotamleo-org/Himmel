@@ -3712,9 +3712,10 @@ qmd_unwire_global_symlink() {
 qmd_print_stub_kept_line() {
   local u="$1" path=""
   [ -n "$u" ] && path=$(printf '%s' "$u" | jq -r '.path // empty')
-  if [ -n "$path" ] && [ -f "$path" ]; then
+  [ -n "$path" ] || return 0
+  [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
+  if [ -f "$path" ]; then
     echo "  kept: $path — the qmd plugin stub himmel patched, left in place (reverting it restores a broken vendor stub); it is in ~/.claude/plugins/cache, which himmel does not remove"
-    [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
   fi
 }
 

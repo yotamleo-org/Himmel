@@ -51,7 +51,8 @@ check "RED20a: default run keeps the stub byte-identical" "$(cat "$STUB20A")" "$
 check "RED20a: stub kept line printed" \
   "$(printf '%s\n' "$out20a" | grep -cF "kept: $STUB20A — the qmd plugin stub himmel patched")" "1"
 rm -f "$STUB20A"
-out20a=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks)
+out20a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc20a=$?
+check "RED20a: a missing recorded stub does not block purge" "$rc20a" "0"
 check "RED20a: no kept line for a missing recorded stub" \
   "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "0"
 
