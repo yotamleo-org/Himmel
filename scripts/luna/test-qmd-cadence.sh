@@ -614,7 +614,7 @@ cp "$CSTATE/crontab.single" "$CSTATE/crontab"
 
 echo "TEST: qmd-cadence sets LANG=C before first fork when no locale is set and keeps set locale"
 cat >"$TMP_ROOT/lang-probe.sh" <<'LOCEOF'
-trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C"|"set -euo pipefail") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
 LOCEOF
 lang_seen=''
 for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
