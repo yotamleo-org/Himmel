@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-himmel-update-cmd-resolution.sh -- F2-SC1b. The himmel-update
-# slash commands carry an embedded REPO-resolution snippet so they run from ANY
-# directory ($HIMMEL_REPO -> git toplevel -> canonical install path -> error).
-# This test EXTRACTS that snippet from the command file (single source of truth,
-# so the test can't drift from the prose) and exercises every branch.
-# bash-only (the snippet is bash inside the command). Needs git.
-# HIMMEL_REPO is never exported globally here (only via per-call env prefix) so
-# the unset-cases see it genuinely absent.
+# The checkout lookup embedded in the himmel-update command resolves from any directory.
 set -u
 unset HIMMEL_REPO 2>/dev/null || true
 here="$(cd "$(dirname "$0")" && pwd)"

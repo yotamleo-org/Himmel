@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# Flags when upstream claude-obsidian wiki-lint has drifted from the version
-# vault-lint was forked from. Fail-open if the cache isn't installed locally
-# (fresh clone, CI); fail-closed on drift when --strict is passed.
-#
-# Usage:
-#   check-vendor-drift.sh           # warn on drift, exit 0
-#   check-vendor-drift.sh --strict  # exit 1 on drift
+# check-vendor-drift.sh - tells whether upstream wiki-lint changed since vault-lint was forked from it.
 set -euo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+check-vendor-drift.sh - tells whether upstream wiki-lint changed since vault-lint was forked from it.
+
+Usage:
+  check-vendor-drift.sh            report drift on stderr, exit 0
+  check-vendor-drift.sh --strict   exit 1 on drift
+
+If the upstream plugin is not installed on this computer, or a file to compare is
+missing, the check is skipped with exit 0, also with --strict. Needs python. If python is missing or a JSON
+file it reads is malformed, the check stops with an error code, also without
+--strict.
+EOF
+    exit 0 ;;
+esac
 
 STRICT=0
 if [ "${1:-}" = "--strict" ]; then

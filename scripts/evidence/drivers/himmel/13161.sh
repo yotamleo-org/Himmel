@@ -5,6 +5,7 @@
 # not-shown: the live state database, GitHub, the real crontab and the station systemd timer; stand-in commands answer, see https://github.com/yotamleo-org/Himmel
 # shellcheck disable=SC2016
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

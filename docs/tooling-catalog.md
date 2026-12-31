@@ -676,8 +676,7 @@ usage, 3 scrapling missing (install hint on stderr), 4 fetch failed (status on
 stderr). Companion PreToolUse hook `scripts/hooks/redirect-webfetch-walled-hosts.sh`
 (matcher `WebFetch`) denies WebFetch on a walled host and prints that exact
 command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
-Suites: `scripts/web/test-fetch-url.sh`,
-`scripts/hooks/test-redirect-webfetch-walled-hosts.sh`. Codex has no WebFetch
+Suite: `scripts/web/test-fetch-url.sh`. Codex has no WebFetch
 tool, so `.codex/hooks.json` carries no twin.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)

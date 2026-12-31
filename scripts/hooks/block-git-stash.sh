@@ -63,6 +63,12 @@ esac
 
 [ -z "$cmd" ] && exit 0
 
+if [[ ( $tool == Bash || -z $tool ) && $cmd == *rtk* ]]; then
+    # shellcheck source=lib/guard-unwrap.sh
+    . "${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh" 2>/dev/null || { echo "block-git-stash: cannot load lib/guard-unwrap.sh - refusing to evaluate" >&2; exit 2; }
+    guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+fi
+
 cmd_lc=$(printf '%s' "$cmd" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;')
 cmd_nq=$(printf '%s' "${cmd//\\$'\n'/}" | LC_ALL=C tr '[:upper:]\n\r' '[:lower:];;' | LC_ALL=C tr -d "'\"\\\\")
 

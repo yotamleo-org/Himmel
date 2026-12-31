@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# Isolated predicate harness for suspicious_rm_path in scripts/uninstall.sh
-#  (the rule Ruling 135 wrote down after the 2026-09-03 wipe).
-#
-# The guard is asserted DIRECTLY: `. uninstall.sh --source-only` defines the
-# functions and stops before the banner, so every row below is a return code.
-# No uninstall.sh run, no removal, no real path — the worst a broken guard can
-# do here is print FAIL. This is where the guard is mutation-proven (drop an
-# arm in a scratch copy, the matching rows go red). NEVER prove it by
-# reverting the guard in-tree and running scripts/test-uninstall.sh: its wet
-# rows rely on this guard as their only protection.
+# Predicate tests for suspicious_rm_path in scripts/uninstall.sh: nothing is run or removed.
+# Never prove the guard by reverting it in-tree and running test-uninstall.sh.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
