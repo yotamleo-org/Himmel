@@ -1085,6 +1085,34 @@ _c24_extract_script_paths() {
         case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_after_unquoted_sep() {
+    local s="$1" i=0 n=${#1} q="" ch=""
+    _c24_sep=""
+    _c24_tail=""
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; i=$((i + 1)); continue; fi
+            case "$ch" in
+                ';'|'|'|'&'|')'|'}')
+                    _c24_sep="$ch"
+                    _c24_tail="${s:$((i + 1))}"
+                    while :; do
+                        case "$_c24_tail" in ';'*|'|'*|'&'*) _c24_tail="${_c24_tail:1}" ;; *) break ;; esac
+                    done
+                    return 0 ;;
+            esac
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
 _c24_line_paths() {
     local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q=0 in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
     _c24_found_paths=""
@@ -1210,23 +1238,18 @@ _c24_line_paths() {
             continue
         fi
         if [ "$skip_echo" -eq 1 ]; then
-            case "$w" in
-                *\"*|*\'*)
-                    case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
-                    case "$w" in *';'|*'|') gate_line="" ;; esac
-                    continue ;;
-                *';'*|*'|'*|*'&'*)
-                    in_cmd=1; skip_echo=0; in_env=0
-                    case "$w" in *';'*|*'|'*) gate_line="" ;; esac
-                    w="${w#*[;|&]}"
-                    while :; do
-                        case "$w" in ';'*|'|'*|'&'*) w="${w:1}" ;; *) break ;; esac
-                    done
-                    [ -n "$w" ] || continue ;;
-                *')'|*'}')
-                    in_cmd=1; skip_echo=0; in_env=0; continue ;;
-                *) continue ;;
-            esac
+            if _c24_after_unquoted_sep "$w"; then
+                in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                case "$w" in
+                    '') continue ;;
+                    echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; continue ;;
+                esac
+                in_cmd=0
+            else
+                continue
+            fi
         fi
         case "$before" in
             --qmd-js|--) ;;
