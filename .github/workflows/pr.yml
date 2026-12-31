@@ -284,6 +284,7 @@ jobs:
           check node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
           check node --test --test-name-pattern 'row readers stay in the reviewed files' scripts/state/tests/rows.test.mjs
           check env TK_ROWS=TK5 bash scripts/handover/chief-kit/test-tick-state-db.sh
+          check python3 scripts/eval/retrieval-eval/retrieval-eval.py check --repo . --questions scripts/eval/retrieval-eval/questions.jsonl
           check bash scripts/lint/check-test-honesty.sh
           check bash scripts/cr/test-pr-check-offbox.sh rows-are-sound
           check bash marketplace/plugins/himmel-ops/scripts/test-minerva-brainstorming-anchors.sh
