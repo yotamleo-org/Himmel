@@ -299,6 +299,19 @@ cmd_disarm() {
         echo "ERR upstream-watch-cadence: '$CRONTAB_BIN' not on PATH (required on Linux/macOS)" >&2
         exit 2
     }
+    if [ "$DRY_RUN" -eq 0 ] && command -v himmel_flock >/dev/null 2>&1; then
+        mkdir -p "$BAT_DIR"
+        (
+            exec 9>"$BAT_DIR/.upstream-watch.lock"
+            himmel_flock 9
+            cmd_disarm_locked
+        )
+        return $?
+    fi
+    cmd_disarm_locked
+}
+
+cmd_disarm_locked() {
     cron_read
     local existing
     existing=$(cron_existing)
@@ -345,6 +358,20 @@ cmd_arm() {
         exit 2
     fi
 
+    if [ "$DRY_RUN" -eq 0 ] && command -v himmel_flock >/dev/null 2>&1; then
+        mkdir -p "$BAT_DIR"
+        (
+            exec 9>"$BAT_DIR/.upstream-watch.lock"
+            himmel_flock 9
+            cmd_arm_locked "$handover_dir" "$bash_bin"
+        )
+        return $?
+    fi
+    cmd_arm_locked "$handover_dir" "$bash_bin"
+}
+
+cmd_arm_locked() {
+    local handover_dir="$1" bash_bin="$2"
     cron_read
     local existing
     existing=$(cron_existing)
@@ -387,17 +414,19 @@ cmd_arm() {
 
     mkdir -p "$BAT_DIR"
 
-    local tmp_runner
-    tmp_runner=$(mktemp "$BAT_DIR/.upstream-watch.sh.XXXXXX")
+    local newtab tmp_runner
+    newtab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX)
+    if ! tmp_runner=$(mktemp "$BAT_DIR/.upstream-watch.sh.XXXXXX"); then
+        rm -f "$newtab" 2>/dev/null || true
+        exit 4
+    fi
     emit_runner "$q_himmel" "$q_handover" "$payload" "$q_log" > "$tmp_runner"
     chmod +x "$tmp_runner"
     if [ -e "$runner" ] && [ ! -f "$runner" ]; then
         echo "ERR upstream-watch-cadence: $runner exists and is not a regular file — refusing to publish" >&2
-        rm -f "$tmp_runner"
+        rm -f "$tmp_runner" "$newtab"
         exit 4
     fi
-    local newtab
-    newtab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX)
     {
         if [ -n "$CRON_TAB" ]; then
             printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true
@@ -418,12 +447,19 @@ cmd_arm() {
     if ! mv -f "$tmp_runner" "$runner"; then
         rm -f "$tmp_runner" 2>/dev/null || true
         if [ ! -e "$runner" ]; then
-            local rb_tab
-            if cron_read 2>/dev/null && rb_tab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX); then
-                printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" > "$rb_tab" || true
-                cron_install "$rb_tab" 2>/dev/null || true
+            local rb_cur rb_tab rb_ok=0
+            if rb_cur=$("$CRONTAB_BIN" -l 2>/dev/null) && rb_tab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX); then
+                printf '%s\n' "$rb_cur" | grep -vF "# $TASK_NAME" > "$rb_tab" || true
+                if cron_install "$rb_tab" 2>/dev/null; then
+                    rb_ok=1
+                    observability_unregister_cadence upstream-watch "$TASK_NAME" 2>/dev/null || true
+                fi
             fi
-            echo "ERR upstream-watch-cadence: failed to publish runner to $runner — cadence NOT armed" >&2
+            if [ "$rb_ok" -eq 1 ]; then
+                echo "ERR upstream-watch-cadence: failed to publish runner to $runner — cadence NOT armed" >&2
+            else
+                echo "ERR upstream-watch-cadence: crontab updated, but failed to publish runner to $runner — re-run with --force or disarm" >&2
+            fi
         else
             echo "ERR upstream-watch-cadence: crontab updated, but failed to publish runner to $runner — existing runner remains; re-run with --force or disarm" >&2
         fi

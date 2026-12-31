@@ -240,10 +240,10 @@ chmod +x "$pstate2b/failmv/mv"
 out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix fresh mv-fail: rc=4"; else fail "posix fresh mv-fail: expected rc=4 got rc=$rc"; fi
 assert_has "$out" "failed to publish runner" "posix fresh mv-fail: reports publish failure"
-if run_cadence_posix "$pstate2b" status 2>&1 | grep -q "not armed"; then
-  pass "posix fresh mv-fail: status reports not armed when runner is missing"
+if [ -f "$pstate2b/tab" ] && run_cadence_posix "$pstate2b" status 2>&1 | grep -q "not armed"; then
+  pass "posix fresh mv-fail: crontab installed before mv and rolled back to not armed"
 else
-  fail "posix fresh mv-fail: status should report not armed when runner could not be published"
+  fail "posix fresh mv-fail: expected crontab install-then-rollback to not armed"
 fi
 if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
   fail "posix fresh mv-fail: stray staged runner left behind"
