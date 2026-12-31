@@ -11,6 +11,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SUT="$SCRIPT_DIR/install-plugins.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_PLUGIN_INSTALL_TEST=1
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
 cat > "$TMP/template.json" <<'JSON'

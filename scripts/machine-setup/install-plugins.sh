@@ -74,7 +74,10 @@ while [[ $# -gt 0 ]]; do
     --strip-user-enable) STRIP_USER=1; shift ;;
     --plugin-set)    [[ $# -ge 2 ]] || { echo "ERROR: --plugin-set requires a value" >&2; exit 2; }; PLUGIN_SET="$2"; shift 2 ;;
     --also)          [[ $# -ge 2 ]] || { echo "ERROR: --also requires a value" >&2; exit 2; }; ALSO="$2"; shift 2 ;;
-    --settings)      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
+    --settings)
+      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }
+      [[ "${HIMMEL_PLUGIN_INSTALL_TEST:-}" == 1 ]] || { echo "ERROR: --settings is only for tests. Use --scope instead." >&2; exit 2; }
+      SETTINGS="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
       exit 0
