@@ -2200,7 +2200,7 @@ cf_sha="$(git -C "$cf_repo" rev-parse feat/cf-demo)"
 cf_led="$cf_repo/.git/cr-critic-scores.jsonl"
 HOME="$cf_tmp/home" CR_LEDGER="$cf_led" bash "$cf_root/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cf-author-1" --actor launcher --worktree "$cf_repo" >/dev/null
 cf_rled="$cf_tmp/route-ledger.jsonl"
-cf_rid="$(HOME="$cf_tmp/home" HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
+cf_rid="$(HOME="$cf_tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
 printf '{"thread":{"threadId":"cf-claude-1","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}\n' > "$cf_tmp/t3/cf-claude-1.json"
 cat > "$cf_tmp/bin/t3" <<EOF
 #!/usr/bin/env bash

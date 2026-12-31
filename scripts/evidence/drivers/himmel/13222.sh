@@ -34,7 +34,7 @@ EOF
 
 lanes() {
   : > "$tmp/refused"
-  HOME="$tmp/home" USERPROFILE="$tmp/home" HIMMELCTL_CACHE_DIR="$tmp/cache" FAULT="$1" REFUSED="$tmp/refused" \
+  HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1 USERPROFILE="$tmp/home" HIMMELCTL_CACHE_DIR="$tmp/cache" FAULT="$1" REFUSED="$tmp/refused" \
     node --import "file://$tmp/fault.mjs" scripts/lanes/resolve.mjs --json > "$tmp/out" 2> "$tmp/err"
 }
 

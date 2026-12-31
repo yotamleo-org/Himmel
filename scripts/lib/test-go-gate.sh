@@ -107,7 +107,7 @@ done
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-go-gate.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$ROOT"' EXIT
 ROOT="$(cd "$ROOT" && pwd)"
-export HOME="$ROOT/home"
+export HOME="$ROOT/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME"
 mkdir -p "$ROOT/bin"
 cat > "$ROOT/bin/gh" <<'STUB'

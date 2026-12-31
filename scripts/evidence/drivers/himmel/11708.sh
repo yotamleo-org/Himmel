@@ -10,6 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $(printf '%s' "$1" | tr '\n' ' ')"; exit 1;
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 w="$(mktemp -d "${HOME:?}/ev-11708.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
+export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 cadence="scripts/luna/pipeline-cadence.sh"
 [ -f "$cadence" ] || fail "pipeline-cadence.sh missing from the checkout"

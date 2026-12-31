@@ -3,6 +3,9 @@
 # not-shown: a live critic model reading the prompt, the artifact-mode prompt (covered by test-critic-first-pass.sh AC6), and macOS.
 # mutate: scripts/cr/critic-first-pass.sh::Every bullet must cite something that is actually in the diff.::+2
 set -u
+work=$(mktemp -d "${TMPDIR:?}/settings.XXXXXX") || exit 2 # prim-ok: standalone evidence sandbox
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -f scripts/cr/critic-first-pass.sh ] || fail "run this driver from the repository root"

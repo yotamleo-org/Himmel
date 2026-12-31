@@ -16,7 +16,7 @@ trap 'rm -rf "$GO_TMP"' EXIT
 GO_TMP="$(cd "$GO_TMP" && pwd)"
 ROOT14="$GO_TMP/root14"; ROOT15="$GO_TMP/root15"; ROOT16="$GO_TMP/root16"; ROOT18="$GO_TMP/root18"
 NOWHERE32="$GO_TMP/nowhere32"; DECOY32="$GO_TMP/decoy32"; ROOT32="$GO_TMP/root32"; D33="$GO_TMP/d33"
-export HOME="$GO_TMP/home"; mkdir -p "$HOME"
+export HOME="$GO_TMP/home" HIMMEL_POLICY_FOLLOWS_HOME=1; mkdir -p "$HOME"
 export HIMMELCTL_CACHE_DIR="$GO_TMP/launch-cache"
 
 mkdir -p "$GO_TMP/bin"

@@ -5,6 +5,7 @@
 set -u
 umask 077
 work=$(mktemp -d "${TMPDIR:?}/api-fallback.XXXXXX") || exit 2 # prim-ok: private recorder sandbox
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
 trap 'rm -rf "$work"' EXIT
 cat >"$work/probe.mjs" <<'JS'
 import { writeFileSync } from 'node:fs';

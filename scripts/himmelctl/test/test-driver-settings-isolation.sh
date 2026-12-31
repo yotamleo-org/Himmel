@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: evidence drivers 12668 and 6395 leave the account's settings file byte for byte unchanged.
+# Promise: evidence drivers leave the account settings intact and list only fixture lanes.
 set -uo pipefail
 repo="$(CDPATH='' cd "$(dirname "$0")/../../.." && pwd)" || exit 1
 cd "$repo" || exit 1
@@ -43,5 +43,21 @@ for id in 12668 6395; do
     fi
     if cmp -s "$cfg" "$w/before"; then ok "driver $id left the account settings unchanged"; else no "driver $id wrote the account settings"; fi
 done
+
+printf '{"version":1,"overlays":{"lanes":{"gemini":"on"}},"sentinel":"station"}\n' >"$cfg" || exit 1
+# The CLI reports unknown keys from the settings it loaded, even for a filtered list.
+if HIMMEL_LUNA_CONFIG_PATH="$cfg" run node scripts/himmelctl/bin.js config list lanes >"$w/list" &&
+    grep -q 'unknown key: sentinel' "$w/list"; then
+    ok "control: listing lanes exposes the account marker"
+else
+    no "control: the marker was not visible"
+fi
+if run bash scripts/evidence/drivers/himmel/12815.sh >"$w/driver.log" 2>&1 &&
+    grep -q '^EVIDENCE-CLAIM holds' "$w/driver.log" && ! grep -q 'unknown key: sentinel' "$w/driver.log"; then
+    ok "the lane list driver used its own settings"
+else
+    no "the lane list driver failed or exposed the account marker"
+    tail -20 "$w/driver.log"
+fi
 
 [ "$fails" -eq 0 ]

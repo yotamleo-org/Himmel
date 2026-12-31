@@ -5,7 +5,7 @@ unset HIMMEL_REPO CRITICS_JSON CRITICS_BASE_JSON CRITICS_LOCAL_JSON HIMMELCTL_CA
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W=$(mktemp -d -t critic-pair.XXXXXX) || exit 1
 trap 'rm -rf "$W"' EXIT
-export HOME="$W/home"
+export HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.config/himmel" "$HOME/.claude/himmel"
 printf '%064d\n' 7 > "$HOME/.config/himmel/go-hmac.key"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test

@@ -2266,7 +2266,7 @@ wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
 assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=ACME-11704 leg=N1 rule=W5 rung=deep:high go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
 assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
-out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router accepts the daemon grant" deep:high "$(jq -r '.step.to' <<<"$out")"
 route_request leg=N2 top:medium "reuse the request ID"
 wait_for "$Q/daemon.log" "REFUSED route-step grant ID already issued"
@@ -2338,7 +2338,7 @@ CODE=$(route_code)
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
-out=$(HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HOME="$D/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket ACME-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router and daemon use the same fixed grant file" "0 deep:high" "$? $(jq -r '.step.to' <<<"$out")"
 stop
 

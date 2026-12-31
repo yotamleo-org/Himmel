@@ -18,6 +18,7 @@ NODE_BIN="$(resolve_node)" || { echo "FAIL no node"; exit 1; }
 . "$ROOT/scripts/lib/himmel-tmp.sh" || { echo "FAIL himmel-tmp.sh"; exit 1; }
 tmp="$(himmel_tmp_mkdir ladder-test)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+export HOME="${tmp:?}" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 fails=0
 passes=0

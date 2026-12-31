@@ -9,7 +9,8 @@ cd "${EVIDENCE_REPO:-.}" || exit 2
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/bin" "$w/run" || exit 2
+mkdir -p "$w/bin" "$w/run" "$w/home" || exit 2
+export HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 export EV="$w/ev"
 EV_RM="$(command -v rm)"
 export EV_RM

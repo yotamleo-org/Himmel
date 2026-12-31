@@ -6,6 +6,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; AC="$HERE/artifact-critic.sh"
 tmp="$(mktemp -d -t artifact-critic-test.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
+export HOME="${tmp:?}" HIMMEL_POLICY_FOLLOWS_HOME=1
 fails=0
 
 export HIMMEL_FLOW_RUNS_LEDGER="$tmp/flow-runs.jsonl"

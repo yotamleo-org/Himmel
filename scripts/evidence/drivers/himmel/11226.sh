@@ -11,6 +11,7 @@ tree="$PWD"
 [ -f "$tree/scripts/lanes/resolve.mjs" ] || fail "run this driver from the repository root"
 w="$(mktemp -d "${TMPDIR:?}/ev-11226.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
+export HOME="$w" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 cat > "$w/check.mjs" <<'JS'
 import { readFileSync } from 'node:fs';

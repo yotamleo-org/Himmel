@@ -604,6 +604,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAg
   const { top, repo } = f;
   const overrides = {
     HOME: join(top, 'home'),
+    HIMMEL_POLICY_FOLLOWS_HOME: '1',
     HANDOVER_DIR: join(top, 'handover'),
     HIMMELCTL_CACHE_DIR: join(top, 'cache'),
     HIMMEL_TMP_ROOT: join(top, 'disktmp'),

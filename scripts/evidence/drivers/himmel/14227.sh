@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 setup() { printf 'setup: %s\n' "$1" >&2; exit 2; }
 fail() { printf 'EVIDENCE-CLAIM fails: %s\n' "$1"; exit 1; }
 
-export HOME="$work/user" CR_TARGET_PR=1 CR_PROFILE=free
+export HOME="$work/user" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_TARGET_PR=1 CR_PROFILE=free
 export GIT_AUTHOR_NAME=reader GIT_AUTHOR_EMAIL=reader GIT_COMMITTER_NAME=reader GIT_COMMITTER_EMAIL=reader
 export CRITICS_JSON="$work/critics.json" CRITIC_FIRST_PASS="$work/reader.sh"
 mkdir -p "$work/user" "$work/repo" || setup "fixture directories"

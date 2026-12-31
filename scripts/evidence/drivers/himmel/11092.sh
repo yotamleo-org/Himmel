@@ -17,6 +17,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 scratch="$(mktemp -d "${TMPDIR:?}/ev-11092.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$scratch"' EXIT
+export HOME="$scratch" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 echo "== Slice 1: per-family critic prompts =="
 

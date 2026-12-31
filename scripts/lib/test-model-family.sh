@@ -3,7 +3,7 @@ set -uo pipefail
 LIB="$(cd "$(dirname "$0")" && pwd)"
 WORK=$(mktemp -d -t model-family.XXXXXX) || exit 1
 trap 'rm -rf "$WORK"' EXIT
-export HOME="$WORK/home"
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.config/himmel" || exit 1
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key" || exit 1
 
