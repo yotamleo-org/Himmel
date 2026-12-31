@@ -102,6 +102,12 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
 `worker-request`). **No relay thread or relay session is needed**: the hand-briefed
 "T3 relay (light)" threads are not part of this path.
 
+- **List a T3 thread's doc yourself**, after the launch returns its thread id:
+  `bash scripts/handover/chief-kit/fleet-manifest.sh add <chief>.fleet.json <doc> --lane t3 --lockless --thread <threadId>`.
+  The readers that know a row by its thread id (waiting threads, thread slots, lost runs, the resume pack) see
+  only rows written this way or with `fleet-manifest.sh t3 set`.
+- **Act only on the doc's own ticket.** Merge or review only a PR whose title carries the ticket key in the
+  doc's stem; any other PR a T3 thread opens is not yours to act on.
 - **A READY wake comes from the worker itself.** A T3 worker opens its PR with
   `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file> --notify-ready [--chief-thread <id>]`.
   A delegated child (`T3_DELEGATED_CHILD=1` or `T3_PARENT_THREAD_ID` set) wakes its parent

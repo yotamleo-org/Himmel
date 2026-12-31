@@ -260,7 +260,8 @@ launch arguments still cause refusal with exit code 3. See `docs/internals/codex
 
 ## Relay copies (`.t3.relay_instances`)
 
-A relay-marked instance is the one-click switch for a thread to reach the chief.
+A relay-marked instance is a second, marked entry for a base instance. Nothing binds a thread started on one
+to a chief: a worker in a T3 thread reaches its chief through its handover doc.
 The operator lists base instance ids in `~/.himmel/config.json`,
 beside `.t3.instance_narrow`:
 
@@ -270,7 +271,7 @@ beside `.t3.instance_narrow`:
 
 - For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
   same run (same driver and `config`; the server list can differ, see below), `enabled: true`, named `<base displayName> + chief relay`.
-  A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
+  A hand-edited copy is regenerated from its base.
 - A copy of a base instance whose server list the script shortened keeps the full list, bus included.
 - A `*_relay` key never marks a profile covered, so the base still refreshes.
 - An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare
