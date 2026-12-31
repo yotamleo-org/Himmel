@@ -48,9 +48,6 @@ func TestSameAnswerOnReliefs(t *testing.T) {
 
 /** TestSameAnswerOnHandedInRule holds Go to the script on the text of a rule handed in, for that one tracked program only. */
 func TestSameAnswerOnHandedInRule(t *testing.T) {
-	if _, err := exec.LookPath("shfmt"); err != nil {
-		t.Skip("needs shfmt")
-	}
 	s := suite(t)
 	dir, check := "", s.Check
 	s.Check = func(in guards.Input) (guards.Decision, error) {
