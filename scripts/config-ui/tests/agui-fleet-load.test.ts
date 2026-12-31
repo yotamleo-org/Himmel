@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { readFleet } from "../agui/fleet.ts";
 import { startServer } from "../server";
 import secretsManifest from "../../himmelctl/lib/secrets-manifest.json";
-import { stubKeyring } from "./keyring-stub";
 
 const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
@@ -64,11 +63,8 @@ until test -f "$HOME/listing"; do sleep 0.01; done
 echo free
 `);
   chmodSync(orphans, 0o755);
-  const k = stubKeyring(t.dir);
-  const slowSecretTool = "#!/bin/sh\nsleep 0.01\nexit 1\n";
-  writeFileSync(join(t.dir, "kbin", "secret-tool"), slowSecretTool);
   const blank = Object.fromEntries([...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => [s.name, ""]));
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetScript: t.script, env: { ...blank, ...k.env, HIMMEL_SECRETS_KEYRING: "", HOME: t.dir, CONFIG_UI_ORPHAN_LOOPS: orphans, CONFIG_UI_IDLE_MS: "60000" } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetScript: t.script, env: { ...blank, PATH: process.env.PATH, HIMMEL_SECRETS_KEYRING: "off", HOME: t.dir, CONFIG_UI_ORPHAN_LOOPS: orphans, CONFIG_UI_IDLE_MS: "60000" } });
   cleanups.push(() => s.stop());
   const r = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } });
   expect(r.status).toBe(200);
