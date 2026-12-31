@@ -384,7 +384,7 @@ async function correct(p, projects, apply, until) {
   console.log(`calls decided by name: ${byName}${byName ? '; the sums are right, the session may be the wrong one' : ''}`);
   let coverage;
   const marker = join(p.store, 'copies-counted-until');
-  if (!oldFormat && existsSync(marker)) {
+  if (states.length && !oldFormat && !namesTwice && existsSync(marker)) {
     const [last, covered = '0000-00-00'] = readFileSync(marker, 'utf8').trim().split('\n');
     const through = until && until < last ? until : last;
     if (through > covered) coverage = [last, through].join('\n') + '\n';
