@@ -1,7 +1,5 @@
 // scripts/lanes/tests/adversarial-verify-buckets.test.mjs
-// The workflow body uses top-level await and a final `return`, so it is loaded
-// as text, the `export const meta` block is cut, and the rest runs inside an
-// AsyncFunction fed stub pipeline/agent/parallel.
+// Runs the body of the adversarial-verify workflow as an AsyncFunction with stub pipeline, agent and parallel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

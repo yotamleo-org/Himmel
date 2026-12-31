@@ -1,37 +1,6 @@
 // scripts/lanes/cloud-route.mjs
 // classify tickets for the cloud credit lane, write the brief,
 // print the operator launch line.
-//
-// A sibling of fanout-plan.mjs, not an extension of it: /fanout routes an
-// abstract work item to a model tier through a pure function, while this gates a
-// real Jira ticket (live Jira + gh reads) and writes files into the chief
-// bucket. It NEVER launches a session — `claude --cloud` needs a TTY in the
-// operator's terminal and spends credit, so the tool only prints the line.
-//
-// Classes, first match wins:
-//   BLOCKED      ticket not To Do/Backlog/Open, or the file tree or merged-PR list is unknown. A held file
-//                never blocks: the chief's --held list and the files of a CLOUD-OK ticket routed earlier
-//                in the run are information, and the reason of whatever class is picked ends in `overlaps <file> (<why>)`,
-//                a directory it names included (`contains held <file>`)
-//   HOOK-BYPASS  touches scripts/hooks/ (hooks do not run in the cloud, and the
-//                integrity guard locks hook edits out of a normal worker)
-//   LOCAL-NATIVE a trust path (needs a trust-reviewed GO), a run-time need the
-//                cloud lacks by design (luna, a vault, handover state, the state repo
-//                or its specs: private data never leaves the station), more than 3 asks, or no file
-//                named to scope a brief on. graphify and BM25 qmd over the repo
-//                are not such a need: the cloud setup installs both.
-//                qmd query, vector search and embeds are: it has no qmd models.
-//                So is a semantic graphify run (/graphify, --backend): it would
-//                send content to a model backend. Station-bound work is too:
-//                ~/.himmel or ~/.cache state, a test VM
-//                (himmel-ops:vm, vmsdk, VBoxManage), a LIVE ledger, arming a
-//                cadence (at/systemd); VM-only, "on a VM" and VM snapshot wording,
-//                and a named file the tree at the base cannot place
-//   VERIFY-LOCAL a merged PR cites the ticket key, or touches a
-//                file it names, after the ticket was created: it may already be
-//                fixed on main, so a local worker verifies it first (a cloud session
-//                cannot tell, and spends credit on a no-op)
-//   CLOUD-OK     everything else
 import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
