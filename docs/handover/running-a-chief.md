@@ -52,7 +52,7 @@ past it is refused. A PR that conflicts with main and has no worker is flagged
 
 A worker never merges on its own say-so. When it reports ready, the chief
 re-checks the PR at that exact commit, and only then writes a GO file for that
-one PR at that one commit. With the `auto_go` flag on (the default), the chief
+one PR at that one commit. The chief
 runs `auto-go.sh` on a READY of a manifest worker, which runs those
 checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
