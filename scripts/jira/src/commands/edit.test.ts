@@ -870,6 +870,17 @@ describe('edit --residual-of', () => {
   const puts = (): Array<{ path: string; body: { fields?: Record<string, unknown>; update?: Record<string, unknown> } }> =>
     mockRequest.mock.calls.filter((c) => c[0] === 'PUT').map((c) => ({ path: c[1], body: c[2] }));
 
+  it('refuses a depth-2 residual that would park a High Bug with no decision', async () => {
+    const base = vi.mocked((await import('../client.js')).request).getMockImplementation()!;
+    mockImpl(async (method: string, path: string, body?: never) => path.endsWith(',status')
+      ? { fields: { issuetype: { name: 'Bug' }, priority: { name: 'High' }, labels: [], status: { name: 'To Do' } } }
+      : (base as (...a: unknown[]) => unknown)(method, path, body));
+    issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['ACME-901'] = { labels: [], fixVersions: [{ name: 'v1.1.3' }] };
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/enters the backlog only by an operator decision/);
+    expect(puts()).toEqual([]);
+  });
+
   it('a parent with no depth label stamps residual-depth-1 and affects-version, keeping fixVersions', async () => {
     issues['ACME-900'] = { labels: ['operator-directed'], fixVersions: [] };
     issues['ACME-901'] = { labels: ['residual-depth-1'], fixVersions: [{ name: 'v1.1.3' }] };

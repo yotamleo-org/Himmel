@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
@@ -10,10 +10,17 @@ vi.mock('../client.js', async () => {
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 const ghPrs: Array<{ number: number; url: string; title: string }> = [];
+const proof = vi.hoisted(() => ({ view: {} as object, git: '' as string | null }));
 vi.mock('node:child_process', async (orig) => {
   const actual = await orig<typeof import('node:child_process')>();
-  const execFileSync = ((cmd: string, args?: readonly string[], opts?: object) =>
-    cmd === 'gh' ? JSON.stringify(ghPrs) : actual.execFileSync(cmd, args ?? [], opts ?? {})) as typeof actual.execFileSync;
+  const execFileSync = ((cmd: string, args?: readonly string[], opts?: object) => {
+    if (cmd === 'gh') return JSON.stringify(args?.[1] === 'view' ? proof.view : ghPrs);
+    if (cmd === 'git' && (args?.[0] === 'merge-base' || args?.[0] === 'cat-file')) {
+      if (proof.git === null) throw new Error('not on main');
+      return proof.git;
+    }
+    return actual.execFileSync(cmd, args ?? [], opts ?? {});
+  }) as typeof actual.execFileSync;
   return { ...actual, execFileSync };
 });
 
@@ -1043,6 +1050,34 @@ describe('keep record gate', () => {
     const r = await close(free, 'Done', '--done-by', '../outside');
     expect(r).toMatchObject({ code: 4, posts: 0 });
     expect(r.err).toContain('is no proof');
+  });
+
+  const merged = { state: 'MERGED', baseRefName: 'main', url: 'https://github.com/a/b/pull/7' };
+  it.each([
+    ['#7', merged, '', 0],
+    ['#7', { ...merged, state: 'OPEN' }, '', 4],
+    ['#7', { ...merged, baseRefName: 'dev' }, '', 4],
+    ['abcdef1', {}, '', 0],
+    ['abcdef1', {}, null, 4],
+    ['docs/a.md', {}, 'blob\n', 0],
+    ['docs', {}, 'tree\n', 4],
+    ['proof.md', {}, null, 0],
+    ['missing.md', {}, null, 4],
+    ['linked/proof.md', {}, null, 4],
+    ['ACME-2', {}, '', 4],
+  ])('D6: --done-by %s with %j and git answering %j exits %i', async (ref, view, git, code) => {
+    const { root, appendOp } = keepFixture();
+    appendOp(keepOp);
+    writeFileSync(join(root, 'proof.md'), 'x');
+    const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+    roots.push(outside);
+    writeFileSync(join(outside, 'proof.md'), 'x');
+    symlinkSync(outside, join(root, 'linked'));
+    Object.assign(proof, { view, git });
+    ghPrs.length = 0;
+    const r = await close(free, 'Done', '--done-by', ref);
+    Object.assign(proof, { view: {}, git: '' });
+    expect(r).toMatchObject({ code, posts: code === 0 ? 1 : 0 });
   });
 
   it('K2: a ruling that resolves lets the kept ticket close, and says what cleared it', async () => {

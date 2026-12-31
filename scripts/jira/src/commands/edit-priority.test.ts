@@ -49,6 +49,14 @@ describe('edit --priority', () => {
     expect(puts()).toEqual([]);
   });
 
+  it('refuses to add security to a Bug in the backlog with no decision', async () => {
+    ticket('Bug', 'Backlog', 'Medium', 'Medium');
+    const { registerEdit } = await import('./edit.js');
+    await expect(freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--add-labels', 'security']))
+      .rejects.toThrow(/enters the backlog only by an operator decision/);
+    expect(puts()).toEqual([]);
+  });
+
   it.each([
     ['Bug', 'In Progress', 'High'],
     ['Bug', 'Backlog', 'Low'],
