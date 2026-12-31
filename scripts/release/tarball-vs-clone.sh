@@ -76,6 +76,7 @@ git clone -q "$bundle" "$prefix_a" 2>/dev/null \
   && step_ok "clone of the same commit" || step_fail "clone of the bundle"
 [ -f "$prefix_a/$CTL" ] || step_fail "clone lacks $CTL"
 
+show_log() { echo "--- $1"; sed 's/^/    | /' "$1"; echo "--- end of $1"; }
 install_side() {
   local label="$1" prefix="$2" home="$work/home-$1" target="$work/target-$1"
   mkdir -p "$home" "$target"
@@ -84,11 +85,13 @@ install_side() {
     step_ok "$label: himmelctl install --scope user exits 0"
   else
     step_fail "$label: himmelctl install --scope user (see $work/install-$label-user.log)"
+    show_log "$work/install-$label-user.log"
   fi
   if ( cd "$target" && HOME="$home" node "$prefix/$CTL" install --scope project --without-search </dev/null >"$work/install-$label-project.log" 2>&1 ); then
     step_ok "$label: himmelctl install --scope project exits 0"
   else
     step_fail "$label: himmelctl install --scope project (see $work/install-$label-project.log)"
+    show_log "$work/install-$label-project.log"
   fi
 }
 install_side clone "$prefix_a"
