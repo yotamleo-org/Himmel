@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
 # test-vm-clone-lib.sh — hermetic coverage for scripts/vm/lib/vm-clone.sh
 # No real VM, no network: a fake VBoxManage / ssh /
-# scp / rsync on PATH, a throwaway lock dir, and a fixture repo. The clone /
-# restore / boot bodies are proven by scripts/vm/test-after-report.sh and
-# test-dry-run-restore.sh, which run UNCHANGED against the extracted lib.
-#
+# scp / rsync on PATH, a throwaway lock dir, and a fixture repo.
 # Platform guard (linux-only): flock + a bash harness.
-#
-# Usage: bash scripts/vm/test-vm-clone-lib.sh
 # shellcheck disable=SC2012,SC2016,SC2317,SC2329  # bash -c bodies are single-quoted on purpose; trap/exported-function bodies run indirectly
 set -uo pipefail
 

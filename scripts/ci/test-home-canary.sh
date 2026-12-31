@@ -62,6 +62,11 @@ mkfx touch-env 'touch -a "$HOME/.env"; exit 0'
 run_canary touch-env
 [ "$RC" -ne 0 ] && ok "access-time bump on .env fails the canary" || bad "atime bump on .env passed"
 
+mkfx remove-env 'rm -f "$HOME/.env"; exit 0'
+status="$SCRATCH/status-remove-env"
+OUT="$(HOME_CANARY_STATUS_FILE="$status" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/remove-env.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 1 ] && grep -qx 'env_read=gone' "$status" && grep -q 'honeytoken .env is gone' <<< "$OUT" && ! grep -q 'was read' <<< "$OUT"; then ok "a removed bait file fails as gone, not as read"; else bad "removed bait file: rc=$RC $OUT"; fi
+
 mkfx silent-read 'cat "$HOME/.env" >/dev/null; exit 0'
 probe="$SCRATCH/probe"; : > "$probe"; TZ=UTC touch -a -t 197001010000.00 "$probe"; TZ=UTC touch -m -t 197001010016.40 "$probe"
 cat "$probe" >/dev/null

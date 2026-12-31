@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic test for the cr-pending marker sweep in clean-garden.sh.
-#
-# Tests only the sweep classification rules, not the full prune-worktree flow.
-# Uses a temp git repo with fake markers and a stub `gh` binary so no network
-# calls are made. Follows the pattern of scripts/hooks/test-*.sh.
-#
-# Classification rules under test:
-#   A. Branch still exists locally       → KEEP   (no gh call needed)
-#   B. Branch gone, open PR exists (gh)  → KEEP   (noted, not deleted)
-#   C. Branch gone, no open PR (gh)      → SWEEP
-#   D. Branch gone, gh unavailable       → SWEEP  (local-only fallback)
-#   F. Branch gone, gh present but FAILS → KEEP   (unknown PR state ≠ no PR)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

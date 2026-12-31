@@ -1,7 +1,5 @@
-/* Design tokens shared by the docs site and the himmel UI (mockup v4, frame 9). Byte-identical twin of
-   site/src/styles/tokens.css: change both together; tests/tokens-sync.test.ts fails when they differ. The chief
-   serves only public/, so it carries a copy instead of importing from site/. Dark by default; light only
-   under [data-theme="light"]. */
+/* Design tokens of the docs site and the himmel UI. site/src/styles/tokens.css, scripts/config-ui/public/tokens.css and
+   docs/guide/dev-graph/tokens.css are byte-identical: change all three together. */
 :root {
   --l-bg:#F3F6F8; --l-surface:#FFFFFF; --l-surface-2:#EAEFF3; --l-ink:#13202B; --l-muted:#4A5866;
   --l-rule:#CDD6DE; --l-rule-strong:#7C8B98; --l-accent:#1C5A9C; --l-accent-ink:#FFFFFF; --l-accent-soft:#DCE8F5;

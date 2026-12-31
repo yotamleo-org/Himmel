@@ -1,28 +1,24 @@
 #!/usr/bin/env bash
 # jira-batch.sh — Jira project hygiene in batches of at most 20 tickets.
-#
-# Usage: jira-batch.sh plan <stale|version|status>   list the next batch (read-only)
-#        jira-batch.sh apply <file>                  label each listed ticket
-#
-# Kinds and the label each one adds:
-#   stale    To Do and created over 90 days ago (no epics)         -> stale
-#   version  open in a released version, or Done in a future one  -> version-drift
-#   status   In Progress, no status change in 14 days (no epics)   -> status-drift
-# Status history and creation date, not `updated`: bulk field edits touch
-# nearly every open ticket each week, so `updated` never ages.
-# plan prints "<KEY><TAB><label>" for the first 20 unlabelled candidates, then
-# "# candidates=<n> batch=<k> next-run=<m>" (a "+" after both counts when the
-# 500-row list limit was hit). apply refuses a file with more
-# than 20 rows, or a label outside the three above, before writing anything;
-# then it adds each label with `jira edit --add-labels` (reversible with
-# --remove-labels) and ends with "jira-batch: labeled=<n> failed=<n>".
-# Titles are never edited. JIRA_PROJECT_KEY is required.
 set -uo pipefail
 
 CAP=20
 LIST_LIMIT=500
 
-usage() { sed -n '4,5p' "$0" | sed 's/^# //'; }
+usage() {
+  cat <<'USAGE'
+Usage: jira-batch.sh plan <stale|version|status>   list the next batch (read-only)
+       jira-batch.sh apply <file>                  label each listed ticket
+
+  stale     To Do and created over 90 days ago, no epics        -> label stale
+  version   open in a released version, or Done in a later one  -> label version-drift
+  status    In Progress without a status change in 14 days, no epics  -> label status-drift
+
+The Jira field "updated" is no measure of age: bulk edits touch nearly every open ticket each week.
+plan needs JIRA_PROJECT_KEY. apply writes nothing when the file has over 20 tickets or another label.
+Exit: 0 ok, 1 refused, or Jira could not be read or written, 2 usage.
+USAGE
+}
 
 anchor="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)" || exit 1
 JIRA=(node "${anchor%/.git}/scripts/jira/dist/index.js")
