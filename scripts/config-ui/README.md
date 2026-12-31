@@ -139,23 +139,6 @@ with an HTTP address is sent one `initialize` request with no header, login or
 query string from its entry; a
 server started by a program is not started, only its program is looked for.
 
-## Morning report page (`#/report`)
-
-First under Telemetry (old `#/shift` bookmarks redirect to `#/status?view=live`). `GET /api/reports` lists the `morning-report-YYYY-MM-DD.md` files under `$HANDOVER_DIR` (newest first, the
-newest file's age, today's date, and the "so far" shifts closed today read from `shifts.jsonl`); `GET /api/report?day=` parses
-one into blocks (`reports.ts`; the day is validated as a date and joined to a fixed file name, never a path). The generator
-(`scripts/handover/generate-morning-briefing.sh`) is the one writer of the files. It counts every shift row not yet reported once, in a ledger
-`shifts.reported.tsv` beside `shifts.jsonl`: a shift whose close is written after midnight lands in exactly one report. It
-adds a Chiefs table, the PRs merged per shift over `[opened, closed)` and a Spend per shift table whose columns each carry
-their source mark; no column is a sum, and a failing reader reads `not available`. The page shows a 36 h stale banner when
-the newest report is older than that, a degraded-inputs banner for the report's `⚠` lines, and "No report was made for
-<day>" for a missing day. Nothing here writes a report.
-
-The four settings live under `reports` in `~/.himmel/config.json` and are edited on Configure (`GET`/`POST /api/report-settings`,
-validated, saved through `luna-config.js`): `report_day` (`local` or `utc`), `shift_idle_min` (60), `shift_cuts` (`08:00`,
-`20:00`) and `shift_min_run_h` (4). A new `report_day` applies from the next report on; past reports keep the window they
-were made with. A closed shift also stores its Waiting rows as they stood at a clock cut.
-
 ## Status page: waiting messages
 
 In **Status → Live**, **Waiting messages** lists current desks and leads with
@@ -454,9 +437,10 @@ A finished row links its PR to this checkout's GitHub origin
 rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
 has three areas, and its second row lists the pages of the open one: **Status**
 (Status, Board), **Configuration** (Configure, Agent setup) and **Telemetry**
-(Shift, Morning report, Fleet, plus Run on a run page, Tool health,
-Cost, Health). Shift, Morning report and Fleet are the Chief pages; Tool health and
-Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answers, for each
+(Fleet, plus Run on a run page, Tool health,
+Cost, Health). Fleet is the Chief page; Tool health and
+Cost are the Maintainer pages. Old `#/shift` and `#/report` links redirect to
+`#/status?view=live` and `#/status?view=now`. `GET /api/layers` (`layers.ts`) answers, for each
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
@@ -627,10 +611,10 @@ imports, so its suite runs in CI without an install.
   Chains and Tidy up tabs draw from the seeded sources; with no drift file and no registry the page says so and shows
   no count. At 1280 and 390 px, light and dark, every tab draws with no console error and no sideways scroll;
   `E2E_SHOTS=<dir>` saves the build-side screenshot of each frame to pair with the mockup.
-- Morning report e2e (`report.e2e.ts`, same opt-in suite): over a two-day fixture the
-  Morning report page selects the newest day, switches to the earlier one and says so for a
-  day with no report; the four Reports and shifts settings show their defaults on Configure,
-  save, and land in the himmel config. `E2E_SHOTS=<dir>` saves a screenshot of each frame.
+- Cost & retired-route e2e (`report.e2e.ts`, same opt-in suite): verifies the Cost page's credit
+  table on a phone and over-100k route shares, and confirms retired `#/report` / `#/shift` routes
+  redirect to Status while `/report.js`, `/api/reports`, `/api/report`, and `/api/report-settings`
+  return 404 and Configure shows no Reports and shifts box.
 - Fixture teardown e2e (`fixtures-teardown.e2e.ts`, same opt-in suite): the harness's `stopChild` removes a test's
   temp dir only after the server and anything it started have exited. Stub children that ignore SIGTERM or leave a
   grandchild writing into the dir must not leave it behind, and a child that exits promptly is not made to wait.
@@ -667,7 +651,7 @@ imports, so its suite runs in CI without an install.
   console error and no `securitypolicyviolation` at 1280 and 390 px, light and dark, under the server's
   `default-src 'self'`. `agui-web/src/zod-jitless.ts` is imported first so zod skips its `new Function` probe, which the
   policy would otherwise report as a `script-src` eval violation.
-- Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Shift, Morning report,
+- Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Status,
   Fleet, a Fleet chief page and Health draw the same rail entries and position and the same identity header (version
   line, Build details, host and scope line); a chief page has a "Back to Fleet" link and browser Back does the same. A
   failed report or one with no himmel identity still draws the rail and an unknown-version header, and the console and

@@ -610,7 +610,7 @@ not under an unprotected path below is protected.
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
 | `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
-| `reports` | no | `scripts/config-ui/report-settings.ts` | Report day zone and shift cut rule. |
+| `reports` | no | `scripts/handover/generate-morning-briefing.sh` | Report day zone and shift cut rule. |
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
 | `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
 | `policy` | yes | `scripts/lib/load-dotenv.sh` | Gate policy scalars. |

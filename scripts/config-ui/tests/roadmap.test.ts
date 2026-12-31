@@ -1883,7 +1883,8 @@ test("9559 slice 1: the aside says the same thing on every tab, and links the ti
   for (const tab of ["roadmap", "chains", "tidy", "nv"]) {
     const a = asideOf(shell(tab, { v: "v1.1.3" }));
     expect(a).toMatch(/waits? for you, any version/);
-    expect(a).toContain("Morning report");
+    expect(a).toContain("Needs you");
+    expect(a).not.toContain("Morning report");
     expect(a).toContain("refresh");
   }
   expect(asideOf(shell("roadmap", { v: "v1.1.3" }))).toMatch(/^\d+ tickets? waits? for you, any version/);

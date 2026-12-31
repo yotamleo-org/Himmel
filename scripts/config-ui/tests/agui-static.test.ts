@@ -129,6 +129,14 @@ test("the retired Shift page is gone: its script and API answer 404", async () =
   expect((await fetch(`${base}/api/shift`, { headers: { "X-Himmel-Token": TOKEN } })).status).toBe(404);
 });
 
+test("the retired Morning report page and report settings are gone: script and APIs answer 404", async () => {
+  const base = boot(dist().dir);
+  expect((await fetch(`${base}/report.js`)).status).toBe(404);
+  for (const p of ["/api/reports", "/api/report?day=2026-10-28", "/api/report-settings"]) {
+    expect([p, (await fetch(base + p, { headers: { "X-Himmel-Token": TOKEN } })).status]).toEqual([p, 404]);
+  }
+});
+
 test("a missing dist answers 404 with the build steps", async () => {
   const base = boot(join(tmp("agui-nodist-"), "dist"));
   const r = await fetch(`${base}/agui/`);
