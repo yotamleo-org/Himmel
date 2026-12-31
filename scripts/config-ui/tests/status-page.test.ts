@@ -1084,3 +1084,16 @@ test("14220: the order of work holds the open dropped pieces, under their line o
   expect(beside(true)).toContain("Piece gone");
   expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
 });
+
+test("12972: the line about API credit that will lapse stands above every view", async () => {
+  for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
+    await onPage(hash, async () => Response.json({ ...fixture.model, credit: "API credit will lapse unused: made up." }), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        expect(host.find((e) => e.className === "w21-credit w21-warn").map((e) => e.textContent)).toEqual(["API credit will lapse unused: made up."]);
+      } finally { unmount(); }
+    });
+  }
+});

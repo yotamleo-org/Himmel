@@ -16,6 +16,17 @@ that fails for an unrelated reason). Before removing a test it requires a
 candidate-evidence record. A new or repaired assertion is shown RED against the
 broken subject before it goes green.
 
+Five traps that pass at home and fail on GitHub:
+
+- **A full home folder.** GitHub's is nearly empty. Build what the test reads in a scratch `HOME`.
+- **User namespaces.** Some containers have none. Ask first, and report a skip as a skip.
+- **Long output cut off**, often at 64 KB. `process.exit()` in Node drops what a pipe has not taken yet. Set
+  `process.exitCode` and return.
+- **A new prompt file.** Where `scripts/models/test-prompt-targets.sh` looks, it needs its entry in
+  `scripts/models/prompt-targets.json`.
+- **A suite over 600 seconds.** The runner ends it there, unless it has a longer limit of its own. Split it
+  before it gets close.
+
 ## Removal ratchets are one-shot helpers
 
 A removal ratchet checks that something removed stays removed: a retired term,
@@ -648,4 +659,4 @@ rerun, so a `gh` error there reruns nothing and exits 1. The PR heads are
 re-read right before each rerun and a moved head is skipped, so a fleet pass can
 rerun some PRs and still exit 1 when a later re-read or rerun fails.
 
-`bash scripts/lint/flag-parity.sh [--staged | --changed A..B] --baseline scripts/lint/flag-parity-baseline.tsv` fails a doc (`docs/`, `.claude/commands/`, skills) that writes a `--flag` after a tracked script name the script lacks; `--advisory` lists usage-header flags no doc mentions. Pre-commit and the CI lint job run it; ~0.3 s on the full tree.
+`bash scripts/lint/flag-parity.sh [--staged | --changed A..B] --baseline scripts/lint/flag-parity-baseline.tsv` fails a doc (`docs/`, `.claude/commands/`, skills) that writes a `--flag` after a tracked script name the script lacks; `--advisory` lists the flags in a usage header or help text that no doc mentions. Pre-commit and the CI lint job run it; ~0.3 s on the full tree.

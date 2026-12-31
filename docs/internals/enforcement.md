@@ -94,7 +94,10 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   tracked anywhere is refused; findings and an unevaluated run block, while only a missing `node` or `bun` fails open,
   and only outside CI; a fresh worktree's first commit touching a JS/TS file
   or a trigger path needs a one-time `bun install` from the registry, which
-  the gate runs itself).
+  the gate runs itself; the gate starts oxlint in the background because bash
+  runs a trap only after a foreground child has ended, and its Node code sets
+  `process.exitCode` because `process.exit()` can drop output still on its way
+  to a pipe).
 - **Doctor check-ID + unchecked-mktemp gates (pre-commit):**
   doctor-check-ids (`check-doctor-check-ids.sh`, scoped to
   `scripts/himmel-doctor.sh` — every `check_cNN()` must be defined exactly
@@ -5939,7 +5942,7 @@ owned by this user and writable by nobody else — its contents go verbatim into
 the session context, so anything else reads as no cache at all and the hook
 probes inline instead.
 
-Guard exit codes are listed in the header of `scripts/luna/qmd-staleness.sh`. A bad
+Guard exit codes: `bash scripts/luna/qmd-staleness.sh --help`. A bad
 `QMD_STALENESS_MAX_AGE_HOURS` or `QMD_STALENESS_REQUIRE_COLLECTIONS` surfaces
 as a loud MISCONFIGURED banner (rc 1) rather than a check that silently stops
 running. Suites: `scripts/luna/test-qmd-staleness.sh` (guard) and

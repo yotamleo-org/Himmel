@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
+# test-uninstall-routines.sh: with a provenance ledger, uninstall.sh removes the routines himmel added.
 # shellcheck disable=SC2015
-# test-uninstall-routines.sh -- RED tests: with a provenance
-# ledger present, scripts/uninstall.sh removes the routines himmel brought
-# (cron/at `job register` rows at [3/8], the telegram-bridge systemd unit +
-# linger at [1/8], recorded project settings targets other than $PWD at [6/8])
-# and reports the docs-only rows (`third-party-caches`, `tool register`) in the
-# final "Kept" block. Hermetic: fake crontab/systemctl/loginctl/atq/at/atrm
-# first on PATH (each logs its argv), a scratch HOME and a scratch
-# HIMMEL_PROVENANCE_DIR per case. The operator's real crontab, systemd and HOME
-# are never touched; a tripwire at the end checks the real ledger is unchanged.
-#
-# The crontab cases carry an UNRECORDED lookalike (a himmel-shaped line that no
-# ledger row names) and assert it survives: a bug here loses a user's jobs.
-#
-# jq-only. Usage: bash scripts/test-uninstall-routines.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

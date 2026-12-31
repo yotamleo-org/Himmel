@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-site-sidebar-slugs.sh: every docs-site sidebar slug resolves to a built page.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

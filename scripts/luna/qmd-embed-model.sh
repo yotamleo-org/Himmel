@@ -1,45 +1,7 @@
 #!/usr/bin/env bash
 # qmd-embed-model.sh — choose qmd's embedding model per machine, and keep the
 # index consistent with it.
-#
-# WHY: Qwen3-Embedding-0.6B beats the default embeddinggemma-300M on our golden
-# set (scoped hybrid MRR .886 to .930), but not every machine can
-# build an index with it. So it is an OPTION, chosen per machine; gemma stays
-# the default.
-#
-# THE TRAP THIS GUARDS: qmd records the model PER VECTOR (content_vectors.model)
-# and the vector dimension PER INDEX (vectors_vec float[N]), but its query path
-# never checks which model made a vector. gemma is 768d and Qwen 1024d, so that
-# pair at least errors; a same-dimension model swap returns garbage silently.
-# `check` compares the configured model with every model in the index and fails
-# on ANY difference, whatever the dimensions.
-#
-# Subcommands:
-#   capability                 classify this host: build | query | none
-#   set gemma|qwen|remote [--force]   write models.embed into the qmd config
-#   show                       print the configured embed model URI (no index read)
-#   check [--index P]          configured model vs the index's vectors
-#   reembed --model gemma|qwen|remote [--copy F] [--qmd-bin P [--qmd-js P]]
-#                              build a re-embedded COPY of the index (never the live one)
-#   swap --copy F              swap a re-embedded copy in atomically and flip the config
-#
-# CAPABILITY CLASSES (Qwen only; gemma is allowed everywhere):
-#   build  an NVIDIA GPU with at least 4 GiB of VRAM, or Apple Silicon. Can embed
-#          a whole corpus (about 2 h for ours on an RTX 4090).
-#   query  no such GPU, at least 4 GiB of RAM. Can embed one short query per
-#          search on CPU, but embedding a whole corpus is slow.
-#   none   less than 4 GiB of RAM. `set qwen` refuses without --force.
-#
-# Exit codes:
-#   0 ok | 1 usage | 2 refused (capability, guard, daemon running)
-#   3 MISMATCH: the index holds vectors from a model other than the configured one
-#   4 cannot verify (sqlite3 missing, unreadable index, maintenance marker active)
-#   5 a step failed (copy, embed, swap)
-#
-# Config and index paths follow qmd's own resolution: QMD_CONFIG_DIR, else
-# $XDG_CONFIG_HOME/qmd, else ~/.config/qmd (index.yml); INDEX_PATH, else
-# $XDG_CACHE_HOME/qmd, else ~/.cache/qmd (index.sqlite). The model resolves as
-# qmd does: models.embed in index.yml, else QMD_EMBED_MODEL, else gemma.
+# Exit: 0 ok, 1 usage, 2 refused, 3 model mismatch, 4 cannot verify, 5 a step failed.
 set -euo pipefail
 
 GEMMA_URI='hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf'
@@ -57,7 +19,37 @@ warn() { printf 'WARN qmd-embed-model: %s\n' "$*" >&2; }
 die()  { local c="$1"; shift; printf 'ERR qmd-embed-model: %s\n' "$*" >&2; exit "$c"; }
 
 usage() {
-    sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+qmd-embed-model.sh — choose qmd's embedding model per machine, and keep the
+index consistent with it. Background: docs/internals/qmd-embed-model.md
+
+Subcommands:
+  capability                 classify this host: build | query | none
+  set gemma|qwen|remote [--force]   write models.embed into the qmd config
+  show                       print the configured embed model URI (no index read)
+  check [--index P]          configured model vs the index's vectors
+  reembed --model gemma|qwen|remote [--copy F] [--qmd-bin P [--qmd-js P]]
+                             build a re-embedded COPY of the index (never the live one)
+  swap --copy F              swap a re-embedded copy in atomically and flip the config
+
+Capability classes (Qwen only; gemma is allowed everywhere):
+  build  an NVIDIA GPU with at least 4 GiB of VRAM, or Apple Silicon. Can embed
+         a whole corpus.
+  query  no such GPU, at least 4 GiB of RAM. Can embed one short query per
+         search on CPU, but embedding a whole corpus is slow.
+  none   less than 4 GiB of RAM. `set qwen` refuses without --force.
+
+Exit codes:
+  0 ok | 1 usage | 2 refused (capability, guard, daemon running)
+  3 MISMATCH: the index holds vectors from a model other than the configured one
+  4 cannot verify (sqlite3 missing, unreadable index, maintenance marker active)
+  5 a step failed (copy, embed, swap)
+
+Config and index paths follow qmd's own resolution: QMD_CONFIG_DIR, else
+$XDG_CONFIG_HOME/qmd, else ~/.config/qmd (index.yml); INDEX_PATH, else
+$XDG_CACHE_HOME/qmd, else ~/.cache/qmd (index.sqlite). The model resolves as
+qmd does: models.embed in index.yml, else QMD_EMBED_MODEL, else gemma.
+EOF
 }
 
 config_dir() {

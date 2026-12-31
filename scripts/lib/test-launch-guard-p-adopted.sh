@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-launch-guard-p-adopted.sh - launch-guard-p.mjs adopted mode over the real
-# output of `adopt.sh --scope project` in a sandbox repo. HOME, the Claude
-# config dir and the station list live under mktemp -d; nothing touches a real
-# project or a user-scope file.
+# output of `adopt.sh --scope project` in a sandbox repo.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1

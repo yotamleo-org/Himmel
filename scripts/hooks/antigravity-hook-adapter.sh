@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Clean PreToolUse pass MUST emit zero bytes on stdout + exit 0 (emitting `{}`
 # fails closed as a deny in Antigravity's Go hook runner).
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -u
 
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \

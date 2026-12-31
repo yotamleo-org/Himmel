@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-config-audit.sh — fixture test for scripts/lib/config-audit.sh
 # and its writers.
-#
-# Pins: a deleted or key-losing config file alerts once and names the newest
-# good backup; every audited write leaves a row (key NAMES, never values) and a
-# backup of the full set, pruned to KEEP; list and restore round-trip; the
-# writers migrate-env.sh, luna-config save and behaviour-config (through
-# secret-store) leave rows; a write outside the station set backs up nothing,
-# and a fixture-HOME run never touches the real backups.
-#
-# RED control: the watcher row first runs against an unchanged set and must see
-# NO alert, so the alert assertion cannot pass on a watcher that always alerts.
-#
 # Platform: bash 3.2+, needs node.
 set -u
 
