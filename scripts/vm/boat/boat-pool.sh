@@ -250,7 +250,9 @@ use_image() {
     if [ -n "$mine" ]; then
         IMAGE="$mine"
     elif CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
-        jq -es --arg n "$TEST_IMAGE" 'any(.[] | .named[]?; .name == $n and .status == "ready")' >/dev/null 2>&1; then
+        jq -es --arg n "$TEST_IMAGE" 'any(.[] | .named[]?; .name == $n and .status == "ready")' >/dev/null 2>&1 ||
+        # an unread list must not drop the warm machines this pool made from the image
+        state_read | jq -e --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[]; .config == $c)' >/dev/null; then
         IMAGE="$TEST_IMAGE"
     else
         log "no image $TEST_IMAGE on this Boat account, or its list cannot be read: a new machine starts plain"

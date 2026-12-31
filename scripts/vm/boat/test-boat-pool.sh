@@ -440,6 +440,9 @@ new_case image-default
 echo "$saved" >"$F/snapshots"
 run -- true
 check "the repository's image starts the machine" grep -q -- '^new .*--from himmel-suites-4$\|^new .*--from himmel-suites-4 ' "$F/calls.log"
+touch "$F/fail-snapshots"
+run -- true
+check "an unread image list keeps the warm machine" said "reused bx_fake1 (0 starts)"
 new_case image-own
 echo "$saved" >"$F/snapshots"
 boat_places '{"snapshot":"mine"}'

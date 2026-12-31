@@ -201,7 +201,8 @@ these fields.
 
 The pool names one test-machine image for both services, `TEST_IMAGE` in
 `scripts/vm/boat/boat-pool.sh`. `snapshot` on a `boat` or `instabox` entry
-replaces it, and `--from` or `--environment` of a call wins over both. With no
+replaces it. On Boat, `--from` or `--environment` of a call wins over both; a call
+with either never goes to InstaBox. With no
 image of that name on your account, Boat starts a plain machine and InstaBox is
 refused before a start.
 
