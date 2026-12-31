@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { defaultRoot } from "./bus";
 import { projectPath, readLiveChief } from "./live-chief";
 import { resolveBash } from "../himmelctl/lib/helpers.js";
@@ -151,12 +151,24 @@ function send(text: string): void {
   if (p.exitCode !== 0 || cls !== "escalate") throw new Refusal(`NOT sent to Telegram, so the point was not added (${p.stderr.toString().trim() || `class ${cls}`})`);
 }
 
+export const notePath = (root: string): string => join(root, "consoles", "needs-you-sent.jsonl");
+
+function record(no: number, text: string, at: number): void {
+  try {
+    const file = notePath(defaultRoot());
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, JSON.stringify({ no: String(no), text, at }) + "\n", { mode: 0o600 });
+  } catch (e) {
+    console.error(`needs-you: point ${no} was handed to Telegram but is not noted, so the digest sends it again (${(e as Error).message})`);
+  }
+}
+
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   try {
     if (verb === "add" && args.length === 1 && args[0].trim()) {
       const text = args[0].replace(/\s+/g, " ").trim();
-      const file = listFile();
+      const file = listFile(), at = Date.now();
       const no = locked(file, () => {
         const before = readFileSync(file, "utf8");
         const next = addPoint(before, text);
@@ -167,6 +179,7 @@ if (import.meta.main) {
           save(file, before);
           throw e;
         }
+        record(next.no, text, at);
         return next.no;
       });
       console.log(`Needs you ${no}: ${text}`);

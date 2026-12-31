@@ -104,6 +104,22 @@ afterEach(() => {
 });
 
 describe('release core-check-batch prints, per group, what a single core-check prints (P5)', () => {
+  it('uses the latest approval within a second whether or not the earlier time includes milliseconds', async () => {
+    const path = join(root, 'state', 'R1', 'operator.jsonl');
+    const key = loadKey(join(root, 'keys', 'R1.key'));
+    let n = readChain<OperatorRow>(path, key).rows.length;
+    const approve = (ts: string, decision: string, keys: string[]) => appendChain<OperatorRow>(path, key, {
+      id: `O-R1-${String(++n).padStart(4, '0')}`, kind: 'core-bypass', ts, decision, keys, verbatim: 'fixture approval',
+    });
+    const keys = ['K-1', 'K-2'];
+    approve('2026-11-23T12:00:05Z', '3', ['K-1']);
+    approve('2026-11-23T12:00:05.100Z', '4', ['K-2']);
+    approve('2026-11-23T12:00:05.300Z', '5', keys);
+    const expected = keys.map((k) => expect.stringMatching(new RegExp(`^BYPASS-NEEDS-SPEC ${k} .* decision 5\\)$`)));
+    expect(await single(CORE_PATH, keys)).toEqual(expected);
+    expect(groupOf(await batch([{ paths: CORE_PATH, keys }]), 1)).toEqual(expected);
+  });
+
   it('matches the single call byte for byte for every verdict a group can get', async () => {
     const pair = ` README.md ,, ${CORE_PATH} `;
     const groups = [

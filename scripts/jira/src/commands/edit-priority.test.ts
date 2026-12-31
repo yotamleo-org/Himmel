@@ -25,9 +25,47 @@ describe('edit --priority', () => {
 
   function readBack(name: string): void {
     mockRequest.mockImplementation(async (method: string) =>
-      method === 'GET' ? { fields: { priority: { name } } } : {},
+      method === 'GET' ? { fields: { priority: { name }, issuetype: { name: 'Bug' }, labels: [], status: { name: 'In Progress' } } } : {},
     );
   }
+
+  function ticket(type: string, status: string, was: string, now: string): void {
+    let priority = was;
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') priority = now;
+      return method === 'GET' ? { fields: { priority: { name: priority }, issuetype: { name: type }, labels: [], status: { name: status } } } : {};
+    });
+  }
+
+  const setPriority = async (p: string) => {
+    const { registerEdit } = await import('./edit.js');
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--priority', p]);
+  };
+  const puts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT');
+
+  it('refuses to raise a Bug in the backlog to High with no decision', async () => {
+    ticket('Bug', 'Backlog', 'Medium', 'High');
+    await expect(setPriority('High')).rejects.toThrow(/enters the backlog only by an operator decision/);
+    expect(puts()).toEqual([]);
+  });
+
+  it('refuses to add security to a Bug in the backlog with no decision', async () => {
+    ticket('Bug', 'Backlog', 'Medium', 'Medium');
+    const { registerEdit } = await import('./edit.js');
+    await expect(freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--add-labels', 'security']))
+      .rejects.toThrow(/enters the backlog only by an operator decision/);
+    expect(puts()).toEqual([]);
+  });
+
+  it.each([
+    ['Bug', 'In Progress', 'High'],
+    ['Bug', 'Backlog', 'Low'],
+    ['Task', 'Backlog', 'High'],
+  ])('lets a %s in %s go to %s', async (type, status, to) => {
+    ticket(type, status, 'Medium', to);
+    await setPriority(to);
+    expect(puts()).toHaveLength(1);
+  });
 
   it('pins the PUT payload: fields.priority = {name}', async () => {
     readBack('Highest');
@@ -42,11 +80,11 @@ describe('edit --priority', () => {
     readBack('Highest');
     const { registerEdit } = await import('./edit.js');
     await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--priority', 'highest']);
-    const get = mockRequest.mock.calls.find((c) => c[0] === 'GET');
+    const get = mockRequest.mock.calls.find((c) => c[0] === 'GET' && String(c[1]).endsWith('fields=priority'));
     expect(get?.[1]).toBe('/issue/ACME-1?fields=priority');
     const order = mockRequest.mock.calls.map((c) => c[0]);
     expect(order.indexOf('PUT')).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf('PUT')).toBeLessThan(order.indexOf('GET'));
+    expect(order.indexOf('PUT')).toBeLessThan(order.lastIndexOf('GET'));
     expect(console.log).toHaveBeenCalledWith('ACME-1 edited');
   });
 

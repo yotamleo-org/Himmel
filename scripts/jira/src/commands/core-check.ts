@@ -6,7 +6,7 @@ import { coreMatch, expandPaths, loadCorePatterns, sizeGuard, type ChangeClass }
 import { readMirrorFilesUnverified, readOperatorRecords, specCheck } from '../release/engine.js';
 import { readSignerState, type ReleaseRecord } from '../release/engine-core.js';
 import type { SignerState } from '../release/signer.js';
-import type { IssueSnap, OperatorKind, OperatorRow } from '../release/types.js';
+import { byTime, type IssueSnap, type OperatorKind, type OperatorRow } from '../release/types.js';
 import { defaultRoot } from './mirror.js';
 import { list } from './release.js';
 
@@ -32,7 +32,7 @@ export function loadCoreInputs(o: CoreInputOpts): CoreInputs {
   const guard = sizeGuard(patterns, tracked, o.widenReason);
   const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
   const records = [...readOperatorRecords('core-bypass'), ...readOperatorRecords('core-snapshot')]
-    .sort((a, b) => a.ts.localeCompare(b.ts));
+    .sort((a, b) => byTime(a.ts, b.ts));
   const specRecords = readOperatorRecords(SPEC_KINDS);
   const issues = mirror ? readMirrorFilesUnverified(mirror).issues : null;
   return { patterns, tracked, guardLine: guard.line, issues, records, specRecords, mirror, signer: readSignerState(process.env, mirror) };

@@ -14,6 +14,9 @@
 # Exit: 0 = registered OR already present OR user declined; 1 = error.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
+
 SETTINGS="${1:?usage: register-auto-arm-hook.sh <settings.json> <hook-cmd> [--assume-yes]}"
 HOOK_CMD="${2:?hook command required}"
 ASSUME_YES=0
@@ -42,5 +45,5 @@ if [ -z "$UPDATED" ] || ! printf '%s\n' "$UPDATED" | jq -e . >/dev/null 2>&1; th
     echo "  ERROR: hook-register jq transform produced empty/invalid JSON — refusing to write" >&2
     exit 1
 fi
-printf '%s\n' "$UPDATED" > "$SETTINGS.tmp" && mv "$SETTINGS.tmp" "$SETTINGS"
+printf '%s\n' "$UPDATED" | atomic_settings_write "$SETTINGS"
 echo "  Registered auto-arm-on-cap (PreToolUse, matcher *). Hook command: $HOOK_CMD"
