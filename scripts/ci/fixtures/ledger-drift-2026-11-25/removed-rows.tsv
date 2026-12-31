@@ -106,3 +106,11 @@ scripts/handover/chief-kit/test-chief-wait-t3-ctx.sh	61
 scripts/handover/chief-kit/test-chief-wait-t3-fail-wave.sh	60
 scripts/handover/chief-kit/test-chief-wait-t3-waiting.sh	112
 scripts/handover/chief-kit/test-silent-worker-act.sh	13
+marketplace/plugins/himmel-bus/tests/test-cli.sh	40
+marketplace/plugins/himmel-bus/tests/test-lint.sh	0
+scripts/handover/chief-kit/test-inbox-audit.sh	0
+scripts/handover/chief-kit/test-inbox-follow.sh	1
+scripts/handover/chief-kit/test-inbox-send.sh	1
+scripts/handover/test-retask-doc-bus.sh	0
+scripts/hooks/test-notify-chief-on-prompt.sh	0
+scripts/handover/chief-kit/test-tick-busedge.sh	12
