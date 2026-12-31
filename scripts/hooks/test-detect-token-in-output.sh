@@ -329,7 +329,7 @@ fx_sum=$(mk_tok "ghp""_" "HIMMELFIXTURE$(rep Z 17)")
 fx_over="$fx_pre${pat_body:0:30}"
 for fx in "$fx_sum" "$fx_over"; do
     run_hook "$(j_write s15 "export T=$fx")"
-    if is_placeholder "$TMP/out" "${fx:0:40}" && [ "$(sent_count)" = "$before" ]; then pass "fixture prefix, ${#fx} chars: PLACEHOLDER, not paged"; else fail "fixture prefix, ${#fx} chars (count=$(sent_count), before=$before)"; fi
+    if is_placeholder "$TMP/out" "$fx_pre" && no_value "$TMP/out" "${fx:${#fx_pre}}" && [ "$(sent_count)" = "$before" ]; then pass "fixture prefix, ${#fx} chars: PLACEHOLDER, not paged"; else fail "fixture prefix, ${#fx} chars (count=$(sent_count), before=$before)"; fi
 done
 if s15=$(find "$TMP/alerts" -name 's15__*') && [ -z "$s15" ]; then pass "the fixture prefix leaves no sentinel"; else fail "fixture prefix sentinel written, or the sentinel dir is unreadable"; fi
 if command -v timeout >/dev/null 2>&1; then
