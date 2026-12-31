@@ -39,16 +39,19 @@ function message(steps: string[]): string {
   return lines.join("\n");
 }
 
-function sentAlone(root: string): Set<string> {
-  const file = sentLedgerPath(root);
-  if (!existsSync(file)) return new Set();
-  return new Set(readFileSync(file, "utf8").split("\n").flatMap((line) => {
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+function sentAlone(root: string): (no: string, todo: string) => boolean {
+  let lines: string[] = [];
+  try { lines = readFileSync(sentLedgerPath(root), "utf8").split("\n"); } catch {}
+  const sent = lines.flatMap((line) => {
     try {
       const r = JSON.parse(line);
-      const no = r.kind === "chief-ask" && Date.now() - Date.parse(r.at) < DAY_MS ? /^Needs you (\w+): /.exec(r.text)?.[1] : undefined;
-      return no ? [no] : [];
+      const m = r.kind === "chief-ask" && Date.now() - Date.parse(r.at) < DAY_MS ? /\bNeeds you (\w+): ([^]*)/.exec(r.text) : null;
+      return m ? [{ no: m[1], text: letters(m[2]) }] : [];
     } catch { return []; }
-  }));
+  });
+  return (no, todo) => letters(todo) !== "" && sent.some((r) => r.no === no && r.text.startsWith(letters(todo)));
 }
 
 function closedTicket(key: string): boolean {
@@ -91,7 +94,7 @@ export async function operatorDigest(bucket: string) {
     const asks = list?.asks ?? ledgerSteps(bucket);
     if (!state.pending) {
       const alone = sentAlone(root);
-      const told = asks.filter((a) => alone.has(a.no) && !state.delivered.includes(a.id)).map((a) => a.id);
+      const told = asks.filter((a) => alone(a.no, a.todo) && !state.delivered.includes(a.id)).map((a) => a.id);
       if (told.length) {
         state.delivered.push(...told);
         await atomicWrite(file, JSON.stringify(state));

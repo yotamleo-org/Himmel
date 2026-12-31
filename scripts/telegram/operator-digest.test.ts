@@ -87,19 +87,42 @@ test("only Now titles from an imported list reach the operator, even with ready 
   expect(f.seen).toEqual([[555, "Needs you\n1. Swap the account\n2. Try the new command"]]);
 });
 
-test("a listed question that went out on its own is not sent again, also when that record is gone later", async () => {
-  using f = fixture();
+const DAY_MS = 86_400_000;
+const sentRow = (text: string, kind = "chief-ask", at = Date.now()) => JSON.stringify({ at: new Date(at).toISOString(), message_id: 9, chat: -7, kind, text }) + "\n";
+const listed = (f: ReturnType<typeof fixture>) => {
   f.target(first);
   execFileSync("node", [join(import.meta.dir, "../state/tests/status-fixture.mjs"), f.d, "work"]);
-  const sent = join(f.d, "sent-ledger.jsonl");
-  const row = (text: string, kind: string, at = Date.now()) => JSON.stringify({ at: new Date(at).toISOString(), message_id: 9, chat: -7, kind, text }) + "\n";
-  writeFileSync(sent, row("Needs you 1: Swap the account", "chief-ask") + row("Needs you 2: Try the old command", "chief-ask", Date.now() - 2 * 86_400_000) + row("Needs you 2: a quote", "chief-reply") + "broken\n");
+  return join(f.d, "sent-ledger.jsonl");
+};
+
+test("a listed question that went out on its own is not sent again, also when that record is gone later", async () => {
+  using f = fixture();
+  const sent = listed(f);
+  writeFileSync(sent, "broken\n" + sentRow("(1/2) Needs you 1: **Swap the account** on both computers."));
   f.run();
   await f.flush();
   rmSync(sent);
   f.run();
   await f.flush();
   expect(f.seen).toEqual([[555, "Needs you\n1. Try the new command"]]);
+});
+
+test("a listed question is still sent when only another one, an old one or a quote went out under its number", async () => {
+  using f = fixture();
+  writeFileSync(listed(f), sentRow("Needs you 1: May we buy a printer?") + sentRow("Needs you 2: Try the new command", "chief-ask", Date.now() - 2 * DAY_MS) + sentRow("Needs you 2: Try the new command", "chief-reply"));
+  f.run();
+  await f.flush();
+  expect(f.seen).toEqual([[555, "Needs you\n1. Swap the account\n2. Try the new command"]]);
+});
+
+test("a record of sent messages that cannot be read holds no question back", async () => {
+  using f = fixture();
+  const sent = listed(f);
+  mkdirSync(sent);
+  f.run();
+  rmSync(sent, { recursive: true });
+  await f.flush();
+  expect(f.seen).toEqual([[555, "Needs you\n1. Swap the account\n2. Try the new command"]]);
 });
 
 test("a new chief sends an unsent inherited step without repeating a delivered one", async () => {
