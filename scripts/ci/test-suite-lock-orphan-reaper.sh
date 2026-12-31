@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-suite-lock-orphan-reaper.sh -- regression suite.
-#
-# A cap-killed lane worker left a run-shell-tests.sh holding the suite lock for
-# 17 minutes with its PARENT dead: the owner was alive, so nothing reclaimed it.
-# A waiter now recognises that orphan (owner alive + identity matches + its
-# recorded parent dead + re-parented), TERMs it, and takes the lock over.
-#
-# Case 1 (RED at base): orphan owner is reaped and the waiter gets the lock.
-# Case 2 (keep): an owner whose parent is ALIVE is never signalled.
-# Case 4 (keep): a recycled pid (identity mismatch, or no recorded identity)
-#                is never signalled, even with an orphan-shaped lock.
-#
-# Every case runs in a mktemp sandbox with its OWN lock path.
-#
-# Usage: bash scripts/ci/test-suite-lock-orphan-reaper.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 unset SUITE_LOCK_WAIT FAIL_LOG_DIR
 

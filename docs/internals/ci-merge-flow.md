@@ -16,6 +16,8 @@ covered. One full run goes at a time and only the newest waits behind it, so a b
 span ten merges and more; the run prints that range and the main-red issue names it. A merge
 below the tenth has no full run of its own. A red full run does not block a
 merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
+Every job in `ci.yml` sets `timeout-minutes`, but that clock starts only when the job runs, so
+nothing in the workflow bounds how long a job waits for a runner.
 
 Because main is verified separately, a PR does **not** have to contain the current tip of
 main before it merges. Strict ("require branches to be up to date") is **off** on both the

@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # test-check-swallowed-errors.sh — tests for scripts/lint/check-swallowed-errors.sh.
-#
-# Each case builds a throwaway --root tree. The flagged lines are copied from
-# main (arm-resume.sh, cr-scores.sh, notify-chief-on-prompt.sh, flush.sh); the
-# `|| echo []` line is a variant of the same default-zero shape (main has none).
-#   1-4.  one fixture per flagged shape                          -> exit 1, path:line named
-#   5.    the same line with a baseline row                      -> exit 0
-#   6.    a second line of that shape beyond the baseline count  -> exit 1
-#   7.    swallow-ok on the line, and on the line above          -> exit 0
-#   8.    comment line, test-*.sh, fixtures/ and a dir outside the scan roots -> exit 0
-#   9.    missing baseline / empty scan roots                    -> exit 2 (fail-closed)
-#   10.   --write-baseline then a re-run                         -> exit 0
-#   11.   the real tree against the committed baseline           -> exit 0
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
-
 # shellcheck disable=SC2016  # fixture lines are literal shell text, never expanded
 set -uo pipefail
 

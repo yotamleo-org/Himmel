@@ -443,8 +443,8 @@ both in the worker thread's first message. Detail:
   restarts a worker for its context fill.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
-  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`; a build
-  or a critic runs on a
+  A Minerva spec or plan runs on `worker-impl` (`worker-docs` has no T3 entry), `antigravity_worker`
+  or plain `codex`; a build or a critic runs on a
   worker profile. Neither runs on a UI profile.
 
 `block-worker-askuserquestion.sh` denies `AskUserQuestion` to a session with

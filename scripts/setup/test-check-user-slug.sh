@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic tests for scripts/setup/check-user-slug.sh and for
 # setup.sh's step [0.5/9] wiring.
-#
-# The thing under test is a DISPOSITION, not a resolver: the resolver itself is
-# covered by scripts/test-user-slug-resolve.sh. What matters here is that an
-# unresolved slug leaves the install running (rc=3, never rc=1), says what that
-# costs, and is still visible after "Setup complete." scrolls past.
-#
-# PLATFORM GUARD: POSIX bash 3.2+, testing scripts/setup/check-user-slug.sh;
-# fixtures use POSIX shell plus git.
+# PLATFORM GUARD: POSIX bash 3.2+ and git.
 set -uo pipefail
 
 here="$(cd -- "$(dirname -- "$0")" && pwd)"

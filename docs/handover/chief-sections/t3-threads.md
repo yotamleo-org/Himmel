@@ -51,8 +51,8 @@ its subagent children too.
 
 The `design` and `creative` instances of each harness (`claudeAgent_design`, `codex_design`,
 `codex_creative`, `antigravity_design`, `antigravity_creative`) are for UI, visuals and media.
-A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` or plain
-`codex`; `claudeAgent_worker-impl` is for builds. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
+A Minerva spec or plan, and a build, go to `claudeAgent_worker-impl`, `antigravity_worker`
+or plain `codex`. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
 `guard-t3-route.sh` enforces this for Claude launches: `claude_instances` in

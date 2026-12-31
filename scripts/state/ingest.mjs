@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseRepo } from './reducers.mjs';
 import { leakCheck } from './ledger.mjs';
+import { closeListed } from './tree-rows.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -507,7 +508,7 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   const project = process.env.WORKER_SESSION_JIRA_STATUS === '0' ? '' : process.env.JIRA_PROJECT_KEY;
   const openList = project && run(gh, ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '1000', '--json', 'title']);
   const r = run(gh, ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `merged:${range}`,
-    '--limit', String(MERGED_LIMIT), '--json', 'number,title,body,mergeCommit,mergedAt']);
+    '--limit', String(MERGED_LIMIT), '--json', 'number,title,body,mergeCommit,mergedAt,headRefName,headRefOid,isCrossRepository']);
   let prs = null;
   try { if (r.status === 0) prs = JSON.parse(r.out); } catch { }
   if (!Array.isArray(prs)) throw new StateDbError('bad-call', 'GitHub gave no list of merged pull requests: ' + r.why);
@@ -542,6 +543,8 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
     : { since: stamp(until ?? Math.max(since, started - 3600000)), until: undefined });
   save();
+  try { closeListed(repoDir, prs); }
+  catch (e) { process.stderr.write(`tree-rows: merged pull requests closed no rows: ${e.message}\n`); }
   if (project && !until && !cursor.until && Object.keys(cursor.todo).length) settleTickets(run, repo, cursor.todo, save, openList);
   return ids.length;
 }
