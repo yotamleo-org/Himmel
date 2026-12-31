@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # test-claude-headless.sh — Hermetic: no live `claude` call.
-# Injects a fake HIMMEL_CLAUDE_BIN so the registry-row / artifact-check /
-# concurrency / bank-preflight-refusal logic can be verified without
-# spending bank.
 # shellcheck disable=SC2012  # registry ids are UUIDs; ls-over-glob is fine here
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

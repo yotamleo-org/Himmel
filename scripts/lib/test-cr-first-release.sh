@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# Tests for scripts/lib/cr-first-release.sh and scripts/cr/cr-trigger-ledger.sh
-# Hermetic: gh is a stub driven by files in $S, so a
-# label write is recorded and the next call reads it back from the stubbed
-# timeline, exactly as GitHub would answer. CodeRabbit status rows are the real
-# captures in scripts/ci/fixtures/cr-first-measure-bundle.jsonl (cr-first-measure
-# --dump), re-wearing the bot identity the statuses API carries; the rate-limit
-# comment is the real PR 3215 reply.
+# Tests for scripts/lib/cr-first-release.sh and scripts/cr/cr-trigger-ledger.sh with a stubbed gh.
 set -uo pipefail
 
 unset GH_TOKEN GITHUB_TOKEN ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_DOC CR_FIRST_NOW CR_FIRST_CHEAP_RE \

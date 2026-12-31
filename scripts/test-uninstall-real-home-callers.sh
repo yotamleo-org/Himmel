@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
+# test-uninstall-real-home-callers.sh: no script lifts uninstall.sh's wet-run fence except on a scratch HOME or as a named operator caller.
 # shellcheck disable=SC2015,SC2016  # A && B || C is the check() idiom; the printf fixtures are literal shell text
-# test-uninstall-real-home-callers.sh --: nothing under scripts/ may
-# lift uninstall.sh's wet-run fence (the REAL_HOME opt-in variable, set to 1;
-# spelled out in full only in $V below, so this text never matches the scan)
-# unless it is either pointed at a scratch HOME or is a named operator-path caller.
-#
-# WHY a static rule and not a runtime one: the fence-lifting call that deleted an
-# operator's live hud config (scripts/test-e2e-symmetry.sh before #1015) and the
-# himmelctl wizard's confirmed teardown look IDENTICAL to uninstall.sh at
-# runtime -- both set the var and both may carry per-row overrides
-# (HIMMELCTL_CACHE_DIR, BRIDGE_ROOT, ...) inherited from the operator's shell.
-# The only difference is WHO is calling, so the rule is enforced where the
-# caller is known: in the source. A runtime refusal on "REAL_HOME plus an
-# override" would break the wizard operator with a non-default install.
-#
-# Usage: bash scripts/test-uninstall-real-home-callers.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

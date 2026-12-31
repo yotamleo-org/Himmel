@@ -422,6 +422,7 @@ jobs:
                     npm ci --ignore-scripts && npm test
                   fi
                 ) || red="$red $t" ;;
+              bun:*) bash scripts/ci/run-bun-tests.sh "${t#bun:}" "${t#bun:}" --path-ignore-patterns='scripts/observability/*.test.mjs' --dots || red="$red $t" ;;
               *.py) python3 "$t" || red="$red $t" ;;
               *.mjs | *.js | *.ts | *.tsx)
                 if [[ "$t" = *.ts* ]] || grep -q "[\"']bun:test[\"']" "$t"; then bun test "./$t"; else node --test "$t"; fi || red="$red $t" ;;

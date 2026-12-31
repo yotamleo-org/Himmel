@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/pr-check-step0.sh.
-#
-# Runs the script under test against an isolated mktemp fixture only - never
-# the real repo. The fixture's scripts/cr/pr-check-context.sh is a stub, so
-# this test exercises pr-check-step0.sh's own HIMMEL_REPO handling and
-# hand-off, not pr-check-context.sh's own logic (that has its own suite).
+# test-pr-check-step0.sh: suite for pr-check-step0.sh.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$DIR/pr-check-step0.sh"

@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/lib/user-claude-md.sh's wire_user_claude_md
-# (the user-scope "working principles" CLAUDE.md installer
-# wired into adopt.sh's do_core(), user-scope branch only).
-#
-# Every case runs against its own TEMP HOME fixture (mktemp -d) and an
-# explicit --target path under it -- this NEVER reads or writes the real
-# ~/.claude/CLAUDE.md.
-#
-# Usage: bash scripts/test-adopt-user-claude-md.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
+# Smoke test for wire_user_claude_md (scripts/lib/user-claude-md.sh); every case uses a temp HOME.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -337,8 +325,6 @@ refuse_row "unclosed fence quote" 'intro\n```\n<!-- BEGIN %s -->\nquoted\n<!-- E
 echo "== Case 16: CRLF marker lines are refused =="
 refuse_row "CRLF markers" 'top\r\n<!-- BEGIN %s -->\r\nold\r\n<!-- END %s -->\r\nbottom\r\n' "$MARKER" "$MARKER"
 
-# ── Case 17: a closed fence quoting both markers BEFORE the real block: the quote
-#             and the personal block are both kept ──
 echo "== Case 17: closed fenced quote before the personal block =="
 home17="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home17/.claude"
@@ -354,7 +340,6 @@ else
 fi
 rm -rf "$home17"
 
-# ── Case 18: opt-in keeps the target's mode and a symlink to it ──
 echo "== Case 18: mode and symlink survive opt-in =="
 home18="$(mktemp -d "${TMPDIR:-/tmp}/h8010.XXXXXX")" || exit 1
 mkdir -p "$home18/.claude" "$home18/dotfiles"
@@ -432,7 +417,6 @@ partial_write_cases() (
 )
 if partial_write_cases; then pass "a failed write leaves creation and append retryable"; else fail "partial user-rule write reached the destination"; fi
 
-# Final tally
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0
