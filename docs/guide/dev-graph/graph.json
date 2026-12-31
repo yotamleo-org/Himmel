@@ -2155,7 +2155,7 @@
       "sources": [
         {
           "file": "scripts/handover/wrap-subtree-check.sh",
-          "anchor": "WITHHELD: <n> process(es) still alive under claude pid <pid>"
+          "anchor": "WITHHELD: %s process(es) still alive under claude pid %s"
         }
       ],
       "path": {

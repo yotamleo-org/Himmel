@@ -1,5 +1,4 @@
 PostToolUse detect-token-in-output
-PostToolUse bus-deliver-hook
 PreToolUse mcp-policy
 PermissionRequest permission-allow-gate-shapes
 PermissionRequest afk-prompt-to-request
