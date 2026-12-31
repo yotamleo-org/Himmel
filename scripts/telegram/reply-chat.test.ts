@@ -196,7 +196,7 @@ test("a fullwidth or Arabic-Indic six-digit run is redacted like an ASCII one", 
   }
 });
 
-test("go-grants forwards nothing: bypass-launchd reads the go from the inbound journal", async () => {
+test("go-grants forwards nothing", async () => {
   const r = bridge();
   const { ran, replies } = await deliver(r, msg("go ABC234", { chat_id: GO }));
   expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
