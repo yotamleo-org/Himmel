@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: chief-target.sh pass-on makes a thread that the primary chief launched the primary chief in one step, and refuses a thread somebody else launched.
 # verify: feature
-# mutate: scripts/handover/chief-kit/chief-target.sh::elif $r.launchedFrom != $o then
+# mutate: scripts/handover/chief-target.sh::elif $r.launchedFrom != $o then
 # not-shown: the record read from T3's own database (a stand-in answers here), the guard that lets only the primary chief call it, and a real changeover (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -14,6 +14,7 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/co/scripts/handover" "$T/state"
 cp -R scripts/lib "$T/co/scripts/lib"
 cp -R scripts/handover/chief-kit "$T/co/scripts/handover/chief-kit"
+cp scripts/handover/chief-target.sh scripts/handover/row.sh "$T/co/scripts/handover/" || exit 2
 git init -q "$T/co" && git -C "$T/co" remote add origin https://github.com/acme/app.git || exit 2
 : > "$T/next.md"
 cat > "$T/answer.sh" <<EOF

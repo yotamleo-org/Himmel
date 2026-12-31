@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/handover/chief-kit/row.sh::go_step_record_title "$title" "$pr" "$head" ready
+# mutate: scripts/handover/row.sh::go_step_record_title "$title" "$pr" "$head" ready
 # Promise: a finished builder's READY is one row and one wake of the chief, never lost silently and never repeated.
 # shellcheck disable=SC2015,SC2016,SC2034
 set -u
@@ -56,9 +56,9 @@ ok "L3 moved head refused, no row" '[ "$rc" = 3 ] && grep -q "the head moved" "$
 echo "# C1 control: without the recorder call a green PR leaves no row"
 mkdir -p "$W/broken/scripts/handover/chief-kit" && cp -R "$ROOT/scripts/lib" "$ROOT/scripts/state" "$W/broken/scripts/"
 cp "$HERE/line-rows.mjs" "$W/broken/scripts/handover/chief-kit/"
-grep -v 'go_step_record_title "\$title"' "$HERE/row.sh" > "$W/broken/scripts/handover/chief-kit/row.sh"
+grep -v 'go_step_record_title "\$title"' "$HERE/../row.sh" > "$W/broken/scripts/handover/row.sh"
 pr_json "$H1"
-ROW="$W/broken/scripts/handover/chief-kit/row.sh" ready
+ROW="$W/broken/scripts/handover/row.sh" ready
 ok "C1 the copy without the recorder exits 9 and writes nothing" '[ "$rc" = 9 ] && [ "$(fx count)" = 0 ]'
 
 echo "# L9 the read-back fails"

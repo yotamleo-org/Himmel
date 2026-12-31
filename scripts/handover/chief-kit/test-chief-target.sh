@@ -11,7 +11,8 @@ cleanup() { for p in $HOLDERS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
 mkdir -p "$T/repo/scripts/handover" && git init -q "$T/repo" || exit 1
 cp -R "$HERE" "$T/repo/scripts/handover/chief-kit" && cp -R "$HERE/../../lib" "$T/repo/scripts/lib" || exit 1
-CT="$T/repo/scripts/handover/chief-kit/chief-target.sh"
+cp "$HERE/../chief-target.sh" "$HERE/../row.sh" "$T/repo/scripts/handover/" || exit 1
+CT="$T/repo/scripts/handover/chief-target.sh"
 PASS=0; FAIL=0; SKIP=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -34,6 +35,17 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 INB1="$T/consoles/c1.md"; INB2="$T/consoles/c2.md"
 mkdir -p "$T/consoles"; : > "$INB1"; : > "$INB2"
+
+# chief-target.sh and row.sh live in scripts/handover/; the old chief-kit paths forward to them until the old folder goes.
+OLDKIT="$T/repo/scripts/handover/chief-kit"; n=0
+for via in "$CT" "$OLDKIT/chief-target.sh"; do
+    n=$((n+1)); out="$(CP_STATE_DIR="$T/cp-via$n" bash "$via" register --chief via --nwo acme/app --mode t3 --thread thr-a 2>&1)"; rc=$?
+    if [ "$rc" = 0 ] && [ "$(jq -r '.chiefs.via.state' "$T/cp-via$n/chief-target.json" 2>/dev/null)" = active ]; then ok "register through ${via#"$T/repo/"}"; else bad "register through ${via#"$T/repo/"} (rc=$rc: $out)"; fi
+done
+for via in "$T/repo/scripts/handover/row.sh" "$OLDKIT/row.sh"; do
+    n=$((n+1)); out="$(HOME="$T/via-home$n" bash "$via" chief "thr-via$n" 2>&1)"; rc=$?
+    if [ "$rc" = 0 ] && [ "$(cat "$T/via-home$n/.himmel/state/line/chief-thread" 2>/dev/null)" = "thr-via$n" ]; then ok "row.sh chief through ${via#"$T/repo/"}"; else bad "row.sh chief through ${via#"$T/repo/"} (rc=$rc: $out)"; fi
+done
 
 expect 2 "no verb -> 2"
 expect 2 "unknown verb -> 2" frob
@@ -263,9 +275,9 @@ for bad_epoch in '1; echo x' '010'; do
 done
 
 mkdir -p "$T/co/scripts/handover/chief-kit" && git init -q "$T/co" && git -C "$T/co" remote add origin https://github.com/Acme/App.git || exit 1
-cp -R "$HERE/../../lib" "$T/co/scripts/lib" && cp "$CT" "$T/co/scripts/handover/chief-kit/chief-target.sh" || exit 1
+cp -R "$HERE/../../lib" "$T/co/scripts/lib" && cp "$CT" "$T/co/scripts/handover/chief-target.sh" || exit 1
 printf 'import time\ntime.sleep(300)\n' > "$T/co/scripts/handover/chief-kit/branch-owners.py"
-PCT="$T/co/scripts/handover/chief-kit/chief-target.sh"
+PCT="$T/co/scripts/handover/chief-target.sh"
 cat > "$T/rec.sh" <<READER
 #!/bin/sh
 sleep "\${RECORD_SLEEP:-0}"
@@ -394,8 +406,8 @@ if refused "the primary chief is old, not older; nothing written" new thr-new "$
 
 SPACED="$T/a checkout"
 mkdir -p "$SPACED/scripts/handover/chief-kit" "$SPACED/scripts/t3" && git init -q "$SPACED" && git -C "$SPACED" remote add origin https://github.com/acme/app.git || exit 1
-cp -R "$T/co/scripts/lib" "$SPACED/scripts/lib" && cp "$PCT" "$SPACED/scripts/handover/chief-kit/" && cp "$T/rec.sh" "$SPACED/scripts/t3/thread-list.sh" || exit 1
-spaced() { env -u CHIEF_TARGET_THREAD_LIST bash "$SPACED/scripts/handover/chief-kit/chief-target.sh" "$@" >"$T/out" 2>"$T/err"; }
+cp -R "$T/co/scripts/lib" "$SPACED/scripts/lib" && cp "$PCT" "$SPACED/scripts/handover/" && cp "$T/rec.sh" "$SPACED/scripts/t3/thread-list.sh" || exit 1
+spaced() { env -u CHIEF_TARGET_THREAD_LIST bash "$SPACED/scripts/handover/chief-target.sh" "$@" >"$T/out" 2>"$T/err"; }
 seed; record; rc=0
 spaced pass-on --chief new --thread thr-new --doc "$DOC" --from old || rc=$?
 if [ "$rc" = 0 ] && [ "$(primaries)" = new ]; then ok "14134 pass-on from a checkout whose path holds a space"; else bad "14134 pass-on from a checkout whose path holds a space (rc=$rc) $(why)"; fi
@@ -455,7 +467,7 @@ seed; record; cp "$F" "$T/before.json"; rc=0
 PATH="$H/shim:$PATH" bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err" || rc=$?
 if [ "$rc" = 1 ] && cmp -s "$F" "$T/before.json"; then ok "13299 the station's list ignores a stand-in thread list"; else bad "13299 the station's list ignores a stand-in thread list (rc=$rc) $(why)"; fi
 
-cp "$HERE/row.sh" "$(dirname "$PCT")/" || exit 1
+cp "$HERE/../row.sh" "$(dirname "$PCT")/" || exit 1
 python3 -I - "$H/.t3/userdata/statev2.sqlite" <<'PY' || exit 1
 import json, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
