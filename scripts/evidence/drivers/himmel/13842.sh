@@ -5,6 +5,7 @@
 # mutate: scripts/jira/src/commands/runs-gate.ts::const missing =
 # not-shown: a live Jira (https://developer.atlassian.com/cloud/jira/platform/rest/v3/), a stand-in answers the reads; and the transition command itself, whose call of the check is read in its source here
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

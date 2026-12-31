@@ -4,6 +4,7 @@
 # verify: feature
 # mutate: scripts/handover/chief-kit/branch-owners.py::out.append([status, ticket, branch, head,
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
