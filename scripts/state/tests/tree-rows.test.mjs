@@ -600,7 +600,7 @@ test('T35 the feed closes the rows of a merged pull request it records, once, an
   s.pass();
   const gh = path.join(s.root, 'gh'), list = path.join(s.root, 'list');
   fs.writeFileSync(gh, `#!/usr/bin/env bash\necho "$*" >>'${gh}.calls'\ncat '${list}'\n`, { mode: 0o755 });
-  Object.assign(s.env, { STATE_FEED_GH_READ: gh, GH_REPO: 'o/r' });
+  Object.assign(s.env, { STATE_FEED_GH_READ: gh, GH_REPO: 'o/r', WORKER_SESSION_JIRA_STATUS: '0' });
   const pr = (number, headRefName, headRefOid, isCrossRepository) => ({ number, title: 'chore: no ticket', mergeCommit: { oid: 'a'.repeat(40) }, mergedAt: '2026-12-30T22:00:00Z', headRefName, headRefOid, isCrossRepository });
   fs.writeFileSync(list, JSON.stringify([pr(1, 'broken', 'no-head', false), pr(2, 'forked', heads[1], true), pr(3, 'feat/x', heads[0], false)]));
   const feed = () => s.run('himmel-state.mjs', 'import', 'github-merges', s.repo, path.join(s.root, 'cursor'));
