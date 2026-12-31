@@ -11,7 +11,7 @@ role-profile.sh - print the plugin profile a session resumed from a handover doc
 Usage: role-profile.sh <handover doc>
 The first match wins:
   1. a `profile: <name>` line in the first 60 lines
-  2. chief: the first heading says CHIEF, or the file name has `console` or ends in -chief.md
+  2. chief: the first `# ` heading in the first 60 lines says CHIEF, or the file name has `console` or ends in -chief.md
   3. worker-impl: the doc has a RETASK token or nonce
   4. user, with a note on stderr
 Exit codes: 0 printed, 2 no readable doc.

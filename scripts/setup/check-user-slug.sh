@@ -14,7 +14,7 @@ Usage: check-user-slug.sh [--dotenv-root <dir>]
   --dotenv-root <dir>  also read USER_SLUG from the settings of <dir>, as the hooks and
                        handover scripts do; the .env.example placeholder does not count
 Exit codes: 0 resolved (the slug on stdout), 2 usage, 3 not resolved (setup continues),
-4 the check itself could not run.
+4 the check itself could not run. The source of the slug and any advice go to stderr.
 USAGE
     exit 0 ;;
   "") ;;

@@ -23,10 +23,11 @@ Usage: chief-threads-check.sh [--wake]
   --wake  send a wake message to the settled threads named in HIMMEL_T3_CHIEF_TITLES
 
 A chief thread has a title that ends in -chief or -console, or one listed in
-HIMMEL_T3_CHIEF_TITLES (one per line, default "Manage T3 Code Sync").
+HIMMEL_T3_CHIEF_TITLES (one per line, default "Manage T3 Code Sync"). Imported threads are left out.
 Prints: SETTLED <id> <title> <settledAt>
-        LINKED-PR <id> <title> linked=<n> open=<m>
+        LINKED-PR <id> <title> linked=<n> open=<m>     (T3 settles a thread that holds a merged PR)
 T3_CHIEF_CHECK_WINDOW_HOURS (default 24): older settled threads are left out.
+T3_SEND_BIN, T3_SEND_PROJECT: as for t3-send.sh.
 Exit codes: 0 nothing to report, 1 something reported, 2 usage or an unreadable thread list.
 USAGE
         exit 0 ;;

@@ -10,7 +10,8 @@ onboard-telegram.sh - create the Telegram bridge's channel directory and an empt
 
 Usage: onboard-telegram.sh
 An existing .env stays as it is. It never writes access.json and never starts the
-bridge: pairing and the start are yours, and it prints how.
+bridge: pairing and the start are yours, and it prints how. A token allows one
+running bridge only (docs/internals/telegram-bridge.md).
 Environment: TELEGRAM_CHANNEL_DIR (default ~/.claude/channels/telegram).
 Exit codes: 0 done (also with no token or pairing yet), 1 the directory or file could not be written.
 USAGE

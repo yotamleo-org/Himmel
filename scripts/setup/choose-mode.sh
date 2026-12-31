@@ -55,7 +55,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 choose-mode.sh - ask for the tracker and the forge and write them to git config.
 
 Usage: choose-mode.sh [repo-root]     (default: the current repository)
-Enter keeps the current value; without a terminal nothing is asked or written.
+An answer that scripts/lib/project-mode.sh refuses is not written. Enter keeps the
+current value; without a terminal nothing is asked or written.
 Keys: himmel.tracker, himmel.forge (docs/configuration.md#tracker-and-forge).
 Exit codes: 0 done or nothing changed, 1 git config could not be written.
 USAGE

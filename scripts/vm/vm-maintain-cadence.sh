@@ -212,8 +212,9 @@ Usage:
   vm-maintain-cadence.sh disarm [--dry-run]
 
 Exit codes:
-  run     0 done, also with a VM skipped or the station update deferred; 1 a step failed; 64 usage
-  arm     0 scheduled; 1 bad argument; 2 no crontab or no primary checkout; 3 already scheduled; 4 write failed
+  run     0 done, also with a VM skipped or the station update deferred; 1 a step failed; 2 the state folder cannot be created; 64 usage
+  arm     0 scheduled; 1 bad argument; 2 no crontab or no primary checkout; 3 already scheduled;
+          4 the crontab cannot be read, or it or the runner cannot be written
   status  0, or 1 when the crontab cannot be read
   disarm  0, or 4 when the crontab cannot be read or written
 USAGE

@@ -41,6 +41,8 @@ field. Only the `description` key is removed; the `hooks` block is preserved.
   sanitize-plugin-hooks.sh --dry-run  # report what WOULD change, mutate nothing
 
 Env overrides: CODEX_HOME (default ~/.codex).
+Exit codes: 0 done, also when a file was skipped (SKIP lines on stderr); 1 jq is missing;
+2 usage, or scripts/lib/prim.sh cannot be loaded.
 USAGE
       exit 0 ;;
     *) echo "ERR: unknown argument: $arg" >&2; exit 2 ;;

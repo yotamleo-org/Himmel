@@ -31,11 +31,14 @@ harness-links.sh - link the shared user skills (~/.agents/skills) into every har
 
 Usage: harness-links.sh [--dry-run | --apply | --check]     (default: --dry-run)
   --dry-run  print the planned changes
-  --apply    make them; a link or file that himmel does not own is kept. Its own link goes when the
-             target is gone, or for Antigravity when there are more skills than it can take
+  --apply    make them; a link or file that himmel does not own is kept. Two of its own links are
+             removed: a Claude link from the registry whose target is gone, and Antigravity's link when
+             there are more skills than it can take
   --check    one OK, INFO or WARN line per harness
 
 NEEDS-APPROVAL: a Claude skill that is not on scripts/lib/approved-user-scope.json; it is not linked.
+Names under agentsOnlySkills there are never linked for Claude and not reported.
+Overrides for tests: T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
 Exit codes: 0 ok, 1 --check found a missing or dangling link, a missing target, too many skills or
 NEEDS-APPROVAL, 2 usage, a missing tool, bad input or a refused path, 96 seam guard refusal.
 USAGE

@@ -556,7 +556,8 @@ function main() {
   process.exitCode = anyFailed ? 1 : 0;
 }
 
-const HELP = `profile-context-probe.mjs - measure each profile's context against its budget.
+const HELP = `profile-context-probe.mjs - measure each profile's context against its budget
+and check that exactly its enabled plugins were loaded.
 It makes real, billed claude calls, so it needs --billed or HIMMEL_BILLED_OK=1.
 
 Usage:
@@ -564,10 +565,11 @@ Usage:
   node profile-context-probe.mjs --billed --tool-bytes [--untrimmed] [--profile <name>]
 
   --profile <name>  one profile (default: all but operator; with --tool-bytes: those with denyTools)
-  --ledger live     write the results to the live flow-run ledger, where a failed row pages the operator
+  --ledger live     write the results to HIMMEL_FLOW_RUNS_LEDGER when set, else to the live flow-run
+                    ledger, where a failed row pages the operator
   --ledger <path>   write them to this file
   --no-ledger       write no ledger, even with HIMMEL_FLOW_RUNS_LEDGER set
-  --tool-bytes      rank the tool schemas of one request per profile by size
+  --tool-bytes      rank the tool schemas of one request per profile by size; prints only, no verdict and no ledger
   --untrimmed       with --tool-bytes: measure without the profile's tool limits
 
 Without --ledger or HIMMEL_FLOW_RUNS_LEDGER no ledger is written.

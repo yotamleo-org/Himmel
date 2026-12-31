@@ -13,6 +13,7 @@ multi-accounts-e2e.sh - VM check of the config UI's Multi accounts section.
 
 Usage:
   multi-accounts-e2e.sh <vm>     run the check on a test VM that holds this checkout in ~/himmel
+                                 (vmsdk.py <vm> clone <ref>, from the primary checkout)
   multi-accounts-e2e.sh --guest  the check itself, on the VM, with throwaway HOME folders
 Exit codes: 0 all passed, 1 a check failed, 2 usage or a missing tool.
 USAGE

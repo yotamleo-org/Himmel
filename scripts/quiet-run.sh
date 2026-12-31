@@ -79,6 +79,7 @@ while [ $# -gt 0 ]; do
         --max-bytes=*) QR_MAX_BYTES="${1#--max-bytes=}"; shift ;;
         --uncut) QR_UNCUT=1; shift ;;
         -h|--help)
+            [ $# -eq 1 ] || break
             cat <<'USAGE'
 quiet-run.sh - run a noisy command, keep its output in a log and print one OK or ERR line.
 
@@ -86,9 +87,10 @@ Usage: quiet-run.sh [--max-bytes N] [--uncut] <label> -- <command...>
   --max-bytes N  size of the excerpt printed on a failure (default 16384)
   --uncut        print the whole log
 Label `suite` is for test suites: it takes the station's suite lock and accepts only
-suites of this worktree.
+suites of this worktree, so run a tool on another checkout directly.
 
-Environment: QUIET_RUN_MAX_BYTES, QUIET_RUN_UNCUT=1, SUITE_LOCK_WAIT (seconds to wait for the lock).
+Environment: QUIET_RUN_MAX_BYTES, QUIET_RUN_UNCUT=1, SUITE_LOCK_WAIT (seconds to wait for the lock),
+HIMMEL_TMP_ROOT (where logs and temporary files go, default ~/himmel_tmp; TMPDIR holds the log when it lies inside).
 Exit codes: the command's own, 2 usage or refusal, 96 seam guard refusal, 129, 130 or 143 on a signal;
 label suite also exits with the suite lock's code when the lock is not free.
 USAGE

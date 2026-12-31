@@ -164,8 +164,9 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
 fill-env.sh - ask for each value that .env.example lists uncommented, and store the answers.
 
 Usage: fill-env.sh <env-file> [example-file]     (default: .env.example beside the env file)
-Enter keeps the current value. Settings such as USER_SLUG go to ~/.himmel/himmel.conf,
-the rest to the env file. Without a terminal nothing is asked or written.
+Enter keeps the current value. Settings such as USER_SLUG go to himmel.conf in
+HIMMEL_CONFIG_DIR (default ~/.himmel), or to himmel.conf.local there when it already sets the key;
+the rest goes to the env file. Without a terminal nothing is asked or written.
 Exit codes: 0 done, 1 a file is missing, 2 usage.
 USAGE
       exit 0 ;;

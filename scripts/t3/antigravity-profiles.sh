@@ -39,15 +39,18 @@ antigravity-profiles.sh - give T3 Code one Antigravity instance and private home
 
 Usage: antigravity-profiles.sh [mode] [--profile <name>]...     (default: --dry-run, every profile)
   --dry-run   print each profile's home, hooks, login, skills and MCP servers as --apply would write them
-  --apply     create or update the homes; missing pinned skills are fetched first
-  --check     exit 0 only if every home is as --apply would leave it
+  --apply     create or update the homes: hooks, the shared login, skills.json and mcp_config.json; missing
+              pinned skills are fetched first, and a home's own login is kept
+  --check     exit 0 only if every home is as --apply would leave it. It does not look at ~/.gemini, where
+              --apply also links the login and refuses a linked folder
   --smoke     one PASS or FAIL line per thing a thread needs: login, hooks, skills, MCP servers, instance
-  --resolve   print <skill dir><TAB><name> per skill of exactly one --profile; it may add links in the skill cache
-  --list      print the profile names
+  --resolve   print <skill dir><TAB><name> per skill of exactly one --profile; it may add links in the skill
+              cache; a pinned skill that is not fetched yet is printed too and named on stderr
+  --list      print the profile names; exit 2 on a reserved name (relay, or ending in _relay)
   --purposes  print the profiles' purposes as JSON
-  --flag-on   exit 0 when the agy_design_profile flag is on, 1 when it is off
+  --flag-on   exit 0 when the agy_design_profile flag is on, 1 when it is off, 2 on a bad value
 
-Environment: T3CODE_HOME (default ~/.t3).
+Environment: T3CODE_HOME (default ~/.t3); docs/internals/t3-antigravity-profiles.md has the overrides for tests.
 Exit codes: 0 ok, 1 --check or --smoke failed, or --flag-on is off, 2 usage, bad input or a failed
 step, 3 a skill path the himmel fence refuses, 96 seam guard refusal.
 USAGE

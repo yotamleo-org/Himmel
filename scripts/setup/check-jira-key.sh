@@ -11,7 +11,7 @@ check-jira-key.sh - check that setup can use Jira: JIRA_PROJECT_KEY is set and t
 
 Usage: check-jira-key.sh [required|optional]     (default: optional)
 Exit codes: 0 the key is usable, or optional and Jira is skipped; 1 required but not
-usable, or the tracker setting is invalid; 2 usage.
+usable, or the tracker setting is invalid (also TRACKER=jira without a key, in either mode); 2 usage.
 USAGE
     exit 0 ;;
   *) echo "usage: check-jira-key.sh <required|optional>" >&2; exit 2 ;;

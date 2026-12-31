@@ -205,8 +205,10 @@ def early_exit_input(threads, runs, counts, commits):
 
 def main():
     parser = Parser(prog="t3-fail-rows.sh", description=(
-        "Read-only T3 failure rows for a chief: ticket, threadId, runId, class, code and reset time, tab-separated, "
-        "- for an empty field. Exit codes: 0 rows printed or none, 2 usage or unreadable fleet manifest, "
+        "Read-only T3 failure rows for a chief: ticket, threadId, runId (r and the run's number), class, code and "
+        "reset time, tab-separated, - for an empty field. Class early_exit is a thread that ended early, with its item "
+        "count as code. Environment: T3_CTX_DB (the T3 database, default userdata/statev2.sqlite in T3CODE_HOME, "
+        "default ~/.t3). Exit codes: 0 rows printed or none, 2 usage or unreadable fleet manifest, "
         "3 no T3 database, unreadable database or a failed early-exit check."))
     parser.add_argument("--doc", type=Path, required=True, help="chief document")
     args = parser.parse_args(sys.argv[2:])

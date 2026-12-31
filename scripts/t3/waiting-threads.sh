@@ -21,9 +21,12 @@ Usage:
   waiting-threads.sh --doc <chief doc>                              <TICKET> <threadId> <runId> <updatedAt>
   waiting-threads.sh --doc <chief doc> --siblings <TICKET>          <threadId> <state> of each thread naming it
   waiting-threads.sh --doc <chief doc> --retire <threadId> <runId>  stop listing that run
-Rows are tab-separated.
+Rows are tab-separated. Snoozed and imported threads and a run retired in t3-waiting.retired beside the doc are
+left out. It never sends to, starts or settles a thread.
 
-Environment: HIMMEL_T3_CHIEF_TITLES (titles of chief threads, which are left out), JIRA_PROJECT_KEY.
+Environment: HIMMEL_T3_CHIEF_TITLES (titles of chief threads, which are left out), JIRA_PROJECT_KEY,
+HIMMEL_JIRA_MIRROR (folder of the Jira copy that says which tickets are Done), WAITING_THREADS_LIST and
+WAITING_THREADS_PROJECT (commands that print the thread list and the project path instead of thread-list.sh).
 Exit codes: 0 done, 2 something unreadable or not writable, 3 no T3 CLI, 4 the doc's folder does not
 belong to this project, 5 --retire refused, 64 usage.
 USAGE

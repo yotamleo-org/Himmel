@@ -17,14 +17,16 @@ end prints "SessionEnd hook ... failed: Hook cancelled". Raise that one
 timeout to MIN_TIMEOUT seconds in the installed plugin cache.
 
 Only the SessionEnd lifecycle-hook timeout is touched, and only upward: a
-larger existing value is kept. Idempotent. Exits 1 (and does not print a final
-OK) when any hooks.json was skipped (unparseable, temp-file or write failure).
+larger existing value is kept. Idempotent.
 
 
   bump-codex-sessionend-timeout.sh            # patch in place, report
   bump-codex-sessionend-timeout.sh --dry-run  # report what WOULD change
 
 Env overrides: CLAUDE_CONFIG_DIR (default ~/.claude), MIN_TIMEOUT (default 30).
+Exit codes: 0 done or nothing to do; 1 jq is missing, the cache cannot be scanned, or a
+hooks.json was skipped (unparseable, temp-file or write failure; no final OK then);
+2 usage or a bad MIN_TIMEOUT.
 USAGE
       exit 0 ;;
     *) echo "ERR: unknown argument: $arg" >&2; exit 2 ;;

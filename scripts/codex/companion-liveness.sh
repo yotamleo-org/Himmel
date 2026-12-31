@@ -11,10 +11,15 @@ companion-liveness.sh - report codex-companion jobs that are active but have no 
 
 Usage: companion-liveness.sh [workspace-dir]     (default: the current directory)
 
+A job whose time is unknown is reported whatever its age.
+
 Environment:
   CODEX_STUCK_THRESHOLD_SECS  report only jobs at least this old (default 1800)
   CODEX_STATE_DIR             read this one job-state directory
-  CODEX_STATE_ROOT            look for the workspace's state directory only in here
+  CODEX_STATE_ROOT            look for the workspace's state directory only in here; without it: in
+                              $CLAUDE_PLUGIN_DATA/state, ~/.claude/plugins/data/codex-openai-codex/state
+                              and codex-companion in $TMPDIR, else $TEMP, else the
+                              system temp folder
 
 Exit codes: 0 no stuck job, 1 stuck jobs listed, 2 node missing or state unreadable.
 USAGE

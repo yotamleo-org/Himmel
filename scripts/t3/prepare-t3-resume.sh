@@ -248,7 +248,8 @@ def prepare(handover, root, args):
 
 parser = argparse.ArgumentParser(description=(
     "Prepare a verified T3 resume brief or pack. Exit codes: 0 done, 2 input or setup error, 11 no usable worker doc, "
-    "12 worktree or checkpoint, 13 no usable transcript; 1, 3 and any other code: the artifact could not be built or verified."))
+    "12 worktree or checkpoint, 13 no usable transcript; 1, 3 and any other code: the artifact could not be built or verified. "
+    "Antigravity exports need Linux (memfd and /proc/self/fd)."))
 parser.add_argument("--doc", type=Path, required=True)
 parser.add_argument("--thread", required=True)
 parser.add_argument("--t3-items", type=Path)
