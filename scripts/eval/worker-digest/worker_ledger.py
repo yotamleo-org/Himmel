@@ -456,7 +456,8 @@ def _sid_launch(session):
                         sid = m and LINE_SID.search(line)
                         if sid:
                             role = re.search(r" role=(chief|judge|worker|release-manager|critic)(?: |$)", line)
-                            index[sid.group(1)] = p, role.group(1) if role else None
+                            kind = role.group(1) if role else None
+                            index[sid.group(1)] = p, "release-manager" if m.group(1) == "release-manager" else kind
             except OSError:
                 continue
         _SID_INDEX.clear()

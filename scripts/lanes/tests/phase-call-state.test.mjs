@@ -201,6 +201,7 @@ test('a recorded role survives a rename, and titles alone give no role', () => {
   assert.equal(first.state.role, 'judge');
   const next = run([{ ...title, customTitle: 'ACME-1-N1-work' }], { state: first.state, start: first.end });
   assert.equal(next.state.role, 'judge');
+  assert.equal(next.state.tc_class, undefined);
   assert.equal(run([title]).state.role, null);
 });
 

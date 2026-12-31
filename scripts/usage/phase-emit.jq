@@ -1,7 +1,7 @@
 def toplevel_class($s):
   if $s.role == "release-manager" then "release-mgr"
+  elif ($s.role == null or $s.role == "worker") and ($s.fp | IN("critic", "release-mgr")) then $s.fp
   elif $s.role then $s.role
-  elif $s.fp | IN("critic", "release-mgr") then $s.fp
   else "unknown" end;
 def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: {} };
 def ekey: "\(.day)|\(.session)|\(.phase)" + (if (.account // "unknown") == "unknown" then "" else "|\(.account)" end);

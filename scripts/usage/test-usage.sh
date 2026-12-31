@@ -5,7 +5,7 @@
 # only: no real transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
-unset CADENCE_USAGE_LEDGER HANDOVER_DIR
+unset CADENCE_USAGE_LEDGER HANDOVER_DIR HIMMELCTL_CACHE_DIR
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPUTE="$HERE/usage-compute.sh"
@@ -817,6 +817,10 @@ LONGSLUG="$(printf '%0190d' 0 | tr 0 a)"; mkdir -p "$PC2P/$LONGSLUG/$SLG/subagen
 arow "$SLG" "$T":00.000Z l1 "$OP" 10 1 100 0 0 > "$PC2P/$LONGSLUG/$SLG/subagents/agent-aaaaaaaaaaaaaaaaa.jsonl"
 pcstart "$SCH" chief
 pcstart "$SDF" judge
+pcstart "$SCR" worker
+SRP=aaaaaaaa-2222-4222-8222-00000000000e
+arow "$SRP" "$T":00.000Z rp1 "$OP" 10 1 100 0 0 > "$PC2S/$SRP.jsonl"
+HIMMELCTL_CACHE_DIR="$PCH/.claude/himmel" bash "$HERE/../handover/launch-record.sh" "run-$SRP" release-manager native worker "$SRP"
 for sid in "$SW2" "$SNA" "$SPL" "$SSH" "$SDS"; do pcstart "$sid" worker; done
 rc=0; pc2run || rc=$?
 check "phase-cost: a path of about 270 characters does not fail the run" "0" "$rc"
@@ -829,6 +833,7 @@ check "phase-cost: a worker's subagent is phase agent, counted" "subagent/agent/
 check "phase-cost: a brief-drafter is chief-turns, counted" "brief-drafter/chief-turns/counted/1" "$(pc2 agent-b1)"
 check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCR")"
 check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 "$SCS")"
+check "phase-cost: a release-manager profile specializes the worker role" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRP")"
 check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 "$SRM")"
 check "phase-cost: a worker titled with the word chief is class worker" "worker/boot/derived/1" "$(pc2 "$SDS")"
 check "phase-cost: a judge with a neutral title uses the launch role" "judge/judge/counted/1" "$(pc2 "$SDF")"

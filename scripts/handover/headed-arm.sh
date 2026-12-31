@@ -309,10 +309,11 @@ LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"
 _chief_sid=""
 record_chief_start() {
     [ "$ROLE" = chief ] && [ "${LAUNCHER##*/}" = claude ] && [[ "$1" =~ ^[0-9a-f-]{36}$ ]] || return 0
-    bash "$(dirname "$0")/launch-record.sh" "$NAME" chief native chief "$1" "$(chief_context_strip_1m_suffix "$MODEL")" >> "$LOG" 2>&1 ||
+    bash "$_chief_launch_record" "$NAME" chief native chief "$1" "$(chief_context_strip_1m_suffix "$MODEL")" >> "$LOG" 2>&1 ||
         echo "$(date +%F_%T) WARN could not record the chief session id" >> "$LOG"
 }
 if [ "$ROLE" = "chief" ]; then
+    _chief_launch_record="$(cd "$(dirname "$0")" && pwd)/launch-record.sh"
     _chief_profile_settings=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" chief) || {
         echo "headed-arm.sh: the chief plugin profile did not resolve; refusing to launch a chief with the full plugin set" >&2
         exit 2

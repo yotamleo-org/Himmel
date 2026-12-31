@@ -329,7 +329,7 @@ run_chief_arm() {
 }
 d1e="$tmp/c1e"; mk_stub "$d1e" 1 alive "PROJ-9999e-chief"; mkdir -p "$d1e/cache"
 rc1e=0
-run_chief_arm "$d1e" "PROJ-9999e-chief" -u CHIEF_CONTEXT >/dev/null 2>&1 || rc1e=$?
+(cd "$HERE" && SCRIPT=./headed-arm.sh run_chief_arm "$d1e" "PROJ-9999e-chief" -u CHIEF_CONTEXT) >/dev/null 2>&1 || rc1e=$?
 wait_record "$d1e" || true
 check "durable record, default: exit 0 (precondition: the launch happened)" "$rc1e" "0"
 if [ -s "$d1e/record" ]; then echo "ok - durable record, default: konsole IS invoked (precondition)"
