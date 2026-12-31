@@ -109,7 +109,7 @@ if [ "$1" = "--version" ]; then echo "2.1.295 (Claude Code)"; exit 0; fi
 case "$*" in
   'plugin install '*)
     echo "$*" >> "$STUB_CALLS"
-    [ "$(wc -l < "$STUB_CALLS")" -gt 1 ] || { echo "error: fetch failed once" >&2; exit 1; }
+    [ "$(wc -l < "$STUB_CALLS")" -gt 1 ] || { echo "error: fetch failed once" >&2; exit "${STUB_FIRST_RC:-1}"; }
     touch "$STUB_CALLS.installed" ;;
   'plugin list') [ ! -e "$STUB_CALLS.installed" ] || echo "  foo@mp" ;;
 esac
@@ -118,13 +118,15 @@ STUB
 cp "$STUB_DIR/sleep" "$TMP/once-bin/sleep"
 chmod +x "$TMP/once-bin/claude"
 
-: > "$TMP/once-calls"; rc_once=0
-out_once=$(PATH="$TMP/once-bin:$PATH" STUB_CALLS="$TMP/once-calls" \
-           bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1) || rc_once=$?
-[ "$rc_once" -eq 0 ] || fail "a plugin that fails once should end installed (got $rc_once): $out_once"
-[ "$(wc -l < "$TMP/once-calls")" -eq 2 ] || fail "a plugin that fails once should be tried twice"
-grepq "$out_once" "fetch failed once" || fail "the first failure is no longer shown"
-echo "ok: a plugin that fails once is installed by the retry"
+for first_rc in 1 0; do
+  : > "$TMP/once-calls"; rm -f "$TMP/once-calls.installed"; rc_once=0
+  out_once=$(PATH="$TMP/once-bin:$PATH" STUB_CALLS="$TMP/once-calls" STUB_FIRST_RC="$first_rc" \
+             bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1) || rc_once=$?
+  [ "$rc_once" -eq 0 ] || fail "a plugin that fails once (exit $first_rc) should end installed (got $rc_once): $out_once"
+  [ "$(wc -l < "$TMP/once-calls")" -eq 2 ] || fail "a plugin that fails once (exit $first_rc) should be tried twice"
+  grepq "$out_once" "plugin install retry in 2 seconds: foo@mp" || fail "the retry is not named (exit $first_rc)"
+done
+echo "ok: a plugin that fails once is installed by the retry, whatever its exit code"
 
 : > "$TMP/always-calls"
 PATH="$STUB_DIR:$PATH" STUB_INSTALL_FAIL=1 STUB_PRESENT="" STUB_CALLS="$TMP/always-calls" \
