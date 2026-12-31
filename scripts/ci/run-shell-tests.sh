@@ -3479,6 +3479,10 @@ _lanes_drain() {
     [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
+_failed_report() {
+  printf 'Failed suites:\n%s' "$failed_suites"
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Failed suites::%s\n' "$(printf '%s' "$failed_suites" | sed -e 's/^  //' -e 's/%/%25/g' | paste -sd';' -)"
+}
 _stopped_report() {
   local _i _s _none=1
   suites_open=0
@@ -3493,6 +3497,7 @@ _stopped_report() {
     printf '[NEVER-RAN] %s\n' "$_s"
   done <<< "$picked_nl"
   [ "$_none" -eq 0 ] || echo 'every suite had started'
+  [ -z "$failed_suites" ] || _failed_report
 }
 _lanes_stop() {
   local _i
@@ -3809,8 +3814,7 @@ if [ "$SUITE_ROTATE" != "0" ]; then
 fi
 
 if [ "$fail" -gt 0 ]; then
-  printf 'Failed suites:\n%s' "$failed_suites"
-  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Failed suites::%s\n' "$(printf '%s' "$failed_suites" | sed -e 's/^  //' -e 's/%/%25/g' | paste -sd';' -)"
+  _failed_report
   printf 'Disposition order for a red suite:\n'
   printf '  1. CAP EXCEEDED  -> the runner'"'"'s watchdog killed it; re-run that suite alone\n'
   printf '                      (or raise its entry in _suite_timeout_for) before reading it as a bug.\n'

@@ -287,8 +287,9 @@ if sb=$(mk_sandbox); then
   chmod +x "$sb/scripts/test-long.sh"
   printf '#!/usr/bin/env bash\necho $$ > "%s/b.pid"\nexec sleep 30\n' "$sb" > "$sb/scripts/test-b.sh"
   chmod +x "$sb/scripts/test-b.sh"
+  mk_suite "$sb" test-a-red.sh 1 3
   mk_suite "$sb" test-z.sh 5
-  SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1 &
+  GITHUB_ACTIONS=true SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1 &
   rpid=$!
   for _w in $(seq 1 100); do [ -s "$sb/long.pid" ] && [ -s "$sb/b.pid" ] && break; sleep 0.1; done
   lpid=$(cat "$sb/long.pid" 2>/dev/null); bpid=$(cat "$sb/b.pid" 2>/dev/null)
@@ -299,6 +300,11 @@ if sb=$(mk_sandbox); then
     pass "P9: a stopped runner names the suites still running with their age, and the one never started"
   else
     fail "P9: expected two [STILL-RUNNING] rows and test-z.sh as [NEVER-RAN]; out: $(cat "$sb/out")"
+  fi
+  if grep -qxF "::error title=Failed suites::$sb/scripts/test-a-red.sh (rc=3)" "$sb/out"; then
+    pass "P9: a stopped runner names the suite that had failed before"
+  else
+    fail "P9: no 'Failed suites' note names test-a-red.sh; out: $(cat "$sb/out")"
   fi
   sleep 1
   if [ -n "$lpid" ] && [ -n "$bpid" ] && ! kill -0 "$lpid" 2>/dev/null && ! kill -0 "$bpid" 2>/dev/null; then
