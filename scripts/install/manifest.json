@@ -557,6 +557,16 @@
       "offboard": "advise"
     },
     {
+      "id": "cadence-runs-himmel-update",
+      "kind": "scheduler",
+      "scopes": ["user"],
+      "profiles": ["core", "all"],
+      "deps": [],
+      "probe": {"type": "cadence-runs", "script": "scripts/himmel-update-cadence.sh", "tasks": [{"task": "HIMMEL-Update", "intervalHours": 1}]},
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
       "id": "luna-sources",
       "kind": "vault",
       "scopes": ["user"],
