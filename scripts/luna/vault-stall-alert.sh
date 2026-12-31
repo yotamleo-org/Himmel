@@ -17,14 +17,16 @@ Usage:
   vault-stall-alert.sh -h | --help
 
 Behavior:
-  For cadence:vault-stall alerts, records the signature of the last finding
-  accepted by the sender (stripping the "for N min" duration) in
+  For cadence:vault-stall alerts, tries to record the signature of the last
+  finding accepted by the sender (stripping the "for N min" duration) in
   VAULT_STALL_ALERT_STATE when the state path is set and its directory is
   writable — including when nothing was sent (queued, kept for monitoring, or
-  dropped as silent). The same finding within 7 days exits 0 without calling
-  the sender again; a changed finding or one older than 7 days is passed to
-  the sender. Failed or refused sends record nothing. Other alert kinds are
-  not deduplicated here.
+  dropped as silent). If writing VAULT_STALL_ALERT_STATE fails (for example,
+  an existing read-only state file), it warns on stderr and still exits 0, so
+  the next call may pass the same finding to the sender again. Otherwise, the
+  same finding within 7 days exits 0 without calling the sender again; a
+  changed finding or one older than 7 days is passed to the sender. Failed or
+  refused sends record nothing. Other alert kinds are not deduplicated here.
 
 Environment:
   HIMMEL_ALERT_KIND        Alert kind: cadence:*, failure-review, or

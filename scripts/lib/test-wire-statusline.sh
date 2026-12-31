@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic test for wire-statusline.sh.
-# Every case that can write the hud config pins CLAUDE_CONFIG_DIR (or HOME when testing the $HOME/.claude fallback) to a throwaway folder; without it the real ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/claude-hud.json is written.
+# Every case that can write the hud config pins CLAUDE_CONFIG_DIR (or HOME when CLAUDE_CONFIG_DIR is unset or whitespace-only) to a throwaway folder; otherwise it writes to the runner's real claude-hud.json (under trimmed CLAUDE_CONFIG_DIR, or $HOME/.claude when empty).
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/wire-statusline.sh"

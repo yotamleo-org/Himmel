@@ -74,9 +74,11 @@ Behavior:
   Runs codex as a child process under a watchdog, logs start/end rows to the
   flow-runs ledger, records the child PID under CODEX_JOBS_DIR, reaps remaining
   descendants on exit, and tries (best effort) to move the job entry to
-  $CODEX_JOBS_DIR/failed/ on timeout, signal, or non-zero exit (on failure it
-  warns and leaves the entry in place under $CODEX_JOBS_DIR). A failed ledger
-  write, PID record, job-entry move, or reap does not change the exit code.
+  $CODEX_JOBS_DIR/failed/ on timeout, non-zero codex/stdout-relay exit, or a
+  signal caught before codex exits (if signalled after codex exits 0, cleanup
+  removes the entry; if the move fails, it warns and leaves the entry in place
+  under $CODEX_JOBS_DIR). A failed ledger write, PID record, job-entry move, or
+  reap does not change the exit code.
 
 Environment:
   CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400, at most
