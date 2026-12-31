@@ -176,7 +176,7 @@ export function filters(model, ui, go, work = null) {
     ...types.map((type) => chip(type, ui.type === type, { type: ui.type === type ? "" : type })),
     chip("Blocked", ui.blocked, { blocked: ui.blocked ? "" : "1" }, "Waiting on another ticket, or its checks fail."),
     chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step."),
-    chip(`Unfinished work · ${fmt(unfinishedCount(all, { ...ui, epics }))}`, ui.unfinished, { unfinished: ui.unfinished ? "" : "1" }, "Open tickets that hold the rest of an earlier ask. Extras found in review are not counted.")));
+    chip(work ? "Unfinished work" : `Unfinished work · ${fmt(unfinishedCount(all, { ...ui, epics }))}`, ui.unfinished, { unfinished: ui.unfinished ? "" : "1" }, "Open tickets that hold the rest of an earlier ask. Extras found in review are not counted.")));
   const prios = [...new Set([...scope.map(prioOf), ...(ui.prio ? [ui.prio] : [])])].sort((a, b) => rank(a) - rank(b));
   const later = (label, any) => {
     const s = pick(label, [["", any]], "");
