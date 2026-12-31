@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Promise: retire-map-program.mjs takes out only the graphify plugin switch Himmel wrote and keeps a copy of the file as it
-# was, and a file it cannot replace neither stops the others nor is damaged.
+# Promise: retire-map-program.mjs takes out only the graphify plugin switch the install record says Himmel wrote and keeps
+# a copy of the file as it was, and a file it cannot replace neither stops the others nor is damaged.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
 
@@ -32,7 +32,10 @@ JS
 settings() { # <graphify@himmel value>
     printf '{\n    "model": "m",\n    "enabledPlugins": {\n        "graphify@himmel": %s,\n        "graphify@other": true,\n        "qmd@himmel": true\n    },\n    "hooks": {}\n}\n' "$1"
 }
-project() { mkdir -p "$W/$1/.claude"; settings true > "$W/$1/.claude/settings.json"; }
+record() ( unset HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID; export HOME="$W/home"; . "$ROOT/scripts/lib/provenance.sh"; prov_record "$@" --scope user --class code --row plugins --writer test )
+installed() { record register plugin "$1" --unit graphify@himmel --field "preexisted=$2"; }
+switched() { record create json-key "$1" --unit /enabledPlugins/graphify@himmel --pre-absent --post-json "$2"; }
+project() { mkdir -p "$W/$1/.claude"; settings true > "$W/$1/.claude/settings.json"; installed "$W/$1/.claude/settings.json" false; }
 file() { printf '%s/%s/.claude/settings.json' "$W" "$1"; }
 step() { env -i HOME="$W/home" "${WITH[@]}" "$NODE" --require "$W/fault.cjs" "$STEP" "$@" 2>&1; }
 no_temp() { [ "$(find "$W/$1/.claude" -type f | wc -l | tr -d ' ')" = 1 ]; }
@@ -41,9 +44,34 @@ WITH=(NONE=1)
 settings true > "$W/before"
 USER_FILE="$W/home/.claude/settings.json"
 
+LEDGER="$W/home/.himmel/provenance.jsonl"
+stays() { # <what> [project]
+    cp "$W/before" "$USER_FILE"
+    out="$(step "${@:2}")"; rc=$?
+    [ "$rc" -eq 0 ] && [ -z "$out" ] && cmp -s "$W/before" "$USER_FILE" && [ ! -e "$W/home/.himmel/state" ] && pass "$1 stays" || fail "$1: rc=$rc $out $(cat "$USER_FILE")"
+}
+stays "a switch set by hand, with no install record,"
+installed "$USER_FILE" true
+stays "a switch that was there before himmel's install"
+switched "$USER_FILE" false
+stays "a switch himmel wrote as off and the user turned on"
+mkdir -p "$W/elsewhere/.claude"; cp "$W/before" "$W/elsewhere/.claude/settings.json"
+installed "$W/elsewhere/.claude/settings.json" false
+stays "a switch himmel wrote only in another file"
+installed "$USER_FILE" false
+echo '{"op":"uninstall-begin"}' >> "$LEDGER"
+stays "a switch set after himmel was uninstalled"
+
+echo 'cut off {' >> "$LEDGER"
+switched "$USER_FILE" true
+out="$(step)"
+gone "$USER_FILE" && pass "a switch himmel wrote without installing the plugin goes, and a damaged line does not hide it" || fail "written switch: $out"
+rm -r "$W/home/.himmel"
+
+installed "$USER_FILE" false
 cp "$W/before" "$USER_FILE"
 out="$(step --check)"; rc=$?
-[ "$rc" -eq 0 ] && cmp -s "$W/before" "$USER_FILE" && [ ! -e "$W/home/.himmel" ] && pass "--check changes nothing" || fail "--check: rc=$rc $out"
+[ "$rc" -eq 0 ] && cmp -s "$W/before" "$USER_FILE" && [ ! -e "$W/home/.himmel/state" ] && pass "--check changes nothing" || fail "--check: rc=$rc $out"
 case "$out" in *"would go from $USER_FILE"*) pass "--check names the file" ;; *) fail "--check does not name the file: $out" ;; esac
 
 out="$(step)"; rc=$?
@@ -61,7 +89,7 @@ for value in false '["1.0"]'; do
     [ "$rc" -eq 0 ] && [ -z "$out" ] && cmp -s "$W/other" "$USER_FILE" && pass "a switch the user set to $value stays" || fail "value $value: rc=$rc $out"
 done
 
-cp "$W/before" "$USER_FILE"; cp "$W/before" "$W/custom.json"
+cp "$W/before" "$USER_FILE"; cp "$W/before" "$W/custom.json"; installed "$W/custom.json" false
 WITH=(CLAUDE_USER_SETTINGS="$W/custom.json")
 out="$(step)"
 WITH=(NONE=1)
@@ -78,7 +106,7 @@ case "$out" in *"still there"*"$(file two) (EACCES)"*) pass "the file that faile
 cmp -s "$W/before" "$two" && no_temp two && pass "a failure leaves the file whole and no temp file" || fail "after a failure: $(ls "$W/two/.claude")"
 
 project local.json
-cp "$W/before" "$W/local.json/.claude/settings.local.json"
+cp "$W/before" "$W/local.json/.claude/settings.local.json"; installed "$W/local.json/.claude/settings.local.json" false
 out="$(step "$W/local.json")"
 gone "$(file local.json)" && gone "$W/local.json/.claude/settings.local.json" && pass "the project's local settings file is cleaned too" || fail "local settings: $out"
 
@@ -90,7 +118,7 @@ chmod 700 "$W/shut"
 [ "$rc" -eq 0 ] && gone "$(file open)" && pass "a project that cannot be entered does not stop the next one" || fail "shut project: rc=$rc $out"
 
 project held
-cp "$W/before" "$W/one.json"
+cp "$W/before" "$W/one.json"; installed "$W/one.json" false
 sleep 60 & holder=$!
 echo "$holder" > "$(file held).lock"
 ( sleep 1; printf '{"enabledPlugins": {"graphify@himmel": true}, "theirs": 1}\n' > "$(file held)"; rm "$(file held).lock" ) &

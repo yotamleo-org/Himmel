@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // retire-map-program.mjs [--check] [project-dir | settings-file.json ...]: himmel-update runs this once per run.
-// Takes the switch of the graphify plugin that Himmel wrote (`"graphify@himmel": true`) out of the user's settings and
-// of the projects Himmel knows, and keeps a copy of each file it changes. Nothing else in a file changes its value.
+// Takes the switch of the graphify plugin (`"graphify@himmel": true`) out of the user's settings and of the projects
+// Himmel knows, where the install record says that Himmel wrote it, and keeps a copy of each file it changes.
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,6 +17,27 @@ const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pi
 const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
 const changed = [];
 const failed = [];
+const written = writtenByHimmel(join(process.env.HIMMEL_PROVENANCE_DIR || join(home, '.himmel'), 'provenance.jsonl'));
+
+function realFile(file) {
+  try { return realpathSync(file); } catch { return null; }
+}
+
+function writtenByHimmel(record) {
+  const on = createHash('sha256').update('true').digest('hex');
+  const files = new Set();
+  let lines = [];
+  try { lines = readFileSync(record, 'utf8').split('\n'); } catch { return files; }
+  for (const line of lines) {
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    if (row?.op === 'uninstall-begin') files.clear();
+    const installed = row?.op === 'register' && row.kind === 'plugin' && row.unit === PLUGIN && row.preexisted === false;
+    const switched = row?.op === 'create' && row.kind === 'json-key' && row.unit === `/enabledPlugins/${PLUGIN}` && row.post?.sha === on;
+    if (installed || switched) files.add(realFile(row.path));
+  }
+  return files;
+}
 
 function replaceUnlessChanged(file, before, after) {
   const real = realpathSync(file);
@@ -49,7 +71,7 @@ const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_
 const files = places.flatMap((place) => [place, join(place, '.claude', 'settings.json'), join(place, '.claude', 'settings.local.json')]);
 for (const file of new Set([user, ...files])) {
   try {
-    if (without(readFileSync(file, 'utf8')) === null) continue;
+    if (!written.has(realpathSync(file)) || without(readFileSync(file, 'utf8')) === null) continue;
   } catch {
     continue;
   }
