@@ -8,7 +8,8 @@ set -uo pipefail
 HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
 [ -x "$HOP" ] || chmod +x "$HOP"
 
-unset HOP_PROFILE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG
+unset HOP_PROFILE HOP_MODEL HIMMEL_SESSION_MODEL ANTHROPIC_MODEL ANTHROPIC_BASE_URL HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG WORKER_SESSION_LANE
+unset CLAUDE_CODE_SESSION_ID CLAUDE_PID WORKER_SESSION_ID WORKER_SESSION_DOC HEADED_ARM_LAUNCH_RECORD HIMMEL_BUS_NAME CONTEXT_FILL_TRANSCRIPT SESSION_NAME_CMDLINE_FILE
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -47,6 +48,8 @@ assert_not_contains() {
 
 FAILED=0
 export HIMMEL_PROFILE_SETTINGS_DIR="$TMP/profiles"
+export HIMMELCTL_CACHE_DIR="$TMP/cache"
+export CLAUDE_CONFIG_DIR="$TMP/claude-cfg"
 
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "test message" --print --dry-run 2>&1)
 rc=$?
@@ -58,7 +61,7 @@ assert_contains "T1 operator command applies --settings" "claude --settings '" "
 assert_contains "T1 default role profile is user" "/user.json'" "$out"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 assert_contains "T1 chief hop uses the chief profile" "/chief.json'" "$out"
-out=$(env HIMMEL_CONSOLE_LEG=1 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+out=$(env HIMMEL_CONSOLE_LEG=1 HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 assert_contains "T1 worker hop uses worker-impl" "/worker-impl.json'" "$out"
 out=$(env HOP_PROFILE=bare HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 assert_contains "T1 HOP_PROFILE overrides the inferred role" "/bare.json'" "$out"
@@ -193,6 +196,163 @@ out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover "$TMP/real-h
 rc=$?
 assert_rc "T24 --handover with --message rc=1" 1 "$rc"
 assert_contains "T24 ERR explains" "ERR hop: --handover and --message are mutually exclusive" "$out"
+
+mkdir -p "$TMP/cache/launch-logs" "$TMP/claude-cfg/projects/proj1"
+T25_SID="11111111-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-sonnet-5-5 role=impl session=PROJ-1-w1 session_id=%s launched=2026-12-30T10:00:00Z\n' "$T25_SID" \
+    > "$TMP/cache/launch-logs/PROJ-1-w1.log"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25a worker hop with launch record rc=0" 0 "$rc"
+assert_contains "T25a printed command carries launch-record model" "--model claude-sonnet-5-5 " "$out"
+assert_contains "T25a worker hop carries worker-impl MCP allowlist" "/worker-impl.mcp.json --strict-mcp-config " "$out"
+
+T25_SID2="22222222-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=default role=impl session=PROJ-2-w1 session_id=%s launched=2026-12-30T10:00:00Z\n' "$T25_SID2" \
+    > "$TMP/cache/launch-logs/PROJ-2-w1.log"
+cat > "$TMP/claude-cfg/projects/proj1/$T25_SID2.jsonl" <<'JSONL'
+{"type":"assistant","isSidechain":false,"message":{"model":"claude-sonnet-5-5"}}
+{"type":"assistant","isSidechain":true,"message":{"model":"claude-haiku-5-5"}}
+{"type":"assistant","isSidechain":false,"message":{"model":"<synthetic>"}}
+JSONL
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID2" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25b worker hop falls back from model=default to transcript rc=0" 0 "$rc"
+assert_contains "T25b printed command carries transcript model" "--model claude-sonnet-5-5 " "$out"
+assert_not_contains "T25b ignores sidechain model" "claude-haiku-5-5" "$out"
+assert_not_contains "T25b ignores synthetic model" "<synthetic>" "$out"
+
+printf 'claude\0--model\0claude-sonnet-5-5\0' > "$TMP/t25-cmdline"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_PID=4242 SESSION_NAME_CMDLINE_FILE="$TMP/t25-cmdline" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25c worker hop reads model from claude cmdline rc=0" 0 "$rc"
+assert_contains "T25c printed command carries cmdline model" "--model claude-sonnet-5-5 " "$out"
+
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --model claude-opus-5-5 --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25d --model flag overrides launch record rc=0" 0 "$rc"
+assert_contains "T25d printed command carries explicit --model" "--model claude-opus-5-5 " "$out"
+
+out=$(env HIMMEL_CONSOLE_LEG=1 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25e worker hop refuses when no model can be read rc=2" 2 "$rc"
+assert_contains "T25e refusal names --model and HOP_MODEL" "--model" "$out"
+assert_not_contains "T25e refusal prints no claude command" "claude --settings" "$out"
+
+out=$(env CLAUDE_CODE_SESSION_ID="$T25_SID2" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25f non-leg hop with readable transcript model rc=0" 0 "$rc"
+assert_contains "T25f non-leg hop prints transcript model" "--model claude-sonnet-5-5 " "$out"
+
+out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25g plain user hop without model stays rc=0" 0 "$rc"
+assert_not_contains "T25g plain user hop without model omits --model" "--model " "$out"
+
+bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --model= --dry-run >/dev/null 2>&1
+assert_rc "T25h empty --model= rc=1" 1 "$?"
+bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --dry-run --model >/dev/null 2>&1
+assert_rc "T25h trailing --model rc=1" 1 "$?"
+
+T25_SID3="33333333-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=impl session=PROJ-3-w1 session_id=%s launched=2026-12-30T10:00:00Z\n' "$T25_SID3" \
+    > "$TMP/cache/launch-logs/PROJ-3-w1.log"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-sonnet-5-5"}}\n' \
+    > "$TMP/claude-cfg/projects/proj1/$T25_SID3.jsonl"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID3" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25i mid-session model switch rc=0" 0 "$rc"
+assert_contains "T25i transcript model beats older launch record" "--model claude-sonnet-5-5 " "$out"
+assert_not_contains "T25i does not keep stale launch-record model" "claude-opus-5-5" "$out"
+
+T25_SID4="44444444-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5[1m] role=impl session=PROJ-4-w1 session_id=%s launched=2026-12-30T10:00:00Z\n' "$T25_SID4" \
+    > "$TMP/cache/launch-logs/PROJ-4-w1.log"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5"}}\n' \
+    > "$TMP/claude-cfg/projects/proj1/$T25_SID4.jsonl"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID4" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25j 1m suffix preserved when base model agrees rc=0" 0 "$rc"
+assert_contains "T25j keeps [1m] suffix from launch record" '--model claude-opus-5-5\[1m\] ' "$out"
+
+T25_SID5="55555555-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=impl session=PROJ-5-w1 session_id=%s launched=2026-12-30T10:00:00Z\n' "$T25_SID5" \
+    > "$TMP/cache/launch-logs/PROJ-5-w1.log"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID5" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25k non-native lane refused rc=2" 2 "$rc"
+assert_contains "T25k refusal names non-native lane" "claudex" "$out"
+assert_not_contains "T25k refusal emits no claude command" "claude --settings" "$out"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID5" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --model claude-sonnet-5-5 --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25k explicit --model overrides non-native lane refusal rc=0" 0 "$rc"
+assert_contains "T25k explicit --model prints native model" "--model claude-sonnet-5-5 " "$out"
+
+T25_SID6="66666666-2222-3333-4444-555555555555"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"anthropic/claude-sonnet-5.5"}}\n' \
+    > "$TMP/claude-cfg/projects/proj1/$T25_SID6.jsonl"
+out=$(env CLAUDE_CODE_SESSION_ID="$T25_SID6" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25l openrouter transcript model without launch record refused rc=2" 2 "$rc"
+assert_contains "T25l refusal names the non-native model" "anthropic/claude-sonnet-5.5" "$out"
+assert_not_contains "T25l refusal prints no claude command" "claude --settings" "$out"
+
+T25_SID7="77777777-2222-3333-4444-555555555555"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"deepseek-flash"}}\n' \
+    > "$TMP/claude-cfg/projects/proj1/$T25_SID7.jsonl"
+out=$(env CLAUDE_CODE_SESSION_ID="$T25_SID7" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25l deepseek transcript model without launch record refused rc=2" 2 "$rc"
+assert_contains "T25l refusal names deepseek-flash" "deepseek-flash" "$out"
+assert_not_contains "T25l deepseek refusal prints no claude command" "claude --settings" "$out"
+
+out=$(env ANTHROPIC_BASE_URL="https://openrouter.ai/api" CLAUDE_CODE_SESSION_ID="$T25_SID2" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25l custom ANTHROPIC_BASE_URL refused rc=2" 2 "$rc"
+assert_not_contains "T25l custom endpoint prints no claude command" "claude --settings" "$out"
+
+out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T26a chief hop rc=0" 0 "$rc"
+assert_contains "T26a chief hop carries --mcp-config and --strict-mcp-config" "/chief.mcp.json --strict-mcp-config" "$out"
+
+out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+assert_not_contains "T26b user hop omits --mcp-config" "--mcp-config" "$out"
+assert_not_contains "T26b user hop omits --strict-mcp-config" "--strict-mcp-config" "$out"
+
+python3 - "$ROOT/scripts/lanes/plugin-profiles.json" "$TMP/bad-mcp-registry.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["profiles"]["chief"]["mcpServers"] = ["qmd", "no-such-mcp-server-test"]
+json.dump(d, open(sys.argv[2], "w"))
+PY
+out=$(env PLUGIN_PROFILES_REGISTRY="$TMP/bad-mcp-registry.json" HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T26c unresolved MCP allowlist fails closed rc=2" 2 "$rc"
+assert_not_contains "T26c unresolved MCP allowlist prints no claude command" "claude --settings" "$out"
+
+relrepo="$TMP/relrepo"
+mkdir -p "$relrepo/sub" "$relrepo/other"
+( cd "$relrepo" && git init -q )
+printf '# relative handover\n' > "$relrepo/sub/my-handover.md"
+relrepo_abs="$(cd "$relrepo" && pwd)"
+out=$(cd "$relrepo/sub" && CDPATH="$relrepo" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover my-handover.md --print 2>&1)
+rc=$?
+assert_rc "T27a live relative --handover from subfolder rc=0" 0 "$rc"
+assert_contains "T27a printed command uses absolute handover path" "\"load $relrepo_abs/sub/my-handover.md\"" "$out"
+assert_not_contains "T27a printed command does not keep bare relative path" "\"load my-handover.md\"" "$out"
+assert_not_contains "T27a live --handover does not claim SNAPSHOT WRITTEN" "SNAPSHOT WRITTEN" "$out"
+assert_contains "T27a live --handover names Handover path" "Handover: $relrepo_abs/sub/my-handover.md" "$out"
+
+out=$(cd "$relrepo/other" && bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover ../sub/my-handover.md --dry-run 2>&1)
+rc=$?
+assert_rc "T27b dry-run relative ../ --handover rc=0" 0 "$rc"
+assert_contains "T27b dry-run resolves ../ handover to absolute path" "\"load $relrepo_abs/sub/my-handover.md\"" "$out"
+
+out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "live snap banner" 2>&1)
+rc=$?
+assert_rc "T27c live snapshot run rc=0" 0 "$rc"
+assert_contains "T27c live snapshot run still prints SNAPSHOT WRITTEN" "CONTEXT-HOP SNAPSHOT WRITTEN" "$out"
 
 
 if [ "$FAILED" -gt 0 ]; then
