@@ -294,8 +294,8 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
   const common = fs.realpathSync(path.resolve(repo, dir.stdout.trim()));
   const ref = git('rev-parse', '-q', '--verify', `refs/heads/${branch}`);
   if (ref.status !== 0 && ref.status !== 1) throw new StateDbError('read-failed', 'the branch was not read');
-  const tip = ref.status === 0 ? ref.stdout.trim() : head;
-  const inside = tip === head || git('merge-base', '--is-ancestor', tip, head).status === 0;
+  const tip = ref.status === 0 ? ref.stdout.trim() : null;
+  const inside = (at) => at === head || git('merge-base', '--is-ancestor', at, head).status === 0;
   const list = git('worktree', 'list', '--porcelain', '-z');
   if (list.status !== 0) throw new StateDbError('read-failed', 'the work trees were not read');
   const holds = new Map(list.stdout.split('\0\0').filter(Boolean).map((block) => {
@@ -303,25 +303,19 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
     const at = (k) => lines.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? '';
     return [at('worktree'), at('branch').replace(/^refs\/heads\//, '')];
   }));
-  const once = () => {
-    const { rows } = readState(R, false);
-    const mine = (r) => r.body.host === os.hostname();
-    const ours = rows.some((r) => mine(r) && r.body.repo === common);
-    const shut = rows.filter((r) => r.type === 'branch' && r.state !== 'gone' && r.body.name === branch
-      && (mine(r) ? r.body.repo === common && inside : ours && r.body.head === head));
-    const changes = rows.filter((r) => r.state !== 'gone' && shut.some((b) => r === b
-      || (r.type === 'worktree' && r.body.host === b.body.host && r.body.repo === b.body.repo
-        && ((mine(r) ? holds.get(r.body.path) : undefined) ?? r.body.branch) === branch)))
-      .map((r) => ({
-        kind: 'row.close', type: r.type, id: r.id, prev: r.event_id, state: 'gone',
-        data: filled({ end: 'merged', by: 'merge', head: mine(r) ? tip : head, merged: head, ...(r.type === 'branch' ? { pr } : { branch }) }),
-      }));
-    return write(R, changes, newest(rows), scan);
-  };
-  try { return once(); } catch (e) {
-    if (e.code !== 'row-conflict') throw e;
-    return once();
-  }
+  const { rows } = readState(R, false);
+  const mine = (r) => r.body.host === os.hostname();
+  const ours = rows.some((r) => mine(r) && r.body.repo === common);
+  const shut = rows.filter((r) => r.type === 'branch' && r.state !== 'gone' && r.body.name === branch
+    && (mine(r) ? r.body.repo === common && inside(tip ?? r.body.head) : ours && r.body.head === head));
+  const changes = rows.filter((r) => r.state !== 'gone' && shut.some((b) => r === b
+    || (r.type === 'worktree' && r.body.host === b.body.host && r.body.repo === b.body.repo
+      && ((mine(r) ? holds.get(r.body.path) : undefined) ?? r.body.branch) === branch)))
+    .map((r) => ({
+      kind: 'row.close', type: r.type, id: r.id, prev: r.event_id, state: 'gone',
+      data: filled({ end: 'merged', by: 'merge', head: mine(r) ? tip ?? head : head, merged: head, ...(r.type === 'branch' ? { pr } : { branch }) }),
+    }));
+  return write(R, changes, newest(rows), scan);
 }
 
 export function closeListed(repo, prs) {

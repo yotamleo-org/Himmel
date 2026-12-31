@@ -614,3 +614,16 @@ test('T35 the feed closes the rows of a merged pull request it records, once, an
   assert.equal(s.events(), events);
   assert.equal(fs.readFileSync(`${gh}.calls`, 'utf8').trim().split('\n').length, 2);
 });
+
+test('T36 a deleted branch whose recorded head holds work beyond the merged head is not closed as merged', () => {
+  const s = sandbox();
+  const head = s.work('feat/x');
+  s.git('checkout', '-q', 'feat/x');
+  s.git('commit', '-q', '--allow-empty', '-m', 'not merged');
+  s.git('checkout', '-q', 'main');
+  s.pass();
+  s.git('branch', '-q', '-D', 'feat/x');
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head);
+  assert.match(r.stdout, /: 0 rows closed/, r.stderr);
+  assert.equal(s.branch('feat/x').state, 'underway');
+});
