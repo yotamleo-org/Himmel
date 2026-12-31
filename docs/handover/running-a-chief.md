@@ -181,9 +181,10 @@ moves (after a handover, for example):
 bash scripts/handover/chief-kit/thread-doc.sh set --thread <own thread id> --doc <absolute path>
 ```
 
-After a compaction the hook then prints one line with that path and, when the file has
-a `## Live state` section, its first line and length. A chief thread without a record is
-told so; a worker thread without one hears nothing. When the hook cannot tell which
+After a compaction, a resume and a fresh start the hook then prints one line with that
+path and, when the file has a `## Live state` section, its first line and length. After a
+resume or a fresh start a thread without a record hears nothing. After a compaction a chief
+thread without a record is told so; a worker thread without one hears nothing. When the hook cannot tell which
 thread it runs in, it says that no file can be named. Set only your own thread's record: a
 direct call that names another thread is refused, and so is one from a helper.
 

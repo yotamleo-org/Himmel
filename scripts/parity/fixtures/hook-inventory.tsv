@@ -25,7 +25,7 @@ block-token-shaped-web-query	PreToolUse	WebSearch|WebFetch	closed
 bus-deliver-hook	PostToolUse	*	open
 bus-deliver-sessionstart	SessionStart	*	open
 check-update-available	SessionStart	*	open
-chief-compact-reinject	SessionStart	compact	open
+chief-compact-reinject	SessionStart	startup|resume|compact	open
 detect-token-in-output	PostToolUse	Bash|Read	open
 detect-token-in-output	PostToolUseFailure	Bash|Read	open
 ensure-qmd-daemon	SessionStart	*	open
