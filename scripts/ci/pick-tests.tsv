@@ -28,7 +28,7 @@
 ^scripts/(config-ui/(status-github\.ts|tests/test-status-page-flow\.sh)|evidence/drivers/himmel/(13638|13844)\.sh)$	scripts/evidence/test-driver-key-store.sh
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
 ^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
-^scripts/config-ui/([^/]+|(public|agui)/.*|tests/([^/]+|fixtures/.*))$	bun:scripts/config-ui
+^scripts/config-ui/([^/]+|(public|agui|agui-web)/.*|tests/([^/]+|fixtures/.*))$	bun:scripts/config-ui
 ^scripts/telegram/	bun:scripts/telegram
 ^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
