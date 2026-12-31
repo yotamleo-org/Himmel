@@ -1242,7 +1242,7 @@ PY
 
 scan_rest() (
     dir=""
-    out=$(mktemp -d "$SCRATCH/rest.XXXXXX") &&
+    out=$(TMPDIR="$SCRATCH" tmpdir) &&
         { [ -z "$SCAN_HEAD" ] || git -C "$repo" ls-tree -r -z --full-tree "$SCAN_HEAD"; } | python3 -I -c "$REST_PY" "$1" "$out" ${2:+"$2"} || return 1
     for dir in "$out"/*; do
         [ -d "$dir" ] || return 0
