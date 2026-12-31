@@ -47,7 +47,7 @@ awk '
     shell {
         rest = $0
         sub(/[[:space:]]+#.*/, "", rest)
-        while (match(rest, /(^|[;&])[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?((\047[^\047]*\047|"([^"\\]|\\.)*"|[-:])[[:space:]]+)?[[:alnum:]_[:space:]]+/)) {
+        while (match(rest, /(^|[;&])[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?((\047[^\047]*\047|"([^"\\]|\\.)*"|[^;&|"\047[:space:]]+)[[:space:]]+)?[[:alnum:]_[:space:]]+/)) {
             action = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
             sub(/^[;&]?[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?/, "", action)
             sub(/[[:space:]]+$/, "", action)
