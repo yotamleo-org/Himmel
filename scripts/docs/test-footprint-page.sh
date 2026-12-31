@@ -28,7 +28,7 @@ case, page, manifest, updating = sys.argv[1:5]
 # Rows a starter install on Linux or macOS does not write, so the page leaves them out.
 LEFT_OUT = {
     "aur-package": "the AUR package payload: pacman owns it",
-    "graphify-wiring": "graphify is wired by the luna profile, not by a starter install",
+    "graphify-wiring": "himmel no longer wires graphify; the row names what an older version wrote",
 }
 
 klass = {}

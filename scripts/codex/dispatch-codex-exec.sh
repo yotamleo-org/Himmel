@@ -1,107 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: the codex lane launcher; a chief or worker dispatches it as the billed act
 # scripts/codex/dispatch-codex-exec.sh — the codex-exec lane's dispatch chokepoint.
-#
-# WHY: the lane's safety requirements must be structural, not prose (the
-# lanes.json row alone cannot enforce them). This wrapper encodes the
-# invariants at the single entry point (arg checks run first,
-# then the hook-trust preflight, then codex - nothing reaches codex unchecked):
-#   2. Model defaults to the codex critic in scripts/cr/critics.json unless
-#      caller-named (codex-variant model names 400 under ChatGPT-plan auth).
-#   3. --background refused (upstream: background jobs die silently; use the
-#      default --wait behavior + scripts/codex/companion-liveness.sh).
-#   4. Workspace-redirect (-C/--cd/--add-dir) and sandbox-widening flags
-#      refused - only the dispatched worktree is in scope.
-#   5. Shared-branch mode, opt-in: the caller
-#      names an EXISTING branch the worktree must already be checked out on
-#      (the caller states intent, the wrapper verifies reality - branch
-#      match, never main/master, no uncommitted changes). On success the
-#      wrapper acquires the single-writer lock (scripts/lib/shared-branch-
-#      lock.sh) for the duration of the codex run so parallel lanes cannot
-#      write the shared branch concurrently, and releases it on every
-#      CATCHABLE exit path (an EXIT trap; a SIGKILL/hard-kill cannot be
-#      trapped, so recover a leaked lock manually with the helper's release
-#      verb). Exit 4 = the lock is held by another writer; recovery is the
-#      lock helper's own release verb (see scripts/codex/README.md).
-#      Default posture (no --shared-branch) is unchanged: own worktree, own
-#      throwaway branch, no lock.
-#   6. Job registry + descendant reap: the codex-exec CLI sandbox
-#      leaks its own MCP-server fleet (npx/node children) after codex exits.
-#      This wrapper now ALWAYS runs codex as a child (never exec's it, in
-#      either path - exec would drop the trap below), records the child pid
-#      under CODEX_JOBS_DIR right after it starts, and on EXIT reaps the
-#      child's still-live descendants via reap-mcp-fleet.{sh,ps1} before
-#      removing the registry entry. A stale registry entry (dispatcher killed
-#      before its own EXIT trap ran) is still visible to reap-mcp-fleet's
-#      registry-driven maintenance mode.
-#   7. Reasoning-effort passthrough, opt-in: the caller may pass
-#      --reasoning-effort <value> or --reasoning-effort=<value> with value in
-#      none|low|medium|high|xhigh|max. The codex CLI has no native flag for
-#      this - the wrapper validates the enum, strips the raw flag from the
-#      passthrough, and translates it into a trusted `-c
-#      model_reasoning_effort="<value>"` override appended to pin_args (the
-#      caller-supplied `-c`/`--config` flag itself stays refused above; only
-#      this wrapper-computed override is emitted). Does NOT change the
-#      model selection below; this flag only lets the default (or a
-#      caller-named model) run at a non-default reasoning effort.
-#   8. Watchdog + ledger: the wait below
-#      used to be UNBOUNDED, so a wedged headless run was invisible - no
-#      timeout, no kill, and (unlike the other dispatchers) no flow-run-ledger
-#      row to show it had even started. Now:
-#        - the run is timeboxed to CODEX_EXEC_TIMEOUT (default 1800s, the
-#          codex-exec lane's own `timeoutSeconds` in scripts/lanes/lanes.json
-#          - registry METADATA that nothing used to enforce; the suite pins
-#          the two together so they cannot drift apart silently);
-#        - on expiry the process TREE is killed via scripts/lib/proc-tree.sh
-#          (group signal, verified, Windows taskkill fallback), the dispatch
-#          exits 124 - the code GNU `timeout` and run-shell-tests.sh already
-#          use - and says so on stderr;
-#        - start/end rows land in ~/.himmel/flow-runs.jsonl exactly as
-#          the ledger helper writes them, outcome complete|timeout|error;
-#        - the job-registry JSON is PRESERVED under $CODEX_JOBS_DIR/failed/
-#          on a timeout or a nonzero exit instead of being deleted by the
-#          EXIT trap, so the forensic trace outlives the failure. It leaves
-#          the live-jobs glob ($JOBS_DIR/*.json) so reap-mcp-fleet's
-#          maintenance scan does not re-report a dead job forever.
-#      STDIN: `codex exec` reads stdin to EOF even when the prompt is argv
-#      ("Reading additional input from stdin..."), so a tty OR an empty open
-#      pipe blocks before a token is spent. Default to </dev/null; only an
-#      explicit --stdin-brief passes the caller's stdin through.
-#      Timeout evidence includes a reason, distinguishing an empty stdout
-#      event log at kill time from a run that emitted output.
-#   9. Hook-trust preflight: codex keys hook trust to the
-#      absolute .codex/hooks.json path, so a fresh worktree runs with none of
-#      himmel's hooks. The dispatch refuses (exit 2, before
-#      the lock/ledger/registry) unless every hook of every event of the
-#      worktree's hooks.json has a trusted entry in $CODEX_HOME/config.toml
-#      whose hash equals the one codex recomputes, under a
-#      primary checkout that resolves. There is no bypass:
-#      --dangerously-bypass-hook-trust stays refused by the filter, and a
-#      CODEX_BIN script naming it is refused too.
-#
-# Usage:
-#   dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [--reasoning-effort <none|low|medium|high|xhigh|max>] [codex exec args...]
-#
-# Exit: codex rc, or stdout-relay rc if codex succeeded; watchdog timeout wins.
-# Wrapper codes: 2 usage/refusal/failed review sandbox probe | 4 lock held | 124 watchdog timeout or probe left too little of it | 127 no codex
-#
-# Environment:
-#   CODEX_BIN            Override the codex CLI (tests inject a stub).
-#   CODEX_CRITICS_FILE   Override the model registry path (tests). Default-model
-#                        resolution requires node; explicit overrides do not.
-#   CODEX_HOOK_TRUST_CHECK  Override the hook-trust check (tests): a script
-#                        taking <worktree>, rc 0 = trusted. Default: the
-#                        built-in check against $CODEX_HOME/config.toml.
-#   SBL_HELPER           Override the shared-branch-lock.sh path (tests).
-#   CODEX_JOBS_DIR        Override the job registry dir (tests; default
-#                         $HOME/.himmel/state/codex-exec-jobs).
-#   CODEX_REAP_HELPER     Override the reap-mcp-fleet.sh path (tests).
-#   CODEX_EXEC_TIMEOUT    Watchdog budget in seconds (default 1800 = the
-#                         codex-exec lane's timeoutSeconds).
-#   HIMMEL_FLOW_RUNS_LEDGER  Ledger path override (the flow-run-ledger lib's
-#                         own var; tests point it at a temp file).
-#
-# Bash 3.2 safe (macOS / Git Bash on Windows).
+# Exit: 0 ok, 1 worktree vanished, 2 usage/refusal/probe/setup, 4 lock, 96 seam guard, 124 timeout or too little budget, 127 no codex, or codex/relay/signal rc.
 set -uo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -113,6 +13,107 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
     exit 96
 fi
 chokepoint_seam_guard scripts/codex/dispatch-codex-exec.sh || exit 96
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+dispatch-codex-exec.sh — the codex-exec lane's dispatch chokepoint.
+
+Usage:
+  dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [codex exec args...]
+  dispatch-codex-exec.sh --review-scratch <empty-dir> [--stdin-brief] [codex exec args...]
+  dispatch-codex-exec.sh -h | --help
+
+Modes and options (leading wrapper flags must appear in the order shown):
+  --worktree <path>            Existing git worktree under .claude/worktrees/.
+                               Its .codex/hooks.json must match the primary
+                               checkout's, and those hooks must be trusted in
+                               $CODEX_HOME/config.toml, else it refuses.
+  --review-scratch <empty-dir> Empty directory for confined read-only review
+                               mode (himmel-review sandbox profile, isolated
+                               CODEX_HOME, skips worktree hook-trust check,
+                               runs a sandbox probe before launch). Exclusive
+                               with --shared-branch and caller --sandbox/-s.
+  --shared-branch <branch>     Opt-in shared-branch mode (--worktree only;
+                               refuses main/master, branch mismatch, or
+                               uncommitted changes). Holds the single-writer
+                               lock for the run and tries to release it on
+                               exit; after a hard kill or a failed release,
+                               make sure that no run holds it any more,
+                               then release it by hand via
+                               scripts/lib/shared-branch-lock.sh.
+  --stdin-brief                Pass caller stdin through to codex. Without this
+                               flag, stdin is redirected from /dev/null so codex
+                               does not block reading stdin to EOF.
+  --reasoning-effort <level>   Passthrough option (= form also accepted):
+                               none|low|medium|high|xhigh|max. Translated into
+                               a trusted model_reasoning_effort override without
+                               changing model selection.
+  -h, --help                   Show this help and exit 0 (runs after the
+                               chokepoint seam guard).
+
+Allowed codex passthrough flags:
+  --model / -m                 Explicit model (warns on *-codex names, which may
+                               return 400 on ChatGPT auth). When omitted, uses
+                               model and effort of the codex row in
+                               scripts/cr/critics.json; a row without a valid
+                               effort is refused unless --reasoning-effort is given
+                               (requires node; fallback gpt-6.2-sol if unreadable).
+  --sandbox / -s               Safe sandbox mode (defaults to workspace-write
+                               under --worktree; refused under --review-scratch).
+  --json                       JSON event output.
+
+Refused passthrough arguments:
+  resume, review, --background, workspace redirects (-C, --cd, --add-dir),
+  config/profile/feature/output flags (-c/--config, -p/--profile, --enable,
+  --disable, -o/--output-last-message), and sandbox/trust bypasses (--yolo,
+  --sandbox danger-full-access, --dangerously-bypass-*, --ignore-rules).
+  A CODEX_BIN script naming a bypass flag is also refused.
+
+Behavior:
+  Runs codex as a child process under a watchdog, logs start/end rows to the
+  flow-runs ledger, records the child PID under CODEX_JOBS_DIR, reaps remaining
+  descendants on exit, and tries (best effort) to move the job entry to
+  $CODEX_JOBS_DIR/failed/ on timeout, non-zero exit, or early termination
+  before codex's exit status is recorded (if the move fails, it warns and
+  leaves the entry in place under $CODEX_JOBS_DIR; a signal arriving after
+  codex's exit status is recorded and before the post-wait move removes the
+  entry during cleanup). A failed ledger write, PID record, job-entry move, or
+  reap does not change the exit code.
+
+Environment:
+  CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400, at most
+                           six digits (default: 1800; 2-6 zeros such as 00
+                           are not refused and give a 0-second limit).
+  CODEX_HOME               Codex config/auth dir (default: $HOME/.codex).
+  CODEX_JOBS_DIR           Job registry dir (default:
+                           $HOME/.himmel/state/codex-exec-jobs).
+  HIMMEL_FLOW_RUNS_LEDGER  Flow-runs ledger path override (default from
+                           flow-run-ledger.sh).
+  CR_FLOOR_KEY_DIR         Key dir denied to --review-scratch (default:
+                           $HOME/.himmel/cr-floor-key).
+  CODEX_CRITICS_FILE       Other registry file for the default model and effort.
+  CODEX_BIN                Codex CLI path override (default: codex; subject to
+                           the chokepoint seam guard).
+
+Exit codes:
+  0    Success (or --help).
+  1    Worktree vanished before dispatch (or codex exited 1).
+  2    Usage error, invalid env/flag, refused argument, untrusted hooks,
+       critics registry parse error, failed review sandbox probe, or
+       watchdog/fifo setup failure.
+  4    Shared-branch lock not acquired (held by another worker, or helper error).
+  96   Chokepoint seam guard did not load, could not read its input, or found a
+       seam variable that is forbidden or differs from the session's launch.
+  124  Watchdog timeout, or review sandbox probe left too little budget.
+  127  Codex CLI not found.
+  other
+       Codex exit code, stdout-relay exit code if codex exited 0, or signal
+       exit code (129/130/143) when the dispatcher itself is signalled.
+EOF
+        exit 0
+        ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CODEX="${CODEX_BIN:-codex}"
@@ -858,7 +859,35 @@ _resolve_native_dir() {
 }
 
 _probe_fail() {
-    echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    local reason="" _rd="" _tilde='~'
+    if [ -n "${REVIEW_HOME:-}" ] && [ -s "$REVIEW_HOME/probe.err" ]; then
+        reason="$(awk '
+            /bwrap:/ { bw[++nb] = $0; next }
+            /Operation not permitted|Permission denied/ { perm[++np] = $0; next }
+            /[Ee]rror|[Ff]ailed|sandbox/ { hit[++nh] = $0; next }
+            NF && n < 5 { first[++n] = $0 }
+            END {
+                if (nb > 0) { for (i = 1; i <= nb && i <= 5; i++) print bw[i] }
+                else if (np > 0) { for (i = 1; i <= np && i <= 5; i++) print perm[i] }
+                else if (nh > 0) { for (i = 1; i <= nh && i <= 5; i++) print hit[i] }
+                else { for (i = 1; i <= n; i++) print first[i] }
+            }
+        ' "$REVIEW_HOME/probe.err" 2>/dev/null)"
+        [ -z "${PROBE_TOK_S:-}" ] || reason="${reason//"$PROBE_TOK_S"/<redacted>}"
+        [ -z "${PROBE_TOK_C:-}" ] || reason="${reason//"$PROBE_TOK_C"/<redacted>}"
+        for _rd in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
+            [ -z "$_rd" ] || reason="${reason//"$_rd"/<deny-path>}"
+        done
+        [ -z "${REVIEW_HOME:-}" ] || reason="${reason//"$REVIEW_HOME"/<review-home>}"
+        [ -z "${WORKTREE:-}" ] || reason="${reason//"$WORKTREE"/<workspace>}"
+        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/"$_tilde"}"
+        reason="$(printf '%s' "$reason" | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
+    fi
+    if [ -n "$reason" ]; then
+        echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing: $reason" >&2
+    else
+        echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    fi
     exit 2
 }
 
@@ -925,6 +954,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         printf '%s\n' 'enabled = false'
         printf '\n%s\n' '[shell_environment_policy]'
         printf '%s\n' 'inherit = "none"'
+        printf '%s\n' 'set = { PATH = "/usr/bin:/bin" }'
         printf '\n%s\n' '[features]'
         for _feat in view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access \
             browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation \

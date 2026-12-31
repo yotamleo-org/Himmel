@@ -1641,22 +1641,24 @@ check "T16 receipt: path codex-cli, effort high, the binary's version" \
 mkdir -p "$CX/t18"
 cx TMPDIR="$CX/t18" --
 leftovers() { (cd "$1" && find . -mindepth 1 | tr '\n' ' '); }
+t18_empty() { [ -d "$1" ] && [ -z "$(leftovers "$1")" ]; }
 check "T18 nothing survives a normal exit (calls:rc:leftovers)" "$(calls):$cx_rc:$(leftovers "$CX/t18")" "1:0:"
 . "$HERE/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     L="$CX/log-term"
     printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$L" STUB_SLEEP=5 TMPDIR="$CX/t18" CR_LEDGER="$CX/ledger.jsonl" \
         "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; t18_rc=$?
+    wait_for 2 t18_empty "$CX/t18"
     check "T18 nothing survives a TERM from timeout (calls:rc:leftovers)" "$(calls):$t18_rc:$(leftovers "$CX/t18")" "1:124:"
 fi
 mkdir -p "$CX/t18b" "$CX/t18bin"
 await_file() { local _i=0; while [ ! -e "$1" ] && [ ! -e "${2:-$1}" ] && [ "$_i" -lt 600 ]; do sleep 0.05; _i=$((_i + 1)); done; [ -e "$1" ]; }
-cat > "$CX/t18bin/rm" <<'SH'
-#!/bin/sh
+{ printf '%s\n' '#!/usr/bin/env bash'; declare -f await_file; cat <<'SH'
 : > "$STUB_LOG.rm"
-sleep 0.5
+await_file "$STUB_LOG.resume" || exit 1
 exec "$REAL_RM" "$@"
 SH
+} > "$CX/t18bin/rm"
 chmod +x "$CX/t18bin/rm"
 { declare -f await_file; cat <<'SH'
 trap() {
@@ -1677,7 +1679,9 @@ await_file "$L.calls"; kill -TERM -- "-$t18_pid"
 await_file "$L.ignore" "$L.rm" && { t18_seen=ignore; kill -TERM -- "-$t18_pid"; }
 : > "$L.sent"
 await_file "$L.rm" && { t18_seen="$t18_seen+rm"; kill -TERM -- "-$t18_pid"; }
+: > "$L.resume"
 wait "$t18_pid" 2>/dev/null; t18_rc=$?
+wait_for 2 t18_empty "$CX/t18b"
 check "T18 a TERM repeated before and during the cleanup leaves nothing (calls:rc:repeats:leftovers)" \
     "$(calls):$t18_rc:$t18_seen:$(leftovers "$CX/t18b")" "1:143:ignore+rm:"
 

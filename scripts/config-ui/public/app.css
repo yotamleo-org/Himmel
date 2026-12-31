@@ -180,6 +180,7 @@ div.tile{cursor:default}.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr
 .card{border:1px solid var(--rule);border-radius:8px;background:var(--bg);padding:var(--s3);margin:var(--s2) 0;overflow-wrap:anywhere}
 .card h3{margin:0 0 var(--s1);font:600 var(--fs-sm) var(--font-ui)}
 .card .ro{color:var(--muted);font-size:var(--fs-xs)}
+.data tr.invalidated td{background:var(--crit-soft)}.data tr.fleet td{font-weight:600;background:var(--surface-2)}
 .trends{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s2)}
 .trends .card{margin:0;display:grid;gap:3px;align-content:start}
 .trend .big{font:650 var(--fs-lg)/1.1 var(--font-ui)}.trend .big small{font:500 11px var(--font-mono);color:var(--muted)}

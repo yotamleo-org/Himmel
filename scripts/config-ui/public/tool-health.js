@@ -387,10 +387,12 @@ function profilePanel(data) {
 function crossTabPanel(data) {
   const rows = (data.cross_tab || []).map((c) => `<tr data-cross-tab="${esc(`${c.team} ${c.lane} ${c.profile}`)}">${td(esc(TEAM_LABEL[c.team] || c.team))}${td(esc(c.lane))}${td(esc(profileName(c.profile)))}${td(num(c.sessions))}${td(num(c.calls))}${td(num(c.failures))}${td(num(c.denials))}</tr>`);
   const a = data.attribution || {};
+  const warning = a.role_unknown_sessions * 2 > a.sessions
+    ? `<p class="nodata">Most session roles are unknown (${num(a.role_unknown_sessions)} of ${num(a.sessions)}). Shares by role are incomplete.</p>` : "";
   const remainder = (a.remainder || []).map((r) => `${esc(r.kind)} (${num(r.sessions)} sessions, ${num(r.calls)} calls)`).join(", ");
   const note = isNum(a.lane_unknown_share) || isNum(a.profile_unknown_share)
     ? `<p class="nodata" data-attribution>Lane unknown: ${pct(a.lane_unknown_share)} of calls (${num(a.lane_unknown_sessions)} of ${num(a.sessions)} sessions). Launch profile unknown: ${pct(a.profile_unknown_share)} of calls.${remainder ? ` Lane remainder by kind of session: ${remainder}.` : ""}</p>` : "";
-  return `${sub("Every session's role, lane and launch profile come from its launch record at ingest. A session with no launch record reads unknown and names what kind of session it was; nothing is inferred.")}${table(["Role", "Lane", "Profile", "Sessions", "Calls", "Failures", "Denied"], rows, "No sessions in this window")}${note}`;
+  return `${warning}${sub("Every session's role, lane and launch profile come from its launch record at ingest. A session with no launch record reads unknown and names what kind of session it was; nothing is inferred.")}${table(["Role", "Lane", "Profile", "Sessions", "Calls", "Failures", "Denied"], rows, "No sessions in this window")}${note}`;
 }
 function candidatesPanel(data) {
   const rows = (data.drop_candidates || []).map((d) => `<tr data-candidate="${esc(`${d.profile} ${d.tool}`)}">${td(esc(d.profile))}${td(esc(d.tool))}${td(`${num(d.calls)} calls`)}${td(`${num(d.listing_tokens)} tokens per listing`)}</tr>`);

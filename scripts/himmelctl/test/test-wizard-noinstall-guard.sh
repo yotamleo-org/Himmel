@@ -49,6 +49,7 @@ unwire-statusline.sh
 seed-worktree-local.sh
 policy.mjs
 t3-update-compare.sh
+hook-log-rotate.mjs
 NAMES
 
 extract_script_targets() {

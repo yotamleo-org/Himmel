@@ -235,9 +235,9 @@ test("8621: Breakdown opens on what hangs, since when and on whom, and a ticket 
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { seedState: (dir) => { scratchDir = dir; return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "way"], { encoding: "utf8" })).env; } });
   await page.goto(`${h.url}&page=status`);
-  await expect(way(page).locator("h2")).toHaveText("3 pull requests hang. PR #21 has waited longest: 3 days, for the agent or the chief. 2 more have no step recorded yet, so this page cannot say whether they hang.");
-  expect(await wayGroups(page)).toEqual([["The agent or the chief has to act: 1", "o/n#21"], ["The chief has to act: 2", "o/n#22", "o/n#12"], ["No step recorded yet: 2", "o/n#13", "o/n#14"]]);
-  await expect(way(page).locator('[data-way="o/n#22"]')).toContainText("this step has to be repeated");
+  await expect(way(page).locator("h2")).toHaveText("2 pull requests hang. PR #21 has waited longest: 3 days, for the merge program. 3 more have no step recorded yet, so this page cannot say whether they hang.");
+  expect(await wayGroups(page)).toEqual([["The merge program has to act: 1", "o/n#21"], ["The chief has to act: 1", "o/n#12"], ["No step recorded yet: 3", "o/n#13", "o/n#14", "o/n#22"]]);
+  await expect(way(page).locator('[data-way="o/n#22"]')).toContainText("No step recorded yet");
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(way(page).locator("h2")).toBeInViewport();

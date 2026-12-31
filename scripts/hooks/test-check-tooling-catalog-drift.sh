@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the pre-commit gate rejects stale staged docs even with an unstaged repair, and skips unrelated generators.
-# selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh check-dev-graph.sh
+# selector: names check-tooling-catalog-drift.sh gen-profiles-catalog.sh gen-team-page.sh gen-cadence-table.sh check-dev-graph.sh
 # selector: tree-scan
 set -Euo pipefail
 trap 'exit 1' ERR
@@ -21,6 +21,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 git -C "$root" ls-files -z -- scripts/docs scripts/lib/prim.sh scripts/lib/is-main.mjs scripts/lanes/plugin-profiles.{mjs,json} \
     scripts/lanes/routing-table.json scripts/t3/antigravity-profiles.json scripts/codex/codex-profiles.json docs/setup/profiles \
     docs/commands-catalog.md .claude/commands scripts/lib/gen-commands-catalog.mjs \
+    docs/cadences.md scripts/himmelctl/lib/cadence-registry.json \
     docs/profiles-catalog.md .claude/agents 'marketplace/plugins/*/agents/*.md' \
     'docs/assets/*.svg' | tar -C "$root" --null -T - -cf - | tar -xf - -C "$tmp"
 cd "$tmp" || exit 1
@@ -115,3 +116,18 @@ echo 'ok - a CRLF checkout attribute does not false-reject a staged LF chart'
 echo stale >> docs/assets/safety-layers.svg
 git add docs/assets/safety-layers.svg
 reject 'python3 scripts/docs/render-readme-charts.py'
+git reset -q
+
+mkdir -p scripts/demo scripts/himmelctl/lib docs
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/demo/job.sh
+printf '{"cadences":[{"id":"demo","label":"demo","script":"./scripts/demo/job.sh","description":"daily demo","requires":"none","recommended":false}]}\n' > scripts/himmelctl/lib/cadence-registry.json
+printf '# Cadences\n\n<!-- BEGIN GENERATED cadence-table -->\n<!-- END GENERATED cadence-table -->\n' > docs/cadences.md
+bash scripts/docs/gen-cadence-table.sh >/dev/null
+git add scripts/demo/job.sh scripts/himmelctl/lib/cadence-registry.json docs/cadences.md
+bash "$hook"
+echo 'ok - matching staged cadence table passes'
+git -c user.email=test@example.com -c user.name=test commit -qm cadence
+printf '# Cadences\n\n<!-- BEGIN GENERATED cadence-table -->\nstale\n<!-- END GENERATED cadence-table -->\n' > docs/cadences.md
+git add docs/cadences.md
+reject 'bash scripts/docs/gen-cadence-table.sh'
+git reset -q
