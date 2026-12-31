@@ -452,5 +452,5 @@ jobs:
         run: |
           echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES"
           [ "$PICK" = success ]
-          [ "$PART" = success ] || { [ "$PART" = skipped ] && [ "$PARTS" = '[]' ]; }
-          [ "$GO" = success ] || { [ "$GO" = skipped ] && [ -z "$MODULES" ]; }
+          [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
+          [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
