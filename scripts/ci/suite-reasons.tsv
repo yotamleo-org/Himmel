@@ -1,5 +1,6 @@
 skip	scripts/test-install-symmetry-vm.sh	drives a real VM over SSH
 skip	scripts/test-luna-upgrade-vm.sh	drives a real VM over SSH
+skip	scripts/test-luna-upgrade-skill-vm.py	drives a real VM and a signed-in agent on it; started by hand
 skip	scripts/test-tarball-install-vm.sh	drives a real VM over SSH (tarball-vs-clone acceptance)
 skip	packaging/aur/test-pkgbuild.sh	needs docker and an Arch container; the arch-package job in pr.yml runs it
 skip	scripts/statusline/test-usage-fetch-scheduled.sh	needs network + the OpenRouter test key, which CI has not; run it directly with bash on a rented test machine that holds the key

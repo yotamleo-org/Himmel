@@ -70,6 +70,9 @@ is "nothing picked, no runner" 'picked=[] parts=[] go= '
 parts packaging/aur/test-pkgbuild.sh
 is "a suite that never runs on GitHub, alone: nothing to run, and green" 'picked=[] parts=[] go= '
 if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (needs docker' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
+parts scripts/test-luna-upgrade-skill-vm.py scripts/lib/test-luna-upgrade-skill-vm.py
+is "a Python test that needs a real VM is left out, the one of its helpers runs" 'picked=["scripts/lib/test-luna-upgrade-skill-vm.py"] parts=["others 1/1"] go= '
+if grep -q '^not run here: scripts/test-luna-upgrade-skill-vm.py (drives a real VM' "$fx/err"; then pass "and the log names it with its reason too"; else fail "the log does not name it: $(cat "$fx/err")"; fi
 parts packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait.sh scripts/ci/test-pick-tests.sh
 is "beside another test it is left out, like a daily one" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= '
 parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
