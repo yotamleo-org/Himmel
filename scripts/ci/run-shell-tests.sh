@@ -1802,7 +1802,7 @@ ${tiers_local_nl}
       ;;
   esac
 fi
-pr_cap_set=""
+pr_cap_set="$only_list_nl"
 if [ -n "$impacted_from_base" ]; then
   _cap_tools=""
   if [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; then
@@ -1821,7 +1821,7 @@ if [ -n "$impacted_from_base" ]; then
     exit 2
   fi
   rm -rf "$_cap_tools"
-  pr_cap_set="
+  pr_cap_set="${only_list_nl}
 ${pr_cap_set}
 "
 fi
@@ -3248,7 +3248,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — the run fails on a suite that its list names, or that a pull request changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac
