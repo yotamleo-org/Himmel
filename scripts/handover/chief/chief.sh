@@ -3287,6 +3287,7 @@ cmd_next() {
 
 update_release_token_in_doc() {
     local target="$1" tok="$2" tmp="$1.tok.tmp" orig_mode="" arc=0
+    # swallow-ok: GNU stat -c falls back to BSD stat -f, then safe 600 if stat is unavailable
     orig_mode="$(stat -c %a "$target" 2>/dev/null || stat -f %Lp "$target" 2>/dev/null || echo 600)"
     ( umask 077 && TOK_VAL="$tok" awk '
         BEGIN { state = 0; replaced = 0 }
@@ -3316,8 +3317,9 @@ update_release_token_in_doc() {
         rm -f "$tmp"
         return "$arc"
     fi
-    chmod "$orig_mode" "$tmp" 2>/dev/null || true
-    mv -f "$tmp" "$target"
+    atomic_write "$target" < "$tmp" || { arc=$?; rm -f "$tmp"; return "$arc"; }
+    rm -f "$tmp"
+    chmod "$orig_mode" "$target" 2>/dev/null || true
 }
 
 copy_direction_companions() {
@@ -3351,7 +3353,7 @@ copy_direction_companions() {
                 rm -f "$comp_tmp"
                 created="${created}${created:+$'\n'}${dst_dir}/${comp_rel}"
             else
-                rm -f "$comp_tmp" "$dst_dir/$comp_rel/$(basename "$comp_tmp")" 2>/dev/null || true
+                rm -f "$comp_tmp" "$dst_dir/$comp_rel/${comp_tmp##*/}" 2>/dev/null || true
                 if [ ! -f "$dst_dir/$comp_rel" ] || [ -L "$dst_dir/$comp_rel" ] || ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
                     if [ -n "$created" ]; then
                         local cf
@@ -3379,6 +3381,14 @@ recover_pred_lock_ok() {
     return 1
 }
 
+recovered_marker_note() {
+    local marker="$1" fallback="$2" line=""
+    if [ -f "$marker" ] && [ -r "$marker" ]; then
+        IFS= read -r line < "$marker" || [ -n "$line" ] || line=""
+    fi
+    printf '%s\n' "${line:-$fallback}"
+}
+
 cmd_start() {
     local start_doc="${DOC_ARG:-${CHIEF_DOC:-}}"
     [ -n "$start_doc" ] || { err "start requires a handover page path (pass <path> or --doc <path>)"; usage >&2; exit 1; }
@@ -3394,7 +3404,7 @@ cmd_start() {
             exit 1 ;;
     esac
     if [ -e "${doc_abs}.recovered" ]; then
-        err "refusing to start $doc_abs — already recovered ($(head -n 1 "${doc_abs}.recovered" 2>/dev/null || echo recorded))"
+        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "${doc_abs}.recovered" recorded))"
         exit 1
     fi
 
@@ -3406,6 +3416,7 @@ cmd_start() {
     console_bus_opted_in || bus_opt=$?
     if [ "$bus_opt" -eq 0 ]; then
         bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
+        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
         if [ -x "$bus_cli" ] && bus_st="$("$bus_cli" status "$session" 2>/dev/null)" && [ "$bus_st" != "unbound" ]; then
             err "refusing to start $doc_abs — bus session '$session' was already bound ($bus_st); run 'chief.sh recover \"$doc_abs\"' to create the next handover page"
             exit 1
@@ -3442,7 +3453,7 @@ cmd_start() {
     RECOVER_LOCK_DOC="$doc_abs"
     RECOVER_LOCK_TOKEN="$release_token"
     if [ -e "${doc_abs}.recovered" ]; then
-        err "refusing to start $doc_abs — already recovered ($(head -n 1 "${doc_abs}.recovered" 2>/dev/null || echo recorded))"
+        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "${doc_abs}.recovered" recorded))"
         exit 1
     fi
     if ! update_release_token_in_doc "$doc_abs" "$release_token"; then
@@ -3480,13 +3491,14 @@ cmd_recover() {
     fi
 
     if [ -e "$pred_recovered" ]; then
-        err "refusing to recover $pred_abs — already recovered ($(head -n 1 "$pred_recovered" 2>/dev/null || echo recorded))"
+        err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_recovered" recorded))"
         exit 1
     fi
     recover_pred_lock_ok "$pred_abs" || exit 1
 
     local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
     if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/${pred_stem}.json" ]; }; then
+        # swallow-ok: bus status is checked only on exit 0; stderr noise on an uninitialized bus is ignored
         if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
             err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
             exit 1
@@ -3584,7 +3596,7 @@ cmd_recover() {
     if ! create_error="$( { : > "$pred_recovered"; } 2>&1 )"; then
         set +C
         if [ -f "$pred_recovered" ] || [ -L "$pred_recovered" ]; then
-            err "refusing to recover $pred_abs — already recovered ($(head -n 1 "$pred_recovered" 2>/dev/null || echo in progress))"
+            err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_recovered" "in progress"))"
         else
             err "could not record recovery marker $pred_recovered: $create_error"
         fi
@@ -3682,7 +3694,7 @@ cmd_recover() {
         local next_manifest_tmp="${next_manifest}.tmp.$$"
         cp "$pred_manifest" "$next_manifest_tmp" || { rm -f "$next_manifest_tmp"; err "could not copy fleet manifest $pred_manifest to $next_manifest"; exit 1; }
         if ! ln "$next_manifest_tmp" "$next_manifest" 2>/dev/null || [ ! -f "$next_manifest" ] || [ -L "$next_manifest" ]; then
-            rm -f "$next_manifest_tmp" "$next_manifest/$(basename "$next_manifest_tmp")" 2>/dev/null || true
+            rm -f "$next_manifest_tmp" "$next_manifest/${next_manifest_tmp##*/}" 2>/dev/null || true
             err "refusing to overwrite existing fleet manifest $next_manifest"
             exit 1
         fi
