@@ -296,7 +296,11 @@ case "$1" in
     list) cat "$JIRA_LIST_OUT" 2>/dev/null ;;
     create)
         if [ "${JIRA_CREATE_FAIL:-0}" = 1 ]; then
-            printf 'jira: warning: title is short\n  Ticket title needs detail\nHTTP 403: <html>\nError: private body line\n</html>\n' >&2
+            printf 'jira: warning: title is short\n  Ticket title needs detail\nHTTP 403: plain text secret\nError: private body line\n' >&2
+            exit 1
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = 503 ]; then
+            printf 'jira: OUTCOME UNKNOWN: create may have succeeded (HTTP 503: secret plain gateway body)\nError: second body line\n' >&2
             exit 1
         fi
         if [ "${JIRA_CREATE_FAIL:-0}" = plain ]; then
@@ -343,8 +347,20 @@ case "$fail_err" in
     *) fail "a failed create prints the first HTTP status error past a multiline warning (got: $fail_err)" ;;
 esac
 case "$fail_err" in
-    *"private body line"*|*"<html>"*) fail "a failed create leaked multiline HTTP response body: $fail_err" ;;
-    *) pass "a failed create strips multiline HTTP response body after status code" ;;
+    *"plain text secret"*|*"private body line"*) fail "a failed create leaked multiline HTTP response body: $fail_err" ;;
+    *) pass "a failed create strips multiline plain-text HTTP response body after status code" ;;
+esac
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-503"
+run_cad
+wrap_err="$(JIRA_CREATE_FAIL=503 bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$wrap_err" in
+    *"jira create failed for C77-503: jira: OUTCOME UNKNOWN: create may have succeeded (HTTP 503"*) pass "a wrapped 503 create error keeps the wrapper and HTTP 503 status" ;;
+    *) fail "a wrapped 503 create error keeps the wrapper and HTTP 503 status (got: $wrap_err)" ;;
+esac
+case "$wrap_err" in
+    *"secret plain gateway body"*|*"second body line"*) fail "a wrapped 503 create error leaked plain-text response body: $wrap_err" ;;
+    *) pass "a wrapped 503 create error strips plain-text response body after HTTP 503" ;;
 esac
 check "control: a failed create without a created key does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
