@@ -652,7 +652,7 @@ run_local_uninstall >/dev/null
 check "local_user_content_survives: the user's own keys stay, himmel's go" \
   "$(jq -c . "$CASE_LOCAL" 2>/dev/null || echo GONE)" '{"permissions":{"allow":["Bash(ls:*)"]}}'
 
-echo "==== HIMMEL-13381: what the last lines say about a hook that stays ===="
+echo "==== what the last lines say about a hook that stays ===="
 _args13381=(--yes --skip-tasks --skip-plugins --skip-hooks)
 _has13381() { printf '%s\n' "$1" | grep -c -F -- "$2"; }
 _seed13381() {
