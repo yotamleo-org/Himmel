@@ -1,4 +1,4 @@
-# changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>)<TAB>wide = a repo-wide check, not a test of that file
+# changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
 ^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
 # these three list every hook, so a new or renamed one must meet them before the merge
 ^scripts/hooks/[^/]+$	scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh	wide
@@ -30,3 +30,7 @@
 ^scripts/(config-ui/(status-github\.ts|tests/test-status-page-flow\.sh)|evidence/drivers/himmel/(13638|13844)\.sh)$	scripts/evidence/test-driver-key-store.sh
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
 ^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
+^scripts/config-ui/([^/]+|(public|agui|agui-web)/.*|tests/([^/]+|fixtures/.*))$	bun:scripts/config-ui
+^scripts/telegram/	bun:scripts/telegram
+^scripts/vault/	bun:scripts/vault/tests
+^scripts/observability/	bun:scripts/observability

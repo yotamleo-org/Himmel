@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for check-marketplace-source-hermetic.sh using fixture settings-template.json files.
+# Smoke test for check-marketplace-source-hermetic.sh.
 set -euo pipefail
 HERE="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GUARD="$HERE/check-marketplace-source-hermetic.sh"
