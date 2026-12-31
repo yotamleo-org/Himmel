@@ -1413,6 +1413,180 @@ test('verifyProjectHookIntegrity denies a pinned script whose on-disk content dr
 });
 
 const hookIntegrity = require('./hook-integrity.js');
+
+const STARTER = 'scripts/hooks/starter.sh';
+const OWN_FOLDER = 'here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n';
+
+function withStarted(files, unpinned, fn) {
+  const dir = makeTmpDir('hook-started-');
+  const pins = makeTmpDir('hook-started-pins-');
+  const at = (rel) => join(dir, ...rel.split('/'));
+  const write = (rel, text) => {
+    mkdirSync(dirname(at(rel)), { recursive: true });
+    writeFileSync(at(rel), text);
+  };
+  try {
+    const pinMap = {};
+    for (const [rel, text] of Object.entries(files)) {
+      write(rel, text);
+      if (!unpinned.includes(rel)) pinMap[rel] = gitBlobSha1(Buffer.from(text));
+    }
+    writeFileSync(join(pins, 'started.json'), JSON.stringify({ session_id: 'started', pins: pinMap }));
+    withEnv(
+      { CLAUDE_PROJECT_DIR: dir, HIMMEL_HOOK_INTEGRITY_DIR: pins, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined },
+      () => fn({ dir, at, write, verify: () => verifyProjectHookIntegrity(at(STARTER), 'started') }),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(pins, { recursive: true, force: true });
+  }
+}
+
+const STARTED_TREES = {
+  'bash, beside the check': {
+    [STARTER]: 'bash "$(dirname "$0")/tool.sh"\n',
+    'scripts/hooks/tool.sh': 'exit 0\n',
+  },
+  'bash, in another pinned folder': {
+    [STARTER]: 'bash "${BASH_SOURCE[0]%/*}/../lib/tool.sh" check || exit 2\n',
+    'scripts/lib/tool.sh': 'exit 0\n',
+  },
+  'node, behind the folder of the check': {
+    [STARTER]: `${OWN_FOLDER}printf x | node "$here/tool.js" --out y\n`,
+    'scripts/hooks/tool.js': 'process.exit(0);\n',
+  },
+  'python, behind a folder set from that folder': {
+    [STARTER]: `${OWN_FOLDER}kit="$here/../handover/kit"\npython3 -I "$kit/tool.py"\n`,
+    'scripts/handover/kit/tool.py': 'pass\n',
+  },
+  'a path held in a variable': {
+    [STARTER]: 'here=${BASH_SOURCE[0]%/*}\ntool="$here/tool.mjs"\nnode "$tool"\n',
+    'scripts/hooks/tool.mjs': 'process.exit(0);\n',
+  },
+  'a helper of a helper': {
+    [STARTER]: 'bash "$(dirname "$0")/first.sh"\n',
+    'scripts/hooks/first.sh': 'exec node "$(dirname "$0")/../lib/second.js"\n',
+    'scripts/lib/second.js': 'process.exit(0);\n',
+  },
+  'a lib that a helper sources': {
+    [STARTER]: 'bash "$(dirname "$0")/first.sh"\n',
+    'scripts/hooks/first.sh': '. "$(dirname "$0")/../lib/part.sh"\n',
+    'scripts/lib/part.sh': 'part=1\n',
+  },
+  'a helper that a sourced lib starts': {
+    [STARTER]: '. "$(dirname "$0")/../lib/part.sh"\n',
+    'scripts/lib/part.sh': 'node "${BASH_SOURCE[0]%/*}/tool.cjs"\n',
+    'scripts/lib/tool.cjs': 'process.exit(0);\n',
+  },
+};
+
+for (const [name, files] of Object.entries(STARTED_TREES)) {
+  test(`started helper: ${name} — unchanged passes, changed or gone is refused by name`, () => {
+    withStarted(files, [], ({ at, write, verify }) => {
+      const helper = Object.keys(files).at(-1);
+      assert.equal(verify().ok, true, 'the unchanged tree');
+      write(helper, `${files[helper]}\n`);
+      const changed = verify();
+      assert.equal(changed.ok, false, 'a changed helper');
+      assert.equal(changed.relPath, helper);
+      write(helper, files[helper]);
+      assert.equal(verify().ok, true, 'the helper as it was');
+      rmSync(at(helper));
+      const gone = verify();
+      assert.equal(gone.ok, false, 'a pinned helper that is gone');
+      assert.equal(gone.relPath, helper);
+    });
+  });
+}
+
+test('started helper: the runner names the changed helper and never runs the check', () => {
+  const files = { ...STARTED_TREES['node, behind the folder of the check'] };
+  files[STARTER] += ': > "${BASH_SOURCE[0]%/*}/ran"\n';
+  withStarted(files, [], ({ dir, at, write }) => {
+    const run = () => spawnSync(process.execPath, [LAUNCHER, at(STARTER)], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: JSON.stringify({ session_id: 'started', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi' } }),
+    });
+    write('scripts/hooks/tool.js', 'process.exit(1);\n');
+    const refused = run();
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /DENY starter\.sh .*scripts\/hooks\/tool\.js/);
+    assert.equal(existsSync(at('scripts/hooks/ran')), false);
+    write('scripts/hooks/tool.js', files['scripts/hooks/tool.js']);
+    const passed = run();
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.equal(existsSync(at('scripts/hooks/ran')), true);
+  });
+});
+
+test('started helper: one without a pin is judged as before', () => {
+  const files = {
+    [STARTER]: `${OWN_FOLDER}bash "$here/../tools/outside.sh"\nnode "$here/late.js"\nbash "$here/absent.sh"\nbash "$here/$1.sh"\nbash "$elsewhere/tool.sh"\n`,
+    'scripts/tools/outside.sh': 'exit 0\n',
+    'scripts/hooks/late.js': 'process.exit(0);\n',
+    'scripts/hooks/tool.sh': 'exit 0\n',
+  };
+  withStarted(files, ['scripts/tools/outside.sh', 'scripts/hooks/late.js'], ({ write, verify }) => {
+    assert.equal(verify().ok, true);
+    for (const rel of ['scripts/tools/outside.sh', 'scripts/hooks/late.js', 'scripts/hooks/tool.sh']) write(rel, 'changed\n');
+    assert.equal(verify().ok, true);
+  });
+});
+
+test('started helper: a shell file added to a pinned folder needs a pin, like a sourced one', () => {
+  withStarted({ [STARTER]: 'bash "$(dirname "$0")/../lib/added.sh"\n' }, [], ({ write, verify }) => {
+    assert.equal(verify().ok, true);
+    write('scripts/lib/added.sh', 'exit 0\n');
+    const added = verify();
+    assert.equal(added.ok, false);
+    assert.equal(added.relPath, 'scripts/lib/added.sh');
+  });
+});
+
+test('started helper: its own source statements are followed where they can be, and never refused as unresolved', () => {
+  withStarted({
+    [STARTER]: 'bash "$(dirname "$0")/tool.sh"\n',
+    'scripts/hooks/tool.sh': '. $picked_at_run_time\n. "$(dirname "$0")/../other/part.sh"\n',
+    'scripts/other/part.sh': 'part=1\n',
+  }, ['scripts/other/part.sh'], ({ verify }) => {
+    assert.deepEqual([verify().ok, verify().reason], [true, undefined]);
+  });
+});
+
+test('started helper: two that start each other end the walk', () => {
+  withStarted({
+    [STARTER]: 'bash "$(dirname "$0")/one.sh"\n',
+    'scripts/hooks/one.sh': 'bash "$(dirname "$0")/two.sh"\n',
+    'scripts/hooks/two.sh': 'bash "$(dirname "$0")/one.sh"\nbash "$(dirname "$0")/starter.sh"\n',
+  }, [], ({ verify }) => assert.equal(verify().ok, true));
+});
+
+test('started helper: a verification reads the check, its libs and its helpers once each', () => {
+  const fs = require('node:fs');
+  const files = {
+    [STARTER]: '. "$(dirname "$0")/../lib/part.sh"\nbash "$(dirname "$0")/tool.sh"\nnode "$(dirname "$0")/tool.js"\n',
+    'scripts/lib/part.sh': 'bash "${BASH_SOURCE[0]%/*}/../hooks/tool.sh"\n',
+    'scripts/hooks/tool.sh': 'node "$(dirname "$0")/tool.js"\n',
+    'scripts/hooks/tool.js': 'process.exit(0);\n',
+  };
+  withStarted(files, [], ({ at, verify }) => {
+    const reads = new Map(Object.keys(files).map((rel) => [fs.realpathSync(at(rel)), 0]));
+    const read = fs.readFileSync;
+    fs.readFileSync = function counted(file, ...rest) {
+      const real = typeof file === 'string' && existsSync(file) ? fs.realpathSync(file) : file;
+      if (reads.has(real)) reads.set(real, reads.get(real) + 1);
+      return read.call(this, file, ...rest);
+    };
+    try {
+      assert.equal(verify().ok, true);
+    } finally {
+      fs.readFileSync = read;
+    }
+    assert.deepEqual([...reads.values()], [1, 1, 1, 1]);
+  });
+});
+
 const WD_REL = 'scripts/hooks/auto-arm-on-cap.sh';
 
 function watchdogFixture({ extraUnpinnedLib = false } = {}) {
