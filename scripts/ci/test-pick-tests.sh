@@ -48,6 +48,8 @@ is "both together pick the folder and the test, which the check before the uploa
 is "a README there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
+mk docs/named.md; echo docs/named.md > "$fx/scripts/pkg/src/x.test.ts"; git -C "$fx" add -A
+is "a file that a test inside a package names picks the package, which installs what that test loads" "package:scripts/pkg " docs/named.md
 
 mk scripts/a/fixtures/test-made-up.mjs; mkdir -p "$fx/scripts/ci"; git -C "$fx" add -A
 is "a file named like a test is picked" "scripts/a/fixtures/test-made-up.mjs " scripts/a/fixtures/test-made-up.mjs

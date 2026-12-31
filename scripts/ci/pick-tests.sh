@@ -74,7 +74,9 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
             if (!nearby && dirs[i] == ".") continue
             if (!holds(text, nearby ? names[i] : path)) continue
             named[path] = 1
-            if (!covered(test)) pick(test, "names " path)
+            if (covered(test)) continue
+            pkg = (test ~ /\.(mjs|js|ts|tsx)$/) ? package_of(test) : ""
+            pick(pkg == "" ? test : "package:" pkg, "names " path)
         }
         next
     }
