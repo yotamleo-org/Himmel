@@ -95,7 +95,7 @@ configured_model() {
 }
 
 write_yml_embed() {
-    local file="$1" uri="$2" db="${3:-}" tmp
+    local file="$1" uri="$2" db="${3:-}" rw="${4:-}" tmp
     [ -n "$db" ] || db="$(index_file)"
     mkdir -p "$(dirname "$file")"
     tmp="$file.tmp.$$"
@@ -120,7 +120,7 @@ write_yml_embed() {
     else
         printf 'models:\n  embed: %s\n' "$uri" >"$tmp" || return 1
     fi
-    jina_gate_ok "$tmp" "$db" || { rm -f "$tmp"; return 2; }
+    jina_gate_ok "$tmp" "$db" "$rw" || { rm -f "$tmp"; return 2; }
     # prim-ok: after the index swap, publish the validated stage without atomic_write's second allocation.
     mv -f "$tmp" "$file"
 }
@@ -131,7 +131,11 @@ jina_gate_ok() {
     if [ "$remote" -eq 0 ] && ! grep -Eqs '^[^#]*(openai:|\\)' "$1"; then return 0; fi
     command -v node >/dev/null 2>&1 || { warn "node is missing; cannot check the egress gate for $1"; return 1; }
     [ -f "$HERE/../qmd/qmd-jina-gate.mjs" ] || { warn "qmd-jina-gate.mjs is missing; refusing to write a remote model"; return 1; }
-    node "$HERE/../qmd/qmd-jina-gate.mjs" "$1" "$2" >&2
+    if [ "${3:-}" = rw ]; then
+        node "$HERE/../qmd/qmd-jina-gate.mjs" --rw-fallback "$1" "$2" >&2
+    else
+        node "$HERE/../qmd/qmd-jina-gate.mjs" "$1" "$2" >&2
+    fi
 }
 
 capability() {
@@ -469,7 +473,10 @@ cmd_swap() {
     if daemon_running; then
         die 2 "a qmd process (mcp daemon, update or embed) is running; it holds the live index open. Stop it first (qmd mcp stop, any MCP client, and wait out a scheduled reindex), then re-run swap"
     fi
-    for s in "$live-wal" "$copy-wal"; do
+    local live_real copy_real
+    live_real="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$live")" || die 4 "cannot resolve $live"
+    copy_real="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$copy")" || die 4 "cannot resolve $copy"
+    for s in "$live-wal" "$live_real-wal" "$copy-wal" "$copy_real-wal"; do
         [ ! -s "$s" ] || die 2 "$s is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     done
     models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
@@ -489,12 +496,12 @@ cmd_swap() {
     fi
     gate_cfg="$(mktemp "${TMPDIR:-/tmp}/qmd-swap-gate.XXXXXX")" || die 5 "mktemp failed; cannot stage the egress check"
     [ ! -f "$cfg" ] || cp "$cfg" "$gate_cfg" || { rm -f "$gate_cfg"; die 5 "could not stage the config for the egress check; nothing was changed"; }
-    QMD_JINA_GATE_RW_FALLBACK=1 write_yml_embed "$gate_cfg" "$uri" "$copy" || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
+    write_yml_embed "$gate_cfg" "$uri" "$copy" rw || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
     rm -f "$gate_cfg"
     mv -f "$copy" "$live" || die 5 "the rename failed; the live index is unchanged (backup at $backup)"
     rm -f "$copy-wal" "$copy-shm" "$live-shm"
     if [ -n "${QMD_EMBED_SWAP_MID_HOOK:-}" ]; then bash -c "$QMD_EMBED_SWAP_MID_HOOK" || true; fi
-    QMD_JINA_GATE_RW_FALLBACK=1 write_yml_embed "$cfg" "$uri" \
+    write_yml_embed "$cfg" "$uri" "" rw \
         || die 5 "the index was swapped but the config write failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"
     local rc=0
     compare_index "$live" "$uri" rw || rc=$?

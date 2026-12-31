@@ -478,6 +478,8 @@ printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: ope
 rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
     bash "$SCRIPT" swap --copy "$copy_salus" 2>&1) || rc=$?
 assert_rc "swap egress gate refuses a DB-only salus collection in a cleanly closed WAL copy" 2 "$rc"
+assert_contains "DB-only salus refusal names salus" "salus" "$out"
+assert_not_contains "DB-only salus refusal read the database instead of failing unreadable" "cannot read the active collections" "$out"
 rm -f "$copy_salus" "$copy_salus-wal" "$copy_salus-shm"
 
 swap_wal_bin="$H/bin"

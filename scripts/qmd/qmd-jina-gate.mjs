@@ -16,6 +16,11 @@ const PURPOSE = { embed: "embedding", rerank: "rerank", generate: "query-expansi
 const ENV_ROLE = { embed: "QMD_EMBED_MODEL", rerank: "QMD_RERANK_MODEL", generate: "QMD_GENERATE_MODEL" };
 
 const args = process.argv.slice(2);
+let rwFallback = false;
+if (args[0] === "--rw-fallback") {
+  rwFallback = true;
+  args.shift();
+}
 let cfgPath, dbPath;
 if (args[0] === "--resolve") {
   [, cfgPath, dbPath] = args;
@@ -156,7 +161,7 @@ if (dbPath && existsSync(dbPath)) {
   try {
     out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
-    if (process.env.QMD_JINA_GATE_RW_FALLBACK === "1") {
+    if (rwFallback) {
       try {
         const uriPath = realpathSync(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23").replace(/\n/g, "%0A");
         out = execFileSync("sqlite3", ["-init", "/dev/null", `file://${uriPath}?mode=rw`, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
