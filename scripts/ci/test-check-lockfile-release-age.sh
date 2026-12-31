@@ -201,6 +201,23 @@ bun_entry "bun: a tarball address" "[\"freshpkg@$other\",{}]" freshpkg "$other"
 bun_entry "bun: an address that ends like a version" '["freshpkg@https://packages.example/x@9.9.9",{}]' freshpkg "https://packages.example/x@9.9.9"
 bun_entry "bun: a git address" '["freshpkg@github:x/y#abc",{},"x-y-abc"]' freshpkg "github:x/y#abc"
 bun_entry "bun: a tarball file" '["freshpkg@file:freshpkg.tgz",{}]' freshpkg "file:freshpkg.tgz"
+reg="https://registry.npmjs.org"
+for path in otherpkg/-/otherpkg-9.9.9.tgz freshpkg/-/freshpkg-9.9.8.tgz freshpkg/-/../../otherpkg/-/otherpkg-9.9.9.tgz @x/freshpkg/-/freshpkg-9.9.9.tgz; do
+  npm_entry "npm: registry path $path" node_modules/freshpkg "{\"version\":\"9.9.9\",\"resolved\":\"$reg/$path\"}" freshpkg@9.9.9 "$reg/$path"
+  bun_entry "bun: registry path $path" "[\"freshpkg@9.9.9\",\"$reg/$path\",{},\"sha512-x\"]" freshpkg@9.9.9 "$reg/$path"
+done
+printf '%s\n' '{"@x/scoped@1.0.0":"2026-10-01T00:00:00Z"}' > "$tmp/scoped.json"
+printf '{"packages":{"node_modules/@x/scoped":{"version":"1.0.0","resolved":"%s/@x/scoped/-/scoped-1.0.0.tgz"}}}\n' "$reg" > "$tmp/package-lock.json"
+run "a scoped package at its own address passes" 0 --times "$tmp/scoped.json" --allow "$tmp/noallow.txt" "$tmp/package-lock.json"
+
+bundled() {
+  printf '%s\n' "$2" > "$tmp/package-lock.json"
+  run "$1" 1 --times "$tmp/fresh.json" --allow "$tmp/noallow.txt" "$tmp/package-lock.json"
+  says "it is examined" "YOUNG: "
+}
+bundled "a bundled direct dependency is read" '{"packages":{"":{"dependencies":{"freshpkg":"9.9.9"},"bundleDependencies":["freshpkg"]},"node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
+bundled "a bundled dependency of a local folder is read" '{"packages":{"":{},"lib/a":{"version":"1.0.0"},"lib/a/node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
+bundled "a package below a bundled direct dependency is read" '{"packages":{"":{},"node_modules/a":{"version":"1.0.0","inBundle":true},"node_modules/a/node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
 
 printf '%s\n' '{"packages":{"":{},"lib/a":{"version":"1.0.0"},"node_modules/a":{"resolved":"lib/a","link":true},"node_modules/freshpkg":{"version":"9.9.9"},"node_modules/freshpkg/node_modules/b":{"version":"1.0.0","inBundle":true}}}' > "$tmp/package-lock.json"
 printf '%s\n' '{"packages":{"a":["a@workspace:lib/a"],"b":["b@file:lib/b",{}],"freshpkg":["freshpkg@9.9.9","https://registry.npmjs.org/freshpkg/-/freshpkg-9.9.9.tgz",{},"sha512-x"],}}' > "$tmp/bun.lock"
