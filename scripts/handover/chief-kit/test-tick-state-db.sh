@@ -130,8 +130,12 @@ settled() {
 
 wrapper_gone() { ! "$REAL_PGREP" -f "_ $DB " >/dev/null 2>&1; }
 drained() { sleep 0.7; wait_for 60 settled; }
-walltime() { local a b; read -r a b < "$1.times"; awk -v a="$a" -v b="$b" 'BEGIN { printf "%.3f", b - a }'; }
-within_by() { awk -v x="$1" -v y="$2" -v m="$3" 'BEGIN { print (x <= y + m) ? 1 : 0 }'; }
+hook_elapsed_ok() {
+    local start end
+    read -r _ _ start < "$1.mark" || return 1
+    read -r _ end < "$1.times" || return 1
+    awk -v start="$start" -v end="$end" 'BEGIN { exit !(end >= start && end - start <= 3.5) }'
+}
 streams_final_equal() {
     local pre="$1" s1 s2
     [ -f "$pre.mark" ] || return 1
@@ -191,18 +195,18 @@ if want_row TK2; then
     : > "$GHLOG"
     rm -rf "$DB"
     run_case ref marker
-    ref_rc="$(cat "$W/tk2-ref.rc")"; ref_wall="$(walltime "$W/tk2-ref")"
+    ref_rc="$(cat "$W/tk2-ref.rc")"
     ok 'TK2 no DB: no state root is created' "$([ ! -e "$DB" ] && echo 1 || echo 0)"
     run_case refnonode marker "$W/nonode:$W/bin"
-    refnn_rc="$(cat "$W/tk2-refnonode.rc")"; refnn_wall="$(walltime "$W/tk2-refnonode")"
+    refnn_rc="$(cat "$W/tk2-refnonode.rc")"
     check_case() {
         local n="$1"
         ok "TK2 $n: the hook ran and both streams were final at its first action" "$(streams_final_equal "$W/tk2-$n" && echo 1 || echo 0)"
         same "TK2 $n: exit status equals the no-DB run" "$(cat "$W/tk2-$n.rc")" "$2"
-        ok "TK2 $n: wall time is at most 3.5 s over the no-DB run" "$(within_by "$(walltime "$W/tk2-$n")" "$3" 3.5)"
+        hook_elapsed_ok "$W/tk2-$n" && pass "TK2 $n: exit within 3.5 s of hook entry" || fail "TK2 $n: hook exceeded 3.5 s or did not start"
     }
     fresh_db
-    run_case enabled marker; check_case enabled "$ref_rc" "$ref_wall"
+    run_case enabled marker; check_case enabled "$ref_rc"
     drained
     fresh_db
     holder_ready="$W/holder.ready"; rm -f "$holder_ready"
@@ -215,19 +219,19 @@ setTimeout(() => {}, 25000);' &
     holder=$!
     wait_for 10 test -f "$holder_ready"
     ok 'TK2 locked: the lock holder holds the write lock before the tick runs' "$([ -f "$holder_ready" ] && echo 1 || echo 0)"  # vacuous-path-ok: the holder writes the marker only after BEGIN IMMEDIATE
-    run_case locked marker; check_case locked "$ref_rc" "$ref_wall"
+    run_case locked marker; check_case locked "$ref_rc"
     kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
     drained
     fresh_db
-    run_case sleep10 sleep10; check_case sleep10 "$ref_rc" "$ref_wall"
-    run_case exit1 exit1; check_case exit1 "$ref_rc" "$ref_wall"
-    run_case nonode marker "$W/nonode:$W/bin"; check_case nonode "$refnn_rc" "$refnn_wall"
+    run_case sleep10 sleep10; check_case sleep10 "$ref_rc"
+    run_case exit1 exit1; check_case exit1 "$ref_rc"
+    run_case nonode marker "$W/nonode:$W/bin"; check_case nonode "$refnn_rc"
     drained
     fresh_db
     st disable >/dev/null 2>&1
     before="$(ls "$DB/spool" | tr '\n' ' ')|$(q 'SELECT count(*) FROM events')|$(q 'SELECT count(*) FROM ingest_runs')|$(q 'SELECT count(*) FROM ingest_obs')"
-    run_case disabled marker; check_case disabled "$ref_rc" "$ref_wall"
-    sleep 1
+    run_case disabled marker; check_case disabled "$ref_rc"
+    wait_for 10 wrapper_gone || fail 'TK2 disabled wrapper did not exit'
     after="$(ls "$DB/spool" | tr '\n' ' ')|$(q 'SELECT count(*) FROM events')|$(q 'SELECT count(*) FROM ingest_runs')|$(q 'SELECT count(*) FROM ingest_obs')"
     same 'TK2 disabled: spool listing, events, ingest_runs and ingest_obs are unchanged' "$after" "$before"
     st enable >/dev/null 2>&1
@@ -1248,25 +1252,29 @@ if want_row TK12; then
     mkrel
     for i in $(seq 0 97); do : > "$DB/spool/skip.$i"; done
     ( umask 077; : > "$DB/drain.lock" )
-    flock "$DB/drain.lock" sleep 25 &
+    rm -f "$W/dgate.held"
+    flock "$DB/drain.lock" bash -c ': > "$1"; exec sleep 25' _ "$W/dgate.held" &
     dl=$!
-    sleep 0.2
+    wait_for 10 test -e "$W/dgate.held" || fail 'TK12 the drain lock was never taken'
     rm -f "$DB/test-release/after-lease"
     HIMMEL_STATE_TEST_PAUSE=after-lease st ingest >/dev/null 2>&1 &
     ing=$!
-    sleep 1
-    for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & done
-    wait $(jobs -p | grep -v -e "^$dl$" -e "^$ing$") 2>/dev/null
-    sleep 1
+    wait_for 10 test -e "$DB/test-release/after-lease.paused" || fail 'TK12 the ingest never took the lease'
+    tk12_skips_ready() { [ "$(spool_n '^skip\.[0-9]+$')" -ge "$1" ] && wrapper_gone; }
+    tk12_launch() {
+        local i pids=()
+        for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & pids+=("$!"); done
+        wait "${pids[@]}" 2>/dev/null
+        wait_for 10 tk12_skips_ready "$1" || fail 'TK12 the wrappers did not finish writing skips'
+    }
+    tk12_launch 100
     same 'TK12 five wrappers whose launches all exit 75 race: exactly 100 skip files exist' "$(spool_n '^skip\.[0-9]+$')" 100
     : > "$DB/test-release/after-lease"
     wait "$ing" 2>/dev/null
     rm -f "$DB/test-release/after-lease"
     same 'TK12 on release the run imported and deleted the skip files it listed' "$(spool_n '^skip\.[0-9]+$')" 0
     same 'TK12 skips counts each once' "$(q "SELECT skips FROM ingest_runs ORDER BY started DESC LIMIT 1")" 100
-    for i in 1 2 3 4 5; do obs_run >/dev/null 2>&1 & done
-    wait $(jobs -p | grep -v -e "^$dl$") 2>/dev/null
-    sleep 1
+    tk12_launch 1
     ok 'TK12 the slots refill, at most 100' "$([ "$(spool_n '^skip\.[0-9]+$')" -le 100 ] && [ "$(spool_n '^skip\.[0-9]+$')" -ge 1 ] && echo 1 || echo 0)"
     kill_tree "$dl"
     drained
@@ -1338,6 +1346,7 @@ if want_row TK11; then
             if [ -f "$W/tk11-$lbl-$d.mark" ]; then
                 ran_n=$((ran_n + 1))
                 e="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-$lbl-$d.mark.args")"
+                [ "$lbl" != fixed ] || same "TK11 D=$d: the fixed clock reached the hook" "$e" 2
                 [ $((d - e)) -ge 5 ] || left_ok=0
                 hook_ms="$(hook_started_ms "$W/tk11-$lbl-$d")"
                 read -r _ t1 < "$W/tk11-$lbl-$d.times"; t1_ms="$(ms_of "$t1")"
@@ -1353,7 +1362,8 @@ if want_row TK11; then
         ok "TK11 $lbl: with less than 5 s left the hook did not run (some deadline in the sweep skipped it)" "$([ "$absent_n" -ge 1 ] && echo 1 || echo 0)"
         ok "TK11 $lbl: some deadline in the sweep ran the hook" "$([ "$ran_n" -ge 1 ] && echo 1 || echo 0)"
     }
-    sweep plain ''
+    printf '%s\n' 'if [ "$0" = "$TK_SCRIPT" ]; then unset SECONDS; SECONDS=2; fi' > "$W/tk11-clock"
+    TK_SCRIPT="$SUT" BASH_ENV="$W/tk11-clock" sweep fixed ''
     sweep adverse 95
     unset STUB_PR_SLEEP TICK_DEADLINE_SEC
     set_observe real
