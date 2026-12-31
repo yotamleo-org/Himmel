@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import type { Command } from 'commander';
-import { registerVersions, VERSION_COMMANDS } from './commands/versions.js';
 
 type Registrar = (program: Command) => void;
 type Loader = () => Promise<Registrar>;
@@ -19,10 +18,9 @@ const loadLink: Loader = () => import('./commands/link.js').then((m) => m.regist
 const loadAttachments: Loader = () => import('./commands/attachments.js').then((m) => m.registerAttachments);
 const loadWatchers: Loader = () => import('./commands/watchers.js').then((m) => m.registerWatchers);
 const loadSprint: Loader = () => import('./commands/sprint.js').then((m) => m.registerSprint);
-const loadVersions: Loader = async () => registerVersions;
 const loadVersionFreeze: Loader = () => import('./commands/version-freeze.js').then((m) => m.registerVersionFreeze);
 
-const COMMANDS: readonly CommandEntry[] = [
+const BEFORE_VERSIONS: readonly CommandEntry[] = [
   {
     name: 'get',
     spec: 'get <key...>',
@@ -217,7 +215,9 @@ const COMMANDS: readonly CommandEntry[] = [
     hasOptions: false,
     load: loadSprint,
   },
-  ...VERSION_COMMANDS.map((entry) => ({ ...entry, load: loadVersions })),
+];
+
+const AFTER_VERSIONS: readonly CommandEntry[] = [
   {
     name: 'version-freeze',
     spec: 'version-freeze <name>',
@@ -317,6 +317,18 @@ const COMMANDS: readonly CommandEntry[] = [
   },
 ];
 
+const DIRECT_COMMANDS: readonly CommandEntry[] = [...BEFORE_VERSIONS, ...AFTER_VERSIONS];
+
+async function allCommands(): Promise<readonly CommandEntry[]> {
+  const { registerVersions, VERSION_COMMANDS } = await import('./commands/versions.js');
+  const loadVersions: Loader = async () => registerVersions;
+  return [
+    ...BEFORE_VERSIONS,
+    ...VERSION_COMMANDS.map((entry) => ({ ...entry, load: loadVersions })),
+    ...AFTER_VERSIONS,
+  ];
+}
+
 function targetCommandName(args: string[]): string | undefined {
   const i = args[0] === '--' ? 1 : 0;
   const first = args[i];
@@ -340,7 +352,7 @@ function registerMcp(program: Command): void {
 
 async function main(): Promise<void> {
   if (process.argv.includes('--list-commands')) {
-    for (const entry of COMMANDS) {
+    for (const entry of await allCommands()) {
       console.log(entry.name);
     }
     process.exit(0);
@@ -362,19 +374,26 @@ async function main(): Promise<void> {
     .description('Jira CLI for himmel project');
 
   const target = targetCommandName(args);
-  const matched = target ? COMMANDS.find((entry) => entry.name === target) : undefined;
+  const direct = target ? DIRECT_COMMANDS.find((entry) => entry.name === target) : undefined;
 
-  if (matched) {
-    if (matched.load) {
-      const register = await matched.load();
+  if (direct) {
+    if (direct.load) {
+      const register = await direct.load();
       register(program);
     } else {
       registerMcp(program);
     }
   } else {
-    for (const entry of COMMANDS) {
-      const cmd = program.command(entry.spec).description(entry.description);
-      if (entry.hasOptions) cmd.option('--_', '');
+    const commands = await allCommands();
+    const matched = target ? commands.find((entry) => entry.name === target) : undefined;
+    if (matched?.load) {
+      const register = await matched.load();
+      register(program);
+    } else {
+      for (const entry of commands) {
+        const cmd = program.command(entry.spec).description(entry.description);
+        if (entry.hasOptions) cmd.option('--_', '');
+      }
     }
   }
 

@@ -188,22 +188,22 @@ describe('--list-commands introspection contract', () => {
   });
 });
 
-const BASE_DIST_MODULES = ['index.js', 'commands/versions.js'];
+const HELP_DIST_MODULES = ['index.js', 'commands/versions.js'];
 
 describe('lazy command loading', () => {
   it('--help loads no heavy command modules and matches eager help output byte for byte', () => {
     const r = traceRun(['--help']);
     expect(r.status).toBe(0);
-    expect(r.distModules).toEqual(BASE_DIST_MODULES);
+    expect(r.distModules).toEqual(HELP_DIST_MODULES);
     expect(r.stdout).toBe(buildEagerProgram().helpInformation());
   });
 
-  it('--version and -V skip commander and unrelated command modules', () => {
+  it('--version and -V load only index.js from dist and skip commander', () => {
     for (const flag of ['--version', '-V']) {
       const r = traceRun([flag]);
       expect(r.status).toBe(0);
       expect(r.stdout).toBe('1.0.0\n');
-      expect(r.distModules).toEqual(BASE_DIST_MODULES);
+      expect(r.distModules).toEqual(['index.js']);
       expect(r.allUrls.some((u) => u.includes('/commander/'))).toBe(false);
     }
   });
@@ -211,7 +211,7 @@ describe('lazy command loading', () => {
   it('--list-commands skips commander and matches eager registration order', () => {
     const r = traceRun(['--list-commands']);
     expect(r.status).toBe(0);
-    expect(r.distModules).toEqual(BASE_DIST_MODULES);
+    expect(r.distModules).toEqual(HELP_DIST_MODULES);
     expect(r.allUrls.some((u) => u.includes('/commander/'))).toBe(false);
     const expected = buildEagerProgram().commands.map((c) => c.name());
     expect(r.stdout.trim().split('\n')).toEqual(expected);
@@ -223,6 +223,7 @@ describe('lazy command loading', () => {
     expect(JSON.parse(live.stdout)).toHaveProperty('context');
     expect(live.distModules).toContain('commands/live-test.js');
     expect(live.distModules).not.toContain('client.js');
+    expect(live.distModules).not.toContain('commands/versions.js');
     expect(live.distModules).not.toContain('commands/get.js');
     expect(live.distModules).not.toContain('commands/create.js');
     expect(live.distModules).not.toContain('commands/release.js');
@@ -234,6 +235,7 @@ describe('lazy command loading', () => {
     expect(sector.stdout).toContain('Areas');
     expect(sector.distModules).toContain('commands/sector-setup.js');
     expect(sector.distModules).not.toContain('client.js');
+    expect(sector.distModules).not.toContain('commands/versions.js');
     expect(sector.distModules).not.toContain('commands/get.js');
     expect(sector.distModules).not.toContain('commands/create.js');
     expect(sector.distModules).not.toContain('commands/release.js');
@@ -248,17 +250,18 @@ describe('lazy command loading', () => {
       expect(r.status).toBe(0);
       expect(r.stdout).toBe(expectedHelp);
       expect(r.distModules).toContain('commands/get.js');
+      expect(r.distModules).not.toContain('commands/versions.js');
       expect(r.distModules).not.toContain('commands/create.js');
       expect(r.distModules).not.toContain('commands/release.js');
       expect(r.distModules).not.toContain('commands/mirror.js');
     }
   });
 
-  it('mcp --help does not load mcp.js or unrelated command modules', () => {
+  it('mcp --help loads only index.js from dist', () => {
     const r = traceRun(['mcp', '--help']);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('Run an MCP server (stdio)');
-    expect(r.distModules).toEqual(BASE_DIST_MODULES);
+    expect(r.distModules).toEqual(['index.js']);
   });
 
   it('preserves commander behavior for missing args, unknown commands, suggestions, and unknown flags', () => {
@@ -267,28 +270,28 @@ describe('lazy command loading', () => {
     const noArgs = traceRun([]);
     expect(noArgs.status).toBe(1);
     expect(noArgs.stderr).toBe(eagerHelp);
-    expect(noArgs.distModules).toEqual(BASE_DIST_MODULES);
+    expect(noArgs.distModules).toEqual(HELP_DIST_MODULES);
 
     const helpCmd = traceRun(['help']);
     expect(helpCmd.status).toBe(0);
     expect(helpCmd.stdout).toBe(eagerHelp);
-    expect(helpCmd.distModules).toEqual(BASE_DIST_MODULES);
+    expect(helpCmd.distModules).toEqual(HELP_DIST_MODULES);
 
     const typo = traceRun(['ge']);
     expect(typo.status).toBe(1);
     expect(typo.stderr).toContain("error: unknown command 'ge'");
     expect(typo.stderr).toContain('(Did you mean get?)');
-    expect(typo.distModules).toEqual(BASE_DIST_MODULES);
+    expect(typo.distModules).toEqual(HELP_DIST_MODULES);
 
     const badFlag = traceRun(['--unknown']);
     expect(badFlag.status).toBe(1);
     expect(badFlag.stderr).toContain("error: unknown option '--unknown'");
-    expect(badFlag.distModules).toEqual(BASE_DIST_MODULES);
+    expect(badFlag.distModules).toEqual(HELP_DIST_MODULES);
 
     const badHelp = traceRun(['help', 'nonexistent']);
     expect(badHelp.status).toBe(1);
     expect(badHelp.stderr).toBe(eagerHelp);
-    expect(badHelp.distModules).toEqual(BASE_DIST_MODULES);
+    expect(badHelp.distModules).toEqual(HELP_DIST_MODULES);
 
     const subTypo = traceRun(['release', 'stat']);
     expect(subTypo.status).toBe(1);
@@ -296,15 +299,14 @@ describe('lazy command loading', () => {
     expect(subTypo.stderr).toContain('(Did you mean state?)');
   });
 
-  it('dispatches every registered top-level command to its exact help output', () => {
+  it('dispatches every registered top-level command to its exact help without loading unrelated commands', () => {
     const eager = buildEagerProgram();
     for (const cmd of eager.commands) {
-      const res = spawnSync(process.execPath, [distIndex, cmd.name(), '--help'], {
-        encoding: 'utf8',
-        env: process.env,
-      });
-      expect(res.status, `${cmd.name()} --help exit`).toBe(0);
-      expect(res.stdout, `${cmd.name()} --help output`).toBe(cmd.helpInformation());
+      const r = traceRun([cmd.name(), '--help']);
+      expect(r.status, `${cmd.name()} --help exit`).toBe(0);
+      expect(r.stdout, `${cmd.name()} --help output`).toBe(cmd.helpInformation());
+      const unrelated = cmd.name() === 'assign' ? 'commands/live-test.js' : 'commands/assign.js';
+      expect(r.distModules, `${cmd.name()} --help loaded ${unrelated}`).not.toContain(unrelated);
     }
   });
 });
