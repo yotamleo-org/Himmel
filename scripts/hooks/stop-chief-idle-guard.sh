@@ -184,7 +184,7 @@ chief_doc_name="${chief_doc##*/}"
 
 [ "$worker_count" -eq 0 ] || exit 0
 
-reason="Chief stop guard: this session still holds the queue-lock on $chief_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/chief next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; worker locks held ($worker_count): $worker_names."
+reason="Chief stop guard: this session still holds the queue-lock on $chief_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/chief next\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; worker locks held ($worker_count): $worker_names."
 
 _hp_json_escape "$reason"
 printf '{"decision":"block","reason":"%s"}\n' "$_HP_ESC"

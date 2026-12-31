@@ -21,10 +21,6 @@ CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "config-audi
            "monitor-chat-down", "chief-reply", "recover-failed", "cadence:security-audit", "cadence:snyk-scan"]
 PIN_PENDING = []
 NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
-         "bypass-ask": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
-         "bypass-failed": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
-         "bypass-result": ("silent", "scripts/station-ops/bypass-launchd.sh"),
-         "bypass-refusal": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
          "version-approval": ("escalate", "scripts/handover/chief-kit/version-approval-alert.sh"),
          "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
          "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
@@ -227,7 +223,6 @@ VARIABLE_SITES = {
     "scripts/lib/merge-block-alert.sh": [],
     "scripts/luna/vault-stall-alert.sh": ["cadence:vault-stall", "cadence:vault-stall-repair", "failure-review", "cache-health"],
     "scripts/station-ops/recover.sh": ["recover-failed", "recover-ok"],
-    "scripts/station-ops/bypass-launchd.sh": ["bypass-ask", "bypass-failed", "bypass-result", "bypass-refusal"],
     "scripts/telegram/chief-route.ts": [],
     "scripts/cr/critic-alert.sh": ["critic-floor-only", "critic-no-review"],
 }
@@ -484,12 +479,12 @@ lint_dirty "a control row outside the pending list with no pin fails the lint" "
 mut "$T/op-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="hold-ask-operator"]'
 lint_dirty "a table copy with the hold-ask-operator pin removed fails the lint" "hold-ask-operator: control row has no pin" --table "$T/op-nopin.json" --only pins
 
-lint_clean "the bypass, version-approval and graph-key escalations are named with their class and sender" --table "$TABLE" --only named
-for k in bypass-ask bypass-failed bypass-result bypass-refusal version-approval 'cadence:graph-key-*'; do
+lint_clean "the version-approval and graph-key escalations are named with their class and sender" --table "$TABLE" --only named
+for k in version-approval 'cadence:graph-key-*'; do
   mut "$T/named-drop.json" "t['kinds']=[r for r in t['kinds'] if r['kind']!='$k']"
   lint_dirty "a table copy with the $k row dropped fails the lint" "$k has no row" --table "$T/named-drop.json" --only named
 done
-for k in bypass-ask bypass-failed version-approval 'cadence:graph-key-*'; do
+for k in version-approval 'cadence:graph-key-*'; do
   mut "$T/named-down.json" "[r.update({'class':'monitor'}) for r in t['kinds'] if r['kind']=='$k']"
   lint_dirty "the operator-owned $k set to monitor fails the lint" "$k must be escalate" --table "$T/named-down.json" --only named
 done
@@ -498,14 +493,6 @@ for k in afk-grant-approved critic-floor-only claude-only-clear failure-review; 
     mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='$k']"
     lint_dirty "the info-only $k set to $c fails the lint (it only records an outcome, so it stays silent)" "$k must be silent" --table "$T/named-up.json" --only named
   done
-done
-for c in monitor escalate; do
-  mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-result']"
-  lint_dirty "bypass-result set to $c fails the lint (it only records a launch or an answer, so it stays silent)" "bypass-result must be silent" --table "$T/named-up.json" --only named
-done
-for c in silent escalate; do
-  mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-refusal']"
-  lint_dirty "bypass-refusal set to $c fails the lint (it carries real refusals, so it stays monitor)" "bypass-refusal must be monitor" --table "$T/named-up.json" --only named
 done
 mut "$T/named-sender.json" "[r.update({'sender':'scripts/handover/chief-kit/ask-mirror.sh'}) for r in t['kinds'] if r['kind']=='version-approval']"
 lint_dirty "version-approval with another sender fails the lint" "version-approval: sender must be" --table "$T/named-sender.json" --only named

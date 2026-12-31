@@ -7,7 +7,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 Chiefs hand over at **400 turns or 120 M cumulative cache-read** (`chief-budget.sh`), whichever comes first. Context fill never forces a hand-over: a session compacts at its provider's own summary point.
 
 ```bash
-/chief next --arm --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
+/chief next --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
 ```
 
 **Name your own document, bucket, prefix and model explicitly.** Without
@@ -21,14 +21,14 @@ on. The rendered chief doc carries the exact command with all four already
 filled in.
 
 `next` writes the successor stub (letter bumped, pointed at this chief and
-its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and launches the
-successor on a signal file. The letter rolls past Z in bijective base-26 (Z →
+its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and prints the
+successor's launch line. The letter rolls past Z in bijective base-26 (Z →
 AA → AB → … → ZZ, then refuses) instead of ever refusing at Z; pass `--date
 <YYYY-MM-DD>` to pre-mint tomorrow's first chief (`A`) immediately, near
 midnight, instead of waiting for the date to roll over. Fill in the HANDOFF
 (head, what is in flight worker by worker with nonces and lock tokens, rulings made,
-the held queue in launch order, what wrapped), then `touch` the signal path
-that `next --arm` printed and hand your live workers over by name.
+the held queue in launch order, what wrapped), then start the successor's T3
+thread and hand your live workers over by name.
 
 **Re-brief your live workers before you release**. Each
 worker's brief names *you* as its chief, and a successor is a different session

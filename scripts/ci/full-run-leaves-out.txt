@@ -7,7 +7,6 @@ scripts/handover/chief/test-chief-c.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-tick-rmqueue.sh
 scripts/handover/chief-kit/test-tick-state-db.sh
-scripts/handover/test-headed-arm.sh
 scripts/test-adopt.sh
 scripts/test-adopt-features.sh
 scripts/test-adopt-sequences.sh

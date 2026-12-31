@@ -42,7 +42,6 @@ ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh
 register-state.sh
-bypass-service.sh
 station-env.sh
 wire-pretooluse-hooks.sh
 unwire-pretooluse-hooks.sh

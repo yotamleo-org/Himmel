@@ -10,7 +10,6 @@ files=(
     scripts/handover/chief-kit/tick.sh
     scripts/handover/chief-kit/testlib-next-dispatchable-predicates.sh
     scripts/cr/review-round.sh
-    scripts/handover/chief-kit/headed-arm-worker.sh
     scripts/handover/chief-kit/ready-check.sh
     scripts/handover/merge-on-green.sh
     scripts/handover/chief-kit/go.sh

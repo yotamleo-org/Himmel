@@ -416,7 +416,6 @@ packaging/aur/test-pkgbuild.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
-scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
@@ -432,7 +431,6 @@ scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
-scripts/handover/chief-kit/test-denied-launch-alert.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -442,7 +440,6 @@ scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
 scripts/handover/chief-kit/test-parked-on-prompt.sh
-scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
 scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here

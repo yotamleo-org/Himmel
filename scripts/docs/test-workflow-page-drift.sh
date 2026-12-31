@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Drift guard for docs/guide/how-a-change-ships.html (the Workflow page) against the ship-loop code it describes.
 # selector: names _new-worktree.sh check-commit-msg.sh check-worktree-isolation.sh
-# selector: names wire-pretooluse-hooks.sh review-merge-gate.sh headed-arm-worker.sh
+# selector: names wire-pretooluse-hooks.sh review-merge-gate.sh
 # selector: names usage-preflight.sh check-ci.sh review-round.sh chief.sh merge-on-green.sh
 # selector: names check-no-force-push.sh check-push-target.sh
 # selector: names SKILL.md plan-charter.md ticket-standard-check.sh worker-pr-open.sh
@@ -120,12 +120,6 @@ FACTS = [
      ["(feat, fix, chore, docs, refactor, test)", "Skipped with a warning when the forge cannot be reached",
       "from origin/<default branch>, or your local default branch when there is no remote"],
      []),
-    ("launch refuses only an exhausted bank", "scripts/handover/chief-kit/headed-arm-worker.sh",
-     ['if [ "$preflight_token" = SKIPPED-BANK ]',
-      "lane bank exhausted (park and retry later", "fleet-size cap reached",
-      "claude-opus-*", "claude-fable-*"],
-     ["the usage check says the budget is spent", "A stale or unknown bank reading does not stop the launch", "(opus, fable)"],
-     ["does not say PROCEED", "The chief waits for your ruling", "SKIPPED-BANK"]),
     ("an unreadable reviewer holds only in an armed clone", "scripts/lib/review-merge-gate.sh",
      ["- failing open\" >&2; }", "this clone is armed, so a reviewer that cannot be read holds"],
      ["where an unreadable review ledger holds every required reviewer and a failed CodeRabbit read holds a required CodeRabbit review"],
@@ -224,7 +218,7 @@ C="$TMP/copy"
 copy_ok=1
 for f in $DATA_REL $PAGE_REL scripts/_new-worktree.sh scripts/handover/chief/chief.sh \
     scripts/hooks/check-commit-msg.sh scripts/hooks/check-worktree-isolation.sh \
-    scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/chief-kit/chief-budget.sh scripts/lib/usage-preflight.sh; do
+    scripts/handover/chief-kit/chief-budget.sh scripts/lib/usage-preflight.sh; do
   mkdir -p "$C/$(dirname "$f")" && cp "$ROOT/$f" "$C/$f" 2>/dev/null || copy_ok=0
 done
 mut() { python3 -I -c 'import sys; p,a,b=sys.argv[1:4]; s=open(p,encoding="utf-8").read(); open(p,"w",encoding="utf-8").write(s.replace(a,b,1))' "$@"; }

@@ -101,7 +101,7 @@ it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch 
 or close it. Absent when no waker
 left a state file.
 
-`chief-kit/denied-launch-alert.sh` sends the operator ONE `DENIED-LAUNCH <worker>` Telegram per classifier-denied `headed-arm-worker.sh` launch (worker, tool and the local log path only; the denied command and reason stay on the host). Run it by hand after a launch that stalls. A launch the launcher itself refuses or fails (exit non-zero) needs no monitor: `headed-arm-worker.sh` appends `LAUNCH-REFUSED <session> <reason>` to the launch log; `chief-kit/launch-confirm.sh` reports a launch that started no session as `LAUNCH-UNCONFIRMED` the same way.
+A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
 Five, and no more — each filters to actionable changes. The tick is run by
 hand. Never add separate tick or Telegram Monitor loops.

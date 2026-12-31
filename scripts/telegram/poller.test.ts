@@ -4178,10 +4178,10 @@ test("one chat: of a warning the private chat does not take, the monitoring chat
     await appendOutboxLine(r, 7, { text: "no kind" });
     await flushOutboxes(r, async () => undefined, undefined, quiet);
     expect(spooled()).toEqual([]);
-    for (const kind of ["bypass-ask", "chief-ask"]) await appendOutboxLine(r, 7, { text: "reply go 4821", kind });
+    for (const kind of ["hold-ask-operator", "chief-ask"]) await appendOutboxLine(r, 7, { text: "reply go 4821", kind });
     await appendOutboxLine(r, KG_ALERTS, { text: "a merge stands still", kind: "merge-blocked", fallback_chat: 7, fallback_group: "needs-you" });
     for (let i = 0; i < 2; i++) await flushOutboxes(r, async () => undefined, undefined, quiet, react(true, []));
-    expect(spooled().map((x) => x.kind).sort()).toEqual(["bypass-ask", "chief-ask", "merge-blocked"]);
+    expect(spooled().map((x) => x.kind).sort()).toEqual(["chief-ask", "hold-ask-operator", "merge-blocked"]);
     expect(JSON.stringify(spooled())).not.toMatch(/4821|stands still/);
     expect(readFileSync(join(r, "unconfirmed.jsonl"), "utf8")).toMatch(/a merge stands still/);
   } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }
