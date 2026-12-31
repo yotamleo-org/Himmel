@@ -1,14 +1,4 @@
-// Opt-in LIVE integration suite for the Jira CLI. It writes to a
-// real Jira project, reads each change back and asserts the field really
-// changed (the silent-no-op class). Never part of default CI:
-//
-//   npm run build && JIRA_LIVE_TEST=1 JIRA_LIVE_PROJECT=HTEST node_modules/.bin/vitest run live/
-//
-// Every issue and version the run creates is tracked and torn down in afterAll, also
-// after a failed assertion: versions are archived, issues moved to Done (the CLI
-// has no issue-delete, so they remain, closed, in the test project). Needs the creds the
-// CLI itself reads (.env at the repo root, or JIRA_* env vars) and a prior
-// `npm run build` (the suite drives dist/index.js, the shipped binary).
+// Opt-in LIVE integration suite for the Jira CLI.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { LIVE_BODY, liveVersionName, resolveLiveProject, runJira } from './project-guard.js';

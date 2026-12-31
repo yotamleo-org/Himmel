@@ -34,7 +34,6 @@ function replaceUnlessChanged(file, before, after) {
   }
 }
 
-// The text without the switch, or null when there is nothing to take out.
 function without(before) {
   const doc = JSON.parse(before);
   if (doc?.enabledPlugins?.[PLUGIN] !== true) return null;
@@ -45,7 +44,6 @@ function without(before) {
 }
 
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
-// a place is a settings file or a project folder; what is not there or cannot be read is passed over below
 const files = places.flatMap((place) => [place, join(place, '.claude', 'settings.json'), join(place, '.claude', 'settings.local.json')]);
 for (const file of new Set([user, ...files])) {
   try {

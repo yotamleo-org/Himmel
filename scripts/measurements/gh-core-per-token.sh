@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # gh-core-per-token.sh — how many REST/core calls an hour each GitHub token spends.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LOG_DEFAULT="${GHCT_LOG:-${TMPDIR:-/tmp}/gh-core-per-token.log}"
+
+usage() {
+    cat >&2 <<'USAGE'
+# gh-core-per-token.sh — how many REST/core calls an hour each GitHub token spends.
 # Read-only and free: `gh api rate_limit` is not charged against the limit.
 #
 #   sample [--log F]
@@ -21,15 +29,9 @@
 # "main" is plain gh (the station's main token); "read" goes through
 # scripts/lib/gh-read.sh, the router that picks the read-only token.
 #
-# Env: GHCT_LOG default log; GHCT_MAIN_CMD / GHCT_READ_CMD a single command word
-# that prints the rate_limit JSON (test seams); GHCT_SLEEP_CMD (default sleep);
-# GHCT_NOW a fixed epoch for the row (test seam).
-set -uo pipefail
-
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOG_DEFAULT="${GHCT_LOG:-${TMPDIR:-/tmp}/gh-core-per-token.log}"
-
-usage() { sed -n '2,23p' "$0" >&2; exit 64; }
+USAGE
+    exit 64
+}
 
 _rate_limit() {
     case "$1" in

@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
 # test-pkgbuild.sh -- the AUR package's acceptance test (design
-# §2 and §4.3). Four modes:
-#
-#   (default)       CONTAINER. Builds a tarball + git bundle of this checkout's
-#                   HEAD, then runs `--in-container` in archlinux:base-devel
-#                   (docker or podman): makepkg -si + namcap, three installs
-#                   (clone, tarball, AUR) converged with converge-check.sh,
-#                   `himmelctl update` deferring to pacman, pacman -R with the
-#                   wiring still in place, every wired hook failing OPEN on the
-#                   missing prefix, then `himmelctl uninstall` via the per-user
-#                   launcher. Exit 3 when no container runtime answers.
-#   --host          NO ROOT, on an Arch host (makepkg on PATH). Builds the REAL
-#                   PKGBUILD (its pinned release tarball; nothing is installed
-#                   into the system): sha256sums enforced + a corrupted-tarball
-#                   RED control, the package file list and wrapper, print-only
-#                   install hooks, namcap when present (--namcap <cmd> overrides),
-#                   `himmelctl update` deferring to pacman, and the hook
-#                   fail-open check against a scratch HOME wired to a prefix
-#                   that is then deleted.
-#   --static        no network: PKGBUILD tag vs VERSION, URLs vs upstream slug.
-#   --in-container  internal: the default mode's body, as root (/src, /art).
-#
 # USAGE:
 #   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]
 #   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]

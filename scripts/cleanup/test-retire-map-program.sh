@@ -29,7 +29,7 @@ fs.renameSync = (from, to) => {
 require('module').syncBuiltinESMExports();
 JS
 
-settings() { # <graphify@himmel value>
+settings() {
     printf '{\n    "model": "m",\n    "enabledPlugins": {\n        "graphify@himmel": %s,\n        "graphify@other": true,\n        "qmd@himmel": true\n    },\n    "hooks": {}\n}\n' "$1"
 }
 project() { mkdir -p "$W/$1/.claude"; settings true > "$W/$1/.claude/settings.json"; }

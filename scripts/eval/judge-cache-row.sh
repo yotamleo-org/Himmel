@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# judge-cache-row.sh — one prompt-cache ledger row per judge subagent transcript.
+set -uo pipefail
+
+ledger=""
+header=0
+files=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ledger) ledger="${2:?--ledger needs a file}"; shift 2 ;;
+        --header) header=1; shift ;;
+        -h|--help) cat <<'USAGE'
 # judge-cache-row.sh — one prompt-cache ledger row per judge subagent
 # transcript. Read-only: reads the subagent JSONL and its
 # sibling .meta.json, prints one TSV row, appends it to --ledger if given.
@@ -16,16 +27,8 @@
 #                  one message is written once per content block)
 #   longest_gap_s  largest gap between consecutive distinct messages; a gap
 #                  over 300 s on a 5m run is a cold re-prime
-set -uo pipefail
-
-ledger=""
-header=0
-files=()
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --ledger) ledger="${2:?--ledger needs a file}"; shift 2 ;;
-        --header) header=1; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+USAGE
+            exit 0 ;;
         *) files+=("$1"); shift ;;
     esac
 done

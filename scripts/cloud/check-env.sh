@@ -1,4 +1,22 @@
 #!/usr/bin/env bash
+# scripts/cloud/check-env.sh — the cloud environment, declared and self-checked.
+set -uo pipefail
+
+ROOT="${HIMMEL_CLOUD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+DECL="$ROOT/scripts/cloud/environment.env"
+SETUP="$ROOT/scripts/cloud/setup-env.sh"
+MARKER="${HIMMEL_CLOUD_MARKER:-${TMPDIR:-/tmp}/himmel-setup-logs/setup-env.sha256}"
+UPSTREAM_URL="https://github.com/yotamleo/Himmel"
+
+sha() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+decl_vars() { grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$DECL"; }
+
+case "${1:-}" in
+  -h|--help) cat <<'USAGE'
 # scripts/cloud/check-env.sh — the cloud environment, declared and self-checked
 # A claude.ai cloud environment cannot be created or read back
 # from a repo file or a command, so the dialog stays a paste. This keeps that
@@ -17,23 +35,8 @@
 #                           calls this as its last step).
 #
 # Test seams: HIMMEL_CLOUD_ROOT (tree to act on), HIMMEL_CLOUD_MARKER (stamp).
-set -uo pipefail
-
-ROOT="${HIMMEL_CLOUD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-DECL="$ROOT/scripts/cloud/environment.env"
-SETUP="$ROOT/scripts/cloud/setup-env.sh"
-MARKER="${HIMMEL_CLOUD_MARKER:-${TMPDIR:-/tmp}/himmel-setup-logs/setup-env.sha256}"
-UPSTREAM_URL="https://github.com/yotamleo/Himmel"
-
-sha() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-  else shasum -a 256 "$1" | cut -d' ' -f1; fi
-}
-
-decl_vars() { grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$DECL"; }
-
-case "${1:-}" in
-  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
+USAGE
+    exit 0 ;;
   --stamp)
     [ -f "$SETUP" ] || { echo "check-env: $SETUP missing" >&2; exit 1; }
     mkdir -p "$(dirname "$MARKER")" && sha "$SETUP" > "$MARKER"

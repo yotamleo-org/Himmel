@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # gh-graphql-callers.sh — which script spends the shared GitHub GraphQL budget.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/gh-quota.sh
+. "$HERE/../lib/gh-quota.sh"
+LOG_DEFAULT="${GH_CALLERS_LOG:-${TMPDIR:-/tmp}/gh-graphql-callers.log}"
+
+usage() {
+    cat >&2 <<'USAGE'
+# gh-graphql-callers.sh — which script spends the shared GitHub GraphQL budget.
 # Read-only: it never changes gh for anyone else.
 #
 #   watch [--log F] [--seconds S] [--interval I] [--floor N]
@@ -34,15 +44,9 @@
 # charged 1. Which calls spend GraphQL is ghq_bucket_of's rule (gh-quota.sh):
 # core shapes (api without graphql, pr diff, run, workflow) are not logged.
 # Env: GH_CALLERS_LOG default log.
-#
-set -uo pipefail
-
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/lib/gh-quota.sh
-. "$HERE/../lib/gh-quota.sh"
-LOG_DEFAULT="${GH_CALLERS_LOG:-${TMPDIR:-/tmp}/gh-graphql-callers.log}"
-
-usage() { sed -n '2,39p' "$0" >&2; exit 64; }
+USAGE
+    exit 64
+}
 
 gqlc_cost() {
     if [ "$(ghq_bucket_of "$@")" = graphql ]; then echo 1; else echo 0; fi

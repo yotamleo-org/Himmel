@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# scripts/cloud/parity-probe.sh — local-versus-cloud parity probe, read-only.
+set -uo pipefail
+
+NET=1
+case "${1:-}" in
+  --no-net) NET=0 ;;
+  -h|--help) cat <<'USAGE'
 # scripts/cloud/parity-probe.sh — local-versus-cloud parity probe.
 # Run the same script on the station and in a cloud session; diff the two
 # outputs. Prints one `<item><TAB><value>` row per fact, grouped by section.
@@ -17,12 +24,8 @@
 #
 # Usage: parity-probe.sh [--no-net]   (--no-net skips the egress probes)
 # Test seam: HIMMEL_CLOUD_ROOT is the tree to probe (default: this script's repo).
-set -uo pipefail
-
-NET=1
-case "${1:-}" in
-  --no-net) NET=0 ;;
-  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
+USAGE
+    exit 0 ;;
   "") ;;
   *) echo "parity-probe: unknown argument '$1' (try --help)" >&2; exit 2 ;;
 esac
