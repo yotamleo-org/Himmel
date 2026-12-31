@@ -183,5 +183,28 @@ else
     bad "9 CRLF preserve" "rc=$rc has_crlf=$has_crlf"
 fi
 
+f_rec=$(fixture rec)
+bash "$GEN" --root "$f_rec" >/dev/null 2>&1
+python3 -I - "$f_rec/scripts/himmelctl/lib/cadence-registry.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+data = json.load(open(p, encoding="utf-8"))
+data["cadences"][0]["recommended"] = True
+json.dump(data, open(p, "w", encoding="utf-8"), indent=2)
+PY
+err=$(bash "$GEN" --check --root "$f_rec" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [[ "$err" == *"is stale"* ]]; then
+    ok "10 flipping recommended in registry fails --check"
+else
+    bad "10 recommended drift" "rc=$rc: $err"
+fi
+bash "$GEN" --root "$f_rec" >/dev/null 2>&1
+if grep -qF "The one wizard-recommended cadence." "$f_rec/docs/cadences.md" && bash "$GEN" --check --root "$f_rec" >/dev/null 2>&1; then
+    ok "11 recommended text is generated from registry recommended field"
+else
+    bad "11 recommended render" "missing generated recommended phrase"
+fi
+
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

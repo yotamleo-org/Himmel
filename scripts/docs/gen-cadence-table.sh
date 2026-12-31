@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
-# gen-cadence-table.sh — rebuild the generated cadence table in docs/cadences.md from cadence-registry.json.
 # Usage: bash scripts/docs/gen-cadence-table.sh [--check] [--root <dir>] [--help]
 # Exit: 0 clean or wrote, 1 stale or invalid input, 2 usage or missing dependency.
 set -uo pipefail
@@ -86,6 +85,7 @@ if not isinstance(rows, list) or not rows:
     sys.exit(1)
 
 seen = set()
+rec_count = sum(1 for r in rows if isinstance(r, dict) and r.get("recommended") is True)
 lines = [
     f"_Generated from `{REGISTRY}` by `{GEN}`. Edit the registry and run `bash {GEN}`._",
     "",
@@ -101,6 +101,7 @@ for idx, row in enumerate(rows):
     script = row.get("script")
     desc = row.get("description")
     doc_note = row.get("doc_note")
+    recommended = row.get("recommended", False)
     if not isinstance(cid, str) or not cid.strip():
         problems.append(f"{REGISTRY}: row {idx} lacks a non-empty string id")
         continue
@@ -117,10 +118,16 @@ for idx, row in enumerate(rows):
     if doc_note is not None and not isinstance(doc_note, str):
         problems.append(f"{REGISTRY}: row '{cid}' doc_note must be a string")
         continue
+    if not isinstance(recommended, bool):
+        problems.append(f"{REGISTRY}: row '{cid}' recommended must be a boolean")
+        continue
     if not os.path.isfile(os.path.join(root, script)):
         problems.append(f"{REGISTRY}: row '{cid}' names missing script '{script}'")
     when = offered_when(row)
     summary = capitalize_first(desc)
+    if recommended:
+        rec_text = "The one wizard-recommended cadence" if rec_count == 1 else "Wizard-recommended cadence"
+        summary = summary.rstrip(".") + ". " + rec_text
     if doc_note and doc_note.strip():
         summary = summary.rstrip(".") + ". " + doc_note.strip()
     lines.append(f"| `{cell(cid)}` | `{cell(script)}` | {cell(when)} | {cell(summary)} |")

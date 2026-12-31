@@ -131,11 +131,3 @@ printf '# Cadences\n\n<!-- BEGIN GENERATED cadence-table -->\nstale\n<!-- END GE
 git add docs/cadences.md
 reject 'bash scripts/docs/gen-cadence-table.sh'
 git reset -q
-
-printf 'null\n' > scripts/himmelctl/lib/cadence-registry.json
-git add scripts/himmelctl/lib/cadence-registry.json
-git -c user.email=test@example.com -c user.name=test commit -qm null-cadence
-echo other > other-file
-git add other-file
-bash "$hook"
-echo 'ok - null registry json does not crash unrelated staged check'

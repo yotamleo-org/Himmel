@@ -6,7 +6,7 @@
       "label": "luna pipeline",
       "script": "scripts/luna/pipeline-cadence.sh",
       "description": "daily fetch-health/harvest/synthesize + weekly health runs against the vault",
-      "doc_note": "The one wizard-recommended cadence. `arm --vault <path>`",
+      "doc_note": "`arm --vault <path>`",
       "requires": "vault",
       "recommended": true
     },
