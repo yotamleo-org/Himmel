@@ -14,7 +14,8 @@ import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { recordLines, wayOf } from "./status-way";
-import { branchesOf, type BranchRow } from "./status-branches";
+import { branchesOf } from "./status-branches";
+import type { BranchRow } from "./status-db";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;

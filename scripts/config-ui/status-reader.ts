@@ -10,7 +10,7 @@ import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type Owe
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
-import { readDbFacts, readTicketRuns } from "./status-db";
+import { readBranches, readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
@@ -18,7 +18,6 @@ import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from 
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
 import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
 import { readWaits } from "./status-waits";
-import { readBranches } from "./status-branches";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
