@@ -6658,14 +6658,15 @@ Known limits: this step does not read a command for another machine (`ssh host â
 own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
 are not in the table are not read. The table does not know every option of the programs in it.
 
-Four live guards judge command text without this step:
+Five live guards judge command text without this step:
 
 - `block-graphify-egress.sh` reads the command with the shared command model (`scripts/lib/bash-ast.sh`); where the
   model says that a program runs its arguments, the word `graphify` among them counts. A program the model does not
-  know as such a starter, and a command handed over as one quoted text, are not read.
+  know as such a starter, and a command handed to such a starter as one quoted text, are not read.
 - `block-git-stash.sh`, in the Codex list, uses the same model, so a program it does not know is not read there either.
 - `block-docker-privesc.sh` uses the same model and, for such a program, reads on from the word `docker` or
   `podman`; its text scan looks for that word at any place in each part of the command.
+- `peer-taint-gate.sh` looks for the folders of the peer bridge anywhere in the command, whoever starts it.
 - `block-agent-native-egress.sh` looks for `higgsfield` anywhere in the tool input, so who starts it does not matter.
 
 ### `rtk-hook-guard.sh` â€” rtk rewrite wrapper
