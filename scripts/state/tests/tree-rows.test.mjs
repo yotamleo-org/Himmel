@@ -34,7 +34,7 @@ function sandbox() {
   const hub = path.join(root, 'hub.git');
   execFileSync('git', ['init', '-q', '--bare', hub], { env });
   git('config', `url.${hub}.insteadOf`, 'https://github.com/o/r');
-  const publish = `git -C '${hub}' fetch -q '${repo}' main:main`; // not a push: newer git would then move origin/main here too
+  const publish = `git -C '${hub}' fetch -q '${repo}' main:main`;
   const pull = (number, head) => git('push', '-q', 'origin', `${head}:refs/pull/${number}/head`);
   const run = (script, ...args) => spawnSync(process.execPath, [path.join(STATE, script), ...args], { env, encoding: 'utf8' });
   assert.equal(run('himmel-state.mjs', 'enable').status, 0);
