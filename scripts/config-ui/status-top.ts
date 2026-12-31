@@ -16,7 +16,7 @@ export function topOf(rows: DbRow[], history: OrderWrite[] | null, plain: (s: st
     heading: heading ? plain(String(heading)) : null,
     front: at("front").map((r) => ({
       title: title(r),
-      ...(typeof r.body.runs === "string" && r.body.runs.startsWith("now") ? { now: true as const } : {}),
+      ...(typeof r.body.runs === "string" && /^now\b/i.test(r.body.runs) ? { now: true as const } : {}),
       ...(r.body.sentence ? { note: plain(String(r.body.sentence)) } : {}),
     })),
     moved: history && at("behind").filter((r) => wasInFront.has(r.id)).map(title),
