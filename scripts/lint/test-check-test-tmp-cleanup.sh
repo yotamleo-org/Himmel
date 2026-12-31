@@ -70,6 +70,22 @@ EOF
 row "cleanup in a sibling group cannot cover the shared root" 1 "$W/blocks.test.ts"
 sed 's/afterEach(() => reset());/afterEach(() => rmSync(root, { recursive: true }));/' "$W/blocks.test.ts" >"$W/group.test.ts"
 row "cleanup in the same group covers the shared root" 0 "$W/group.test.ts"
+cat >"$W/test-suffix.sh" <<'EOF'
+sub="$(mktemp -d "$TMPDIR/root.XXXXXX")/child"
+trap 'rm -rf "$sub"' EXIT
+EOF
+row "an assigned subpath leaves the root" 1 "$W/test-suffix.sh"
+cat >"$W/test-reset.sh" <<'EOF'
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"; trap 'rm -rf "$root"' EXIT; trap - exit # reset
+EOF
+row "a trailing reset clears the exit trap" 1 "$W/test-reset.sh"
+cat >"$W/parent.test.ts" <<'EOF'
+afterEach(() => rmSync(wallet, { recursive: true }));
+describe("nested", () => {
+  beforeEach(() => { wallet = mkdtempSync(join(tmpdir(), "x-")); });
+});
+EOF
+row "the outer group cleans a nested root" 0 "$W/parent.test.ts"
 row "a missing file cannot be evaluated" 2 "$W/nope.test.ts"
 
 cd "$repo" || exit 2

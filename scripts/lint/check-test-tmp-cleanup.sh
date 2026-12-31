@@ -26,10 +26,13 @@ awk '
         }
         return 0
     }
-    function finish(   i, clean) {
+    function finish(   i, clean, g) {
         for (i = 1; i <= n; i++) {
             if (shell) clean = removed(var[i], line[i])
-            else clean = index(teardown[scope[i]], "rmSync(" var[i] ",") || (!shared[i] && index(body, "rmSync(" var[i] ","))
+            else {
+                clean = !shared[i] && index(body, "rmSync(" var[i] ",")
+                for (g = scope[i]; g && !clean; g = outer[g]) clean = index(teardown[g], "rmSync(" var[i] ",")
+            }
             if (var[i] == "" || !clean) {
                 printf "%s:%d: temp dir with no cleanup: %s\n", file, line[i], text[i]; bad = 1
             }
@@ -42,12 +45,16 @@ awk '
     }
     /^[[:space:]]*(\/\/|#)/ { next }
     shell {
-        if (/^[[:space:]]*trap[[:space:]]/ && /[[:space:]](EXIT|0)([[:space:]]+[A-Z0-9]+)*[[:space:]]*$/) {
-            trapbody = $0; registered = FNR
-            sub(/^[[:space:]]*trap[[:space:]]+/, "", trapbody)
-            early = trapbody ~ /^"/
-            sub(/^["\047]/, "", trapbody)
-            sub(/["\047][[:space:]]+[^"\047]*$/, "", trapbody)
+        rest = $0
+        sub(/[[:space:]]+#.*/, "", rest)
+        while (match(rest, /(^|[;&])[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?(\047[^\047]*\047|"([^"\\]|\\.)*"|-)[[:space:]]+[[:alnum:]_[:space:]]+/)) {
+            action = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+            if (action !~ /[[:space:]](EXIT|exit|0)([[:space:]]+[[:alnum:]_]+)*[[:space:]]*$/) continue
+            sub(/^[;&]?[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?/, "", action)
+            early = action ~ /^"/; registered = FNR
+            sub(/^["\047]/, "", action)
+            sub(/["\047][[:space:]]+[^"\047]*$/, "", action)
+            trapbody = action
         }
         rest = $0
         while (match(rest, /[$]\(mktemp[[:space:]][^)]*\)/)) {
@@ -55,17 +62,18 @@ awk '
             rest = substr(rest, RSTART + RLENGTH)
             if (call !~ /[[:space:]](-[A-Za-z]*d[A-Za-z]*|--directory)([[:space:]]|\))/) continue
             n++; line[n] = FNR; text[n] = $0; var[n] = ""
-            if (match(lhs, /[A-Za-z_][A-Za-z0-9_]*="?$/)) {
-                v = substr(lhs, RSTART); sub(/=.*/, "", v); var[n] = v
+            if (rest ~ /^"?([[:space:];&|]|$)/ && match(lhs, /(^|[[:space:];&])[A-Za-z_][A-Za-z0-9_]*="?$/)) {
+                v = substr(lhs, RSTART); sub(/^[[:space:];&]/, "", v); sub(/=.*/, "", v); var[n] = v
             }
         }
         next
     }
     {
         code = $0
-        gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047/, "", code)
+        gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|\140([^\140\\]|\\.)*\140/, "", code)
+        gsub(/\\\//, "", code)
         sub(/\/\/.*/, "", code)
-        gsub(/(const|let|var)[[:space:]]+/, ";", code)
+        gsub(/(^|[;{}[:space:]])(const|let|var)[[:space:]]+/, ";", code)
         gsub(/[[:space:]]/, "", code)
         rest = code
         while (match(rest, /(describe|beforeEach|afterEach)?\(|\)/)) {
@@ -75,17 +83,17 @@ awk '
                 depth--
             } else {
                 depth++
-                if (t == "describe(") { parent[depth] = group; group = ++serial }
-                if (t == "beforeEach(") setup = depth
-                if (t == "afterEach(") closing = depth
+                if (t == "describe(") { parent[depth] = group; outer[++serial] = group; group = serial }
+                if (t == "beforeEach(") { setup = depth; source = group }
+                if (t == "afterEach(") { closing = depth; target = group }
             }
         }
-        if (closing) teardown[group] = teardown[group] code
+        if (closing) teardown[target] = teardown[target] code
         body = body code
         if (code ~ /mkdtempSync\(/) { pending = prev code; start = FNR }
         else if (pending != "") pending = pending code
         if (pending ~ /mkdtempSync\(join\(tmpdir\(\)/) {
-            n++; line[n] = start; text[n] = pending; var[n] = ""; shared[n] = setup; scope[n] = group
+            n++; line[n] = start; text[n] = pending; var[n] = ""; shared[n] = setup; scope[n] = setup ? source : group
             if (match(pending, /[A-Za-z_][A-Za-z0-9_]*=mkdtempSync\(/)) {
                 v = substr(pending, RSTART, RLENGTH); sub(/=.*/, "", v); var[n] = v
             }
