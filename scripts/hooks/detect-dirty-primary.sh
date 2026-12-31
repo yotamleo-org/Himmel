@@ -95,9 +95,9 @@ fi
 
 baseline_out="$(cat "$baseline_file" 2>/dev/null)"
 
-new_lines="$(env LC_ALL=C comm -13 \
-    <(printf '%s\n' "$baseline_out" | env LC_ALL=C sort) \
-    <(printf '%s\n' "$current_out" | env LC_ALL=C sort) \
+new_lines="$(export LC_ALL=C; comm -13 \
+    <(printf '%s\n' "$baseline_out" | sort) \
+    <(printf '%s\n' "$current_out" | sort) \
     2>/dev/null | sed '/^$/d')"
 
 if [ "$current_out" != "$baseline_out" ]; then

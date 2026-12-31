@@ -15,7 +15,7 @@ trap 'rm -f "$listing"' EXIT
 if ! {
     git ls-files -z ':(glob)**/package.json' ':(exclude,glob)**/node_modules/**' ':(exclude)scripts/lanes/bench/fixtures/*' &&
         { [ ! -d scripts ] || find scripts -maxdepth 3 -name package.json -not -path '*/node_modules/*' -print0; }
-} >"$listing" || ! env LC_ALL=C sort -zu -o "$listing" "$listing"; then
+} >"$listing" || ! (export LC_ALL=C; sort -zu -o "$listing" "$listing"); then
     echo "ERROR: the package folders could not be listed — cannot enumerate packages to verify." >&2
     exit 1
 fi
