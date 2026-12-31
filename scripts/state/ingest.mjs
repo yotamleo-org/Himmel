@@ -32,7 +32,7 @@ const TOKEN_OVERFLOW = /^[0-9a-f]{32} (-|\d{4}-\d\d-\d\dT[\d:.]+Z) \d{4}-\d\d-\d
 const SOURCE_SCOPES = { 'status-log': 'd', workers: 'b', 'holds-register': 'g' };
 
 export const hooks = {
-  orphan: path.join(HERE, '..', 'handover', 'chief-kit', 'orphan-pr-check.sh'),
+  orphan: path.join(HERE, '..', 'handover', 'orphan-pr-check.sh'),
   mirrorMid: () => {},
 };
 
