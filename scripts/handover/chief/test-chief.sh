@@ -40,13 +40,8 @@ check "1 Telegram metadata records the chief bucket" "$(grep -c '"bucket":"demor
 check "2 doc has no surviving placeholder" "$(grep -c '{{' "$docA" 2>/dev/null)" "0"
 check "2b doc has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$docA" 2>/dev/null)" "0"
 # shellcheck disable=SC2016  # literal, unexpanded on purpose
-check "2b step-10/11 commands carry no \${ expansion" "$(grep -E 'chief-wait.sh|`: >> ' "$docA" 2>/dev/null | grep -cF '${')" "0"
-check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md" "$docA" 2>/dev/null)" "2"
-docInboxDefault="$root/tester/inboxdefault/DEMO-nextleg-${today}A-chief.md"
-outInbox="$( unset BRIDGE_ROOT; HOME="$tmp/inboxhome" chief new --bucket inboxdefault 2>&1 )"
-tokenInbox="$(token_of "$outInbox")"
-HANDOVER_DIR="$root" bash "$QL" release "$docInboxDefault" "$tokenInbox" >/dev/null 2>&1
-check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "2"
+check "2b doc carries no \${ expansion" "$(grep -cF '${' "$docA" 2>/dev/null)" "0"
+check "2c doc names queue-lock.sh status for one chief per page" "$(grep -c 'queue-lock.sh" status' "$docA" 2>/dev/null)" "1"
 
 check "3 new prints release-token" "$(printf '%s\n' "$out1" | grep -c '^release-token: ')" "1"
 token1="$(token_of "$out1")"
@@ -201,7 +196,6 @@ check "6 next writes predecessor HANDOFF" "$([ -f "$handoff6A" ] && echo yes)" "
 check "6 successor stub names the predecessor" "$(grep -c "DEMO-nextleg-${today}A-chief.md" "$doc6B")" "1"
 check "6 successor has no surviving placeholder" "$(grep -c '{{' "$doc6B" 2>/dev/null)" "0"
 check "6 successor has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$doc6B" 2>/dev/null)" "0"
-check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "2"
 check "6 handoff has no surviving placeholder" "$(grep -c '{{' "$handoff6A" 2>/dev/null)" "0"
 check "6 handoff pre-fills the usage line" "$(grep -c '^\*\*Usage at write:\*\* 5-hour 9.0 %, 7-day 91.0 %' "$handoff6A")" "1"
 check "6 handoff pre-fills the open PRs" "$(grep -c '^#5 \[DEMO-1\] stub pr' "$handoff6A")" "1"
@@ -219,8 +213,6 @@ check "6c successor stub carries no mint-and-rotate instruction" \
     "$(tr '\n' ' ' < "$doc6B" | tr -s ' ' | grep -icE "$stale6c")" "0"
 check "6c HANDOFF carries no mint-and-rotate instruction" \
     "$(tr '\n' ' ' < "$handoff6A" | tr -s ' ' | grep -icE "$stale6c")" "0"
-check "6c successor stub says rotation is not a precondition of succession" \
-    "$(tr '\n' ' ' < "$doc6B" | tr -s ' ' | grep -c 'rotation is not a precondition')" "1"
 check "6c HANDOFF says a relay MAY keep the worker's token" \
     "$(tr '\n' ' ' < "$handoff6A" | tr -s ' ' | grep -c 'MAY keep')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc6A" "$token6a" >/dev/null 2>&1
@@ -1208,12 +1200,12 @@ rm -f "$tmp/claude-argv-63"
 ( cd "$tmp" && HIMMELCTL_CACHE_DIR="$tmp/not-a-dir-63" PATH="$stub63:$PATH" bash -c "touch $tmp/not-a-dir-63; $(printf '%s\n' "$out63a" | sed -n 's/^launch: //p')" ) >/dev/null 2>&1
 check "63e unwritable record dir: claude still started" "$([ -s "$tmp/claude-argv-63" ] && echo started || echo not-started)" "started"
 
-step8_64="$(sed -n '/^8\. \*\*/,/^9\. \*\*/p' "$REPO_REAL/docs/handover/chief-template.md")"
+step1_64="$(sed -n '/^1\. \*\*/,/^2\. \*\*/p' "$REPO_REAL/docs/handover/chief-template.md")"
 # shellcheck disable=SC2016  # backticks are literal template text
-check "64 step 8 says /chief next never acquires, so free is expected there" \
-    "$(printf '%s\n' "$step8_64" | tr '\n' ' ' | grep -c '`/chief next` never acquires.*`none yet` and the lock is `free`')" "1"
-check "64 step 8 no longer calls held the only expected state" \
-    "$(printf '%s\n' "$step8_64" | grep -c 'is the expected, correct state')" "0"
+check "64 step 1 says /chief next never acquires, so free is expected there" \
+    "$(printf '%s\n' "$step1_64" | tr '\n' ' ' | grep -c '`/chief next` never acquires.*`none yet` and the lock is `free`')" "1"
+check "64 step 1 no longer calls held the only expected state" \
+    "$(printf '%s\n' "$step1_64" | grep -c 'is the expected, correct state')" "0"
 
 own65="$tmp/own-checkout-65"
 mkdir -p "$own65/scripts"
@@ -1727,44 +1719,17 @@ check "120 T5 a row past the cap is one +n more line per kind" "$(section_of "$t
 
 cp "$tmp/docB120.first" "$docB120"; cp "$tmp/must120.first" "${docB120%.md}.must.txt"
 
-na_check() {
-    local doc="$1" repo="$2" line id rest kind val when
-    while IFS= read -r line; do
-        id="${line%% | *}"; rest="${line#* | }"; kind="${rest%% | *}"; val="${rest#* | }"; when=""
-        case "$val" in *" | when: "*) when="${val##* | when: }"; val="${val%% | when: *}" ;; esac
-        case "$when" in
-            moved) grep -q 'chief.sh overflow --doc ' "$doc" || continue ;;
-            over) grep -q '^- doc over budget: ' "$doc" || continue ;;
-            closed) grep -q '^- priority: ' "$doc" || continue ;;
-        esac
-        case "$kind" in
-            doc-fixed) grep -qF -- "$val" "$doc" || echo "$id" ;;
-            doc-pattern) grep -qE -- "$val" "$doc" || echo "$id" ;;
-            section) { [ -f "$repo/$val" ] && grep -qF -- "${val#docs/handover/}" "$doc"; } || echo "$id" ;;
-            doc-file) { [ -f "${doc%.md}$val" ] && grep -qF -- "$val" "$doc"; } || echo "$id" ;;
-        esac
-    done < <(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d')
-}
-na_ids="$(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d' | sed 's/ |.*//' | tr '\n' ' ')"
-check "120 T9 the list has exactly the 32 act ids, 1 to 11 and 13 to 33" "$na_ids" "$(seq 1 33 | grep -vx 12 | tr '\n' ' ')"
-check "120 T9 every row holds on the successor doc" "$(na_check "$docB120" "$REPO_REAL" | tr '\n' ' ')" ""
-check "120 T9 the block itself is not in the doc" "$(grep -c 'needed-to-act' "$docB120")" "0"
-cp "$docB120" "$tmp/mut-fixed.md"; cp "${docB120%.md}.must.txt" "${tmp}/mut-fixed.must.txt"; cp "${docB120%.md}.action-zero.txt" "${tmp}/mut-fixed.action-zero.txt"
-grep -vF '**No board step.**' "$docB120" > "$tmp/mut-fixed.md"
-check "120 T9 a doc without one doc-fixed string fails its row" "$(na_check "$tmp/mut-fixed.md" "$REPO_REAL")" "19"
-mkdir -p "$tmp/mut-repo/docs/handover/chief-sections"; cp "$REPO_REAL"/docs/handover/chief-sections/*.md "$tmp/mut-repo/docs/handover/chief-sections/"; rm "$tmp/mut-repo/docs/handover/chief-sections/dispatch.md"
-check "120 T9 a missing section file fails its row" "$(na_check "$docB120" "$tmp/mut-repo")" "29"
-mv "${docB120%.md}.must.txt" "${docB120%.md}.must.txt.gone"
-check "120 T9 a missing .must.txt fails its row" "$(na_check "$docB120" "$REPO_REAL")" "23"
-mv "${docB120%.md}.must.txt.gone" "${docB120%.md}.must.txt"
+check "120 T9 the short template carries no needed-to-act block" "$(grep -c 'needed-to-act' "$REPO_REAL/docs/handover/chief-template.md")" "0"
+check "120 T9 the rendered doc carries no needed-to-act block" "$(grep -c 'needed-to-act' "$docB120")" "0"
+check "120 T9 the rendered doc carries no unresolved placeholders" "$(grep -c '{{[A-Z_]*}}' "$docB120")" "0"
 
 sect120="$REPO_REAL/docs/handover/chief-sections"
 check "120 T10 the rule-tag lint is clean on the template and the new section files" "$(bash "$REPO_REAL/scripts/lint/check-rule-tags.sh" "$REPO_REAL/docs/handover/chief-template.md" "$sect120/action-zero.md" "$sect120/dispatch.md" "$sect120/merge-go.md" "$sect120/handing-over.md" >/dev/null 2>&1; echo $?)" "0"
-check "120 T11 the doc's headings are in the order the readers parse" "$(grep '^## ' "$docB120" | tr '\n' '|')" "## ACTION ZERO — before anything else|## Live state|## Must disposition|## Current direction|## Compact instructions|## On demand|## Rulings — the RETASK channel|## Standing rules|## Results (newest at the bottom)|"
-check "120 T11 the card keeps the step numbers the readers parse, in order" "$(grep -oE '^(1|2|8|9|10|11|12|13)\. \*\*' "$docB120" | tr '\n' ' ')" "1. ** 2. ** 8. ** 9. ** 10. ** 11. ** 12. ** 13. ** "
+check "120 T11 the doc's headings are in the order the readers parse" "$(grep '^## ' "$docB120" | tr '\n' '|')" "## Start|## Live state|## Must disposition|## Current direction|## Recovery and compaction|## Standing rules|## Results (newest at the bottom)|"
+check "120 T11 the card keeps its numbered start steps in order" "$(grep -oE '^(1|2|3|4)\. \*\*' "$docB120" | tr '\n' ' ')" "1. ** 2. ** 3. ** 4. ** "
 out120c="$(chief new --bucket b120card)"
-check "120 T11b a new doc's step-1 call carries --acquire --render-workers --summary" "$(grep -c 'action-zero.sh" --doc "<this document>" .* --acquire --render-workers --summary ".*chief.action-zero.txt"' "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md")" "1"
-check "120 T11b a next doc's step-1 call carries --acquire --lock-only" "$(grep -c 'action-zero.sh" --doc "<this document>" .* --acquire --lock-only' "$docB120")" "1"
+check "120 T11b a new doc embeds its acquired release token" "$(grep -cF "$(token_of "$out120c")" "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md")" "1"
+check "120 T11b a next doc leaves the release token none yet" "$(grep -c 'none yet — acquire your own' "$docB120")" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120c")" >/dev/null 2>&1
 dir120="$(section_of "$docB120" 'Current direction' | sed '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
 check "120 T13 the Current direction is byte for byte the predecessor's" "$(printf '%s\n' "$dir120" | cmp -s - "$fx120/expected-direction.txt" && echo same || echo differs)" "same"
