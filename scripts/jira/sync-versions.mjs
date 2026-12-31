@@ -31,7 +31,7 @@ Options:
                       match this checkout)
   --jira-cli <path>   Path to compiled Jira CLI (default: scripts/jira/dist/index.js)
   --v1-keys <file>    File of Jira keys (one per line, # comments and blanks
-                      skipped) to also tag with unreleased v1.0.0 (add-only)
+                      skipped) to also tag with the unreleased version V1_VERSION names (add-only)
   -h, --help          Show this help and exit 0
 
 Behaviour:

@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-# himmel-bus CLI (T10)
+# himmel-bus CLI (T10): `bus send` (stamped from process ancestry), `--doc`
+# mirror, `bus gc`, `bus status --unacked` with computed expiry.
+#
+# A bound identity needs a real `claude`-named ancestor, so the driver below runs
+# under a symlink to bash called `claude`, points the registered peer at itself,
+# and spawns the CLI as its child. State lives in a throwaway XDG_STATE_HOME.
+#
+# Usage: bash marketplace/plugins/himmel-bus/tests/test-cli.sh
 set -uo pipefail
 unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_CONSOLE_JUDGE MILESTONE_MESSAGE_OK
 
