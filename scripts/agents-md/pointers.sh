@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # Keep a one-line AGENTS.md pointer next to every non-root CLAUDE.md (or _CLAUDE.md), so CLAUDE.md stays the one source per directory.
-# Modes:  --write  create/refresh the pointers  |  --check  fail on a missing, stale or hand-edited pointer
-# Exit:   0 fresh/written · 1 stale, missing or unwritable · 2 bad argument or git ls-files failed
-# Env:    POINTERS_ROOT  repo to scan (default: this repo's root). Excluded: vendored upstream trees (marketplace/plugins/claude-hud).
+# Exit: 0 fresh or written, 1 missing, stale or unwritable, 2 bad argument or git ls-files failed.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${POINTERS_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 MODE="${1:---check}"
 EXCLUDE='^marketplace/plugins/claude-hud/|^templates/luna-second-brain/_?CLAUDE\.md$'
 
-case "$MODE" in --write|--check) ;; *) echo "usage: pointers.sh --write|--check" >&2; exit 2;; esac
+case "$MODE" in --write|--check) ;;
+  -h|--help) cat <<'USAGE'
+Keep a one-line AGENTS.md pointer next to every tracked CLAUDE.md or _CLAUDE.md below the repo root.
+
+Usage: pointers.sh [--check]   fail on a missing, stale or hand-edited pointer (default)
+       pointers.sh --write     create or refresh the pointers
+
+POINTERS_ROOT names the repo to scan (default: the one this script is in).
+Left out: marketplace/plugins/claude-hud/ and the rules file at the root of templates/luna-second-brain/.
+Exit: 0 fresh or written, 1 a pointer is missing, stale or not writable, 2 bad argument or git ls-files failed.
+USAGE
+    exit 0 ;;
+  *) echo "usage: pointers.sh --write|--check" >&2; exit 2;; esac
 
 want() {
   printf '%s\n' \

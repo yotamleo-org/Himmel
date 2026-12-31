@@ -94,7 +94,7 @@ One eval-runs row (eval = answer-ab) with per-arm metrics (<arm>.file_hit, .cost
 and the <arm>.insample.* / <arm>.heldout.* split) and per-question cases goes to
 $HIMMEL_EVAL_RUNS_LEDGER (default ~/.himmel/eval-runs.jsonl); --no-ledger writes none.
 Exit: 0 complete, 1 stopped or a call errored, 2 refused, 64 usage error.
-Seams: CLAUDE_BIN, BANK_PREFLIGHT, HIMMEL_EVAL_RUNS_LEDGER, and retrieval-eval's
+Seams: CLAUDE_BIN, USAGE_PREFLIGHT (or BANK_PREFLIGHT), HIMMEL_EVAL_RUNS_LEDGER, and retrieval-eval's
 RETRIEVAL_EVAL_QMD_CMD and RETRIEVAL_EVAL_GRAPH_CMD.
 Stdlib only (node for the price table).
 """
@@ -330,7 +330,9 @@ class Sweep:
         self.errors = 0
         self.rows = []
         self.claude = os.environ.get("CLAUDE_BIN", "claude")
-        self.preflight = os.environ.get("BANK_PREFLIGHT", os.path.join(REPO, "scripts", "lib", "usage-preflight.sh"))
+        self.preflight = os.environ.get("USAGE_PREFLIGHT") or os.environ.get(
+            "BANK_PREFLIGHT", os.path.join(REPO, "scripts", "lib", "usage-preflight.sh")
+        )
         self.scratch = tempfile.mkdtemp(prefix="answer-ab-")
         self.repo = os.path.realpath(a.repo)
         self.deny = bank_deny(self.repo, a.questions)

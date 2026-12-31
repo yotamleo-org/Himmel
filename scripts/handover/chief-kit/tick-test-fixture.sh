@@ -3,10 +3,6 @@
 # launch-profile-ok-file: the claude words are fake /proc cmdline files for the tick's session census; nothing is launched
 # tick-test-fixture.sh — the shared fixture of test-tick.sh and test-tick-fields.sh
 # (one 490 s suite split in two so neither nears the runner's 600 s cap).
-# SOURCED, never run: it makes the temp root $W and its EXIT trap, the pass/fail/contains
-# helpers, the stub binaries and the hermetic env. $0 is the sourcing suite, so HERE is the
-# chief-kit dir. It carries no `test-` prefix, so it is not a suite and has no tier row.
-# No state outside $W: a suite that sources it never reaches the real ~/.himmel, queue or vault.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 fx_kp=HIMMEL fx_lp=LUNA
 SUT="$HERE/tick.sh"

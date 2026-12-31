@@ -234,7 +234,7 @@ A contributor without hooks installed, or committing with `--no-verify`, skips
 every pre-commit gate. Ten gates had no CI copy; each is now either mirrored in
 CI or inherently local. `scripts/ci/lint-changed.sh` is the one list of the lints that look at
 the changed lines or files only. The `lint` job of a pull request (`pr.yml`)
-and the check before the upload both run it, so the two cannot hold different lists.
+runs it; the check before the upload does not.
 
 | Gate | CI copy |
 |---|---|
@@ -2700,10 +2700,10 @@ function body), and to a `find`/`fd` exec flag (`-exec`, `-execdir`, `-ok`,
 Routine git/gh/mv/cp, non-recursive `rm`, `curl` without a remote-exec pipe,
 and normal `git status`/`commit`/`push` are all allowed.
 
-Deliberately NOT a general shell parser: quoted-payload wrappers (`bash -c
-"rm -rf /"`, `su -c`, `env -S`) and the wrappers that `guard_cmdpos_grammar`
-does not model (`setsid`, `stdbuf`, `flock`, …) are an
-accepted residual gap — this
+Deliberately NOT a general shell parser: quoted payloads, wrappers and commands
+started by another program are read by the shared step
+([below](#command-guards-judge-what-another-program-starts)), and what that step
+does not list is an accepted residual gap — this
 hook plus the auto-mode classifier are the outer defense layers, not an
 arms race against every wrapper permutation. Fails CLOSED on missing `jq`
 or malformed/truncated JSON (a security floor, not a convenience hook — the
@@ -3892,10 +3892,7 @@ and `scripts/t3/t3-send.sh`. The allow covers those three T3 tools only, not the
 command line.
 
 **Starting and finishing a hook edit.** The operator can select the maintainer instance
-in the T3 window for one thread in a new worktree. When the chief cannot launch or
-send directly, it can request [approval by phone](bypass-launch-route.md#hook-workers-in-t3-code-launch-and-send-on-a-go).
-The operator's go code authorizes one launch (`t3-maintainer-launch`) or one message
-(`t3-maintainer-send`). The permission to edit hooks applies only to the maintainer
+in the T3 window for one thread in a new worktree. The permission to edit hooks applies only to the maintainer
 thread in its linked worktree. Other threads keep their usual checks. After the pull
 request merges, the chief settles the thread with `t3_thread_organize` and `settle`.
 
@@ -3903,9 +3900,8 @@ request merges, the chief settles the thread with `t3_thread_organize` and `sett
 `~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
 guard cannot read as one JSON document with a boolean or absent flag (a symlinked
 `~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
-the chief's launch and send, naming `kind=t3-maintainer-launch` and
-`kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
-removes the chief's direct route. Both phone requests remain available. Set the flag with `jq` and a tmp-and-`mv` from
+the chief's launch and send. Absent, `null` or `false` leaves it open. The flag only
+removes the chief's direct route. Set the flag with `jq` and a tmp-and-`mv` from
 your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
 
 **Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
@@ -4274,7 +4270,9 @@ set (`-s -m -r -d --squash --merge --rebase --delete-branch
 --disable-auto`; `--auto` (the pin binds at enable time, a later push changes the head) and `--admin` (merges past required checks) deny, `-R`/`--repo <v>`, `--match-head-commit <v>`, at most one
 selector); grouped short flags (`-dt`), attached `-Rrepo`, `-b/-t/-F/-A`, unknown
 flags and a second positional deny, because gh's pflag reads those differently
-from the hook (`-dt 5` is `-d -t 5`). A custom subject/body
+from the hook (`-dt 5` is `-d -t 5`). `--disable-auto` with nothing beside it but
+a selector and `-R`/`--repo <v>` takes an armed merge back and merges nothing, so
+it passes before the gates; beside a merging flag it is gated like a merge. A custom subject/body
 goes through `scripts/handover/merge-on-green.sh`. Quoted mentions of `gh pr
 merge` (e.g. `echo "gh pr merge"`) are over-denied by design. That one rule replaces the
 earlier cd/pushd, prefix (`env`/`command`/`builtin`/`exec`/`NAME=value`) and
@@ -5294,7 +5292,7 @@ checkout workers branch from having pulled the merge.
 > is not the same as being enabled. Closed structurally, not by re-wiring:
 > `scripts/install/manifest.json`'s `himmel-ops-plugin` item probes the LIVE
 > enabled value (not mere key presence); `docs/setup/settings-template.json`
-> (the lean-plugin reconciler's own whitelist) already flags it `true`; and
+> (the list the lean-plugin reconciler reads) already flags it `true`; and
 > `install-plugins.sh`'s force-enable step — the mechanism `himmelctl
 > ensure`/`install` runs for that item — flips a drifted `false` back to
 > `true`, additive-only. Re-executing #1992's settings-chain steps was
@@ -5418,8 +5416,8 @@ the plugin source with its log row on, so a himmel session whose plugin lane doe
 not fire (plugin disabled, or cached at a version without the hook) still logs the
 deny. When both lanes fire on one deny they claim it by its `tool_use_id`, and the
 first to claim it writes the row. The shim sources the plugin
-file instead of running it with `bash <file>`, because the launcher verifies a
-sourced file against the integrity pins and does not follow a `bash <file>` exec.
+file instead of running it with `bash <file>`; the launcher verifies both against
+the integrity pins.
 `marketplace/plugins/himmel-ops/hooks` is a pinned dir (`PIN_DIRS` in both
 `hook-integrity.js` copies and the loop in `record-hook-integrity.sh`), so an
 edited plugin source is denied at the launcher, whether the plugin file or the
@@ -6273,7 +6271,7 @@ than the chief's own — deliberately not gated on freshness, since
 wake path (a worker's `SendMessage` starts a new turn), so the hook does not block
 then. The block reason names the lock document, the
 `bank-preflight` FLEET line, the usage budget token and the held worker locks, and says to
-dispatch the next queued item, verify a READY PR, or run `/chief next --arm`.
+dispatch the next queued item, verify a READY PR, or run `/chief next`.
 Every subprocess shares ONE 8 s budget (`HIMMEL_STOP_GUARD_TIMEOUT`, under the
 wired 10 s Stop timeout), and the JSON is printed only as the last statement.
 It does not inspect the held Jira/dispatch queue. Test seams:
@@ -6289,6 +6287,9 @@ payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/chief-kit/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
 `TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
+wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
+which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
 reply is queued behind it. `ask-mirror.sh` keeps the chief gate, the parse and the
@@ -6640,6 +6641,31 @@ for reading secrets, for infrastructure, for graph-tool egress and for `git stas
 (`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
 and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
 program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
+
+### Command guards judge what another program starts
+
+`guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
+table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
+`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh` (only its options `ProxyCommand` and `LocalCommand`),
+`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone, so for
+`require-quiet-run.sh` a suite started through `git bisect run` or `git rebase -x` needs the quiet run too. A new
+program is a new row in the table, in both copies, never a rule in one guard.
+
+Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,
+`podman`). Only what stands in the command line as a plain command is read. Program text in a language of its
+own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
+are not in the table are not read. The table does not know every option of the programs in it.
+
+Five live guards judge command text without this step:
+
+- `block-graphify-egress.sh` reads the command with the shared command model (`scripts/lib/bash-ast.sh`); where the
+  model says that a program runs its arguments, the word `graphify` among them counts. A program the model does not
+  know as such a starter, and a command handed to such a starter as one quoted text, are not read.
+- `block-git-stash.sh`, in the Codex list, uses the same model, so a program it does not know is not read there either.
+- `block-docker-privesc.sh` uses the same model and, for such a program, reads on from the word `docker` or
+  `podman`; its text scan looks for that word at any place in each part of the command.
+- `peer-taint-gate.sh` looks for the folders of the peer bridge anywhere in the command, whoever starts it.
+- `block-agent-native-egress.sh` looks for `higgsfield` anywhere in the tool input, so who starts it does not matter.
 
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
@@ -7339,18 +7365,6 @@ third, by then the rule has lost authority and Claude is rationalising
 bypasses. `default-rule` is fine as the FIRST layer; its next layer after
 drift is structural, not "stronger CLAUDE.md prose." Prose does not enforce.
 
-### himmel-bus delivery hook
-
-`bus-deliver-hook.sh` (PostToolUse) and `bus-deliver-sessionstart.sh` deliver
-verified bus records into a session as `additionalContext`. **Dark** unless
-`HIMMEL_BUS_NAME` is set in the session's environment; fail-open on its own
-errors (a nudge, not a fence). Claude Code 2.1.295 caps hook `additionalContext`
-at 8000 chars and 200 lines, so a batch stops at 7500 chars / 190 lines and the
-cursor commits past the emitted records only. `record-hook-integrity.sh` also
-pins `marketplace/plugins/himmel-bus/lib/*.mjs`, and `bus-deliver-run.js` stays
-silent (fails closed) if one differs from its pin. `server/index.mjs` and
-`scripts/telegram/bus.ts` sit outside the pinned dirs (residual).
-
 ### himmel-bus store guard — a soft block, not a fence
 
 `guard-bus-store.sh` is a PreToolUse hook on the Bash chain and on the
@@ -7432,6 +7446,15 @@ on-disk bytes differ from HEAD, but that blob is not the one that would be
 found by walking `anchor_ref`'s history — still denies. That is the intended
 degrade: only a change that genuinely reached the trusted branch re-pins;
 worktree drift or a not-yet-merged hook edit does not.
+
+**A helper that a hook starts is checked like a file it sources.** The launcher
+follows a `.sh`, `.js`, `.mjs`, `.cjs` or `.py` file, or `test-run-guard`, that
+a hook or one of its libs names by a literal path behind its own folder, also
+through a folder variable, when the session record pins that file. Not every
+spelling of such a path is followed. A `.sh` file
+in a pinned folder is followed without a pin too, and then has to be on the
+anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
+`started helper`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that

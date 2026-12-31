@@ -22,8 +22,6 @@ block-read-secrets	PreToolUse	Bash	closed
 block-read-secrets	PreToolUse	PowerShell	closed
 block-read-secrets	PreToolUse	Read|Grep	closed
 block-token-shaped-web-query	PreToolUse	WebSearch|WebFetch	closed
-bus-deliver-hook	PostToolUse	*	open
-bus-deliver-sessionstart	SessionStart	*	open
 check-update-available	SessionStart	*	open
 chief-compact-reinject	SessionStart	compact	open
 detect-token-in-output	PostToolUse	Bash|Read	open

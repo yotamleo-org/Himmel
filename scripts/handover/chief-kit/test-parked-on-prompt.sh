@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # test-parked-on-prompt.sh — Hermetic tests for parked-on-prompt.sh, which
 # reads the trust shadow ledger and names a worker whose newest ledger row is an
-# unanswered permission prompt. The ledger is a fixture under a temp dir
-# (--ledger); the real ~/.claude/himmel/trust ledger is never read.
-#
-# PLATFORM GUARD: the chief kit is Linux-only
-# (GNU date -d); this Bash 3.2 suite exercises that platform-specific script.
+# unanswered permission prompt.
+# PLATFORM GUARD: the chief kit is Linux-only.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

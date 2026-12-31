@@ -32,7 +32,7 @@ function boot(o: Opts = {}) {
     return raw(...request);
   };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
-  return { dir, db, src, clock, env, ask, model };
+  return { dir, db, src, clock, env, port: s.port, ask, model };
 }
 const steps = (m: StatusModel) => Object.fromEntries(m.tickets.map((t) => [t.key, t.step]));
 
@@ -40,7 +40,7 @@ test("the answer joins the sources, with Jira first", async () => {
   const { model, ask } = boot(), m = await model();
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
   expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/held", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
-  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, remainder: 0, residual: 0, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
   expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14]);
   expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
   expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
@@ -437,5 +437,14 @@ test("14220: a blocked row is 'not known' when the sessions or the database cann
 
 test("14220: a row with one ticket on main and a silent one says part on main, and counts them", async () => {
   expect((await orderOf([["Counting is wrong", ["PROJ-1", "PROJ-7"]]])).rows).toStrictEqual([{ title: "Counting is wrong", keys: ["PROJ-1", "PROJ-7"], state: "part on main", onMain: "1 of 2 on main" }]);
+});
+
+test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.json", async () => {
+  const { port } = boot();
+  const res = await fetch(`http://127.0.0.1:${port}/ui-names.json`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toContain("application/json");
+  const canonical = JSON.parse(readFileSync(join(import.meta.dir, "../../lib/ui-names.json"), "utf8"));
+  expect(await res.json()).toEqual(canonical);
 });
 

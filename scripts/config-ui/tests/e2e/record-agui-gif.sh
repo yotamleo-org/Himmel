@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # regenerate scripts/config-ui/docs/agui-live-run.gif.
-# Records the AG-UI page streaming a fixture journal that is appended to while the page is open (a live
-# stream over the real SSE path), then encodes the frames with the station ffmpeg.
-# the recorder writes lossless screenshot frames (8 fps, from the first event on) instead of a
-# video: unchanged pixels stay unchanged, so the GIF stays small. One palette for the whole run, no dither.
-# Needs: bun, ffmpeg, Playwright's Chromium (the build the pinned @playwright/test wants), agui-web/dist built. Run it from your own terminal.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -260,7 +260,6 @@ tweet, then up to `X_MEDIA_SETTLE_MS` (default 8000) for its media requests.
 A subprocess that exceeds its cap is a retryable failure for that
 clip (it keeps `x_media_pending` and records `media_last_error`); the batch
 continues. `X_MEDIA_BUDGET_S=0` runs without a budget.
-The nightly harvest runner sets 1200.
 
 To check videos with sound by eye before many of them run, create the empty file
 `~/.himmel/state/x-media-sound-hold`. The next clip whose video has sound is

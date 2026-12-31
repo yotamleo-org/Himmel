@@ -34,11 +34,9 @@ if command -v ionice >/dev/null 2>&1; then ionice -c3 -p $$ >/dev/null 2>&1 || t
 
 # shellcheck disable=SC2016
 PROGRAM='
-import { createReadStream, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { createReadStream, readdirSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, basename } from "node:path";
-import { tmpdir } from "node:os";
-import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const [root, here, day, jsonOut, top] = process.argv.slice(1);
@@ -61,7 +59,6 @@ const dayStartMs = dayStart ? dayStart.getTime() : 0;
 
 const files = [];
 let unreadable = 0;
-let roleErrors = 0;
 const dirs = (p) => {
   try { return readdirSync(p, { withFileTypes: true }); } catch (e) { if (e.code !== "ENOENT") unreadable += 1; return []; }
 };
@@ -80,7 +77,7 @@ for (const slug of dirs(root)) {
 const cells = new Map();
 const sessions = new Map();
 let skipped = 0;
-const sess = (id) => { if (!sessions.has(id)) sessions.set(id, { tc: null, ac: null, tcTitle: null, acTitle: null, name: null }); return sessions.get(id); };
+const sess = (id) => { if (!sessions.has(id)) sessions.set(id, { tcTitle: null, acTitle: null, name: null }); return sessions.get(id); };
 const reasons = {};
 const miss = (code) => { skipped += 1; reasons[code] = (reasons[code] ?? 0) + 1; };
 const lost = new Map();
@@ -117,8 +114,8 @@ for (const f of files) {
     let r;
     try { r = JSON.parse(line); } catch { miss("bad-json"); continue; }
     if (r === null || typeof r !== "object") { miss("not-an-object"); continue; }
-    if (isTitle && r.type === "custom-title") { s.tc = line; if (typeof r.customTitle === "string") s.name = s.tcTitle = r.customTitle; continue; }
-    if (isTitle && r.type === "ai-title") { s.ac = line; if (typeof r.aiTitle === "string") { s.acTitle = r.aiTitle; if (s.name === null) s.name = r.aiTitle; } continue; }
+    if (isTitle && r.type === "custom-title") { if (typeof r.customTitle === "string") s.name = s.tcTitle = r.customTitle; continue; }
+    if (isTitle && r.type === "ai-title") { if (typeof r.aiTitle === "string") { s.acTitle = r.aiTitle; if (s.name === null) s.name = r.aiTitle; } continue; }
     if (r.type !== "assistant" || !r.message || typeof r.message !== "object" || !r.message.usage) continue;
     let folded;
     try { folded = foldUsageCall(previous, r, at); } catch (e) { if (e instanceof UsageError) { refuse(e.key, e.code); continue; } throw e; }
@@ -159,21 +156,12 @@ for (const [id, { owner, use, files: n }] of calls) {
 }
 for (const [key, code] of lost) if (!found.has(key)) miss(code);
 
-const scratch = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "reread-role."));
+const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? "worker" : /console/i.test(t) || /-chief$/.test(t) ? "chief" : /^HIMMEL-[0-9]+/.test(t) ? "worker" : "other");
 const roleOf = new Map();
-try {
-  for (const [id, s] of sessions) {
-    const lines = [s.tc, s.ac].filter((l) => l !== null);
-    if (lines.length === 0) { roleOf.set(id, s.t3 ? "worker" : "unknown"); continue; }
-    const chunk = join(scratch, "chunk"); const meta = join(scratch, "meta.json");
-    const text = lines.join("\n") + "\n";
-    writeFileSync(chunk, text); writeFileSync(meta, JSON.stringify({ session: id }));
-    try {
-      const st = JSON.parse(execFileSync(process.execPath, [join(here, "phase-call-state.mjs"), "--chunk", chunk, "--start-offset", "0", "--end-offset", String(Buffer.byteLength(text)), "--meta", meta], { encoding: "utf8" }));
-      roleOf.set(id, st.tc_class ?? st.ac_class ?? "unknown");
-    } catch { roleErrors += 1; roleOf.set(id, "unknown"); }
-  }
-} finally { rmSync(scratch, { recursive: true, force: true }); }
+for (const [id, s] of sessions) {
+  const title = s.tcTitle ?? s.acTitle;
+  roleOf.set(id, title !== null ? titleClass(title) : s.t3 ? "worker" : "unknown");
+}
 
 const t3Role = (title) => {
   const cut = title.indexOf(":");
@@ -211,9 +199,9 @@ const byRole = [...group((r) => r.role)].map(([role, g]) => ({ role, turns: g.tu
 const bySession = [...group((r) => r.session)].map(([session, g]) => ({ session, name: sessions.get(session)?.name ?? null, role: roleOf.get(session) ?? "unknown", turns: g.turns, cache_read: g.cache_read, share: share(g.cache_read) })).sort((a, b) => b.cache_read - a.cache_read);
 const report = {
   day: day || null, rows, by_role: byRole, top_sources: bySession.slice(0, 3),
-  totals: { sessions: bySession.length, turns, cache_read: total, skipped_malformed: skipped, skipped_by_reason: reasons, copies_left_out: copies, unreadable, role_errors: roleErrors },
+  totals: { sessions: bySession.length, turns, cache_read: total, skipped_malformed: skipped, skipped_by_reason: reasons, copies_left_out: copies, unreadable, role_errors: 0 },
 };
-if (unreadable > 0 || roleErrors > 0) process.stderr.write(`reread-report: ${unreadable} unreadable path(s), ${roleErrors} role lookup(s) failed: the report is incomplete\n`);
+if (unreadable > 0) process.stderr.write(`reread-report: ${unreadable} unreadable path(s): the report is incomplete\n`);
 
 if (jsonOut === "1") { process.stdout.write(JSON.stringify(report) + "\n"); }
 else {

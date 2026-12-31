@@ -1,13 +1,4 @@
-// scripts/where-are-we/tests/collect.cross-project.test.mjs
-// where-are-we must track cross-project LUNA *harness* tickets (a
-// LUNA-keyed ticket whose code ships in the himmel harness, e.g. the
-// obsidian-triage plugin) the same way it tracks HIMMEL tickets — but NOT LUNA
-// vault/content tickets (the second-brain wiki).
-//
-// The discriminator is the himmel footprint: a harness LUNA ticket carries an
-// OPEN himmel PR (or a locked worktree); a content LUNA ticket carries neither.
-// So we seed jira reads from open-PR branch keys and read every active key
-// across ALL statuses (the HIMMEL-project status lists can't see LUNA at all).
+// A LUNA ticket whose code ships in himmel is tracked like a HIMMEL ticket; a LUNA vault or content ticket is not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { jiraQueries, collectAll } from '../collect.mjs';

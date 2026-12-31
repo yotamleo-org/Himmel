@@ -290,7 +290,7 @@ json.dump(kinds, sys.stdout, sort_keys=True)
 read_kinds() {
   echo '{}' > "$WORK/kinds.json"
   [ -f "$CF" ] || return 0
-  { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
+  { env LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
     | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
     | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || die "cannot read the stored leg kinds in $CF"
 }
@@ -366,7 +366,7 @@ saved_map() {
 read_routes() {
   if [ -f "$FILE" ]; then
     # shellcheck disable=SC2016  # jq's own $vars
-    { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
+    { env LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
       | jq -cn 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
       || die "cannot read the stored route-call rows in $FILE"
   else echo '{}' > "$WORK/rlast.json"; fi
@@ -374,7 +374,7 @@ read_routes() {
 read_digests() {
   if [ -f "$FILE" ]; then
     # shellcheck disable=SC2016  # jq's own $vars
-    { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
+    { env LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
       | jq -cn 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
       || die "cannot read the stored digests in $FILE"
   else echo '{}' > "$WORK/last.json"; fi
@@ -413,6 +413,7 @@ apply_commit() {
   for p in "$c"/emitted/*.json; do [ ! -f "$p" ] || put "$p" "$EMDIR/${p##*/}"; done
   [ ! -f "$c/route-call-state.json" ] || put "$c/route-call-state.json" "$STORE/route-call-state.json"
   put "$c/checkpoint.json" "$CHECKPOINT"
+  [ ! -f "$c/copies-counted-until" ] || put "$c/copies-counted-until" "$CK/copies-counted-until"
   if [ -f "$c/trusted" ]; then
     st="$(record_stamp)"
     read -r _ dev ino _ <<< "$original"
@@ -508,7 +509,10 @@ fi
 { cat "$RLAUNCH"/*.log 2>/dev/null || true; } > "$WORK/rj-launch.log"
 echo '{}' > "$WORK/rj-launch.json"
 [ ! -s "$WORK/rj-launch.log" ] || jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
-  | { sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
+  | { role: (if test("^headed-arm-worker: profile=release-manager .* role=worker ") then "release-manager"
+               elif test("^headed-arm-worker: profile=lane-review .* role=worker ") then "critic"
+               elif test("^headed-arm(-worker)?: ") then (capture(" role=(?<r>chief|worker|judge|critic|release-manager)( |$)").r // null) else null end),
+      sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
       asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), launched: (capture(" launched=(?<t>[0-9TZ:-]+)").t // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
   | reduce .[] as $r ({}; .[$r.sid] = $r)' "$WORK/rj-launch.log" > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
 : > "$WORK/pins.tsv"
@@ -630,7 +634,7 @@ build_window() {
   : > "$WORK/pending.txt"; echo '[]' > "$WORK/pending.json"
   rm -rf "$WORK/wst"; mkdir "$WORK/wst"; : > "$WORK/wkeys"; : > "$WORK/routes.jsonl"
   rm -rf "$WORK/shim"; mkdir -p "$WORK/shim"; : > "$WORK/wtable.md"; echo '[]' > "$WORK/unreadable.json"
-  local pass_args=(--projects "$PROJECTS" --units "$WORK/wunits.json" --files "$WORK/wfiles.tsv" --pending "$WORK/pending.txt" --states "$PSTATE" --emitted "$EMDIR"
+  local pass_args=(--launches "$WORK/rj-launch.json" --projects "$PROJECTS" --units "$WORK/wunits.json" --files "$WORK/wfiles.tsv" --pending "$WORK/pending.txt" --states "$PSTATE" --emitted "$EMDIR"
     --intervals "$WORK/intervals.json" --shim "$WORK/shim" --out-states "$WORK/wst" --out-keys "$WORK/wkeys" --out-routes "$WORK/routes.jsonl")
   nread=""
   if [ -s "$WORK/wnames.tsv" ]; then

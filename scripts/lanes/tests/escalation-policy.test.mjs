@@ -1,7 +1,6 @@
 // scripts/lanes/tests/escalation-policy.test.mjs
 // Three-tier escalation policy: every tier, the harness floor, caller custody, the
-// one-step cap, write-state proof and the audit ledger. The ledger always goes to a
-// disposable temp path, never the live state directory.
+// one-step cap, write-state proof and the audit ledger.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';

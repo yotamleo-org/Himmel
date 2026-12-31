@@ -115,7 +115,7 @@ export async function dispatchAutoAction(deps: { runScript: RunScriptFn }, route
   }
   if (BREAK_GLASS_OPS.has(route.op)) {
     const out = (stdout || "").trim().slice(0, 3500);
-    const what = `${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}${route.time === "bypass" ? " --hook-bypass" : ""}`;
+    const what = `${route.op}${route.arg !== "-" ? ` ${route.arg}` : ""}`;
     return {
       ok: code === 0, rc: code,
       message: code === 0

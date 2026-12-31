@@ -21,13 +21,9 @@
 #   repin-hooks       -        fast-forward the primary to origin/<default>; the
 #                              monotonic re-pin heals each session's
 #                              hook-integrity pin once its hooks equal the tip
-#   launch-worker        <N-label> <bypass|->
-#                              ask the chief's T3 thread to launch ONE worker in
-#                              its own linked worktree (resume a manifest worker, or
-#                              start a fresh one from the chief-written
-#                              launch-<label>.sh whose sha256 the chief
-#                              recorded); with bypass, ONLY
-#                              HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 is exported
+#   launch-worker        <N-label>
+#                              ask the chief's T3 thread to launch ONE manifest
+#                              worker in its own linked worktree
 #   cr-reset          <pr>     scripts/cr/cr-reset.sh: back up and reset the PR
 #                              branch's review-round counters
 #   close-wrapped     <N-label|-> chief-kit/close-wrapped-worker.sh on that worker,
@@ -63,7 +59,7 @@
 #
 # Seams (tests): BREAK_GLASS_PRIMARY (primary checkout), BREAK_GLASS_GH (gh),
 # BREAK_GLASS_SYSTEMCTL (systemctl), BREAK_GLASS_RESTART_CMD,
-# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_SEND_CMD, BREAK_GLASS_THREAD_CMD, BREAK_GLASS_BANK_CMD,
+# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_SEND_CMD, BREAK_GLASS_THREAD_CMD, BREAK_GLASS_USAGE_CMD (or BREAK_GLASS_BANK_CMD),
 # BREAK_GLASS_FLEET (fleet manifest), BREAK_GLASS_STATE (wake messages),
 # BREAK_GLASS_MERGE_TRIES / BREAK_GLASS_MERGE_SLEEP, BREAK_GLASS_ALLOW_REGISTRY
 # (registry file), BREAK_GLASS_ALLOW_TARGET (file allow-rule writes).
@@ -159,6 +155,7 @@ op_station_status() {
         "$(git -C "$PRIMARY" rev-parse --short HEAD 2>/dev/null)" \
         "$( [ -z "$(git -C "$PRIMARY" status --porcelain --untracked-files=no 2>/dev/null)" ] && echo clean || echo dirty)"
     bank="${BREAK_GLASS_BANK_CMD:-bash $PRIMARY/scripts/lib/usage-preflight.sh}"
+    bank="${BREAK_GLASS_USAGE_CMD:-${bank}}"
     echo "bank:"
     # shellcheck disable=SC2086 # the seam is a command line by design
     timeout 20 $bank 2>&1 | head -n 8 | sed 's/^/  /' # gnu-ok: the bridge runs only on the Linux station
@@ -274,13 +271,6 @@ fleet_manifest() {
     printf '%s\n' "$fleet"
 }
 
-# launch-guard-ok: operator emergency path
-have_detach() {
-    command -v setsid >/dev/null 2>&1 && command -v nohup >/dev/null 2>&1 && return 0
-    echo "ERR break-glass: setsid/nohup missing; cannot detach a launch" >&2
-    return 1
-}
-
 chief_thread() {
     local cmd="${BREAK_GLASS_THREAD_CMD:-bash $PRIMARY/scripts/t3/chief-thread.sh}" t
     # shellcheck disable=SC2086 # the seam is a command line by design
@@ -317,50 +307,23 @@ valid_label() {
     return 0
 }
 
-launch_from_launcher() {
-    local label="$1" bypass="$2" fleet="$3" launcher sidecar want have line
-    sidecar="${fleet%.json}.launchers.sha256"
-    line="$(awk -v n="launch-$label.sh" '{ f = $0; sub(/^[0-9a-f]+  /, "", f); k = split(f, a, "/"); if (a[k] == n) l = $0 } END { print l }' "$sidecar" 2>/dev/null)"
-    want="${line%%  *}"
-    launcher="${line#*  }"
-    if [ -z "$line" ] || [ ! -f "$launcher" ]; then
-        echo "ERR break-glass: $label is not in $(basename "$fleet") and has no recorded launch-$label.sh" >&2
-        return 23
-    fi
-    have="$(sha256sum "$launcher" | cut -d' ' -f1)"
-    if [ -z "$want" ] || [ "$want" != "$have" ]; then
-        echo "ERR break-glass: launch-$label.sh does not match the sha256 the chief recorded; refusing" >&2
-        return 23
-    fi
-    scrub_env
-    [ "$bypass" = "bypass" ] && export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1
-    have_detach || return 23
-    setsid nohup bash "$launcher" >/dev/null 2>&1 &  # t13b-ok: one operator-confirmed worker launch, detached once, not a service
-    echo "launching $label from $launcher ($bypass, pid $!)"
-    return 0
-}
-
 op_launch_worker() {
-    local label="$ARG" bypass="$TIME" fleet docs n doc wt gitdir common model state thread msg
+    local label="$ARG" fleet docs n doc wt gitdir common model state thread msg
     valid_label "$label" || { echo "ERR break-glass: bad worker label: '$label'" >&2; return 1; }
-    case "$bypass" in bypass|-) ;; *) echo "ERR break-glass: bad bypass flag: '$bypass'" >&2; return 1 ;; esac
+    [ "$TIME" = - ] || { echo "ERR break-glass: launch-worker takes only a label, not '$TIME'" >&2; return 1; }
     fleet="$(fleet_manifest)" || return 23
     docs="$(jq -r --arg l "$label" "$FLEET_WORKERS"'[]? | select(.label == $l) | .doc' "$fleet" 2>/dev/null)" \
         || { echo "ERR break-glass: cannot read $(basename "$fleet")" >&2; return 23; }
     n="$(printf '%s' "$docs" | grep -c .)"
     if [ "$n" -eq 0 ]; then
-        launch_from_launcher "$label" "$bypass" "$fleet"
-        return $?
+        echo "ERR break-glass: $label is not in $(basename "$fleet"); ask the chief's thread to brief it" >&2
+        return 23
     fi
     if [ "$n" -ne 1 ]; then
         echo "ERR break-glass: $label matches $n workers in $(basename "$fleet"); need exactly one" >&2
         return 23
     fi
     doc="$docs"
-    if [ "$bypass" = "bypass" ]; then
-        echo "ERR break-glass: --hook-bypass is only for a sha256-recorded launch-$label.sh; send /launch-worker $label without it" >&2
-        return 23
-    fi
     [ -f "$doc" ] || { echo "ERR break-glass: worker doc missing: $doc" >&2; return 23; }
     wt="$(sed -n '1,/^---$/{s/^resume_cwd:[[:space:]]*//p;}' "$doc" | head -n 1)"
     [ -n "$wt" ] && [ -d "$wt" ] || { echo "ERR break-glass: worktree missing for $label: '${wt}'" >&2; return 23; }

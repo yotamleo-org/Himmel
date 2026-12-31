@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
-# ensure-tools.sh -- best-effort install of missing REQUIRED tools via the
-# platform package manager (R6). setup.sh's [0/10] preflight calls
-# this so a missing git (etc.) is FETCHED, not just flagged. The fallback is
-# always honest: on an unknown platform, no package manager, no root/sudo, or a
-# failed install, the tool simply stays missing and the CALLER fails loud with
-# the manual hint -- ensure_tools never claims success it didn't achieve.
-#
-# Tools with a known package name go straight to the package manager (git,
-# jq, python3, shellcheck, gitleaks). bun has no homebrew-core/apt/dnf
-# package, so it is bootstrapped via its official installer.
-# Everything else is ASKED of the manager first (_ensure_pm_candidate) and
-# installed the same way when it has a candidate -- gh on Ubuntu >= 24.04 /
-# Debian >= 13 is the motivating case: the old fallback claimed
-# "no known package" for gh without ever checking, which is false on those
-# distros. node and npm stay bespoke on purpose -- node via nvm/fnm,
-# npm because apt's 9.2 is known-broken for this repo's pre-push gate.
-# The fallback never claims a package does not exist without having asked.
-#
-# Usage:  source ensure-tools.sh; ensure_tools git jq ...   (re-check after).
-#         bash ensure-tools.sh git jq ...                   (direct).
+# ensure-tools.sh — best-effort install of missing required tools via the platform package manager.
 set -uo pipefail
 
 _ensure_pkg_for() {
@@ -354,5 +335,32 @@ ensure_tools() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+  case "${1:-}" in
+    -h|--help)
+      cat <<'EOF'
+ensure-tools.sh — best-effort install of missing required tools via the platform package manager.
+
+Usage:
+  bash scripts/setup/ensure-tools.sh <tool>...
+  source scripts/setup/ensure-tools.sh; ensure_tools <tool>...
+  bash scripts/setup/ensure-tools.sh -h | --help
+
+Checks each named tool and attempts to install missing ones:
+  - Known packages (git, jq, python3, shellcheck, gitleaks, shfmt, timeout/coreutils):
+    installed via apt-get, dnf, or brew (requires root or passwordless sudo on Linux).
+  - bun, uv, pre-commit: installed via their official installers or uv tool install.
+  - node, npm: deliberately left to bespoke installers; prints a manual hint.
+  - Other tools: queries the detected package manager for a candidate before
+    installing or printing a manual hint.
+
+Best-effort: when no supported package manager, root/sudo, or installable
+candidate is available, or an install fails, the tool remains missing and a
+hint is printed to stderr; callers should re-check afterwards.
+
+Exit codes:
+  0  completed (best-effort; re-check tools afterwards) or help printed
+EOF
+      exit 0 ;;
+  esac
   ensure_tools "$@"
 fi

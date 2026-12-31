@@ -2,12 +2,7 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines, as in test-gen-briefs.sh
 # test-succession-tracker.sh — Exercises succession-tracker.sh on fixture chief
 # and worker docs: the per-worker relayed / quoted-back / missing state, the strict
-# `SUCCESSION accepted:` parse (an ambiguous line is missing, never accepted), the printed
-# LIVE line once the set is complete, and that the script only ever reads. Every path is a
-# fixture under a temp dir: no real doc, no send. SUCCESSION_TRACKER overrides the script
-# under test (the RED control: a missing script fails every row). bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-succession-tracker.sh
+# `SUCCESSION accepted:` parse (an ambiguous line is missing, never accepted).
 set -u
 KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"

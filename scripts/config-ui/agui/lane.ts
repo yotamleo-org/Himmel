@@ -1,8 +1,4 @@
 // lane.ts — a session's lane, what it is priced against, and how it scored.
-//
-// The lane comes from the launch record (WORKER_SESSION_LANE, the launcher's HIMMEL_SESSION_LANE, the config dir, the worker doc),
-// never guessed from the model string. The eval row is the per-lane quality measure (CR rounds, judge
-// NO-GO rate, red-before-green, LIVE→READY, denials). Read-only: nothing here writes.
 import type { View } from "../agui-web/src/reducer.ts";
 import { readCodexBankCache } from "../../lanes/bank-status-core.mjs";
 import { cacheReadWeight, DEFAULT_CACHE_READ } from "../../lib/burn-weights.mjs";
@@ -46,7 +42,7 @@ export function readCodexBank(text: string, now: number, ttlSeconds = 6 * 3600):
 }
 
 export function codexStartOf(launch: Record<string, string>): { pct: number; at: number } | null {
-  const m = /^(\d+(?:\.\d+)?)@(\d+)$/.exec(launch.HIMMEL_CODEX_BANK_START ?? "");
+  const m = /^(\d+(?:\.\d+)?)@(\d+)$/.exec(launch.HIMMEL_CODEX_USAGE_START || launch.HIMMEL_CODEX_BANK_START || "");
   const pct = m ? Number(m[1]) : NaN, at = m ? Number(m[2]) : NaN;
   return m && Number.isFinite(pct) && pct <= 100 && Number.isSafeInteger(at) && at > 0 ? { pct, at } : null;
 }
