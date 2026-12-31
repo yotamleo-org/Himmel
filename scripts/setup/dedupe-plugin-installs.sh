@@ -1,39 +1,51 @@
 #!/usr/bin/env bash
-# dedupe-plugin-installs.sh — list (default) or remove (--apply) every
-# local- and project-scope install of one plugin, leaving the user-scope entry.
-#
-#   dedupe-plugin-installs.sh [--plugin <id@marketplace>] [--apply]
-#
-# Default plugin: atlassian@claude-plugins-official (Jira is CLI-first, so the MCP
-# plugin should not load). Dry-run unless --apply. Each removal is
-# `claude plugin uninstall <id> --scope <scope> --keep-data` run from the install's projectPath,
-# because a local/project uninstall acts on the project of the cwd. An entry whose
-# projectPath no longer exists cannot be removed that way (claude answers "installed
-# in user scope, not project"), so --apply deletes it from installed_plugins.json
-# itself (a dry run lists it as "would remove (gone path)"): only entries of the chosen
-# plugin with scope local/project and a missing projectPath, after a timestamped backup
-# beside the file, written atomically (prim.sh atomic_write). The same direct edit removes
-# an entry for the primary checkout (its .git is a directory), for a path where git tracks
-# .claude/settings.json or .claude/settings.local.json, or for a path inside a checkout whose
-# git cannot be read (a dry run lists them as "would remove (primary checkout)", "(tracked
-# settings)" or "(git unreadable)"): the CLI's project uninstall rewrites those files, so it
-# is never run for them. This script never creates a
-# directory. With no installed_plugins.json to edit, such an entry is reported STALE and
-# skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
-# existing ancestor can be searched: an entry under a directory this user cannot enter
-# is kept.
-#
-#   dedupe-plugin-installs.sh --prune-gone [--list-file <path>] [--apply]
-# is the one-time cleanup for every plugin at once: it never calls claude and edits the
-# record only. Dry run (default) prints the gone-path count per plugin and, with
-# --list-file, writes one id/scope/path line per entry; --apply drops exactly those entries
-# (timestamped backup, atomic write). User-scope, live-path and primary-checkout entries stay.
-#
-# Test seams: HIMMEL_CLAUDE_BIN (the claude executable) and HIMMEL_INSTALLED_PLUGINS_JSON
-# (default ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
-# Live ~/.claude is touched only by --apply: from the operator's shell, or from himmel-update.sh (--prune-worktrees --marketplace himmel).
-
+# dedupe-plugin-installs.sh — list or remove duplicate local/project-scope plugin installs while keeping user-scope entries.
 set -uo pipefail
+
+usage() {
+    cat <<'EOF'
+dedupe-plugin-installs.sh — list (default) or remove (--apply) local- and
+project-scope plugin installs while leaving user-scope entries intact.
+
+WARNING: With --apply, uninstalls entries via `claude plugin uninstall --scope
+<scope> --keep-data` or edits installed_plugins.json directly (after a
+timestamped backup and atomic write) for gone paths, primary checkouts, tracked
+.claude/settings*.json, or unreadable git repos. Default is dry-run (touches
+nothing unless --list-file is passed). Never creates a directory; paths under
+an unsearchable ancestor are kept.
+
+Usage:
+  dedupe-plugin-installs.sh [--plugin <id@marketplace>] [--apply]
+  dedupe-plugin-installs.sh --prune-gone [--marketplace <name>] [--list-file <path>] [--apply]
+  dedupe-plugin-installs.sh --prune-worktrees [--marketplace <name>] [--list-file <path>] [--apply]
+
+Options:
+  --plugin <id@market>  Target plugin (default: atlassian@claude-plugins-official;
+                        cannot combine with --prune-gone or --prune-worktrees)
+  --apply               Execute removals (default: dry-run)
+  --prune-gone          One-time record-only cleanup of gone projectPaths across
+                        every plugin (never calls claude; keeps user-scope,
+                        live-path, and primary-checkout entries)
+  --prune-worktrees     --prune-gone plus project/local entries of linked
+                        worktrees whose plugin keeps a user-scope install
+  --marketplace <name>  Restrict --prune-gone/--prune-worktrees to one marketplace
+  --list-file <path>    Write one `id\tscope\tpath\t<gone|linked-worktree>` line
+                        per matched entry (only with --prune-gone or
+                        --prune-worktrees)
+  -h, --help            Show this help and exit 0
+
+Environment:
+  HIMMEL_CLAUDE_BIN              claude CLI binary (default: claude)
+  HIMMEL_INSTALLED_PLUGINS_JSON  Registry JSON (default:
+                                 ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json)
+  CLAUDE_CONFIG_DIR              Base Claude config dir (default: ~/.claude)
+
+Exit codes:
+  0  ok, dry-run, or nothing to prune/remove
+  1  failed to read/write registry, list-file, or run claude uninstall
+  2  usage error, missing jq/claude/prim.sh, or --list-file equals registry
+EOF
+}
 
 PLUGIN='atlassian@claude-plugins-official'
 APPLY=0
@@ -50,7 +62,7 @@ while [ $# -gt 0 ]; do
         --prune-worktrees) PRUNE_GONE=1; PRUNE_WT=1 ;;
         --list-file) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --list-file needs a path" >&2; exit 2; }; LIST_FILE="$2"; shift ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; PLUGIN_GIVEN=1; shift ;;
-        -h|--help) sed -n '2,34p' "$0"; echo "  dedupe-plugin-installs.sh --prune-worktrees [--list-file <path>] [--apply]: --prune-gone plus the project/local entries of a linked worktree whose plugin keeps a user-scope install"; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift

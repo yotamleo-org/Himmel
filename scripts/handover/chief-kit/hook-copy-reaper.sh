@@ -1,33 +1,7 @@
 #!/usr/bin/env bash
-# hook-copy-reaper.sh — find (and, opt-in, kill) orphaned hook copies that are
-# spinning a core.
-#
-# On 2026-10-03, eight copies of a guard hook ran at ~89 % CPU for 4–7 hours
-# and pushed load to 150. Judge harnesses had copied the hooks under
-# /tmp/claude-<uid>/… and then died. Each copy had been reparented to the
-# user subreaper (`systemd --user`), so no session owned it, and doctor C47
-# missed it: that check matches `hook.sh`, not an arbitrarily
-# named copy. This script counts a process when ALL of these hold:
-#   * it belongs to the current user, its comm is a shell (bash/sh/dash/zsh)
-#     and one of its words is a `.sh` path under /tmp/claude-*/;
-#   * it is reparented: its parent is pid 1, or its parent's comm is
-#     `systemd` (the user subreaper);
-#   * it is older than --min minutes (default 30) and at or above --cpu %
-#     (default 50; ps pcpu is the lifetime average).
-#
-# Output: one `pid=<pid> age=<n>m cpu=<pct> script=<path>` row per copy, then
-# `hook-copies=<n>`; `hook-copies=none` when there are none, or
-# `hook-copies=?` when the process table cannot be read or analysed.
-# Exit status: 0 none, 1 found, 2 usage, 3 the process table could not be
-# read or analysed, or --kill failed (`kill-failed=<pid,…>`).
-#
-# REPORT-ONLY by default. --kill (opt-in) SIGKILLs each counted copy together
-# with its descendants (its looping $(…) subshells are children of it, not
-# reparented yet), then prints `killed=<pid,…>`. Only processes that pass
-# every test above, or that descend from one, are ever signalled.
-# Seam: HOOK_REAPER_KILL (the kill command; default `kill`).
-# PLATFORM GUARD: procps or macOS ps (launchd is
-# pid 1 there, so a reparented copy has ppid 1). Bash 3.2-compatible.
+# hook-copy-reaper.sh — find, and with --kill end, orphaned hook copies that spin a core.
+# PLATFORM GUARD: procps or macOS ps.
+# Exit: 0 none, 1 found, 2 usage, 3 the process table is unreadable or a kill failed.
 set -uo pipefail
 
 usage() {
@@ -47,7 +21,19 @@ while [ "$#" -gt 0 ]; do
             if [ "$1" = --min ]; then min=$((10#$2)); else cpu=$((10#$2)); fi
             shift 2 ;;
         --kill) do_kill=1; shift ;;
-        -h|--help) usage; exit 0 ;;
+        -h|--help)
+            usage
+            cat <<'HELP'
+
+Finds orphaned copies of hooks: a shell of yours that runs a script from a Claude scratch folder, whose
+parent is gone, older than --min (30 minutes) and at or above --cpu (50 percent).
+Prints one line for each copy, then hook-copies=<n>, none or `?`. It ends nothing without --kill.
+--kill sends KILL to each copy and to every process below it, also those that --min and --cpu would
+not match.
+
+exit: 0 none; 1 found, also after --kill; 2 usage; 3 the processes cannot be read, or --kill failed
+HELP
+            exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
 done

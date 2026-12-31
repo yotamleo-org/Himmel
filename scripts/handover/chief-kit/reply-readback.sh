@@ -1,29 +1,21 @@
 #!/usr/bin/env bash
-# reply-readback.sh — an operator reply whose words point both ways is read back
-# before the chief acts on it.
-#
-#   reply-readback.sh classify <text>                rc 0 mixed, rc 1 not
-#   reply-readback.sh scan <inbox> <offset> <line>   a mixed `[telegram …]` inbox line is recorded once
-#                                                    per inbox byte offset; prints its READ-BACK-OWED line
-#   reply-readback.sh open <inbox>                   prints every mark not yet confirmed
-#   reply-readback.sh check <inbox>...               rc 3 naming each open mark on stderr, rc 0 when none
-#   reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
-#   reply-readback.sh gate [--inbox <file>]          check, on the chief inbox a gate resolves; rc 0 and silent when none
-#
-# gate resolves the inbox from --inbox, else HIMMEL_CHIEF_INBOX, else
-# <BRIDGE_ROOT, default ~/.claude/handover/bridge>/consoles/<CHIEF_NAME>.md; a session with none of the three is not a chief.
-#
-# Exit: 0 ok (classify: mixed); 1 classify: not mixed, scan: the mark could not be
-# recorded (its READ-BACK-OWED line still prints) or that line could not be printed,
-# open: the mark file cannot be read, confirm: no open mark <n> or the confirmation
-# cannot be written; 2 usage; 3 check or gate: a mark is open or its file cannot be read,
-# and gate also: the resolver cannot load or CHIEF_NAME names no inbox.
+# reply-readback.sh — an operator reply whose words point both ways is read back before the chief acts on it.
+# gate reads --inbox, else HIMMEL_CHIEF_INBOX, else the bridge inbox of CHIEF_NAME; with none of them it passes.
+# Exit: 0 ok or a mixed reply, 1 not mixed, no such mark or a mark not written, 2 usage, 3 an open or unreadable mark.
 set -u
 LC_ALL=C
 export LC_ALL
 
 usage() {
-    sed -n '5,11p' "$0" | sed 's/^# //' >&2
+    cat >&2 <<'USAGE'
+  reply-readback.sh classify <text>                rc 0 mixed, rc 1 not
+  reply-readback.sh scan <inbox> <offset> <line>   a mixed `[telegram …]` inbox line is recorded once
+                                                   per inbox byte offset; prints its READ-BACK-OWED line
+  reply-readback.sh open <inbox>                   prints every mark not yet confirmed
+  reply-readback.sh check <inbox>...               rc 3 naming each open mark on stderr, rc 0 when none
+  reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
+  reply-readback.sh gate [--inbox <file>]          check, on the chief inbox a gate resolves; rc 0 and silent when none
+USAGE
     exit 2
 }
 

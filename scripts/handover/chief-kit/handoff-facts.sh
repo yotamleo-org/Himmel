@@ -1,34 +1,33 @@
 #!/usr/bin/env bash
-# handoff-facts.sh — The mechanical half of a chief HANDOFF.
-#
-#   handoff-facts.sh <field> <chief doc> [--repo <path>] [--root <handover root>]
-#
-# --root (workers only) also lists each worker holding a queue lock under <root>/.locks/queue in the chief
-# doc's own directory that no manifest row names, marked `[lock only, on no manifest row]`.
-#
-# `chief.sh next` calls this once per field to pre-fill the predecessor's
-# HANDOFF, so the outgoing chief writes only its judgement notes (one Edit)
-# instead of deriving each of these by hand over ~18 turns (measured).
-# Read-only: it never writes a file, takes a lock or contacts a worker.
-#
-# Fields:
-#   head     `<sha>` on `<branch>` at `<repo>`, remote `<url>`
-#   bank     5-hour / 7-day utilisation (usage-preflight.sh)
-#   workers     one line per fleet-manifest worker: label, last marker, last bullet
-#            (backtick spans stripped: a worker bullet may quote a token)
-#   prs      the open PR set (gh); `unavailable` when gh fails
-#   summary  the chief's last HANDOFF_FACTS_BULLETS (12) Results bullets
-#   queue    the Live state `queue:` line
-#   lastgo   the Live state `last GO:` line
-#
-# Every field fails open to a line starting `unavailable`, which the handoff
-# shows as-is: the successor re-derives that one by hand, nothing else breaks.
-# Seams (tests): HANDOFF_FACTS_BANK, HANDOFF_FACTS_PRS replace the bank and
-# PR commands.
-#
-# Exit: 0 ok; 2 usage. PLATFORM GUARD: Linux-only kit, bash 3.2-safe; needs jq.
 # shellcheck disable=SC2016  # the backticks are literal markdown code spans
+# handoff-facts.sh — The mechanical half of a chief HANDOFF.
+# Exit: 0 ok, 2 usage.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+handoff-facts.sh - the facts of a chief HANDOFF that a script can read. It writes nothing.
+
+usage: handoff-facts.sh <field> <chief doc> [--repo <dir>] [--root <handover root>]
+
+  head     commit, branch, folder and remote
+  bank     the 5-hour and 7-day use of the account
+  workers  one line for each worker: label, last marker, last bullet; with --root also workers that
+           hold a queue lock and stand on no manifest row
+  prs      the open pull requests
+  summary  the chief's last Results bullets
+  queue    the doc's queue: line
+  lastgo   the doc's last GO: line
+A field that cannot be read prints `unavailable` and why; queue and lastgo print nothing when
+the doc has none.
+
+env:  HANDOFF_FACTS_BULLETS    default 12
+      HANDOFF_FACTS_PRS_LIMIT  default 200
+exit: 0; 2 usage
+HELP
+        exit 0 ;;
+esac
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
