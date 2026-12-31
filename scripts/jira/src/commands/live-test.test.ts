@@ -124,6 +124,26 @@ describe('jira live-test --json', () => {
     expect(liveTestContext()).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
   });
 
+  it('a Claude worker inheriting a marked CODEX_THREAD_ID keeps the launcher config dir, and conflicting records fail closed', async () => {
+    const other = join(dir, 'other');
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'himmel.conf'), `${STATION}JIRA_TEST_PROJECT=OTHER\n`);
+    vi.stubEnv('CODEX_THREAD_ID', 'launcher-codex-2');
+    await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`, '--mark', 'own=ACME-1,ACME-2');
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'worker-claude-2');
+    vi.stubEnv('HIMMEL_CONFIG_DIR', other);
+    expect(JSON.parse(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`, '--mark', 'own=ACME-1'))).toMatchObject({
+      own_keys: ['ACME-1'],
+      test_project: 'HTEST',
+    });
+    expect(liveTestContext()).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+    const homeState = join(dir, 'home', '.himmel', 'state', 'live-test');
+    writeFileSync(join(homeState, 'worker-conflict'), `ACME-1\t${other}\n`);
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'worker-conflict');
+    expect(liveTestContext()).toEqual({ set: true, ownKeys: [], configDir: null });
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+  });
+
   it('a mark made under an overridden config dir keeps that config dir without the override or under another one', async () => {
     vi.stubEnv('CODEX_THREAD_ID', 's-3');
     mkdirSync(join(dir, 'home', '.himmel'), { recursive: true });

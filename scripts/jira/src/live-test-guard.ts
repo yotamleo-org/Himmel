@@ -115,8 +115,8 @@ function sessionMarks(ids: Iterable<string>, dir: string): SessionMark[] | null 
         if (!line) continue;
         const tab = line.indexOf('\t');
         marks.push(tab === -1
-          ? { own: line, configDir: dir }
-          : { own: line.slice(0, tab), configDir: line.slice(tab + 1) || dir });
+          ? { own: line, configDir: resolve(dir) }
+          : { own: line.slice(0, tab), configDir: resolve(line.slice(tab + 1) || dir) });
       }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
@@ -159,8 +159,11 @@ export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; proc
   const own = value.startsWith('own=') ? value.slice(4) : '';
   if (parseOwnKeys(own) === null) throw new Error(`jira: live test mark refused: ${value} is not own=<KEY>[,<KEY>] or own=none.`);
   const env = opts.env ?? process.env;
-  const id = ownSessionId(env, opts.procRoot ?? '/proc', opts.pid ?? process.pid);
-  const target = dirOf(env);
+  const procRoot = opts.procRoot ?? '/proc';
+  const pid = opts.pid ?? process.pid;
+  const id = ownSessionId(env, procRoot, pid);
+  const existing = liveTestContext({ env, procRoot, pid });
+  const target = existing.set ? existing.configDir : dirOf(env);
   const dirs = recordDirs(env);
   if (!id || !target || dirs.size === 0) {
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
@@ -225,7 +228,8 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     else if (marks.length > 0) {
       for (const m of marks) {
         values.push(m.own);
-        markConfigDir ??= m.configDir;
+        if (!markConfigDir) markConfigDir = m.configDir;
+        else if (markConfigDir !== m.configDir) failed = true;
       }
     }
   }
