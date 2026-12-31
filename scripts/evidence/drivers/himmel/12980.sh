@@ -2,7 +2,7 @@
 # evidence: the GraphQL scan gate (gh-quota.sh) and the budget wait (gh-graphql-budget.sh) pause under one floor, 500, and so does the core scan gate.
 # verify: fix
 # mutate: scripts/lib/gh-quota.sh::ghq_scan_gate() {::+2
-# not-shown: a real GitHub rate limit (gh is a stub), the env overrides of the floor, the 300 floor check-ci writes itself, and chief-wait's use of the shared floor (test-chief-wait-quota.sh covers it) (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+# not-shown: a real GitHub rate limit (gh is a stub), the env overrides of the floor, and the 300 floor check-ci writes itself (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

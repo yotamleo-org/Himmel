@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: Arming scratch cleanup leaves one scheduled row, and a question that becomes a task stays quiet about cleanup it already handled.
+# evidence: Arming scratch cleanup leaves one scheduled row and keeps the rows that are not its own.
 # verify: fix
 # not-shown: the real crontab (https://man7.org/linux/man-pages/man5/crontab.5.html), a live chief, and the other repairs of this change, which their own suites cover
-# mutate: scripts/handover/chief-kit/pending-events.py::handled.add(item)
+# mutate: scripts/luna/tmp-reap-cadence.sh::grep -vE "# ${TASK}\$" || rc=$?
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -52,23 +52,12 @@ arm() {
 arm
 [ "$count" = 1 ] || fail "expected one active cleanup row after arming"
 IFS= read -r row < "$w/active" || setup 'cannot read active row'
-printf '%s\n%s\n' "$row" "$row" > "$w/crontab.tab" || setup 'cannot duplicate row'
+other='0 1 * * * true # fixture-other'
+printf '%s\n%s\n%s\n' "$other" "$row" "$row" > "$w/crontab.tab" || setup 'cannot duplicate row'
 arm
 echo "scratch cleanup rows after arming over a doubled row: $count"
 [ "$count" = 1 ] || fail "expected one active cleanup row after rearming"
 
-events() {
-    printf '{"workers":[{"label":"N1","doc":"%s","t3_kind":"%s"}]}\n' "$w/doc.md" "$1" > "$w/fleet.json" || setup 'cannot write fleet'
-    python3 -I scripts/handover/chief-kit/pending-events.py "$w/fleet.json" "$w/inbox" '' > "$w/events" 2>"$w/err" || setup 'cannot read events'
-    [ ! -s "$w/err" ] || setup 'event reader reported an error'
-}
-printf '%s\n' '- READY #1 h1' '- MERGED #1' > "$w/doc.md" || setup 'cannot write worker record'
-events ask
-[ ! -s "$w/events" ] || setup 'unexpected question event'
-events task
-if [ -s "$w/events" ]; then
-    grep -q '^N1 MERGED 2 ' "$w/events" || setup 'unexpected task event'
-    fail "the old cleanup line woke the chief"
-fi
-echo "question to task: no repeated cleanup"
+grep -qxF "$other" "$w/crontab.tab" || fail "rearming dropped another row"
+echo "the other row is kept"
 echo "EVIDENCE-CLAIM holds"

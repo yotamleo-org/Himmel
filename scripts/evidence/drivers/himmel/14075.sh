@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The unused poller and Node helpers and their tests are gone. The shell result helper reads the chief waiter's rules and its tests pass.
+# evidence: The unused poller and Node helpers and their tests are gone. The shell result helper's tests pass.
 # not-shown: Calls from outside this checkout, dynamically constructed names and live PR polling.
 # verify: fix
 # mutate: scripts/lib/result.sh::RESULT_OUT="$_out"
@@ -24,12 +24,6 @@ while IFS= read -r path; do
     esac
 done <<<"$hits"
 echo "No literal production callers in the checked sources"
-
-# shellcheck source=scripts/lib/result.sh
-. scripts/lib/result.sh || fail "cannot read result.sh"
-require_ok waiter bash "$PWD/scripts/handover/chief-kit/chief-wait.sh" --rules || fail "waiter failed"
-[[ "$RESULT_OUT" == *$'prs\twhole!'* ]] || fail "missing PR wake rule"
-echo "result.sh read the PR wake rule"
 
 retired=no
 for file in pr-poll-healthy.sh test-pr-poll-healthy.sh result.mjs result.test.mjs; do
