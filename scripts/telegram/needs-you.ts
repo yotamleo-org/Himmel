@@ -2,7 +2,7 @@
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { defaultRoot } from "./bus";
-import { projectPath, readLiveChief, refreshLiveChief } from "./live-chief";
+import { projectPath, readLiveChief } from "./live-chief";
 import { resolveBash } from "../himmelctl/lib/helpers.js";
 
 const USAGE = `usage:
@@ -140,8 +140,7 @@ export function refusal(reply: string, standing: string[], mirrored = false): st
 
 async function isMirrored(): Promise<boolean> {
   const own = process.env.T3CODE_THREAD_ID;
-  if (!own) return false;
-  return (await readLiveChief(defaultRoot(), projectPath()))?.chief.thread === own || (await refreshLiveChief(defaultRoot()))?.thread === own;
+  return Boolean(own) && (await readLiveChief(defaultRoot(), projectPath()))?.chief.thread === own;
 }
 
 function send(text: string): void {

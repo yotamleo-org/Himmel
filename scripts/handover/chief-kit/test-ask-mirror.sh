@@ -345,6 +345,12 @@ run chief-sid $'Needs you: nothing.\n\nThe log:\n\n```\nall green\n```'
 check "R30 a log below a reply that needs nothing is no ask" "$(ncalls)" "0"
 run chief-sid 'Needs you: Nothing further from me. Can you approve the restart?'
 check "R30 a question that begins with nothing is an ask" "$(ncalls)" "1"
+run chief-sid 'Needs you: Nothing further from me. Please approve the merge.'
+check "R30 so is a request that begins with nothing" "$(ncalls)" "1"
+run chief-sid 'Needs you: nothing now. All three are merged.'
+check "R30 a report after nothing is no ask" "$(ncalls)" "0"
+run chief-sid $'Needs you: R30 sign in.\n\nhttps://example.com/r30\n\nThen run this:\n\n```\n! bash /home/u/r30f.sh\n```'
+check "R30 a link, then prose, then the command: the command goes too" "$(ncalls) $(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '3 ```\n! bash /home/u/r30f.sh\n```'
 
 export BRIDGE_ROOT="$TMP/bridge" USER_SLUG=fix
 mkdir -p "$BRIDGE_ROOT/consoles"

@@ -123,7 +123,7 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
-nothing = re.compile(r"Needs you:\s*(?:nothing|none)\b[^?]*$", re.I)
+nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?:\b[^.!?]*[.!]?\s*$|(?: (?:from you|right now|now))?\s*[.!,;:][^?]*$)", re.I)
 bare_nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?: (?:from you|right now|now))?[\s.!]*$", re.I)
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
@@ -164,7 +164,7 @@ while i < n:
     first_n = squeeze(first[cut:])
     first_p = num.group(1) + " " + first_n if num else first_n
     more, groups, cur = [], [], []
-    incont = False
+    incont = fenced = False
     i += 1
     while i < n and lines[i].strip() and not mark.match(lines[i]):
         if incont and re.match(r"^(?: {4}|\t)[ \t]*\S", lines[i]):
@@ -172,7 +172,7 @@ while i < n:
         elif lines[i].lstrip().startswith("```"):
             if cur:
                 groups.append("\n".join(cur)); cur = []
-            c, i = fence(i); groups.append(c); incont = False
+            c, i = fence(i); groups.append(c); incont = False; fenced = True
         elif bang.match(lines[i]) or span.match(lines[i]):
             cur.append(cmd(lines[i], False, False)); i += 1; incont = True
         else:
@@ -190,11 +190,11 @@ while i < n:
         if l.lstrip().startswith("```") and not (cur and not last_bare and re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
             if cur:
                 groups.append("\n".join(cur)); cur = []
-            c, j = fence(k); groups.append(c); last_bare = False
+            c, j = fence(k); groups.append(c); last_bare = False; fenced = True
             continue
         c = cmd(l, bool(cur) and not last_bare, gap)
         if c is None:
-            if not cur and not groups:
+            if not cur and not fenced:
                 skipped, k2 = 0, k
                 while k2 < n and not mark.match(lines[k2]) and not lines[k2].lstrip().startswith("```") and not (skipped == 1 and (bang.match(lines[k2]) or span.match(lines[k2]))):
                     skipped += bool(lines[k2].strip()); k2 += 1
