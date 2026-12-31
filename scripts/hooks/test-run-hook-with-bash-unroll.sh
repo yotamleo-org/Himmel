@@ -128,6 +128,7 @@ MEMBERS=()
 while IFS= read -r m; do MEMBERS+=("$ROOT/$m"); done < <(
     jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$SETTINGS" \
         | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
+MEMBERS+=("$HERE/guard-bus-store.sh")
 [ "${#MEMBERS[@]}" -gt 1 ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 
 chain() {
@@ -152,9 +153,21 @@ allowed() {
 allowed 'GREEN 1' 'for d in A B C D; do cat "/srv/checkout/himmel/$d.md"; done'
 allowed 'GREEN 2' 'for f in a.sh b.sh; do grep -n x "$f"; done'
 
+denied 'RED 1: the bus root via the loop variable' 'for x in bus; do ls ~/.local/state/himmel/$x; done'
+denied 'RED 2: a glob item' 'for x in b?s; do ls ~/.local/state/himmel/$x; done'
+denied 'RED 3: an expansion item' 'for x in $X; do ls ~/.local/state/himmel/$x; done'
 denied 'RED 4: .env through the loop' 'for f in .env; do cat $f; done'
 denied 'RED 5: /proc/$p/environ' 'for p in 1; do cat /proc/$p/environ; done'
 denied 'RED 6: rm -rf / through the loop' 'for x in /; do rm -rf $x; done'
+denied 'RED 7: export plus a single-quoted reference' "export x=bus; for x in foo; do bash -c 'ls ~/.local/state/himmel/\$x'; done"
+denied 'RED 8: an escaped reference' 'for x in foo; do eval "ls ~/.local/state/himmel/\$x"; done'
+denied 'RED 9: NAME reassigned in the body' 'for x in foo; do x=bus; ls ~/.local/state/himmel/$x; done'
+denied 'RED 10: NAME used after the loop' 'for x in foo; do :; done; ls ~/.local/state/himmel/$x'
+denied 'RED 11: a piped loop' 'for x in foo; do ls ~/.local/state/himmel/$x; done | cat'
+denied 'RED 12: a redirected loop' 'for x in foo; do ls ~/.local/state/himmel/$x; done > /dev/null'
+denied 'RED 13: 17 items' 'for x in a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 bus; do ls ~/.local/state/himmel/$x; done'
+denied 'RED 14: printf -v sets NAME by a computed name' "for x in foo; do printf -v \"\$(printf '\\170')\" bus; ls ~/.local/state/himmel/\$x; done"
+denied 'RED 15: a function named cat sets NAME' "cat() { printf -v \"\$(printf '\\170')\" bus; }; for x in foo; do cat; ls ~/.local/state/himmel/\$x; done"
 denied 'RED 16: the guards still run when the unroller throws' 'cat .env; for x in a; do cat $x; done' \
     "$SANDBOX/broken:$PATH"
 

@@ -38,6 +38,7 @@
 ^scripts/handover/chief-kit/worker-digest-step\.sh$	state/leg-digest	K5 legacy state-dir read; leaves with the rename forwarders and read-both paths
 ^scripts/lib/worker-identity\.sh$	`legs:`|legs: line	K5 legacy-name reader; leaves with the rename forwarders and read-both paths
 .	rename-aliases	K5 rename-alias table readers; leaves with the rename forwarders and read-both paths
+^scripts/hooks/test-guard-bus-store\.sh$	old role spelling	K5 guard test pins that the old role spelling is still refused; leaves with the rename forwarders and read-both paths
 ^scripts/handover/test-bus-idle-waker\.sh$	cmdline-leg	K5 fixture file name; leaves with the rename forwarders and read-both paths
 ^docs/internals/cache-health\.md$	rename say .leg.	K5 documents the pre-rename history and alert-key read; leaves with the rename forwarders and read-both paths
 ^scripts/eval/cache-health\.py$	leg\[A-Z\]|role name .leg.|== .leg.|role-drop:leg|:leg\$	K5 session-title classifier and the pre-rename role and alert-key reads; leaves with the rename forwarders and read-both paths

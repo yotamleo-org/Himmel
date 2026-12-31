@@ -154,6 +154,8 @@ field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
+A worker without a T3 thread has no message channel: whatever it needs goes into its brief.
+
 **Auto-mode permission boundary:** transport authentication is
 not tool authorization. A token-bearing EXPANSION on an auto-mode worker
 needs operator confirmation in-window when its classifier refuses the new

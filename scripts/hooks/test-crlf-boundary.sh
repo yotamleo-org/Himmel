@@ -106,6 +106,7 @@ D_ENV="ca""t .e""nv"
 D_DOCKER="dock""er run --privileged img sh"
 D_INFRA="terra""form destr""oy"
 D_CODEX="cod""ex exec --sandbox workspace-write do-the-thing"
+D_BUS="bus regis""ter x --role worker"
 D_HCFG="echo x > ~/.himmel/con""fig.json"
 D_OUTSIDE_ISSUE="gh issue create --repo someone/else --title \"x y\""
 A_OK="git status"
@@ -128,6 +129,8 @@ check guard-outside-issue-create  Bash 2 "$D_OUTSIDE_ISSUE" "deny an outside-rep
 check guard-outside-issue-create  Bash 0 "$A_OK"     "allow git status"
 check block-himmel-config-writes  Bash 2 "$D_HCFG"  "deny a redirect onto the himmel config"
 check block-himmel-config-writes  Bash 0 "$A_OK"     "allow git status"
+check guard-bus-store             Bash 2 "$D_BUS"    "deny bus register"
+check guard-bus-store             Bash 0 "$A_OK"     "allow git status"
 
 printf '\nMulti-line command text (the #2005 per-record class)\n'
 for _pair in \

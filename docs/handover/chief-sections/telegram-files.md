@@ -24,7 +24,12 @@ word `kill` anywhere in a chief's Bash command, a reply argument included, so wr
 then argues the other way ("Yes we should verify as part of completion of the work", meant as no), or
 carries a `?`, do not sign, GO or record a ruling on that ask yet. Send one line that says
 how you read it ("I read that as no: the rule stays High bugs only — right?") with
-`chief-route.ts reply`, and wait for the operator's answer.
+`chief-route.ts reply`, and wait for the operator's answer. No program records a read-back mark by
+itself. For a mark that is recorded, `bash scripts/handover/chief-kit/reply-readback.sh confirm <inbox>
+<n> --words "<their words>"` closes it, `reply-readback.sh open <inbox>` lists what is still owed and
+`check <inbox>` exits 3 while any mark is open. `rulings-in-force.sh record` runs `reply-readback.sh
+gate` and exits 3 the same way, on the inbox named by `--inbox`, else `HIMMEL_CHIEF_INBOX`, else
+`consoles/$CHIEF_NAME.md` in the bridge root.
 
 Read on demand from `chief-template.md` step 11 (Telegram inbox). Run from the repo root:
 

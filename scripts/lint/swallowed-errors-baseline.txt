@@ -263,6 +263,7 @@ scripts/hooks/end-session-wiki.sh	cmdsub-devnull	8
 scripts/hooks/end-session-wiki.sh	default-zero	2
 scripts/hooks/end-session-wiki.sh	true-after-read	2
 scripts/hooks/guard-agent-model.sh	cmdsub-devnull	2
+scripts/hooks/guard-bus-store.sh	cmdsub-devnull	7
 scripts/hooks/guard-chief-dispatch.sh	cmdsub-devnull	12
 scripts/hooks/guard-chief-dispatch.sh	true-after-read	9
 scripts/hooks/guard-chief-foreground.sh	cmdsub-devnull	6
