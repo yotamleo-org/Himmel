@@ -65,7 +65,12 @@ export function wayEvents(now = new Date()) {
   const at = (hours) => new Date(now.getTime() - hours * 3_600_000).toISOString(), [B, C, D] = ['b', 'c', 'd'].map((x) => x.repeat(40));
   const step = (key, number, head_sha, name, hours) => ['pr.go_step', key, { number, head_sha, step: name }, at(hours)];
   const seen = (number, branch, head, hours) => ['pr.seen', `o/n#${number}`, pr('o/n', number, branch, { head }), at(hours)];
-  return [seen(21, 'proj-1-month', B, 90), step('PROJ-1', 21, B, 'go-signed', 72), seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), seen(22, 'proj-7-print', D, 26), step('PROJ-2', 12, HEAD, 'judge', 5)];
+  const pull = (id, number, ticket, head, name, waits_for, hours) => ['row.open', id, { id, type: 'pull', data: { repo: 'o/n', number, ticket, head, step: name, since: at(hours), waits_for, hold_reason: '', checks: 'passed', conflict: 'no', queued: name === 'Queued to merge' ? 'yes' : 'no', merged_at: '' } }, at(hours)];
+  return [
+    seen(21, 'proj-1-month', B, 90), pull('pull-21', 21, 'PROJ-1', B, 'Queued to merge', 'merge program', 72),
+    seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), pull('pull-22', 22, 'PROJ-7', C, 'Queued to merge', 'merge program', 50), seen(22, 'proj-7-print', D, 26),
+    pull('pull-12', 12, 'PROJ-2', HEAD, 'On hold', 'chief', 5),
+  ];
 }
 
 function seedOrder(db) {
@@ -196,10 +201,10 @@ export function seedSources(scratch, { now = new Date() } = {}) {
   fs.mkdirSync(path.join(t3, 'userdata'), { recursive: true });
   const db = new DatabaseSync(path.join(t3, 'userdata', 'statev2.sqlite'));
   db.exec(`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT, provider_instance_id TEXT);
-    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT)`);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, status TEXT, requested_at TEXT)`);
   for (const [id, title, run] of THREADS) {
     db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,NULL,?,?,NULL,NULL,?,?)').run(id, 'p', title, '2026-01-15T08:00:00.000Z', '2026-01-15T09:00:00.000Z', JSON.stringify({ modelSelection: { model: 'model-a' } }), 'worker');
-    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?)').run(`${id}-r`, id, run);
+    db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?,?)').run(`${id}-r`, id, run, '2026-01-15T08:00:00.000Z');
   }
   db.close();
 
