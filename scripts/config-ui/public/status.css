@@ -225,7 +225,7 @@
 .w21-written.w21-warn{color:var(--beta)}
 
 .w21-now{padding:0 20px 28px}
-.w21-now>.w21-credit{margin:18px 0 0;padding:12px 16px;border:1px solid var(--beta);border-radius:12px;background:var(--surface);font-weight:600}
+.w21-credit{margin:18px 20px 0;padding:12px 16px;border:1px solid var(--beta);border-radius:12px;background:var(--surface);font-weight:600}
 .w21-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;padding:18px 0 6px}
 .w21-answers section{padding:16px 18px;border:1px solid var(--rule);border-radius:12px;background:var(--surface)}
 .w21-answers section[data-answer="you"]{border-left:3px solid var(--c-amber)}

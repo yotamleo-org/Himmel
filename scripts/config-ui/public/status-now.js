@@ -235,7 +235,6 @@ function answerCards(m, go, now) {
 
 export function nowView(m, ui, go, now = Date.now()) {
   const { work } = m, el = make("div", "w21-now");
-  if (m.credit) el.append(make("p", "w21-credit w21-warn", m.credit));
   el.append(m.top ? topBlock(m, go, now) : answerCards(m, go, now), ...listBlocks(m, ui, go, now));
   const mergedRows = work.merged.map((p) => {
     const li = make("li"), text = make("div");
