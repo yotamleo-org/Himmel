@@ -741,8 +741,9 @@ async function loadSoaks() {
 }
 const escSel = (v) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
 const paperSig = (p) => JSON.stringify(p);
+let judgesPaperSeq = 0;
 const judgesPaperGen = new Map();
-const bumpPaperGen = (id) => { judgesPaperGen.set(id, (judgesPaperGen.get(id) || 0) + 1); };
+const hasJudgePaper = (id) => (judgesModel?.papers ?? []).some((p) => p.id === id);
 function captureJudgesFocus() {
   const a = document.activeElement;
   if (!a || !a.matches) return null;
@@ -802,13 +803,16 @@ async function loadJudges() {
         judgesEtag = r.headers?.get?.("ETag") || "";
         judgesModel = m; judgesView.err = false;
         const nextSig = new Map((m.papers ?? []).map((p) => [p.id, paperSig(p)]));
-        for (const id of new Set([...prevSig.keys(), ...judgesView.texts.keys(), ...judgesPaperGen.keys()])) {
+        for (const id of new Set([...judgesView.texts.keys(), ...judgesPaperGen.keys()])) {
           if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) {
             judgesView.texts.delete(id);
-            bumpPaperGen(id);
+            judgesPaperGen.delete(id);
           }
         }
-        for (const id of judgesView.open) if (nextSig.has(id) && !judgesView.texts.has(id)) refetch.push(id);
+        for (const id of [...judgesView.open]) {
+          if (!nextSig.has(id)) judgesView.open.delete(id);
+          else if (!judgesView.texts.has(id)) refetch.push(id);
+        }
         needPaint = true;
       }
     }
@@ -834,7 +838,7 @@ function judgesMount() {
   };
 }
 async function loadPaper(id) {
-  const gen = (judgesPaperGen.get(id) || 0) + 1;
+  const gen = ++judgesPaperSeq;
   judgesPaperGen.set(id, gen);
   let text = null;
   try {
@@ -842,6 +846,8 @@ async function loadPaper(id) {
     if (r.ok) text = (await r.json()).text;
   } catch (_) {}
   if (judgesPaperGen.get(id) !== gen) return;
+  judgesPaperGen.delete(id);
+  if (!hasJudgePaper(id)) return;
   if (text !== null) judgesView.texts.set(id, text);
   const pre = document.querySelector(`details[data-paper="${escSel(id)}"][open] pre`);
   if (pre) pre.textContent = text ?? "The paper could not be read.";

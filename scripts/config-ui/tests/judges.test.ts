@@ -179,7 +179,7 @@ type MockReply = { status: number; etag?: string; json?: unknown; throwErr?: boo
 function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply, onPaper: (id: string) => MockReply | Promise<MockReply>) {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8")
     .replace(/^import .*$/gm, "")
-    .concat("\nglobalThis.__jLoad = loadJudges;\nglobalThis.__jPaper = loadPaper;\nglobalThis.__jView = judgesView;\nglobalThis.__jPaint = paint;\n");
+    .concat("\nglobalThis.__jLoad = loadJudges;\nglobalThis.__jPaper = loadPaper;\nglobalThis.__jView = judgesView;\nglobalThis.__jPaint = paint;\nglobalThis.__jGen = judgesPaperGen;\n");
   type Node = { kind: string; id?: string; col?: string; open?: boolean; textContent: string; dataset: Record<string, string>; parentNode?: Node; article?: Node; matches(s: string): boolean; closest(s: string): Node | null; querySelector?(s: string): Node | null; focus(): void };
   let mainHtml = "";
   let paints = 0;
@@ -306,7 +306,7 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
       return new Promise(() => {});
     },
   };
-  const before = Object.keys({ ...stubs, __jLoad: 0, __jPaper: 0, __jView: 0, __jPaint: 0 }).map((n) => [n, n in g, g[n]] as const);
+  const before = Object.keys({ ...stubs, __jLoad: 0, __jPaper: 0, __jView: 0, __jPaint: 0, __jGen: 0 }).map((n) => [n, n in g, g[n]] as const);
   restores.push(() => { for (const [n, had, v] of before) { if (had) g[n] = v; else delete g[n]; } });
   Object.assign(g, stubs);
   new Function("setInterval", src)(() => 0);
@@ -314,6 +314,7 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
   return {
     loadJudges: () => (g.__jLoad as () => Promise<void>)(),
     loadPaper: (id: string) => (g.__jPaper as (id: string) => Promise<void>)(id),
+    paperGen: g.__jGen as Map<string, number>,
     view: g.__jView as { err: boolean; open: Set<string>; texts: Map<string, string>; shown: { no: number; yes: number } },
     html: () => mainHtml,
     paints: () => paints,
@@ -478,4 +479,46 @@ test("polling repaint preserves keyboard focus on paper summary, ticket links, a
   app.more("no")!.focus();
   await app.loadJudges();
   expect(app.active()).toBe(app.more("no"));
+});
+
+test("polling prunes replaced and removed paper IDs from maps and blocks stale in-flight fetches", async () => {
+  const unopenedOld = paper({ id: "unopened-old", pr: 7, writtenAt: "2026-01-01T01:00:00Z" });
+  const openedCached = paper({ id: "opened-cached", pr: 8, writtenAt: "2026-01-01T02:00:00Z" });
+  const inFlightRemoved = paper({ id: "inflight-removed", pr: 9, writtenAt: "2026-01-01T03:00:00Z" });
+  const replacedPr7 = paper({ id: "replaced-pr7", pr: 7, writtenAt: "2026-01-02T01:00:00Z" });
+  const newestPr7 = paper({ id: "newest-pr7", pr: 7, writtenAt: "2026-01-03T01:00:00Z" });
+  const replies: MockReply[] = [
+    { status: 200, etag: 'W/"p1"', json: { state: "ok", papers: [unopenedOld, openedCached, inFlightRemoved], numbers, faults: null, jiraBase: "https://jira.example.test" } },
+    { status: 200, etag: 'W/"p2"', json: { state: "ok", papers: [replacedPr7], numbers, faults: null, jiraBase: "https://jira.example.test" } },
+    { status: 200, etag: 'W/"p3"', json: { state: "ok", papers: [newestPr7], numbers, faults: null, jiraBase: "https://jira.example.test" } },
+  ];
+  let resolveRemoved!: (rep: MockReply) => void;
+  const pendingRemoved = new Promise<MockReply>((resolve) => { resolveRemoved = resolve; });
+  const app = mountJudgesApp(() => replies.shift()!, (id) => {
+    if (id === "opened-cached") return { status: 200, json: { text: "cached old body" } };
+    if (id === "inflight-removed") return pendingRemoved;
+    return { status: 200, json: { text: `body ${id}` } };
+  });
+  await app.loadJudges();
+  app.toggle("opened-cached", true);
+  await app.settlePapers();
+  expect(app.view.texts.get("opened-cached")).toBe("cached old body");
+  app.toggle("inflight-removed", true);
+  expect(app.paperGen.has("inflight-removed")).toBe(true);
+  await app.loadJudges();
+  expect(app.paperGen.size).toBe(0);
+  expect(app.view.texts.size).toBe(0);
+  expect(app.view.open.size).toBe(0);
+  resolveRemoved({ status: 200, json: { text: "stale removed body" } });
+  await app.settlePapers();
+  expect(app.view.texts.has("inflight-removed")).toBe(false);
+  expect(app.view.texts.size).toBe(0);
+  expect(app.paperGen.size).toBe(0);
+  await app.loadJudges();
+  expect(app.paperGen.size).toBe(0);
+  expect(app.view.texts.size).toBe(0);
+  expect(app.view.open.size).toBe(0);
+  expect(app.card("newest-pr7")).toBeDefined();
+  expect(app.card("unopened-old")).toBeUndefined();
+  expect(app.card("replaced-pr7")).toBeUndefined();
 });
