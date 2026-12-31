@@ -3270,9 +3270,9 @@ cmd_next() {
 }
 
 update_release_token_in_doc() {
-    local target="$1" tok="$2" tmp="$1.tok.tmp" orig_mode=""
+    local target="$1" tok="$2" tmp="$1.tok.tmp" orig_mode="" arc=0
     orig_mode="$(stat -c %a "$target" 2>/dev/null || stat -f %Lp "$target" 2>/dev/null || echo 600)"
-    if ! ( umask 077 && TOK_VAL="$tok" awk '
+    ( umask 077 && TOK_VAL="$tok" awk '
         BEGIN { state = 0; replaced = 0 }
         state == 0 && !replaced && /^release_token:[[:space:]]/ {
             print "release_token: " ENVIRON["TOK_VAL"]
@@ -3293,8 +3293,8 @@ update_release_token_in_doc() {
         state == 3 { next }
         { print }
         END { if (!replaced) exit 2 }
-    ' "$target" > "$tmp" ); then
-        local arc=$?
+    ' "$target" > "$tmp" ) || arc=$?
+    if [ "$arc" -ne 0 ]; then
         rm -f "$tmp"
         [ "$arc" -eq 2 ] && return 0
         return "$arc"
@@ -3335,6 +3335,10 @@ cmd_start() {
         err "refusing to start $doc_abs — already recovered ($(head -n 1 "${doc_abs}.recovered" 2>/dev/null || echo recorded))"
         exit 1
     fi
+
+    local start_pred=""
+    start_pred="$(sed -n '1s/^# .*successor to \([^[:space:]]*\)\.md$/\1/p' "$doc_abs")"
+    [ -z "$start_pred" ] || CHIEF_BUS_PREDECESSOR="$start_pred"
 
     local bus_opt=0 bus_cli bus_st
     console_bus_opted_in || bus_opt=$?
@@ -3416,7 +3420,17 @@ cmd_recover() {
     fi
     recover_pred_lock_ok "$pred_abs" || exit 1
 
-    if [ "$BUCKET_GIVEN" -eq 1 ]; then
+    local rec_bus_opt=0 rec_bus_cli rec_bus_st=""
+    console_bus_opted_in || rec_bus_opt=$?
+    if [ "$rec_bus_opt" -eq 0 ]; then
+        rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
+        if [ -x "$rec_bus_cli" ] && rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
+            err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
+            exit 1
+        fi
+    fi
+
+    if [ "$BUCKET_GIVEN" -eq 1 ] || [ "$PROJECT_GIVEN" -eq 1 ]; then
         target_dir="$state_dir"
     else
         target_dir="$pred_dir"
@@ -3594,12 +3608,22 @@ cmd_recover() {
     mv "$doc.seed" "$doc"
 
     if [ "$target_dir" != "$pred_dir" ]; then
-        local comp_rel
+        local comp_rel comp_tmp
         while IFS= read -r comp_rel; do
             [ -n "$comp_rel" ] || continue
-            if [ -f "$pred_dir/$comp_rel" ] && [ ! -e "$target_dir/$comp_rel" ]; then
+            if [ -f "$pred_dir/$comp_rel" ]; then
                 mkdir -p "$(dirname "$target_dir/$comp_rel")"
-                cp "$pred_dir/$comp_rel" "$target_dir/$comp_rel" || { err "could not copy direction companion $pred_dir/$comp_rel"; exit 1; }
+                comp_tmp="$target_dir/$comp_rel.tmp.$$"
+                cp "$pred_dir/$comp_rel" "$comp_tmp" || { rm -f "$comp_tmp"; err "could not copy direction companion $pred_dir/$comp_rel"; exit 1; }
+                if ! ln "$comp_tmp" "$target_dir/$comp_rel" 2>/dev/null; then
+                    rm -f "$comp_tmp"
+                    if ! cmp -s "$pred_dir/$comp_rel" "$target_dir/$comp_rel"; then
+                        err "refusing cross-bucket recover: direction companion $target_dir/$comp_rel already exists with different text than $pred_dir/$comp_rel"
+                        exit 1
+                    fi
+                else
+                    rm -f "$comp_tmp"
+                fi
             fi
         done < <(printf '%s\n' "$pred_dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
     fi
