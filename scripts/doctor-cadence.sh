@@ -33,7 +33,7 @@ resolve_primary() {
 
 file_persisting_warns() {
     local root="$1" keys="$2" log="$3" k id found desc proj="${JIRA_PROJECT_KEY:-HIMMEL}" tf="$STATE_DIR/ticketed.tsv"
-    local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query out key errline
+    local mirror="${DOCTORCAD_MIRROR_DIR:-${HOME:-}/.himmel/state/jira-mirror/$proj}" f candidate query out key errline errf create_rc
     local -a J
     if [ -n "${DOCTORCAD_JIRA_CMD:-}" ]; then read -ra J <<< "$DOCTORCAD_JIRA_CMD"
     elif [ -f "$root/scripts/jira/dist/index.js" ]; then J=(node "$root/scripts/jira/dist/index.js")
@@ -84,12 +84,29 @@ $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
             JIRA_PROJECT_KEY="$proj" "${J[@]}" comment "$found" "$desc" >/dev/null 2>&1 || continue
             key="$found"
         else
-            if ! out="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" create --type Task --title "[doctor] $id persists" --desc "$desc" --labels doctor,standalone --sector Visibility --backlog --proposed-version backlog --why "the doctor check $id persists across runs; the release manager places it" 2>&1)"; then
-                errline="$(printf '%s\n' "$out" | awk 'NF { print; exit }')"
-                echo "doctor-cadence: jira create failed for $id: ${errline:-exit non-zero}" >&2
+            errf="$(mktemp "$STATE_DIR/.jira-err.XXXXXX")" || errf=""
+            out="$(JIRA_PROJECT_KEY="$proj" "${J[@]}" create --type Task --title "[doctor] $id persists" --desc "$desc" --labels doctor,standalone --sector Visibility --backlog --proposed-version backlog --why "the doctor check $id persists across runs; the release manager places it" 2>"${errf:-/dev/null}")"
+            create_rc=$?
+            key="$(printf '%s\n' "$out" | sed -n -E 's/^Created ([A-Z][A-Z0-9]*-[0-9]+)([[:space:]]|$).*/\1/p' | head -n 1)"
+            if [ -z "$key" ] && [ -n "$errf" ] && [ -s "$errf" ]; then
+                key="$(sed -n -E 's/^jira: PARTIAL: Created ([A-Z][A-Z0-9]*-[0-9]+)([[:space:]]|$).*/\1/p' "$errf" | head -n 1)"
+            fi
+            if [ "$create_rc" -ne 0 ]; then
+                errline=""
+                if [ -n "$errf" ] && [ -s "$errf" ]; then
+                    errline="$(awk 'NF && !/^jira: warning:/ { print; exit }' "$errf")"
+                    [ -n "$errline" ] || errline="$(awk 'NF { print; exit }' "$errf")"
+                fi
+                [ -n "$errline" ] || errline="$(printf '%s\n' "$out" | awk 'NF && !/^Created / { print; exit }')"
+                errline="$(printf '%s' "${errline:-exit $create_rc}" | sed -e 's/[[:space:]]*{.*//' | tr '\r\n' '  ' | cut -c1-160)"
+                echo "doctor-cadence: jira create failed for $id: ${errline:-exit $create_rc}" >&2
+                [ -z "$errf" ] || rm -f "$errf"
+                if [ -n "$key" ]; then
+                    printf '%s\t%s\n' "$id" "$key" >> "$tf"
+                fi
                 continue
             fi
-            key="$(printf '%s\n' "$out" | sed -n -E 's/^Created ([A-Z][A-Z0-9]*-[0-9]+)([[:space:]]|$).*/\1/p' | head -n 1)"
+            [ -z "$errf" ] || rm -f "$errf"
         fi
         if [ -n "$key" ]; then
             printf '%s\t%s\n' "$id" "$key" >> "$tf"

@@ -296,7 +296,12 @@ case "$1" in
     list) cat "$JIRA_LIST_OUT" 2>/dev/null ;;
     create)
         if [ "${JIRA_CREATE_FAIL:-0}" = 1 ]; then
-            printf 'jira: project denied\nsecond detail line\n' >&2
+            printf 'jira: warning: --sector ignored\njira: project denied {"private":"body"}\nsecond detail line\n' >&2
+            exit 1
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = partial ]; then
+            echo "Created ACME-9002"
+            printf 'jira: PARTIAL: Created ACME-9002 but transition to Backlog failed\n' >&2
             exit 1
         fi
         for heading in '## Impact' '## What' '## Why' '## Plan' '## DoD' '## Agent detail'; do
@@ -324,12 +329,25 @@ check "ticketed.tsv keeps the key across a 3rd run" "$(printf 'C77-stuck\tACME-9
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C77-fail"
 run_cad
-fail_err="$(JIRA_CREATE_FAIL=1 run_cad 2>&1)"
+fail_err="$(JIRA_CREATE_FAIL=1 bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
 case "$fail_err" in
-    *"jira: project denied"*) pass "a failed create prints its first error line" ;;
-    *) fail "a failed create prints its first error line (got: $fail_err)" ;;
+    *"jira: project denied"*) pass "a failed create prints its error line past a leading warning" ;;
+    *) fail "a failed create prints its error line past a leading warning (got: $fail_err)" ;;
 esac
-check "a failed create does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+case "$fail_err" in
+    *'"private"'*) fail "a failed create leaked JSON response body: $fail_err" ;;
+    *) pass "a failed create strips trailing JSON response body" ;;
+esac
+check "control: a failed create without a created key does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-partial"
+run_cad
+partial_err="$(JIRA_CREATE_FAIL=partial bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$partial_err" in
+    *"PARTIAL: Created ACME-9002"*) pass "a partial create prints the partial failure line" ;;
+    *) fail "a partial create prints the partial failure line (got: $partial_err)" ;;
+esac
+check "a partial create still records the created key in ticketed.tsv" "$(printf 'C77-partial\tACME-9002')" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 rm -rf "$STATE"; : > "$JIRA_LOG"; printf 'ACME-123\tTask\tTo Do\t[doctor] C78-old persists\n' > "$JIRA_LIST_OUT"
 doctor_out "" "C78-old"
 run_cad; run_cad
