@@ -226,11 +226,13 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request the judge's newest answer in plain words,
-  its open points, and the whole paper one tap away, read from the judge rows in himmel-state. Loading
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request, or ticket where no pull request is known, the judge's newest
+  answer in plain words, and for a judge paper its open points and whole text one tap away, read from the judge rows in himmel-state. Loading
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
-  request names it and the pull request when the title does, never the answer's text;
+  request names it and, for a `HIMMEL-` ticket, the pull request when the title does, never the
+  answer's text. Yes or no is taken from how the answer opens, and a session that names no ticket is
+  counted in the numbers but has no card;
   one folded Numbers block counts yes and no by week, the reasons for a no, noes that became a yes on
   the same commit and the share by judge model, and adds a hand-read table of fault kinds when
   `~/.himmel/state/config-ui/judge-faults.json` holds one (`{"note": "...", "rows": [{"kind", "share", "catch"}]}`);
