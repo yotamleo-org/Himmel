@@ -2270,7 +2270,8 @@ heredoc text before it judges the command, so the note may name a settings
 file. Each target (every `tee` word, every `>` and `>>` of both) must be written
 out in the command: no variable other than `$HOME` or a leading `$PWD` (read as
 `.`), no substitution, no wildcard, and no path under `/dev/` or `/proc/`. A
-note that fails only on a target is refused with a sentence that says so. The
+note that fails only on a target is judged as a whole command, and if that
+refuses it the refusal says the target must be written out. The
 text itself must hold no expansion and no backslash. A commit message in a
 quoted heredoc is read the same way. Every other command is judged as a whole,
 its heredoc text included.
