@@ -88,17 +88,14 @@ nothing, and a newer op replaces an older pending code. The code is never
 written to the audit log (results: `confirm-issued`, `confirm-refused`,
 `refused-group`, `break-glass-ok`, `refused-agent`, `error`).
 
-| Command | Effect |
-|---|---|
-| `/station-status` | Read-only: host, load, memory, primary branch/sha/clean, usage, today's VM test spend per account (one `vm spend today:` line, UTC day, shown only when the VM cost ledger has a row for today), chief census (unnamed rows labelled), last tick, and live waiters (heartbeat under 10 min) plus one stale-waiter summary line. Bounded well under 40 lines. |
-| `/revert-main <pr>` | Only for the PR whose merge commit is the default branch's current HEAD (any other PR is refused, naming the HEAD PR, and it is checked again before every merge attempt, retries included: if main moved, the revert PR is left open). Opens GitHub's revert PR, squash-merges it with `--admin`, then fast-forwards the primary. A repeat for the same PR never reverts again: it only re-syncs, and a failed sync says "already reverted, sync failed". |
-| `/repin-hooks` | Fast-forwards the primary checkout to origin (clean, on the default branch, no divergence), then checks `scripts/hooks` and `scripts/guardrails` match origin (rc 24 if not). |
-| `/launch-worker <N-label> [--hook-bypass]` | Asks the chief's T3 thread to launch the one fleet-manifest worker with that label in its own linked worktree, or starts a fresh one from the `launch-<label>.sh` that `<fleet>.launchers.sha256` records (`gen-briefs.py` writes that line when it writes the launcher into its bucket). A launcher runs only if its sha256 still matches, and only a linked worktree of the primary checkout is resumed. `--hook-bypass` is accepted only for a sha256-recorded launcher; a manifest worker is refused with it. |
-| `/cr-reset <pr>` | Runs `scripts/cr/cr-reset.sh`. For an open, same-repo PR, under the review-counter lock, it backs up `.head`, `.round` and `.delta` with timestamp suffixes, and that is the reset. |
-| `/close-wrapped [<N-label>]` | Runs `close-wrapped-worker.sh` for that worker, or for every fleet worker. That script's own checks (lock free, tail `WRAPPED`) still decide; no pids are taken. |
-| `/relaunch-chief [<name>]` | `chief.sh next --name <name>` (default `console`; `chief.sh` accepts only `chief` or a name ending in `-chief`, so register the chief under such a name) from the primary, then wakes that chief's T3 thread onto the new doc. The same thread is woken; a dead or full one is not replaced. |
-| `/restart-bridge` | Restarts `telegram-bridge.service` (systemd user unit) from a detached transient timer, 3 s later, so the reply goes out first. |
-| `/allow-rule <id>` | Adds the one rule `allow-rules.json` maps `<id>` to into the primary's untracked local settings file; idempotent, backed up. |
+Command syntax and per-op behavior live in [`router.ts`](router.ts) and the
+header of [`break-glass.sh`](break-glass.sh) (`/station-status`,
+`/revert-main <pr>`, `/repin-hooks`,
+`/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
+`/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]`, `/restart-bridge`,
+`/allow-rule <id>`). `/relaunch-chief` defaults to `console` (`chief.sh`
+accepts only `chief` or a name ending in `-chief`) and wakes the registered T3
+thread in place without replacing a dead or full thread.
 
 **`--admin` is break-glass.** `/revert-main` bypasses branch protection on the
 revert PR. It is operator-initiated, confirm-coded and audited, and it reverts
@@ -595,15 +592,11 @@ allowlisted + restarted, posts then processed with replies into the channel.
 
 ## Privileged auto-commands: `/arm`, `/mergepub`, `/restart` (default OFF)
 
-These commands are executed by the TRUSTED bridge itself rather than by a spawned
-Claude session. The agent is never in the trust path:
-
-| Command | Op name | What it does |
-|---|---|---|
-| `/arm <ticket-or-path> [auto\|smart]` | `arm-resume` | sends the handover to the registered T3 chief thread at once (`t3-send.sh`); a clock time or a settled thread is refused |
-| `/mergepub <pr> <sha12>` | `merge-public` | SHA-bound squash-merge of a PUBLIC propagation PR |
-| `/restart` | `restart` | bounces the POLLER, supervisor respawns it (rung 1) |
-| `/restart full` | `restart` | unsupported (rung 2): answers `restart-unsupported` (rc 20), restart the bridge by hand |
+These commands (`/arm <ticket-or-path> [auto|smart]`, `/mergepub <pr> <sha12>`,
+and `/restart [full]`) are parsed in [`router.ts`](router.ts) and executed by
+the TRUSTED bridge itself via [`auto-action.ts`](auto-action.ts) and
+`auto-action.sh` rather than by a spawned Claude session. The agent is never in
+the trust path.
 
 **All ship disabled.** Enable per-op with `TELEGRAM_AUTO_ACTIONS`, read from the
 bridge's own `~/.claude/channels/telegram/.env` (the file that already holds
@@ -639,19 +632,10 @@ Rules worth knowing before you edit that line:
   auto-action path, it routes as normal chat. So the first question for any
   command that "did nothing" is whether it MATCHED at all, and
   `auto-action-audit.log` answers it, because a matched command always leaves a
-  line there and an unmatched one never does. The `result=` labels:
-
-  | Label | Meaning |
-  |---|---|
-  | `armed` / `already-armed` / `ambiguous` / `no-match` | `/arm` outcomes |
-  | `merged` / `not-green` / `head-moved` / `no-open-pr` | `/mergepub` outcomes |
-  | `restarting` | `/restart` accepted and fired |
-  | `restart-unsupported` | `/restart full` (rc 20), or a build with no restart dep wired |
-  | `refused-forwarded` | the injection kill-switch, any op, forwarded |
-  | `error` | any op, any other non-zero rc |
-
-  No line at all means it never matched: check the three points above (enabled?
-  named explicitly? `/mergepub` 12+ hex? `/restart` with no trailing words?).
+  line there and an unmatched one never does (`result=` labels are mapped in
+  `auditResult` and `handleAutoCommand` in [`poller.ts`](poller.ts)). No line at
+  all means it never matched: check the three points above (enabled? named
+  explicitly? `/mergepub` 12+ hex? `/restart` with no trailing words?).
 - Guards are unconditional and fail-closed: operator-only sender, typed (not a
   caption), not forwarded, whole-message match. Every attempt, executed or
   refused, appends a line to `~/.claude/handover/bridge/auto-action-audit.log`.
@@ -662,19 +646,13 @@ Rules worth knowing before you edit that line:
 
 ### Which `/restart` do you want?
 
-The bridge can bounce itself, but the two rungs pick up different things, and the
-difference is the **environment freeze**:
-
-| | `/restart` (rung 1) | `/restart full` (rung 2) |
-|---|---|---|
-| What restarts | the poller only | supervisor + poller |
-| Mechanism | poller exits 0, `supervisor.ts` respawns it | unsupported on every platform (rc 20) |
-| Picks up | anything re-read from a FILE at startup, incl. `TELEGRAM_AUTO_ACTIONS` | n/a |
-| Cost | ~instant | n/a |
-
-Rung 1's respawn inherits the supervisor's environment, frozen when the operator's
-shell launched it. Rung 2 has no executor: `/restart full` answers
-`restart-unsupported` (rc 20) on every platform, without a "restarting" ack, so
+The bridge can bounce itself, and the boundary to remember is the
+**environment freeze**: rung 1 (`/restart`) exits the poller `0` so
+`supervisor.ts` respawns it immediately, re-reading file config at startup
+(including `~/.claude/channels/telegram/.env` and `TELEGRAM_AUTO_ACTIONS`) while
+inheriting the supervisor's environment frozen when the operator's shell
+launched it. Rung 2 (`/restart full`) has no executor and answers
+`restart-unsupported` (rc 20) on every platform without a "restarting" ack, so
 use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
 
 **Bootstrap, once:** enabling `/restart` for the first time requires a restart, by
@@ -929,27 +907,11 @@ measured history of failing purely with ambient load.
 
 ## Files
 
-The core files. The directory also holds the route and guard modules (`auto-action.ts`/`.sh`, `break-glass.sh`, `chief-route.ts`, `triage.ts`, `lockdown.ts`, `profiles.ts`, `quota-gauge*.ts`, `launchd/`), most with a sibling `*.test.ts` or `test-*.sh`.
-
-| File | Role |
-|------|------|
-| `supervisor.ts` | restart loop, circuit breaker, pidfile, `--kill` |
-| `poller.ts` | single getUpdates owner; ingest → spawn run → deliver |
-| `telegram-api.ts` | `getUpdates` / `sendMessage` HTTP wrappers |
-| `run.ts` | bounded `claude` run + meta settle |
-| `bus.ts` | per-session inbox/outbox/context bus on disk |
-| `gate.ts` | DM sender + group/channel chat allowlist checks |
-| `router.ts` | session classification (ticket vs chat) |
-| `transcribe.ts` | whisper.cpp voice-note transcription |
-| `transcribe-integration.test.ts` | live acceptance test (real binaries; needs `WHISPER_INTEGRATION_TEST=1`) |
-| `restart-bridge.sh` | the POSIX launcher (Linux/macOS) |
-| `onboard.ts` | bounded onboarding run (`bun scripts/telegram/onboard.ts`), reports chat.id/from.id for `access.json`; never writes it |
-| `systemd/telegram-bridge.service` | systemd **user** unit template (`@HIMMEL_REPO@` placeholder), Linux reboot-persistence |
-| `run-prompt.md` | the prompt contract handed to each bounded run |
-| `fixture-repo.ts` | real-git test fixtures + the registry-gated teardown the spawn suites use |
-| `afk-sudo-route.ts` | hands the operator's `approve`/`deny` lines to the root afk-sudo helper |
-| `config-restore-route.ts` | hands the operator's `/config backups`/`restore` lines to `config-restore.py`; runs the 60 s config watcher pass |
-| `config-restore.py` | TOTP-gated station config restore (`enroll` / `list` / `restore`) |
+Module roles are documented in each file's header under `scripts/telegram/`
+(most modules have a sibling `*.test.ts` or `test-*.sh`;
+`transcribe-integration.test.ts` runs only when `WHISPER_INTEGRATION_TEST=1`,
+and `bun scripts/telegram/onboard.ts` prints `chat.id` / `from.id` for
+`access.json` without writing it).
 
 Bot: `@<your-bot-username>`. Token: `~/.claude/channels/telegram/.env`
 (`TELEGRAM_BOT_TOKEN=`). Logs + pidfile: `~/.claude/channels/telegram/`.

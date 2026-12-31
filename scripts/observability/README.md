@@ -259,16 +259,8 @@ omits the whole family, an unparseable line is skipped and counted in a
 
 The candidate is the eval's newest `ok` row. Its baseline is the newest earlier
 `ok` row with the same `confighash`, the pick `scripts/eval/eval-compare` makes.
-
-| Series | Labels | Meaning |
-|---|---|---|
-| `himmel_eval_metric_value` | `eval`, `metric` | latest ok value (null metrics omitted) |
-| `himmel_eval_metric_ci_lower` / `_ci_upper` | `eval`, `metric` | CI bounds, only when the run recorded one |
-| `himmel_eval_run_samples` | `eval` | `n` of the latest ok run |
-| `himmel_eval_metric_baseline_delta` | `eval`, `metric` | value minus baseline; absent with no baseline |
-| `himmel_eval_metric_regression` | `eval`, `metric` | 1 = worse than baseline beyond the noise band, 0 = within it; absent when ungated |
-| `himmel_eval_last_run_age_seconds` | `eval` | seconds since the newest row of any status |
-| `himmel_eval_last_run_ok` | `eval` | 1 when the newest row is `ok` |
+The exported `himmel_eval_*` series names, labels, and `HELP` descriptions are
+defined in `evalRunsMetrics` in [`flow-exporter.ts`](flow-exporter.ts).
 
 The regression gauge ports `eval-compare`'s verdict: CI bounds when the ledger
 has them, else the band in `scripts/eval/eval-compare.json`
@@ -330,16 +322,11 @@ Three session populations exist in this harness, with three different owners:
 
 Same shape discipline as `flow-runs.jsonl`: append-only JSONL, a fixed field
 list in a fixed order, rotation at 10MB into `.jsonl.1` (both files are read).
-Written by `session-run-hook.ts` (below); read by the exporter. Five row kinds,
-schema `v: 2`:
-
-| kind / ev | fields |
-|---|---|
-| `session` / `start` | `v`, `kind`, `ev`, `session_id`, `cwd`, `transcript_path`, `host`, `started_at`, `pid`, `source`, `permission_mode` |
-| `session` / `end` | `v`, `kind`, `ev`, `session_id`, `ended_at`, `reason`, `permission_mode`, `model`, `effort`, `duration_s`, `tool_calls`, `tool_call_errors`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `context_tokens` |
-| `session` / `close` | `v`, `kind`, `ev`, `session_id`, `closed_at`, `evidence` (`queue_lock_release`, `close_sentinel` or `other`) |
-| `subagent` / `start` | `v`, `kind`, `ev`, `subagent_id`, `parent_session_id`, `subagent_type`, `description`, `started_at` |
-| `subagent` / `end` | `v`, `kind`, `ev`, `subagent_id`, `parent_session_id`, `ended_at`, `outcome` |
+Written by `session-run-hook.ts` (below); read by the exporter. The five row
+kinds and their fixed field lists (schema `v: 2`) are defined in
+[`session-run-ledger.ts`](session-run-ledger.ts) (`SESSION_START_FIELDS`,
+`SESSION_END_FIELDS`, `SESSION_CLOSE_FIELDS`, `SUBAGENT_START_FIELDS`,
+`SUBAGENT_END_FIELDS`).
 
 `v: 2` only ADDS fields, so v1 rows written before 2026-08-16 stay readable and
 the exporter accepts both versions. Everything new on the end row is DERIVED
@@ -557,17 +544,15 @@ Opt-in: set `"observability": {"grafana": true}` in `~/.himmel/config.json`, the
 `bash scripts/observability/install-grafana.sh install|status|uninstall` directly).
 Until opted in the item reads n/a, never red. macOS is deferred.
 
-It installs nothing as root. Pinned upstream tarballs (Prometheus 3.17.0,
-Grafana 13.4.1; amd64 and arm64) are downloaded to
-`${XDG_DATA_HOME:-~/.local/share}/himmel/observability`, verified against the
-sha256 pins in the script (a mismatch aborts before anything is installed), and
-run as three systemd **user** units, all bound to loopback:
-
-| Unit | Port | Role |
-|---|---|---|
-| `himmel-observability-prometheus.service` | 9090 | scrapes flow-exporter, evaluates `alerts.rules.yml`; capped at 30d / 5GB retention |
-| `himmel-observability-grafana.service` | 3000 | serves the provisioned `himmel-health` dashboard (anonymous Viewer; random admin password in a 0600 file) |
-| `himmel-observability-grafana-alert-hook.service` | 9878 | Bun receiver: Grafana can only POST webhooks, so this turns a firing/resolved alert into `cadence-alert.sh fail\|clear grafana-<alertname>` |
+It installs nothing as root. [`install-grafana.sh`](install-grafana.sh)
+downloads pinned Prometheus and Grafana tarballs to
+`${XDG_DATA_HOME:-~/.local/share}/himmel/observability`, verifies their `sha256`
+pins (aborting on mismatch before installing), and runs Prometheus, Grafana, and
+the alert webhook receiver as three loopback-only systemd **user** units
+(`127.0.0.1:9090`, `127.0.0.1:3000`, and `127.0.0.1:9878`). Grafana opens at
+`http://127.0.0.1:3000` with anonymous `Viewer` access (`admin-password` is
+generated mode `0600` in that data dir), and Prometheus retention is capped at
+30d / 5GB.
 
 The contact point is the webhook above (one dedupe path and one log through
 `cadence-alert`, no Telegram variables), and Grafana telemetry, update checks,
@@ -606,16 +591,10 @@ that panel ids are unique, that every PromQL metric is an exporter family,
 `provisioning/datasources/prometheus.yaml`. It also fails if an active
 provider `*.yaml` appears under `provisioning/dashboards/`.
 
-**Not shown yet (gaps; listed, never faked):**
-
-| Gap | Wanted | Where it goes |
-|---|---|---|
-| G1 | Chief workers and their cost | Machine-readable output is a planned follow-up; `/obs-report` shows it |
-| G4 | Advice per alert in the rules | The advice lives in the dashboard's `alertname` mapping instead |
-| G5 | Usage bank reset time | The exporter does not keep the usage cache's `resets_at` |
-| G7 | Daily health check (himmel-doctor results) | `/obs-report` |
-| G8 | Machine setup (`himmelctl status`) | `/obs-report` |
-| G9 | qmd search index age | `/obs-report` |
+**Not shown yet (listed on the dashboard's own notes panel in [`dashboards/himmel-health.json`](dashboards/himmel-health.json), never faked):**
+health answers without a Prometheus series yet (daily doctor check,
+`himmelctl status`, `qmd` index age, chief worker cost, and usage-bank
+`resets_at`) are left off the panels rather than estimated.
 
 ## Alerting (a boundary change)
 
@@ -732,21 +711,14 @@ per-rule `noDataState` table is enforced in `test-promtool-validation.sh`.
 
 ### Failure-mode coverage
 
-Every failure mode from the original incident postmortem maps to a rule whose evaluation does not
-depend on the failing component itself (the design's acceptance test, §5):
-
-| Incident mode | Rule(s) | Depends on the failing component? |
-|---|---|---|
-| 600s background-wait truncation | `HimmelFlowRunTruncated` (+ `HimmelFlowLastSuccessAgeExceeded` backstop) | No — reads the ledger's end row, written by the wrapper, not the model |
-| Permission-prompt stall / SIGKILL, no exit code | `HimmelFlowRunStalled` | No — exporter-inferred from an unpaired start row past deadline |
-| Transient CLI/API death | `HimmelFlowRunError` (or `HimmelFlowRunStalled` if it never writes an end row) | No |
-| 4-day silently-disabled scheduled task | `HimmelFlowLastSuccessAgeExceeded` | No — a job that stops running stops writing success rows, so its last-success age grows |
-| The exporter/collector itself dying | `HimmelWatcherDown` (`up == 0`) | No — Prometheus's own scrape health, not the exporter's output |
-| 2026-09-03 spawn-storm hang | `HimmelHookChainBudgetPressure` + `HimmelHookChainBudgetDenials` + `HimmelHookChainLogUnreadable` | No — reads the skip log `scripts/hooks/run-hook-with-bash.js` writes when a chain member blows its time budget, independent of the starved member itself; `HimmelHookChainLogUnreadable` covers the reader's own read/enumeration failures, which would otherwise degrade the first two silently |
-
-Three more rules extend coverage past that postmortem: `HimmelQuietRunOrphans`
-(host-level, design §4, read from Linux `/proc`), `HimmelLunaInboxBacklogRising`
-(pipeline-level, design §3), and `HimmelSessionDead` (session-level).
+Every alert rule in [`alerts.rules.yml`](alerts.rules.yml) (mirrored in
+`provisioning/alerting/rules.yaml`) evaluates a signal independent of the
+failing component itself (the design's acceptance test, §5): wrapper-written
+ledger end rows or unpaired start rows past deadline for flow failures,
+Prometheus's own `up == 0` scrape health when the exporter dies, and the skip
+log written by `scripts/hooks/run-hook-with-bash.js` when a hook-chain member
+blows its time budget (plus Linux `/proc`, Luna inbox files, and session-run
+rows for host, pipeline, and session rules).
 
 ### Delivery choice — the cadence-alert webhook
 
