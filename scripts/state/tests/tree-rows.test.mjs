@@ -518,3 +518,99 @@ test('T29 a merge and delete while the other computer is being read closes no ro
   s.pass('--ssh', 'other');
   assert.equal(s.branch('squashed', '--host', 'other').state, 'underway');
 });
+
+test('T30 the merge step closes the rows of the merged branch, and a later pass does not open them again', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  const commit = (m) => s.git('-C', dir, 'commit', '-q', '--allow-empty', '-m', m);
+  s.git('worktree', 'add', '-q', '-b', 'feat/x', dir);
+  commit('work');
+  const head = s.git('rev-parse', 'feat/x');
+  s.pass();
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head, '--pr', '5');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /2 rows closed/);
+  assert.equal(s.branch('feat/x'), undefined);
+  assert.equal(s.rows('--type', 'worktree').some((w) => w.body.branch === 'feat/x'), false);
+  assert.deepEqual(s.rows('--state', 'gone').map((x) => [x.type, x.body.end]).sort(), [['branch', 'merged'], ['worktree', 'merged']]);
+  assert.match(s.pass().stdout, /: 0 events/);
+  commit('more');
+  s.pass();
+  assert.equal(s.branch('feat/x').state, 'underway');
+  assert.equal(s.rows('--type', 'worktree').some((w) => w.body.branch === 'feat/x'), true);
+});
+
+test('T31 the merge step leaves a branch with work beyond the merged head open', () => {
+  const s = sandbox();
+  const head = s.work('feat/x');
+  s.git('checkout', '-q', 'feat/x');
+  s.git('commit', '-q', '--allow-empty', '-m', 'not merged');
+  s.git('checkout', '-q', 'main');
+  s.pass();
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head);
+  assert.match(r.stdout, /0 rows closed/, r.stderr);
+  assert.equal(s.branch('feat/x').state, 'underway');
+});
+
+test('T32 the merge step closes the other computer row only at exactly the merged head', () => {
+  const s = sandbox();
+  execFileSync('git', ['clone', '-q', s.repo, path.join(s.home, 'theirs')], { env: s.env });
+  const head = s.git('rev-parse', 'main');
+  s.pass('--ssh', 'far', '--ssh-repo', 'theirs');
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', 'f'.repeat(40)).stdout, /0 rows closed/);
+  const unrelated = path.join(s.root, 'unrelated');
+  execFileSync('git', ['clone', '-q', s.repo, unrelated], { env: s.env });
+  assert.match(s.tree('merged', '--repo', unrelated, '--branch', 'main', '--head', head).stdout, /: 0 rows closed/);
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', head).stdout, /rows closed/);
+  assert.equal(s.rows('--type', 'branch', '--host', 'far').length, 0);
+});
+
+test('T33 closed rows stay closed for a tree with no known owner and for a branch that catches up to the merged head', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'feat/x', dir);
+  fs.writeFileSync(path.join(s.repo, '.git', 'worktrees', 'wt', 'himmel-owner'), 'thread unknown\nmade 2026-01-01T00:00:00Z\n');
+  const behind = s.git('rev-parse', 'feat/x');
+  s.git('-C', dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+  const head = s.git('rev-parse', 'feat/x');
+  s.git('-C', dir, 'reset', '-q', '--hard', behind);
+  s.pass();
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head).stdout, /2 rows closed/);
+  assert.match(s.pass().stdout, /: 0 events/);
+  s.git('-C', dir, 'reset', '-q', '--hard', head);
+  assert.match(s.pass().stdout, /: 0 events/);
+});
+
+test('T34 the work tree row follows what git has checked out there, not what the last pass saw', () => {
+  const s = sandbox();
+  const head = s.work('feat/x');
+  s.pass();
+  s.git('checkout', '-q', 'feat/x');
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head).stdout, /2 rows closed/);
+  assert.match(s.pass().stdout, /: 0 events/);
+});
+
+test('T35 the feed closes the rows of a merged pull request it records, once, and leaves a fork name alone', () => {
+  const s = sandbox();
+  const dir = path.join(s.root, 'wt');
+  s.git('worktree', 'add', '-q', '-b', 'feat/x', dir);
+  s.git('-C', dir, 'commit', '-q', '--allow-empty', '-m', 'work');
+  const heads = ['feat/x', 'forked', 'broken'].map((n) => (n === 'feat/x' ? s.git('rev-parse', n) : s.work(n)));
+  s.pass();
+  const gh = path.join(s.root, 'gh'), list = path.join(s.root, 'list');
+  fs.writeFileSync(gh, `#!/usr/bin/env bash\necho "$*" >>'${gh}.calls'\ncat '${list}'\n`, { mode: 0o755 });
+  Object.assign(s.env, { STATE_FEED_GH_READ: gh, GH_REPO: 'o/r' });
+  const pr = (number, headRefName, headRefOid, isCrossRepository) => ({ number, title: 'chore: no ticket', mergeCommit: { oid: 'a'.repeat(40) }, mergedAt: '2026-12-30T22:00:00Z', headRefName, headRefOid, isCrossRepository });
+  fs.writeFileSync(list, JSON.stringify([pr(1, 'broken', 'no-head', false), pr(2, 'forked', heads[1], true), pr(3, 'feat/x', heads[0], false)]));
+  const feed = () => s.run('himmel-state.mjs', 'import', 'github-merges', s.repo, path.join(s.root, 'cursor'));
+  const first = feed();
+  assert.equal(first.status, 0, first.stderr + first.stdout);
+  assert.match(first.stderr, /pull request 1 were not closed/);
+  assert.match(fs.readFileSync(`${gh}.calls`, 'utf8'), /headRefName,headRefOid,isCrossRepository/);
+  assert.deepEqual(s.rows('--state', 'gone').map((x) => [x.type, x.body.end, x.body.by]).sort(), [['branch', 'merged', 'merge'], ['worktree', 'merged', 'merge']]);
+  assert.deepEqual([s.branch('forked').state, s.branch('broken').state], ['underway', 'underway']);
+  const events = s.events();
+  assert.equal(feed().status, 0);
+  assert.equal(s.events(), events);
+  assert.equal(fs.readFileSync(`${gh}.calls`, 'utf8').trim().split('\n').length, 2);
+});
