@@ -274,7 +274,8 @@ pre-websearch-token	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd
 post-bash-bad-id	{"hook_event_name":"PostToolUse","session_id":"../s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"<<<PEER-UNTRUSTED","stderr":"","interrupted":false}}
 session-resume-bad-id	{"hook_event_name":"SessionStart","session_id":"../s-hookjq","cwd":"/work","source":"resume"}
 PAYLOADS_END
-PAYLOADS_TABLE=${PAYLOADS_TABLE/TOKEN_BODY/$(printf 'A%.0s' {1..36})}
+token_body=$(printf 'A%.0s' {1..36})
+PAYLOADS_TABLE=${PAYLOADS_TABLE/TOKEN_BODY/$token_body}
 
 # shellcheck source=/dev/null
 . "$REAL/scripts/lib/fixture-tempdir.sh"
