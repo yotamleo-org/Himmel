@@ -32,6 +32,11 @@ NO_TESTS=$no_tests awk '
             if (targets[r] == "no-test-command" && d ~ pattern[r]) return 1
         return 0
     }
+    function in_picked_folder(t,    p) {
+        if (t ~ /\.(test|spec)\.tsx?$/)
+            for (p in reason) if (p ~ /^bun:/ && index(t, substr(p, 5) "/") == 1) return 1
+        return 0
+    }
     function pick(what, why) {
         if (!(what in reason)) { reason[what] = why; order[++n] = what }
         hit = 1
@@ -74,7 +79,8 @@ NO_TESTS=$no_tests awk '
             hit = 0
             many = split(targets[r], want, " ")
             for (w = 1; w <= many; w++) {
-                if (want[w] ~ /^(package|go):/) { pick(want[w], "table: " path); continue }
+                if (want[w] ~ /^bun:/ && (is_test(path) || path ~ /\.md$/)) continue
+                if (want[w] ~ /^(package|go|bun):/) { pick(want[w], "table: " path); continue }
                 re = glob(want[w])
                 for (file in in_tree) if (file ~ re) pick(file, "table: " path)
             }
@@ -82,5 +88,5 @@ NO_TESTS=$no_tests awk '
         }
         if (!reached) print "no test of its own: " path > "/dev/stderr"
     }
-    END { for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]] }
+    END { for (i = 1; i <= n; i++) if (!in_picked_folder(order[i])) print order[i] "\t" reason[order[i]] }
 ' "$table" <(printf '%s\n' "$tree") <(printf '%s\n' "$changed")

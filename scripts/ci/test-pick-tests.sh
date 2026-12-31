@@ -38,6 +38,12 @@ is "a package file picks the package once, its JS test not apart" \
     "package:scripts/pkg " scripts/pkg/src/x.ts scripts/pkg/src/x.test.ts
 is "go code picks go test for its module" "go:core " core/main.go
 is "the table reaches what a name does not" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
+mk scripts/ui/public/app.js; mk scripts/ui/tests/x.test.ts; mk scripts/ui/README.md; git -C "$fx" add -A
+printf '^scripts/ui/\tbun:scripts/ui\n' >> "$fx/table.tsv"
+is "a program in a folder of Bun tests picks the folder" "bun:scripts/ui " scripts/ui/public/app.js
+is "a changed test there picks itself alone" "scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts
+is "both together run the test once, with its folder" "bun:scripts/ui " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
+is "a page of text there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
 
@@ -70,10 +76,19 @@ while IFS=$'\t' read -r pattern targets _; do
     case "$pattern" in '' | '#'*) continue ;; esac
     read -r -a want <<< "$targets"
     for t in "${want[@]}"; do
-        case "$t" in no-test-command | package:* | go:* | *'*'*) continue ;; esac
+        case "$t" in
+            no-test-command | package:* | go:* | *'*'*) continue ;;
+            bun:*)
+                grep -qF -- "run-bun-tests.sh ${t#bun:} ${t#bun:} " "$repo/.github/workflows/ci.yml" || missing="$missing $t(the full run does not start it so)"
+                case "$tree" in *$'\n'"${t#bun:}/"*.test.ts$'\n'*) ;; *) missing="$missing $t" ;; esac
+                continue ;;
+        esac
         case "$tree" in *$'\n'"$t"$'\n'*) ;; *) missing="$missing $t" ;; esac
     done
 done < "$here/pick-tests.tsv"
+for program in scripts/config-ui/public/app.js scripts/telegram/run.ts; do
+    case "$(cd "$repo" && bash "$pick" "$program" 2> /dev/null)" in *"bun:${program%%/public/*}"* | *"bun:${program%/*}"*) pass "$program starts the Bun tests of its folder" ;; *) fail "$program starts no Bun test" ;; esac
+done
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
 wrong=""
@@ -109,6 +124,10 @@ starts() {
     if ( cd "$fx" && PART=others CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
 starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
+cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
+echo "folder $1 $2" >> "$CALLS"
+STUB
+starts "a folder of Bun tests starts with the program of the full run" 'folder scripts/ui scripts/ui|' bun:scripts/ui
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 
 if awk '/^  [a-z-]+:$/ { job = $1 } job != "go:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
