@@ -224,6 +224,7 @@ run_error_case o7 claude-nousage --ceiling 100000 --max-usd 0.01
 eq "run: a missing prior cost stops a capped resume" "$?" "3"
 eq "run: the resume starts no more calls" "$(wc -l <"$TMP/o7.calls" | tr -d ' ')" "1"
 has "run: the unknown prior cost is reported" "$(cat "$TMP/o7.run")" "spent unknown"
+hasnt "run: a capped resume with missing cost stops cleanly" "$(cat "$TMP/o7.run")" "Traceback"
 run_error_case uncapped claude-nousage
 eq "run: an uncapped sweep completes even with missing usage" "$?" "0"
 has "run: a missing cost is still unknown without a ceiling" "$(cat "$TMP/uncapped.run")" "spent unknown cost-eq"
