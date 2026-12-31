@@ -236,7 +236,7 @@ A contributor without hooks installed, or committing with `--no-verify`, skips
 every pre-commit gate. Ten gates had no CI copy; each is now either mirrored in
 CI or inherently local. `scripts/ci/lint-changed.sh` is the one list of the lints that look at
 the changed lines or files only. The `lint` job of a pull request (`pr.yml`)
-and the check before the upload both run it, so the two cannot hold different lists.
+runs it; the check before the upload does not.
 
 | Gate | CI copy |
 |---|---|
@@ -3897,10 +3897,7 @@ and `scripts/t3/t3-send.sh`. The allow covers those three T3 tools only, not the
 command line.
 
 **Starting and finishing a hook edit.** The operator can select the maintainer instance
-in the T3 window for one thread in a new worktree. When the chief cannot launch or
-send directly, it can request [approval by phone](bypass-launch-route.md#hook-workers-in-t3-code-launch-and-send-on-a-go).
-The operator's go code authorizes one launch (`t3-maintainer-launch`) or one message
-(`t3-maintainer-send`). The permission to edit hooks applies only to the maintainer
+in the T3 window for one thread in a new worktree. The permission to edit hooks applies only to the maintainer
 thread in its linked worktree. Other threads keep their usual checks. After the pull
 request merges, the chief settles the thread with `t3_thread_organize` and `settle`.
 
@@ -3908,9 +3905,8 @@ request merges, the chief settles the thread with `t3_thread_organize` and `sett
 `~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
 guard cannot read as one JSON document with a boolean or absent flag (a symlinked
 `~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
-the chief's launch and send, naming `kind=t3-maintainer-launch` and
-`kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
-removes the chief's direct route. Both phone requests remain available. Set the flag with `jq` and a tmp-and-`mv` from
+the chief's launch and send. Absent, `null` or `false` leaves it open. The flag only
+removes the chief's direct route. Set the flag with `jq` and a tmp-and-`mv` from
 your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
 
 **Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
@@ -5301,7 +5297,7 @@ checkout workers branch from having pulled the merge.
 > is not the same as being enabled. Closed structurally, not by re-wiring:
 > `scripts/install/manifest.json`'s `himmel-ops-plugin` item probes the LIVE
 > enabled value (not mere key presence); `docs/setup/settings-template.json`
-> (the lean-plugin reconciler's own whitelist) already flags it `true`; and
+> (the list the lean-plugin reconciler reads) already flags it `true`; and
 > `install-plugins.sh`'s force-enable step — the mechanism `himmelctl
 > ensure`/`install` runs for that item — flips a drifted `false` back to
 > `true`, additive-only. Re-executing #1992's settings-chain steps was
@@ -6280,7 +6276,7 @@ than the chief's own — deliberately not gated on freshness, since
 wake path (a worker's `SendMessage` starts a new turn), so the hook does not block
 then. The block reason names the lock document, the
 `bank-preflight` FLEET line, the usage budget token and the held worker locks, and says to
-dispatch the next queued item, verify a READY PR, or run `/chief next --arm`.
+dispatch the next queued item, verify a READY PR, or run `/chief next`.
 Every subprocess shares ONE 8 s budget (`HIMMEL_STOP_GUARD_TIMEOUT`, under the
 wired 10 s Stop timeout), and the JSON is printed only as the last statement.
 It does not inspect the held Jira/dispatch queue. Test seams:
@@ -6296,6 +6292,9 @@ payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/chief-kit/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
 `TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
+wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
+which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
 reply is queued behind it. `ask-mirror.sh` keeps the chief gate, the parse and the

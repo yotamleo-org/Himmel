@@ -678,11 +678,40 @@ POOL
             pi_lk="$pi_out/.lock"; [ -d "$pi_lk" ] || pi_lk="$pi_out/.launch"
             if [ "$(pi_age "$pi_lk")" -ge 3600 ]; then plan_index_summary=FAIL:lock-stuck; else plan_index_summary=REFRESHING; fi
 POOL
+    cat > "$SCR/tk8-pool19.new" <<'POOL'
+        if grep -q '^pool-stale=' < <(printf '%s\n' "$out") && ! grep -q '^pool-stale=skip$' < <(printf '%s\n' "$out"); then
+POOL
+    cat > "$SCR/tk8-pool19.old" <<'POOL'
+        if printf '%s\n' "$out" | grep -q '^pool-stale=' && ! printf '%s\n' "$out" | grep -q '^pool-stale=skip$'; then
+POOL
+    cat > "$SCR/tk8-pool20.new" <<'POOL'
+    if grep -q '^vmismatch=[0-9][0-9]*$' < <(printf '%s\n' "$vm_out") && ! grep -q "$(printf '\tUNKNOWN$')" < <(printf '%s\n' "$vm_out"); then
+POOL
+    cat > "$SCR/tk8-pool20.old" <<'POOL'
+    if printf '%s\n' "$vm_out" | grep -q '^vmismatch=[0-9][0-9]*$' && ! printf '%s\n' "$vm_out" | grep -q "$(printf '\tUNKNOWN$')"; then
+POOL
+    cat > "$SCR/tk8-pool21.new" <<'POOL'
+    elif grep -q 'is not frozen' < <(printf '%s\n' "$lk_out"); then
+POOL
+    cat > "$SCR/tk8-pool21.old" <<'POOL'
+    elif printf '%s\n' "$lk_out" | grep -q 'is not frozen'; then
+POOL
+    cat > "$SCR/tk8-pool22.new" <<'POOL'
+        grep -q '^ALERT' < <(printf '%s\n' "$rm_out") && rm_alert=",ALERT"
+        grep -q '^PARTIAL' < <(printf '%s\n' "$rm_out") && rm_alert="$rm_alert,partial"
+POOL
+    cat > "$SCR/tk8-pool22.old" <<'POOL'
+        printf '%s\n' "$rm_out" | grep -q '^ALERT' && rm_alert=",ALERT"
+        printf '%s\n' "$rm_out" | grep -q '^PARTIAL' && rm_alert="$rm_alert,partial"
+POOL
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
+for n in map(str, range(19, 23)):
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
@@ -711,7 +740,7 @@ tk8_armref_caught() {
     if cmp -s "$SUT" "$1" || [ "$(tk8_armref_sum "$1" "$SCR/tk8-armref-m")" = "$TK8_ARMREF_PIN" ]; then echo 0; else echo 1; fi
 }
 tk8_diff() {
-    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
+    diff -U0 "$1" <(sed -e 's/,labels,mergeable --jq\(.*\)((\[\.statusCheckRollup\(.*\) + (if \.mergeable == "CONFLICTING" then 1 else 0 end)), (\.headRefOid/,labels --jq\1([.statusCheckRollup\2, (.headRefOid/' -e 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' -e 's/ or reason\.startswith(("held by fill-order ", "held by line "))$/ or reason.startswith("held by fill-order ")/' -e 's/^\( *[a-z_]*="\$(\)worker_status_lines "\$leg_doc" 2>\/dev\/null | \(.*\) | tail -n 1)"/\1\2 "$leg_doc" 2>\/dev\/null | tail -n 1)"/' <(tk8_unpool "$2")) | awk -v dir="$SCR" -v b1="$SCR/tk8-blk1" -v b2="$SCR/tk8-blk2" -v b3="$SCR/tk8-blk3" -v b4="$SCR/tk8-blk4" -v r1=9 -v r2=22 -v r3=0 -v r4=0 '
         function load(f, k,   l, s) { s = ""; while ((getline l < f) > 0) { s = s "\n+" l; if (l ~ /untracked/) seen["+" l] = 1 } close(f); blk[k] = s "\n" }
         function flush(   body, k, i, n, a, rem, bad, hit, left) {
             if (h == "") return
@@ -794,6 +823,10 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
         sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
         same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
+        sed '/^ *ready_line=/s/READY/LIVE/' "$SUT" > "$SCR/tk8-mut-scan.sh"
+        same 'TK8 another edit on a scoped worker scan is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-scan.sh" | grep -c '^@@')" 3
+        sed "s/grep -q 'is not frozen' </grep -q 'not frozen' </" "$SUT" > "$SCR/tk8-mut-pipe.sh"
+        same 'TK8 another edit on a line that no longer reads through a pipe is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pipe.sh" | grep -c '^@@')" 3
     else
         skip "TK8 base commit $BASE_SHA is absent from this clone"
     fi

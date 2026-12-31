@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/waiting-threads.sh - the T3 work threads whose last run ended, whose title names a not-Done ticket of this
-# project, that the chief's manifests do not watch and whose run no chief has retired. Prints ids and ticket keys only,
-# never a title or message text; its one write is --retire. Never sends to, starts or settles a thread.
-#
-# Usage: waiting-threads.sh --doc <chief doc>                              the waiting threads
-#        waiting-threads.sh --doc <chief doc> --siblings <TICKET>          every thread whose title holds the token <TICKET>
-#        waiting-threads.sh --doc <chief doc> --retire <threadId> <runId>  retire that thread's current run in this bucket
-# Default stdout, in list order: <TICKET>\t<threadId>\t<latestRunId>\t<updatedAt>
-# --siblings: <threadId>\t<state>   --retire: "retired <threadId> <runId>"   rc 4: "off bucket=<b> project=<p>"
-# A thread is selected when: state waiting on a reply; a run id and an id of the allowed shape; not an import: id; not a
-# chief-role title (-chief, -console, a line of HIMMEL_T3_CHIEF_TITLES); not snoozed; the first project ticket token of
-# its title names a ticket the mirror does not hold Done; updatedAt is a UTC timestamp; its id is neither bound
-# (t3_thread) nor tombstoned in any *.fleet.json or *.fleet.moved.json of the bucket; no lane: t3 row of the chief's own
-# manifests names the same ticket in its doc; and the (threadId, runId) pair is not in <bucket>/t3-waiting.retired.
-# rc 0 done; 2 the list, a manifest or the retired file could not be read or written, a thread absent for --retire, or
-# no jq; 3 no T3 CLI; 4 the bucket is not the T3 project's (checked before any T3 call); 5 --retire refused (the run is
-# not the thread's current one, or the thread is not waiting), nothing written; 64 usage.
-# Env seams: WAITING_THREADS_LIST (a command printing thread-list JSON), WAITING_THREADS_PROJECT (a command printing the
-# project path), JIRA_PROJECT_KEY, HIMMEL_JIRA_MIRROR, HIMMEL_T3_CHIEF_TITLES.
+# project, that the chief's manifests do not watch and whose run no chief has retired.
 # Platform: bash 3.2+, jq, flock (util-linux) for --retire.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -28,6 +11,27 @@ ID_RE='^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$'
 RUN_RE='^[A-Za-z0-9:%._-]{1,512}$'
 TAB="$(printf '\t')"
 
+case "${1:-}" in
+    -h|--help)
+        cat <<'USAGE'
+waiting-threads.sh - list the project's T3 threads that wait for a reply on an open ticket and that no
+fleet manifest beside the chief doc watches.
+
+Usage:
+  waiting-threads.sh --doc <chief doc>                              <TICKET> <threadId> <runId> <updatedAt>
+  waiting-threads.sh --doc <chief doc> --siblings <TICKET>          <threadId> <state> of each thread naming it
+  waiting-threads.sh --doc <chief doc> --retire <threadId> <runId>  stop listing that run
+Rows are tab-separated. Snoozed and imported threads and a run retired in t3-waiting.retired beside the doc are
+left out. It never sends to, starts or settles a thread.
+
+Environment: HIMMEL_T3_CHIEF_TITLES (titles of chief threads, which are left out), JIRA_PROJECT_KEY,
+HIMMEL_JIRA_MIRROR (folder of the Jira copy that says which tickets are Done), WAITING_THREADS_LIST and
+WAITING_THREADS_PROJECT (commands that print the thread list and the project path instead of thread-list.sh).
+Exit codes: 0 done, 2 something unreadable or not writable, 3 no T3 CLI, 4 the doc's folder does not
+belong to this project, 5 --retire refused, 64 usage.
+USAGE
+        exit 0 ;;
+esac
 [ "${1:-}" = "--doc" ] && [ -f "${2:-}" ] || usage
 DOC="$2"; shift 2
 MODE=default; SIB=""; RID=""; RRUN=""

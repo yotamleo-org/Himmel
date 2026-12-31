@@ -47,6 +47,7 @@
 #          main; the status-A files of that diff. No resolvable base or no added file: exit 0, nothing to judge.)
 # Exit: 0 clean, 1 unwired file(s), 2 usage / unreadable ref / no test row beside the script.
 # Platform guard: POSIX bash 3.2+, no mapfile.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 if [ "${1:-}" = "--branch-diff" ] && [ "$#" -eq 1 ]; then
@@ -175,12 +176,45 @@ if exists scripts/ci/suite-tiers.tsv; then
   show scripts/ci/suite-tiers.tsv > "$tmp/suite-tiers.tsv" || exit 2
 fi
 
+repo_path() {
+  awk -v p="$1" 'BEGIN {
+    n = split(p, a, "/")
+    for (i = 1; i <= n; i++) {
+      if (a[i] == "" || a[i] == ".") continue
+      if (a[i] == "..") { if (k == 0) exit 1; k-- } else s[++k] = a[i]
+    }
+    for (i = 1; i <= k; i++) printf "%s%s", (i > 1 ? "/" : ""), s[i]
+  }'
+}
+
+playwright_collects() {
+  local p="$1" d cfg text dir match root
+  d="${p%/*}"
+  while :; do
+    cfg="$d/playwright.config.ts"
+    if exists "$cfg"; then
+      text=$(show "$cfg" 2>/dev/null) || return 1
+      dir=$(sed -nE "s/^[[:space:]]*testDir:[[:space:]]*[\"']([^\"']+)[\"'],?[[:space:]]*\$/\\1/p" <<<"$text")
+      match=$(sed -nE "s/^[[:space:]]*testMatch:[[:space:]]*[\"']([^\"'\\/]+)[\"'],?[[:space:]]*\$/\\1/p" <<<"$text")
+      [ -n "$dir" ] && [ -n "$match" ] && ! grep -qF testIgnore <<<"$(sed -E 's,(^|[[:space:]])//.*,,' <<<"$text")" || return 1
+      git grep -qE --all-match -e '^[^#]*playwright test' -e "^[^#]*(working-directory:|cd|-c)[[:space:]]+[\"']?(\./)?${d//./\\.}/?(playwright\.config\.ts)?([\"'[:space:];&]|\$)" "$ref" -- .github/workflows 2>/dev/null || return 1
+      root=$(repo_path "$d/$dir") || return 1
+      case "$p" in "$root"/*) ;; *) return 1 ;; esac
+      # shellcheck disable=SC2254
+      case "${p##*/}" in $match) return 0 ;; *) return 1 ;; esac
+    fi
+    [ "$d" != "${d%/*}" ] || return 1
+    d="${d%/*}"
+  done
+}
+
 judge() {
   local p="$1" k="$2" b="${1##*/}" d plug sa
+  case "$p" in *.e2e.ts) ! playwright_collects "$p" || return 0 ;; esac
   case "$k" in
     hook)
       grep -qE -- "$(bn_re "$b")" <<<"$wiring_text" && return 0
-      printf '%s\n' "$hook_allow" | grep -qxF -- "$b" && return 0
+      grep -qxF -- "$b" < <(printf '%s\n' "$hook_allow") && return 0
       echo "no hook wiring file names it and it is not on unwired-hooks-allowlist.txt" ;;
     suite)
       case "$b" in
@@ -224,7 +258,7 @@ judge() {
         rb="${r##*/}"
         case "$(kind_of "$r")" in
           hook) grep -qE -- "$(bn_re "$rb")" <<<"$wiring_text" && return 0
-                printf '%s\n' "$hook_allow" | grep -qxF -- "$rb" && return 0 ;;
+                grep -qxF -- "$rb" < <(printf '%s\n' "$hook_allow") && return 0 ;;
           suite) printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE" && { is_pending "$r" || return 0; } ;;
           *) is_pending "$r" || return 0 ;;
         esac

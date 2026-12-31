@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # Probe 5: start a session in the worktree, then --resume it
-# from a different cwd ($TEMP). CLI is 2.1.250; docs claim cross-directory
-# resume since 2.1.223. Verify by ARTIFACT: does the resumed call actually
-# produce a result (and does the JSONL show both turns), not just rc.
+# from a different cwd ($TEMP).
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

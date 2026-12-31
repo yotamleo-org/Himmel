@@ -4,7 +4,7 @@
 # verifies taints the session, so peer-taint-gate.sh restricts it from then on.
 #
 # Delivered by the himmel-ops PLUGIN lane; scripts/hooks/peer-taint-mark.sh is a
-# byte-identical copy for the Codex lane. Self-contained: sources nothing.
+# byte-identical copy for the Codex lane.
 #
 # Decision order:
 #   1. No ~/.himmel/peer-bridge: exit 0.
@@ -38,6 +38,7 @@ input=${input%x}
 case "$input" in *'<<<PEER-UNTRUSTED'*) ;; *) exit 0 ;; esac
 KEY="$C/hmac.key"
 [ -f "$KEY" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "peer-taint-mark.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 if ! sid=$(jq -r '.session_id // "" | if type == "string" then . else error("type") end' <<<"$input" 2>/dev/null); then # swallow-ok: a failed read exits 2 below
     echo "peer-taint-mark: unreadable hook input" >&2

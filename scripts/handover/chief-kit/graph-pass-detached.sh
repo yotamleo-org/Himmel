@@ -1,43 +1,29 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/graph-pass-detached.sh - start the graph pass so it
 # outlives the chief that started it.
-#
-# A pass the chief starts with the Bash tool's run_in_background is a child of
-# the chief's Claude process and dies when the chief's window closes. This
-# wrapper launches it in its own session (setsid nohup; python3 os.setsid when
-# setsid is absent, as on macOS; systemd-run --user when python3 is absent too), records the pid and log path in a state file, and
-# refuses a second start while one runs, so the next chief reads the state
-# instead of re-running the pass.
-#
-# A full pass needs more chunks than one run's cap allows, so a pass that stops
-# at the cap (exit 4, resumable, finished chunks kept) is not a failure: start
-# launches a SERIES, a supervisor that runs the pass again until it exits 0
-# (promoted), ends with any other code (failed) or has run MAX_PASSES passes
-# (exhausted). The supervisor outlives the chief like the pass did.
-#
-#   graph-pass-detached.sh start    launch the series; rc 3 while one is running
-#   graph-pass-detached.sh status   running|finished|none, with pid=, log= (the
-#                                   launcher's log, one start/exit line per pass)
-#                                   and pass_log= (the log the pass itself writes:
-#                                   read that one for the promote); a series
-#                                   adds pass=, last_exit= and a verdict:
-#                                   "resumable, continuing" after a capped pass,
-#                                   "promoted", "failed rc=<n>" or "exhausted"
-#
-# Exit: 0 started (start) or any answer (status); 1 the pass exited at once, or
-#       its state could not be recorded and it was stopped;
-#       2 usage, a pass script that is not executable, or no launcher;
-#       3 start refused because a pass is already running or another start is
-#       in progress. The detached supervisor (internal "supervise", never run by
-#       hand) exits 0 promoted, 4 exhausted (MAX_PASSES capped passes), 143
-#       stopped, else the failing pass's own code; its exit is read from status,
-#       never by a caller.
-#
-# Seams (the suite points both at a stub and a temp dir):
-#   GRAPH_PASS_SCRIPT     the pass; default ~/.claude/graphmap-cadence/graphmap-himmel.sh
-#   GRAPH_PASS_STATE_DIR  state file and logs; default ~/.claude/graphmap-cadence/detached
-#   GRAPH_PASS_LOG        the log the pass writes itself; default ~/.claude/graphmap-cadence/graphmap-himmel.log
+# Exit: 0 started or status shown, 1 the pass ended at once, 2 usage or no pass or launcher, 3 one is running, 4 the detached passes are used up, 143 stopped.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+graph-pass-detached.sh - start the graph pass so that it outlives the chief that started it.
+
+usage: graph-pass-detached.sh start     run the pass until it is complete, five times at most
+       graph-pass-detached.sh status    none, running or finished, with pid=, log= and pass_log=
+
+status also names the outcome: resumable, continuing (a pass stopped at its cap, the next one goes
+on); promoted (complete); failed rc=<n>; exhausted (still not complete after five passes, the
+background process then ended with 4; it ends with 143 when it is stopped). pass_log= is the log to read for the result.
+
+env:  GRAPH_PASS_SCRIPT, GRAPH_PASS_LOG, GRAPH_PASS_STATE_DIR
+      (default: graphmap-himmel.sh, graphmap-himmel.log and detached/ in ~/.claude/graphmap-cadence)
+exit of start: 0 started; 1 the pass ended at once, or its state could not be recorded and it was
+      stopped; 2 usage, or the pass or a launcher is missing; 3 a pass or another start is running
+exit of status: 0 for every answer
+HELP
+        exit 0 ;;
+esac
 
 PASS="${GRAPH_PASS_SCRIPT:-$HOME/.claude/graphmap-cadence/graphmap-himmel.sh}"
 PASS_LOG="${GRAPH_PASS_LOG:-$HOME/.claude/graphmap-cadence/graphmap-himmel.log}"

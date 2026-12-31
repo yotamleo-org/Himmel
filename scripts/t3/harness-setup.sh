@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/t3/harness-setup.sh - sourced helper: whether a T3 harness is set up on this host.
-# Usage (after sourcing): harness_setup <harness-id> [<expanded-home>]
-#   antigravity: T3 provider, agy, or Antigravity home; standalone Gemini CLI shares the home name.
-#   other harnesses: true when their home folder exists.
+# scripts/t3/harness-setup.sh - sourced: harness_setup <harness-id> [<expanded-home>] is true when that harness is set up here.
 # Platform: POSIX bash 3.2+; changes no shell options.
 
 harness_setup() {

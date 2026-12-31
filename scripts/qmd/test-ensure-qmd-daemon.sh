@@ -739,10 +739,27 @@ echo "$holder_pid" > "$swap_lock/pid"
 bash "$fake_script" &
 late_daemon=$!
 STUB_PIDS+=("$late_daemon")
-( sleep 2; echo "$late_daemon" > "$home/.cache/qmd/mcp.pid"; rm -rf "$swap_lock" ) &
-STUB_PIDS+=("$!")
-HOME="$home" PATH="$bin:$safe" QMD_PS="$real_ps" timeout 20 bash "$switch" off >/dev/null 2>&1 || fail "(x3) off failed or hung"
-sleep 1
+mkdir "$work/x3"
+cat > "$work/x3/mkdir" <<'EOF'
+#!/bin/sh
+if [ "$1" = "$X3_LOCK" ]; then
+    if [ -f "$X3_SEEN" ] && [ -d "$X3_LOCK" ]; then
+        echo "$X3_DAEMON" > "$HOME/.cache/qmd/mcp.pid"
+        rm -rf "$X3_LOCK"
+    else
+        : > "$X3_SEEN"
+    fi
+fi
+exec "$X3_MKDIR" "$@"
+EOF
+chmod +x "$work/x3/mkdir"
+X3_LOCK="$swap_lock" X3_SEEN="$work/x3/seen" X3_DAEMON="$late_daemon" X3_MKDIR="$(command -v mkdir)" \
+HOME="$home" PATH="$work/x3:$bin:$safe" QMD_PS="$real_ps" timeout 20 bash "$switch" off >/dev/null 2>&1 || fail "(x3) off failed or hung"
+n=0
+while kill -0 "$late_daemon" 2>/dev/null && [ "$n" -lt 100 ]; do
+  sleep 0.05
+  n=$((n + 1))
+done
 if kill -0 "$late_daemon" 2>/dev/null; then fail "(x3) off did not wait for the lock holder and missed its daemon"; fi
 [ ! -d "$swap_lock" ] || fail "(x3) off left the lock behind"
 rm -f "$off_flag"

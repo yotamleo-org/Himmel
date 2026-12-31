@@ -1,33 +1,5 @@
 #!/usr/bin/env bash
-# sanitize-plugin-hooks.sh
-#
-# DEPRECATED — upstream FIXED the bug this works around.
-# codex PR #30229 ("Relax hooks.json top-level metadata validation", 2026-06-26)
-# added `description` to the `HooksFile` serde struct, so a root-level
-# `description` is accepted from **rust-v0.143.0** onward. Before that, HooksFile
-# carried `#[serde(deny_unknown_fields)]` with no `description` field, so the key
-# failed the parse and codex dropped the hooks block — the behaviour below.
-# PREFER UPGRADING CODEX to >= rust-v0.143.0 over running this. It is retained
-# only as a manual escape hatch for installs pinned below that version: it
-# MUTATES external upstream plugin files, which is not something to do by default
-# to fix a bug upstream has already fixed. Removing the automatic invocation from
-# install-himmel-codex.{sh,ps1} phase 3 is tracked separately.
-#
-# Strip the top-level `description` key from external-plugin `hooks.json` files
-# under the Codex plugin cache. Codex versions BEFORE rust-v0.143.0 reject a
-# top-level `description` ("unknown field description") and skip those hooks at
-# boot; from rust-v0.143.0 the key is accepted and this script is unnecessary
-# (see the deprecation notice above). himmel-owned plugins don't ship that shape;
-# on an affected version this clears the boot-time noise from external plugins
-# (warp, hookify, ralph-loop, security-guidance, …).
-#
-# Idempotent + re-runnable: re-run after a `codex` plugin update re-adds the
-# field. Only the `description` key is removed; the `hooks` block is preserved.
-#
-#   sanitize-plugin-hooks.sh            # strip in place, report
-#   sanitize-plugin-hooks.sh --dry-run  # report what WOULD change, mutate nothing
-#
-# Env overrides: CODEX_HOME (default ~/.codex).
+# sanitize-plugin-hooks.sh - DEPRECATED: strip the top-level `description` key that Codex before rust-v0.143.0 rejects from plugin hooks.json files.
 set -euo pipefail
 
 # shellcheck source=../lib/prim.sh
@@ -38,7 +10,41 @@ DRY_RUN=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
-    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)
+      cat <<'USAGE'
+sanitize-plugin-hooks.sh
+
+DEPRECATED — upstream FIXED the bug this works around.
+codex PR #30229 ("Relax hooks.json top-level metadata validation", 2026-06-26)
+added `description` to the `HooksFile` serde struct, so a root-level
+`description` is accepted from **rust-v0.143.0** onward. Before that, HooksFile
+carried `#[serde(deny_unknown_fields)]` with no `description` field, so the key
+failed the parse and codex dropped the hooks block — the behaviour below.
+PREFER UPGRADING CODEX to >= rust-v0.143.0 over running this. It is retained
+only as a manual escape hatch for installs pinned below that version: it
+MUTATES external upstream plugin files, which is not something to do by default
+to fix a bug upstream has already fixed. Removing the automatic invocation from
+install-himmel-codex.{sh,ps1} phase 3 is tracked separately.
+
+Strip the top-level `description` key from external-plugin `hooks.json` files
+under the Codex plugin cache. Codex versions BEFORE rust-v0.143.0 reject a
+top-level `description` ("unknown field description") and skip those hooks at
+boot; from rust-v0.143.0 the key is accepted and this script is unnecessary
+(see the deprecation notice above). himmel-owned plugins don't ship that shape;
+on an affected version this clears the boot-time noise from external plugins
+(warp, hookify, ralph-loop, security-guidance, …).
+
+Idempotent + re-runnable: re-run after a `codex` plugin update re-adds the
+field. Only the `description` key is removed; the `hooks` block is preserved.
+
+  sanitize-plugin-hooks.sh            # strip in place, report
+  sanitize-plugin-hooks.sh --dry-run  # report what WOULD change, mutate nothing
+
+Env overrides: CODEX_HOME (default ~/.codex).
+Exit codes: 0 done, also when a file was skipped (SKIP lines on stderr); 1 jq is missing;
+2 usage, or scripts/lib/prim.sh cannot be loaded.
+USAGE
+      exit 0 ;;
     *) echo "ERR: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
