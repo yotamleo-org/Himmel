@@ -116,6 +116,27 @@ git -C "$R" merge side >/dev/null 2>&1 || true
 expect_rc "real merge is exempt" 0 "Merge branch 'side'" TICKET_ID_REQUIRED=1
 git -C "$R" merge --abort
 
+git -C "$R" checkout -q -b clean-side
+printf 'clean\n' > "$R/clean-file"
+git -C "$R" add clean-file
+git -C "$R" commit -q -m clean
+git -C "$R" checkout -q "$BASE_BRANCH"
+git -C "$R" merge -q --no-ff --no-edit clean-side
+MERGED_SHA=$(git -C "$R" rev-parse HEAD)
+git -C "$R" revert --no-edit -m 1 HEAD >/dev/null
+MERGE_REVERT_MSG=$(git -C "$R" log -1 --format=%B)
+case "$MERGE_REVERT_MSG" in
+  'Revert "'*"This reverts commit ${MERGED_SHA}"*) ;;
+  *)
+    printf '  FAIL  %s\n' "fixture: git revert -m 1 wrote no revert message for the merge"
+    failures=$((failures + 1)) ;;
+esac
+expect_rc "Git-generated revert of a merge is exempt" 0 "$MERGE_REVERT_MSG" \
+  TICKET_ID_REQUIRED=1
+expect_rc "revert of a merge that names no existing commit is rejected" 1 \
+  "${MERGE_REVERT_MSG/$MERGED_SHA/${MERGED_SHA//?/b}}" \
+  TICKET_ID_REQUIRED=1
+
 expect_rc "dependabot author is exempt locally" 0 "chore: bump dependency" \
   TICKET_ID_REQUIRED=1 'TICKET_ID_AUTHOR=dependabot[bot]'
 expect_rc "trusted human blocks spoofed bot author" 1 "chore: bump dependency" \
