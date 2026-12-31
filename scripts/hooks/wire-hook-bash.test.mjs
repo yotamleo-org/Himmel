@@ -90,7 +90,7 @@ test('rewrites the known hook inventory through the Bash resolver', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, REWROTE_RE);
 
-    const all = commands(after);
+    const all = commands(after).map(ungate);
     const wired = all.filter((c) => c.startsWith(WIRED_LAUNCHER));
     assert.equal(wired.length, SCRIPT_COUNT);
     for (const command of wired) {
