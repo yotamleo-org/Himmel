@@ -321,7 +321,7 @@ assert_rc "T25l custom ANTHROPIC_BASE_URL refused rc=2" 2 "$rc"
 assert_not_contains "T25l custom endpoint prints no claude command" "claude --settings" "$out"
 
 T25_SID8="88888888-2222-3333-4444-555555555555"
-printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=impl session=reused-bus session_id=00000000-0000-0000-0000-000000000000 launched=2026-12-29T10:00:00Z\n' \
+printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=impl session=reused-bus launched=2026-12-29T10:00:00Z\n' \
     > "$TMP/cache/launch-logs/reused-bus.log"
 printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-sonnet-5-5"}}\n' \
     > "$TMP/claude-cfg/projects/proj1/$T25_SID8.jsonl"
@@ -355,6 +355,17 @@ rc=$?
 assert_rc "T25o foreign doc log skipped and falls through to normal refusal rc=2" 2 "$rc"
 assert_not_contains "T25o does not reuse foreign doc log model" "claude-opus-5-5" "$out"
 
+out=$(env HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCH_RECORD="$TMP/cache/launch-logs/other-sess-bus.log" CLAUDE_CODE_SESSION_ID="$T25_SID10" ANTHROPIC_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25p foreign HEADED_ARM_LAUNCH_RECORD skipped rc=0" 0 "$rc"
+assert_contains "T25p falls through to ANTHROPIC_MODEL instead of foreign launch record" "--model claude-sonnet-5-5 " "$out"
+
+printf 'claude\0--model\0opus[1m]\0' > "$TMP/t25q-cmdline"
+out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5152 SESSION_NAME_CMDLINE_FILE="$TMP/t25q-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25q opus[1m] alias cmdline with full transcript id rc=0" 0 "$rc"
+assert_contains "T25q preserves [1m] suffix across alias to full id" '--model claude-opus-4-6\[1m\] ' "$out"
+
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
 assert_rc "T26a chief hop rc=0" 0 "$rc"
@@ -379,7 +390,7 @@ relrepo="$TMP/relrepo"
 mkdir -p "$relrepo/sub" "$relrepo/other"
 ( cd "$relrepo" && git init -q )
 printf '# relative handover\n' > "$relrepo/sub/my-handover.md"
-relrepo_abs="$(cd "$relrepo" && pwd)"
+relrepo_abs="$(cd -P "$relrepo" && pwd -P)"
 out=$(cd "$relrepo/sub" && CDPATH="$relrepo" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover my-handover.md --print 2>&1)
 rc=$?
 assert_rc "T27a live relative --handover from subfolder rc=0" 0 "$rc"
@@ -402,7 +413,7 @@ assert_contains "T27c live snapshot run still prints SNAPSHOT WRITTEN" "CONTEXT-
 tricky_dir="$relrepo/dir\$HOME/sub\`echo PWNED\`"
 mkdir -p "$tricky_dir"
 printf '# tricky handover\n' > "$tricky_dir/my-handover.md"
-tricky_abs="$(cd "$tricky_dir" && pwd)/my-handover.md"
+tricky_abs="$(cd -P "$tricky_dir" && pwd -P)/my-handover.md"
 out=$(cd "$tricky_dir" && bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover my-handover.md --dry-run 2>&1)
 rc=$?
 assert_rc "T27d tricky dollar/backtick folder --handover rc=0" 0 "$rc"

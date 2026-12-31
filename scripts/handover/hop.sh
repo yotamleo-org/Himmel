@@ -275,6 +275,16 @@ _hop_is_native_claude_model() {
     esac
 }
 
+_hop_1m_matches() {
+    local cand="$1" base="" tr="$2"
+    case "$cand" in *"[1m]") base="${cand%\[1m\]}" ;; *) return 1 ;; esac
+    [ "$base" = "$tr" ] && return 0
+    case "$base:$tr" in
+        opus:claude-opus-*|sonnet:claude-sonnet-*|haiku:claude-haiku-*|fable:claude-fable-*) return 0 ;;
+    esac
+    return 1
+}
+
 hop_model=""
 hop_non_native_lane=""
 hop_non_native_model=""
@@ -303,7 +313,10 @@ _hop_resolve_model() {
     sid="${CLAUDE_CODE_SESSION_ID:-${WORKER_SESSION_ID:-}}"
 
     if [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ]; then
-        lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD") || lr_info=""
+        lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 0) || lr_info=""
+        if [ -z "$lr_info" ] && [ -n "$sid" ]; then
+            lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 1) || lr_info=""
+        fi
     fi
     if [ -z "$lr_info" ] && [ -n "$sid" ] && [ -n "$launch_dir" ]; then
         lr_info=$(_hop_launch_info_from_dir_sid "$launch_dir" "$sid") || lr_info=""
@@ -327,13 +340,17 @@ _hop_resolve_model() {
     cmd_m=$(_hop_model_from_cmdline) || cmd_m=""
 
     if [ -n "$tr_m" ]; then
-        if [ -n "$cmd_m" ] && [ "${cmd_m%\[1m\]}" = "$tr_m" ]; then
-            hop_model="$cmd_m"
-        elif [ -n "$lr_model" ] && [ "${lr_model%\[1m\]}" = "$tr_m" ]; then
-            hop_model="$lr_model"
-        else
-            hop_model="$tr_m"
-        fi
+        case "$tr_m" in
+            *"[1m]") hop_model="$tr_m" ;;
+            *)
+                if { [ -n "$cmd_m" ] && _hop_1m_matches "$cmd_m" "$tr_m"; } ||
+                   { [ -n "$lr_model" ] && _hop_1m_matches "$lr_model" "$tr_m"; }; then
+                    hop_model="${tr_m}[1m]"
+                else
+                    hop_model="$tr_m"
+                fi
+                ;;
+        esac
     elif [ -n "$lr_model" ]; then
         hop_model="$lr_model"
     elif [ -n "$cmd_m" ]; then

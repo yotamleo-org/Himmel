@@ -41,7 +41,7 @@ assert_not_contains() {
 }
 
 mkdir -p "$TMP/with-at" "$TMP/no-at" || exit 1
-for cmd in bash sh uname dirname basename head sed grep mkdir node sha256sum shasum cut chmod mv rm cat tr env; do
+for cmd in bash sh git uname dirname basename head sed grep mkdir node sha256sum shasum cut chmod mv rm cat tr env; do
     p="$(command -v "$cmd")" || continue
     ln -sf "$p" "$TMP/with-at/$cmd"
     ln -sf "$p" "$TMP/no-at/$cmd"
