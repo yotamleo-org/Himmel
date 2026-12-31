@@ -3644,10 +3644,6 @@ cmd_recover() {
         { print }' "$doc" > "$doc.seed" || { rm -f "$doc.seed"; err "could not seed the Live state into $doc"; exit 1; }
     mv "$doc.seed" "$doc"
 
-    if [ "$target_dir" != "$pred_dir" ]; then
-        with_lock "$target_dir/.direction-companions.lock" copy_direction_companions "$pred_dir" "$target_dir" "$pred_dir_block" || exit 1
-    fi
-
     local pred_manifest="${pred_abs%.md}.fleet.json" next_manifest="${doc%.md}.fleet.json"
     if [ -f "$pred_manifest" ] && [ -r "$pred_manifest" ]; then
         if [ -e "$next_manifest" ] || [ -L "$next_manifest" ]; then
@@ -3663,6 +3659,10 @@ cmd_recover() {
         fi
         rm -f "$next_manifest_tmp"
         NEXT_STUB_MANIFEST="$next_manifest"
+    fi
+
+    if [ "$target_dir" != "$pred_dir" ]; then
+        with_lock "$target_dir/.direction-companions.lock" copy_direction_companions "$pred_dir" "$target_dir" "$pred_dir_block" || exit 1
     fi
 
     printf '%s\n' "$doc" > "$pred_recovered"
