@@ -641,7 +641,7 @@ EOF_CMDS
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
         if [ "$stale_user" -ne 0 ]; then
-            if [ "$CLAUDE_DIR_R" = "$HOME/.claude" ]; then
+            if [ "$CLAUDE_DIR_R" = "$HOME/.claude" ] && [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then
                 stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
             else
                 stale_fix="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_DIR_R") claude plugin uninstall himmel-ops@himmel --scope user"
