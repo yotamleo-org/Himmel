@@ -27,6 +27,9 @@ cat > "$R/scripts/handover/cut-tag.sh" <<'STUB'
 echo "cut-tag $*" >> "$CALLS"
 [ -z "${CUT_REFUSES:-}" ] || { echo "cut-tag: refusing - a check is red"; exit 4; }
 STUB
+cat > "$R/scripts/handover/chief-kit/cut-tag.sh" <<'STUB'
+echo "tag program at the old path $*" >> "$CALLS"
+STUB
 mkdir "$tmp/bin"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
 cat > "$tmp/bin/gh" <<'STUB'
@@ -96,6 +99,7 @@ CNP="$R/scripts/handover/chief-kit/cut-next-pre.sh" run --dry-run
 check "old path forwards: rc 0" "$rc" 0
 contains "old path forwards: the same tag" "$out" "v1.1.3-pre.2: would be cut at $green"
 contains "old path forwards: the moved tag program is asked" "$calls" "cut-tag v1.1.3-pre.2 $green --dry-run"
+lacks "old path forwards: the tag program at the old path is not asked" "$calls" "tag program at the old path"
 
 run
 check "cut: rc 0" "$rc" 0
