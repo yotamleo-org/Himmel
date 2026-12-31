@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/check-no-secrets.sh — assert no GitHub Actions secret interpolation
 # leaks into workflow files.
-# Exit: 0 none found or no scan dir, 1 matches found.
+# Exit: 0 none found or no scan dir, 1 matches found, 2 help.
 set -uo pipefail
 case "${1:-}" in
 -h|--help)
@@ -9,7 +9,7 @@ case "${1:-}" in
 check-no-secrets.sh: no workflow file interpolates a GitHub Actions secret, except the listed lines.
 Usage: check-no-secrets.sh [scan-dir]    (default: .github/workflows)
 The allowed lines, each tied to one file, are in the script's `allowed` list.
-Exit: 0 none found (or no such directory), 1 matches printed.
+Exit: 0 none found (or no such directory), 1 matches printed, 2 this help.
 EOF
   exit 2 ;;
 esac
