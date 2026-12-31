@@ -1953,7 +1953,7 @@ expect_no_ask "a second command after the writer" disk-wipe "$WJI comment ACME-1
 expect_no_ask "a second command on the next line" disk-wipe "$WJI comment ACME-1 \"done\""$'\n'"rm -rf /"
 expect_no_ask "a script run after the writer" disk-wipe "$WJI comment ACME-1 \"done\" && bash wipe.sh"
 # shellcheck disable=SC2016 # the command text the floor reads
-expect_no_ask "a command substitution in the text" disk-wipe "$WJI comment ACME-1 "'"$(rm -rf /)"'
+expect_no_ask "a command substitution in the text" disk-wipe "$WJI comment ACME-1 "'"$( rm -rf / )"'
 # shellcheck disable=SC2016 # the command text the floor reads
 expect_no_ask "backticks in the text" disk-wipe "$WJI comment ACME-1 "'"`rm -rf /`"'
 expect_no_ask "a script with a writer's name that lies elsewhere" disk-wipe "bash $tmp/writer-else/scripts/handover/chief-kit/append-results.sh d.md \"rm -rf /\""
