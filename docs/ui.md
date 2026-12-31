@@ -231,7 +231,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   the page first reads judge sessions changed since the last load from the T3 Code store (sub-agent
   sessions whose title starts with `judge`): yes or no, model, time, the ticket when the title or the
   request names it and, for a `HIMMEL-` ticket, the pull request when the title does, never the
-  answer's text. Yes or no is taken from how the answer opens, and a session that names no ticket is
+  answer's text. Yes or no is taken from how the answer opens, and a session that names no `HIMMEL-` ticket is
   counted in the numbers but has no card;
   one folded Numbers block counts yes and no by week, the reasons for a no, noes that became a yes on
   the same commit and the share by judge model, and adds a hand-read table of fault kinds when

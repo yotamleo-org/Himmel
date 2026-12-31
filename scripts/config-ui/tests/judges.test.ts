@@ -1,6 +1,6 @@
 // Promise: the Judges page shows each pull request's newest paper in plain words with its open points, and only a paper the database holds can be read.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderJudges } from "../public/judges.js";
@@ -63,8 +63,10 @@ test("GET /api/judges needs the token, serves the list and one paper's text", as
   const dir = mkdtempSync(join(tmpdir(), "judges-"));
   dirs.push(dir);
   const cli = join(dir, "reader.mjs");
+  const calls = join(dir, "calls");
   writeFileSync(cli, [
     "const [op, id] = process.argv.slice(2);",
+    'require("node:fs").appendFileSync(' + JSON.stringify(calls) + ', op + " " + (op === "threads" ? id : "") + "\\n");',
     'if (op === "list") console.log(' + JSON.stringify(JSON.stringify([paper()])) + ");",
     'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
     'else if (id === "known") process.stdout.write("the whole paper");',
@@ -80,6 +82,9 @@ test("GET /api/judges needs the token, serves the list and one paper's text", as
   expect((await get("/api/judges", {})).status).toBe(401);
   const list = await (await get("/api/judges")).json();
   expect(list.state).toBe("ok");
+  const ran = readFileSync(calls, "utf8").split("\n");
+  expect(ran[0]).toBe("threads " + join(dir, ".t3", "userdata", "statev2.sqlite"));
+  expect(ran).toContain("list ");
   expect(list.papers[0].pr).toBe(7);
   expect(list.numbers).toEqual(numbers);
   expect(list.faults).toEqual(faults);

@@ -122,7 +122,7 @@ const FLOOR = 'judge_threads_floor';
 const CURSOR = 'judge_threads_read';
 const SAID_NONE = /^\W*none\b(?!\s+of\b)|^\W*no findings\.|^\W*(?:blocking )?findings:\W*none\b|^\W*verdict:[^\n]{0,20}\bnone\b/i;
 
-const SAID_YES = /^\W*(?:GO|SOUND)\b|^[^\n]{0,60}\):\W*[Nn]one\b[.* \t]*(?:\n|$)/;
+const SAID_YES = /^\W*(?:GO|SOUND)\b|^[^\n]{0,60}[:)]\W*GO\b|^[^\n]{0,60}\):\W*[Nn]one\b(?![^\n]*\bmissing\b)/;
 const saidNone = (text) => {
   const start = text.replace(/^\[harness:[^\]]*\]\s*/, '').slice(0, 400);
   return !/^\W*NO[- ]?GO\b/i.test(start) && (SAID_NONE.test(start) || SAID_YES.test(start));

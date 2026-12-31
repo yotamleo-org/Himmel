@@ -449,7 +449,7 @@ const PAPERS = [
       { kind: "place", text: "src/export/calendar-file-writer-with-a-path-long-enough-to-break.ts:118", state: "open" }] },
   { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/made-up-colours", verdict: "GO", cause: null, model: "made-up-model", writtenAt: "2026-09-30T09:00:00Z",
     points: [{ kind: "leftover", text: "ACME-12 the second colour list", state: "filed" }] },
-  { id: "t3:made-up#1", repo: "himmel", pr: null, branch: "ACME-77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-09-29T08:00:00Z", points: [] },
+  { id: "t3:made-up#1", repo: "himmel", pr: null, branch: "HIMMEL-77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-09-29T08:00:00Z", points: [] },
 ];
 const NUMBERS = { go: 310, nogo: 90,
   weeks: [{ from: "2026-09-28", go: 41, nogo: 9 }, { from: "2026-09-21", go: 66, nogo: 24 }, { from: "2026-09-14", go: 52, nogo: 18 }, { from: "2026-09-07", go: 38, nogo: 17 }],
@@ -482,7 +482,7 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
   await expect(cards.first()).toContainText("The judge said no: something in the change has to be fixed.");
   await expect(cards.nth(1)).toContainText("The judge said yes.");
   await expect(cards.nth(1)).toContainText("ticket filed");
-  await expect(cards.nth(2)).toContainText("ACME-77");
+  await expect(cards.nth(2)).toContainText("HIMMEL-77");
   await expect(cards.nth(2)).toContainText("Answered in its own session; the text is not copied here.");
   await expect(cards.nth(2).locator("summary")).toHaveCount(0);
   const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

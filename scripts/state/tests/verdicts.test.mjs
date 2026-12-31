@@ -220,11 +220,11 @@ test('a judge says yes in more than one way', (t) => {
   const file = path.join(f.scratch, 't3.sqlite');
   const s = sessions(file);
   const answers = ['**GO** for exactly abc.', 'SOUND\n\nNothing blocks.', '**1) #12 (`abc`): none**\n\nThe lines are in.',
-    '**NO-GO**\n\nOne finding.', '**#12 (`abc`): none in the change; its green run is missing.**', 'None of the two is repaired.', '**NO-GO**\n\nBlocking findings: none. The proof is missing.', 'One finding. Other findings: none.'];
+    '**NO-GO**\n\nOne finding.', '**#12 (`abc`): none in the change; its green run is missing.**', 'None of the two is repaired.', '**NO-GO**\n\nBlocking findings: none. The proof is missing.', 'One finding. Other findings: none.', 'Verdict: GO for abc.', '**(a) GO for abc.** Findings: none.', '**#12 (`abc`): none**, subject to the run.', '**Label: NO-GO** for abc.'];
   s.session('one', 'judge made-up', answers.flatMap((text, n) => [['user', 2 * n, 'HIMMEL-77'], ['assistant', 2 * n + 1, text]]));
   s.close();
   f.ok('verdicts.mjs', 'threads', file);
-  assert.deepEqual(f.q('SELECT verdict FROM verdicts ORDER BY written_at').map((r) => r.verdict), ['GO', 'GO', 'GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO']);
+  assert.deepEqual(f.q('SELECT verdict FROM verdicts ORDER BY written_at').map((r) => r.verdict), ['GO', 'GO', 'GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'GO', 'GO', 'GO', 'NO-GO']);
 });
 
 test('with no session store there is nothing to read', (t) => {
