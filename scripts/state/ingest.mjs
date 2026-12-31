@@ -433,7 +433,7 @@ export function completesTicket(pr, ticket) {
   const text = `${pr.title ?? ''}\n${pr.body ?? ''}`;
   return titleTickets(pr.title).has(ticket) && !/^\s*revert\b/i.test(pr.title)
     && !/^[^\w\n]*completes[- ]ticket:[^\w\n]*no\b/im.test(text)
-    && (/^[^\w\n]*completes[- ]ticket:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining:[^\w\n]*(?!(?:none|nothing)(?: here| left)?\s*(?:[^\w\s]|$))\w/im.test(text))
+    && (/^[^\w\n]*completes[- ]ticket:[^\w\n]*yes\b/im.test(text) || !/^[^\w\n]*remaining:[^\w\n]*(?!(?:none|nothing)(?: here| left)?\s*(?:[^\w\s]|$)(?!.*\b(?:but|except)\b))\w/im.test(text))
     && !new RegExp(`\\bpart\\s+of\\W+${ticket}\\b`, 'i').test(text);
 }
 
@@ -468,7 +468,13 @@ function settleTickets(run, repo, todo, save, list) {
         merge.closed = true;
         save();
       }
-      jira('comment', ticket, `Done with PR #${merge.number}.`);
+      const line = `Done with PR #${merge.number}.`;
+      // A first try whose answer was lost may have written the line.
+      if (!merge.wrote || !jira('comments', ticket).includes(line)) {
+        merge.wrote = true;
+        save();
+        jira('comment', ticket, line);
+      }
       settled(ticket);
     } catch (e) {
       if (e.refused && !merge.closed) delete merge.closing;

@@ -339,9 +339,11 @@ function tickets(t, issues, project = 'ACME') {
   fs.writeFileSync(file('jira.mjs'), `import fs from 'node:fs';
 const [op, key, ...rest] = process.argv.slice(2);
 const all = JSON.parse(fs.readFileSync(${JSON.stringify(file('issues'))}, 'utf8')), it = all[key];
-if (op !== 'get') fs.appendFileSync(${JSON.stringify(file('writes'))}, [op, key, ...rest].join(' ') + '\\n');
+if (op !== 'get' && op !== 'comments') fs.appendFileSync(${JSON.stringify(file('writes'))}, [op, key, ...rest].join(' ') + '\\n');
 if (!it || it.refuse === op) { console.error('refused: ' + key); process.exit(4); }
 if (op === 'get') console.log(JSON.stringify({ fields: { status: { statusCategory: { key: it.done ? 'done' : 'new' } }, issuetype: { name: it.type ?? 'Task' }, labels: it.labels ?? [] } }));
+if (op === 'comments') console.log(it.line ?? '');
+if (op === 'comment' && it.mute) { it.line = rest.join(' '); it.mute = false; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); console.error('no answer'); process.exit(1); }
 if (op === 'transition') { it.done = true; fs.writeFileSync(${JSON.stringify(file('issues'))}, JSON.stringify(all)); if (it.lost) { console.error('no answer'); process.exit(1); } }
 `);
   fs.writeFileSync(file('status.sh'), `echo "status $*" >>'${file('writes')}'\n`);
@@ -385,7 +387,7 @@ test('an operator label, an Epic and a closed ticket are left alone', (t) => {
 test('a key later in the title, an unfinished rest and a marked-up part do not close a ticket', (t) => {
   const f = tickets(t, Object.fromEntries([1, 2, 3, 4].map((n) => [`ACME-${n}`, {}])));
   f.merge(pr(11, 'docs: explain the workaround for [ACME-1]'), { ...pr(12, 'fix: [ACME-2] b'), body: 'Remaining: none of the pages has moved.' }, { ...pr(13, 'fix: [ACME-3] c'), body: 'This is part\nof **ACME-3**.' },
-    { ...pr(14, 'fix: [ACME-4] d'), body: 'Remaining: nothing left except the page.' });
+    { ...pr(14, 'fix: [ACME-4] d'), body: 'Remaining: nothing left, except the page.' });
   assert.deepEqual(f.writes(), [2, 3, 4].map((n) => `status ACME-${n} --event sweep --repo acme/primary`));
 });
 
@@ -399,6 +401,15 @@ test('a close whose answer was lost still gets its line, and the open list is re
   const before = f.writes().length;
   f.merge();
   assert.deepEqual(f.writes().slice(before), [done(1, 11)[1]]);
+  assert.deepEqual(f.todo(), []);
+});
+
+test('a line whose answer was lost is not written a second time', (t) => {
+  const f = tickets(t, { 'ACME-1': { mute: true } });
+  f.merge(pr(11, 'fix: [ACME-1] a'));
+  assert.deepEqual(f.todo(), ['ACME-1']);
+  f.merge();
+  assert.deepEqual(f.writes(), done(1, 11));
   assert.deepEqual(f.todo(), []);
 });
 
