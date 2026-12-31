@@ -2922,6 +2922,7 @@ second_service() {
 INSTA_HOME=${BASH_SOURCE[0]%/*}
 insta_may() {
     printf '%s\n' "$RUN_CHANGED" >>"$INSTA_HOME/seen"
+    printf '%s\n' "${GUARD_CHANGE-}" >"$INSTA_HOME/word"
     INSTA_NO="the ticket is on the list stay-on-boat"
     ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3" || return 1
     INSTA_NO="the change holds guard or trust files (a.txt)"
@@ -3635,6 +3636,58 @@ SH
     check "branch ignore file, finding in the history: reason" said "gitleaks hit"
     rm "$CASE/home/finding"
     scans_once
+    git -C "$WT" checkout -qf -B "feat/himmel-$ticket-word" "$head" && git -C "$WT" clean -qfd || exit 1
+    echo 98765 >"$CASE/policy/stay-on-boat"
+    rm -f "$CASE/policy/deny" "$CASE/home/hit"
+    cp "$F/free" "$F/usage"
+    places instabox
+    mkdir -p "$WT/scripts/hooks" && echo probe >"$WT/scripts/hooks/probe.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    for why in "" gap open; do
+        EXTRA_ENV="GUARD_CHANGE=$why" run --pool word -- true
+        check "unpublished guard file, word '$why': refused" rc_is 125
+        check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
+    done
+    git -C "$WT" reset -q --hard "$head"
+    echo probe >"$WT/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
+    check "an ordinary unpublished change still runs there" said "provider=instabox"
+    check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
+    git -C "$WT" reset -q --hard "$head"
+    mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1
+    : >"$CASE/public"
+    publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >>"$CASE/public"
+    mkdir "$WT/listed" && echo probe >"$WT/listed/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    run --pool word -- true
+    check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
+    for why in scripts/himmel/phase-entry.sh core/internal/guards/check.go .codex/run-hook.sh .gitleaks.toml lib/boat-fence.sh; do
+        git -C "$WT" reset -q --hard "$head"
+        mkdir -p "$(dirname "$WT/$why")" && echo probe >>"$WT/$why"
+        git -C "$WT" add -f "$why" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+        run --pool word -- true
+        check "unpublished $why: refused" said "unpublished change to guard or trust files"
+    done
+    git -C "$WT" reset -q --hard "$head"
+    cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1
+    jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
+    places instabox boat
+    fake '.nextStartDollars = 0 | .activeSandboxes = 0'
+    : >"$F/second"
+    run --pool only --boat-only -- true
+    check "boat only: Boat takes it" said "provider=boat"
+    check "boat only: the second service is not asked" test ! -s "$F/second"
+    fake '.nextStartDollars = 1'
+    run --pool only-none --boat-only -- true
+    check "boat only, no start: no result" rc_is 125
+    check "boat only, no start: said" said "admission refused: next-start-paid"
+    check "boat only, no start: the second service is not asked" test ! -s "$F/second"
+    places instabox
+    run --pool only-none --boat-only -- true
+    check "boat only, Boat left out of the list: refused" said "vm.places leaves Boat out"
 }
 
 one_answer() {
@@ -3678,6 +3731,42 @@ one_answer() {
     echo planted-finding >"$CASE/payload/two.txt"
     payload -- true
     refused_early "payload"
+    asked() { (cd "$WT" && pool scan --payload "$CASE/payload" "$@" && exit "$rc"); rc=$?; }
+    asked -- true
+    refused_early "scan, a finding in the folder"
+    echo fine >"$CASE/payload/two.txt"
+    asked -- true
+    check "one answer: scan, nothing to object to" rc_is 0
+    check "one answer: scan, nothing to object to: no machine" not_called "new|push"
+    asked -- echo planted-finding
+    refused_early "scan, a finding in the words"
+    base=$(git -C "$WT" rev-parse HEAD)
+    echo more >>"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam more || exit 1
+    commit=$(git -C "$WT" rev-parse HEAD)
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != git ] || { echo "$*" >"$HOME/range"; [ ! -e "$HOME/finding" ]; }' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, clean commits" rc_is 0
+    check "one answer: scan reads the named commits" grep -q -- "--log-opts=$base..$commit " "$CASE/home/range"
+    touch "$CASE/home/finding"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    refused_early "scan, a finding in the commits"
+    rm "$CASE/home/finding"
+    printf 'planted-finding\0' >"$WT/c.bin" && git -C "$WT" add c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm binary &&
+        git -C "$WT" rm -q c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm back || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -rq planted-finding .' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits without the binary file" rc_is 0
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a binary file that a later commit takes back"
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || ! grep -q planted-finding' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits with clean texts" rc_is 0
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m planted-finding || exit 1
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a commit message"
+    (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true && exit "$rc")
+    rc=$?
+    check "one answer: only scan takes commits" rc_is 2
     payload_case answer-archive
     mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$CASE/payload/files.tar" in.txt
     printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
@@ -3834,7 +3923,7 @@ FAKE
     check "scan once: another scan program scans whole" whole
     echo '# another rule' >>"$WT/.gitleaks.toml"; commit rules
     listed
-    check "scan once: rules that are not on main yet are only content" only ./.gitleaks.toml
+    check "scan once: unpublished scan rules stay off the second service" said "unpublished change to guard or trust files"
     publish HEAD
     printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >"$CASE/public.main"
     grep -v "$(printf '\tHEAD')\$" "$CASE/public" >>"$CASE/public.main"

@@ -1,41 +1,34 @@
 #!/usr/bin/env bash
-# version-status-audit.sh — Fails loudly when a ticket's status and fixVersion
-# disagree. READ-ONLY: it prints rows, it never writes to Jira (the chief
-# resets each RESET row to To Do with a reason comment by hand).
-#
-#   version-status-audit.sh [--mirror DIR] [--workers-from MANIFEST] [--owners "KEY ..."]
-#
-# Source: the Jira mirror (one <KEY>.md per issue) and its HIMMEL.versions.tsv.
-# The active version is the earliest unreleased, unarchived one (natural order;
-# zz- throwaways ignored). Started = In Progress, In Review or IN CI. A class:
-#   LATER-VERSION       started, and every unreleased fixVersion is after the active one
-#   RELEASED-NOT-DONE   every fixVersion is released and the status category is not Done
-#   NO-VERSION          a Task, Story or Bug with no fixVersion is started (Epics exempt)
-#   BLOCKER-NO-VERSION  an open Task, Story or Bug with no fixVersion blocks an open ticket in the
-#                       active version; the status Backlog opts out. The chief gives it
-#                       the active version (never reset: it is not started)
-#
-# Ownership: a LATER-VERSION, NO-VERSION or BLOCKER-NO-VERSION row held by a live worker (--workers-from
-# manifest, worker doc not WRAPPED, or --owners) or an open PR (gh title or head
-# branch names the key) is OWNED and not to be reset; the chief moves it into
-# the active version. A RELEASED-NOT-DONE row is always RESET.
-#
-# Output, one row per ticket, tab-separated:
-#   <CLASS> <KEY> <status> <fixVersion|-> <owner|none> <RESET|OWNED>
-# then `vmismatch=<rows>`. When the open-PR read fails, `open PRs unknown` is
-# printed first, so no row is silently trusted as unowned.
-#
-# Default mirror: the shared resolver's jira_mirror_dir (the configured Jira project key). The open-PR read
-# names VSA_REPO, else the owner/name of this checkout's GitHub origin, else no --repo (gh reads the cwd's).
-#
-# Env (tests): VSA_GH_CMD replaces `gh`.
-#
-# Exit: 0 no RESET row; 1 at least one RESET row; 2 usage; 4 versions file
-# unreadable; 3 not fully audited
-# (mirror unreadable or empty, versions file missing, a mirror file without
-# front matter, or the worker manifest unreadable: its unowned rows print UNKNOWN).
+# version-status-audit.sh — fails loudly when a ticket's status and fixVersion disagree.
 # PLATFORM GUARD: the chief kit is Linux-only.
+# Exit: 0 no RESET row, 1 a RESET row, 2 usage, 3 not fully audited, 4 the versions file is unreadable.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+version-status-audit.sh - tickets whose status and fixVersion disagree. It writes nothing.
+
+usage: version-status-audit.sh [--mirror DIR] [--workers-from MANIFEST] [--owners "KEY ..."]
+
+One row for each ticket: class, key, status, fixVersion, owner, then RESET, OWNED or UNKNOWN
+(tab-separated); last vmismatch=<rows>. The active version is the earliest unreleased one. The classes:
+  LATER-VERSION       started, but its version comes after the active one
+  RELEASED-NOT-DONE   its version is released, the ticket is not Done; always RESET
+  NO-VERSION          a started Task, Story or Bug without a version
+  BLOCKER-NO-VERSION  without a version, and it blocks a ticket of the active version: give it that
+                      version, it is not started; the status Backlog opts out
+A live worker or an open pull request makes a row OWNED: move it into the active version.
+UNKNOWN: no owner was found, but the workers or the pull requests could not be read, or there
+is no worker manifest (--workers-from, WORKERS_FROM) and no --owners; the exit is then 3.
+
+env:  WORKERS_FROM  the default of --workers-from
+      VSA_REPO      owner/name whose pull requests are read (default: this checkout's origin)
+exit: 0 no RESET row; 1 a RESET row; 2 usage (this help too, so it never reads as clean);
+      3 not fully audited; 4 the versions file is unreadable
+HELP
+        exit 2 ;;
+esac
 # shellcheck source=../../lib/jira-project.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/jira-project.sh"
 mirror="$(jira_mirror_dir)"; workers_from="${WORKERS_FROM:-}"; owners=""

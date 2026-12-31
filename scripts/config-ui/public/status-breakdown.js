@@ -6,7 +6,7 @@ import {
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
-const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status";
+const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status", RESIDUAL_LABEL = /(^|-)residual(-|$)/;
 const areaOf = (t) => t.area || NO_AREA;
 const prioOf = (t) => t.priority || NO_PRIO;
 const jiraOf = (t) => t.jira || NO_STATUS;
@@ -32,7 +32,7 @@ export function match(ticket, ui) {
 }
 
 function tally(tickets) {
-  const c = { total: 0, dropped: 0, owed: 0, stage: {}, step: {} };
+  const c = { total: 0, dropped: 0, owed: 0, remainder: 0, residual: 0, stage: {}, step: {} };
   for (const t of tickets) {
     if (t.step === DROPPED) { c.dropped++; continue; }
     const s = stageOf(t.step);
@@ -40,6 +40,10 @@ function tally(tickets) {
     c.stage[s] = (c.stage[s] ?? 0) + 1;
     c.step[t.step] = (c.step[t.step] ?? 0) + 1;
     if (t.owed > 0) c.owed++;
+    if (s !== "done") {
+      if (t.labels.includes("remainder")) c.remainder++;
+      else if (t.labels.some((l) => RESIDUAL_LABEL.test(l))) c.residual++;
+    }
   }
   c.open = c.total - (c.stage.done ?? 0);
   c.moving = RUNNING.reduce((n, s) => n + (c.stage[s] ?? 0), 0);

@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # test-adopt.sh — smoke tests for scripts/adopt.sh (the one-click harness
-# installer). Self-contained: stubs `claude` on PATH so the plugin-install
-# step doesn't hit the network, and uses throwaway temp dirs + a fake HOME so
-# nothing touches the real ~/.claude.
-#
-# Covers:
-#   1. invalid --profile / --scope exit 2.
-#   2. core/project — copies the portable files, wires 4 PreToolUse hooks
-#      ($CLAUDE_PROJECT_DIR prefix), idempotent on re-run.
-#   3. the adopted commit gate, the auto-commit guards and the self-copy guard.
-#   4. the machine-level footprint block and the standalone uninstall bundle.
-#   5. merge — pre-existing settings.json keys + hooks are preserved.
-
+# installer).
 # shellcheck disable=SC2154,SC2034 # the fixture, sourced below, assigns and reads the shared state
 set -euo pipefail
 

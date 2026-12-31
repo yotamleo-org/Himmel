@@ -366,6 +366,39 @@ GH_STUB_MODE=unresolved t merge-with-unresolved-blocks   2 Bash "gh pr merge 42 
 GH_STUB_MODE=clean      t merge-clean-allows             0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 mv "$CRIT_LEDGER" "$CRIT_LEDGER.off"
 GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
+GH_STUB_MODE=clean      t merge-before-the-reviews-holds 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+err_has merge-before-the-reviews-holds "codex (hard) is not-yet-run"
+for _row in "number|gh pr merge 42 --disable-auto" \
+            "flag-first|gh pr merge --disable-auto 42" \
+            "url|gh pr merge https://github.com/o/r/pull/42 --disable-auto" \
+            "branch|gh pr merge fix/some-branch --disable-auto" \
+            "short-repo|gh pr merge 42 -R o/r --disable-auto" \
+            "long-repo|gh pr merge 42 --disable-auto --repo o/r" \
+            "repo-equals|gh pr merge 42 --disable-auto --repo=o/r" \
+            "repo-before-verb|gh -R o/r pr merge 42 --disable-auto"; do
+    GH_STUB_MODE=clean t "disarm-${_row%%|*}-allows" 0 Bash "${_row#*|}"
+done
+for _row in "s|-s" "squash|--squash" "m|-m" "merge|--merge" "r|-r" "rebase|--rebase" "d|-d" "delete-branch|--delete-branch" \
+            "pin|$PIN" "pin-equals|--match-head-commit=abc123"; do
+    GH_STUB_MODE=clean t "disarm-with-${_row%%|*}-refuses" 2 Bash "gh pr merge 42 --disable-auto ${_row#*|}"
+    err_has "disarm-with-${_row%%|*}-refuses" "codex (hard) is not-yet-run"
+done
+for _row in "auto|gh pr merge 42 --disable-auto --auto" \
+            "auto-first|gh pr merge 42 --auto --disable-auto" \
+            "admin|gh pr merge 42 --disable-auto --admin" \
+            "false|gh pr merge 42 --disable-auto=false" \
+            "then-false|gh pr merge 42 --disable-auto --disable-auto=false" \
+            "as-pin-value|gh pr merge 42 --match-head-commit --disable-auto" \
+            "as-repo-value|gh pr merge 42 -R --disable-auto" \
+            "flag-as-repo-value|gh pr merge 42 --disable-auto -R --squash" \
+            "repo-without-value|gh pr merge 42 --disable-auto -R" \
+            "then-merge|gh pr merge 42 --disable-auto; gh pr merge 42 --squash $PIN" \
+            "and-merge|gh pr merge 42 --disable-auto && gh pr merge 42 --squash $PIN" \
+            "after-merge|gh pr merge 42 --squash $PIN; gh pr merge 42 --disable-auto" \
+            "newline-merge|gh pr merge 42 --disable-auto\\ngh pr merge 42 --squash $PIN"; do
+    GH_STUB_MODE=clean t "disarm-${_row%%|*}-refuses" 2 Bash "${_row#*|}"
+done
 mv "$CRIT_LEDGER.off" "$CRIT_LEDGER"
 cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds" | grep -q "BLOCK: codex (hard) cannot be read at head abc123" || { echo "FAIL armed-no-critic-ledger-holds: not the reviewer HOLD: $(cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-holds")"; fail=$((fail+1)); }
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"

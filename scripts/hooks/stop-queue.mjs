@@ -285,17 +285,18 @@ function pidAlive(pid) {
 
 export function lockIsStale(dir, now = Date.now()) {
   const p = paths(dir);
-  let pid = 0;
+  let pid = '';
   let mtime = 0;
   try {
-    pid = Number(readFileSync(p.lockPid, 'utf8').trim());
+    pid = readFileSync(p.lockPid, 'utf8').trim();
     mtime = statSync(p.lockPid).mtimeMs;
   } catch {
     try { mtime = statSync(p.lock).mtimeMs; } catch { return true; }
     return now - mtime > 60_000;
   }
+  if (!/^\d+$/.test(pid)) return now - mtime > 60_000;
   if (now - mtime > STALE_LOCK_MS) return true;
-  return !pidAlive(pid);
+  return !pidAlive(Number(pid));
 }
 
 export function workerIsLive(dir) {
@@ -324,13 +325,24 @@ function claimOwner(objDir, id) {
   } catch { return false; }
 }
 
+function publishFile(target, body) {
+  const tmp = `${target}.${ownId()}.tmp`;
+  try {
+    writeFileSync(tmp, body, { mode: 0o600 });
+    renameSync(tmp, target);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 function createOwned(target, extra = {}) {
   const id = ownId();
   try { mkdirSync(target, { mode: 0o700 }); } catch { return null; }
   try {
     writeFileSync(join(target, `${OWN_PREFIX}${id}`), '', { mode: 0o600 });
     for (const [name, body] of Object.entries(extra)) {
-      writeFileSync(join(target, name), body, { mode: 0o600 });
+      publishFile(join(target, name), body);
     }
     return id;
   } catch {
@@ -428,7 +440,7 @@ export function releaseLock(dir, hooks = {}) {
 }
 
 function heartbeat(dir) {
-  try { writeFileSync(paths(dir).lockPid, String(process.pid), { mode: 0o600 }); } catch { }
+  try { publishFile(paths(dir).lockPid, String(process.pid)); } catch { }
 }
 
 function readEntries(dir, { prune = true } = {}) {

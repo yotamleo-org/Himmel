@@ -1,4 +1,4 @@
-import { adfToPlainText } from './adf-render.js';
+import { adfToMarkdown } from './adf-markdown.js';
 import type { JiraIssue } from './types.js';
 
 export function formatIssue(issue: JiraIssue): string {
@@ -12,7 +12,7 @@ export function formatIssue(issue: JiraIssue): string {
 
 export function formatIssueWithDescription(issue: JiraIssue): string {
   const header = formatIssue(issue);
-  const body = adfToPlainText(issue.fields.description);
+  const body = adfToMarkdown(issue.fields.description);
   if (!body) return header;
   return `${header}\n\n${body}`;
 }

@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for dispatch-codex-exec.sh.
-# No real codex install: CODEX_BIN injects a stub that records its
-# argv/cwd/order. Asserts the lane invariants: critic-model default (unless caller-named), the
-# --background refusal, the workspace-redirect/sandbox-widening deny-list,
-# and the --reasoning-effort passthrough.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -1616,13 +1612,13 @@ if wait_file "$PIDF" 15; then
   EL=$(( $(now_ms) - T0 ))
   wait "$WPID" 2>/dev/null || true
   if [ "$EL" -le 4000 ]; then pass "20r the wrapper exits within the 4 s trap budget of a TERM (${EL} ms)"; else fail "20r the wrapper took ${EL} ms to exit after a TERM"; fi
+  wait_gone "$STUB_PID" 1
   if kill -0 "$STUB_PID" 2>/dev/null; then fail "20r the codex child (pid $STUB_PID) survived the wrapper's TERM"; else pass "20r the codex child is dead after the wrapper's TERM"; fi
-  wait_gone "$WPID" 1
   n_failed=0; n_live=0
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     n_failed="$(find "$ROW_DIR/jobs/failed" -name '*.json' 2>/dev/null | wc -l | tr -d ' ' || true)"
     n_live="$(find "$ROW_DIR/jobs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' ' || true)"
-    [ "$n_failed" -ge 1 ] && break
+    [ "$n_failed" -ge 1 ] && [ "$n_live" -eq 0 ] && break
     sleep 0.5
   done
   if [ "$n_failed" -ge 1 ] && [ "$n_live" -eq 0 ]; then pass "20r the job entry is preserved under failed/ and none is left live"; else fail "20r job registry after the TERM: failed=$n_failed live=$n_live"; fi

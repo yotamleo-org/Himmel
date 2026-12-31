@@ -1,64 +1,6 @@
 #!/usr/bin/env bash
 # self-heal.sh — Self-healing post-return retry/triage over /afk-shift.
-#
-# WHY ----------------------------------------------------------------------
-# /afk-shift is fire-and-forget: the parent fans out all Task subagents
-# in ONE message and only sees their results after EVERY subagent returns.
-# There is no live gate-result stream to monitor, and a returned subagent
-# cannot be "resumed" — only replaced. So C2 is a POST-RETURN pass, not a live
-# monitor (that distinction keeps it independent of VM supervision).
-#
-# Today a single mechanical gate failure (a stray shellcheck finding, a BOM, a
-# diff-range slip) silently kills an overnight ticket and the operator nurses
-# each pipeline by morning. C2 sits UPSTREAM of the consolidated morning report
-# (scripts/afk/morning-report.sh — reused UNCHANGED) and adds
-# a retry/triage stage between the fanout-return and the report:
-#
-#   classify : parse each subagent result; for a CLOSED ALLOW-LIST of
-#              mechanical failures (lint / encoding / diff-range) emit a
-#              fix-subagent DISPATCH SPEC; SUBSTANTIVE/CR failures are TRIAGED
-#              (reported, never auto-fixed — fail-safe); done tickets pass through.
-#   reconcile: after the parent dispatches the fresh fix subagents and
-#              re-collects their results, merge them back into the final
-#              morning-report rows — auto-fixed-green becomes `done`, a fix that
-#              STILL fails (or a fix subagent that never returned) becomes an
-#              operator-gated blocker (bounded: one auto-fix attempt, never a loop).
-#
-# SINGLE-WRITER: this script never edits a branch. The parent owns dispatch +
-# merge/synthesis; each fix subagent writes ONLY its own branch. Merge stays an
-# operator/worker action. No run is stopped on the first failure — every record is
-# processed (the failures are DATA, not control flow; hence `set -uo pipefail`,
-# not `set -e`).
-#
-# CLI ----------------------------------------------------------------------
-#   self-heal.sh classify  --rows-in  IN   [--rows-out ROWS] [--dispatch-out PLAN]
-#   self-heal.sh reconcile --plan PLAN --fixed FIXED --rows-in ROWS [--rows-out FINAL]
-#
-# classify INPUT  (the swarm result ledger — one row per dispatched ticket):
-#       KEY <tab> BRANCH <tab> PR <tab> STATUS <tab> OUTCOME <tab> LOGFILE
-#   STATUS ∈ done|blocked|partial. LOGFILE is a path to the subagent's captured
-#   result/log (field 6, may be empty for done rows). This 6-field LEDGER is
-#   DISTINCT from a morning-report row (whose optional 6th field is DECISION).
-#
-# classify OUTPUT:
-#   --rows-out  morning-report-ready rows (KEY⇥BRANCH⇥PR⇥STATUS⇥OUTCOME[⇥DECISION]):
-#                 done           → passed through as a `done` row,
-#                 substantive    → triage row with DECISION (operator-gated blocker),
-#                 mechanical     → HELD (NOT emitted here — pending reconcile).
-#   --dispatch-out  one fix-subagent dispatch spec per mechanical failure:
-#                 KEY <tab> BRANCH <tab> CLASS <tab> FIX_INSTRUCTION
-#
-# reconcile INPUT:
-#   --plan   the classify dispatch-out (which branches were dispatched).
-#   --fixed  re-collected fix results: KEY⇥BRANCH⇥PR⇥STATUS⇥OUTCOME.
-#   --rows-in the classify rows-out (done + substantive rows so far).
-# reconcile OUTPUT (--rows-out, default stdout): the FINAL morning-report rows,
-#   ready to pipe into morning-report.sh.
-#
-# Exit codes: 0 ok · 1 usage / input error · (failures in the data never fail
-# the script — that is the whole point).
-#
-# bash 3.2-safe; shellcheck-clean; cross-platform (Git Bash / macOS / Linux).
+# Exit: 0 ok, 1 usage or input error.
 
 set -uo pipefail
 
@@ -78,12 +20,12 @@ fi
 
 _classify_failure() {
     local content="$1"
-    if printf '%s' "$content" | grep -Eiq -- "$_RE_SUBSTANTIVE"; then
+    if grep -Eiq -- "$_RE_SUBSTANTIVE" < <(printf '%s\n' "$content"); then
         echo substantive; return
     fi
-    if printf '%s' "$content" | grep -Eiq -- "$_RE_ENCODING";  then echo encoding;   return; fi
-    if printf '%s' "$content" | grep -Eiq -- "$_RE_LINT";      then echo lint;       return; fi
-    if printf '%s' "$content" | grep -Eiq -- "$_RE_DIFFRANGE"; then echo "diff-range"; return; fi
+    if grep -Eiq -- "$_RE_ENCODING" < <(printf '%s\n' "$content");  then echo encoding;   return; fi
+    if grep -Eiq -- "$_RE_LINT" < <(printf '%s\n' "$content");      then echo lint;       return; fi
+    if grep -Eiq -- "$_RE_DIFFRANGE" < <(printf '%s\n' "$content"); then echo "diff-range"; return; fi
     echo substantive
 }
 
@@ -104,7 +46,67 @@ _fix_instruction() {
 die() { printf 'self-heal: %s\n' "$1" >&2; exit 1; }
 
 usage() {
-    awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
+    cat <<'USAGE'
+self-heal.sh — Self-healing post-return retry/triage over /afk-shift.
+
+WHY ----------------------------------------------------------------------
+/afk-shift is fire-and-forget: the parent fans out all Task subagents
+in ONE message and only sees their results after EVERY subagent returns.
+There is no live gate-result stream to monitor, and a returned subagent
+cannot be "resumed" — only replaced. So C2 is a POST-RETURN pass, not a live
+monitor (that distinction keeps it independent of VM supervision).
+
+Today a single mechanical gate failure (a stray shellcheck finding, a BOM, a
+diff-range slip) silently kills an overnight ticket and the operator nurses
+each pipeline by morning. C2 sits UPSTREAM of the consolidated morning report
+(scripts/afk/morning-report.sh — reused UNCHANGED) and adds
+a retry/triage stage between the fanout-return and the report:
+
+  classify : parse each subagent result; for a CLOSED ALLOW-LIST of
+             mechanical failures (lint / encoding / diff-range) emit a
+             fix-subagent DISPATCH SPEC; SUBSTANTIVE/CR failures are TRIAGED
+             (reported, never auto-fixed — fail-safe); done tickets pass through.
+  reconcile: after the parent dispatches the fresh fix subagents and
+             re-collects their results, merge them back into the final
+             morning-report rows — auto-fixed-green becomes `done`, a fix that
+             STILL fails (or a fix subagent that never returned) becomes an
+             operator-gated blocker (bounded: one auto-fix attempt, never a loop).
+
+SINGLE-WRITER: this script never edits a branch. The parent owns dispatch +
+merge/synthesis; each fix subagent writes ONLY its own branch. Merge stays an
+operator/worker action. No run is stopped on the first failure — every record is
+processed (the failures are DATA, not control flow; hence `set -uo pipefail`,
+not `set -e`).
+
+CLI ----------------------------------------------------------------------
+  self-heal.sh classify  --rows-in  IN   [--rows-out ROWS] [--dispatch-out PLAN]
+  self-heal.sh reconcile --plan PLAN --fixed FIXED --rows-in ROWS [--rows-out FINAL]
+
+classify INPUT  (the swarm result ledger — one row per dispatched ticket):
+      KEY <tab> BRANCH <tab> PR <tab> STATUS <tab> OUTCOME <tab> LOGFILE
+  STATUS ∈ done|blocked|partial. LOGFILE is a path to the subagent's captured
+  result/log (field 6, may be empty for done rows). This 6-field LEDGER is
+  DISTINCT from a morning-report row (whose optional 6th field is DECISION).
+
+classify OUTPUT:
+  --rows-out  morning-report-ready rows (KEY⇥BRANCH⇥PR⇥STATUS⇥OUTCOME[⇥DECISION]):
+                done           → passed through as a `done` row,
+                substantive    → triage row with DECISION (operator-gated blocker),
+                mechanical     → HELD (NOT emitted here — pending reconcile).
+  --dispatch-out  one fix-subagent dispatch spec per mechanical failure:
+                KEY <tab> BRANCH <tab> CLASS <tab> FIX_INSTRUCTION
+
+reconcile INPUT:
+  --plan   the classify dispatch-out (which branches were dispatched).
+  --fixed  re-collected fix results: KEY⇥BRANCH⇥PR⇥STATUS⇥OUTCOME.
+  --rows-in the classify rows-out (done + substantive rows so far).
+reconcile OUTPUT (--rows-out, default stdout): the FINAL morning-report rows,
+  ready to pipe into morning-report.sh.
+
+Exit codes: 0 ok · 1 usage / input error · (failures in the data never fail
+the script — that is the whole point).
+
+USAGE
 }
 
 [ $# -ge 1 ] || { usage >&2; exit 1; }

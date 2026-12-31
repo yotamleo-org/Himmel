@@ -1,15 +1,4 @@
-// scripts/telegram/huge-diff-guard.ts. The huge-diff lane guard: before a worker launches, name the file that dominates `git diff main` (a regenerated graphify-out/graph.json blew two lane dispatches' context, 2026-08) and its share.
-// WARN-ONLY and FAIL-OPEN: a large branch still dispatches, and a probe that cannot evaluate logs exactly one stderr line per fail-open path; the happy paths log nothing.
-// ONE predicate here for every lane spawner, never copy-pasted into one.
-
-// Thresholds, named once (round-guard convention: a number stated in a
-// comment drifts from the code, the code is the only home).
-// A path "dominates" when BOTH hold:
-//   - it is >= HUGE_DIFF_SHARE of the branch's changed-path bytes, and
-//   - it is >= HUGE_DIFF_MIN_BYTES in absolute size.
-// The byte floor keeps the warning off small branches whose single touched
-// file is trivially 100% of the diff; the share keeps it off genuinely large
-// multi-file work. The incident file was ~15 MB at ~99% of its branch.
+// scripts/telegram/huge-diff-guard.ts — warn before dispatch when one file dominates the branch diff.
 export const HUGE_DIFF_SHARE = 0.9;
 export const HUGE_DIFF_MIN_BYTES = 1 << 20;
 

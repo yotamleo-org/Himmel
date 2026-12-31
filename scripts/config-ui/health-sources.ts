@@ -1,7 +1,4 @@
 // health-sources.ts — the read-only sources behind GET /api/health.
-// Each section is {state: ok|absent|error, reason?, ...data} and degrades alone (I3).
-// Nothing here computes a verdict or runs a probe: the bank row is read from the
-// ledger usage-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
 import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";

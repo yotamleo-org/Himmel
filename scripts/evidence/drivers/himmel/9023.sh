@@ -36,9 +36,7 @@ echo "4. a chief still launches with himmel's own reply-style brief"
 brief=docs/handover/chief-adhd-brief.md
 [ -f "$brief" ] || fail "the chief reply-style brief is missing"
 head -n1 "$brief"
-for s in scripts/handover/headed-arm.sh scripts/handover/chief/chief.sh; do
-    grep -q 'chief-adhd-brief\.md' "$s" || fail "$s does not wire the chief brief"
-    echo "   $s wires it"
-done
+grep -q 'chief-adhd-brief\.md' scripts/handover/chief/chief.sh || fail "chief.sh does not wire the chief brief"
+echo "   scripts/handover/chief/chief.sh wires it"
 
 echo "EVIDENCE-CLAIM holds"

@@ -1,7 +1,5 @@
 // scripts/observability/luna-sync-alert.test.ts
-// Hermetic: no real git spawn, no real Telegram send, no real
-// state file — checkLunaSync's git read and alert send are injected; readState/
-// writeState are exercised against a tmp file only.
+// Hermetic: the git read and the alert send are injected, and the state file is a temp one.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

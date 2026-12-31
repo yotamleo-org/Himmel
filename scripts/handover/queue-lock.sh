@@ -2009,7 +2009,7 @@ queue_lock_preflight() {
             [ -n "$other_files" ] || continue
             while IFS= read -r f; do
                 [ -n "$f" ] || continue
-                if printf '%s\n' "$other_files" | grep -qxF -- "$f"; then
+                if grep -qxF -- "$f" < <(printf '%s\n' "$other_files"); then
                     echo "COLLISION file=$(_ql_sweep_path "$f") slug=$slug session=$(_ql_sweep_field "$o_session")"
                     hits=1
                 fi
