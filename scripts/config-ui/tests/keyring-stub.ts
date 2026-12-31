@@ -24,7 +24,7 @@ const SECRET_TOOL = [
   '    while IFS="$(printf \'\\t\')" read -r attrs val; do',
   "      m=1",
   '      for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done',
-  '      if [ "$m" = 1 ]; then printf \'%s\' "$val"; exit 0; fi',
+  '      if [ "$m" = 1 ]; then printf \'%s\' "$val" | tr "\\036" "\\n"; exit 0; fi',
   '    done <"$KSTUB_STORE"; exit 1 ;;',
   "  search)",
   '    [ -n "${KSTUB_SEARCH_FAIL:-}" ] && { echo "secret-tool: Cannot autolaunch D-Bus" >&2; exit 1; }',
@@ -166,7 +166,7 @@ export function stubKeyring(dir: string) {
     }
     return null;
   };
-  const put = (key: string, value: string) => writeFileSync(store, `${readFileSync(store, "utf8")}service=himmel key=${key} scope=user\t${value}\n`);
+  const put = (key: string, value: string) => writeFileSync(store, `${readFileSync(store, "utf8")}service=himmel key=${key} scope=user\t${value.replace(/\n/g, "\x1e")}\n`);
   const putProject = (key: string, value: string, project: string) => writeFileSync(store, `${readFileSync(store, "utf8")}service=himmel key=${key} project=${project}\t${value}\n`);
   const lock = () => writeFileSync(`${store}.locked`, "");
   const unlock = () => rmSync(`${store}.locked`, { force: true });

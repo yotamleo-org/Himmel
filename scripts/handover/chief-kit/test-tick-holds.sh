@@ -2,8 +2,6 @@
 # test-tick-holds.sh — tick.sh holds=: a worker whose newest Results marker is BLOCKED (or a
 # FINDING that awaits a chief ruling) and whose doc has sat untouched for TICK_HOLD_MIN
 # minutes (default 20) reads `<worker>:<age>m`; the field is absent when no worker holds.
-# Hermetic: stubs for every external probe, scratch HOME / handover / projects.
-#
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 set -uo pipefail

@@ -7,7 +7,7 @@
 #
 # Output, one line, rc 0:
 #   SILENT-ACT <label> none|fresh|done
-#   SILENT-ACT <label> [nudged|nudge=no-window|nudge=failed] [relaunched|relaunch=failed|live-window|live-silent|census=unknown] [owed=<id>[,<id>]] [last="<text>"]
+#   SILENT-ACT <label> [nudged|nudge=no-window|nudge=failed] [restart=owed|live-window|live-silent|census=unknown] [owed=<id>[,<id>]] [last="<text>"]
 # last= follows live-silent: the last assistant text of the newest session transcript written
 # since the worker's doc whose start names the worker (one line, at most 300 characters).
 # Exit 1: the worker's lock could not be opened or taken; stderr names why. Exit 2: usage.
@@ -46,9 +46,6 @@ bound2=$((bound1 * 2))
 # shellcheck source=../../lib/flock.sh
 . "$HERE/../../lib/flock.sh" || exit 2
 bus="${SILENT_ACT_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-launcher="${SILENT_ACT_LAUNCHER:-$HERE/headed-arm-worker.sh}"
-confirm="${SILENT_ACT_CONFIRM:-$HERE/launch-confirm.sh}"
-records="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs"
 grace="${SILENT_ACT_NUDGE_GRACE_SECS:-300}"
 case "$grace" in ''|*[!0-9]*|???????*) grace=300 ;; *) grace=$((10#$grace)) ;; esac
 state="$bucket/silent-act.state"
@@ -177,54 +174,18 @@ fi
 
 if [ "$relaunch_due" -eq 1 ] && [ "$nudged_now" -eq 0 ] && ! done_stage relaunch && ! grace_left; then
     mark_stage relaunch
-    rdoc="${wdoc%.md}-RESUME.md"; session="$stem-RESUME"
-    relaunch_err=""
     if [ "$resume_live" -eq 1 ]; then
         say="${say:+$say }live-window"; log="${log:+$log }live-window ($stem-RESUME runs)"
     elif [ "$stale_hits" -ge 1 ]; then
         say="${say:+$say }live-silent"; log="${log:+$log }live-silent (pid $stale_pid, never ended)"
-        owe_row relaunch "the worker still has a live window (pid $stale_pid), silent past bound two after the nudge; it is not ended and not relaunched, its blocked step needs the chief"
+        owe_row relaunch "the worker still has a live window (pid $stale_pid), silent past bound two after the nudge; it is not ended, its blocked step needs the chief"
         last="$(last_words)"
     elif [ "$census_ok" -eq 0 ]; then
-        say="${say:+$say }census=unknown"; log="${log:+$log }census=unknown (not relaunched)"
-        owe_row relaunch "the process census failed or was incomplete, so a live window cannot be ruled out; the worker is not relaunched, its blocked step needs the chief"
+        say="${say:+$say }census=unknown"; log="${log:+$log }census=unknown"
+        owe_row relaunch "the process census failed or was incomplete, so a live window cannot be ruled out; its blocked step needs the chief"
     else
-        if [ -z "$wdoc" ]; then
-            relaunch_err="the fleet manifest names no doc for $label"
-        elif [ ! -f "$rdoc" ]; then
-            relaunch_err="no RESUME doc at $rdoc"
-        else
-            rec=""
-            for n in "$stem" ${names//,/ }; do
-                [ -r "$records/$n.log" ] || continue
-                rec="$(awk '/ role=worker( |$)/ { l = $0 } END { print l }' "$records/$n.log")"
-                [ -z "$rec" ] || break
-            done
-            rprofile="$(printf '%s\n' "$rec" | sed -n 's/.* profile=\([^ ]*\).*/\1/p')"
-            rlane="$(printf '%s\n' "$rec" | sed -n 's/.* lane=\([^ ]*\).*/\1/p')"
-            rmodel="$(printf '%s\n' "$rec" | sed -n 's/.* model=\([^ ]*\).*/\1/p')"
-            if [ -z "$rprofile" ] || [ "$rprofile" = none ] || [ -z "$rlane" ] || [ -z "$rmodel" ]; then
-                relaunch_err="no launch record under $records names this worker's profile, lane and model"
-            else
-                since="$(date +%s)"
-                llog="$bucket/silent-act-$label.launch.log"
-                sig="$bucket/silent-act-$label.signal"
-                if command -v setsid >/dev/null 2>&1; then
-                    setsid nohup bash "$launcher" --fleet "$manifest" --profile "$rprofile" --lane "$rlane" "$session" "$rdoc" "$sig" $((since + 300)) "$llog" "$rmodel" >>"$llog.launcher.out" 2>&1 </dev/null 8>&- 9>&- &  # t13b-ok: one relaunch of a dead worker, bounded by the launcher deadline, not a service
-                else
-                    nohup bash "$launcher" --fleet "$manifest" --profile "$rprofile" --lane "$rlane" "$session" "$rdoc" "$sig" $((since + 300)) "$llog" "$rmodel" >>"$llog.launcher.out" 2>&1 </dev/null 8>&- 9>&- &  # t13b-ok: one relaunch of a dead worker, bounded by the launcher deadline, not a service
-                fi
-                if conf_out="$(bash "$confirm" --since "$since" --chief "$chief" --secs 60 "$session" "$llog" 2>&1)"; then
-                    say="${say:+$say }relaunched"; log="${log:+$log }relaunched $session"
-                else
-                    relaunch_err="launch not confirmed: ${conf_out%%$'\n'*}"
-                fi
-            fi
-        fi
-        if [ -n "$relaunch_err" ]; then
-            say="${say:+$say }relaunch=failed"; log="${log:+$log }relaunch=failed ($(oneline "$relaunch_err"))"
-            owe_row relaunch "$relaunch_err"
-        fi
+        say="${say:+$say }restart=owed"; log="${log:+$log }restart=owed"
+        owe_row relaunch "the worker has no live window and is silent past bound two; nothing restarts it, start a new T3 thread for its doc"
     fi
 fi
 

@@ -1,17 +1,39 @@
 #!/usr/bin/env bash
 # Live smoke test for the himmel bitbucket CLI (spec §8).
-#
-# Exercises the real write path against a THROWAWAY repo in the test workspace,
-# then deletes it. Gated on creds + an explicit workspace — NOT run in CI
-# (the offline unit tests are the CI gate). Documented + manual by design.
-#
-# Usage:
-#   BITBUCKET_SMOKE_WS=example-ws bash scripts/bitbucket/tests/live-smoke.sh # leak-allow: hostname doc example workspace for the live-smoke usage comment
-#
-# Requires BITBUCKET_EMAIL + BITBUCKET_API_TOKEN (repo-root .env or env).
-# Creates repo <ws>/forge-smoke, drives repo view → src commits → pr create →
-# pr merge → pr list merged, and ALWAYS deletes the repo on exit (trap).
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+live-smoke.sh — manual live write-path smoke test for the himmel Bitbucket CLI.
+
+WARNING: Creates, commits to, merges a PR in, and DELETES a live Bitbucket
+repository (<BITBUCKET_SMOKE_WS>/forge-smoke) against api.bitbucket.org. Not
+run in CI; run manually only against a throwaway test workspace.
+
+Usage:
+  BITBUCKET_SMOKE_WS=<workspace> bash scripts/bitbucket/tests/live-smoke.sh
+
+Environment:
+  BITBUCKET_SMOKE_WS    Target Bitbucket test workspace. If unset, prints SKIP
+                        and exits 0 without touching Bitbucket.
+  BITBUCKET_EMAIL       Bitbucket account email (env, or repo-root .env if empty; required).
+  BITBUCKET_API_TOKEN   Bitbucket API token (env, or repo-root .env only when
+                        BITBUCKET_EMAIL is empty; required).
+
+Behaviour:
+  Tries to delete a leftover <ws>/forge-smoke repo, creates a private throwaway repo,
+  seeds main + feat/smoke commits, runs CLI `repo view`, `pr create`, `pr merge
+  --squash --delete-branch`, and `pr list --state MERGED`, and attempts to
+  delete the repo in an EXIT trap (delete errors are ignored, so the repo can
+  stay even when exit is 0).
+
+Exit codes:
+  0         all smoke checks passed, or skipped (BITBUCKET_SMOKE_WS unset)
+  non-zero  missing credentials or one or more smoke checks failed
+EOF
+        exit 0 ;;
+esac
 
 WS="${BITBUCKET_SMOKE_WS:-}"
 SLUG="forge-smoke"

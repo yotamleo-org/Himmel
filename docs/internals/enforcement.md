@@ -3892,10 +3892,7 @@ and `scripts/t3/t3-send.sh`. The allow covers those three T3 tools only, not the
 command line.
 
 **Starting and finishing a hook edit.** The operator can select the maintainer instance
-in the T3 window for one thread in a new worktree. When the chief cannot launch or
-send directly, it can request [approval by phone](bypass-launch-route.md#hook-workers-in-t3-code-launch-and-send-on-a-go).
-The operator's go code authorizes one launch (`t3-maintainer-launch`) or one message
-(`t3-maintainer-send`). The permission to edit hooks applies only to the maintainer
+in the T3 window for one thread in a new worktree. The permission to edit hooks applies only to the maintainer
 thread in its linked worktree. Other threads keep their usual checks. After the pull
 request merges, the chief settles the thread with `t3_thread_organize` and `settle`.
 
@@ -3903,9 +3900,8 @@ request merges, the chief settles the thread with `t3_thread_organize` and `sett
 `~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
 guard cannot read as one JSON document with a boolean or absent flag (a symlinked
 `~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
-the chief's launch and send, naming `kind=t3-maintainer-launch` and
-`kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
-removes the chief's direct route. Both phone requests remain available. Set the flag with `jq` and a tmp-and-`mv` from
+the chief's launch and send. Absent, `null` or `false` leaves it open. The flag only
+removes the chief's direct route. Set the flag with `jq` and a tmp-and-`mv` from
 your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
 
 **Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
@@ -4274,7 +4270,9 @@ set (`-s -m -r -d --squash --merge --rebase --delete-branch
 --disable-auto`; `--auto` (the pin binds at enable time, a later push changes the head) and `--admin` (merges past required checks) deny, `-R`/`--repo <v>`, `--match-head-commit <v>`, at most one
 selector); grouped short flags (`-dt`), attached `-Rrepo`, `-b/-t/-F/-A`, unknown
 flags and a second positional deny, because gh's pflag reads those differently
-from the hook (`-dt 5` is `-d -t 5`). A custom subject/body
+from the hook (`-dt 5` is `-d -t 5`). `--disable-auto` with nothing beside it but
+a selector and `-R`/`--repo <v>` takes an armed merge back and merges nothing, so
+it passes before the gates; beside a merging flag it is gated like a merge. A custom subject/body
 goes through `scripts/handover/merge-on-green.sh`. Quoted mentions of `gh pr
 merge` (e.g. `echo "gh pr merge"`) are over-denied by design. That one rule replaces the
 earlier cd/pushd, prefix (`env`/`command`/`builtin`/`exec`/`NAME=value`) and
@@ -5418,8 +5416,8 @@ the plugin source with its log row on, so a himmel session whose plugin lane doe
 not fire (plugin disabled, or cached at a version without the hook) still logs the
 deny. When both lanes fire on one deny they claim it by its `tool_use_id`, and the
 first to claim it writes the row. The shim sources the plugin
-file instead of running it with `bash <file>`, because the launcher verifies a
-sourced file against the integrity pins and does not follow a `bash <file>` exec.
+file instead of running it with `bash <file>`; the launcher verifies both against
+the integrity pins.
 `marketplace/plugins/himmel-ops/hooks` is a pinned dir (`PIN_DIRS` in both
 `hook-integrity.js` copies and the loop in `record-hook-integrity.sh`), so an
 edited plugin source is denied at the launcher, whether the plugin file or the
@@ -6273,7 +6271,7 @@ than the chief's own — deliberately not gated on freshness, since
 wake path (a worker's `SendMessage` starts a new turn), so the hook does not block
 then. The block reason names the lock document, the
 `bank-preflight` FLEET line, the usage budget token and the held worker locks, and says to
-dispatch the next queued item, verify a READY PR, or run `/chief next --arm`.
+dispatch the next queued item, verify a READY PR, or run `/chief next`.
 Every subprocess shares ONE 8 s budget (`HIMMEL_STOP_GUARD_TIMEOUT`, under the
 wired 10 s Stop timeout), and the JSON is printed only as the last statement.
 It does not inspect the held Jira/dispatch queue. Test seams:
@@ -7435,6 +7433,15 @@ on-disk bytes differ from HEAD, but that blob is not the one that would be
 found by walking `anchor_ref`'s history — still denies. That is the intended
 degrade: only a change that genuinely reached the trusted branch re-pins;
 worktree drift or a not-yet-merged hook edit does not.
+
+**A helper that a hook starts is checked like a file it sources.** The launcher
+follows a `.sh`, `.js`, `.mjs`, `.cjs` or `.py` file, or `test-run-guard`, that
+a hook or one of its libs names by a literal path behind its own folder, also
+through a folder variable, when the session record pins that file. Not every
+spelling of such a path is followed. A `.sh` file
+in a pinned folder is followed without a pin too, and then has to be on the
+anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
+`started helper`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that

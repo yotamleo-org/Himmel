@@ -61,14 +61,22 @@ targets="$(list | sort -u)" || exit 2
 rc=0
 
 if [ "$names" -eq 1 ]; then
+    name_targets=()
+    unreadable=""
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*|scripts/evidence/drivers/*) continue ;; esac
-        [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
-        grep -qE "$NAME_RE" "$root/$rel" && printf '%s\n' "$rel"
+        [ -r "$root/$rel" ] || { unreadable="$rel"; break; }
+        name_targets+=("$rel")
     done <<EOF
 $targets
 EOF
+    if [ "${#name_targets[@]}" -gt 0 ]; then
+        (cd "$root" && printf '%s\0' "${name_targets[@]}" |
+            xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE") ||
+            { echo "check-state-db-writes: cannot search the targets" >&2; exit 2; }
+    fi
+    [ -z "$unreadable" ] || { echo "check-state-db-writes: cannot read $unreadable" >&2; exit 2; }
     exit 0
 fi
 
@@ -207,15 +215,16 @@ ALLOWED_EXPORTS = set(
     "readJsonlTelemetryRollups telemetryStoreExists uiReadsTelemetry".split()
 )
 JS_EXT = (".mjs", ".js", ".cjs", ".ts", ".tsx", ".mts")
-failed = []
+failed = set()
 
 
 def report(line):
     if line not in failed:
-        failed.append(line)
+        failed.add(line)
         print(line)
 
 
+@functools.lru_cache(maxsize=None)
 def read(rel):
     with open(os.path.join(root, rel), encoding="utf-8", errors="strict") as handle:
         return handle.read()
@@ -243,26 +252,39 @@ class ParseError(Exception):
     pass
 
 
+_UNSET = object()
+
+
 class Word:
+    __slots__ = ("start", "end", "parts", "raw", "_literal", "has_indirect")
+
     def __init__(self, start):
         self.start = start
         self.end = start
         self.parts = []
         self.raw = ""
+        self._literal = _UNSET
+        self.has_indirect = False
 
     @property
     def literal(self):
-        if all(p[0] == "lit" for p in self.parts):
-            return "".join(p[1] for p in self.parts)
-        return None
+        val = self._literal
+        if val is _UNSET:
+            parts = self.parts
+            val = "".join(p[1] for p in parts) if all(p[0] == "lit" for p in parts) else None
+            self._literal = val
+        return val
 
 
 class Command:
+    __slots__ = ("words", "heredocs", "stdin", "scope", "heredocs_pending")
+
     def __init__(self):
         self.words = []
         self.heredocs = []
         self.stdin = None
         self.scope = ()
+        self.heredocs_pending = False
 
 
 ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
@@ -290,6 +312,20 @@ def ansi_c(body):
     return ESCAPE_RE.sub(decode, body).split("\0")[0]
 
 
+SHELL_BLANK_RE = re.compile(r"[ \t\r]+")
+SHELL_HEREDOC_SCAN_RE = re.compile(r"[\\$`]")
+SHELL_WORD_RUN_RE = re.compile(r"""[^ \t\r\n;&|<>()\\'"`$]+""")
+SHELL_DOUBLE_RUN_RE = re.compile(r'[^"\\`$]+')
+SHELL_BRACE_VAR_RE = re.compile(r"^([A-Za-z_]\w*|[0-9@*])(\[0\])?$")
+SHELL_BRACE_INDIRECT_RE = re.compile(r"^![A-Za-z_]\w*$")
+SHELL_DOLLAR_VAR_RE = re.compile(r"[A-Za-z_]\w*|[0-9@*#?$!-]")
+SHELL_FUNC_PARENS_RE = re.compile(r"\(\s*\)")
+SHELL_REDIRECT_RE = re.compile(r"&>>?|<<<|<<-?|<&|>&|>>|<>|>\||<|>")
+SHELL_HEREDOC_STRIP_RE = re.compile(r"""['"\\]""")
+SHELL_ESAC_RE = re.compile(r"esac(?![\w-])")
+SHELL_CASE_END_RE = re.compile(r";;&|;;|;&")
+
+
 class Shell:
     KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "time", "coproc"}
 
@@ -301,6 +337,7 @@ class Shell:
         self.comments = []
         self.pending = []
         self.fd = None
+        self._anchors = {}
 
     def peek(self, k=0):
         j = self.i + k
@@ -310,7 +347,7 @@ class Shell:
         while self.i < self.n:
             c = self.s[self.i]
             if c in " \t\r":
-                self.i += 1
+                self.i = SHELL_BLANK_RE.match(self.s, self.i).end()
             elif c == "\\" and self.peek(1) == "\n":
                 self.i += 2
             elif c == "#" and (self.i == 0 or self.s[self.i - 1] in " \t\r\n;&|()"):
@@ -348,37 +385,45 @@ class Shell:
 
     def scan_substitutions(self, text, base):
         k = 0
-        while k < len(text):
-            if text[k] == "\\":
+        n = len(text)
+        while k < n:
+            m = SHELL_HEREDOC_SCAN_RE.search(text, k)
+            if m is None:
+                break
+            k = m.start()
+            c = text[k]
+            if c == "\\":
                 k += 2
                 continue
-            if text.startswith("$(", k) and not text.startswith("$((", k):
-                inner = Shell(self.s)
-                inner.i = base + k + 2
-                inner.parse(")")
-                inner.scoped(0, base + k)
-                self.commands += inner.commands
-                k = inner.i - base
+            if c == "$":
+                if text.startswith("$(", k) and not text.startswith("$((", k):
+                    inner = Shell(self.s)
+                    inner.i = base + k + 2
+                    inner.parse(")")
+                    inner.scoped(0, base + k)
+                    self.commands += inner.commands
+                    k = inner.i - base
+                    continue
+                k += 1
                 continue
-            if text[k] == "`":
-                j = k + 1
-                while j < len(text) and text[j] != "`":
-                    j += 2 if text[j] == "\\" else 1
-                if j >= len(text):
-                    raise ParseError("unterminated backtick")
-                inner = Shell(self.s[: base + j])
-                inner.i = base + k + 1
-                inner.parse(None)
-                inner.scoped(0, base + k)
-                self.commands += inner.commands
-                k = j + 1
-                continue
-            k += 1
+            # c == "`"
+            j = k + 1
+            while j < n and text[j] != "`":
+                j += 2 if text[j] == "\\" else 1
+            if j >= n:
+                raise ParseError("unterminated backtick")
+            inner = Shell(self.s[: base + j])
+            inner.i = base + k + 1
+            inner.parse(None)
+            inner.scoped(0, base + k)
+            self.commands += inner.commands
+            k = j + 1
 
     def word(self):
         w = Word(self.i)
-        while self.i < self.n:
-            c = self.s[self.i]
+        s, n = self.s, self.n
+        while self.i < n:
+            c = s[self.i]
             if c in " \t\r\n;&|<>()":
                 if c in "<>" and self.peek(1) == "(":
                     self.i += 2
@@ -399,10 +444,10 @@ class Shell:
                 w.parts.append(("lit", self.peek(1)))
                 self.i += 2
             elif c == "'":
-                j = self.s.find("'", self.i + 1)
+                j = s.find("'", self.i + 1)
                 if j < 0:
                     raise ParseError("unterminated single quote")
-                w.parts.append(("lit", self.s[self.i + 1 : j]))
+                w.parts.append(("lit", s[self.i + 1 : j]))
                 self.i = j + 1
             elif c == '"':
                 self.double(w)
@@ -411,19 +456,21 @@ class Shell:
             elif c == "$":
                 self.dollar(w, quoted=False)
             else:
-                w.parts.append(("lit", c))
-                self.i += 1
+                m = SHELL_WORD_RUN_RE.match(s, self.i)
+                w.parts.append(("lit", m[0]))
+                self.i = m.end()
         w.end = self.i
-        w.raw = self.s[w.start : w.end]
+        w.raw = s[w.start : w.end]
         return w
 
     def double(self, w):
         self.i += 1
         w.parts.append(("lit", ""))
+        s, n = self.s, self.n
         while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
-            if self.i >= self.n:
+            if self.i >= n:
                 raise ParseError("unterminated double quote")
-            c = self.s[self.i]
+            c = s[self.i]
             if c == '"':
                 self.i += 1
                 return
@@ -437,8 +484,9 @@ class Shell:
             elif c == "$":
                 self.dollar(w, quoted=True)
             else:
-                w.parts.append(("lit", c))
-                self.i += 1
+                m = SHELL_DOUBLE_RUN_RE.match(s, self.i)
+                w.parts.append(("lit", m[0]))
+                self.i = m.end()
 
     def backtick(self, w):
         j = self.i + 1
@@ -504,10 +552,10 @@ class Shell:
             self.i += 1
             self.balanced("{", "}")
             body = self.s[start + 2 : self.i - 1]
-            m = re.match(r"^([A-Za-z_]\w*|[0-9@*])(\[0\])?$", body)
-            if m:
+            if SHELL_BRACE_VAR_RE.match(body):
                 w.parts.append(("var", body))
-            elif re.match(r"^![A-Za-z_]\w*$", body):
+            elif SHELL_BRACE_INDIRECT_RE.match(body):
+                w.has_indirect = True
                 w.parts.append(("indirect", self.s[start : self.i]))
             else:
                 w.parts.append(("other", self.s[start : self.i]))
@@ -520,7 +568,7 @@ class Shell:
             w.parts.append(("lit", ansi_c(self.s[self.i + 2 : j])))
             self.i = j + 1
         else:
-            m = re.compile(r"[A-Za-z_]\w*|[0-9@*#?$!-]").match(self.s, self.i + 1)
+            m = SHELL_DOLLAR_VAR_RE.match(self.s, self.i + 1)
             if m:
                 w.parts.append(("var", m[0]))
                 self.i = m.end()
@@ -547,13 +595,10 @@ class Shell:
             c = self.s[self.i]
             if c == "\n":
                 had_heredoc = cur
-                flush_needed = True
                 self.newline()
-                if flush_needed:
-                    if had_heredoc.words or had_heredoc.heredocs:
-                        if had_heredoc not in self.commands:
-                            self.commands.append(had_heredoc)
-                        cur = Command()
+                if had_heredoc.words or had_heredoc.heredocs:
+                    self.commands.append(had_heredoc)
+                    cur = Command()
                 continue
             if c == ";":
                 if until == "case" and self.peek(1) in (";", "&"):
@@ -572,7 +617,7 @@ class Shell:
                 if self.peek(1) == "(" and not cur.words:
                     self.balanced("(", ")")
                     continue
-                m = re.compile(r"\(\s*\)").match(self.s, self.i)
+                m = SHELL_FUNC_PARENS_RE.match(self.s, self.i)
                 if m and len(cur.words) >= 1:
                     self.i = m.end()
                     cur = Command()
@@ -614,7 +659,7 @@ class Shell:
             cur.words.append(w)
 
     def redirect(self, cur):
-        m = re.compile(r"&>>?|<<<|<<-?|<&|>&|>>|<>|>\||<|>").match(self.s, self.i)
+        m = SHELL_REDIRECT_RE.match(self.s, self.i)
         op = m[0]
         self.i = m.end()
         fd, self.fd = self.fd, None
@@ -625,7 +670,7 @@ class Shell:
         if op in ("<<", "<<-"):
             raw = target.raw
             quoted = any(q in raw for q in "'\"\\")
-            self.pending.append((re.sub(r"['\"\\]", "", raw), quoted, op == "<<-", cur))
+            self.pending.append((SHELL_HEREDOC_STRIP_RE.sub("", raw), quoted, op == "<<-", cur))
             cur.heredocs_pending = True
 
     def array(self):
@@ -679,7 +724,7 @@ class Shell:
             if self.peek() == "\n":
                 self.newline()
                 continue
-            if re.compile(r"esac(?![\w-])").match(self.s, self.i):
+            if SHELL_ESAC_RE.match(self.s, self.i):
                 self.i += 4
                 return
             if self.peek() == "(":
@@ -696,27 +741,41 @@ class Shell:
                 if w.end == w.start:
                     raise ParseError("bad case pattern")
             self.parse("case")
-            m = re.compile(r";;&|;;|;&").match(self.s, self.i)
+            m = SHELL_CASE_END_RE.match(self.s, self.i)
             if m:
                 self.i = m.end()
 
 
 JS_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\n": "", "\r": "", "\u2028": "", "\u2029": ""}
+JS_WS_RE = re.compile(r"\s+")
+JS_DQUOTE_STOP_RE = re.compile(r'["\\\n]')
+JS_SQUOTE_STOP_RE = re.compile(r"['\\\n]")
+JS_TMPL_STOP_RE = re.compile(r"[\\`$]")
+JS_REGEX_STOP_RE = re.compile(r"[\n\\\[\]/]")
+JS_ID_RE = re.compile(r"[\w$]+")
+JS_REGEX_PREV_IDS = frozenset(("return", "typeof", "case", "do", "else", "in", "of", "throw", "new", "delete", "void", "await", "yield"))
 
 
 def js_unescape(m):
-    hex2, braced, hex4, hex8, octal, control, other = m.groups()
-    if octal:
-        return chr(int(octal, 8))
-    if hex2 and len(hex2) == 2:
-        return chr(int(hex2, 16))
-    if braced or (hex4 and len(hex4) == 4):
-        return code_point(int(braced or hex4, 16))
-    if m[0].startswith("\\U"):
+    idx = m.lastindex
+    if idx == 7:
+        other = m[7]
+        return JS_ESCAPES.get(other, other)
+    if idx == 5:
+        return chr(int(m[5], 8))
+    if idx == 1:
+        s = m[1]
+        return chr(int(s, 16)) if len(s) == 2 else m[0][1:]
+    if idx == 2:
+        return code_point(int(m[2], 16))
+    if idx == 3:
+        s = m[3]
+        return code_point(int(s, 16)) if len(s) == 4 else m[0][1:]
+    if idx == 4:
         return m[0][1:]
-    if control:
-        return "c" + control
-    return m[0][1:] if other is None else JS_ESCAPES.get(other, other)
+    if idx == 6:
+        return "c" + m[6]
+    return m[0][1:]
 
 
 def js_string(source, i):
@@ -728,6 +787,7 @@ def js_string(source, i):
     return js_unescape(m), m.end()
 
 
+@functools.lru_cache(maxsize=None)
 def js_tokens(source):
     tokens, comments = [], []
     i, n = 0, len(source)
@@ -736,50 +796,73 @@ def js_tokens(source):
     def template(i):
         start = i
         value = []
-        while i < n:
-            c = source[i]
-            if c == "\\":
-                text, i = js_string(source, i)
+        while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
+            m = JS_TMPL_STOP_RE.search(source, i)
+            if m is None:
+                raise ParseError("unterminated template at %d" % start)
+            pos = m.start()
+            if pos > i:
+                value.append(source[i:pos])
+            ch = source[pos]
+            if ch == "`":
+                return pos + 1, "".join(value), False
+            if ch == "\\":
+                text, i = js_string(source, pos)
                 value.append(text)
                 continue
-            if c == "`":
-                return i + 1, "".join(value), False
-            if c == "$" and source[i + 1 : i + 2] == "{":
-                return i + 2, "".join(value), True
-            value.append(c)
-            i += 1
-        raise ParseError("unterminated template at %d" % start)
+            if pos + 1 < n and source[pos + 1] == "{":
+                return pos + 2, "".join(value), True
+            value.append("$")
+            i = pos + 1
 
     while i < n:
         c = source[i]
         if c.isspace():
-            i += 1
-        elif source.startswith("//", i):
-            j = source.find("\n", i)
+            i = JS_WS_RE.match(source, i).end()
+        elif c == "/" and i + 1 < n and source[i + 1] == "/":
+            j = source.find("\n", i + 2)
             j = n if j < 0 else j
             comments.append((i, j))
             i = j
-        elif source.startswith("/*", i):
+        elif c == "/" and i + 1 < n and source[i + 1] == "*":
             j = source.find("*/", i + 2)
             if j < 0:
                 raise ParseError("unterminated comment")
             comments.append((i, j + 2))
             i = j + 2
         elif c in "\"'":
-            j, value = i + 1, []
-            while j < n and source[j] != c:
-                if source[j] == "\\":
+            stop_re = JS_DQUOTE_STOP_RE if c == '"' else JS_SQUOTE_STOP_RE
+            j = i + 1
+            m = stop_re.search(source, j)
+            if m is None:
+                raise ParseError("unterminated string")
+            pos = m.start()
+            ch = source[pos]
+            if ch == c:
+                tokens.append(("str", source[j:pos], i))
+                i = pos + 1
+            elif ch == "\n":
+                raise ParseError("unterminated string")
+            else:
+                value = [source[j:pos]]
+                j = pos
+                while True:  # t13b-ok: parser loop over finite input, each pass advances, exits or raises
                     text, j = js_string(source, j)
                     value.append(text)
-                    continue
-                if source[j] == "\n":
-                    raise ParseError("unterminated string")
-                value.append(source[j])
-                j += 1
-            if j >= n:
-                raise ParseError("unterminated string")
-            tokens.append(("str", "".join(value), i))
-            i = j + 1
+                    m = stop_re.search(source, j)
+                    if m is None:
+                        raise ParseError("unterminated string")
+                    pos = m.start()
+                    ch = source[pos]
+                    if pos > j:
+                        value.append(source[j:pos])
+                    if ch == c:
+                        tokens.append(("str", "".join(value), i))
+                        i = pos + 1
+                        break
+                    if ch == "\n":
+                        raise ParseError("unterminated string")
+                    j = pos
         elif c == "`":
             j, value, more = template(i + 1)
             tokens.append(("tmpl" if more else "str", value, i))
@@ -789,19 +872,27 @@ def js_tokens(source):
         elif c == "/":
             prev = tokens[-1] if tokens else None
             regex = prev is None or (prev[0] == "punct" and prev[1] not in (")", "]", "}")) or (
-                prev[0] == "id" and prev[1] in ("return", "typeof", "case", "do", "else", "in", "of", "throw", "new", "delete", "void", "await", "yield")
+                prev[0] == "id" and prev[1] in JS_REGEX_PREV_IDS
             )
             if regex:
                 j, cls = i + 1, False
-                while j < n and source[j] != "\n":
-                    if source[j] == "\\":
+                while j < n:
+                    m = JS_REGEX_STOP_RE.search(source, j)
+                    if m is None:
+                        j = n
+                        break
+                    j = m.start()
+                    ch = source[j]
+                    if ch == "\n":
+                        break
+                    if ch == "\\":
                         j += 2
                         continue
-                    if source[j] == "[":
+                    if ch == "[":
                         cls = True
-                    elif source[j] == "]":
+                    elif ch == "]":
                         cls = False
-                    elif source[j] == "/" and not cls:
+                    elif ch == "/" and not cls:
                         break
                     j += 1
                 if j < n and source[j] == "/":
@@ -811,7 +902,7 @@ def js_tokens(source):
             tokens.append(("punct", c, i))
             i += 1
         elif c.isalnum() or c in "_$":
-            m = re.compile(r"[\w$]+").match(source, i)
+            m = JS_ID_RE.match(source, i)
             tokens.append(("id", m[0], i))
             i = m.end()
         else:
@@ -828,7 +919,7 @@ def js_tokens(source):
                 braces[-1] -= 1
             tokens.append(("punct", c, i))
             i += 1
-    return tokens, comments
+    return tuple(plain_members(tokens)), tuple(comments)
 
 
 def plain_members(tokens):
@@ -848,8 +939,6 @@ def plain_members(tokens):
 
 
 def js_imports(tokens):
-    tokens = plain_members(tokens)
-
     def val(k):
         return tokens[k][1] if 0 <= k < len(tokens) else ""
 
@@ -912,7 +1001,9 @@ def js_imports(tokens):
         return brace_names(j)[0] if j >= 0 and punct(j, "{") else None
 
     for k, (tk, v, off) in enumerate(tokens):
-        if tk != "id" or (val(k - 1) == "." and not (v == "require" and val(k - 2) == "module")):
+        if tk != "id" or v not in ("import", "export", "require", "load"):
+            continue
+        if k > 0 and tokens[k - 1][1] == "." and not (v == "require" and k > 1 and tokens[k - 2][1] == "module"):
             continue
         if v in ("import", "export"):
             nxt = val(k + 1)
@@ -954,13 +1045,36 @@ def line_of(source, offset):
     return source.count("\n", 0, offset) + 1
 
 
+NON_NL_RE = re.compile(r"[^\n]+")
+TELEMETRY_SPEC_RE = re.compile(r"(?:^|/)scripts/telemetry/([^/]+)$")
+JS_STEM_RE = re.compile(r"\.(mjs|js)$")
+API_ATTACHED_LONG_RE = re.compile(r"^--(?:eval|print)=(.*)$", re.S)
+API_ATTACHED_SHORT_RE = re.compile(r"^-[ep](.*[^A-Za-z0-9].*)$", re.S)
+API_EVAL_FLAG_RE = re.compile(r"^(?:--eval|--print|-[A-Za-z]*[ep])$")
+API_PRINT_SHORT_RE = re.compile(r"^-[A-Za-z]*p$")
+
+
 def strip(source, spans):
-    out = list(source)
+    if not spans:
+        return source
+    parts = []
+    pos = 0
     for a, b in spans:
-        for k in range(a, b):
-            if out[k] != "\n":
-                out[k] = " "
-    return "".join(out)
+        if a < pos:
+            a = pos
+        if b <= a:
+            continue
+        if a > pos:
+            parts.append(source[pos:a])
+        chunk = source[a:b]
+        if "\n" in chunk:
+            parts.append(NON_NL_RE.sub(lambda m: " " * len(m[0]), chunk))
+        else:
+            parts.append(" " * (b - a))
+        pos = b
+    if pos < len(source):
+        parts.append(source[pos:])
+    return "".join(parts)
 
 
 def telemetry_specifier(rel, spec):
@@ -968,7 +1082,7 @@ def telemetry_specifier(rel, spec):
         resolved = os.path.normpath(os.path.join(os.path.dirname(rel), spec))
     else:
         resolved = os.path.normpath(spec)
-    m = re.search(r"(?:^|/)scripts/telemetry/([^/]+)$", "/" + resolved)
+    m = TELEMETRY_SPEC_RE.search("/" + resolved)
     return m[1] if m else None
 
 
@@ -984,7 +1098,7 @@ def leading_literal(word):
 
 
 INLINE_VALUE_FLAGS = {
-    "node": (
+    "node": frozenset((
         "-C", "--conditions", "-r", "--require",
         "--import", "--loader", "--experimental-loader", "--input-type", "--env-file",
         "--env-file-if-exists", "--title", "--max-old-space-size", "--max-semi-space-size",
@@ -1006,8 +1120,8 @@ INLINE_VALUE_FLAGS = {
         "--experimental-test-tag-filter", "--bench-isolation", "--bench-name-pattern", "--bench-reporter",
         "--bench-reporter-destination", "--bench-samples", "--bench-warmup", "--vfs-load",
         "--config-file", "--report-dir", "--test-isolation",
-    ),
-    "bun": (
+    )),
+    "bun": frozenset((
         "--conditions", "-r", "--require", "--import",
         "--loader", "--env-file", "--title", "--cpu-prof-dir",
         "--cpu-prof-name", "--cpu-prof-interval", "--heap-prof-dir", "--heap-prof-name",
@@ -1020,7 +1134,7 @@ INLINE_VALUE_FLAGS = {
         "--user-agent", "--cron-title", "--cron-period", "--main-fields",
         "--extension-order", "--tsconfig-override", "--jsx-factory", "--jsx-fragment",
         "--jsx-import-source", "--jsx-runtime",
-    ),
+    )),
 }
 
 
@@ -1036,7 +1150,7 @@ def check_api(rel, source, offset_base, text):
         module = telemetry_specifier(rel, spec)
         if module is None:
             continue
-        stem = re.sub(r"\.(mjs|js)$", "", module)
+        stem = JS_STEM_RE.sub("", module)
         if stem == "db" or stem == "backup" or stem.startswith("ingest-"):
             report("TELEMETRY-READ-API %s:%d %s of %s" % (rel, line, form, module))
         elif names is None:
@@ -1059,17 +1173,16 @@ for rel in targets:
         continue
     try:
         source = read(rel)
-        plain = ESCAPE_RE.sub(js_unescape, source)
-        if "telemetry" not in source and "telemetry" not in plain:
+        if "telemetry" not in source and ("\\" not in source or "telemetry" not in ESCAPE_RE.sub(js_unescape, source)):
             continue
         if rel.endswith(JS_EXT):
             check_api(rel, source, 0, source)
         elif rel.endswith((".sh", ".bash")):
             for command in shell_parse(source).commands:
-                if any((w.literal or "").rsplit("/", 1)[-1] in ("node", "bun") for w in command.words):
+                runner = next((i for i, w in enumerate(command.words) if w.literal is not None and w.literal.rsplit("/", 1)[-1] in ("node", "bun")), None)
+                if runner is not None:
                     for body, _, offset in command.heredocs:
                         check_api(rel, source, offset, body)
-                    runner = next(i for i, w in enumerate(command.words) if (w.literal or "").rsplit("/", 1)[-1] in ("node", "bun"))
                     words, index = command.words, runner + 1
                     value_flags = INLINE_VALUE_FLAGS[words[runner].literal.rsplit("/", 1)[-1]]
                     while index < len(words):
@@ -1096,12 +1209,12 @@ for rel in targets:
                                     pass
                             index += 1
                             continue
-                        attached = re.match(r"^--(?:eval|print)=(.*)$", flag, re.S) or re.match(r"^-[ep](.*[^A-Za-z0-9].*)$", flag, re.S)
+                        attached = API_ATTACHED_LONG_RE.match(flag) or API_ATTACHED_SHORT_RE.match(flag)
                         if attached:
                             check_api(rel, source, word.start, attached[1])
-                        elif re.match(r"^(?:--eval|--print|-[A-Za-z]*[ep])$", flag):
+                        elif API_EVAL_FLAG_RE.match(flag):
                             following = leading_literal(nxt) if nxt is not None else ""
-                            printing = flag == "--print" or re.match(r"^-[A-Za-z]*p$", flag)
+                            printing = flag == "--print" or API_PRINT_SHORT_RE.match(flag)
                             modifier = following.startswith("-") if printing else following in ("-p", "--print")
                             if nxt is not None and nxt.literal is not None:
                                 try:
@@ -1130,14 +1243,21 @@ def tracked_files():
 
 
 TRACKED = tracked_files()
+REAL_ROOT = os.path.realpath(root)
 
 
+@functools.lru_cache(maxsize=None)
+def on_disk(path):
+    return os.path.isfile(os.path.join(root, path))
+
+
+@functools.lru_cache(maxsize=None)
 def exists(rel):
     if rel.startswith("..") or os.path.isabs(rel):
         return False
-    if not os.path.isfile(os.path.join(root, rel)):
+    if TRACKED is not None and rel not in TRACKED:
         return False
-    return TRACKED is None or rel in TRACKED
+    return on_disk(rel)
 
 
 def squash(text):
@@ -1175,12 +1295,18 @@ def squash(text):
     return "".join(out).strip().replace("\n", "␤").replace("\t", "\\t")
 
 
-INTERPRETERS = {"bash", "sh", "node", "bun", "python", "python3"}
+INTERPRETERS = frozenset(("bash", "sh", "node", "bun", "python", "python3"))
 SCRIPT_SUFFIX = (".sh", ".bash", ".py") + JS_EXT
 PRELOAD_FLAGS = ("--require", "-r", "--import", "--loader", "--experimental-loader")
 UNKNOWN_DIR = "?"
-CHILD_FUNCTIONS = ("spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "fork")
+CHILD_FUNCTIONS = frozenset(("spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "fork"))
+WRAPPER_CMDS = frozenset(("command", "builtin", "exec", "nohup", "setsid", "env", "nice", "timeout", "stdbuf", "xargs"))
+DECL_CMDS = frozenset(("local", "export", "readonly", "declare", "typeset"))
+WRAPPER_VALUE_FLAGS = frozenset(("-u", "-k", "-s", "-n", "-I", "-a", "-C", "-P", "-L", "-d"))
 PY_CHILDREN = {("subprocess", n) for n in ("run", "Popen", "check_output", "call", "check_call", "getoutput", "getstatusoutput")} | {("os", "system"), ("os", "popen")}
+STDLIB_MODULES = getattr(sys, "stdlib_module_names", ())
+PY_VALUE_FUNCS = frozenset(("str", "Path", "pathlib.Path", "os.fspath", "os.path.abspath", "os.path.realpath", "os.path.join", "os.path.dirname"))
+PY_JOIN_FUNCS = frozenset(("os.path.join", "Path", "pathlib.Path"))
 
 
 OS_EXEC = {"execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe"}
@@ -1219,16 +1345,22 @@ class JsValues:
     def __init__(self, rel, tokens):
         self.here = os.path.dirname(rel)
         self.tokens = tokens
+        self.base_tokens = tokens
         self.decls, self.options, self.busy = {}, set(), set()
+        self.cache = {}
+        self._cycle = False
+        self._named_move_cache = {}
+        n = len(tokens)
         for k, (tk, v, _) in enumerate(tokens):
-            if tk == "id" and v in ("const", "let", "var") and self.kind(k + 1) == "id":
-                j = k + 2
-                while j < len(tokens) and tokens[j][1] not in ("=", ";", "of", "in"):
-                    j += 1
-                if self.text(j) == "=":
-                    self.decls.setdefault(tokens[k + 1][1], []).append(j + 1)
-            elif tk == "id" and self.text(k + 1) == "." and self.text(k + 2) == "cwd" and self.text(k + 3) == "=" and self.text(k + 4) != "=":
-                self.options.add(v)
+            if tk == "id":
+                if v in ("const", "let", "var") and k + 1 < n and tokens[k + 1][0] == "id":
+                    j = k + 2
+                    while j < n and tokens[j][1] not in ("=", ";", "of", "in"):
+                        j += 1
+                    if j < n and tokens[j][1] == "=":
+                        self.decls.setdefault(tokens[k + 1][1], []).append(j + 1)
+                elif k + 3 < n and tokens[k + 1][1] == "." and tokens[k + 2][1] == "cwd" and tokens[k + 3][1] == "=" and (k + 4 >= n or tokens[k + 4][1] != "="):
+                    self.options.add(v)
 
     def kind(self, i):
         return self.tokens[i][0] if 0 <= i < len(self.tokens) else ""
@@ -1237,21 +1369,25 @@ class JsValues:
         return self.tokens[i][1] if 0 <= i < len(self.tokens) else ""
 
     def mark(self, i):
-        return self.text(i) if self.kind(i) == "punct" else ""
+        return self.tokens[i][1] if 0 <= i < len(self.tokens) and self.tokens[i][0] == "punct" else ""
 
     def group(self, i):
         """Argument values of the bracket opening at i, and the index after it."""
+        tokens = self.tokens
+        n = len(tokens)
         depth, items, start, j = 0, [], i + 1, i
-        while j < len(self.tokens):
-            if self.mark(j) and self.mark(j) in "([{":
-                depth += 1
-            elif self.mark(j) and self.mark(j) in ")]}":
-                depth -= 1
-                if depth == 0:
-                    break
-            elif self.mark(j) == "," and depth == 1:
-                items.append(self.whole(start, j))
-                start = j + 1
+        while j < n:
+            tk, v, _ = tokens[j]
+            if tk == "punct":
+                if v in ("(", "[", "{"):
+                    depth += 1
+                elif v in (")", "]", "}"):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif v == "," and depth == 1:
+                    items.append(self.whole(start, j))
+                    start = j + 1
             j += 1
         if j > start:
             items.append(self.whole(start, j))
@@ -1262,44 +1398,54 @@ class JsValues:
         return value if j == end else None
 
     def expr(self, i):
+        tokens = self.tokens
+        n = len(tokens)
         value, i = self.primary(i)
-        while True:  # t13b-ok: each pass consumes tokens of a finite list
-            if self.mark(i) == "+":
+        while i < n:  # t13b-ok: each pass consumes tokens of a finite list
+            tk, v, _ = tokens[i]
+            if tk != "punct":
+                return value, i
+            if v == "+":
                 right, i = self.primary(i + 1)
                 value = ("s", value[1] + right[1], value[2]) if value and right and value[0] == right[0] == "s" and not right[2] else None
-            elif self.mark(i) in ("|", "?") and self.mark(i + 1) == self.mark(i):
+            elif (v == "|" or v == "?") and i + 1 < n and tokens[i + 1][0] == "punct" and tokens[i + 1][1] == v:
                 right, i = self.expr(i + 2)
                 value = value if value and value[1] else right
-            elif self.mark(i) in (".", "(", "[", "?"):
+            elif v in (".", "(", "[", "?"):
                 return None, i
             else:
                 return value, i
+        return value, i
 
     def primary(self, i):
-        tk, v = self.kind(i), self.text(i)
+        tokens = self.tokens
+        n = len(tokens)
+        if i < 0 or i >= n:
+            return None, i + 1
+        tk, v, _ = tokens[i]
         if tk == "str":
             return ("s", v, False), i + 1
-        if (tk, v) == ("punct", "["):
+        if tk == "punct" and v == "[":
             items, j = self.group(i)
             return ("list", items), j
         if tk != "id":
             return None, i + 1
         if v == "__dirname":
             return ("s", self.here or ".", True), i + 1
-        if v == "process" and self.text(i + 2) == "execPath":
+        if v == "process" and i + 2 < n and tokens[i + 2][1] == "execPath":
             return ("s", "node", False), i + 3
-        if v == "import" and self.text(i + 2) == "meta" and self.text(i + 4) == "dirname":
+        if v == "import" and i + 4 < n and tokens[i + 2][1] == "meta" and tokens[i + 4][1] == "dirname":
             return ("s", self.here or ".", True), i + 5
-        if v == "new" and self.text(i + 1) == "URL" and self.text(i + 2) == "(":
+        if v == "new" and i + 2 < n and tokens[i + 1][1] == "URL" and tokens[i + 2][1] == "(":
             items, j = self.group(i + 2)
             spec = items[0] if items else None
-            if spec and spec[0] == "s" and any(t[1] == "import" for t in self.tokens[i:j]):
+            if spec and spec[0] == "s" and any(t[1] == "import" for t in tokens[i:j]):
                 return ("s", os.path.normpath(os.path.join(self.here, spec[1])), True), j
             return None, j
-        if v == "path" and self.text(i + 1) == "." and self.text(i + 2) in ("join", "resolve", "dirname"):
-            i, v = i + 2, self.text(i + 2)
-        if self.text(i + 1) == "(" and v in ("join", "resolve", "dirname", "fileURLToPath", "String"):
-            if v == "fileURLToPath" and self.text(i + 2) == "import":
+        if v == "path" and i + 2 < n and tokens[i + 1][1] == "." and tokens[i + 2][1] in ("join", "resolve", "dirname"):
+            i, v = i + 2, tokens[i + 2][1]
+        if i + 1 < n and tokens[i + 1][1] == "(" and v in ("join", "resolve", "dirname", "fileURLToPath", "String"):
+            if v == "fileURLToPath" and i + 2 < n and tokens[i + 2][1] == "import":
                 return ("s", os.path.join(self.here, "?"), True), self.group(i + 1)[1]
             items, j = self.group(i + 1)
             if v in ("join", "resolve"):
@@ -1311,25 +1457,43 @@ class JsValues:
         return self.name(v), i + 1
 
     def name(self, name):
-        if name in self.busy or name not in self.decls:
+        if name in self.cache:
+            return self.cache[name]
+        if name in self.busy:
+            self._cycle = True
             return None
+        decls = self.decls.get(name)
+        if decls is None:
+            return None
+        saved_cycle = self._cycle
+        saved_tokens = self.tokens
+        self._cycle = False
         self.busy.add(name)
-        found = [self.expr(i)[0] for i in self.decls[name]]
-        self.busy.discard(name)
-        return found[0] if all(f == found[0] for f in found) else None
+        self.tokens = self.base_tokens
+        try:
+            found = [self.expr(i)[0] for i in decls]
+        finally:
+            self.tokens = saved_tokens
+            self.busy.discard(name)
+        res = found[0] if all(f == found[0] for f in found) else None
+        if not self._cycle:
+            self.cache[name] = res
+        self._cycle = saved_cycle or self._cycle
+        return res
 
     def evaluate(self, toks):
         """The constant value of one argument's own token list."""
-        saved, decls = self.tokens, self.decls
-        base = len(saved)
-        self.tokens = saved + [("punct", ";", 0)] + toks
+        saved = self.tokens
+        self.tokens = toks
         try:
-            return self.whole(base + 1, base + 1 + len(toks))
+            return self.whole(0, len(toks))
         finally:
-            self.tokens, self.decls = saved, decls
+            self.tokens = saved
 
     def object_name(self, name):
-        return name in self.decls and all(self.text(i) == "{" for i in self.decls[name])
+        tokens = self.base_tokens
+        n = len(tokens)
+        return name in self.decls and all(0 <= i < n and tokens[i][1] == "{" for i in self.decls[name])
 
     def may_move(self, toks):
         """Can this options argument set the child's working directory?"""
@@ -1348,33 +1512,160 @@ class JsValues:
 
     def named_move(self, name):
         """True when a const object bound to this name, or name.cwd =, carries a cwd."""
+        cached = self._named_move_cache.get(name)
+        if cached is not None:
+            return cached
         if name in self.options:
+            self._named_move_cache[name] = True
             return True
-        for i in self.decls.get(name, []):
-            if self.text(i) != "{":
+        tokens = self.base_tokens
+        n = len(tokens)
+        for i in self.decls.get(name, ()):
+            if i >= n or tokens[i][0] != "punct" or tokens[i][1] != "{":
                 continue
             depth = 0
-            for j in range(i, len(self.tokens)):
-                mark = self.mark(j)
-                depth += 1 if mark in ("{", "(", "[") else -1 if mark in ("}", ")", "]") else 0
-                if depth == 0:
-                    break
-                if depth == 1 and self.text(j) == "cwd" and self.text(j - 1) in ("{", ","):
+            for j in range(i, n):
+                tk, v, _ = tokens[j]
+                if tk == "punct":
+                    if v in ("{", "(", "["):
+                        depth += 1
+                    elif v in ("}", ")", "]"):
+                        depth -= 1
+                        if depth == 0:
+                            break
+                elif depth == 1 and v == "cwd" and j > 0 and tokens[j - 1][1] in ("{", ","):
+                    self._named_move_cache[name] = True
                     return True
+        self._named_move_cache[name] = False
         return False
 
 
-class PyValues:
-    def __init__(self, rel, tree):
-        self.here = os.path.dirname(rel)
-        self.decls, self.busy, self.cwd_names = {}, set(), set()
-        for node in ast.walk(tree):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) and node.value else []
-            for target in targets:
+def dotted_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parts = [node.attr]
+        cur = node.value
+        while isinstance(cur, ast.Attribute):
+            parts.append(cur.attr)
+            cur = cur.value
+        if isinstance(cur, ast.Name):
+            parts.append(cur.id)
+            parts.reverse()
+            return ".".join(parts)
+    return None
+
+
+class PySummary:
+    __slots__ = ("sys_path_added", "pinned", "import_events", "decls", "cwd_names", "path_exprs", "child_calls")
+
+    def __init__(self, sys_path_added, pinned, import_events, decls, cwd_names, path_exprs, child_calls):
+        self.sys_path_added = sys_path_added
+        self.pinned = pinned
+        self.import_events = import_events
+        self.decls = decls
+        self.cwd_names = cwd_names
+        self.path_exprs = path_exprs
+        self.child_calls = child_calls
+
+
+@functools.lru_cache(maxsize=None)
+def py_parse_summary(source):
+    tree = ast.parse(source)
+    sys_path_added = []
+    pinned = False
+    loaders = {"importlib.import_module", "__import__"}
+    subproc_modules = {"subprocess"}
+    os_modules = {"os"}
+    subproc_names = {}
+    decls = {}
+    cwd_names = set()
+    path_exprs = []
+    walk_imports_and_calls = []
+    walk_calls = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            fname = dotted_name(node.func)
+            if fname in ("sys.path.insert", "sys.path.append"):
+                value = node.args[-1] if node.args else None
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    sys_path_added.append(os.path.normpath(value.value))
+                else:
+                    pinned = True
+            if fname in PY_JOIN_FUNCS:
+                path_exprs.append(("join", node))
+            walk_imports_and_calls.append(("call", node, fname))
+            walk_calls.append(node)
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "importlib" and a.asname:
+                    loaders.add(a.asname + ".import_module")
+                elif a.name == "subprocess":
+                    subproc_modules.add(a.asname or a.name)
+                elif a.name == "os":
+                    os_modules.add(a.asname or a.name)
+            walk_imports_and_calls.append(("import", node, None))
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "importlib":
+                for a in node.names:
+                    if a.name == "import_module":
+                        loaders.add(a.asname or a.name)
+            elif node.module in ("subprocess", "os"):
+                for a in node.names:
+                    if a.name == "*":
+                        subproc_names.update({n: (m, n) for m, n in PY_CHILDREN if m == node.module})
+                    else:
+                        subproc_names[a.asname or a.name] = (node.module, a.name)
+            walk_imports_and_calls.append(("from", node, None))
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
                 if isinstance(target, ast.Name):
-                    self.decls.setdefault(target.id, []).append(node.value)
-                elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) and ast.unparse(target.slice) == "'cwd'":
-                    self.cwd_names.add(target.value.id)
+                    decls.setdefault(target.id, []).append(node.value)
+                elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) and isinstance(target.slice, ast.Constant) and target.slice.value == "cwd":
+                    cwd_names.add(target.value.id)
+        elif isinstance(node, ast.AnnAssign) and node.value:
+            target = node.target
+            if isinstance(target, ast.Name):
+                decls.setdefault(target.id, []).append(node.value)
+            elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) and isinstance(target.slice, ast.Constant) and target.slice.value == "cwd":
+                cwd_names.add(target.value.id)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            path_exprs.append(("div", node))
+
+    import_events = tuple(
+        (kind, node)
+        for kind, node, fname in walk_imports_and_calls
+        if kind != "call" or fname in loaders
+    )
+    child_calls = []
+    for node in walk_calls:
+        func, module, name = node.func, None, None
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            module = "subprocess" if func.value.id in subproc_modules else "os" if func.value.id in os_modules else None
+            name = func.attr
+        elif isinstance(func, ast.Name) and func.id in subproc_names:
+            module, name = subproc_names[func.id]
+        if (module, name) in PY_CHILDREN:
+            child_calls.append((node, module, name))
+
+    return PySummary(
+        tuple(sys_path_added),
+        pinned,
+        import_events,
+        decls,
+        frozenset(cwd_names),
+        tuple(path_exprs),
+        tuple(child_calls),
+    )
+
+
+class PyValues:
+    def __init__(self, rel, decls, cwd_names):
+        self.here = os.path.dirname(rel)
+        self.decls, self.busy, self.cwd_names = decls, set(), cwd_names
+        self.cache = {}
+        self._cycle = False
 
     def value(self, node):
         if isinstance(node, ast.Constant):
@@ -1384,12 +1675,24 @@ class PyValues:
         if isinstance(node, ast.Name):
             if node.id == "__file__":
                 return ("s", os.path.join(self.here, "?"), True)
-            if node.id in self.busy or node.id not in self.decls:
+            if node.id in self.cache:
+                return self.cache[node.id]
+            if node.id in self.busy:
+                self._cycle = True
                 return None
+            decls = self.decls.get(node.id)
+            if decls is None:
+                return None
+            saved_cycle = self._cycle
+            self._cycle = False
             self.busy.add(node.id)
-            found = [self.value(v) for v in self.decls[node.id]]
+            found = [self.value(v) for v in decls]
             self.busy.discard(node.id)
-            return found[0] if all(f == found[0] for f in found) else None
+            res = found[0] if all(f == found[0] for f in found) else None
+            if not self._cycle:
+                self.cache[node.id] = res
+            self._cycle = saved_cycle or self._cycle
+            return res
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
             found = [self.value(v) for v in node.values]
             return next((v for v in found if v and v[1]), found[-1])
@@ -1411,16 +1714,17 @@ class PyValues:
                 found = self.parent(found)
             return found if index >= 0 else None
         if isinstance(node, ast.Call):
-            func = ast.unparse(node.func)
             if isinstance(node.func, ast.Attribute) and node.func.attr in ("resolve", "absolute") and not node.args:
                 return self.value(node.func.value)
-            args = [self.value(a) for a in node.args]
-            if func in ("str", "Path", "pathlib.Path", "os.fspath", "os.path.abspath", "os.path.realpath") and len(args) == 1:
-                return args[0]
-            if func in ("os.path.join", "Path", "pathlib.Path"):
-                return joined(self.here, args)
-            if func == "os.path.dirname" and len(args) == 1:
-                return self.parent(args[0])
+            func = dotted_name(node.func)
+            if func in PY_VALUE_FUNCS:
+                args = [self.value(a) for a in node.args]
+                if func in ("str", "Path", "pathlib.Path", "os.fspath", "os.path.abspath", "os.path.realpath") and len(args) == 1:
+                    return args[0]
+                if func in PY_JOIN_FUNCS:
+                    return joined(self.here, args)
+                if func == "os.path.dirname" and len(args) == 1:
+                    return self.parent(args[0])
         return None
 
     def parent(self, value):
@@ -1432,7 +1736,7 @@ class PyValues:
         """Can **expr carry cwd=?"""
         if isinstance(expr, ast.Dict):
             return any(self.may_move(v) if k is None else isinstance(k, ast.Constant) and k.value == "cwd" for k, v in zip(expr.keys, expr.values))
-        if isinstance(expr, ast.Call) and ast.unparse(expr.func) == "dict":
+        if isinstance(expr, ast.Call) and dotted_name(expr.func) == "dict":
             return any(k.arg == "cwd" for k in expr.keywords)
         if isinstance(expr, ast.Name):
             if expr.id in self.cwd_names:
@@ -1440,10 +1744,44 @@ class PyValues:
             if expr.id in self.busy:
                 return False
             self.busy.add(expr.id)
-            found = any(self.may_move(v) for v in self.decls.get(expr.id, []))
+            found = any(self.may_move(v) for v in self.decls.get(expr.id, ()))
             self.busy.discard(expr.id)
             return found
         return False
+
+
+GLOB_TILDE_RE = re.compile(r"[*?~]")
+LITERAL_DEFAULT_RE = re.compile(r"^\$\{[A-Za-z_]\w*:-([A-Za-z][\w.-]*)\}$")
+ASSIGN_RE = re.compile(r"^([A-Za-z_]\w*)\+?=(.*)$", re.S)
+_ANCHOR_SRC = r"(?:\$0|\$\{0\}|\$\{BASH_SOURCE\[0\]\}|\$BASH_SOURCE|\$\{BASH_SOURCE\[0\]:-\$0\}|\$\{BASH_SOURCE:-\$0\})"
+_ANCHOR_QUIET = r"(?:\s+2>/dev/null)?"
+ANCHOR_HERE_RES = (
+    re.compile(r'^"?\$\((?:CDPATH=(?:\x27\x27|"")? )?cd(?: --)? "\$\(dirname (?:-- )?"' + _ANCHOR_SRC + r'"\)"' + _ANCHOR_QUIET + r" && pwd(?: -P)?\)\"?$"),
+    re.compile(r'^"?\$\(dirname (?:-- )?"?' + _ANCHOR_SRC + r'"?\)"?$'),
+    re.compile(r'^"?\$\{(?:0|BASH_SOURCE\[0\])%/\*\}"?$'),
+)
+ANCHOR_TOP_RE = re.compile(r'^"?\$\(git rev-parse --show-toplevel' + _ANCHOR_QUIET + r'\)"?$')
+ANCHOR_SELF_DEFAULT_RE = re.compile(r'^"?\$\{([A-Za-z_]\w*):-([\w./-]+)\}"?$')
+ANCHOR_REF_RE = re.compile(r'^"?\$\{?([A-Za-z_]\w*)\}?((?:/[\w.-]+)+)"?$')
+DEFAULT_VAL_RE = re.compile(r"^[A-Za-z][\w.-]*\Z")
+ASSIGN_PREFIX_RE = re.compile(r"^[A-Za-z_]\w*\+?=")
+ASSIGN_PREFIX_IDX_RE = re.compile(r"^[A-Za-z_]\w*(\[.*?\])?\+?=", re.S)
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_]\w*=")
+ENV_SHORT_C_RE = re.compile(r"^-[i0v]*C(.*)$", re.S)
+ENV_LONG_C_RE = re.compile(r"^--c(?:h(?:d(?:i(?:r)?)?)?)?(?:=(.*))?$", re.S)
+NODE_OPTIONS_RE = re.compile(r"^NODE_OPTIONS\+?=")
+JS_ATTACHED_EVAL_RE = re.compile(r"^(?:--eval|--print|-e|-p)=(.*)$", re.S)
+SHELL_NOEXEC_RE = re.compile(r"^-[a-z]*n[a-z]*$")
+SHELL_C_FLAG_RE = re.compile(r"^-[a-z]*c$")
+TELEMETRY_CI_RE = re.compile(r"telemetry", re.I)
+_CP_MODULE = r"""['"`](?:node:)?child_process['"`]"""
+_CP_LOADER = r"(?:=\s*(?:await\s+)?(?:require|import)\s*\(\s*|from\s+)"
+JS_CP_MODULE_RE = re.compile(r"(?:\b(?:const|let|var)\s+|\bimport\s+\*\s+as\s+|\bimport\s+)([\w$]+)\s*" + _CP_LOADER + _CP_MODULE)
+JS_CP_DESTRUCT_RE = re.compile(r"\{([^}]*)\}\s*" + _CP_LOADER + _CP_MODULE)
+JS_AS_COLON_RE = re.compile(r"\s+as\s+|:")
+JS_DESTRUCT_VAR_RE = re.compile(r"\{([^}]*)\}\s*=\s*([\w$]+)\b")
+JS_CP_PROMISIFY_RE = re.compile(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:(?:util\.)?promisify\(\s*)?(?:([\w$]+)\.)?([\w$]+)\b")
+PY_COMMENT_RE = re.compile(r"(?m)^\s*#.*$")
 
 
 class Closure:
@@ -1461,6 +1799,7 @@ class Closure:
         self.scope = ()
         self.traps = []
         self.chdir = None
+        self._chdir_info = {}
 
     def add(self, rel, parent=None):
         dirs = {os.path.dirname(rel)} | self.dirs.get(parent, set())
@@ -1477,7 +1816,7 @@ class Closure:
             return
         self.dirs.setdefault(rel, set()).update(dirs)
         self.chains[rel] = self.chains.get(parent, []) + [rel]
-        real = os.path.relpath(os.path.realpath(os.path.join(root, rel)), os.path.realpath(root))
+        real = os.path.relpath(os.path.realpath(os.path.join(root, rel)), REAL_ROOT)
         if real.startswith("scripts/telemetry/"):
             report("TELEMETRY-GATE-ISOLATION %s resolves under scripts/telemetry/ (chain %s)" % (rel, " -> ".join(self.chains[rel])))
         if rel not in self.queue:
@@ -1524,9 +1863,9 @@ class Closure:
             self.chdir = UNKNOWN_DIR
         elif value is not None and os.path.isabs(value):
             under = os.path.relpath(os.path.normpath(value), root)
-            self.chdir = UNKNOWN_DIR if under.startswith("..") or re.search(r"[*?~]", value) else (True, under)
+            self.chdir = UNKNOWN_DIR if under.startswith("..") or GLOB_TILDE_RE.search(value) else (True, under)
         elif value is not None:
-            if re.search(r"[*?~]", value):
+            if GLOB_TILDE_RE.search(value):
                 self.chdir = UNKNOWN_DIR
             elif cur is None:
                 self.chdir = (False, os.path.normpath(value))
@@ -1563,66 +1902,136 @@ class Closure:
         if part[0] == "var":
             value = self.defaults.get(rel, {}).get(part[1])
         else:
-            m = re.match(r"^\$\{[A-Za-z_]\w*:-([A-Za-z][\w.-]*)\}$", part[1] or "") if part[0] == "other" else None
+            m = LITERAL_DEFAULT_RE.match(part[1] or "") if part[0] == "other" else None
             value = m[1] if m else None
         return value
 
-    def anchors(self, rel, commands):
-        assigns = {}
-        for command in commands:
-            words = command.words
-            if words and words[0].raw in ("local", "export", "readonly", "declare", "typeset"):
-                words = words[1:]
-            for w in words:
-                m = re.match(r"^([A-Za-z_]\w*)\+?=(.*)$", w.raw, re.S)
-                if m:
-                    assigns.setdefault(m[1], []).append(m[2])
-                elif not w.raw.startswith("-"):
-                    break
+    def _anchors_and_defaults(self, rel, parser):
         here = os.path.dirname(rel) or "."
-        src = r"(?:\$0|\$\{0\}|\$\{BASH_SOURCE\[0\]\}|\$BASH_SOURCE|\$\{BASH_SOURCE\[0\]:-\$0\}|\$\{BASH_SOURCE:-\$0\})"
-        quiet = r"(?:\s+2>/dev/null)?"
-        here_re = [
-            r'^"?\$\((?:CDPATH=(?:\x27\x27|"")? )?cd(?: --)? "\$\(dirname (?:-- )?"' + src + r'"\)"' + quiet + r" && pwd(?: -P)?\)\"?$",
-            r'^"?\$\(dirname (?:-- )?"?' + src + r'"?\)"?$',
-            r'^"?\$\{(?:0|BASH_SOURCE\[0\])%/\*\}"?$',
-        ]
-        resolved = {}
-        for _ in range(4):
-            for name, values in assigns.items():
-                found = set()
-                for value in values:
-                    if any(re.match(p, value) for p in here_re):
-                        found.add(here)
-                        continue
-                    if re.match(r'^"?\$\(git rev-parse --show-toplevel' + quiet + r'\)"?$', value):
-                        found.add(".")
-                        continue
-                    m = re.match(r'^"?\$\{' + name + r':-([\w./-]+)\}"?$', value)
+        cached = parser._anchors.get(here)
+        if cached is not None:
+            return cached
+        assigns = {}
+        for command in parser.commands:
+            words = command.words
+            if not words:
+                continue
+            start = 1 if words[0].raw in DECL_CMDS else 0
+            for idx in range(start, len(words)):
+                raw = words[idx].raw
+                if "=" in raw:
+                    m = ASSIGN_RE.match(raw)
                     if m:
-                        found.add(os.path.normpath(m[1]))
+                        assigns.setdefault(m[1], []).append(m[2])
                         continue
-                    m = re.match(r'^"?\$\{?([A-Za-z_]\w*)\}?((?:/[\w.-]+)+)"?$', value)
-                    if m and m[1] in resolved:
-                        found.add(os.path.normpath(resolved[m[1]] + m[2]))
-                        continue
-                    found.add(None)
-                if len(found) == 1 and None not in found:
-                    resolved[name] = found.pop()
-        defaults = self.defaults.setdefault(rel, {})
+                if not raw.startswith("-"):
+                    break
+        resolved = {}
+        pending = []
+        new_defaults = {}
         for name, values in assigns.items():
-            found = set()
+            const_val = None
+            refs = []
+            anchor_ok = True
+            def_val = None
+            def_ok = True
             for value in values:
-                m = re.match(r'^"?\$\{' + name + r':-([A-Za-z][\w.-]*)\}"?$', value)
-                found.add(m[1] if m else None)
-            if len(found) == 1 and None not in found:
-                defaults[name] = found.pop()
+                if "$" not in value:
+                    anchor_ok = False
+                    def_ok = False
+                    break
+                if any(p.match(value) for p in ANCHOR_HERE_RES):
+                    def_ok = False
+                    if const_val is None:
+                        const_val = here
+                    elif const_val != here:
+                        anchor_ok = False
+                        break
+                    continue
+                if ANCHOR_TOP_RE.match(value):
+                    def_ok = False
+                    if const_val is None:
+                        const_val = "."
+                    elif const_val != ".":
+                        anchor_ok = False
+                        break
+                    continue
+                m = ANCHOR_SELF_DEFAULT_RE.match(value)
+                if m and m[1] == name:
+                    raw_def = m[2]
+                    val = os.path.normpath(raw_def)
+                    if const_val is None:
+                        const_val = val
+                    elif const_val != val:
+                        anchor_ok = False
+                        def_ok = False
+                        break
+                    if def_ok:
+                        if DEFAULT_VAL_RE.match(raw_def):
+                            if def_val is None:
+                                def_val = raw_def
+                            elif def_val != raw_def:
+                                def_ok = False
+                        else:
+                            def_ok = False
+                    continue
+                def_ok = False
+                m = ANCHOR_REF_RE.match(value)
+                if m:
+                    refs.append((m[1], m[2]))
+                else:
+                    anchor_ok = False
+                    break
+            if def_ok and def_val is not None:
+                new_defaults[name] = def_val
+            if anchor_ok and (const_val is not None or refs):
+                pending.append((name, const_val, refs))
+        for _ in range(4):
+            if not pending:
+                break
+            next_pending = []
+            changed = False
+            for item in pending:
+                name, const_val, refs = item
+                if not refs:
+                    resolved[name] = const_val
+                    changed = True
+                    continue
+                val = const_val
+                ok = True
+                for ref_name, suffix in refs:
+                    base = resolved.get(ref_name)
+                    if base is None:
+                        ok = False
+                        break
+                    cand = os.path.normpath(base + suffix)
+                    if val is None:
+                        val = cand
+                    elif val != cand:
+                        ok = False
+                        break
+                if ok:
+                    resolved[name] = val
+                    changed = True
+                else:
+                    next_pending.append(item)
+            if not changed:
+                break
+            pending = next_pending
+        res = (resolved, new_defaults)
+        parser._anchors[here] = res
+        return res
+
+    def anchors(self, rel, parser):
+        resolved, new_defaults = self._anchors_and_defaults(rel, parser)
+        if new_defaults:
+            self.defaults.setdefault(rel, {}).update(new_defaults)
         return resolved
 
     def resolve_word(self, rel, word, anchors, bind):
         literal = word.literal
         if literal is not None:
-            return literal if literal and not os.path.isabs(literal) and not re.search(r"[*?~]", literal) else None
+            return literal if literal and not os.path.isabs(literal) and not GLOB_TILDE_RE.search(literal) else None
         parts = [p for p in word.parts if not (p[0] == "lit" and p[1] == "")]
         if not parts or parts[0][0] != "var" or any(p[0] != "lit" for p in parts[1:]):
             return None
@@ -1642,8 +2051,8 @@ class Closure:
     def shell(self, rel, source, base, full, anchors, bind):
         parser = shell_parse(source)
         if anchors is None:
-            anchors = self.anchors(rel, parser.commands)
-        if any(self.moves_positionals(command) for command in parser.commands):
+            anchors = self.anchors(rel, parser)
+        if bind and any(self.moves_positionals(command) for command in parser.commands):
             bind = {}
         outer, traps, self.traps = self.scope, self.traps, []
         for command in parser.commands:
@@ -1657,13 +2066,15 @@ class Closure:
 
     def moves_positionals(self, command):
         words = command.words
-        while words and (words[0].literal in ("command", "builtin") or re.match(r"^[A-Za-z_]\w*\+?=", words[0].raw)):
-            words = words[1:]
-        if not words or words[0].literal not in ("set", "shift"):
+        idx = 0
+        n_words = len(words)
+        while idx < n_words and (words[idx].literal in ("command", "builtin") or ("=" in words[idx].raw and ASSIGN_PREFIX_RE.match(words[idx].raw))):
+            idx += 1
+        if idx >= n_words or words[idx].literal not in ("set", "shift"):
             return False
-        if words[0].literal == "shift":
+        if words[idx].literal == "shift":
             return True
-        args = iter(words[1:])
+        args = iter(words[idx + 1 :])
         for word in args:
             flag = word.literal
             if flag is None or flag in ("-", "--") or not flag.startswith(("-", "+")):
@@ -1680,41 +2091,47 @@ class Closure:
             self.chdir = outer
 
     def command_words(self, rel, source, base, full, anchors, bind, command):
-        words = list(command.words)
+        words = command.words
 
         def line(w):
             return line_of(full, base + w.start)
 
         for w in words:
-            for part in w.parts:
-                if part[0] == "indirect":
-                    self.exception(rel, line(w), part[1], "indirect expansion")
+            if w.has_indirect:
+                for part in w.parts:
+                    if part[0] == "indirect":
+                        self.exception(rel, line(w), part[1], "indirect expansion")
         def options(w):
-            self.node_options(rel, line(w), source[w.start : w.end], w, anchors, bind)
+            if w.raw.startswith("NODE_OPTIONS"):
+                self.node_options(rel, line(w), source[w.start : w.end], w, anchors, bind)
 
-        while words and re.match(r"^[A-Za-z_]\w*(\[.*?\])?\+?=", words[0].raw, re.S):
-            options(words[0])
-            words = words[1:]
-        if words and words[0].raw in ("local", "export", "readonly", "declare", "typeset"):
-            for w in words[1:]:
-                options(w)
+        idx = 0
+        n_words = len(words)
+        while idx < n_words and "=" in words[idx].raw and ASSIGN_PREFIX_IDX_RE.match(words[idx].raw):
+            options(words[idx])
+            idx += 1
+        if idx < n_words and words[idx].raw in DECL_CMDS:
+            for j in range(idx + 1, n_words):
+                options(words[j])
             return
+        if idx:
+            words = words[idx:]
         while words:
             name = words[0].literal
-            if name in ("command", "builtin", "exec", "nohup", "setsid", "env", "nice", "timeout", "stdbuf", "xargs"):
+            if name in WRAPPER_CMDS:
                 rest = words[1:]
                 if name == "command" and rest and (rest[0].literal or "").startswith(("-v", "-V")):
                     return
                 def dashed(w):
                     return w.literal.startswith("-") if w.literal is not None else name == "env" and leading_literal(w).startswith("-")
 
-                while rest and (dashed(rest[0]) or re.match(r"^[A-Za-z_]\w*=", rest[0].raw)):
+                while rest and (dashed(rest[0]) or ("=" in rest[0].raw and ENV_ASSIGN_RE.match(rest[0].raw))):
                     options(rest[0])
-                    takes = rest[0].literal in ("-u", "-k", "-s", "-n", "-I", "-a", "-C", "-P", "-L", "-d")
+                    takes = rest[0].literal in WRAPPER_VALUE_FLAGS
                     if name == "env":
                         flag = leading_literal(rest[0])
-                        short = re.match(r"^-[i0v]*C(.*)$", flag, re.S)
-                        long_ = re.match(r"^--c(?:h(?:d(?:i(?:r)?)?)?)?(?:=(.*))?$", flag, re.S)
+                        short = ENV_SHORT_C_RE.match(flag)
+                        long_ = ENV_LONG_C_RE.match(flag)
                         match = short or long_
                         if match and rest[0].literal is None:
                             self.chdir = UNKNOWN_DIR
@@ -1744,11 +2161,13 @@ class Closure:
         name = first.literal
         if name in ("cd", "pushd"):
             self.moved.add((rel, self.scope))
-        if name is None and self.literal_default_of(rel, first):
-            name = self.literal_default_of(rel, first)
-            literal = Word(first.start)
-            literal.end, literal.raw, literal.parts = first.end, first.raw, [("lit", name)]
-            words = [literal] + words[1:]
+        if name is None:
+            default_name = self.literal_default_of(rel, first)
+            if default_name:
+                name = default_name
+                literal = Word(first.start)
+                literal.end, literal.raw, literal.parts = first.end, first.raw, [("lit", name)]
+                words = [literal] + list(words[1:])
         base_name = (name or "").rsplit("/", 1)[-1]
         if name == "eval":
             self.exception(rel, line(first), source[first.start : words[-1].end], "eval")
@@ -1777,7 +2196,7 @@ class Closure:
             self.exception(rel, line(first), first.raw, "path in command position")
         if base_name not in INTERPRETERS:
             for k in range(1, len(words) - 1):
-                if (words[k].literal or "") in INTERPRETERS:
+                if words[k].literal in INTERPRETERS:
                     target = words[k + 1]
                     if any(p[0] == "var" for p in target.parts) or (target.literal or "").endswith(SCRIPT_SUFFIX):
                         self.file_edge(rel, line(first), source[words[k].start : target.end], target, anchors, bind)
@@ -1786,31 +2205,52 @@ class Closure:
         if rel in seen or not exists(rel):
             return False
         seen.add(rel)
-        dirs = [os.path.dirname(rel)] + dirs
-        try:
-            commands = shell_parse(read(rel)).commands
-        except (ParseError, UnicodeDecodeError, OSError, RecursionError):
-            return True
-        anchors = self.anchors(rel, commands)
-        for command in commands:
-            if command.scope:
-                continue
-            words = command.words
-            while words and (words[0].literal in ("command", "builtin") or re.match(r"^[A-Za-z_]\w*\+?=", words[0].raw)):
-                words = words[1:]
-            if not words:
-                continue
-            if words[0].literal in ("cd", "pushd"):
+        info = self._chdir_info.get(rel)
+        if info is None:
+            try:
+                parser = shell_parse(read(rel))
+            except (ParseError, UnicodeDecodeError, OSError, RecursionError):
+                self._chdir_info[rel] = (True, (), None)
                 return True
-            if words[0].literal in ("source", ".") and len(words) > 1:
-                path = self.resolve_word(rel, words[1], anchors, {})
-                if path is None:
-                    text = squash("%s %s" % (words[0].raw, words[1].raw))
-                    targets = edges.get((rel, text), [])
-                else:
-                    targets = [os.path.normpath(os.path.join(d, path)) for d in dirs]
-                if any(self.changes_directory(target, dirs, seen) for target in targets):
-                    return True
+            anchors, new_defaults = self._anchors_and_defaults(rel, parser)
+            if new_defaults:
+                self.defaults.setdefault(rel, {}).update(new_defaults)
+            entries = []
+            for command in parser.commands:
+                if command.scope:
+                    continue
+                words = command.words
+                idx = 0
+                n_words = len(words)
+                while idx < n_words and (words[idx].literal in ("command", "builtin") or ("=" in words[idx].raw and ASSIGN_PREFIX_RE.match(words[idx].raw))):
+                    idx += 1
+                if idx >= n_words:
+                    continue
+                head = words[idx].literal
+                if head in ("cd", "pushd"):
+                    entries.append(("cd", None))
+                    break
+                if head in ("source", ".") and idx + 1 < n_words:
+                    path = self.resolve_word(rel, words[idx + 1], anchors, {})
+                    if path is None:
+                        text = squash("%s %s" % (words[idx].raw, words[idx + 1].raw))
+                        entries.append(("edges", tuple(edges.get((rel, text), ()))))
+                    else:
+                        entries.append(("path", path))
+            info = (False, tuple(entries), new_defaults)
+            self._chdir_info[rel] = info
+        else:
+            if info[0]:
+                return True
+            if info[2]:
+                self.defaults.setdefault(rel, {}).update(info[2])
+        dirs = [os.path.dirname(rel)] + dirs
+        for kind, arg in info[1]:
+            if kind == "cd":
+                return True
+            targets = arg if kind == "edges" else [os.path.normpath(os.path.join(d, arg)) for d in dirs]
+            if any(self.changes_directory(target, dirs, seen) for target in targets):
+                return True
         return False
 
     def enter_moved(self, rel):
@@ -1821,6 +2261,8 @@ class Closure:
                 self.queue.append(rel)
 
     def has_moved(self, rel):
+        if not self.moved:
+            return False
         return any((rel, self.scope[:k]) in self.moved for k in range(len(self.scope) + 1))
 
     def script_arg(self, rel, line, word, anchors, bind):
@@ -1844,7 +2286,7 @@ class Closure:
         return self.edge(rel, line, squash(text), path, suffixes, dirs)
 
     def node_options(self, rel, line, text, word, anchors, bind):
-        if not re.match(r"^NODE_OPTIONS\+?=", word.raw):
+        if not NODE_OPTIONS_RE.match(word.raw):
             return
         if word.literal is None:
             self.exception(rel, line, text, "non-literal NODE_OPTIONS")
@@ -1877,7 +2319,7 @@ class Closure:
             flag = args[k].literal
             if flag is None or not flag.startswith("-") or flag == "-":
                 break
-            attached = None if shell or python else re.match(r"^(?:--eval|--print|-e|-p)=(.*)$", flag, re.S)
+            attached = None if shell or python else JS_ATTACHED_EVAL_RE.match(flag)
             if attached:
                 self.inline(rel, line(words[0]), attached[1], "js")
                 evaluated = True
@@ -1885,9 +2327,9 @@ class Closure:
                 continue
             if not shell and flag in ("--version", "--help", "-h", "-V" if python else "-v"):
                 return
-            if shell and re.match(r"^-[a-z]*n[a-z]*$", flag):
+            if shell and SHELL_NOEXEC_RE.match(flag):
                 return
-            code_flag = (shell and re.match(r"^-[a-z]*c$", flag)) or (python and flag == "-c") or (not shell and not python and flag in ("-e", "-p", "--eval", "--print"))
+            code_flag = (shell and SHELL_C_FLAG_RE.match(flag)) or (python and flag == "-c") or (not shell and not python and flag in ("-e", "-p", "--eval", "--print"))
             if code_flag:
                 if k + 1 >= len(args) or args[k + 1].literal is None:
                     end = args[k + 1].end if k + 1 < len(args) else args[k].end
@@ -1915,7 +2357,7 @@ class Closure:
             if python and flag == "-m":
                 module = args[k + 1].literal if k + 1 < len(args) else None
                 stem = (module or "").replace(".", "/")
-                elsewhere = (self.chdir is not None or self.has_moved(rel)) and stem.split("/")[0] not in getattr(sys, "stdlib_module_names", ())
+                elsewhere = (self.chdir is not None or self.has_moved(rel)) and stem.split("/")[0] not in STDLIB_MODULES
                 if module is None or elsewhere or exists(stem + ".py") or exists(stem + "/__main__.py"):
                     self.exception(rel, line(words[0]), source[words[0].start : args[-1].end], "python module")
                 return
@@ -1961,7 +2403,7 @@ class Closure:
             self.chdir = outer
 
     def child_dynamic(self, rel, line, call):
-        if re.search("telemetry", call, re.I):
+        if TELEMETRY_CI_RE.search(call):
             self.exception(rel, line, call, "non-literal subprocess command")
 
     def segmented(self, rel, line, parts):
@@ -1994,7 +2436,7 @@ class Closure:
             for j in range(k + 1, len(argv) - 1):
                 if argv[j] is None or not argv[j].startswith("-"):
                     return
-                if re.match(r"^-[a-z]*c$", argv[j]) and argv[j + 1] is not None:
+                if SHELL_C_FLAG_RE.match(argv[j]) and argv[j + 1] is not None:
                     outer, self.lenient = self.lenient, not moved
                     try:
                         self.child_command(rel, line, argv[j + 1], moved)
@@ -2012,37 +2454,42 @@ class Closure:
             argv = known
         self.child_command(rel, line, " ".join(argv if as_shell else map(shlex.quote, argv)), moved)
 
-    def javascript_children(self, rel, source, tokens, line):
-        if "child_process" not in source:
-            return
-        module = r"""['"`](?:node:)?child_process['"`]"""
-        loader = r"(?:=\s*(?:await\s+)?(?:require|import)\s*\(\s*|from\s+)"
-        modules = set(re.findall(r"(?:\b(?:const|let|var)\s+|\bimport\s+\*\s+as\s+|\bimport\s+)([\w$]+)\s*" + loader + module, source))
+    def javascript_children(self, rel, source, tokens, values, line):
+        modules = set(JS_CP_MODULE_RE.findall(source))
         names = {}
-        for group in re.findall(r"\{([^}]*)\}\s*" + loader + module, source):
+        for group in JS_CP_DESTRUCT_RE.findall(source):
             for part in group.split(","):
-                bits = [b.strip() for b in re.split(r"\s+as\s+|:", part.strip())]
+                bits = [b.strip() for b in JS_AS_COLON_RE.split(part.strip())]
                 if bits[0] in CHILD_FUNCTIONS:
                     names[bits[-1]] = bits[0]
-        tokens = plain_members(tokens)
-        values = JsValues(rel, tokens)
-        for name in list(modules):
-            for group in re.findall(r"\{([^}]*)\}\s*=\s*" + re.escape(name) + r"\b", source):
-                for part in group.split(","):
-                    bits = [b.strip() for b in part.split(":")]
-                    if bits[0] in CHILD_FUNCTIONS:
-                        names[bits[-1]] = bits[0]
-        for alias, qualifier, target in re.findall(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:(?:util\.)?promisify\(\s*)?(?:([\w$]+)\.)?([\w$]+)\b", source):
+        if modules:
+            if any(name.endswith("$") for name in modules):
+                for name in list(modules):
+                    for group in re.findall(r"\{([^}]*)\}\s*=\s*" + re.escape(name) + r"\b", source):
+                        for part in group.split(","):
+                            bits = [b.strip() for b in part.split(":")]
+                            if bits[0] in CHILD_FUNCTIONS:
+                                names[bits[-1]] = bits[0]
+            else:
+                for group, var_name in JS_DESTRUCT_VAR_RE.findall(source):
+                    if var_name in modules or any(var_name.startswith(name + "$") for name in modules):
+                        for part in group.split(","):
+                            bits = [b.strip() for b in part.split(":")]
+                            if bits[0] in CHILD_FUNCTIONS:
+                                names[bits[-1]] = bits[0]
+        for alias, qualifier, target in JS_CP_PROMISIFY_RE.findall(source):
             if qualifier in modules and target in CHILD_FUNCTIONS:
                 names[alias] = target
             elif not qualifier and target in names:
                 names[alias] = names[target]
 
+        n_tokens = len(tokens)
+
         def kind(i):
-            return tokens[i][0] if 0 <= i < len(tokens) else ""
+            return tokens[i][0] if 0 <= i < n_tokens else ""
 
         def value(i):
-            return tokens[i][1] if 0 <= i < len(tokens) else ""
+            return tokens[i][1] if 0 <= i < n_tokens else ""
 
         def split(toks, i):
             depth, parts, current = 0, [], []
@@ -2071,7 +2518,7 @@ class Closure:
         def scalar(toks):
             if len(toks) == 1 and toks[0][0] == "str":
                 return toks[0][1]
-            if [t[1] for t in toks] == ["process", ".", "execPath"]:
+            if len(toks) == 3 and toks[0][1] == "process" and toks[1][1] == "." and toks[2][1] == "execPath":
                 return "node"
             return None
 
@@ -2087,7 +2534,9 @@ class Closure:
             return any(a[1] == "shell" and b[1] == ":" and c[1] != "false" for a, b, c in zip(toks, toks[1:], toks[2:]))
 
         for k, (tk, v, off) in enumerate(tokens):
-            if tk != "id" or value(k + 1) != "(" or value(k - 1) == "function":
+            if tk != "id" or (v not in CHILD_FUNCTIONS and v not in names):
+                continue
+            if value(k + 1) != "(" or value(k - 1) == "function":
                 continue
             function = None
             if value(k - 1) == ".":
@@ -2102,7 +2551,7 @@ class Closure:
             args = split(tokens, k + 1)
             end = k + 1
             depth = 0
-            while end < len(tokens):
+            while end < n_tokens:
                 if tokens[end][0] == "punct" and tokens[end][1] in ("(", "[", "{"):
                     depth += 1
                 elif tokens[end][0] == "punct" and tokens[end][1] in (")", "]", "}"):
@@ -2110,7 +2559,7 @@ class Closure:
                     if depth == 0:
                         break
                 end += 1
-            call = squash(source[off : (tokens[end][2] + 1 if end < len(tokens) else len(source))])
+            call = squash(source[off : (tokens[end][2] + 1 if end < n_tokens else len(source))])
             if not args:
                 self.exception(rel, at, call, "subprocess without a command")
                 continue
@@ -2146,27 +2595,14 @@ class Closure:
             argv = (["node", command] if function == "fork" else [command]) + items
             self.child_argv(rel, at, argv, call, any(shell_option(a) for a in args[1:]) and function != "fork", moved)
 
-    def python_children(self, rel, tree, line):
-        modules, os_modules, names = {"subprocess"}, {"os"}, {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for a in node.names:
-                    if a.name == "subprocess":
-                        modules.add(a.asname or a.name)
-                    elif a.name == "os":
-                        os_modules.add(a.asname or a.name)
-            elif isinstance(node, ast.ImportFrom) and node.module in ("subprocess", "os"):
-                for a in node.names:
-                    if a.name == "*":
-                        names.update({n: (m, n) for m, n in PY_CHILDREN if m == node.module})
-                    else:
-                        names[a.asname or a.name] = (node.module, a.name)
-        values = PyValues(rel, tree)
+    def python_children(self, rel, summary, values, line):
+        if not summary.child_calls:
+            return
 
         def scalar(expr):
             if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
                 return expr.value
-            if ast.unparse(expr) == "sys.executable":
+            if dotted_name(expr) == "sys.executable":
                 return "python3"
             return None
 
@@ -2196,17 +2632,7 @@ class Closure:
             found = values.value(expr)
             return self.constant_argv(rel, found[1] if found and found[0] == "list" else [found])
 
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            func, module, name = node.func, None, None
-            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-                module = "subprocess" if func.value.id in modules else "os" if func.value.id in os_modules else None
-                name = func.attr
-            elif isinstance(func, ast.Name) and func.id in names:
-                module, name = names[func.id]
-            if (module, name) not in PY_CHILDREN:
-                continue
+        for node, module, name in summary.child_calls:
             at = line or node.lineno
             moved = any(k.arg == "cwd" and not (isinstance(k.value, ast.Constant) and k.value.value is None)
                         or k.arg is None and values.may_move(k.value) for k in node.keywords)
@@ -2244,35 +2670,22 @@ class Closure:
             self.fail(rel, line, "unparseable inline %s: %s" % (kind, error))
 
     def python(self, rel, source, line=None):
-        tree = ast.parse(source)
+        summary = py_parse_summary(source)
         here = os.path.dirname(rel)
         inline = line is not None
-        search = self.cwd_dirs(rel) if inline else [here]
-        pinned = False
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("sys.path.insert", "sys.path.append"):
-                value = node.args[-1] if node.args else None
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    search.append(os.path.normpath(value.value))
-                else:
-                    pinned = True
-        loaders = {"importlib.import_module", "__import__"}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                loaders.update(a.asname + ".import_module" for a in node.names if a.name == "importlib" and a.asname)
-            elif isinstance(node, ast.ImportFrom) and node.module == "importlib":
-                loaders.update(a.asname or a.name for a in node.names if a.name == "import_module")
-        for node in ast.walk(tree):
+        search = (self.cwd_dirs(rel) if inline else [here]) + list(summary.sys_path_added)
+        pinned = summary.pinned
+        for kind, node in summary.import_events:
             names, dirs = [], search
-            if isinstance(node, ast.Call) and ast.unparse(node.func) in loaders:
+            if kind == "call":
                 value = node.args[0] if node.args else None
                 if isinstance(value, ast.Constant) and isinstance(value.value, str) and not value.value.startswith("."):
                     names = [value.value]
                 else:
                     self.exception(rel, line or node.lineno, ast.unparse(node), "non-literal or relative dynamic import")
-            elif isinstance(node, ast.Import):
+            elif kind == "import":
                 names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
+            elif kind == "from":
                 prefix = node.module + "." if node.module else ""
                 names = ([node.module] if node.module else []) + [prefix + a.name for a in node.names]
                 if node.level:
@@ -2280,38 +2693,37 @@ class Closure:
                     for _ in range(node.level - 1):
                         base = os.path.dirname(base)
                     dirs = [base]
-            stdlib = getattr(sys, "stdlib_module_names", ())
-            if inline and not pinned and self.cwd_unknown(rel) and any(name.split(".")[0] not in stdlib for name in names):
+            if inline and not pinned and self.cwd_unknown(rel) and any(name.split(".")[0] not in STDLIB_MODULES for name in names):
                 self.exception(rel, line, ast.unparse(node), "import after a directory change")
                 continue
             for name in names:
                 parts = name.split(".")
-                if pinned and not inline and parts[0] not in stdlib and not any(
+                if pinned and not inline and parts[0] not in STDLIB_MODULES and not any(
                         exists(os.path.normpath(os.path.join(d, parts[0]) + tail)) for d in dirs for tail in (".py", "/__init__.py")):
                     self.exception(rel, node.lineno, ast.unparse(node), "import after a computed sys.path entry")
                     break
                 for d in dirs:
                     packages = [os.path.join(d, *parts[:i], "__init__.py") for i in range(1, len(parts) + 1)]
                     for candidate in [os.path.join(d, *parts) + ".py"] + packages:
-                        if exists(os.path.normpath(candidate)):
-                            self.add(os.path.normpath(candidate), rel)
+                        norm_cand = os.path.normpath(candidate)
+                        if exists(norm_cand):
+                            self.add(norm_cand, rel)
                 for candidate in ["/".join(parts) + ".py", "/".join(parts) + "/__init__.py"]:
                     if here and exists(candidate) and candidate not in self.dirs:
                         self.fail(rel, line or node.lineno, "import resolves to a tracked file outside the search path: %s" % name)
-        values = PyValues(rel, tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-                parts, left = [], node
-                while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Div):
-                    parts.insert(0, values.value(left.right))
-                    left = left.left
-                parts.insert(0, values.value(left))
-            elif isinstance(node, ast.Call) and ast.unparse(node.func) in ("os.path.join", "Path", "pathlib.Path"):
-                parts = [values.value(a) for a in node.args]
-            else:
-                continue
-            self.segmented(rel, line or node.lineno, parts)
-        self.python_children(rel, tree, line)
+        if summary.path_exprs or summary.child_calls:
+            values = PyValues(rel, summary.decls, summary.cwd_names)
+            for kind, node in summary.path_exprs:
+                if kind == "div":
+                    parts, left = [], node
+                    while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Div):
+                        parts.insert(0, values.value(left.right))
+                        left = left.left
+                    parts.insert(0, values.value(left))
+                else:
+                    parts = [values.value(a) for a in node.args]
+                self.segmented(rel, line or node.lineno, parts)
+            self.python_children(rel, summary, values, line)
 
     def javascript(self, rel, source, line=None):
         tokens, comments = js_tokens(source)
@@ -2332,9 +2744,6 @@ class Closure:
             if inline and spec.startswith(".") and self.cwd_unknown(rel):
                 self.exception(rel, at, "%s %s" % (form, spec), "relative import after a directory change")
                 continue
-
-            def on_disk(path):
-                return os.path.isfile(os.path.join(root, path))
 
             targets, why = [], None
             for base in self.cwd_dirs(rel) if inline else [os.path.dirname(rel)]:
@@ -2363,12 +2772,19 @@ class Closure:
             else:
                 for target in targets:
                     self.add(target, rel)
-        flat = plain_members(tokens)
-        values = JsValues(rel, flat)
-        for k, (tk, v, off) in enumerate(flat):
-            if tk == "id" and v in ("join", "resolve") and values.text(k + 1) == "(":
-                self.segmented(rel, line or line_of(source, off), values.group(k + 1)[0])
-        self.javascript_children(rel, source, tokens, line)
+        values = None
+        n_tokens = len(tokens)
+        for k, (tk, v, off) in enumerate(tokens):
+            if tk == "id" and v in ("join", "resolve") and k + 1 < n_tokens and tokens[k + 1][1] == "(":
+                if values is None:
+                    values = JsValues(rel, tokens)
+                parts = values.group(k + 1)[0]
+                if telemetry_join(parts):
+                    report("TELEMETRY-GATE-ISOLATION %s:%d (chain %s)" % (rel, line or line_of(source, off), " -> ".join(self.chains[rel])))
+        if "child_process" in source:
+            if values is None:
+                values = JsValues(rel, tokens)
+            self.javascript_children(rel, source, tokens, values, line)
         return comments
 
     def run(self):
@@ -2389,7 +2805,7 @@ class Closure:
                     clean = strip(source, self.javascript(rel, source))
                 elif rel.endswith(".py"):
                     self.python(rel, source)
-                    clean = re.sub(r"(?m)^\s*#.*$", "", source)
+                    clean = PY_COMMENT_RE.sub("", source)
                 elif rel.endswith(".json"):
                     clean = source
                 elif rel.endswith((".sh", ".bash")) or source.startswith(("#!/usr/bin/env bash", "#!/bin/bash", "#!/bin/sh")):
@@ -2400,10 +2816,10 @@ class Closure:
             except (ParseError, SyntaxError, ValueError, OSError, RecursionError) as error:
                 self.fail(rel, 1, "parse failure: %s" % error)
                 continue
-            for number, text in enumerate(clean.split("\n"), 1):
-                if GATE_RE.search(text):
-                    report("TELEMETRY-GATE-ISOLATION %s:%d (chain %s)" % (rel, number, " -> ".join(self.chains[rel])))
-                    break
+            m = GATE_RE.search(clean)
+            if m:
+                number = clean.count("\n", 0, m.start()) + 1
+                report("TELEMETRY-GATE-ISOLATION %s:%d (chain %s)" % (rel, number, " -> ".join(self.chains[rel])))
 
 
 if mode_closure == "1":

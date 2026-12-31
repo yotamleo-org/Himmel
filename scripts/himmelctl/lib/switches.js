@@ -135,15 +135,6 @@ function stopRows(root) {
   return rows;
 }
 
-function bypassRow() {
-  const config = path.join(home(), '.himmel', 'state', 'bypass-service', 'config');
-  const bucket = /^bucket=(.+)$/m.exec(fileState(config)?.text || '')?.[1];
-  const stop = bucket && fileState(path.join(bucket, 'bypass-queue', 'stop'));
-  const off = !bucket || Boolean(stop);
-  return listed('bypass-launcher', off ? 'off' : 'on', bucket ? path.join(bucket, 'bypass-queue') : config,
-    `himmelctl bypass ${off ? 'on' : 'off'} (live state: himmelctl bypass status)`, stop ? stop.since : null);
-}
-
 function hotRows() {
   const hot = data.hotSwitch;
   const script = path.join(home(), hot.script);
@@ -200,7 +191,7 @@ function flippableRows() {
 }
 
 function listedRows(root) {
-  return [...stopRows(root), bypassRow(), ...hotRows(), ...policyRows(root)];
+  return [...stopRows(root), ...hotRows(), ...policyRows(root)];
 }
 
 function today() {

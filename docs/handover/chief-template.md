@@ -101,7 +101,7 @@ Read in that batch: first dispatch `chief-sections/dispatch.md`, first READY `ch
 
 A WRAPPED the waiter left unfinished: `chief-sections/wrapping.md`. Another monitor: `chief-sections/monitors.md`.
 
-At **`WAKE handover-budget`**: run `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
+At **`WAKE handover-budget`**: run `/chief next --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
 
 ## Rulings — the RETASK channel
 
