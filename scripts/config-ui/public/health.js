@@ -302,7 +302,7 @@ function cacheNotes(pc, hasTrend) {
 }
 function promptCacheHtml(health) {
   const pc = health && health.promptCache;
-  const written = pc && pc.state === "ok" ? fmtUtc(pc.generated_at) : "";
+  const written = pc && pc.state === "ok" ? fmtUtc(pc.written_at ?? pc.generated_at) : "";
   const heading = `Prompt cache · last run window${written ? ` (written ${written})` : ""}`;
   let body;
   if (!health) body = nodata("loading");

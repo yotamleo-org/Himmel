@@ -15,6 +15,7 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 const SAMPLE_SUMMARY = {
   schema: 1,
   generated_at: 1767229200,
+  written_at: 1767229260,
   window: { since: 1767225600, until: 1767229200 },
   skipped_files: 0,
   fleet: {
@@ -104,7 +105,7 @@ test("GET /api/health reads prepared summary.json and history.jsonl, and renderH
 
   const html = renderHealth(null, j, { tile: "usage" });
   expect(html).toContain('id="prompt-cache"');
-  expect(html).toContain("<h3>Prompt cache · last run window (written 2026-01-01 01:00 UTC)</h3>");
+  expect(html).toContain("<h3>Prompt cache · last run window (written 2026-01-01 01:01 UTC)</h3>");
   expect(html).toContain('<tr class="invalidated" data-session="mixed"><td>mixed</td><td>67.7%</td>');
   expect(html).toContain('<tr data-session="warm"><td>warm</td><td>99.1%</td>');
   expect(html).toContain('<span class="pill fail">1</span>');
@@ -132,6 +133,11 @@ test("missing or unreadable summary still shows the trend, empty summary shows s
   const corrupt = await getHealth(corruptServer.port);
   expect(corrupt.promptCache.state).toBe("error");
   expect(renderHealth(null, corrupt, { tile: "usage" })).toContain('aria-label="fleet prompt-cache hit rate over time"');
+
+  const nullRowServer = boot({ summary: { ...SAMPLE_SUMMARY, sessions: [null] }, historyLines: hist });
+  const nullRow = await getHealth(nullRowServer.port);
+  expect(nullRow.promptCache.state).toBe("error");
+  expect(renderHealth(null, nullRow, { tile: "usage" })).toContain('aria-label="fleet prompt-cache hit rate over time"');
 
   const emptyServer = boot({ summary: { ...SAMPLE_SUMMARY, skipped_files: 1, fleet: { ...SAMPLE_SUMMARY.fleet, sessions: 0, turns: 0, read_ratio: null }, sessions: [] } });
   const empty = await getHealth(emptyServer.port);

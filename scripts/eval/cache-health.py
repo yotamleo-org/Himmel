@@ -286,7 +286,8 @@ def write_atomic(path, text):
 def write_probe_summary(sd, probe, changed, since, until, now, timeout_s):
     out_path = os.path.join(sd, "summary.json")
     if not changed:
-        empty = dict(schema=1, generated_at=int(now), window=dict(since=int(since), until=int(until)),
+        empty = dict(schema=1, generated_at=int(now), written_at=int(time.time()),
+                     window=dict(since=int(since), until=int(until)),
                      skipped_files=0,
                      fleet=dict(sessions=0, turns=0, cache_read=0, total_tokens=0, read_ratio=None,
                                 rewrites=dict(ttl=0, compacted=0, invalidated=0, total=0),
@@ -300,7 +301,7 @@ def write_probe_summary(sd, probe, changed, since, until, now, timeout_s):
     try:
         res = subprocess.run(
             ["bash", probe, "summary", "--since", str(int(since)), "--until", str(int(until)), *changed],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout_s)
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout_s)
     except (OSError, subprocess.TimeoutExpired) as e:
         print("cache-health: summary probe failed: %s" % e, file=sys.stderr)
         return
@@ -308,14 +309,15 @@ def write_probe_summary(sd, probe, changed, since, until, now, timeout_s):
         print("cache-health: summary probe exited %d" % res.returncode, file=sys.stderr)
         return
     try:
-        data = json.loads(res.stdout)
-    except ValueError as e:
+        data = json.loads(res.stdout.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
         print("cache-health: summary probe printed bad JSON: %s" % e, file=sys.stderr)
         return
     if not (isinstance(data, dict) and isinstance(data.get("fleet"), dict) and isinstance(data.get("sessions"), list)):
         print("cache-health: summary probe output missing fleet/sessions", file=sys.stderr)
         return
     data["generated_at"] = int(now)
+    data["written_at"] = int(time.time())
     try:
         write_atomic(out_path, json.dumps(data, indent=2) + "\n")
     except OSError as e:
@@ -369,7 +371,8 @@ def cmd_check(a, metrics, offenders, cache, changed):
     if a.dry_run:
         print(json.dumps(metrics, indent=2))
         return 0
-    prev_ts = load_json(os.path.join(sd, "metrics.json"), {}).get("generated_at")
+    prev_metrics = load_json(os.path.join(sd, "metrics.json"), {})
+    prev_ts = prev_metrics.get("generated_at") if isinstance(prev_metrics, dict) else None
     until = int(metrics["generated_at"])
     since = int(prev_ts) if isinstance(prev_ts, (int, float)) and 0 < prev_ts <= until else int(until - a.recent_hours * 3600)
     write_atomic(os.path.join(sd, "metrics.json"), json.dumps(metrics, indent=2) + "\n")

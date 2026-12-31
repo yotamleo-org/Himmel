@@ -176,14 +176,17 @@ export function readCacheHistory(env: Env): CacheHistoryPoint[] {
   return text.split("\n").flatMap((l) => { const p = l ? parseHistoryLine(l) : null; return p ? [p] : []; }).slice(-CACHE_HISTORY_POINTS);
 }
 
+const finiteNum = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
 function parseProbeSummary(out: string, history: CacheHistoryPoint[]): Section {
   try {
     const j = JSON.parse(out);
-    if (j && typeof j === "object" && j.fleet && Array.isArray(j.sessions)) {
+    if (j && typeof j === "object" && j.fleet && typeof j.fleet === "object" && Array.isArray(j.sessions) && j.sessions.every((s: unknown) => s && typeof s === "object")) {
       const skipped = typeof j.skipped_files === "number" ? j.skipped_files : 0;
-      const generated_at = typeof j.generated_at === "number" && Number.isFinite(j.generated_at) ? j.generated_at : null;
+      const generated_at = finiteNum(j.generated_at);
+      const written_at = finiteNum(j.written_at) ?? generated_at;
       const window = j.window && typeof j.window === "object" ? j.window : null;
-      return { state: "ok", generated_at, window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped };
+      return { state: "ok", generated_at, written_at, window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped };
     }
   } catch { }
   return { state: "error", reason: "prompt-cache summary is unreadable", history };
