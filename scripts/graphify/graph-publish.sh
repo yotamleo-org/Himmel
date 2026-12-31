@@ -1,101 +1,55 @@
 #!/usr/bin/env bash
-# graph-publish.sh — operator-invoked publish of a freshly-refreshed graphify
-# graph to the tracked graphify-out/ artifacts.
-#
-# WHY: graphify-out/graph.json + GRAPH_REPORT.md are meant to be TRACKED
-# (weak stations pull the graph instead of
-# re-extracting — extraction is LLM-backed spend). But nothing PUBLISHES a
-# locally-refreshed graph: refresh-graph-map.sh only regenerates
-# graphify-out/ on disk; someone still has to
-# `git add` + push + PR it, and that step is easy to forget. Such a station then pulls
-# an arbitrarily stale shipped graph whose freshness guard misreads mtime as
-# FRESH (checkout time, not content age — see check-graph-freshness.sh and
-# the manifest.json mtime caveat).
-#
-# This script is that missing step: an explicit, operator-run "ship what I
-# just regenerated" action. It does NOT run on any cadence/hook and does NOT
-# touch refresh-graph-map.sh (a wholly separate, standalone script by design).
-#
-# WHAT IT DOES (only when there is something newer to publish):
-#   0. A repo that does not track graphify-out/graph.json (the steady state:
-#      the graph publishes to the graph-data branch) runs graph-cadence.sh
-#      and returns its exit code; --dry-run prints that command and exits 0.
-#      Everything below is the tracked-graph path.
-#   1. Verifies this repo tracks graphify-out/graph.json,
-#      BOTH graphify-out/graph.json and graphify-out/GRAPH_REPORT.md exist on
-#      disk (refresh-graph-map.sh's promote
-#      ALWAYS moves both together — there is no legitimate completed-refresh
-#      state with one but not the other, so the report is REQUIRED, never
-#      optional), AND graphify-out/manifest.json is present — refresh-graph-
-#      map.sh writes that file LAST in its promote sequence, so its presence
-#      is the "this refresh's transaction actually completed" signal; its
-#      absence means graph.json/GRAPH_REPORT.md may be a crash-mismatched pair.
-#   2. Compares the on-disk bytes against the committed blob at
-#      origin/<base>:graphify-out/{graph.json,GRAPH_REPORT.md} (content hash,
-#      NOT mtime — mtime is exactly the trap described above).
-#      Identical -> refuse cleanly, nothing to do.
-#   3. Refuses if the working tree has uncommitted changes OUTSIDE
-#      graphify-out/{graph.json,GRAPH_REPORT.md} — this script only ever
-#      touches those two paths; anything else dirty must be committed/stashed
-#      by the operator first (keeps the branch-switch below provably safe).
-#   4. Records the publish branch's CURRENT remote OID (if any) before doing
-#      any local mutation, then git checkout -B <branch> origin/<base>,
-#      `git commit --only` the two paths (conventional commit, self-attesting
-#      `Security reviewed: ad-hoc` since graphify-out/*.json is NOT
-#      docs-exempt under check-security-reviewed.sh's filter and would
-#      otherwise block the push), and pushes pinned to that EXACT recorded
-#      OID via `--force-with-lease=<ref>:<oid>` (a
-#      concurrent publisher's newer commit must be DETECTED and REJECTED, not
-#      silently adopted as our own "expected" baseline and overwritten — see
-#      the comment at the push site for the full TOCTOU explanation). Then
-#      opens/refreshes the PR via scripts/lib/forge.sh (same seam pr-open.sh
-#      uses — idempotent create-or-edit).
-#   5. Best-effort switches back to the branch the operator was on.
-#
-# `Security reviewed: ad-hoc` is a DELIBERATE, DATA-ONLY exception to the
-# "operator actually reviews it" spirit of that attestation: the commit is a
-# regenerated JSON/markdown snapshot with no code surface, so ad-hoc (low-risk,
-# operator-judged-adequate per check-security-reviewed.sh's own vocabulary) is
-# an honest self-attestation here. Do NOT copy this auto-attestation pattern
-# onto a script that commits actual code paths.
-#
-# Usage:
-#   graph-publish.sh [--dry-run] [--base <branch>] [--no-fetch]
-#
-# Exit codes:
-#   0  published (branch pushed + PR opened/updated), or --dry-run preview
-#   1  usage error
-#   2  required tool missing (git or gh)
-#   3  refused: no local graphify-out/graph.json on disk
-#   4  (no longer returned: a repo that does not track graphify-out/graph.json
-#      runs graph-cadence.sh instead and exits with its code)
-#   5  refused: nothing newer to publish (local graph == shipped graph)
-#   6  refused: working tree has uncommitted changes outside
-#      graphify-out/{graph.json,GRAPH_REPORT.md}
-#   7  cannot resolve a base ref (fetch failed and no local/origin ref exists)
-#   8  checkout/commit/push failed (git error surfaced)
-#   9  pushed, but the PR was NOT opened/refreshed (forge undetectable, or
-#      `gh pr create`/`gh pr edit` failed) — the branch is pushed; open the PR
-#      manually. Distinct from rc=0 on purpose: this is a PARTIAL success
-#      (the command's contract is "commit + open/refresh the PR"), and a
-#      cadence/scripted caller must be able to see that the PR step did not
-#      happen rather than reading a false-green 0.
-#  10  refused: graphify-out/manifest.json is missing — refresh-graph-map.sh's
-#      transaction marker is absent, so graph.json/GRAPH_REPORT.md may be an
-#      inconsistent pair (no completed refresh here, or one crashed
-#      mid-promote). Re-run refresh-graph-map.sh first.
-#  11  refused: graphify-out/GRAPH_REPORT.md is missing though graph.json
-#      (and manifest.json) are present — refresh-graph-map.sh always promotes
-#      both together, so this is an anomalous state (report deleted after a
-#      completed refresh?). Restore GRAPH_REPORT.md or re-run
-#      refresh-graph-map.sh, then retry.
-#
-# Environment:
-#   GH_CMD                 Default `gh` (tests override with a fake).
-#   GRAPH_PUBLISH_BASE      Default base branch/ref. Default: main.
-#   GRAPH_PUBLISH_CADENCE   graph-cadence.sh path the untracked-graph path runs
-#                           (tests override it with a recorder).
+# graph-publish.sh — publish a refreshed tracked graphify-out/ graph via a branch and PR.
+# Exit: 0 ok or dry-run; 1 usage; 2 missing tool or repo; 3 missing graph; 5 unchanged; 6 dirty tree; 7 no base; 8 git error; 9 pushed without PR; 10 missing manifest; 11 missing report.
 set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+graph-publish.sh — publish a refreshed graphify-out/graph.json (+ GRAPH_REPORT.md)
+by committing on a publish branch and opening/refreshing a PR.
+
+WARNING: On a tracked-graph repo, checks out chore/graph-publish-<corpus>,
+commits graphify-out/{graph.json,GRAPH_REPORT.md}, force-with-lease pushes to
+origin, and opens or updates a PR. Refuses if uncommitted changes exist outside
+those two files. On an untracked-graph repo, runs graph-cadence.sh instead and
+exits with its code.
+
+Usage:
+  graph-publish.sh [--dry-run] [--base <branch>] [--no-fetch] [--ticket <ID>]
+
+Options:
+  --dry-run       Report what would happen; makes no git/gh mutations (implies --no-fetch).
+  --base <ref>    Base branch to publish against (default: $GRAPH_PUBLISH_BASE or main).
+  --no-fetch      Skip `git fetch origin <base>` (a live publish still fetches
+                  the publish branch; not passed on to graph-cadence.sh).
+  --ticket <ID>   Ticket ID in the commit subject (default: $GRAPH_PUBLISH_TICKET or
+                  <JIRA_PROJECT_KEY>-2095).
+  -h, --help      Show this help and exit 0.
+
+Environment:
+  GH_CMD                 gh CLI binary (default: gh)
+  GRAPH_PUBLISH_BASE     Default base branch/ref (default: main)
+  GRAPH_PUBLISH_TICKET   Default ticket ID for commit subject
+  GRAPH_PUBLISH_CADENCE  Path to graph-cadence.sh for untracked repos
+
+Exit codes:
+  0   published (branch pushed + PR opened/updated), or --dry-run preview
+  1   usage error
+  2   required tool missing (git or gh) or not inside a git repo
+  3   refused: no local graphify-out/graph.json on disk
+  5   refused: nothing newer to publish (local graph matches shipped graph)
+  6   refused: working tree has uncommitted changes outside graphify-out/{graph.json,GRAPH_REPORT.md}
+  7   cannot resolve origin/<base> or local <base>
+  8   checkout, commit, or force-with-lease push failed
+  9   branch pushed, but PR was NOT opened/updated (partial success; open manually)
+  10  refused: graphify-out/manifest.json missing (incomplete refresh)
+  11  refused: graphify-out/GRAPH_REPORT.md missing while graph.json is present
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/forge.sh
@@ -109,31 +63,6 @@ DRY_RUN=0
 BASE_REF="${GRAPH_PUBLISH_BASE:-main}"
 DO_FETCH=1
 TICKET="${GRAPH_PUBLISH_TICKET:-$(jira_project_key)-2095}"
-
-usage() {
-    cat <<'EOF'
-usage: graph-publish.sh [--dry-run] [--base <branch>] [--no-fetch] [--ticket <ID>]
-
-Publishes a freshly-refreshed graphify-out/graph.json (+ GRAPH_REPORT.md) by
-opening/refreshing a PR — the operator-invoked step a tracked
-graph needed and never got. Refuses cleanly when there is nothing newer than
-the shipped (committed) graph to publish. A repo that does not track
-graphify-out/graph.json publishes to the graph-data branch instead: this runs
-graph-cadence.sh (no model call unless --semantic is armed) and exits with its code.
-
-Optional:
-  --dry-run       Report what would happen; makes no git/gh mutations. Implies
-                  --no-fetch (a real fetch is a network call, not a mutation,
-                  but "makes no git/gh calls" should mean exactly that).
-  --base <ref>    Base branch to publish against. Default: $GRAPH_PUBLISH_BASE
-                  or `main`.
-  --no-fetch      Skip `git fetch origin <base>`; use whatever origin/<base>
-                  is already known locally (offline mode).
-  --ticket <ID>   Ticket ID carried in the commit subject (this repo's
-                  commit-range gate requires one on every commit). Default:
-                  $GRAPH_PUBLISH_TICKET or the standing graph-publish ticket.
-EOF
-}
 
 while [ $# -gt 0 ]; do
     case "$1" in

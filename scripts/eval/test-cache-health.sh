@@ -275,6 +275,7 @@ has "dry run prints the would-send" "DRY notify:" "$W/run.out"
 P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna"
 git init -q "$P"
 cp "$DIR/cache-health-cadence.sh" "$DIR/cache-health.py" "$P/scripts/eval/"
+cp "$DIR/../cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 BR="$W/bridge"; mkdir -p "$BR/consoles"; : > "$BR/consoles/live-chief.md"
@@ -345,6 +346,11 @@ bash "$CAD" arm >"$W/arm2.out" 2>&1
 check "re-arm without --force refuses" 3 $?
 bash "$CAD" status >"$W/st.out" 2>&1
 has "status says ARMED" "ARMED" "$W/st.out"
+cp "$W/crontab.txt" "$W/crontab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-CacheHealth' "$W/crontab.live" | head -1)" >"$W/crontab.txt"
+bash "$CAD" status >"$W/st-paused.out" 2>&1
+has "commented-out row says not armed" "not armed" "$W/st-paused.out"
+cp "$W/crontab.live" "$W/crontab.txt"
 has "runner is a generated script" "cache-health-cadence.sh" "$W/runner/cache-health-cadence.sh"
 bash "$CAD" disarm >"$W/dis.out" 2>&1
 hasnt "disarm removes the entry" "HIMMEL-CacheHealth" "$W/crontab.txt"

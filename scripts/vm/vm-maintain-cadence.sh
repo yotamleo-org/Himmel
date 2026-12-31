@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
 # vm-maintain-cadence.sh - the scheduled VM maintenance pass: keep every test VM current, then the station.
-#
-#   vm-maintain-cadence.sh run [--vms a,b]       one pass (what cron fires)
-#   vm-maintain-cadence.sh arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]
-#   vm-maintain-cadence.sh status
-#   vm-maintain-cadence.sh disarm [--dry-run]
-#
-# Exit: run 0 done (also when logins are expired, skipped VMs or a deferral), 1 a failed step, 64 usage.
-#       arm 0 armed (or dry-run), 1 bad argument, 2 no crontab / no primary checkout, 3 already armed
-#       (use --force), 4 crontab or runner write failed. status 0 (1 unreadable crontab). disarm 0 (4).
-#
 # Platform guard (linux-only): VirtualBox and cron on the Linux station.
+# Exit: 0 ok, 1 failed step or bad argument, 2 no crontab or checkout, 3 already armed, 4 write failed, 64 usage.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-VmMaintain"
@@ -26,6 +17,8 @@ RUNNER_DIR="${VMCAD_RUNNER_DIR:-${HOME:-}/.claude/vm-maintain-cadence}"
 . "$ROOT/scripts/lib/crontab-locked-rmw.sh" || { echo "ERR vm-maintain-cadence: cannot source crontab-locked-rmw.sh" >&2; exit 2; }
 # shellcheck source=../lib/load-dotenv.sh
 . "$ROOT/scripts/lib/load-dotenv.sh" || { echo "ERR vm-maintain-cadence: cannot source load-dotenv.sh" >&2; exit 2; }
+# shellcheck source=../cadence-cron.sh
+. "$ROOT/scripts/cadence-cron.sh" || { echo "ERR vm-maintain-cadence: cannot source cadence-cron.sh" >&2; exit 2; }
 
 resolve_primary() {
     local common
@@ -179,9 +172,11 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local last
+    local entries entry last
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     last="$(ls -1t "$STATE_DIR/cadence-last-run.log" 2>/dev/null)"
     [ -z "$last" ] || echo "  last run   $(date -r "$last" '+%Y-%m-%d %H:%M' 2>/dev/null)"
@@ -209,5 +204,24 @@ case "$sub" in
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
     disarm) cmd_disarm "$@" ;;
+    -h|--help)
+        cat <<'USAGE'
+vm-maintain-cadence.sh - keep the test VMs, then this station, up to date on a schedule.
+
+Usage:
+  vm-maintain-cadence.sh run [--vms a,b]     one pass now (default: VM_MAINTAIN_VMS, else ubuntu_new)
+  vm-maintain-cadence.sh arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]
+                                             schedule it weekly (default Sunday 03:30); --force replaces
+  vm-maintain-cadence.sh status
+  vm-maintain-cadence.sh disarm [--dry-run]
+
+Exit codes:
+  run     0 done, also with a VM skipped or the station update deferred; 1 a step failed; 2 the state folder cannot be created; 64 usage
+  arm     0 scheduled; 1 bad argument; 2 no crontab or no primary checkout; 3 already scheduled;
+          4 the crontab cannot be read, or it or the runner cannot be written
+  status  0, or 1 when the crontab cannot be read
+  disarm  0, or 4 when the crontab cannot be read or written
+USAGE
+        ;;
     *) echo "Usage: vm-maintain-cadence.sh <run|arm|status|disarm>" >&2; exit 64 ;;
 esac

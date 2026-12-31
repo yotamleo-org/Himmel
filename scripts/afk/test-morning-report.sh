@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/afk/morning-report.sh.
-#
-# Strategy: feed canned TSV rows via --rows / stdin; assert report
-# structure, decisions-first ordering, and handover-path resolution.
-#
-# Covers:
-#   1. Basic report shape: header, summary, decisions block, ticket table.
-#   2. Decisions-first ordering: decision row sorts above done row;
-#      blocked sorts above partial/done within no-decision group.
-#   3. No decisions -> "_None" placeholder.
-#   4. Default output path resolves via HANDOVER_DIR (Mode B,
-#      handover-path.sh resolver) when --out is not passed.
-#   5. Invalid status -> exit 1.
-#   6. Too few fields -> exit 1.
-#   7. Empty input -> exit 1.
-#   8. --dry-run prints body, touches no file.
-#   9. Pipe chars in fields are escaped in the table.
-#  10. Too many fields (NF>6, e.g. literal tab inside OUTCOME) -> exit 1.
-#  11. --rows / --out missing or empty value -> exit 1 + diagnostic.
-#  12. Broken HANDOVER_DIR + no --out -> exit 2, no fallback write.
-#  13. Mode A (HANDOVER_DIR unset, temp git repo): default path lands
-#      under <repo>/handovers/.
-#  14. Mode A --dry-run previews <repo>/handovers/ path (no placeholder)
-#      and creates NO handovers/ dir.
-#  15. Broken HANDOVER_DIR + --dry-run -> exit 2 (preview matches the
-#      real run's fail-closed behavior), resolver diagnostic visible.
-#  16. Empty KEY / empty BRANCH rows -> exit 1 + diagnostic.
-#  17. CRLF row file -> parsed clean (no \r polluting the last field).
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

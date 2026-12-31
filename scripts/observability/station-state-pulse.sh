@@ -30,6 +30,8 @@ PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 . "$HERE/../lib/crontab-locked-rmw.sh" || exit 2
 # shellcheck source=../lib/canon-path.sh
 . "$HERE/../lib/canon-path.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$HERE/../cadence-cron.sh" || exit 2
 
 SELF_ROOT="$(canon_path "$HERE/../..")" || exit 2
 
@@ -120,7 +122,7 @@ step_node() {
 }
 
 healable_count() {
-    case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork|bypass_daemon-.*)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
+    case "$1" in BEHIND:*) printf '%s\n' "${1#BEHIND:}" | tr ',' '\n' | grep -v '_stale$' | grep -Ec '^(plugins|jira_cli|qmd_fork)$' ;; *) echo 0 ;; esac # t13b-ok: bypass_daemon is a component name matched as text, nothing is started
 }
 
 heal_setting() {
@@ -680,7 +682,7 @@ fmt_ts() {
 cmd_status() {
     local mode=none id f mt last
     cron_read || return 1
-    if timer_enabled; then mode=timer; elif [ -n "$(cron_line)" ]; then mode=cron; fi
+    if timer_enabled; then mode=timer; elif [ -n "$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")" ]; then mode=cron; fi
     if [ "$mode" = none ]; then
         echo "not armed  $TASK_NAME"
     else

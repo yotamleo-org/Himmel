@@ -1,11 +1,4 @@
 // events.ts — the AG-UI events the journal mapper emits.
-//
-// Plain object types, pinned by hand to the @ag-ui/core 1.0.2 schemas
-// (dist/schemas.mjs, PROTOCOL_VERSION "1.0"): the type names, the required
-// fields, and `timestamp` as an integer of epoch milliseconds. Only the
-// subset the mapper produces is declared. No runtime import of @ag-ui/core:
-// the mapper stays dependency-free, and tests/agui-schema.ts checks every
-// emitted event against these same required fields.
 
 export const AGUI_PROTOCOL_VERSION = "1.0";
 

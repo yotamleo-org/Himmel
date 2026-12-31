@@ -1,35 +1,28 @@
 #!/usr/bin/env bash
-# queue-prune.sh — Apply orphan-pr-check.sh --stale-report to a chief doc: drop the dead `queue:` segments and
-# the Done `pool-disposition:` lines, keeping a byte copy of each.
-#
-#   queue-prune.sh --doc CHIEF_DOC             print the pruned `queue:` line, then each pool line it would drop
-#   queue-prune.sh --doc CHIEF_DOC --apply     also rewrite the doc
-#   queue-prune.sh --drop-segments FILE        stdin `queue:` value to stdout without the listed head segments
-#
-# It runs a fresh `orphan-pr-check.sh --stale-report` (no cache). A released pool line (hold target gone, subject
-# still open) is never in that report, so it is never dropped. --apply first compares the doc's `input=` (through
-# `--stale-report --input-only`) with the report's: a doc whose `queue:` line or any `pool-disposition:` line changed
-# in between exits 4 and nothing is written. It then appends the dropped text, byte for byte, to
-# <doc dir>/specs/history/chief-live-state-<doc stem>.md under `# Live state pruned by queue-prune.sh from <stem> at
-# <UTC minute>`, and replaces the doc by a temp file and rename, keeping its mode.
-# The re-read, the compare, the history append and the replace run under the doc lock every handover-doc writer
-# shares (worker-doc-lock.sh), so a Results bullet or a workers: render that waits on it lands after the replace.
-# Seam (tests): QUEUE_PRUNE_PRE_APPLY_HOOK, a shell command run between the report and the re-read, with the doc
-# path in QUEUE_PRUNE_DOC.
-#
-# --drop-segments FILE: each head segment (the `queue:` value before its first `||`, split on `|`) that byte-equals
-# a listed segment is removed, except a piece that sits in an unbalanced parenthesis (the report never flags one);
-# the kept ones are rejoined with `|`, leading and trailing blanks trimmed, the tail appended after one blank
-# (alone when the head is empty), and the value reads `none` only when both are empty.
-# FILE is one segment per line, or a whole --stale-report output, of which only the `DEAD-QUEUE<TAB>` lines name a
-# segment.
-#
-# stderr, on success, is one line: `queue-prune: dead-queue=<n> done-pool=<n>[:<KEY>,...][ history=<path>]`.
-# Exit: 0 done or nothing to do; 1 no doc, no Live state `queue:` line, or the doc could not be replaced; 2 usage;
-# 3 --stale-report unavailable;
-# 4 the doc changed under it; 5 the history write failed.
+# queue-prune.sh — drop the dead `queue:` segments and Done `pool-disposition:` lines of a chief doc, keeping a copy.
 # PLATFORM GUARD: the chief kit is Linux-only.
+# Exit: 0 ok, 1 no doc or queue line, or not replaced, 2 usage, 3 stale report unavailable, 4 the doc changed, 5 the copy failed.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+queue-prune.sh - drop the dead `queue:` segments and Done `pool-disposition:` lines of a chief doc.
+
+usage: queue-prune.sh --doc CHIEF_DOC [--apply]
+       queue-prune.sh --drop-segments FILE        a queue value on stdin, without FILE's segments
+
+What is dead comes from a fresh orphan-pr-check.sh --stale-report. Without --apply it only prints
+the change. --apply first keeps a copy of what it drops, in
+specs/history/chief-live-state-<doc stem>.md beside the doc, and works under the doc's lock.
+FILE is one segment on each line, or a whole stale report.
+
+exit: 0 ok; 1 no doc or queue line, an unreadable file, or the doc cannot be locked or replaced;
+      2 usage; 3 the stale report is unavailable; 4 the doc changed meanwhile;
+      5 the copy could not be written
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { echo "usage: queue-prune.sh --doc CHIEF_DOC [--apply] | --drop-segments FILE" >&2; exit 2; }

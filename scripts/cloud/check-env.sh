@@ -1,22 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cloud/check-env.sh — the cloud environment, declared and self-checked
-# A claude.ai cloud environment cannot be created or read back
-# from a repo file or a command, so the dialog stays a paste. This keeps that
-# paste to one checked-in source and lets a session say when its environment
-# differs from the repo.
-#
-# Usage:
-#   check-env.sh            compare this session to the repo: every variable in
-#                           scripts/cloud/environment.env, and the setup script
-#                           that built the cached snapshot. Exit 0 all match,
-#                           1 on any mismatch (each named on its own line).
-#   check-env.sh --print    print the dialog fields (name, network, variables,
-#                           setup script) from the declaration, using this
-#                           checkout's origin as the clone URL.
-#   check-env.sh --stamp    record the hash of setup-env.sh (the setup script
-#                           calls this as its last step).
-#
-# Test seams: HIMMEL_CLOUD_ROOT (tree to act on), HIMMEL_CLOUD_MARKER (stamp).
+# scripts/cloud/check-env.sh — the cloud environment, declared and self-checked.
 set -uo pipefail
 
 ROOT="${HIMMEL_CLOUD_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -33,7 +16,27 @@ sha() {
 decl_vars() { grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$DECL"; }
 
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
+  -h|--help) cat <<'USAGE'
+scripts/cloud/check-env.sh — the cloud environment, declared and self-checked
+A claude.ai cloud environment cannot be created or read back
+from a repo file or a command, so the dialog stays a paste. This keeps that
+paste to one checked-in source and lets a session say when its environment
+differs from the repo.
+
+Usage:
+  check-env.sh            compare this session to the repo: every variable in
+                          scripts/cloud/environment.env, and the setup script
+                          that built the cached snapshot. Exit 0 all match,
+                          1 on any mismatch (each named on its own line).
+  check-env.sh --print    print the dialog fields (name, network, variables,
+                          setup script) from the declaration, using this
+                          checkout's origin as the clone URL.
+  check-env.sh --stamp    record the hash of setup-env.sh (the setup script
+                          calls this as its last step).
+
+Test seams: HIMMEL_CLOUD_ROOT (tree to act on), HIMMEL_CLOUD_MARKER (stamp).
+USAGE
+    exit 0 ;;
   --stamp)
     [ -f "$SETUP" ] || { echo "check-env: $SETUP missing" >&2; exit 1; }
     mkdir -p "$(dirname "$MARKER")" && sha "$SETUP" > "$MARKER"

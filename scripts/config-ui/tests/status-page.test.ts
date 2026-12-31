@@ -533,6 +533,8 @@ test("the order of work opens the first view in words, in place of the three ans
   expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
   expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
+  expect(part("front").tags("summary").map((s) => s.textContent)).toEqual(["Next: 2 more"]);
+  expect(part("front").tags("details")[0].tags("li").map((li) => li.value)).toEqual([1, 2]);
   expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
   expect(part("you").dataset.waits).toBe("1");
   expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
@@ -1083,6 +1085,52 @@ test("14220: the order of work holds the open dropped pieces, under their line o
   expect(beside(true)).not.toContain("Piece off");
   expect(beside(true)).toContain("Piece gone");
   expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
+});
+
+test("the status header counts unfinished work apart from review extras in Breakdown only, unfiltered and filtered", async () => {
+  const base = fixture.model.tickets[0];
+  const makeT = (key: string, labels: string[], priority = "High") => ({ ...base, key, labels, priority, step: "todo/ready" });
+  const tickets = [makeT("PROJ-1", ["remainder"], "High"), makeT("PROJ-2", ["remainder", "residual"], "Low"), makeT("PROJ-3", ["residual"], "High"), makeT("PROJ-4", ["cr-residual"], "Low"), makeT("PROJ-5", [], "High")];
+  const closed = [{ ...base, key: "PROJ-6", labels: ["remainder"], priority: "High", step: "done/merged" }];
+  const m = { ...fixture.model, work: null, order: null, tickets, counts: { ...fixture.model.counts, total: 6, done: 1, open: 5, remainder: 2, residual: 2 } };
+  const route = async (u: string) => Response.json(u.includes("part=closed") ? { tag: m.closedTag, tickets: closed } : m);
+  await onPage("#/status?view=breakdown", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+      expect(sub).toContain("5 open tickets");
+      expect(sub).toContain("2 with leftover work");
+      expect(sub).toContain("2 found in review");
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status?view=breakdown&prio=High", route, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+      expect(sub).toContain("3 open");
+      expect(sub).toContain("1 with leftover work");
+      expect(sub).toContain("1 found in review");
+    } finally {
+      unmount();
+    }
+  });
+  for (const view of ["live", "waves"]) {
+    await onPage(`#/status?view=${view}`, route, async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+        expect(sub).not.toContain("with leftover work");
+        expect(sub).not.toContain("found in review");
+      } finally {
+        unmount();
+      }
+    });
+  }
 });
 
 test("12972: the line about API credit that will lapse stands above every view", async () => {

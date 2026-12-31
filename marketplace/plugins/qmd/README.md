@@ -61,10 +61,12 @@ content deltas:
 - **Install route:** the `compatibility`, Status and Setup lines point at the
   pinned fork (`docs/setup/new-machine.md` section 4e) instead of upstream's
   `npm install -g @tobilu/qmd`.
-- **One section added:** `What works here (himmel fork, measured)`, under
-  `Collection Filtering` — query guidance measured on himmel's
-  own collections with `scripts/eval/qmd-quality/qmd-quality.sh`; re-run that
-  eval before changing it.
+- **Collection scoping and measured query guidance:** `Collection Filtering`,
+  the `Intent` and `HTTP API` examples, and the added
+  `What works here (himmel fork, measured)` section require a non-empty
+  `collections` list — query guidance measured on himmel's own collections with
+  `scripts/eval/qmd-quality/qmd-quality.sh`; re-run that eval before changing
+  it.
 
 ## Freshness & lifecycle
 
@@ -229,6 +231,15 @@ with `QMD_DAEMON_OFF_FLAG`), or `QMD_DAEMON_DISABLED=1` is set in one shell,
 launching. The flag file, not the variable, also stops `qmd-bounded.sh` and
 `qmd-reindex.sh`, so no paid embedding is sent. `himmel-doctor.sh` check `C40-qmd-vec` reads INFO "qmd off by
 operator" in that state.
+
+Keep it off for less than ten minutes while agents work. An open Claude session
+stops asking after about 13 to 18 minutes, a session that starts meanwhile after
+about 7 seconds, and neither asks again: restart those sessions (T3: command
+palette, "Restart agent session"). So do long work on the index, such as a
+clean-up, on a copy (`VACUUM INTO`) while the daemon runs, and turn it off only to
+swap the files. `off` returns before the daemon has ended: wait until its process
+is gone, then move the old index away together with its `-wal` and `-shm` files.
+Nothing may update the index between the copy and the swap; the copy would lose it.
 
 ## Upstream watch
 

@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/afk/self-heal.sh.
-#
-# Covers:
-#   classify
-#     1.  done row passes through unchanged (no dispatch spec).
-#     2.  substantive failure → triage row with DECISION, no dispatch spec.
-#     3.  lint (shellcheck) failure → dispatch spec, HELD out of rows.
-#     4.  encoding (BOM) failure → dispatch spec, class=encoding.
-#     5.  mixed lint + substantive (AssertionError) → substantive (fail-safe).
-#     6.  pre-commit "shellcheck....Failed" (lint + "Failed") → lint (mechanical).
-#     7.  non-done with empty/missing logfile → triage "no failure detail".
-#     8.  diff-range failure → dispatch spec, class=diff-range.
-#     9.  bad input: invalid status / too few fields / empty → exit 1.
-#    10.  no --dispatch-out but mechanical failures → warn on stderr.
-#   reconcile
-#    11.  fixed=done → green `done` row.
-#    12.  fixed=still-failing → blocker row ("still failing").
-#    13.  branch dispatched but absent from --fixed → "did not return" blocker.
-#    14.  empty plan → final == rows-in passthrough.
-#    15.  --fixed file absent entirely → all dispatched branches escalate.
-#   integration (EPIC-DONE swarm sim)
-#    16.  3-ticket fanout (done + auto-fixable lint + substantive) → classify →
-#         reconcile (lint fixed green) → morning-report.sh: lint ticket DONE,
-#         substantive ticket a DECISION, all three present, no run stopped.
-#   usage
-#    17.  missing subcommand / unknown subcommand / missing required args → exit 1.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -116,6 +91,13 @@ printf '%s\n' "ACME-6${TAB}feat/h6${TAB}-${TAB}blocked${TAB}precommit${TAB}$lf" 
 bash "$SCRIPT" classify --rows-in "$LEDGER" --rows-out "$ROWS" --dispatch-out "$PLAN" 2>/dev/null
 plan=$(cat "$PLAN")
 assert_contains "pre-commit shellcheck-Failed is mechanical" "ACME-6${TAB}feat/h6${TAB}lint${TAB}" "$plan"
+
+echo "TEST 6b: a lint finding at the head of a long log is still lint"
+lf=$(mklog long "$(printf 'shellcheck: SC2086 in foo.sh\n'; seq -f 'plain line %.0f' 20000)")
+printf '%s\n' "ACME-61${TAB}feat/h61${TAB}-${TAB}blocked${TAB}precommit${TAB}$lf" > "$LEDGER"
+bash "$SCRIPT" classify --rows-in "$LEDGER" --rows-out "$ROWS" --dispatch-out "$PLAN" 2>/dev/null
+plan=$(cat "$PLAN")
+assert_contains "a long log is classified by its first line" "ACME-61${TAB}feat/h61${TAB}lint${TAB}" "$plan"
 
 echo "TEST 7: non-done with empty logfile path → triage 'no failure detail'"
 printf '%s\n' "ACME-7${TAB}fix/h7${TAB}-${TAB}blocked${TAB}died${TAB}" > "$LEDGER"

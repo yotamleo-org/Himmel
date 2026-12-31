@@ -864,6 +864,7 @@ export function hookChainMetrics(paths: string[], nowMs: number): { lines: strin
         continue;
       }
       if (ts < cutoffMs || ts > nowMs + HOOK_CHAIN_FUTURE_GRACE_MS) continue;
+      if (row.origin === "test") continue;
       const action = typeof row.action === "string" ? row.action : "";
       if (!counts.has(action)) {
         malformedRows += 1;
