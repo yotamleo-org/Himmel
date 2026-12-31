@@ -42,7 +42,7 @@ mk scripts/ui/public/app.js; mk scripts/ui/tests/x.test.ts; mk scripts/ui/README
 printf '^scripts/ui/\tbun:scripts/ui\n' >> "$fx/table.tsv"
 is "a program in a folder of Bun tests picks the folder" "bun:scripts/ui " scripts/ui/public/app.js
 is "a changed test there picks itself alone" "scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts
-is "both together run the test once, with its folder" "bun:scripts/ui " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
+is "both together pick the folder and the test, which the check before the upload runs alone" "bun:scripts/ui scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
 is "a page of text there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
@@ -80,15 +80,19 @@ while IFS=$'\t' read -r pattern targets _; do
             no-test-command | package:* | go:* | *'*'*) continue ;;
             bun:*)
                 grep -qF -- "run-bun-tests.sh ${t#bun:} ${t#bun:} " "$repo/.github/workflows/ci.yml" || missing="$missing $t(the full run does not start it so)"
-                case "$tree" in *$'\n'"${t#bun:}/"*.test.ts$'\n'*) ;; *) missing="$missing $t" ;; esac
+                case "$tree" in *$'\n'"${t#bun:}/"*.test.ts$'\n'* | *$'\n'"${t#bun:}/"*.test.mjs$'\n'*) ;; *) missing="$missing $t" ;; esac
                 continue ;;
         esac
         case "$tree" in *$'\n'"$t"$'\n'*) ;; *) missing="$missing $t" ;; esac
     done
 done < "$here/pick-tests.tsv"
-for program in scripts/config-ui/public/app.js scripts/telegram/run.ts; do
-    case "$(cd "$repo" && bash "$pick" "$program" 2> /dev/null)" in *"bun:${program%%/public/*}"* | *"bun:${program%/*}"*) pass "$program starts the Bun tests of its folder" ;; *) fail "$program starts no Bun test" ;; esac
-done
+while read -r program folder; do
+    if (cd "$repo" && bash "$pick" "$program" 2> /dev/null) | cut -f1 | grep -xF "bun:$folder" > /dev/null; then pass "$program starts the Bun tests of its folder"; else fail "$program starts no Bun test"; fi
+done << 'ROWS'
+scripts/config-ui/public/app.js scripts/config-ui
+scripts/config-ui/agui-web/src/poll.ts scripts/config-ui
+scripts/telegram/run.ts scripts/telegram
+ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
 wrong=""

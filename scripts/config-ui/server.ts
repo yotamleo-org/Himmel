@@ -43,7 +43,7 @@ import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
-import { readOrCreateToken } from "./token-file";
+import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap, userAreas } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
@@ -282,7 +282,7 @@ function devGraphFile(dir: string, path: string): Response {
 
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
-  port?: number; token?: string; hostname?: string; env?: Env; onIdle?: () => void;
+  port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
@@ -304,6 +304,7 @@ function sameToken(a: string | null, b: string): boolean {
 
 export const loginPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-login");
 export const sessionsPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-sessions");
+export const tokenPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-token");
 
 function himmelctlBin(env: Env): string {
   return env.CONFIG_UI_HIMMELCTL ?? resolve(import.meta.dir, "../himmelctl/bin.js");
@@ -402,6 +403,21 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return { busy: "a rebuild is running" };
   };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
+  const onFile = (p: string): string | null => {
+    try {
+      const v = readPrivateFile(p, "token file", "delete it")?.trim();
+      return v && /^[0-9a-f]{64}$/.test(v) ? v : null;
+    } catch { return null; }
+  };
+  const loginStamp = (): string | null => {
+    try { return readPrivateFile(join(dirname(loginPath(env)), "ui-login-changed"), "stamp file", "delete it") ?? ""; } catch { return null; }
+  };
+  const atStart = loginStamp();
+  const holds = (got: string | null) => {
+    const now = loginStamp();
+    const want = opts.tokenFromFile ? onFile(tokenPath(env)) : now !== null && now === atStart ? token : null;
+    return want !== null && sameToken(got, want);
+  };
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
   const table = buildTable({ root, cadenceRoot: env.HIMMEL_REPORT_CADENCE_ROOT ?? root, himmelctl, ...loadRegistries(root) });
@@ -978,7 +994,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (path.startsWith("/api/")) {
       const session = auth.session(req.headers.get("cookie")) !== null;
-      if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
+      if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
       signedIn.set(req, false);
       bump();
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
@@ -1461,7 +1477,7 @@ if (import.meta.main) {
   let fixed: string | undefined;
   if (service) {
     try {
-      fixed = readOrCreateToken(join(process.env.HOME || homedir(), ".himmel", "state", "ui-token"), newToken);
+      fixed = readOrCreateToken(tokenPath(process.env), newToken);
       rebuildAguiIfStale((m) => console.error(m), aguiDist, aguiWeb);
     } catch (e) {
       console.error(`himmelctl: ui: ${(e as Error).message}`);
@@ -1470,7 +1486,7 @@ if (import.meta.main) {
   }
   if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
   const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });
