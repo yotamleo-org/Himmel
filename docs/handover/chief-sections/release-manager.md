@@ -144,7 +144,7 @@ release is declared (`jira release state <R>` prints a status other than
   done, so run READY and the operator releases it in Jira. A Done ticket needs a new
   ticket with `--follow-up-of` or a reopen; a relaunch of a doc that has already
   reported (a `## Results` bullet) passes. A project with no versions file passes. Both
-  passes print a `bypass=` line on the launch. A failed Jira read refuses by name
+  passes print a `bypass=` line in that check. A failed Jira read refuses by name
   (rebuild the jira CLI, refresh the mirror, retry), because this gate fails shut.
   The brief generator and the T3 start checks pass `--skip-bucket` and do not ask it. Otherwise only the test seams remain (`BRIEF_LINT_JIRA_CLI`,
   `BRIEF_LINT_MIRROR` and `HOME`, which picks the default mirror; spec row 12 accepts
