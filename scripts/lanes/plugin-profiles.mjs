@@ -1,10 +1,4 @@
-// scripts/lanes/plugin-profiles.mjs
-// Resolve a named plugin profile into an enabledPlugins settings
-// object, injected per-dispatch via `claude --settings` (lever-b) so lane
-// workers run lean while the operator's own ~/.claude stays full. Zero-dep ESM,
-// mirroring resolve.mjs — the CI lanes-suite runs node --test over this dir.
-// Consumed by the Bun spawn scripts (the lane spawn scripts import
-// resolveProfileByName) and by a small CLI (measurement / launcher use).
+// scripts/lanes/plugin-profiles.mjs — resolve a named plugin profile into an enabledPlugins settings object.
 import { readFileSync, existsSync, lstatSync, openSync, fstatSync, closeSync, realpathSync, constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -118,7 +112,6 @@ function validateGateAllow(errors, rules) {
   }
 }
 
-// plain value ("npx", "http://localhost:8181/mcp", a filesystem path) is
 const SECRET_SHAPE_RE = /sk-[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{12,}|Bearer\s+\S+/;
 const REPO_TOKEN = '${HIMMEL_REPO}';
 function credentialLiteralIssue(value) {

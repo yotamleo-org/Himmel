@@ -73,7 +73,7 @@ echo "== W6: an account-home write exits 86 and no exempt line makes it a WARN =
 mkdir -p "$sb/acct"
 printf 'x %s1 measured\n' "$_TK" > "$sb/exempt-x"
 out=$(env HIMMEL_TEST_FIXTURE=1 LIVE_WITNESS_ACCOUNT_HOME="$sb/acct" SUITE_LIVE_EXEMPT="$sb/exempt-x" \
-  bash "$LW" run --label x -- bash -c 'mkdir -p "'"$sb"'/acct/.himmel/state/api-credit" && : > "'"$sb"'/acct/.himmel/state/api-credit/x"' 2>&1)
+  bash "$LW" run --label x -- bash -c 'd="${LIVE_WITNESS_ACCOUNT_HOME:?}/.himmel/state/api-credit"; mkdir -p "$d" && touch -t 209901010000 "$d/x"' 2>&1)
 rc=$?
 if [ "$rc" -eq 86 ]; then pass "W6: exit 86"; else fail "W6: expected 86, got $rc; out: $out"; fi
 if grepq "$out" -E '\[LIVE-STATE\] x — .*api-credit/x.*account home'; then pass "W6: the line names the account-home path"; else fail "W6: no account-home line; out: $out"; fi
@@ -87,6 +87,34 @@ rc=$?
 if [ "$rc" -eq 86 ]; then pass "W7: exit 86"; else fail "W7: expected 86, got $rc; out: $out"; fi
 if grepq "$out" -E '\[LIVE-STATE\] x — .*\.local/state/himmel/x'; then pass "W7: the line names .local/state/himmel/x"; else fail "W7: no line naming .local/state/himmel/x; out: $out"; fi
 if [ -z "$(ls -A "$sb/xdg")" ]; then pass "W7: the host XDG_STATE_HOME stays empty"; else fail "W7: the command wrote the host XDG_STATE_HOME: $(ls -A "$sb/xdg")"; fi
+
+echo "== W7b: an exported HANDOVER_DIR is replaced by the decoy notes root =="
+mkdir -p "$sb/notes"
+out=$(env HANDOVER_DIR="$sb/notes" bash "$LW" run --label x -- bash -c ': > "${HANDOVER_DIR:?}/x"' 2>&1)
+rc=$?
+if [ "$rc" -eq 86 ]; then pass "W7b: exit 86"; else fail "W7b: expected 86, got $rc; out: $out"; fi
+if grepq "$out" -E '\[LIVE-STATE\] x — wrote x.* in the decoy handover root'; then pass "W7b: the witness names the notes write"; else fail "W7b: missing notes write; out: $out"; fi
+if [ -z "$(ls -A "$sb/notes")" ]; then pass "W7b: the caller's HANDOVER_DIR stays empty"; else fail "W7b: the command wrote the caller's HANDOVER_DIR: $(ls -A "$sb/notes")"; fi
+
+if env HANDOVER_DIR= bash "$LW" run --label x -- bash -c 'grep -Fxq "HANDOVER_DIR=${HANDOVER_DIR:?}" "$HOME/.himmel/himmel.conf"'; then
+  pass "W7c: an empty export gets the configured decoy root"
+else
+  fail "W7c: an empty export did not get the configured decoy root"
+fi
+if env -u HANDOVER_DIR bash "$LW" run --label x -- bash -c '[ -z "${HANDOVER_DIR+x}" ]'; then
+  pass "W7d: an unset HANDOVER_DIR stays unset"
+else
+  fail "W7d: the command inherited an unexpected HANDOVER_DIR"
+fi
+
+echo "== W7e: exported config and bucket folders do not lead out of the decoy =="
+for seam in HIMMEL_CONFIG_DIR HIMMEL_BUCKET_DIR; do
+  mkdir -p "$sb/$seam"
+  out=$(env "$seam=$sb/$seam" bash "$LW" run --label x -- bash -c ': > "${!1:-$HOME/.himmel}/x"' _ "$seam" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 86 ]; then pass "W7e $seam: exit 86"; else fail "W7e $seam: expected 86, got $rc; out: $out"; fi
+  if [ -z "$(ls -A "$sb/$seam")" ]; then pass "W7e $seam: the caller's folder stays empty"; else fail "W7e $seam: the command wrote the caller's folder"; fi
+done
 
 echo "== W8: an existing .claude.json does not make an absent .claude look removed =="
 mkdir -p "$sb/acct8"

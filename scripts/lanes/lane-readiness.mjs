@@ -1,41 +1,6 @@
 // scripts/lanes/lane-readiness.mjs
-// Lane READINESS probe, the third worker of the guard's lane
-// qualification (scripts/hooks/guard-implementor-dispatch.sh):
-//   lane_runnable() proves a lane is INVOCABLE (bun + dispatcher on disk);
-//   lane_funded()  (usage-status.ts) proves its BANK has quota;
-//   this probe proves the lane actually RETURNS WORK.
-//
-// Funding and readiness answer different questions: a lane can be fully funded
-// while an operator ruling holds it DOWN (the GLM worker lane after the
-// startup-hang class). Before this probe the guard fail-opened
-// funding's `unknown` to "funded" and forced dispatches onto a ruled-down lane,
-// stranding the sanctioned in-process Claude-tier path (the FIRST_WAVE block).
-//
-// Readiness is MEASURED, never asserted: a lane under a readiness gate
-// (`readiness.passesRequired` in scripts/lanes/lanes.json) is ready only when
-// the flow-runs ledger that verify-return.mjs feeds shows that
-// many TRAILING consecutive PASS rows for the lane's branches. A FAILED row
-// resets the streak. Lanes without a gate are always ready.
-//
-// For each lane in the registry it prints one line (usage-status.ts parity):
-//   <lane-id> <state>     state in { ready | down }
-//
-//   down   ONLY for a gated lane whose trailing consecutive PASS count in the
-//          ledger is below its gate. A missing/unreadable ledger is "no
-//          evidence of graduation" — gated lanes stay down. This direction is
-//          safe by construction: the guard treats `down` as SKIP (toward the
-//          other lane or the fall-through), never as a refusal
-//          toward the caller.
-//   ready  otherwise.
-//
-// Lane attribution: a ledger row belongs to lane L when its note's branch
-// field starts with "L/" (glm workers commit on glm/<slug>, codex on
-// codex/<slug> — the spawn chokepoints own that convention).
-//
-// The guard stubs this whole probe via IMPL_GUARD_READINESS_CMD (see the
-// guard's file header) so its test suite never depends on the operator's live
-// ledger. An unparseable output or non-zero exit fail-opens to READY there —
-// only a clean `down` verdict skips a lane.
+// Says for each lane whether it returns work: a gated lane without enough passes in a row in the
+// ledger, or without a readable ledger, is down.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

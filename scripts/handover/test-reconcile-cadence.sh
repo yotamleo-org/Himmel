@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # test-reconcile-cadence.sh -- regression suite for the periodic
 # seat-liveness runner: reconcile-workers.sh --report classifies every running
-# seat as DIED / NEVER-STARTED / STILL-RUNNING, and reconcile-cadence.sh arms
-# it on cron idempotently.
-#
-# PID liveness is stubbed except in R2b, which probes a REAL live non-claude
-# process (a recycled pid) through the production kill -0 path.
+# seat as DIED / NEVER-STARTED / STILL-RUNNING, and reconcile-cadence.sh arms it.
 
 set -uo pipefail
 
@@ -180,7 +176,12 @@ assert_rc "C3 re-arm with a new interval still yields one job" 1 "$n"
 assert_file_contains "C3 re-arm applies the new interval" '*/5 * * * *' "$CRON_FILE"
 
 out=$(bash "$CADENCE" status 2>&1)
-assert_contains "C4 status reports armed" "armed" "$out"
+assert_contains "C4 status reports armed" "reconcile-cadence: armed:" "$out"
+cp "$CRON_FILE" "$TMP/cron.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-ReconcileCadence' "$TMP/cron.live" | head -1)" > "$CRON_FILE"
+out=$(bash "$CADENCE" status 2>&1)
+assert_contains "C4b commented-out row reports not armed" "not armed" "$out"
+cp "$TMP/cron.live" "$CRON_FILE"
 
 out=$(bash "$CADENCE" arm --interval-min 1 2>&1)
 rc=$?

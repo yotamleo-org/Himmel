@@ -496,6 +496,14 @@ contains 'the default time is 09:20' "$(cat "$sr/tab")" '20 09 * * * '
 sr_cad arm >/dev/null 2>&1
 same 'a second arm refuses with rc 3' "$?" '3'
 contains 'status says ARMED' "$(sr_cad status 2>&1)" 'ARMED      HIMMEL-LedgerDrift'
+printf '# 20 09 * * * /paused/runner.sh # HIMMEL-LedgerDrift\n' >> "$sr/tab"
+sr_status_with_comment="$(sr_cad status 2>&1)"
+contains 'commented copy beside live row stays ARMED' "$sr_status_with_comment" 'ARMED      HIMMEL-LedgerDrift'
+not_contains 'commented copy beside live row is not DUPLICATE' "$sr_status_with_comment" 'DUPLICATE'
+printf '0 1 * * * /other/job # HIMMEL-Other\n  # 20 09 * * * /paused/runner.sh # HIMMEL-LedgerDrift\n' > "$sr/tab"
+contains 'commented-only row reports not armed' "$(sr_cad status 2>&1)" 'not armed'
+printf '0 1 * * * /other/job # HIMMEL-Other\n' > "$sr/tab"
+sr_cad arm >/dev/null 2>&1
 sr_cad run >/dev/null 2>&1
 same 'run on a balanced ledger exits 0' "$?" '0'
 contains 'a clean run clears the alert' "$(cat "$sr/alerts")" 'clear ledger-drift'

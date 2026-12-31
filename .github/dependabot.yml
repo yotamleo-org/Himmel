@@ -46,6 +46,7 @@ updates:
       - "/scripts/hooks"
       - "/scripts/hooks/license-scanner"
       - "/scripts/luna-vitals"
+      - "/marketplace/plugins/himmel-ops/hooks"
       - "/marketplace/plugins/luna-correlate"
       - "/marketplace/plugins/obsidian-triage/tools"
       - "/marketplace/plugins/telegram-himmel"

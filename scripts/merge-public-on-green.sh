@@ -157,7 +157,7 @@ meta_rc=0
 meta=$(gh_pr_view --json state,url,number,headRefOid,baseRefName \
         --jq '"\(.state)|\(.url)|\(.number)|\(.headRefOid)|\(.baseRefName)"' 2>&1) || meta_rc=$?
 if [ "$meta_rc" -ne 0 ]; then
-    if printf '%s' "$meta" | grep -qi 'no pull requests found\|could not resolve to a PullRequest'; then
+    if grep -qi 'no pull requests found\|could not resolve to a PullRequest' < <(printf '%s\n' "$meta"); then
         echo "merge-public-on-green: PR #$pr not found in $REPO — refusing (nothing to merge)." >&2
         audit "REFUSED reason=no-open-pr repo=$REPO pr=#$pr"
         exit 12

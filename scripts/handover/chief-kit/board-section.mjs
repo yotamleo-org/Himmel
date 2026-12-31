@@ -1,15 +1,5 @@
 #!/usr/bin/env node
 // board-section.mjs — the one writer (and the one reader) of a chief's board sections.
-// A section is a text block the chief owns, stored beside its doc in
-// <doc stem>.sections.json (schema himmel.board-sections/1) and shown by the AG-UI board.
-//
-//   node board-section.mjs --doc <chief doc> set <id> --title <t> [--tone info|warn|ok] [--order <n>]
-//        [--expect-rev <n>] (--body <text> | --body-file <path>)
-//   node board-section.mjs --doc <chief doc> rm <id> [--expect-rev <n>]
-//   node board-section.mjs --doc <chief doc> list
-//
-// Exit 0 ok, 2 invalid input or a symlinked sidecar, 3 --expect-rev moved. `set` prints `redacted: <n>`.
-//
 import { promises as fs, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -166,6 +156,23 @@ async function main() {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+    if (['-h', '--help'].includes(process.argv[2])) {
+        process.stdout.write(`board-section.mjs - set, remove or list the sections of a chief's board.
+
+usage: board-section.mjs --doc <chief doc> set <id> --title <text> (--body <text> | --body-file <file>)
+                         [--tone info|warn|ok] [--order <n>] [--expect-rev <n>]
+       board-section.mjs --doc <chief doc> rm <id> [--expect-rev <n>]
+       board-section.mjs --doc <chief doc> list
+
+The sections stand beside the doc, in <doc stem>.sections.json.
+Limits: title 80 characters, body 4000, 20 sections, 64 KB in all. Secrets in the text are redacted.
+set prints rev: <n> and redacted: <count>; rm prints rev: <n>; list prints id, order, tone and title.
+
+exit: 0 ok; 2 refused, also when the sections file is a symlink;
+      3 the board is no longer at --expect-rev
+`);
+        process.exit(0);
+    }
     main().catch((e) => {
         console.error(`board-section: ${e.message}`);
         process.exit(e.code === 'REV' ? 3 : 2);

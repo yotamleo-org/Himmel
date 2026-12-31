@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # test-tick-vmspend.sh — the chief tick shows the day's VM test spend, per account,
 # as one vmspend= field read through vm-cost.sh --today, and shows nothing when the ledger has no
-# row for today. Hermetic: a fixture ledger under the temp root, never the real one; no network.
-#
+# row for today.
 # PLATFORM GUARD: The chief kit is Linux-only; this Bash 3.2 suite exercises that script.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail
 # shellcheck disable=SC2154  # fails/W/SUT/HERE come from the sourced tick-test-fixture.sh

@@ -1539,7 +1539,12 @@ scripts/verify/test-openrouter-slim.sh	21
 scripts/verify/test-t1.sh	11
 scripts/verify/test-t3-registration.sh	61
 scripts/vm/boat/test-boat-pool.sh	38
-scripts/vm/boat/test-boat-run.sh	18
+scripts/vm/boat/test-boat-run-2.sh	221
+scripts/vm/boat/test-boat-run-3.sh	223
+scripts/vm/boat/test-boat-run-4.sh	225
+scripts/vm/boat/test-boat-run-5.sh	184
+scripts/vm/boat/test-boat-run-6.sh	128
+scripts/vm/boat/test-boat-run.sh	183
 scripts/vm/microvm/test-poc-station.sh	17
 scripts/vm/test-builder-vm-loop.sh	42
 scripts/vm/test-t3-in-vm.sh	63
