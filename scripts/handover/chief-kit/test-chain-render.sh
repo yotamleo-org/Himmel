@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2059
 # test-chain-render.sh — Hermetic tests for chain-render.py.
-# The graph is a fixture file in chain-graph.py --json shape and the Jira mirror is a temp dir, so the suite
-# never touches the network, Jira or GitHub. The registry is the only source (there is no flag and no --chain).
-#
 # PLATFORM GUARD: The chief kit is Linux-only; this suite exercises a kit script.
 KP=HIMMEL
 set -uo pipefail

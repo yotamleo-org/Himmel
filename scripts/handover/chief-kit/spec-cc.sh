@@ -14,7 +14,6 @@ fi
 
 title="$(sed -n '/^# /{s/^# *//p;q;}' "$spec" 2>/dev/null | tr '\t\r' '  ' | cut -c1-200)" # swallow-ok: an unreadable spec is listed by its file name
 [ -n "$title" ] || title="$(basename "$spec")"
-# The daily message leaves the direct chat only if no line names salus; keep a private path's marker.
 case "$spec" in *[Ss][Aa][Ll][Uu][Ss]*) title="$title [salus]" ;; esac
 list="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/spec-day.tsv"
 if ! { mkdir -p "$(dirname "$list")" && printf '%s\t%s\t%s\n' "$(date +%s)" "$title" "$keys" >> "$list"; }; then

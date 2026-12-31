@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # scripts/lanes/lane-parity-check.sh - fails when a guard is wired on one CLI lane
-# (Claude Code, Codex CLI, Gemini through Antigravity) and missing on another with
-# no recorded reason.
-#
-# Usage: bash scripts/lanes/lane-parity-check.sh [--root <dir>] [--doc <file>]
+# (Claude Code, Codex CLI, Gemini through Antigravity) and missing on another without a recorded reason.
 # Exit: 0 pass, 1 drift found, 2 usage or unreadable input.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+lane-parity-check.sh - fails when a guard is wired on one CLI lane and missing on another.
+
+usage: lane-parity-check.sh [--root DIR] [--doc FILE]
+
+The lanes are Claude Code, Codex CLI, Gemini (through Antigravity).
+
+exit: 0 the lanes agree, or each gap has a recorded reason; 1 a gap without one;
+      2 usage or an unreadable file (this help too, so it never reads as a pass)
+HELP
+        exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"

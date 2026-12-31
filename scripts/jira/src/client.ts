@@ -178,6 +178,118 @@ function retryAfterMs(res: { headers?: Headers }): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
+type CauseLike = {
+  code?: unknown;
+  name?: unknown;
+  message?: unknown;
+  cause?: unknown;
+  errors?: unknown;
+  hostname?: unknown;
+};
+
+const NETWORK_CODE_PHRASES: Record<string, string> = {
+  ENOTFOUND: 'host not found',
+  EAI_NONAME: 'host not found',
+  EAI_AGAIN: 'DNS lookup failed',
+  ECONNREFUSED: 'connection refused',
+  ETIMEDOUT: 'connection timed out',
+  UND_ERR_CONNECT_TIMEOUT: 'connection timed out',
+  UND_ERR_HEADERS_TIMEOUT: 'response headers timed out',
+  UND_ERR_BODY_TIMEOUT: 'response body timed out',
+  ECONNRESET: 'connection reset',
+  UND_ERR_SOCKET: 'connection closed unexpectedly',
+  EPIPE: 'connection closed',
+  EHOSTUNREACH: 'host unreachable',
+  ENETUNREACH: 'network unreachable',
+  CERT_HAS_EXPIRED: 'TLS certificate has expired',
+  CERT_NOT_YET_VALID: 'TLS certificate is not yet valid',
+  DEPTH_ZERO_SELF_SIGNED_CERT: 'TLS self-signed certificate',
+  SELF_SIGNED_CERT_IN_CHAIN: 'TLS self-signed certificate',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'TLS certificate verification failed',
+  UNABLE_TO_GET_ISSUER_CERT: 'TLS certificate verification failed',
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'TLS certificate verification failed',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'TLS certificate hostname mismatch',
+  EPROTO: 'TLS handshake failed',
+};
+
+export function hostOf(raw: string | undefined): string {
+  if (!raw) return 'Jira server';
+  try {
+    return new URL(raw).host || 'Jira server';
+  } catch {
+    return 'Jira server';
+  }
+}
+
+function safeWhat(what: string, url: string): string {
+  const space = what.indexOf(' ');
+  const method = space > 0 ? what.slice(0, space) : '';
+  try {
+    const pathname = new URL(url).pathname;
+    return method ? `${method} ${pathname}` : pathname;
+  } catch {
+    return what.split('?')[0] ?? what;
+  }
+}
+
+function collectCauses(err: unknown): CauseLike[] {
+  const nodes: CauseLike[] = [];
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [err];
+  while (stack.length > 0 && seen.size < 16) {
+    const cur = stack.pop();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    seen.add(cur);
+    const c = cur as CauseLike;
+    nodes.push(c);
+    if (Array.isArray(c.errors)) {
+      for (let i = c.errors.length - 1; i >= 0; i--) stack.push(c.errors[i]);
+    }
+    if (c.cause !== undefined) stack.push(c.cause);
+  }
+  return nodes;
+}
+
+function targetHost(raw: string | undefined, nodes: CauseLike[]): string {
+  for (const c of nodes) {
+    if (typeof c.hostname === 'string' && /^[A-Za-z0-9._:-]{1,253}$/.test(c.hostname)) return c.hostname;
+  }
+  return hostOf(raw);
+}
+
+function describeNetworkCause(nodes: CauseLike[]): string {
+  const codes: string[] = [];
+  const names: string[] = [];
+  const messages: string[] = [];
+  for (const c of nodes) {
+    if (typeof c.code === 'string' && c.code) codes.push(c.code);
+    if (typeof c.name === 'string' && c.name) names.push(c.name);
+    if (typeof c.message === 'string' && c.message) messages.push(c.message);
+  }
+  for (const code of codes) {
+    if (code in NETWORK_CODE_PHRASES) return NETWORK_CODE_PHRASES[code];
+    if (code.startsWith('ERR_SSL_') || code.startsWith('ERR_TLS_') || code.includes('CERT_')) return 'TLS handshake failed';
+  }
+  if (names.includes('TimeoutError') || codes.includes('ABORT_ERR')) return 'request timed out';
+  const joined = messages.filter((m) => m !== 'fetch failed').join(' ');
+  if (/ECONNREFUSED|connection refused/i.test(joined)) return 'connection refused';
+  if (/ENOTFOUND|EAI_NONAME|getaddrinfo/i.test(joined)) return 'host not found';
+  if (/ETIMEDOUT|timed out|timeout/i.test(joined)) return 'connection timed out';
+  if (/ECONNRESET|socket hang up|other side closed/i.test(joined)) return 'connection reset';
+  if (/terminated/i.test(joined)) return 'connection closed unexpectedly';
+  if (/EHOSTUNREACH/i.test(joined)) return 'host unreachable';
+  if (/ENETUNREACH/i.test(joined)) return 'network unreachable';
+  if (/\bbad port\b/i.test(joined)) return 'blocked port';
+  if (/\b(tls|ssl|certificate|self[- ]signed|wrong version number|handshake)\b/i.test(joined)) return 'TLS handshake failed';
+  const safeCode = codes.find((code) => /^[A-Z0-9_]{2,40}$/.test(code));
+  return safeCode ? `network error (${safeCode})` : 'network error';
+}
+
+export function formatNetworkError(url: string | undefined, err: unknown): string {
+  const nodes = collectCauses(err);
+  return `cannot reach ${targetHost(url, nodes)}: ${describeNetworkCause(nodes)}`;
+}
+
 async function fetchWithDeadline(
   what: string,
   url: string,
@@ -187,7 +299,8 @@ async function fetchWithDeadline(
   caller?: AbortSignal,
 ): Promise<{ res: Response; body: string | Buffer }> {
   const ms = requestDeadlineMs();
-  const stopped = () => new Error(`Jira request aborted by its caller: ${what}`);
+  const label = safeWhat(what, url);
+  const stopped = () => new Error(`Jira request aborted by its caller: ${label}`);
   let waited = 0;
   for (let attempt = 0; ; attempt++) {
     if (caller?.aborted) throw stopped();
@@ -200,10 +313,11 @@ async function fetchWithDeadline(
       body = bytes ? Buffer.from(await res.arrayBuffer()) : await res.text();
     } catch (err) {
       if (caller?.aborted) throw stopped();
-      if (!signal.aborted) throw err;
+      if (!signal.aborted) throw new Error(formatNetworkError(url, err), { cause: err });
       throw new Error(
-        `Jira request timed out after ${ms} ms: ${what}` +
+        `cannot reach ${hostOf(url)}: request timed out after ${ms} ms (${label})` +
           (isRead ? '' : '. The request may have been applied: check Jira before repeating it.'),
+        { cause: err },
       );
     }
     if (!isRead || attempt >= READ_RETRIES || !BUSY_STATUSES.has(res.status)) return { res, body };
@@ -223,18 +337,26 @@ export const HOOK_DEADLINE_MS = 5000;
 
 function hookGetter(auth: string): Getter {
   return async <T>(path: string): Promise<T> => {
+    const targetUrl = `${baseUrl()}/rest/api/3${path}`;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(new Error('version-write hook read timed out')); }, HOOK_DEADLINE_MS);
+      timer = setTimeout(() => { abort.abort(); reject(new Error(`cannot reach ${hostOf(targetUrl)}: version-write hook read timed out`)); }, HOOK_DEADLINE_MS);
     });
+    const read = async (): Promise<T> => {
+      let text: string;
+      try {
+        const res = await fetch(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        text = await res.text();
+      } catch (err) {
+        if (abort.signal.aborted || (err instanceof Error && /^HTTP \d{3}$/.test(err.message))) throw err;
+        throw new Error(formatNetworkError(targetUrl, err), { cause: err });
+      }
+      return JSON.parse(text) as T;
+    };
     try {
-      const res = await Promise.race([
-        fetch(`${baseUrl()}/rest/api/3${path}`, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal }),
-        deadline,
-      ]);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return JSON.parse(await Promise.race([res.text(), deadline])) as T;
+      return await Promise.race([read(), deadline]);
     } finally {
       clearTimeout(timer);
     }

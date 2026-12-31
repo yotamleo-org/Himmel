@@ -1,10 +1,4 @@
-// scripts/telegram/lane-args.ts
-// The shared flag loop of the lane spawners: cwd/name/branch/timeout/profile/
-// plugins/brief mechanics, a value-taking flag with a "requires a value" refusal
-// on a trailing/missing value, an unrecognized-flag refusal, and a
-// first-positional capture. Each caller declares its own flag table and its own
-// cross-flag constraints explicitly. This is not a new validation layer, just the
-// mechanical part factored out once.
+// scripts/telegram/lane-args.ts — shared flag parser for the lane spawners.
 
 export type LaneParseResult = { ok: true } | { ok: false; error: string };
 
