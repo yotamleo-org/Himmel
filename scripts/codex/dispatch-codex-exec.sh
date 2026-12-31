@@ -858,7 +858,7 @@ _resolve_native_dir() {
 }
 
 _probe_fail() {
-    local reason="" _rd=""
+    local reason="" _rd="" _tilde='~'
     if [ -n "${REVIEW_HOME:-}" ] && [ -s "$REVIEW_HOME/probe.err" ]; then
         reason="$(awk '
             /bwrap:/ { bw[++nb] = $0; next }
@@ -879,7 +879,7 @@ _probe_fail() {
         done
         [ -z "${REVIEW_HOME:-}" ] || reason="${reason//"$REVIEW_HOME"/<review-home>}"
         [ -z "${WORKTREE:-}" ] || reason="${reason//"$WORKTREE"/<workspace>}"
-        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/~}"
+        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/"$_tilde"}"
         reason="$(printf '%s' "$reason" | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
     fi
     if [ -n "$reason" ]; then
