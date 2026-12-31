@@ -45,9 +45,9 @@ settings true > "$W/before"
 USER_FILE="$W/home/.claude/settings.json"
 
 LEDGER="$W/home/.himmel/provenance.jsonl"
-stays() { # <what> [project]
+stays() {
     cp "$W/before" "$USER_FILE"
-    out="$(step "${@:2}")"; rc=$?
+    out="$(step)"; rc=$?
     [ "$rc" -eq 0 ] && [ -z "$out" ] && cmp -s "$W/before" "$USER_FILE" && [ ! -e "$W/home/.himmel/state" ] && pass "$1 stays" || fail "$1: rc=$rc $out $(cat "$USER_FILE")"
 }
 stays "a switch set by hand, with no install record,"
