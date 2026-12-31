@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, parseOwnKeys, resolveTestProject,
+  isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, liveTestGuard, parseOwnKeys, resolveTestProject,
   splitUploadUrl, testProjectConfigDir, writeTargets,
 } from './live-test-guard.js';
 
@@ -243,6 +243,25 @@ describe('the session record a T3 start writes', () => {
     mkdirSync(join(other, 'state', 'live-test', 's-1'), { recursive: true });
     const root = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`]), self(30, 20)]);
     expect(liveTestContext({ procRoot: root, pid: 30, env: { CLAUDE_CODE_SESSION_ID: 's-1' } }).set).toBe(false);
+  });
+
+  it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
+    const url = 'https://station.atlassian.net';
+    const dir = marked('s-1', 'ACME-1\n');
+    writeFileSync(join(dir, 'himmel.conf'), `JIRA_TEST_PROJECT=HTEST\nJIRA_BASE_URL=${url}\n`);
+    const write = (project: string): Promise<void> =>
+      liveTestGuard('/rest/api/3', 'POST', '/issue', { fields: { project: { key: project } } }, url, async <T>() => ({}) as T);
+    vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
+    vi.stubEnv('CODEX_THREAD_ID', '');
+    try {
+      vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-1');
+      await expect(write('ACME')).rejects.toThrow(/live-test write refused: .* targets project ACME/);
+      await expect(write('HTEST')).resolves.toBeUndefined();
+      vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-2');
+      await expect(write('ACME')).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('a record that cannot be read is marked with no keys and no config dir', () => {
