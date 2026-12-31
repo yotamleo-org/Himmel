@@ -30,6 +30,7 @@ ITEM = re.compile(r"i\d+")
 PASTE_TAG = re.compile(r"</?pasted_content[^>]*>")
 REPEAT_MIN = 80
 BUDGET = 8
+GROUP = 500
 DEADLINE = None
 
 
@@ -101,11 +102,12 @@ def t3_store():
 
 def on_record():
     folder = pathlib.Path.home() / ".himmel" / "state" / "thread-docs"
-    found = []
-    for name in os.listdir(folder) if folder.is_dir() else ():
-        with contextlib.suppress(FileNotFoundError):
-            if RECORD.fullmatch(name) and stat.S_ISREG((folder / name).lstat().st_mode):
-                found.append(name)
+    found = set()
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            with contextlib.suppress(OSError):
+                if RECORD.fullmatch(name) and stat.S_ISREG((folder / name).lstat().st_mode):
+                    found.add(name)
     return found
 
 
@@ -149,18 +151,20 @@ def typed(since):
     records = on_record()
     try:
         _, db = t3_store()
-        found = db.execute(
-            "select m.message_id, m.thread_id, m.payload_json, t.title from orchestration_v2_projection_threads t "
-            "cross join orchestration_v2_projection_messages m on m.thread_id = t.thread_id "
-            f"where (t.title like 'epoch %' or t.thread_id in ({', '.join('?' * len(records))})) "
-            "and m.role = 'user' and m.created_at >= ? order by m.created_at, m.message_id",
-            (*records, since),
-        ).fetchall()
+        threads = db.execute("select thread_id, title from orchestration_v2_projection_threads").fetchall()
+        chiefs = [thread for thread, title in threads if thread in records or TITLE.match(title or "")]
+        found = []
+        for start in range(0, len(chiefs), GROUP):
+            group = chiefs[start:start + GROUP]
+            found += db.execute(
+                "select m.created_at, m.message_id, m.thread_id, m.payload_json from orchestration_v2_projection_threads t "
+                "cross join orchestration_v2_projection_messages m on m.thread_id = t.thread_id "
+                f"where t.thread_id in ({', '.join('?' * len(group))}) and m.role = 'user' and m.created_at >= ?",
+                (*group, since),
+            ).fetchall()
     except sqlite3.Error as error:
         fail(f"the T3 store {store} could not be read: {error}")
-    for ident, thread, payload, title in found:
-        if thread not in records and not TITLE.match(title):
-            continue
+    for _, ident, thread, payload in sorted(found, key=lambda row: row[:2]):
         message = parsed(payload)
         if message is None:
             print(f"remarks: WARN message {ident} in the T3 store cannot be read", file=sys.stderr)

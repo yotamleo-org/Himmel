@@ -2,6 +2,7 @@
 # Promise: what is typed to a chief is stored once and word for word, and is never done without a place to look.
 import json
 import fcntl
+import functools
 import importlib.util
 import os
 import pathlib
@@ -20,6 +21,15 @@ WIRED = pathlib.Path("scripts/hooks/remarks-hook.sh")
 PARTS = (KIT / "remarks.py", WIRED, *(pathlib.Path("scripts/lib") / name for name in (
     "git-clean.sh", "handover-layout.tsv", "handover-path.sh", "load-dotenv.sh", "redact.sh")))
 LONG = "please make the made-up lamp turn blue when the made-up kettle is warm, and tell me once it does that"
+LAUNCHED = "mcp:launch:0a1b2c"
+DELEGATED = "thread:delegated-task:command%3Amcp%3Ademo-1.x_y"
+
+
+class OldLimit(sqlite3.Connection):
+    def execute(self, sql, values=()):
+        if len(values) > 999:
+            raise sqlite3.OperationalError("too many SQL variables")
+        return super().execute(sql, values)
 
 
 def git(path, *args):
@@ -48,6 +58,8 @@ class Remarks(unittest.TestCase):
     def setUp(self):
         self.work = pathlib.Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.work)
+        self.home = self.work / "home"
+        self.home.mkdir()
         repository(self.work, "someone/state")
         self.tool = checkout(self.work / "main")
         self.store = sqlite3.connect(self.work / "statev2.sqlite")
@@ -68,7 +80,8 @@ class Remarks(unittest.TestCase):
 
     def run_tool_at(self, bucket, *args, tool=None, **env):
         return subprocess.run([sys.executable, str(tool or self.tool), *args, "--bucket", str(bucket)],
-                              capture_output=True, text=True, env={**os.environ, "T3_USERDATA": str(self.work), **env})
+                              capture_output=True, text=True,
+                              env={**os.environ, "HOME": str(self.home), "T3_USERDATA": str(self.work), **env})
 
     def stored(self, bucket=None):
         lines = ((bucket or self.work) / "remarks" / "messages.jsonl").read_bytes().split(b"\n")
@@ -84,7 +97,14 @@ class Remarks(unittest.TestCase):
     def start(self, session, **env):
         return subprocess.run(
             ["bash", str(self.work / "main" / WIRED)], input=json.dumps({"session_id": session}), capture_output=True,
-            text=True, timeout=60, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
+            text=True, timeout=60, env={**os.environ, "HOME": str(self.home), "T3_USERDATA": str(self.work),
+                                        "HANDOVER_DIR": str(self.work), **env})
+
+    def loaded(self):
+        spec = importlib.util.spec_from_file_location("remarks", self.tool)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        return tool
 
     def other_titles(self, *threads):
         self.sessions()
@@ -93,11 +113,11 @@ class Remarks(unittest.TestCase):
             self.store.execute("insert into orchestration_v2_projection_provider_threads values(?,?)",
                                (thread, json.dumps({"nativeThreadRef": {"nativeId": f"session of {thread}"}})))
         self.store.commit()
-        records = self.work / "home" / ".himmel" / "state" / "thread-docs"
+        records = self.home / ".himmel" / "state" / "thread-docs"
         records.mkdir(parents=True)
         bucket = self.work / "someone" / "project"
         bucket.mkdir(parents=True)
-        return records, bucket, {"HOME": str(self.work / "home")}
+        return records, bucket
 
     def silent_git(self):
         folder = self.work / "bin"
@@ -108,57 +128,99 @@ class Remarks(unittest.TestCase):
         return f"{folder}{os.pathsep}{os.environ['PATH']}"
 
     def test_a_thread_with_a_record_is_a_chief(self):
-        records, bucket, env = self.other_titles("t5")
-        (records / "t5").write_text("/made-up/state.md\n")
-        self.say("a", "made-up remark", thread="t5")
+        records, bucket = self.other_titles(LAUNCHED, DELEGATED)
+        for thread in (LAUNCHED, DELEGATED):
+            (records / thread).write_text("/made-up/state.md\n")
+        self.say("a", "made-up remark", thread=LAUNCHED)
         self.say("b", "typed under the old title", at="2030-01-02T11:00:00Z")
-        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+        self.say("c", "another made-up remark", thread=DELEGATED, at="2030-01-02T12:00:00Z")
+        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([(m["id"], m["thread"]) for m in self.stored(bucket)], [("a", "t5"), ("b", "t1")])
-        self.say("c", "a later made-up remark", thread="t5", at="2030-01-02T12:00:00Z")
-        started = self.start("session of t5", **env)
-        self.assertIn("3 not handled", started.stdout, started.stderr)
-        self.assertIn("a later made-up remark", started.stdout)
+        self.assertEqual([(m["id"], m["thread"]) for m in self.stored(bucket)], [("a", LAUNCHED), ("b", "t1"), ("c", DELEGATED)])
+        for number, thread in enumerate((LAUNCHED, DELEGATED), 4):
+            with self.subTest(thread):
+                self.say(f"d{number}", f"later made-up remark {number}", thread=thread, at=f"2030-01-02T1{number}:00:00Z")
+                started = self.start(f"session of {thread}")
+                self.assertIn(f"{number} not handled", started.stdout, started.stderr)
+                self.assertIn(f"later made-up remark {number}", started.stdout)
+
+    def test_more_records_than_one_question_takes(self):
+        threads = [f"mcp:launch:{number:04}" for number in range(1200)]
+        records, bucket = self.other_titles(*threads)
+        for thread in threads:
+            (records / thread).write_text("/made-up/state.md\n")
+        self.say("a", "typed last, in the first group", thread=threads[0], at="2030-01-02T12:00:00Z")
+        self.say("b", "typed under the old title", at="2030-01-02T11:00:00Z")
+        self.say("c", "typed first, in the last group", thread=threads[-1])
+        tool = self.loaded()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "T3_USERDATA": str(self.work)}), \
+                mock.patch.object(tool.sqlite3, "connect", functools.partial(sqlite3.connect, factory=OldLimit)):
+            _, new, _ = tool.collect(bucket, "2030-01-01T00:00")
+        self.assertEqual([(m["id"], m["thread"]) for m in new], [("c", threads[-1]), ("b", "t1"), ("a", threads[0])])
+
+    def test_records_that_cannot_be_read_are_none(self):
+        records, _ = self.other_titles(LAUNCHED)
+        (records / LAUNCHED).write_text("/made-up/state.md\n")
+        self.say("a", "made-up remark")
+        for name, folder, mode in (("not listed", records, 0), ("listed only", records, 0o400), ("not reached", records.parent, 0)):
+            with self.subTest(name):
+                bucket = self.work / name
+                bucket.mkdir()
+                folder.chmod(mode)
+                done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
+                folder.chmod(0o700)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual([m["id"] for m in self.stored(bucket)], ["a"])
+        tool = self.loaded()
+        for error in (PermissionError, FileNotFoundError):
+            with self.subTest(error.__name__), \
+                    mock.patch.dict(os.environ, {"HOME": str(self.home), "T3_USERDATA": str(self.work)}), \
+                    mock.patch.object(tool.os, "listdir", side_effect=error):
+                self.assertEqual([message["id"] for _, message in tool.typed("2030-01-01T00:00")], ["a"])
 
     def test_the_same_thread_without_a_record_is_none(self):
-        records, bucket, env = self.other_titles("t5")
-        self.say("a", "made-up remark", thread="t5")
+        records, bucket = self.other_titles(DELEGATED)
+        self.say("a", "made-up remark", thread=DELEGATED)
         for name in ("an empty folder", "no folder"):
             with self.subTest(name):
-                done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+                done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertIn("0 new; 0 remarks", done.stdout)
-                started = self.start("session of t5", **env)
+                started = self.start(f"session of {DELEGATED}")
                 self.assertEqual((started.returncode, started.stdout), (0, ""))
             if records.exists():
                 records.rmdir()
+        self.say("b", "typed under the old title")
+        done = self.run_tool_at(bucket, "collect")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([(m["id"], m["thread"]) for m in self.stored(bucket)], [("b", "t1")])
 
     def test_an_agent_in_a_thread_with_a_record_is_not_stored(self):
-        records, bucket, env = self.other_titles("t5")
-        (records / "t5").write_text("/made-up/state.md\n")
-        self.say("a", "made-up remark", thread="t5")
-        self.say("b", "from an agent", thread="t5", by="agent")
-        self.say("c", "relayed", thread="t5", sender="t2")
-        self.say("d", "a launch brief", thread="t5", source="server")
-        self.say("e", "a scheduled prompt", thread="t5", scheduledTaskId="s1")
-        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+        records, bucket = self.other_titles(LAUNCHED)
+        (records / LAUNCHED).write_text("/made-up/state.md\n")
+        self.say("a", "made-up remark", thread=LAUNCHED)
+        self.say("b", "from an agent", thread=LAUNCHED, by="agent")
+        self.say("c", "relayed", thread=LAUNCHED, sender="t2")
+        self.say("d", "a launch brief", thread=LAUNCHED, source="server")
+        self.say("e", "a scheduled prompt", thread=LAUNCHED, scheduledTaskId="s1")
+        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual([m["id"] for m in self.stored(bucket)], ["a"], done.stdout)
 
     def test_a_record_the_restore_would_refuse_is_ignored(self):
         refused = ("linked", ".hidden", "a space", "x" * 201)
-        records, bucket, env = self.other_titles("t5", *refused)
-        for thread in ("t5", *refused[1:]):
+        records, bucket = self.other_titles(DELEGATED, *refused)
+        for thread in (DELEGATED, *refused[1:]):
             (records / thread).write_text("/made-up/state.md\n")
-        (records / "linked").symlink_to(records / "t5")
-        for number, thread in enumerate(("t5", *refused)):
+        (records / "linked").symlink_to(records / DELEGATED)
+        for number, thread in enumerate((DELEGATED, *refused)):
             self.say(f"a{number}", f"made-up remark {number}", thread=thread)
-        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([m["thread"] for m in self.stored(bucket)], ["t5"], done.stdout)
+        self.assertEqual([m["thread"] for m in self.stored(bucket)], [DELEGATED], done.stdout)
         for thread in refused:
             with self.subTest(thread[:10]):
-                started = self.start(f"session of {thread}", **env)
+                started = self.start(f"session of {thread}")
                 self.assertEqual((started.returncode, started.stdout), (0, ""))
 
     def test_no_answer_from_git_stores_nothing(self):
@@ -478,7 +540,7 @@ class Remarks(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("remarks", self.tool)
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
-        with mock.patch.dict(os.environ, {"T3_USERDATA": str(self.work)}), \
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "T3_USERDATA": str(self.work)}), \
                 mock.patch.object(tool.sqlite3, "connect", wraps=sqlite3.connect) as connect:
             list(tool.typed("2030-01-01T00:00"))
         self.assertIn("mode=ro", connect.call_args.args[0])
@@ -532,7 +594,7 @@ class Remarks(unittest.TestCase):
         gone = start("chief-session", T3_USERDATA=str(self.work / "none"))
         self.assertEqual((gone.returncode, gone.stdout), (0, ""))
         unnamed = subprocess.run([sys.executable, str(self.tool), "hook"], input="{}", capture_output=True, text=True, timeout=60,
-                                 env={**os.environ, "T3_USERDATA": str(self.work)})
+                                 env={**os.environ, "HOME": str(self.home), "T3_USERDATA": str(self.work)})
         self.assertEqual((unnamed.returncode, unnamed.stdout), (0, ""))
         with (bucket / "remarks" / ".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
