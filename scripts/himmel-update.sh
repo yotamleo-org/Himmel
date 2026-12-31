@@ -851,7 +851,7 @@ for (const i of r.items) {
     console.log("invalid-project\tred\t-\tinvalid project path");
     continue;
   }
-  console.log([i.id, armedOff ? "armed-off" : i.severity, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
+  console.log([i.id, i.severity, i.project || "-", String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
 }' 2>/dev/null
 }
 
