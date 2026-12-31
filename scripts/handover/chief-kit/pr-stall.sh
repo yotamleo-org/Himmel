@@ -10,6 +10,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JQ_W='def W: .workers;'
 # shellcheck source=../../lib/gh-quota.sh
 . "$HERE/../../lib/gh-quota.sh"
+# shellcheck source=../../lib/env-value.sh
+. "$HERE/../../lib/env-value.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 if [ "$GH_READ_BIN" != gh ]; then
@@ -23,7 +25,7 @@ usage() {
     exit 2
 }
 
-repo="yotamleo-org/Himmel"; manifest=""; noci_min=10; slow_min=45; idle_h=3; notify=0
+repo=""; manifest=""; noci_min=10; slow_min=45; idle_h=3; notify=0
 chief=""
 num() { case "$1" in ''|*[!0-9]*) usage ;; esac; }
 while [ "$#" -gt 0 ]; do
@@ -39,6 +41,9 @@ while [ "$#" -gt 0 ]; do
         *) usage ;;
     esac
 done
+# shellcheck disable=SC2329  # called by name through env_value
+origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##'; }
+[ -n "$repo" ] || repo=$(env_value HIMMEL_REPO origin_slug) || { echo "pr-stall: cannot resolve the himmel repo; pass --repo <owner/repo>" >&2; exit 2; }
 
 # swallow-ok: stderr only; an unreadable manifest is named on the next line
 if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W"'W | type == "array"' "$manifest" >/dev/null 2>&1; then
