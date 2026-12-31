@@ -16,8 +16,8 @@ function git(repo: string, args: string[]): Promise<string | null> {
 }
 
 const prOf = (line: string): MergedPr | null => {
-  const [day, ...rest] = line.split("\t"), m = /^(.*?)\s*\(#(\d+)\)$/.exec(rest.join("\t"));
-  return m && { number: Number(m[2]), day, title: m[1] };
+  const [when, ...rest] = line.split("\t"), m = /^(.*?)\s*\(#(\d+)\)$/.exec(rest.join("\t")), [day, at] = when.split(" ");
+  return m && { number: Number(m[2]), day, title: m[1], ...(at && { at: Number(at) * 1000 }) };
 };
 
 export const commonDir = async (repo: string) => (await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]))?.trim() || null;
@@ -55,7 +55,7 @@ export function createHistory(repo: string, project: string): { read(): Promise<
     const common = await commonDir(repo);
     if (!now || !common) { if (hash) throw new Error("the merged history cannot be read"); return null; }
     if (now !== hash) {
-      const log = await git(repo, ["log", "--date=short-local", "--format=%cd%x09%s", now]);
+      const log = await git(repo, ["log", "--date=short-local", "--format=%cd %ct%x09%s", now]);
       if (log === null) throw new Error("the merged history cannot be read");
       of = mergedOf(log, project);
       recent = log.split("\n", RECENT).map(prOf).filter((p) => p !== null);
