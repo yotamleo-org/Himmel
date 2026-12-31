@@ -445,6 +445,23 @@ else fail "one more combination, 3 (rc=$rc, count=$(sent_count), before=$before)
 whole="ya29"".${pat_body:0:8}ya29"".${pat_body:8:5}.${pat_body:13:6}"
 glued_live "one more combination, 4" s48 "$whole" "$(g_masked "$whole")"
 
+app_body="1234567_"
+for ((i = 0; i < 6; i++)); do app_body="$app_body${pat_body:0:30}-${pat_body:30}."; done
+TOK_APP="ghs""_${app_body%.}"
+before=$(sent_count)
+run_hook "$(j_post Bash s49 "APP_VALUE=$TOK_APP")"
+if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" && grep -q 'variable APP_VALUE' "$TMP/out" \
+    && shows_only_mask "$TMP/out" "$TOK_APP" && shows_only_mask "$TMP/sent.log" "$TOK_APP" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "a long ghs_ token without a checksum pages as LIVE with its prefix and last four only"
+else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
+before=$(sent_count)
+run_hook "$(j_post Bash s50 "APP_VALUE=ghs""_$(rep a 520)")"
+if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
+    pass "control: a long ghs_ body of one repeated character stays a placeholder"
+else fail "repeated long ghs_ body (rc=$rc, count=$(sent_count), before=$before)"; fi
+run_hook "$(j_post Bash s51 "the ghs_ prefix of an app, see ghs_installation_notes.for-every-worker_on-the-fleet.md")"
+if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "control: the ghs_ prefix alone and an ordinary name are silent"; else fail "ghs_ prefix in a sentence fired (rc=$rc)"; fi
+
 ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd)
 if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     pass "token-literal scan skipped (not a git checkout)"

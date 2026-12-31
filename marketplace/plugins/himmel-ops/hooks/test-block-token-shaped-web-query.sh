@@ -112,6 +112,16 @@ tok="ghr_$(printf 'A%.0s' $(seq 1 36))"
 run_case "$(fetch_payload "https://example.com/$tok")"
 refused "WebFetch url with a repeated-character ghr_ body"
 
+app_body="1234567_${pat_body:0:30}-${pat_body}.${pat_body}"
+tok="ghs""_$app_body"
+run_case "$(search_payload "how long is $tok exactly")"
+refused "WebSearch query with a long ghs_ token"
+assert_lacks "long ghs_ token: message omits the token body" "$app_body" "$ERR"
+run_case "$(fetch_payload "https://example.com/lookup?q=$tok")"
+refused "WebFetch url with a long ghs_ token"
+run_case "$(search_payload "what does the ghs_ prefix mean, ghs_installation_notes.for-every-worker")"
+allowed "WebSearch query with the ghs_ prefix alone passes"
+
 g_key_body=$(printf 'A%.0s' $(seq 1 33))
 g_tok_body=$(printf 'B%.0s' $(seq 1 40))
 for g in "AIzaSy:$g_key_body" "ya29.:$g_tok_body"; do
