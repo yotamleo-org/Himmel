@@ -37,8 +37,8 @@ you relay each worker to it from your own session, never by hand: `next` leaves 
 --successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
 second time. That run starts no model call. A session started today has no bus identity, so for a
 native worker expect the `SENDMESSAGE` line below. If your own session is older and still has one,
-a `BUS-RELAY <label> ok` does not reach a worker started today: write that worker the relay in its
-T3 thread yourself. With a bus identity the run sends each native worker one himmel-bus relay record naming
+a `BUS-RELAY <label> ok` does not reach a worker started today: write that worker the relay
+yourself, in its T3 thread or, without one, with SendMessage. With a bus identity the run sends each native worker one himmel-bus relay record naming
 the successor (the bus proves you sent it, so the record carries no token), and each claudex
 worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
 fails, or a chief with no bus identity, prints a `SENDMESSAGE` line quoting the worker's
@@ -138,7 +138,8 @@ line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the succ
 `chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
 the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
 successor sends a worker you named as not relayed the token-chain form itself. No bus record
-reaches a successor started today: a late message goes to its T3 thread. A relay delivered is enough: a worker
+reaches a successor started today: send a late message to its T3 thread or, without
+one, with SendMessage. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
 without waiting for the quote-backs; workers that did not quote back are named
 on the successor's informational `WAKE succession partial`.
