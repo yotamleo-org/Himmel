@@ -802,7 +802,7 @@ DROP_JQ='def config_written($h; $p):
     | select($no | has($base)) | select(($asked | length) == 0 or ($asked | index($id)) != null)
     | ($base | capture("^(?<h>claudeAgent|antigravity|codex)_(?<p>.+)$")) as $k
     | {id: $id, own: (.value | type == "object" and .driver == $k.h
-        and ((keys - ["config", "displayName", "driver", "enabled", "environment"]) == []) and .enabled != false
+        and ((keys - ["config", "displayName", "driver", "enabled", "environment", "usageAccess"]) == []) and .enabled != false and (.usageAccess == null or .usageAccess == "allowed")
         and name_written($k.h; $k.p; $id; $base) and config_written($k.h; $k.p) and (.environment | env_written($k.h; $id; $base)))}]'
 CLAUDE_ENV="$(jq -nc --arg root probe --argjson past '[]' --argjson caps "$BACKSTOPS" \
     '{providerInstances:{probe:{driver:"claudeAgent"}}} | '"$TMPDIR_JQ"' | $caps + [.providerInstances.probe.environment[] | select(.name != "TMPDIR")]')" \

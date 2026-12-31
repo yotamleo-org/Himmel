@@ -1,10 +1,26 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+; git and python3.
 # Only added non-test lines are judged; removals and unchanged code never fail.
-# The audit-backed allowlist keeps exact detector lines, not entire files.
-# Usage: check-platform-dropped.sh --range <base> | --diff <unified-diff>
-# Exit: 0 clean, 1 findings, 2 cannot evaluate (fail closed).
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-platform-dropped.sh - refuses an added line that names a dropped platform,
+under scripts/ and marketplace/plugins/himmel-ops/, and every added line of a file
+whose extension is ps1 or exe. Tests and Markdown files are not judged.
+
+Usage:
+  check-platform-dropped.sh --range <base>  <base> against HEAD
+  check-platform-dropped.sh --diff <file>   a unified diff on disk
+Exit: 0 clean; 1 findings (path:line: dropped-platform addition: text);
+      2 usage error or cannot evaluate.
+An allowed line stands, word for word and with a reason, in
+scripts/lint/platform-dropped-allow.json.
+EOF
+        exit 0 ;;
+esac
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
 python3 -I - "$HERE" "$@" <<'PY'
 import ast

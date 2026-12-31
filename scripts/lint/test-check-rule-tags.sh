@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # test-check-rule-tags.sh — tests for scripts/lint/check-rule-tags.sh.
-#
-# Cases (each fixture is a file; --enforced-list points at a fixture name list):
-#   1. every list item tagged                                   -> exit 0
-#   2. an untagged list item                                    -> exit 1, file:line named
-#   3. a multi-line item tagged on its LAST line                -> exit 0
-#   4. a multi-line item tagged only on its first line          -> exit 1
-#   5. list items inside a code fence are ignored               -> exit 0
-#   7. [enforced: x] with x not in the enforced list            -> exit 1
-#   8. empty tag name [enforced: ]                              -> exit 1
-#   9. missing file                                             -> exit 2
-#  10. the real tagged files pass
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
-
 # shellcheck disable=SC2016  # literal backticks are the fixture content
 set -uo pipefail
 

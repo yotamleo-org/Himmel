@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-main-sweep-red-issue.sh -- suite for
 # scripts/ci/main-sweep-red-issue.sh.
-#
-# A stub `gh` on PATH serves canned answers from a per-case stub dir and logs
-# every invocation, so each case asserts the issue mutations the script chose:
-# open, update in place, no false close, and close ONLY after a later sweep
-# actually ran (and passed) every job recorded as failed. No network, no auth.
-#
-# Usage: bash scripts/ci/test-main-sweep-red-issue.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

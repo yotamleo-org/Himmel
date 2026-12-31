@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/ci/check-claude-md-budget.sh.
-#
-# The gate budgets the whole file. Exercises the guard's direct-file mode against
-# hermetic fixtures (mktemp -d) and the real repo CLAUDE.md.
-#
-# Usage: bash scripts/ci/test-check-claude-md-budget.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 GUARD="$(cd "$(dirname "$0")" && pwd)/check-claude-md-budget.sh"
