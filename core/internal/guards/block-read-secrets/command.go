@@ -113,6 +113,10 @@ func text(cmd string) bool {
 // every other form of cmd that the script reads: the loop written out, the
 // unwrapped forms and the form without its variables.
 func (p *proof) command(cmd string, set unwrap.Settings) bool {
+	// The script takes the output wrapper's words off before it judges.
+	if strings.Contains(cmd, "rtk") {
+		return false
+	}
 	if cmd == "" {
 		return true
 	}
