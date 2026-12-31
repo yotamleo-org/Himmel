@@ -60,8 +60,8 @@ chief change without your token is ignored, not merely distrusted.
 
 ## Before you start
 
-1. Acquire the queue lock on your own handover doc. Type no `HANDOVER_DIR=`
-   prefix and fill in no root:
+1. Acquire the queue lock on your own handover doc. `HANDOVER_DIR` is
+   already exported: type no prefix and fill in no root:
    `bash <repo>/scripts/handover/queue-lock.sh acquire <doc>`, where `<doc>` is
    the **absolute** path to your handover doc. A bare filename is not
    relativized against the root, so the bucket prefix drops out of the lock's
