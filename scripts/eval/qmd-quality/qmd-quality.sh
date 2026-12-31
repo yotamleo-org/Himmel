@@ -25,7 +25,8 @@ The eval runs on a copy of the index, <out>/index.sqlite.
 
 QMD_QUALITY_GOLDEN       the golden set when --golden is not given; the shipped set is golden/himmel.jsonl
 QMD_QUALITY_MIN_QUERIES  smallest golden set accepted (default: 150)
-QMD_EMBED_MODEL, QMD_RERANK_MODEL  models to try; one that is not in qmd's model cache is refused, not downloaded
+QMD_EMBED_MODEL, QMD_RERANK_MODEL  models to try; a local one that is not in qmd's model cache is refused, not downloaded.
+                         With QMD_EMBED_MODEL unset the index's own model is used; another model than the index's is refused (exit 2)
 QMD_EVAL_TIMEOUT_SECS    deadline per mode (default: 1800)
 
 Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached,

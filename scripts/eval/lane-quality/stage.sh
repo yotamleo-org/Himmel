@@ -32,6 +32,7 @@ offers no other lane and no judge. Money:
 per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
 (exit 3). Exit 64 is a refusal before any call.
 A call the provider refused ends the stage at once: `partial credit-exhausted ...` or `partial api-error <status> ...`.
+Test seams: LQ_STAGE_RUN (the run.sh to call), LQ_STAGE_TASKS (the tasks folder).
 USAGE
   exit 64
 }

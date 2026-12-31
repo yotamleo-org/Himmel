@@ -24,7 +24,7 @@ repo or the real HOME; the scratch tree is removed on exit.
 
 Usage: worktree-latency-curve.sh [--steps 10,25,50,100,200] [--max 200]
                                  [--timeout 300] [--samples 3]
-Exit: 0 ok; 1 no scratch folder or a measurement failed; 2 bad usage (including a step above --max);
+Exit: 0 ok; 1 no scratch folder; the status of git or another step that failed; 2 bad usage (including a step above --max);
 124 timeout; 143 on INT or TERM.
 
 Bash 3.2-safe; needs python3 for the clock.
