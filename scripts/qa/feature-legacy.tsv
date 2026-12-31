@@ -69,7 +69,6 @@ scripts/evidence/drivers/himmel/12680.sh	lanes
 scripts/evidence/drivers/himmel/12682.sh	review
 scripts/evidence/drivers/himmel/12683.sh	jira
 scripts/evidence/drivers/himmel/12684.sh	state
-scripts/evidence/drivers/himmel/12687.sh	evals
 scripts/evidence/drivers/himmel/12691.sh	lanes
 scripts/evidence/drivers/himmel/12693.sh	shell-lib
 scripts/evidence/drivers/himmel/12694.sh	docs

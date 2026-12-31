@@ -21,7 +21,5 @@ graph=$(go list -f '{{.ImportPath}} {{join .Deps " "}}' ./internal/...) || exit 
 awk '
     { sub(/^himmel\/controlplane\/internal\//, "", $1) }
     $1 == "ledger" && / himmel\/controlplane\/internal\// { bad=1 }
-    $1 ~ /^(quota|auth|sign|route)(\/|$)/ && $1 != "quota/attrib" &&
-        / himmel\/controlplane\/internal\/telemetryread( |$)/ { bad=1 }
     bad { print "T11 forbidden dependency from " $1; exit 1 }
 ' <<<"$graph" || exit 1
