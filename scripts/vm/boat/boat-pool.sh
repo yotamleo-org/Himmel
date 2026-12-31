@@ -241,7 +241,7 @@ may_use() {
 
 # --from and --environment win. The repository's image is used only where the account has it.
 use_image() {
-    local mine=""
+    local mine="" has
     IMAGE="$FROM"
     [ -z "$FROM$ENVIRONMENT" ] || return 0
     if [ "$PLACED" = 1 ]; then
@@ -249,13 +249,18 @@ use_image() {
     fi
     if [ -n "$mine" ]; then
         IMAGE="$mine"
-    elif CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
-        jq -es --arg n "$TEST_IMAGE" 'any(.[] | .named[]?; .name == $n and .status == "ready")' >/dev/null 2>&1 ||
-        # an unread list must not drop the warm machines this pool made from the image
-        state_read | jq -e --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[]; .config == $c)' >/dev/null; then
-        IMAGE="$TEST_IMAGE"
     else
-        log "no image $TEST_IMAGE on this Boat account, or its list cannot be read: a new machine starts plain"
+        # true or false from a list that was read, empty from one that was not
+        has="$(CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
+            jq -rs --arg n "$TEST_IMAGE" 'select(length == 1 and (.[0].named | type) == "array")
+                | any(.[0].named[]; .name == $n and .status == "ready")' 2>/dev/null)"
+        # an unread list must not drop the warm machines this pool made from the image
+        if [ "$has" = true ] || { [ -z "$has" ] &&
+            state_read | jq -e --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[]; .config == $c)' >/dev/null; }; then
+            IMAGE="$TEST_IMAGE"
+        else
+            log "no image $TEST_IMAGE on this Boat account, or its list cannot be read: a new machine starts plain"
+        fi
     fi
     CONFIG="$TYPE//$IMAGE${PAYLOAD:+/payload}"
 }

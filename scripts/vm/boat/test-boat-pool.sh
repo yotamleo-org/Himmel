@@ -443,6 +443,12 @@ check "the repository's image starts the machine" grep -q -- '^new .*--from himm
 touch "$F/fail-snapshots"
 run -- true
 check "an unread image list keeps the warm machine" said "reused bx_fake1 (0 starts)"
+rm "$F/fail-snapshots"
+echo '{"named":[]}' >"$F/snapshots"
+run -- true
+check "a list without the image drops its warm machine" said "no image himmel-suites-4"
+check "a list without the image: a plain start" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
+check "a list without the image: two starts" calls_are new 2
 new_case image-own
 echo "$saved" >"$F/snapshots"
 boat_places '{"snapshot":"mine"}'
