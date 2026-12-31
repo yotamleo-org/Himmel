@@ -325,7 +325,7 @@ export async function fetchFollowingRedirects(
     for (let hops = 0; ; hops++) {
       const res = await fetch(state.url, { ...currentInit, signal, redirect: 'manual' });
       const location = REDIRECT_STATUSES.has(res.status) ? res.headers?.get('location') : null;
-      if (!location) return res;
+      if (location === null || location === undefined) return res;
       await res.body?.cancel();
       if (hops >= MAX_REDIRECTS) {
         throw new Error(`cannot reach ${hostOf(state.url)}: too many redirects`);
