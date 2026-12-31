@@ -291,7 +291,7 @@ const AFTER_VERSIONS: readonly CommandEntry[] = [
   {
     name: 'live-test',
     spec: 'live-test',
-    description: 'Print the live-test context and the configured Jira test project (read only)',
+    description: 'Print the live-test context and the configured Jira test project; --mark records this session first',
     hasOptions: true,
     load: () => import('./commands/live-test.js').then((m) => m.registerLiveTest),
   },
