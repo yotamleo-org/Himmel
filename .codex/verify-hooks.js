@@ -48,17 +48,20 @@ function main() {
   const integrity = require(libFile);
   const cache = new Map();
   let code = 0;
+  let unvouched = null;
   for (const member of process.argv.slice(2)) {
     const verdict = integrity.verifyProjectHookIntegrity(member, sessionId, cache);
     if (verdict.ok) {
       process.stdout.write(`pinned-ok ${member}\n`);
-      const notice = verdict.unvouched ? integrity.takeUnvouchedNotice(sessionId, member) : null;
-      if (notice) process.stderr.write(`${notice}\n`);
+      if (verdict.unvouched && !unvouched) unvouched = member;
     } else {
       integrity.denyIntegrityMismatch(member, verdict.relPath, verdict.reason, sessionId, hookInput);
       code = 2;
     }
   }
+  // The notice is told once a session, so a refused call must not use it up.
+  const notice = code === 0 && unvouched ? integrity.takeUnvouchedNotice(sessionId, unvouched) : null;
+  if (notice) process.stderr.write(`${notice}\n`);
   return code;
 }
 
