@@ -36,11 +36,14 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 . "$SCRIPT_DIR/../../lib/git-clean.sh" && git_env_scrub
+# shellcheck source=../../cadence-cron.sh
+. "$SCRIPT_DIR/../../cadence-cron.sh" || exit 2
 # shellcheck source=../../lib/timeout-bin.sh
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
-WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168"
+WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168 config-ui-e2e.yml:24 controlplane.yml:24 core.yml:24 docs-check.yml:24 install-daily.yml:24 jira-live.yml:24 knockout-gate.yml:24 model-nightly.yml:24 proofs-nightly.yml:24 timing-daily.yml:24"
+_CI_CADENCE_TMP=""
 
 now() { local n="${CI_CADENCE_NOW:-}"; case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s\n' "$n" ;; esac; }
 
@@ -53,21 +56,23 @@ refresh() {
     local wf row tmp status concl created id epoch
     mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null || return 1
     tmp="$(mktemp "${STATE_FILE}.XXXXXX" 2>/dev/null)" || return 1  # swallow-ok: a failed mktemp returns 1, the tick reads cadence=?
-    trap 'rm -f "$tmp"' EXIT
+    _CI_CADENCE_TMP="$tmp"
+    trap 'rm -f "${_CI_CADENCE_TMP:-}"' EXIT
     printf '%s\n' "$(now)" > "$tmp"
     for wf in $WORKFLOWS; do
         wf="${wf%%:*}"
-        row="$(gh_run run list --workflow "$wf" --event schedule --limit 1 --json databaseId,status,conclusion,createdAt --jq '.[0] // empty | [.status, (.conclusion | if . == null or . == "" then "-" else . end), .createdAt, .databaseId] | @tsv' 2>/dev/null)" || { rm -f "$tmp"; return 1; }  # swallow-ok: a failed read leaves the cache as it was and the tick reads cadence=?
+        row="$(gh_run run list --workflow "$wf" --event schedule --limit 1 --json databaseId,status,conclusion,createdAt --jq '.[0] // empty | [.status, (.conclusion | if . == null or . == "" then "-" else . end), .createdAt, .databaseId] | @tsv' 2>/dev/null)" || { rm -f "$tmp"; _CI_CADENCE_TMP=""; return 1; }  # swallow-ok: a failed read leaves the cache as it was and the tick reads cadence=?
         if [ -z "$row" ]; then
             printf '%s\tnone\t-\t0\t0\n' "$wf" >> "$tmp"
             continue
         fi
-        [[ "$row" =~ ^[a-z_]+$'\t'[a-z_-]+$'\t'[0-9T:Z.+-]+$'\t'[0-9]+$ ]] || { head -n 1 "$tmp" > "$tmp.stamp" && mv -f "$tmp.stamp" "$STATE_FILE"; rm -f "$tmp"; return 2; }  # prim-ok: the temp file sits beside the cache, so the rename is atomic
+        [[ "$row" =~ ^[a-z_]+$'\t'[a-z_-]+$'\t'[0-9T:Z.+-]+$'\t'[0-9]+$ ]] || { head -n 1 "$tmp" > "$tmp.stamp" && mv -f "$tmp.stamp" "$STATE_FILE"; rm -f "$tmp"; _CI_CADENCE_TMP=""; return 2; }  # prim-ok: the temp file sits beside the cache, so the rename is atomic
         IFS=$'\t' read -r status concl created id <<< "$row"
         epoch="$(date -d "$created" +%s 2>/dev/null)" || epoch=0  # gnu-ok: Linux-only kit; swallow-ok: an unparsable time reads as age unknown
         printf '%s\t%s\t%s\t%s\t%s\n' "$wf" "$status" "$concl" "$epoch" "$id" >> "$tmp"
     done
-    mv -f "$tmp" "$STATE_FILE"  # prim-ok: the temp file sits beside the cache, so the rename is atomic
+    mv -f "$tmp" "$STATE_FILE" || return 1  # prim-ok: the temp file sits beside the cache, so the rename is atomic
+    _CI_CADENCE_TMP=""
 }
 
 cmd_last() {
@@ -292,11 +297,12 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local entry n dup="" log mtime last
+    local entries entry n dup="" log mtime last
     cron_read || return 1
-    entry="$(cron_entry | head -1)"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
-        n="$(cron_entry | grep -c . || true)"  # swallow-ok: no match means zero entries
+        n="$(printf '%s\n' "$entries" | grep -c .)"
         [ "$n" -gt 1 ] && dup=" [DUPLICATE: $n cron entries]"
         echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$dup"
         log="$RUNNER_DIR/ledger-drift-cadence.log"

@@ -221,7 +221,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |
 | `cadence:vault-stall-repair` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall worker repaired a known-benign refusal under handovers/ (to the live chief first, here only when none is live). |
 | `cadence:vm-maintain-cadence` | monitor | `scripts/vm/vm-maintain-cadence.sh` | The vm-maintain-cadence scheduled worker reported a failure. |
-| `cadence:graph-channel-publish` | monitor | `scripts/graphify/publish-graph-channel.sh` | The graph-channel-publish scheduled worker reported a failure. |
 | `cadence:librarian` | monitor | `scripts/handover/librarian-cadence.sh` | The librarian scheduled worker reported a failure. |
 | `cadence:qmd-outage` | monitor | `scripts/himmel-doctor.sh` | The doctor found the qmd server refusing connections where qmd is set up. |
 | `cadence:qmd-reindex` | monitor | `scripts/luna/qmd-cadence.sh` | The qmd-reindex scheduled worker reported a failure. |
@@ -229,7 +228,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:state-feed` | monitor | `scripts/state/state-feed-cadence.sh` | The state-feed scheduled worker reported a failure. |
 | `cadence:state-chores` | monitor | `scripts/state/state-feed-cadence.sh` | The state-chores scheduled worker reported a failure. |
 | `cadence:himmel-update` | monitor | `scripts/himmel-update-cadence.sh` | The himmel-update scheduled worker reported a failure. |
-| `cadence:graph-config-unreadable` | monitor | `scripts/graphify/refresh-graph-map.sh` | The graph-config-unreadable scheduled worker reported a failure. |
 | `cadence:pipeline-harvest` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest scheduled worker reported a failure. |
 | `cadence:pipeline-harvest-enrich-queue` | monitor | `scripts/luna/enrich-queue-alert.sh` | The clip enrichment queue has not fallen for several nights. |
 | `cadence:pipeline-harvest-x-media` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest-x-media scheduled worker reported a failure. |
@@ -238,11 +236,11 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:pipeline-fetch-health` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-fetch-health scheduled worker reported a failure. |
 | `cadence:pipeline-synthesize-index-lock` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-synthesize-index-lock scheduled worker reported a failure. |
 | `cadence:upstream-watch` | monitor | `scripts/upstreams/upstream-watch-cadence.sh` | The upstream-watch scheduled worker reported a failure. |
+| `cadence:for-you` | escalate | `scripts/luna/cadence-alert.sh` | An alert that needs the operator or can lose data, where alerts are kept as rows: a stopped vault commit, a full disk or memory, a failed backup, a changed settings file. |
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
 | `cadence:api-credit` | escalate | `scripts/handover/morning-report-cadence.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
-| `cadence:graph-key-*` | escalate | `scripts/graphify/semantic-update.sh` | graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route |
-| `cadence:graph-semantic-*` | monitor | `scripts/graphify/graph-cadence.sh` | Any `cadence:graph-semantic-*` kind: a scheduled worker of that family reported a failure. |
+| `cadence:graph-key-*` | escalate | `scripts/api-lane/claude-api.sh` | graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
 | `cadence:grafana-Flow_run_truncated` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run truncated. |
 | `cadence:grafana-Flow_run_error` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run error. |
@@ -268,8 +266,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
-| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). |
-| `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
+| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). Where the chief has an inbox (`~/.himmel/state/chief-inbox.tsv`) it is an alert row, and one line there at most once a day for the same cause, not a message. |
+| `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL where no alert rows can be kept; a new WARN then goes as `cadence:himmel-doctor`. Where rows are kept, see "Doctor lines". |
 | `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |
 | `pair-request` | escalate | `docs/internals/telegram-bridge.md` | A Telegram user asked to pair with the bridge. No sender passes this kind yet. |
 | `route-ping` | monitor | `scripts/telegram/routes.ts` | The test line `routes.ts ping` sends to each configured group. |
@@ -289,7 +287,7 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
 | `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired`, `cadence:api-credit` |
-| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
+| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `cadence:for-you`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | none today |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
 | `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |
@@ -349,7 +347,7 @@ The afk-sudo facts card (nonce and command) and the result go through root's not
 
 ### Doctor lines
 
-`doctor-cadence.sh` sends new FAIL findings as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
+`doctor-cadence.sh` keeps every finding as an alert row. A WARN only stands on the Status page. A new FAIL is one line in the chief's inbox; a FAIL that only the operator can act on, or that can lose data, goes to Telegram as `cadence:for-you` (the errors group), and so does every new FAIL where no chief has an inbox. Where no rows can be kept, new FAIL findings go out as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
 
 `bun scripts/telegram/routes.ts show [--json]` shows each group's chat, state and source, the two-way chats and the default chief; `chief-route.ts kind-groups [--json]` prints the same rows. `routes.ts discover` runs getChat, with the bridge's own bot token, on the chat ids the poller logged as `gated out chat <id>` and on the session dirs, and prints the config section, the access.json lines, the monitoring env line and the root sudo step to paste; it writes nothing and starts no second poller. `routes.ts ping` sends one `route-ping` line to each configured group and one to the alerts chat. Routing in `chief-route.ts` takes effect at the next send; the poller's fallback and notices take effect after a bridge restart.
 

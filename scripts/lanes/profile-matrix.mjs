@@ -279,7 +279,7 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
   const wanted = wantedMcp(st, role, rolePlugins(st, profile, role, dec.resolve));
   if (h === 'antigravity') {
     entry.localSkills = [cloneLocal(LOCAL_SKILLS.antigravity)];
-    entry.catalogMcpServers = wanted.filter((n) => n !== 'himmel-bus' && catalogAllowed(st, n));
+    entry.catalogMcpServers = wanted.filter((n) => catalogAllowed(st, n));
     entry.optionalMcpServers = [];
     entry.mcpServers = {};
   } else {

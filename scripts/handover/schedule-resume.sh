@@ -70,6 +70,29 @@ SR_SETTINGS=$(bash "$SR_LANES/profile-settings.sh" "$SR_PROFILE") || {
     echo "ERROR: plugin profile '$SR_PROFILE' did not resolve; refusing to emit a full-plugin-set resume" >&2
     exit 2
 }
+SR_MCP=$(bash "$SR_LANES/profile-settings.sh" "$SR_PROFILE" --mcp-config) || {
+    echo "ERROR: plugin profile '$SR_PROFILE' MCP allowlist did not resolve; refusing to emit a resume with every user MCP server" >&2
+    exit 2
+}
+_sr_dq_escape() {
+    # shellcheck disable=SC2016
+    printf '%s\n' "$1" | sed 's/[\\"$`]/\\&/g'
+}
+_sr_cron_escape() {
+    local s
+    s="$(printf '%s\n' "$1" | sed 's/%/\\%/g')"
+    _sr_dq_escape "$s"
+}
+SR_SETTINGS_AT="$(_sr_dq_escape "$SR_SETTINGS")"
+SR_SETTINGS_CRON="$(_sr_cron_escape "$SR_SETTINGS_AT")"
+SR_PROMPT_AT="$(_sr_dq_escape "$RESUME_PROMPT")"
+SR_PROMPT_CRON="$(_sr_cron_escape "$SR_PROMPT_AT")"
+SR_MCP_AT=""
+SR_MCP_CRON=""
+if [ -n "$SR_MCP" ]; then
+    SR_MCP_AT=" --mcp-config \"$(_sr_dq_escape "$SR_MCP")\" --strict-mcp-config"
+    SR_MCP_CRON="$(_sr_cron_escape "$SR_MCP_AT")"
+fi
 
 case "$platform" in
     linux|macos)
@@ -78,7 +101,7 @@ case "$platform" in
             cat <<EOF
 # Step 1 - schedule via 'at':
 at $RESUME_TIME <<'CMD'
-claude --settings "$SR_SETTINGS" "$RESUME_PROMPT"
+claude --settings "$SR_SETTINGS_AT"$SR_MCP_AT "$SR_PROMPT_AT"
 CMD
 
 # To inspect / cancel:
@@ -93,7 +116,7 @@ EOF
 # WARNING: 'at' is not installed; falling back to crontab. crontab entries
 # are RECURRING - this fires daily at $RESUME_TIME until you remove it.
 # Step 1 - add a one-line entry to your crontab:
-(crontab -l 2>/dev/null; echo "$mm $hh * * * claude --settings \"$SR_SETTINGS\" \"$RESUME_PROMPT\"") | crontab -
+(crontab -l 2>/dev/null; printf '%s\n' "$mm $hh * * * claude --settings \"$SR_SETTINGS_CRON\"$SR_MCP_CRON \"$SR_PROMPT_CRON\"") | crontab -
 
 # Step 2 - REMOVE the entry after it has fired once:
 crontab -l | grep -v 'HIMMEL-Resume' | crontab -

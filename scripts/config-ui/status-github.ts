@@ -3,13 +3,14 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 type Env = Record<string, string | undefined>;
-type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
-export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; awaitingApproval?: true; autoMerge?: true };
+type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string; completedAt?: string };
+/** ci "none" = GitHub was read and the pull request has no checks. */
+export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; state?: string; merged?: boolean; createdAt?: string; updatedAt?: string; ciSince?: string; awaitingApproval?: true; autoMerge?: true };
 export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
 export type GhMainCiRun = { id: number; workflow: string; status: string; conclusion: string | null; at: string | null; headSha: string; event: string };
 export type GhMainCiRead = { runs: GhMainCiRun[] } | { absent: string };
 
-const FIELDS = "number,headRefName,headRefOid,title,isDraft,isCrossRepository,author,mergeable,statusCheckRollup,reviewDecision,autoMergeRequest";
+const FIELDS = "number,headRefName,headRefOid,title,isDraft,isCrossRepository,author,mergeable,statusCheckRollup,reviewDecision,autoMergeRequest,state,createdAt,updatedAt";
 const RUN_FIELDS = "databaseId,status,conclusion,createdAt,headSha,event";
 const LIMIT = 200, RUN_LIMIT = 20, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
 const GH_READ = fileURLToPath(new URL("../lib/gh-read.sh", import.meta.url));
@@ -18,19 +19,19 @@ const APPROVAL_CHECK = /(?:^|\/)codeowner-review-gate$/;
 
 /** GitHub keeps the check of an earlier run beside its re-run; only the newest of a name counts. */
 export function ciOf(checks: Check[]): GhPr["ci"] {
-  const words = latestChecks(checks).map((x) => x.word);
+  const words = newestChecks(checks).map((x) => x.word);
   if (!words.length) return "none";
   return words.some((w) => RED.has(w)) ? "red" : words.every((w) => GREEN.has(w)) ? "green" : "running";
 }
 
-function latestChecks(checks: Check[]): { id: string; word: string }[] {
-  const newest = new Map<string, { at: string; word: string }>();
+function newestChecks(checks: Check[]) {
+  const newest = new Map<string, { at: string; word: string; started: string; ended: string }>();
   for (const c of checks) {
     const word = (c.state ?? (c.status === "COMPLETED" ? c.conclusion : "")) || "PENDING", done = RED.has(word) || GREEN.has(word);
     const id = `${c.workflowName ?? ""}/${c.name ?? c.context ?? ""}`, at = done ? c.startedAt ?? "" : "9", old = newest.get(id);
-    if (!old || at >= old.at) newest.set(id, { at, word });
+    if (!old || at >= old.at) newest.set(id, { at, word, started: c.startedAt ?? "", ended: c.completedAt ?? c.startedAt ?? "" });
   }
-  return [...newest.entries()].map(([id, x]) => ({ id, word: x.word }));
+  return [...newest.entries()].map(([id, x]) => ({ id, word: x.word, started: x.started, ended: x.ended }));
 }
 
 export function awaitingApprovalOf(checks: Check[], ci: GhPr["ci"], reviewDecision?: string | null, outsideOrBot = false): boolean {
@@ -39,22 +40,35 @@ export function awaitingApprovalOf(checks: Check[], ci: GhPr["ci"], reviewDecisi
   if (ci === "green") return reviewRequired;
   if (ci !== "red") return false;
   if (!reviewRequired && !outsideOrBot) return false;
-  const newest = latestChecks(checks);
+  const newest = newestChecks(checks);
   const red = newest.filter((x) => RED.has(x.word));
   if (!red.length || !red.every((x) => APPROVAL_CHECK.test(x.id) && x.word === "FAILURE")) return false;
   return newest.filter((x) => !APPROVAL_CHECK.test(x.id)).every((x) => GREEN.has(x.word));
 }
 
+function ciSinceOf(checks: Check[], ci: GhPr["ci"]): string | undefined {
+  const list = newestChecks(checks);
+  const pick = (items: string[], latest: boolean) => items.filter(Boolean).sort()[latest ? items.filter(Boolean).length - 1 : 0];
+  if (ci === "red") return pick(list.filter((x) => RED.has(x.word)).map((x) => x.ended), true);
+  if (ci === "green") return pick(list.filter((x) => GREEN.has(x.word)).map((x) => x.ended), true);
+  if (ci === "running") return pick(list.filter((x) => !RED.has(x.word) && !GREEN.has(x.word)).map((x) => x.started), false);
+  return undefined;
+}
+
 function pageOf(text: string) {
-  const rows = JSON.parse(text) as { number: number; headRefName?: string; headRefOid?: string; title?: string; isDraft?: boolean; isCrossRepository?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null; reviewDecision?: string | null; autoMergeRequest?: unknown }[];
+  const rows = JSON.parse(text) as { number: number; headRefName?: string; headRefOid?: string; title?: string; isDraft?: boolean; isCrossRepository?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null; reviewDecision?: string | null; autoMergeRequest?: unknown; state?: string; createdAt?: string; updatedAt?: string }[];
   if (rows.some((p) => !Number.isSafeInteger(p.number) || p.number < 1)) throw new Error("Missing pull request number");
   const prs = new Map<number, GhPr>(rows.map((p) => {
-    const checks = p.statusCheckRollup ?? [];
-    const ci = ciOf(checks);
+    const checks = p.statusCheckRollup ?? [], ci = ciOf(checks), ciSince = ciSinceOf(checks, ci);
     const outsideOrBot = Boolean(p.author?.is_bot || p.isCrossRepository);
     return [p.number, {
       ci, conflict: p.mergeable === "CONFLICTING", branch: p.headRefName ?? "", title: p.title ?? "", bot: !!p.author?.is_bot, draft: !!p.isDraft,
       ...(p.headRefOid ? { head: p.headRefOid } : {}),
+      ...(p.state ? { state: p.state } : {}),
+      ...(p.state === "MERGED" ? { merged: true } : {}),
+      ...(p.createdAt ? { createdAt: p.createdAt } : {}),
+      ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
+      ...(ciSince ? { ciSince } : {}),
       ...(awaitingApprovalOf(checks, ci, p.reviewDecision, outsideOrBot) ? { awaitingApproval: true as const } : {}),
       ...(p.autoMergeRequest ? { autoMerge: true as const } : {}),
     }];

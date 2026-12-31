@@ -461,3 +461,23 @@ test("14220: newer PR-specific GO clears an earlier ticket-only NO-GO for the sa
     { pr: 72, repo: "Example/Repo", ticket: "PROJ-4", cause: "reader still open" },
   ]);
 });
+
+test("14220: a newer PR-specific GO from another repository does not clear a ticket-only NO-GO in the dashboard repository", () => {
+  const db = {
+    ...facts().db!,
+    prs: [
+      { repo: "other/repo", number: 75, ticket: "PROJ-3", branch: "feat/proj-3-other", author: "human", head: HEAD, draft: false },
+      { repo: "example/repo", number: 76, ticket: "PROJ-4", branch: "feat/proj-4-same", author: "human", head: HEAD, draft: false },
+    ],
+    verdicts: [
+      { repo: "example/repo", pr: null, branch: "PROJ-3", head: null, qid: "r-old", name: "reader", verdict: "NO-GO" as const, cause: "dashboard repo reader defect", at: "2026-01-15T10:00:00Z" },
+      { repo: "other/repo", pr: 75, branch: "feat/proj-3-other", head: HEAD, qid: "r-other", name: "reader", verdict: "GO" as const, cause: null, at: "2026-01-15T11:00:00Z" },
+      { repo: "example/repo", pr: null, branch: "PROJ-4", head: null, qid: "r-old4", name: "reader", verdict: "NO-GO" as const, cause: "same repo reader defect", at: "2026-01-15T10:00:00Z" },
+      { repo: "example/repo", pr: 76, branch: "feat/proj-4-same", head: HEAD, qid: "r-same4", name: "reader", verdict: "GO" as const, cause: null, at: "2026-01-15T11:00:00Z" },
+    ],
+  };
+  const m = build({ github: null, db });
+  expect(m.reviewFindings).toEqual([
+    { pr: null, repo: "Example/Repo", ticket: "PROJ-3", cause: "dashboard repo reader defect" },
+  ]);
+});

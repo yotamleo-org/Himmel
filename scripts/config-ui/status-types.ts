@@ -4,7 +4,8 @@ export type Src = { state: SrcState; reason?: string; at?: string; stale: boolea
 export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owed" | "github";
 /** "review/open" */
 export type StepId = `${string}/${string}`;
-export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null; awaitingApproval?: true; autoMerge?: true };
+export type PullStep = "Draft" | "Checks running" | "A check failed" | "Clashes with main" | "Checks passed" | "Queued to merge" | "On hold" | "Waiting for you" | "Merged";
+export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true };
 export type ReviewFinding = { pr: number | null; repo: string; ticket: string | null; cause: string | null };
 export type MainCiRun = { id: number; workflow: string; status: string; conclusion?: string | null; at: string | null };
 export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
@@ -48,7 +49,7 @@ export type Ask = { id: string; key: string | null; title?: string; text: string
 export type NotReady = { id: string; key: string | null; text: string; reason: string };
 export type After = { key: string } | { pr: number } | { ref: string };
 /** since = the last word on it. why = nobody has it (the row is then in dropped), or it runs and its owner has been silent for hours. stage = the word the chief wrote for a line of the order. */
-export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; ref: string; named: number[]; after: After[]; tags: string[]; key: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
+export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; wakes: string; place: number; rank: number; busy: boolean; prs: number[]; ref: string; named: number[]; after: After[]; tags: string[]; key: string | null; version: string | null; since: string | null; why?: "nobody" | "silent"; stage?: string };
 export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
 /** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
 export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
@@ -60,9 +61,14 @@ export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 /** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
 export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
+export type OtherLive = { key: string; title: string; version: string; step: StepId; prs: Pr[]; sessions: Session[]; changed: string; type?: string; priority?: string; area?: string; labels?: string[]; parent?: string | null; jira?: string; promise?: number; owed?: number; dropped?: true };
+/** One cause of an alert, from the first time to its end. since = the start of this spell, over = its end, "" while it is open. */
+export type Alert = { id: string; worker: string; text: string; why: string; todo: string; log: string; who: "you" | "chief"; count: number; first: string; since: string; over: string };
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
+  /** Absent when none is open and none ended within a day. */
+  alerts?: Alert[];
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */
@@ -77,6 +83,7 @@ export type StatusModel = {
   openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
   reviewFindings?: ReviewFinding[] | null;
   mainCi?: MainCi | null;
+  otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
   /** Upload to merged, the middle value of the changes merged in the last day. null = the record holds none. */
   shipped: { minutes: number; changes: number } | null;

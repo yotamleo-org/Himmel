@@ -60,3 +60,13 @@ scripts/hooks/test-guard-readiness-tools.sh	12
 scripts/hooks/test-guard-worker-context-handoff.sh	77
 scripts/eval/compaction-handoff/test-compaction-ab.sh	20
 scripts/handover/chief-kit/test-critic-policy.sh	11
+scripts/graphify/test-ast-update.sh	18
+scripts/graphify/test-graph-cadence.sh	89
+scripts/graphify/test-publish-graph-channel.sh	17
+scripts/graphify/test-refresh-graph-map-lock.sh	105
+scripts/graphify/test-refresh-graph-map-resume.sh	24
+scripts/graphify/test-refresh-graph-map.sh	209
+scripts/graphify/test-semantic-update.sh	153
+scripts/lib/test-graphify-bin.sh	23
+scripts/handover/chief-kit/test-graph-pass-detached.sh	13
+scripts/graphify/test-graph-choices-pass.sh	47

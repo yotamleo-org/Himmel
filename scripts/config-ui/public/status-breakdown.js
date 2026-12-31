@@ -698,8 +698,10 @@ function board(model, ui, go, rows, unread) {
 function waySentence(model, { groups, none, landed }, now) {
   const n = groups.reduce((sum, g) => sum + g.rows.length, 0), k = none.length, open = `so this page cannot say whether ${k === 1 ? "it hangs" : "they hang"}.`, said = make("h2");
   if (n) {
-    const [first] = groups[0].rows;
-    said.append(`${many(n, "pull request")} ${n === 1 ? "hangs" : "hang"}. `, prLink(model, first, ""), n === 1 ? " has waited " : " has waited longest: ", ago(first.since, now), `, for ${groups[0].who}.`);
+    const [first] = groups[0].rows, dated = Number.isFinite(Date.parse(first.since ?? ""));
+    said.append(`${many(n, "pull request")} ${n === 1 ? "hangs" : "hang"}. `, prLink(model, first, ""));
+    if (dated) said.append(n === 1 ? " has waited " : " has waited longest: ", ago(first.since, now), `, for ${groups[0].who}.`);
+    else said.append(` waits for ${groups[0].who}.`);
     if (k) said.append(` ${fmt(k)} more ${k === 1 ? "has" : "have"} no step recorded yet, ${open}`);
   } else if (k) said.append(`No step is recorded yet for ${many(k, "open pull request")}, ${open}`);
   else if (!landed) said.append("No open pull request is recorded.");
@@ -712,10 +714,12 @@ function wayRow(model, row, go, now) {
   if (row.title) name.append(make("small", "", row.ticket));
   if (row.note) said.append(make("small", "", `${row.note}.`));
   el.append(name, prLink(model, row), said);
-  if (row.since) {
+  if (Number.isFinite(Date.parse(row.since ?? ""))) {
     const waits = make("span", "", `Waiting since ${dayOf(row.since, now)}, `);
     waits.append(ago(row.since, now));
     el.append(waits, make("span", "", `Next: ${row.next}`));
+  } else if (row.next) {
+    el.append(make("span", "", ""), make("span", "", `Next: ${row.next}`));
   }
   return el;
 }
@@ -730,7 +734,8 @@ function hanging(model, ui, go, now) {
   }
   el.append(waySentence(model, way, now));
   if (bad) el.append(make("p", "w21-warn", bad));
-  const lists = [...way.groups.map((g) => [g.who, `${g.who[0].toUpperCase()}${g.who.slice(1)} has to act`, g.rows]), ["", "No step recorded yet", way.none]];
+  const actorLabel = (who) => (who === "you" ? "You have to act" : `${who[0].toUpperCase()}${who.slice(1)} has to act`);
+  const lists = [...way.groups.map((g) => [g.who, actorLabel(g.who), g.rows]), ["", "No step recorded yet", way.none]];
   for (const [who, label, rows] of lists) {
     if (!rows.length) continue;
     const g = make("div", "w21-waygrp"), all = ui.wayAll?.[who];

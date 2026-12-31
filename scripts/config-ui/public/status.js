@@ -115,7 +115,7 @@ export const daysOld = (iso, now) => {
 export const DROPPED = "done/dropped";
 export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
-export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue");
+export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
 export function prBucket(p) {
   if (p.draft) return "upload";
   if (p.step === "review/conflict") return "conflict";

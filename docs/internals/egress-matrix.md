@@ -29,8 +29,6 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   Grok harness id is `grok-harness`, not `grok`, because hermes resolves
   `--provider grok` to its xai provider; `xai-grokbot` is hard-denied except
   for `luna-mcp-read` (decision 2209). These rows open the egress fence only.
-- `refresh-graph-map.sh` keeps `BACKEND=claude-cli` (the claude-only adopter
-  story).
 - **Provider policy — dedicated API and Colab routes (decision 1865,
   2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
   `google-colab` each have one explicit `himmel-code × inference` allow cell.
@@ -142,10 +140,9 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
   `default: deny` like any unclassified provider. No sanctioned CN extraction
   lane remains for `luna-personal` or `luna-clippings`.
 
-  Consumers: a semantic refresh with `--backend claude-cli` (`refresh-graph-map.sh`)
+  Consumers: an extraction with `--backend claude-cli`
   runs on the operator's Claude subscription, drawing the operator's own interactive 5h/weekly
-  subscription usage budget (gated by `usage-preflight.sh` inside
-  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
+  subscription usage budget, which this matrix does not gate. `graphify-fence.sh` maps `glm`/`zai`
   and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
   corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
   fail-closed path any other unrecognized backend name does.
@@ -165,8 +162,7 @@ it, and every answer must allow.
 
 **The neutral dir: no guard reads it yet.** The old path above
 stays authoritative: every guard reads it and none reads `~/.config/himmel/phi/`
-until a later change re-points them. The two graph passes
-(`scripts/graphify/semantic-merge.py`) read the lists of every dir.
+until a later change re-points them.
 No PHI list leaves the old path, and no action
 is needed until then. Removing or moving an old list drops its roots from every
 guard. A root listed only under the neutral dir is **not enforced** by any guard, so
@@ -178,8 +174,7 @@ does.
 
 List files are read line by line with surrounding whitespace (and a CRLF `\r`)
 trimmed and whole-line `#` comments skipped — in `graphify-fence.sh`
-(`_under_any_list`), its `graph-refresh.sh` twin, and `refresh-graph-map.sh`'s
-`_corpus_is_salus_root` alike. A line that trims to nothing is
+(`_under_any_list`). A line that trims to nothing is
 skipped, never compared (an empty root would prefix-match every path).
 
 ## Staged-copy corpus declaration (`.graphify-corpus`)
@@ -215,10 +210,9 @@ See the `.graphify-backend file-declared backend` note in the header of `scripts
 ## Direct-eval mode (`--eval`)
 
 The fence is wired only as a PreToolUse hook, which never sees graphify calls a
-script makes itself (cron/at). Non-hook callers — currently
-`scripts/graphify/refresh-graph-map.sh`, before both of its graphify
-dispatches — run the same evaluation directly instead of keeping a private
-copy of the provider map, matrix eval and ledger:
+script makes itself (cron/at). A script that calls graphify runs the same
+evaluation directly instead of keeping a private copy of the provider map,
+matrix eval and ledger:
 
 ```text
 graphify-fence.sh --eval <corpus> <backend> <abs-target> <tool-label>
@@ -275,10 +269,7 @@ graphify-classify.sh <abs-target>           -> the same, read against the config
   names `luna-personal`.
 - **Below the root:** a `.salus` or `.obsidian` anywhere under it, an entry of
   `phi-roots` or `egress-denylist` under it, the configured vault under it, or the
-  himmel checkout under it. The two graph passes on their own leave out only the
-  folders marked `.salus`, `.salus-profile` or `salus` in `.graphify-corpus`, and
-  the listed ones; adding a mark to a folder already in a graph removes its nodes
-  at the next semantic pass. An inline `handovers/` folder below the root is
+  himmel checkout under it. An inline `handovers/` folder below the root is
   **not** a class (A8).
 - **Fail-closed:** an unreadable PHI list, a bad marker or a subtree that cannot
   be read through exits 2, and the caller treats any non-zero exit as a refusal.

@@ -291,7 +291,7 @@ const AFTER_VERSIONS: readonly CommandEntry[] = [
   {
     name: 'live-test',
     spec: 'live-test',
-    description: 'Print the live-test context and the configured Jira test project (read only)',
+    description: 'Print the live-test context and the configured Jira test project; --mark records this session first',
     hasOptions: true,
     load: () => import('./commands/live-test.js').then((m) => m.registerLiveTest),
   },
@@ -400,7 +400,12 @@ async function main(): Promise<void> {
   await program.parseAsync(process.argv);
 }
 
-main().catch((err: Error) => {
-  console.error(err.message);
+main().catch(async (err: unknown) => {
+  if (err instanceof Error && err.message === 'fetch failed') {
+    const { formatNetworkError } = await import('./client.js');
+    console.error(formatNetworkError(process.env.JIRA_BASE_URL, err));
+  } else {
+    console.error(err instanceof Error ? err.message : String(err));
+  }
   process.exit(1);
 });
