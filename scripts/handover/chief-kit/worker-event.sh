@@ -50,7 +50,8 @@ Output:
 Environment:
   LE_STEP_BOUND  Seconds for wrap and close together (default 200). Keep it well
                  below the waiter's 240 seconds (a stuck step gets 5 more), so
-                 the verdict is still printed.
+                 the verdict is still printed. Without a timeout program
+                 (GNU timeout) there is no limit.
 
 Exit codes:
   0   handled
