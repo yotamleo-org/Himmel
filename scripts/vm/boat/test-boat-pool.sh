@@ -429,30 +429,65 @@ pool_changes '.sandboxes[0] |= (.slot = "s\(.busy.until)" | .busy.until += 1)' 9
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
 check "a waiting run sees busy sandboxes replaced: it does not wake" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 
-box() { printf '{"id":"bx_%s","slot":"%s","state":"%s","type":"small","last_used":%s,"worktree":"","busy":%s}' "$1" "$1" "$2" "$3" "$4"; }
-quiet() {
+box() {
+    local id="\"bx_$1\""
+    [ "$2" != starting ] || id=null
+    printf '{"id":%s,"slot":"%s","state":"%s","type":"small","config":"small//","created_at":%s,"last_used":%s,"idle_ttl":600,"worktree":"","busy":%s}' \
+        "$id" "$1" "$2" "$3" "$3" "$4"
+}
+doc() { local IFS=,; printf '{"version":1,"sandboxes":[%s],"starts":[]}' "$*"; }
+check_nothing_new() {
+    local want="$1" rc=0
+    shift
     (
-        eval "$(sed -n '/^offers() {/,/^}/p; /^nothing_new() {/,/^}/p' "$POOL_SH")"
+        eval "$(sed -n '/^leases_live() {/,/^}/p; /^offers() {/,/^}/p; /^nothing_new() {/,/^}/p' "$POOL_SH")"
+        declare -F leases_live offers nothing_new >/dev/null || exit 2
         # shellcheck disable=SC2034
-        before="$1" SEEN_AFTER="$2" KEPT_MOST=0 ALL_MOST=0 SAW_NONE="${SAW:-}"
+        before="$1" SEEN_AFTER="$2" KEPT_MOST=0 ALL_MOST=0 SAW_NONE="${SAW:-}" PASSED="${PASSED:- }" WAIT_NOW="${WAIT_NOW:-10}" SLEPT="${SLEPT:-0}"
         shift 2
         # shellcheck disable=SC2034
         for POOL_TEXT in "$@"; do nothing_new "$before" || exit 1; done
     )
+    rc=$?
+    [ "$rc" -eq "$want" ]
 }
-wakes() { ! quiet "$@"; }
-idle="$(box a warm 5 null)" taken="$(box a warm 5 '{"pid":1}')" booked="$(box n starting 5 '{"pid":1}')"
-check "a reservation taken back after the lease wakes the waiter" wakes "$idle" "$taken" "$idle"
-check "a sandbox released during the lease wakes the waiter" wakes "$taken" "$idle" "$idle"
-check "an idle sandbox the waiter passed over does not wake it" quiet "$idle" "$idle" "$idle $booked"
-check "a place that is gone wakes the waiter" wakes "$taken" "$taken" ""
-check "a place that is booked again does not wake the waiter" quiet "$taken" "$taken" "$booked"
-check "a sandbox that was booked, then ran, then is gone wakes the waiter" wakes "$booked" "$booked" "$(box n warm 5 '{"pid":1}')" ""
-SAW=1 check "a reservation taken back before the second look wakes the waiter" wakes "$idle" "$idle" "$idle"
-two="$taken,$(box b warm 5 '{"pid":1}')"
-check "a place freed while another is booked wakes the waiter" wakes "$two,$booked" "$two,$booked" "$taken,$booked"
-check "a sandbox that ran at the second look, then is gone wakes the waiter" wakes "$booked" "$(box n warm 5 '{"pid":1}')" ""
-check "a booking that is taken back does not wake the waiter" quiet "$taken $booked" "$taken $booked" "$taken"
+quiet() { check_nothing_new 0 "$@"; }
+wakes() { check_nothing_new 1 "$@"; }
+busy='{"pid":1,"since":5,"until":5000}'
+idle="$(box a warm 5 null)" taken="$(box a warm 5 "$busy")" booked="$(box n starting 5 "$busy")"
+check "a reservation taken back after the lease wakes the waiter" wakes "$(doc "$idle")" "$(doc "$taken")" "$(doc "$idle")"
+check "a sandbox released during the lease wakes the waiter" wakes "$(doc "$taken")" "$(doc "$idle")" "$(doc "$idle")"
+check "an idle sandbox the waiter passed over does not wake it" quiet "$(doc "$idle")" "$(doc "$idle")" "$(doc "$idle" "$booked")"
+PASSED=" a=5 " check "a sandbox freed before lease and passed over stays quiet" quiet "$(doc "$taken")" "$(doc "$idle")" "$(doc "$idle" "$booked")"
+check "a place that is gone wakes the waiter" wakes "$(doc "$taken")" "$(doc "$taken")" "$(doc)"
+check "a place that is booked again does not wake the waiter" quiet "$(doc "$taken")" "$(doc "$taken")" "$(doc "$booked")"
+check "a sandbox that was booked, then ran, then is gone wakes the waiter" wakes "$(doc "$booked")" "$(doc "$booked")" "$(doc "$(box n warm 5 "$busy")")" "$(doc)"
+SAW=1 check "a reservation taken back before the second look wakes the waiter" wakes "$(doc "$idle")" "$(doc "$idle")" "$(doc "$idle")"
+second="$(box b warm 5 "$busy")"
+check "a place freed while another is booked wakes the waiter" wakes "$(doc "$taken" "$second" "$booked")" "$(doc "$taken" "$second" "$booked")" "$(doc "$taken" "$booked")"
+check "a sandbox that ran at the second look, then is gone wakes the waiter" wakes "$(doc "$booked")" "$(doc "$(box n warm 5 "$busy")")" "$(doc)"
+check "a booking that is taken back does not wake the waiter" quiet "$(doc "$taken" "$booked")" "$(doc "$taken" "$booked")" "$(doc "$taken")"
+short="$(box a warm 5 '{"pid":1,"since":5,"until":15}')"
+WAIT_NOW=10 SLEPT=10 check "an expired lease in the current pool wakes the waiter" wakes "$(doc "$taken")" "$(doc "$taken")" "$(doc "$short")"
+WAIT_NOW=10 SLEPT=10 check "an extended lease in the current pool stays quiet" quiet "$(doc "$short")" "$(doc "$short")" "$(doc "$taken")"
+
+busy_case wait-extended
+jq -c --argjson t "$T0" '.sandboxes[0].busy.until = ($t + 12)' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes . $((T0 + 5)) "if .sandboxes[0].busy.pid == $$ then .sandboxes[0].busy.until = $((T0 + 5000)) else . end"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a lease extended from 12s to 5000s while waiting: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
+check "a lease extended from 12s to 5000s while waiting: it does not wake early" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
+busy_case wait-shortened
+pool_changes . $((T0 + 5)) "if .sandboxes[0].busy.pid == $$ then .sandboxes[0].busy.until = $((T0 + 12)) else . end"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
+check "a lease shortened while a run waits: the run takes its sandbox" said "reused bx_fake1"
+check "a lease shortened while a run waits: within seconds" test "$(command cat "$CASE/clock")" -le $((T0 + 20))
 
 busy_case wait-asleep
 pool acquire --billed --count 1
@@ -471,16 +506,60 @@ check "a waiting run passed a sleeping sandbox over: exit 125" rc_is 125
 check "a waiting run passed a sleeping sandbox over: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
 check "a waiting run passed a sleeping sandbox over: it does not wake for it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 
+busy_case wait-asleep-mid-lease
+pool acquire --billed --count 1
+jq -c '.state = "stopped"' "$F/sandboxes/bx_fake2/meta.json" >"$CASE/meta" && cp "$CASE/meta" "$F/sandboxes/bx_fake2/meta.json"
+fake '.activeSandboxes = 100'
+real_cat="$(command -v cat)"
+real_jq="$(command -v jq)"
+real_gl="$(command -v gitleaks)"
+printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$real_jq" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 -- true
+once=$(grep -c x "$CASE/jq.log")
+jq -c --argjson pid "$$" --argjson t "$T0" '.sandboxes[1].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
+printf '#!/usr/bin/env bash\n: >"%s"\nexec "%s" "$@"\n' "$CASE/scanned" "$real_gl" >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+cat >"$CASE/bin/cat" <<HOOK
+#!/usr/bin/env bash
+if [ "\$1" = '$CASE/clock' ] && [ -e '$CASE/scanned' ] && [ ! -e '$CASE/freed' ]; then
+    : >'$CASE/freed'
+    '$real_jq' -c '.sandboxes[1].busy = null' '$CASE/pool/default/pool.json' >'$CASE/pool/default/pool.json.hook' &&
+        mv '$CASE/pool/default/pool.json.hook' '$CASE/pool/default/pool.json'
+fi
+exec '$real_cat' "\$@"
+HOOK
+chmod +x "$CASE/bin/cat"
+clock "$T0"; : >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 2 --wait-secs 55 -- true
+check "a sleeping sandbox freed between seen and lease: the wake was refused" said "admission refused: active-cap"
+check "a sleeping sandbox freed between seen and lease: exit 125" rc_is 125
+check "a sleeping sandbox freed between seen and lease: it waited its time" test "$("$real_cat" "$CASE/clock")" -ge $((T0 + 55))
+check "a sleeping sandbox freed between seen and lease: it does not re-wake for it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
+
 busy_case wait-freed
-pool_changes "$others" $((T0 + 10)) ".sandboxes |= (.[:1] | map(if .busy.pid == $$ then .busy = null | .last_used = $((T0 + 10)) else . end))"
+real_cat="$(command -v cat)"
+real_jq="$(command -v jq)"
+printf '#!/usr/bin/env bash\n[ "$("%s" "%s")" -lt %s ] && echo x >>"%s"\nexec "%s" "$@"\n' "$real_cat" "$CASE/clock" $((T0 + 40)) "$CASE/jq.log" "$real_jq" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes "$others" $((T0 + 40)) ".sandboxes |= (.[:1] | map(if .busy.pid == $$ then .busy = null | .last_used = $((T0 + 40)) else . end))"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
 check "a sandbox freed while a run waits: the run takes it" said "reused bx_fake1"
-check "a sandbox freed while a run waits: within seconds" test "$(cat "$CASE/clock")" -le $((T0 + 20))
+check "a sandbox freed while a run waits: within seconds" test "$("$real_cat" "$CASE/clock")" -le $((T0 + 50))
+check "a sandbox freed while a run waits: quiet before the release" test "$(grep -c x "$CASE/jq.log")" -le $((once + 2))
 busy_case wait-room
-pool_changes "$others" $((T0 + 10)) ".sandboxes |= map(select(.slot != \"s-claim\" and .busy.pid != $$))"
+printf '#!/usr/bin/env bash\n[ "$("%s" "%s")" -lt %s ] && echo x >>"%s"\nexec "%s" "$@"\n' "$real_cat" "$CASE/clock" $((T0 + 40)) "$CASE/jq.log" "$real_jq" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
+: >"$CASE/jq.log"
+PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+once=$(grep -c x "$CASE/jq.log")
+clock "$T0"; : >"$CASE/jq.log"
+pool_changes "$others" $((T0 + 40)) ".sandboxes |= map(select(.slot != \"s-claim\" and .busy.pid != $$))"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 1000 -- true
 check "a place freed while a run waits: the run starts its own" said "started bx_fake2"
-check "a place freed while a run waits: within seconds" test "$(cat "$CASE/clock")" -le $((T0 + 20))
+check "a place freed while a run waits: within seconds" test "$("$real_cat" "$CASE/clock")" -le $((T0 + 50))
+check "a place freed while a run waits: quiet before the removal" test "$(grep -c x "$CASE/jq.log")" -le $((once + 2))
 
 echo "== extra starts from the wallet =="
 new_case wallet
