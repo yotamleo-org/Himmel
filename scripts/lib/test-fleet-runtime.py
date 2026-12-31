@@ -2654,17 +2654,22 @@ exit 1''')
         if lock:
             self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-' + lock, 'exit %d' % {'held': 11, 'free': 0}[lock]))
         live = None
-        if session:
-            code = 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(30)'
-            live = subprocess.Popen(['claude', '-c', code], executable=sys.executable, env=dict(self.env, WORKER_SESSION_DOC=str(old)))
-            time.sleep(.2)
         try:
+            if session:
+                ready = self.bucket / 'sibling-ready'
+                ready.unlink(missing_ok=True)
+                code = ('import ctypes,os,time; from pathlib import Path; '
+                        'assert ctypes.CDLL(None).prctl(15,b"claude",0,0,0) == 0; '
+                        'Path(os.environ["READY"]).touch(); time.sleep(30)')
+                live = subprocess.Popen(['claude', '-c', code], executable=sys.executable, stderr=subprocess.PIPE,
+                                        text=True, env=dict(self.env, WORKER_SESSION_DOC=str(old), READY=str(ready)))
+                self.wait_file(ready, live)
             return self.rt('begin', aid='n1', doc=new, ok=ok)
         finally:
             self.env = saved
             if live:
                 live.terminate()
-                live.wait(timeout=5)
+                live.communicate(timeout=5)
 
     def refused_beside_old_sibling(self, key, empty=None, **kwargs):
         p = self.begin_beside_old_sibling(key, empty, **kwargs)
