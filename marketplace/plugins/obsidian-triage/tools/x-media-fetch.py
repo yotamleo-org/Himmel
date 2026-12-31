@@ -1882,7 +1882,8 @@ def _release_sound_hold(clip: Path):
     hold = _sound_hold_file()
     try:
         if (hold.read_text(encoding="utf-8").split("\n")[0] != str(clip)
-                or "\n### Transcript" in clip.read_text(encoding="utf-8")):
+                or re.search(r"(?m)^### Transcript[ \t]*$",
+                             clip.read_text(encoding="utf-8").replace("\r\n", "\n"))):
             return
         os.close(os.open(hold, os.O_WRONLY | os.O_TRUNC))
     except FileNotFoundError:
@@ -1959,7 +1960,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             videos = [(i, f) for i, f in enumerate(files, start=1)
                       if f.suffix.lower() in VIDEO_EXTS]
             expected_videos = len(videos)
-            if subs or any(_has_audio_stream(f) for _, f in videos):
+            if _sound_hold_file().exists() and (subs or any(_has_audio_stream(f) for _, f in videos)):
                 if _sound_held(str(p.resolve())):
                     text, has_crlf = read_clip(p)
                     fm, fm_raw, body, present = parse_frontmatter(text)
@@ -2108,7 +2109,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
     for p, error in misses:
         try:
             with clip_queue.tracked(p):
-                _count_try(p, error, network_up=enriched > 0)
+                _count_try(p, error, network_up=enriched > 0 or held > 0)
         except Exception as e:
             print(f"FAIL {p.name}: try not counted: {e}", file=sys.stderr)
     if run["probed"]:
