@@ -1407,7 +1407,7 @@ fi
 rm -rf "$c40_t"
 
 echo "== C40: qmd sharing its PATH folder with bash and tr keeps bash and tr when qmd is scrubbed =="
-c40_coloc="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c40-coloc.XXXXXX")" || { fail "C40 coloc: mktemp -d failed"; exit 1; }
+c40_coloc="$FAKEROOT/c40-coloc"; mkdir -p "$c40_coloc" || { fail "C40 coloc: mkdir failed"; exit 1; }
 for c40_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c40_coloc/$c40_stub"; chmod +x "$c40_coloc/$c40_stub"; done
 for c40_c in bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln; do
     c40_s="$(command -v "$c40_c" 2>/dev/null)" || continue
