@@ -147,11 +147,15 @@ function funnel(vault, asOf, days) {
     synthesisPages++;
     const text = fs.readFileSync(path.join(clips, "_synthesis", name), "utf8");
     const { lines, bounds } = parse(text);
-    if (bounds) pages.see(dayOf(fmScalar(lines, bounds.close, "date")));
-    for (const m of text.matchAll(/\[\[([^\]|#]+)/g)) {
+    let pageCites = false;
+    for (const m of text.matchAll(/\[\[([^[\]|#\r\n]+)(?:[|#][^[\]\r\n]*)?\]\]/g)) {
       const base = m[1].trim().split("/").pop().replace(/\.md$/, "");
-      if (names.has(base)) cited.add(base);
+      if (names.has(base)) {
+        cited.add(base);
+        pageCites = true;
+      }
     }
+    if (pageCites && bounds) pages.see(dayOf(fmScalar(lines, bounds.close, "date")));
   }
 
   let subjectLast = "";
