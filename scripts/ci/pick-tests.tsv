@@ -22,7 +22,7 @@
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
-^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run.sh
+^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run*.sh
 ^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
 ^scripts/(config-ui/(status-(github|types)\.ts|tests/test-status-page-flow\.sh)|evidence/drivers/himmel/(13113|13638|13844)\.sh)$	scripts/evidence/test-driver-key-store.sh
 ^scripts/luna/qmd-staleness\.sh$	scripts/eval/retrieval-eval/test-retrieval-eval.sh	wide
@@ -32,3 +32,4 @@
 ^scripts/telegram/	bun:scripts/telegram
 ^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
+^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py

@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # test-reconcile-cadence.sh -- regression suite for the periodic
 # seat-liveness runner: reconcile-workers.sh --report classifies every running
-# seat as DIED / NEVER-STARTED / STILL-RUNNING, and reconcile-cadence.sh arms
-# it on cron idempotently.
-#
-# PID liveness is stubbed except in R2b, which probes a REAL live non-claude
-# process (a recycled pid) through the production kill -0 path.
+# seat as DIED / NEVER-STARTED / STILL-RUNNING, and reconcile-cadence.sh arms it.
 
 set -uo pipefail
 

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-profile-settings.sh -- profile-settings.sh names the generated
 # settings file by a hash of the resolved JSON, so two checkouts whose
-# plugin-profiles.json differ cannot rewrite a file an armed relaunch already
-# points at. Scratch HOME/dir only; never touches ~/.himmel/launch-profiles.
-# Usage: bash scripts/lanes/test-profile-settings.sh   (bash 3.2-safe)
+# plugin-profiles.json differ cannot rewrite a file an armed relaunch already uses.
 # shellcheck disable=SC2015  # ok() cannot fail; A && ok || bad is the intended guard
 set -uo pipefail
 

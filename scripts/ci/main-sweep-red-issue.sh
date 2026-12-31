@@ -114,6 +114,7 @@ fi
 : > "$TMP/failed"; : > "$TMP/passed"
 : > "$TMP/agg-failed"
 : > "$TMP/deferred"
+: > "$TMP/shard-notes"
 shard_red=0; shard_ok=0; shard_cx=0
 n_jobs=0
 is_nightly=0
@@ -137,7 +138,11 @@ while IFS= read -r line; do
         fi
       fi
       case "$scl" in
-        failure|timed_out) shard_red=$((shard_red + 1)) ;;
+        failure|timed_out)
+          shard_red=$((shard_red + 1))
+          [ -z "$jid" ] || gh api "repos/$REPO/check-runs/$jid/annotations" \
+            --jq '.[] | select(.title == "Failed suites" or .title == "Shard ran out of time") | "\(.title): \(.message)"' 2>/dev/null |
+            while IFS= read -r note; do printf -- '- %s: %s\n' "$name" "$note"; done >> "$TMP/shard-notes" ;;
         success)           shard_ok=$((shard_ok + 1)) ;;
         cancelled)         shard_cx=$((shard_cx + 1)) ;;
       esac
@@ -319,6 +324,11 @@ if [ -s "$TMP/failed" ]; then
     echo "Failed jobs (still unresolved):"
     while IFS= read -r n; do echo "- failed: $n"; done < "$TMP/newset"
     echo ""
+    if [ -s "$TMP/shard-notes" ]; then
+      echo "What the red shards of this sweep say:"
+      cat "$TMP/shard-notes"
+      echo ""
+    fi
     echo "<!-- main-red-run: $RUN_ID -->"
     while IFS= read -r n; do echo "<!-- main-red-failed: $n -->"; done < "$TMP/newset"
   } > "$body_file"

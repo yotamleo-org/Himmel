@@ -79,7 +79,8 @@ explicitly disabled here (it is gated behind the separate `design` profile).
 OR-union of the members' `enabledPlugins` (the floor stays on; a member's `drop`
 never turns off another member's `enable`), the de-duplicated `permissions.allow`
 union, the union of the `mcpServers` allowlists, and ONE skill-listing pass over
-the union of the members' required ids. Role/non-additive profiles refuse as
+the union of the members' required ids. `skillOverrides` can shorten the listing only for skills
+that no plugin brings; for a plugin's skills it does nothing. Role/non-additive profiles refuse as
 members. `headed-arm-worker.sh --consult` is a judge-shaped, plugin-scoped session
 with `Edit`/`Write`/`NotebookEdit` denied and a single `append-results.sh` Bash
 allow on its own doc; Bash runs in Claude Code's sandbox, writes confined to the doc file plus temp dirs, reads open; it launches with `--setting-sources ""` so no user/project/local scope's write roots load, with their hooks, deny/ask and env carried instead. Each consult's launch

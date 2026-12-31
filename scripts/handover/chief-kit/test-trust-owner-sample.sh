@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # test-trust-owner-sample.sh - fixture suite for trust-owner-sample.sh (slice 2 of the 24-hour trust run, sampler 1).
-# The first two rows are the plan's control: a started ticket with no live owner reports UNOWNED, the
-# same kind of ticket bound to a T3 thread reports t3. Hermetic: the fixture tree is built under a
-# scratch dir by fixtures/trust-owner/build.sh; no live mirror, fleet, process table or network.
-#
-# PLATFORM GUARD: the chief kit is Linux-only (the pid proof reads /proc through a seam dir here);
-# this Bash 3.2 suite exercises that platform-specific script.
+# PLATFORM GUARD: the chief kit is Linux-only (the pid proof reads /proc through a seam dir here).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
