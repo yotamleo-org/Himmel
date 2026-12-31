@@ -834,7 +834,7 @@ cmd_status() {
     local entries entry n_entries dup=""
     cron_read || return 1
     entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
-    entry="$(printf '%s\n' "$entries" | head -1)"
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
         n_entries="$(printf '%s\n' "$entries" | grep -c .)"
         [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"

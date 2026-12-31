@@ -281,7 +281,7 @@ cmd_status() {
     echo "upstream-watch-cadence status:"
     local entries entry sched n_entries dup=""
     entries=$(cron_live)
-    entry=$(printf '%s\n' "$entries" | head -1)
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
         sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
         n_entries=$(printf '%s\n' "$entries" | grep -c .)
@@ -406,14 +406,26 @@ cmd_arm() {
     } > "$newtab"
     if ! cron_install "$newtab"; then
         rm -f "$tmp_runner"
-        echo "    crontab install failed — runner unchanged and cadence NOT armed; inspect/retry" >&2
+        if [ -n "$existing" ]; then
+            echo "    crontab install failed — previous cadence and runner left unchanged; inspect/retry" >&2
+        else
+            echo "    crontab install failed — runner unchanged and cadence NOT armed; inspect/retry" >&2
+        fi
         exit 4
     fi
 
     # prim-ok: the staged runner is already executable; atomic_write would remove its execute bits before cron can fire it.
     if ! mv -f "$tmp_runner" "$runner"; then
-        echo "ERR upstream-watch-cadence: failed to publish runner to $runner" >&2
+        echo "ERR upstream-watch-cadence: failed to publish runner to $runner — restoring prior crontab" >&2
         rm -f "$tmp_runner"
+        local restoretab
+        restoretab=$(mktemp -t upstream-watch-cadence.restore.XXXXXX)
+        if [ -n "$CRON_TAB" ]; then
+            printf '%s\n' "$CRON_TAB" > "$restoretab"
+        else
+            : > "$restoretab"
+        fi
+        cron_install "$restoretab" || echo "WARN upstream-watch-cadence: could not restore prior crontab" >&2
         exit 4
     fi
 

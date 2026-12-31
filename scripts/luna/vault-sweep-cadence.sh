@@ -124,7 +124,7 @@ cmd_status() {
     local entries entry n log="$RUNNER_DIR/vault-sweep-cadence.log"
     cron_read || return 1
     entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
-    entry="$(printf '%s\n' "$entries" | head -1)"
+    entry=${entries%%$'\n'*}
     if [ -z "$entry" ]; then echo "not armed  $TASK_NAME"; return 0; fi
     n="$(printf '%s\n' "$entries" | grep -c .)"
     echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$([ "$n" -gt 1 ] && echo " [DUPLICATE: $n cron entries]")"

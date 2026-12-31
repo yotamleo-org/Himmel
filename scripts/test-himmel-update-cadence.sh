@@ -27,6 +27,7 @@ mkdir -p "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
 cp "$DIR/himmel-update-cadence.sh" "$P/scripts/himmel-update-cadence.sh"
+cp "$DIR/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cat > "$P/scripts/himmel-update.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_UPD_LOG"
@@ -194,7 +195,7 @@ printf '# 6 * * * * old # HIMMEL-Update\n' >> "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status does not count a commented-out copy" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
 cp "$FAKE_CRON" "$W/cron.keep"
-printf '  # 6 * * * * old # HIMMEL-Update\n' > "$FAKE_CRON"
+printf '# 6 * * * * old # HIMMEL-Update\n' > "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "a commented-out line alone is not armed" "not armed" <(printf '%s\n' "$out")
 AUTOUPD_PLATFORM=cron cad disarm

@@ -218,11 +218,13 @@ else
 fi
 rm -f "$pstate2/install_fail"
 run_cadence_posix "$pstate2" arm --time 06:00 >/dev/null 2>&1
+printf '# OLD-RUNNER-SENTINEL\n' >> "$pstate2/bat/upstream-watch.sh"
 old_runner_sum=$(cksum < "$pstate2/bat/upstream-watch.sh")
 touch "$pstate2/install_fail"
 out=$(run_cadence_posix "$pstate2" arm --force --time 07:30 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix force install-fail: rc=4"; else fail "posix force install-fail: expected rc=4 got rc=$rc"; fi
-if [ "$(cksum < "$pstate2/bat/upstream-watch.sh")" = "$old_runner_sum" ]; then
+assert_has "$out" "previous cadence and runner left unchanged" "posix force install-fail: reports previous cadence stays intact"
+if grep -qF '# OLD-RUNNER-SENTINEL' "$pstate2/bat/upstream-watch.sh" && [ "$(cksum < "$pstate2/bat/upstream-watch.sh")" = "$old_runner_sum" ]; then
   pass "posix force install-fail: existing runner stays byte-identical when crontab write fails"
 else
   fail "posix force install-fail: existing runner was overwritten despite failed crontab write"

@@ -744,7 +744,7 @@ cmd_status() {
             *)              log="$BAT_DIR/pipeline-health.log" ;;
         esac
         entries=$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $name")
-        entry=$(printf '%s\n' "$entries" | head -1)
+        entry=${entries%%$'\n'*}
         if [ -n "$entry" ]; then
             sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
             n_entries=$(printf '%s\n' "$entries" | grep -c .)
