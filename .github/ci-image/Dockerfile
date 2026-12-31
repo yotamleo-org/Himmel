@@ -34,10 +34,10 @@ RUN apt-get update -qq \
       at bubblewrap ca-certificates curl ffmpeg=7:6.1.* gh git jq \
       python3-pip shellcheck socat sudo unzip xz-utils \
       bsdextrautils expect file gawk iproute2 iputils-ping less lsof make \
-      netcat-openbsd openssh-client patch procps psmisc rsync sqlite3 tmux tree \
+      netcat-openbsd openssh-client openssh-server patch procps psmisc rsync sqlite3 tmux tree \
       wget xxd zip zstd \
       bison cron fish gcc libc6-dev python-is-python3 python3-yaml zsh=5.9-* \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 
 # runner: uid/gid 1001 like the GitHub-hosted runner user, so a job that runs as it
 # owns the checkout the host runner created, and the suites do not run as root

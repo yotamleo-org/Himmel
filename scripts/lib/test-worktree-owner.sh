@@ -63,7 +63,8 @@ SETUP_REPO="$TMP/setup-repo"
 new_repo "$SETUP_REPO"
 mkdir -p "$TMP/bin" "$SETUP_REPO/scripts/setup" "$SETUP_REPO/scripts/jira"
 cp "$ROOT/scripts/setup.sh" "$SETUP_REPO/scripts/"
-for tool in pre-commit npm node bun jq gh python3; do
+cp "$ROOT/scripts/setup/ensure-tools.sh" "$SETUP_REPO/scripts/setup/"
+for tool in pre-commit npm node bun jq gh python3 shfmt; do
     printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/$tool"
     chmod +x "$TMP/bin/$tool"
 done

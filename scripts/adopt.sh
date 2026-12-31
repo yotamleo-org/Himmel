@@ -296,6 +296,11 @@ seed_merge_trust_paths() {
     echo "DRY: seed merge-gate trust paths in $dest (only if absent)"
     return 0
   fi
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not seeded scripts/ci/ci-trust-paths.txt (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("scripts/ci/ci-trust-paths.txt")
+    return 0
+  fi
   local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   mkdir -p "$(dirname "$dest")"
   local core="$HIMMEL_ROOT/scripts/ci/ci-trust-paths-core.txt" lines
@@ -320,6 +325,11 @@ seed_claude_only_critics() {
   command -v codex >/dev/null 2>&1 && return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: seed the Claude-only reviewer overlay in $dest (no codex CLI on PATH, only if absent)"
+    return 0
+  fi
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not seeded scripts/cr/critics.local.json (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("scripts/cr/critics.local.json")
     return 0
   fi
   local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
@@ -354,8 +364,7 @@ wire_merge_gate() {
   # shellcheck disable=SC2016
   specs=$(wire_chain_specs '$CLAUDE_PROJECT_DIR' | jq -c --arg gate "$WIRE_MERGE_GATE_NAME" 'map(select(.name == $gate))')
   printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
-    > "$settings.mergegate.tmp"
-  mv "$settings.mergegate.tmp" "$settings"
+    | atomic_settings_write "$settings" || return 1
   # shellcheck disable=SC2016
   rows=$(jq -c --argjson pre "$base" --argjson cc "$container_created" '
     .hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("scripts/hooks/block-unresolved-cr-merge.sh"))) as $post
@@ -425,11 +434,56 @@ made_dirs_json() {
     | jq -Rsc 'split("\n") | map(select(. != ""))'
 }
 
+copy_dir_inside_target() {
+  local d="$1" root got
+  [ -d "$TARGET" ] || return 0
+  root="$(CDPATH='' cd -P -- "$TARGET" && pwd -P)" || return 1
+  while [ ! -e "$d" ] && [ ! -L "$d" ]; do d="$(dirname "$d")"; done
+  [ -d "$d" ] || [ -L "$d" ] || return 0
+  got="$(CDPATH='' cd -P -- "$d" 2>/dev/null && pwd -P)" || return 1
+  case "$got/" in "${root%/}/"*) return 0 ;; esac
+  return 1
+}
+
+copy_new_mode() { printf '%o' "$((0$(_prov_mode "$1") & ~$(umask)))"; }
+
+copy_publish() {
+  local src="$1" dest="$2" exec="${3:-}" keep="${4:-}" base="${2##*/}"
+  (
+    root="$(CDPATH='' cd -P -- "$TARGET" && pwd -P)" || exit 1
+    case "$src" in /*) ;; *) src="$PWD/$src" ;; esac
+    CDPATH='' cd -P -- "$(dirname "$dest")" || exit 1
+    case "$(pwd -P)/" in "${root%/}/"*) ;; *) exit 1 ;; esac
+    t="$(mktemp ./.adopt-new.XXXXXX)" || exit 1  # prim-ok: the mode is set on the staged file before the rename
+    trap 'rm -f -- "$t"' EXIT
+    if [ -n "$keep" ]; then
+      cp -p "$src" "$t" || exit 1
+    elif [ -f "./$base" ]; then
+      cp -p "./$base" "$t" && cp "$src" "$t" || exit 1
+    else
+      cp "$src" "$t" && chmod "$(copy_new_mode "$src")" "$t" || exit 1
+    fi
+    [ -z "$exec" ] || chmod +x "$t" || exit 1
+    [ ! -L "./$base" ] && [ ! -d "./$base" ] || exit 1
+    mv -f -- "$t" "./$base"
+  )
+}
+
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
+  if ! copy_dir_inside_target "$(dirname "$dest")"; then
+    echo "  not replaced $f (its folder is a symlink that leads outside the target; nothing written through it)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   run mkdir -p "$(dirname "$dest")" || return 1
+  if [ -L "$dest" ]; then
+    echo "  not replaced $f (the destination is a symlink; left untouched, nothing written through it)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   if [ -f "$dest" ]; then
     op=replace
     if [[ $DRY_RUN -eq 1 ]]; then
@@ -444,29 +498,27 @@ copy_recorded() {
     fi
     pre=(--pre-file "$snap" --backup)
   fi
-  if ! run cp "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest"; then
-    if [ "$op" = replace ] && [ -n "$tmp" ]; then
-      if cp -p "$tmp" "$dest"; then
-        echo "  not replaced $f (the copy failed; original restored)" >&2
-      else
-        echo "  ERROR: $f may be truncated and could not be restored; your original is kept at $tmp" >&2
-        tmp=""
-      fi
-      COPY_REFUSED+=("$f")
-      rm -f "$tmp"
-      return 0
-    fi
-    rm -f "$tmp"
-    return 1
+  local src="${COPY_SRC:-$HIMMEL_ROOT/$f}" copied=0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    run cp "$src" "$dest"
+    if [ -n "$exec" ]; then run chmod +x "$dest"; fi
+  else
+    copy_publish "$src" "$dest" "$exec" || copied=1
   fi
-  if [ -n "$exec" ]; then run chmod +x "$dest" || { rm -f "$tmp"; return 1; }; fi
+  if [ "$copied" -ne 0 ]; then
+    rm -f "$tmp"
+    [ "$op" = replace ] || return 1
+    echo "  not replaced $f (the copy failed; the original is untouched)" >&2
+    COPY_REFUSED+=("$f")
+    return 0
+  fi
   if [ -n "$tmp" ] && cmp -s "$tmp" "$dest" && [ "$(_prov_mode "$tmp")" = "$(_prov_mode "$dest")" ]; then
     op=noop; pre=(--pre-file "$snap")
   fi
   if ! prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
       --writer adopt.sh "${pre[@]}" --post-file "$dest" --field "made_dirs=$made"; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
-      if cp -p "$tmp" "$dest"; then
+      if copy_publish "$tmp" "$dest" "" keep; then
         echo "  not replaced $f (the backup could not be recorded; original restored)" >&2
       else
         echo "  ERROR: $f was overwritten and could not be restored; your original is kept at $tmp" >&2
@@ -491,7 +543,7 @@ copy_recorded() {
 
 copy_refused_exit() {
   [ "${#COPY_REFUSED[@]}" -eq 0 ] && return 0
-  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be backed up and were left untouched:" >&2
+  echo "ERROR: ${#COPY_REFUSED[@]} existing file(s) could not be replaced safely (no backup possible, or the destination or its folder is a symlink) and were left untouched:" >&2
   printf '  %s\n' "${COPY_REFUSED[@]}" >&2
   exit 1
 }
@@ -692,6 +744,10 @@ commit_install() {
   local branch f ans
   branch="$(git -C "$TARGET" symbolic-ref --short -q HEAD || true)"
   case "$branch" in main|master) ;; *) return 0 ;; esac
+  if [[ ${#COPY_REFUSED[@]} -gt 0 ]]; then
+    echo "  the install is not committed: some files could not be replaced (listed below)."
+    return 0
+  fi
   if [[ $PRE_EDITED -eq 1 ]]; then
     echo "  .gitignore or .claude/settings.json already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
@@ -1703,6 +1759,10 @@ do_luna() {
 
 _dry_note=""; [[ $DRY_RUN -eq 1 ]] && _dry_note=" (dry-run)"
 echo "==> himmel adopt — profile=$PROFILE scope=$SCOPE${_dry_note}"
+if [[ "$SCOPE" == project ]] && ! copy_dir_inside_target "$TARGET/.claude"; then
+  echo "ERROR: $TARGET/.claude is a symlink that leads outside the target, so nothing was changed. Replace the link with a folder and run adopt again." >&2
+  exit 1
+fi
 if [[ $REPAIR_MATCHERS -eq 1 ]]; then
   repair_matchers || exit 1
   echo "──── Done ────"
