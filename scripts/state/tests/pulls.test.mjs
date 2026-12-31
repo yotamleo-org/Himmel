@@ -463,7 +463,7 @@ test('a secret-flagged hold reason skips only that pull request and never prints
   assert.ok(!(r.stdout + r.stderr).includes(secret));
   assert.match(r.stderr, /left out PR #60/);
   assert.deepEqual(f.pullRows().map((row) => row.body.number), [61]);
-  f.replay();
+  assert.ok(!f.q("SELECT body FROM events WHERE kind LIKE 'row.%'").some((e) => e.body.includes(secret)));
 });
 
 test('general row commands cannot open or modify pull rows, and released holds and retired docs clear', (t) => {
