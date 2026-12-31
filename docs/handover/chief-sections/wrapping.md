@@ -46,7 +46,7 @@ Never run the bare `clean.sh` sweep for one worker: it is fleet-wide and removes
 worktree, including another worker's that has merged but not yet wrapped. `worktree.sh prune --only` takes one
 tree and exits non-zero when the target is not a prune candidate.
 
-Retiring a worker digests nothing by itself. By hand,
+`wrap-merged.sh` runs the digest step for the worker it retires and prints its lines; a digest that fails does not stop the wrap. By hand,
 `bash scripts/handover/chief-kit/worker-digest-step.sh --doc <worker-doc>` writes the worker's session into the
 failure-loop ledgers: it finds the sessions by name, `resume_cwd` and the doc's LIVE..WRAPPED window and prints one
 `<session> digest=…` line per session, or `digest=skipped:no-chain`. The `traj=` fields are recorded only:
