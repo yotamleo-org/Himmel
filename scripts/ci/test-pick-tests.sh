@@ -90,8 +90,8 @@ while IFS= read -r manifest; do
 done < <(git -C "$repo" ls-files -- '*package.json' ':!*/fixtures/*')
 if [ -z "$wrong" ]; then pass "every package the pick names has tests that bun test or npm test runs"; else fail "the pick names packages it cannot test:$wrong"; fi
 
-mkdir -p "$fx/bin" "$fx/scripts/ci" "$fx/marketplace/plugins/obsidian-triage/tools"
-awk '/^      - name: Run them$/ { on = 1; next } on && /^      - / { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$repo/.github/workflows/pr.yml" | sed 's/^          //' > "$fx/step"
+mkdir -p "$fx/bin" "$fx/marketplace/plugins/obsidian-triage/tools"
+awk '/^      - name: Run them$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$repo/.github/workflows/pr.yml" | sed 's/^          //' > "$fx/step"
 cat > "$fx/bin/bun" << 'STUB'
 #!/usr/bin/env bash
 echo "${0##*/} $*" >> "$CALLS"
@@ -101,27 +101,20 @@ chmod +x "$fx/bin/bun" "$fx/bin/node"
 cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
 echo deps >> "$CALLS"
 STUB
-cat > "$fx/scripts/ci/run-shell-tests.sh" << 'STUB'
-echo "shell $(cat "$2")" >> "$CALLS"
-STUB
-cp "$here/suite-reasons.tsv" "$here/suite-tiers.tsv" "$fx/scripts/ci/"
 echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
 starts() {
     local label="$1" expected="$2" got
     shift 2
     printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
-    if ( cd "$fx" && CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
+    if ( cd "$fx" && PART=others CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
 starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
-starts "a suite that never runs on GitHub, alone, is green" '' packaging/aur/test-pkgbuild.sh
-if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/log"; then pass "and the log names it with its reason"; else fail "the log does not name it"; fi
-starts "beside another test it is left out, like a daily one" 'shell scripts/ci/test-pick-tests.sh|' packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait-c.sh scripts/ci/test-pick-tests.sh
 
-if grep -q 'go test' "$repo/.github/workflows/pr.yml"; then
+if awk '/^  [a-z-]+:$/ { job = $1 } job != "go:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
 else
-    pass "pr.yml leaves the Go tests to their own workflow"
+    pass "pr.yml keeps the Go tests out of the CI image"
 fi
 cheap=$(awk '/^      - name: cheap checks of the whole tree$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
 cat > "$fx/condition" << 'TEXT'

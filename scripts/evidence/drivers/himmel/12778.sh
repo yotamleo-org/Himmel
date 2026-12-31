@@ -2,6 +2,7 @@
 # evidence: with the reviewer gate reading the ledger inside check-ci, a red CI on a clean merge-forward tip refuses with exit 16 and leaves the review ledger byte for byte unchanged, and the green rerun writes the carry row
 # not-shown: the CR-first label release, the lock and race refusals, a real check-ci, pull request or remote
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
