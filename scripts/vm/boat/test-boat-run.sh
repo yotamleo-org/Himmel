@@ -301,7 +301,7 @@ if [ "${0##*/}" = test-boat-run.sh ] && [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     GITHUB_ACTIONS=false BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
     check "skip-without-namespaces: the run without them passes" rc_is 0
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
-    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE 'missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
+    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE '^SKIP all — missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
     if [ "$(uname -s)" = Linux ]; then
         GITHUB_ACTIONS=true BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
         check "GitHub Linux: missing namespaces fail the suite" rc_is 1
@@ -320,6 +320,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
         echo "FAIL fixture self-checks and driver cases: missing: ${why%, }"
         exit 1
     fi
+    [ "$CASES" -gt 0 ] || { echo "SKIP all — missing: ${why%, }; not run: ${names//$'\n'/ }"; exit 0; }
     echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }; not run: ${names//$'\n'/ }"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
