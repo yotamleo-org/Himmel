@@ -1301,6 +1301,15 @@ check "account swap, probe fails -> BANK-UNKNOWN" BANK-UNKNOWN "$(swap_run deadb
 check "same account -> PROCEED" PROCEED "$(swap_run "$ACCT" "")"
 check "same account -> refresh not forced" "" "$(cat "$W/swap-seen")"
 
+printf '%s\n' '#!/usr/bin/env bash' "echo '$(fx 12 34 "" "")'" > "$W/fetch-ok.sh"
+chmod +x "$W/fetch-ok.sh"
+printf '%s' "$(stamp_account "$(fx 95 95 "$((NOW-7200))" "")")" > "$W/aged.json"
+aged_verdict="$(CADENCE_USAGE_CACHE="$W/aged.json" CADENCE_USAGE_LEDGER="$W/aged.jsonl" HUD_USAGE_SNAPSHOT="$W/aged-hud.json" \
+  USAGE_OAUTH_CMD="$W/fetch-ok.sh" FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/aged.err")"
+check "same account: the refreshed reading replaces a stale refusal" PROCEED "$aged_verdict"
+check "same account: both windows and the timestamp are refreshed together" true \
+  "$(jq --arg a "$ACCT" --argjson now "$NOW" '.account == $a and .primaries_refreshed_at >= $now and .five_hour.utilization == 12 and .seven_day.utilization == 34' "$W/aged.json")"
+
 NULL_CLAUDE="$W/null-claude.js"
 cat > "$NULL_CLAUDE" <<'NULL_EOF'
 #!/usr/bin/env node
