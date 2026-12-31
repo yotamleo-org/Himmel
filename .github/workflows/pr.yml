@@ -412,6 +412,7 @@ jobs:
             bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/shell" --shard "$PART" .
             exit
           fi
+          if grep -qE '/(readiness-tools\.test\.mjs|test-proof-transition\.py)$' "$picked"; then (cd scripts/jira && npm ci --ignore-scripts && npm run build); fi
           while IFS= read -r t <&3; do
             echo "== $t"
             case "$t" in
