@@ -357,37 +357,24 @@ limit="$1"
 last=""
 for last; do :; done
 if [ -n "${PROBE_FAIL_RC:-}" ]; then exit "$PROBE_FAIL_RC"; fi
-printf '%s:%s\n' "$last" "$limit" >>"$PROBE_DIR/limits"
-if ! mkdir "$PROBE_DIR/busy" 2>/dev/null; then
-    : >"$PROBE_DIR/overlap"
-    exec 7<>"$PROBE_DIR/fifo"
-    printf 'x\n' >&7
-    exec 7>&-
-else
-    if [ ! -e "$PROBE_DIR/first.done" ]; then
-        exec 7<>"$PROBE_DIR/fifo"
-        read -r -t 2 -u 7 || true
-        exec 7>&-
-        : >"$PROBE_DIR/first.done"
-    fi
-    rmdir "$PROBE_DIR/busy" 2>/dev/null || true
-fi
+sync=no
+[ "$PPID" = "${PROBE_SUITE_PID:-}" ] && sync=yes
+printf '%s:%s:%s\n' "$last" "$limit" "$sync" >>"$PROBE_DIR/events"
 echo "ok $last: stub"
 SH
         chmod +x "$WORK/probe-bin/timeout"
         probe_solo() {
-            local label="$1" suite="$2" cases="$3" want_limit="$4" pdir
+            local label="$1" suite="$2" cases="$3" want="$4" pdir got
             pdir="$WORK/probe-state/$label"
             mkdir -p "$pdir"
-            mkfifo "$pdir/fifo"
-            BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="$cases" PROBE_DIR="$pdir" \
-                PATH="$WORK/probe-bin:$PATH" bash "$HERE/$suite" >"$pdir/out" 2>&1; rc=$?
-            check "driver-isolation: $label exits 0 without overlap" test "$rc" -eq 0 -a ! -e "$pdir/overlap"
-            check "driver-isolation: $label timeout budget ($want_limit)" grep -qxF "$want_limit" "$pdir/limits"
+            BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="$cases" PROBE_DIR="$pdir" PATH="$WORK/probe-bin:$PATH" \
+                bash -c 'export PROBE_SUITE_PID="$$"; exec bash "$1"' _ "$HERE/$suite" >"$pdir/out" 2>&1; rc=$?
+            got="$(tr '\n' ' ' <"$pdir/events" 2>/dev/null || true)"
+            check "driver-isolation: $label runs solo before parallel siblings ($want)" test "$rc" -eq 0 -a "$got" = "$want "
         }
-        probe_solo "paid-waves-before-sibling" test-boat-run-5.sh "run-paid-waves-and-guard model-receipt-acceptance" "run-paid-waves-and-guard:300"
-        probe_solo "paid-waves-after-sibling" test-boat-run-5.sh "model-receipt-acceptance run-paid-waves-and-guard" "model-receipt-acceptance:180"
-        probe_solo "integration-paid20-solo" test-boat-run-4.sh "integration-paid20 model-address-parsing" "integration-paid20:300"
+        probe_solo "paid-waves-after-sibling" test-boat-run-5.sh "model-receipt-acceptance run-paid-waves-and-guard" "run-paid-waves-and-guard:300:yes model-receipt-acceptance:180:no"
+        probe_solo "paid-waves-before-sibling" test-boat-run-5.sh "run-paid-waves-and-guard model-receipt-acceptance" "run-paid-waves-and-guard:300:yes model-receipt-acceptance:180:no"
+        probe_solo "integration-paid20-solo" test-boat-run-4.sh "model-address-parsing integration-paid20" "integration-paid20:300:yes model-address-parsing:180:no"
         BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="model-receipt-acceptance" PROBE_FAIL_RC=124 \
             PATH="$WORK/probe-bin:$PATH" bash "$HERE/test-boat-run-5.sh" >"$WORK/probe-rc.out" 2>&1; rc=$?
         check "driver-failure-rc: timed-out case exits 1 and reports exit 124" bash -c '[ "$1" -eq 1 ] && grep -qF "FAIL model-receipt-acceptance: exit 124 (0 assertions," "$2"' _ "$rc" "$WORK/probe-rc.out"
@@ -406,12 +393,15 @@ run_case() {
     echo "$?" >"$WORK/$name.rc"
     echo $((SECONDS - start)) >"$WORK/$name.secs"
 }
-for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
+selected="${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}"
+for name in $selected; do
     case "$name" in
-        run-paid-waves-and-guard|integration-paid20)
-            wait
-            run_case "$name" 300
-            continue ;;
+        run-paid-waves-and-guard|integration-paid20) run_case "$name" 300 ;;
+    esac
+done
+for name in $selected; do
+    case "$name" in
+        run-paid-waves-and-guard|integration-paid20) continue ;;
     esac
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
     run_case "$name" &
