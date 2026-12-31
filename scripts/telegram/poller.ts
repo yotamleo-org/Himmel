@@ -892,8 +892,9 @@ async function dropOldMarkers(root: string, s: string, start: number): Promise<s
 async function sendIfAllowed(out: { fallback_chat?: unknown } | null, chat: number, toChat: SendFn, react?: ReactDeps): Promise<SendFn | null> {
   if (!out || !react?.mayReceive) return toChat;
   const may = react.mayReceive, dm = out.fallback_chat;
-  if (!await may(chat) && !(typeof dm === "number" && react.allowed(dm) && await may(dm))) return null;
-  return async (to, ...rest) => await may(to) ? toChat(to, ...rest) : undefined;
+  const own = await may(chat);
+  if (!own && !(typeof dm === "number" && react.allowed(dm) && await may(dm))) return null;
+  return async (to, ...rest) => (to === chat ? own : await may(to)) ? toChat(to, ...rest) : undefined;
 }
 
 export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {

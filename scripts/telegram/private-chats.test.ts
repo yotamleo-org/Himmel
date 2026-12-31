@@ -52,6 +52,8 @@ test("two private chats that write first at the same time never share a session"
     const opened = await Promise.all(chats.map((c) => openChat(r, c)));
     expect(new Set(opened.map((o) => o.session)).size).toBe(3);
     expect(opened.map((o) => o.meta.chat_id)).toEqual(chats);
+    const one = root(), same = await Promise.all([11, 11, 11, 11].map((c) => openChat(one, c)));
+    expect(same.map((o) => o.session)).toEqual(Array(4).fill("__chat__"));
   }
 });
 
@@ -66,6 +68,14 @@ test("a line about a ticket another private chat started is not passed on, and i
   expect(notes[0]![1]).toContain("ABC-1 was started in another chat");
   await say(11, "ABC-1: how far is it", 3);
   expect(ran).toEqual(["ABC-1", "ABC-1"]);
+});
+
+test("a plain answer is not lost when its chat leaves the list while it is being sent", async () => {
+  const r = root(), sent: number[] = []; let asked = 0;
+  const react = { allowed: () => true, mayReceive: async () => ++asked === 1, send: async () => true };
+  await replyViaOutbox(r, 11, "for 11");
+  await flushOutboxes(r, async (chat) => { sent.push(chat); return 1; }, undefined, async () => {}, react);
+  expect(sent).toEqual([11]);
 });
 
 test("a numbered message does not go to a private chat that was taken off the list since the start", async () => {

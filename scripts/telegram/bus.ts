@@ -140,8 +140,9 @@ const FIRST_PRIVATE = "__chat__";
 
 export async function chatSession(root: string, chat_id: number): Promise<string> {
   if (chat_id < 0) return `group_${chat_id}`;
-  const first = await readMeta(root, FIRST_PRIVATE);
-  const free = !first && await stat(join(sessionDir(root, FIRST_PRIVATE), "meta.json")).then(() => false, (e) => e?.code === "ENOENT");
+  const known = await readMeta(root, FIRST_PRIVATE);
+  const free = !known && await stat(join(sessionDir(root, FIRST_PRIVATE), "meta.json")).then(() => false, (e) => e?.code === "ENOENT");
+  const first = known ?? (free ? null : await readMeta(root, FIRST_PRIVATE));
   return free || first?.chat_id === chat_id ? FIRST_PRIVATE : `chat_${chat_id}`;
 }
 
