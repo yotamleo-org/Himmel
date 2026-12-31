@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # qmd-cadence.sh — arm/status/disarm the recurring qmd reindex cadence
+# Exit: 0 ok, 1 usage, 2 environment unusable, 3 already armed, 4 crontab not written.
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-Qmd-"

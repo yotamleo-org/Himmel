@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# vault-sweep-cadence.sh — the luna vault's scheduled committer: cron runs the
-# template's sweeper (vault-autosync.sh) every 10 min, so the vault commits and
-# pushes without Obsidian's github-sync plugin.
+# vault-sweep-cadence.sh — the luna vault's scheduled committer: commits and pushes every 10 min without Obsidian.
 # Platform: cron (Linux/macOS).
+# Exit: 0 ok, 1 usage, 2 environment or not armed, 3 already armed, 4 crontab or runner not written, 5 github-sync enabled, 77 test-run guard.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-VaultSweep"

@@ -2,6 +2,7 @@
 # billed-opt-in: HIMMEL_BILLED_OK
 # refresh-graph-map.sh — incremental graphify refresh + curated-MOC publish for
 # one corpus.
+# Exit: 0 ok, 1 usage or file error, 2 refused or graphify failed, 3 no extraction, 4 chunk cap reached, 5 empty chunks.
 set -euo pipefail
 _nc_fallback=0 _nc_pass=0 _nc_ok=0 _nc_verdict="" _nc_helper=""
 

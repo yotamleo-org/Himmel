@@ -2,6 +2,7 @@
 # billed-exempt: an operator one-shot wrapper; the billed call is refresh-graph-map.sh, which carries its own marker
 # graph-refresh.sh — operator-invoked ONE-SHOT graphify refresh for the luna
 # and/or himmel corpora.
+# Exit: 0 ok, 1 usage, 2 environment, 3 a corpus failed, 4 a corpus was skipped.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

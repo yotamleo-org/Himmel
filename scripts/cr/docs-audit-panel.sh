@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # docs-audit-panel.sh - the cross-model critic path of the /pr-check docs-audit lane.
+# Exit: 0 the lane completed, 2 usage or wrong branch, 5 not recorded, 7 head or base unusable, 8 or 10 round refused, 96 changed seam variable.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2

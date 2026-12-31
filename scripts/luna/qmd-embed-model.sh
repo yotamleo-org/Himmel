@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # qmd-embed-model.sh — choose qmd's embedding model per machine, and keep the
 # index consistent with it.
+# Exit: 0 ok, 1 usage, 2 refused, 3 model mismatch, 4 cannot verify, 5 a step failed.
 set -euo pipefail
 
 GEMMA_URI='hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf'

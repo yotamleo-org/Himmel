@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # check-graph-freshness.sh — say whether one graphify-out can still be trusted.
+# Exit: 0 ok; 1 stale (warn) / usage; 2 fail (missing/orphaned/unparseable); 3 semantic refresh stuck.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # pipeline-cadence.sh — arm/status/disarm the recurring clip-pipeline
 # cadence.
+# Exit: 0 ok, 1 usage, 2 environment unusable, 3 already armed, 4 crontab not written.
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-Pipeline-"

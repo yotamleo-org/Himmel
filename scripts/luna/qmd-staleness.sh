@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # qmd-staleness.sh — report whether the LOCAL qmd index is fresh and complete
 # enough to be trusted, and say so LOUDLY when it is not.
+# Exit: 0 fresh, 1 usage, 2 no qmd, 3 stale, 4 incomplete, 5 both, 6 status unreadable, 7 status failed, 8 required collection absent.
 set -euo pipefail
 
 MAX_AGE_HOURS=36

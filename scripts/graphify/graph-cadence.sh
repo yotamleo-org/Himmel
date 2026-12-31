@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
-# graph-cadence.sh — the recurring refresh+publish worker for himmel's own
-# graphify graph.
+# graph-cadence.sh — the recurring refresh+publish worker for himmel's own graphify graph.
 # PLATFORM GUARD: plain POSIX bash.
+# Exit: 0 ok or skipped, 1 usage, 2 environment unusable, 3 a step failed, 4 the ledger row was not written.
 set -uo pipefail
 
 command -v dirname >/dev/null 2>&1 && command -v date >/dev/null 2>&1 \

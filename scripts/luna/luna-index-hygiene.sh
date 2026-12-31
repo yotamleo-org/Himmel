@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # luna-index-hygiene.sh — keep generated graph output out of the luna qmd
 # collection and out of the graphify AST corpus.
+# Exit: 0 ok, 1 write/offload failed, 2 usage or missing family fence, 3 missing collection, 4 unsupported config shape or conflicting existing curated metadata.
 set -uo pipefail
 
 IGNORES_ONLY_PATTERNS=('sessions/**' 'handovers/**/archive/**' 'handovers/**/verdicts/**' 'handovers/**/*critic*-r{1,2,3,4,5,6,7,8,9}*.md')

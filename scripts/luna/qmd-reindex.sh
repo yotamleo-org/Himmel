@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # qmd-reindex.sh — deterministic qmd index refresh: `qmd update` then
 # `qmd embed`, then a completeness assert.
+# Exit: 0 ok, 1 usage, 2 no qmd, 3 update failed, 4 embed failed, 5 incomplete, 6 unreadable, 7 model mismatch, 8 cleanup failed, 9 embed busy, 10 switched off or fenced, 75 index busy.
 set -euo pipefail
 
 QMD_BIN=""

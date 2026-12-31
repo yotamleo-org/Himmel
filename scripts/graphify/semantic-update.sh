@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
 # semantic-update.sh — incremental semantic layer for one corpus.
+# Exit: 0 ok or nothing to do, 1 usage or no graph, 2 refused or failed, 3 usage budget or cap, 4 promote lock held, 5 some chunks failed.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
