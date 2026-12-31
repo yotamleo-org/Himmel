@@ -180,9 +180,9 @@ need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH
 index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
-    local abs_path="$1"
-    case "$abs_path" in /*) ;; *) abs_path="$PWD/$abs_path" ;; esac
-    local uri_path="${abs_path//%/%25}"
+    local real_path
+    real_path="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1")" || return 4
+    local uri_path="${real_path//%/%25}"
     uri_path="${uri_path//\?/%3F}"
     uri_path="${uri_path//\#/%23}"
     if [ "${2:-}" = reembed ] || [ "${2:-}" = rw ]; then
@@ -194,8 +194,8 @@ index_models() {
             [ -z "$out" ] || printf '%s\n' "$out"
             return 0
         fi
-        if [ -f "$1" ] && [ ! -e "$1-wal" ] && [ ! -e "$1-shm" ]; then
-            sqlite3 -init /dev/null "file://$uri_path?immutable=1" "$sql" 2>/dev/null
+        if [ -f "$real_path" ]; then
+            sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql" 2>/dev/null
             return $?
         fi
         return "$rc"

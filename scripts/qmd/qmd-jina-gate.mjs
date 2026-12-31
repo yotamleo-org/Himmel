@@ -156,13 +156,11 @@ if (dbPath && existsSync(dbPath)) {
   try {
     out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
-    if (!existsSync(`${dbPath}-wal`) && !existsSync(`${dbPath}-shm`)) {
-      const uriPath = resolve(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23");
-      try {
-        out = execFileSync("sqlite3", ["-init", "/dev/null", `file://${uriPath}?immutable=1`, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      } catch {
-        out = undefined;
-      }
+    try {
+      const uriPath = realpathSync(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23");
+      out = execFileSync("sqlite3", ["-init", "/dev/null", `file://${uriPath}?mode=rw`, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      out = undefined;
     }
   }
   if (typeof out === "string") {
