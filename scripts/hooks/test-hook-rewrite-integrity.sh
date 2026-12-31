@@ -3348,7 +3348,7 @@ fixture r13875-late
 mkdir -p "$FX_PROJ/scripts/lib"
 printf 'twin=pinned\n' > "$FX_PROJ/scripts/lib/twin.sh"
 # shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/scripts/lib/twin.sh" 2>/dev/null || true\n' > "$FX_PROJ/scripts/hooks/shared.sh"
+printf '#!/usr/bin/env bash\n. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scripts/lib/twin.sh" 2>/dev/null || true\n' > "$FX_PROJ/scripts/hooks/shared.sh"
 cat > "$FX_PROJ/$REL2" <<EOF
 #!/usr/bin/env bash
 . "\$(dirname "\${BASH_SOURCE[0]}")/shared.sh"
