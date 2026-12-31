@@ -6,6 +6,7 @@ scripts/ci/test-root-vitest-sandbox.sh	node-suites	its vitest cases need the pac
 scripts/ci/test-root-vitest-sandbox.sh	bun-suites	its bun cases need bun, and a missing one fails here
 scripts/ci/test-check-bash32-parse.sh	ci-quick	the job runs it against the bash 3.2 it has just built
 scripts/hooks/test-ci-doc-invariants.sh	ci-quick	the job proves that the required check is not empty
+scripts/hooks/test-hook-jq-no-user-library.sh	hook-lib-suites	the job runs it under strace, which no shard does
 marketplace/plugins/luna-mcp/tests/test-luna-mcp.sh	node-suites	runs beside the package the job has just built
 marketplace/plugins/himmel-bus/tests/test-lint.sh	node-suites	part of the package's own npm test
 scripts/observability/tests/ledger-archive-crash.test.mjs	scripts/observability/test-ledger-archive.sh	runs it on a 256 MiB heap, which no job sets

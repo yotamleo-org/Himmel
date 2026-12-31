@@ -17,6 +17,11 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+REQUIRE_STRACE=${HIMMEL_REQUIRE_STRACE:-0}
+if [ "$REQUIRE_STRACE" = 1 ] && ! command -v strace >/dev/null 2>&1; then
+    echo "FAIL setup: HIMMEL_REQUIRE_STRACE=1 but strace is not on PATH" >&2
+    exit 2
+fi
 
 PASS=0
 FAILN=0
@@ -843,6 +848,7 @@ RO_OUT=''
 RO_ERR=''
 RO_LOG=''
 RO_KILLED=0
+RO_TRACE=''
 run_once() {
     local path=$1 payload=$2 home=$3 setup=$4 args=$5 d payfile target pid wd
     RO_N=$((RO_N + 1))
@@ -867,11 +873,14 @@ run_once() {
             argv=("$target" "${argv[@]}")
             ;;
     esac
+    RO_TRACE=$d/trace
+    local -a tracer=()
+    [ "${S_TRACE:-0}" = 1 ] && tracer=(strace -f -qq -e "trace=openat,open" -o "$RO_TRACE")
     rm -f "$d/killed" "$d/rc"
     (
         set -m
         cd "$d/proj" || exit 1
-        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" TRY_INSTALL_POOL="$d/pool" \
+        ${tracer[@]+"${tracer[@]}"} env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" TRY_INSTALL_POOL="$d/pool" \
             "$BASH_BIN" "${argv[@]}" <"$payfile" >"$RO_OUT" 2>"$RO_ERR" &
         pid=$!
         (sleep "$WATCHDOG"; : > "$d/killed"; kill -9 -- "-$pid" 2>/dev/null) &
@@ -1076,6 +1085,15 @@ w_rows() {
             bad W4 "env.HOME=$out"
         fi
     fi
+    if want W5; then
+        out=$(HIMMEL_REQUIRE_STRACE=1 PATH="$T/nojq" "$BASH_BIN" "$SELF" --only none 2>&1)
+        src=$?
+        if [ "$src" != 0 ] && has_text "$out" 'HIMMEL_REQUIRE_STRACE=1 but strace is not on PATH'; then
+            ok "W5 with HIMMEL_REQUIRE_STRACE=1 and no strace on PATH this test fails and says so"
+        else
+            bad W5 "rc=$src (want non-zero) out=$out"
+        fi
+    fi
     if want N1; then
         new_home; home=$HOME_OUT
         out=$(env -i HOME="$home" PATH="$T/nojq" "$BASH_BIN" "$RUN_ROOT/scripts/hooks/block-git-stash.sh" < "$T/payloads/pre-bash-stash.json" 2>&1)
@@ -1104,10 +1122,19 @@ g_row() {
     fi
 }
 
+trace_why() {
+    [ "$REQUIRE_STRACE" = 1 ] || return 0
+    if ! grep -q 'open' "$RO_TRACE" 2>/dev/null; then
+        echo " run $1 left no strace record;"
+    elif grep -q -F "/homes/${2##*/}/.jq\"" "$RO_TRACE"; then
+        echo " run $1 opened the scratch home's .jq;"
+    fi
+}
+
 S_WHY=''
 s_check() {
     local id=$1 rr=$2 path=$3 payload=$4 setup=$5 args=$6 kind=$7 h1 h2 rc1 rc2 homes1 homes2 calls1 calls2 why=''
-    local save=$RUN_ROOT
+    local save=$RUN_ROOT S_TRACE=$REQUIRE_STRACE
     RUN_ROOT=$rr
     new_home; h1=$HOME_OUT
     hostile_home "$CANARY"; h2=$HOME_OUT
@@ -1117,6 +1144,7 @@ s_check() {
     calls1=$(spy_calls)
     cp "$RO_OUT" "$T/s1.out"
     [ "$RO_KILLED" = 1 ] && why="$why run 1 killed by the watchdog;"
+    why="$why$(trace_why 1 "$h1")"
     local decided1=0
     decided && decided1=1
     run_once "$path" "$payload" "$h2" "$setup" "$args"
@@ -1124,6 +1152,7 @@ s_check() {
     homes2=$(spy_homes)
     calls2=$(spy_calls)
     [ "$RO_KILLED" = 1 ] && why="$why run 2 killed by the watchdog;"
+    why="$why$(trace_why 2 "$h2")"
     RUN_ROOT=$save
     [ "$calls1" -ge 1 ] || why="$why run 1 logged no jq call;"
     [ "$calls2" -ge 1 ] || why="$why run 2 logged no jq call;"
@@ -1228,6 +1257,13 @@ m_rows() {
                 ok "Sc the S row passes on an unmodified copy and fails with the scratch HOME in its spy log once the load line is removed"
             else
                 bad Sc "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
+            fi
+            if [ "$REQUIRE_STRACE" = 1 ]; then
+                if has_text "$S_WHY" "opened the scratch home's .jq"; then
+                    ok "Sc strace sees the copy with its load line removed open the scratch home's .jq"
+                else
+                    bad Sc "strace saw no open of the scratch home's .jq by the copy with its load line removed: $S_WHY"
+                fi
             fi
         fi
     fi

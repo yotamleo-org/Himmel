@@ -143,6 +143,16 @@ want 2 "$(translate "$foreign_rm" "$dg")" "12116 a jq library in the home folder
 # shellcheck disable=SC2016 # jq text, not shell
 printf '%s\n' 'def test($r): true;' > "$tmp/jq-home/.jq"
 want 2 "$(translate "$privileged" --himmel-skip "$docker_guard")" "12116 a jq library in the home folder that redefines test: a project hook for Write does not switch the docker check off for Bash"
+fence_rc() {
+    local rc=0
+    printf '%s' "$2" | env HOME="$tmp/jq-home" bash "$GUARD/hooks/fences/hooks/$1.sh" >/dev/null 2>&1 || rc=$?
+    echo "$rc"
+}
+printf '%s\n' 'def join(s): "x";' > "$tmp/jq-home/.jq"
+want 2 "$(fence_rc block-infra-destroy '{"tool_name":"Bash","tool_input":{"command":"terraform destroy"}}')" "12116 a jq library in the home folder that redefines join: terraform destroy is still refused"
+printf '%s\n' 'def broken' > "$tmp/jq-home/.jq"
+want 2 "$(fence_rc block-busy-loop '{"tool_name":"Bash","tool_input":{"command":"while true; do :; done"}}')" "12116 a jq library in the home folder that does not parse: a sleepless loop is still refused"
+want 2 "$(fence_rc block-docker-privesc "$privileged")" "12116 a jq library in the home folder that does not parse: docker run --privileged is still refused"
 
 if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
 
