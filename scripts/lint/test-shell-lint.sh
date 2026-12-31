@@ -640,9 +640,29 @@ docker run --dns 1.1.1.1 image /usr/bin/bash
 docker container run image /usr/bin/bash
 docker container exec name /usr/bin/bash
 ssh host touch -d yesterday "$f"
+exe=/usr/bin/bash
+"$exe" -c true
+runner=/usr/bin/bash; "$runner" -c true
+docker run image touch -d yesterday "$f"
+docker run image sh -c 'exec /usr/bin/bash'
+ssh -- host 'touch -d yesterday f'
+env -S touch 2>&1 -d yesterday "$f"
+grep --color needle /proc/self/stat
+echo "Usage: $( # comment )
+  touch -d yesterday "$f"
+)"
+echo "Usage:
+  $(
+    case "$x" in
+      foo)
+        touch -d yesterday "$f"
+        ;;
+    esac
+  )
+"
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
-for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59 62 65 66 68 70 71 72 73 74 75 80 83 84 85 86 87 88; do
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59 62 65 66 68 70 71 72 73 74 75 80 83 84 85 86 87 88 90 91 92 93 94 95 96 98 104; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
@@ -754,6 +774,14 @@ cat <<'DOC' >&'2'
 cat /proc/meminfo
 DOC
 exe=/usr/bin/bash
+docker run image echo /usr/bin/bash
+rg --glob '/proc/test' foo paths.ts
+rg --glob=/proc/test foo paths.ts
+grep --incl '*.sh' /proc/self paths.ts
+env -S touch -d yesterday "$f" || touch -t 202001010000 "$f"
+cat <<'DOC' 1>& '2-'
+cat /proc/meminfo
+DOC
 x=1 # touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash
 touch -d '2 days ago' "$f" # gnu-ok: Linux-only
 # gnu-ok: Linux-only
