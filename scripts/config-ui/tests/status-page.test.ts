@@ -9,7 +9,7 @@ import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, listCounts, nowView, nowWords, orderChanged, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, listCounts, nowView, nowWords, orderChanged, parseFrontNote, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -1144,6 +1144,64 @@ test("12972: the line about API credit that will lapse stands above every view",
       } finally { unmount(); }
     });
   }
+});
+
+test("14220: front line notes show plain state and priority labels without losing text", () => {
+  expect(parseFrontNote("BEING BUILT: Highest, for users. Two checks run.")).toEqual({ state: "being built", priority: "Highest", text: "for users. Two checks run." });
+  expect(parseFrontNote("BEING BUILT — High, final checks are running")).toEqual({ state: "being built", priority: "High", text: "final checks are running" });
+  expect(parseFrontNote("MERGING – Medium, checks run.")).toEqual({ state: "merging", priority: "Medium", text: "checks run." });
+  expect(parseFrontNote("NEXT - Low, queued.")).toEqual({ state: "next", priority: "Low", text: "queued." });
+  expect(parseFrontNote("NEXT: High. Ready to start.")).toEqual({ state: "next", priority: "High", text: "Ready to start." });
+  expect(parseFrontNote("WAITS FOR YOU: Medium — needs a pick.")).toEqual({ state: "waits for you", priority: "Medium", text: "needs a pick." });
+  expect(parseFrontNote("MERGING: Low, final check.")).toEqual({ state: "merging", priority: "Low", text: "final check." });
+  expect(parseFrontNote("NOT KNOWN: High, waiting on the status check.")).toEqual({ state: "not known", priority: "High", text: "waiting on the status check." });
+  expect(parseFrontNote("NOT KNOWN")).toEqual({ state: "not known", priority: "", text: "" });
+  expect(parseFrontNote("BEING BUILT: High traffic slows the month.")).toEqual({ state: "being built", priority: "", text: "High traffic slows the month." });
+  expect(parseFrontNote("MERGING: Low-latency path is green.")).toEqual({ state: "merging", priority: "", text: "Low-latency path is green." });
+  expect(parseFrontNote("BEING BUILT: Highest")).toEqual({ state: "being built", priority: "Highest", text: "" });
+  expect(parseFrontNote("Two of three work.")).toEqual({ state: "", priority: "", text: "Two of three work." });
+  expect(parseFrontNote("API: returns rows.")).toEqual({ state: "", priority: "", text: "API: returns rows." });
+  expect(parseFrontNote("API — returns rows.")).toEqual({ state: "", priority: "", text: "API — returns rows." });
+  expect(parseFrontNote("NEXT-DAY — ships tomorrow.")).toEqual({ state: "", priority: "", text: "NEXT-DAY — ships tomorrow." });
+  expect(parseFrontNote("NEXT week we ship.")).toEqual({ state: "", priority: "", text: "NEXT week we ship." });
+
+  const front = [
+    { title: "Card one", note: "BEING BUILT: Highest, for users. Two checks run.", now: true },
+    { title: "Card plain", note: "Two of three work.", now: true },
+    { title: "Later one", note: `WAITS FOR YOU: High, confirm ${HOSTILE}` },
+    { title: "Later plain", note: "Starts after the review." },
+  ];
+  const { part } = drawTop({ front });
+  const items = part("front").tags("li");
+  expect(items).toHaveLength(4);
+  expect(items[0].find((e) => e.className === "w21-tag").map((e) => [e.dataset.state, e.textContent])).toEqual([["being built", "being built"]]);
+  expect(items[0].find((e) => e.className === "w21-prio").map((e) => [e.dataset.prio, e.textContent])).toEqual([["Highest", "Highest"]]);
+  expect(items[0].tags("p").map((p) => p.textContent)).toEqual(["for users. Two checks run."]);
+  expect(items[1].find((e) => e.className === "w21-tag")).toEqual([]);
+  expect(items[1].tags("p").map((p) => p.textContent)).toEqual(["Two of three work."]);
+  expect(items[2].find((e) => e.className === "w21-tag").map((e) => e.textContent)).toEqual(["waits for you"]);
+  expect(items[2].find((e) => e.className === "w21-prio").map((e) => e.textContent)).toEqual(["High"]);
+  expect(items[2].tags("p").map((p) => p.textContent)).toEqual([`confirm ${HOSTILE}`]);
+  expect(items[2].tags("img")).toEqual([]);
+  expect(items[3].find((e) => e.className === "w21-tag")).toEqual([]);
+  expect(items[3].tags("p").map((p) => p.textContent)).toEqual(["Starts after the review."]);
+});
+
+test("14220: Parked keeps five lines open and folds the rest in order", () => {
+  const five = Array.from({ length: 5 }, (_, i) => `Parked ${i + 1}`);
+  const exact = drawTop({ parked: five }).part("parked");
+  expect(exact.tags("details")).toEqual([]);
+  expect(exact.tags("li").map((li) => li.textContent)).toEqual(five);
+
+  const eight = Array.from({ length: 8 }, (_, i) => `Parked ${i + 1}`);
+  const folded = drawTop({ parked: eight }).part("parked");
+  const details = folded.tags("details");
+  expect(details).toHaveLength(1);
+  expect(details[0].className).toBe("w21-parked-more");
+  expect(details[0].tags("summary").map((s) => s.textContent)).toEqual(["3 more"]);
+  expect(folded.children.filter((c) => c instanceof El && c.tag === "ul")[0].tags("li").map((li) => li.textContent)).toEqual(eight.slice(0, 5));
+  expect(details[0].tags("li").map((li) => li.textContent)).toEqual(eight.slice(5));
+  expect(folded.tags("li").map((li) => li.textContent)).toEqual(eight);
 });
 
 test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {
