@@ -546,13 +546,13 @@ Until opted in the item reads n/a, never red. macOS is deferred.
 
 It installs nothing as root. [`install-grafana.sh`](install-grafana.sh)
 downloads pinned Prometheus and Grafana tarballs to
-`${XDG_DATA_HOME:-~/.local/share}/himmel/observability`, verifies their `sha256`
-pins (aborting on mismatch before installing), and runs Prometheus, Grafana, and
-the alert webhook receiver as three loopback-only systemd **user** units
-(`127.0.0.1:9090`, `127.0.0.1:3000`, and `127.0.0.1:9878`). Grafana opens at
-`http://127.0.0.1:3000` with anonymous `Viewer` access (`admin-password` is
-generated mode `0600` in that data dir), and Prometheus retention is capped at
-30d / 5GB.
+`${XDG_DATA_HOME:-~/.local/share}/himmel/observability`, checks each tarball's
+`sha256` pin before unpacking that archive (and before writing configs or
+enabling units), and runs Prometheus, Grafana, and the alert webhook receiver as
+three loopback-only systemd **user** units (`127.0.0.1:9090`, `127.0.0.1:3000`,
+and `127.0.0.1:9878`). Grafana opens at `http://127.0.0.1:3000` with anonymous
+`Viewer` access (`admin-password` is generated mode `0600` in that data dir),
+and Prometheus retention is capped at 30d / 5GB.
 
 The contact point is the webhook above (one dedupe path and one log through
 `cadence-alert`, no Telegram variables), and Grafana telemetry, update checks,
@@ -711,14 +711,21 @@ per-rule `noDataState` table is enforced in `test-promtool-validation.sh`.
 
 ### Failure-mode coverage
 
-Every alert rule in [`alerts.rules.yml`](alerts.rules.yml) (mirrored in
-`provisioning/alerting/rules.yaml`) evaluates a signal independent of the
-failing component itself (the design's acceptance test, §5): wrapper-written
-ledger end rows or unpaired start rows past deadline for flow failures,
-Prometheus's own `up == 0` scrape health when the exporter dies, and the skip
-log written by `scripts/hooks/run-hook-with-bash.js` when a hook-chain member
-blows its time budget (plus Linux `/proc`, Luna inbox files, and session-run
-rows for host, pipeline, and session rules).
+Each failure mode from the original incident postmortem maps to a rule in
+[`alerts.rules.yml`](alerts.rules.yml) whose evaluation does not depend on the
+failing component itself (the design's acceptance test, §5):
+
+- **600s background-wait truncation** → `HimmelFlowRunTruncated` (with `HimmelFlowLastSuccessAgeExceeded` as backstop), reading the wrapper-written ledger end row rather than the model.
+- **Permission-prompt stall / SIGKILL, no exit code** → `HimmelFlowRunStalled`, inferred by the exporter from an unpaired start row past its deadline.
+- **Transient CLI/API death** → `HimmelFlowRunError` (or `HimmelFlowRunStalled` when no end row is written).
+- **4-day silently-disabled scheduled task** → `HimmelFlowLastSuccessAgeExceeded`, since a stopped job writes no new success rows.
+- **The exporter/collector itself dying** → `HimmelWatcherDown`, evaluated from Prometheus's own scrape health (`up{job="flow-exporter"} == 0`).
+- **2026-09-03 spawn-storm hang** → `HimmelHookChainBudgetPressure`, `HimmelHookChainBudgetDenials`, and `HimmelHookChainLogUnreadable`, reading the skip log written by `scripts/hooks/run-hook-with-bash.js` (independent of the starved hook) plus read/enumeration failures of that log.
+
+`HimmelQuietRunOrphans` (design §4), `HimmelLunaInboxBacklogRising` (design §3),
+and `HimmelSessionDead` extend that original set; see
+[`alerts.rules.yml`](alerts.rules.yml) for the full current rule list (including
+later guard-denial, eval, and dark-data rules).
 
 ### Delivery choice — the cadence-alert webhook
 

@@ -93,8 +93,9 @@ header of [`break-glass.sh`](break-glass.sh) (`/station-status`,
 `/revert-main <pr>`, `/repin-hooks`,
 `/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
 `/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]`, `/restart-bridge`,
-`/allow-rule <id>`). `/relaunch-chief` defaults to `console` (`chief.sh`
-accepts only `chief` or a name ending in `-chief`) and wakes the registered T3
+`/allow-rule <id>`). Always pass the registered chief name (`chief` or ending in
+`-chief`) to `/relaunch-chief <name>`: omitting `<name>` selects `console`,
+which `chief.sh next` rejects, and `/relaunch-chief` wakes the registered T3
 thread in place without replacing a dead or full thread.
 
 **`--admin` is break-glass.** `/revert-main` bypasses branch protection on the
@@ -594,9 +595,10 @@ allowlisted + restarted, posts then processed with replies into the channel.
 
 These commands (`/arm <ticket-or-path> [auto|smart]`, `/mergepub <pr> <sha12>`,
 and `/restart [full]`) are parsed in [`router.ts`](router.ts) and executed by
-the TRUSTED bridge itself via [`auto-action.ts`](auto-action.ts) and
-`auto-action.sh` rather than by a spawned Claude session. The agent is never in
-the trust path.
+the TRUSTED bridge itself rather than by a spawned Claude session (`/arm` and
+`/mergepub` dispatch through [`auto-action.ts`](auto-action.ts) to
+`auto-action.sh`, while `/restart` is handled directly in
+[`poller.ts`](poller.ts)). The agent is never in the trust path.
 
 **All ship disabled.** Enable per-op with `TELEGRAM_AUTO_ACTIONS`, read from the
 bridge's own `~/.claude/channels/telegram/.env` (the file that already holds
@@ -629,31 +631,39 @@ Rules worth knowing before you edit that line:
   one-run kill switch: an explicitly empty process value beats the file, so it
   turns file-enabled ops off without editing anything.
 - A disabled or unmatched auto-command is not an error: it never enters the
-  auto-action path, it routes as normal chat. So the first question for any
-  command that "did nothing" is whether it MATCHED at all, and
-  `auto-action-audit.log` answers it, because a matched command always leaves a
-  line there and an unmatched one never does (`result=` labels are mapped in
-  `auditResult` and `handleAutoCommand` in [`poller.ts`](poller.ts)). No line at
-  all means it never matched: check the three points above (enabled? named
-  explicitly? `/mergepub` 12+ hex? `/restart` with no trailing words?).
-- Guards are unconditional and fail-closed: operator-only sender, typed (not a
-  caption), not forwarded, whole-message match. Every attempt, executed or
-  refused, appends a line to `~/.claude/handover/bridge/auto-action-audit.log`.
-  One line each, with one exception: an accepted `/restart` logs `restarting`
-  when it fires and a SECOND line (`error`, with the rc) if the fire itself
-  failed. The acceptance and the outcome are separate events, because the
-  process expects not to survive the first one.
+  auto-action path, it routes as normal chat. An entry in
+  `~/.claude/handover/bridge/auto-action-audit.log` (`result=` labels mapped in
+  `auditResult` and `handleAutoCommand` in [`poller.ts`](poller.ts)) is written
+  only when a message reaches `handleAutoCommand` (or the retired
+  `/launch-bypass-worker` refusal): the command matched in [`router.ts`](router.ts),
+  its op is enabled in `TELEGRAM_AUTO_ACTIONS` (or a confirmable op is enabled,
+  for `/confirm`), the sender and chat pass `auto.authorize`, the message is
+  typed (not a caption) and carries no `model:` tag, the bridge is not in
+  `/lockdown`, and (for non-forwarded commands) the timestamp is not stale. No
+  audit line means one of those gates stopped or bypassed it before
+  `handleAutoCommand` (check: enabled and named explicitly? `/mergepub` 12+ hex?
+  `/restart` with no trailing words? typed, untagged, fresh, unlocked,
+  authorized chat?).
+- Once a message reaches `handleAutoCommand`, forwarded commands are refused and
+  logged (`refused-forwarded`), group break-glass commands are refused and
+  logged (`refused-group`), and executed ops append one audit line — with one
+  exception: an accepted `/restart` logs `restarting` when it fires and a SECOND
+  line (`error`, with the rc) if the restart callback itself returns non-zero.
+  The acceptance and the outcome are separate events, because the process
+  expects not to survive the first one.
 
 ### Which `/restart` do you want?
 
 The bridge can bounce itself, and the boundary to remember is the
-**environment freeze**: rung 1 (`/restart`) exits the poller `0` so
-`supervisor.ts` respawns it immediately, re-reading file config at startup
+**environment freeze**: rung 1 (`/restart`) exits the poller `0` and
+`supervisor.ts` respawns it after `nextBackoff` (at least 1 s; longer if the
+poller exited within 5 s of start), re-reading file config at startup
 (including `~/.claude/channels/telegram/.env` and `TELEGRAM_AUTO_ACTIONS`) while
 inheriting the supervisor's environment frozen when the operator's shell
-launched it. Rung 2 (`/restart full`) has no executor and answers
-`restart-unsupported` (rc 20) on every platform without a "restarting" ack, so
-use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
+launched it. Rung 2 (`/restart full`) has no executor: on every platform it
+records `result="restart-unsupported"` (`rc=20`) in `auto-action-audit.log` and
+replies in Telegram with a `⚠️` unsupported warning (without a "restarting"
+ack), so use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
 
 **Bootstrap, once:** enabling `/restart` for the first time requires a restart, by
 hand, because the flag is read at poller startup. `bash scripts/telegram/restart-bridge.sh start`.
@@ -907,11 +917,12 @@ measured history of failing purely with ambient load.
 
 ## Files
 
-Module roles are documented in each file's header under `scripts/telegram/`
-(most modules have a sibling `*.test.ts` or `test-*.sh`;
-`transcribe-integration.test.ts` runs only when `WHISPER_INTEGRATION_TEST=1`,
-and `bun scripts/telegram/onboard.ts` prints `chat.id` / `from.id` for
-`access.json` without writing it).
+The bridge entry points, route modules, and their sibling `*.test.ts` /
+`test-*.sh` suites live under `scripts/telegram/`.
+`transcribe-integration.test.ts` is skipped unless `WHISPER_INTEGRATION_TEST` is
+set, and `bun scripts/telegram/onboard.ts` prints `chat.id` / `from.id` values
+for `access.json` without writing the file (and refuses to run while the bridge
+is armed).
 
 Bot: `@<your-bot-username>`. Token: `~/.claude/channels/telegram/.env`
 (`TELEGRAM_BOT_TOKEN=`). Logs + pidfile: `~/.claude/channels/telegram/`.
