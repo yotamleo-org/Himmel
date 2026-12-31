@@ -37,7 +37,8 @@ pr_json() {
     printf '{"state":"OPEN","isDraft":%s,"headRefOid":"%s","title":"feat: [DEMO-7] x","statusCheckRollup":%s}\n' "${3:-false}" "$1" "$c" > "$W/pr.json"
 }
 ready() { (cd "$W/repo" && bash "${ROW:-$HERE/row.sh}" ready 7) > "$W/out" 2>&1; rc=$?; }
-pass_run() { bash "$HERE/line-pass.sh" "$@" > "$W/out" 2>&1; rc=$?; }
+LINE_PASS="$ROOT/scripts/handover/line-pass.sh"
+pass_run() { bash "$LINE_PASS" "$@" > "$W/out" 2>&1; rc=$?; }
 sends() { if [ -f "$W/sends" ]; then grep -c . "$W/sends"; else echo 0; fi; }
 at() { HIMMEL_STATE_NOW="$(node -e 'console.log(new Date(Date.now()+Number(process.argv[1])*60000).toISOString())' "$1")" pass_run; }
 
@@ -188,6 +189,19 @@ for state in disabled missing; do
     pass_run
     ok "L7 $state: the pass exits 0 with one line" '[ "$rc" = 0 ] && [ "$(grep -c . "$W/out")" = 1 ] && grep -q "nothing read" "$W/out" && [ "$(sends)" = 0 ]'
 done
+
+echo "# old chief-kit/line-pass.sh forwards to scripts/handover/line-pass.sh"
+bash "$HERE/line-pass.sh" --dry-run > "$W/out" 2>&1; rc=$?
+ok "old path dry run succeeds through forwarder" '[ "$rc" = 0 ] && grep -q "^line-pass: " "$W/out"'
+mkdir -p "$W/fwd/chief-kit"
+cp "$HERE/line-pass.sh" "$W/fwd/chief-kit/line-pass.sh"
+printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/line-pass.sh"
+fwd_real="$(cd -P "$W/fwd" && pwd -P)"
+fwd_out="$(bash "$W/fwd/chief-kit/line-pass.sh" a 'b c' 2>&1)"; fwd_rc=$?
+ok "chief-kit/line-pass.sh forwards arguments and exit to ../line-pass.sh" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "here=$fwd_real|forwarded:2|a|b c" ]'
+ln -s "$W/fwd/chief-kit" "$W/kit-link"
+fwd_out="$(bash "$W/kit-link/line-pass.sh" a 'b c' 2>&1)"; fwd_rc=$?
+ok "chief-kit/line-pass.sh resolves ../line-pass.sh physically through a symlinked chief-kit" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "here=$fwd_real|forwarded:2|a|b c" ]'
 
 echo "test-line-pass: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

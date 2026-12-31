@@ -11,7 +11,7 @@ cleanup() { for p in $HOLDERS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
 mkdir -p "$T/repo/scripts/handover" && git init -q "$T/repo" || exit 1
 cp -R "$HERE" "$T/repo/scripts/handover/chief-kit" && cp -R "$HERE/../../lib" "$T/repo/scripts/lib" || exit 1
-cp "$HERE/../chief-target.sh" "$HERE/../row.sh" "$T/repo/scripts/handover/" || exit 1
+cp "$HERE/../chief-target.sh" "$HERE/../row.sh" "$HERE/../branch-owners.py" "$T/repo/scripts/handover/" || exit 1
 CT="$T/repo/scripts/handover/chief-target.sh"
 PASS=0; FAIL=0; SKIP=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
