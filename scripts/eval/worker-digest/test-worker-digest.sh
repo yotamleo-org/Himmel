@@ -332,6 +332,7 @@ PRE='PreToolUse:Bash hook error: [bash $CLAUDE_PROJECT_DIR/scripts/hooks'
   pair op12 Monitor '{"command":"tail -f x"}' "PreToolUse:Monitor hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/block-subagent-park.sh]: You are a subagent (worker) — the Monitor tool is DENIED here."
   pair op13 Edit '{"file_path":"scripts/b.sh"}' "PreToolUse:Edit hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/orchestrator-inline-guard.sh]: You are the dispatching parent and this is implementation — DENIED. The ONE per-PR inline exemption is already spent."
   pair op14 mcp__t3-code__unwatch_pull_request '{"url":"https://github.com/o/r/pull/1"}' "PreToolUse:mcp__t3-code__unwatch_pull_request hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/block-t3code-unwatch-open-pr.sh]: BLOCKED: unwatch_pull_request refused - PR o/r#1 is still open (state=OPEN)."
+  pair op15 Edit '{"file_path":"MEMORY.md"}' "PreToolUse:Edit hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/guard-memory-capture.sh]: MEMORY CAPTURE DENIED (line-too-long) An added/changed pointer line exceeds 200 chars."
   pair op16 Bash '{"command":"while true; do :; done"}' "PreToolUse:Bash hook error: [bash \$CLAUDE_PLUGIN_ROOT/hooks/block-busy-loop.sh]: busy-loop guard: sleepless busy loop refused. A while loop whose body is only \":\" spins a core at 100% CPU."
   pair op17 Bash '{"command":"npx x"}' "PreToolUse:Bash hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/guard-judge-writes.sh]: judge write-deny: package-fetch (npx: run an installed tool by its own name) — a judge reports by SendMessage"
   pair op18 mcp__t3-code__delegate_task '{"x":1}' "PreToolUse:mcp__t3-code__delegate_task hook error: [bash \$CLAUDE_PROJECT_DIR/scripts/hooks/guard-t3-thread-tools.sh]: BLOCKED: guard-t3-thread-tools refused mcp__t3-code__delegate_task."
@@ -355,6 +356,7 @@ check "a file-held refusal is denied/check-write-hold" '[ "$(orow denied/check-w
 check "a worker Monitor/background refusal is denied/block-subagent-park" '[ "$(orow denied/block-subagent-park | jq .count)" = 1 ]'
 check "an inline-implementation refusal is denied/orchestrator-inline-guard" '[ "$(orow denied/orchestrator-inline-guard | jq .count)" = 1 ]'
 check "an open-PR unwatch refusal is denied/block-t3code-unwatch-open-pr" '[ "$(orow denied/block-t3code-unwatch-open-pr | jq .count)" = 1 ]'
+check "a memory-capture refusal is denied/guard-memory-capture" '[ "$(orow denied/guard-memory-capture | jq .count)" = 1 ]'
 check "a busy-loop refusal is denied/block-busy-loop" '[ "$(orow denied/block-busy-loop | jq .count)" = 1 ]'
 check "a judge write-deny refusal is denied/guard-judge-writes" '[ "$(orow denied/guard-judge-writes | jq .count)" = 1 ]'
 check "a t3 thread-tools refusal is denied/guard-t3-thread-tools" '[ "$(orow denied/guard-t3-thread-tools | jq .count)" = 1 ]'
