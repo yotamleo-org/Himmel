@@ -79,11 +79,11 @@ export function pullStepOf({ row, gh, head, headSince, mergedInGit, held, draft,
   if (gh?.merged || mergedInGit) return { step: "Merged", merged: true, fromRow: false };
   const fallback = gh?.updatedAt || headSince || gh?.createdAt || "";
   const ci = gh ? gh.ci : workerCi;
-  if (gh?.draft || (draft && ci === "green")) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: fallback, fromRow: false };
   if (gh?.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: fallback, fromRow: false };
   if (ci === "red") return { step: "A check failed", who: STEP_META["A check failed"][0], next: STEP_META["A check failed"][1], since: gh?.ciSince || fallback, fromRow: false };
   if (ci === "running") return { step: "Checks running", who: STEP_META["Checks running"][0], next: STEP_META["Checks running"][1], since: gh?.ciSince || fallback, fromRow: false };
   if (held) return { step: "On hold", who: STEP_META["On hold"][0], next: STEP_META["On hold"][1], since: fallback, fromRow: false };
+  if (gh?.draft || (draft && ci === "green")) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: fallback, fromRow: false };
   if (ci === "green") return { step: "Checks passed", who: STEP_META["Checks passed"][0], next: STEP_META["Checks passed"][1], since: gh?.ciSince || fallback, fromRow: false };
   return null;
 }

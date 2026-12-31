@@ -203,6 +203,9 @@ test("an active queue hold overrides Checks passed without a pull row, unless a 
   expect(row(draftGreen, 13)).toContain("Draft");
   expect(row(draftGreen, 13)).not.toContain("Checks passed");
   expect(groups(draftGreen).map(([label]) => label)).toContain("The assigned agent has to act: 1");
+  const draftRed = page(facts([["pr.seen", "o/n#13", { repo: "o/n", number: 13, branch: "proj-3-draft", author: "human", is_draft: 1, is_fork: 0, created_at: at(100), head: HEAD }, at(2)]], undefined, { github: null, sources: ghError, workers: { "PROJ-3": [{ pr: 13, head: HEAD, ci: "red" }] } }));
+  expect(row(draftRed, 13)).toContain("A check failed");
+  expect(row(draftRed, 13)).not.toContain("Draft");
 });
 
 test("a pre-PR event still renders in the ticket's record without a pull request number", () => {

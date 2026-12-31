@@ -506,14 +506,29 @@ test("active queue holds put a green pull request On hold without a pull row, an
     { title: "Chief desk", queue: { count: 2, oldest: NOW - 60_000 } },
     { title: "Idle desk", queue: { count: 0, oldest: null } },
   ]);
-  const offlineDraft = build(world([{ k: 1 }], {
+  const offlineDraft = build(world([{ k: 1 }, { k: 2 }, { k: 3 }], {
     github: null,
-    db: db({ prs: [dbPr(7, "PROJ-1", { draft: true })], signed: [{ pr: 7, head: HEAD }] }),
-    workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "green" }] },
+    db: db({
+      prs: [
+        dbPr(7, "PROJ-1", { branch: "feat/proj-1", draft: true }),
+        dbPr(8, "PROJ-2", { branch: "feat/proj-2", draft: true }),
+        dbPr(9, "PROJ-3", { branch: "feat/proj-3", draft: true }),
+      ],
+      signed: [{ pr: 7, head: HEAD }, { pr: 8, head: HEAD }],
+      parked: [{ repo: "example/repo", name: "9" }],
+    }),
+    workers: {
+      "PROJ-1": [{ pr: 7, head: HEAD, ci: "green" }],
+      "PROJ-3": [{ pr: 9, head: HEAD, ci: "green" }],
+    },
     sources: { ...SOURCES, github: { state: "error", stale: false, reason: "offline" } },
   })).model;
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-1")).toMatchObject({ step: "review/open" });
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "review/open", draft: true, pullStep: "Draft" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-2")).toMatchObject({ step: "checks/unknown" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/unknown", draft: true });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")).toMatchObject({ step: "checks/parked" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ step: "checks/parked", draft: true, pullStep: "On hold" });
 });
 
 test("unfinished work and review extras are counted apart on open tickets", () => {
