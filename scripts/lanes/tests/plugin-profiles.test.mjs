@@ -1430,7 +1430,7 @@ const SHIP_STEP_ANCHOR_RULES = [
 for (const name of WORKER_SESSION_PROFILES) {
   test(`${name} with an anchor adds exactly every ship-step anchor twin, nothing more`, () => {
     const { permissions } = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
-    assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES, ...busAllow(name)]);
+    assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES]);
   });
 
   for (const rule of SHIP_STEP_ANCHOR_RULES) {

@@ -1267,7 +1267,7 @@ ui_gen "Writes docs/internals/a.md." worker-impl
 has "an explicit worker-impl key wins over the docs default" "$ui_launch" "--profile worker-impl --chief BZ"
 ui_launch_profile="$(printf '%s' "$ui_launch" | grep -o -e '--profile [a-z0-9-]*')"
 ui_mcp_impl="$(ui_mcp "${ui_launch_profile#--profile }")"
-has "the dry-run launch of a non-UI worker reports its MCP servers" "$ui_mcp_impl" 'mcp=["qmd","himmel-bus"]'
+has "the dry-run launch of a non-UI worker reports its MCP servers" "$ui_mcp_impl" 'mcp=["qmd"]'
 lacks "the dry-run launch of a non-UI worker lists no playwright" "$ui_mcp_impl" "playwright"
 ui_gen - 'Bad;x'
 [ "$ui_rc" = 1 ] && grep -q 'profile' "$WORK/ui.err" && [ ! -e "$WORK/ui/launch/launch-N901.sh" ] && pass "an invalid worker profile is refused before anything is written" || fail "bad profile rc=$ui_rc"
