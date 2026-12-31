@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
 import glob
@@ -56,36 +56,43 @@ def ingest(db, path, start, yesterday, missing):
     with path.open("rb") as src, db:
         stat = os.fstat(src.fileno())
         key = digest(f"{path}:{stat.st_dev}:{stat.st_ino}")
-        saved = db.execute("SELECT off,role,retry FROM files WHERE id=?", (key,)).fetchone()
-        offset, group, retry = saved if saved and saved[0] <= stat.st_size else (0, "", None)
+        saved = db.execute("SELECT off,role FROM files WHERE id=?", (key,)).fetchone()
+        offset, group = saved if saved and saved[0] <= stat.st_size else (0, "")
         if offset == stat.st_size:
             return
+        size = db.execute("SELECT max(size) FROM tails WHERE file=?", (key,)).fetchone()[0]
         invalid = False
         src.seek(offset)
         while offset < stat.st_size:
             check_load()
             line = src.readline(32 * 1024 * 1024)
             if not line.endswith(b"\n"):
-                if retry is not None:
-                    return
-                retry = start
+                if len(line) != size:
+                    db.execute("INSERT OR REPLACE INTO tails VALUES(?,?,?)", (key, yesterday, len(line)))
                 break
-            if retry is not None:
-                start = min(start, retry)
-                db.execute("INSERT OR IGNORE INTO pending VALUES(?)", (retry,))
-                retry = None
+            resumed = size is not None
+            if resumed:
+                db.execute("INSERT OR IGNORE INTO pending SELECT day FROM tails WHERE file=?", (key,))
+                db.execute("DELETE FROM tails WHERE file=?", (key,))
+                size = None
             offset = src.tell()
+            day = yesterday
             try:
                 record = json.loads(line)
                 msg = record.get("message") or {}
-                if record.get("type") == "user" and not group:
+                if record.get("type") == "user" and not group and not record.get("isMeta"):
                     group = role(msg.get("content"))
                 if record.get("type") != "assistant" or msg.get("model") == "<synthetic>":
                     continue
-                stamp = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).timestamp()
-                if stamp < start:
+                usage = msg.get("usage")
+                if usage is None:
                     continue
-                usage = msg["usage"]
+                stamp = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).timestamp()
+                day = int(stamp) // DAY * DAY
+                if resumed and day < start:
+                    db.execute("INSERT OR IGNORE INTO pending VALUES(?)", (day,))
+                elif day < start - DAY:
+                    continue
                 total = tokens(usage["input_tokens"], usage["output_tokens"], usage.get("cache_read_input_tokens", 0),
                                usage.get("cache_creation_input_tokens", 0))
                 call = msg.get("id") or record.get("requestId")
@@ -101,30 +108,34 @@ def ingest(db, path, start, yesterday, missing):
                      group or "other", total, bool(record.get("forkedFrom"))))
             except INVALID:
                 invalid = True
-                missing.add("recording data")
+                missing[min(day, yesterday)].add("recording data")
         if not invalid:
-            db.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)", (key, offset, group, retry, yesterday))
+            db.execute("INSERT OR REPLACE INTO files(id,off,role) VALUES(?,?,?)", (key, offset, group))
 
 
 def recordings(db, sources, start, yesterday, missing):
+    def unavailable(_=None):
+        for day in range(start, yesterday + DAY, DAY):
+            missing[day].add("recordings")
+
     for source in sources:
         roots = glob.glob(os.path.expanduser(source))
         if not roots:
-            missing.add("recordings")
+            unavailable()
         for root in roots:
-            for folder, _, names in os.walk(root, onerror=lambda _: missing.add("recordings")):
+            for folder, _, names in os.walk(root, onerror=unavailable):
                 check_load()
                 for name in names:
                     if not name.endswith(".jsonl"):
                         continue
                     path = Path(folder, name)
                     try:
-                        if not path.is_symlink() and path.is_file() and path.stat().st_mtime >= start:
+                        if not path.is_symlink() and path.is_file() and path.stat().st_mtime >= start - DAY:
                             ingest(db, path, start, yesterday, missing)
                     except BlockingIOError:
                         raise
                     except OSError:
-                        missing.add("recordings")
+                        unavailable()
 
 
 def t3(day, totals, sessions, required, missing):
@@ -136,14 +147,14 @@ def t3(day, totals, sessions, required, missing):
         if not project:
             missing.add("T3 project")
             return
-        turns = db.execute("""SELECT h.thread_id, h.title, p.driver,
+        turns = db.execute("""SELECT h.thread_id, h.title, p.driver, date(t.started_at),
               json_extract(p.payload_json,'$.nativeThreadRef.nativeId'), json_extract(t.payload_json,'$.turnTokenUsage')
             FROM orchestration_v2_projection_provider_turns t
             JOIN orchestration_v2_projection_threads h ON h.thread_id=t.thread_id
             LEFT JOIN orchestration_v2_projection_provider_threads p ON p.provider_thread_id=t.provider_thread_id
-            WHERE h.project_id=? AND date(t.completed_at)=?""", (project[0], day))
+            WHERE h.project_id=? AND t.status='completed' AND date(t.completed_at)=?""", (project[0], day))
         groups = {}
-        for thread, title, driver, native, raw in turns:
+        for thread, title, driver, started, native, raw in turns:
             check_load()
             if thread not in groups:
                 first = db.execute("""SELECT substr(json_extract(payload_json,'$.text'),1,4096)
@@ -155,7 +166,8 @@ def t3(day, totals, sessions, required, missing):
                 if native:
                     sessions[digest(native)] = groups[thread]
                 if usage.get("outputTokens"):
-                    required.add(digest(native) if native else None)
+                    key = digest(native) if native else None
+                    required[key] = max(required.get(key, ""), started or day)
             elif not driver or usage.get("usageStatus") in ("partial", "unavailable"):
                 missing.add("T3 usage")
             else:
@@ -169,10 +181,10 @@ def t3(day, totals, sessions, required, missing):
 
 def report(db, start, missing):
     day = date(start)
-    if db.execute("SELECT 1 FROM files WHERE ? BETWEEN retry AND through LIMIT 1", (start,)).fetchone():
+    if db.execute("SELECT 1 FROM tails WHERE day=? LIMIT 1", (start,)).fetchone():
         missing.add("unfinished line")
     totals = Counter(build=0, coordinate=0, judge=0, other=0)
-    sessions, required = {}, set()
+    sessions, required = {}, {}
     try:
         t3(day, totals, sessions, required, missing)
     except BlockingIOError:
@@ -182,17 +194,16 @@ def report(db, start, missing):
     calls = 0
     for session, group, n, amount in db.execute(
             "SELECT session,role,count(*),sum(tokens) FROM calls WHERE day=? GROUP BY session,role", (day,)):
-        required.discard(session)
+        required.pop(session, None)
         calls += n
         if group == "other":
             group = sessions.get(session, group)
         totals[group] += amount
-    if required:
-        missing.add("Claude recording")
-    if not sum(totals.values()):
-        missing.add("usage")
-    elif totals["other"] == sum(totals.values()):
-        missing.add("roles")
+    for session, started in required.items():
+        if started >= day or not db.execute("SELECT 1 FROM calls WHERE session=? AND day BETWEEN ? AND ? LIMIT 1",
+                                            (session, started, day)).fetchone():
+            missing.add("Claude recording")
+            break
     try:
         merges = int(sp.check_output(["git", "rev-list", "--count", "--first-parent", f"--since-as-filter=@{start}",
                                       f"--until=@{start + DAY - 1}", "origin/main"],
@@ -207,7 +218,8 @@ def report(db, start, missing):
 
 def collect(db, sources):
     db.executescript("""
-        CREATE TABLE IF NOT EXISTS files(id BLOB PRIMARY KEY, off INTEGER, role TEXT, retry INTEGER, through INTEGER);
+        CREATE TABLE IF NOT EXISTS files(id BLOB PRIMARY KEY, off INTEGER, role TEXT);
+        CREATE TABLE IF NOT EXISTS tails(file BLOB, day INTEGER, size INTEGER, PRIMARY KEY(file, day));
         CREATE TABLE IF NOT EXISTS calls(id BLOB PRIMARY KEY, day TEXT, session BLOB, role TEXT, tokens INTEGER, copy INTEGER);
         CREATE INDEX IF NOT EXISTS by_day ON calls(day);
         CREATE TABLE IF NOT EXISTS pending(day INTEGER PRIMARY KEY);
@@ -217,12 +229,13 @@ def collect(db, sources):
         db.execute("INSERT OR IGNORE INTO pending VALUES(?)", (today - DAY,))
     start = db.execute("SELECT min(day) FROM pending").fetchone()[0]
     check_load()
-    missing = set()
+    missing = defaultdict(set)
     recordings(db, sources, start, today - DAY, missing)
-    start = db.execute("SELECT min(day) FROM pending").fetchone()[0]
-    for stamp in range(start, today, DAY):
+    due = set(range(start, today, DAY))
+    due.update(day for day, in db.execute("SELECT day FROM pending WHERE day < ?", (start,)))
+    for stamp in sorted(due):
         check_load()
-        row = report(db, stamp, missing.copy())
+        row = report(db, stamp, missing[stamp])
         path = STORE / (row["day"] + ".json")
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(row, sort_keys=True) + "\n")

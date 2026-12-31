@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -eu
+set -uo pipefail
 exec python3 -I - "$(dirname "$0")" <<'PY'
 import json
 import os
@@ -45,7 +45,7 @@ db.executescript("""
 CREATE TABLE projection_projects(project_id, workspace_root, deleted_at);
 CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, title);
 CREATE TABLE orchestration_v2_projection_provider_threads(provider_thread_id, driver, payload_json);
-CREATE TABLE orchestration_v2_projection_provider_turns(thread_id, provider_thread_id, completed_at, payload_json);
+CREATE TABLE orchestration_v2_projection_provider_turns(thread_id, provider_thread_id, started_at, completed_at, status, payload_json);
 CREATE TABLE orchestration_v2_projection_messages(message_id, thread_id, role, created_at, payload_json);
 """)
 db.execute("INSERT INTO projection_projects VALUES(1,?,NULL)", (str(root),))
@@ -55,15 +55,15 @@ for i, driver in enumerate(("claudeAgent", "codex", "codex")):
     db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES(?,?,?)",
                (i, driver, json.dumps({"nativeThreadRef":{"nativeId":"session"}})))
     usage = {"inputTokens":12, "cachedInputTokens":8, "outputTokens":2, "usageStatus":"complete"}
-    db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES(?,?,?,?)",
-               (i, i, stamp, json.dumps({"turnTokenUsage":usage})))
+    db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES(?,?,?,?,'completed',?)",
+               (i, i, stamp, stamp, json.dumps({"turnTokenUsage":usage})))
 db.execute("INSERT INTO orchestration_v2_projection_messages VALUES(1,2,'user',?,?)",
            (stamp, json.dumps({"text":"ROUTE: reader\nPRIVATE_BRIEF"})))
 db.commit()
 db.close()
 
 def call(key, output, day=1, copy=False):
-    return json.dumps({"type":"assistant", "timestamp":stamp.replace("01T", f"0{day}T"),
+    return json.dumps({"type":"assistant", "timestamp":stamp.replace("01T", f"{day:02d}T"),
                        "sessionId":"session", "forkedFrom":"old" if copy else None,
                        "message":{"id":key, "content":"PRIVATE_ANSWER", "usage":{
                            "input_tokens":3, "output_tokens":output, "cache_read_input_tokens":9,
@@ -101,7 +101,7 @@ assert run() == partial
 empty = run(days=1, scheduled=True)
 assert empty["complete"] and empty["merges"] == 0 and empty["tokens_per_merge"] is None and empty["calls"] == 1, empty
 with original.open("a") as out:
-    out.write(call("second", 6)[20:] + call("fourth", 4, day=3))
+    out.write(call("second", 6)[20:] + call("fourth", 4, day=3).replace("09:00", "23:59"))
 later = run(days=2, scheduled=True)
 assert later["complete"] and later["tokens"]["build"] == 18, later
 row = json.loads((state / "2025-01-01.json").read_text())
@@ -118,10 +118,59 @@ db.execute("UPDATE orchestration_v2_projection_provider_turns SET completed_at='
 db.commit()
 db.close()
 assert "T3 usage" in run(days=2)["missing"]
+failures = []
+def check(ok, case):
+    if not ok:
+        failures.append(case)
+
+def saved(day):
+    return json.loads((state / f"2025-01-{day:02d}.json").read_text())
+
+db = sqlite3.connect(".t3/userdata/statev2.sqlite")
+db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES(0,0,?,?,'completed',?)",
+           ("2025-01-03T23:58:00Z", "2025-01-04T00:01:00Z", json.dumps({"turnTokenUsage":usage})))
+for status in ("cancelled", "failed", "interrupted"):
+    db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES(1,1,NULL,?,?,'{}')",
+               ("2025-01-05T12:00:00Z", status))
+db.commit()
+db.close()
+midnight = run(days=3)
+check(midnight["complete"] and midnight["calls"] == 0, "midnight")
+db = sqlite3.connect(".t3/userdata/statev2.sqlite")
+db.execute("UPDATE orchestration_v2_projection_provider_turns SET started_at='2025-01-04T00:00:00Z' WHERE thread_id=0")
+db.commit()
+db.close()
+assert "Claude recording" in run(days=3)["missing"]
+check(run(days=4)["complete"], "unfinished turns")
+check(run(days=5)["complete"], "quiet day")
+extra = Path("records/extra.jsonl")
+Path("records/unknown.jsonl").write_text(call("unknown", 1, 7))
+unknown = run(days=6)
+check(unknown["complete"] and unknown["tokens"]["other"] == 15, "unclassified")
+tail = call("late", 3, 8)
+extra.write_text('{"type":"user","isMeta":true,"message":{"content":"context"}}\n' + brief("judge")
+                 + call("judge", 2, 8) + tail[:10])
+first = run(days=7)
+check(first["tokens"]["judge"] == 16, "metadata")
+with extra.open("a") as out:
+    out.write(tail[10:20])
+check("unfinished line" in run(days=8)["missing"], "growing tail")
+next_line = call("next", 2, 10)
+with extra.open("a") as out:
+    out.write(tail[20:] + next_line[:12])
+check("unfinished line" in run(days=9)["missing"] and saved(8)["complete"] and saved(8)["calls"] == 2
+      and saved(9)["complete"],
+      "new tail")
+with extra.open("a") as out:
+    out.write(next_line[12:] + call("bad", -1, 11))
+check("recording data" in run(days=10)["missing"] and saved(10)["complete"], "later error")
+Path("records/notice.jsonl").write_text('{"type":"assistant","timestamp":"2025-01-12T12:00:00Z","message":{}}\n')
+check("recording data" not in run(days=11)["missing"], "no usage")
+assert not failures, failures
 Path(".t3/userdata/statev2.sqlite").unlink()
 git("update-ref", "-d", "refs/remotes/origin/main")
 Path("records").rename("away")
-bad = run(days=2)
+bad = run(days=11)
 assert set(bad["missing"]) >= {"T3", "origin/main", "recordings"}, bad
 assert not bad["complete"] and bad["tokens_per_merge"] is None
 PY
