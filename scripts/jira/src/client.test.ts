@@ -1894,3 +1894,172 @@ describe('myself', () => {
     await expect(myself(req)).rejects.toThrow('HTTP 401');
   });
 });
+
+describe('unreachable server names the host and cause without leaking secrets or queries', () => {
+  const entry = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
+  const SECRET_TOKEN = 'super-secret-token-9592';
+  const SECRET_EMAIL = 'secret-user@example.invalid';
+  const SECRET_QUERY = 'secret-query-value-9592';
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'jira-neterr-'));
+    vi.stubEnv('JIRA_EMAIL', SECRET_EMAIL);
+    vi.stubEnv('JIRA_API_TOKEN', SECRET_TOKEN);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const closedPort = async (): Promise<number> => {
+    const probe = createServer();
+    await new Promise<void>((ok) => probe.listen(0, '127.0.0.1', ok));
+    const port = (probe.address() as AddressInfo).port;
+    await new Promise<void>((ok) => probe.close(() => ok()));
+    return port;
+  };
+
+  const assertClean = (msg: string): void => {
+    expect(msg).not.toContain(SECRET_TOKEN);
+    expect(msg).not.toContain(SECRET_EMAIL);
+    expect(msg).not.toContain('Basic ');
+    expect(msg).not.toContain(SECRET_QUERY);
+    expect(msg).not.toMatch(/\?jql=/);
+  };
+
+  const runCli = (env: NodeJS.ProcessEnv, argv: string[]) =>
+    new Promise<{ code: number; stdout: string; stderr: string }>((ok) => {
+      execFile(process.execPath, [entry, ...argv], { encoding: 'utf8', env }, (err, stdout, stderr) =>
+        ok({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
+      );
+    });
+
+  it('refused connection names the host and connection refused in request and CLI', async () => {
+    const port = await closedPort();
+    const host = `127.0.0.1:${port}`;
+    const base = `http://${host}`;
+    vi.stubEnv('JIRA_BASE_URL', base);
+    vi.stubEnv('JIRA_ALLOW_HOST', host);
+
+    let msg = '';
+    try {
+      await request('GET', `/search/jql?jql=${encodeURIComponent(SECRET_QUERY)}`);
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    expect(msg).toContain(`cannot reach ${host}: connection refused`);
+    assertClean(msg);
+
+    const cliEnv: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      NODE_ENV: 'test',
+      HOME: dir,
+      JIRA_BASE_URL: base,
+      JIRA_ALLOW_HOST: host,
+      JIRA_EMAIL: SECRET_EMAIL,
+      JIRA_API_TOKEN: SECRET_TOKEN,
+      JIRA_PROJECT_KEY: 'HTEST',
+    };
+    for (const argv of [['list', '--jql', SECRET_QUERY], ['get', 'HTEST-1']]) {
+      const r = await runCli(cliEnv, argv);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`cannot reach ${host}: connection refused`);
+      assertClean(r.stderr);
+    }
+  });
+
+  it('unknown host names the host and cause without leaking secrets or query', async () => {
+    const host = 'no-such-jira-host.invalid';
+    vi.stubEnv('JIRA_BASE_URL', `https://${host}`);
+    vi.stubEnv('JIRA_ALLOW_HOST', host);
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const cause = Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+      throw new TypeError('fetch failed', { cause });
+    }));
+
+    let msg = '';
+    try {
+      await request('GET', `/search/jql?jql=${encodeURIComponent(SECRET_QUERY)}`);
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    expect(msg).toContain(`cannot reach ${host}: host not found`);
+    assertClean(msg);
+
+    const preload = join(dir, 'enotfound.mjs');
+    writeFileSync(
+      preload,
+      `globalThis.fetch = async () => { const c = Object.assign(new Error('getaddrinfo ENOTFOUND ${host}'), { code: 'ENOTFOUND' }); throw new TypeError('fetch failed', { cause: c }); };\n`,
+    );
+    const cliEnv: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      NODE_ENV: 'test',
+      HOME: dir,
+      JIRA_BASE_URL: `https://${host}`,
+      JIRA_ALLOW_HOST: host,
+      JIRA_EMAIL: SECRET_EMAIL,
+      JIRA_API_TOKEN: SECRET_TOKEN,
+      JIRA_PROJECT_KEY: 'HTEST',
+    };
+    const r = await new Promise<{ code: number; stdout: string; stderr: string }>((ok) => {
+      execFile(
+        process.execPath,
+        ['--import', pathToFileURL(preload).href, entry, 'list', '--jql', SECRET_QUERY],
+        { encoding: 'utf8', env: cliEnv },
+        (err, stdout, stderr) => ok({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
+      );
+    });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(`cannot reach ${host}: host not found`);
+    assertClean(r.stderr);
+  });
+
+  it('TLS fault names the host and TLS cause without leaking secrets or query', async () => {
+    const plain = createServer((_req, res) => res.end('plain'));
+    await new Promise<void>((ok) => plain.listen(0, '127.0.0.1', ok));
+    const port = (plain.address() as AddressInfo).port;
+    const host = `127.0.0.1:${port}`;
+    vi.stubEnv('JIRA_BASE_URL', `https://${host}`);
+    vi.stubEnv('JIRA_ALLOW_HOST', host);
+    try {
+      let msg = '';
+      try {
+        await request('GET', `/search/jql?jql=${encodeURIComponent(SECRET_QUERY)}`);
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      expect(msg).toMatch(new RegExp(`cannot reach 127\\.0\\.0\\.1:${port}: TLS`));
+      assertClean(msg);
+    } finally {
+      plain.closeAllConnections();
+      await new Promise<void>((ok) => plain.close(() => ok()));
+    }
+  });
+
+  it('timeout names the host and strips the query string', async () => {
+    const hang = createServer((req) => { req.resume(); });
+    await new Promise<void>((ok) => hang.listen(0, '127.0.0.1', ok));
+    const port = (hang.address() as AddressInfo).port;
+    const host = `127.0.0.1:${port}`;
+    vi.stubEnv('JIRA_BASE_URL', `http://${host}`);
+    vi.stubEnv('JIRA_ALLOW_HOST', host);
+    vi.stubEnv('JIRA_REQUEST_TIMEOUT_MS', '150');
+    try {
+      let msg = '';
+      try {
+        await request('GET', `/search/jql?jql=${encodeURIComponent(SECRET_QUERY)}`);
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      expect(msg).toContain(`cannot reach ${host}:`);
+      expect(msg).toMatch(/timed out after 150 ?ms/i);
+      assertClean(msg);
+    } finally {
+      hang.closeAllConnections();
+      await new Promise<void>((ok) => hang.close(() => ok()));
+    }
+  });
+});
