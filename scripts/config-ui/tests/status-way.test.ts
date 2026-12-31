@@ -203,9 +203,15 @@ test("an active queue hold overrides Checks passed without a pull row, unless a 
   expect(row(draftGreen, 13)).toContain("Draft");
   expect(row(draftGreen, 13)).not.toContain("Checks passed");
   expect(groups(draftGreen).map(([label]) => label)).toContain("The assigned agent has to act: 1");
-  const draftRed = page(facts([["pr.seen", "o/n#13", { repo: "o/n", number: 13, branch: "proj-3-draft", author: "human", is_draft: 1, is_fork: 0, created_at: at(100), head: HEAD }, at(2)]], undefined, { github: null, sources: ghError, workers: { "PROJ-3": [{ pr: 13, head: HEAD, ci: "red" }] } }));
-  expect(row(draftRed, 13)).toContain("A check failed");
-  expect(row(draftRed, 13)).not.toContain("Draft");
+  const liveDrafts: Facts["github"] = new Map([
+    [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: true, head: HEAD, updatedAt: at(1) }],
+    [13, { ci: "red", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: true, head: HEAD, updatedAt: at(1) }],
+  ]);
+  const liveDraftEl = page(facts(events, undefined, { github: liveDrafts }));
+  expect(row(liveDraftEl, 12)).toContain("On hold");
+  expect(row(liveDraftEl, 12)).not.toContain("Draft");
+  expect(row(liveDraftEl, 13)).toContain("A check failed");
+  expect(row(liveDraftEl, 13)).not.toContain("Draft");
 });
 
 test("a pre-PR event still renders in the ticket's record without a pull request number", () => {
