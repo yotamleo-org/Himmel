@@ -1106,6 +1106,12 @@ case "$out" in *two*two*two*two*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDEN
     set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
 printf "\033[1;35mNameError\033[0m: \033[35mname x is not defined\033[0m\n"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
     mut c7 'plain.sh:1'; vrefused "13674 a crash printed in colour is still a crash" 'mutant-crashed plain.sh:1: NameError: name x is not defined'
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+bash -c "eval \"echo \\\"\"" 2>&1; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c9 'plain.sh:1'; vrefused "13674 an unfinished expression is a crash" 'mutant-crashed plain.sh:1: .*unexpected EOF'
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+bash "$PWD/gone.sh" 2>&1; printf "%s/x.sh: line 1: say: command not found\n" "$PWD"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c10 'plain.sh:1'; vrefused "13674 the refusal does not show the working folder" 'mutant-crashed plain.sh:1: <repo>/x.sh: line 1: say: command not found'
     printf '. ./fn.sh\nsay\n' > "$FIX/posix.sh"
     set_driver 'out="$(dash posix.sh 2>&1)"; echo "$out"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
 echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'

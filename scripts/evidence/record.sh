@@ -536,7 +536,7 @@ fi
 mutated_at=""
 crash_line() {
     local found=""
-    found="$(tr -d '\r' | LC_ALL=C sed $'s/\x1b\\[[0-9;]*[mK]//g' | LC_ALL=C grep -aE -m1 ': line [0-9]+: (.*: unbound variable|.*: command not found|syntax error)|: [0-9]+: ([^:]+: (not found|parameter not set)$|Syntax error: )|^(NameError|UnboundLocalError|ReferenceError): ')"
+    found="$(tr -d '\r' | LC_ALL=C sed $'s/\x1b\\[[0-9;]*[mK]//g' | LC_ALL=C grep -aE -m1 ': line [0-9]+: (.*: unbound variable|.*: command not found|syntax error|unexpected EOF)|: [0-9]+: ([^:]+: (not found|parameter not set)$|Syntax error: )|^(NameError|UnboundLocalError|ReferenceError): ')"
     printf '%s' "$found"
 }
 apply_mutant() {
@@ -752,6 +752,10 @@ if [ "$mode" = verify ]; then
     [ "$drv_rc" -eq "$want_exit" ] || refuse "exit-mismatch side=$side exit=$drv_rc"
     if [ "$side" = mutant ] && [ "$claim_kind" = fails ]; then
         crash="$(crash_line < "$run/raw.log")"
+        for scrub in "${scrubs[@]}"; do
+            scrub_to="${scrub#*=}"
+            crash="${crash//"${scrub%%=*}"/$scrub_to}"
+        done
         [ -z "$crash" ] || refuse "mutant-crashed $mutated_at: ${crash:0:200}"
     fi
 else
