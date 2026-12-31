@@ -68,8 +68,10 @@ export function isClaudeProc(procRoot: string, pid: number): boolean {
   return basename(a0) === 'node' && /\/@anthropic-ai\/claude-code\/cli\.m?js$/.test(a1);
 }
 
-const dirOf = (env: NodeJS.ProcessEnv): string | null =>
-  env.HIMMEL_CONFIG_DIR || (env.HOME ? join(env.HOME, '.himmel') : null);
+const homeDirOf = (env: NodeJS.ProcessEnv): string | null => (env.HOME ? join(env.HOME, '.himmel') : null);
+const dirOf = (env: NodeJS.ProcessEnv): string | null => env.HIMMEL_CONFIG_DIR || homeDirOf(env);
+const recordDirs = (env: NodeJS.ProcessEnv): Set<string> =>
+  new Set([homeDirOf(env), dirOf(env)].filter((d): d is string => !!d));
 
 function parentOf(procRoot: string, pid: number): number | 'gone' | 'malformed' {
   let status: string;
@@ -118,12 +120,14 @@ export function markSession(value: string, env: NodeJS.ProcessEnv = process.env)
   const own = value.startsWith('own=') ? value.slice(4) : '';
   if (parseOwnKeys(own) === null) throw new Error(`jira: live test mark refused: ${value} is not own=<KEY>[,<KEY>] or own=none.`);
   const ids = sessionIds(env);
-  const dir = dirOf(env);
-  if (ids.length === 0 || !dir) {
+  const dirs = recordDirs(env);
+  if (ids.length === 0 || dirs.size === 0) {
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
   }
-  mkdirSync(join(dir, 'state', 'live-test'), { recursive: true });
-  for (const id of ids) appendFileSync(join(dir, 'state', 'live-test', id), `${own}\n`);
+  for (const dir of dirs) {
+    mkdirSync(join(dir, 'state', 'live-test'), { recursive: true });
+    for (const id of ids) appendFileSync(join(dir, 'state', 'live-test', id), `${own}\n`);
+  }
 }
 
 /**
@@ -145,9 +149,8 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     values.push(env.HIMMEL_JIRA_LIVE_TEST);
     configDir = dirOf(env);
   }
-  const dir = dirOf(env);
   const ids = new Set(sessionIds(env));
-  const dirs = new Set(dir ? [dir] : []);
+  const dirs = recordDirs(env);
   let ancestorMarked = false;
   if (!underTest(env)) {
     let next = parentOf(procRoot, opts.pid ?? process.pid);

@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { Command } from 'commander';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { liveTestContext } from '../live-test-guard.js';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'live-test-verb-'));
   vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
+  vi.stubEnv('HOME', join(dir, 'home'));
   vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', undefined as unknown as string);
   vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined as unknown as string);
   vi.stubEnv('CODEX_THREAD_ID', undefined as unknown as string);
@@ -71,6 +73,21 @@ describe('jira live-test --json', () => {
     await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
     vi.stubEnv('CODEX_THREAD_ID', 's-2');
     await expect(verb(STATION, '--mark', 'ACME-1')).rejects.toThrow(/is not own=/);
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+  });
+
+  it('a mark made under an overridden config dir holds without the override, and under another one', async () => {
+    vi.stubEnv('CODEX_THREAD_ID', 's-3');
+    await verb(STATION, '--mark', 'own=ACME-1');
+    for (const other of ['', join(dir, 'other')]) {
+      vi.stubEnv('HIMMEL_CONFIG_DIR', other);
+      expect(liveTestContext()).toMatchObject({ set: true, ownKeys: ['ACME-1'] });
+    }
+  });
+
+  it('--require refuses when the record cannot be read', async () => {
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-4');
+    mkdirSync(join(dir, 'state', 'live-test', 's-4'), { recursive: true });
     await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
   });
 

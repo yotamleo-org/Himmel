@@ -13,7 +13,7 @@ export function registerLiveTest(program: Command): void {
     .action((options: { json?: boolean; candidate?: string; require?: boolean; mark?: string }) => {
       if (options.mark !== undefined) markSession(options.mark);
       const ctx = liveTestContext();
-      if (options.require && !ctx.set) {
+      if (options.require && (!ctx.set || !ctx.configDir)) {
         throw new Error('jira: live test refused: this session does not carry the live-test mark, so nothing may be written. Report it and stop.');
       }
       const dir = testProjectConfigDir();
