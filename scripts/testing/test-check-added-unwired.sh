@@ -2,8 +2,6 @@
 # Tests for check-added-unwired.sh's test-*.sh branch: a suite outside himmel's scan
 # roots counts as wired when a .github/workflows run step names its repo path (an
 # adopter repo runs its suites from CI, not from scripts/ci/run-shell-tests.sh).
-#
-# Usage: bash scripts/testing/test-check-added-unwired.sh
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
 # shellcheck disable=SC2016  # the printf bodies are literal fixture text, not expansions
 set -uo pipefail

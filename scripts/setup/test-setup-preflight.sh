@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-setup-preflight.sh -- hermetic tests for the R6 preflight:
-# ensure-tools.sh auto-install branches (SC7) + the setup.sh ordering invariant
-# (git rev-parse for REPO_ROOT must run AFTER the [0/9] preflight, since the
-# preflight may auto-install git).
+# test-setup-preflight.sh -- hermetic tests for the R6 preflight.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 ensure="$here/ensure-tools.sh"
@@ -52,7 +49,6 @@ printf '#!/bin/sh\necho 1000\n' > "$nbin/id"; chmod +x "$nbin/id"
 out=$( PATH="$nbin" ensure_tools git 2>&1 )
 check "SC7 no-sudo message" "$(has 'no root/sudo' "$out")" "yes"
 
-# installer (`curl -fsSL https://bun.sh/install` piped to bash), which lands the
 bbin="$td/bun-ok"; mkdir -p "$bbin"
 cat > "$bbin/curl" <<'EOF'
 #!/usr/bin/env bash

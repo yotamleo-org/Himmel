@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/lib/jira-project.sh (jira_project_key, jira_mirror_dir).
-# Every row runs the resolver in a clean `env -i` shell from a non-git cwd, with the config
-# dir, the .env cache dir and HOME all pointed at fixtures, so the operator's own himmel.conf
-# and .env never reach a row.
 set -uo pipefail
 
 LIB="$(cd "$(dirname "$0")" && pwd)/jira-project.sh"

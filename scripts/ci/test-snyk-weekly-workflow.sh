@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-snyk-weekly-workflow.sh -- shape guard for
 # .github/workflows/snyk-weekly.yml: the scheduled Snyk scan.
-# Text assertions over the workflow with comments stripped; no network.
-#
-# It pins what keeps the scan inside the free quota and the secret out of reach:
-# schedule + workflow_dispatch only (never per PR), read-only permissions, every
-# `uses:` pinned by a 40-hex sha, the CLI installed at an exact version, the
-# token gated so an empty SNYK_TOKEN skips with a notice, the scan and the forks
-# scan run through scripts/security/snyk-scan.sh, and the JSON uploaded as an artifact.
-#
-#
-# Usage: bash scripts/ci/test-snyk-weekly-workflow.sh
-# Env:   SNYK_WEEKLY_YML  workflow under test (default: the tracked file).
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
