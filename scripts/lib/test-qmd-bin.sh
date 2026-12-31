@@ -666,6 +666,7 @@ backup="$realdir_home/.bun/install/global/node_modules/@tobilu/qmd.pre-fork-back
 assert "real-dir: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "real-dir: moved aside to the deterministic backup name" test -d "$backup"
 assert "real-dir: backup content preserved" grep -q 'upstream content' "$backup/marker.txt"
+assert "real-dir: the moved copy is marked as moved by the install" test -f "$backup/.himmel-moved-aside"
 assert "real-dir: global path now links to the fork" \
   test -e "$realdir_home/.bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 

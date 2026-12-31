@@ -4,6 +4,7 @@
 # mutate: scripts/cr/panel-first-pass.sh::could not record its result (CR-ledger append failed::+4
 # not-shown: a real panel or ledger write failure (stubbed exit, https://man7.org/linux/man-pages/man3/exit.3.html), the rtk retry and the outside-PR path
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
