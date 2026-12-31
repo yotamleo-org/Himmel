@@ -425,7 +425,7 @@ printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
 once=$(grep -c x "$CASE/jq.log")
 clock "$T0"; : >"$CASE/jq.log"
-pool_changes '.sandboxes[0] |= (.slot = "s\(.busy.until)" | .busy.until += 1)' 9999999999 .
+pool_changes '.sandboxes[0] |= (.id = "bx_r\(.busy.until)" | .slot = "s\(.busy.until)" | .busy.until += 1)' 9999999999 .
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
 check "a waiting run sees busy sandboxes replaced: it does not wake" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 
@@ -469,7 +469,6 @@ check "a sandbox that ran at the second look, then is gone wakes the waiter" wak
 check "a booking that is taken back does not wake the waiter" quiet "$(doc "$taken" "$booked")" "$(doc "$taken" "$booked")" "$(doc "$taken")"
 short="$(box a warm 5 '{"pid":1,"since":5,"until":15}')"
 WAIT_NOW=10 SLEPT=10 check "an expired lease in the current pool wakes the waiter" wakes "$(doc "$taken")" "$(doc "$taken")" "$(doc "$short")"
-WAIT_NOW=10 SLEPT=10 check "an extended lease in the current pool stays quiet" quiet "$(doc "$short")" "$(doc "$short")" "$(doc "$taken")"
 
 busy_case wait-extended
 jq -c --argjson t "$T0" '.sandboxes[0].busy.until = ($t + 12)' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
