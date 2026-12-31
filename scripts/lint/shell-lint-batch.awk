@@ -217,6 +217,7 @@ function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in
         }
     }
     scan_open = 1
+    scan_open_q = q
     return n
 }
 
@@ -248,6 +249,7 @@ function scan_param_exp(s, start, n,   i, c, depth, q) {
         }
     }
     scan_open = 1
+    scan_open_q = q
     return n
 }
 
@@ -317,6 +319,7 @@ function scan_backtick(s, start, n,   i, c) {
         if (c == "`") return i
     }
     scan_open = 1
+    scan_open_q = q
     return n
 }
 
@@ -650,6 +653,13 @@ function has_param_default_path(tok, pat,   n, i, c, q, endp, expr) {
     return 0
 }
 
+function is_hardcoded_bash_token(tok, u) {
+    if (u == "/usr/bin/bash" || u ~ /^\/usr\/bin\/bash[[:space:]]/) return 1
+    if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=\/usr\/bin\/bash([[:space:]]|$)/) return 1
+    if (u ~ /^--[A-Za-z0-9_-]+=\/usr\/bin\/bash([[:space:]]|$)/) return 1
+    return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?]((\"/usr/bin/bash\"|\047/usr/bin/bash\047|/usr/bin/bash)([[:space:]}]|$)|\"/usr/bin/bash[[:space:]]|\047/usr/bin/bash[[:space:]])")
+}
+
 function is_hardcoded_bash_rhs(tok, rhs) {
     if (rhs == "/usr/bin/bash" || rhs ~ /^\/usr\/bin\/bash[[:space:]]/) return 1
     return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?]((\"/usr/bin/bash\"|\047/usr/bin/bash\047|/usr/bin/bash)([[:space:]}]|$)|\"/usr/bin/bash[[:space:]]|\047/usr/bin/bash[[:space:]])")
@@ -703,15 +713,18 @@ function has_trailing_bs(s,   n, i, bs) {
     return (bs % 2) == 1
 }
 
-function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, ad) {
+function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, ad, cur_cmd, has_file_redir, cmd_hd_start, idx, tok, u, base, cmd_pos, is_display_cat) {
     n = length(s)
     i = 1
     ws = 1
+    cmd_pos = 1
+    cur_cmd = ""
+    has_file_redir = 0
+    cmd_hd_start = hd_tail + 1
     while (i <= n) {
         c = substr(s, i, 1)
         if (c == " " || c == "\t") { ws = 1; i++; continue }
         if (c == "#" && ws) break
-        if (c == "\\") { ws = 0; i += 2; continue }
         if (c == "(" && substr(s, i + 1, 1) == "(") {
             ad = 2; i += 2
             while (i <= n && ad > 0) {
@@ -722,34 +735,40 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, a
             ws = 1
             continue
         }
-        if (c == "$" && substr(s, i + 1, 1) == "'") {
-            ws = 0; i += 2
-            while (i <= n) {
-                nxt = substr(s, i, 1)
-                if (nxt == "\\") { i += 2; continue }
-                i++
-                if (nxt == "'") break
+        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            if (c == "|" && substr(s, i + 1, 1) != "|") {
+                for (idx = cmd_hd_start; idx <= hd_tail; idx++) hd_skip_q[idx] = 0
             }
-            continue
+            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") {
+                cmd_pos = 1; cur_cmd = ""; has_file_redir = 0; cmd_hd_start = hd_tail + 1
+            } else cmd_pos = 0
+            ws = 1; i++; continue
         }
-        if (c == "'") {
-            ws = 0; i++
-            while (i <= n && substr(s, i, 1) != "'") i++
-            if (i <= n) i++
-            continue
-        }
-        if (c == "\"") {
-            ws = 0; i++
-            while (i <= n && substr(s, i, 1) != "\"") {
-                if (substr(s, i, 1) == "\\") { i += 2; continue }
-                i++
+        if (c == "\\") { ws = 0; i += 2; continue }
+        if (c == ">" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+>/)) {
+            j = i
+            while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            if (substr(s, j, 2) == ">&") {
+                j += 2
+                if (substr(s, j, 1) == "-") j++
+                else while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            } else {
+                has_file_redir = 1
+                for (idx = cmd_hd_start; idx <= hd_tail; idx++) hd_skip_q[idx] = 0
+                if (substr(s, j, 2) == ">>" || substr(s, j, 2) == ">|") j += 2
+                else j++
+                while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
+                while (j <= n && substr(s, j, 1) !~ /[ \t;|&(){}<>]/) j++
             }
-            if (i <= n) i++
-            continue
+            ws = 1; i = j; continue
         }
-        if (c == "$" && substr(s, i + 1, 1) == "(") { ws = 0; i = scan_cmdsub(s, i, n) + 1; continue }
-        if (c == "$" && substr(s, i + 1, 1) == "{") { ws = 0; i = scan_param_exp(s, i, n) + 1; continue }
-        if (c == "`") { ws = 0; i = scan_backtick(s, i, n) + 1; continue }
+        if (c == "<" && substr(s, i + 1, 1) != "<") {
+            j = i + 1
+            if (substr(s, j, 1) == "&" || substr(s, j, 1) == ">") j++
+            while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
+            while (j <= n && substr(s, j, 1) !~ /[ \t;|&(){}<>]/) j++
+            ws = 1; i = j; continue
+        }
         if (c == "<" && substr(s, i + 1, 1) == "<") {
             op_start = i
             if (substr(s, i, 3) == "<<<") { ws = 1; i += 3; continue }
@@ -818,64 +837,301 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, a
                 hd_q[hd_tail] = unquote_shell_word(rtok)
                 hd_strip_q[hd_tail] = (rop == "<<-")
                 hd_quoted_q[hd_tail] = (rtok ~ /[\047"\\]/)
+                is_display_cat = (cur_cmd == "cat" && !has_file_redir && hd_quoted_q[hd_tail])
+                hd_skip_q[hd_tail] = is_display_cat
             }
             ws = 1
             i = j
             continue
         }
-        ws = (c ~ /[[:space:];&|()]/)
-        i++
+        tok = ""
+        j = i
+        while (j <= n) {
+            c = substr(s, j, 1)
+            if (c ~ /[ \t;|&(){}<>]/) break
+            if (c == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
+            if (c == "$" && substr(s, j + 1, 1) == "'") {
+                tok = tok "$'"; j += 2
+                while (j <= n) {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
+                    tok = tok nxt; j++
+                    if (nxt == "'") break
+                }
+                continue
+            }
+            if (c == "'") {
+                tok = tok c; j++
+                while (j <= n && substr(s, j, 1) != "'") { tok = tok substr(s, j, 1); j++ }
+                if (j <= n) { tok = tok "'"; j++ }
+                continue
+            }
+            if (c == "\"") {
+                tok = tok c; j++
+                while (j <= n && substr(s, j, 1) != "\"") {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
+                    if (nxt == "$" && substr(s, j + 1, 1) == "(") { endp = scan_cmdsub(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+                    if (nxt == "`") { endp = scan_backtick(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+                    tok = tok nxt; j++
+                }
+                if (j <= n) { tok = tok "\""; j++ }
+                continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "(") { endp = scan_cmdsub(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+            if (c == "$" && substr(s, j + 1, 1) == "{") { endp = scan_param_exp(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+            if (c == "`") { endp = scan_backtick(s, j, n); tok = tok substr(s, j, endp - j + 1); j = endp + 1; continue }
+            tok = tok c; j++
+        }
+        if (cmd_pos && tok != "") {
+            u = unquote_shell_word(tok)
+            base = u; sub(/^.*\//, "", base)
+            if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || base == "if" || base == "then" || base == "elif" || base == "else" || base == "while" || base == "until" || base == "do" || base == "!" || base == "command") {
+                cmd_pos = 1
+            } else {
+                cur_cmd = base
+                cmd_pos = 0
+            }
+        }
+        ws = 0
+        i = j
     }
 }
 
-function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs, rtok, ru, op_start, rop, is_heredoc, cmd_pos, in_sed, sed_saw_ef, sed_expect_expr, sed_saw_script, sed_opts_done, sed_after_i, in_touch, touch_opts_done, cur_touch_d, cur_touch_t, pending_touch_d, in_seq, seq_opts_done, in_realpath, realpath_opts_done, skip_next, in_sh_c, in_eval, in_decl, in_timeout, in_wrap, in_find, endp, inner, nxt, sub_s, is_or) {
+function scan_multiline_quote(s,   n, i, c, j, tok, cmd_pos, in_msg, ws, nxt, endp, inner_res) {
+    n = length(s)
+    i = 1
+    ws = 1
+    cmd_pos = 1
+    in_msg = 0
+    while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == " " || c == "\t") { ws = 1; i++; continue }
+        if (c == "#" && ws) break
+        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") cmd_pos = 1
+            else cmd_pos = 0
+            in_msg = 0; ws = 1; i++; continue
+        }
+        if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
+            j = i
+            while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            if (substr(s, j, 3) == "<<<" || substr(s, j, 3) == "<<-") j += 3
+            else if (substr(s, j, 2) ~ /^(<<|>>|<&|>&|<>|>\|)$/) j += 2
+            else j++
+            while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
+            while (j <= n) {
+                c = substr(s, j, 1)
+                if (c ~ /[ \t;|&(){}<>]/) break
+                if (c == "\\") { j += 2; continue }
+                if (c == "$" && substr(s, j + 1, 1) == "'") {
+                    j += 2
+                    while (j <= n) { nxt = substr(s, j, 1); if (nxt == "\\") { j += 2; continue }; j++; if (nxt == "'") break }
+                    continue
+                }
+                if (c == "'") { j++; while (j <= n && substr(s, j, 1) != "'") j++; if (j <= n) j++; continue }
+                if (c == "\"") {
+                    j++
+                    while (j <= n && substr(s, j, 1) != "\"") {
+                        nxt = substr(s, j, 1)
+                        if (nxt == "\\") { j += 2; continue }
+                        if (nxt == "$" && substr(s, j + 1, 1) == "(") { j = scan_cmdsub(s, j, n) + 1; continue }
+                        if (nxt == "`") { j = scan_backtick(s, j, n) + 1; continue }
+                        j++
+                    }
+                    if (j <= n) j++
+                    continue
+                }
+                if (c == "$" && substr(s, j + 1, 1) == "(") { j = scan_cmdsub(s, j, n) + 1; continue }
+                if (c == "$" && substr(s, j + 1, 1) == "{") { j = scan_param_exp(s, j, n) + 1; continue }
+                if (c == "`") { j = scan_backtick(s, j, n) + 1; continue }
+                j++
+            }
+            ws = 1; i = (j > i ? j : i + 1); continue
+        }
+        tok = ""
+        j = i
+        while (j <= n) {
+            c = substr(s, j, 1)
+            if (c ~ /[ \t;|&(){}<>]/) break
+            if (c == "\\") { tok = tok substr(s, j, 2); j += 2; continue }
+            if (c == "$" && substr(s, j + 1, 1) == "'") {
+                j += 2
+                while (j <= n) {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") { j += 2; continue }
+                    j++
+                    if (nxt == "'") break
+                }
+                continue
+            }
+            if (c == "'") {
+                j++
+                while (j <= n && substr(s, j, 1) != "'") j++
+                if (j > n) { ml_q = "'"; ml_skip = in_msg; ml_in_cs = 0; return }
+                j++; continue
+            }
+            if (c == "\"") {
+                j++
+                while (j <= n && substr(s, j, 1) != "\"") {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") { j += 2; continue }
+                    if (nxt == "$" && substr(s, j + 1, 1) == "(") {
+                        scan_open = 0
+                        scan_open_q = ""
+                        endp = scan_cmdsub(s, j, n)
+                        if (scan_open) { ml_q = "\""; ml_skip = 0; ml_in_cs = 1; ml_cs_q = scan_open_q; return }
+                        j = endp + 1; continue
+                    }
+                    if (nxt == "`") {
+                        scan_open = 0
+                        endp = scan_backtick(s, j, n)
+                        if (scan_open) { ml_q = "\""; ml_skip = 0; ml_in_cs = 0; return }
+                        j = endp + 1; continue
+                    }
+                    j++
+                }
+                if (j > n) { ml_q = "\""; ml_skip = in_msg; ml_in_cs = 0; return }
+                j++; continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "(") {
+                scan_open = 0; scan_open_q = ""
+                endp = scan_cmdsub(s, j, n)
+                if (scan_open) { if (scan_open_q != "") { ml_q = scan_open_q; ml_skip = 0; ml_in_cs = 0 }; return }
+                j = endp + 1; continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "{") {
+                scan_open = 0; scan_open_q = ""
+                endp = scan_param_exp(s, j, n)
+                if (scan_open) { if (scan_open_q != "") { ml_q = scan_open_q; ml_skip = 0; ml_in_cs = 0 }; return }
+                j = endp + 1; continue
+            }
+            if (c == "`") { j = scan_backtick(s, j, n) + 1; continue }
+            tok = tok c; j++
+        }
+        ws = 0
+        i = (j > i ? j : i + 1)
+        if (cmd_pos) {
+            if (tok == "echo" || tok == "printf") { in_msg = 1; cmd_pos = 0 }
+            else if (tok == "if" || tok == "then" || tok == "elif" || tok == "else" || tok == "while" || tok == "until" || tok == "do" || tok == "!" || tok ~ /^[A-Za-z_][A-Za-z0-9_]*=/) cmd_pos = 1
+            else cmd_pos = 0
+        }
+    }
+    ml_q = ""
+    ml_skip = 0
+    ml_in_cs = 0
+    ml_cs_q = ""
+}
+
+function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq) {
+    n = length(s)
+    subs = ""
+    if (ml_in_cs) {
+        iq = ml_cs_q
+        for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (iq == "\"") {
+                if (c == "\\") { i++; continue }
+                if (c == "\"") iq = ""
+            } else if (iq == "'") {
+                if (c == "'") iq = ""
+            } else {
+                if (c == "\\") { i++; continue }
+                if (c == "'" || c == "\"") { iq = c; continue }
+                if (c == ")") {
+                    if (substr(s, i + 1, 1) == "\"") {
+                        ml_q = ""; ml_skip = 0; ml_in_cs = 0; ml_cs_q = ""
+                        rem = substr(s, i + 2)
+                        if (rem != "") scan_multiline_quote(rem)
+                        return ""
+                    }
+                    ml_in_cs = 0; ml_cs_q = ""
+                }
+            }
+        }
+        ml_cs_q = iq
+        return ""
+    }
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (ml_q == "'") {
+            if (c == "'") {
+                ml_q = ""; ml_skip = 0
+                rem = substr(s, i + 1)
+                if (rem != "") scan_multiline_quote(rem)
+                return rem
+            }
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                endp = scan_cmdsub(s, i, n)
+                subs = subs " " substr(s, i, endp - i + 1)
+                i = endp
+                continue
+            }
+            if (c == "`") {
+                endp = scan_backtick(s, i, n)
+                subs = subs " " substr(s, i, endp - i + 1)
+                i = endp
+                continue
+            }
+            if (c == "\"") {
+                ml_q = ""; ml_skip = 0
+                rem = substr(s, i + 1)
+                if (rem != "") scan_multiline_quote(rem)
+                return subs " " rem
+            }
+        }
+    }
+    return subs
+}
+
+function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs, rtok, ru, op_start, rop, is_heredoc, endp, inner, nxt, sub_s, is_or, st) {
     if (depth > 4) return 0
     if (s ~ /^[[:space:]]*[0-9]+\|[0-9]+\|/) return 0
     n = length(s)
     i = 1
-    cmd_pos = 1
-    in_sed = 0; sed_saw_ef = 0; sed_expect_expr = 0; sed_saw_script = 0; sed_opts_done = 0; sed_after_i = 0
-    in_touch = 0; touch_opts_done = 0; cur_touch_d = 0; cur_touch_t = 0; pending_touch_d = 0
-    in_seq = 0; seq_opts_done = 0
-    in_realpath = 0; realpath_opts_done = 0
-    skip_next = 0
-    in_sh_c = 0
-    in_eval = 0
-    in_decl = 0
-    in_timeout = 0
-    in_wrap = 0
-    in_find = 0
+    st["cmd_pos"] = 1
+    st["sed"] = 0; st["sed_ef"] = 0; st["sed_ex"] = 0; st["sed_sc"] = 0; st["sed_od"] = 0; st["sed_ai"] = 0
+    st["touch"] = 0; st["touch_od"] = 0; st["td"] = 0; st["tt"] = 0; st["targs"] = ""; st["ptd"] = 0; st["ptargs"] = ""
+    st["seq"] = 0; st["seq_od"] = 0
+    st["rp"] = 0; st["rp_od"] = 0
+    st["for"] = 0; st["for_u"] = 0; st["for_b"] = 0
+    st["probe"] = 0; st["skip"] = 0; st["sh_c"] = 0; st["eval"] = 0; st["arg_bash"] = 0
+    st["decl"] = 0; st["to"] = 0; st["wrap"] = 0; st["envs"] = 0; st["find"] = 0
     while (i <= n) {
         c = substr(s, i, 1)
         if (c == " " || c == "\t") { i++; continue }
         if (c == "#") break
         if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            if (st["for_u"] && !st["for_b"]) return 1
             is_or = (c == "|" && substr(s, i + 1, 1) == "|")
             if (is_or) {
-                if (pending_touch_d && !cur_touch_t) return 1
-                if (pending_touch_d && cur_touch_t) pending_touch_d = 0
-                if (cur_touch_d) pending_touch_d = 1
+                if (st["ptd"] && !(st["tt"] && st["targs"] == st["ptargs"])) return 1
+                if (st["ptd"] && st["tt"] && st["targs"] == st["ptargs"]) { st["ptd"] = 0; st["ptargs"] = "" }
+                if (st["td"]) { st["ptd"] = 1; st["ptargs"] = st["targs"] }
                 i += 2
             } else if (c == "&" && substr(s, i + 1, 1) == "&") {
-                if (pending_touch_d && cur_touch_t) pending_touch_d = 0
-                else if (pending_touch_d || cur_touch_d) return 1
+                if (st["ptd"] && st["tt"] && st["targs"] == st["ptargs"]) { st["ptd"] = 0; st["ptargs"] = "" }
+                else if (st["ptd"] || st["td"]) return 1
                 i += 2
             } else if (c == "{" || c == "(") {
-                if (cur_touch_d) return 1
+                if (st["td"]) return 1
                 i++
             } else {
-                if (pending_touch_d && cur_touch_t) pending_touch_d = 0
-                else if (pending_touch_d || cur_touch_d) return 1
+                if (st["ptd"] && st["tt"] && st["targs"] == st["ptargs"]) { st["ptd"] = 0; st["ptargs"] = "" }
+                else if (st["ptd"] || st["td"]) return 1
                 i++
             }
-            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") cmd_pos = 1
-            else cmd_pos = 0
-            in_sed = 0; sed_saw_ef = 0; sed_expect_expr = 0; sed_saw_script = 0; sed_opts_done = 0; sed_after_i = 0
-            in_touch = 0; touch_opts_done = 0; cur_touch_d = 0; cur_touch_t = 0
-            in_seq = 0; seq_opts_done = 0
-            in_realpath = 0; realpath_opts_done = 0
-            skip_next = 0; in_sh_c = 0; in_eval = 0
-            in_decl = 0; in_timeout = 0; in_wrap = 0; in_find = 0
+            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") st["cmd_pos"] = 1
+            else st["cmd_pos"] = 0
+            st["sed"] = 0; st["sed_ef"] = 0; st["sed_ex"] = 0; st["sed_sc"] = 0; st["sed_od"] = 0; st["sed_ai"] = 0
+            st["touch"] = 0; st["touch_od"] = 0; st["td"] = 0; st["tt"] = 0; st["targs"] = ""
+            st["seq"] = 0; st["seq_od"] = 0
+            st["rp"] = 0; st["rp_od"] = 0
+            st["for"] = 0; st["for_u"] = 0; st["for_b"] = 0
+            st["probe"] = 0; st["skip"] = 0; st["sh_c"] = 0; st["eval"] = 0; st["arg_bash"] = 0
+            st["decl"] = 0; st["to"] = 0; st["wrap"] = 0; st["envs"] = 0; st["find"] = 0
             continue
         }
         if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
@@ -1085,159 +1341,193 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
         i = j
         u = unquote_shell_word(tok)
         if (is_proc_token(tok, u)) return 1
-        if (skip_next) { skip_next = 0; continue }
-        if (in_timeout) {
-            if (in_timeout == 1) {
-                if (u == "--") { in_timeout = 2; continue }
-                if (u == "-s" || u == "-k" || u == "--signal" || u == "--kill-after") { skip_next = 1; continue }
+        if (st["for"]) {
+            if (u == "/usr/bin/bash") st["for_u"] = 1
+            else if (u == "/bin/bash") st["for_b"] = 1
+            continue
+        }
+        if (st["envs"]) {
+            if (has_gnu_cmd_construct(u, depth + 1)) return 1
+            st["envs"] = 0; st["cmd_pos"] = 0; continue
+        }
+        if (st["skip"]) { st["skip"] = 0; continue }
+        if (st["to"]) {
+            if (st["to"] == 1) {
+                if (u == "--") { st["to"] = 2; continue }
+                if (u == "-s" || u == "-k" || u == "--signal" || u == "--kill-after") { st["skip"] = 1; continue }
                 if (u ~ /^-/) continue
             }
-            in_timeout = 0; cmd_pos = 1; continue
+            st["to"] = 0; st["cmd_pos"] = 1; continue
         }
-        if (in_wrap) {
-            if (u == "--") { in_wrap = 0; cmd_pos = 1; continue }
-            if (in_wrap == 1 && (u == "-u" || u == "-C" || u == "-a" || u == "-g" || u == "--unset" || u == "--chdir")) { skip_next = 1; continue }
-            if (in_wrap == 2 && (u == "-n" || u == "-P" || u == "-I" || u == "-d" || u == "-L" || u == "-E" || u == "-s")) { skip_next = 1; continue }
+        if (st["wrap"]) {
+            if (u == "--") { st["wrap"] = 0; st["cmd_pos"] = 1; continue }
+            if (st["wrap"] == 3 && (u == "-S" || u ~ /^-[A-Za-z]*S$/ || u == "--split-string")) { st["envs"] = 1; st["wrap"] = 0; continue }
+            if (st["wrap"] == 3 && u ~ /^-S.+/) {
+                if (has_gnu_cmd_construct(substr(u, 3), depth + 1)) return 1
+                st["wrap"] = 0; continue
+            }
+            if (st["wrap"] == 3 && u ~ /^--split-string=/) {
+                if (has_gnu_cmd_construct(substr(u, 16), depth + 1)) return 1
+                st["wrap"] = 0; continue
+            }
+            if ((st["wrap"] == 1 || st["wrap"] == 3) && (u == "-u" || u == "-C" || u == "-a" || u == "-g" || u == "--unset" || u == "--chdir")) { st["skip"] = 1; continue }
+            if (st["wrap"] == 2 && (u == "-n" || u == "-P" || u == "-I" || u == "-d" || u == "-L" || u == "-E" || u == "-s")) { st["skip"] = 1; continue }
             if (u ~ /^-/) continue
-            if (in_wrap == 1 && u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+            if ((st["wrap"] == 1 || st["wrap"] == 3) && u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                 rhs = substr(u, index(u, "=") + 1)
                 if (is_hardcoded_bash_rhs(tok, rhs)) return 1
                 continue
             }
-            in_wrap = 0
-            cmd_pos = 1
+            st["wrap"] = 0
+            st["cmd_pos"] = 1
         }
-        if (cmd_pos) {
+        if (st["cmd_pos"]) {
             if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                 rhs = substr(u, index(u, "=") + 1)
                 if (is_hardcoded_bash_rhs(tok, rhs)) return 1
                 continue
             }
-            if (u == "/usr/bin/bash" || u ~ /^\/usr\/bin\/bash[[:space:]]/) return 1
+            if (is_hardcoded_bash_token(tok, u)) return 1
             base = u
             sub(/^.*\//, "", base)
             if (base == "if" || base == "then" || base == "elif" || base == "else" || base == "while" || base == "until" || base == "do" || base == "!" || base == "time") {
-                cmd_pos = 1
-            } else if (base == "env" || base == "command" || base == "exec" || base == "nohup" || base == "setsid" || base == "sudo") {
-                cmd_pos = 0; in_wrap = 1
+                st["cmd_pos"] = 1
+            } else if (base == "for") {
+                st["cmd_pos"] = 0; st["for"] = 1
+            } else if (base == "[" || base == "[[" || base == "test") {
+                st["cmd_pos"] = 0; st["probe"] = 1
+            } else if (base == "env") {
+                st["cmd_pos"] = 0; st["wrap"] = 3
+            } else if (base == "command" || base == "exec" || base == "nohup" || base == "setsid" || base == "sudo") {
+                st["cmd_pos"] = 0; st["wrap"] = 1
             } else if (base == "xargs") {
-                cmd_pos = 0; in_wrap = 2
+                st["cmd_pos"] = 0; st["wrap"] = 2
             } else if (base == "timeout") {
-                cmd_pos = 0; in_timeout = 1
+                st["cmd_pos"] = 0; st["to"] = 1
             } else if (base == "local" || base == "export" || base == "readonly" || base == "declare" || base == "typeset") {
-                cmd_pos = 0; in_decl = 1
+                st["cmd_pos"] = 0; st["decl"] = 1
             } else if (base == "sed") {
-                cmd_pos = 0; in_sed = 1
+                st["cmd_pos"] = 0; st["sed"] = 1
             } else if (base == "touch") {
-                cmd_pos = 0; in_touch = 1
+                st["cmd_pos"] = 0; st["touch"] = 1
             } else if (base == "seq") {
-                cmd_pos = 0; in_seq = 1
+                st["cmd_pos"] = 0; st["seq"] = 1
             } else if (base == "realpath") {
-                cmd_pos = 0; in_realpath = 1
+                st["cmd_pos"] = 0; st["rp"] = 1
             } else if (base == "sh" || base == "bash" || base == "dash" || base == "zsh" || base == "ksh") {
-                cmd_pos = 0; in_sh_c = 1
+                st["cmd_pos"] = 0; st["sh_c"] = 1
             } else if (base == "eval") {
-                cmd_pos = 0; in_eval = 1
+                st["cmd_pos"] = 0; st["eval"] = 1
             } else if (base == "find") {
-                cmd_pos = 0; in_find = 1
+                st["cmd_pos"] = 0; st["find"] = 1
+            } else if (base ~ /^(docker|podman|ssh|bwrap|unshare|chroot|nsenter|systemd-run|screen|tmux|script|nice|ionice|stdbuf|flock|watch|su|runuser|useradd|usermod|chsh|strace|ltrace|parallel)$/) {
+                st["cmd_pos"] = 0; st["arg_bash"] = 1
             } else {
-                cmd_pos = 0
+                st["cmd_pos"] = 0
             }
-        } else if (in_decl) {
+        } else if (st["decl"]) {
             if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                 rhs = substr(u, index(u, "=") + 1)
                 if (is_hardcoded_bash_rhs(tok, rhs)) return 1
             }
-        } else if (in_find) {
+        } else if (st["find"]) {
             if (u == "-exec" || u == "-execdir" || u == "-ok") {
-                in_find = 0; cmd_pos = 1
+                st["find"] = 0; st["cmd_pos"] = 1
             }
-        } else if (in_eval) {
+        } else if (st["eval"]) {
             if (has_gnu_cmd_construct(u, depth + 1)) return 1
-        } else if (in_sh_c == 1) {
-            if (u == "-o" || u == "+o") skip_next = 1
-            else if (u ~ /^-[A-Za-z]*c[A-Za-z]*$/) in_sh_c = 2
-            else if (u !~ /^[-+]/) in_sh_c = 0
-        } else if (in_sh_c == 2) {
+        } else if (st["sh_c"] == 1) {
+            if (u == "-o" || u == "+o") st["skip"] = 1
+            else if (u ~ /^-[A-Za-z]*c[A-Za-z]*$/) st["sh_c"] = 2
+            else if (u !~ /^[-+]/) {
+                if (is_hardcoded_bash_token(tok, u)) return 1
+                st["sh_c"] = 0
+            }
+        } else if (st["sh_c"] == 2) {
             if (has_gnu_cmd_construct(u, depth + 1)) return 1
-            in_sh_c = 0
-        } else if (in_touch) {
-            if (!touch_opts_done) {
-                if (u == "--") { touch_opts_done = 1; continue }
-                if (u == "--reference") { skip_next = 1; continue }
-                if (u == "--date" || u ~ /^--date=/) { cur_touch_d = 1; if (u == "--date") skip_next = 1; continue }
+            st["sh_c"] = 0
+        } else if (st["touch"]) {
+            if (!st["touch_od"]) {
+                if (u == "--") { st["touch_od"] = 1; continue }
+                if (u == "--reference") { st["skip"] = 1; continue }
+                if (u ~ /^--d(a(t(e)?)?)?(=|$)/) { st["td"] = 1; if (u !~ /=/) st["skip"] = 1; continue }
                 if (u ~ /^-[A-Za-z]/) {
                     for (k = 2; k <= length(u); k++) {
                         ch = substr(u, k, 1)
-                        if (ch == "r" || ch == "A") { if (k == length(u)) skip_next = 1; break }
-                        if (ch == "d") { cur_touch_d = 1; if (k == length(u)) skip_next = 1; break }
-                        if (ch == "t") { cur_touch_t = 1; if (k == length(u)) skip_next = 1; break }
+                        if (ch == "r" || ch == "A") { if (k == length(u)) st["skip"] = 1; break }
+                        if (ch == "d") { st["td"] = 1; if (k == length(u)) st["skip"] = 1; break }
+                        if (ch == "t") { st["tt"] = 1; if (k == length(u)) st["skip"] = 1; break }
                     }
                     continue
                 }
+                if (u ~ /^--/) continue
             }
-        } else if (in_seq) {
-            if (!seq_opts_done) {
-                if (u == "--") { seq_opts_done = 1; continue }
-                if (u == "--format") { skip_next = 1; continue }
-                if (u == "--separator" || u ~ /^--separator=/) return 1
+            st["targs"] = (st["targs"] == "" ? u : st["targs"] "\034" u)
+        } else if (st["seq"]) {
+            if (!st["seq_od"]) {
+                if (u == "--") { st["seq_od"] = 1; continue }
+                if (u == "--format") { st["skip"] = 1; continue }
+                if (u ~ /^--s(e(p(a(r(a(t(o(r)?)?)?)?)?)?)?)?(=|$)/) return 1
                 if (u ~ /^-[A-Za-z]/) {
                     for (k = 2; k <= length(u); k++) {
                         ch = substr(u, k, 1)
-                        if (ch == "f") { if (k == length(u)) skip_next = 1; break }
+                        if (ch == "f") { if (k == length(u)) st["skip"] = 1; break }
                         if (ch == "s") return 1
                     }
                     continue
                 }
             }
-        } else if (in_realpath) {
-            if (!realpath_opts_done) {
-                if (u == "--") { realpath_opts_done = 1; continue }
-                if (u == "--canonicalize-missing" || u ~ /^-[A-Za-z]*m/) return 1
-                if (u == "--relative-to" || u == "--relative-base") { skip_next = 1; continue }
+        } else if (st["rp"]) {
+            if (!st["rp_od"]) {
+                if (u == "--") { st["rp_od"] = 1; continue }
+                if (u ~ /^--canonicalize-m(i(s(s(i(n(g)?)?)?)?)?)?$/ || u ~ /^-[A-Za-z]*m/) return 1
+                if (u == "--relative-to" || u == "--relative-base") { st["skip"] = 1; continue }
             }
-        } else if (in_sed) {
-            if (sed_expect_expr) {
+        } else if (st["sed"]) {
+            if (st["sed_ex"]) {
                 if (has_unescaped_bs_b(u)) return 1
-                sed_expect_expr = 0
+                st["sed_ex"] = 0
                 continue
             }
-            if (!sed_opts_done) {
-                if (u == "--") { sed_opts_done = 1; continue }
-                if (u == "--file") { sed_saw_ef = 1; skip_next = 1; continue }
-                if (u ~ /^--file=/) { sed_saw_ef = 1; continue }
-                if (u == "--expression") { sed_saw_ef = 1; sed_expect_expr = 1; continue }
+            if (!st["sed_od"]) {
+                if (u == "--") { st["sed_od"] = 1; continue }
+                if (u == "--file") { st["sed_ef"] = 1; st["skip"] = 1; continue }
+                if (u ~ /^--file=/) { st["sed_ef"] = 1; continue }
+                if (u == "--expression") { st["sed_ef"] = 1; st["sed_ex"] = 1; continue }
                 if (u ~ /^--expression=/) {
-                    sed_saw_ef = 1
+                    st["sed_ef"] = 1
                     if (has_unescaped_bs_b(substr(u, 14))) return 1
                     continue
                 }
                 if (u ~ /^-[A-Za-z]/) {
                     for (k = 2; k <= length(u); k++) {
                         ch = substr(u, k, 1)
-                        if (ch == "f") { sed_saw_ef = 1; if (k == length(u)) skip_next = 1; break }
+                        if (ch == "f") { st["sed_ef"] = 1; if (k == length(u)) st["skip"] = 1; break }
                         if (ch == "e") {
-                            sed_saw_ef = 1
+                            st["sed_ef"] = 1
                             if (k < length(u)) { if (has_unescaped_bs_b(substr(u, k + 1))) return 1 }
-                            else sed_expect_expr = 1
+                            else st["sed_ex"] = 1
                             break
                         }
-                        if (ch == "i") { if (k == length(u)) sed_after_i = 1; break }
+                        if (ch == "i") { if (k == length(u)) st["sed_ai"] = 1; break }
                     }
                     continue
                 }
                 if (u ~ /^-/) continue
             }
-            if (sed_after_i && u == "") { sed_after_i = 0; continue }
-            sed_after_i = 0
-            if (!sed_saw_ef && !sed_saw_script) {
-                sed_saw_script = 1
+            if (st["sed_ai"] && u == "") { st["sed_ai"] = 0; continue }
+            st["sed_ai"] = 0
+            if (!st["sed_ef"] && !st["sed_sc"]) {
+                st["sed_sc"] = 1
                 if (has_unescaped_bs_b(u)) return 1
             }
+        } else if (st["arg_bash"] && is_hardcoded_bash_token(tok, u)) {
+            return 1
         }
     }
-    if (pending_touch_d && cur_touch_t) pending_touch_d = 0
-    if (pending_touch_d || cur_touch_d) return 1
+    if (st["for_u"] && !st["for_b"]) return 1
+    if (st["ptd"] && st["tt"] && st["targs"] == st["ptargs"]) st["ptd"] = 0
+    if (st["ptd"] || st["td"]) return 1
     return 0
 }
 
@@ -1253,9 +1543,14 @@ FNR == 1 {
     hd_head = 1
     hd_tail = 0
     hd_line_buf = ""
+    ml_q = ""
+    ml_skip = 0
+    ml_in_cs = 0
+    ml_cs_q = ""
     delete hd_q
     delete hd_strip_q
     delete hd_quoted_q
+    delete hd_skip_q
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
@@ -1270,7 +1565,9 @@ FNR == 1 {
         finding("gnu-flag", FNR, $0)
         next
     }
+    hd_skip_cur = 0
     if (hd_head <= hd_tail) {
+        hd_skip_cur = hd_skip_q[hd_head]
         if (!hd_quoted_q[hd_head]) {
             hd_seg = $0
             if (hd_strip_q[hd_head] && hd_line_buf == "") sub(/^\t+/, "", hd_seg)
@@ -1295,26 +1592,49 @@ FNR == 1 {
             }
         }
     }
-    if (gnu_buf == "" && /^[[:space:]]*#/) next
-    if (gnu_buf == "") {
-        gnu_start_ln = FNR
-        gnu_prev_ok = (previous ~ /gnu-ok/)
-        gnu_has_ok = ($0 ~ /gnu-ok/)
-    } else if ($0 ~ /gnu-ok/) {
-        gnu_has_ok = 1
-    }
-    if (has_trailing_bs(strip_unquoted_comment($0))) {
-        gnu_buf = gnu_buf substr($0, 1, length($0) - 1)
-    } else {
-        gnu_raw = gnu_buf $0
-        gnu_buf = ""
-        gnu_code = strip_prim_messages(gnu_raw, 1)
-        if (hd_head > hd_tail && index(gnu_code, "<<")) collect_heredocs(gnu_code)
-        if (!gnu_prev_ok && !gnu_has_ok) {
-            gnu_hit = 0
-            if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
-            if (!gnu_hit && (index(gnu_code, "touch") || index(gnu_code, "seq") || index(gnu_code, "realpath") || index(gnu_code, "/proc/") || index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
-            if (gnu_hit) finding("gnu-flag", gnu_start_ln, gnu_raw)
+    if (gnu_buf == "" && ml_q == "" && /^[[:space:]]*#/) next
+    if (!hd_skip_cur) {
+        if (ml_q != "") {
+            was_ml_skip = ml_skip
+            gnu_raw = advance_ml_quote($0)
+            if (was_ml_skip) {
+                if (gnu_raw ~ /[^[:space:]]/ && $0 !~ /gnu-ok/ && previous !~ /gnu-ok/) {
+                    gnu_code = strip_prim_messages(gnu_raw, 1)
+                    gnu_hit = 0
+                    if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
+                    if (!gnu_hit && (index(gnu_code, "touch") || index(gnu_code, "seq") || index(gnu_code, "realpath") || index(gnu_code, "/proc/") || index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
+                    if (gnu_hit) finding("gnu-flag", FNR, $0)
+                }
+            } else if ($0 !~ /gnu-ok/ && previous !~ /gnu-ok/) {
+                gnu_code = strip_prim_messages($0, 1)
+                gnu_hit = 0
+                if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
+                if (!gnu_hit && (index(gnu_code, "touch") || index(gnu_code, "seq") || index(gnu_code, "realpath") || index(gnu_code, "/proc/") || index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
+                if (gnu_hit) finding("gnu-flag", FNR, $0)
+            }
+        } else {
+            if (gnu_buf == "") {
+                gnu_start_ln = FNR
+                gnu_prev_ok = (previous ~ /gnu-ok/)
+                gnu_has_ok = ($0 ~ /gnu-ok/)
+            } else if ($0 ~ /gnu-ok/) {
+                gnu_has_ok = 1
+            }
+            if (has_trailing_bs(strip_unquoted_comment($0))) {
+                gnu_buf = gnu_buf substr($0, 1, length($0) - 1)
+            } else {
+                gnu_raw = gnu_buf $0
+                gnu_buf = ""
+                gnu_code = strip_prim_messages(gnu_raw, 1)
+                if (hd_head > hd_tail && index(gnu_code, "<<")) collect_heredocs(gnu_code)
+                if (hd_head > hd_tail) scan_multiline_quote(gnu_raw)
+                if (!gnu_prev_ok && !gnu_has_ok) {
+                    gnu_hit = 0
+                    if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
+                    if (!gnu_hit && (index(gnu_code, "touch") || index(gnu_code, "seq") || index(gnu_code, "realpath") || index(gnu_code, "/proc/") || index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
+                    if (gnu_hit) finding("gnu-flag", gnu_start_ln, gnu_raw)
+                }
+            }
         }
     }
     if (/^[[:space:]]*#/) next

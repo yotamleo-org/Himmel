@@ -605,9 +605,15 @@ UNQ
 cat <<'after=$(touch -d yesterday f)'
 UNQ
 after=$(touch -d yesterday f)
+touch --dat=yesterday "$f"
+seq --sep=, 1 4
+realpath --canonicalize-miss "$f"
+env -S 'touch -d yesterday f'
+docker run image /usr/bin/bash
+touch -d yesterday "$f" || touch -t 202001010000 "$other"
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
-for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53; do
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
@@ -676,7 +682,11 @@ body
 $(touch -d yesterday f)
 cat <<'DOC'
 #!/usr/bin/bash
+cat /proc/meminfo
 DOC
+echo "Usage:
+  touch -d yesterday file
+  cat /proc/meminfo"
 x=1 # touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash
 touch -d '2 days ago' "$f" # gnu-ok: Linux-only
 # gnu-ok: Linux-only
