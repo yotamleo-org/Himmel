@@ -3515,6 +3515,17 @@ if [ "$rc" -eq 2 ] && grepq "$out" 'foreign-host'; then
 else
     fail "T10367 two: (rc=$rc status=$out)"
 fi
+l_lock two-legacy 0f1e2d3c-aaaa-bbbb-cccc-000000000002 foreign-host
+mv "$L_LK" "$F_HO/.locks/queue/c-legacy.lock"
+QUEUE_LOCK_TAKEOVER=1 bash "$LIB" acquire "$L_DOC" second >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$F_HO/.locks/queue/b-legacy.lock" ] && [ ! -e "$F_HO/.locks/queue/c-legacy.lock" ] \
+    && [ "$(grep -c '[bc]-legacy.lock reason=forced' "$F_HO/.locks/queue/takeovers.log" 2>/dev/null)" = 2 ]; then
+    pass "T10367 two: an explicit takeover removes and logs every held misplaced lock"
+else
+    fail "T10367 two: explicit takeover (rc=$rc left=$(ls -d "$F_HO"/.locks/queue/[bc]-legacy.lock 2>/dev/null))"
+fi
+bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
+rm -rf "$F_HO/.locks/queue/a-legacy.lock"
 
 L_DOC="$L_DIR/empty.md"; : > "$L_DOC"
 L_LK="$F_HO/.locks/queue/lease-10367__empty.lock"; mkdir -p "$L_LK"

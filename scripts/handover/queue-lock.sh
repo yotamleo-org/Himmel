@@ -1334,10 +1334,10 @@ queue_lock_acquire() {
             echo "queue-lock: takeover aborted -- the owner showed a sign of life after it was read as dead; nothing was deleted" >&2
             return 2
         fi
-        _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
         rm -rf "$lockdir" 2>/dev/null
         pub_rc=0
         _ql_publish "$lockdir" "$session" "$host" "$ho" "$now" "$lock_root" || pub_rc=$?
+        [ "$pub_rc" -eq 2 ] || _ql_halted_marker "$t_doc" "$o_session" "a takeover by a new acquire"
         if [ "$pub_rc" -eq 1 ]; then
             _ql_takeover_claim_release "$claim" "$claim_token" || true
             echo "queue-lock: takeover FAILED -- the new lock could not be written and published (disk full? permissions?); nothing is acquired" >&2
