@@ -2,8 +2,6 @@
 # Tests for check-unwired-hooks.sh: a hook-named script that no wiring
 # file references fails the lint unless it is on the allowlist with a reason, and the
 # allowlist cannot rot (a wired or vanished entry fails too).
-#
-# Usage: bash scripts/testing/test-unwired-hooks.sh
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
 set -uo pipefail
 
