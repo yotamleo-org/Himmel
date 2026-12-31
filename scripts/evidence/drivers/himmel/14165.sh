@@ -6,6 +6,7 @@
 # not-shown: binding the GO to its pull request and the merge check, which test-verify-judge-route-t3.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a judge in a real T3 thread; the thread's record and GitHub's answer about the open pull request are stand-ins here (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 

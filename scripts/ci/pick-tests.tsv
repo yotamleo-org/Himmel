@@ -24,7 +24,7 @@
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run.sh
-^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh
+^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
 ^scripts/(config-ui/(status-github\.ts|tests/test-status-page-flow\.sh)|evidence/drivers/himmel/(13638|13844)\.sh)$	scripts/evidence/test-driver-key-store.sh
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
 ^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
