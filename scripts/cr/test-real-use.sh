@@ -336,6 +336,7 @@ before="$(grep -c . "$ledger")"
 ask
 assert_eq "$rc" 0 "substance: a fixed waiver word goes through ($out)"
 judge feat/s 20
+assert_eq "$rc" 0 "ledger: the judge call itself goes through ($out)"
 assert_eq "$(($(grep -c . "$ledger") - before))" 1 "ledger: one row for one packet at one head"
 assert_has "$(tail -n 1 "$ledger")" '"waiver": "text-only"' "ledger: the row names the waiver word"
 
@@ -394,6 +395,40 @@ use 'bash scripts/x.sh' 'an older run printed this'
 ask
 assert_eq "$rc" 1 "substance: a line of an older run is no effect of this head"
 assert_has "$out" "only before this head" "substance: and says where it stands"
+
+printf 'run of %s\nthis head printed the new line\nrun of %040d\nanother head printed this\n' "$(h)" 0 > "$tmp/s.log"
+use 'bash scripts/x.sh' 'another head printed this'
+ask
+assert_eq "$rc" 1 "substance: a line of a later run of another head is no effect of this head"
+assert_has "$out" "later run of another head" "substance: and says where it stands"
+use 'bash scripts/x.sh' 'this head printed the new line'
+ask
+assert_eq "$rc" 0 "substance: a line of this head's own run stays an effect beside a later run ($out)"
+printf 'run of %s\nmerged %040d\nthe page shows the merge\n' "$(h)" 0 > "$tmp/s.log"
+use 'bash scripts/x.sh' 'the page shows the merge'
+ask
+assert_eq "$rc" 0 "substance: another hash that opens no run ends nothing ($out)"
+
+printf 'HEAD: %s on branch feat/s\nHEAD: %s on branch feat/s: 3 pages rebuilt\n' "$(h)" "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' "HEAD: $(h) on branch feat/s"
+ask
+assert_eq "$rc" 1 "substance: a line that only names the head and its branch is no effect"
+use 'bash scripts/x.sh' "HEAD: $(h) on branch feat/s: 3 pages rebuilt"
+ask
+assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($out)"
+
+printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
+for c in 'cd /tmp/x && bash scripts/test-x.sh' 'cd /tmp/x; CI=1 npm test' "bash -c 'cd /tmp/x && pytest'" '(cd /tmp/x && export A=b && node --test)'; do
+    use "$c" 'printed the new line'
+    ask
+    assert_eq "$rc" 1 "substance: '$c' is a suite run"
+    assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
+done
+for c in 'cd /tmp/x && bash scripts/x.sh' "bash -c 'cd /tmp/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh'; do
+    use "$c" 'printed the new line'
+    ask
+    assert_eq "$rc" 0 "substance: '$c' starts the feature ($out)"
+done
 
 branch feat/umlaut main 'docs/über.md'
 printf 'real use: none, because text-only\n' > "$repo/review-packet.md"

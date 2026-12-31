@@ -477,8 +477,7 @@ styles_begin() {
 }
 styles_begin; git rm -q "$SYNC/styles.css"; pr_end
 run
-lacks "26p11: the deleted GitHub Sync stylesheet asks for no picture" "$OUT" "ui-not-judged"
-has "26p11: and the driver verdict is a pass" "$OUT" "[PASS] 26. verified: fix TEST-9001"
+has "26p11: the deleted GitHub Sync stylesheet asks for a picture" "$OUT" "unread ui-not-judged"
 
 styles_begin; put "$SYNC/styles.css" "p { color: red }"; pr_end
 run
@@ -497,19 +496,6 @@ done
 styles_begin "$SYNC/other.css"; git rm -q "$SYNC/styles.css" "$SYNC/other.css"; pr_end
 run
 has "26p15: another stylesheet deleted beside it still asks for a picture" "$OUT" "unread ui-not-judged"
-
-EXCUSED="$(python3 -I -B -c '
-import argparse, importlib.util, sys
-root, names = sys.argv[1], sys.argv[2:]
-spec = importlib.util.spec_from_file_location("verify", root + "/scripts/evidence/verify.py")
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-v = mod.Verifier(argparse.Namespace(anchor=root, replay=False, profile="ready"))
-print("page files: %d" % len([p for p in names if mod.asks_for_a_picture(v, p, [])]))
-print("\n".join(p for p in names if not mod.asks_for_a_picture(v, p, [p])))
-' "$ROOT" "$SYNC/styles.css" site/src/trail/trail.css scripts/config-ui/public/index.html 2>/dev/null)"
-check "26p16: of three named page files, only that one asks for no picture when it is deleted" "$EXCUSED" "page files: 3
-$SYNC/styles.css"
 
 EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
 [ -d "$EVSCR" ] || (umask 077 && mkdir -p "$EVSCR") || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }

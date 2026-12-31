@@ -302,6 +302,37 @@ added 1 "L2 GUARD (passes on main too): a reader the settings do not start" scri
 added 1 "L3 GUARD (passes on main too): a started script that names it only in a comment" scripts/hooks/lib/in-a-comment.sh
 added 1 "L4 GUARD (passes on main too): an unstarted reader with a started script's file name" scripts/hooks/lib/read-by-twin.sh
 
+echo "== W browser tests the runner collects by folder and pattern =="
+R="$T/pw"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ui/e2e" "$R/scripts/flat" "$R/scripts/dyn" "$R/scripts/plain" "$R/scripts/skip" "$R/scripts/narrow"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n  testIgnore: "draft*",\n};\n' > "$R/scripts/skip/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "login*.e2e.ts",\n};\n' > "$R/scripts/narrow/playwright.config.ts"
+cp "$CHECK" "$HERE/check-live-caller.sh" "$R/scripts/testing/"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf 'export default {\n  testDir: "./specs",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/ui/e2e/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: "*.e2e.ts",\n};\n' > "$R/scripts/flat/playwright.config.ts"
+printf 'export default {\n  testDir: ".",\n  testMatch: /e2e/,\n};\n' > "$R/scripts/dyn/playwright.config.ts"
+git init -q -b main "$R" || exit 1
+git -C "$R" config user.email t@t || exit 1
+git -C "$R" config user.name t || exit 1
+git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
+git -C "$R" checkout -q -b feat/x || exit 1
+for n in ui/e2e/specs/in ui/e2e/specs/deep/under ui/e2e/other/out flat/flat dyn/dyn plain/plain skip/draft narrow/other; do
+  mkdir -p "$R/scripts/${n%/*}" && printf 'export {}\n' > "$R/scripts/$n.e2e.ts"
+done
+printf 'export {}\n' > "$R/scripts/ui/e2e/specs/helper.ts"
+git -C "$R" add -A && git -C "$R" commit -q -m "feat: add browser tests" || exit 1
+
+added 0 "W1 a browser test in the runner's folder is collected" scripts/ui/e2e/specs/in.e2e.ts
+added 0 "W2 and one in a folder below it" scripts/ui/e2e/specs/deep/under.e2e.ts
+added 0 "W3 testDir . is the settings file's own folder" scripts/flat/flat.e2e.ts
+added 1 "W4 a browser test outside the runner's folder is UNWIRED" scripts/ui/e2e/other/out.e2e.ts
+added 1 "W5 a file in the folder that does not match the pattern is UNWIRED" scripts/ui/e2e/specs/helper.ts
+added 1 "W6 a browser test with no settings file above it is UNWIRED" scripts/plain/plain.e2e.ts
+added 1 "W7 a settings file whose pattern cannot be read collects nothing" scripts/dyn/dyn.e2e.ts
+added 1 "W8 a settings file that leaves files out collects nothing" scripts/skip/draft.e2e.ts
+added 1 "W9 a browser test whose name the pattern does not match is UNWIRED" scripts/narrow/other.e2e.ts
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

@@ -35,6 +35,9 @@ WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
+SET_UP = re.compile(r'^(?:(?:cd|pushd|export|set|source|\.)(?:\s|$)|\w+=\S*$)')
+SHELL_C = re.compile(r"""^(?:\S*/)?(?:ba|z)?sh\s+-\w*c\s+(['"])(.*)\1$""")
+HASH = re.compile(r'\b[0-9a-f]{12,40}\b')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
 HEADER = re.compile(r'^\s*(#+\s*)?(test runs|real use)\b\s*(:)?\s*(.*)$', re.I)
 FIELD = re.compile(r'^\s*(?:[-*]\s*)?(machine|command|log|run|head|effect|seen)\s*:\s*(.*)$', re.I)
@@ -116,6 +119,20 @@ def names_head(text, head):
     return any(head.startswith(h) for h in re.findall(r'[0-9a-f]{12,40}', text.lower()))
 
 
+def branch_names(head, branch):
+    rc, out = git('for-each-ref', '--points-at', head, '--format=%(refname) %(refname:short)', 'refs/heads', 'refs/remotes')
+    return sorted({n.lower() for n in (out.split() if rc == 0 else []) + [branch or ''] if n}, key=len, reverse=True)
+
+
+def only_names_head(seen, head, branches):
+    rest = re.sub(r'[0-9a-f]{7,40}', lambda m: '' if head.startswith(m.group(0)) else m.group(0), seen.lower())
+    if rest == seen.lower():
+        return False
+    for name in branches:
+        rest = re.sub(r'(?<![\w./-])%s(?![\w/-])' % re.escape(name), ' ', rest)
+    return not re.sub(r'\b(?:head|commit|sha|branch|ref|run|of|on|at|in|for|the|is)\b|[\W_]+', '', rest)
+
+
 def beside_head(seen, head):
     rest = re.sub(r'[0-9a-f]{7,40}', lambda m: '' if head.startswith(m.group(0)) else m.group(0), seen.lower())
     return re.sub(r'\b(?:head|commit|sha|sum)\b|[\s:=]+', '', rest)
@@ -127,12 +144,40 @@ def only_before_head(seen, body, head):
         and seen not in body[body.rfind('\n', 0, named) + 1:]
 
 
+def only_after_head(seen, body, head):
+    """The effect stands only in the run of another head: below a line shaped like the first one that names this head, with another hash."""
+    shape, current, found = None, True, False
+    for line in body.splitlines():
+        m = HASH.search(line.lower())
+        words = re.sub(r'[\d\W]+', ' ', line[:m.start()].lower()).strip() if m else ''
+        if m and head.startswith(m.group(0)):
+            shape, current = shape or words, True
+        elif words and words == shape:
+            current = False
+        if seen in line:
+            if current:
+                return False
+            found = True
+    return found
+
+
 def holds_substance(commit):
     rc, body = git('cat-file', 'blob', '%s:%s' % (commit, MARKER))
     return rc == 0 and 'FIXED_WAIVERS' in body
 
 
 def is_suite(command):
+    inner = SHELL_C.match(command.strip('` '))
+    if inner:
+        return is_suite(inner.group(2))
+    if runs_suite(command):
+        return True
+    parts = [p.strip('(){} ') for p in re.split(r'&&|\|\||;', command.strip('` '))]
+    started = [p for p in parts if p and not SET_UP.match(p)]
+    return bool(started) and all(runs_suite(p) for p in started)
+
+
+def runs_suite(command):
     command = re.sub(r'^(?:(?:env|nice(?:\s+-n\s*\d+)?|\w+=\S*)\s+)+', '', command.strip('` '))
     if SUITE_RUNNER.match(command):
         return True
@@ -150,7 +195,7 @@ def command_faults(commands):
     return faults
 
 
-def real_use_faults(lines, head, packet, substance):
+def real_use_faults(lines, head, packet, substance, branches=()):
     if lines is None:
         return ['there is no "real use" section']
     if any(NONE.match(line) for line in lines):
@@ -168,7 +213,7 @@ def real_use_faults(lines, head, packet, substance):
     seen = fields.get('seen', '')
     if substance:
         faults += command_faults(commands)
-        if len(seen) < 10 or len(beside_head(seen, head)) < 10:
+        if len(seen) < 10 or len(beside_head(seen, head)) < 10 or only_names_head(seen, head, branches):
             faults.append('real use: no "seen:" line with 10+ characters of the log that show the effect')
             seen = ''
     run = fields.get('run', '')
@@ -191,6 +236,8 @@ def real_use_faults(lines, head, packet, substance):
         elif substance and seen and only_before_head(seen, body, head):
             faults.append('real use: in the log %s "seen: %s" stands only before this head is named, '
                           'after another one' % (log, seen))
+        elif substance and seen and only_after_head(seen, body, head):
+            faults.append('real use: in the log %s "seen: %s" stands only in a later run of another head' % (log, seen))
     elif substance:
         faults.append('real use: no "log:" to find the effect in')
     elif not run:
@@ -292,7 +339,8 @@ def main():
         text = ''
     found = sections(text)
     substance = git('cat-file', '-e', first + '^')[0] == 0 and holds_substance(first + '^')
-    faults = real_use_faults(found.get('real use'), head, os.path.abspath(path), substance) \
+    faults = real_use_faults(found.get('real use'), head, os.path.abspath(path), substance,
+                             branch_names(head, a.branch)) \
         + test_run_faults(found.get('test runs'), tests)
     if substance:
         faults += waiver_faults(found.get('real use'), base, head)

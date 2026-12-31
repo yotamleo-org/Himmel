@@ -175,8 +175,40 @@ if exists scripts/ci/suite-tiers.tsv; then
   show scripts/ci/suite-tiers.tsv > "$tmp/suite-tiers.tsv" || exit 2
 fi
 
+repo_path() {
+  awk -v p="$1" 'BEGIN {
+    n = split(p, a, "/")
+    for (i = 1; i <= n; i++) {
+      if (a[i] == "" || a[i] == ".") continue
+      if (a[i] == "..") { if (k == 0) exit 1; k-- } else s[++k] = a[i]
+    }
+    for (i = 1; i <= k; i++) printf "%s%s", (i > 1 ? "/" : ""), s[i]
+  }'
+}
+
+playwright_collects() {
+  local p="$1" d cfg text dir match root
+  d="${p%/*}"
+  while :; do
+    cfg="$d/playwright.config.ts"
+    if exists "$cfg"; then
+      text=$(show "$cfg" 2>/dev/null) || return 1
+      dir=$(sed -nE "s/^[[:space:]]*testDir:[[:space:]]*[\"']([^\"']+)[\"'],?[[:space:]]*\$/\\1/p" <<<"$text")
+      match=$(sed -nE "s/^[[:space:]]*testMatch:[[:space:]]*[\"']([^\"'\\/]+)[\"'],?[[:space:]]*\$/\\1/p" <<<"$text")
+      [ -n "$dir" ] && [ -n "$match" ] && ! grep -qE '^[[:space:]]*testIgnore[[:space:]]*:' <<<"$text" || return 1
+      root=$(repo_path "$d/$dir") || return 1
+      case "$p" in "$root"/*) ;; *) return 1 ;; esac
+      # shellcheck disable=SC2254
+      case "${p##*/}" in $match) return 0 ;; *) return 1 ;; esac
+    fi
+    [ "$d" != "${d%/*}" ] || return 1
+    d="${d%/*}"
+  done
+}
+
 judge() {
   local p="$1" k="$2" b="${1##*/}" d plug sa
+  case "$p" in *.e2e.ts) ! playwright_collects "$p" || return 0 ;; esac
   case "$k" in
     hook)
       grep -qE -- "$(bn_re "$b")" <<<"$wiring_text" && return 0
