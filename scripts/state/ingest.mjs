@@ -817,14 +817,22 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
       const source_key = rowKey(c.kind === 'row.open' ? { id, prev: 0, state: 'open' } : body);
       return [{ ts, kind: c.kind, subject: id, actor: 'himmel-state', actor_role: 'cron', trust: 'exec', source: 'row', source_key, body }];
     };
+    const samePull = (cur, state, data) => Boolean(cur && cur.state === state && PULL_FIELDS.every((k) => cur.body[k] === data[k]));
     let kept = changes;
     try {
       appendScannedRows(R, tx, kept, pullEvent, scan);
     } catch (e) {
       if (e.code !== 'secret-found') throw e;
-      const skipped = leftOutPulls(R, changes, scan);
-      for (const c of skipped) process.stderr.write(`pull-rows: left out PR #${c.data?.number ?? c.cur?.body?.number ?? '?'}: flagged by the secret scan\n`);
-      kept = changes.filter((c) => !skipped.includes(c));
+      const flagged = new Set(leftOutPulls(R, changes, scan));
+      const candidates = changes.flatMap((c) => {
+        if (!flagged.has(c)) return [c];
+        if (!c.data?.hold_reason) return [c];
+        const data = { ...c.data, hold_reason: '' };
+        return samePull(c.cur, c.state, data) ? [] : [{ ...c, data }];
+      });
+      const stillFlagged = new Set(leftOutPulls(R, candidates, scan));
+      for (const c of stillFlagged) process.stderr.write(`pull-rows: left out PR #${c.data?.number ?? c.cur?.body?.number ?? '?'}: flagged by the secret scan\n`);
+      kept = candidates.filter((c) => !stillFlagged.has(c));
       if (!kept.length) return;
       appendScannedRows(R, tx, kept, pullEvent, scan);
     }

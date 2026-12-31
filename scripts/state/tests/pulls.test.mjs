@@ -445,24 +445,42 @@ test('failed or partial GitHub answers write nothing and keep existing rows inta
   }
 });
 
-test('a secret-flagged hold reason skips only that pull request and never prints the secret', (t) => {
+test('a secret-flagged hold reason clears only hold_reason, keeps updating the PR, and writes no secret', (t) => {
   const f = fixture(t);
   const secret = 'ghp_' + crypto.randomBytes(18).toString('hex');
+  f.answer(answerBody([
+    openPr(60, 'feat: [ACME-60] existing pr', H1),
+    openPr(61, 'feat: [ACME-61] clean pr', H2),
+  ]));
+  assert.equal(f.sync().status, 0);
   f.seedEvents([
     {
       kind: 'ticket.held', subject: 'ACME-60', actor: 'chief', actor_role: 'ingest', trust: 'claim', source: 'status-log',
-      body: { ticket: 'ACME-60', kind: 'gate', reason: `token ${secret}`, owner: 'chief', set_at: T0, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
+      body: { ticket: 'ACME-60', kind: 'gate', reason: `token ${secret}`, owner: 'chief', set_at: T1, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
     },
   ]);
-  f.answer(answerBody([
-    openPr(60, 'feat: [ACME-60] bad hold', H1),
-    openPr(61, 'feat: [ACME-61] clean pr', H2),
-  ]));
+  f.env.HIMMEL_STATE_NOW = T1;
   const r = f.sync();
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.ok(!(r.stdout + r.stderr).includes(secret));
-  assert.match(r.stderr, /left out PR #60/);
-  assert.deepEqual(f.pullRows().map((row) => row.body.number), [61]);
+  let rows = new Map(f.pullRows().map((row) => [row.body.number, row]));
+  assert.equal(rows.get(60).body.step, 'On hold');
+  assert.equal(rows.get(60).body.waits_for, 'chief');
+  assert.equal(rows.get(60).body.hold_reason, '');
+  assert.equal(rows.get(61).body.step, 'Checks passed');
+  const countAfterHold = f.eventsCount();
+  f.env.HIMMEL_STATE_NOW = T2;
+  assert.equal(f.sync().status, 0);
+  assert.equal(f.eventsCount(), countAfterHold);
+  f.answer(answerBody([
+    openPr(60, 'feat: [ACME-60] existing pr', H3),
+    openPr(61, 'feat: [ACME-61] clean pr', H2),
+  ]));
+  assert.equal(f.sync().status, 0);
+  rows = new Map(f.pullRows().map((row) => [row.body.number, row]));
+  assert.equal(rows.get(60).body.head, H3);
+  assert.equal(rows.get(60).body.step, 'On hold');
+  assert.equal(rows.get(60).body.hold_reason, '');
   assert.ok(!f.q("SELECT body FROM events WHERE kind LIKE 'row.%'").some((e) => e.body.includes(secret)));
 });
 
