@@ -34,6 +34,12 @@ vi.mock('../client.js', () => ({
   request: vi.fn(), projectKey: vi.fn(() => 'ACME'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
+// The proof itself is tested in release/chief-thread.test.ts; here a test may stand in for its answer.
+const chiefMock = vi.hoisted(() => ({ answer: undefined as { chief: boolean; thread: string; why: string } | undefined }));
+vi.mock('../release/chief-thread.js', async (orig) => {
+  const real = await orig<typeof import('../release/chief-thread.js')>();
+  return { ...real, chiefCall: () => chiefMock.answer ?? real.chiefCall() };
+});
 const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
 vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
@@ -1697,6 +1703,17 @@ describe('the door at the request entry point', () => {
     const [, row] = requests();
     expect(row).toMatchObject({ key: 'K-2', to_v: 'v1.1.3', state: 'open', evidence: { chief_placement: { reason: 'the release needs it' } } });
     expect((row.evidence as { chief_placement: { ts: string } }).chief_placement.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('the registered chief thread files --chief-reason without the variable, and the row names the thread', async () => {
+    await declared();
+    chiefMock.answer = { chief: true, thread: 'T-chief', why: 'registered chief thread T-chief' };
+    try {
+      await ask(doorMirror({ key: 'K-2', priority: 'High' }), ...intake('K-2'), '--chief-reason', 'the release needs it');
+    } finally {
+      chiefMock.answer = undefined;
+    }
+    expect(requests()).toMatchObject([{ key: 'K-2', evidence: { chief_placement: { reason: 'the release needs it', thread: 'T-chief' } } }]);
   });
 
   it('--chief-reason never places a key later than a version it holds, nor in the backlog while it holds one (P5)', async () => {

@@ -32,15 +32,14 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
 import { creditExpiry } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
-import { readStepTimes } from "./step-times";
 import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
-import { readToolInventory } from "./tool-inventory";
+import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
@@ -53,7 +52,6 @@ import { optsOf, readReports, writeReports } from "./report-settings";
 import { DAY as REPORT_DAY, listReports, readReport, soFar } from "./reports";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
-import { readGraph, writeGraph } from "./graph-config";
 import { readConfLayers } from "./conf-layers";
 import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
@@ -419,7 +417,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let storing = 0;
-  let literalsKnown = false, literalsFailed = false;
+  let literalsKnown = false, literalsFailed = false, keyStoreUnread = false;
+  let readsStarted = 0, readsApplied = 0, storeLocks = 0;
+  const signedIn = new WeakMap<Request, boolean>();
+  const storeUnread = () => keyStoreUnread || literalsFailed;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
@@ -431,13 +432,19 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     literalsMemo = [...seen];
   };
   const readLiterals = async (): Promise<void> => {
-    const epoch = literalsEpoch;
-    let raw = "";
-    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
+    const epoch = literalsEpoch, turn = ++readsStarted;
+    let raw = "", failed = false, unread = false;
+    try { raw = readFileSync(join(root, ".env"), "utf8"); } catch (e) { failed = (e as NodeJS.ErrnoException).code !== "ENOENT"; }
     absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    let failed = false;
-    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, () => { failed = true; })));
-    literalsFailed = failed;
+    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; })));
+    if (turn > readsApplied) {
+      readsApplied = turn;
+      literalsFailed = failed;
+      if (!failed) {
+        if (unread && !keyStoreUnread) storeLocks++;
+        keyStoreUnread = unread;
+      }
+    }
     literalsKnown ||= !failed;
     if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
   };
@@ -459,6 +466,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
   };
   const readLiteralsNow = async (): Promise<void> => { literalsRun = null; literalsAt = -Infinity; await freshLiterals(); };
+  const listCurrent = () => readsApplied === readsStarted && !literalsFailed && !literalsDirty && now() - literalsAt < LITERALS_TTL_MS;
+  const awaitList = async (again = false): Promise<boolean> => {
+    if (again) literalsRun = null;
+    if (again || !listCurrent()) await startLiteralsRead().done;
+    while (!literalsFailed && readsApplied < readsStarted && literalsRun) await literalsRun.done;
+    return listCurrent();
+  };
+  const NOT_CURRENT = "the key list could not be read again; nothing is sent";
   const secretLiterals = (): string[] => {
     if (now() - literalsAt >= LITERALS_TTL_MS) void startLiteralsRead();
     return literalsMemo;
@@ -721,12 +736,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const one = (s: string): string => { try { return JSON.stringify(deep(JSON.parse(s))); } catch { return redact(s, o); } };
     return stream && /^(data: |: )/.test(body) ? body.split("\n").map((l) => l.startsWith("data: ") ? `data: ${one(l.slice(6))}` : l).join("\n") : one(body);
   };
-  const maskAgain = async (res: Response, epoch: number): Promise<Response> => {
-    if ((epoch === literalsEpoch && storing === 0) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
+  const maskAgain = async (res: Response, epoch: number, live: boolean, seenThen: number): Promise<Response> => {
+    if ((epoch === literalsEpoch && storing === 0 && (!live || (listCurrent() && seen.size === seenThen))) || res.body === null || !/^(application\/json|text\/plain)/.test(res.headers.get("content-type") ?? "")) return res;
     let text = await res.text();
     for (let round = 0; round < 3 && (round === 0 || epoch !== literalsEpoch); round++) {
       epoch = literalsEpoch;
-      await (storing > 0 ? readLiteralsNow() : freshLiterals());
+      if (!live) await (storing > 0 ? readLiteralsNow() : freshLiterals());
+      else if (!(await awaitList(storing > 0))) return json({ error: NOT_CURRENT }, 503);
       text = maskLiterals(text);
     }
     if (epoch !== literalsEpoch) return json({ error: "internal error" }, 500);
@@ -736,6 +752,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   const guardStream = (inner: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> => {
     const openedAt = literalsDirty ? -1 : literalsEpoch;
+    const openedSeen = seen.size, openedLocks = storeLocks;
     const reader = inner.getReader();
     const dec = new TextDecoder(), enc = new TextEncoder();
     return new ReadableStream<Uint8Array>({
@@ -743,8 +760,12 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const next = await reader.read();
         if (next.done) return c.close();
         let chunk = next.value;
-        if (openedAt !== literalsEpoch || storing > 0) {
-          await (storing > 0 ? readLiteralsNow() : freshLiterals());
+        if (openedAt !== literalsEpoch || storing > 0 || seen.size !== openedSeen || !listCurrent() || storeLocks !== openedLocks) {
+          if (!(await awaitList(storing > 0)) || storeLocks !== openedLocks) {
+            c.enqueue(enc.encode(`data: ${JSON.stringify({ type: "RUN_ERROR", message: NOT_CURRENT })}\n\n`));
+            c.close();
+            return reader.cancel();
+          }
           chunk = enc.encode(maskLiterals(dec.decode(chunk), true));
         }
         c.enqueue(chunk);
@@ -914,7 +935,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
-      if (part === "chain") return json(redactOut(status.chainNotes()));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
@@ -959,9 +979,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (path.startsWith("/api/")) {
       const session = auth.session(req.headers.get("cookie")) !== null;
       if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
+      signedIn.set(req, false);
       bump();
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       await freshLiterals();
+      signedIn.set(req, storeUnread());
       if (!literalsKnown) {
         const res = json({ error: literalsFailed
           ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
@@ -969,6 +991,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         res.headers.set("retry-after", "2");
         return res;
       }
+      if (path.startsWith("/api/agui/") && !(await awaitList())) return json({ error: NOT_CURRENT }, 503);
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
         return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
@@ -999,7 +1022,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/tool-inventory") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
-        return json(redactOut(readToolInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
+        return json(redactOut(await answeredInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
       }
       if (path === "/api/rebuild-stale") {
         if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
@@ -1118,14 +1141,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
         return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
       }
-      if (path === "/api/step-times") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
-      }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") return json(redactOut(await readJudges(run)));
+        if (path === "/api/judges") return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
@@ -1228,8 +1247,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices" && req.method === "GET") { const g = await readGraph(env); return json(redactOut(g.body), g.status); }
-      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/graph-choices" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1241,7 +1259,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
       if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
-      if (path === "/api/graph-choices") return locked(async () => saved(await writeGraph(b as Record<string, unknown>, env, { session })));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
@@ -1272,10 +1289,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     async fetch(req) {
       let res: Response;
       active++;
-      const epoch = literalsEpoch;
-      try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
+      const epoch = literalsEpoch, seenThen = seen.size;
+      try { res = await maskAgain(await route(req), epoch, new URL(req.url).pathname.startsWith("/api/agui/"), seenThen); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
+      if (literalsKnown && signedIn.has(req)) res.headers.set("x-himmel-key-store", signedIn.get(req) || storeUnread() ? "unread" : "read");
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },

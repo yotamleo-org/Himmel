@@ -47,7 +47,6 @@ scripts/hooks/test-block-read-secrets.sh	9	undocumented
 scripts/hooks/test-check-commit-msg-precommit.sh	1	undocumented
 scripts/lint/test-check-new-comments.sh	2	undocumented
 scripts/lint/test-flag-parity.sh	2	undocumented
-scripts/luna/graphmap-cadence.sh	5	undocumented
 scripts/roadmap/plan-index.sh	77	undocumented
 scripts/security/snyk-scan-cadence.sh	2	undocumented
 scripts/t3/impl-family-sweep.sh	11	unused

@@ -124,7 +124,6 @@ for (const name of ['operator', 'user', 'bare']) {
       'handover@himmel', 'himmel-ops@himmel', 'qmd@himmel',
       'lean-skills@himmel',
       'find-docs@himmel',
-      'graphify@himmel',
     ];
     const expected = name === 'operator' ? null : {
       enabledPlugins: Object.fromEntries(REG.catalog.map((id) => [id, on.includes(id) || (name === 'user' && id === 'pstack@himmel')])),
@@ -735,7 +734,8 @@ test('higgsfield-skills@himmel vendors the Higgsfield skills, in the imagegen ad
   assert.equal(resolveProfile(REG, 'design', { installed: [] }).enabledPlugins['higgsfield-skills@himmel'] === true, false, 'design core leaves it off');
   assert.equal(resolveProfile(REG, 'design-imagegen', { installed: [] }).enabledPlugins['higgsfield-skills@himmel'], true);
   const policy = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'mcp-policy.json'), 'utf8'));
-  assert.ok(!Object.keys(policy.servers ?? policy).some((k) => /higgsfield/i.test(k)), 'no MCP policy row: the skills use no MCP');
+  const rows = Object.entries(policy.servers).filter(([k]) => /higgsfield/i.test(k)).flatMap(([, s]) => Object.values(s.tools));
+  assert.ok(rows.every((c) => c === 'destructive'), 'the only policy rows refuse the connector\'s delete tools: the skills use no MCP');
   const matrix = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'egress-matrix.json'), 'utf8'));
   assert.ok(matrix.providers?.higgsfield, 'egress-matrix provider row higgsfield');
   assert.ok(matrix.rules.some((r) => r.corpus === 'salus' && r.provider === 'higgsfield' && r.purpose === '*' && r.verdict === 'deny' && r.hard === true), 'hard salus x higgsfield deny');
@@ -1955,14 +1955,13 @@ test('worker family keeps the floor, and drops lean-skills on native only on wor
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 
-test('graphify@himmel is enabled only in the user and auditor profiles', () => {
+test('graphify@himmel is known and no profile enables it', () => {
   const id = 'graphify@himmel';
   assert.ok(REG.catalog.includes(id));
   for (const [name, def] of Object.entries(REG.profiles)) {
     if (def === null) continue;
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
-    const want = name === 'user' || name === 'auditor';
-    assert.equal(p[id], want, `${name}: ${id} enabled must be ${want}`);
+    assert.equal(p[id], false, `${name}: ${id} must be off`);
   }
 });
 

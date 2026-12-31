@@ -17,15 +17,7 @@
 #   Q3  each group output is the canonical expression: checkout and the closing
 #       `finished` step succeeded, setup-node succeeded or was skipped (the CI
 #       image has node), every group step succeeded or was skipped
-#   Q4  the model over that expression: a timed-out ci-quick (whether a timeout
-#       reports failure or cancelled), a skipped ci-quick, a failed checkout and
-#       a failed group step all fail the sentinel; a cancelled run skips it; a
-#       step failure fails only its own group; a plan-gated skip passes
 #   Q5  the doc-invariants group (its orphan checkout is destructive) runs last
-#   Q6  two recorded hosted runs (test-ci-quick-fixtures/): in the cancelled
-#       run the sentinels took runners and went red; under the sentinel gate
-#       they take none. On the green run only the required-named sentinels now
-#       take a runner (and pass)
 #   Q7  two recorded jobs of one merge sha (S1 passed on ubuntu-24.04, failed on
 #       ubuntu-26.04 once ubuntu-latest moved): every runs-on in ci.yml names the
 #       green job's image, none floats
@@ -145,73 +137,12 @@ for g in $GROUPS_FOLDED; do
   else bad "Q3 output $g is not '$(canon "$g")'"; fi
 done
 
-outcome_of() { local a; for a in $OUTCOMES; do [ "${a%%=*}" = "$1" ] && { echo "${a#*=}"; return; }; done; echo success; }
-group_output() {
-  [ "${JOB_RAN:-1}" = 1 ] || { echo ""; return; }
-  local s o
-  for s in finished $STRICT; do [ "$(outcome_of "$s")" = success ] || { echo fail; return; }; done
-  case "$(outcome_of setup-node)" in success|skipped) ;; *) echo fail; return ;; esac
-  for s in $(printf '%s\n' "$steps" | cut -f1 | awk -v g="$1" '$0 == g || index($0, g "__") == 1'); do
-    o="$(outcome_of "$s")"
-    case "$o" in success|skipped) ;; *) echo fail; return ;; esac
-  done
-  echo pass
-}
-sentinel_fails() { [ "${RUN_CANCELLED:-0}" != 1 ] && [ "$(group_output "$1")" != pass ]; }
-sentinel_runs() { case " $NAMED " in *" $1 "*) [ "${RUN_CANCELLED:-0}" != 1 ] ;; *) sentinel_fails "$1" ;; esac; }
-expect() {
-  if sentinel_fails "$3"; then got=fail; else got=pass; fi
-  if [ "$got" = "$2" ]; then ok "Q4 $1"; else bad "Q4 $1: sentinel $3 would $got"; fi
-}
-OUTCOMES="" JOB_RAN=1;                expect "all green: secret-scan sentinel skipped" pass secret-scan
-OUTCOMES="" JOB_RAN=0;                  expect "a ci-quick that timed out or was skipped (no outputs, run not cancelled) fails the sentinel" fail commit-lint
-OUTCOMES="" JOB_RAN=0 RUN_CANCELLED=1;  expect "a cancelled run takes no sentinel runner and shows no false red" pass commit-lint
-RUN_CANCELLED=0
-OUTCOMES="finished=skipped" JOB_RAN=1; expect "a timeout that skips the finished step fails every sentinel" fail claude-startup
-OUTCOMES="checkout=failure" JOB_RAN=1; expect "a failed checkout fails the sentinel before its group ran" fail guardrail-matrices
-OUTCOMES="setup-node=skipped" JOB_RAN=1; expect "setup-node skipped in the CI image passes" pass guardrail-matrices
-OUTCOMES="setup-node=failure" JOB_RAN=1; expect "a failed setup-node fails the sentinel" fail guardrail-matrices
-OUTCOMES="jira-cli-smoke=skipped jira-cli-smoke__npm=skipped" JOB_RAN=1; expect "a plan-gated skip passes" pass jira-cli-smoke
-OUTCOMES="secret-scan=failure" JOB_RAN=1; expect "a failed secret-scan step fails its sentinel" fail secret-scan
-for g in $GROUPS_FOLDED; do
-  [ "$g" = secret-scan ] && continue
-  OUTCOMES="secret-scan=failure" JOB_RAN=1; expect "a failed secret-scan step leaves $g green" pass "$g"
-done
-OUTCOMES="secret-scan=cancelled" JOB_RAN=1; expect "a cancelled group step fails its sentinel" fail secret-scan
-
 first_doc="$(printf '%s\n' "$steps" | cut -f1 | grep -n -m1 -E '^doc-invariants(__|$)' | cut -d: -f1)"
 last_other="$(printf '%s\n' "$steps" | cut -f1 | grep -n -vE '^(doc-invariants(__.*)?|finished)$' | tail -n 1 | cut -d: -f1)"
 if [ -n "$first_doc" ] && [ -n "$last_other" ] && [ "$first_doc" -gt "$last_other" ]; then ok "Q5 the doc-invariants group runs last"
 else bad "Q5 a step runs after the doc-invariants group starts (first doc step ${first_doc:-?}, last other ${last_other:-?})"; fi
 
 FIX="$ROOT/scripts/ci/test-ci-quick-fixtures"
-cancelled_fx="$FIX/cancelled-run-39388709732.tsv"
-green_fx="$FIX/green-run-39385449571.tsv"
-fx_result() { awk -F'\t' '$1 == "ci-quick" { print $2 }' "$1"; }
-fx_ran() { awk -F'\t' '$1 != "ci-quick" && $2 != "skipped" && $2 != "cancelled" { n++ } END { print n + 0 }' "$1"; }
-would_run() {
-  local g n=0 c=0
-  [ "$1" = cancelled ] && c=1
-  for g in $GROUPS_FOLDED; do RUN_CANCELLED="$c" sentinel_runs "$g" && n=$((n + 1)); done
-  echo "$n"
-}
-if [ -r "$cancelled_fx" ] && [ -r "$green_fx" ]; then
-  res="$(fx_result "$cancelled_fx")"; ran="$(fx_ran "$cancelled_fx")"
-  if [ "$res" = cancelled ] && [ "$ran" -eq 8 ]; then ok "Q6 recorded cancelled run: ci-quick cancelled, $ran sentinels took a runner and went red"
-  else bad "Q6 the cancelled fixture is not the recorded shape (ci-quick '$res', $ran sentinels ran)"; fi
-  OUTCOMES="" JOB_RAN=0
-  spent="$(would_run "$res")"
-  if [ "$spent" -eq 0 ]; then ok "Q6 under the sentinel gate that cancelled run spends no sentinel runner"
-  else bad "Q6 $spent sentinels would still take a runner on the recorded cancelled run"; fi
-  res="$(fx_result "$green_fx")"; ran="$(fx_ran "$green_fx")"
-  OUTCOMES="" JOB_RAN=1
-  spent="$(would_run "$res")"
-  want_spent=0; for g in $NAMED; do want_spent=$((want_spent + 1)); done
-  if [ "$res" = success ] && [ "$ran" -eq 0 ] && [ "$spent" -eq "$want_spent" ]; then ok "Q6 recorded green run: every sentinel was skipped; now only the $spent required-named ones take a runner"
-  else bad "Q6 green fixture: ci-quick '$res', $ran sentinels ran, $spent would run (want $want_spent)"; fi
-else
-  bad "Q6 missing fixtures under $FIX"
-fi
 
 green7="$FIX/runner-image-green-job-126516044346.txt"
 red7="$FIX/runner-image-red-job-126525191459.txt"

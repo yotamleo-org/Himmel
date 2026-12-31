@@ -6,7 +6,7 @@
       "class": "escalate",
       "group": "needs-you",
       "sender": "scripts/lib/merge-block-alert.sh",
-      "pin": "@${short}: ${rule}\" merge-blocked",
+      "pin": "_mba_send \"$chat\" \"$text\" merge-blocked",
       "sample": "Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants"
     },
     {
@@ -515,56 +515,6 @@
       }
     },
     {
-      "kind": "cadence:graphmap-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-semantic-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:graph-config-unreadable",
       "class": "monitor",
       "sender": "scripts/graphify/refresh-graph-map.sh",
@@ -969,7 +919,6 @@
       "kind": "pair-request",
       "class": "escalate",
       "group": "sign-in",
-      "copy": false,
       "sender": "docs/internals/telegram-bridge.md",
       "sample": "A Telegram user asked to pair with the bridge. Blocks: nothing. Do: send the pairing code to allow them, or ignore it"
     },

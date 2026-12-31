@@ -4,10 +4,10 @@
 #
 #   TR1 the repo's suite-tiers.tsv replays clean over the real fixture (rc 0, PASS).
 #   TR2 a catch suite demoted to local fails the replay and is named (rc 1).
-#   TR3 a trust-owned suite that is no catch, demoted to local, fails and is named (rc 1).
 #   TR4 an unknown argument is a usage error (rc 2).
 #   TR5 a local row that a standing skip reaches first is out of the tier floor.
-#   TR6 a relative --tiers path resolves against the caller's directory.
+#   TR6 a trust-owned suite that is no catch, demoted to local, fails and is named (rc 1);
+#       the relative --tiers path resolves against the caller's directory.
 #
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
@@ -47,8 +47,6 @@ row "TR2: a demoted catch suite is a miss" 1 \
   "catch suite not selected: scripts/parity/test-ws5-invariants.sh" --tiers "$tmp/catch.tsv"
 
 demote scripts/ci/test-run-shell-tests.sh "$tmp/trust.tsv"
-row "TR3: a demoted trust-owned suite is a miss" 1 \
-  "trust-owned suite not selected: scripts/ci/test-run-shell-tests.sh" --tiers "$tmp/trust.tsv"
 
 row "TR4: an unknown argument is a usage error" 2 "usage:" --bogus
 

@@ -16,6 +16,9 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    - `branch-teams.tsv`: `owner<TAB>thread id`. An owner runs while one of its threads is in the T3 thread list and not settled.
    - `branch-owners-proposed.tsv`: `branch<TAB>owner`, a proposal for a branch without an owner.
 
+   A branch whose row in the state database names a running thread (the thread that made its work tree) needs no line
+   in these files.
+
    The station pulse makes the list once a day. When it is missing or over 26 hours old, the section says so and
    a new one is started. A source that could not be read is named with its last good reading and the command that
    reads it again; the last good list stays. By hand (about 3 minutes):

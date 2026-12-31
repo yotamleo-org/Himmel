@@ -62,9 +62,6 @@ are in the header comment of its script.
   `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
   alone). It installs `OVERINSTALL_BASE_REF`, then `OVERINSTALL_CAND_REF` over it.
   Restore `suite-ready-v4` and power off after.
-- **Graph choices.** `bash scripts/vm/graph-choices-e2e.sh <vm>` proves the adopter
-  graph choices from install to uninstall against a loopback stub API: no real key,
-  no paid call.
 - **Adopted features.** `bash scripts/vm/adopted-features-e2e.sh <vm>` adopts
   himmel into scratch git projects and checks each adopted feature from the
   project, not from the clone. `gh` is a stub, so a live authenticated verdict is
@@ -158,7 +155,7 @@ installed on your computer. The plugin list is shortened, and third-party
 marketplaces are not tried.
 
 It needs the same set-up as `scripts/vm/boat/boat-pool.sh`; `--billed` is your
-consent to the run. The sandbox stays warm for ten minutes, so the next try starts
+consent to the run. The sandbox stays warm for half an hour, so the next try starts
 faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
@@ -172,12 +169,15 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | --- | --- |
 | Neither, or an empty list | Rents nothing |
 | `boat` | Boat alone |
-| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, its active limit is reached or its next start would cost extra |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, a machine, start or hour limit is reached, or the next start would cost extra |
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
-only lower the pool's own limits. The InstaBox entry takes these fields.
+only lower the pool's own limits; without them Boat's limits are the only ones. A
+`run` or `fanout` that gets no new start takes a warm machine, and waits up to an
+hour for a busy one (`--wait-secs` sets another time). The InstaBox entry takes
+these fields.
 
 | Field | Value |
 | --- | --- |
@@ -212,17 +212,22 @@ still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
 is left, with a small reserve kept back; a figure it cannot read refuses. Paid
-starts the service has not yet rated count as spent. With extra starts off it
-wants what is left of the allowance plus the credits above the reserve, no
-overage, a free next start and room in each included start window. With them on,
-the prepaid credit must cover the next start and what is not yet rated beyond
-the allowance, a daily limit on extra starts must have room, and so must any
-maximum a start window names. It does not read the spending cap. It counts the whole
-workspace. Two computers that start at the same moment can both pass that count.
+starts the service has not yet rated count as spent. It asks for no paid start:
+whether extra starts are on or off, the next start must be free and each start
+window must have an included start left, so the included hour and day numbers
+are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with them on, the
+prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+workspace. Two computers that start at the same moment can both pass that count,
+and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 
-The branch or commit must name a ticket. The pool checks
+The branch or commit must name a ticket. A worktree without a branch name goes by
+its commits and by the branches that hold its commit. A worktree whose head moved
+while its files were being checked, or that has a file marked `assume-unchanged` or
+`skip-worktree`, is refused. When the shared policy refuses, the message ends with
+the rule in one word. The pool checks
 `~/.himmel/state/never-boat` and runs the same `insta_may` function as
 the suite runner. Use only a helper you trust to run locally. It and its
 directory and list must be yours, no link and not writable by others.
@@ -345,11 +350,11 @@ failure (exit `2`).
 
 Under `--profile all` the seed step also drops executable stubs at
 `~/.local/bin/qmd` and `~/.local/bin/graphify`. `suite-ready-v4` ships neither
-tool, and scheduling the qmd and graphmap cadences needs both on `PATH`; without
-them the install exits 1 before any crontab line exists. With
+tool, and scheduling the qmd cadence needs `qmd` on `PATH`; without
+it the install exits 1 before any crontab line exists. With
 the stubs both installs succeed, the harness captures `crontab -l` at
 inventory B, and `cadence-crontab-armed-at-B` (direction `precondition`)
-requires a `# HIMMEL-Pipeline`, `# HIMMEL-Qmd` and `# HIMMEL-GraphMap` line
+requires a `# HIMMEL-Pipeline` and a `# HIMMEL-Qmd` line
 there. A missing line fails that check, and the run cannot go green, but the
 FAIL is in neither RED direction: it means the harness cannot observe the
 cadence removal, not that the uninstall is wrong. A failed install ends the
@@ -405,8 +410,11 @@ user `himmel`:
   go in `vm.registry` (name → object with a non-empty `os` and an integer
   `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
   comes from the shipped entry of the same name, else from `ubuntu_new`.
-  The clones still log in with the user and password of the `ubuntu_new`
-  registry entry, so that VM's guest account must match them.
+  The clones log in with the user and password of the source VM's registry
+  entry, so a VM with another name needs its own entry. For another account,
+  add that entry with a literal `user` to `scripts/lib/vms.json`: the clone
+  scripts read only that file, not `vm.registry`. `vm.pool.source` does not
+  reach the `himmel-bvl-N` clones; they follow `HIMMEL_VM_AR_SOURCE_VM`.
 - The desktop provisioner requires `--vm-name <name>`. Never point it at
   the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`

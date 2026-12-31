@@ -41,9 +41,6 @@ ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh
 register-state.sh
-graph-choices-cadence.sh
-cadence-alert.sh
-api-credit-state.mjs
 station-env.sh
 wire-pretooluse-hooks.sh
 unwire-pretooluse-hooks.sh

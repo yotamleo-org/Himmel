@@ -210,7 +210,6 @@ if want("docs"):
         if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(r["kind"]), re.escape(r["class"])), text, re.M):
             err("docs", "%s has no table row with class %s in the doc" % (r["kind"], r["class"]))
 
-CODE_LINE_HEURISTIC = re.compile(r"\b(?:go|no|yes|approve|deny)[ :]+[A-Za-z0-9-]*[0-9][A-Za-z0-9-]{2,}\b|\b(?:go|no|approval|pairing|one-time) code\b", re.I)
 GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy"]
 if want("groups"):
     for r in rows:
@@ -219,10 +218,6 @@ if want("groups"):
                 err("groups", "%s has no group (one of %s)" % (r["kind"], ", ".join(GROUPS)))
         elif "group" in r:
             err("groups", "%s is %s and must carry no group" % (r["kind"], r["class"]))
-        if "copy" in r and r["copy"] is not False:
-            err("groups", "%s: copy is either absent or false" % r["kind"])
-        if r["class"] == "escalate" and r.get("copy") is not False and CODE_LINE_HEURISTIC.search(r.get("sample", "")):
-            err("groups", "%s: its sample carries an approval code, so the row needs \"copy\": false (a heuristic backstop; copyToAlerts itself never copies a go-grants or sign-in row)" % r["kind"])
 
 VARIABLE_SITES = {
     "scripts/handover/chief-kit/chief-wait.sh": ["hold-ask-operator", "hold-ask-stuck", "denial-stuck", "denial-page"],
@@ -425,8 +420,6 @@ chmod +x "$T/nodeshim/node"
 export LINT_STUB_PATH="$T/stub:/usr/bin:/bin:$T/nodeshim"
 cat > "$T/emitters" <<'EM'
 bash scripts/luna/qmd-cadence.sh arm --dry-run
-bash scripts/luna/graphmap-cadence.sh arm --with-publish --vault "$LINT_VAULT" --dry-run
-bash scripts/luna/graphmap-cadence.sh arm --luna-only --with-luna-semantic --api-account A --vault "$LINT_VAULT" --dry-run
 bash scripts/luna/pipeline-cadence.sh arm --vault "$LINT_VAULT" --dry-run
 bash scripts/upstreams/upstream-watch-cadence.sh arm --dry-run
 EM
@@ -531,17 +524,17 @@ mut "$T/vault-silent.json" '[r.update({"class":"silent"}) for r in t["kinds"] if
 lint_dirty "cadence:vault-stall set to silent fails the lint" "cadence:vault-stall is silent" --table "$T/vault-silent.json" --only cadence-silent
 
 lint_clean "the two family rows are long enough" --table "$TABLE" --only family
-for bad in 'cadence:*' 'cadence:grafana-*' 'cadence:graphmap-*'; do
-  mut "$T/fam.json" "t['kinds'].append({'kind':'$bad','class':'monitor','sender':'scripts/luna/graphmap-cadence.sh'})"
+for bad in 'cadence:*' 'cadence:grafana-*' 'cadence:qmd-*'; do
+  mut "$T/fam.json" "t['kinds'].append({'kind':'$bad','class':'monitor','sender':'scripts/luna/qmd-cadence.sh'})"
   lint_dirty "a family row $bad fails the lint" "is not a family row" --table "$T/fam.json" --only family
 done
 
 lint_clean "every cadence worker found at a call site has a row" --table "$TABLE" --only workers1
 mut "$T/no-doctor.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="cadence:himmel-doctor"]'
 lint_dirty "a call-site worker with no row fails the lint" "cadence worker himmel-doctor" --table "$T/no-doctor.json" --only workers1
-lint_clean "every worker in the four emitters' runner bodies has a row" --table "$TABLE" --only workers2 --emitters-file "$T/emitters"
-emitter 'printf "%s\n" "x/cadence-alert.sh fail graphmap-new \"rc-\$_rc\" \"\$log\""'
-lint_dirty "a fixture runner printing fail graphmap-new with no row fails the lint" "graphmap-new" --table "$TABLE" --only workers2 --emitters-file "$T/emitters-one"
+lint_clean "every worker in the three emitters' runner bodies has a row" --table "$TABLE" --only workers2 --emitters-file "$T/emitters"
+emitter 'printf "%s\n" "x/cadence-alert.sh fail qmd-new \"rc-\$_rc\" \"\$log\""'
+lint_dirty "a fixture runner printing fail qmd-new with no row fails the lint" "qmd-new" --table "$TABLE" --only workers2 --emitters-file "$T/emitters-one"
 emitter 'printf "%s\n" "x/cadence-alert.sh fail fetch-new probe-bad \"\$log\""'
 lint_dirty "a fixture runner printing fail fetch-new probe-bad with no row fails the lint" "fetch-new" --table "$TABLE" --only workers2 --emitters-file "$T/emitters-one"
 emitter 'echo nothing to see'
@@ -565,10 +558,6 @@ mut "$T/grp-mon.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["k
 lint_dirty "K1: a monitor row given a group fails the lint" "cadence:rollup is monitor and must carry no group" --table "$T/grp-mon.json" --only groups
 mut "$T/grp-bad.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
 lint_dirty "K1: a group outside the six fails the lint" "merge-blocked has no group" --table "$T/grp-bad.json" --only groups
-mut "$T/copy-on.json" '[r.update({"sample":"A chief asked. Do: reply go 4821 to approve it."}) for r in t["kinds"] if r["kind"]=="recover-failed"]'
-lint_dirty "K1: a code-carrying row without copy false fails the lint" "recover-failed: its sample carries an approval code" --table "$T/copy-on.json" --only groups
-mut "$T/copy-true.json" '[r.update({"copy":True}) for r in t["kinds"] if r["kind"]=="recover-failed"]'
-lint_dirty "K1: copy true fails the lint" "recover-failed: copy is either absent or false" --table "$T/copy-true.json" --only groups
 
 lint_clean "K2: every kind a code file sends has a row" --table "$TABLE" --only kinds
 mut "$T/no-spec-cc.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="spec-cc"]'

@@ -109,7 +109,7 @@ test("a step row with actor proof is an owed proof, as close-facts.sh says", () 
 
 const HEAD = "a".repeat(40), OLD = "b".repeat(40);
 const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
-const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], signed: [], parked: [], gone: [], ...x });
+const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], orderLog: [], signed: [], parked: [], gone: [], ...x });
 const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
 const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
 const read = (rows: { key: string; branch?: string }[] = [], unread = false) => ({ rows, unread });
@@ -170,10 +170,13 @@ test("children and waiting tickets of another version are in outside", () => {
   expect(find(f, "PROJ-1")).toMatchObject({ blockedBy: ["PROJ-4", "PROJ-999"], step: "todo/ready", openSubtasks: 1 });
 });
 
-test("a planned change of the chain has its title and status in outside", () => {
-  const f = world([{ k: 1 }, { k: 2, fv: ["v0.9.2"], title: "A change", ...PROG }, { k: 3, fv: ["v0.9.2"] }], { planned: ["PROJ-1", "PROJ-2", "PROJ-999"] });
-  expect(Object.keys(build(f).model.outside)).toEqual(["PROJ-2"]);
-  expect(build(f).model.outside["PROJ-2"]).toMatchObject({ title: "A change", jira: "In Progress" });
+test("the time from upload to merged is the middle value of the changes merged in the last day", () => {
+  const at = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+  const gone = (number: number, created: number, repo = "Example/Repo") => ({ repo, branch: `b${number}`, number, created: at(created) });
+  const merged = (number: number, ago: number) => ({ number, day: "2026-01-15", title: "t", at: NOW - ago * 3_600_000 });
+  const f = world([{ k: 1 }], { recent: [merged(1, 1), merged(2, 2), merged(3, 2), merged(4, 25), merged(6, 1)], db: db({ gone: [gone(1, 2), gone(2, 5), gone(3, 12), gone(4, 90), gone(5, 9), gone(6, 8, "Other/Repo")] }) });
+  expect(build(f).model.shipped).toEqual({ minutes: 180, changes: 3 });
+  expect(build(world([{ k: 1 }])).model.shipped).toBeNull();
 });
 
 test("each ticket is counted once, dropped ones are in no total, and owed is in no sum", () => {
@@ -367,4 +370,21 @@ test("pending questions keep their reading mark even when an imported operator l
   const rows = [{ id: "list:needs", type: "list", state: "open", owner: null, changed: "2026-01-15T11:55:00Z", body: { text: "needs", written: "2026-01-15T11:55:00Z" } }];
   const f = world([{ k: 1 }], { db: db({ rows }), outsideReading: true, questions: null, specsRead: false });
   expect(build(f).model.owed.reading).toEqual(["questions"]);
+});
+
+test("14220: a line says its state and what it waits for, and a ticket named only in its sentence changes neither", () => {
+  const line = (id: string, rank: number, body: Record<string, unknown>) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, ...body } });
+  const rows = [line("a", 1, { runs: "merged:PROJ-9", sentence: "Begins after PROJ-2." }), line("b", 2, { sentence: "BEING BUILT: half done", runs: "now" }), line("c", 3, { sentence: "PROJ-1 is done." })];
+  const got = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model.order!.rows.map((r) => [r.title, r.state, r.wait]);
+  expect(got).toEqual([["a", "waits", "PROJ-9 to be on main"], ["b", "being built", undefined], ["c", "not known", undefined]]);
+});
+
+test("14220: a merged open ticket is on main in part, and a backlog ticket with a blocker or a hold waits", () => {
+  const line = (id: string, rank: number, tickets: string) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, tickets } });
+  const backlog = { sn: "Backlog", cat: "To Do" };
+  const rows = [line("merged", 1, "PROJ-1"), line("blocked", 2, "PROJ-2"), line("held", 3, "PROJ-3")];
+  const f = world([{ k: 1 }, { k: 2, ...backlog, blockedBy: ["PROJ-4"] }, { k: 3, ...backlog }, { k: 4 }], {
+    db: db({ rows, holds: [{ ticket: "PROJ-3", kind: "operator", reviewBy: null }] }), git: new Map([["PROJ-1", [{ number: 7, title: "", at: "2026-01-14T09:00:00Z" }]]]),
+  });
+  expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "part on main", undefined], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
 });

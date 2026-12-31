@@ -1954,6 +1954,7 @@ LT_OK="$LT_FIXTURES/live-test-ok.json"
 ltmk jira 'w["live_test"]="jira"; w["model"]="claude-opus-5-5"; w["tier"]={"category":"design","reason":"multi-step design: x"}'
 o="$(LT_STUB_FILE="$LT_OK" ltrun jira)"; rc=$?
 [ "$rc" = 0 ] && has "I10 a live_test jira worker gets the Live test line with HTEST and own=<its keys>" "$(ltbrief jira)" "> **Live test:** jira HTEST own=$KP-9001 — every Jira write this session makes goes to HTEST; the jira CLI refuses any other project except this brief's own tickets. Create with --project HTEST." || fail "I10 live_test jira rc=$rc: $o"
+has "I10 the Live test line tells the worker to require the mark first" "$(ltbrief jira)" "Before the test, run the jira CLI's \`live-test --require\`: if it refuses, write nothing and report it."
 lt_order="$(ltbrief jira | grep -e '^> \*\*Tier:\*\*' -e '^> \*\*Live test:\*\*' -e '^> \*\*Why' | cut -c1-14 | tr '\n' '|')"
 [ "$lt_order" = '> **Tier:** op|> **Live test:|> **Why (read |' ] && pass "I10 the Live test line comes after the Tier line and before the Why" || fail "I10 line order: $lt_order"
 ltmk jnone 'w["live_test"]="jira"'
