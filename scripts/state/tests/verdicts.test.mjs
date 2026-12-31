@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import * as D from '../db.mjs';
+import { judgesDbFile, stateDbJudgesWatermark } from '../verdicts.mjs';
 
 const state = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = path.join(os.userInfo().homedir, 'himmel_tmp');
@@ -455,4 +456,77 @@ test('a cross-repo PR-number go_step does not override an explicit paper ticket,
     'other#9430': null,
     'other#9431': null,
   });
+});
+
+test('known PR ticket beats a cross-repo PR-number go_step without paper ticket, and go_step contradicting another repo PR head is ignored', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const himmel = path.join(f.store, 'user', 'himmel', 'verdicts');
+  const other = path.join(f.store, 'user', 'other', 'verdicts');
+  const hLocal = '1'.repeat(40), hForeign = '2'.repeat(40), hLocal2 = '4'.repeat(40), hForeign2 = '5'.repeat(40);
+  paper(himmel, 'q1', 'judge', { head: hLocal, at: '2026-01-08T00:00:00Z', header: ['pr: 9430', 'repo: o/himmel', 'branch: feat/e20-local', 'model: made-up-model'] });
+  paper(other, 'q2', 'judge', { head: hForeign, at: '2026-01-07T00:00:00Z', header: ['pr: 9430', 'repo: o/other', 'branch: feat/e20-foreign', 'model: made-up-model'] });
+  paper(himmel, 'q3', 'judge', { head: hLocal2, at: '2026-01-06T00:00:00Z', header: ['pr: 9432', 'repo: o/himmel', 'branch: feat/e20-unregistered', 'model: made-up-model'] });
+  paper(other, 'q4', 'judge', { head: hForeign2, at: '2026-01-05T00:00:00Z', header: ['pr: 9999', 'repo: o/other', 'branch: feat/e20-other-head', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', himmel);
+  f.ok('verdicts.mjs', 'import', other);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-08T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('ticket.record', `${TK}14230`, { key: `${TK}14230`, state: 'live', record_present: 1 });
+      ev('pr.seen', 'o/himmel#9430', { repo: 'o/himmel', number: 9430, branch: `feat/${TK.toLowerCase()}14230-local`, author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-08T00:00:00Z', head: hLocal });
+      ev('pr.go_step', 'OTHER-99', { number: 9430, head_sha: hForeign, step: 'judge' });
+      ev('pr.seen', 'o/himmel#9432', { repo: 'o/himmel', number: 9432, branch: 'feat/e20-unregistered', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-06T00:00:00Z', head: hLocal2 });
+      ev('pr.seen', 'o/other#9999', { repo: 'o/other', number: 9999, branch: 'feat/e20-other-head', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-05T00:00:00Z', head: hForeign2 });
+      ev('pr.go_step', 'OTHER-98', { number: 9432, head_sha: hForeign2, step: 'judge' });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const got = Object.fromEntries(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [`${p.repo}#${p.pr}`, p.ticket]));
+  assert.deepEqual(got, {
+    'himmel#9430': `${TK}14230`,
+    'other#9430': null,
+    'himmel#9432': null,
+    'other#9999': null,
+  });
+});
+
+test('stateDbJudgesWatermark fails closed without opening SQLite on symlinked or out-of-scratch database paths', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const dbPath = path.join(f.root, 'himmel-state.db');
+  const validFile = judgesDbFile(f.env);
+  assert.equal(validFile, dbPath);
+  const validStamp = stateDbJudgesWatermark(DatabaseSync, validFile);
+  assert.match(validStamp ?? '', /^db:sql:/);
+
+  let opens = 0;
+  class SpyDatabase {
+    constructor(...args) {
+      opens++;
+      return new DatabaseSync(...args);
+    }
+  }
+
+  const outside = fs.mkdtempSync(path.join(base, 'state-outside.'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  fs.chmodSync(outside, 0o700);
+  const outsideDb = path.join(outside, 'himmel-state.db');
+  fs.copyFileSync(dbPath, outsideDb);
+  fs.chmodSync(outsideDb, 0o600);
+  const outsideEnv = { ...f.env, HIMMEL_STATE_DB_DIR: outside };
+  const outsideFile = judgesDbFile(outsideEnv);
+  assert.equal(stateDbJudgesWatermark(SpyDatabase, outsideFile), null);
+  assert.equal(stateDbJudgesWatermark(SpyDatabase, outsideFile, outsideEnv), null);
+  assert.equal(opens, 0);
+
+  const moved = path.join(f.scratch, 'elsewhere.db');
+  fs.renameSync(dbPath, moved);
+  fs.symlinkSync(moved, dbPath);
+  assert.equal(stateDbJudgesWatermark(SpyDatabase, validFile), null);
+  const symlinkFile = judgesDbFile(f.env);
+  assert.equal(stateDbJudgesWatermark(SpyDatabase, symlinkFile), null);
+  assert.equal(stateDbJudgesWatermark(SpyDatabase, dbPath, f.env), null);
+  assert.equal(opens, 0);
 });
