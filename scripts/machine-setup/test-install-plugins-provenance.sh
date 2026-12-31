@@ -254,6 +254,21 @@ case "$out" in *"--settings is only for tests"*) pass "override diagnostic" ;; *
 assert_eq "refused override unchanged" '{}' "$(cat "$CASE/elsewhere.json")"
 [ ! -e "$LEDGER" ] || fail "refused override opened a ledger"
 
+fresh_env self_install
+mkdir -p scripts/machine-setup docs/setup .claude
+cp "$script" scripts/machine-setup/
+ln -s "$repo_root/scripts/lib" scripts/lib
+cp "$TEMPLATE" docs/setup/settings-template.json
+printf '{}\n' > .claude/settings.json
+out=$(
+    unset HIMMEL_PLUGIN_INSTALL_TEST
+    eval "$(sed -n '/^install_plugins() {/,/^}/p' "$repo_root/scripts/adopt.sh")"
+    PATH="$STUB_DIR:$PATH" TARGET="$PWD" HIMMEL_ROOT="$PWD" SCOPE=project PROFILE=core DRY_RUN=0 WITH_GUARD_PLUGIN=0 install_plugins
+); rc=$?
+assert_eq "own checkout: install succeeds" 0 "$rc"
+assert_eq "own checkout: shared settings unchanged" '{}' "$(cat .claude/settings.json)"
+[ -f .claude/settings.local.json ] || fail "own checkout: no local settings"
+
 fresh_env override
 mkdir -p "$HOME/.claude"
 echo '{ "enabledPlugins": { "context7@claude-plugins-official": true } }' > "$HOME/.claude/settings.json"

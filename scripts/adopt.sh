@@ -823,7 +823,6 @@ install_plugins() {
   [[ $DRY_RUN -eq 1 ]] && args+=(--dry-run)
   if [[ "$SCOPE" == "project" ]]; then
     args+=(--strip-user-enable)
-    [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
     [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )

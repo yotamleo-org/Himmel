@@ -273,8 +273,9 @@ case "$SCOPE" in
   local)   SETTINGS_FILE="$PWD/.claude/settings.local.json" ;;
 esac
 PROV_SETTINGS_FILE="$SETTINGS_FILE"
-[[ -n "$SETTINGS" ]] && SETTINGS_FILE="$SETTINGS"
 LOCAL_FILE="$PWD/.claude/settings.local.json"
+[[ $STRIP_USER -eq 1 && "$PWD" -ef "$REPO_ROOT" ]] && SETTINGS_FILE="$LOCAL_FILE"
+[[ -n "$SETTINGS" ]] && SETTINGS_FILE="$SETTINGS"
 USER_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 MKT_FILE="$SETTINGS_FILE"
 [[ $STRIP_USER -eq 1 ]] && MKT_FILE="$LOCAL_FILE"
