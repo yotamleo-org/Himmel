@@ -50,11 +50,11 @@ tracker: {{TRACKER_URL}}
 After compaction, re-read `## Live state` and `## Current direction` on this
 page and append a `COMPACTED <HH:MM>` bullet under `## Results`.
 
-To roll over cleanly, release this page's queue lock first (or recover after a
-crash once the predecessor has exited):
+When wrapping this session, release its queue lock and exit:
 `HANDOVER_DIR="{{HANDOVER_ROOT}}" bash "{{REPO}}/scripts/handover/queue-lock.sh" release "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token>`
 
-Then carry open work and running workers into the next handover page:
+After this chief has exited (or crashed), carry open work and running workers
+into the next handover page from a new shell:
 `bash "{{REPO}}/scripts/handover/chief/chief.sh" recover --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --model '{{MODEL}}'`
 
 ## Standing rules
