@@ -1206,8 +1206,8 @@ assert "Test26: YAML multi-line flow scalar source and processed are recognized"
 node "$PLAN" --vault "$tmpdir/vault-t26e" --apply >/dev/null 2>&1
 t26e_un="$tmpdir/vault-t26e/Clippings/unindented.md"
 t26e_fm="$(awk '/^---$/{n++; next} n==1{print}' "$t26e_un")"
-assert "Test26: apply drops unindented items across a comment and rewrites clean derived headers" "no no no 0 1 1 yes yes" \
-    "$(grep -q 'stale.example/old' "$t26e_un" && echo yes || echo no) $(grep -q 'stale.example/second' "$t26e_un" && echo yes || echo no) $(grep -q 'stalehandle' "$t26e_un" && echo yes || echo no) $(printf '%s\n' "$t26e_fm" | grep -c '^- ') $(printf '%s\n' "$t26e_fm" | grep -c '^thread_links:$') $(printf '%s\n' "$t26e_fm" | grep -c '^thread_handles:$') $(grep -q '^  - "https://example.com/yaml-scalar"$' "$t26e_un" && echo yes || echo no) $(grep -q '^  - ai$' "$t26e_un" && echo yes || echo no)"
+assert "Test26: apply drops unindented items across a comment, keeps the comment, and rewrites clean derived headers" "no no no 0 1 1 yes yes yes" \
+    "$(grep -q 'stale.example/old' "$t26e_un" && echo yes || echo no) $(grep -q 'stale.example/second' "$t26e_un" && echo yes || echo no) $(grep -q 'stalehandle' "$t26e_un" && echo yes || echo no) $(printf '%s\n' "$t26e_fm" | grep -c '^- ') $(printf '%s\n' "$t26e_fm" | grep -c '^thread_links:$') $(printf '%s\n' "$t26e_fm" | grep -c '^thread_handles:$') $(grep -q '^# hand note$' "$t26e_un" && echo yes || echo no) $(grep -q '^  - "https://example.com/yaml-scalar"$' "$t26e_un" && echo yes || echo no) $(grep -q '^  - ai$' "$t26e_un" && echo yes || echo no)"
 t26e_un_sum="$(sha256sum "$t26e_un" | cut -d' ' -f1)"
 node "$PLAN" --vault "$tmpdir/vault-t26e" --apply >/dev/null 2>&1; t26e_rc2=$?
 assert "Test26: a second apply after dropping unindented items exits 0 and is idempotent" "0 $t26e_un_sum" "$t26e_rc2 $(sha256sum "$t26e_un" | cut -d' ' -f1)"

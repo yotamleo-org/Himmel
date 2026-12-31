@@ -240,7 +240,8 @@ function withoutDerived(fmRaw) {
   for (const line of fmRaw.split("\n")) {
     const key = (line.match(/^([a-zA-Z_][a-zA-Z0-9_]*):/) || [])[1];
     if (key) skipping = DERIVED_KEYS.includes(key);
-    else if (skipping && /^\s*-(?:\s|$)|^\s*(?:#.*)?$/.test(line)) continue;
+    else if (skipping && /^\s*#/.test(line)) { kept.push(line); continue; }
+    else if (skipping && /^\s*-(?:\s|$)|^\s*$/.test(line)) continue;
     else skipping = false;
     if (!skipping) kept.push(line);
   }
