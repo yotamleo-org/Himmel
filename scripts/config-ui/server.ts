@@ -450,6 +450,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     literalsMemo = [...seen];
   };
+  const keychainText = (v: string): string => {
+    if (!/^(?:[0-9a-f]{2})+$/i.test(v)) return "";
+    try {
+      const plain = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(v, "hex"));
+      return /[^\x20-\x7e]/.test(plain) ? plain : "";
+    } catch { return ""; }
+  };
   const LISTED = new Set(SECRET_NAMES);
   const linkBase = (name: string, v: string): boolean => name === "JIRA_BASE_URL" && !v.includes("@");
   const listed = (values: Record<string, string>): string[] => Object.entries(values).flatMap(([k, v]) => { const name = k.replace(/^export\s+/, ""); return v && LISTED.has(name) && !linkBase(name, v) ? [v] : []; });
@@ -475,8 +482,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
     const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
-    absorb(envValues("", parseDotEnv, served));
-    absorb(listed(served));
+    const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
+    for (const values of [served, decoded]) {
+      absorb(envValues("", parseDotEnv, values));
+      absorb(listed(values));
+    }
     if (turn > readsApplied) {
       readsApplied = turn;
       literalsFailed = failed;
