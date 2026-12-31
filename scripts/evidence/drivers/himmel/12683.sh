@@ -3,6 +3,7 @@
 # not-shown: a live Jira site, the mirror cron and the real station state database
 # not-shown: the 12 clean ticks the soak ticket needs, which only the running station can show
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

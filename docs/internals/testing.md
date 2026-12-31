@@ -16,6 +16,17 @@ that fails for an unrelated reason). Before removing a test it requires a
 candidate-evidence record. A new or repaired assertion is shown RED against the
 broken subject before it goes green.
 
+Five traps that pass at home and fail on GitHub:
+
+- **A full home folder.** GitHub's is nearly empty. Build what the test reads in a scratch `HOME`.
+- **User namespaces.** Some containers have none. Ask first, and report a skip as a skip.
+- **Long output cut off**, often at 64 KB. `process.exit()` in Node drops what a pipe has not taken yet. Set
+  `process.exitCode` and return.
+- **A new prompt file.** Where `scripts/models/test-prompt-targets.sh` looks, it needs its entry in
+  `scripts/models/prompt-targets.json`.
+- **A suite over 600 seconds.** The runner ends it there, unless it has a longer limit of its own. Split it
+  before it gets close.
+
 ## Removal ratchets are one-shot helpers
 
 A removal ratchet checks that something removed stays removed: a retired term,
@@ -264,8 +275,9 @@ not yet cover.
 
 The `tests` job of `pr.yml` asks `scripts/ci/pick-tests.sh` which tests the changed files need: a
 changed test, a test named after a changed file, a changed package, and the rows of
-`scripts/ci/pick-tests.tsv`. It runs them in one job. The Go tests run in `core.yml` and `controlplane.yml`,
-which start by themselves when their folder changes. A changed file without a test of its own is
+`scripts/ci/pick-tests.tsv`. The shell tests are split over as many runners as
+`plan-shards.sh` finds worth it. The Go tests of a changed module run in a job
+beside them; `core.yml` and `controlplane.yml` add the race detector, format and build. A changed file without a test of its own is
 named in the log. Everything else runs in the full run on main.
 
 ### The full run on main
