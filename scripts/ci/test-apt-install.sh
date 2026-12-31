@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/test-apt-install.sh -- .github/scripts/apt-install.sh survives a
 # stalled Ubuntu archive mirror: cached .debs first, a bounded
-# retry against an alternate mirror second, one failure line naming the mirror
-# and the packages last. apt-get is a stub; no network, no sudo.
-#
-# Usage: bash scripts/ci/test-apt-install.sh
-# Exit codes: 0 -- all cases pass; 1 -- at least one fails.
+# retry against an alternate mirror second.
 # shellcheck disable=SC2015
 set -uo pipefail
 
@@ -141,8 +137,6 @@ run_case c9 PATH="$TMP/bsdsed:$PATH"
   && [ "$(cat "$TMP/c9/ubuntu.sources.bak" 2>/dev/null)" = operator-backup ] \
   && ok "mirror rewrite avoids in-place sed and leaves an existing .bak untouched" || bad "BSD sed rewrite (rc=$rc src=$src out=$out)"
 
-#     it keeps `http://` on the host and the rewrite never matches (macos-cadence log:
-#     'http://primary.example failed or stalled'). The shim turns `\?` into a literal `?`.
 mkdir -p "$TMP/bsdre" "$TMP/c10"
 {
   echo '#!/bin/sh'

@@ -2,12 +2,7 @@
 # shellcheck disable=SC2016  # wrapped command bodies are single-quoted on purpose: their $vars must stay literal
 # scripts/ci/test-live-witness.sh — scripts/ci/live-witness.sh keeps a wrapped
 # command off the station's live state and says which path it wrote.
-#
 # Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-live-witness.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 _TK='HIMMEL-'
 

@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/ci/check-lockfile-release-age.mjs.
-#
-# Runs against two lockfiles copied from the live tree (an npm package-lock.json
-# and a bun.lock with a scoped package) and a --times file, so no registry is
-# touched. The times file is built from the lint's own UNKNOWN output: every
-# entry of the real lockfiles gets a publish time, then one is planted too new.
-#
-# Usage: bash scripts/ci/test-check-lockfile-release-age.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

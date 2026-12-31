@@ -44,7 +44,7 @@ function owned(spec, groups) {
   const out = [];
   for (const g of groups) {
     for (const h of Array.isArray(g.hooks) ? g.hooks : []) {
-      if (h && typeof h.command === 'string' && re.test(h.command)) out.push({ matcher: g.matcher, command: h.command });
+      if (h && h.type === 'command' && typeof h.command === 'string' && re.test(h.command)) out.push({ matcher: g.matcher, command: h.command });
     }
   }
   return out;
@@ -108,10 +108,16 @@ async function adoptedCheck(dir) {
     if (es.length === 0 || es.some((e) => e.command !== spec.cmd)) throw new Refuse('adopted chain differs: re-run adopt');
   });
   chain.forEach((spec, i) => checkCoverage(spec, sharedEntries[i], matcherMatches));
-  for (const e of wireLib(['--print-hook-set'])) {
+  const scripts = wireLib(['--print-hook-set']).map((e) => e.script);
+  const needed = [
+    ...scripts.map((s) => join(dir, s)),
+    ...[...scripts, 'scripts/hooks/guardrail-skip-in-himmel.js'].map((s) => join(anchor, s)),
+  ];
+  for (const script of needed) {
     try {
-      if (!statSync(join(dir, e.script)).isFile()) throw new Error('not a file');
-      accessSync(join(dir, e.script), constants.R_OK);
+      const s = statSync(script);
+      if (!s.isFile() || s.size === 0) throw new Error('not a script');
+      accessSync(script, constants.R_OK);
     } catch {
       throw new Refuse('guard script missing: re-run adopt');
     }
