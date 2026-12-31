@@ -197,7 +197,7 @@ function operatorStanding(b: Base, d: DoorResult): string | null {
   return null;
 }
 
-export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision, together: string[] = []): { parent: string; parent_version: string } | null {
+export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision, rec?: OperatorRow): { parent: string; parent_version: string } | null {
   const parent = input.required_parent?.[q.key];
   if (!parent || d.op === 'none') return null;
   const after = (snap: IssueSnap | undefined): Set<string> => {
@@ -209,15 +209,15 @@ export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision, to
   const psnap = snapOf(input, parent);
   if (!psnap) return { parent, parent_version: 'unknown' };
   const mine = after(snapOf(input, q.key));
-  const theirs = together.includes(parent) ? after(psnap) : new Set(psnap.fixVersions);
+  const theirs = rec && newestDecision(input, parent)?.id === rec.id ? after(psnap) : new Set(psnap.fixVersions);
   if (mine.size + theirs.size === 0 || [...theirs].some((v) => mine.has(v))) return null;
   return { parent, parent_version: input.versions.find((v) => theirs.has(v)) ?? 'none' };
 }
 
-function withApart(b: Base, d: DoorResult, kind: 'A' | 'O', together?: string[]): DoorResult {
+function withApart(b: Base, d: DoorResult, kind: 'A' | 'O', rec?: OperatorRow): DoorResult {
   if (d.outcome === 'REFUSE') return d;
   const r = d as RuledDecision & { rule?: Rule };
-  const apart = apartFrom(b.input, b.q, r, together);
+  const apart = apartFrom(b.input, b.q, r, rec);
   const { rule: _r, ...rest } = r;
   if (!apart) return rest;
   const ground = `door:${kind === 'A' ? 'operator-ask' : 'operator'}-apart:${apart.parent}@${apart.parent_version}`;
@@ -331,7 +331,7 @@ export function doorDecide(input: JudgeInput, q: RequestRow): Decision {
   if (ev(q).rule === 'version-repair' && q.from === 'repair') return standing(b, repair(b));
   const rec = operatorRecord(input, q);
   if (rec) {
-    const d = withApart(b, ruleO(b, rec), 'O', rec.keys);
+    const d = withApart(b, ruleO(b, rec), 'O', rec);
     return q.verb === 'REVERSION' && rec.op === 'keep' ? openIfElsewhere(b, d) : d;
   }
   if (q.verb === 'INTAKE' && q.from === 'arrive' && ev(q).rule === 'placement') {

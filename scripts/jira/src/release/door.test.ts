@@ -124,9 +124,9 @@ describe('rule A above rule S, and the apart test (decision 1187)', () => {
   });
 
   it('a removal ends in the backlog: apart from a parent in the version it left or with no snapshot, not from a parent with no version', () => {
-    const removed = (parent?: Partial<IssueSnap>, held = [C], keys = ['K-2']) => {
+    const removed = (parent?: Partial<IssueSnap>, held = [C], keys = ['K-2'], later: OperatorRow[] = []) => {
       const issues = [snap('K-2', { fixVersions: held }), ...(parent ? [snap('K-1', parent)] : [])];
-      const operator = [decisionRow('O-R-0001', '2026-11-21T00:00:00.000Z', 'remove', C, null, keys)];
+      const operator = [decisionRow('O-R-0001', '2026-11-21T00:00:00.000Z', 'remove', C, null, keys), ...later];
       return decide(input({ issues, operator, required_parent: { 'K-2': 'K-1' } }), req('K-2', { verb: 'REVERSION', from_v: C, to_v: null }));
     };
     const d = removed({ fixVersions: [C] });
@@ -138,6 +138,8 @@ describe('rule A above rule S, and the apart test (decision 1187)', () => {
     expect(removed({ fixVersions: ['v0.9'] }, [C, 'v0.9']).ground).toBe('door:operator:O-R-0001');
     expect(removed({ fixVersions: [C] }, [C], ['K-1', 'K-2']).ground).toBe('door:operator:O-R-0001');
     expect(removed({ fixVersions: [C, N] }, [C], ['K-1', 'K-2']).ground).toBe(`door:operator-apart:K-1@${N}`);
+    const back = decisionRow('O-R-0002', '2026-11-22T00:00:00.000Z', 'add', null, C, ['K-1']);
+    expect(removed({ fixVersions: [C] }, [C], ['K-1', 'K-2'], [back]).ground).toBe(`door:operator-apart:K-1@${C}`);
   });
 
   it('the stays row is checked for apart by the version the key holds', () => {
