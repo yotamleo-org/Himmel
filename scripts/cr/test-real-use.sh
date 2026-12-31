@@ -453,7 +453,7 @@ for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash 
     assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
 done
 for c in 'cd /srv/x && bash scripts/x.sh' "bash -c 'cd /srv/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /srv/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
-    "bash -c 'cd /srv/x && pytest' >tests.log && bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | tail -5; bash scripts/x.sh" \
+    "bash -c 'cd /srv/x && pytest' >tests.log && bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | tail -5; bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | bash scripts/x.sh" \
     "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh"; do
     use "$c" 'printed the new line'
     ask
