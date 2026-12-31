@@ -28,11 +28,12 @@ import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
-import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { Database } from "bun:sqlite";
+import { judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
+import { judgesDbFile, stateDbJudgesWatermark } from "../state/verdicts.mjs";
 import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
@@ -97,7 +98,6 @@ const STATIC: Record<string, [string, string]> = {
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
-  "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
@@ -262,26 +262,6 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
     }
   } catch { }
   return new Response("not found", { status: 404 });
-}
-
-const DEV_GRAPH_DIR = join(CHECKOUT, "docs/guide/dev-graph");
-const DEV_GRAPH_TYPES: Record<string, string> = {
-  ".json": "application/json", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-};
-function devGraphFile(dir: string, path: string): Response {
-  const gone = () => new Response("not found", { status: 404 });
-  let root: string, rel: string, real: string;
-  try {
-    root = realpathSync(dir);
-    rel = decodeURIComponent(path.slice("/dev-graph/".length));
-    real = realpathSync(join(root, rel));
-  } catch { return gone(); }
-  const type = DEV_GRAPH_TYPES[extname(real)];
-  if (!rel || !real.startsWith(root + sep) || !type) return gone();
-  try {
-    if (statSync(real).isFile()) return new Response(readFileSync(real), { headers: { "content-type": type, "cache-control": "no-store" } });
-  } catch { }
-  return gone();
 }
 
 type Env = Record<string, string | undefined>;
@@ -1009,6 +989,56 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
+  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  let judgesServed: { stamp: string; key: string; body: string; etag: string } | null = null;
+  const judgesDbStamp = async (file: string): Promise<string> =>
+    stateDbJudgesWatermark(Database, file) ?? `db:raw:${await judgesFilesStamp([file, `${file}-wal`])}`;
+  async function judgesRoute(req: Request): Promise<Response> {
+    const url = new URL("/api/judges", req.url);
+    const cli = env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs");
+    const t3 = t3File(env);
+    const dbFile = judgesDbFile(env);
+    const faultsFile = join(stateDir, "judge-faults.json");
+    const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
+    const snap = async () => {
+      const [t3s, dbs, files] = await Promise.all([
+        judgesT3Stamp(t3),
+        judgesDbStamp(dbFile),
+        judgesFilesStamp([faultsFile, cli]),
+      ]);
+      return { t3: t3s, db: dbs, files, full: `${t3s}|${dbs}|${files}` };
+    };
+    const fpBefore = await snap();
+    const keyBefore = keyOf(jiraBase());
+    if (judgesServed && judgesServed.stamp === fpBefore.full && judgesServed.key === keyBefore) {
+      return cached(req, judgesServed.etag, () => judgesServed.body);
+    }
+    const read = async () => {
+      let allOk = true;
+      const baseRun = spawnJudges(cli, env);
+      const run: JudgesRead = async (args) => {
+        const r = await baseRun(args);
+        if (!r.ok) allOk = false;
+        return r;
+      };
+      await run(["threads", t3]);
+      const dbBeforeRead = await judgesDbStamp(dbFile);
+      const res = await readJudges(run);
+      const data = redactOut({ ...res, faults: readFaults(faultsFile) });
+      const jb = jiraBase();
+      const body = JSON.stringify({ ...data, jiraBase: jb });
+      const etag = weakEtag(url, body);
+      const fpAfter = await snap();
+      const keyAfter = keyOf(jb);
+      const clean = allOk && res.state !== "error" && (res.state !== "ok" || res.numbers !== null);
+      judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
+        ? { stamp: fpAfter.full, key: keyAfter, body, etag }
+        : null;
+      return { body, etag };
+    };
+    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    return cached(req, etag, () => body);
+  }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -1179,15 +1209,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(await readRollupWithJob(env, join(env.HIMMEL_REPORT_CADENCE_ROOT ?? root, "scripts", "eval", "rollup-cadence.sh"))));
       }
-      if (path === "/api/phase-stats") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(redactOut(readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now())));
-      }
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(layersOf(env, common ? join(common, "cr-review-rounds") : ""));
+        return json(layersOf(env));
       }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1196,11 +1220,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (path === "/api/judges") return judgesRoute(req);
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") {
-          await run(["threads", t3File(env)]);
-          return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
-        }
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
@@ -1332,7 +1353,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });
     if (req.method === "GET" && path.startsWith("/agui/")) return aguiFile(opts.aguiDist ?? AGUI_DIST, path, opts.aguiWeb ?? AGUI_WEB);
-    if (req.method === "GET" && path.startsWith("/dev-graph/")) return devGraphFile(DEV_GRAPH_DIR, path);
     if (req.method === "GET" && path === "/ui-names.json") return new Response(readFileSync(UI_NAMES_PATH), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     const file = STATIC[path];
     if (req.method === "GET" && file) return new Response(readFileSync(join(publicRoot, file[0])), { headers: { "content-type": file[1], "cache-control": "no-store" } });

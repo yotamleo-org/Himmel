@@ -978,6 +978,7 @@ if (!OWN) test("74 front lines wrap, keep their numbers and fit with all 108 lin
   await next.getByText("Next: 67 more").click();
   await expect(next.locator("li").first()).toBeVisible();
   await expect(next.locator("li").first().locator("p")).toHaveText(lines[1].note);
+  await page.locator('[data-top="parked"] details summary').click();
   const numbers = (rows: Locator) => rows.evaluateAll((els) => els.map((e) => (e as HTMLLIElement).value));
   expect(await numbers(cards)).toEqual(active);
   expect(await numbers(next.locator("li"))).toEqual(lines.slice(0, 74).flatMap((r, i) => r.now ? [] : [i + 1]));
@@ -995,6 +996,101 @@ if (!OWN) test("74 front lines wrap, keep their numbers and fit with all 108 lin
   await expect(order.locator("li")).toHaveCount(108);
   await expect(order.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
   await fits(order);
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("front line notes show plain state and priority labels and Parked folds past five across refreshes", async ({ page }) => {
+  const frontLines = [
+    { title: "Import events from a phone", note: "BEING BUILT: Highest, for users. Two pull requests are in review right now.", now: true },
+    { title: "Draw the month faster", note: "MERGING: High, for users. Final check runs before it lands on main.", now: true },
+    { title: "Pick the phone theme", note: "WAITS FOR YOU: Medium, needs your pick between the two phone layouts.", now: true },
+    { title: "Mail the weekly report", note: "NEXT: Low, queued once the active build finishes.", now: true },
+    { title: "Check the printed page", note: "Two of three kinds of event file work. The third is being tested.", now: true },
+    { title: "Export a whole semester", note: "NEXT: Highest, for users. Ready to start as soon as a slot opens." },
+    { title: "Confirm calendar file name", note: "WAITS FOR YOU: High, confirm the export name for shared links." },
+    { title: "Tighten the week header", note: "BEING BUILT: Medium, preparing the compact week header." },
+    { title: "Sync with school holidays", note: "Plain note without a state prefix stays intact." },
+  ];
+  const parkedLines = [
+    "Team calendar", "Print two weeks together", "Holiday colours", "Offline archive", "Shared birthday list",
+    "Lunar calendar", "Address labels", "Fax summary", "Yearly wall poster",
+  ];
+  let refreshed = false;
+  await page.route("**/api/status", async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers["if-none-match"];
+    const response = await route.fetch({ headers });
+    const json = await response.json();
+    if (!json.top) return route.fulfill({ response });
+    json.top.heading = refreshed ? "Get the calendar onto everybody's phone (refreshed)" : "Get the calendar onto everybody's phone";
+    json.top.front = frontLines;
+    json.top.parked = parkedLines;
+    await route.fulfill({ response, json });
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "top");
+  await settled(page);
+  const plan = page.locator(".w21-plan"), front = page.locator('[data-top="front"]'), cards = front.locator(":scope > ol > li"), next = front.locator("details"), parked = page.locator('[data-top="parked"]');
+  for (const width of [390, 2000]) {
+    await page.setViewportSize({ width, height: 1150 });
+    const bottom = await plan.evaluate((e) => Math.ceil(e.getBoundingClientRect().bottom + scrollY + 24));
+    await page.setViewportSize({ width, height: Math.max(900, Math.min(bottom, 2200)) });
+    await page.screenshot({ path: join(__dirname, `../../test-results/labels-${width}.png`) });
+  }
+  await expect(cards).toHaveCount(5);
+  await expect(cards.nth(0).locator(".w21-tag")).toHaveText("being built");
+  await expect(cards.nth(0).locator(".w21-prio")).toHaveText("Highest");
+  await expect(cards.nth(0).locator("p")).toHaveText("for users. Two pull requests are in review right now.");
+  await expect(cards.nth(1).locator(".w21-tag")).toHaveText("merging");
+  await expect(cards.nth(1).locator(".w21-prio")).toHaveText("High");
+  await expect(cards.nth(1).locator("p")).toHaveText("for users. Final check runs before it lands on main.");
+  await expect(cards.nth(2).locator(".w21-tag")).toHaveText("waits for you");
+  await expect(cards.nth(2).locator(".w21-prio")).toHaveText("Medium");
+  await expect(cards.nth(2).locator("p")).toHaveText("needs your pick between the two phone layouts.");
+  await expect(cards.nth(3).locator(".w21-tag")).toHaveText("next");
+  await expect(cards.nth(3).locator(".w21-prio")).toHaveText("Low");
+  await expect(cards.nth(3).locator("p")).toHaveText("queued once the active build finishes.");
+  await expect(cards.nth(4).locator(".w21-tag")).toHaveCount(0);
+  await expect(cards.nth(4).locator("p")).toHaveText(frontLines[4].note);
+
+  await expect(next.locator("summary")).toHaveText("Next: 4 more");
+  await next.locator("summary").click();
+  await expect(next.locator("li").nth(0).locator(".w21-tag")).toHaveText("next");
+  await expect(next.locator("li").nth(0).locator(".w21-prio")).toHaveText("Highest");
+  await expect(next.locator("li").nth(0).locator("p")).toHaveText("for users. Ready to start as soon as a slot opens.");
+  await expect(next.locator("li").nth(1).locator(".w21-tag")).toHaveText("waits for you");
+  await expect(next.locator("li").nth(1).locator(".w21-prio")).toHaveText("High");
+  await expect(next.locator("li").nth(1).locator("p")).toHaveText("confirm the export name for shared links.");
+  await expect(next.locator("li").nth(2).locator(".w21-tag")).toHaveText("being built");
+  await expect(next.locator("li").nth(2).locator(".w21-prio")).toHaveText("Medium");
+  await expect(next.locator("li").nth(2).locator("p")).toHaveText("preparing the compact week header.");
+  await expect(next.locator("li").nth(3).locator(".w21-tag")).toHaveCount(0);
+  await expect(next.locator("li").nth(3).locator("p")).toHaveText(frontLines[8].note);
+
+  const parkedMore = parked.locator("details");
+  await expect(parked.locator(":scope > ul > li")).toHaveText(parkedLines.slice(0, 5));
+  await expect(parkedMore.locator("summary")).toHaveText("4 more");
+  await expect(parkedMore.locator("li").first()).toBeHidden();
+  await parkedMore.locator("summary").click();
+  await expect(parkedMore.locator("li")).toHaveText(parkedLines.slice(5));
+  await expect(parked.locator("li")).toHaveText(parkedLines);
+
+  refreshed = true;
+  const refresh = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/status" && !r.url().includes("part="));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await refresh;
+  await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone (refreshed)");
+  await expect(next).toHaveAttribute("open", "");
+  await expect(parkedMore).toHaveAttribute("open", "");
+  await expect(parkedMore.locator("li").first()).toBeVisible();
+
+  for (const width of [390, 900, 2000]) {
+    await page.setViewportSize({ width, height: 900 });
+    const bad = await plan.locator("li, li b, li p, .w21-tags, .w21-tag, .w21-prio").evaluateAll((els) =>
+      els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth + 1 || (e.closest("li") && e.closest("li")!.clientWidth < 200)).map((e) => e.textContent));
+    expect(bad, `at ${width} px`).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
   expect(problems).toEqual([]);
 });
 

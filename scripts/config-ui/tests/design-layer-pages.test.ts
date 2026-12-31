@@ -7,7 +7,6 @@ import { renderShift } from "../public/shift.js";
 import { renderHealth } from "../public/health.js";
 import { renderConfigure } from "../public/setup.js";
 import { renderToolHealth } from "../public/tool-health.js";
-import { renderWorkflow } from "../public/workflow.js";
 
 const PUBLIC = join(import.meta.dir, "../public");
 const read = (f: string) => readFileSync(join(PUBLIC, f), "utf8");
@@ -54,12 +53,11 @@ test("Health's project view: strip and tiles straight in the grid, the open tile
   expect(html).toMatch(/<button type="button" class="tile g-chk"[^>]*><span class="ic"[^>]*>/);
 });
 
-test("Configure, Tool health and Workflow render their main column on the .pg grid", () => {
+test("Configure and Tool health render their main column on the .pg grid", () => {
   const setupState = { plans: {}, reviewGate: { data: { reviewers: [], env: [], overlay: "critics.local.json" } } };
   const pages: [string, string][] = [
     ["Configure", renderConfigure({ rows: [] }, { tile: null, setup: null, state: setupState, msgs: {} })],
     ["Tool health", renderToolHealth(null, "t")],
-    ["Workflow", renderWorkflow()],
   ];
   for (const [name, html] of pages) {
     expect(html.startsWith('<div class="pg">'), name).toBe(true);
@@ -251,13 +249,12 @@ test("the spend table sits in a scroll box and is the wide kind", () => {
   expect(css).toMatch(/(^|\n)table\.wide\{[^}]*min-width:/);
 });
 
-test("report wide tables keep words whole inside their scroll box, and the squeezed-column e2e covers Morning report and Workflow Eval", () => {
+test("report wide tables keep words whole inside their scroll box, and the squeezed-column e2e covers Morning report", () => {
   const css = read("app.css");
   expect(css).toMatch(/(^|\n)\.tw th,\.tw td\{[^}]*overflow-wrap:normal/);
   expect(css).toMatch(/(^|\n)\.tw th\{[^}]*white-space:nowrap/);
   const e2e = readFileSync(join(import.meta.dir, "e2e/tool-health-tables.e2e.ts"), "utf8");
   expect(e2e).toContain("#/report");
-  expect(e2e).toContain("#/workflow/eval");
   expect(e2e).toContain("Spend per shift");
 });
 
