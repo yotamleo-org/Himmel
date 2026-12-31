@@ -535,7 +535,8 @@ t_old_paths_forward() {
   h1=$(sha "$v")
   bash "$OLD_SEALSH" "$v" "$SPEC" "$(sha "$SPEC")" >"$T/seal.out" 2>&1; src=$?
   check "a second seal through the old path is refused (1) and leaves the verdict unchanged" test "$src" = 1 -a "$(sha "$v")" = "$h1"
-  local d="$T/fwd-tree"; mkdir -p "$d/chief-kit"
+  local d="$T/fwd-tree/scripts/handover"; mkdir -p "$d/chief-kit"
+  ln -s "$REPO_ROOT/scripts/lib" "$T/fwd-tree/scripts/lib"; ln -s "$REPO_ROOT/scripts/telegram" "$T/fwd-tree/scripts/telegram"
   cp "$OLD_SEALSH" "$OLD_FINDINGS" "$d/chief-kit/"
   printf '%s\n' 'echo "forwarded:$*"; exit 7' > "$d/critic-seal.sh"
   printf '%s\n' 'import sys; print("forwarded:" + " ".join(sys.argv[1:])); sys.exit(7)' > "$d/critic-findings.py"
