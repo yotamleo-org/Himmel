@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # docs-audit-panel.sh - the cross-model critic path of the /pr-check docs-audit lane.
-# Exit: 0 the lane completed, 2 usage or wrong branch, 5 not recorded, 7 head or base unusable, 8 or 10 round refused, 96 changed seam variable.
+# Exit: 0 the lane completed, 2 usage or wrong branch, 5 not recorded, 7 head or base unusable or a refusal not recorded, 8 or 10 round refused, 96 changed seam variable.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -37,7 +37,8 @@ Exit:
   5      ABORT: the panel could not record its result, or a round or increment
          error; nothing is certified
   7      ABORT: --head names no commit here, the base cannot be fetched or read,
-         or the checkout moved during the review
+         the checkout moved during the review, or a refusal of the panel
+         (its exit 6) could not be recorded
   8, 10  review-round.sh refused the round (reason on stderr); nothing was
          reviewed
   96     a seam variable differs from the session's launch environment
