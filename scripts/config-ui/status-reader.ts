@@ -21,18 +21,16 @@ import { readWaits } from "./status-waits";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
-type ChainNotes = { keys?: Record<string, string>; changes?: Record<string, string[]> };
 /** env is the server's own; senv adds the settings files to it. */
 export type ReaderOpts = { env: Env; senv: () => Env; repo: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
-  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>; chainNotes(): unknown;
+  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>;
 };
 
 const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
 const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { try { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; } catch { return "?"; } }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
-const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
@@ -309,7 +307,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -319,13 +317,6 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       return null;
     }
   };
-  const chainNotes = (): ChainNotes | null => {
-    const bucket = bucketWith(settings().env, PRIVATE_CHAIN);
-    return bucket ? JSON.parse(readFileSync(join(bucket, PRIVATE_CHAIN), "utf8")) : null;
-  };
-  const planned = (): string[] => reuse("planned", () => {
-    try { const n = chainNotes(); return [...new Set([...Object.values(n?.keys ?? {}), ...Object.values(n?.changes ?? {}).flat()])]; } catch { return []; }
-  });
   function stamps(): string {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
@@ -360,6 +351,5 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       const { reading, ...rest } = owed, kept = reading.filter((p) => p !== "questions");
       return { asks, notReady, notes, owed: kept.length ? { ...rest, reading: kept } : rest };
     },
-    chainNotes,
   };
 }
