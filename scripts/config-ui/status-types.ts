@@ -63,6 +63,7 @@ export type StatusModel = {
   order: Order | null;
   /** null = the state database holds no work rows here. */
   work: Work | null;
+  credit?: string;
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;

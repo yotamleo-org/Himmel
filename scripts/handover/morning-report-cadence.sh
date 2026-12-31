@@ -56,12 +56,20 @@ resolve_root() {
     [ -n "${HANDOVER_DIR:-}" ] && printf '%s\n' "$HANDOVER_DIR"
 }
 
+alert_credit_lapse() {
+    local day
+    for day in $(node "$SCRIPT_DIR/../lib/api-credit-state.mjs" expiry --due); do
+        CADENCE_ALERT_FILE=/dev/null bash "$SCRIPT_DIR/../luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
+    done
+}
+
 cmd_run() {
     local root gen
     if [ -z "${HANDOVER_DIR:-}" ]; then
         echo "ERR morning-report-cadence: HANDOVER_DIR is not set; nothing written" >&2
         return 2
     fi
+    alert_credit_lapse
     root="$(resolve_primary)" || { echo "ERR morning-report-cadence: cannot resolve the primary checkout" >&2; return 2; }
     gen="${MORNINGREPORT_GENERATOR:-$root/scripts/handover/generate-morning-briefing.sh}"
     (cd "$root" && bash "$gen" </dev/null)
