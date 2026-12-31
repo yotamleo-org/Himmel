@@ -3,7 +3,7 @@
 set -uo pipefail
 HERE="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 HOOK="$HERE/mark-live-test.sh"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/mark-live-test.XXXXXX")" || exit 1
+TMP="$(mktemp -d)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_CONFIG_DIR="$TMP/conf"
 fails=0
