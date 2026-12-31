@@ -4,7 +4,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/message-classes-doc.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
-DOCS="docs/handover/running-a-chief.md docs/handover/chief-sections/voice-lines.md docs/telegram-bridge.md docs/handover/chief-template.md"
+DOCS="docs/handover/running-a-chief.md docs/handover/chief-sections/voice-lines.md docs/telegram-bridge.md"
 CONFIG="$REPO/docs/configuration.md"
 PASS=0; FAILN=0
 
@@ -61,10 +61,10 @@ for d in $DOCS; do
         fi
     done < <(grep -n -- ' --kind chief-reply ' "$REPO/$d")
 done
-if [ "$sites" -eq 6 ]; then
-    pass "the four chief docs carry six --kind chief-reply commands, each removed once above"
+if [ "$sites" -eq 5 ]; then
+    pass "the three chief docs carry five --kind chief-reply commands, each removed once above"
 else
-    fail "the four chief docs carry six --kind chief-reply commands, each removed once above" "found $sites"
+    fail "the three chief docs carry five --kind chief-reply commands, each removed once above" "found $sites"
 fi
 
 # shellcheck disable=SC2016

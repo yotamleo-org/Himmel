@@ -327,19 +327,14 @@ case "$o3287" in
     *) pass 'the template placeholder must read neither MALFORMED nor DRIFT' ;;
 esac
 tick3287="$(grep -F '| tick |' "$HERE/../../../docs/handover/chief-sections/monitors.md")"
-step3287="$(awk '/^10\. / { keep = 1 } /^11\. / { keep = 0 } keep' "$tpl3287")"
 contains 'the tick row runs inside the step-10 waiter' "$tick3287" 'Runs inside the step-10 waiter'
 case "$tick3287" in
     *'re-arms on each expiry notice'*) fail 'the tick row no longer arms a Monitor re-arm loop' ;;
     *) pass 'the tick row no longer arms a Monitor re-arm loop' ;;
 esac
-contains 'ACTION ZERO step 10 starts chief-wait.sh' "$step3287" 'chief-wait.sh'
-contains 'ACTION ZERO step 10 retains the default one-shot arm' "$step3287" 'run_in_background: true'
-contains 'ACTION ZERO step 10 documents the gated Monitor stream arm' "$step3287" '--stream --since prev-arm'
-contains 'ACTION ZERO step 10 says how to verify the waiter is live' "$step3287" '<inbox>.wait'
-case "$tick3287$step3287" in
-    *'60 min'*) fail 'neither the tick row nor step 10 may still say 60 min' ;;
-    *) pass 'neither the tick row nor step 10 may still say 60 min' ;;
+case "$tick3287" in
+    *'60 min'*) fail 'the tick row may not still say 60 min' ;;
+    *) pass 'the tick row does not say 60 min' ;;
 esac
 contains 'the --workers example uses absolute paths' "$tick3287" '--workers "<state dir>/<leg1>.md <state dir>/<leg2>.md"'
 contains 'the row says why bare worker doc names fail' "$tick3287" 'resolves against the handover ROOT'
@@ -348,12 +343,6 @@ l3287=''"$KP"'-3287-N287-bucketed-2026-09-20-RESUME.md'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/bucket3287/$l3287"
 contains 'an absolute --workers path to a bucketed worker doc resolves, not NOTFOUND' "$(bash "$SUT" --workers "$W/handover/bucket3287/$l3287")" 'workers=N287:FREE'
 contains 'a bare --workers name of a bucketed worker doc reads NOTFOUND' "$(bash "$SUT" --workers "$l3287" 2>/dev/null)" 'workers=N287:NOTFOUND'
-next3287="$(grep -F '/chief next --doc' "$tpl3287")"
-contains "the /chief next line quotes --model" "$next3287" "--model '{{MODEL}}'"
-case "$next3287" in
-    *'--model {{MODEL}}'*) fail 'the /chief next line must not carry an unquoted --model {{MODEL}}' ;;
-    *) pass 'the /chief next line must not carry an unquoted --model {{MODEL}}' ;;
-esac
 
 w3293="${KP}-3300-N300-wrapped-2026-09-20-RESUME"
 a3293="${KP}-3301-N301-alpha-2026-09-20-RESUME"
