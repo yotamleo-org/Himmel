@@ -3406,7 +3406,20 @@ test('a lifecycle skip row carries origin and invocation but no call identity', 
   });
 });
 
+const APP_TOKEN = 'gh' + 's_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(8)).join('.');
 const DENY_LINE_CASES = [
+  {
+    name: 'a long GitHub App installation token',
+    message: `refused ${APP_TOKEN} end\n`,
+    expect: (line) => assert.equal(line, 'refused <redacted> end'),
+    absent: [/Qz7x/, /Kd-9/, /Vb_3/, /Wm5t/],
+  },
+  {
+    name: 'the ghs_ prefix alone stays readable',
+    message: 'the ghs_ prefix of an app\n',
+    expect: (line) => assert.equal(line, 'the ghs_ prefix of an app'),
+    absent: [],
+  },
   {
     name: 'a secret-shaped run that the clip boundary would split',
     message: `${'word '.repeat(43)}${'k'.repeat(60)}\n`,

@@ -1885,7 +1885,11 @@ cp "$REPO_ROOT/scripts/lib/redact.sh" "$tmp/redact.sh"
 fx=("ghp_$(printf 'b%.0s' $(seq 1 36))" "github_pat_$(printf 'C%.0s' $(seq 1 30))" "sk-ant-api03-$(printf 'd%.0s' $(seq 1 30))"
     "AKIA$(printf 'E%.0s' $(seq 1 16))" "xoxb-$(printf '1%.0s' $(seq 1 12))-abc" "${NTOK}" "Bearer $(printf 'f%.0s' $(seq 1 24))"
     "password=hunter2x" "api_key: 'k$(printf 'g%.0s' $(seq 1 20))'" "--token $(printf 'h%.0s' $(seq 1 20))" "mysql -pS3cretpw"
-    "x -----BEGIN RSA PRIVATE"" KEY----- abc -----END RSA PRIVATE"" KEY----- y" "ls -la /tmp")
+    "x -----BEGIN RSA PRIVATE"" KEY----- abc -----END RSA PRIVATE"" KEY----- y" "ls -la /tmp" "the ghs_ prefix")
+app_tok="ghs""_1234567_$(printf 'k%.0s' $(seq 1 60))-$(printf 'm.%.0s' $(seq 1 30))end"
+port=$(printf 'x %s end' "$app_tok" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)
+assert_eq "the port hides a long ghs_ token whole" "x [REDACTED] end" "$port"
+assert_eq "the hook hides a long ghs_ token whole" "x [REDACTED] end" "$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "x $app_tok end")"
 for f in "${fx[@]}"; do
     hook=$(bash -c '. "$1" && redact "$2"' _ "$tmp/redact.sh" "$f")
     port=$(printf '%s' "$f" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as s; sys.stdout.write(s.redact(sys.stdin.read()))' "$LIB" 2>&1)

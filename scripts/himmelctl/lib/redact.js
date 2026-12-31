@@ -6,6 +6,7 @@ const path = require('path');
 const REDACTED = '‹redacted›';
 
 const TOKEN_SHAPES = [
+  /ghs_[A-Za-z0-9_.-]{100,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
@@ -270,6 +271,7 @@ function escapeRe(s) {
 }
 
 const SECRET_KEY = /TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|COOKIE|CREDENTIAL/i;
+const SWITCH_WORD = /^(?:on|off|true|false|yes|no|enabled|disabled|[01])$/i;
 const MIN_LITERAL = 3;
 const SHORT_LITERAL = 6;
 function unquote(v) {
@@ -279,7 +281,7 @@ function secretValues(obj) {
   return Object.entries(obj || {})
     .filter(([k, v]) => SECRET_KEY.test(k) && typeof v === 'string')
     .map(([, v]) => unquote(v))
-    .filter((v) => v.length >= MIN_LITERAL);
+    .filter((v) => v.length >= MIN_LITERAL && !SWITCH_WORD.test(v));
 }
 function closeIdx(str, q) {
   for (let i = 0; i < str.length; i++) {

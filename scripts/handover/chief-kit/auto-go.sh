@@ -257,7 +257,7 @@ GH_ERR=$(mktemp "${TMPDIR:-/tmp}/auto-go-gh.XXXXXX") || fail 1 "cannot make a fi
 trap 'rm -f "$GH_ERR"' EXIT
 gh_err_tail() {
     grep -v '^gh-read: ' "$GH_ERR" 2>/dev/null | tail -n 2 | tr '\r\n\t' '   ' \
-        | sed -E 's#(https?://[^ ?]*)\?[^ )]*#\1#g; s/(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g; s/ +$//' | cut -c1-200
+        | sed -E 's#(https?://[^ ?]*)\?[^ )]*#\1#g; s/ghs_[A-Za-z0-9_.-]{100,}|(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g; s/ +$//' | cut -c1-200
 }
 NWO=$(cd "$ANCHOR" && "$GH_BIN" repo view --json nameWithOwner --jq .nameWithOwner 2>"$GH_ERR") || NWO=""  # swallow-ok: an empty name escalates at check 1 on the next line
 [ -n "$NWO" ] || fail 1 "cannot read this repo's name (gh: $(gh_err_tail))"
