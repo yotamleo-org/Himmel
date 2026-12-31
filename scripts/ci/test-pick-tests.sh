@@ -97,7 +97,7 @@ tree=$(git -C "$fx" write-tree)
 : > "$fx/scripts/pkg/other.test.mjs"
 is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
-    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\nscripts/pkg/other.test.mjs\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason"; else fail "named tree gave '$got'"; fi
+    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\npackage:scripts/pkg\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason, and a reader inside a package picks the package"; else fail "named tree gave '$got'"; fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
