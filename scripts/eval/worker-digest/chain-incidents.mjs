@@ -88,15 +88,15 @@ function lineSplitter(take) {
   };
 }
 
-function eachLineSync(fd, take, enough = () => false) {
+function eachLineSync(fd, take) {
   const chunk = Buffer.alloc(READ_CHUNK), lines = lineSplitter(take);
   let pos = 0, n;
-  while (!enough() && (n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) { pos += n; lines.push(chunk.subarray(0, n)); }
+  while ((n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) { pos += n; lines.push(chunk.subarray(0, n)); }
   lines.end();
 }
 
-function readFdLines(fd, compressed, take, enough) {
-  if (!compressed) { eachLineSync(fd, take, enough); return; }
+function readFdLines(fd, compressed, take) {
+  if (!compressed) { eachLineSync(fd, take); return; }
   const lines = lineSplitter(take);
   lines.push(gunzipSync(readFileSync(fd)));
   lines.end();
@@ -296,20 +296,12 @@ function classifyRow(name, r, firstDay, lastDay) {
 
 const earliest = (a, b) => (a === null || (b !== null && b < a) ? b : a);
 
-const pieceStarts = new Map();
-
-function startOfPiece({ path, compressed }) {
-  if (pieceStarts.has(path)) return pieceStarts.get(path);
+function startOfPiece(path) {
   let start = null;
-  const fd = openSync(path, 'r');
-  try {
-    readFdLines(fd, compressed, (line) => {
-      if (start !== null || !line.trim()) return;
-      let r; try { r = JSON.parse(line); } catch { return; }
-      start = classifyRow('run', r, null, null).start;
-    }, () => start !== null);
-  } finally { closeSync(fd); }
-  pieceStarts.set(path, start);
+  eachSingleFileLineSync(path, (line) => {
+    let r; try { r = JSON.parse(line); } catch { return; }
+    start = earliest(start, classifyRow('run', r, null, null).start);
+  });
   return start;
 }
 
@@ -319,7 +311,7 @@ function startBeforeWindow(livePath, window) {
     retry = false;
     for (const piece of listOlderPieces(livePath, window)) {
       try {
-        const start = startOfPiece(piece);
+        const start = startOfPiece(piece.path);
         if (start !== null) return start;
       } catch (e) {
         if (e?.code === 'ENOENT' && !piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); retry = true; break; }
@@ -596,7 +588,13 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
 
   async function merge(files, missing, older, worktreesUnreadable, window, gone) {
     const tally = createTally(window.firstDay, window.lastDay);
-    tally.addCounted({}, older.start);
+    for (const pieces of older.logs) {
+      for (const f of pieces) {
+        const s = await summaryOf(f, 'run', window);
+        if (s.changed && !gone.has(f.file)) return { changed: f.file, cacheable: false };
+        if (Number.isFinite(s.start)) { tally.addCounted({}, s.start); break; }
+      }
+    }
     const sources = {}, denyRows = [];
     let cacheable = true;
     for (const name of ['skip', 'run']) {
@@ -640,18 +638,19 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         return e?.code === 'ENOENT' ? null : { file, identity: null, dev: null, ino: null, isPiece };
       }
     };
+    const pieceEntry = ({ path }) => statEntry(path, true) ?? { file: path, identity: 'gone', dev: null, ino: null, isPiece: true };
     const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
-    const older = { start: null, only: 0 };
+    const older = { logs: [], only: 0 };
     for (const name of ['skip', 'run']) {
       for (const file of paths[name]) {
         const live = statEntry(file, false);
         if (live) { present.add(file); files[name].push(live); seen.delete(file); seen.set(file, name); }
         if (name !== 'run') continue;
-        older.start = earliest(older.start, startBeforeWindow(file, span));
+        older.logs.push(listOlderPieces(file, span).map(pieceEntry));
         const pieces = listWindowPieces(file, span);
         if (!live && !pieces.length && hasHookLogPieces(file)) older.only++;
         for (const piece of pieces) {
-          const entry = statEntry(piece.path, true) ?? { file: piece.path, identity: 'gone', dev: null, ino: null, isPiece: true };
+          const entry = pieceEntry(piece);
           if (live && live.dev !== null && entry.dev === live.dev && entry.ino === live.ino) continue;
           files.run.push(entry);
         }

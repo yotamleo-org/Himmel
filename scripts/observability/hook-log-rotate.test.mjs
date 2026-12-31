@@ -366,6 +366,7 @@ test('two pieces packed one after the other during one read are both found', asy
 test('rows in pieces before the window still give the start of the log and keep it present, test rows do not', async () => {
   const window = { firstDay: '2026-12-25', lastDay: '2026-12-31' };
   const oldRow = makeRunRow('2026-12-01', 1), newRow = makeRunRow('2026-12-31', 2);
+  const outOfOrder = [makeRunRow('2026-12-02', 3), oldRow];
   const refused = new Map([['block-git-stash.sh', [
     { session: 'sess-other', ids: ['call_other'], count: 1, last: Date.parse('2026-12-28T10:00:00Z') },
   ]]]);
@@ -381,13 +382,13 @@ test('rows in pieces before the window still give the start of the log and keep 
     });
   };
   const twice = (row) => [row, row];
-  const oldPiece = join(logs, 'hook-runs.2026-12-01_2026-12-02.st-1-1.jsonl');
+  const oldPiece = join(logs, 'hook-runs.2026-12-02_2026-12-03.st-1-1.jsonl');
 
-  writeFileSync(live, toJsonl([oldRow, newRow]));
+  writeFileSync(live, toJsonl([...outOfOrder, newRow]));
   const before = await read();
   assert.deepEqual(before, twice([0, 1, oldRow.ts]));
 
-  writeFileSync(oldPiece, toJsonl([oldRow]));
+  writeFileSync(oldPiece, toJsonl(outOfOrder));
   writeFileSync(live, toJsonl([newRow]));
   assert.deepEqual(await read(), before);
 
