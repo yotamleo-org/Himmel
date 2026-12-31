@@ -392,7 +392,7 @@ jobs:
         if: ${{ job.container.id }}
         run: sudo atd
       - name: Put pinned uv on PATH (requirements-resolve suite)
-        if: ${{ !job.container.id }}
+        if: ${{ !job.container.id && contains(needs.pick.outputs.picked, 'test-requirements-resolve.sh') }}
         run: |
           ver=0.14.0
           sha=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
