@@ -97,7 +97,7 @@ deny "K1 the refusal names stop-worker-processes.sh" 'kill 7000' 'stop-worker-pr
 deny "K1 the refusal names the bypass" 'kill 7000' 'CHIEF_KILL_OK=1'
 
 for c in 'kill 7001' 'kill -TERM 7000' 'kill -15 7000' 'kill -SIGTERM 7000' 'kill -s TERM 7000' \
-         'kill -n 15 7000' '/bin/kill -s HUP 7000' 'env kill 7000' "bash -c 'kill 7000'" "k'i'll 7000"; do
+         'kill -n 15 7000' '/bin/kill -s HUP 7000' 'env kill 7000' "bash -c 'kill 7000'" "k'i'll 7000" "flock f -c \"k'i'll 7000\""; do
     deny "K2 $c" "$c" 'claude pid='
 done
 allow "K2 kill -15 7100 (no claude)" 'kill -15 7100'
