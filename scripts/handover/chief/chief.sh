@@ -3382,9 +3382,9 @@ recover_pred_lock_ok() {
 }
 
 recovered_marker_note() {
-    local marker="$1" fallback="$2" line=""
-    if [ -f "$marker" ] && [ -r "$marker" ]; then
-        IFS= read -r line < "$marker" || [ -n "$line" ] || line=""
+    local doc="$1" fallback="$2" line=""
+    if [ -f "${doc}.recovered" ] && [ ! -L "${doc}.recovered" ] && [ -r "${doc}.recovered" ]; then
+        IFS= read -r line < "${doc}.recovered" || [ -n "$line" ] || line=""
     fi
     printf '%s\n' "${line:-$fallback}"
 }
@@ -3404,7 +3404,7 @@ cmd_start() {
             exit 1 ;;
     esac
     if [ -e "${doc_abs}.recovered" ]; then
-        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "${doc_abs}.recovered" recorded))"
+        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "$doc_abs" recorded))"
         exit 1
     fi
 
@@ -3453,7 +3453,7 @@ cmd_start() {
     RECOVER_LOCK_DOC="$doc_abs"
     RECOVER_LOCK_TOKEN="$release_token"
     if [ -e "${doc_abs}.recovered" ]; then
-        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "${doc_abs}.recovered" recorded))"
+        err "refusing to start $doc_abs — already recovered ($(recovered_marker_note "$doc_abs" recorded))"
         exit 1
     fi
     if ! update_release_token_in_doc "$doc_abs" "$release_token"; then
@@ -3491,7 +3491,7 @@ cmd_recover() {
     fi
 
     if [ -e "$pred_recovered" ]; then
-        err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_recovered" recorded))"
+        err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_abs" recorded))"
         exit 1
     fi
     recover_pred_lock_ok "$pred_abs" || exit 1
@@ -3596,7 +3596,7 @@ cmd_recover() {
     if ! create_error="$( { : > "$pred_recovered"; } 2>&1 )"; then
         set +C
         if [ -f "$pred_recovered" ] || [ -L "$pred_recovered" ]; then
-            err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_recovered" "in progress"))"
+            err "refusing to recover $pred_abs — already recovered ($(recovered_marker_note "$pred_abs" "in progress"))"
         else
             err "could not record recovery marker $pred_recovered: $create_error"
         fi
