@@ -320,7 +320,7 @@ describe('version write whose read-back fails reports applied and not verified',
   let port = 0;
   let root = '';
   let failReadBack = false;
-  let omitReadBackList = false;
+  let readBackBody: string | undefined;
   let failPut = false;
   let puts = 0;
   let heldVersions: Named[] = [];
@@ -329,7 +329,7 @@ describe('version write whose read-back fails reports applied and not verified',
     root = mkdtempSync(join(tmpdir(), 'readback-cli-'));
     mkdirSync(join(root, 'release'), { recursive: true });
     failReadBack = false;
-    omitReadBackList = false;
+    readBackBody = undefined;
     failPut = false;
     puts = 0;
     heldVersions = [fixVersion('v1.1.3')];
@@ -371,7 +371,7 @@ describe('version write whose read-back fails reports applied and not verified',
             return;
           }
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ key: 'ACME-1', fields: omitReadBackList ? {} : { fixVersions: heldVersions } }));
+          res.end(readBackBody ?? JSON.stringify({ key: 'ACME-1', fields: { fixVersions: heldVersions } }));
           return;
         }
         res.writeHead(404, { 'content-type': 'text/plain' });
@@ -443,10 +443,12 @@ describe('version write whose read-back fails reports applied and not verified',
   });
 
   it.each([
-    ['fix-version --add', ['fix-version', 'ACME-1', '--add', 'v1.0.41']],
-    ['edit --fix-version', ['edit', 'ACME-1', '--fix-version', 'v1.0.41']],
-  ])('%s: read-back 200 without fixVersions list reports applied and not verified, exits 1', async (_label, args) => {
-    omitReadBackList = true;
+    ['fix-version --add (missing fixVersions)', ['fix-version', 'ACME-1', '--add', 'v1.0.41'], JSON.stringify({ key: 'ACME-1', fields: {} })],
+    ['edit --fix-version (missing fixVersions)', ['edit', 'ACME-1', '--fix-version', 'v1.0.41'], JSON.stringify({ key: 'ACME-1', fields: {} })],
+    ['fix-version --add (null body)', ['fix-version', 'ACME-1', '--add', 'v1.0.41'], 'null'],
+    ['edit --fix-version (null body)', ['edit', 'ACME-1', '--fix-version', 'v1.0.41'], 'null'],
+  ])('%s: read-back 200 without fixVersions list reports applied and not verified, exits 1', async (_label, args, body) => {
+    readBackBody = body;
     const res = await runCli(args);
     expect(puts).toBe(1);
     expect(res.code).toBe(1);

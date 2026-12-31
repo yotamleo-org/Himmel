@@ -250,7 +250,7 @@ async function verifyVersionField(
     if (scoped) throw versionReadBackError(key, name, e);
     throw e;
   }
-  const raw = got.fields?.[field];
+  const raw = got?.fields?.[field];
   if (!Array.isArray(raw)) {
     if (scoped) throw versionReadBackError(key, name, new Error(`read-back returned no ${field} list`));
     throw new Error(`${label} ${key}: ${field} was not changed — the read-back returned no ${field} list to check.`);
