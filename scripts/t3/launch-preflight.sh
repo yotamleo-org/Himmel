@@ -9,7 +9,6 @@ LINT="${LAUNCH_PREFLIGHT_LINT:-$ROOT/scripts/handover/chief-kit/brief-lint.sh}"
 ROUTE="${LAUNCH_PREFLIGHT_ROUTE:-$ROOT/scripts/lanes/route.mjs}"
 BANK_VALUE="${LAUNCH_PREFLIGHT_BANK_VALUE:-$ROOT/scripts/lanes/codex-bank-value.mjs}"
 USAGE_PREFLIGHT="${LAUNCH_PREFLIGHT_USAGE_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}"
-LANES_JSON="${LAUNCH_PREFLIGHT_LANES_JSON:-$ROOT/scripts/lanes/lanes.json}"
 GH="${LAUNCH_PREFLIGHT_GH:-gh}"
 REMAINDER="${LAUNCH_PREFLIGHT_REMAINDER:-$ROOT/scripts/lib/pr_remainder.py}"
 # shellcheck source=../lib/prim.sh
@@ -158,8 +157,8 @@ check_route() {
 }
 
 antigravity_pool() {
-    [ -n "${1:-}" ] && [ -r "$LANES_JSON" ] || return 1
-    jq -er --arg m "$1" '.lanes[]? | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$LANES_JSON" 2>/dev/null
+    [ -n "${1:-}" ] && [ -r "$ROOT/scripts/lanes/lanes.json" ] || return 1
+    jq -er --arg m "$1" '.lanes[]? | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$ROOT/scripts/lanes/lanes.json" 2>/dev/null
 }
 
 bank_route() {
