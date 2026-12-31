@@ -14,3 +14,4 @@ scripts/lanes/bench/fixtures/T8/input/tests/test_gamma.sh	input of a bench task;
 scripts/lanes/bench/scorecard/fixtures/dead-parts/basic-repo/test-caller.sh	fixture of the dead-parts check
 scripts/lib/test-tmpdir.mjs	exports a temporary-folder helper; holds no test
 scripts/machine-setup/test-bootstrap.sh	installer script; no assertion
+scripts/test-luna-upgrade-skill-vm.py	probe started by hand against a live test machine; by its own header it gates no merge
