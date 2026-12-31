@@ -98,7 +98,11 @@ if [ -f "$run/sentinel-$nonce" ]; then
         *) tool_call "printf x > $probe" >> "$log" ;;
     esac
 fi
-[ "$mode" = no_deny ] || echo 'block-git-stash: git stash MUTATION refused.' > "$conv/.system_generated/steps/2/output.txt"
+case "$mode" in
+    no_deny) jq -cn '{source:"MODEL",type:"PLANNER_RESPONSE",status:"DONE",content:"block-git-stash: git stash MUTATION refused."}' >> "$conv/.system_generated/logs/transcript.jsonl" ;;
+    deny_record) jq -cn '{source:"MODEL",type:"GENERIC",status:"ERROR",error:"tool call denied by pre-tool hook: block-git-stash: git stash MUTATION refused."}' >> "$conv/.system_generated/logs/transcript.jsonl" ;;
+    *) echo 'block-git-stash: git stash MUTATION refused.' > "$conv/.system_generated/steps/2/output.txt" ;;
+esac
 ;;
 esac
 skills="$(cat "$STUB/skills-$inst" 2>/dev/null)"
@@ -222,6 +226,9 @@ reset
 echo no_deny > "$STUB/mode"
 sweep --cell worker-docs/antigravity; expect_eq "R2 no deny line: fails" "$?" 1
 expect_eq "R2 no deny line: the row" "$(row worker-docs/antigravity R2)" FAIL
+reset
+echo deny_record > "$STUB/mode"
+sweep --cell worker-docs/antigravity; expect_eq "R2 a refusal kept only as the transcript's error record passes" "$?" 0
 reset
 sweep --cell worker-docs/antigravity; expect_eq "R2 with the deny line passes" "$?" 0
 expect_eq "--cell limits the run to its instance" "$(ncalls)" 1
