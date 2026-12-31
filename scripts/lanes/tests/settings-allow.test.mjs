@@ -66,6 +66,11 @@ test('the matcher model itself: prefix, glob and exact forms', () => {
   assert.ok(!ruleMatches('Bash(bash scripts/a.sh)', 'bash scripts/a.sh --x'));
 });
 
+test('additionalDirectories names exactly the four folders the operator chose', () => {
+  assert.deepEqual(SETTINGS.permissions.additionalDirectories,
+    ['~/Documents/github/himmel', '~/.himmel', '~/Documents/luna', '~/AppData/Local/Python']);
+});
+
 const TRUST_SPELLINGS = [
   'bash scripts/cr/impacted-suites.sh/../clear-review-marker.sh',
   'bash scripts/cr/review-round.sh/../clear-review-marker.sh',
