@@ -4,7 +4,8 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 root=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
 work=$(mktemp -d "${TMPDIR:?}/cifail.XXXXXX") || exit 1
-trap 'rm -rf "$work"' EXIT
+htmp_clean=""
+trap 'rm -rf "$work" ${htmp_clean:+"$htmp_clean"}' EXIT
 bad=0
 no() { echo "FAIL $*"; bad=1; }
 
@@ -109,16 +110,30 @@ if says athead; then no "a scan listed at the head is named: $out"; fi
 says listed || no "a scan the list at the head lacks is not named: $out"
 
 rm -f "$work/ledger"
-mkdir -p "$work/htmp" || exit 1
+htmp=$(cd -P "$work" && mkdir -p htmp && cd -P htmp && pwd -P) || exit 1
+if ! HIMMEL_TMP_ROOT="$htmp" bash -c '. "$1" && himmel_tmp_root >/dev/null' _ "$root/scripts/lib/himmel-tmp.sh"; then
+    htmp=$(bash -c '. "$1" && himmel_tmp_mkdir cifail-htmp' _ "$root/scripts/lib/himmel-tmp.sh") || exit 1
+    htmp_clean="$htmp"
+fi
 rc=0
-out=$(cd "$work/repo" && env -u TMPDIR PATH="$work/bin:$PATH" HIMMEL_TMP_ROOT="$work/htmp" HEAD_SHA="$head" RED="listed:3" READY_CHECK_FAIL_LEDGER="$work/ledger" \
+out=$(cd "$work/repo" && env -u TMPDIR PATH="$work/bin:$PATH" HIMMEL_TMP_ROOT="$htmp" HEAD_SHA="$head" RED="listed:3" READY_CHECK_FAIL_LEDGER="$work/ledger" \
     CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/handover/ci-fail-record.sh" o/r 7 "$head" 42 2>&1) || rc=$?
 if [ "$rc" != 0 ] || ! row listed '.kind == "unselected"'; then no "unset TMPDIR fallback failed ($rc): $out"; fi
 
+rm -f "$work/gh-called"
+mkdir -p "$work/bin-probe" || exit 1
+cat > "$work/bin-probe/gh" <<'PROBE'
+#!/usr/bin/env bash
+echo called > "$GH_PROBE_LOG"
+exit 1
+PROBE
+chmod +x "$work/bin-probe/gh" || exit 1
 rc=0
-out=$(cd "$work/repo" && env -u READY_CHECK_FAIL_LEDGER -u HOME PATH="$work/bin:$PATH" HEAD_SHA="$head" RED="listed:3" \
+out=$(cd "$work/repo" && env -u READY_CHECK_FAIL_LEDGER -u HOME PATH="$work/bin-probe:$PATH" GH_PROBE_LOG="$work/gh-called" HEAD_SHA="$head" RED="listed:3" \
     CI_FAIL_RECORD_IMPACTED="$work/imp" bash "$work/tree/scripts/handover/ci-fail-record.sh" o/r 7 "$head" 42 2>&1) || rc=$?
-if [ "$rc" != 0 ]; then no "unset HOME and ledger should exit 0 cleanly ($rc): $out"; fi
+if [ "$rc" != 0 ] || [ -n "$out" ] || [ -e "$work/gh-called" ]; then
+    no "unset HOME and ledger should exit 0 silently before calling gh (rc=$rc): $out"
+fi
 
 rm -f "$work/ledger"
 rc=0
