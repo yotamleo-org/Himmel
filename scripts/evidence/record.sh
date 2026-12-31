@@ -762,7 +762,7 @@ if [ "$mode" = verify ]; then
             scrub_to="${scrub#*=}"
             crash="${crash//"${scrub%%=*}"/$scrub_to}"
         done
-        [ -z "$crash" ] || crash="$(node --input-type=module -e 'const { redact } = await import(process.argv[1]); process.stdout.write(redact(process.argv[2]));' "$ROOT/scripts/handover/chief-kit/redact.mjs" "$crash" 2>/dev/null)" || crash="(its text cannot be shown)"
+        [ -z "$crash" ] || crash="$(printf '%s' "$crash" | node --input-type=module -e 'import { readFileSync } from "node:fs"; const { redact } = await import(process.argv[1]); process.stdout.write(redact(readFileSync(0, "utf8")));' "$ROOT/scripts/handover/chief-kit/redact.mjs" 2>/dev/null)" || crash="(its text cannot be shown)"
         [ -z "$crash" ] || refuse "mutant-crashed $mutated_at: ${crash:0:200}"
     fi
 else
