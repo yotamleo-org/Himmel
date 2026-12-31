@@ -266,7 +266,9 @@ async function main() {
 }
 
 const isEntry = () => {
+  if (typeof import.meta.main === 'boolean') return import.meta.main;
   if (!process.argv[1]) return false;
+  if (process.execArgv.some((a) => a === '-e' || a === '--eval' || a.startsWith('--eval=') || a === '-p' || a === '--print' || a.startsWith('--print='))) return false;
   try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
   catch { return false; }
 };

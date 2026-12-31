@@ -745,12 +745,26 @@ test('himmel-update.sh --rebuild-stale rotates checkout and listed projects (git
   }
 });
 
-test('importing hook-log-rotate.mjs under node -e with non-path argv[1] does not throw or run main', () => {
-  const modUrl = pathToFileURL(join(HERE, 'hook-log-rotate.mjs')).href;
+test('importing hook-log-rotate.mjs under node -e with non-path or self-path argv[1] does not throw or run main', () => {
+  const dir = makeTmpDir('hlog-import-');
+  const logsDir = join(dir, '.claude', 'logs');
+  mkdirSync(logsDir, { recursive: true });
+  const live = join(logsDir, 'hook-runs.jsonl');
+  const yesterday = dayShift(new Date().toISOString().slice(0, 10), -1);
+  writeFileSync(live, toJsonl([makeRunRow(yesterday, 1)]));
+  const env = { PATH: process.env.PATH, HOME: dir, HIMMEL_REPO: dir, RUN_HOOK_CHAIN_RUN_LOG: live };
+  const modPath = join(HERE, 'hook-log-rotate.mjs');
+  const modUrl = pathToFileURL(modPath).href;
   const code = `import { parseHookLogPiece } from ${JSON.stringify(modUrl)}; process.stdout.write(String(typeof parseHookLogPiece));`;
-  for (const argv1 of ['not-a-path-argument', JSON.stringify({ payload: 'x'.repeat(5000) })]) {
-    const res = spawnSync(process.execPath, ['--input-type=module', '-e', code, argv1], { encoding: 'utf8' });
+  for (const argv1 of ['not-a-path-argument', JSON.stringify({ payload: 'x'.repeat(5000) }), modPath]) {
+    const res = spawnSync(process.execPath, ['--input-type=module', '-e', code, argv1], { encoding: 'utf8', env });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     assert.equal(res.stdout, 'function');
+    assert.equal(existsSync(live), true);
+    assert.deepEqual(readdirSync(logsDir), ['hook-runs.jsonl']);
   }
+  const direct = spawnSync(process.execPath, [modPath, dir], { encoding: 'utf8', env });
+  assert.equal(direct.status, 0, direct.stderr || direct.stdout);
+  assert.equal(existsSync(live), false);
+  assert.equal(readdirSync(logsDir).some((n) => parseHookLogPiece(n)?.firstDay === yesterday), true);
 });
