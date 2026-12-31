@@ -299,6 +299,14 @@ case "$1" in
             printf 'jira: warning: title is short\n  Ticket title needs detail\njira: Jira API 403 Forbidden: <html>private body</html>\n' >&2
             exit 1
         fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = plain ]; then
+            printf 'secret plain proxy body\n' >&2
+            exit 1
+        fi
+        if [ "${JIRA_CREATE_FAIL:-0}" = nokey ]; then
+            echo "ok without key"
+            exit 0
+        fi
         if [ "${JIRA_CREATE_FAIL:-0}" = partial ]; then
             echo "Created ACME-9002"
             printf 'jira: PARTIAL: Created ACME-9002 but transition to Backlog failed\n' >&2
@@ -339,6 +347,27 @@ case "$fail_err" in
     *) pass "a failed create strips HTTP response body after status code" ;;
 esac
 check "control: a failed create without a created key does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-plain"
+run_cad
+plain_err="$(JIRA_CREATE_FAIL=plain bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$plain_err" in
+    *"jira create failed for C77-plain: exit 1"*) pass "a failed create without a jira/Error prefix logs only the exit code" ;;
+    *) fail "a failed create without a jira/Error prefix logs only the exit code (got: $plain_err)" ;;
+esac
+case "$plain_err" in
+    *"secret plain proxy body"*) fail "a failed create leaked plain-text response body: $plain_err" ;;
+    *) pass "a failed create does not log raw plain-text response lines" ;;
+esac
+rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
+doctor_out "" "C77-nokey"
+run_cad
+nokey_err="$(JIRA_CREATE_FAIL=nokey bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
+case "$nokey_err" in
+    *"returned no ticket key for C77-nokey"*) pass "a keyless create prints a warning" ;;
+    *) fail "a keyless create prints a warning (got: $nokey_err)" ;;
+esac
+check "a keyless create does not record a bare check id in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"
 doctor_out "" "C77-partial"
 run_cad

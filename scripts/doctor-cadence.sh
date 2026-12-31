@@ -92,22 +92,21 @@ $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
                     /^jira: warning:/ { next }
                     /^Created / { next }
                     /^jira: / || /^Error:/ || /^ERR / { line = $0 }
-                    NF { last = $0 }
-                    END { print (line != "" ? line : last) }
+                    END { print line }
                 ')"
-                errline="$(printf '%s' "${errline:-exit $create_rc}" | sed -E -e 's/([Aa][Pp][Ii]|[Hh][Tt][Tt][Pp])[[:space:]]+([0-9]{3}).*/\1 \2/' -e 's/[[:space:]]*[\{\[<].*//' | tr '\r\n' '  ' | cut -c1-160)"
+                errline="$(printf '%s' "$errline" | sed -E -e 's/([Aa][Pp][Ii]|[Hh][Tt][Tt][Pp])[[:space:]]+([0-9]{3}).*/\1 \2/' -e 's/[[:space:]]*[\{\[<].*//' | tr '\r\n' '  ' | cut -c1-160)"
                 echo "doctor-cadence: jira create failed for $id: ${errline:-exit $create_rc}" >&2
                 if [ -n "$key" ]; then
                     printf '%s\t%s\n' "$id" "$key" >> "$tf"
                 fi
                 continue
             fi
+            if [ -z "$key" ]; then
+                echo "doctor-cadence: jira create returned no ticket key for $id" >&2
+                continue
+            fi
         fi
-        if [ -n "$key" ]; then
-            printf '%s\t%s\n' "$id" "$key" >> "$tf"
-        else
-            printf '%s\n' "$id" >> "$tf"
-        fi
+        printf '%s\t%s\n' "$id" "$key" >> "$tf"
     done <<< "$keys"
 }
 
