@@ -1,32 +1,27 @@
 #!/usr/bin/env bash
-# readiness.sh - the per-version readiness record: one ruling per ticket, kept in
-# <release root>/<version>/readiness.jsonl. Platform guard: bash and python3; the chief kit is Linux-only.
-# Exit: 0 ok, 2 usage, 3 no release root, version, mirror or ticket, 4 the record cannot be read, locked or written.
+# scripts/handover/chief-kit/readiness.sh - the per-version readiness record: one ruling per ticket
+# (a ready, b close with proof, c blocked on one named blocker, d chief-only act), kept in
+# <release root>/<version>/readiness.jsonl so a ruling outlives the chief who wrote it.
+#
+# Usage:
+#   readiness.sh append <version> <KEY> a|b|c|d --evidence <text> [--blocker <KEY|n>] [--by <name>] [--mirror <dir>]
+#   readiness.sh read   <version> [--mirror <dir>]
+#
+# The record is append-only, one JSON object per line {ts, key, decision, blocker, evidence, stamp, by}, written
+# only through `append` (which computes the stamp, the hash of the ticket content as ruled on: spec section 5).
+# `read` prints one JSON object per key, sorted by key: the latest row in file order plus state (live|stale),
+# why (null|no-ticket|stamp|blocker-done), cat (the mirror's statusCategory), since and age_s. A key whose ticket
+# is Done or no longer in the version is left out. Staleness is computed on every read and stored nowhere.
+# READINESS_NOW_EPOCH replaces the clock (tests).
+#
+# The release root is HIMMEL_RELEASE_STATE_DIR, else <handover root>/<USER_SLUG>/<primary checkout name>/release.
+# The mirror is --mirror, else $NEXT_DISPATCH_MIRROR, else the project resolver's jira_mirror_dir.
+#
+# Exit codes: 0 done, 2 usage or a refused value, 3 no release root, no version directory on read, no mirror or
+# no ticket file, 4 the record is unreadable, invalid, cannot be locked or cannot be written.
+#
+# Platform guard: bash and python3; the chief kit is Linux-only.
 set -u
-
-case "${1:-}" in
-    -h|--help)
-        cat <<'HELP'
-readiness.sh - the readiness record of a version: one ruling for each ticket.
-
-usage: readiness.sh append <version> <KEY> a|b|c|d --evidence <text> [--blocker <KEY|n>]
-                           [--by <name>] [--mirror DIR]
-       readiness.sh read <version> [--mirror DIR]
-
-a ready; b close with proof; c blocked, name the blocker (a ticket, or the bare
-number of an operator decision); d only the chief can act.
-read prints the newest ruling of each ticket as JSON, with its state live or stale and why: the ticket is
-gone, its content changed (stamp) or its blocker is done. Tickets that are Done or left the version
-are not shown.
-  --by  who ruled (default: this session's name)
-
-env:  HIMMEL_RELEASE_STATE_DIR  the release root (default: <handover root>/<user slug>/<checkout>/release)
-      NEXT_DISPATCH_MIRROR      the default mirror (else the project's)
-exit: 0 ok; 2 usage or a refused value; 3 the release root, version, mirror or ticket is missing;
-      4 the record cannot be read, locked or written
-HELP
-        exit 0 ;;
-esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [ "$(uname -s)" = Linux ] || { echo "readiness: the chief kit is Linux-only" >&2; exit 2; }
