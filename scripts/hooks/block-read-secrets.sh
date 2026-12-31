@@ -1874,7 +1874,8 @@ scan_clause() {
                 -*[!crjasneSCMRhV]*|--*) jq_prog=0 ;;
                 -?*) ;;
                 \'-*) jq_prog=0 ;;
-                \'*) if rs_jq_from_file_after; then jq_prog=0; else jq_prog=2; jq_skip=1; fi ;;
+                \'*) case "$tok" in *\$*|*\`*) is_secret_path "${tok%%[\$\`]*}" && secret_after=1 ;; esac
+                     if rs_jq_from_file_after; then jq_prog=0; else jq_prog=2; jq_skip=1; fi ;;
                 *) jq_prog=0 ;;
             esac
         fi
