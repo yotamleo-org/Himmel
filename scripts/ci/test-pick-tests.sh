@@ -69,6 +69,7 @@ if grep -qxF "no test of its own: scripts/lib/$absent" "$fx/err"; then pass "the
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
 if grep -qxF $'scripts/ci/test-pick-tests.sh\tnames scripts/ci/run-shell-tests.sh' "$fx/out"; then pass "finds readers from a subfolder"; else fail "missed a reader from a subfolder"; fi
+if ( cd "$repo" && bash "$pick" scripts/jira/src/client.ts 2> /dev/null ) | grep -q '^scripts/handover/chief-kit/test-proof-transition\.py'; then pass "a Jira source change picks the tests that drive the built CLI"; else fail "a Jira source change leaves the CLI flow tests out"; fi
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
