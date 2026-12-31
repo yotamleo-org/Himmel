@@ -50,7 +50,6 @@ case "$LAST_OUT" in *docs/himmel-bus.md:1:*"role 'console'"*) pass "finding name
 run_case "retired tick flag" 1 docs/a.md 'run `bash scripts/handover/chief-kit/tick.sh --legs "a b"` first' # old-term-ok: the retired flag
 run_case "unknown board flag in a fence" 1 docs/a.md 'node scripts/handover/chief-kit/board.mjs --doc d.md --nope x'
 run_case "retired board flag --out in a fence" 1 docs/a.md 'node scripts/handover/chief-kit/board.mjs --doc d.md --out b.html'
-run_case "refused launcher flag" 1 docs/a.md 'headed-arm-worker.sh --console me' # old-term-ok: the refused flag
 run_case "bus send with an unknown flag" 1 docs/a.md 'bus send chief body.md --urgent'
 run_case "--role=value form is checked too" 1 docs/a.md 'bus register x --role=wizard'
 run_case "flag on a backslash-continued line" 1 docs/a.md $'bash scripts/handover/chief-kit/tick.sh --doc d \\\n    --nope x'
@@ -74,7 +73,7 @@ run_case "another executable sharing the name prefix" 0 docs/a.md 'tick.sh-wrapp
 run_case "a closing backtick ends the bus invocation" 0 docs/a.md 'run `bus status` and read the --nope notes'
 run_case "a closing backtick ends the gen-briefs invocation" 0 docs/a.md 'run `gen-briefs` and read the --nope notes'
 run_case "another tool named like a suffix" 0 docs/a.md 'bash test-tick.sh --nope'
-run_case "old-term-ok marker skips the line" 0 docs/a.md 'headed-arm-worker.sh --console me <!-- old-term-ok: shows the refusal -->'
+run_case "old-term-ok marker skips the line" 0 docs/a.md 'tick.sh --nope x <!-- old-term-ok: shows the refusal -->'
 run_case "history dirs are not scanned" 0 docs/migration/old.md 'tick.sh --nope x'
 run_case "non-doc paths are not scanned" 0 scripts/x.sh 'tick.sh --nope x'
 
@@ -137,7 +136,7 @@ while IFS="$(printf '\t')" read -r name src _re flags roles refused; do
 done <<EOF
 $table
 EOF
-if [ "$nrows" -ge 7 ]; then pass "all seven declared CLIs are covered ($nrows rows)"; else fail "expected 7 declared CLIs, saw $nrows"; fi
+if [ "$nrows" -ge 6 ]; then pass "all six declared CLIs are covered ($nrows rows)"; else fail "expected 6 declared CLIs, saw $nrows"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "check-doc-literals: all cases passed"; else echo "check-doc-literals: $failures case(s) FAILED"; fi
