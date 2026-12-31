@@ -68,7 +68,7 @@ out="$(chief new --bucket b 2>&1)" || { printf '%s\n' "$out" | tail -n 5; fail "
 doc="$(find "$w/handovers" -name 'DEMO-nextleg-*A-chief.md')"
 [ -f "$doc" ] || fail "chief new left no single chief document"
 
-(cd "$R/scripts/handover/chief-kit" && python3 branch-owners.py collect --repo "$R") > "$w/collect.out" 2>&1; rc=$?
+(cd "$R/scripts/handover" && python3 branch-owners.py collect --repo "$R") > "$w/collect.out" 2>&1; rc=$?
 echo "1. the list is made -> rc $rc"
 out="$(chief next --bucket b --doc "$doc" 2>&1)"; rc=$?
 echo "2. chief next with a branch nobody owns -> rc $rc"
@@ -81,7 +81,7 @@ echo "3. the successor's record names the branch nobody owns, as the first task"
 ! grep -q 'feat/demo-101-owned' "$succ" || fail "the successor's record names the owned branch"
 echo "4. it does not name the owned one"
 
-out="$(CP_STATE_DIR="$w/cp" bash "$R/scripts/handover/chief-kit/chief-target.sh" register --chief c1 --nwo acme/app --mode t3 --thread thr-a --doc "$doc" 2>&1)"; rc=$?
+out="$(CP_STATE_DIR="$w/cp" bash "$R/scripts/handover/chief-target.sh" register --chief c1 --nwo acme/app --mode t3 --thread thr-a --doc "$doc" 2>&1)"; rc=$?
 echo "5. registration with a branch nobody owns -> rc $rc"
 { [ "$rc" = 0 ] && grep -q '^  - feat/demo-101-nobody' <<<"$out"; } || fail "registration did not go on and name the branch"
 

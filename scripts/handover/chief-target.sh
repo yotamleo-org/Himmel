@@ -364,7 +364,7 @@ do_pass-on() {
         | .chiefs[$c] = {nwo: $nwo, mode: "t3", state: "active", doc: $doc, manifest: null, epoch: $epoch,
             registered_at: ($te | todateiso8601), registered_epoch: $te, press: $press, primary: true, threadId: $thread}')" || die 1 "cannot build the entry; nothing written"
     write_file "$newjson" || die 1 "cannot write chief-target.json"
-    printf 'passed on %s -> %s epoch=%s press=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$press" "$HERE/chief-kit/branch-owners.py" "$REPO"
+    printf 'passed on %s -> %s epoch=%s press=%s; no branch report is made here, the last list: python3 %q report --repo %q\n' "$old" "$chief" "$epoch" "$press" "$HERE/branch-owners.py" "$REPO"
     follow "$chief" "$thread" "$old" "$old_thread"
 }
 
@@ -384,7 +384,7 @@ branch_list() {
     fi
     set -- report --repo "$REPO"
     [ -z "$record" ] || set -- "$@" --names "${record%.md}-BRANCHES.tsv"
-    python3 "$HERE/chief-kit/branch-owners.py" "$@" || echo "chief-target: warning: the list of local branches could not be made: python3 $HERE/chief-kit/branch-owners.py $*" >&2
+    python3 "$HERE/branch-owners.py" "$@" || echo "chief-target: warning: the list of local branches could not be made: python3 $HERE/branch-owners.py $*" >&2
 }
 
 verb="${1:-}"
