@@ -121,7 +121,6 @@ const STATIC: Record<string, [string, string]> = {
   "/fonts/plexmono-normal-600.woff2": ["fonts/plexmono-normal-600.woff2", "font/woff2"],
   "/fonts/OFL-familjen-grotesk.txt": ["fonts/OFL-familjen-grotesk.txt", "text/plain; charset=utf-8"],
   "/fonts/OFL-ibm-plex.txt": ["fonts/OFL-ibm-plex.txt", "text/plain; charset=utf-8"],
-  "/ui-names.json": ["ui-names.json", "application/json; charset=utf-8"],
   "/shift.js": ["shift.js", "application/javascript; charset=utf-8"],
   "/report.js": ["report.js", "application/javascript; charset=utf-8"],
   "/setup.js": ["setup.js", "application/javascript; charset=utf-8"],
@@ -132,6 +131,7 @@ const STATIC: Record<string, [string, string]> = {
   "/theme.css": ["theme.css", "text/css; charset=utf-8"],
   "/tokens.css": ["tokens.css", "text/css; charset=utf-8"],
 };
+const UI_NAMES_PATH = join(import.meta.dir, "../lib/ui-names.json");
 const AGUI_WEB = join(import.meta.dir, "agui-web");
 const AGUI_DIST = join(AGUI_WEB, "dist");
 const AGUI_TYPES: Record<string, string> = {
@@ -1322,6 +1322,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });
     if (req.method === "GET" && path.startsWith("/agui/")) return aguiFile(opts.aguiDist ?? AGUI_DIST, path, opts.aguiWeb ?? AGUI_WEB);
     if (req.method === "GET" && path.startsWith("/dev-graph/")) return devGraphFile(DEV_GRAPH_DIR, path);
+    if (req.method === "GET" && path === "/ui-names.json") return new Response(readFileSync(UI_NAMES_PATH), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     const file = STATIC[path];
     if (req.method === "GET" && file) return new Response(readFileSync(join(publicRoot, file[0])), { headers: { "content-type": file[1], "cache-control": "no-store" } });
     return new Response("not found", { status: 404 });
