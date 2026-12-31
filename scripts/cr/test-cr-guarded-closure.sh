@@ -137,7 +137,8 @@ scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/test-tarball-install-vm.sh x1
 scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1
 scripts/lib/tests-github.sh -> scripts/jira/live/jira-live.test.ts x3
-scripts/cr/escape-classes.sh -> scripts/handover/escape-classes.sh x1"
+scripts/cr/escape-classes.sh -> scripts/handover/escape-classes.sh x1
+scripts/cr/advisory-rows.sh -> scripts/handover/advisory-rows.sh x1"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/go-gate.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
