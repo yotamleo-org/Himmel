@@ -2039,64 +2039,6 @@ describe('unreachable server names the host and cause without leaking secrets or
     }
   });
 
-  it('redirected download refusal names the destination host, even on the same port', async () => {
-    const deadPort = await closedPort();
-    const deadHost = `127.0.0.1:${deadPort}`;
-    const redir = createServer((_req, res) => {
-      res.writeHead(302, { location: `http://${deadHost}/blob?token=${SECRET_TOKEN}` });
-      res.end();
-    });
-    await new Promise<void>((ok) => redir.listen(0, '127.0.0.1', ok));
-    const origPort = (redir.address() as AddressInfo).port;
-    const origHost = `127.0.0.1:${origPort}`;
-    vi.stubEnv('JIRA_BASE_URL', `http://${origHost}`);
-    vi.stubEnv('JIRA_ALLOW_HOST', origHost);
-    try {
-      let msg = '';
-      try {
-        await downloadTo(`http://${origHost}/secure/attachment/1/a.bin?jql=${SECRET_QUERY}`, join(dir, 'out.bin'));
-      } catch (e) {
-        msg = (e as Error).message;
-      }
-      expect(msg).toContain(`cannot reach ${deadHost}: connection refused`);
-      expect(msg).not.toContain(origHost);
-      assertClean(msg);
-    } finally {
-      redir.closeAllConnections();
-      await new Promise<void>((ok) => redir.close(() => ok()));
-    }
-
-    vi.stubEnv('JIRA_BASE_URL', 'https://origin.atlassian.net');
-    vi.stubEnv('JIRA_ALLOW_HOST', '');
-    let seenSecondAuth: string | undefined;
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const target = String(input);
-      if (target.startsWith('https://origin.atlassian.net/')) {
-        return new Response(null, { status: 302, headers: { location: `https://cdn-target.invalid/blob?token=${SECRET_TOKEN}` } });
-      }
-      seenSecondAuth = new Headers(init?.headers).get('authorization') ?? undefined;
-      const cause = Object.assign(new Error('connect ECONNREFUSED 203.0.113.5:443'), { code: 'ECONNREFUSED', address: '203.0.113.5', port: 443 });
-      throw new TypeError('fetch failed', { cause });
-    }));
-    let samePortMsg = '';
-    try {
-      await downloadTo(`https://origin.atlassian.net/secure/attachment/1/a.bin?jql=${SECRET_QUERY}`, join(dir, 'out2.bin'));
-    } catch (e) {
-      samePortMsg = (e as Error).message;
-    }
-    expect(samePortMsg).toBe('cannot reach cdn-target.invalid: connection refused');
-    expect(samePortMsg).not.toContain('origin.atlassian.net');
-    expect(seenSecondAuth).toBeUndefined();
-    assertClean(samePortMsg);
-
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 302, headers: { location: 'data:text/plain,injected' } })));
-    const out = join(dir, 'out-data.bin');
-    await expect(downloadTo('https://origin.atlassian.net/secure/attachment/1/a.bin', out)).rejects.toThrow(
-      'cannot reach origin.atlassian.net: unsupported redirect scheme',
-    );
-    expect(existsSync(out)).toBe(false);
-  });
-
   it('timeout names the host and strips the query string', async () => {
     const hang = createServer((req) => { req.resume(); });
     await new Promise<void>((ok) => hang.listen(0, '127.0.0.1', ok));

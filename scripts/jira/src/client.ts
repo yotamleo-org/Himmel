@@ -185,8 +185,6 @@ type CauseLike = {
   cause?: unknown;
   errors?: unknown;
   hostname?: unknown;
-  address?: unknown;
-  port?: unknown;
 };
 
 const NETWORK_CODE_PHRASES: Record<string, string> = {
@@ -233,9 +231,6 @@ function safeWhat(what: string, url: string): string {
     return what.split('?')[0] ?? what;
   }
 }
-
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const MAX_REDIRECTS = 20;
 
 function collectCauses(err: unknown): CauseLike[] {
   const nodes: CauseLike[] = [];
@@ -295,60 +290,6 @@ export function formatNetworkError(url: string | undefined, err: unknown): strin
   return `cannot reach ${targetHost(url, nodes)}: ${describeNetworkCause(nodes)}`;
 }
 
-function redirectInit(init: RequestInit, status: number, fromUrl: string, toUrl: string): RequestInit {
-  const next: RequestInit = { ...init };
-  const headers = new Headers(init.headers);
-  try {
-    if (new URL(toUrl).origin !== new URL(fromUrl).origin) headers.delete('authorization');
-  } catch {
-    headers.delete('authorization');
-  }
-  const method = (init.method ?? 'GET').toUpperCase();
-  if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) {
-    next.method = 'GET';
-    delete next.body;
-    headers.delete('content-type');
-  }
-  next.headers = Object.fromEntries(headers.entries());
-  return next;
-}
-
-export async function fetchFollowingRedirects(
-  url: string,
-  init: RequestInit,
-  signal: AbortSignal,
-  state: { url: string } = { url },
-): Promise<Response> {
-  state.url = url;
-  let currentInit = init;
-  try {
-    for (let hops = 0; ; hops++) {
-      const res = await fetch(state.url, { ...currentInit, signal, redirect: 'manual' });
-      const location = REDIRECT_STATUSES.has(res.status) ? res.headers?.get('location') : null;
-      if (location === null || location === undefined) return res;
-      await res.body?.cancel();
-      if (hops >= MAX_REDIRECTS) {
-        throw new Error(`cannot reach ${hostOf(state.url)}: too many redirects`);
-      }
-      let nextParsed: URL;
-      try {
-        nextParsed = new URL(location, state.url);
-      } catch {
-        throw new Error(`cannot reach ${hostOf(state.url)}: invalid redirect location`);
-      }
-      if (nextParsed.protocol !== 'http:' && nextParsed.protocol !== 'https:') {
-        throw new Error(`cannot reach ${hostOf(state.url)}: unsupported redirect scheme`);
-      }
-      const nextUrl = nextParsed.toString();
-      currentInit = redirectInit(currentInit, res.status, state.url, nextUrl);
-      state.url = nextUrl;
-    }
-  } catch (err) {
-    if (signal.aborted || (err instanceof Error && err.message.startsWith('cannot reach '))) throw err;
-    throw new Error(formatNetworkError(state.url, err), { cause: err });
-  }
-}
-
 async function fetchWithDeadline(
   what: string,
   url: string,
@@ -365,20 +306,16 @@ async function fetchWithDeadline(
     if (caller?.aborted) throw stopped();
     let res: Response;
     let body: string | Buffer;
-    const state = { url };
     const deadline = AbortSignal.timeout(ms);
     const signal = caller ? AbortSignal.any([deadline, caller]) : deadline;
     try {
-      res = await fetchFollowingRedirects(url, init, signal, state);
+      res = await fetch(url, { ...init, signal });
       body = bytes ? Buffer.from(await res.arrayBuffer()) : await res.text();
     } catch (err) {
       if (caller?.aborted) throw stopped();
-      if (!signal.aborted) {
-        if (err instanceof Error && err.message.startsWith('cannot reach ')) throw err;
-        throw new Error(formatNetworkError(state.url, err), { cause: err });
-      }
+      if (!signal.aborted) throw new Error(formatNetworkError(url, err), { cause: err });
       throw new Error(
-        `cannot reach ${hostOf(state.url)}: request timed out after ${ms} ms (${label})` +
+        `cannot reach ${hostOf(url)}: request timed out after ${ms} ms (${label})` +
           (isRead ? '' : '. The request may have been applied: check Jira before repeating it.'),
         { cause: err },
       );
@@ -401,21 +338,20 @@ export const HOOK_DEADLINE_MS = 5000;
 function hookGetter(auth: string): Getter {
   return async <T>(path: string): Promise<T> => {
     const targetUrl = `${baseUrl()}/rest/api/3${path}`;
-    const state = { url: targetUrl };
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(new Error(`cannot reach ${hostOf(state.url)}: version-write hook read timed out`)); }, HOOK_DEADLINE_MS);
+      timer = setTimeout(() => { abort.abort(); reject(new Error(`cannot reach ${hostOf(targetUrl)}: version-write hook read timed out`)); }, HOOK_DEADLINE_MS);
     });
     const read = async (): Promise<T> => {
       let text: string;
       try {
-        const res = await fetchFollowingRedirects(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' } }, abort.signal, state);
+        const res = await fetch(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         text = await res.text();
       } catch (err) {
-        if (abort.signal.aborted || (err instanceof Error && (/^HTTP \d{3}$/.test(err.message) || err.message.startsWith('cannot reach ')))) throw err;
-        throw new Error(formatNetworkError(state.url, err), { cause: err });
+        if (abort.signal.aborted || (err instanceof Error && /^HTTP \d{3}$/.test(err.message))) throw err;
+        throw new Error(formatNetworkError(targetUrl, err), { cause: err });
       }
       return JSON.parse(text) as T;
     };

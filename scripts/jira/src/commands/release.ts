@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
-import { authHeader, baseUrl, fetchFollowingRedirects, formatNetworkError, hostOf, projectKey, request } from '../client.js';
+import { authHeader, baseUrl, formatNetworkError, hostOf, projectKey, request } from '../client.js';
 import { refuseTestJiraPost } from '../live-test-guard.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
@@ -409,24 +409,23 @@ export function repairGetter(deadlineMs: number = REPAIR_READ_DEADLINE_MS): Gett
   return async <T>(path: string): Promise<T> => {
     const targetUrl = `${baseUrl()}/rest/api/3${path}`;
     const auth = authHeader();
-    const state = { url: targetUrl };
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         abort.abort();
-        reject(new Error(`cannot reach ${hostOf(state.url)}: read of ${path.split('?')[0]} timed out`));
+        reject(new Error(`cannot reach ${hostOf(targetUrl)}: read of ${path.split('?')[0]} timed out`));
       }, deadlineMs);
     });
     const read = async (): Promise<T> => {
       let text: string;
       try {
-        const res = await fetchFollowingRedirects(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' } }, abort.signal, state);
+        const res = await fetch(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         text = await res.text();
       } catch (err) {
-        if (abort.signal.aborted || (err instanceof Error && (/^HTTP \d{3}$/.test(err.message) || err.message.startsWith('cannot reach ')))) throw err;
-        throw new Error(formatNetworkError(state.url, err), { cause: err });
+        if (abort.signal.aborted || (err instanceof Error && /^HTTP \d{3}$/.test(err.message))) throw err;
+        throw new Error(formatNetworkError(targetUrl, err), { cause: err });
       }
       return JSON.parse(text) as T;
     };
