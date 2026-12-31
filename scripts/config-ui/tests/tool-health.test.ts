@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import * as sources from "../health-sources";
 import { chainLogPaths, chainWindow, createChainReader, readChainLogs, rollupChain } from "../../eval/worker-digest/chain-incidents.mjs";
 import { GUARD_FP_VERDICT, guardFpFromLogs, guardVerdict, rollupToolHealth } from "../../eval/worker-digest/tool-health.mjs";
+import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
 import { navLinks, parseLanding } from "../public/nav.js";
 import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
@@ -1651,6 +1652,7 @@ test("the launch ledger changes no other key", () => {
   const after = read(env);
   const strip = (d: any) => { const { launches_refused, ...rest } = d; return rest; };
   expect(strip(after)).toEqual(strip(before));
+  expect(buildRecord(after, { day: "2026-10-07" })).toEqual(buildRecord(before, { day: "2026-10-07" }));
   expect(before.launches_refused.state).toBe("absent");
   expect(after.launches_refused.state).toBe("ok");
 });
@@ -1759,6 +1761,18 @@ test("outcome-partition-a-row-whose-outcomes-do-not-sum-is-not-counted", () => {
   const r = rollupToolHealth([oRow("s1", 3, [oHealth({ ...OUTC, ok: 99 })])], [], O_Q, O_NOW);
   expect(r.tools.find((t: any) => t.tool === "Bash").outcomes).toBeNull();
   expect(r.outcome_coverage.comparable).toBe(false);
+});
+test("outcome-partition-the-daily-record-carries-it", () => {
+  const rec = buildRecord(rollupToolHealth([oRow("s1", 3, [oHealth(OUTC)])], [], O_Q, O_NOW), { day: "2026-11-09" }) as any;
+  expect(rec.config.count_definition_version).toBe(2);
+  expect(rec.meta.record_version).toBe(2);
+  expect(rec.cases["tool:Bash"]).toMatchObject(Object.fromEntries(Object.entries(OUTC).map(([k, v]) => [`outcome_${k}`, v])));
+  expect(rec.metrics["outcome.no_verdict"]).toBe(1);
+  expect(rec.metrics["tool.Bash.outcome.interrupted"]).toBe(2);
+  const legacy = buildRecord(rollupToolHealth([oRow("s2", 2, [oHealth()])], [], O_Q, O_NOW), { day: "2026-11-09" }) as any;
+  expect(legacy.cases["tool:Bash"].outcome_no_verdict).toBeNull();
+  expect(legacy.metrics["outcome.no_verdict"]).toBeNull();
+  expect(legacy.meta.audit.missing_sources).toContain("outcome partition");
 });
 test("outcome-partition-the-page-shows-not-run-and-changed-or-stopped", async () => {
   const html = await page(rollupToolHealth([oRow("s1", 3, [oHealth(OUTC)])], [], O_Q, O_NOW));

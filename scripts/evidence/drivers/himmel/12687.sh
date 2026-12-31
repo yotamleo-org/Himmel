@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: with HIMMEL_UI_READ_MODEL=telemetry, the tool-health response reports the coverage of the snapshot its T3 rows came from even when an ingest lands after the caller read its rows.
+# evidence: with HIMMEL_UI_READ_MODEL=telemetry, the tool-health response reports the coverage of the snapshot its T3 rows came from even when an ingest lands after the caller read its rows, and the daily record of a day the ingest has not passed the end of is partial, then ok once the ingest has.
 # not-shown: the HTTP route and the page (they need bun, absent in the sandbox) and the live T3 database, the live telemetry store and the station ledgers (synthetic fixtures only)
-# not-shown: the legacy raw-ledger path (unchanged by this PR) and macOS
+# not-shown: the Python writer that appends the daily row, the legacy raw-ledger path (unchanged by this PR) and macOS
 set -u
 umask 077
 
@@ -35,7 +35,9 @@ const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: root, HIMMEL_
 const ui = Object.assign({ HIMMEL_UI_READ_MODEL: 'telemetry' }, env);
 
 const { readToolHealth } = await load('scripts/eval/worker-digest/tool-health.mjs');
+const { buildRecord } = await load('scripts/eval/worker-digest/tool-health-record.mjs');
 const { readT3ToolTelemetry, readStoreCoverage } = await load('scripts/telemetry/read.mjs');
+const { ingestJsonl } = await load('scripts/telemetry/ingest-jsonl.mjs');
 
 const stamp = at => new Date(at).toISOString();
 const source = join(env.T3CODE_HOME, 'userdata', 'statev2.sqlite');
@@ -68,7 +70,7 @@ const ingestT3 = () => {
   if (r.status !== 0) { console.log('   T3 ingest failed'); process.exit(1); }
 };
 
-console.log('a caller reads the T3 rows, then another ingest lands, then tool-health is asked for');
+console.log('1. a caller reads the T3 rows, then another ingest lands, then tool-health is asked for');
 fs.mkdirSync(join(root, 'store'), { mode: 0o700 });
 ingestT3();
 const firstIngest = readStoreCoverage(ui).t3.ingested_at;
@@ -89,9 +91,27 @@ const usedSecond = used === 3, bannerSecond = banner === 'the second ingest';
 if (usedSecond !== bannerSecond) bad.push('banner-describes-rows-the-response-never-used');
 if (!usedSecond) bad.push('response-did-not-use-the-snapshot-its-banner-reports');
 
+console.log('2. a day of fixture leg rows is recorded while the ingest is still inside that day');
+const day = '2026-11-04';
+const leg = { eval: 'leg-trajectory', run_id: 'fixture-leg-1', status: 'ok', ts: `${day}T10:00:00Z`, lane: 'native', model: 'fixture-model', config: {},
+  meta: { leg: true, started_ts: Date.parse(`${day}T10:00:00Z`), profile: 'worker-impl',
+    tool_health: [{ agent: { id: 'main' }, tool: 'Bash', calls: 10, failures: 0, errors: 0, denials: 0, day,
+      outcomes: { ok: 10, ok_blocked: 0, error: 0, denied: 0, no_verdict: 0, interrupted: 0, unknown: 0 } }] } };
+fs.writeFileSync(runs, JSON.stringify(leg) + '\n', { mode: 0o600 });
+const registry = { ledgers: [{ id: 'eval-runs', default_path: runs, writer: 'scripts/eval/lib/eval_runs.py', format: 'jsonl', rotation: 'key-latest-plus-window-zst' }] };
+const record = () => buildRecord(readToolHealth(ui, new URLSearchParams({ since: day }), Date.parse(`${day}T23:59:59.999Z`), { eligible: { 'read-clamp': ['Bash'] }, chain: { skip: { state: 'ok', rows: [] }, run: { state: 'ok', rows: [] } } }), { day });
+ingestJsonl(env, { registry, cwd: root, ledgers: ['eval-runs'], now: new Date(`${day}T18:00:00.000Z`) });
+const early = record();
+console.log(`   ingested at ${day} 18:00 UTC: record status ${early?.status}`);
+if (early?.status !== 'partial') bad.push('day-recorded-ok-before-the-ingest-passed-its-end');
+ingestJsonl(env, { registry, cwd: root, ledgers: ['eval-runs'], now: new Date('2026-11-05T00:05:00.000Z') });
+const late = record();
+console.log(`   ingested at 2026-11-05 00:05 UTC: record status ${late?.status}`);
+if (late?.status !== 'ok') bad.push('covered-day-not-recorded-ok');
+
 console.log(bad.length ? `EVIDENCE-CLAIM fails: ${bad.join(' ')}` : 'EVIDENCE-CLAIM holds');
 process.exit(bad.length ? 1 : 0);
 JS
 
-echo "== tool-health snapshot"
+echo "== tool-health snapshot and daily record"
 node --no-warnings "$w/check.mjs" "$w"
