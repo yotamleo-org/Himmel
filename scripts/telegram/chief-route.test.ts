@@ -11601,13 +11601,13 @@ describe("T3 chief delivery", () => {
     expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).toContain('"answered":1');
   });
 
-  test("a Konsole chief with an inbox wins over a T3 registration of the same name and no T3 send happens", async () => {
+  test("a T3 registration wins over a fresh .wait file of the same name and the inbox file takes nothing", async () => {
     const r = root(); const f = heartbeat(r, T3_NAME); await registerT3Chief(r, T3_NAME, T3);
     const { sent, send } = recorder();
     const out = await run(r, { kind: "console", name: T3_NAME, text: "go", thread: true }, send);
-    expect(sent).toEqual([]);
-    expect(readFileSync(f, "utf8")).toContain("] go");
-    expect(out[0]).toContain(`→ chief ${T3_NAME}`);
+    expect(sent.map((s) => s.thread)).toEqual([T3]);
+    expect(readFileSync(f, "utf8")).toBe("");
+    expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
   });
 
   test("an unregistered name with no inbox is still refused as before and nothing reaches T3", async () => {

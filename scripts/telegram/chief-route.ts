@@ -962,7 +962,8 @@ export async function routeToConsole(
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
   const read = named && await isRead(root, name);
-  const { target, registered } = read ? NO_THREAD : await threadTarget(root, name);
+  const thread = await threadTarget(root, name);
+  const { target, registered } = read && !thread.registered ? NO_THREAD : thread;
   if (target) {
     const label = registered ? name : await threadLabel(root, target);
     return hold(courier, { msg: line, key, body: text, project: projectPath(), thread: target, label, alias: registered ? name : undefined }, null, true);

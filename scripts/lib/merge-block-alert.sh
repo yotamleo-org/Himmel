@@ -124,6 +124,7 @@ _mba_t3_thread() {
     [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 1
     thread=$(jq -r '.thread // empty' "$file" 2>/dev/null) || return 1
     [ -n "$thread" ] || return 1
+    ! jq -e --arg t "$thread" 'type == "array" and any(.[]; . == $t)' "$1/consoles/retired-chiefs.json" >/dev/null 2>&1 || return 1
     printf '%s\n' "$thread"
 }
 
@@ -167,7 +168,7 @@ chief_alert_registered() {
         return 1
     fi
     root=$(_mba_bridge_root) || return 1
-    L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=$(_mba_newest_live_chief) || return 1
+    L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || { [ -z "${2:-}" ] && L=$(_mba_newest_live_chief); } || return 1
     _mba_send_thread "$root" "$L" "$1"
 }
 
@@ -204,7 +205,7 @@ chief_alert_t3() {
 
 chief_alert() {
     local rc=0
-    if [ -n "${2:-}" ]; then HIMMEL_CONSOLE_NAME="$2" chief_alert_registered "$1"; return; fi
+    if [ -n "${2:-}" ]; then HIMMEL_CONSOLE_NAME="$2" chief_alert_registered "$1" named; return; fi
     chief_alert_t3 "$1" || rc=$?
     [ "$rc" = 3 ] || return "$rc"
     chief_alert_registered "$1"
@@ -359,7 +360,7 @@ merge_block_alert() {
     esac
     [ ! -e "$sentinel" ] || return 0
     local chief_key chief_told="" L route=1
-    if chief_key=$(_mba_sentinel_path "$repo" "$pr" "$head" .chief) && [ -f "$chief_key" ]; then
+    if chief_key=$(_mba_sentinel_path "$repo" "$pr" "$head" .chief-thread) && [ -f "$chief_key" ]; then
         IFS= read -r chief_told < "$chief_key" 2>/dev/null || true
         if [ -n "$chief_told" ] && _mba_live_chief "$chief_told" >/dev/null; then return 0; fi
         route=0
@@ -506,10 +507,10 @@ merge_watch_alert() {
         local _mba_operator_only=1
     elif chief_worker; then
         local key="" L="" text="MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"
-        key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch) || key=""
+        key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch-thread) || key=""
         if [ -n "$key" ]; then
             if [ -e "$key" ]; then L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=""; fi
-            if [ -n "$L" ] || _mba_t3_once "$key-t3" "merge-watch:$repo#$pr@$head" "[merge-watch $repo#$pr]" "$text"; then
+            if [ -n "$L" ] || _mba_t3_once "${key%-thread}-t3" "merge-watch:$repo#$pr@$head" "[merge-watch $repo#$pr]" "$text"; then
                 echo "$text" >&2
                 return 0
             fi
@@ -523,6 +524,7 @@ merge_watch_alert() {
                     return 0
                 fi
                 rm -f "$key" 2>/dev/null
+                local _mba_operator_only=1
             elif [ -e "$key" ]; then
                 echo "MERGE-BLOCKED ${repo}#${pr} @${short:-unknown-head}: ${rule}" >&2
                 return 0

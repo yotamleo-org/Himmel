@@ -72,7 +72,7 @@ printf '#!/bin/sh\nexit 0\n' > "$W/send.sh"; chmod +x "$W/send.sh"
 
 PROP="$W/proposals"
 BRIDGE_DIR="$W/bridge"; mkdir -p "$BRIDGE_DIR/consoles"
-register() { printf '{"thread":"thread-%s"}\n' "$1" > "$BRIDGE_DIR/consoles/$1.t3.json"; }
+register() { printf '{"thread":"thread:mcp:%s"}\n' "$1" > "$BRIDGE_DIR/consoles/$1.t3.json"; }
 register test-chief
 cat > "$W/t3-send.sh" <<'SH'
 #!/usr/bin/env bash
@@ -93,7 +93,7 @@ DOC="$PROP/steering-cull-$TODAY.md"
 has "doc carries the model output" "stale pointer" "$DOC"
 has "doc counts 2 low repo cuts" "low: 2" "$DOC"
 has "doc counts 4 escalated (medium, live, traversal, unknown path)" "escalated: 4" "$DOC"
-has "the chief's message names the doc" "thread-test-chief - [steering-cull] proposal $DOC" "$SENT"
+has "the chief's message names the doc" "thread:mcp:test-chief - [steering-cull] proposal $DOC" "$SENT"
 has "the chief's message carries the counts" "2 low, 4 escalated" "$SENT"
 
 has "claude gets -p" "arg=-p" "$W/argv"
@@ -240,14 +240,21 @@ register new-chief
 : > "$SENT"; : > "$W/alerts.log"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run7.out" 2>&1
 check "run without --chief exits 0" 0 $?
-has "the newest registered chief gets the message" "thread-new-chief - [steering-cull]" "$SENT"
+has "the newest registered chief gets the message" "thread:mcp:new-chief - [steering-cull]" "$SENT"
 check "no other chief gets it" 1 "$(grep -c . "$SENT")"
 hasnt "a delivered message raises no alert" "no-chief" "$W/alerts.log"
 
 : > "$SENT"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief old-chief >"$W/run7b.out" 2>&1
-has "explicit --chief wins over the newest chief" "thread-old-chief - [steering-cull]" "$SENT"
+has "explicit --chief wins over the newest chief" "thread:mcp:old-chief - [steering-cull]" "$SENT"
 check "the override leaves the newest chief alone" 1 "$(grep -c . "$SENT")"
+
+: > "$SENT"; : > "$W/alerts.log"; rm -f "$DOC"
+bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief no-such-chief >"$W/run7c.out" 2>&1
+check "--chief with no record exits 1" 1 $?
+[ -f "$DOC" ] && pass "--chief with no record still writes the doc" || fail "doc lost for a chief with no record"
+has "--chief with no record raises the shared cadence alert" "no-chief" "$W/alerts.log"
+check "--chief with no record messages no other chief" 0 "$(grep -c . "$SENT")"
 
 cat > "$W/lane.sh" <<'SH'
 #!/usr/bin/env bash

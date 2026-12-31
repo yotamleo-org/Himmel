@@ -91,7 +91,7 @@ export HIMMEL_API_LANE=on CR_CRITIC_ALERT_CMD="$W/alert-rec.sh" ALERTS
 export BRIDGE_ROOT="$W/bridge" HIMMEL_CONSOLE_NAME=test-chief
 export CHIEF_SENT="$W/chief-sent.log" MERGE_BLOCK_ALERT_T3_SEND="$W/t3-send"
 mkdir -p "$BRIDGE_ROOT/consoles"
-printf '{"thread":"thread-test-chief"}\n' > "$BRIDGE_ROOT/consoles/test-chief.t3.json"
+printf '{"thread":"thread:mcp:test-chief"}\n' > "$BRIDGE_ROOT/consoles/test-chief.t3.json"
 cat > "$MERGE_BLOCK_ALERT_T3_SEND" <<'EOF'
 #!/usr/bin/env bash
 { cat; echo; } >> "$CHIEF_SENT"

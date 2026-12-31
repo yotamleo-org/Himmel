@@ -758,7 +758,7 @@ EOS
 chmod +x "$tmp/alert-rec.sh"
 mkdir -p "$tmp/bridge/consoles"
 CHIEF24="$tmp/chief-sent.log"
-printf '{"thread":"thread-test-chief"}\n' > "$tmp/bridge/consoles/test-chief.t3.json"
+printf '{"thread":"thread:mcp:test-chief"}\n' > "$tmp/bridge/consoles/test-chief.t3.json"
 cat > "$tmp/t3-send.sh" <<'EOF'
 #!/usr/bin/env bash
 { cat; echo; } >> "$CHIEF_SENT"

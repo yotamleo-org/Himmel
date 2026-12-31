@@ -280,7 +280,7 @@ cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
 cp "$DIR/../lib/merge-block-alert.sh" "$DIR/../lib/test-run-guard" "$P/scripts/lib/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 BR="$W/bridge"; mkdir -p "$BR/consoles"
-printf '{"thread":"thread-live-chief"}\n' > "$BR/consoles/live-chief.t3.json"
+printf '{"thread":"thread:mcp:live-chief"}\n' > "$BR/consoles/live-chief.t3.json"
 cat > "$W/t3-send.sh" <<'SH'
 #!/bin/sh
 { printf '%s ' "$*"; cat; echo; } >> "$STUB_DIR/chief-sent"
@@ -298,7 +298,7 @@ bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cad.out" 2>&
 check "cadence run exits 0" 0 $?
 has "Telegram got the alert" "cache-health ALERT" "$W/tg"
 check "the Telegram alert is sent under its own kind, cache-health" "cache-health" "$(cat "$W/tg.kind" 2>/dev/null)"
-has "the registered chief's thread got the alert line" "thread-live-chief - [cache-health] cache-health ALERT" "$W/chief-sent"
+has "the registered chief's thread got the alert line" "thread:mcp:live-chief - [cache-health] cache-health ALERT" "$W/chief-sent"
 check "the chief got one message" 1 "$(( $(wc -l < "$W/chief-sent") ))"
 rm -f "$W/tg"
 CACHE_HEALTH_ROOT="$W/no-such-root" bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" --dry-run >"$W/cadd.out" 2>&1

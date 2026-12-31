@@ -609,10 +609,9 @@ assert_err_has   "10925-M1: and says nothing was sent" "transient required-set r
 if command -v timeout >/dev/null 2>&1; then
     M3_ROOT="$MOG_SUITE_TMP/m3"
     mkdir -p "$M3_ROOT/bridge/consoles"
-    : > "$M3_ROOT/bridge/consoles/opsdesk.md"
-    printf '{"thread":"t-opsdesk"}\n' > "$M3_ROOT/bridge/consoles/opsdesk.t3.json"
+    printf '{"thread":"thread:mcp:opsdesk"}\n' > "$M3_ROOT/bridge/consoles/opsdesk.t3.json"
     # shellcheck disable=SC2016  # the stub expands these when it runs
-    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/consoles/${3#t-}.md"' > "$M3_ROOT/t3-send"
+    printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/t3-${3##*:}.log"' > "$M3_ROOT/t3-send"
     go_write "$GO_ROOT" 77 "$GO_SHA"
     MERGE_WATCH_ALERT_BRIDGE_ROOT="$M3_ROOT/bridge" MERGE_BLOCK_ALERT_T3_SEND="$M3_ROOT/t3-send" \
         MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
@@ -620,8 +619,8 @@ if command -v timeout >/dev/null 2>&1; then
         run_mog 18 "10925-M3: a chief worker's exit 5 → exit 18" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
     if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "10925-M3: the stub check-ci ran"; fi
     assert_alerts 0 "10925-M3: no operator DM when a live chief owns the PR"
-    eq_m3=$(grep -c '\[merge-watch owner/repo#77\]' "$M3_ROOT/bridge/consoles/opsdesk.md" 2>/dev/null || true)
-    if [ "$eq_m3" = 1 ]; then pass; else fail "10925-M3: exactly one merge-watch line in the chief's inbox (got ${eq_m3:-0})"; fi
+    eq_m3=$(grep -c '\[merge-watch owner/repo#77\]' "$M3_ROOT/bridge/t3-opsdesk.log" 2>/dev/null || true)
+    if [ "$eq_m3" = 1 ]; then pass; else fail "10925-M3: exactly one merge-watch line to the chief's thread (got ${eq_m3:-0})"; fi
 else
     echo "  SKIP: 10925-M3 needs GNU timeout"
 fi
@@ -2087,17 +2086,17 @@ bk_title="feat(jira): [ACME-374] reconciler"
 bk_out_line="OUTSIDE ACME-374 v1.1.4 current=v1.1.3 open=5"
 bk_root="$(mktemp -d "${TMPDIR:-/tmp}/mog-bk.XXXXXX")" || { echo "FAIL: mktemp -d" >&2; exit 1; }
 # shellcheck disable=SC2016  # the stub expands these when it runs
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/consoles/${3#t-}.md"' > "$bk_root/t3-send"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/t3-${3##*:}.log"' > "$bk_root/t3-send"
 export MERGE_BLOCK_ALERT_T3_SEND="$bk_root/t3-send"
-bk_arm() { mkdir -p "$bk_root/consoles"; : > "$bk_root/consoles/chief.md"; printf '{"thread":"t-chief"}\n' > "$bk_root/consoles/chief.t3.json"; }
-bk_inbox_lines() { grep -c . "$bk_root/consoles/chief.md" 2>/dev/null || true; }
+bk_arm() { mkdir -p "$bk_root/consoles"; : > "$bk_root/t3-chief.log"; printf '{"thread":"thread:mcp:chief"}\n' > "$bk_root/consoles/chief.t3.json"; }
+bk_inbox_lines() { grep -c . "$bk_root/t3-chief.log" 2>/dev/null || true; }
 assert_bk_rows() {
     local n; n=$(grep -c '"event":"bucket-leak"' "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null || true)
     if [ "${n:-0}" = "$2" ]; then pass; else fail "$1 (bucket-leak rows: ${n:-0}, want $2; rows: $(cat "$LAST_TMP/ts/status-events.jsonl" 2>/dev/null))"; fi
 }
 assert_bk_inbox() {
     local n; n=$(bk_inbox_lines)
-    if [ "${n:-0}" = "$2" ]; then pass; else fail "$1 (inbox lines: ${n:-0}, want $2: $(cat "$bk_root/consoles/chief.md" 2>/dev/null))"; fi
+    if [ "${n:-0}" = "$2" ]; then pass; else fail "$1 (inbox lines: ${n:-0}, want $2: $(cat "$bk_root/t3-chief.log" 2>/dev/null))"; fi
 }
 
 bk_arm
@@ -2108,23 +2107,23 @@ assert_err_has "9001-a: the stderr line names version, current and open count" "
 assert_bk_rows "9001-a: one bucket-leak row" 1
 assert_status_row "9001-a: the row names key, pr, head and verdict" '.event == "bucket-leak" and .key == "ACME-374" and .pr == "77" and .head == "abc123def456" and .verdict == "OUTSIDE"'
 assert_bk_inbox "9001-a: one line in the chief inbox" 1
-if grep -qF 'Bucket leak, not stopped: PR #77 merged. feat(jira): [ACME-374] reconciler. It sits in v1.1.4; current is v1.1.3, 5 open.' "$bk_root/consoles/chief.md"; then pass
-else fail "9001-a: the inbox line holds the title, version, current and open count ($(cat "$bk_root/consoles/chief.md"))"; fi
+if grep -qF 'Bucket leak, not stopped: PR #77 merged. feat(jira): [ACME-374] reconciler. It sits in v1.1.4; current is v1.1.3, 5 open.' "$bk_root/t3-chief.log"; then pass
+else fail "9001-a: the inbox line holds the title, version, current and open count ($(cat "$bk_root/t3-chief.log"))"; fi
 if [ "$(alert_lines)" = "0" ]; then pass; else fail "9001-a: the operator alert sink saw an alert ($(cat "$LAST_ALERT_LOG"))"; fi # read-sink-ok: the suite's own alert-log fixture file
 
 bk_arm
 MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="OUTSIDE ACME-374 none current=v1.1.3 open=2" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-a2: an OUTSIDE merge of a ticket with no version"
 assert_err_has "9001-a2: the stderr line says none" "merged outside the bucket: in none, current v1.1.3, 2 open (PR #77). Not stopped."
-if grep -qF 'It sits in no version; current is v1.1.3, 2 open.' "$bk_root/consoles/chief.md"; then pass
-else fail "9001-a2: the inbox line says no version ($(cat "$bk_root/consoles/chief.md"))"; fi
+if grep -qF 'It sits in no version; current is v1.1.3, 2 open.' "$bk_root/t3-chief.log"; then pass
+else fail "9001-a2: the inbox line says no version ($(cat "$bk_root/t3-chief.log"))"; fi
 
-rm -f "$bk_root/consoles/chief.md" "$bk_root/consoles/chief.t3.json"
+rm -f "$bk_root/t3-chief.log" "$bk_root/consoles/chief.t3.json"
 MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" HIMMEL_CONSOLE_NAME=chief STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-b: OUTSIDE with no registered chief"
 assert_audit_has "9001-b: the field is still written" " bucket=OUTSIDE"
 assert_bk_rows "9001-b: the row is still written" 1
-if [ -e "$bk_root/consoles/chief.md" ]; then fail "9001-b: a line was sent with no chief registered"; else pass; fi
+if [ -e "$bk_root/t3-chief.log" ]; then fail "9001-b: a line was sent with no chief registered"; else pass; fi
 bk_arm
 MERGE_WATCH_ALERT_BRIDGE_ROOT="$bk_root" STUB_JIRA_BUILD=1 STUB_BUCKET_VERDICT="$bk_out_line" STUB_PR_TITLE="$bk_title" \
     run_mog 0 "9001-b2: OUTSIDE with HIMMEL_CONSOLE_NAME unset"
@@ -2140,8 +2139,8 @@ assert_err_has "9001-c: the stderr line says Done" "merge-on-green: LEAK ACME-37
 assert_bk_rows "9001-c: one row" 1
 assert_status_row "9001-c: the row's verdict is DONE" '.event == "bucket-leak" and .verdict == "DONE"'
 assert_bk_inbox "9001-c: one inbox line" 1
-if grep -qF 'Bucket leak, not stopped: PR #77 merged on a ticket already Done. feat(jira): [ACME-374] reconciler.' "$bk_root/consoles/chief.md"; then pass
-else fail "9001-c: the inbox line says Done ($(cat "$bk_root/consoles/chief.md"))"; fi
+if grep -qF 'Bucket leak, not stopped: PR #77 merged on a ticket already Done. feat(jira): [ACME-374] reconciler.' "$bk_root/t3-chief.log"; then pass
+else fail "9001-c: the inbox line says Done ($(cat "$bk_root/t3-chief.log"))"; fi
 
 for bk_v in "IN ACME-374 current=v1.1.3 via=mirror" "NONE ACME-374 /mirror" "APPROVED ACME-374 decision=1 record=O-v1.1.3-0001"; do
     bk_f=${bk_v%% *}
