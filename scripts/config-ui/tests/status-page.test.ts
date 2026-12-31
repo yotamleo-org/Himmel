@@ -1297,17 +1297,18 @@ test("work rows pointing only at a merged red PR stay visible without CI failure
 });
 
 test("Live header matches rendered tracks when one ticket groups multiple rows, and work-mode in other versions obeys stage, hidden and type filters", async () => {
-  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running", prs: number[] = [], after: object[] = []) => ({
-    id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
+  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running", prs: number[] = [], after: object[] = [], wakes = "") => ({
+    id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes, place: 1, rank: 1, busy: false,
     prs, ref: id, named: prs, after, tags: [], key, version, since: ago(1),
   });
   const t1 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-501", type: "Bug", step: "agent/building" };
   const t2 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-502", type: "Story", step: "checks/running" };
   const pr601 = { repo: "example/repo", number: 601, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-601", pullStep: "Checks running" };
+  const pr777 = { repo: "example/repo", number: 777, draft: false, step: "review/open", ci: "none", ticket: null, scope: "unlinked" };
   const m = {
     ...fixture.model,
     tickets: [t1, t2],
-    openPullRequests: [{ ...pr601, scope: "elsewhere" }],
+    openPullRequests: [{ ...pr601, scope: "elsewhere" }, pr777],
     otherLive: [
       { key: "PROJ-601", title: "Other CI bug", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [pr601], sessions: [], changed: ago(1) },
       { key: "PROJ-602", title: "Other agent story", version: "v0.9.2", type: "Story", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
@@ -1324,11 +1325,11 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
       ],
       waiting: [],
       unstarted: [
-        row("o3", null, "none", "open", [], [{ pr: 999 }]),
-        row("o4", null, "none", "open", [], [{ pr: 777 }]),
-        row("o5", null, "none", "open", [], [{ key: "PROJ-13" }]),
+        row("o3", null, "none", "open", [], [{ pr: 999 }], "main:#999"),
+        row("o4", null, "none", "open", [], [{ pr: 777 }], "main:#777"),
+        row("o5", null, "none", "open", [], [{ key: "PROJ-13" }], "main:PROJ-13"),
       ],
-      faster: [row("f1", null, "v0.9.1", "running", [777])],
+      faster: [row("f1", null, "none", "running", [777])],
       dropped: [],
       offRows: [],
     },

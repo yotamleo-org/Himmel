@@ -18,7 +18,7 @@ export type PullRow = {
   step: PullStep | ""; since: string; waits_for: string; hold_reason: string;
   checks: string; conflict: string; queued: string; merged_at: string;
 };
-export type PullStepInput = { row?: PullRow; gh?: GhPr; head: string; headSince?: string; mergedInGit?: boolean; held?: boolean; workerCi?: Pr["ci"]; plain?: (s: string) => string };
+export type PullStepInput = { row?: PullRow; gh?: GhPr; head: string; headSince?: string; mergedInGit?: boolean; held?: boolean; draft?: boolean; workerCi?: Pr["ci"]; plain?: (s: string) => string };
 export type PullStepResult =
   | { step: "Merged"; merged: true; fromRow: boolean }
   | { step: Exclude<PullStep, "Merged">; who: string; next: string; since: string; note?: string; fromRow: boolean };
@@ -62,7 +62,7 @@ export function pullRowsOf(rows: DbRow[]): Map<string, PullRow> {
 export const pullRowFor = (map: Map<string, PullRow>, repo: string, number: number, head: string) =>
   (head ? map.get(`${repo.toLowerCase()}#${number}@${head.toLowerCase()}`) : undefined);
 
-export function pullStepOf({ row, gh, head, headSince, mergedInGit, held, workerCi, plain }: PullStepInput): PullStepResult | null {
+export function pullStepOf({ row, gh, head, headSince, mergedInGit, held, draft, workerCi, plain }: PullStepInput): PullStepResult | null {
   const clean = plain ?? ((s: string) => s);
   if (row && sameText(row.head, head)) {
     if (row.step === "Merged" || row.merged_at) return { step: "Merged", merged: true, fromRow: true };
@@ -78,9 +78,9 @@ export function pullStepOf({ row, gh, head, headSince, mergedInGit, held, worker
   }
   if (gh?.merged || mergedInGit) return { step: "Merged", merged: true, fromRow: false };
   const fallback = gh?.updatedAt || headSince || gh?.createdAt || "";
-  if (gh?.draft) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: fallback, fromRow: false };
-  if (gh?.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: fallback, fromRow: false };
   const ci = gh ? gh.ci : workerCi;
+  if (gh?.draft || (draft && (ci === "red" || ci === "running" || ci === "green"))) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: fallback, fromRow: false };
+  if (gh?.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: fallback, fromRow: false };
   if (ci === "red") return { step: "A check failed", who: STEP_META["A check failed"][0], next: STEP_META["A check failed"][1], since: gh?.ciSince || fallback, fromRow: false };
   if (ci === "running") return { step: "Checks running", who: STEP_META["Checks running"][0], next: STEP_META["Checks running"][1], since: gh?.ciSince || fallback, fromRow: false };
   if (held) return { step: "On hold", who: STEP_META["On hold"][0], next: STEP_META["On hold"][1], since: fallback, fromRow: false };
@@ -100,7 +100,7 @@ export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => s
     const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);
     const row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };
     const held = pr.ci !== "red" && pr.ci !== "running" && pr.step !== "review/conflict" && [pr.number, pr.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${pr.repo}#${name}`.toLowerCase()));
-    const derived = pullStepOf({ row: pRow, gh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, workerCi: pr.ci, plain: live?.plain });
+    const derived = pullStepOf({ row: pRow, gh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, draft: gh ? gh.draft : pr.draft, workerCi: pr.ci, plain: live?.plain });
     if (derived && "merged" in derived) { landed++; continue; }
     if (derived) {
       add(derived.who, { ...row, said: derived.step, next: derived.next, since: derived.since, ...(derived.note ? { note: derived.note } : {}) });

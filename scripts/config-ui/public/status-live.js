@@ -283,7 +283,7 @@ export function liveData(given, ui) {
   const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
   const mergedNums = new Set((given.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
   const openByNum = new Map((given.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));
-  const allOpenPrs = here?.offRows && new Set([...here.offRows, ...openByNum.keys(), ...[...here.dropped, ...here.unstarted, ...here.running, ...here.waiting, ...(here.faster ?? []), ...other].flatMap((r) => r.prs)]);
+  const allOpenPrs = here?.offRows && new Set([...here.offRows, ...[...here.dropped, ...here.unstarted, ...here.running, ...here.waiting, ...(here.faster ?? []), ...other].flatMap((r) => r.prs)]);
   const doneKeys = new Set([...(given.tickets ?? []).filter((t) => !isOpen(t)).map((t) => t.key), ...(given.closed ?? []).map((t) => t.key)]);
   const otherRows = other.filter((r) => {
     if (!place(r) || (ui.who && (ui.who === "none" ? r.who : r.who !== ui.who))) return false;
