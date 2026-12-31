@@ -2689,6 +2689,7 @@ check_c40_qmd_vec() {
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local vec_timeout=30 init_timeout=10
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ]; then
+        _c40_outage_clear
         emit INFO C40-qmd-vec "qmd off by operator (qmd-daemon-off flag) -- vector-health check skipped; turn on: bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on"
         return
     fi
@@ -2927,6 +2928,7 @@ _c45_boot_unit() {
 }
 
 _c45_refresh() {
+    _qmd_switched_off C45-qmd-refresh "age" && return 0
     [ "$_C45_LIVE" = 1 ] || return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0
@@ -2953,7 +2955,13 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-e
     _c45_refresh
 }
 
+_qmd_switched_off() {
+    [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ] || return 1  # t13b-ok: reads the operator off flag, starts nothing
+    emit INFO "$1" "the notes search is switched off on purpose, so its $2 is not judged"
+}
+
 check_c49_qmd_embed_model() {
+    _qmd_switched_off C49-qmd-embed-model "embedding model" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local tool out rc=0 want have
     tool="$(dirname "${BASH_SOURCE[0]}")/luna/qmd-embed-model.sh"
@@ -2971,6 +2979,7 @@ check_c49_qmd_embed_model() {
 }
 
 check_c56_qmd_orphans() {
+    _qmd_switched_off C56-qmd-orphans "orphan count" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local out line n pct rc=0
     local c56_secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
@@ -3010,6 +3019,7 @@ check_c56_qmd_orphans() {
 }
 
 check_c83_qmd_embed_backlog() {
+    _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
     local rc remaining err ts
@@ -4460,6 +4470,7 @@ _c69_probe_cli() {  # t13b-ok: one bounded read-only vsearch through the bare CL
 }
 
 check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and asks the provider, starts nothing
+    _qmd_switched_off C69-qmd-cli-key "key" && return 0
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local url="${HIMMEL_DOCTOR_QMD_KEY_URL:-https://openrouter.ai/api/v1/auth/key}"

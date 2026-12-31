@@ -87,7 +87,7 @@ template_version: 3
 
 > <Live test line, only for a worker that writes to a real Jira (workers.json
 > `live_test: "jira"`): gen-briefs.py writes here the line
-> `> **Live test:** jira TEST own=KEY-1,KEY-2 — every Jira write this session makes goes to TEST; …`,
+> `> **Live test:** jira TEST own=KEY-1,KEY-2 — first run the jira CLI's `live-test --mark own=KEY-1,KEY-2`, then `live-test --require`: …`,
 > with TEST from `jira live-test --json` (the station's `JIRA_TEST_PROJECT`)
 > and `own=` from the worker's keys, and `headed-arm-worker.sh` turns that line
 > into the `HIMMEL_JIRA_LIVE_TEST` marker (it refuses `--headless` for such a

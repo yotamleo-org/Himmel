@@ -1,5 +1,4 @@
 # documented-commands.tsv -- see test-documented-commands.sh for the columns.
-F01	.claude/commands/pr-check.md	wt	ask	bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh" #2887457030	bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"
 F02	docs/internals/enforcement.md	wt	ask	node scripts/hooks/bench-hook-stack.mjs --runs 7 #1860110119	node scripts/hooks/bench-hook-stack.mjs --runs 7⏎node scripts/hooks/bench-hook-stack.mjs --runs 7 --settings marketplace/plugins/himmel-ops/hooks/hooks.json
 F03	docs/internals/enforcement.md	wt	skip:synopsis-with-placeholders	bash scripts/cr/install-cr-gate.sh --target <path> [--remove] [--status] [--force] #2251612531	bash scripts/cr/install-cr-gate.sh --target path [--remove] [--status] [--force]
 F04	docs/internals/enforcement.md	wt	ask	git config --local himmel.coderabbit true #1235853253	git config --local himmel.coderabbit true
