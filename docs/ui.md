@@ -308,11 +308,14 @@ what is parked, and what needs you. The goal is one sentence, written with
 
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
 known), what it waits for, and how many of its tickets are on main.
+The same list holds the dropped work that was not let go: a piece stands under the line that names its ticket, and the pieces on no line
+of the chosen version follow under **Dropped work on no line**. A search or a ticket filter shows those in their own blocks again.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
-next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
-of tickets in it now). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
+next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (how one change ships, step by step, with each
+open pull request marked at the step where it stands; a time is shown only where the state database measures one, which
+today is from upload to merged). Where the database holds work rows, Live and Waves show them in the same form as tickets: a row
 joins the ticket it names, any other row is an entry of its own, and the counts are rows plus the tickets on no row.
 Waves draws what is tied to something else, with the card that holds back the most on top, and keeps three waiting cards
 beside each blocker. **Show more** opens the rest and says how much it stands for. What is tied to nothing stands below
@@ -336,8 +339,7 @@ has, and the items that are not ready yet, each group with the reason. None of i
 be read the page says so and keeps the last good cards.
 
 With no Jira copy the page falls back to the state database, and
-with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
-/api/status?part=chain` answers `null` when it has none.
+with neither it says so and shows no ticket.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

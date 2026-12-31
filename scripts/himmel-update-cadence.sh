@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # himmel-update-cadence.sh — hourly himmel-update.sh --rebuild-stale: rebuild and restart the built parts a moved checkout left behind.
 # Usage: himmel-update-cadence.sh run | arm [--minute M] [--platform systemd|launchd|cron] [--force] [--dry-run] | status [--platform P] | disarm [--platform P] [--dry-run]
-# standalone-cli: operator — armed/disarmed by the operator via its arm/disarm subcommands; cadence-registry wiring lands in Slice 2
+# standalone-cli: operator — armed/disarmed by the operator via its arm/disarm subcommands; offered by the install wizard
 set -uo pipefail
 
 TASK_NAME="HIMMEL-Update"
@@ -85,7 +85,7 @@ cron_read() {
         *) echo "ERR himmel-update-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" | grep -v '^[[:space:]]*#' || true; }
 cron_arm_edit() {
     { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; }
 }
@@ -252,7 +252,10 @@ cmd_status() {
     platform="$(pick_platform)" || { echo "not armed  $TASK_NAME (no supported scheduler here)"; return 0; }
     load_state "$platform" || return 1
     if armed_"$platform"; then
-        echo "ARMED      $TASK_NAME ($platform)"
+        local dup="" n=0
+        [ "$platform" != cron ] || n=$(cron_entry | grep -c .)
+        [ "$n" -le 1 ] || dup=" [DUPLICATE: $n cron entries]"
+        echo "ARMED      $TASK_NAME ($platform)$dup"
         if [ "$platform" = systemd ]; then
             echo "  timer      enabled: $("$SYSTEMCTL_BIN" --user is-enabled "$UNIT_NAME.timer" 2>/dev/null || echo unknown), active: $("$SYSTEMCTL_BIN" --user is-active "$UNIT_NAME.timer" 2>/dev/null || echo unknown)"
         fi
@@ -260,7 +263,8 @@ cmd_status() {
         echo "not armed  $TASK_NAME ($platform)"
     fi
     if [ -f "$STATE_DIR/last" ]; then
-        echo "  last run   $(cat "$STATE_DIR/last") ($STATE_DIR/last-run.log)"
+        echo "  run log    $STATE_DIR/last-run.log (last write: $(date -r "$STATE_DIR/last" '+%Y-%m-%d %H:%M'))"
+        echo "             last line: [exit $(sed -n 's/.* \(rc=[0-9]*\)$/\1/p' "$STATE_DIR/last")]"
     else
         echo "  last run   none recorded"
     fi
@@ -280,7 +284,7 @@ cmd_disarm() {
     check_platform_arg || return 2
     platform="$(pick_platform)" || { echo "himmel-update-cadence: no supported scheduler here — nothing to disarm"; return 0; }
     load_state "$platform" || return 1
-    if ! armed_"$platform"; then echo "himmel-update-cadence: nothing armed — disarm is a no-op"; return 0; fi
+    if ! armed_"$platform" && ! { [ "$platform" = cron ] && grep -qF "# $TASK_NAME" <<<"$CRON_TAB"; }; then echo "himmel-update-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY himmel-update-cadence: would disarm the $platform schedule"; return 0; fi
     case "$platform" in systemd) tool="$SYSTEMCTL_BIN" ;; launchd) tool="$LAUNCHCTL_BIN" ;; *) tool="$CRONTAB_BIN" ;; esac
     bash "$SCRIPT_DIR/lib/test-run-guard" check --tool "$tool" himmel-update-cadence-disarm "$RUNNER_DIR" || guard_rc=$?

@@ -28,7 +28,7 @@ function boot(o: Opts = {}) {
   undo.push(() => s.stop());
   const raw = (query = "", headers: Record<string, string> = {}, init: RequestInit = {}) => fetch(`http://127.0.0.1:${s.port}/api/status${query}`, { headers: { "x-himmel-token": TOKEN, ...headers }, ...init });
   const ask: typeof raw = async (...request) => {
-    for (let i = 0; !request[0]?.includes("part=chain") && i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
+    for (let i = 0; i < 300 && ((await (await raw("?part=needs")).json()) as Pick<StatusModel, "owed">).owed?.reading; i++) await Bun.sleep(50);
     return raw(...request);
   };
   const model = async (query = "") => (await ask(query)).json() as Promise<StatusModel>;
@@ -195,7 +195,7 @@ test("every source has the same bytes after the reads", async () => {
   const { ask, src, db } = boot(), dirs = [db.root, src!.mirror, src!.repo, src!.t3, src!.state, src!.bucket];
   const files = () => Object.fromEntries(dirs.map((d) => [d, Object.fromEntries(Object.entries(hashes(d)).filter(([f]) => !/-(wal|shm)$/.test(f)))]));
   const before = files();
-  for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1", "?part=chain", "?version=none"]) await (await ask(q)).arrayBuffer();
+  for (const q of ["", "?part=closed", "?part=needs", "?part=ticket&t=PROJ-1", "?version=none"]) await (await ask(q)).arrayBuffer();
   expect(files()).toEqual(before);
 });
 
@@ -368,18 +368,11 @@ test("a large answer is compressed when the browser accepts it, and not otherwis
   expect(zipped.headers.get("content-security-policy")).toBe(plain.headers.get("content-security-policy"));
 });
 
-test("part=chain returns the private file, and refuses a request without the token", async () => {
-  const { ask, model, src } = boot(), file = join(src!.bucket, "specs/status/chain-w21.private.json"), notes = { legend: { x: ["Label", "Tip"] }, marks: { Building: ["x"] }, sections: [{ step: "Building", title: "T", rows: [{ mark: "x", text: "planted" }] }], keys: { p1: "PROJ-10" }, changes: { Building: ["PROJ-21"] } };
-  const none = await ask("?part=chain");
-  expect([none.status, await none.json()]).toEqual([200, null]);
-  mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, JSON.stringify(notes));
-  expect(await (await ask("?part=chain")).json()).toEqual(notes);
-  expect((await model()).outside["PROJ-10"]).toMatchObject({ done: true, version: "v1.9.0" });
-  const without = await ask("?part=chain", { "x-himmel-token": "" });
-  expect(without.status).toBe(401);
-  expect(await without.text()).not.toContain("planted");
-  expect((await ask("", {}, { method: "POST" })).status).toBe(405);
+test("the time to merged comes from the state database and the merged history", async () => {
+  const b = boot(), created = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  addEvents(b.dir, ({ pr }: any) => [["pr.seen", "o/n#101", pr("o/n", 101, "proj-1-open-on-today", { created_at: created })]]);
+  addEvents(b.dir, () => [["pr.gone", "o/n#101", { repo: "o/n", number: 101 }]]);
+  expect((await b.model()).shipped).toEqual({ minutes: 120, changes: 1 });
 });
 
 test("the Jira address is sent without an account, and a private value in a title is masked", async () => {
@@ -446,14 +439,3 @@ test("14220: a row with one ticket on main and a silent one says part on main, a
   expect((await orderOf([["Counting is wrong", ["PROJ-1", "PROJ-7"]]])).rows).toStrictEqual([{ title: "Counting is wrong", keys: ["PROJ-1", "PROJ-7"], state: "part on main", onMain: "1 of 2 on main" }]);
 });
 
-test("the step times are served from the station's state folder, and only there", async () => {
-  const dir = scratch(), { ask, env } = boot({ env: { HOME: dir } });
-  const get = () => ask("", { "x-himmel-token": TOKEN });
-  await get();
-  const url = async (headers: Record<string, string>) => fetch(new URL("/api/step-times", (await get()).url), { headers });
-  expect(await (await url({ "x-himmel-token": TOKEN })).json()).toBeNull();
-  mkdirSync(join(env.HOME!, ".himmel/state/config-ui"), { recursive: true });
-  writeFileSync(join(env.HOME!, ".himmel/state/config-ui/steps.json"), JSON.stringify({ written: "w", note: "n", steps: [{ name: "Merge", before: 3, now: 2 }] }));
-  expect((await (await url({ "x-himmel-token": TOKEN })).json()).steps).toEqual([{ name: "Merge", before: 3, now: 2 }]);
-  expect((await url({})).status).toBe(401);
-});
