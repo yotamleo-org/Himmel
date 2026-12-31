@@ -9,12 +9,21 @@ case "${1:-}" in
         cat <<'HELP'
 orphan-scan.sh - the live sessions, T3 threads and open pull requests a chief does not hold.
 
-usage: orphan-scan.sh --fleet <manifest> [--self <name>]... [--prefix <P>] [--repo <owner/name>]
-       orphan-scan.sh --t3 --chief <thread id>... [--repo <owner/name>]
+usage: orphan-scan.sh --fleet <manifest> [--self <name>]... [--prefix <P>] [--repo <path>]
+       orphan-scan.sh --t3 --chief <thread id>... [--repo <path>]
 
+It only reads. It prints one line for each finding:
+  # orphan session <name> <reason>   a live session that no worker doc of the fleet covers
+  # orphan pr <n> <reason>           an open pull request of no listed worker, or of no open thread
+  # orphan finished <name> pr=<n> merged=<sha>
+                                     its pull request is merged and its doc is not WRAPPED
+  # orphan thread <id> <reason>      an open thread whose parents lead to no --chief
+  # unknown thread <id> <reason>     its parents cannot be followed
+Pull requests from forks and from Dependabot are left out.
+  --self    the chief's own session
   --prefix  the session names to look at (default HIMMEL-)
 
-exit: 0 complete; 2 usage; 3 incomplete, a source could not be read
+exit: 0 complete; 2 usage; 3 incomplete: a source could not be read (named on stderr), the rest is printed
 HELP
         exit 0 ;;
 esac

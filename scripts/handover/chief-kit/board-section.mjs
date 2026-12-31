@@ -164,9 +164,12 @@ usage: board-section.mjs --doc <chief doc> set <id> --title <text> (--body <text
        board-section.mjs --doc <chief doc> rm <id> [--expect-rev <n>]
        board-section.mjs --doc <chief doc> list
 
+The sections stand beside the doc, in <doc stem>.sections.json.
 Limits: title 80 characters, body 4000, 20 sections, 64 KB in all. Secrets in the text are redacted.
+set prints rev: <n> and redacted: <count>; rm prints rev: <n>; list prints id, order, tone and title.
 
-exit: 0 ok, prints rev: <n>; 2 refused; 3 the board is no longer at --expect-rev
+exit: 0 ok; 2 refused, also when the sections file is a symlink;
+      3 the board is no longer at --expect-rev
 `);
         process.exit(0);
     }

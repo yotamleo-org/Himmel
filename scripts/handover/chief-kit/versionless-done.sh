@@ -8,8 +8,12 @@ case "${1:-}" in
 versionless-done.sh - Done tickets that carry no fixVersion.
 
 usage: versionless-done.sh                       the count, `<n>+` when cut off, or `unknown`
-       versionless-done.sh --list
-       versionless-done.sh --backfill [--apply]  without --apply it only prints the plan
+       versionless-done.sh --list                the tickets, one tab-separated row each
+       versionless-done.sh --backfill            would-set <KEY> <version> for each, nothing is written
+       versionless-done.sh --backfill --apply    give each the current version
+
+It takes tickets resolved since the last release, no Epics. The current version is the unreleased one
+with the earliest date. Read the list before you apply.
 
 env:  JIRA_PROJECT_KEY       default HIMMEL
       HIMMEL_JIRA_CLI        the Jira command line program

@@ -83,8 +83,12 @@ if (isMain(import.meta.url)) {
 
 usage: node vendored-skill-dupes.mjs [--json]
 
-exit: 0 no overlap; 10 overlap; 2 a settings file is unreadable (this help too, so it never
-      reads as no overlap)
+Both copies are then listed and cost context twice: keep the upstream plugin, it is the current one.
+It reads the user settings and every .claude folder from the root down to the current directory; the
+last one decides.
+
+exit: 0 no overlap; 10 overlap; 1 the folder with the local skills cannot be listed;
+      2 a settings file is unreadable (this help too, so it never reads as no overlap)
 `);
     process.exit(2);
   }

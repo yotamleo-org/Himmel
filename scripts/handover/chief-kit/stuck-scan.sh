@@ -14,11 +14,15 @@ usage: stuck-scan.sh [--mirror DIR] [--version V] [--min MINUTES] [--repo owner/
 
 The scan prints:
   STUCK <key> <status> <age>   no live worker and no open pull request, unchanged for --min (30)
-  BLOCKED-BY <key> <ref>       its latest comment says so, and <ref> is still open
-dispose writes the disposition as a comment on the ticket.
+  BLOCKED-BY <key> <ref>       its latest comment says so, and <ref> is still open; once <ref> is
+                               closed or unknown the ticket is STUCK again
+dispose writes the disposition as a comment on the ticket; it does not change its status.
 
+env:  STUCK_SCAN_MIRROR    the default mirror (else the project's)
+      STUCK_SCAN_PR_LIMIT  open pull requests read (default 1000); as many as that are STUCK-UNKNOWN
 exit: 0, also when nothing is stuck; 2 usage; 3 STUCK-UNKNOWN, a source could not be read.
-      dispose gives the exit code of the Jira command.
+      dispose gives the exit code of the Jira command; 1 or 2 can also come before Jira is called
+      (no temporary file, or a wrong call).
 HELP
         exit 0 ;;
 esac

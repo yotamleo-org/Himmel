@@ -15,10 +15,14 @@ usage: readiness.sh append <version> <KEY> a|b|c|d --evidence <text> [--blocker 
 
 a ready; b close with proof; c blocked, name the blocker (a ticket, or the bare
 number of an operator decision); d only the chief can act.
+read prints the newest ruling of each ticket as JSON, with its state live or stale and why: the ticket is
+gone, its content changed (stamp) or its blocker is done. Tickets that are Done or left the version
+are not shown.
+  --by  who ruled (default: this session's name)
 
-env:  HIMMEL_RELEASE_STATE_DIR  the release root
-      NEXT_DISPATCH_MIRROR      the default mirror
-exit: 0 ok; 2 usage; 3 the release root, version, mirror or ticket is missing;
+env:  HIMMEL_RELEASE_STATE_DIR  the release root (default: <handover root>/<user slug>/<checkout>/release)
+      NEXT_DISPATCH_MIRROR      the default mirror (else the project's)
+exit: 0 ok; 2 usage or a refused value; 3 the release root, version, mirror or ticket is missing;
       4 the record cannot be read, locked or written
 HELP
         exit 0 ;;

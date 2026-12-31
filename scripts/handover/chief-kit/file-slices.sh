@@ -10,9 +10,19 @@ file-slices.sh - file the `## S<id>:` sections of a signed plan as tickets under
 usage: file-slices.sh --plan <plan.md> --parent <KEY> [--skip ID,ID] [--proposed-version V]
                       [--apply] [--jira-cli PATH]
 
-Without --apply it only prints what it would file.
+Without --apply it only prints what it would file: one SKIP, FILED, NEW or REFUSED row for each
+section, with its text. --apply checks every new slice first, then files them in dependency order.
+  --plan              the path that spec-check prints on its PLAN line, never a copy
+  --parent            an Epic gets the slices as children and needs --proposed-version;
+                      any other type gets them as follow-ups
+  --skip              sections that get no ticket
+  --proposed-version  the version of every new slice
+  --jira-cli          default: scripts/jira/dist/index.js of the primary checkout
 
-exit: 0 ok; 1 refused, nothing written; 2 usage; 3 stopped after a first write
+exit: 0 ok; 1 refused, nothing written; 2 usage;
+      3 stopped while filing, also when the first create failed or its outcome is unknown: read
+        FILED-SO-FAR, LINK-OWED and OUTCOME-UNKNOWN, and do not run it again before an unknown
+        ticket is found or ruled out
 HELP
         exit 0 ;;
 esac

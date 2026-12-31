@@ -11,13 +11,16 @@ profile-settings.sh - write the settings file of a plugin profile and print its 
 
 usage: profile-settings.sh <profile> [--mcp-config] [--allow-maintainer]
 
+The path holds a hash of the content, so another checkout cannot change a file in use.
   --mcp-config        print the profile's MCP file instead, to pass with --strict-mcp-config;
                       nothing when it has none
-  --allow-maintainer  the caller may use a profile that carries a maintainer grant
+  --allow-maintainer  write a profile that carries a maintainer grant; only outside a Claude session
 
 env:  HIMMEL_PROFILE_SETTINGS_DIR  where the files go (default ~/.himmel/launch-profiles)
+      HIMMEL_PROFILE_REPO          the checkout whose profiles are read (default: this one)
 exit: 0 the path is printed; 2 refused, start nothing (this help too: it prints no path);
-      4 the profile carries a maintainer grant and --allow-maintainer is missing
+      4 the profile carries a maintainer grant and --allow-maintainer is missing, or
+        --allow-maintainer was given inside a Claude session
 HELP
         exit 2 ;;
 esac

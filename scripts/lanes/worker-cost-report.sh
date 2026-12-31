@@ -11,6 +11,7 @@ worker-cost-report.sh - what workers cost, by class, model or ticket.
 usage: worker-cost-report.sh [--since YYYY-MM-DD] [--by class|model|ticket]      default: class
 
 Tab-separated: group, number of workers, median, 80th percentile, highest, total (in cost-eq).
+Lines of the ledger that cannot be parsed are skipped.
 
 env:  WORKER_SESSION_COST_LEDGER  the ledger (default: leg-cost.jsonl in the handover root's .ledger)
 exit: 0 ok; 1 no ledger or no jq; 2 usage

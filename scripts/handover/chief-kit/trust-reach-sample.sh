@@ -11,6 +11,10 @@ trust-reach-sample.sh - what reached the operator in a time window. It writes no
 usage: trust-reach-sample.sh [--bridge DIR] [--bucket DIR] [--since ISO] [--now ISO]
 
 One JSON row for each item: ts, source, kind, class. No message text is read out.
+The sources are the escalations in route.log, the DELIVERED receipts in the chief docs and the
+operator's own messages. One item can stand in the first two: join them by hand. The class is
+operator-step (only the operator can do it), operator-own (their own message) or UNCLASSIFIED (sort
+it by hand).
 --since defaults to one hour before --now.
 
 env:  BRIDGE_ROOT  the bridge directory (default ~/.claude/handover/bridge)

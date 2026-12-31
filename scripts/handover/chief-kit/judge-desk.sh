@@ -8,12 +8,16 @@ case "${1:-}" in
 judge-desk.sh - the commands of the judge desk's loop.
 
 usage: judge-desk.sh wait --since <iso> --chief <name> [--max-wait <s>] [--tick <s>]
+           prints why it returned: REQUEST, ENDED, STOP, TIMEOUT or BLOCKED <path>
        judge-desk.sh next
-       judge-desk.sh claim <spec.json>
-       judge-desk.sh record <run> --agent <id>
-       judge-desk.sh draft-go <run>
+           REQUEST <pr> <head> <first|trust|finding> <snapshot>, NOOP <pr> <head> none, STOP or HOLD <why>
+       judge-desk.sh claim <spec.json>             the input for the judge agent
+       judge-desk.sh record <run> --agent <id>     RECORDED <run> <outcome> or BLOCKED <why>
+       judge-desk.sh draft-go <run>                GO-DRAFT <line>, HOLD-DRAFT or WAIT-DRAFT
 
 Every call needs --bucket <dir>. --max-wait defaults to 3000 seconds, --tick to 60.
+  --since <iso>          when the desk started (default: the first claim)
+  --chief <name>         the one recipient the desk may message
   --projects <dir>       the transcripts (default: projects/ in the Claude config directory)
   --desk-worktree <dir>  default: the checkout of the current directory
   --desk-session <id>    default: CLAUDE_CODE_SESSION_ID

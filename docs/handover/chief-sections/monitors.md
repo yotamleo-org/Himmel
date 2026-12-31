@@ -173,7 +173,7 @@ which adds the label `chief-miss` and records the kind on the ticket. From a chi
 (`HIMMEL_CONSOLE=1`) a `jira create --type Bug` without that label is refused unless it
 carries `--not-chief-miss`; the operator counts your misses with the label.
 
-**CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run `<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is the only real limit, so only `concurrent-jobs` can read OVER; every other row is INFO and never alerts or holds anything. Its header lists the `ciguard=` / `ALERT` / `INFO` lines, the restart rule and the `--runs` / `--jobs` / `--now` replay.
+**CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run `<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is the only real limit, so only `concurrent-jobs` can read OVER; every other row is INFO and never alerts or holds anything. Its `--help` lists the `ciguard=` / `ALERT` / `INFO` lines, when an alert re-arms and the `--runs` / `--jobs` / `--now` replay.
 
 The tick runs it once per tick and carries `ciguard=ok|OVER:<metric>[,<metric>]|unknown` on
 the TICK line, with one `ACTION ci-guardrail <metric>=<count>><line> (<where>)` line per new

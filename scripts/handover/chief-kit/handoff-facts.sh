@@ -7,11 +7,18 @@ set -uo pipefail
 case "${1:-}" in
     -h|--help)
         cat <<'HELP'
-handoff-facts.sh - the facts of a chief HANDOFF that a script can read.
+handoff-facts.sh - the facts of a chief HANDOFF that a script can read. It writes nothing.
 
-usage: handoff-facts.sh <head|bank|workers|prs|summary|queue|lastgo> <chief doc>
-                        [--repo <dir>] [--root <dir>]
+usage: handoff-facts.sh <field> <chief doc> [--repo <dir>] [--root <handover root>]
 
+  head     commit, branch, folder and remote
+  bank     the 5-hour and 7-day use of the account
+  workers  one line for each worker: label, last marker, last bullet; with --root also workers that
+           hold a queue lock and stand on no manifest row
+  prs      the open pull requests
+  summary  the chief's last Results bullets
+  queue    the doc's queue: line
+  lastgo   the doc's last GO: line
 A field that cannot be read prints `unavailable` and why; queue and lastgo print nothing when
 the doc has none.
 

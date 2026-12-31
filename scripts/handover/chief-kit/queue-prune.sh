@@ -10,9 +10,12 @@ case "${1:-}" in
 queue-prune.sh - drop the dead `queue:` segments and Done `pool-disposition:` lines of a chief doc.
 
 usage: queue-prune.sh --doc CHIEF_DOC [--apply]
-       queue-prune.sh --drop-segments FILE        a queue line on stdin, without FILE's segments
+       queue-prune.sh --drop-segments FILE        a queue value on stdin, without FILE's segments
 
-Without --apply it only prints the change. --apply first keeps a copy of what it drops.
+What is dead comes from a fresh orphan-pr-check.sh --stale-report. Without --apply it only prints
+the change. --apply first keeps a copy of what it drops, in
+specs/history/chief-live-state-<doc stem>.md beside the doc, and works under the doc's lock.
+FILE is one segment on each line, or a whole stale report.
 
 exit: 0 ok; 1 no doc or queue line, an unreadable file, or the doc cannot be locked or replaced;
       2 usage; 3 the stale report is unavailable; 4 the doc changed meanwhile;

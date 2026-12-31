@@ -8,12 +8,18 @@ case "${1:-}" in
         cat <<'HELP'
 vault-status.sh - is the notes vault being committed and pushed?
 
-usage: vault-status.sh [--path]        --path prints the vault directory instead
+usage: vault-status.sh [--path]        --path prints the vault directory instead, empty for skip
 
-Prints ok, STALL:<age>,<files>[,<reason>], PUSH-LAG:<age>, skip (no vault) or unknown.
+Prints one of:
+  ok
+  STALL:<age>,<files>[,<reason>]  changed files wait too long: the automatic commit is stuck. See why
+                                  with git -C <vault> hook run pre-commit
+  PUSH-LAG:<age>                  commits wait too long for their push
+  skip                            no vault is set, or it is no git repository
+  unknown                         git could not be read
 
-env:  TICK_VAULT_DIR          the vault, or `none`; otherwise HANDOVER_DIR names it
-      TICK_VAULT_STALL_MIN    minutes before uncommitted files are a stall (default 20)
+env:  TICK_VAULT_DIR          the vault, or `none` for skip; without it the parent of HANDOVER_DIR
+      TICK_VAULT_STALL_MIN    minutes before changed files are a stall (default 20)
       TICK_VAULT_PUSHLAG_MIN  minutes before unpushed commits are a lag (default 60)
 exit: 0 for every answer
 HELP

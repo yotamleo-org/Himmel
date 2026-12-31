@@ -9,12 +9,18 @@ case "${1:-}" in
         cat <<'HELP'
 priority-prune.sh - drop the closed keys from a chief doc's `priority:` line.
 
-usage: priority-prune.sh --doc CHIEF_DOC [--mirror DIR] [--count | --apply | --stale]
-       priority-prune.sh --from-chains STATE_JSON [--registry FILE] [--mirror DIR]
+usage: priority-prune.sh --doc CHIEF_DOC [--mirror DIR]             print the line without them
+       priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --apply     also write it into the doc
+       priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --count     <closed>/<total>
+       priority-prune.sh --doc CHIEF_DOC [--mirror DIR] --stale     <open>/<total>[ low][ KEY@VERSION ...]
+       priority-prune.sh --doc CHIEF_DOC --from-chains STATE_JSON [--registry FILE] [--mirror DIR]
+           print a line proposed from the output of chain-state.mjs --json; it never writes
 
-It prints the new line; only --apply writes it.
+Use --apply only with the operator's OK. The dropped keys go to stderr. A key that the mirror does not
+know counts as open, and words without a key stay. low: fewer than a quarter are open;
+KEY@VERSION: open, but not in the doc's focus-version.
 
-env:  NEXT_DISPATCH_MIRROR  the default mirror
+env:  NEXT_DISPATCH_MIRROR  the default mirror (else the project's)
 exit: 0 ok; 1 the doc, its line, the mirror, the state or the registry is missing; 2 usage
 HELP
         exit 0 ;;

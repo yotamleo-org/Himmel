@@ -9,12 +9,20 @@ ci-guardrail.sh - is the fleet at the GitHub Actions limit of concurrent jobs?
 
 usage: ci-guardrail.sh [--runs FILE] [--jobs FILE] [--now ISO8601] [--state-dir DIR]
 
-  --runs FILE  read this runs.json instead of fetching; --jobs FILE is the jobs.json beside it
+Prints, in this order:
+  ciguard=ok | ciguard=OVER:<metric> | ciguard=unknown
+  ALERT <metric>=<value>><limit> (<where>)   once for each crossing
+  INFO <metric>=<value> (<where>)            for information, never a reason to hold
+Only concurrent-jobs can read OVER. Its alert re-arms at the first reading at or below the limit;
+unknown changes nothing.
 
-Prints ciguard=ok, ciguard=OVER:<metric> or ciguard=unknown, then an ALERT line for each new
-crossing and INFO lines. Only concurrent-jobs can read OVER.
+  --runs FILE      replay this runs.json instead of fetching; --jobs FILE is the jobs.json beside it
+  --now            use this time as now
+  --state-dir DIR  where alerts are remembered (default: TICK_STATE_DIR, else ~/.himmel/state).
+                   A replay without it uses a throwaway folder. In a replay do not name the live folder:
+                   it would silence the next live alert or raise it again.
 
-env:  CIGUARD_REPO            owner/name to read
+env:  CIGUARD_REPO            owner/name to read (default: this checkout's origin)
       CIGUARD_MIN_REMAINING   REST calls that must be left before a fetch (default 1500)
       CIGUARD_TTL_MIN         minutes a fetched list is reused (default 10)
       CIGUARD_SLICE_TIMEOUT   seconds for each read (default 25)

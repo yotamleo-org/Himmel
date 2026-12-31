@@ -10,9 +10,13 @@ case "${1:-}" in
 vm-runner.sh - switch the CI runner on the local virtual machines on or off.
 
 usage: vm-runner.sh on [--vms N]        N is 1 or 2 (default 2)
+           check the approval policy, make the clones, set HIMMEL_VM_RUNNER=on, start the units
        vm-runner.sh off
-       vm-runner.sh status [--tick]     --tick prints one word for the tick line
-       vm-runner.sh doctor
+           set the variable off, stop every unit and power its machine off
+       vm-runner.sh status              each unit up, idle or busy, its job and the last error
+       vm-runner.sh status --tick       one word: off, ok:<up>/<want>,busy=<n>, DEAD, STUCK, FAILING,
+                                        DISAGREE:<up>/<want>,online=<n> (GitHub sees fewer) or unknown
+       vm-runner.sh doctor              OK, WARN or FAIL rows for himmel-doctor
 
 exit: 0 ok; 1 failed; 2 usage; 3 refused, the repository's approval policy for pull requests from
       forks is not strict enough; 96 refused by the seam guard

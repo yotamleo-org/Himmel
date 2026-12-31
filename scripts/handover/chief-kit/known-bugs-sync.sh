@@ -11,9 +11,11 @@ known-bugs-sync.sh - keep the known-checker-bugs file and the checker ticket's J
 
 usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]
 
-The newer edit wins: a row or a Relates link is added or removed on the other side.
+The newer edit wins: a row leaves the file when its link was removed in Jira later, otherwise the
+link is made in Jira; a link without a row gets one, with the class unset. Only Relates links count.
 Do not run it by hand while a focus refresh runs: the refresh holds the lock, a hand run takes none.
   --tsv  default: ~/.himmel/state/known-checker-bugs.tsv
+  --log  append the lines it prints, one for each change
 
 env:  JIRA_PROJECT_KEY  default HIMMEL
 exit: 0 in step; 1 a Jira call or the file failed, the file is unchanged; 2 usage

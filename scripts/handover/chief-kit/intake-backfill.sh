@@ -8,14 +8,23 @@ case "${1:-}" in
         cat <<'HELP'
 intake-backfill.sh - propose a version for each open ticket that has none. It writes nothing.
 
-usage: intake-backfill.sh [--mirror DIR]                              the proposals
-       intake-backfill.sh --commands --release R [--batch N]          the commands to run by hand
-       intake-backfill.sh --unplaced [--list] [--state FILE] [--since D | --since-door]
+usage: intake-backfill.sh [--mirror DIR]
+           key, proposed version (or backlog) and basis, tab-separated, then the counts
+       intake-backfill.sh --commands --release R [--batch N] [--mirror DIR]
+           label and INTAKE commands for 20 tickets at most, to run by hand; batch 1 is the default
+       intake-backfill.sh --unplaced [--list] [--state STATE.json]
+                          [--since YYYY-MM-DD | --since-door] [--mirror DIR]
+           how many open tickets are new, pending, legacy, stale-label and serious-later
 
+The first basis that fits wins: proposed-label, scope-label, operator-directed, high-bug, in-progress,
+low-label, sector-active, no-signal. The versions stand in DIR.versions.tsv beside the mirror.
 Read all batches from one unchanged mirror: a ticket that got its version leaves the list, and
 the batches after it shift.
+  --state       the release state; without it nothing is pending or serious-later
+  --since-door  the date on which the version check for new tickets came into the repository
 
-env:  NEXT_DISPATCH_MIRROR  the default mirror
+env:  NEXT_DISPATCH_MIRROR  the default mirror (else the project's)
+      HIMMEL_DOOR_REPO      the repository that --since-door reads (default: this one)
 exit: 0 ok; 1 unreadable input, or a bad release or batch; 2 usage
 HELP
         exit 0 ;;

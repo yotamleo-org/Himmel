@@ -11,8 +11,16 @@ trust-owner-sample.sh - who holds each started ticket. It writes nothing.
 usage: trust-owner-sample.sh [--mirror DIR] [--bucket DIR] [--config-dir DIR]... [--now ISO]
 
 One JSON row for each ticket: ts, key, status, owner_kind, owner, proof, mirror_age_s, stale.
-owner_kind is worker, t3, cloud, peer, chief-go or UNOWNED; stale means the mirror is older than
-15 minutes.
+owner_kind is the first that holds:
+  worker     a fleet row whose session has a live process
+  t3         a fleet row bound to a T3 thread
+  cloud      a cloud session whose pull request is neither merged nor closed
+  peer       a fleet row of another session
+  chief-go   a chief doc says READY for it, so it waits for that chief
+  UNOWNED    none of these; an open pull request alone is no owner
+stale means the mirror is older than 15 minutes; such a sample proves nothing.
+  --config-dir  the Claude folders with the session records (default ~/.claude and ~/.claude-codex)
+  --mirror, --bucket  default: the project's
 
 exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed
 HELP

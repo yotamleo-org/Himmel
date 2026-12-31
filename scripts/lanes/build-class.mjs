@@ -68,8 +68,10 @@ function main(argv) {
   if (['-h', '--help'].includes(argv[0])) {
     process.stdout.write(`build-class.mjs - the class of a build: many-file, spec-backed, bug-fix or ordinary.
 
-usage: build-class.mjs --code-files N --type TYPE --spec yes|no    prints the class
-       build-class.mjs --ticket KEY --mirror DIR --specs DIR       yes or no: is there a design spec?
+usage: build-class.mjs --code-files N --type TYPE --spec yes|no
+           prints the class; the first that fits: five or more code files, a design spec, type Bug
+       build-class.mjs --ticket KEY --mirror DIR --specs DIR
+           yes when a design spec names the ticket or one it is linked to in the mirror, else no
 
 exit: 0 the answer is printed; 2 usage
 `);

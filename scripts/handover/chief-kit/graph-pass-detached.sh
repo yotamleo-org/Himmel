@@ -9,12 +9,18 @@ case "${1:-}" in
         cat <<'HELP'
 graph-pass-detached.sh - start the graph pass so that it outlives the chief that started it.
 
-usage: graph-pass-detached.sh start|status
+usage: graph-pass-detached.sh start     run the pass until it is complete, five times at most
+       graph-pass-detached.sh status    none, running or finished, with pid=, log= and pass_log=
+
+status also names the outcome: resumable, continuing (a pass stopped at its cap, the next one goes
+on); promoted (complete); failed rc=<n>; exhausted (still not complete after five passes, the
+background process then ended with 4). pass_log= is the log to read for the result.
 
 env:  GRAPH_PASS_SCRIPT, GRAPH_PASS_LOG, GRAPH_PASS_STATE_DIR
       (default: graphmap-himmel.sh, graphmap-himmel.log and detached/ in ~/.claude/graphmap-cadence)
-exit of start: 0 started; 1 the pass ended at once, or its state could not be recorded;
-      2 usage, or the pass or a launcher is missing; 3 a pass or another start is running
+exit of start: 0 started; 1 the pass ended at once, or its state could not be recorded and it was
+      stopped; 2 usage, or the pass or a launcher is missing; 3 a pass or another start is running
+exit of status: 0 for every answer
 HELP
         exit 0 ;;
 esac

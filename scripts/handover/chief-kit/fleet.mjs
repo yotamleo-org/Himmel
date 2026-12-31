@@ -18,10 +18,14 @@ if (['-h', '--help'].includes(process.argv[2])) {
 
 usage: fleet.mjs --doc <chief doc> --serve [--port 7788]      a live page, on this machine only
        fleet.mjs --doc <chief doc> --out <file.html>          the page as one file
-       fleet.mjs --doc <chief doc> --json
+       fleet.mjs --doc <chief doc> --json                     the same facts as JSON
        fleet.mjs --ready-lines <tsv>                          READY and MERGED marks of the first column
 
-  --logs, --handover-root, --repo <dir>   read these directories instead of the usual ones
+It only reads, and it redacts nonces and lock tokens.
+  --logs <dir>           the launch logs (default: himmel-chief in XDG_RUNTIME_DIR, else
+                         himmel-chief-<uid> in TMPDIR or the system temp folder)
+  --handover-root <dir>  default: HANDOVER_DIR, else two levels above the doc's folder
+  --repo <dir>           default: this checkout
 
 exit: 0; 1 no such doc, or the port is taken; 2 usage
 `);

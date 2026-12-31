@@ -13,7 +13,15 @@ while [ $# -gt 0 ]; do
         --since) SINCE="${2:?--since needs a value}"; shift 2 ;;
         --until) UNTIL="${2:?--until needs a value}"; shift 2 ;;
         --tsv) TSV=1; shift ;;
-        -h|--help) usage; exit 0 ;;
+        -h|--help)
+            usage
+            cat >&2 <<'HELP'
+
+Review rounds of each merged pull request of this checkout's repository, one line for each day:
+  <day> prs=<n> median=<m> p90=<p> max=<x> top=#<pr>:<rounds>,... unmeasured=<k>
+--tsv prints day, pull request, branch and rounds instead. `-` means no count was kept.
+HELP
+            exit 0 ;;
         *) echo "review-rounds: unknown argument: $1" >&2; usage; exit 2 ;;
     esac
 done

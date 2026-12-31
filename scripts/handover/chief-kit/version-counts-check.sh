@@ -13,8 +13,10 @@ usage: JIRA_PROJECT_KEY=<KEY> version-counts-check.sh [<version>...]
        JIRA_PROJECT_KEY=<KEY> version-counts-check.sh [--board-json FILE] [--tracker-html FILE]
                                                       [<version>...]
 
-The second form compares the board or the tracker with the mirror and does not call Jira.
-Only the open counts decide; the residual counts are shown beside them.
+Without a <version> it takes every unreleased one. One line for each, then VERDICT SAME or DIFF.
+Only the open counts decide in the first form; the residual counts are shown beside them.
+The second form compares the board or the tracker with the mirror and does not call Jira. A `-`
+stands for a page that does not show the version.
 
 exit: 0 SAME; 1 DIFF; 2 bad input or an unreadable source (this help too, so it never reads as SAME)
 HELP

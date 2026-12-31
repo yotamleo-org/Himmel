@@ -9,22 +9,25 @@ case "${1:-}" in
         cat <<'HELP'
 ci-cadence.sh - watch the scheduled CI workflows, and arm the daily shard ledger check.
 
-usage: ci-cadence.sh last                                   the newest scheduled run of each workflow
-       ci-cadence.sh field                                  the tick's cadence= value, `?` when unread
-       ci-cadence.sh review                                 the tick's review= value
-       ci-cadence.sh cause <workflow> <run id> <RED|SKIP|MISSED>
-       ci-cadence.sh run                                    the ledger check once
-       ci-cadence.sh arm [--time HH:MM] [--force] [--dry-run]       daily, default 09:20
+usage: ci-cadence.sh last       the newest scheduled run of each workflow, one tab-separated row:
+                                workflow, status, conclusion, created (epoch), run id
+       ci-cadence.sh field      the tick's cadence= value, `?` when it cannot be read:
+                                <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],...
+       ci-cadence.sh review     the tick's review= value:
+                                <date>:<age>:<failures>:<new>:<new 5+>:<filed>[:STALE], or none
+       ci-cadence.sh cause <workflow> <run id> <RED|SKIP|MISSED>        why, in one line
+       ci-cadence.sh run        the ledger check once; a failure raises the cadence alert
+       ci-cadence.sh arm [--time HH:MM] [--force] [--dry-run]           a daily cron row, default 09:20
        ci-cadence.sh status
        ci-cadence.sh disarm [--dry-run]
 
 RED: the run failed or timed out. SKIP: the whole run was skipped. MISSED: no scheduled run
-for 1.5 times the workflow's period.
+for 1.5 times the workflow's period. A queued run shows as running, a workflow without one as none.
 
 env:  CI_CADENCE_INTERVAL_SEC  seconds a read is reused (default 1800)
 exit: 0 ok; 1 a wrong call, or status cannot read the crontab; 2 no crontab program or no checkout;
       3 already armed; 4 the crontab or the runner file failed; 77 refused in a test run.
-      run gives the exit code of the ledger check.
+      last and field print `?` for a failed read. run gives the exit code of the ledger check.
 HELP
         exit 0 ;;
 esac

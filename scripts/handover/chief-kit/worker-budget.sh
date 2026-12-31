@@ -12,8 +12,10 @@ worker-budget.sh - what a worker has cost so far, against its two limits.
 usage: worker-budget.sh [--title <worker name> | --from-line "<worker-burn.sh line>"]
 
 Prints one line: worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD
-Without an option it reads the transcript in CONTEXT_FILL_TRANSCRIPT, else the current session.
+It reads the transcript in CONTEXT_FILL_TRANSCRIPT, else the newest one named --title, else the
+current session. --from-line judges a line you already have and reads no transcript.
 SOFT: send the chief a FINDING with this line. HARD: wrap with a resume brief.
+Run it in an ordinary Bash call, not in a Monitor.
 
 env:  WORKER_COST_SOFT_K  default 2000 (thousand cost-eq)
       WORKER_COST_HARD_K  default 4700

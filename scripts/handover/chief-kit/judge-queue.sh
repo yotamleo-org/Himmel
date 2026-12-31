@@ -7,9 +7,13 @@ case "${1:-}" in
 judge-queue.sh - the one writer of the judge desk's request queue.
 
 usage: judge-queue.sh scan --bucket <dir> --since <iso>
-           queue the JUDGE-REQUEST bullets the worker docs carry
+           queue the JUDGE-REQUEST bullets of the worker docs that a fleet manifest changed since
+           <iso> names; a time without a zone is local
        judge-queue.sh replay <pr> <head> --base <sha> --record <path> --bucket <dir>
-           queue one earlier request again
+           queue one earlier request again, with its verdict record; the head must exist in this checkout
+
+A request that is queued already is skipped. Prints QUEUED <pr> <head>, and QUEUE? <path> for a
+manifest or doc it cannot read.
 
 exit: 0 ok; 1 refused; 2 usage
 HELP

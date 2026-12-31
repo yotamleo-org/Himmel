@@ -160,7 +160,14 @@ def finish():
     sys.exit(0)
 
 
-parser = argparse.ArgumentParser(description='Report conflicts against open PRs sharing a file.')
+parser = argparse.ArgumentParser(description='Report conflicts against open PRs sharing a file.',
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog='''Without --pr it compares the committed HEAD with every open pull request that shares a file.
+It never fetches: what it compares must be in the local repository.
+Prints CHECKED, CONFLICT, SKIPPED or TIMEOUT for each, then the PEERS counts.
+
+env:  CHAIN_PUSH_CHECK_TIMEOUT  seconds for each gh or git call (default 60)
+exit: 0 nothing skipped or conflicting; 1 a conflict; 3 one was skipped, none conflicts;
+      2 usage, or none could be checked''')
 parser.add_argument('--repo-dir', default='.')
 parser.add_argument('--repo')
 parser.add_argument('--base', default='origin/main')

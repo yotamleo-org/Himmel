@@ -11,7 +11,11 @@ stop-worker-processes.sh - end the runaway processes of one worker's scratchpad 
 
 usage: stop-worker-processes.sh <scratchpad dir> [--live]
 
+<scratchpad dir> is the one full path <root>/claude-<uid>/<project>/<session>/scratchpad; a shorter
+path, a pattern or `..` is refused. A process of yours matches when its command line names the
+directory or it works in it, and every process it started matches too.
 Without --live it only lists them. --live sends TERM and, three seconds later, KILL.
+Prints one line for each match, then matched=<n> stopped=<n> killed=<n> remaining=<n>.
 
 exit: 0 ok; 1 a process is still there; 2 usage or not a scratchpad directory;
       3 refused in a dispatched worker; 4 the processes cannot be listed

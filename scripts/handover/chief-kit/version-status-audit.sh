@@ -11,16 +11,19 @@ version-status-audit.sh - tickets whose status and fixVersion disagree. It write
 
 usage: version-status-audit.sh [--mirror DIR] [--workers-from MANIFEST] [--owners "KEY ..."]
 
-One row for each ticket: class, key, status, fixVersion, owner, RESET or OWNED (tab-separated);
-then vmismatch=<rows>. The classes:
+One row for each ticket: class, key, status, fixVersion, owner, then RESET, OWNED or UNKNOWN
+(tab-separated); last vmismatch=<rows>. The active version is the earliest unreleased one. The classes:
   LATER-VERSION       started, but its version comes after the active one
   RELEASED-NOT-DONE   its version is released, the ticket is not Done; always RESET
   NO-VERSION          a started Task, Story or Bug without a version
-  BLOCKER-NO-VERSION  without a version, and it blocks a ticket of the active version
-A live worker or an open pull request makes a row OWNED.
+  BLOCKER-NO-VERSION  without a version, and it blocks a ticket of the active version: give it that
+                      version, it is not started; the status Backlog opts out
+A live worker or an open pull request makes a row OWNED: move it into the active version.
+UNKNOWN: no owner was found, but the workers or the pull requests could not be read, or neither
+--workers-from nor --owners was given; the exit is then 3.
 
 env:  WORKERS_FROM  the default of --workers-from
-      VSA_REPO      owner/name whose pull requests are read
+      VSA_REPO      owner/name whose pull requests are read (default: this checkout's origin)
 exit: 0 no RESET row; 1 a RESET row; 2 usage (this help too, so it never reads as clean);
       3 not fully audited; 4 the versions file is unreadable
 HELP

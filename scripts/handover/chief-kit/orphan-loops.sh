@@ -23,7 +23,19 @@ while [ "$#" -gt 0 ]; do
         --min)
             [ "$#" -ge 2 ] || { usage >&2; exit 2; }
             min="$2"; shift 2 ;;
-        -h|--help) usage; exit 0 ;;
+        -h|--help)
+            usage
+            cat <<'HELP'
+
+Counts the shell commands of Claude sessions that run longer than --min. It ends nothing.
+  orphans=none
+  orphans=<owner>:<count>/<oldest>m,...   the owner is a session; `orphan` when its session is gone
+  orphans=?                               the processes cannot be read
+--list prints pid, owner and age of each instead.
+
+exit: 0 for every answer; 2 usage
+HELP
+            exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
 done

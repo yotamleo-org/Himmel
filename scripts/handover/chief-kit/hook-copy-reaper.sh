@@ -21,7 +21,19 @@ while [ "$#" -gt 0 ]; do
             if [ "$1" = --min ]; then min=$((10#$2)); else cpu=$((10#$2)); fi
             shift 2 ;;
         --kill) do_kill=1; shift ;;
-        -h|--help) usage; exit 0 ;;
+        -h|--help)
+            usage
+            cat <<'HELP'
+
+Finds orphaned copies of hooks: a shell of yours that runs a script from a Claude scratch folder, whose
+parent is gone, older than --min (30 minutes) and at or above --cpu (50 percent).
+Prints one line for each copy, then hook-copies=<n>, none or `?`. It ends nothing without --kill.
+--kill sends KILL to each copy and to every process below it, also those that --min and --cpu would
+not match.
+
+exit: 0 none; 1 found, also after --kill; 2 usage; 3 the processes cannot be read, or --kill failed
+HELP
+            exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
 done

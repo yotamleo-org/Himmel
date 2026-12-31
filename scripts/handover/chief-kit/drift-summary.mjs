@@ -26,6 +26,16 @@ if (['-h', '--help'].includes(process.argv[2])) {
 usage: drift-summary.mjs --json [--drift FILE] [--known TSV] [--mirror-dir DIR] [--now EPOCH]
                          [--stale-after SECONDS]
 
+It only reads the saved report; it starts no new pass. A row is
+  known      a known checker bug whose ticket is not Done
+  transient  an unpaired WORKER-COMMENT row, the next pass clears it
+  waiting    an AWAITING row that names whom it waits for
+  exempt     a HELD-STALE row
+  real       every other row, and it counts at once
+stale and unknown say how far the report can be trusted.
+
+  --known        checker, class, key and edit time, tab-separated; the class may be unset
+  --mirror-dir   the Jira mirror (default: the project's)
   --stale-after  how old the saved report may be (default 10800)
 
 env:  HIMMEL_FOCUS_DRIFT   the default of --drift

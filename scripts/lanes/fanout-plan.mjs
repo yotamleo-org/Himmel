@@ -109,7 +109,8 @@ if (process.argv[1]?.endsWith('fanout-plan.mjs')) {
 usage: node fanout-plan.mjs [items.json]       without a file it reads stdin
 
 The input is a JSON array; each item needs an id and a type (judgement, reasoning, research, bulk,
-implementation).
+implementation). A destructive item of another type than judgement, or a lane outside the Claude
+tiers, needs a reason; the plan then shows it as a deviation. A dormant lane is always refused.
 
 exit: 0 the plan is printed as JSON; 1 refused, each item to fix is named; 2 unreadable input
 `);

@@ -11,9 +11,12 @@ ice-followups.sh - follow-up tickets named in recent comments that now lie in th
 
 usage: ice-followups.sh [<mirror dir>] [--days N]      N defaults to 14
 
+It counts a ticket that a comment of the last N days names on a line with
+follow-up, deferred or residual, and whose own comments say that it was moved to ICE.
+A ticket's own comments do not count for it.
 Prints ice-followups=<n>, or ice-followups=? when the mirror cannot be read, then the keys.
 
-env:  BOARD_MIRROR  the Jira mirror when no directory is given
+env:  BOARD_MIRROR  the Jira mirror when no directory is given (else the project's)
 exit: 0
 HELP
         exit 0 ;;

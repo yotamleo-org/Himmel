@@ -12,7 +12,13 @@ usage: trust-refusal-sample.sh [--projects DIR]... [--denials FILE] [--launch-re
                                [--bucket DIR] [--friction PATH] [--since ISO] [--now ISO]
 
 One JSON row for each refusal: ts, kind (launch, merge, command), source, reason, verdict (real,
-false, unsorted). No command text is read out. --since defaults to one hour before --now.
+false, or unsorted: sort it by hand). No command text is read out. A refusal that two sources report
+is one row. A missing denial log or launch record is UNKNOWN, not zero.
+--since defaults to one hour before --now.
+  --projects         the transcripts (default ~/.claude/projects)
+  --denials          default ~/.himmel/state/classifier-denials.jsonl
+  --launch-refusals  default ~/.himmel/launch-refusals.jsonl
+  --friction         the scan to use (default: scripts/eval/friction/friction.py of this checkout)
 
 env:  HIMMEL_CLASSIFIER_DENIALS_LOG  the default of --denials
 exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed

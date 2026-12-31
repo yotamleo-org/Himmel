@@ -26,10 +26,13 @@ usage: chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--ve
        chain-state.mjs --holds KEY[,KEY...] [--mirror DIR] [--state DIR] [--now ISO]
 
   --registry   the chains: their goals and members
-  --version    only the tickets of this version
+  --mirror     the Jira mirror (default: the project's)
+  --state      the directory with chain-log.jsonl and status-events.jsonl (default ~/.himmel/state)
+  --version    only the tickets of this version; an open blocker outside it still blocks
   --done-days  how long a finished chain stays (default 30)
-  --holds      only the hold entries of these tickets; reads no registry
+  --holds      only the hold entries of these tickets, not their Jira links; reads no registry
 
+env:  TICKET_STATUS_STATE_DIR  the default of --state
 exit: 0; 2 usage or an unreadable source
 `);
     process.exit(0);

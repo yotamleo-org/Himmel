@@ -10,6 +10,13 @@ critic-seal.sh - seal a saved critic return to the bytes the critic read.
 
 usage: critic-seal.sh <verdict-file> <file-the-critic-read> <sha256-the-critic-quoted>
 
+It adds a line CONTENT-SHA256 <sha> <path> above the verdict line. Run it once for each file the
+critic read. It refuses when
+  - a file is missing, or the last line is no verdict (SPEC, PLAN or PAGE, then CLEAN or FINDINGS <n>)
+  - the return is a pasted completion notice, or does not quote the sha itself
+  - the file has changed since the critic read it, or is sealed already
+  - the free review rounds are used up and nothing opens a further one
+
 exit: 0 sealed; 1 refused or a wrong call, the verdict file is unchanged
 HELP
         exit 0 ;;

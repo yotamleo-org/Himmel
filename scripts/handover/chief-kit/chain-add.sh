@@ -13,9 +13,13 @@ usage: chain-add.sh <KEY1> <KEY2> [--goal "<goal line>"] [--id <chain id>] [--ve
                     [--registry FILE] [--mirror DIR]
 
 Both tickets must be open, share a fixVersion and be joined by a Jira Blocks link.
+A chain that holds one of them takes the other and keeps its goal; if none does, a new chain
+starts. Tickets in two different chains are refused: merge chains by hand.
   --goal      three words or more, 90 characters at most; a new chain needs it
-  --registry  default: <handover root>/<user slug>/himmel/chains.json
-  --mirror    the Jira mirror to read
+  --id        the name of a new chain (default: from the goal's first five words)
+  --version   both tickets must carry this version
+  --registry  default: <handover root>/<user slug>/himmel/chains.json; it must exist
+  --mirror    the Jira mirror to read (default: the project's)
 
 exit: 0 written, or both were in one chain already; 1 refused, the registry is unchanged; 2 usage
 HELP

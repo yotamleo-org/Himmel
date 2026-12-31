@@ -11,6 +11,8 @@ lane-parity-check.sh - fails when a guard is wired on one CLI lane and missing o
 
 usage: lane-parity-check.sh [--root DIR] [--doc FILE]
 
+The lanes are Claude Code, Codex CLI, Gemini (through Antigravity).
+
 exit: 0 the lanes agree, or each gap has a recorded reason; 1 a gap without one;
       2 usage or an unreadable file (this help too, so it never reads as a pass)
 HELP

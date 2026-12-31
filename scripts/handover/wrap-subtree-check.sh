@@ -7,6 +7,18 @@ usage='usage: wrap-subtree-check.sh [--queue-doc <handover-path>] [<claude-pid>]
 case "${1:-}" in
     -h|--help)
         printf '%s\n' "$usage"
+        cat <<'HELP'
+
+May this session be closed? Prints CLOSABLE, or WITHHELD with each process that still runs below it.
+Stop your background tasks and agents, then run it again. MCP servers and what started together with
+the session are listed as ignored.
+  --queue-doc   the doc's queue lock must be free too, and its merged pull request owe no proof
+  <claude-pid>  default: the Claude session this runs in
+
+env:  WRAP_SUBTREE_START_WINDOW  seconds after the session start that count as together (default 10)
+      WRAP_SUBTREE_HARNESS_RE    the command lines to ignore
+exit: 0 CLOSABLE, and this help; 1 WITHHELD; 2 usage, or something could not be read
+HELP
         exit 0 ;;
 esac
 root=""

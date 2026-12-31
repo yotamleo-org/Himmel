@@ -13,9 +13,10 @@ usage: trust-slot-sample.sh [--workers-from MANIFEST] [--doc CHIEF_DOC] [--launc
 
 One JSON row: ts, cap, live, free, fleet_reason, listed, started, refused, silent. silent names the
 listed tickets that neither started nor were refused while a slot was free.
---since defaults to 15 minutes before --now.
+While a fleet hold or a dispatch pause stands, fleet_reason names it and silent stays empty.
+--since defaults to 15 minutes before --now: pass the time of the last sample.
 
-env:  HIMMEL_LAUNCH_REFUSALS  the default of --launch-refusals
+env:  HIMMEL_LAUNCH_REFUSALS  the default of --launch-refusals (else ~/.himmel/launch-refusals.jsonl)
 exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed
 HELP
         exit 0 ;;

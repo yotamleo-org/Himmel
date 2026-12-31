@@ -131,10 +131,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 usage: cloud-liveness.mjs --bucket <dir> [--repo <dir>] [--json]
 
 Prints ok, STALL:<ticket>[,<ticket>...] or skip (no sessions file, or GitHub cannot be read).
+--json gives the state of each session. These three are a stall:
+  no-branch      no branch and no pull request for the ticket
+  pr-silent      an open pull request without a new commit or a closing comment
+  unshepherded   it said CLOUD-DONE or CLOUD-BLOCKED, and no live worker doc names its pull request
 
-env:  CLOUD_LIVENESS_BRANCH_MIN  minutes until a session must have a branch (default 30)
-      CLOUD_LIVENESS_PR_MIN      minutes a pull request may go without a commit (default 60)
-      CLOUD_LIVENESS_DONE_MIN    minutes a finished one may wait for a worker (default 15)
+env:  CLOUD_LIVENESS_BRANCH_MIN  minutes until no-branch (default 30)
+      CLOUD_LIVENESS_PR_MIN      minutes until pr-silent (default 60)
+      CLOUD_LIVENESS_DONE_MIN    minutes until unshepherded (default 15)
       CLOUD_LIVENESS_WINDOW_H    hours a session is watched (default 48)
 exit: 0 for every answer; 2 usage
 `);
