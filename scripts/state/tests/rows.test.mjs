@@ -401,7 +401,7 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
     'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
     'scripts/luna/cadence-alert.sh', 'scripts/state/alerts.mjs', 'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs', 'scripts/state/ingest.mjs', 'scripts/state/merge-waits.mjs', 'scripts/state/model/check.mjs',
     'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
-    'scripts/state/state-ledger.sh', 'scripts/state/tree-rows.mjs', 'scripts/verify/live-target.mjs',
+    'scripts/state/state-ledger.sh', 'scripts/state/tree-rows.mjs', 'scripts/state/verdicts.mjs', 'scripts/verify/live-target.mjs',
   ]);
   const reader = new RegExp(pattern + '|\\b(?:from|join)\\s+["`\\[]?rows\\b', 'i');
   const unexpected = (dir) => execFileSync('git', ['-C', dir, 'grep', '-IilE', pattern + '|rows', '--', 'scripts', 'marketplace'], { encoding: 'utf8' })
