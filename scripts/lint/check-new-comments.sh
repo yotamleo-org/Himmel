@@ -13,7 +13,8 @@ rule is in docs/internals/code-comments.md.
 
 Usage:
   check-new-comments.sh --staged                      the index against HEAD (during a merge:
-                                                      only files that differ from every parent)
+                                                      only files that differ from every parent,
+                                                      and every raised row of the baseline)
   check-new-comments.sh --range <base> [--tip <ref>]  <base> against <ref> (default HEAD)
   check-new-comments.sh --proposed <path> <file>      judge <file> as the new content of <path>
   check-new-comments.sh --write-baseline              rewrite scripts/lint/comment-baseline.tsv

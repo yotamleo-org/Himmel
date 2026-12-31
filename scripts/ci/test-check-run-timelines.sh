@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/test-check-run-timelines.sh -- recorded GitHub check-run timelines
 # through the merge consumers.
+# Exit: 0 all cases passed; 1 at least one failed; 64 unknown option.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

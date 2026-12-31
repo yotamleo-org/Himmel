@@ -74,7 +74,7 @@ echo 'Run `scripts/tool.sh --alpha`.' > docs/a.md
 git add -A
 out=$(bash "$lint" --advisory 2>&1); rc=$?
 if [ "$rc" = 0 ] && [[ "$out" == *"advisory"*"--beta"* ]]; then ok "8 --advisory lists undocumented --beta"; else bad "8 advisory (rc=$rc: $out)"; fi
-printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in -h|--help)' "  cat <<'EOF'" 'Usage: helped.sh --epsilon --zeta' 'EOF' '  exit 0 ;; esac' 'echo --eta' > scripts/helped.sh
+printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in -h|--help)' "  cat <<'HELP2'" 'Usage: helped.sh --epsilon --zeta' 'HELP2' '  exit 0 ;; esac' 'echo --eta' > scripts/helped.sh
 echo 'Run `scripts/helped.sh --epsilon`.' >> docs/a.md
 git add -A
 out=$(bash "$lint" --advisory 2>&1); rc=$?

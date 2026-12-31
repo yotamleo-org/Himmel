@@ -189,7 +189,7 @@ if [ "$advisory" = 1 ]; then
   awk -v flist="$tmp/cited" '
     BEGIN { while ((getline p < flist) > 0) ARGV[ARGC++] = p; close(flist) }
     FNR == 1 { inhdr = 1; helpat = -9; helpend = "" }
-    helpend != "" && $0 == helpend { helpend = ""; next }
+    helpend != "" { end = $0; sub(/^\t+/, "", end); if (end == helpend) { helpend = ""; next } }
     (inhdr && /^#/) || helpend != "" {
       line = $0
       while (match(line, /--[A-Za-z][A-Za-z0-9-]*/)) {
@@ -201,7 +201,7 @@ if [ "$advisory" = 1 ]; then
     }
     inhdr && FNR > 1 && !/^#/ { inhdr = 0 }
     /^[ \t]*(usage|help)\(\)|--help(\|-h)?\)/ { helpat = FNR }
-    FNR - helpat <= 1 && /cat .*<</ { helpend = $0; sub(/.*<<-?/, "", helpend); gsub(/[^A-Za-z_]/, "", helpend) }
+    FNR - helpat <= 1 && /cat .*<</ { helpend = $0; sub(/.*<<-?/, "", helpend); gsub(/[^A-Za-z0-9_]/, "", helpend) }
   ' > "$tmp/declared.raw" || { echo "flag-parity: cannot read a cited script; refusing to report clean" >&2; exit 2; }
   sort -u "$tmp/declared.raw" > "$tmp/declared"
   cut -f2,3 "$tmp/mentions" | sort -u > "$tmp/documented"
