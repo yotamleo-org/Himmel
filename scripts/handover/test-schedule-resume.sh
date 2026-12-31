@@ -91,6 +91,50 @@ rc=$?
 assert_rc "T5 unresolved MCP allowlist fails closed rc=2" 2 "$rc"
 assert_not_contains "T5 unresolved MCP allowlist emits no claude command" "claude --settings" "$out"
 
+# shellcheck disable=SC2016
+tricky_prof="$TMP/prof\$HOME/sub\`echo PWNED\`"
+mkdir -p "$tricky_prof" "$TMP/stub-bin" || exit 1
+cat > "$TMP/stub-bin/claude" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "$CLAUDE_ARGV_OUT"
+SH
+chmod +x "$TMP/stub-bin/claude"
+expected_mcp=$(HIMMEL_PROFILE_SETTINGS_DIR="$tricky_prof" bash "$ROOT/scripts/lanes/profile-settings.sh" chief --mcp-config)
+
+out_at=$(HIMMEL_PROFILE_SETTINGS_DIR="$tricky_prof" PATH="$TMP/with-at" bash "$SR" 07:22 "$TMP/chief-doc.md" 2>&1)
+rc=$?
+assert_rc "T6a tricky MCP dir with at rc=0" 0 "$rc"
+at_cmd=$(printf '%s\n' "$out_at" | grep '^claude --settings ' | head -n 1)
+CLAUDE_ARGV_OUT="$TMP/t6a-argv" PATH="$TMP/stub-bin:$PATH" sh -c "$at_cmd"
+got_at_mcp=$(awk '$0 == "--mcp-config" { getline; print; exit }' "$TMP/t6a-argv")
+if [ "$got_at_mcp" = "$expected_mcp" ]; then
+    echo "PASS T6a at branch preserves literal dollar and backtick in MCP path"
+else
+    echo "FAIL T6a at branch expanded MCP path: got [$got_at_mcp], want [$expected_mcp]"
+    FAILED=$((FAILED + 1))
+fi
+
+out_cron=$(HIMMEL_PROFILE_SETTINGS_DIR="$tricky_prof" PATH="$TMP/no-at" bash "$SR" 07:22 "$TMP/chief-doc.md" 2>&1)
+rc=$?
+assert_rc "T6b tricky MCP dir with crontab rc=0" 0 "$rc"
+cron_line=$(printf '%s\n' "$out_cron" | grep 'crontab -$' | head -n 1)
+cat > "$TMP/stub-bin/crontab" <<'SH'
+#!/bin/sh
+if [ "$1" = "-l" ]; then exit 0; fi
+cat > "$CRON_OUT"
+SH
+chmod +x "$TMP/stub-bin/crontab"
+CRON_OUT="$TMP/t6b-cron" PATH="$TMP/stub-bin:$PATH" sh -c "$cron_line"
+cron_cmd=$(sed 's/^[^ ]* [^ ]* [^ ]* [^ ]* [^ ]* //' "$TMP/t6b-cron")
+CLAUDE_ARGV_OUT="$TMP/t6b-argv" PATH="$TMP/stub-bin:$PATH" sh -c "$cron_cmd"
+got_cron_mcp=$(awk '$0 == "--mcp-config" { getline; print; exit }' "$TMP/t6b-argv")
+if [ "$got_cron_mcp" = "$expected_mcp" ]; then
+    echo "PASS T6b crontab branch preserves literal dollar and backtick in MCP path"
+else
+    echo "FAIL T6b crontab branch expanded MCP path: got [$got_cron_mcp], want [$expected_mcp]"
+    FAILED=$((FAILED + 1))
+fi
+
 if [ "$FAILED" -gt 0 ]; then
     echo "---"
     echo "FAIL $FAILED case(s)"

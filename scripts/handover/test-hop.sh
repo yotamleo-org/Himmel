@@ -311,6 +311,25 @@ rc=$?
 assert_rc "T25l custom ANTHROPIC_BASE_URL refused rc=2" 2 "$rc"
 assert_not_contains "T25l custom endpoint prints no claude command" "claude --settings" "$out"
 
+T25_SID8="88888888-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=impl session=reused-bus session_id=00000000-0000-0000-0000-000000000000 launched=2026-12-29T10:00:00Z\n' \
+    > "$TMP/cache/launch-logs/reused-bus.log"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-sonnet-5-5"}}\n' \
+    > "$TMP/claude-cfg/projects/proj1/$T25_SID8.jsonl"
+out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_BUS_NAME=reused-bus CLAUDE_CODE_SESSION_ID="$T25_SID8" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25m native session transcript beats stale unverified fallback launch log rc=0" 0 "$rc"
+assert_contains "T25m prints native transcript model instead of refusing on stale bus log" "--model claude-sonnet-5-5 " "$out"
+
+T25_SID9="99999999-2222-3333-4444-555555555555"
+printf 'claude\0--model\0claude-opus-4-6[1m]\0' > "$TMP/t25n-cmdline"
+printf '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-4-6"}}\n' \
+    > "$TMP/claude-cfg/projects/proj1/$T25_SID9.jsonl"
+out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5151 SESSION_NAME_CMDLINE_FILE="$TMP/t25n-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25n chief hop with [1m] cmdline and bare transcript rc=0" 0 "$rc"
+assert_contains "T25n preserves [1m] suffix from chief cmdline" '--model claude-opus-4-6\[1m\] ' "$out"
+
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
 assert_rc "T26a chief hop rc=0" 0 "$rc"
@@ -353,6 +372,31 @@ out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "live snap ba
 rc=$?
 assert_rc "T27c live snapshot run rc=0" 0 "$rc"
 assert_contains "T27c live snapshot run still prints SNAPSHOT WRITTEN" "CONTEXT-HOP SNAPSHOT WRITTEN" "$out"
+
+# shellcheck disable=SC2016
+tricky_dir="$relrepo/dir\$HOME/sub\`echo PWNED\`"
+mkdir -p "$tricky_dir"
+printf '# tricky handover\n' > "$tricky_dir/my-handover.md"
+tricky_abs="$(cd "$tricky_dir" && pwd)/my-handover.md"
+out=$(cd "$tricky_dir" && bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover my-handover.md --dry-run 2>&1)
+rc=$?
+assert_rc "T27d tricky dollar/backtick folder --handover rc=0" 0 "$rc"
+cmd_line=$(printf '%s\n' "$out" | grep 'claude --settings ' | head -n 1)
+cat > "$TMP/bin/claude" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "$CLAUDE_ARGV_OUT"
+SH
+chmod +x "$TMP/bin/claude"
+CLAUDE_ARGV_OUT="$TMP/t27d-argv" sh -c "$cmd_line"
+got_prompt=$(tail -n 1 "$TMP/t27d-argv")
+if [ "$got_prompt" = "load $tricky_abs" ]; then
+    echo "PASS T27d pasted command preserves literal dollar and backtick in handover path"
+else
+    echo "FAIL T27d pasted command expanded handover path: got [$got_prompt], want [load $tricky_abs]"
+    FAILED=$((FAILED + 1))
+fi
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
 
 
 if [ "$FAILED" -gt 0 ]; then

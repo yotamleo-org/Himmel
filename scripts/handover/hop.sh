@@ -270,7 +270,7 @@ hop_model=""
 hop_non_native_lane=""
 hop_non_native_model=""
 _hop_resolve_model() {
-    local cache launch_dir sid doc_ref stem lr_info="" lr_lane="" lr_model="" tr_m="" cmd_m="" lr_sid_matched=0
+    local cache launch_dir sid doc_ref stem lr_info="" lr_lane="" lr_model="" tr_m="" cmd_m=""
     if [ -n "$HOP_MODEL_ARG" ]; then hop_model="$HOP_MODEL_ARG"; return 0; fi
     if [ -n "${HOP_MODEL:-}" ]; then hop_model="$HOP_MODEL"; return 0; fi
 
@@ -294,66 +294,87 @@ _hop_resolve_model() {
     sid="${CLAUDE_CODE_SESSION_ID:-${WORKER_SESSION_ID:-}}"
 
     if [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ]; then
-        lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD") && lr_sid_matched=1 || lr_info=""
+        lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD") || lr_info=""
     fi
     if [ -z "$lr_info" ] && [ -n "$sid" ] && [ -n "$launch_dir" ]; then
-        lr_info=$(_hop_launch_info_from_dir_sid "$launch_dir" "$sid") && lr_sid_matched=1 || lr_info=""
-    fi
-    if [ -z "$lr_info" ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
-        case "$HIMMEL_BUS_NAME" in
-            */*|*..*) ;;
-            *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log") || lr_info="" ;;
-        esac
-    fi
-    if [ -z "$lr_info" ]; then
-        doc_ref="${WORKER_SESSION_DOC:-$HOP_DOC}"
-        if [ -n "$doc_ref" ] && [ -n "$launch_dir" ]; then
-            stem="$(basename -- "$doc_ref")"
-            stem="${stem%.md}"
-            stem="${stem%-RESUME}"
-            case "$stem" in
-                ''|*/*|*..*) ;;
-                *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$stem.log") || lr_info="" ;;
-            esac
-        fi
+        lr_info=$(_hop_launch_info_from_dir_sid "$launch_dir" "$sid") || lr_info=""
     fi
 
     if [ -n "$lr_info" ]; then
         lr_lane="${lr_info%%$'\t'*}"
         lr_model="${lr_info#*$'\t'}"
         [ "$lr_model" = default ] && lr_model=""
-        if [ "$lr_sid_matched" -eq 0 ] && [ "${WORKER_SESSION_LANE:-}" = native ] && [ -n "$lr_lane" ] && [ "$lr_lane" != native ]; then
-            lr_lane=""
-            lr_model=""
-        fi
+        case "$lr_lane" in
+            ''|native|claude-t3|t3) ;;
+            *)
+                hop_non_native_lane="$lr_lane"
+                hop_non_native_model="$lr_model"
+                return 3
+                ;;
+        esac
     fi
 
-    case "$lr_lane" in
-        ''|native|claude-t3|t3) ;;
-        *)
-            hop_non_native_lane="$lr_lane"
-            hop_non_native_model="$lr_model"
-            return 3
-            ;;
-    esac
-
     tr_m=$(_hop_model_from_transcript) || tr_m=""
+    cmd_m=$(_hop_model_from_cmdline) || cmd_m=""
+
     if [ -n "$tr_m" ]; then
-        if [ -n "$lr_model" ] && [ "${lr_model%\[1m\]}" = "$tr_m" ]; then
+        if [ -n "$cmd_m" ] && [ "${cmd_m%\[1m\]}" = "$tr_m" ]; then
+            hop_model="$cmd_m"
+        elif [ -n "$lr_model" ] && [ "${lr_model%\[1m\]}" = "$tr_m" ]; then
             hop_model="$lr_model"
         else
             hop_model="$tr_m"
         fi
     elif [ -n "$lr_model" ]; then
         hop_model="$lr_model"
-    elif cmd_m=$(_hop_model_from_cmdline); then
+    elif [ -n "$cmd_m" ]; then
         hop_model="$cmd_m"
-    elif [ -n "${HIMMEL_SESSION_MODEL:-}" ]; then
-        hop_model="$HIMMEL_SESSION_MODEL"
-    elif [ -n "${ANTHROPIC_MODEL:-}" ]; then
-        hop_model="$ANTHROPIC_MODEL"
     else
-        return 1
+        lr_info=""
+        if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
+            case "$HIMMEL_BUS_NAME" in
+                */*|*..*) ;;
+                *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log") || lr_info="" ;;
+            esac
+        fi
+        if [ -z "$lr_info" ]; then
+            doc_ref="${WORKER_SESSION_DOC:-$HOP_DOC}"
+            if [ -n "$doc_ref" ] && [ -n "$launch_dir" ]; then
+                stem="$(basename -- "$doc_ref")"
+                stem="${stem%.md}"
+                stem="${stem%-RESUME}"
+                case "$stem" in
+                    ''|*/*|*..*) ;;
+                    *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$stem.log") || lr_info="" ;;
+                esac
+            fi
+        fi
+        if [ -n "$lr_info" ]; then
+            lr_lane="${lr_info%%$'\t'*}"
+            lr_model="${lr_info#*$'\t'}"
+            [ "$lr_model" = default ] && lr_model=""
+            if [ "${WORKER_SESSION_LANE:-}" = native ] && [ -n "$lr_lane" ] && [ "$lr_lane" != native ]; then
+                lr_lane=""
+                lr_model=""
+            fi
+            case "$lr_lane" in
+                ''|native|claude-t3|t3) ;;
+                *)
+                    hop_non_native_lane="$lr_lane"
+                    hop_non_native_model="$lr_model"
+                    return 3
+                    ;;
+            esac
+        fi
+        if [ -n "$lr_model" ]; then
+            hop_model="$lr_model"
+        elif [ -n "${HIMMEL_SESSION_MODEL:-}" ]; then
+            hop_model="$HIMMEL_SESSION_MODEL"
+        elif [ -n "${ANTHROPIC_MODEL:-}" ]; then
+            hop_model="$ANTHROPIC_MODEL"
+        else
+            return 1
+        fi
     fi
 
     if ! _hop_is_native_claude_model "$hop_model"; then
@@ -429,16 +450,22 @@ write_snapshot() {
     } > "$target"
 }
 
+_hop_dq_escape() {
+    # shellcheck disable=SC2016
+    printf '%s\n' "$1" | sed 's/[\\"$`]/\\&/g'
+}
+
 print_operator_command() {
-    local extra=""
+    local extra="" prompt_q=""
     if [ -n "$hop_mcp" ]; then
         extra="$extra --mcp-config $(printf '%q' "$hop_mcp") --strict-mcp-config"
     fi
     if [ -n "$hop_model" ]; then
         extra="$extra --model $(printf '%q' "$hop_model")"
     fi
+    prompt_q="$(_hop_dq_escape "$RESUME_PROMPT")"
     # launch-guard-ok: printed hint, not an exec
-    echo "$1claude --settings '$hop_settings'$extra \"$RESUME_PROMPT\""
+    printf '%s\n' "$1claude --settings '$hop_settings'$extra \"$prompt_q\""
 }
 
 if [ "$DRY_RUN" -eq 1 ]; then
