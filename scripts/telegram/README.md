@@ -88,21 +88,26 @@ nothing, and a newer op replaces an older pending code. The code is never
 written to the audit log (results: `confirm-issued`, `confirm-refused`,
 `refused-group`, `break-glass-ok`, `refused-agent`, `error`).
 
-| Command | Effect |
-|---|---|
-| `/station-status` | Read-only: host, load, memory, primary branch/sha/clean, usage, today's VM test spend per account (one `vm spend today:` line, UTC day, shown only when the VM cost ledger has a row for today), chief census (unnamed rows labelled), last tick, and live waiters (heartbeat under 10 min) plus one stale-waiter summary line. Bounded well under 40 lines. |
-| `/revert-main <pr>` | Only for the PR whose merge commit is the default branch's current HEAD (any other PR is refused, naming the HEAD PR, and it is checked again before every merge attempt, retries included: if main moved, the revert PR is left open). Opens GitHub's revert PR, squash-merges it with `--admin`, then fast-forwards the primary. A repeat for the same PR never reverts again: it only re-syncs, and a failed sync says "already reverted, sync failed". |
-| `/repin-hooks` | Fast-forwards the primary checkout to origin (clean, on the default branch, no divergence), then checks `scripts/hooks` and `scripts/guardrails` match origin (rc 24 if not). |
-| `/launch-worker <N-label>` | Asks the chief's T3 thread to launch the one fleet-manifest worker with that label in its own linked worktree. A label the manifest does not hold is refused; only a linked worktree of the primary checkout is resumed. |
-| `/cr-reset <pr>` | Runs `scripts/cr/cr-reset.sh`. For an open, same-repo PR, under the review-counter lock, it backs up `.head`, `.round` and `.delta` with timestamp suffixes, and that is the reset. |
-| `/close-wrapped [<N-label>]` | Runs `close-wrapped-worker.sh` for that worker, or for every fleet worker. That script's own checks (lock free, tail `WRAPPED`) still decide; no pids are taken. |
-| `/relaunch-chief [<name>]` | `chief.sh next --name <name>` (default `console`; `chief.sh` accepts only `chief` or a name ending in `-chief`, so register the chief under such a name) from the primary, then wakes that chief's T3 thread onto the new doc. The same thread is woken; a dead or full one is not replaced. |
-| `/restart-bridge` | Restarts `telegram-bridge.service` (systemd user unit) from a detached transient timer, 3 s later, so the reply goes out first. |
-| `/allow-rule <id>` | Adds the one rule `allow-rules.json` maps `<id>` to into the primary's untracked local settings file; idempotent, backed up. |
+Command syntax and per-op behavior live in [`router.ts`](router.ts) and the
+header of [`break-glass.sh`](break-glass.sh) (`/station-status`,
+`/revert-main <pr>`, `/repin-hooks`,
+`/launch-worker <N-label>`, `/cr-reset <pr>`,
+`/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]`, `/restart-bridge`,
+`/allow-rule <id>`). Always pass the registered chief name (`chief` or ending in
+`-chief`) to `/relaunch-chief <name>`: omitting `<name>` looks up `console`
+(returning early when no `console` thread is registered, and rejected by
+`chief.sh next` otherwise), and `/relaunch-chief` wakes the registered T3 thread
+in place without replacing a dead or full thread.
 
 **`--admin` is break-glass.** `/revert-main` bypasses branch protection on the
 revert PR. It is operator-initiated, confirm-coded and audited, and it reverts
-only the merged PR that is the default branch's HEAD.
+only the merged PR that is the default branch's HEAD (re-checked before every
+merge attempt: if the default branch moved first or the merge fails, the revert
+PR stays open; once the revert merges and its receipt is saved, a retry of
+`/revert-main <pr>` never reverts again and only syncs the primary checkout,
+reporting `already reverted ..., sync failed` if sync fails — if the receipt
+could not be saved, the command tells you not to run `/revert-main` again and
+to use `/repin-hooks`).
 
 Every `*_OK` variable, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWN_POLLER` is scrubbed
 from what `/launch-worker` and `/relaunch-chief` start. Neither takes a bypass, and
@@ -591,15 +596,12 @@ allowlisted + restarted, posts then processed with replies into the channel.
 
 ## Privileged auto-commands: `/arm`, `/mergepub`, `/restart` (default OFF)
 
-These commands are executed by the TRUSTED bridge itself rather than by a spawned
-Claude session. The agent is never in the trust path:
-
-| Command | Op name | What it does |
-|---|---|---|
-| `/arm <ticket-or-path> [auto\|smart]` | `arm-resume` | sends the handover to the registered T3 chief thread at once (`t3-send.sh`); a clock time or a settled thread is refused |
-| `/mergepub <pr> <sha12>` | `merge-public` | SHA-bound squash-merge of a PUBLIC propagation PR |
-| `/restart` | `restart` | bounces the POLLER, supervisor respawns it (rung 1) |
-| `/restart full` | `restart` | unsupported (rung 2): answers `restart-unsupported` (rc 20), restart the bridge by hand |
+These commands (`/arm <ticket-or-path> [auto|smart]`, `/mergepub <pr> <sha12>`,
+and `/restart [full]`) are parsed in [`router.ts`](router.ts) and executed by
+the TRUSTED bridge itself rather than by a spawned Claude session (`/arm` and
+`/mergepub` dispatch through [`auto-action.ts`](auto-action.ts) to
+`auto-action.sh`, while `/restart` is handled directly in
+[`poller.ts`](poller.ts)). The agent is never in the trust path.
 
 **All ship disabled.** Enable per-op with `TELEGRAM_AUTO_ACTIONS`, read from the
 bridge's own `~/.claude/channels/telegram/.env` (the file that already holds
@@ -631,47 +633,29 @@ Rules worth knowing before you edit that line:
 - Launching the bridge with `TELEGRAM_AUTO_ACTIONS=` (defined but empty) is the
   one-run kill switch: an explicitly empty process value beats the file, so it
   turns file-enabled ops off without editing anything.
-- A disabled or unmatched auto-command is not an error: it never enters the
-  auto-action path, it routes as normal chat. So the first question for any
-  command that "did nothing" is whether it MATCHED at all, and
-  `auto-action-audit.log` answers it, because a matched command always leaves a
-  line there and an unmatched one never does. The `result=` labels:
-
-  | Label | Meaning |
-  |---|---|
-  | `armed` / `already-armed` / `ambiguous` / `no-match` | `/arm` outcomes |
-  | `merged` / `not-green` / `head-moved` / `no-open-pr` | `/mergepub` outcomes |
-  | `restarting` | `/restart` accepted and fired |
-  | `restart-unsupported` | `/restart full` (rc 20), or a build with no restart dep wired |
-  | `refused-forwarded` | the injection kill-switch, any op, forwarded |
-  | `error` | any op, any other non-zero rc |
-
-  No line at all means it never matched: check the three points above (enabled?
-  named explicitly? `/mergepub` 12+ hex? `/restart` with no trailing words?).
-- Guards are unconditional and fail-closed: operator-only sender, typed (not a
-  caption), not forwarded, whole-message match. Every attempt, executed or
-  refused, appends a line to `~/.claude/handover/bridge/auto-action-audit.log`.
-  One line each, with one exception: an accepted `/restart` logs `restarting`
-  when it fires and a SECOND line (`error`, with the rc) if the fire itself
-  failed. The acceptance and the outcome are separate events, because the
-  process expects not to survive the first one.
+- When unlocked, an unmatched command or a fresh disabled auto-command never
+  enters `handleAutoCommand` and routes as normal chat (freshness is checked
+  first for authorized typed non-forwarded auto-commands, so a stale disabled
+  one still gets the stale refusal).
+- `handleAutoCommand` (and the retired `/launch-bypass-worker` refusal) appends
+  each attempt to `~/.claude/handover/bridge/auto-action-audit.log` (`result=`
+  labels live in `auditResult` and `handleAutoCommand` in
+  [`poller.ts`](poller.ts); a failed write only logs to stderr). An accepted
+  `/restart` writes `restarting` before firing and a second `error` line if the
+  restart callback returns non-zero.
 
 ### Which `/restart` do you want?
 
-The bridge can bounce itself, but the two rungs pick up different things, and the
-difference is the **environment freeze**:
-
-| | `/restart` (rung 1) | `/restart full` (rung 2) |
-|---|---|---|
-| What restarts | the poller only | supervisor + poller |
-| Mechanism | poller exits 0, `supervisor.ts` respawns it | unsupported on every platform (rc 20) |
-| Picks up | anything re-read from a FILE at startup, incl. `TELEGRAM_AUTO_ACTIONS` | n/a |
-| Cost | ~instant | n/a |
-
-Rung 1's respawn inherits the supervisor's environment, frozen when the operator's
-shell launched it. Rung 2 has no executor: `/restart full` answers
-`restart-unsupported` (rc 20) on every platform, without a "restarting" ack, so
-use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
+The bridge can bounce itself, and the boundary to remember is the
+**environment freeze**: rung 1 (`/restart`) exits the poller `0`; unless early
+exits (`< 5 s`, `code=0` included) trip `supervisor.ts`'s circuit breaker and
+halt it, `supervisor.ts` sleeps `nextBackoff` (at least 1 s) and respawns the
+poller, re-reading file config at startup (including
+`~/.claude/channels/telegram/.env` and `TELEGRAM_AUTO_ACTIONS`) while
+inheriting the supervisor's frozen environment. Rung 2 (`/restart full`) has no
+executor: it records `result="restart-unsupported"` (`rc=20`) in
+`auto-action-audit.log` and replies in Telegram with a `⚠️` unsupported
+warning, so use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
 
 **Bootstrap, once:** enabling `/restart` for the first time requires a restart, by
 hand, because the flag is read at poller startup. `bash scripts/telegram/restart-bridge.sh start`.
@@ -925,27 +909,12 @@ measured history of failing purely with ambient load.
 
 ## Files
 
-The core files. The directory also holds the route and guard modules (`auto-action.ts`/`.sh`, `break-glass.sh`, `chief-route.ts`, `triage.ts`, `lockdown.ts`, `profiles.ts`, `quota-gauge*.ts`, `launchd/`), most with a sibling `*.test.ts` or `test-*.sh`.
-
-| File | Role |
-|------|------|
-| `supervisor.ts` | restart loop, circuit breaker, pidfile, `--kill` |
-| `poller.ts` | single getUpdates owner; ingest → spawn run → deliver |
-| `telegram-api.ts` | `getUpdates` / `sendMessage` HTTP wrappers |
-| `run.ts` | bounded `claude` run + meta settle |
-| `bus.ts` | per-session inbox/outbox/context bus on disk |
-| `gate.ts` | DM sender + group/channel chat allowlist checks |
-| `router.ts` | session classification (ticket vs chat) |
-| `transcribe.ts` | whisper.cpp voice-note transcription |
-| `transcribe-integration.test.ts` | live acceptance test (real binaries; needs `WHISPER_INTEGRATION_TEST=1`) |
-| `restart-bridge.sh` | the POSIX launcher (Linux/macOS) |
-| `onboard.ts` | bounded onboarding run (`bun scripts/telegram/onboard.ts`), reports chat.id/from.id for `access.json`; never writes it |
-| `systemd/telegram-bridge.service` | systemd **user** unit template (`@HIMMEL_REPO@` placeholder), Linux reboot-persistence |
-| `run-prompt.md` | the prompt contract handed to each bounded run |
-| `fixture-repo.ts` | real-git test fixtures + the registry-gated teardown the spawn suites use |
-| `afk-sudo-route.ts` | hands the operator's `approve`/`deny` lines to the root afk-sudo helper |
-| `config-restore-route.ts` | hands the operator's `/config backups`/`restore` lines to `config-restore.py`; runs the 60 s config watcher pass |
-| `config-restore.py` | TOTP-gated station config restore (`enroll` / `list` / `restore`) |
+The bridge entry points, route modules, and their sibling `*.test.ts` /
+`test-*.sh` suites live under `scripts/telegram/`.
+`transcribe-integration.test.ts` is skipped unless `WHISPER_INTEGRATION_TEST` is
+set, and `bun scripts/telegram/onboard.ts` prints `chat.id` / `from.id` values
+for `access.json` without writing the file (and refuses to run while the bridge
+is armed).
 
 Bot: `@<your-bot-username>`. Token: `~/.claude/channels/telegram/.env`
 (`TELEGRAM_BOT_TOKEN=`). Logs + pidfile: `~/.claude/channels/telegram/`.

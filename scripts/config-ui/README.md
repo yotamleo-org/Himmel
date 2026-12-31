@@ -32,7 +32,7 @@ the page.
 
 The page is built from the v2 mockup. The top section, **Is this project working right now?**,
 holds the verdict strip (the word, its inputs, `checked N ago`, the fail/warn/shared/ok counts) and four tiles:
-Checks, Usage, Scheduled jobs and Search & graph. A tile opens its panel under the strip, one at a time; the open
+Checks, Usage, Scheduled jobs and Search. A tile opens its panel under the strip, one at a time; the open
 tile closes it again. Checks opens by itself only when the verdict is Act now or Needs a look. The open tile rides
 the hash (`#/health?tile=checks|usage|jobs|search`; `tile=none` keeps a self-opened Checks shut; `tab=all` or
 `row=` open Checks). With no feed yet each tile says `waiting for the doctor feed`. Trends and How good are our
@@ -45,7 +45,7 @@ Configure ▸ Tracker.
 | Checks: What is broken · Every item checked | two tabs: feed rows with health `fail` or `warn`, worst first, plus firing alerts, each with ONE fix action (below); and all rows grouped by bundle with a result each, a bundle with a problem open | feed still running |
 | Scheduled jobs (shared) | feed rows with `source: cadence`; the tile reads `a of n armed` | no cadence rows declared |
 | Usage (shared) | the newest row with usage numbers in the last 64 KiB of `$CADENCE_USAGE_LEDGER` (default `~/.himmel/cadence-ledger.jsonl`), never a fresh `usage-preflight`; the tile reads `Claude X % of 5h · Y % of week`; the worker list moved to Fleet and Usage links to it | no ledger row with usage numbers |
-| Search & graph | feed rows with `bundle: search` (doctor owns qmd freshness) | doctor reports no search rows |
+| Search | feed rows with `bundle: search` (doctor owns qmd freshness) | doctor reports no search rows |
 
 **Project picker and Shared.** The page bar at the top of the Health page carries a picker (the rail holds the same links on every page; at 760 px the bar folds behind "Filters (n on)"): the project this UI runs in
 (the page opens on it), the other registered projects (`~/.claude/handover/registry.json`, `repos{name:{path}}`),
@@ -724,11 +724,11 @@ node scripts/himmelctl/bin.js ui --port 0
 Open the printed URL, `http://127.0.0.1:<port>/#t=<64 hex>` (the token rides
 the fragment). The printed URL opens Configure; click Health in the rail first, because items 1-7 are about Inventory, which lives there. The first report can take a couple of minutes.
 
-- [ ] 1. Controls and Inventory render as bundles in table order (Search & graph … Install & toolchain).
+- [ ] 1. Controls and Inventory render as bundles in table order (Search … Install & toolchain).
 - [ ] 2. A bundle with no fail or warn row is collapsed; one with a fail or warn row opens by default.
 - [ ] 3. Each header shows its headline health plus only the non-zero counts (Bypass flags reads `48 off`).
 - [ ] 4. "Show only problems" hides healthy rows; header counts read `n of N`.
-- [ ] 5. Searching `C45` opens Search & graph with the hit row; clearing restores the default state.
+- [ ] 5. Searching `C45` opens Search with the hit row; clearing restores the default state.
 - [ ] 6. Tab to a header; Enter or Space toggles it; focus stays on that header after the repaint.
 - [ ] 7. Unsorted is absent with 0 unmapped rows; when one exists it is always open and last.
 - [ ] Header: above the page, one line shows `himmel <version> · <describe>`, the 12-char commit, the served checkout and the feed time; a feed without `himmel` reads `version unknown (feed has no himmel identity)`.

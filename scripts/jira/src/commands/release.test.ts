@@ -30,9 +30,16 @@ vi.mock('../release/repair-run.js', async (orig) => {
   const m = await orig<typeof import('../release/repair-run.js')>();
   return { ...m, repairRun: ((c, o) => { repairSeen.opts = o; return m.repairRun(c, o); }) as typeof m.repairRun };
 });
-vi.mock('../client.js', () => ({
-  request: vi.fn(), projectKey: vi.fn(() => 'ACME'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
-}));
+vi.mock('../client.js', async (orig) => {
+  const m = await orig<typeof import('../client.js')>();
+  return {
+    ...m,
+    request: vi.fn(),
+    projectKey: vi.fn(() => 'ACME'),
+    baseUrl: vi.fn(() => 'http://127.0.0.1:9'),
+    authHeader: vi.fn(() => 'Basic eA=='),
+  };
+});
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 // The proof itself is tested in release/chief-thread.test.ts; here a test may stand in for its answer.
 const chiefMock = vi.hoisted(() => ({ answer: undefined as { chief: boolean; thread: string; why: string } | undefined }));
@@ -43,10 +50,10 @@ vi.mock('../release/chief-thread.js', async (orig) => {
 const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
 vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
-import { projectKey, request } from '../client.js';
+import { authHeader, baseUrl, projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
 import { mechanismOf } from '../release/version-writes.js';
-import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
+import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, repairGetter, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
 import * as engineMod from '../release/engine.js';
 import { defaultRoot } from './mirror.js';
 import { doorJudge } from '../release/door.js';
@@ -950,7 +957,61 @@ describe('jira release bucket-check', () => {
     out = [];
     await run('bucket-check', '--mirror', mir, 'ACME-5');
     expect(out).toHaveLength(1);
-    expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: fetch failed');
+    expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: cannot reach 127.0.0.1:9: blocked port');
+  });
+
+  it('repairGetter names the host and cause on refused connection, mid-body drop and unknown host without leaking queries or masking auth errors', async () => {
+    const { createServer } = await import('node:http');
+    const probe = createServer();
+    await new Promise<void>((ok) => probe.listen(0, '127.0.0.1', ok));
+    const port = (probe.address() as { port: number }).port;
+    await new Promise<void>((ok) => probe.close(() => ok()));
+    const host = `127.0.0.1:${port}`;
+    vi.mocked(baseUrl).mockReturnValueOnce(`http://${host}`);
+    let refusedMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      refusedMsg = (e as Error).message;
+    }
+    expect(refusedMsg).toBe(`cannot reach ${host}: connection refused`);
+    expect(refusedMsg).not.toContain('secret-query');
+
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    const dropCause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => { throw new TypeError('terminated', { cause: dropCause }); },
+    })));
+    let dropMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      dropMsg = (e as Error).message;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(dropMsg).toBe('cannot reach origin.atlassian.net: connection closed unexpectedly');
+    expect(dropMsg).not.toContain('secret-query');
+
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    vi.mocked(authHeader).mockImplementationOnce(() => { throw new Error('JIRA_API_TOKEN is not set'); });
+    await expect(repairGetter()('/issue/ACME-5?fields=secret-query')).rejects.toThrow('JIRA_API_TOKEN is not set');
+
+    const cause = Object.assign(new Error('getaddrinfo ENOTFOUND no-such-release-host.invalid'), { code: 'ENOTFOUND', hostname: 'no-such-release-host.invalid' });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed', { cause }); }));
+    let unknownMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      unknownMsg = (e as Error).message;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(unknownMsg).toBe('cannot reach no-such-release-host.invalid: host not found');
+    expect(unknownMsg).not.toContain('secret-query');
   });
 
   it('an approved key is queued like any other: an INTAKE, an INTAKE on an expired approval and a REVERSION each file their own request', async () => {

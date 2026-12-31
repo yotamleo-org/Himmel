@@ -17,7 +17,7 @@ run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "b: --remove failed: $out"
 cmp -s "$user_file" "$work/user.pre" && fail "b: --remove changed nothing"
 grep -qF "\"$user_file\"" "$HIMMEL_PROVENANCE_DIR/provenance.jsonl" || fail "b: the user file pre-state is not in the provenance ledger"
-jq -e '.mcpServers | has("graphify") | not' "$claude_json" >/dev/null || fail "b: graphify still registered"
+[ "$(jq -c .mcpServers.graphify "$claude_json")" = "$graphify_pre" ] || fail "b: --remove touched the user's graphify entry"
 jq '.numStartups = 7' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] && grep -q 'nothing to remove' <<< "$out" || fail "b: a second --remove: rc=$rc $out"
@@ -27,9 +27,9 @@ run_ctl migrate-scopes --undo
 [ "$rc" -eq 0 ] || fail "c: --undo failed: $out"
 cmp -s "$user_file" "$work/user.pre" || fail "c: the user file is not byte-identical"
 [ "$(jq -c .targets.user "$state_file")" = "$target_pre" ] || fail "c: targets.user is not restored: $(jq -c .targets.user "$state_file")"
-[ "$(jq -c .mcpServers.graphify "$claude_json")" = "$graphify_pre" ] || fail "c: the graphify entry is not restored"
+[ "$(jq -c .mcpServers.graphify "$claude_json")" = "$graphify_pre" ] || fail "c: the graphify entry changed"
 [ "$(jq .numStartups "$claude_json")" = 7 ] || fail "c: a later .claude.json change was lost"
-ok "c: --undo restores the user file, the record and the graphify entry"
+ok "c: --undo restores the user file and the record"
 
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "d: --remove failed: $out"
@@ -63,11 +63,12 @@ ok "f: --undo refuses rather than drop a record change made after --remove"
 
 reset_station
 write_conf
-cp "$work/bin/claude" "$work/claude.ok"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$work/bin/claude"
+unwire="$anchor/scripts/lib/unwire-handover-dir.sh"
+cp "$unwire" "$work/unwire.ok"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$unwire"
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -ne 0 ] || fail "g: --remove passed with a failing unwire: $out"
-cp "$work/claude.ok" "$work/bin/claude"
+cp "$work/unwire.ok" "$unwire"
 jq '.theme = "light"' "$user_file" > "$work/t" && mv "$work/t" "$user_file"
 changed=$(sha "$user_file")
 run_ctl migrate-scopes --undo
@@ -79,22 +80,25 @@ reset_station
 write_conf
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "h: --remove failed: $out"
-jq '.mcpServers.graphify = { type: "stdio", command: "graphify-new" }' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
-run_ctl migrate-scopes --remove --yes
-[ "$rc" -eq 0 ] || fail "h: the second --remove failed: $out"
+undo_file="$HOME/.claude/himmel/migrate-scopes-undo.json"
+jq '.graphify = { type: "stdio", command: "graphify-old" }' "$undo_file" > "$work/t" && mv "$work/t" "$undo_file"
+jq 'del(.mcpServers.graphify)' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
 run_ctl migrate-scopes --undo
 [ "$rc" -eq 0 ] || fail "h: --undo failed: $out"
-[ "$(jq -r .mcpServers.graphify.command "$claude_json")" = graphify-new ] || fail "h: --undo lost the newer graphify registration: $(cat "$claude_json")"
-ok "h: a graphify registration made between two removes is the one --undo restores"
+[ "$(jq -r .mcpServers.graphify.command "$claude_json")" = graphify-old ] || fail "h: --undo lost the graphify entry an older --remove took out: $(cat "$claude_json")"
+ok "h: --undo restores the graphify entry an older --remove took out"
+
+change_record_during_unwire() {
+  { printf '#!/usr/bin/env bash\njq '\''.targets.user.lastEnsured = "during"'\'' "%s" > "%s.s" && mv "%s.s" "%s"\n' "$state_file" "$state_file" "$state_file" "$state_file"
+    tail -n +2 "$work/unwire.ok"; } > "$unwire"
+}
 
 reset_station
 write_conf
-cp "$work/claude.ok" "$work/bin/claude"
-sed -i.bak "s|^  exit\$|  jq '.targets.user.lastEnsured = \"during\"' \"$state_file\" > \"\$f.s\" \&\& mv \"\$f.s\" \"$state_file\"; exit|" "$work/bin/claude" \
-  || fail "i: cannot edit the fake claude"
+change_record_during_unwire
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "i: --remove failed: $out"
-cp "$work/claude.ok" "$work/bin/claude"
+cp "$work/unwire.ok" "$unwire"
 run_ctl migrate-scopes --undo
 [ "$rc" -eq 0 ] || fail "i: --undo failed: $out"
 [ "$(jq -r .targets.user.lastEnsured "$state_file")" = during ] || fail "i: --undo erased a record change made while --remove ran: $(jq -c .targets.user "$state_file")"
@@ -102,18 +106,17 @@ ok "i: --undo keeps a record change made while --remove ran"
 
 reset_station
 write_conf
-cp "$work/claude.ok" "$work/bin/claude"
+cp "$user_file" "$work/user.j"
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "j: --remove failed: $out"
-jq '.mcpServers.graphify = { type: "stdio", command: "graphify-new" }' "$claude_json" > "$work/t" && mv "$work/t" "$claude_json"
-sed -i.bak "s|^  exit\$|  jq '.targets.user.lastEnsured = \"during\"' \"$state_file\" > \"\$f.s\" \&\& mv \"\$f.s\" \"$state_file\"; exit|" "$work/bin/claude" \
-  || fail "j: cannot edit the fake claude"
+cp "$work/user.j" "$user_file"
+change_record_during_unwire
 run_ctl migrate-scopes --remove --yes
 [ "$rc" -eq 0 ] || fail "j: the second --remove failed: $out"
-cp "$work/claude.ok" "$work/bin/claude"
+cp "$work/unwire.ok" "$unwire"
 run_ctl migrate-scopes --undo
 [ "$rc" -eq 0 ] || fail "j: --undo failed: $out"
-jq -e '.targets.user | .lastEnsured == "during" and .items["graphify-mcp"].enabled == true and (.items["graphify-mcp"].overrides | has("migratedOff") | not)' "$state_file" >/dev/null \
+jq -e '.targets.user | .lastEnsured == "during" and .items["himmel-ops-plugin"].enabled == true and (.items["himmel-ops-plugin"].overrides | has("migratedOff") | not)' "$state_file" >/dev/null \
   || fail "j: --undo left the items marked off: $(jq -c .targets.user "$state_file")"
 ok "j: a record change during a second --remove keeps the first pre-state of the marked items"
 

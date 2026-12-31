@@ -1071,23 +1071,242 @@ _c24_word_path() {
     w="${w//\\/}"; w="${w//\"/}"; w="${w//\'/}"
     _c24_p="$w"
 }
-_c24_line_paths() {
-    local w prev="" before
-    for w in "$@"; do
-        before="$prev"; prev="$w"
-        _c24_word_path "$w" || continue
+_c24_extract_script_paths() {
+    local raw="$1" w sub dq sq
+    local -a parts
+    case "$raw" in *\\) return 0 ;; esac
+    dq="${raw//[^\"]/}"; sq="${raw//[^\']/}"
+    [ $((${#dq} % 2)) -eq 0 ] && [ $((${#sq} % 2)) -eq 0 ] || return 0
+    case "$raw" in
+        *\\\|*|*\\\;*|*\\\&*|*\\\<*|*\\\>*|*\\\(*|*\\\)*|*\\\{*|*\\\}*|*\\\`*)
+            _c24_word_path "$raw" || return 0
+            case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
+            return 0 ;;
+    esac
+    _c24_word_path "$raw" || return 0
+    w="$_c24_p"
+    case "$w" in
+        --qmd-js=*) w="${w#--qmd-js=}" ;;
+        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*) w="${w#*=}" ;;
+    esac
+    IFS='|;&<>(){}`' read -r -a parts <<< "$w"
+    for sub in ${parts[@]+"${parts[@]}"}; do
         while :; do
-            case "$_c24_p" in '$'*|'('*|'{'*|'<'*|'>'*|'&'*|'|'*|'!'*|'`'*) _c24_p="${_c24_p:1}" ;; *) break ;; esac
+            case "$sub" in '$'*|'!'*) sub="${sub:1}" ;; *) break ;; esac
         done
-        while :; do
-            case "$_c24_p" in *')'|*'}'|*';'|*'|'|*'&'|*'`') _c24_p="${_c24_p%?}" ;; *) break ;; esac
-        done
-        case "$before" in --*) continue ;; esac
-        case "$_c24_p" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$_c24_p" ;; esac
+        case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_unclosed_quote() {
+    local s="$1" i=0 n=${#1} q="" ch=""
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; fi
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+}
+
+_c24_after_unquoted_sep() {
+    local s="$1" i=0 n=${#1} q="${2:-}" ch=""
+    _c24_sep=""
+    _c24_tail=""
+    _c24_q="$q"
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; i=$((i + 1)); continue; fi
+            case "$ch" in
+                ';'|'|'|'&'|')')
+                    _c24_sep="$ch"
+                    _c24_tail="${s:$((i + 1))}"
+                    while :; do
+                        case "$_c24_tail" in ';'*|'|'*|'&'*) _c24_tail="${_c24_tail:1}" ;; *) break ;; esac
+                    done
+                    _c24_q=""
+                    return 0 ;;
+            esac
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+    return 1
+}
+
+_c24_line_paths() {
+    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q="" in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
+    _c24_found_paths=""
+    _c24_last_gates=""
+    for w in "$@"; do
+        before="$prev"; prev="$w"
+        if [ "$in_qsub" -eq 1 ]; then
+            case "$w" in
+                *\)\"*) w="${w/\)\"/)}"; in_qsub=0 ;;
+                *\`\"*) w="${w/\`\"/\`}"; in_qsub=0 ;;
+            esac
+        fi
+        if [ -n "$in_q" ]; then
+            if _c24_after_unquoted_sep "$w" "$in_q"; then
+                in_q=""; in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                [ -n "$w" ] || continue
+            else
+                in_q="$_c24_q"
+                continue
+            fi
+        fi
+        case "$w" in '#'*) break ;; esac
+        if [ "$in_test" -eq 1 ]; then
+            case "$w" in
+                ']'|']]')
+                    in_test=0; saw_x=0; neg_test=0; continue ;;
+                '];'|']];')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                    cand_gate=""; continue ;;
+                ']&&'|']]&&')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    cand_gate=""; continue ;;
+                ']||'|']]||')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
+                '!')
+                    neg_test=1; continue ;;
+                -x|-f|-e|-r)
+                    saw_x=1; continue ;;
+                '&&')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    cand_gate=""; continue ;;
+                '||')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
+                ';')
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                    cand_gate=""; continue ;;
+            esac
+            if [ "$saw_x" -eq 1 ]; then
+                if [ "$neg_test" -eq 0 ] && _c24_word_path "$w"; then
+                    cand_gate="${cand_gate}${_c24_p}"$'\n'
+                fi
+                saw_x=0
+            fi
+            continue
+        fi
+        case "$w" in
+            '&&')
+                [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            '||'|'|')
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            ';')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'then')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'if'|'elif')
+                in_if=1; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'else'|'fi'|'fi;')
+                in_if=0; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            '{'|'}'|'('|')'|'do'|'done'|'!')
+                in_cmd=1; skip_echo=0; in_env=0; continue ;;
+        esac
+        if [ "$in_cmd" -eq 1 ]; then
+            case "$w" in
+                env|*/env)
+                    in_env=1; continue ;;
+                -*)
+                    [ "$in_env" -eq 1 ] && continue
+                    in_cmd=0 ;;
+                '['|'[['|'test')
+                    in_test=1; saw_x=0; neg_test=0; cand_gate=""; in_cmd=0; in_env=0; continue ;;
+                '{'*|'('*|'!'*)
+                    raw="$w"
+                    while :; do
+                        case "$raw" in '{'*|'('*|'!'*) raw="${raw:1}" ;; *) break ;; esac
+                    done
+                    case "$raw" in
+                        '['|'[['|'test') in_test=1; saw_x=0; neg_test=0; cand_gate=""; in_cmd=0; in_env=0; continue ;;
+                        echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; in_env=0; continue ;;
+                    esac
+                    in_cmd=0; in_env=0 ;;
+                echo|/bin/echo|/usr/bin/echo)
+                    skip_echo=1; in_cmd=0; in_env=0; continue ;;
+                *=*)
+                    case "$w" in
+                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*)
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\"\`*)
+                            dq="${w//[^\"]/}"
+                            if [ $((${#dq} % 2)) -eq 1 ]; then
+                                w="${w/=\"/=}"
+                                in_qsub=1
+                            fi
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
+                        *) _c24_unclosed_quote "$w"; [ -z "$_c24_q" ] || in_q="$_c24_q"; continue ;;
+                    esac ;;
+                *) in_cmd=0; in_env=0 ;;
+            esac
+        fi
+        if [ "$skip_echo" -eq 1 ]; then
+            if _c24_after_unquoted_sep "$w" ""; then
+                in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                case "$w" in
+                    '') continue ;;
+                    echo|/bin/echo|/usr/bin/echo) skip_echo=1; in_cmd=0; continue ;;
+                esac
+                in_cmd=0
+            else
+                in_q="$_c24_q"
+                continue
+            fi
+        fi
+        _c24_unclosed_quote "$w"
+        if [ -n "$_c24_q" ]; then
+            in_q="$_c24_q"
+            continue
+        fi
+        case "$before" in
+            --qmd-js|--) ;;
+            --*)
+                case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+                case "$w" in *';'|*'|') gate_line="" ;; esac
+                continue ;;
+        esac
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            case $'\n'"${gate_line}${if_gates}${_c24_block_gates:-}" in
+                *$'\n'"$p"$'\n'*) continue ;;
+            esac
+            _c24_found_paths="${_c24_found_paths}${p}"$'\n'
+        done < <(_c24_extract_script_paths "$w")
+        case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+        case "$w" in *';'|*'|') gate_line="" ;; esac
+    done
+    _c24_last_gates="$if_gates"
+}
 _c24_dead_cron_paths() {
-    local cron line task cmd words w p runner rline rwords
+    local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
     cron="$(crontab -l 2>/dev/null)" || return 0
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
@@ -1097,26 +1316,65 @@ _c24_dead_cron_paths() {
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
         runner=""
+        via_shell=0
         for w in ${words[@]+"${words[@]}"}; do
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
-            case "$_c24_p" in /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner" ;; esac
-            break
+            if [ "$via_shell" -eq 1 ]; then
+                case "$_c24_p" in
+                    -c|-[^-]*c*) break ;;
+                    -*) continue ;;
+                    sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
+                        case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
+                        continue ;;
+                    /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                    *) break ;;
+                esac
+            fi
+            case "$_c24_p" in
+                env|*/env|sh|bash|dash|zsh|*/sh|*/bash|*/dash|*/zsh)
+                    case "$_c24_p" in /*) [ -e "$_c24_p" ] || printf '%s: %s\n' "$task" "$_c24_p" ;; esac
+                    via_shell=1; continue ;;
+                /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"; break ;;
+                *) break ;;
+            esac
         done
+        _c24_block_gates=""
+        _c24_line_paths ${words[@]+"${words[@]}"}
         while IFS= read -r p; do
+            [ -n "$p" ] || continue
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
-        done < <(_c24_line_paths ${words[@]+"${words[@]}"})
+        done <<< "$_c24_found_paths"
         if [ -n "$runner" ] && [ -f "$runner" ] && [ -r "$runner" ]; then
             IFS= read -r -n 2 rline < "$runner" || true
-            [ "$rline" = '#!' ] || continue
-            while IFS= read -r rline; do
-                rline="${rline#"${rline%%[![:space:]]*}"}"
-                case "$rline" in '#'*) continue ;; esac
-                read -r -a rwords <<< "$rline"
-                while IFS= read -r p; do
-                    [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
-                done < <(_c24_line_paths ${rwords[@]+"${rwords[@]}"})
-            done < "$runner"
+            if [ "$rline" = '#!' ] || { [ "$via_shell" -eq 1 ] && [[ "$runner" == *.sh ]]; }; then
+                _c24_block_gates=""
+                while IFS= read -r rline; do
+                    rline="${rline#"${rline%%[![:space:]]*}"}"
+                    case "$rline" in '#'*) continue ;; esac
+                    case " ${rline} " in
+                        *' else '*|*' else;'*|*';else '*|*' elif '*|*' fi '*|*' fi;'*|*';fi '*) _c24_block_gates="" ;;
+                    esac
+                    read -r -a rwords <<< "$rline"
+                    _c24_line_paths ${rwords[@]+"${rwords[@]}"}
+                    while IFS= read -r p; do
+                        [ -n "$p" ] || continue
+                        [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
+                    done <<< "$_c24_found_paths"
+                    case " ${rline} " in
+                        *' if '*|*' elif '*)
+                            if [ -n "$_c24_last_gates" ]; then
+                                case " ${rline} " in
+                                    *' else '*|*' fi '*|*' fi;'*|*';fi '*) ;;
+                                    *) _c24_block_gates="${_c24_block_gates}${_c24_last_gates}" ;;
+                                esac
+                            fi ;;
+                    esac
+                    case " ${rline} " in
+                        *' fi '*|*' fi;'*|*';fi '*) _c24_block_gates="" ;;
+                    esac
+                done < "$runner"
+            fi
         fi
     done <<< "$cron"
 }
@@ -2431,6 +2689,7 @@ check_c40_qmd_vec() {
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local vec_timeout=30 init_timeout=10
     if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ]; then
+        _c40_outage_clear
         emit INFO C40-qmd-vec "qmd off by operator (qmd-daemon-off flag) -- vector-health check skipped; turn on: bash marketplace/plugins/qmd/scripts/qmd-daemon-switch.sh on"
         return
     fi
@@ -2609,8 +2868,8 @@ check_c40_qmd_vec() {
     local pending
     pending="$(printf '%s' "$instr" | sed -n 's/.*Note: \([0-9][0-9]*\) documents need embedding.*/\1/p' | head -1)"
     if [ -n "$pending" ]; then
-        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-50}"
-        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=50
+        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-400}"
+        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=400
         if [ "$((10#$pending))" -ge "$floor" ]; then
             emit WARN C40-qmd-vec "$pending docs not embedded, invisible to vec search" "bash scripts/luna/qmd-reindex.sh   # update + embed + cleanup"
         else
@@ -2669,6 +2928,7 @@ _c45_boot_unit() {
 }
 
 _c45_refresh() {
+    _qmd_switched_off C45-qmd-refresh "age" && return 0
     [ "$_C45_LIVE" = 1 ] || return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     [ -f "$idx" ] || return 0
@@ -2695,7 +2955,13 @@ check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-e
     _c45_refresh
 }
 
+_qmd_switched_off() {
+    [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}" ] || return 1  # t13b-ok: reads the operator off flag, starts nothing
+    emit INFO "$1" "the notes search is switched off on purpose, so its $2 is not judged"
+}
+
 check_c49_qmd_embed_model() {
+    _qmd_switched_off C49-qmd-embed-model "embedding model" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local tool out rc=0 want have
     tool="$(dirname "${BASH_SOURCE[0]}")/luna/qmd-embed-model.sh"
@@ -2713,6 +2979,7 @@ check_c49_qmd_embed_model() {
 }
 
 check_c56_qmd_orphans() {
+    _qmd_switched_off C56-qmd-orphans "orphan count" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
     local out line n pct rc=0
     local c56_secs="${HIMMEL_DOCTOR_QMD_TIMEOUT:-15}"
@@ -2752,6 +3019,7 @@ check_c56_qmd_orphans() {
 }
 
 check_c83_qmd_embed_backlog() {
+    _qmd_switched_off C83-qmd-embed-backlog "backlog" && return 0
     local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
     local f="${HIMMEL_DOCTOR_QMD_REINDEX_STATE:-$(dirname "$idx")/reindex-state}"
     local rc remaining err ts
@@ -4202,6 +4470,7 @@ _c69_probe_cli() {  # t13b-ok: one bounded read-only vsearch through the bare CL
 }
 
 check_c69_qmd_cli_key() {  # t13b-ok: doctor row that reads the key file and asks the provider, starts nothing
+    _qmd_switched_off C69-qmd-cli-key "key" && return 0
     local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
     local curl_bin="${HIMMEL_DOCTOR_QMD_CURL:-curl}"
     local url="${HIMMEL_DOCTOR_QMD_KEY_URL:-https://openrouter.ai/api/v1/auth/key}"
@@ -4389,9 +4658,6 @@ check_c65_git_gates() {
     if [ -n "${CI:-}" ]; then
         emit INFO C65-git-hooks "CI checkout — dev git hooks and branch protection are not checked here"
         return
-    fi
-    if ! command -v "${HIMMEL_DOCTOR_JQ:-jq}" >/dev/null 2>&1; then
-        emit WARN C65-gate-deps "jq not on PATH — the template-version, template-himmel-plugins and hook-file-parse gates exit 0 without checking" "install jq (scripts/install/deps.json lists it)"
     fi
     if hp_out="$(cd "$REPO_ROOT" && bash "$SELF_DIR/hooks/check-hookspath.sh" 2>&1)"; then :; else
         rc=$?

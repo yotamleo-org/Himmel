@@ -9,7 +9,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/../../lib"
 QMD="${SF_QMD:-qmd}"
 REPO="${SF_REPO:-$(git -C "$HERE" rev-parse --show-toplevel)}"
-AST="${SF_AST:-$HERE/../../graphify/ast-update.sh}"
 LIVE_INDEX="${SF_LIVE_INDEX:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}"
 LIVE_CONFIG="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}"
 MARKER=".staleness-fixture"
@@ -336,6 +335,7 @@ cmd_graph() {
         esac
     done
     [ -n "$commit" ] && [ -n "$out" ] || usage
+    command -v graphify >/dev/null 2>&1 || die "graph needs the graphify program, and it is not on PATH" 1
     case "$corpus" in
     himmel) [ -z "$vault" ] || usage ;;
     luna) luna_corpus "$vault" ;;
@@ -354,7 +354,7 @@ cmd_graph() {
         rm -rf "$arc/graphify-out/cache"
         mkdir -p "$arc/graphify-out/cache" && cp -R "$seed/." "$arc/graphify-out/cache/" || die "the cache seed failed" 1
     fi
-    env -u GRAPHIFY_OUT bash "$AST" "$arc" || die "ast-update.sh failed on $arc" 1
+    env -u GRAPHIFY_OUT graphify update "$arc" --force || die "graphify update failed on $arc" 1
     pj_map "$OUTR" graph_built_at "$commit" "$arc"
 }
 

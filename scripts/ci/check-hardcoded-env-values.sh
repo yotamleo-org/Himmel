@@ -51,12 +51,6 @@ case "$mode" in
         fi
         [ -n "$base" ] || { echo "check-hardcoded-env-values: no usable base ref" >&2; exit 2; }
         git rev-parse --verify -q "$base^{commit}" >/dev/null || { echo "check-hardcoded-env-values: unknown base '$base'" >&2; exit 2; }
-        if [ "${PRE_COMMIT_REMOTE_BRANCH:-}" = "refs/heads/graph-data" ] \
-            && git rev-parse --verify -q "$tip^{commit}" >/dev/null; then
-            mb_rc=0
-            git merge-base "$base" "$tip" >/dev/null 2>&1 || mb_rc=$?
-            [ "$mb_rc" -eq 1 ] && exit 0
-        fi
         diff_cmd=(git diff "${diff_args[@]}" "$base...$tip")
         ;;
 esac

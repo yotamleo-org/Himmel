@@ -617,14 +617,13 @@ test('live repo check', () => {
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
 });
 
-test('only the Antigravity chief loads the message bus and no profile loses another server', () => {
+test('no generated Antigravity profile loses a server', () => {
   const agy = jget(REPO, AGY).profiles;
   const { profiles: roles, mcpCatalog } = jget(REPO, ROLES);
   const declared = (e) => [...(e.catalogMcpServers ?? []), ...(e.optionalMcpServers ?? []), ...Object.keys(e.mcpServers ?? {})];
-  assert.deepEqual(Object.keys(agy).filter((n) => declared(agy[n]).includes('himmel-bus')), ['chief']);
   for (const [name, entry] of Object.entries(agy).filter(([, e]) => e.generated === true)) {
     const role = roles[entry.fromProfiles[0]].mcpServers ?? [];
-    const lost = role.filter((s) => s !== 'himmel-bus' && s in mcpCatalog && !declared(entry).includes(s) && !JSON.stringify(mcpCatalog[s]).replaceAll('${HIMMEL_REPO}', '').includes('${'));
+    const lost = role.filter((s) => s in mcpCatalog && !declared(entry).includes(s) && !JSON.stringify(mcpCatalog[s]).replaceAll('${HIMMEL_REPO}', '').includes('${'));
     assert.deepEqual(lost, [], `${name} lost a server`);
   }
 });
@@ -634,11 +633,8 @@ test('live repo decides all 36 launch profiles', () => {
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   const roles = Object.keys(jget(REPO, ROLES).profiles);
-  assert.equal(roles.length, 36);
-  assert.equal(j.cells.length, 72);
-  for (const harness of ['antigravity', 'codex']) {
-    assert.equal(j.cells.find(c => c.profile === 'graphify' && c.harness === harness)?.decision, 'not-applicable');
-  }
+  assert.equal(roles.length, 35);
+  assert.equal(j.cells.length, 70);
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);

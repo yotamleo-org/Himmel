@@ -1211,34 +1211,26 @@ check "spare: the ledger row carries account, resets and Fable use" \
 rm -f "$W/normal.jsonl"
 STAMP=$real spare_cache 40 $((real+96*H)) 9 $((real+96*H)); cp "$W/sc.json" "$W/sc-next.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
-(
+normal_with_rewrite() (
   export W
   # shellcheck disable=SC2329
   jq() {
-    command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
-    return "$rc"
+    if [[ "$*" != *extra_usage.utilization* ]]; then command jq "$@"; return; fi
+    command jq "$@" > "$W/sc.read" &&
+      cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" &&
+      cat "$W/sc.read"
   }
   export -f jq
-  normal >/dev/null
+  normal
 )
+normal_with_rewrite >/dev/null
 check "spare: a cache rewritten mid-run does not mix its fields into the ledger row" \
   "40 $(iso $((real+72*H))) 5" "$(command jq -r '"\(.seven_day) \(.seven_day_reset) \(.fable_used)"' "$W/normal.jsonl")"
 check "spare: ... and the rewrite did happen" "$(iso $((real+96*H)))" "$(command jq -r .seven_day.resets_at "$W/sc.json")"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef STAMP=$real spare_cache 11 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-other.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-next.json"; cp "$W/sc-other.json" "$W/sc.json"
-raced="$(
-  export W
-  # shellcheck disable=SC2329
-  jq() {
-    command jq "$@"; local rc=$?
-    if [[ "$*" == *extra_usage.utilization* ]]; then cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
-    return "$rc"
-  }
-  export -f jq
-  normal
-)"
+raced="$(normal_with_rewrite)"
 check "spare: another login's reading followed by this login's cache is BANK-UNKNOWN" BANK-UNKNOWN "$raced"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef spare_cache 11 $((T+72*H)) 0 $((T+72*H)); cp "$W/sc.json" "$W/sc-other.json"
