@@ -32,19 +32,18 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
 import { creditExpiry } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
-import { readStepTimes } from "./step-times";
 import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
-import { readToolInventory } from "./tool-inventory";
+import { answeredInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
-import { readOrCreateToken } from "./token-file";
+import { readOrCreateToken, readPrivateFile } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap, userAreas } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
@@ -53,7 +52,6 @@ import { optsOf, readReports, writeReports } from "./report-settings";
 import { DAY as REPORT_DAY, listReports, readReport, soFar } from "./reports";
 import { readGate, writeGate } from "./review-gate";
 import { readRoles, saveRoles } from "./api-roles-settings";
-import { readGraph, writeGraph } from "./graph-config";
 import { readConfLayers } from "./conf-layers";
 import { envFileOf, readCap, writeCap } from "./fleet-cap";
 import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "./jira-write";
@@ -284,7 +282,7 @@ function devGraphFile(dir: string, path: string): Response {
 
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
-  port?: number; token?: string; hostname?: string; env?: Env; onIdle?: () => void;
+  port?: number; token?: string; tokenFromFile?: boolean; hostname?: string; env?: Env; onIdle?: () => void;
   root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
@@ -306,6 +304,7 @@ function sameToken(a: string | null, b: string): boolean {
 
 export const loginPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-login");
 export const sessionsPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-sessions");
+export const tokenPath = (env: Env) => join(env.HOME || homedir(), ".himmel", "state", "ui-token");
 
 function himmelctlBin(env: Env): string {
   return env.CONFIG_UI_HIMMELCTL ?? resolve(import.meta.dir, "../himmelctl/bin.js");
@@ -404,6 +403,21 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return { busy: "a rebuild is running" };
   };
   const auth = createAuth(loginPath(env), now, env, opts.noIdle && !opts.readOnly ? sessionsPath(env) : null);
+  const onFile = (p: string): string | null => {
+    try {
+      const v = readPrivateFile(p, "token file", "delete it")?.trim();
+      return v && /^[0-9a-f]{64}$/.test(v) ? v : null;
+    } catch { return null; }
+  };
+  const loginStamp = (): string | null => {
+    try { return readPrivateFile(join(dirname(loginPath(env)), "ui-login-changed"), "stamp file", "delete it") ?? ""; } catch { return null; }
+  };
+  const atStart = loginStamp();
+  const holds = (got: string | null) => {
+    const now = loginStamp();
+    const want = opts.tokenFromFile ? onFile(tokenPath(env)) : now !== null && now === atStart ? token : null;
+    return want !== null && sameToken(got, want);
+  };
   const accountOpts = { loginPath: loginPath(env), serviceMode: !!opts.noIdle, env };
   const reprobeMs = opts.reprobeBudgetMs ?? REPROBE_BUDGET_MS;
   const table = buildTable({ root, cadenceRoot: env.HIMMEL_REPORT_CADENCE_ROOT ?? root, himmelctl, ...loadRegistries(root) });
@@ -937,7 +951,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
     try {
       if (part === "needs") return json(redactOut(await status.needs()));
-      if (part === "chain") return json(redactOut(status.chainNotes()));
       if (part === "ticket") {
         const more = await status.ticket(url.searchParams.get("t") ?? "");
         if (more && !existsSync(join(opts.aguiDist ?? AGUI_DIST, "embed.js"))) delete more.agents;
@@ -981,7 +994,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (path.startsWith("/api/")) {
       const session = auth.session(req.headers.get("cookie")) !== null;
-      if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
+      if (!session && !holds(req.headers.get("x-himmel-token"))) return new Response("unauthorized", { status: 401 });
       signedIn.set(req, false);
       bump();
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
@@ -1025,7 +1038,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/tool-inventory") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
-        return json(redactOut(readToolInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
+        return json(redactOut(await answeredInventory(scanEnv, now(), new URL(req.url).searchParams.get("rescan") === "1")));
       }
       if (path === "/api/rebuild-stale") {
         if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
@@ -1144,14 +1157,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const cli = env.CONFIG_UI_STATE_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "himmel-state.mjs");
         return json(redactOut(await readSoaks(env, spawnStateCli(cli, env), now())));
       }
-      if (path === "/api/step-times") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readStepTimes(join(stateDir, "steps.json"))));
-      }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") return json(redactOut(await readJudges(run)));
+        if (path === "/api/judges") return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
@@ -1254,8 +1263,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }
       if (path === "/api/fleet-cap" && req.method === "GET") { const c = readCap(capEnvFile(), env); return json(redactOut(c.body), c.status); }
       if (path === "/api/api-roles" && req.method === "GET") { const r = await readRoles(env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices" && req.method === "GET") { const g = await readGraph(env); return json(redactOut(g.body), g.status); }
-      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/graph-choices" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
+      if (path !== "/api/board/drift-refresh" && path !== "/api/preview" && path !== "/api/run" && path !== "/api/vm" && path !== "/api/report-settings" && path !== "/api/review-gate" && path !== "/api/api-roles" && path !== "/api/fleet-cap" && path !== "/api/roadmap/write" && path !== "/api/setup/secret" && path !== "/api/setup/account" && path !== "/api/setup/telegram-group" && path !== "/api/setup/verify") return new Response("not found", { status: 404 });
       if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
       if (req.headers.get("origin") !== origin) return new Response("bad origin", { status: 403 });
       if ((req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase() !== "application/json") return new Response("json only", { status: 415 });
@@ -1267,7 +1275,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
       if (path === "/api/review-gate") return locked(() => saved(writeGate(env, b as Record<string, unknown>)));
       if (path === "/api/api-roles") return locked(async () => saved(await saveRoles(b as Record<string, unknown>, env)));
-      if (path === "/api/graph-choices") return locked(async () => saved(await writeGraph(b as Record<string, unknown>, env, { session })));
       if (path === "/api/fleet-cap") return locked(() => saved(writeCap(capEnvFile(), env, b as Record<string, unknown>)));
       if (path === "/api/report-settings") return locked(() => { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); });
       if (path === "/api/vm") return locked(() => saved(writeVm(b as Record<string, unknown>, { session })));
@@ -1470,7 +1477,7 @@ if (import.meta.main) {
   let fixed: string | undefined;
   if (service) {
     try {
-      fixed = readOrCreateToken(join(process.env.HOME || homedir(), ".himmel", "state", "ui-token"), newToken);
+      fixed = readOrCreateToken(tokenPath(process.env), newToken);
       rebuildAguiIfStale((m) => console.error(m), aguiDist, aguiWeb);
     } catch (e) {
       console.error(`himmelctl: ui: ${(e as Error).message}`);
@@ -1479,7 +1486,7 @@ if (import.meta.main) {
   }
   if (process.argv.includes("--build-if-missing")) buildAguiIfMissing((m) => console.error(m), aguiDist, aguiWeb);
   const only = projectFlags(process.argv);
-  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
+  const { port, token } = startServer({ port: i > 0 ? Number(process.argv[i + 1]) : 0, noIdle: service, token: fixed, tokenFromFile: service, readOnly: process.argv.includes("--read-only"), aguiDist, aguiWeb, ...(only.length ? { projects: only } : {}) });
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(aguiDist, "index.html")), agui });

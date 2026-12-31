@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 type Env = Record<string, string | undefined>;
 export type JudgesRead = (args: string[]) => Promise<{ ok: true; out: string } | { ok: false; reason: string }>;
@@ -24,12 +25,32 @@ export function spawnJudges(cli: string, env: Env, timeoutMs = CLI_TIMEOUT_MS): 
   });
 }
 
-export async function readJudges(run: JudgesRead): Promise<{ state: "ok"; papers: JudgePaper[] } | { state: "absent" } | { state: "error"; reason: string }> {
-  const r = await run(["list"]);
+type Count = { go: number; nogo: number };
+export type JudgeNumbers = Count & { weeks: (Count & { from: string })[]; reasons: { cause: string | null; nogo: number; flipped: number }[]; models: (Count & { model: string | null })[] };
+export type JudgeFaults = { note: string; rows: { kind: string; share: string; catch: string }[] };
+
+export function readFaults(file: string): JudgeFaults | null {
+  try {
+    const r = JSON.parse(readFileSync(file, "utf8")) as { note?: unknown; rows?: unknown };
+    if (typeof r.note !== "string" || !Array.isArray(r.rows)) return null;
+    return { note: r.note, rows: r.rows.map((x: Record<string, unknown>) => ({ kind: String(x?.kind ?? ""), share: String(x?.share ?? ""), catch: String(x?.catch ?? "") })) };
+  } catch {
+    return null;
+  }
+}
+
+async function readNumbers(run: JudgesRead): Promise<JudgeNumbers | null> {
+  const r = await run(["numbers"]);
+  if (!r.ok) return null;
+  try { return JSON.parse(r.out); } catch { return null; }
+}
+
+export async function readJudges(run: JudgesRead): Promise<{ state: "ok"; papers: JudgePaper[]; numbers: JudgeNumbers | null } | { state: "absent" } | { state: "error"; reason: string }> {
+  const [r, numbers] = await Promise.all([run(["list"]), readNumbers(run)]);
   if (!r.ok) return { state: "error", reason: r.reason };
   let papers: JudgePaper[] | null;
   try { papers = JSON.parse(r.out); } catch { return { state: "error", reason: "the database reader printed no answer" }; }
-  return papers ? { state: "ok", papers } : { state: "absent" };
+  return papers ? { state: "ok", papers, numbers } : { state: "absent" };
 }
 
 export async function readJudgePaper(run: JudgesRead, id: string): Promise<{ text: string } | null> {

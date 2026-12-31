@@ -50,3 +50,6 @@ docker-image-prune	docker image prune -a
 mongosh-deletemany	mongosh --eval "db.users.deleteMany({})"
 var-command-word	T=terraform; $T destroy
 var-command-word-braced	T=kubectl; ${T} delete pod web-1
+13321-rtk-proxy	rtk proxy terraform destroy
+13321-rtk-run	rtk run terraform destroy
+13321-rtk-bare	rtk terraform destroy

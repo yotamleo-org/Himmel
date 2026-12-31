@@ -48,7 +48,7 @@
           "scripts/jira/src/release/repair-command.test.ts": 3,
           "scripts/jira/src/release/rm-run.test.ts": 5,
           "scripts/jira/src/release/spec-sign.test.ts": 3,
-          "scripts/luna-vitals/connectors/pull-cadence.test.ts": 3,
+          "scripts/luna-vitals/connectors/pull-cadence.test.ts": 1,
           "scripts/telegram/bus.test.ts": 1,
           "scripts/telegram/chief-route.test.ts": 159,
           "scripts/telegram/compose-brief.test.ts": 1,

@@ -105,7 +105,6 @@ steps = [
     (r"handover", "handover"),
     (r"askLanes", "lanes"),
     (r"always-on", "always"),
-    (r"askGraphChoices", "graph"),
     (r"askVm", "vm"),
     (r"askCommitRules", "commit"),
     (r"himmel-guard", "guard"),

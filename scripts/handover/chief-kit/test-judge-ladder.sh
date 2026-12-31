@@ -123,6 +123,9 @@ out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
 printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
 out="$(bash "$FSUT" route first trust abc123 2>&1)"; rc=$?
 [ "$rc" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus high')" ] && pass "route control: a stub router with a whole answer is accepted" || fail "route control: rc=$rc out=$out"
+printf 'process.stderr.write("route: a note\\n"); console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: "high" }));\n' > "$FAKE/scripts/lanes/route.mjs"
+out="$(bash "$FSUT" route first trust abc123 2>/dev/null)"; rc=$?
+[ "$rc" = 0 ] && [ "$out" = "$(printf 'ROUTE: judge first trust abc123\nJ0 opus high')" ] && pass "route: a note of the router beside its answer is no malformed answer" || fail "route with a router note: rc=$rc out=$out"
 stub_effort() {
   printf 'console.log(JSON.stringify({ rule: "J0", alias: "opus", effort: %s }));\n' "$1" > "$FAKE/scripts/lanes/route.mjs" || fail "route fixture not written (effort $1)"
   node "$FAKE/scripts/lanes/route.mjs" > /dev/null || fail "route fixture does not run (effort $1)"
