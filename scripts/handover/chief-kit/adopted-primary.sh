@@ -1,21 +1,34 @@
 #!/usr/bin/env bash
-# adopted-primary.sh <dir>
-#
-# Exit 0 when <dir> is the PRIMARY checkout of a registered himmel adopter repo:
-# its origin nwo is in scripts/guardrails/himmel-adapters.json (read from THIS
-# harness's primary checkout, which a worker never edits) AND its realpath is
-# listed in the handover registry. Both must hold: a clone anywhere with a
-# copied origin, or a sibling dir named like the adopter, is not in the registry.
-# himmel's own primary checkout never matches.
-#
-# Shared by worker-pretrust.sh and block-write-into-main-checkout.sh; one match,
-# no second copy.
+# adopted-primary.sh — test whether a directory is the primary checkout of a registered adopter repo.
 # Exit: 0 match, 1 no match, 2 usage.
 set -uo pipefail
 
 # shellcheck source=../../lib/git-clean.sh
 . "$(dirname "$0")/../../lib/git-clean.sh"
 git_env_scrub
+
+case "${1:-}" in
+    -h|--help)
+        if [ "$#" -eq 1 ]; then
+            cat <<'EOF'
+adopted-primary.sh — test whether <dir> is the primary checkout of a registered adopter repo.
+
+Usage:
+  adopted-primary.sh <dir>
+  adopted-primary.sh -h | --help
+
+Matches when <dir> is a git toplevel (not this harness's own primary checkout),
+its GitHub origin is listed in scripts/guardrails/himmel-adapters.json, and it
+is registered as a given scope. Requires node on PATH.
+
+Exit codes:
+  0  match
+  1  no match (missing directory, missing node, or checks do not match)
+  2  usage or help
+EOF
+            exit 2
+        fi ;;
+esac
 
 dir="${1:-}"
 [ -n "$dir" ] || { echo "adopted-primary: usage: adopted-primary.sh <dir>" >&2; exit 2; }
@@ -36,5 +49,7 @@ WT_URL="$origin_url" WT_REG="$harness_root/scripts/guardrails/himmel-adapters.js
     const want = m[1].toLowerCase();
     const reg = JSON.parse(require("fs").readFileSync(process.env.WT_REG, "utf8"));
     process.exit(Array.isArray(reg) && reg.some((e) => String(e.nwo).toLowerCase() === want) ? 0 : 1);' 2>/dev/null || exit 1
-bash "$(dirname "$0")/../register-state.sh" --check --repo-path "$abs" >/dev/null 2>&1 || exit 1
+rows="$(node "$(dirname "$0")/../../himmelctl/lib/state.js" list-targets --station --for "$abs" --json)" || exit 1
+WT_ROWS="$rows" WT_ABS="$abs" node -e '
+    process.exit(JSON.parse(process.env.WT_ROWS).some((r) => r.path === process.env.WT_ABS) ? 0 : 1);' 2>/dev/null || exit 1
 exit 0

@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-worker-tail-status.sh -- suite for worker_terminal_tail, the one rule that says
 # whether a worker's newest status marker plus its queue-lock state mean the worker is finished.
-#
-# Rows: the truth table (WRAPPED finished; HALTED finished only with the lock free; every other
-# marker, and an empty tail, never finished), then the real doc shapes the rule is read from
-# (worker_tail_status on a doc that ends WRAPPED then HALTED).
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/worker-tail-status.sh"
@@ -49,6 +45,32 @@ NOREAD="$W/noread.md"
 printf -- '- 09:00 LIVE - go\n- 10:00 WRAPPED - x\n' > "$NOREAD"; chmod 000 "$NOREAD"
 if [ -r "$NOREAD" ]; then echo "skip - unreadable file (this user reads mode 000)"
 else check "an unreadable file prints nothing, rc 0" "$(bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$NOREAD")" "rc=0"; fi
+
+read_tail() { bash -c '. "$1" && worker_tail_status "$2"' _ "$HELPER" "$1"; }
+RES="$W/resume.md"
+printf '# t\n\n## Results\n\n- 09:00 LIVE - go\n- 10:00 BLOCKED - need a ruling\n\n## Resume\n\n- wait for the WRAPPED bullet before closing\n' > "$RES"
+check "a later section's bullet never masks the Results tail" "$(read_tail "$RES")" BLOCKED # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+RUL="$W/rulings.md"
+printf '# t\n\n## Results\n\n- 09:00 LIVE - go\n\n## Chief Rulings\n\n- 10:00 FINDING - ruled\n' > "$RUL"
+check "a rulings section after Results is part of the tail" "$(read_tail "$RUL")" FINDING # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+FREE="$W/free.md"
+printf '# t\n\n## Notes\n\n- 09:00 READY - no Results section\n' > "$FREE"
+check "a doc with no Results section is read whole" "$(read_tail "$FREE")" READY # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+FENCE="$W/fence.md"
+fence_row() { printf '%b' "$2" > "$FENCE"; check "$1" "$(read_tail "$FENCE")" "$3"; } # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+fence_row "an unclosed fence never hides a later BLOCKED" '## Results\n\n- 09:00 LIVE - go\n```\nout\n- 10:00 BLOCKED - x\n' BLOCKED
+# shellcheck disable=SC2016  # literal code fences
+fence_row "an unclosed fence before a closed one never hides a BLOCKED" '## Results\n\n- 09:00 LIVE - go\n```\n- 10:00 BLOCKED - x\n```\nout\n```\n' BLOCKED
+# shellcheck disable=SC2016  # literal code fences
+fence_row "a heading inside a closed fence does not end Results" '## Results\n\n- 09:00 LIVE - go\n```\n## Summary\n```\n- 10:00 BLOCKED - x\n' BLOCKED
+fence_row "a heading after an unclosed fence still ends Results" '## Results\n\n- 10:00 BLOCKED - x\n```\n\n## Resume\n\n- wait for the WRAPPED bullet\n' BLOCKED
+# shellcheck disable=SC2016  # literal code fences
+fence_row "a Results heading only inside a closed fence: the doc is read whole" '# t\n\n```\n## Results\n```\n\n## Notes\n\n- 10:00 BLOCKED - x\n' BLOCKED
+fence_row "a misspaced Results heading is no section: the doc is read whole" '# t\n\n##  Results\n\n- 10:00 BLOCKED - x\n' BLOCKED
+ACT="$W/actionable.md"
+printf '# t\n\n## Results\n\n- 10:00 BLOCKED - need a ruling\n\n## Resume\n\n- READY is what to write later\n' > "$ACT"
+check "a later section's bullet is not counted as actionable" "$(bash -c '. "$1" && worker_actionable_status "$2"' _ "$HELPER" "$ACT")" "BLOCKED#1" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "a later section's bullet is not the actionable bullet" "$(bash -c '. "$1" && worker_actionable_bullet "$2"' _ "$HELPER" "$ACT")" "- 10:00 BLOCKED - need a ruling" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all ok"

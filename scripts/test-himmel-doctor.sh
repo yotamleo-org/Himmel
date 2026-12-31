@@ -16,7 +16,6 @@ echo "== clean settings (node resolvable) -> exit 0 =="
 t="$(mktemp -d)"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "clean -> rc0"; else fail "clean -> rc=$rc; $(printf '%s' "$out" | grep FAIL)"; fi
-if grepq "$out" 'OK   C1-guardrail'; then pass "clean -> C1-guardrail OK (no guardrail block)"; else fail "clean -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
 echo "== counts file: full run writes it, subset run does not =="
@@ -81,6 +80,10 @@ if [ "$n_js" -eq "$n_txt" ] && [ "$n_txt" -gt 0 ]; then pass "--json -> $n_js ro
 if [ "$rc_js" -eq "$rc_txt" ]; then pass "--json -> exit code matches text run ($rc_js)"; else fail "--json -> rc=$rc_js vs text rc=$rc_txt"; fi
 if grepq "$js" 'Summary:'; then fail "--json -> Summary line leaked to stdout"; else pass "--json -> Summary line kept off stdout"; fi
 rm -rf "$t"
+
+write_mcp_warn() {
+    printf '{ "mcpServers": { "obsidian-vault": { "command": "uvx", "args": ["x"] } }, "hooks": {} }\n' > "$1/settings.json"
+}
 
 echo "== C45: daily qmd refresh on this computer =="
 t="$(mktemp -d)" || exit 1
@@ -152,56 +155,34 @@ else fail "C45 symlink to a stale stamp -> $out"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh stub -> creates with resolved repo =="
-t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" create
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" create
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'CREATE me/repo'; then pass "file-issue -> created"; else fail "file-issue -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue dedup (existing open issue) -> skip create =="
-t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"; make_gh "$t/gh" exists
-out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"
+t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"; make_gh "$t/gh" exists
+out="$(PATH="$t/gh:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"
 if grepq "$out" 'already exists' && ! grepq "$out" 'CREATE'; then pass "dedup -> skipped"; else fail "dedup -> $(printf '%s' "$out" | tail -3)"; fi
 rm -rf "$t"
 
 echo "== --file-issue with gh ABSENT -> graceful, no crash =="
 if PATH="$NOGH" bash -c 'git --version >/dev/null 2>&1 && jq --version >/dev/null 2>&1 && ! command -v gh >/dev/null 2>&1' 2>/dev/null; then
-    t="$(mktemp -d)"; write_guardrail_settings "$t/claude" "$t/gone/node"
-    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
+    t="$(mktemp -d -t himmel-doctor-issue.XXXXXX)" || exit 1; mkdir -p "$t/claude"; write_mcp_warn "$t/claude"
+    out="$(PATH="$NOGH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C6 --file-issue --repo me/repo --no-color 2>&1)"; rc=$?
     if grepq "$out" 'gh not found' && { [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]; }; then pass "gh-absent -> graceful (rc=$rc)"; else fail "gh-absent -> rc=$rc; $(printf '%s' "$out" | tail -3)"; fi
     rm -rf "$t"
 else
     pass "gh-absent -> (skipped: could not build a gh-less PATH on this host)"
 fi
 
-echo "== C1-guardrail: guardrail block baked to a missing node -> FAIL C1-guardrail, rc 1 =="
-t="$(mktemp -d)"
-write_guardrail_settings "$t/claude" "$t/gone/node"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail'; then pass "guardrail stale node -> rc1, FAIL C1-guardrail"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
-echo "== C1-guardrail: guardrail block baked to a present node -> OK C1-guardrail =="
-_real_node="$(command -v node 2>/dev/null || true)"
-if [ -n "$_real_node" ]; then
-    t="$(mktemp -d)"
-    write_guardrail_settings "$t/claude" "$_real_node"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --no-color 2>&1)"
-    if grepq "$out" 'OK   C1-guardrail'; then pass "guardrail present node -> OK C1-guardrail"; else fail "guardrail present node -> $(printf '%s' "$out" | grep C1-guardrail)"; fi
-    rm -rf "$t"
-else
-    pass "guardrail present node -> (skipped: no node on PATH here)"
-fi
-
-echo "== C1-guardrail: --fix re-bakes the stale guardrail node (faked Linux uname) =="
-t="$(mktemp -d)"
+echo "== C1-guardrail: an existing machine-wide guard on a missing node -> FAIL, --fix leaves it =="
+t="$(mktemp -d -t himmel-doctor-c1.XXXXXX)" || exit 1
 write_guardrail_settings "$t/claude" "$t/gone/node"
-PATH="$FAKEBIN:$PATH" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color >/dev/null 2>&1
-if grep -q "$t/gone/node" "$t/claude/settings.json"; then
-    fail "--fix -> stale node path still present in settings.json"
-else
-    pass "--fix -> stale node path replaced"
-fi
-if grep -q 'guardrail-skip-in-himmel.js' "$t/claude/settings.json"; then pass "--fix -> guardrail wiring still present"; else fail "--fix -> guardrail wiring missing after re-bake"; fi
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail' && grepq "$out" -F "$t/gone/node" && grep -qF "$t/gone/node" "$t/claude/settings.json"; then pass "guardrail stale node -> FAIL, settings untouched"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
 rm -rf "$t"
 
 c3_run() {
@@ -1023,7 +1004,25 @@ cat > "$t/claude/plugins/installed_plugins.json" <<EOF
   { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
 EOF
 out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
-if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$out" 'claude plugin uninstall himmel-ops@himmel --scope project'; then pass "C13 -> WARN (stale project pin skipped, cleanup command given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
+c13_q_inst="$(printf '%q' "$t/claude/plugins/installed_plugins.json")"
+c13_q_cdir="$(printf '%q' "$t/claude")"
+if grepq "$out" 'WARN C13-plugin-hooks' && ! grepq "$out" 'INFO C13-plugin-hooks' && grepq "$out" '0.4.8' && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$c13_q_inst" && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale project pin skipped, safe registry-only prune remedy given)"; else fail "C13 stale pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
+  { "scope": "project", "projectPath": "$REPO_ROOT", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z" },
+  { "scope": "local", "projectPath": "$t/wt-stale", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z" } ] } }
+EOF
+out="$(DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C13 --no-color 2>&1)"
+c13_rem="$(printf '%s\n' "$out" | grep -A1 'WARN C13-plugin-hooks' | tail -n 1)"
+c13_dedupe_n="$(printf '%s\n' "$c13_rem" | grep -o 'dedupe-plugin-installs\.sh' | wc -l | tr -d ' ')"
+if grepq "$out" 'WARN C13-plugin-hooks' && grepq "$c13_rem" -F "CLAUDE_CONFIG_DIR=$c13_q_cdir claude plugin uninstall himmel-ops@himmel --scope user" && grepq "$c13_rem" 'dedupe-plugin-installs\.sh.*--prune-gone --marketplace himmel' && grepq "$c13_rem" -F "HIMMEL_INSTALLED_PLUGINS_JSON=$c13_q_inst" && [ "$c13_dedupe_n" -eq 1 ] && ! grepq "$c13_rem" -- '--scope project' && ! grepq "$c13_rem" -- '--scope local' && ! grepq "$c13_rem" 'cd '; then pass "C13 -> WARN (stale repo-root project/local pins use one registry-only prune remedy, keep user-scope remedy, never cd or --scope project/local)"; else fail "C13 stale repo-root pin -> $(printf '%s' "$out" | grep -A1 C13)"; fi
+cat > "$t/claude/plugins/installed_plugins.json" <<EOF
+{ "version": 2, "plugins": { "himmel-ops@himmel": [
+  { "scope": "user", "projectPath": null, "installPath": "$cp/0.4.112", "version": "0.4.112", "installedAt": "2026-09-04T12:17:57.732Z", "lastUpdated": "2026-10-19T00:08:11.517Z" },
+  { "scope": "project", "projectPath": "$t/proj", "installPath": "$cp/0.4.8", "version": "0.4.8", "installedAt": "2026-09-09T21:32:31.522Z", "lastUpdated": "2026-09-09T21:32:31.522Z", "gitCommitSha": "585394f96703279b0f227a70d37f10ca829bb728" } ] } }
+EOF
 cat > "$sv/hooks/hooks.json" <<'EOF'
 { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bash -c 'h=\"$CLAUDE_PROJECT_DIR/scripts/hooks/served-gone-hook.sh\"; [ -f \"$h\" ] && exec bash \"$h\"'" } ] } ] } }
 EOF
@@ -2080,100 +2079,6 @@ if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-sta
     pass "C77 -> no finding when no bridge unit is installed (most adopters have none)"
 else
     fail "C77 no unit -> $(printf '%s' "$out" | grep -A1 C77)"
-fi
-rm -rf "$t"
-
-echo "== C103: the doctor shows the bypass launcher's state, one row per state, running only 'status' =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c103.XXXXXX")" || { fail "C103: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/home"; write_settings "$t/claude" "$WRAPPER"
-cat > "$t/status" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$t/argv"
-[ -f "$t/nap" ] && sleep 3
-cat "$t/block"
-exit "\$(cat "$t/rc")"
-STUB
-chmod +x "$t/status"
-cat > "$t/systemctl" <<STUB
-#!/usr/bin/env bash
-[ -f "$t/hang" ] && sleep 3
-cat "$t/sctl"
-exit 1
-STUB
-cat > "$t/launchctl" <<STUB
-#!/usr/bin/env bash
-[ -f "$t/hang" ] && sleep 3
-exit "\$(cat "$t/lrc")"
-STUB
-chmod +x "$t/systemctl" "$t/launchctl"
-printf 'disabled\n' > "$t/sctl"; printf '0' > "$t/lrc"
-: > "$t/argv"; : > "$t/all"
-c103_block() {
-    printf '%s' "$1" > "$t/rc"; shift
-    local line kv
-    for line in 'bucket: /b' 'enabled: yes' 'active: yes' 'pid: 4242' 'since: Fri 2026-11-27 10:00:00 UTC' 'linger: yes' 'unit: current' 'code: current' 'stop file: no' 'heartbeat: 7s ago'; do
-        for kv in "$@"; do [ "${line%%:*}" = "${kv%%=*}" ] && line="${kv%%=*}: ${kv#*=}"; done
-        printf '%s\n' "$line"
-    done > "$t/block"
-}
-c103_run() {
-    out="$(env BYPASSD_SERVICE_OS=Linux HIMMEL_DOCTOR_BYPASS_STATUS="$t/status" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" HIMMEL_DOCTOR_LAUNCHCTL="$t/launchctl" CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --no-color --only C103 2>&1)"
-    c103="$(printf '%s' "$out" | grep -A1 'C103-bypass-launcher')"
-    printf '%s\n' "$c103" >> "$t/all"
-}
-c103_expect() {
-    if grepq "$c103" "^$(printf '%-4s' "$2") C103-bypass-launcher" && grepq "$c103" -F -- "$3"; then pass "C103 $1 -> $2"; else fail "C103 $1: wanted $2 naming '$3', got: ${c103:-no C103 line}"; fi
-}
-
-c103_block 0; c103_run HIMMEL_DOCTOR_TIMEOUT_BINS=none-such
-c103_expect "(0) no timeout binary" INFO 'launcher state not read: no timeout or gtimeout to bound the call'
-if [ ! -s "$t/argv" ]; then pass "C103 (0) status is not run unbounded"; else fail "C103 (0) status ran: $(cat "$t/argv")"; fi
-: > "$t/nap"; c103_run HIMMEL_DOCTOR_BYPASS_TIMEOUT=1; rm -f "$t/nap"
-c103_expect "(1) status hangs" INFO 'launcher state unreadable: timeout'
-printf '2' > "$t/rc"; printf 'bypass-service: boom\n' > "$t/block"; c103_run
-c103_expect "(1) rc 2 and no enabled: line" INFO 'launcher state unreadable: rc 2: bypass-service: boom'
-printf '0' > "$t/rc"; : > "$t/block"; c103_run
-c103_expect "(1) empty output" INFO 'launcher state unreadable: rc 0'
-c103_block 3; c103_run
-c103_expect "(1) an unknown rc is not parsed" INFO 'launcher state unreadable: rc 3'
-c103_block 1 bucket=none enabled=no active=no; c103_run
-c103_expect "(2) not installed" INFO 'not installed as a service (optional)'
-if ! grepq "$c103" -F 'himmelctl bypass'; then pass "C103 (2) names no command"; else fail "C103 (2) recommends a command: $c103"; fi
-c103_block 1 enabled=no active=no 'stop file=yes'; c103_run
-c103_expect "(3) turned off" INFO 'off; from your own shell: himmelctl bypass on'
-printf 'Failed to connect to user scope bus via local transport: No such file or directory\n' > "$t/sctl"; c103_run
-c103_expect "(3b) enabled: no with the user bus unreachable" WARN 'launcher state unreadable: systemd user bus unreachable'
-printf 'disabled\n' > "$t/sctl"; c103_run BYPASSD_SERVICE_OS=Darwin
-c103_expect "(3c) macOS turned off in a GUI session" INFO 'off; from your own shell: himmelctl bypass on'
-printf '1' > "$t/lrc"; c103_run BYPASSD_SERVICE_OS=Darwin; printf '0' > "$t/lrc"
-c103_expect "(3d) macOS enabled: no with no GUI session" WARN 'launcher state unreadable: no answer from the launchd GUI session'
-: > "$t/hang"; c103_run HIMMEL_DOCTOR_BYPASS_TIMEOUT=1
-c103_expect "(3e) a hanging user bus probe is bounded" WARN 'launcher state unreadable'
-c103_run BYPASSD_SERVICE_OS=Darwin HIMMEL_DOCTOR_BYPASS_TIMEOUT=1; rm -f "$t/hang"
-c103_expect "(3f) a hanging launchctl probe is bounded" WARN 'launcher state unreadable'
-c103_block 0 'stop file=yes'; c103_run
-c103_expect "(3) enabled with a stop file, ahead of every later row" WARN 'himmelctl bypass on'
-c103_block 1 active=no; c103_run
-c103_expect "(4) enabled but not running, rc 1" WARN 'enabled but not running (failed or stopped); from your own shell: himmelctl bypass restart'
-c103_block 1 'unit=STALE (run: himmelctl bypass on)' code=STALE; c103_run
-c103_expect "(5) stale unit file, ahead of stale code" WARN 'STALE (run: himmelctl bypass on)'
-c103_block 1 code=STALE; c103_run
-c103_expect "(6) older code" WARN '/scripts/himmel-update.sh --only bypass_daemon; on a Linux chief station'
-c103_block 0 linger=no; c103_run
-c103_expect "(7) lingering off" WARN 'loginctl enable-linger'
-c103_block 0 linger=no; c103_run BYPASSD_SERVICE_OS=Darwin
-c103_expect "(7b) macOS has no lingering" OK 'pid 4242'
-c103_block 0; c103_run
-c103_expect "(8) healthy" OK 'pid 4242, since Fri 2026-11-27 10:00:00 UTC, heartbeat 7s ago'
-if ! grepq "$c103" '^WARN'; then pass "C103 (8) no WARN on a healthy launcher"; else fail "C103 (8) WARNs: $c103"; fi
-if [ -s "$t/argv" ] && ! grep -qv '^status$' "$t/argv"; then pass "C103 (9) the only argv ever passed is 'status'"; else fail "C103 (9) argv: $(sort "$t/argv" | uniq -c)"; fi
-c103_verbs="$(grep -o 'himmelctl bypass [a-z]*' "$t/all" | sort -u)"
-c103_missing=""
-while IFS= read -r v; do [ -z "$v" ] || grep -qF -- "$v" "$REPO_ROOT/scripts/station-ops/bypass-service.sh" || c103_missing="$c103_missing [$v]"; done <<< "$c103_verbs"
-if grepq "$c103_verbs" -x 'himmelctl bypass on' && grepq "$c103_verbs" -x 'himmelctl bypass restart' && [ -z "$c103_missing" ]; then
-    pass "C103 (10) every himmelctl bypass verb the doctor names is one bypass-service.sh names"
-else
-    fail "C103 (10) verbs '$c103_verbs', unknown to bypass-service.sh: $c103_missing"
 fi
 rm -rf "$t"
 

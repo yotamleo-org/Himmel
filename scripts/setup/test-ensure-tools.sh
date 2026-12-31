@@ -2,22 +2,7 @@
 # shellcheck disable=SC2015
 # test-ensure-tools.sh -- hermetic tests for the package-manager CANDIDATE
 # PROBE in scripts/setup/ensure-tools.sh.
-#
-# The defect this suite pins, measured wet on Ubuntu 24.04 noble: ensure-tools
-# printed "no known apt-get package for 'gh' -- install it manually." on a
-# guest where `apt-cache policy gh` reports Candidate: 2.45.0-1ubuntu0.3 and
-# `apt-get install -y gh` succeeds in a second. Two separate claims are tested:
-# gh IS offered through the manager when the manager has it, and the fallback
-# message never asserts a package does not exist without having ASKED.
-#
-# Hermetic: every case runs against a fixture PATH holding stub
-# apt-cache/apt-get/dnf/brew plus symlinks to the handful of real utilities the
-# script needs -- nothing is installed on the host, and `command -v gh` is
-# genuinely false inside a fixture even on a station where gh is installed.
-#
 # Platform guard: POSIX bash 3.2+; /bin/sh stubs and coreutils host tools.
-#
-# Usage: bash scripts/setup/test-ensure-tools.sh
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -291,5 +276,30 @@ PROBE
         --note "WITHOUT the candidate probe answering, gh is never offered and the adopter is told to install manually on a system whose manager HAS the package" \
         || fails=$((fails + 1))
 fi
+
+mk_uname() { printf '#!/bin/sh\necho %s\n' "$2" > "$1/bin/uname"; chmod +x "$1/bin/uname"; }
+mk_true() { printf '#!/bin/sh\nexit 0\n' > "$1/bin/$2"; chmod +x "$1/bin/$2"; }
+mk_brew() {
+    printf '#!/bin/sh\necho "brew $*" >> "%s/calls"\n' "$1" > "$1/bin/brew"
+    chmod +x "$1/bin/brew"
+}
+
+fx="$td/t1"; mk_fixture "$fx"; mk_uname "$fx" Darwin; mk_brew "$fx"; mk_true "$fx" true; mk_true "$fx" gtimeout
+out=$( PATH="$fx/bin" ensure_tools timeout 2>&1 )
+check "T1 only gtimeout: nothing to say"    "$out" ""
+check "T1 only gtimeout: nothing installed" "$(count_calls "$fx" '^brew install')" "0"
+
+fx="$td/t2"; mk_fixture "$fx"; mk_uname "$fx" Darwin; mk_brew "$fx"
+out=$( PATH="$fx/bin" ensure_tools timeout shfmt 2>&1 )
+check "T2 timeout comes from coreutils" "$(count_calls "$fx" '^brew install coreutils$')" "1"
+check "T2 shfmt from shfmt"             "$(count_calls "$fx" '^brew install shfmt$')" "1"
+
+fx="$td/t3"; mk_fixture "$fx"; mk_uname "$fx" Linux
+out=$( PATH="$fx/bin" ensure_tools shfmt 2>&1 )
+check "T3 no manager: names the Linux command" "$(has 'sudo apt-get install -y shfmt (Arch: sudo pacman -S shfmt)' "$out")" "yes"
+
+fx="$td/t4"; mk_fixture "$fx"; mk_uname "$fx" Darwin
+out=$( PATH="$fx/bin" ensure_tools timeout 2>&1 )
+check "T4 no manager on a Mac: names the command" "$(has 'brew install coreutils' "$out")" "yes"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

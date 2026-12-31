@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034 # lib is read by the sourced fixture's helpers
 # test-uninstall-provenance-legacy.sh -- the RED33-RED60 cases (settings containers, legacy-path backups, purge-state refusals).
-# One of six files (test-uninstall-provenance.sh, -qmd, -qmd-ask, -qmd-again, -legacy, -tty-block) split from one 525 s
-# suite so no CI shard is bounded by it. The shared fixture is
-# scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
-# jq-only. Usage: bash scripts/test-uninstall-provenance-legacy.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

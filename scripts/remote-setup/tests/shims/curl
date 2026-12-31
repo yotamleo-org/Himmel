@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Test shim for curl. Records argv and the stdin config, serves canned Telegram JSON.
-# Layout under $RST/tg: <method>.json (default answer), <method>.<n>.json (the n-th call),
-# <method>.u<user_id>.json (the answer for a body that names that user_id; checked first),
-# <method>.curl_exit (a transport failure: print nothing, exit with that code).
+# Test shim for curl: records argv/stdin under $RST and serves canned Telegram JSON from $RST/tg/.
 RST=${RST:?RST must point at the test dir}
 printf '%s\n' "$*" >> "$RST/curl.argv"
 cfg=$(cat)

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# Tests for handover/merge-on-green.sh — the armed-chain auto-merge
-# chokepoint. The wrapper has NO env seams for `gh`/`check-ci` (gate integrity):
-# so each case runs a COPY of the script in a temp tree
-# ($tmp/scripts/handover/merge-on-green.sh) with a stub check-ci at the fixed
-# sibling path ($tmp/scripts/check-ci.sh) and a stub `gh` FIRST on PATH. Asserts
-# the fail-closed gate sequence + that a real merge only ever fires with
-# --squash + --match-head-commit <certified-sha>.
+# Tests for handover/merge-on-green.sh — the armed-chain auto-merge chokepoint.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 KP=ACME
@@ -804,7 +798,6 @@ run_mog() {
         fi
     fi
 
-    # origin (https://github.com/owner/repo.git, the stub's own nwo) is rewritten
     if [ "${MOG_ANCHOR_GIT:-0}" = "1" ]; then
         local g="git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null"
         { $g init -q "$tmp" && $g -C "$tmp" add -A && $g -C "$tmp" commit -qm fixture \
@@ -3288,7 +3281,6 @@ mkdir -p "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9"
 printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$GO_SHA" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/a.md"
 # shellcheck disable=SC2016  # literal backticks in the verdict line
 printf 'writer-session: native-fixture\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$GO_OLD" > "$TP_ROOT/$TP_SCOPE/verdicts/judge-N9/b.md"
-# A verdict counts only with write-verdict.sh's mac under the GO key.
 mkdir -p "$HOME/.config/himmel"
 [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 for tp_v in a b; do
@@ -3499,11 +3491,11 @@ MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST
 rm -rf "$TP_ROOT"
 
 RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-gogate.XXXXXX")
-head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
+    fail "RC-5 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
 elif ! grep -q '^chief_worker()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
+    fail "RC-5 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC5_PRE_SHA=6749462a6c22911d748b8a39254fbd86bdf14ece
     rc5_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-pre.XXXXXX")
@@ -3568,11 +3560,11 @@ fi
 rm -f "$RC5_TRUNC_GOGATE"
 
 RC67_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-gogate.XXXXXX")
-head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
+    fail "RC-6/RC-7 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
 elif ! grep -q '^chief_worker()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
+    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC67_PRE_SHA=6fe4ad205612f59c71c8354ff9f5981c5d23bb5f
     rc67_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-pre.XXXXXX")

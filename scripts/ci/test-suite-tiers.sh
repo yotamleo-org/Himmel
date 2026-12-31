@@ -1,31 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-suite-tiers.sh — lint for scripts/ci/suite-tiers.tsv.
-#
-# suite-tiers.tsv is the one machine-read tier per suite: path<TAB>tier<TAB>reason.
-# No runner reads it yet. This file is both the lint and its own test:
-#
-#   bash scripts/ci/test-suite-tiers.sh   lints the repo's tier file, then runs the
-#                                         RED rows (each a fixture the lint must refuse).
-#   bash scripts/ci/test-suite-tiers.sh --lint [--tiers F] [--trust F] [--tracked F]
-#                                         the lint alone; prints one FAIL line per
-#                                         violation, exit 0 clean / 1 violations.
-#
-# Rules:
-#   - a tracked suite (basename test-*.sh, the runner's discovery) with no row is allowed
-#     and reads as tier pr; no stale rows, no duplicate rows, no malformed rows;
-#   - the tier is one of pr, local, flow, quarantine, daily (a timing suite: the runner
-#     skips it in every mode but SUITE_TIER_MODE=daily, which .github/workflows/timing-daily.yml runs);
-#   - a pr reason is catch:<n> | trust-path | static-gate | guard | flow-miss;
-#   - the trust list holds at least one pattern (an empty one would make every local row pass);
-#   - a trust-owned suite is never local and never daily. Trust-owned = its path matches a
-#     ci-trust-paths.txt pattern, or it is the sibling of a trust-path file (same
-#     directory, the file's stem equals the suite's stem after dropping test- and
-#     trailing -words). The rule is computed, not hand-listed.
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — usage error
-# (an unknown --lint option, or one given with no value) or an awk fatal error
-# in the lint (for example an invalid regex in the trust list).
+# Exit: 0 all passed, 1 a failed case or a lint violation, 2 usage or an awk error.
 set -uo pipefail
 
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"

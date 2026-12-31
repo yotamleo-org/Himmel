@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# uninstall UX contract — path manifest the uninstaller reads,
-# `himmelctl uninstall --dry-run` that touches nothing (byte-identical tree),
-# the code-vs-state split (--purge-state), printed changes, and a positive
-# read-back of hook removal. Every case runs against a throwaway HOME under
-# $TMP — never the operator's. scripts/test-uninstall.sh
-# stays the executor's regression suite; this one owns the UX contract.
+# test-uninstall-ux.sh — tests the uninstall UX contract: path manifest, dry-run, --purge-state, output, and hook removal.
 set -uo pipefail
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -43,7 +38,7 @@ mkdir -p "$HBIN"
 # shellcheck disable=SC1091
 . "$SCRIPTS/lib/hermetic-path.sh"
 for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
-          basename dirname readlink mktemp uname date id find xargs jq node git cksum diff; do
+          basename dirname readlink mktemp stat uname date id find xargs jq node git cksum diff; do
     link_hermetic_tool "$_t" "$HBIN"
 done
 # shellcheck source=lib/host-caps.sh
@@ -434,7 +429,7 @@ assert_has "F1 the un-skipped cache row is still REMOVE" "REMOVE  $FX_HOME/.clau
 fixture r1
 FIXREPO="$FX_HOME/repo"
 mkdir -p "$FIXREPO/scripts/lib" "$FIXREPO/scripts/machine-setup"
-cp "$SCRIPTS"/lib/unwire-*.sh "$FIXREPO/scripts/lib/"
+cp "$SCRIPTS"/lib/unwire-*.sh "$SCRIPTS/lib/settings-write.sh" "$FIXREPO/scripts/lib/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXREPO/scripts/lib/unwire-pretooluse-hooks.sh"
 out=$(cd "$FX_PROJ" && HOME="$FX_HOME" PATH="$STUB:$HBIN" HIMMEL_UNINSTALL_REPO_ROOT="$FIXREPO" \
     bash "$CLI" --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
@@ -487,7 +482,7 @@ assert_exists "L2 nothing removed on refusal" "$FX_HOME/.claude/himmel/install-p
 fixture r2
 R2REPO="$FX_HOME/repo"
 mkdir -p "$R2REPO/scripts/lib" "$R2REPO/scripts/machine-setup"
-cp "$SCRIPTS"/lib/unwire-*.sh "$R2REPO/scripts/lib/"
+cp "$SCRIPTS"/lib/unwire-*.sh "$SCRIPTS/lib/settings-write.sh" "$R2REPO/scripts/lib/"
 for r2_h in statusline himmel-repo luna-vault handover-dir pretooluse-hooks; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$R2REPO/scripts/lib/unwire-$r2_h.sh"
 done

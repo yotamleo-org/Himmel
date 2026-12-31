@@ -1,52 +1,13 @@
 #!/usr/bin/env bash
-# reconcile-enabled-plugins.sh — enforce the lean plugin floor.
-#
-# WHY this exists: the lean plugin profile was ADDITIVE-ONLY —
-# install-plugins installs the template's `true`-flagged plugins but never
-# writes the `false` ones, so nothing is ever subtractive. Once a plugin is
-# enabled (a manual /plugin toggle, an older template, himmelctl full-set, a
-# "turn it back on" doc step) it stays enabled forever, and /himmel-ops:himmel-update
-# re-syncs + reports but never reconciles the live enabled-set DOWN to the
-# template floor. Result: drift-back after every update (~44 plugins, ~10%
-# context spent at session start).
-#
-# This is the plugin analog of `--strict-mcp-config`: it makes the template the
-# authoritative floor and reconciles the live settings.json down to it.
-#
-# WHITELIST model: only plugins the template flags `true` survive. Every other
-# spec — template `false` entries AND any live-enabled spec absent from the
-# template (a future/unknown plugin that shipped enabled) — is forced `false`.
-# The template's own true/false map is written verbatim, then unknown live
-# specs are appended as false.
-#
-# settings.local.json is NEVER touched: Claude Code layers it OVER settings.json,
-# so a per-machine `"<plugin>": true` there wins and is the intended escape hatch
-# for a plugin you want on ONE machine (mirrors the operator's github:false).
-#
-# Idempotent + best-effort: re-running yields the same map; a missing/!JSON
-# template or settings file is reported and skipped (exit non-zero standalone so
-# a broken file is loud; himmel-update wraps this call non-fatally).
-#
-# Usage:
-#   bash reconcile-enabled-plugins.sh [--dry-run] [--scope user|project]
-#                                     [--settings PATH] [--template PATH]
-#
-#   --dry-run        Print the plan (what would flip) without writing.
-#   --scope SCOPE    Resolve the default settings file: user (~/.claude,
-#                    default) or project (./.claude/settings.json). NOTE: there
-#                    is deliberately no `local` scope — settings.local.json is
-#                    the protected OVERRIDE INPUT (it wins over the floor), never
-#                    a reconcile TARGET; reconciling it would rewrite the
-#                    operator's overrides down to the floor, destroying them.
-#   --settings PATH  Target settings file directly (overrides --scope; used by
-#                    himmel-update and the hermetic tests).
-#   --template PATH  Override the template (default: repo settings-template.json).
-#
-# Pure bash + jq, matching install-plugins.sh.
+# reconcile-enabled-plugins.sh — reconcile enabledPlugins in settings.json to the lean floor while preserving settings.local.json overrides.
+# Exit: 0 reconciled or unchanged or dry-run, 1 missing tool/template or JSON/write error, 2 usage or settings.local.json refused.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
+
+# shellcheck source=plugin-ownership.sh
+. "$SCRIPT_DIR/plugin-ownership.sh"
 
 DRY_RUN=0
 SCOPE="user"
@@ -59,7 +20,37 @@ while [[ $# -gt 0 ]]; do
     --scope)     [[ $# -ge 2 ]] || { echo "ERROR: --scope requires a value" >&2; exit 2; }; SCOPE="$2"; shift 2 ;;
     --settings)  [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
     --template)  [[ $# -ge 2 ]] || { echo "ERROR: --template requires a value" >&2; exit 2; }; TEMPLATE="$2"; shift 2 ;;
-    -h|--help)   sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
+    -h|--help)
+      cat <<'EOF'
+reconcile-enabled-plugins.sh — reconcile enabledPlugins in settings.json to the
+lean floor while preserving settings.local.json overrides.
+
+Usage:
+  bash reconcile-enabled-plugins.sh [--dry-run] [--scope user|project]
+                                    [--settings PATH] [--template PATH]
+
+Options:
+  --dry-run        Print the plan (what would flip) without writing.
+  --scope SCOPE    Resolve the default settings file: user (~/.claude,
+                   default) or project (./.claude/settings.json). Only the user
+                   file is ever changed: for a project the script reports
+                   the plugin set and leaves it alone. There is no
+                   `local` scope: settings.local.json is the protected override
+                   input and is refused as a target.
+  --settings PATH  Target settings file directly (overrides --scope).
+  --template PATH  Override the template (default: repo settings-template.json).
+  -h, --help       Show this help and exit.
+
+Environment:
+  CLAUDE_CONFIG_DIR  Claude config directory for user scope (default: ~/.claude).
+
+Exit codes:
+  0  reconciled, unchanged, dry-run, missing settings file, or user plugin set
+     not recorded
+  1  missing jq/template, invalid JSON, non-boolean enabledPlugins, or write error
+  2  usage error or refusal to target settings.local.json
+EOF
+      exit 0 ;;
     *) echo "reconcile-enabled-plugins: unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -108,24 +99,31 @@ if [[ "$TMPL_EP" == "{}" ]]; then
 fi
 
 USER_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+OWNERSHIP=""
 if [[ "$SCOPE" == user ]] && { [[ "$SETTINGS" == "$USER_FILE" ]] || [[ "$SETTINGS" -ef "$USER_FILE" ]]; }; then
   STATE_JS="$REPO_ROOT/scripts/himmelctl/lib/state.js"
   if command -v node >/dev/null 2>&1 && [[ -f "$STATE_JS" ]]; then
     while IFS= read -r dir; do
       [[ -n "$dir" ]] || continue
+      if [[ -z "$OWNERSHIP" ]]; then
+        OWNERSHIP=$(plugin_ownership_json user)
+        RECORD_WHY=$(jq -r '.why' <<<"$OWNERSHIP" | tr -d '\r')
+      fi
       files=()
       for f in "$dir/.claude/settings.json" "$dir/.claude/settings.local.json"; do
         [[ -f "$f" ]] && files+=("$f")
       done
       drift=""
       if [[ ${#files[@]} -gt 0 ]]; then
-        drift=$(jq -rs --argjson t "$TMPL_EP" 'map(.enabledPlugins // {}) | add // {} | to_entries[] | select(.value == true and $t[.key] != true) | .key' "${files[@]}" | tr -d '\r') \
+        drift=$(jq -rs --argjson t "$TMPL_EP" --argjson own "$OWNERSHIP" 'map(.enabledPlugins // {}) | add // {} | to_entries[] | select(.value == true and $t[.key] != true) | select(.key as $k | $own.owned | index($k) != null) | .key' "${files[@]}" | tr -d '\r') \
           || { echo "reconcile-enabled-plugins: cannot read the settings of $dir" >&2; continue; }
       fi
-      if [[ -n "$drift" ]]; then
+      if [[ -n "$RECORD_WHY" ]]; then
+        echo "==> $dir: drift not checked: $RECORD_WHY"
+      elif [[ -n "$drift" ]]; then
         echo "==> $dir: enabled beyond the lean floor: $(printf '%s' "$drift" | tr '\n' ' ')"
       else
-        echo "==> $dir: no drift."
+        echo "==> $dir: no drift among the plugins this run may switch."
       fi
     done <<< "$(node "$STATE_JS" list-targets --json | jq -r '.[].path' | tr -d '\r')"
   fi
@@ -157,23 +155,58 @@ if [[ "$SETTINGS_BASENAME_LC" == "settings.json" ]]; then
 fi
 
 LIVE_EP=$(enabled_plugins_of "$SETTINGS" "settings") || exit 1
-NEW_EP=$(jq -cn --argjson tmpl "$TMPL_EP" --argjson live "$LIVE_EP" --argjson local "$LOCAL_OVERRIDES" '
-  ($live | to_entries | map(. as $e | select(($tmpl | has($e.key)) | not) | {key: $e.key, value: false}) | from_entries) as $unknown
-  | ($unknown + $tmpl + $local)
+if [[ "$SCOPE" == user ]] && { [[ "$SETTINGS" == "$USER_FILE" ]] || [[ "$SETTINGS" -ef "$USER_FILE" ]]; }; then
+  OWNERSHIP=$(plugin_ownership_json user)
+  RECORD_WHY=$(jq -r '.why' <<<"$OWNERSHIP" | tr -d '\r')
+else
+  OWNERSHIP='{"owned":[],"other":{}}'
+  RECORD_WHY="it is not the user settings file, and the install record cannot tell projects apart"
+fi
+NEW_EP=$(jq -cn --argjson tmpl "$TMPL_EP" --argjson live "$LIVE_EP" --argjson local "$LOCAL_OVERRIDES" \
+  --argjson own "$OWNERSHIP" --arg why "$RECORD_WHY" '
+  if $why != "" then $live
+  else $live + ($live
+    | with_entries(select(.key as $k | $own.owned | index($k) != null))
+    | with_entries(.value = ($tmpl[.key] == true))) + $local
+  end
 ')
 
 DISABLED=$(jq -rn --argjson b "$LIVE_EP" --argjson a "$NEW_EP" '
-  [ $a | to_entries[] | select(.value == false) | select(($b[.key]) == true) | .key ] | .[]
-' || true)
+  $a | to_entries[] | select(.value == false) | select(($b[.key]) == true) | .key
+' | tr -d '\r')
+ENABLED=$(jq -rn --argjson b "$LIVE_EP" --argjson a "$NEW_EP" '
+  $a | to_entries[] | select(.value == true) | select(($b[.key]) != true) | .key
+' | tr -d '\r')
+LEFT=$(jq -rn --argjson tmpl "$TMPL_EP" --argjson live "$LIVE_EP" --argjson local "$LOCAL_OVERRIDES" \
+  --argjson own "$OWNERSHIP" --arg why "$RECORD_WHY" '
+  $live | to_entries[] | .key as $k
+  | select(.value != ($tmpl[$k] == true))
+  | select($why != "" or ((($local | has($k)) | not) and ($own.owned | index($k)) == null))
+  | "\($k) (\(if .value then "on" else "off" end)): " + (if $why != "" then "the install record cannot be used here" else ($own.other[$k] // "no line in the install record") end)
+' | tr -d '\r')
 KEPT=$(jq -rn --argjson a "$NEW_EP" '[ $a | to_entries[] | select(.value == true) | .key ] | length')
 
 echo "==> plugin-set reconcile ($SETTINGS)"
-echo "    lean floor: $KEPT plugin(s) enabled."
+if [[ -n "$RECORD_WHY" ]]; then
+  echo "    nothing is changed: $RECORD_WHY"
+fi
+echo "    lean floor: $KEPT plugin(s) enabled in this file."
 if [[ -n "$DISABLED" ]]; then
-  echo "    forcing OFF (drift cleared):"
+  echo "    switching OFF (installed by himmel, not wanted by its list, or by settings.local.json):"
   while IFS= read -r k; do [[ -n "$k" ]] && echo "      - $k"; done <<< "$DISABLED"
-else
-  echo "    no drift — already at the lean floor."
+  echo "      one you switched on by hand cannot be told apart; \"<plugin>\": true in settings.local.json keeps it on."
+fi
+if [[ -n "$ENABLED" ]]; then
+  echo "    switching ON (wanted by himmel's list or by settings.local.json):"
+  while IFS= read -r k; do [[ -n "$k" ]] && echo "      + $k"; done <<< "$ENABLED"
+  echo "      one you switched off by hand cannot be told apart; \"<plugin>\": false in settings.local.json keeps it off."
+fi
+if [[ -z "$DISABLED$ENABLED$RECORD_WHY" ]]; then
+  echo "    no drift among the plugins this run may switch."
+fi
+if [[ -n "$LEFT" ]]; then
+  echo "    left alone:"
+  while IFS= read -r k; do [[ -n "$k" ]] && echo "      = $k"; done <<< "$LEFT"
 fi
 
 if [[ "$(jq -n --argjson a "$LIVE_EP" --argjson b "$NEW_EP" '$a == $b')" == "true" ]]; then

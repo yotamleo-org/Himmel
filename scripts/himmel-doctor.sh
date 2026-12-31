@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
-# consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+# consolidated GitHub issue. Read-only except `--fix`.
 
 set -uo pipefail
 
@@ -145,7 +145,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C56 C69 C80 C83 C86 C89 C91 C96 C97 C100 C101 C102 C129 C132 C133 C143 C144 C146 C151 C152 "
 
 emit() {
     local sev="$1" id="$2" msg="$3" remedy="${4:-}" col="" cn="${2%%-*}" scope="project"
@@ -189,18 +189,10 @@ check_c1_guardrail() {
     if [ -n "$stale" ]; then
         local stale_node
         stale_node="$(printf '%s' "$js" | jq -r '[.hooks[] | select(.present and (.nodeResolves|not)) | .nodePath] | .[0] // empty')"
-        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel-doctor --fix (re-bakes via setup-hooks --guardrail-mode global)"
-        return 1
+        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel no longer installs these hooks: correct that node path in $SETTINGS, or remove the hooks"
+        return 0
     fi
     emit OK C1-guardrail "user-level guardrail block node path resolves"
-    return 0
-}
-
-fix_c1_guardrail() {
-    if check_c1_guardrail; then return 0; fi
-    CLAUDE_USER_SETTINGS="$SETTINGS" bash "$REPO_ROOT/scripts/setup-hooks.sh" --guardrail-mode global --yes
-    echo "  re-checking C1-guardrail after --fix:"
-    check_c1_guardrail
 }
 
 check_c3() {
@@ -588,12 +580,13 @@ check_c12() {
 }
 
 check_c13() {
-    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" served="" served_ver=""
+    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" stale_user=0 stale_nonuser=0 served="" served_ver="" installed=""
     if [ -n "${DOCTOR_HIMMEL_OPS_HOOKS_JSON:-}" ]; then
         hooks_files=("$DOCTOR_HIMMEL_OPS_HOOKS_JSON")
     else
-        local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json" pins="" cache_hooks=()
-        local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj pin_fix
+        local pins="" cache_hooks=()
+        installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
+        local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj
         if [ -r "$known" ]; then
             served="$(jq -r '.himmel.source | select(.source == "directory") | .path // empty' "$known" 2>/dev/null)"
             [ -n "$served" ] && served="$served/plugins/himmel-ops"
@@ -607,8 +600,11 @@ check_c13() {
                 if [ -n "$served_ver" ] && [ "$pin_ver" != "$served_ver" ] \
                    && [ "$(printf '%s\n%s\n' "$pin_ver" "$served_ver" | sort -V | head -n1)" = "$pin_ver" ]; then
                     stale="$stale $pin_ver${pin_proj:+@$pin_proj}"
-                    pin_fix="claude plugin uninstall himmel-ops@himmel --scope ${pin_scope:-user}"
-                    stale_fix="$stale_fix${stale_fix:+; }${pin_proj:+cd $(printf '%q' "$pin_proj") && }$pin_fix"
+                    if [ "${pin_scope:-user}" = user ] && [ -z "$pin_proj" ]; then
+                        stale_user=1
+                    else
+                        stale_nonuser=1
+                    fi
                     continue
                 fi
                 if [ -f "$f/hooks/hooks.json" ]; then cache_hooks+=("$f/hooks/hooks.json"); else unverified="$unverified $f"; fi
@@ -644,6 +640,14 @@ EOF_CMDS
     elif [ -n "$unverified" ]; then
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
+        if [ "$stale_user" -ne 0 ]; then
+            if [ "$CLAUDE_DIR_R" = "$HOME/.claude" ] && [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then
+                stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
+            else
+                stale_fix="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_DIR_R") claude plugin uninstall himmel-ops@himmel --scope user"
+            fi
+        fi
+        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }prune gone-path himmel pins (dry-run, then add --apply): HIMMEL_INSTALLED_PLUGINS_JSON=$(printf '%q' "$installed") bash $(printf '%q' "$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh") --prune-gone --marketplace himmel (and remove any remaining stale himmel-ops@himmel entries directly from $(printf '%q' "$installed"))"
         emit WARN C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
         emit OK C13-plugin-hooks "himmel-ops plugin hooks resolve in this checkout"
@@ -807,6 +811,15 @@ check_c15() {
     drift="$(jq -rn --argjson t "$tmpl_ep" --argjson l "$live_ep" --argjson lo "$local_ep" --argjson od "$tmpl_od" '
         [ $l | to_entries[] | select(.value != false)
           | .key as $k | select( (($t[$k]) != true) and (($lo | has($k)) | not) and (($od | has($k)) | not) ) | $k ] | .[]' 2>/dev/null || true)"
+    # shellcheck source=machine-setup/plugin-ownership.sh
+    . "$SELF_DIR/machine-setup/plugin-ownership.sh"
+    local own own_why others unchecked
+    own="$(CLAUDE_CONFIG_DIR="$CLAUDE_DIR_R" plugin_ownership_json user)"
+    own_why="$(jq -r '.why' <<<"$own" | tr -d '\r')"
+    others="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | select(length > 0) | select(. as $k | $own.owned | index($k) == null)
+        | . as $k | "\($k) (\($own.other[$k] // (if $own.why != "" then $own.why else "not recorded as installed by himmel" end)))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    unchecked="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | . as $k | select($own.other | has($k)) | "\($k) (\($own.other[$k]))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    drift="$(jq -Rr --argjson own "$own" 'rtrimstr("\r") | select(. as $k | $own.owned | index($k) != null)' <<<"$drift" | tr -d '\r')"
     count="$(printf '%s\n' "$drift" | grep -c . || true)"
     local on_demand_enabled on_demand_count
     on_demand_enabled="$(jq -rn --argjson l "$live_ep" --argjson od "$tmpl_od" '
@@ -817,14 +830,23 @@ check_c15() {
         [ -n "$od_list" ] || od_list="$(printf '%s' "$on_demand_enabled" | tr '\n' ' ')"
         emit INFO C15-plugins-ondemand "$on_demand_count on-demand plugin(s) intentionally enabled (informational, not drift): $od_list"
     fi
+    if [ -n "$others" ]; then
+        emit INFO C15-plugins-own "on, not on himmel's list, and left alone: $others"
+    fi
     if [ "${count:-0}" -eq 0 ]; then
-        emit OK C15-plugins "enabled plugins are at the lean floor — no drift"
+        if [ -n "$own_why" ]; then
+            emit INFO C15-plugins "drift not checked: $own_why"
+        elif [ -n "$unchecked" ]; then
+            emit INFO C15-plugins "drift not checked for: $unchecked"
+        else
+            emit OK C15-plugins "no plugin of himmel's is on beyond the lean floor"
+        fi
         return
     fi
     local list; list="$(printf '%s' "$drift" | paste -sd, - 2>/dev/null | sed 's/,/, /g')"
     [ -n "$list" ] || list="$(printf '%s' "$drift" | tr '\n' ' ')"
     emit WARN C15-plugins "$count plugin(s) enabled beyond the lean floor (context cost at session start): $list" \
-        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
+        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Apart from what settings.local.json lists, only plugins himmel installed are switched. Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
 check_c17() {
@@ -1129,7 +1151,7 @@ check_c24() {
         crontab_unavailable=1
     else
         crontab_err="$(crontab -l 2>&1 >/dev/null)"
-        if ! crontab -l >/dev/null 2>/dev/null && ! printf '%s' "$crontab_err" | grep -qi 'no crontab'; then
+        if ! crontab -l >/dev/null 2>/dev/null && ! grep -qi 'no crontab' < <(printf '%s\n' "$crontab_err"); then
             crontab_unavailable=1
         fi
     fi
@@ -1225,11 +1247,11 @@ $scan"
     while IFS='|' read -r pid pppid cmd; do
         case "$pid" in ''|*[!0-9]*) continue ;; esac
         case "$pppid" in ''|*[!0-9]*) continue ;; esac
-        printf '%s\n' "$seen" | grep -qx "$pid" && continue
+        grep -qx "$pid" < <(printf '%s\n' "$seen") && continue
         seen="$pid
 $seen"
         parent_note=""
-        if printf '%s\n' "$live_pids" | grep -qx "$pppid"; then
+        if grep -qx "$pppid" < <(printf '%s\n' "$live_pids"); then
             if [ "$pppid" = 1 ]; then
                 parent_note="reparented to init (pid 1) -- original parent exited"
             else
@@ -2365,10 +2387,6 @@ check_c38_uv() {
 }
 
 check_c39_gtimeout_darwin() {
-    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit OK C39-gtimeout-darwin "not macOS — GNU timeout probe skipped"
-        return
-    fi
     local t
     for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
         if command -v "$t" >/dev/null 2>&1 && "$t" -k 1 1 true >/dev/null 2>&1; then
@@ -2376,6 +2394,11 @@ check_c39_gtimeout_darwin() {
             return
         fi
     done
+    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+            "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
+        return
+    fi
     emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
@@ -4510,9 +4533,9 @@ check_c78_shfmt() {
     local hint
     case "$(uname -s 2>/dev/null || echo x)" in
         Darwin) hint="brew install shfmt" ;;
-        *) hint="sudo apt-get install -y shfmt (or pacman -S shfmt)" ;;
+        *) hint="sudo apt-get install -y shfmt (Arch: sudo pacman -S shfmt)" ;;
     esac
-    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny any command that names a stash, ref-plumbing or graphify verb" \
+    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny what they cannot read without it: a command that names a stash, ref-plumbing or graphify verb, a qmd search, docker or podman, and writes the syntax-tree engine judges" \
         "$hint (see docs/setup/new-machine.md)"
 }
 
@@ -4751,7 +4774,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit WARN C80-status-drift "file $hm is stale: older than one focus refresh" "$refresh"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
         return 0
     fi
     parts=""
@@ -5081,68 +5104,6 @@ _c101_owned() {
         [ "$all" = 1 ] && return 0
     done <<< "$files"
     return 1
-}
-
-_c103_field() { printf '%s\n' "$2" | sed -n "s/^$1: //p" | head -n 1; }
-
-_c103_systemctl() { "$tb" -k 2 "$secs" "${HIMMEL_DOCTOR_SYSTEMCTL:-systemctl}" "$@"; }
-
-_c103_manager_blind() {
-    local state tb="$1" secs="$2"
-    if [ "${BYPASSD_SERVICE_OS:-$(uname -s)}" = Darwin ]; then
-        "$tb" -k 2 "$secs" "${HIMMEL_DOCTOR_LAUNCHCTL:-launchctl}" print "gui/$(id -u)" >/dev/null 2>&1 </dev/null || printf 'no answer from the launchd GUI session'
-    else
-        state="$(_systemd_user_unit_state _c103_systemctl himmel-bypass-launchd.service --reason)"
-        case "$state" in unknown*) printf '%s' "${state#unknown: }" ;; esac
-    fi
-}
-
-check_c103_bypass_launcher() {
-    local tb="" t secs out rc why unit status_cmd blind
-    for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
-        tb="$(command -v "$t" 2>/dev/null)" && break
-        tb=""
-    done
-    if [ -z "$tb" ]; then
-        emit INFO C103-bypass-launcher "launcher state not read: no timeout or gtimeout to bound the call"
-        return 0
-    fi
-    secs="${HIMMEL_DOCTOR_BYPASS_TIMEOUT:-20}"
-    case "$secs" in ''|*[!0-9]*) secs=20 ;; esac
-    secs=$((10#$secs)); [ "$secs" -gt 0 ] || secs=20
-    if [ -n "${HIMMEL_DOCTOR_BYPASS_STATUS:-}" ]; then status_cmd=("$HIMMEL_DOCTOR_BYPASS_STATUS")
-    else status_cmd=(bash "$REPO_ROOT/scripts/station-ops/bypass-service.sh"); fi
-    out="$("$tb" -k 2 "$secs" "${status_cmd[@]}" status 2>&1 </dev/null)"; rc=$?
-    why=""
-    case "$rc" in
-        0|1) [ -n "$(_c103_field enabled "$out")" ] || why="rc $rc: ${out%%$'\n'*}" ;;
-        124|137) why="timeout" ;;
-        *) why="rc $rc: ${out%%$'\n'*}" ;;
-    esac
-    if [ -n "$why" ]; then
-        emit INFO C103-bypass-launcher "launcher state unreadable: $why"
-        return 0
-    fi
-    unit="$(_c103_field unit "$out")"
-    if [ "$(_c103_field bucket "$out")" = none ]; then
-        emit INFO C103-bypass-launcher "not installed as a service (optional)"
-    elif [ "$(_c103_field enabled "$out")" = no ]; then
-        blind="$(_c103_manager_blind "$tb" "$secs")"
-        if [ -n "$blind" ]; then emit WARN C103-bypass-launcher "launcher state unreadable: $blind"
-        else emit INFO C103-bypass-launcher "off; from your own shell: himmelctl bypass on"; fi
-    elif [ "$(_c103_field 'stop file' "$out")" = yes ]; then
-        emit WARN C103-bypass-launcher "enabled, but a stop file keeps it off; from your own shell: himmelctl bypass on"
-    elif [ "$(_c103_field active "$out")" = no ]; then
-        emit WARN C103-bypass-launcher "enabled but not running (failed or stopped); from your own shell: himmelctl bypass restart"
-    elif [ "${unit#STALE}" != "$unit" ]; then
-        emit WARN C103-bypass-launcher "unit: $unit, from your own shell"
-    elif [ "$(_c103_field code "$out")" = STALE ]; then
-        emit WARN C103-bypass-launcher "runs older code than the checkout; now: bash $REPO_ROOT/scripts/himmel-update.sh --only bypass_daemon; on a Linux chief station, the next handled merge's sync also restarts it" # t13b-ok: names the himmel-update step that restarts the bypass launcher
-    elif [ "$(_c103_field linger "$out")" = no ] && [ "${BYPASSD_SERVICE_OS:-$(uname -s)}" != Darwin ]; then
-        emit WARN C103-bypass-launcher "does not come back after a reboot; once, from your own shell: loginctl enable-linger $(id -un)"
-    else
-        emit OK C103-bypass-launcher "pid $(_c103_field pid "$out"), since $(_c103_field since "$out"), heartbeat $(_c103_field heartbeat "$out")"
-    fi
 }
 
 check_c104_agy_profiles() {
@@ -5734,7 +5695,7 @@ check_c119_unsigned_ready() {
         return 0
     fi
     _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$pairs" \
-        "run bash scripts/handover/chief-kit/sign-launch.sh launch --chief <doc> --manifest <file>; bash scripts/himmel-doctor.sh --only C119 lists them again"
+        "sign them, or have a signing helper in a T3 thread sign them; bash scripts/handover/chief-kit/sign-launch.sh list names their documents"
 }
 
 check_c120_build_unsigned() {
@@ -6184,7 +6145,7 @@ check_c152_tmp_reap_cadence() {
 
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
-if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
+run_check C1 check_c1_guardrail
 run_check C3 check_c3
 run_check C4 check_c4
 run_check C5 check_c5
@@ -6268,7 +6229,6 @@ run_check C99 check_c99_gemini_local
 run_check C100 check_c100_fleet
 run_check C101 check_c101_guard_refusals
 run_check C102 check_c102_lane_grants
-run_check C103 check_c103_bypass_launcher
 run_check C104 check_c104_agy_profiles
 run_check C105 check_c105_memory_truth
 run_check C106 check_c106_untracked_agent_files

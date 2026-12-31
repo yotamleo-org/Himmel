@@ -1,48 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/graphify/graph-publish.sh.
-#
-# Strategy (mirrors scripts/handover/test-pr-open.sh): git operations run for
-# real against a LOCAL bare "origin" repo (never real GitHub) — this exercises
-# the actual checkout/commit/push plumbing. `gh` is never invoked against real
-# GitHub: GH_CMD points at a fake script that records args and returns canned
-# JSON, and FORGE=github pins the forge seam without needing a github.com
-# origin URL. --dry-run tests additionally assert NO git-mutating or gh calls
-# happen at all.
-#
-# Covers:
-#   1. --dry-run on a real diff announces the intended publish; makes no
-#      checkout/commit/push/gh calls.
-#   2. Refuses (rc=5) when the local graph already matches the shipped one —
-#      dry-run and non-dry-run alike.
-#   3. Refuses (rc=3) when graphify-out/graph.json is tracked but missing
-#      from disk.
-#   4. A repo that never tracked graphify-out/graph.json runs graph-cadence.sh (the
-#      graph publishes to the graph-data branch): --dry-run prints the command and
-#      runs nothing, a real run returns the cadence's rc.
-#   5. Refuses (rc=6) when the working tree has uncommitted changes outside
-#      graphify-out/{graph.json,GRAPH_REPORT.md}.
-#   6. Happy path: pushes a real commit to the local bare origin (content
-#      verified), routes to `gh pr create`, commit body carries the
-#      `Security reviewed: ad-hoc` attestation, and the operator's original
-#      branch is restored afterward.
-#   7. Refresh path: an already-open PR (per FAKE_GH_PR_LIST) routes to
-#      `gh pr edit` instead of `gh pr create`.
-#   8. Unknown flag exits 1 (usage error).
-#   9. A pr-create failure after a successful push exits 9 (distinct partial-
-#      success rc, NOT 0): the branch IS on the bare
-#      origin even though the command as a whole did not succeed.
-#  10. Refuses (rc=10) when graphify-out/manifest.json (refresh-graph-map.sh's
-#      transaction-complete marker) is missing.
-#  11. Refuses (rc=11) when GRAPH_REPORT.md is missing though graph.json +
-#      manifest.json are present: the
-#      report is required, never optional (there is no have_report=no path).
-#  12. --base passthrough: publishing against a non-default base branch
-#      actually diffs/branches off THAT ref, not main.
-#  13. A repo dirname with spaces sanitizes into a valid branch-name slug
-#      instead of failing checkout with a confusing rc=8.
-#  14. Interleaved publisher: a concurrent publish landing on the SAME target
-#      branch between the recorded remote OID and our push is DETECTED and
-#      REJECTED (rc=8), never silently overwritten.
 KP=HIMMEL
 set -euo pipefail
 

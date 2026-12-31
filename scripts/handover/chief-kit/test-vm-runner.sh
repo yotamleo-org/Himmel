@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-vm-runner.sh — hermetic suite for vm-runner.sh:
-# on / off / status / the tick token / the doctor rows. gh, systemctl,
-# journalctl, VBoxManage and the VM lib are stubs; nothing touches a real VM,
-# unit or repo variable.
-#
+# test-vm-runner.sh — hermetic suite for vm-runner.sh
 # Platform guard (linux-only): the script drives systemd --user and VirtualBox.
 # shellcheck disable=SC2015  # `check && ok || bad` is the suite's assertion idiom
 set -u

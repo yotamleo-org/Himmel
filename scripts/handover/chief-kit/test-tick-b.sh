@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # test-tick-b.sh — the second half of test-tick.sh: the batched chief tick rows from the UNVERIFIED lock state on.
-#
-# PLATFORM GUARD: The chief kit is Linux-only
-# (pgrep, atq, /tmp suite locks, and claudex/konsole); this Bash 3.2 suite
-# exercises that platform-specific script.
+# PLATFORM GUARD: Linux-only (pgrep, atq, and claudex/konsole); Bash 3.2 suite.
 # selector: names chokepoint-seam-guard.sh claude-sessions.sh orphan-loops.sh
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 # shellcheck disable=SC2153  # REPO is exported by the sourced tick-test-fixture.sh
@@ -681,6 +678,11 @@ rm -f "$W/handover/.locks/go/4568.$head4568"
 printf '%s\n' '# worker' "- 10:40 READY 4568 $head4568 GREEN" '- 10:41 LIVE — fixing a review finding' > "$d4568"
 touch -d '31 minutes ago' "$d4568"
 [ "$(tail4568)" = N568:LIVE ] && printf 'ok - an old LIVE tail is never marked stale\n' || { fails=$((fails+1)); printf 'FAIL - old LIVE went stale\n'; }
+printf '%s\n' '# worker' '## Results' "- 10:40 READY 4568 $head4568 GREEN" '## Notes' '- READY is what to write once it is green' > "$d4568"
+touch -d '31 minutes ago' "$d4568"
+contains 'a READY bullet in a later section does not hide a stale READY' "$(tail4568)" 'N568:READY!stale'
+printf '%s\n' '# worker' '## Results' "- 10:41 LIVE — holding at READY 4568 $head4568" '## Resume' '- a later step' > "$d4568"
+contains 'a later section does not hide a LIVE that holds at READY' "$(tail4568)" 'N568:READY'
 
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 d6292="$W/handover/${KP}-6292-N6292-acts-2026-10-19.md"

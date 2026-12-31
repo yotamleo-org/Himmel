@@ -1,32 +1,39 @@
 #!/usr/bin/env bash
 # scripts/t3/thread-list.sh - read-only inventory of the T3 Code threads and the processes they own, as one JSON object.
-#
-# Usage: thread-list.sh [--no-procs | --project | --census [--also <id,...>] | --working <userdata folder> | --guard <userdata folder> | --open <userdata folder> | --record <threadId>] (--working prints {"working":n,"unnamed":n,"instances":{"<provider instance>":n}}: how many sessions of any project a change of T3's settings would cut off, how many of them do not name their provider instance, and how many use each instance, one that uses two counted for both; all 0 when T3 does not run; rc 4: that cannot be told; --guard is --working for a step that waits on the answer: all 0 too when the folder holds no statev2.sqlite; --open prints {"instances":{"<provider instance>":["<title> (<threadId>)"]}}, the threads of any project that are not settled)
-#   --no-procs  skip the process walk and the per-thread `thread show`: owned is [] and every pids is []; exit 3 when the CLI is not executable
-#   --project   print the project path the list would use and exit 0, with no T3 call
-# Prints {"threads":[...],"owned":[...]} (jq -c, one line):
-#   threads[]: threadId, title, state (running | waiting | blocked | settled), waitingOn (thread | reply | null),
-#              provider, model, createdAt, updatedAt, pullRequests, backgroundTasks, pids (the owned pids of that thread),
-#              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
-#              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
-#              show timed out, or --no-procs skipped the show; a settled thread has no such key); --census takes T3's record
-#   owned[]:   pid, thread (the thread id, or null when none of the matches below finds exactly one)
-# State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
-# running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the threads, order and values this script prints from `thread list`, under the rules of the T3 versions list_rules_known names; `thread list` answers instead, which is slower (one stderr line), when server-runtime.json names another T3 version or none, names no owner or no live pid, no lock on server-owner.sqlite is held, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA. After each T3 update the list is slow again until someone reads T3's list rules at the new version, carries the changes into this script, records the list with them and adds the version to list_rules_known.
-# rc 0 printed; rc 2 the thread list could not be read (no database answer, and the CLI is missing, failed or printed no JSON array) or a bad argument;
-# rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
-# A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
-# A process gets a thread by its own cwd = exactly one thread's worktree, else a registry processes[].threadId, else the native id
-# (--session-id/--resume, passing a non-UUID that names none, or an agy --log-file) in statev2.sqlite or a provider log. The registry and native-id matches also cover descendants.
-# Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default ${T3CODE_HOME:-$HOME/.t3}/userdata), T3_PROC (default /proc),
-# T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
 # Platform: bash 3.2+, jq, python3 for the database (sqlite3 also works for process matches). The process half reads /proc (Linux) and is empty elsewhere.
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; OPEN=0; RECORD=""
 case "${1:-}" in
     "") ;;
+    -h|--help)
+        cat <<'USAGE'
+thread-list.sh - read-only list of the T3 Code threads and the processes they own, as JSON.
+
+Usage: thread-list.sh [one of]
+  (none)                       {"threads":[...],"owned":[...]} for this project, with processes
+  --no-procs                   the same with no processes and null worktree paths
+  --project                    print the project path and stop
+  --census [--also <id,...>]   the unsettled threads (and the ids named) with subagents and more fields, no processes
+  --record <threadId>          the record of one thread
+  --working <userdata folder>  how many sessions a change of T3's settings would cut off, per instance
+  --guard <userdata folder>    --working, but all 0 when the folder has no database
+  --open <userdata folder>     the threads that are not settled, per instance
+
+A thread's state is running, waiting, blocked or settled; waitingOn is thread or reply while it waits, else null.
+A process belongs to a thread by its folder, T3's process registry or its session id; otherwise thread is null.
+The two lists come from T3's database, read-only. When that cannot answer for sure (T3 is not running, a field or
+status is missing or unknown, no thread found), the slower T3 CLI answers and one line on stderr says why.
+--census asks the CLI and takes the database only when the CLI does not know its flags.
+--record, --working, --guard and --open only read the database.
+Environment: T3_SEND_PROJECT (default: this checkout), T3CODE_HOME (default ~/.t3),
+T3_USERDATA (default: userdata in T3CODE_HOME), T3_SEND_BIN (the T3 CLI; alone, without T3_USERDATA, it answers
+instead of the database), T3_PROC (default /proc),
+T3_LIST_SHOW_TIMEOUT (seconds per CLI question about one thread, default 5), THREAD_LIST_SHOW_JOBS (default 6).
+Exit codes: 0 printed, 2 usage or the list could not be read, 3 the T3 CLI is not installed
+(--no-procs, --census), 4 the T3 database could not answer
+(--record, --working, --guard, --open, --census).
+USAGE
+        exit 0 ;;
     --record) if [ "$#" -eq 2 ]; then RECORD="$2"; fi
         [ -n "$RECORD" ] || { echo "thread-list: --record needs a thread id" >&2; exit 2; }
         set -- --record ;;
@@ -101,6 +108,22 @@ UNSETTLED = (
     "OR coalesce(json_extract(payload_json, '$.settledAt'), '') = ''))"
 )
 PR_WATCH = "pull-request-watch:"
+RUNS = "SELECT run_id, ordinal, status, completed_at, payload_json FROM orchestration_v2_projection_runs WHERE "
+PENDING_INDEX = "orchestration_v2_projection_turn_items_shell_pending_idx"
+RUN_STATES = ACTIVE + SETTLED_FOR_WAIT + ("queued",)
+ITEM_STATES = ITEM_ACTIVE + ("idle", "completed", "interrupted", "failed", "cancelled", "rolled_back")
+
+
+def need(what, payload, *fields):
+    missing = [f for f in fields if f not in payload]
+    if missing:
+        raise ValueError("a %s has no %s" % (what, ", ".join(missing)))
+
+
+def known(what, found, names):
+    strange = sorted({str(v) for v in found if v not in names})
+    if strange:
+        raise ValueError("unknown %s: %s" % (what, ", ".join(strange)))
 
 
 def is_closed(thread):
@@ -286,7 +309,38 @@ def open_pull_requests(links):
                and (link.get("snapshot") or {}).get("state") not in ("merged", "closed"))
 
 
-def snoozed(con, tid, thread, status, completed, silent_runs):
+def run_of(row):
+    run_id, ordinal, status, completed, payload = row
+    p = json.loads(payload)
+    need("run", p, "startedAt", "userMessageId", "rootNodeId")
+    return {"run_id": run_id, "ordinal": ordinal, "status": status, "held": p.get("queueHeld"),
+            "started": p["startedAt"], "completed": completed, "prompt": p["userMessageId"], "root": p["rootNodeId"]}
+
+
+def silent(con, tid, run):
+    return run["status"] != "failed" and con.execute(
+        "SELECT 1 FROM orchestration_v2_projection_messages "
+        "WHERE message_id = ? AND role = 'user' AND lower(" + TRIMMED + ") = '/compact' "
+        "AND coalesce(json_array_length(payload_json, '$.attachments'), 0) = 0 "
+        "AND (json_extract(payload_json, '$.idleCompaction') IS NOT NULL "
+        "OR (json_extract(payload_json, '$.createdBy') = 'agent' "
+        "AND json_extract(payload_json, '$.creationSource') = 'server'))", (run["prompt"],)).fetchone() is not None and con.execute(
+        "SELECT 1 FROM orchestration_v2_projection_turn_items WHERE thread_id = ? AND run_id = ? "
+        "AND type = 'compaction' AND status = 'failed'", (tid, run["run_id"])).fetchone() is None
+
+
+def presented(con, tid, run):
+    if (run["status"] == "queued" and run["held"] == 1) or silent(con, tid, run):
+        return False
+    if run["status"] != "cancelled" or run["started"] is not None or run["completed"] is None:
+        return True
+    earlier = map(run_of, con.execute(
+        RUNS + "thread_id = ? AND ordinal < ? AND status <> 'queued' ORDER BY ordinal DESC", (tid, run["ordinal"])))
+    return not any((e["completed"] is None or instant(e["completed"]) >= instant(run["completed"]))
+                   and not silent(con, tid, e) for e in earlier)
+
+
+def snoozed(con, tid, thread, status, completed):
     until = instant(thread.get("snoozedUntil"))
     if until is None or until <= datetime.now(timezone.utc):
         return False
@@ -314,8 +368,8 @@ def snoozed(con, tid, thread, status, completed, silent_runs):
                 "AND coalesce(json_array_length(payload_json, '$.attachments'), 0) = 0 "
                 "AND json_extract(payload_json, '$.idleCompaction') IS NOT NULL)", (tid,))]
             finished = [instant(r[0]) for r in con.execute(
-                "SELECT requested_at, run_id FROM orchestration_v2_projection_runs WHERE thread_id = ? AND status = 'completed'",
-                (tid,)) if r[1] not in silent_runs]
+                RUNS.replace("SELECT ", "SELECT requested_at, ") + "thread_id = ? AND status = 'completed'", (tid,))
+                if not silent(con, tid, run_of(r[1:]))]
             asking = []
             for card in cards:
                 since = instant(card.get("startedAt") or card.get("updatedAt"))
@@ -333,52 +387,59 @@ def snoozed(con, tid, thread, status, completed, silent_runs):
 
 
 def listing(con, project):
+    event = con.execute("SELECT application_event_version FROM orchestration_events ORDER BY sequence DESC LIMIT 1").fetchone()
+    known("event version", event or (None,), (2,))
     rows = [(tid, updated, json.loads(payload)) for tid, updated, payload in con.execute(
         "SELECT thread_id, updated_at, payload_json FROM orchestration_v2_projection_threads "
         "WHERE deleted_at IS NULL AND archived_at IS NULL AND project_id = ?", (project_id(con, project),))]
+    for _, _, thread in rows:
+        need("thread", thread, "title", "createdAt", "settledOverride", "snoozedUntil", "activeProviderThreadId", "lineage", "modelSelection")
+        need("thread's lineage", thread["lineage"], "relationshipToParent")
+        need("thread's model selection", thread["modelSelection"], "instanceId", "model")
+    known("settle mark", {r[2]["settledOverride"] for r in rows}, (None, "active", "settled"))
+    known("parent relation", {r[2]["lineage"]["relationshipToParent"] for r in rows}, (None, "fork", "subagent"))
     rows = [r for r in rows
-            if (r[2].get("lineage") or {}).get("relationshipToParent") != "subagent"
-            and (r[2].get("lineage") or {}).get("sideChat") is not True
-            and (r[2].get("lineage") or {}).get("workflowStep") is not True]
+            if r[2]["lineage"]["relationshipToParent"] != "subagent"
+            and r[2]["lineage"].get("sideChat") is not True
+            and r[2]["lineage"].get("workflowStep") is not True]
+    known("pull request state", {(link.get("snapshot") or {}).get("state") for r in rows for link in r[2].get("pullRequests") or []},
+          (None, "open", "closed", "merged"))
     rows.sort(key=lambda r: (instant(r[1]), collation_key(r[0])), reverse=True)
     ids = json.dumps([r[0] for r in rows])
 
-    runs, providers, items, prompts = {}, {}, {}, []
-    for tid, run_id, ordinal, status, completed, payload in con.execute(
-            "SELECT thread_id, run_id, ordinal, status, completed_at, payload_json "
-            "FROM orchestration_v2_projection_runs WHERE " + IN_IDS, (ids,)):
-        p = json.loads(payload)
-        runs.setdefault(tid, []).append(
-            {"run_id": run_id, "ordinal": ordinal, "status": status, "held": p.get("queueHeld"),
-             "started": p.get("startedAt"), "completed": completed,
-             "prompt": p.get("userMessageId"), "root": p.get("rootNodeId")})
-        prompts.append(p.get("userMessageId"))
-    idle = {r[0] for r in con.execute(
-        "SELECT message_id FROM orchestration_v2_projection_messages "
-        "WHERE message_id IN (SELECT value FROM json_each(?)) AND role = 'user' AND lower(" + TRIMMED + ") = '/compact' "
-        "AND coalesce(json_array_length(payload_json, '$.attachments'), 0) = 0 "
-        "AND (json_extract(payload_json, '$.idleCompaction') IS NOT NULL "
-        "OR (json_extract(payload_json, '$.createdBy') = 'agent' "
-        "AND json_extract(payload_json, '$.creationSource') = 'server'))", (json.dumps(prompts),))}
-    failed_compactions = {r[0] for r in con.execute(
-        "SELECT run_id FROM orchestration_v2_projection_turn_items "
-        "WHERE " + IN_IDS + " AND type = 'compaction' AND status = 'failed'", (ids,))}
-    silent_runs = set()
-    for mine in runs.values():
-        for r in mine:
-            r["silent"] = r["status"] != "failed" and r["prompt"] in idle and r["run_id"] not in failed_compactions
-            if r["silent"]:
-                silent_runs.add(r["run_id"])
+    providers, items, unfinished = {}, {}, {}
+    known("run status", {r[0] for r in con.execute(
+        "SELECT DISTINCT status FROM orchestration_v2_projection_runs WHERE " + IN_IDS, (ids,))}, RUN_STATES)
+    for tid, *row in con.execute(
+            RUNS.replace("SELECT ", "SELECT thread_id, ") + IN_IDS +
+            " AND status IN ('preparing', 'starting', 'running', 'waiting', 'rolled_back') ORDER BY ordinal DESC, run_id DESC", (ids,)):
+        run = run_of(row)
+        if not silent(con, tid, run):
+            unfinished.setdefault(tid, []).append(run)
     for tid, provider_id, payload in con.execute(
             "SELECT thread_id, provider_thread_id, payload_json FROM orchestration_v2_projection_provider_threads "
             "WHERE " + IN_IDS, (ids,)):
-        providers.setdefault(tid, []).append((provider_id, json.loads(payload), True))
+        p = json.loads(payload)
+        for task in p.get("pendingBackgroundTasks") or []:
+            need("background task", task, "taskId", "kind")
+            known("background task kind", (task["kind"],), ("subagent", "command", "monitor", "background_task"))
+        providers.setdefault(tid, []).append((provider_id, p, True))
+    pinned = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (PENDING_INDEX,)).fetchone()
+    known("turn item status", {r[0] for r in con.execute(
+        "SELECT status FROM orchestration_v2_projection_turn_items " + ("INDEXED BY " + PENDING_INDEX + " " if pinned else "") +
+        "WHERE " + IN_IDS + " AND type IN ('command_execution', 'dynamic_tool', 'subagent') "
+        "AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')", (ids,))}, ITEM_STATES)
     for tid, item_id, run_id, kind, status, payload in con.execute(
             "SELECT thread_id, turn_item_id, run_id, type, status, payload_json FROM orchestration_v2_projection_turn_items "
             "WHERE " + IN_IDS + " AND status IN ('pending', 'running', 'waiting')", (ids,)):
         if kind in EXECUTION_ITEMS:
-            items.setdefault(tid, []).append(
-                {"id": item_id, "run_id": run_id, "type": kind, "status": status, "payload": json.loads(payload)})
+            p = json.loads(payload)
+            need(kind + " item", p, *{"dynamic_tool": ("toolName",), "subagent": ("origin",)}.get(kind, ()))
+            items.setdefault(tid, []).append({"id": item_id, "run_id": run_id, "type": kind, "status": status, "payload": p})
+    subagents = con.execute(
+        "SELECT DISTINCT status, completion_delivery_state FROM orchestration_v2_projection_subagents WHERE " + IN_IDS, (ids,)).fetchall()
+    known("subagent status", {r[0] for r in subagents}, ITEM_STATES)
+    known("subagent delivery state", {r[1] for r in subagents}, (None, "pending", "claimed", "acknowledged", "delivered", "disposed"))
     for tid, item_id, run_id, payload in con.execute(
             "SELECT i.thread_id, i.turn_item_id, i.run_id, i.payload_json "
             "FROM orchestration_v2_projection_subagents task "
@@ -396,23 +457,13 @@ def listing(con, project):
 
     out = []
     for tid, updated, thread in rows:
-        by_ordinal = sorted(runs.get(tid, []), key=lambda r: (r["ordinal"], r["run_id"]), reverse=True)
-        loud = [r for r in by_ordinal if not r["silent"]]
-        latest = None
-        for r in loud:
-            if r["status"] == "queued" and r["held"] == 1:
-                continue
-            if r["status"] == "cancelled" and r["started"] is None and r["completed"] is not None and any(
-                    e["ordinal"] < r["ordinal"] and e["status"] != "queued"
-                    and (e["completed"] is None or instant(e["completed"]) >= instant(r["completed"])) for e in loud):
-                continue
-            latest = r
-            break
-        executed = [r for r in by_ordinal
-                    if r["status"] != "queued" and not (r["status"] == "cancelled" and r["started"] is None)]
-        last = max(executed, default=None, key=lambda r: (
-            r["completed"] is None, instant(r["completed"]) or datetime.min.replace(tzinfo=timezone.utc),
-            r["ordinal"], r["run_id"]))
+        latest = next((r for r in map(run_of, con.execute(RUNS + "thread_id = ? ORDER BY ordinal DESC, run_id DESC", (tid,)))
+                       if presented(con, tid, r)), None)
+        last = con.execute(
+            RUNS + "thread_id = ? AND status <> 'queued' "
+            "AND NOT (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL) "
+            "ORDER BY completed_at IS NULL DESC, completed_at DESC, ordinal DESC, run_id DESC LIMIT 1", (tid,)).fetchone()
+        last = last and run_of(last)
         if last is not None and last["status"] == "failed":
             error = con.execute(
                 "SELECT payload_json FROM orchestration_v2_projection_turn_items WHERE thread_id = ? AND run_id = ? "
@@ -430,12 +481,11 @@ def listing(con, project):
                     "ORDER BY s.updated_at DESC, s.provider_session_id DESC LIMIT 1", (tid,)).fetchone()
                 if session is None or session[0] is None or session[0] == failure.get("message"):
                     latest = dict(last, status="failed")
-        activity = next((r for r in loud if r["status"] in ACTIVE + ("waiting",)), None)
-        active = next((r for r in loud if r["status"] in ACTIVE), None)
-        tasks = background_tasks(thread, latest, loud, providers.get(tid, []), items.get(tid, []))
+        mine = unfinished.get(tid, [])
+        activity = next((r for r in mine if r["status"] != "rolled_back"), None)
+        active = next((r for r in mine if r["status"] in ACTIVE), None)
+        tasks = background_tasks(thread, latest, mine, providers.get(tid, []), items.get(tid, []))
         status = latest["status"] if latest else "idle"
-        if status not in ("idle", "queued", "rolled_back") + ACTIVE + SETTLED_FOR_WAIT:
-            status = "failed"
         if activity:
             status = activity["status"]
         elif status != "failed" and any(t.get("awaited") is True or t.get("kind") in ("subagent", "background_task") for t in tasks):
@@ -443,18 +493,17 @@ def listing(con, project):
         links = thread.get("pullRequests")
         if links is None:
             links = [{}] if thread.get("linkedPullRequest") else []
-        selection = thread.get("modelSelection") or {}
         out.append({
             "threadId": tid, "title": thread["title"], "status": status,
-            "settled": thread.get("settledOverride") == "settled",
+            "settled": thread["settledOverride"] == "settled",
             "blockedOnThreadWait": blocked_on_wait(active, items.get(tid, [])),
-            "providerInstanceId": selection.get("instanceId"), "model": selection.get("model"),
+            "providerInstanceId": thread["modelSelection"]["instanceId"], "model": thread["modelSelection"]["model"],
             "createdAt": iso(thread["createdAt"]), "updatedAt": iso(updated),
             "openPullRequestCount": open_pull_requests(links),
             "pendingBackgroundTasks": tasks,
             "latestRunId": latest["run_id"] if latest else None,
             "snoozed": snoozed(con, tid, thread, latest["status"] if latest else "idle",
-                               latest["completed"] if latest else None, silent_runs),
+                               latest["completed"] if latest else None),
         })
     return out
 
@@ -712,7 +761,8 @@ def main(argv):
     db, project = (os.path.join(argv[2], "statev2.sqlite"), None) if everywhere or one or unsettled else (argv[1], argv[2])
     also = [i for i in (argv[3] if len(argv) > 3 else "").split(",") if i]
     mode = argv[4] if len(argv) > 4 else "census"
-    if not stat.S_ISREG(os.lstat(db).st_mode):
+    look = os.stat if mode in ("list", "native", "worktrees") else os.lstat
+    if not stat.S_ISREG(look(db).st_mode):
         raise ValueError("the database is not a regular file")
     con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(db)), uri=True, timeout=2)
     try:
@@ -764,7 +814,7 @@ if [ -n "$WORKING" ]; then
     exit 0
 fi
 owner_lock_held() {
-    python3 -I - "$USERDATA/server-owner.sqlite" <<'PY'
+    python3 -I - "$USERDATA/server-owner.sqlite" 2>/dev/null <<'PY'
 import sqlite3
 import sys
 from urllib.parse import quote
@@ -777,40 +827,32 @@ except sqlite3.Error as e:
 sys.exit(1)
 PY
 }
-list_rules_known() {
-    local v why
-    v="$(jq -r '.serverVersion | strings' "$USERDATA/server-runtime.json" 2>/dev/null)" || v=""
-    case "$v" in
-        0.1.19-nightly.20261227.6898) return 0 ;;
-        '') why="server-runtime.json names no T3 version, so its list rules are unknown" ;;
-        *) why="this script does not hold the list rules of T3 version $v" ;;
-    esac
-    echo "thread-list list database: $why, and the slower t3 command has to answer"
-    return 1
-}
 server_alive() {
-    local owner
-    SERVER_PID="$(jq -r '.pid | numbers' "$USERDATA/server-runtime.json" 2>/dev/null)" || SERVER_PID=""
-    owner="$(jq -r '.ownerId // empty' "$USERDATA/server-runtime.json" 2>/dev/null)" || owner=""
-    case "$SERVER_PID" in
+    local pid owner
+    pid="$(jq -r '.pid | numbers' "$USERDATA/server-runtime.json" 2>/dev/null)" || pid=""
+    owner="$(jq -r '.ownerId | strings' "$USERDATA/server-runtime.json" 2>/dev/null)" || owner=""
+    case "$pid" in
         ''|*[!0-9]*|0*) ;;
-        *) if [ -n "$owner" ] && kill -0 "$SERVER_PID" 2>/dev/null && owner_lock_held; then return 0; fi ;;
+        *) if [ -n "$owner" ] && kill -0 "$pid" 2>/dev/null && owner_lock_held; then return 0; fi ;;
     esac
     echo "thread-list list database: server-runtime.json names no live T3 server that owns server-owner.sqlite"
     return 1
 }
+FOLDER_KNOWN=1
+[ -z "${T3_SEND_BIN:-}" ] || [ -n "${T3_USERDATA:-}" ] || FOLDER_KNOWN=0
 if [ "$CENSUS" = 1 ]; then
     LIST="$(list_threads --unsettled --include-subagents ${ALSO:+--also "$ALSO"})"; rc=$?
     case "$rc:$LIST" in
         0:*) ;;
         *"Unrecognized flag: --unsettled"*|*"Unrecognized flag: --include-subagents"*|*"Unrecognized flag: --also"*)
+            [ "$FOLDER_KNOWN" = 1 ] || die 4 "this T3 CLI has no census flags, and T3_USERDATA does not name its data folder"
             LIST="$(census_db "$USERDATA/statev2.sqlite" "$PROJECT" "$ALSO" census 2>&1)" \
                 || die 4 "this T3 CLI has no census flags and the database fallback failed: $LIST" ;;
         *) die 2 "thread list failed: $LIST" ;;
     esac
-elif [ -n "${T3_SEND_BIN:-}" ] && [ -z "${T3_USERDATA:-}" ]; then
+elif [ "$FOLDER_KNOWN" = 0 ]; then
     LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
-elif ! LIST="$(server_alive && list_rules_known && census_db "$USERDATA/statev2.sqlite" "$PROJECT" "" list 2>&1)"; then
+elif ! LIST="$(server_alive && census_db "$USERDATA/statev2.sqlite" "$PROJECT" "" list 2>&1)"; then
     echo "thread-list: $(redact_high "${LIST//$'\n'/ }"); using the T3 CLI list" >&2
     LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
 fi
@@ -821,6 +863,10 @@ if [ "$NOPROCS" != 1 ]; then
     SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
     trap 'rm -rf "$SHOWDIR"' EXIT
     WTFILE="$SHOWDIR/wt"
+    if [ "$FOLDER_KNOWN" = 0 ]; then
+        USERDATA="$SHOWDIR/unknown"
+        echo "thread-list: T3_SEND_BIN is given without T3_USERDATA, so its data folder is not known and no process is listed" >&2
+    fi
     BOOT="$(cat "$PROC/sys/kernel/random/boot_id" 2>/dev/null || true)"
     same_process() {
         local line rest st
@@ -865,12 +911,8 @@ $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threa
 EOF
     done
     registered_servers="$SERVERS"
-    if server_alive >/dev/null; then
-        SERVERS="$SERVERS$SERVER_PID "
-        live_pid="$SERVER_PID"
-    else
-        live_pid="$(runtime_server_pid)" || live_pid=""
-    fi
+    live_pid="$(runtime_server_pid)" || live_pid=""
+    if [ -n "$live_pid" ] && server_alive >/dev/null; then SERVERS="$SERVERS$live_pid "; fi
     if [ -n "$live_pid" ] && [ -r "$PROC/$live_pid/stat" ]; then
         case "$registered_servers" in
             *" $live_pid "*) ;;

@@ -1,41 +1,6 @@
 #!/usr/bin/env bash
 # afk/morning-report — consolidated morning report for /afk-shift.
-#
-# The run-end path of /afk-shift collects one TSV row per dispatched
-# ticket and feeds it here (stdin or --rows FILE):
-#
-#   KEY \t BRANCH \t PR \t STATUS \t OUTCOME [\t DECISION]
-#
-#   STATUS   ∈ done | blocked | partial
-#   DECISION non-empty marks an item that needs a human call (6th field
-#            optional; empty/absent = no decision needed)
-#
-# Emits ONE markdown artifact instead of per-ticket discovery across N
-# branches/PRs/reports: a "Decisions needed" block grouped at the top,
-# then a per-ticket table ordered decisions-first (has-decision > blocked
-# > partial > done; input order preserved within a group). Rationale:
-# human review is the serial fraction that caps fanout speedup (Amdahl) —
-# batch the mandatory checkpoint into a single entry point.
-#
-# Output path resolves via the single-root resolver
-# (scripts/lib/handover-path.sh — never hardcode ./handovers/):
-#   - Mode B (HANDOVER_DIR set) → $HANDOVER_DIR/overnight-report-$(date -u +%F).md
-#     Broken HANDOVER_DIR fails closed (exit 2) — no fallback, matching the
-#     resolver's fail-closed design. Fix HANDOVER_DIR or pass --out.
-#   - Mode A (inline)           → $repo/handovers/overnight-report-$(date -u +%F).md
-#     (created on demand via handover_root_ensure — this is a write op)
-#   - An adopted project writes under <root>/afk/<project key>/ in either mode
-#     (project-state.sh); the himmel clone keeps the paths above.
-#   - --out PATH overrides; --dry-run prints without touching files but
-#     previews the SAME resolution the real run would perform (broken
-#     HANDOVER_DIR still exits 2; Mode A previews <repo>/handovers/
-#     without the mkdir).
-#
-# Exit codes:
-#   0  report written (or printed under --dry-run)
-#   1  usage / input error (no rows, missing columns, bad status)
-#   2  env unusable (output path unresolvable)
-# The sec_* section functions are dispatched by name from the template loop.
+# Exit: 0 report written or printed, 1 usage or input error, 2 output path unresolvable.
 # shellcheck disable=SC2329
 set -euo pipefail
 
@@ -95,6 +60,9 @@ Environment overrides:
   GEN_CHANGELOG_SCRIPT  Path to gen-changelog.sh (test seam) — when set,
                      overrides the default scripts/gen-changelog.sh so a
                      test fixture never shells out to the live generator.
+
+Exit codes: 0 report written or printed, 1 usage or input error, 2 output path
+unresolvable.
 EOF
 }
 
@@ -181,7 +149,7 @@ fi
 actions_body=""
 if [ -f "$ACTIONS_FILE" ]; then
     actions_body=$(tr -d '\r' < "$ACTIONS_FILE")
-    printf '%s' "$actions_body" | grep -q '[^[:space:]]' || actions_body=""
+    grep -q '[^[:space:]]' < <(printf '%s\n' "$actions_body") || actions_body=""
 fi
 
 sorted=$(printf '%s\n' "$rows" | awk -F'\t' '{

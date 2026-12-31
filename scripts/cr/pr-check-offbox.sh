@@ -118,6 +118,7 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
@@ -445,7 +446,7 @@ done <"$tmp/to-send" || refuse "cannot check the files to send"
 [ -z "$path" ] || refuse "the list of files to send is cut off"
 
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
-for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
+for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin:/opt/homebrew/bin" LANG=C ${GUARD_CHANGE:+"GUARD_CHANGE=$GUARD_CHANGE"})
 copy_in_use() {
     local changed
     anchor=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet 'HEAD^{commit}') || refuse "the commit of the himmel copy in use cannot be read"
@@ -662,6 +663,7 @@ ask() {
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
         pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
+        [ "$order" != boat ] || pool+=(--boat-only)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
@@ -677,7 +679,7 @@ ask() {
         wait "$pool_pid"
         rc=$?
         pool_pid=""
-        said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | grep -vE '^(started|reused|leased) ' | tail -n 1 | plain)
+        said=$(pool_said "$place")
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
@@ -708,7 +710,7 @@ ask() {
 if [ "$mode" = all ]; then
     write_payload
     until_secs=1200 told=""
-    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=2400 ;; *) places="boat google" ;; esac
+    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=0 ;; *) places="boat google" ;; esac
     if [ -n "$no_boat" ]; then
         printf 'OFFBOX not run at boat: %s\n' "$no_boat" >&2
         places=${places//boat/} until_secs=2400
@@ -721,6 +723,7 @@ if [ "$mode" = all ]; then
         rc=0
         ask "$next" "$until_secs" || rc=$?
         [ "$rc" != 0 ] || break
+        [[ "$why" != "start refused: "* ]] || refuse "$why"
         [ "$rc" != 2 ] || refusal=76
         printf 'OFFBOX not run at %s: %s\n' "$next" "$why" >&2
         told="${told:+$told; }$next: $why" place="" machine="" address=""
@@ -750,7 +753,7 @@ pool_pid=""
 
 if [ "$rc" != 0 ]; then
     said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1)
-    case "$rc" in 2 | 125) said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | grep -v '^started \|^reused ' | tail -n 1) ;; esac
+    case "$rc" in 2 | 125) said=$(pool_said boat) ;; esac
     case "$rc:$said" in
         *:) refuse "the sandbox run ended with exit $rc" ;;
         2:* | 125:*) refuse "$said" ;;

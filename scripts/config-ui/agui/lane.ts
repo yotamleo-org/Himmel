@@ -1,8 +1,4 @@
 // lane.ts — a session's lane, what it is priced against, and how it scored.
-//
-// The lane comes from the launch record (WORKER_SESSION_LANE, the launcher's HIMMEL_SESSION_LANE, the config dir, the worker doc),
-// never guessed from the model string. The eval row is the per-lane quality measure (CR rounds, judge
-// NO-GO rate, red-before-green, LIVE→READY, denials). Read-only: nothing here writes.
 import type { View } from "../agui-web/src/reducer.ts";
 import { readCodexBankCache } from "../../lanes/bank-status-core.mjs";
 import { cacheReadWeight, DEFAULT_CACHE_READ } from "../../lib/burn-weights.mjs";

@@ -85,7 +85,7 @@ function verdictHtml(feed, health, now) {
     : srcErrs || (m && m.state === "error" ? `<div class="nodata">monitoring unreachable: ${esc(m.reason || "no answer")}</div>` : "");
   const fr = health && health.freshness;
   const staleIds = fr && fr.state === "ok" && fr.stale ? fr.components.filter((c) => c.stale).map((c) => c.id) : [];
-  const upd = staleIds.length ? `<div class="stale" role="status" data-testid="update-banner">Rebuild needed for ${esc(staleIds.map((id) => id === "config_ui" ? "Config UI" : "Jira CLI").join(" and "))}. Rebuild now runs every stale step of the updater: it can restart the UI service and the bypass launcher and update plugins. <button class="btn" data-act="rebuild-stale">Rebuild now</button></div>` : "";
+  const upd = staleIds.length ? `<div class="stale" role="status" data-testid="update-banner">Rebuild needed for ${esc(staleIds.map((id) => id === "config_ui" ? "Config UI" : "Jira CLI").join(" and "))}. Rebuild now runs every stale step of the updater: it can restart the UI service and update plugins. <button class="btn" data-act="rebuild-stale">Rebuild now</button></div>` : "";
   return `<div class="vhead strip v-${v.cls}"><span class="word st ${v.cls}">${esc(v.word)}</span><span class="inputs">${esc(inputs)}</span>${pills}
     <button class="btn" data-act="refresh-health">refresh</button></div>${upd}${mon}`;
 }
@@ -174,15 +174,16 @@ function projectLine(p, view) {
   const head = p.checkedAt ? `<span class="pill ${v.cls}">${esc(v.word)}</span>` : `<span class="pill off">not checked</span>`;
   const broken = (p.broken || []).map((r) => brokenRow(r, view.row === r.id, !p.current, p.current ? view.chief : undefined, view.himmelChief)).join("");
   const notes = (p.notes || []).map((n) => `<div class="pnote"><span class="st ${esc(n.health)}">${esc(n.health)}</span><span class="id">${esc(n.id)}</span><span class="ro">shared, counted once under Shared: ${esc(n.installed && n.installed.detail)}</span></div>`).join("");
-  return `<div class="box prj" data-project="${esc(p.name)}"><div class="phead"><b>${esc(p.name)}</b>${p.current ? `<span class="scope">this UI</span>` : ""}${head}
+  const guard = p.protected === undefined ? "" : p.protected ? `<span class="pill ok">protected</span>` : `<span class="pill fail">not protected</span>`;
+  return `<div class="box prj" data-project="${esc(p.name)}"><div class="phead"><b>${esc(p.name)}</b>${p.current ? `<span class="scope">this UI</span>` : ""}${guard}${head}
     <span class="ro">${p.checkedAt ? `${c.fail} fail · ${c.warn} warn · checked ${esc(String(p.checkedAt).slice(0, 16).replace("T", " "))}` : "no cached check yet: open Health in that project once"}</span>
     <a class="btn" href="#/health?project=${encodeURIComponent(p.name)}">open ▸</a></div>${broken}${notes}</div>`;
 }
 const rank = (p) => (p.checkedAt ? ((p.counts && p.counts.project && p.counts.project.fail) || 0) * 1000 + ((p.counts && p.counts.project && p.counts.project.warn) || 0) : -1);
 function allProjectsHtml(feed, health, view) {
   const ps = [...((view.projects && view.projects.projects) || [])].sort((a, b) => rank(b) - rank(a) || String(a.name).localeCompare(String(b.name)));
-  return `<header class="ph"><h1>Health · all my projects</h1><p>Shared problems once, then every registered project, worst first.</p></header>
-    ${sharedPanel(feed, health, view)}${ps.map((p) => projectLine(p, view)).join("") || `<div class="empty">No projects are registered.</div>`}`;
+  return `<header class="ph"><h1>Health · all my projects</h1><p>Shared problems once, then every given project, worst first.</p></header>
+    ${sharedPanel(feed, health, view)}${ps.map((p) => projectLine(p, view)).join("") || `<div class="empty">No projects are given yet.</div>`}`;
 }
 
 function jobsHtml(feed) {

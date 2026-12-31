@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-main-sweep-red-issue.sh -- suite for
 # scripts/ci/main-sweep-red-issue.sh.
-#
-# A stub `gh` on PATH serves canned answers from a per-case stub dir and logs
-# every invocation, so each case asserts the issue mutations the script chose:
-# open, update in place, no false close, and close ONLY after a later sweep
-# actually ran (and passed) every job recorded as failed. No network, no auth.
-#
-# Usage: bash scripts/ci/test-main-sweep-red-issue.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -34,7 +26,8 @@ case "$*" in
     if [ -e "$STUB/jobs-$id.tsv" ]; then cat "$STUB/jobs-$id.tsv"; else cat "$STUB/jobs.tsv" 2>/dev/null; fi ;;
   "api "*"/check-runs/"*"/annotations"*)
     [ -e "$STUB/ann_fail" ] && exit 1
-    id="${2#*/check-runs/}"; id="${id%%/*}"; cat "$STUB/ann-$id" 2>/dev/null ;;
+    id="${2#*/check-runs/}"; id="${id%%/*}"
+    if [ -e "$STUB/ann-$id.json" ]; then jq -r "$4" "$STUB/ann-$id.json"; else cat "$STUB/ann-$id" 2>/dev/null; fi ;;
   "api "*"/compare/"*)      cat "$STUB/range.txt" 2>/dev/null ;;
   "api "*"/workflows/ci.yml/runs"*"status=completed"*)
     [ -e "$STUB/newer_list_fail" ] && exit 1
@@ -536,6 +529,16 @@ sed 's/^cancelled\(\tshell-unit-shard (ubuntu-latest, 3)\)$/failure\1/' "$PUSH_F
 sweep
 has "gh issue create" "$log" "a failed shard + failed aggregate is still red"
 has "failed: shell-unit (ubuntu-latest)" "$out" "the aggregate is recorded when a shard really failed"
+
+newcase red-shards-say-why
+printf 'failure%sshell-unit-shard (ubuntu-latest, 3)%s51\nfailure%sshell-unit-shard (ubuntu-latest, 4)%s52\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf '%s\n' '[{"title":"","message":"Process completed with exit code 1."},{"title":"Failed suites","message":"scripts/test-a.sh (rc=1);scripts/test-b.sh (rc=2)"}]' > "$STUB/ann-51.json"
+printf '%s\n' '[{"title":"Shard ran out of time","message":"still running: scripts/test-c.sh (900s); never ran: 2 suite(s), named in the log"}]' > "$STUB/ann-52.json"
+sweep
+has "^- shell-unit-shard (ubuntu-latest, 3): Failed suites: scripts/test-a.sh (rc=1);scripts/test-b.sh (rc=2)$" "$out" "the report names the failed suites"
+has "^- shell-unit-shard (ubuntu-latest, 4): Shard ran out of time: still running: scripts/test-c.sh (900s)" "$out" "the report tells a shard that ran out of time from a failed suite"
+hasnt "Process completed" "$out" "the report leaves GitHub's own note out"
+hasnt "main-red-failed: shell-unit-shard" "$out" "a shard's note is not a recorded job"
 
 newcase timed-out-shard-aggregate-red
 awk -F'\t' -v OFS='\t' '$2=="shell-unit-shard (ubuntu-latest, 3)"{print $1,$2,"4242";next}{print}' "$PUSH_FIX" > "$STUB/jobs.tsv"

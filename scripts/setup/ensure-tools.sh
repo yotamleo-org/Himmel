@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
-# ensure-tools.sh -- best-effort install of missing REQUIRED tools via the
-# platform package manager (R6). setup.sh's [0/10] preflight calls
-# this so a missing git (etc.) is FETCHED, not just flagged. The fallback is
-# always honest: on an unknown platform, no package manager, no root/sudo, or a
-# failed install, the tool simply stays missing and the CALLER fails loud with
-# the manual hint -- ensure_tools never claims success it didn't achieve.
-#
-# Tools with a known package name go straight to the package manager (git,
-# jq, python3, shellcheck, gitleaks). bun has no homebrew-core/apt/dnf
-# package, so it is bootstrapped via its official installer.
-# Everything else is ASKED of the manager first (_ensure_pm_candidate) and
-# installed the same way when it has a candidate -- gh on Ubuntu >= 24.04 /
-# Debian >= 13 is the motivating case: the old fallback claimed
-# "no known package" for gh without ever checking, which is false on those
-# distros. node and npm stay bespoke on purpose -- node via nvm/fnm,
-# npm because apt's 9.2 is known-broken for this repo's pre-push gate.
-# The fallback never claims a package does not exist without having asked.
-#
-# Usage:  source ensure-tools.sh; ensure_tools git jq ...   (re-check after).
-#         bash ensure-tools.sh git jq ...                   (direct).
+# ensure-tools.sh — best-effort install of missing required tools via the platform package manager.
 set -uo pipefail
 
 _ensure_pkg_for() {
@@ -28,8 +9,32 @@ _ensure_pkg_for() {
     python3)    echo python3 ;;
     shellcheck) echo shellcheck ;;
     gitleaks)   echo gitleaks ;;
+    shfmt)      echo shfmt ;;
+    timeout)    echo coreutils ;;
     *)          echo "" ;;
   esac
+}
+
+_ensure_have() {
+  if [ "$1" != timeout ]; then command -v "$1" >/dev/null 2>&1; return; fi
+  local c
+  for c in timeout gtimeout; do
+    command -v "$c" >/dev/null 2>&1 && "$c" -k 1 1 true >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+_ensure_install_cmd() {
+  local pkg
+  pkg=$(_ensure_pkg_for "$1")
+  case "$(uname -s 2>/dev/null || echo x)" in
+    Darwin) echo "brew install $pkg"; return 0 ;;
+  esac
+  if command -v apt-get >/dev/null 2>&1; then echo "sudo apt-get install -y $pkg"
+  elif command -v pacman >/dev/null 2>&1; then echo "sudo pacman -S $pkg"
+  elif command -v dnf >/dev/null 2>&1; then echo "sudo dnf install -y $pkg"
+  else echo "sudo apt-get install -y $pkg (Arch: sudo pacman -S $pkg)"
+  fi
 }
 
 _ensure_bespoke_for() {
@@ -241,7 +246,7 @@ ensure_tools() {
   local pm t pkg sudo_pfx errfile rc lastline hint msg bespoke candrc
   pm=$(_ensure_detect_pm) || pm=""
   for t in "$@"; do
-    command -v "$t" >/dev/null 2>&1 && continue
+    _ensure_have "$t" && continue
     if [ "$t" = bun ]; then
       _ensure_install_bun
       continue
@@ -255,7 +260,9 @@ ensure_tools() {
       continue
     fi
     if [ -z "$pm" ]; then
-      echo "  ensure-tools: no supported package manager (apt-get/dnf/brew) found -- cannot auto-install '$t'; install it manually." >&2
+      hint="install it manually"
+      case "$t" in shfmt|timeout) hint="$hint: $(_ensure_install_cmd "$t")" ;; esac
+      echo "  ensure-tools: no supported package manager (apt-get/dnf/brew) found -- cannot auto-install '$t'; $hint." >&2
       continue
     fi
     pkg=$(_ensure_pkg_for "$t")
@@ -328,5 +335,32 @@ ensure_tools() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+  case "${1:-}" in
+    -h|--help)
+      cat <<'EOF'
+ensure-tools.sh — best-effort install of missing required tools via the platform package manager.
+
+Usage:
+  bash scripts/setup/ensure-tools.sh <tool>...
+  source scripts/setup/ensure-tools.sh; ensure_tools <tool>...
+  bash scripts/setup/ensure-tools.sh -h | --help
+
+Checks each named tool and attempts to install missing ones:
+  - Known packages (git, jq, python3, shellcheck, gitleaks, shfmt, timeout/coreutils):
+    installed via apt-get, dnf, or brew (requires root or passwordless sudo on Linux).
+  - bun, uv, pre-commit: installed via their official installers or uv tool install.
+  - node, npm: deliberately left to bespoke installers; prints a manual hint.
+  - Other tools: queries the detected package manager for a candidate before
+    installing or printing a manual hint.
+
+Best-effort: when no supported package manager, root/sudo, or installable
+candidate is available, or an install fails, the tool remains missing and a
+hint is printed to stderr; callers should re-check afterwards.
+
+Exit codes:
+  0  completed (best-effort; re-check tools afterwards) or help printed
+EOF
+      exit 0 ;;
+  esac
   ensure_tools "$@"
 fi

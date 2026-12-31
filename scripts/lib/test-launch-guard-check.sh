@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-launch-guard-check.sh - suite for scripts/lib/launch-guard-check.sh
-# (and launch-guard-p.mjs). Fixtures live under mktemp -d with a fake HOME,
-# HANDOVER_REGISTRY and CLAUDE_CONFIG_DIR; HIMMEL_REPO is the worktree under test.
+# (and launch-guard-p.mjs).
 # shellcheck disable=SC2015,SC2016  # `A && ok || fail` is the suite's check idiom; node -e bodies are literal
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,12 +18,12 @@ BASH_BIN="$(command -v bash)"
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset CLAUDE_USER_SETTINGS GIT_DIR UNGUARDED_LAUNCH_OK HANDOVER_DIR
-REG="$tmp/registry.json"
-CFG="$tmp/cfg-complete"; mkdir -p "$CFG"
+CFG="$tmp/cfg"; mkdir -p "$CFG"; printf '{}\n' > "$CFG/settings.json"
+unset HIMMELCTL_CACHE_DIR
 
 run() {
   local d="$1"; shift
-  OUT="$(/usr/bin/env HOME="$HOME" HANDOVER_REGISTRY="$REG" CLAUDE_CONFIG_DIR="$CFG" HIMMEL_REPO="$W" \
+  OUT="$(/usr/bin/env HOME="$HOME" CLAUDE_CONFIG_DIR="$CFG" HIMMEL_REPO="$W" \
     "$@" "$BASH_BIN" "$CHECK" "$d" 2>/dev/null)"
   RC=$?
 }
@@ -35,11 +34,12 @@ expect() {
 mkrepo() {
   mkdir -p "$1" && git -C "$1" init -q -b main && git -C "$1" commit -q --allow-empty -m init
 }
-register() {
-  mkdir -p "$tmp/state"
-  /usr/bin/env HANDOVER_REGISTRY="$REG" USER_SLUG=tester "$BASH_BIN" "$W/scripts/handover/register-state.sh" \
-    --repo-path "$1" --state-host "$tmp/state" >/dev/null 2>"$tmp/reg.err" || fail "register $1" "$(cat "$tmp/reg.err")"
+mkdir -p "$tmp/state"
+list_repo() {
+  "$NODE" "$W/scripts/himmelctl/lib/state.js" add-target "$1" >/dev/null 2>"$tmp/list.err" || fail "list $1" "$(cat "$tmp/list.err")"
 }
+mkadopted() { mkdir -p "$1" && cp -a "$tmp/adopted-src/." "$1/"; }
+unlisted() { printf 'not a given scope: %s (run himmelctl migrate-scopes --adopt %s, or adopt it at project scope)' "$1" "$1"; }
 mkhimmel() {
   mkdir -p "$1/scripts/hooks" "$1/.claude"
   printf '%s\n' 'process.exit(0)' > "$1/scripts/hooks/wire-hook-bash.mjs"
@@ -68,9 +68,29 @@ PARTIAL="$tmp/partial-settings.json"
 const fs=require("fs");const s=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
 s.hooks.PreToolUse.shift();fs.writeFileSync(process.argv[2],JSON.stringify(s,null,2)+"\n");' "$GOOD" "$PARTIAL"
 
-/usr/bin/env HOME="$HOME" HIMMEL_REPO="$W" CLAUDE_USER_SETTINGS="$CFG/settings.json" \
-  "$NODE" "$W/scripts/hooks/guardrail-block.mjs" install --node "$NODE" --bash "$BASH_BIN" >/dev/null 2>&1 \
-  || fail "fixture: user layer install"
+. "$W/scripts/lib/hermetic-path.sh"
+core_bin="$tmp/core-bin"; node_dir="$tmp/node-bin"
+build_hermetic_bin "$core_bin" bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
+  basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find env touch ls readlink realpath tee \
+  "$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum)" || fail "fixture: hermetic bin"
+mkdir -p "$node_dir" && ln -s "$NODE" "$node_dir/node" || fail "fixture: link node"
+cat > "$core_bin/claude" <<STUB
+#!/usr/bin/env bash
+if [ "\$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; fi
+if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
+  jq -r '.enabledPlugins | keys[]' "$W/docs/setup/settings-template.json"
+fi
+exit 0
+STUB
+printf '#!/usr/bin/env bash\nexit 0\n' > "$core_bin/npm"
+chmod +x "$core_bin/claude" "$core_bin/npm"
+mkdir -p "$tmp/adopted-src" && git -C "$tmp/adopted-src" init -q -b main \
+  && git -C "$tmp/adopted-src" commit -q --allow-empty -m init || fail "fixture: adopted-src"
+( cd "$tmp/adopted-src" && /usr/bin/env -u HIMMEL_REPO -u LUNA_VAULT_PATH CLAUDE_CONFIG_DIR="$CFG" \
+    HIMMEL_PROVENANCE_DIR="$tmp/prov" HIMMEL_LUNA_CONFIG_PATH="$tmp/luna-config.json" \
+    PATH="$node_dir:$core_bin:$(scrub_path "$PATH" node npm bun qmd uv pipx pre-commit graphify claude)" \
+    "$BASH_BIN" "$W/scripts/adopt.sh" --profile core --scope project --target "$tmp/adopted-src" ) >"$tmp/adopt.log" 2>&1 \
+  || { cat "$tmp/adopt.log" >&2; fail "fixture: real adopt"; }
 
 OUT="$("$BASH_BIN" "$CHECK" 2>/dev/null)"; RC=$?; expect "usage_no_arg" 2 ""
 run "$tmp/does-not-exist"; expect "usage_missing_dir" 2 ""
@@ -79,52 +99,70 @@ mkdir -p "$tmp/scratch"
 run "$tmp/scratch"; expect "scratch_non_git" 1 "not a git work tree"
 
 mkrepo "$tmp/unreg"
-run "$tmp/unreg"; expect "unregistered_repo_complete_user_layer" 1 "repo not registered"
+run "$tmp/unreg"; expect "unlisted_repo_refused" 1 "$(unlisted "$tmp/unreg")"
 
 mkrepo "$tmp/luna"; : > "$tmp/luna/.single-writer"; printf '{"template":"luna-second-brain"}\n' > "$tmp/luna/.vault-template.json"
-register "$tmp/luna"
 run "$tmp/luna" HANDOVER_DIR="$tmp/state"; expect "luna_no_handover_dir" 1 "single-writer state repo"
 git -C "$tmp/luna" worktree add -q "$tmp/luna-wt" -b wt >/dev/null 2>&1
 run "$tmp/luna-wt" HANDOVER_DIR="$tmp/state"; expect "luna_linked_worktree" 1 "single-writer state repo"
 
-mkrepo "$tmp/personal"; : > "$tmp/personal/.single-writer"; register "$tmp/personal"
-run "$tmp/personal" HANDOVER_DIR="$tmp/state"; expect "personal_single_writer_repo_passes" 0 "guarded: user-layer $tmp/personal"
-run "$tmp/personal"; expect "personal_single_writer_repo_handover_dir_unset_passes" 0 "guarded: user-layer $tmp/personal"
-mkrepo "$tmp/sw-obsidian"; : > "$tmp/sw-obsidian/.single-writer"; mkdir "$tmp/sw-obsidian/.obsidian"; register "$tmp/sw-obsidian"
+mkadopted "$tmp/personal"; : > "$tmp/personal/.single-writer"; list_repo "$tmp/personal"
+run "$tmp/personal" HANDOVER_DIR="$tmp/state"; expect "personal_single_writer_repo_passes" 0 "guarded: project $tmp/personal"
+run "$tmp/personal"; expect "personal_single_writer_repo_handover_dir_unset_passes" 0 "guarded: project $tmp/personal"
+mkrepo "$tmp/sw-obsidian"; : > "$tmp/sw-obsidian/.single-writer"; mkdir "$tmp/sw-obsidian/.obsidian"
 run "$tmp/sw-obsidian" HANDOVER_DIR="$tmp/state"; expect "unstamped_obsidian_vault_refused" 1 "single-writer state repo"
-mkrepo "$tmp/sw-holds-root"; : > "$tmp/sw-holds-root/.single-writer"; mkdir "$tmp/sw-holds-root/handovers"; register "$tmp/sw-holds-root"
+mkrepo "$tmp/sw-holds-root"; : > "$tmp/sw-holds-root/.single-writer"; mkdir "$tmp/sw-holds-root/handovers"
 run "$tmp/sw-holds-root" HANDOVER_DIR="$tmp/sw-holds-root/handovers"; expect "handover_root_inside_repo_refused" 1 "single-writer state repo"
 run "$tmp/sw-holds-root" HANDOVER_DIR="$tmp/sw-holds-root"; expect "handover_root_is_repo_refused" 1 "single-writer state repo"
 run "$tmp/personal" HANDOVER_DIR="$tmp/no-such-handover-dir"; expect "handover_root_unresolvable_refused" 1 "single-writer state repo"
-mkrepo "$tmp/stamp-only"; printf '{}\n' > "$tmp/stamp-only/.vault-template.json"; register "$tmp/stamp-only"
-run "$tmp/stamp-only"; expect "vault_stamp_without_single_writer_passes" 0 "guarded: user-layer $tmp/stamp-only"
+mkadopted "$tmp/stamp-only"; printf '{}\n' > "$tmp/stamp-only/.vault-template.json"; list_repo "$tmp/stamp-only"
+run "$tmp/stamp-only"; expect "vault_stamp_without_single_writer_passes" 0 "guarded: project $tmp/stamp-only"
 
-mkrepo "$tmp/adopter"; register "$tmp/adopter"
-printf '%s' '{not json' > "$tmp/registry-bad.json"
-run "$tmp/adopter" HANDOVER_REGISTRY="$tmp/registry-bad.json"; expect "registry_unreadable" 1 "handover registry unreadable"
-BADCFG="$tmp/cfg-incomplete"; mkdir -p "$BADCFG"; echo '{}' > "$BADCFG/settings.json"
-run "$tmp/adopter" CLAUDE_CONFIG_DIR="$BADCFG"
-expect "lane_config_dir_incomplete" 1 "user guard layer incomplete (run himmelctl ensure)"
-run "$tmp/adopter" CLAUDE_CONFIG_DIR="$BADCFG" CLAUDE_USER_SETTINGS="$CFG/settings.json"
-expect "inherited_user_settings_ignored" 1 "user guard layer incomplete (run himmelctl ensure)"
+mkadopted "$tmp/adopter"; list_repo "$tmp/adopter"
+before="$(git -C "$tmp/adopter" status --porcelain)"
+run "$tmp/adopter"; expect "listed non-himmel project with a real adopt's chain passes" 0 "guarded: project $tmp/adopter"
+mkadopted "$tmp/notlisted"
+run "$tmp/notlisted"; expect "unlisted_project_with_the_same_chain_refused" 1 "$(unlisted "$tmp/notlisted")"
+mkrepo "$tmp/nochain"; list_repo "$tmp/nochain"
+run "$tmp/nochain"; expect "listed_without_chain_refused" 1 "adopted chain differs: re-run adopt"
 
-RAWCFG="$tmp/cfg-raw"; mkdir -p "$RAWCFG"
-"$NODE" -e '
-const fs=require("fs");const W=process.argv[1];const hooks={PreToolUse:[]};
-for (const b of ["auto-approve-safe-bash.sh","block-edit-on-main.sh","block-read-secrets.sh"]) {
-  const p=W+"/scripts/hooks/"+b;
-  hooks.PreToolUse.push({matcher:"Bash",hooks:[{type:"command",command:`if [ -f ${p} ]; then bash ${p}; fi`}]});
-}
-fs.writeFileSync(process.argv[2],JSON.stringify({hooks},null,2));' "$W" "$RAWCFG/settings.json"
-run "$tmp/adopter" CLAUDE_CONFIG_DIR="$RAWCFG"
-expect "adopt_sh_only" 1 "user guard layer incomplete (run himmelctl ensure)"
+broken() { rm -rf "$tmp/adopter"; mkadopted "$tmp/adopter"; }
+jset() { jq "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
+SH="$tmp/adopter/.claude/settings.json"; LO="$tmp/adopter/.claude/settings.local.json"
+broken; jset "$SH" '(.hooks.PreToolUse[].hooks[].command) |= . + " "'
+run "$tmp/adopter"; expect "changed_command_refused" 1 "adopted chain differs: re-run adopt"
+broken; jset "$SH" '(.hooks.PreToolUse[].matcher) |= "Bash"'
+run "$tmp/adopter"
+case "$RC:$OUT" in "1:matcher for "*": re-run adopt --repair-matchers") pass "short_matcher_refused" ;; *) fail "short_matcher_refused" "rc=$RC out=[$OUT]" ;; esac
+broken; jset "$SH" 'del(.hooks.PreToolUse[].hooks[].type)'
+run "$tmp/adopter"; expect "hook_without_command_type_refused" 1 "adopted chain differs: re-run adopt"
+broken; mkdir -p "$HOME/cfg-tilde" && printf '{}\n' > "$HOME/cfg-tilde/settings.json"
+run "$tmp/adopter" CLAUDE_CONFIG_DIR='~/cfg-tilde'; expect "tilde_config_dir_passes" 0 "guarded: project $tmp/adopter"
+broken; : > "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
+run "$tmp/adopter"; expect "empty_script_refused" 1 "guard script missing: re-run adopt"
+broken; rm "$tmp/adopter/scripts/hooks/block-read-secrets.sh"
+run "$tmp/adopter"; expect "missing_script_refused" 1 "guard script missing: re-run adopt"
+broken; mkdir -p "$tmp/clone" && cp -R "$W/scripts" "$tmp/clone/" && jset "$LO" "(.. | strings) |= gsub(\"$W/\"; \"$tmp/clone/\")"
+run "$tmp/adopter" HIMMEL_REPO="$tmp/clone"; expect "whole_second_clone_passes" 0 "guarded: project $tmp/adopter"
+for gone in guardrail-skip-in-himmel.js block-read-secrets.sh; do
+  mv "$tmp/clone/scripts/hooks/$gone" "$tmp/held"
+  run "$tmp/adopter" HIMMEL_REPO="$tmp/clone"; expect "clone_without_${gone%.*}_refused" 1 "guard script missing: re-run adopt"
+  mv "$tmp/held" "$tmp/clone/scripts/hooks/$gone"
+done
+broken; printf '{}\n' > "$LO"
+run "$tmp/adopter"; expect "missing_trio_refused" 1 "anchor guard trio missing from the local file: re-run adopt"
+broken; jset "$LO" '.disableAllHooks = true'
+run "$tmp/adopter"; expect "disable_all_hooks_refused" 1 "hooks disabled in $LO"
+broken; printf '{not json' > "$LO"
+run "$tmp/adopter"; expect "malformed_layer_refused" 1 "settings layer unreadable: $LO"
+broken
 
 NOBIN="$tmp/nobin"; mkdir -p "$NOBIN"
 for c in git bash dirname; do ln -s "$(command -v "$c")" "$NOBIN/$c"; done
 run "$tmp/adopter" PATH="$NOBIN"; expect "node_absent" 1 "node not on PATH"
 
-mkhimmel "$tmp/himmel-partial" "$PARTIAL"; register "$tmp/himmel-partial"
-run "$tmp/himmel-partial"; expect "himmel_partial_chain_complete_user_layer" 1 "himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
+mkhimmel "$tmp/himmel-partial" "$PARTIAL"
+run "$tmp/himmel-partial"; expect "himmel_partial_chain_refused" 1 "himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
 
 mkhimmel "$tmp/stubbed" "$PARTIAL"
 run "$tmp/stubbed"
@@ -133,7 +171,7 @@ run "$tmp/stubbed"
   ||fail "candidate_checker_stubbed" "rc=$RC out=[$OUT] lock=$(ls "$tmp/stubbed/.claude" 2>&1)"
 
 run "$W"; expect "himmel_checkout_passes" 0 "guarded: project $W"
-OUT="$(/usr/bin/env -u HIMMEL_REPO HOME="$HOME" HANDOVER_REGISTRY="$REG" CLAUDE_CONFIG_DIR="$CFG" \
+OUT="$(/usr/bin/env -u HIMMEL_REPO HOME="$HOME" CLAUDE_CONFIG_DIR="$CFG" \
   "$BASH_BIN" "$CHECK" "$W" 2>/dev/null)"; RC=$?
 expect "default_anchor_without_himmel_repo" 0 "guarded: project $W"
 mkdir -p "$tmp/emptyanchor"
@@ -267,19 +305,17 @@ run "$tmp/subrepo/pkg"; expect "subdir_with_own_settings_passes" 0 "guarded: pro
 cp "$PARTIAL" "$tmp/subrepo/pkg/.claude/settings.json"
 run "$tmp/subrepo/pkg"; expect "subdir_own_partial_settings_refused" 1 "$CHAIN_DIFF"
 
-run "$tmp/adopter"; expect "registered_adopter_passes" 0 "guarded: user-layer $tmp/adopter"
-
-mkdir -p "$tmp/a b"; mkrepo "$tmp/a b/repo"; register "$tmp/a b/repo"
+mkadopted "$tmp/a b/repo"; list_repo "$tmp/a b/repo"
 ln -s "$tmp/a b/repo" "$tmp/link"
-run "$tmp/link"; expect "spaces_and_symlink" 0 "guarded: user-layer $tmp/a b/repo"
+run "$tmp/link"; expect "spaces_and_symlink" 0 "guarded: project $tmp/a b/repo"
 
 verdict() {
-  OUT="$(/usr/bin/env HOME="$HOME" HANDOVER_REGISTRY="$REG" CLAUDE_CONFIG_DIR="$CFG" HIMMEL_REPO="$1" \
+  OUT="$(/usr/bin/env HOME="$HOME" CLAUDE_CONFIG_DIR="$CFG" HIMMEL_REPO="$1" \
     "$BASH_BIN" "$CHECK" --himmel-tree-verdict "${@:2}" 2>/dev/null)"
   RC=$?
 }
 verdict "$W" "$W"; expect "verdict_anchor_tree_passes" 0 "guarded: project $W"
-verdict "$W" "$tmp/adopter"; expect "verdict_refuses_non_himmel_without_layer_u" 1 "not a himmel tree: $tmp/adopter"
+verdict "$W" "$tmp/adopter"; expect "verdict_refuses_non_himmel" 1 "not a himmel tree: $tmp/adopter"
 verdict "$W" "$tmp/pmain" --ref main; expect "verdict_ref_passes" 0 "guarded: project $tmp/pmain at main"
 verdict "$W" "$tmp/rmain" --ref main; expect "verdict_ref_partial_chain_refused" 1 "himmel hook chain at main differs from main"
 verdict "$W" "$tmp/adopter" --ref main; expect "verdict_ref_refuses_non_himmel" 1 "not a himmel tree: $tmp/adopter at main"
@@ -315,16 +351,14 @@ run "$tmp/nllink"; expect "symlink_to_newline_dir_does_not_alias_sibling" 2 ""
 verdict "$W" "$tmp/nlsib"$'\n' --ref main; expect "verdict_newline_path_refused" 2 ""
 
 callers_ok=1
-for f in scripts/handover/headed-arm.sh scripts/handover/chief-kit/headed-arm-worker.sh \
-         scripts/handover/chief/chief.sh; do
-  if grep -q -e 'guardrail-block' -e 'rewriteSettingsText' -e 'register-state.sh --check' "$W/$f"; then
-    callers_ok=0; echo "  $f carries layer logic"
-  fi
-  grep -q 'launch-guard-check.sh' "$W/$f" || { callers_ok=0; echo "  $f does not name launch-guard-check.sh"; }
-done
+f=scripts/handover/chief/chief.sh
+if grep -q -e 'guardrail-block' -e 'rewriteSettingsText' -e 'register-state.sh --check' "$W/$f"; then
+  callers_ok=0; echo "  $f carries layer logic"
+fi
+grep -q 'launch-guard-check.sh' "$W/$f" || { callers_ok=0; echo "  $f does not name launch-guard-check.sh"; }
 [ "$callers_ok" = 1 ] && pass "callers_carry_no_layer_logic" || fail "callers_carry_no_layer_logic"
 
-[ -z "$(git -C "$tmp/adopter" status --porcelain)" ] && pass "writes_nothing_in_folder" || fail "writes_nothing_in_folder"
+[ "$(git -C "$tmp/adopter" status --porcelain)" = "$before" ] && pass "writes_nothing_in_folder" || fail "writes_nothing_in_folder"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
 echo "$fails FAILED"; exit 1

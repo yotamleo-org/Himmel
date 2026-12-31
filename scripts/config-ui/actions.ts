@@ -1,7 +1,4 @@
-// the closed action table (spec §5.2). Every argv is built
-// from constants here plus a target validated against a frozen list and, for
-// config.*, a value from {on, off} or, for config.paths, an absolute path that
-// passes himmelctl's own confPathOk. No feed text ever reaches an argv.
+// the closed action table (spec §5.2).
 import { execFileSync } from "node:child_process";
 import { confPathOk } from "../himmelctl/lib/behaviour-config.js";
 

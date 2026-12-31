@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # scripts/lanes/worker-cost-report.sh - worker cost per group, from the ledger only
-#
-# Usage: worker-cost-report.sh [--since YYYY-MM-DD] [--by class|model|ticket]
-#
-# Reads <handover root>/.ledger/leg-cost.jsonl (override: WORKER_SESSION_COST_LEDGER), the
-# one row per wrapped worker close-wrapped-worker.sh appends. Prints one tab-separated
-# line per group: group, n, median, p80, max, total - all cost-eq (token
-# equivalents, lib/burn-weights.sh), rounded to integers. Median of an even n is
-# the mean of the middle two; p80 is nearest-rank (the ceil(0.8*n)-th value).
-# Unparseable ledger lines are skipped. Exit: 0 report, 1 no ledger, 2 usage.
-#
-# Platform guard: the ledger writer is the Linux-only
-# chief kit. POSIX bash 3.2+ and jq.
+# Platform guard: the ledger writer is Linux-only; this report needs bash 3.2+ and jq.
 set -u -o pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+worker-cost-report.sh - what workers cost, by class, model or ticket.
+
+usage: worker-cost-report.sh [--since YYYY-MM-DD] [--by class|model|ticket]      default: class
+
+Tab-separated: group, number of workers, median, 80th percentile, highest, total (in cost-eq).
+Lines of the ledger that cannot be parsed are skipped.
+
+env:  WORKER_SESSION_COST_LEDGER  the ledger (default: leg-cost.jsonl in the handover root's .ledger)
+exit: 0 ok; 1 no ledger or no jq; 2 usage
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SINCE=""

@@ -21,6 +21,18 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/phi-read-mark-test.XXXXXX")" || { echo "FAIL: 
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
+cat > "$tmp/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$tmp/lang-probe.sh" LANG_SEEN="$tmp/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass "14008 every check starts with a language"; else fail "14008 every check starts with a language" "$lang_seen"; fi
+
 H="$tmp/home"
 VAULT="$tmp/salus-vault"
 CHECKOUT="$tmp/himmel"
@@ -199,6 +211,10 @@ expect_mark sNoLib "a hook with no phi-egress-lib.sh beside it marks"
 many=""; i=0; while [ "$i" -le 256 ]; do many="$many $CHECKOUT/f$i"; i=$((i+1)); done
 run "$HOOK" "$(post sMany Bash "$(bash_in "ls$many")")"
 expect_mark sMany "a command with more than 256 path words marks"
+printf '%s\n' 'def type: "x";' > "$H/.jq"
+run "$HOOK" "$(post sJq Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')")"
+expect_mark sJq "a jq library in the home folder that redefines type changes nothing: the read marks"
+rm -f "$H/.jq"
 
 echo "== the Codex-lane copy =="
 if cmp -s "$HOOK" "$CODEX_HOOK"; then pass "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; else fail "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; fi
