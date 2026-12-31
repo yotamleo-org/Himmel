@@ -1406,8 +1406,7 @@ fixture and passes on the reference.
   and the agent's final report with every model and lane name redacted. It
   never sees the acceptance result, so the two signals stay independent;
 - wall time, turns, tool calls (deduplicated by id) and compactions. A single
-  headless run cannot hand off, so handoffs are measured only when a lane is
-  driven through its worker launcher (phase 2);
+  headless run cannot hand off, so handoffs are not measured;
 - cost: the agent's `total_cost_usd`, which on a subscription lane is the
   API-price equivalent, and the account-wide five-hour subscription usage budget reading before and
   after. Any other session running at the same time lands in that delta, so
