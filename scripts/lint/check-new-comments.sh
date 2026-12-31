@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
 # check-new-comments.sh — refuse a NEW code comment outside the keep list.
-# The rule is in docs/internals/code-comments.md. The comments already in the tree are
-# counted per file in scripts/lint/comment-baseline.tsv (key<TAB>count, the key being the git blob hash of
-# the path, so the baseline carries no file name); a file with no
-# row is allowed none. Only the code files a change touches are judged, so a change that
-# touches no commented file can never fail:
-#   a touched file's count of comment lines outside the keep list may not exceed its row,
-#   nor the count of the base's version of the file (the path it was renamed from, for a
-#   rename), so a sweep that deletes comments and leaves the baseline alone still lowers
-#   the file's limit
-#   a row may not rise above the base's row for that path (or for the path it was renamed
-#   from in this change), and a new row may not be above zero
-#   a count or a row above that limit still passes when it is no higher than the count of
-#   the base's version of the file (a change to comment-count.awk recounts the tree, so
-#   for a file that change does not touch the changed classifier takes that count)
-# A base without a baseline has no rows to compare: the first baseline is taken as it is.
-#
-# Usage:
-#   check-new-comments.sh --staged                       # the index against HEAD (pre-commit)
-#   check-new-comments.sh --range <base> [--tip <ref>]   # <base> against <tip>, tip defaults to HEAD (CI)
-#   check-new-comments.sh --write-baseline               # rewrite the baseline from the working tree
-# Exit: 0 clean · 1 findings · 2 cannot evaluate (fail-closed): the classifier, the rule
-# list or the tip's baseline is missing or unreadable, or git/awk failed
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-new-comments.sh - refuses a new code comment outside the keep list. The
+rule is in docs/internals/code-comments.md.
+
+Usage:
+  check-new-comments.sh --staged                      the index against HEAD (during a merge:
+                                                      only files that differ from every parent,
+                                                      and every raised row of the baseline)
+  check-new-comments.sh --range <base> [--tip <ref>]  <base> against <ref> (default HEAD)
+  check-new-comments.sh --proposed <path> <file>      judge <file> as the new content of <path>
+  check-new-comments.sh --write-baseline              rewrite scripts/lint/comment-baseline.tsv
+                                                      from the working tree
+  check-new-comments.sh --code-re                     print the regex of the file names it judges
+Exit: 0 clean, or the baseline or regex was written; 1 findings;
+      2 usage error or cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 export LC_ALL=C
 
 usage() { echo "usage: check-new-comments.sh --staged | --range <base> [--tip <ref>] | --write-baseline | --proposed <path> <file> | --code-re" >&2; exit 2; }
