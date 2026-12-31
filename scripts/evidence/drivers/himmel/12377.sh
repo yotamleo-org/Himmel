@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # evidence: Words handed in for the operator wait in one folder, stay the same bytes when they are kept, and the kept file says what they are kept as (https://github.com/yotamleo-org/Himmel).
 # verify: feature
-# mutate: scripts/handover/chief-kit/rulings-inbox.sh::printf 'kept as:
+# mutate: scripts/handover/rulings-inbox.sh::printf 'kept as:
 # not-shown: the hand-over that prints the waiting words (test-chief-b.sh reads it), a real sandbox without write right, and a real chief; the rule here is invented (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-sut="$PWD/scripts/handover/chief-kit/rulings-inbox.sh"
+sut="$PWD/scripts/handover/rulings-inbox.sh"
 [ -f "$sut" ] || fail "no command hands in the operator's words at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-12377.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
