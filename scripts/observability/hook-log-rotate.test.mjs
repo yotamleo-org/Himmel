@@ -208,6 +208,7 @@ test('10 and 100 days keep 8 plain, pack 9..90 into parts, drop >90, and preserv
   }
   assert.equal(parseHookLogPiece('hook-runs.2026-12-10-archive.jsonl.zst'), null);
   assert.equal(parseHookLogPiece('hook-runs.2026-01-01_2026-01-02.backup.jsonl'), null);
+  assert.equal(parseHookLogPiece('hook-runs.2026-01-01_2026-01-02.a-1-1.p1.jsonl.gz'), null);
   assert.equal(parseHookLogPiece('hook-runs.2026-01-01_2026-01-02.jsonl'), null);
 });
 

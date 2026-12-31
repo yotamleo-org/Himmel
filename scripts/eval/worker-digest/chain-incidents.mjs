@@ -627,7 +627,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     const fingerprint = JSON.stringify([files, missing, paths.worktreesUnreadable]);
     const hit = merged.get(slot);
     if (hit?.fingerprint === fingerprint) return hit.chain;
-    const key = `${slot}\0${fingerprint}`;
+    const key = `${slot}\0${fingerprint}\0${attempt}`;
     let flight = mergedFlights.get(key);
     if (!flight) {
       flight = (async () => {
