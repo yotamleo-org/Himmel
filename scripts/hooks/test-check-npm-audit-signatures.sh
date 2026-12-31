@@ -208,7 +208,7 @@ mkdir -p "$dn/scripts/late" "$dn/scripts/a/b/c" "$dn/plugins/x"
 printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' | tee "$dn/scripts/late/package.json" "$dn/scripts/a/b/c/package.json" "$dn/plugins/x/not-package.json" >/dev/null
 git -C "$dn" add plugins || exit 1
 rc=0
-outn=$( cd "$dn" && bash "$SIG_SH" 2>&1 ) || rc=$?
+outn=$( cd "$dn" && bash "$SIG_SH" 2>/dev/null ) || rc=$?
 assert_eq "uncommitted prod-dep pkg under scripts → gate still blocks (exit 1)" "1" "$rc"
 assert_eq "only real package folders are read, each once" "     scripts/late      scripts/testpkg" "$(grep '^     ' <<< "$outn" | tr '\n' ' ' | sed 's/ $//')"
 rm -rf "$dn"
