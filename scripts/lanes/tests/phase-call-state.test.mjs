@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { loadPrices, priceTranscripts } from '../model-price.mjs';
 
 const ADAPTER = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'usage', 'phase-call-state.mjs');
-const KP = 'HIMMEL';
 const OPUS = 'claude-opus-5-5';
 const META = { session: 's1', parent: null, agent_type: '' };
 
@@ -50,8 +49,7 @@ test('a fresh chunk writes a schema 2 state: agg by day and last-tool phase, the
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.state.schema, 2);
   assert.equal(r.state.off, r.end);
-  assert.equal(r.state.tc_class, 'worker');
-  assert.equal(r.state.ac_class, null);
+  assert.equal(r.state.role, null);
   assert.deepEqual(r.state.meta, META);
   assert.deepEqual(Object.keys(r.state.agg).sort(), ['2026-11-04|boot', '2026-11-04|review']);
   assert.equal(r.state.agg['2026-11-04|boot'].calls, 1);
@@ -190,33 +188,21 @@ test('the state keeps the class words only: no title and no message text', () =>
     { ...call('m1', '2026-11-04T10:00:00.000Z', 10), message: { id: 'm1', model: OPUS, content: [{ type: 'text', text: 'BODY_SENTINEL' }], usage: usage(10) } },
   ], { role: 'worker' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.state.tc_class, 'chief');
-  assert.equal(r.state.ac_class, 'other');
+  assert.equal(r.state.tc_class, undefined);
+  assert.equal(r.state.ac_class, undefined);
   assert.equal(r.state.role, 'worker');
   assert.doesNotMatch(r.stdout, /SENTINEL/);
   assert.equal(only(r.state).length, 1);
 });
 
-test('a title is a chief only by the chief launch shape or console; a worker id comes first', () => {
-  const cases = [
-    [`${KP}-10913-N10913-chief-duty-sweep-2026-11-25`, 'worker'],
-    [`${KP}-10483-N10483-size-override-chief-2026-11-24`, 'worker'],
-    [`${KP}-9001-N12b-thing-chief`, 'worker'],
-    [`${KP}-nextleg-chief`, 'chief'],
-    [`${KP}-9992-chief`, 'chief'],
-    [`${KP}-nextleg-2026-11-28FL-recovery-chief`, 'chief'],
-    ['console', 'chief'],
-    ['Design high - Chief review page', 'other'],
-    ['Design high — six-page PA–Chief review HTML', 'other'],
-    [`${KP}-9001-N1-thing`, 'worker'],
-    [`${KP}-9001-plain`, 'worker'],
-    ['something else', 'other'],
-  ];
-  for (const [title, want] of cases) {
-    const r = run([{ type: 'custom-title', customTitle: title }]);
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.state.tc_class, want, title);
-  }
+test('a recorded role survives a rename, and titles alone give no role', () => {
+  const title = { type: 'custom-title', customTitle: 'console' };
+  const first = run([title], { role: 'judge' });
+  assert.equal(first.state.role, 'judge');
+  const next = run([{ ...title, customTitle: 'ACME-1-N1-work' }], { state: first.state, start: first.end });
+  assert.equal(next.state.role, 'judge');
+  assert.equal(next.state.tc_class, undefined);
+  assert.equal(run([title]).state.role, null);
 });
 
 test('the first-prompt class word is kept once', () => {

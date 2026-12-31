@@ -65,7 +65,7 @@ const phase = (day, session, name, extra = {}) => ({ kind: 'phase-cost', day, se
   phase: name, phase_rule: 'r', calls: 2, in: 10, out: 5, cache_read: 3, cc_5m: 0, cc_1h: 0, usd: 0.5, mark: 'counted', ...extra });
 const HEALTH = [{ tool: 'Bash', calls: 4, failures: 1, errors: 1, denials: 0, agent: { id: 'main' }, day: '2026-12-09' }];
 const leg = (run_id, extra = {}) => ({ v: 1, ts: '2026-12-09T10:00:00Z', kind: 'eval-run', eval: 'leg-trajectory', run_id, status: 'ok', confighash: 'c', lane: 'cloud', model: 'm',
-  metrics: { turns: 4 }, meta: { started_ts: Date.parse('2026-12-09T09:00:00Z'), leg: true, profile: 'worker-impl', tool_health: HEALTH,
+  metrics: { turns: 4 }, meta: { started_ts: Date.parse('2026-12-09T09:00:00Z'), leg: true, profile: 'worker-impl', launch_role: 'worker', tool_health: HEALTH,
     tool_failures: [{ class: 'error/Bash', count: 1, agent: { id: 'main' }, failure: 'error' }], prompt: 'never-stored-body' }, config: { digest_v: 3, profile: 'worker-impl' }, ...extra });
 const tuples = rows => rows.map(r => [r.thread, r.tool, r.status, r.n, r.current]).sort();
 
@@ -149,6 +149,7 @@ test('leg-trajectory rows come back whole and in ledger order; text outside the 
   assert.equal(out.state, 'ok');
   assert.deepEqual(out.rows.map(r => [r.run_id, r.status]), [['a', 'ok'], ['a', 'partial'], ['b', 'ok']]);
   assert.deepEqual(out.rows[0].meta.tool_health, HEALTH);
+  assert.equal(out.rows[0].meta.launch_role, 'worker');
   assert.equal(out.rows[0].config.digest_v, 3);
   assert.equal(out.rows[0].lane, 'cloud');
   assert.ok(!JSON.stringify(out.rows).includes('never-stored-body'));

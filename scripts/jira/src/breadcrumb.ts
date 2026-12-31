@@ -22,7 +22,7 @@ export function breadcrumbFileName(repoKey: string, branch: string): string {
 
 function gitOut(args: string[]): string {
   try {
-    return execFileSync('git', args, { encoding: 'utf8' }).trim();
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return '';
   }

@@ -31,6 +31,14 @@ const ROWS: PhaseCostRow[] = [
   row({ session: "w0", phase: "build", usd: 99, day: "2026-11-03" }),
 ];
 
+test("cost counts sessions with unknown roles once, even across phases", () => {
+  const unknown = row({ session: "a", class: "unknown", phase: "boot", usd: 1 });
+  const rows = [unknown, { ...unknown, phase: "build" }, row({ session: "b", phase: "build", usd: 1 })];
+  expect(renderCost(buildCostModel(rows))).not.toContain("Most session roles are unknown");
+  rows.push({ ...unknown, session: "c" });
+  expect(renderCost(buildCostModel(rows))).toContain("Most session roles are unknown (2 of 3)");
+});
+
 test("cost: phases come out biggest first with their share of the day, and the day's total is counted", () => {
   const m = buildCostModel(ROWS, DAY);
   expect(m.state).toBe("ok");
@@ -431,6 +439,10 @@ test("cost: a day with Claude work in T3 Code since the copies began says its su
   const until = join(env.HIMMEL_USAGE_STORE!, "copies-counted-until");
   writeFileSync(until, `${days.copied}\n`);
   expect(readCost(env, days.copied).tooHigh).toBe(TOO_HIGH);
+  writeFileSync(until, "2026-12-27\n2026-12-14\n");
+  expect(page(days.copied)).toContain(TOO_HIGH);
+  writeFileSync(until, "2026-12-27\n2026-12-26\n");
+  expect(page(days.copied)).not.toContain(TOO_HIGH);
   writeFileSync(until, `${days.before}\n`);
   expect(readCost(env, days.copied)).toMatchObject({ state: "ok", usd: 1 });
   expect(page(days.copied)).not.toContain(TOO_HIGH);
