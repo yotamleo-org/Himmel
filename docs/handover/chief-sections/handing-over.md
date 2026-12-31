@@ -44,7 +44,7 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    way: go on in your own thread with a fresh memory; the entry stays valid and
    nothing is registered. Where that does not do (another provider or profile, a
    thread grown too large), pass it on once your successor's thread has started:
-   `bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <threadId> --doc <successor doc> --from <your own chief id>`.
+   `bash scripts/handover/chief-target.sh pass-on --chief <new id> --thread <threadId> --doc <successor doc> --from <your own chief id>`.
    It works for a successor you launched as a T3 thread and for one the operator
    opened in T3. It also sets the thread the line wakes and moves the Telegram
    names, as `register --primary --mode t3` does for this checkout's repository; a

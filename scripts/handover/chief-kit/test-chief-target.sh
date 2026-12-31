@@ -36,7 +36,6 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 INB1="$T/consoles/c1.md"; INB2="$T/consoles/c2.md"
 mkdir -p "$T/consoles"; : > "$INB1"; : > "$INB2"
 
-# chief-target.sh and row.sh live in scripts/handover/; the old chief-kit paths forward to them until the old folder goes.
 OLDKIT="$T/repo/scripts/handover/chief-kit"; n=0
 for via in "$CT" "$OLDKIT/chief-target.sh"; do
     n=$((n+1)); out="$(CP_STATE_DIR="$T/cp-via$n" bash "$via" register --chief via --nwo acme/app --mode t3 --thread thr-a 2>&1)"; rc=$?
