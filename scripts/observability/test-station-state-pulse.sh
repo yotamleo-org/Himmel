@@ -884,6 +884,14 @@ check "36 only tickets in work that nobody carries, and a done one with an open 
 check "36 the state of a ticket stands in its row" "$(printf '%s\n' "$out" | grep -c '^NOBODY ACME-7 IN CI since 20')" 1
 prs 1 2 6 7; work_check
 check "36 control: when each one is carried nothing is printed" "$rc:$out" "0:"
+threads 'open|OTHER-1 build||' 'open|Review PR #6||'
+prs 2 7; work_check
+check "36 a thread for another ticket or a pull request with that number carries nothing" "$(printf '%s\n' "$out" | awk '{ print $2 }' | tr '\n' ',')" "ACME-1,ACME-3,ACME-4,ACME-5,ACME-6,"
+python3 -c 'import json, sys; json.dump([{"number": 9, "title": "fix: [ACME-9] " + "x" * 300, "headRefName": "b"}] * 1000, open(sys.argv[1], "w"))' "$GH_PRS"; work_check
+contains "36 a long pull request list is read whole" "$rc $out" "DONE-WITH-OPEN-PR ACME-9 #9"
+echo '{"lastSync":"2026-01-01T00:00:00.000Z","total":3,"complete":false}' > "$HIMMEL_JIRA_MIRROR/.cursor.json"; work_check
+check "36 a Jira copy that is not complete is unknown" "$rc:$out" "3:"
+echo '{"lastSync":"2026-01-01T00:00:00.000Z","total":3}' > "$HIMMEL_JIRA_MIRROR/.cursor.json"
 GH_DOWN=1 work_check
 check "36 an unreadable pull request list is unknown" "$rc:$out" "3:"
 printf 'not a database, not a database\n' > "$W/t3/statev2.sqlite"; work_check

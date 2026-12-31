@@ -29,10 +29,11 @@ esac
 
 cd "$repo" || unavailable "no folder $repo"
 mirror="$(jira_mirror_dir)" && [ -f "$mirror/.cursor.json" ] || unavailable "no local Jira copy"
+jq -e 'has("complete") | not' "$mirror/.cursor.json" >/dev/null 2>&1 || unavailable "the local Jira copy is not complete"
 prs="$(GH_READ_NO_MAIN_FALLBACK=1 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 30} "$HERE/../../lib/gh-read.sh" pr list --state open --limit 1000 --json number,title,headRefName)" \
     || unavailable "the open-PR list could not be read"
 
-python3 -I - "$mirror" "${T3_USERDATA:-${T3CODE_HOME:-$HOME/.t3}/userdata}/statev2.sqlite" "$prs" <<'PY'
+python3 -I - "$mirror" "${T3_USERDATA:-${T3CODE_HOME:-$HOME/.t3}/userdata}/statev2.sqlite" 3<<<"$prs" <<'PY'
 import glob
 import json
 import os
@@ -42,9 +43,11 @@ import sys
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
-mirror, db, listed = sys.argv[1:4]
-KEY = re.compile(r"\b([A-Za-z][A-Za-z0-9]*-[0-9]+)\b")
-FIELD = re.compile(r'^(key|status|statusCategory|updated): "(.*)"$', re.M)
+mirror, db = sys.argv[1:3]
+listed = os.fdopen(3, encoding="utf-8").read()
+KEY = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*-[0-9]+)\b")
+OTHER = re.compile(r"#[0-9]+|\b[A-Z][A-Z0-9_]*-[0-9]+")
+FIELD = re.compile(r'^(key|status|statusCategory|updated|resolved): "(.*)"$', re.M)
 
 
 def tickets():
@@ -52,7 +55,7 @@ def tickets():
     for path in glob.glob(os.path.join(glob.escape(mirror), "*-*.md")):
         with open(path, encoding="utf-8", errors="replace") as f:
             t = dict(FIELD.findall(f.read(4096).split("\n---\n", 1)[0]))
-        if t.get("statusCategory") in ("In Progress", "Done") and datetime.strptime(t["updated"], "%Y-%m-%dT%H:%M:%S.%f%z") < old:
+        if t.get("statusCategory") in ("In Progress", "Done") and datetime.strptime(t.get("resolved") or t["updated"], "%Y-%m-%dT%H:%M:%S.%f%z") < old:
             yield t
 
 
@@ -71,7 +74,8 @@ def main():
     open_prs = json.loads(listed)
     carried = {k.upper() for pr in open_prs for k in KEY.findall(pr["title"] + " " + pr["headRefName"])}
     names = " ".join(live_names())
-    numbers = set(re.findall(r"(?<![0-9])[0-9]+(?![0-9])", names))
+    numbers = set(re.findall(r"(?<![0-9])[0-9]+(?![0-9])", OTHER.sub(" ", names)))
+    named = {k.upper() for k in KEY.findall(names)}
     titled = {k.upper(): pr["number"] for pr in open_prs for k in KEY.findall(pr["title"])}
     rows = []
     for t in tickets():
@@ -79,7 +83,7 @@ def main():
         if t["statusCategory"] == "Done":
             if key in titled:
                 rows.append("DONE-WITH-OPEN-PR %s #%s" % (key, titled[key]))
-        elif key not in carried and key.rsplit("-", 1)[1] not in numbers:
+        elif key not in carried | named and key.rsplit("-", 1)[1] not in numbers:
             rows.append("NOBODY %s %s since %s" % (key, t["status"], t["updated"][:10]))
     return sorted(rows)
 
