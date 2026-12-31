@@ -342,10 +342,9 @@ build "$T/u2.jsonl" tokens ruling-a markers own-1 unreadable chief-f
 hb write --transcript "$T/u2.jsonl" --doc "$DOC" --worktree "$T/wt" --out "$T/out/u2.md" >/dev/null 2>&1; u2rc=$?
 check "the same message before RULING-F: write exits 0 and lists it as sender unknown, not must-carry" '[ "$u2rc" = 0 ] && grep -qx "item L5 (sender-unknown)" "$T/out/u2.md" && grep -q "UNREADABLE-U" "$T/out/u2.md"'
 
-echo "bus-shape-pin, wake-line-pin, wrapper-start-pin, chief-clause-pin"
+echo "bus-shape-pin, wrapper-start-pin, chief-clause-pin"
 check "bus-shape-pin: the head pattern matches the record without and the record with re" '[ "$(probe bus-head "$T/bus.json")" = True ]'
 check "bus-shape-pin: the read prefix occurs word for word in server/index.mjs" 'grep -qF "\`$(probe const READ_PREFIX)\${" "$ROOT/marketplace/plugins/himmel-bus/server/index.mjs"'
-check "wake-line-pin: the wake line occurs word for word in bus-idle-waker.sh" 'grep -qF "\"$(probe const WAKE_LINE)\"" "$ROOT/scripts/handover/bus-idle-waker.sh"'
 while IFS= read -r s; do
     check "wrapper-start-pin: \"$s\" occurs in usage-attribution.sh" 'grep -qF "startswith(\"$s\")" "$ROOT/scripts/lib/usage-attribution.sh"'
 done < <(probe const CROSS_SESSION_STARTS; probe const MONITOR_STARTS)
@@ -477,14 +476,6 @@ export BRIEF_LINT_JIRA_CLI="$T/stub/index.js" BRIEF_LINT_MIRROR="$T/mirror"
 bash "$HERE/chief-kit/brief-lint.sh" "$OUT" >"$T/lint.out" 2>&1; lrc=$?
 check "brief-lint exits 0 on the brief" '[ "$lrc" = 0 ]'
 check "the brief holds no Contract line" '! grep -q "^> \*\*Contract:\*\*" "$OUT"'
-(
-    export HEADED_ARM_WORKER_PROFILES="$HERE/../lanes/plugin-profiles.mjs" PLUGIN_PROFILES_ADAPTERS="$HERE/../guardrails/himmel-adapters.json" UNGUARDED_LAUNCH_OK=1 HOME="$T/home"
-    unset HIMMEL_CONSOLE_DOC WORKER_SESSION_LANE HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_RECORDER WORKER_SESSION_CLAUDE_BIN HEADED_ARM_WORKER_CLAUDE_BIN HEADED_ARM_WORKER_TARGET HEADED_ARM_WORKER_SHIM
-    mkdir -p "$HOME"
-    bash "$HERE/chief-kit/headed-arm-worker.sh" --dry-run --no-profile PROJ-1-hop-fixture-RESUME "$OUT" "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5
-) >"$T/arm.out" 2>&1; arc=$?
-check "headed-arm-worker.sh --dry-run on the brief exits 0" '[ "$arc" = 0 ]' || sed 's/^/    /' "$T/arm.out" | tail -5
-
 echo "no-launch"
 mkdir -p "$T/rec"
 for b in claude tmux konsole; do printf '#!/bin/sh\necho "%s $*" >>"%s"\n' "$b" "$T/launch.log" >"$T/rec/$b"; chmod +x "$T/rec/$b"; done

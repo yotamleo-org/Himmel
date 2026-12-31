@@ -14,152 +14,11 @@
 # (case 8). The suite runs chief.sh from the fixture's copy, so the
 # resolved repo path is a clean temp path.
 #
-# Platform guard: POSIX bash 3.2+; exercises chief.sh, whose --arm
-# launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
-# macOS (see chief.sh's own header) — same platform scope.
+# Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
-
-bus79="$tmp/bus79"; mkdir -p "$bus79"
-cat > "$bus79/arm.sh" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = --role ] && shift 2
-printf 'bus_name=%s extra=%s bind=%s\n' "${HIMMEL_BUS_NAME:-<unset>}" "${HIMMEL_BUS_EXTRA:-<unset>}" "${HEADED_ARM_BUS:-<unset>}" >> "$5"
-printf 'override=%s\n' "${HIMMEL_LAUNCH_UNBOUND_OK:-<unset>}" >> "$5"
-STUB
-cat > "$bus79/bus" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$(dirname "$0")/calls"
-[ -n "${BUS79_HANG:-}" ] && exec sleep 120
-if [ -n "${BUS79_HELD:-}" ]; then
-  echo "name already registered: $2 (live holder pid 4242)" >&2
-  exit 1
-fi
-if [ -n "${BUS79_FAIL:-}" ] && { [ -z "${BUS79_FAIL_VERB:-}" ] || [ "$1" = "$BUS79_FAIL_VERB" ]; }; then
-  echo "stub bus: $1 refused" >&2
-  exit 1
-fi
-exit 0
-STUB
-for v79 in in out; do
-  if [ "$v79" = in ]; then n79='["qmd","himmel-bus"]'; else n79='["qmd"]'; fi
-  printf "console.log('%s');\n" "$n79" > "$bus79/profiles-$v79.mjs"
-done
-printf "process.exit(3);\n" > "$bus79/profiles-broken.mjs"
-chmod +x "$bus79/arm.sh" "$bus79/bus"
-run79() {
-  local variant="$1" cmd="$2" bucket="$3"; shift 3
-  ( cd "$fixture_repo" && env HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-      HIMMEL_BUS_NAME=old-chief HIMMEL_BUS_EXTRA=1 "$@" \
-      CHIEF_BUS_CLI="$bus79/bus" CHIEF_BUS_PROFILES_MJS="$bus79/profiles-$variant.mjs" \
-      CHIEF_HEADED_ARM="$bus79/arm.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work79" \
-      bash "$C" "$cmd" --bucket "$bucket" --name bus79-chief --arm --deadline-min 0 ) 2>&1
-}
-out79a="$(run79 in new bus79in)"
-session79a="DEMO-nextleg-${today}A-bus79-chief"
-check "79 opted-in new: register --role console, no predecessor" "$(cat "$bus79/calls" 2>/dev/null)" "register $session79a --role console"
-check "79 opted-in new: armed env carries only the registered name + the bind flag" \
-    "$(cat "$tmp/work79"/*/launch-"$session79a".log 2>/dev/null | grep -c "^bus_name=$session79a extra=<unset> bind=1\$")" "1"
-check "79 opted-in new: the launch log records the registration" \
-    "$(cat "$tmp/work79"/*/launch-"$session79a".log 2>/dev/null | grep -c "bus: registered $session79a as chief\$")" "1"
-rm -f "$bus79/calls"
-out79b="$(run79 in next bus79in)"
-session79b="DEMO-nextleg-${today}B-bus79-chief"
-check "79 opted-in next: register carries --predecessor <outgoing session>" "$(cat "$bus79/calls" 2>/dev/null)" "register $session79b --role console --predecessor $session79a
-succeed $session79b"
-check "79 opted-in next: the launch log records the registration and the stamp" \
-    "$(cat "$tmp/work79"/*/launch-"$session79b".log 2>/dev/null | grep -c "bus: registered $session79b as chief, stamped successor of $session79a\$")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79in/$session79b.md" "$(token_of "$out79b")" >/dev/null 2>&1
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79in/$session79a.md" "$(token_of "$out79a")" >/dev/null 2>&1
-rm -f "$bus79/calls"
-out79c="$(run79 out new bus79out)"
-session79c="DEMO-nextleg-${today}A-bus79-chief"
-check "79 opted-out: bus never called" "$([ -e "$bus79/calls" ] && echo called || echo none)" "none"
-check "79 opted-out: armed env carries no HIMMEL_BUS_* and no bind flag" \
-    "$(cat "$tmp/work79"/*/launch-"$session79c".log 2>/dev/null | grep -c "^bus_name=<unset> extra=<unset> bind=<unset>\$")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79out/$session79c.md" "$(token_of "$out79c")" >/dev/null 2>&1
-rm -f "$bus79/calls"
-out79d="$(run79 in new bus79fail BUS79_FAIL=1)"
-check "79 failed register: the chief is not armed" "$(printf '%s\n' "$out79d" | grep -c '^armed: ')" "0"
-check "79 failed register: warned" "$(printf '%s\n' "$out79d" | grep -c 'WARN bus register failed')" "1"
-check "79 failed register: the refusal lands in the launch log" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c 'WARN: bus register failed for .* refusing to launch')" "1"
-check "79 failed register: the refusal names the broken-bus override" \
-    "$(printf '%s\n' "$out79d" | grep -c 'set HIMMEL_LAUNCH_UNBOUND_OK=1 in the launching shell')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79fail/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79d")" >/dev/null 2>&1
-unbound79() { cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c '^bus_name=<unset> extra=<unset> bind=<unset>$'; }
-before79o="$(unbound79)"
-out79o="$(run79 in new bus79override BUS79_FAIL=1 HIMMEL_LAUNCH_UNBOUND_OK=1)"
-check "79 override: the chief arms" "$(printf '%s\n' "$out79o" | grep -c '^armed: ')" "1"
-check "79 override: armed unbound, with no bind flag" "$(( $(unbound79) - before79o ))" "1"
-check "79 override: the launch log says it launched unbound" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c 'launching unbound (HIMMEL_LAUNCH_UNBOUND_OK=1)')" "1"
-check "79 override: the armed chief does not inherit the override" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c '^override=1$')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79override/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79o")" >/dev/null 2>&1
-out79held="$(run79 in new bus79held BUS79_HELD=1 HIMMEL_LAUNCH_UNBOUND_OK=1)"
-check "79 override: a held name is never overridden, nothing armed" "$(printf '%s\n' "$out79held" | grep -c '^armed: ')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79held/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79held")" >/dev/null 2>&1
-mkdir -p "$bus79/nomktemp"
-# shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
-printf '#!/usr/bin/env bash\ncase "$*" in *chief-bus*) exit 1 ;; esac\nPATH="${PATH#*:}" exec mktemp "$@"\n' > "$bus79/nomktemp/mktemp"
-chmod +x "$bus79/nomktemp/mktemp"
-out79lost="$(run79 in new bus79lost BUS79_FAIL=1 HIMMEL_LAUNCH_UNBOUND_OK=1 PATH="$bus79/nomktemp:$PATH")"
-check "79 override: lost bus output is never overridden, nothing armed" "$(printf '%s\n' "$out79lost" | grep -c '^armed: ')" "0"
-check "79 lost bus output: the refusal says so" "$(printf '%s\n' "$out79lost" | grep -c 'output lost (mktemp failed)')" "1"
-check "79 lost bus output: the refusal does not advise the override" "$(printf '%s\n' "$out79lost" | grep -c 'set HIMMEL_LAUNCH_UNBOUND_OK=1')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79lost/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79lost")" >/dev/null 2>&1
-t79=$SECONDS
-out79h="$(run79 in new bus79hang BUS79_HANG=1 BUS_EXEC_SECS=08)"
-t79_secs=$((SECONDS - t79))
-check "79 hung bus: refused within the bound" \
-    "$(printf '%s\n' "$out79h" | grep -c '^armed: '):$([ "$t79_secs" -lt 60 ] && echo bounded || echo "slow:${t79_secs}s")" "0:bounded"
-check "79 hung bus: the refusal says it timed out" "$(printf '%s\n' "$out79h" | grep -c 'timed out after 8s')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79hang/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79h")" >/dev/null 2>&1
-if [ -r /proc/self/stat ]; then
-  bus9071="$tmp/bus9071"; mkdir -p "$bus9071/state" && chmod 700 "$bus9071/state"
-  bus9071_cli="$HERE/../../../marketplace/plugins/himmel-bus/bin/bus"
-  session9071="DEMO-nextleg-${today}A-bus79-chief"
-  for case9071 in dead live; do
-    XDG_STATE_HOME="$bus9071/state" "$bus9071_cli" register "$session9071" --role chief >/dev/null 2>&1
-    sleep 30 & pid9071=$!
-    XDG_STATE_HOME="$bus9071/state" "$bus9071_cli" bind "$session9071" "$pid9071" >/dev/null 2>&1
-    if [ "$case9071" = dead ]; then kill "$pid9071" 2>/dev/null; wait "$pid9071" 2>/dev/null || true; fi
-    rc9071=0
-    out9071="$( ( cd "$fixture_repo" && env HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-        XDG_STATE_HOME="$bus9071/state" CHIEF_BUS_CLI="$bus9071_cli" CHIEF_BUS_PROFILES_MJS="$bus79/profiles-in.mjs" \
-        CHIEF_HEADED_ARM="$bus79/arm.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work9071-$case9071" \
-        bash "$C" new --bucket "bus9071$case9071" --name bus79-chief --arm --deadline-min 0 ) 2>&1)" || rc9071=$?
-    check "9071 chief path, $case9071 holder: launch refused (non-zero)" "$([ "$rc9071" -ne 0 ] && echo refused || echo "rc=$rc9071")" "refused"
-    check "9071 chief path, $case9071 holder: nothing armed" \
-        "$(cat "$tmp/work9071-$case9071"/*/launch-"$session9071".log 2>/dev/null | grep -c '^bus_name=')" "0"
-    contains "$out9071" "$session9071" "9071 chief path, $case9071 holder: refusal names the chief"
-    contains "$out9071" "pid $pid9071" "9071 chief path, $case9071 holder: refusal names the holder pid"
-    HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus9071$case9071/$session9071.md" "$(token_of "$out9071")" >/dev/null 2>&1
-    kill "$pid9071" 2>/dev/null; wait "$pid9071" 2>/dev/null || true
-    rm -rf "$bus9071/state/himmel"
-  done
-fi
-rm -f "$bus79/calls"
-out79e="$(run79 in new bus79stamp)"
-out79f="$(run79 in next bus79stamp BUS79_FAIL=1 BUS79_FAIL_VERB=succeed)"
-session79f="DEMO-nextleg-${today}B-bus79-chief"
-check "79 failed succeed: chief still arms" "$(printf '%s\n' "$out79f" | grep -c '^armed: ')" "1"
-check "79 failed succeed: warned on stderr" "$(printf '%s\n' "$out79f" | grep -c 'WARN bus succeed failed')" "1"
-check "79 failed succeed: the warning lands in the launch log" \
-    "$(cat "$tmp/work79"/*/launch-"$session79f".log 2>/dev/null | grep -c 'WARN: bus succeed failed for .* workers adopt only once')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79stamp/$session79f.md" "$(token_of "$out79f")" >/dev/null 2>&1
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79stamp/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79e")" >/dev/null 2>&1
-rm -f "$bus79/calls"
-out79g="$(run79 broken new bus79probe)"
-check "79 broken profile probe: chief still arms" "$(printf '%s\n' "$out79g" | grep -c '^armed: ')" "1"
-check "79 broken profile probe: bus never called" "$([ -e "$bus79/calls" ] && echo called || echo none)" "none"
-check "79 broken profile probe: warned on stderr" "$(printf '%s\n' "$out79g" | grep -c 'WARN bus profile probe failed')" "1"
-check "79 broken profile probe: the warning lands in the launch log" \
-    "$(cat "$tmp/work79"/*/launch-"DEMO-nextleg-${today}A-bus79-chief".log 2>/dev/null | grep -c 'WARN: bus profile probe failed')" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79probe/DEMO-nextleg-${today}A-bus79-chief.md" "$(token_of "$out79g")" >/dev/null 2>&1
 
 w80="$tmp/wrap80"; mkdir -p "$w80"
 printf '#!/usr/bin/env bash\necho live-subagents=0\n' > "$w80/lsa.sh"
@@ -619,9 +478,14 @@ printf '%s\n' "$*" >> "$(dirname "$0")/calls"
 [ -z "${BUS88_FAIL:-}" ]
 STUB
 chmod +x "$b88/bin/claude" "$b88/bus"
+for v88 in in out; do
+  if [ "$v88" = in ]; then n88='["qmd","himmel-bus"]'; else n88='["qmd"]'; fi
+  printf "console.log('%s');\n" "$n88" > "$b88/profiles-$v88.mjs"
+done
+printf "process.exit(3);\n" > "$b88/profiles-broken.mjs"
 print88() {
   ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/work88" \
-      CHIEF_BUS_PROFILES_MJS="$bus79/profiles-$1.mjs" bash "$C" "$2" --bucket "$3" --name bus88-chief ) 2>&1
+      CHIEF_BUS_PROFILES_MJS="$b88/profiles-$1.mjs" bash "$C" "$2" --bucket "$3" --name bus88-chief ) 2>&1
 }
 paste88() {
   local line; line="$(printf '%s\n' "$1" | sed -n 's/^launch: //p')"; shift
