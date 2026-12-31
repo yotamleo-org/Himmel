@@ -219,6 +219,13 @@ hx prove 1 "$H"
 check "(s) BLOCKED structural" "$(kv result):$(kv kind)" BLOCKED:structural
 contains "(s) canary reason" "$(kv reason)" "canary:"
 
+echo "== (s2) a removed bait file is named as gone =="
+fx_new; fx_suite scripts/x/test-leak.sh show 0 'rm -f "$HOME/.env"'; fx_seal
+fx_co pr1; fx_append scripts/x/test-leak.sh '# h'; fx_pr 1
+fx_main; mid_m scripts/x/test-leak.sh; fx_push_main "main edits test-leak"
+hx prove 1 "$H"
+check "(s2) removed bait reason" "$(kv reason)" "canary:env-gone"
+
 mk_stub_pair() {
   fx_new; fx_suite scripts/x/test-st.sh "$1"; fx_seal
   fx_co pr1; fx_append scripts/x/test-st.sh '# h'; fx_pr 1

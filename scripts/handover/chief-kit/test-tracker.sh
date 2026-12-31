@@ -289,6 +289,17 @@ with contextlib.redirect_stdout(io.StringIO()):
 print(max(reads.values()) if reads else 0)
 ' "$HERE" --plan-dir "$plan" --out "$out" --luna-map "$W/luna-map.json" --mirror-dir "$mir" --luna-root "$W/luna" --handovers "$W/luna/handovers/tester/himmel" --emit-fp)"
 equals 'one --emit-fp run reads each worker doc marker once' "$leg_reads" 1
+old_lock() {
+    printf '{"session":"%s","host":"%s","handover":"%s","started":"2020-01-01T00:00:00Z","heartbeat":"2020-01-01T00:00:00Z"}\n' \
+        "$1" "$2" "$bk/$KP-1-N55-synthetic-worker-2026-10-01.md" > "$hb/.locks/queue/live.lock/owner.json"
+    render >/dev/null
+}
+old_lock other-host-pid1 other-host
+contains 'a lock past its time limit still holds the worker while its owner is not proven dead' "$(cat "$out")" '"1":["N55"'
+sleep 0 & dead_pid=$!
+wait "$dead_pid"
+old_lock "$(hostname)-pid$dead_pid" "$(hostname)"
+not_contains 'a lock whose owner is provably dead holds no worker' "$(cat "$out")" '"1":["N55"'
 rm -rf "$hb/.locks/queue/live.lock"
 render >/dev/null
 not_contains 'a released lock clears the live worker' "$(cat "$out")" '"1":["N55"'

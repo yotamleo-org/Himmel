@@ -230,6 +230,15 @@ launching. The flag file, not the variable, also stops `qmd-bounded.sh` and
 `qmd-reindex.sh`, so no paid embedding is sent. `himmel-doctor.sh` check `C40-qmd-vec` reads INFO "qmd off by
 operator" in that state.
 
+Keep it off for less than ten minutes while agents work. An open Claude session
+stops asking after about 13 to 18 minutes, a session that starts meanwhile after
+about 7 seconds, and neither asks again: restart those sessions (T3: command
+palette, "Restart agent session"). So do long work on the index, such as a
+clean-up, on a copy (`VACUUM INTO`) while the daemon runs, and turn it off only to
+swap the files. `off` returns before the daemon has ended: wait until its process
+is gone, then move the old index away together with its `-wal` and `-shm` files.
+Nothing may update the index between the copy and the swap; the copy would lose it.
+
 ## Upstream watch
 
 The standalone `qmd` CLI installs from a local clone of the carried fork

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# catalog availability vs an independent station observation.
-# Contract: fail on absence, undocumented installs, stale prose, malformed input;
-# no existing suite compares this boundary. JSON/cache arguments serve real
-# station checks too; no test-only production seam or live operator state.
+# Tests the tooling catalog check: what the catalog lists against what a station has installed.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 python3 - "$ROOT" <<'PY'

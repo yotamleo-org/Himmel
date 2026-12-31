@@ -102,6 +102,8 @@ if [ -n "${LE_SESSIONS:-}" ]; then SESSIONS=("$LE_SESSIONS"); else SESSIONS=(bas
 auto_go_on() { ( . "$HERE/../../lib/flags.sh" && himmel_flag auto_go ) >/dev/null 2>&1; }
 stacked_series_state() { ( . "$HERE/../../lib/flags.sh" && himmel_flag stacked_series ) >/dev/null 2>&1; }
 
+# shellcheck source=scripts/lib/worker-tail-status.sh
+. "$HERE/../../lib/worker-tail-status.sh" || exit 1
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh" 2>/dev/null
 STEP_BOUND="${LE_STEP_BOUND:-200}"
@@ -112,8 +114,6 @@ worker_closed() {
     [ -r "$worker" ] || return 1
     "${LOCK[@]}" status "$worker" >/dev/null 2>&1 && lock_state=free
     [ "$lock_state" = free ] || return 1
-    # shellcheck source=scripts/lib/worker-tail-status.sh
-    . "$HERE/../../lib/worker-tail-status.sh"
     worker_terminal_tail "$(results_tail "$worker")" "$lock_state" || return 1
     wstem="${worker##*/}"; wstem="${wstem%.md}"
     wsess="$("${SESSIONS[@]}")" || return 1
@@ -123,7 +123,7 @@ worker_closed() {
 usage() { echo "usage: worker-event.sh --doc <chief doc> --fleet <manifest> <message-file | ->" >&2; exit 2; }
 escalate() { if [ -n "${halted:-}" ] && [ "${1%% *}" != halted-closable ]; then echo "ESCALATE marker-HALTED"; else echo "ESCALATE $1"; fi; exit 10; }
 results_tail() {
-    awk '/^## Results( |$)/ { seen = 1; r = 1; next } /^## / { r = seen && ($0 ~ /^## (Chief|Console) Rulings( |$)/); next } r && match($0, /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/) { m = substr($0, RSTART, RLENGTH); sub(/^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?/, "", m); sub(/[^A-Za-z0-9_]$/, "", m); last = m } END { print last }' "$1"
+    awk '/^## Results( |$)/ { seen = 1; r = 1; next } /^## / { r = seen && ($0 ~ /^## (Chief|Console) Rulings( |$)/); next } r && match($0, /^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_]|$)/) { m = substr($0, RSTART, RLENGTH); sub(/^- ([0-9]?[0-9]:[0-9][0-9][ \t]+)?(\*\*)?/, "", m); sub(/[^A-Za-z0-9_]$/, "", m); last = m } END { print last }' <(worker_doc_lines "$1")
 }
 listed_doc() {
     local cand
@@ -288,7 +288,6 @@ fi
 
 if [ -n "$halted" ]; then
     if [ -r "$worker" ]; then
-        . "$HERE/../../lib/worker-tail-status.sh"
         lock_state=held
         "${LOCK[@]}" status "$worker" >/dev/null 2>&1 && lock_state=free
         if worker_terminal_tail "$(results_tail "$worker")" "$lock_state"; then escalate "halted-closable $label doc=$worker"; fi
@@ -396,7 +395,7 @@ fi
 errf="$(mktemp "${TMPDIR:-/tmp}/worker-event.XXXXXX")" || escalate "wrap-merged-failed rc=1 mktemp"
 if [ -n "$close_only" ]; then
     bounded "${CLOSE[@]}" --fleet "$FLEET" "$worker" >/dev/null 2>"$errf"; rc=$?
-    what=close-wrapped
+    what="close-wrapped"
 else
     args=(--doc "$DOC" --fleet "$FLEET" "$worker")
     [ -z "$pr" ] || args+=(--pr "$pr")
@@ -406,7 +405,7 @@ else
     if [ "$rc" -eq 3 ] && [ "$marker" = WRAPPED ] && grep -qE "step pr-state failed: PR #[0-9]+ is 'OPEN'" "$errf"; then
         rm -f "$outf"; outf=""
         bounded "${CLOSE[@]}" --fleet "$FLEET" "$worker" >/dev/null 2>"$errf"; rc=$?
-        what=close-wrapped
+        what="close-wrapped"
     fi
 fi
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ -n "${_TIMEOUT_BIN:-}" ]; then

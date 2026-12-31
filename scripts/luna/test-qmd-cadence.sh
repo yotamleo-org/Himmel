@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/luna/qmd-cadence.sh.
-#
-# ONE daily cadence task is armed: HIMMEL-Qmd-Reindex (daily 05:00 ->
-# qmd-reindex.sh --qmd-bin <qmd>). Unlike
-# pipeline-cadence, the runner fires a DETERMINISTIC script, NOT a claude
-# session, so there is no --settings fragment, no NUL stdin and no auto-approve
-# hook to assert; the suite asserts their ABSENCE instead.
-#
-# Strategy (hermetic): replace the scheduler
-# with a fake — crontab via the QMD_CADENCE_CRONTAB seam (a state-file crontab
-# supporting -l and - install); point QMD_CADENCE_BAT_DIR at a temp dir so the
-# runner (.sh) is inspectable; put a fake `bash` first on PATH so arm resolves
-# the stub, never the real interpreter. HOME/USERPROFILE point at the temp dir
-# so nothing touches the real user profile. The cron suite forces the POSIX
-# path with an OSTYPE override.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
