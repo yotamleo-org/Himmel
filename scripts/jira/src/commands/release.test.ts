@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const spawnSeen = vi.hoisted(() => [] as string[][]);
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();
   return {
@@ -15,6 +16,10 @@ vi.mock('node:child_process', async (orig) => {
       if ((a[1] as string[] | undefined)?.[1] === 'ledger-verify') return '' as never;
       return m.execFileSync(...a);
     }) as typeof m.execFileSync,
+    spawnSync: ((...a: Parameters<typeof m.spawnSync>) => {
+      if (Array.isArray(a[1])) spawnSeen.push([...(a[1] as string[])]);
+      return m.spawnSync(...a);
+    }) as typeof m.spawnSync,
   };
 });
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
@@ -2258,9 +2263,13 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(rowsOf('spec')).toEqual([]);
     });
 
-    it('negative control: no chief inbox resolved passes silently', async () => {
+    it('negative control: no chief inbox resolved passes silently and invokes scripts/handover/reply-readback.sh directly', async () => {
+      spawnSeen.length = 0;
       await chiefSign('K-1', specFile('K-1-gate.md', null));
       expect(rowsOf('spec')).toHaveLength(1);
+      const gateCall = spawnSeen.find((args) => args[1] === 'gate');
+      expect(gateCall?.[0]).toBe(rb);
+      expect(gateCall?.[0]).not.toContain('chief-kit');
     });
   });
 });
