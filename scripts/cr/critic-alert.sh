@@ -12,7 +12,7 @@ critic_loud_alert() {
     shift 2 || shift $#
     msg="$(printf '%s' "$*" | tr '\000-\011\013-\037' ' ' | sed -E 's/sk-ant-[A-Za-z0-9_-]+/[key]/g')"
     echo "CRITIC-ALERT ($class): $msg" >&2
-    repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"  # swallow-ok: the repo name only labels the message
+    repo_name="$(basename "$(git_clean rev-parse --show-toplevel 2>/dev/null || pwd)")"  # swallow-ok: the repo name only labels the message
     text="$msg"
     case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
         *salus*) text="A critic alert ($class) in $repo_name: content redacted (salus)" ;;
