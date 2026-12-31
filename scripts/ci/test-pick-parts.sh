@@ -77,6 +77,7 @@ for arch in failure cancelled skipped; do
     if verdict success skipped '[]' skipped '' "$arch" true; then fail "the job tests is green with a $arch Arch package job"; else pass "the job tests is red with a $arch Arch package job"; fi
 done
 case "$(job arch-package)" in *'bash packaging/aur/test-pkgbuild.sh --runtime docker'*) pass "pr.yml has a job that runs the Arch package test" ;; *) fail "pr.yml has no job that runs the Arch package test" ;; esac
+if [ "$(job arch-package | sed -n 's/^    if: //p')" = "\${{ needs.pick.outputs.arch == 'true' }}" ]; then pass "the Arch package job runs only when the pick asks for it"; else fail "the Arch package job does not wait for the pick to ask for it"; fi
 mkdir -p "$fx/step/scripts/ci"
 awk '/^      - name: Choose the tests of the changed files$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$wf" | sed 's/^          //' > "$fx/pick-step"
 echo cat > "$fx/step/scripts/ci/pick-tests.sh"
@@ -90,7 +91,7 @@ arch() {
     ) || { echo error; return; }
     cat "$fx/output"
 }
-for path in packaging/aur/PKGBUILD scripts/release/build-tarball.sh .github/workflows/pr.yml; do
+for path in packaging/aur/PKGBUILD 'packaging/aur/a "quoted" name' scripts/release/build-tarball.sh .github/workflows/pr.yml; do
     got=$(arch "$path"); is "a change to $path starts the Arch package job" 'arch=true'
 done
 for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
