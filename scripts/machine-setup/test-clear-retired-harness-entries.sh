@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Promise: the update clears only retired entries Himmel is responsible for from Codex and Antigravity settings, keeps every user entry, and a dry run or a second run changes nothing.
+# Promise: the update clears only retired entries Himmel is responsible for from Claude, Codex and Antigravity settings, keeps every user entry, and a dry run or a second run changes nothing.
 set -uo pipefail
+unset CLAUDE_CONFIG_DIR CLAUDE_USER_SETTINGS
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -372,9 +373,9 @@ assert_eq "update step apply: config.toml cleared" "$(cat "$TMP/want-update.toml
 OUT="$(step apply)"
 assert_has "update step second apply: nothing to remove" "nothing to remove" "$OUT"
 assert_eq "the update applies the step before the codex and antigravity installers" "1" \
-    "$(awk '/^ *"hard\|codex\|update_codex apply\|/{c=NR} /^ *"hard\|codex\|clear_retired_harness_entries apply\|/{s=NR} END{print (s>0 && c>0 && s<c) ? 1 : 0}' "$REPO_ROOT/scripts/himmel-update.sh")"
+    "$(awk '/^ *"hard\|codex\|update_codex apply\|/{c=NR} /^ *"hard\|-\|clear_retired_harness_entries apply\|/{s=NR} END{print (s>0 && c>0 && s<c) ? 1 : 0}' "$REPO_ROOT/scripts/himmel-update.sh")"
 assert_eq "the check path runs the step too" "1" \
-    "$(awk '/^    step codex clear_retired_harness_entries check/{print 1; exit}' "$REPO_ROOT/scripts/himmel-update.sh")"
+    "$(awk '/^    step - clear_retired_harness_entries check/{print 1; exit}' "$REPO_ROOT/scripts/himmel-update.sh")"
 
 echo "T9 one link for the whole skill folder goes when it points into the checkout"
 new_world t9
@@ -383,6 +384,62 @@ ln -s ../.agents/skills "$CK/.hermes/skills"
 run_clear --apply
 assert_has "the single link is reported" "old skill link skills" "$OUT"
 if [ ! -e "$CK/.hermes" ] && [ -f "$CK/.agents/skills/keep/SKILL.md" ]; then pass "link and empty parent gone, the target stays"; else fail "single link not handled"; fi
+
+echo "T10 the settings lines of the removed message bus and file inbox go from Claude, Codex and Antigravity"
+new_world t10
+CS="$H/.claude/settings.json"
+mcp="$T3/userdata/providers/antigravity/p1/config/mcp_config.json"
+mkdir -p "$H/.claude"
+# shellcheck disable=SC2016
+node -e '
+const fs = require("fs");
+const [settings, codexHooks, mcp, claudeJson, repo] = process.argv.slice(1);
+const run = (...names) => "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" " +
+    names.map((n) => `"$CLAUDE_PROJECT_DIR/scripts/hooks/${n}.sh"`).join(" ");
+const one = (command) => ({ type: "command", command });
+const hooks = {
+    PostToolUse: [{ matcher: "*", hooks: [one(run("bus-deliver-hook"))] }, { matcher: "Bash", hooks: [one("echo mine")] }],
+    SessionStart: [{ hooks: [one(run("bus-deliver-sessionstart")), one(run("check-update-available", "claudex-inbox-sessionstart"))] }],
+};
+const server = { command: "npm", args: ["--prefix", `${repo}/marketplace/plugins/himmel-bus`, "run", "--silent", "start"] };
+const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
+write(settings, { enabledPlugins: { "himmel-bus@himmel": false, "handover@himmel": false, "himmel-ops@himmel": true }, hooks });
+write(codexHooks, { hooks: { PostToolUse: hooks.PostToolUse } });
+write(mcp, { mcpServers: { "himmel-bus": server } });
+write(claudeJson, { numStartups: 1, mcpServers: { "himmel-bus": server, mine: { command: "x" } } });
+' "$CS" "$CH/hooks.json" "$mcp" "$H/.claude.json" "$CK"
+cat > "$CH/config.toml" <<TOML
+model = "gpt-6.2-sol"
+
+[mcp_servers.himmel-bus]
+command = "npm"
+args = ["--prefix", "$CK/marketplace/plugins/himmel-bus", "run", "--silent", "start"]
+
+[plugins."himmel-bus@himmel"]
+enabled = true
+
+[mcp_servers.qmd]
+command = "qmd"
+TOML
+run_clear --apply
+assert_eq "bus: apply exits 0" 0 "$RC"
+assert_eq "claude: only the removed plugin leaves enabledPlugins" "handover@himmel,himmel-ops@himmel" "$(jq_node "$CS" 'Object.keys(j.enabledPlugins)')"
+assert_eq "claude: a false value of another plugin stays" "false" "$(jq_node "$CS" 'j.enabledPlugins["handover@himmel"]')"
+assert_eq "claude: the delivery group is gone, the user's stays" "echo mine" "$(jq_node "$CS" 'j.hooks.PostToolUse.map((g) => g.hooks[0].command)')"
+assert_eq "claude: one SessionStart hook remains" "1" "$(jq_node "$CS" 'j.hooks.SessionStart[0].hooks.length')"
+assert_has "claude: the living script of the chain stays" "check-update-available.sh" "$(cat "$CS")"
+assert_lacks "claude: no line names a removed script" "bus-deliver" "$(cat "$CS")"
+assert_lacks "claude: the inbox argument left the chain" "claudex-inbox" "$(cat "$CS")"
+assert_eq "codex hooks.json: the user's hook stays" "echo mine" "$(jq_node "$CH/hooks.json" 'j.hooks.PostToolUse.map((g) => g.hooks[0].command)')"
+assert_lacks "codex config.toml: the bus tables are gone" "himmel-bus" "$(cat "$CH/config.toml")"
+assert_has "codex config.toml: another server stays" "[mcp_servers.qmd]" "$(cat "$CH/config.toml")"
+assert_eq "antigravity: the bus server is gone" "0" "$(jq_node "$mcp" 'Object.keys(j.mcpServers).length')"
+assert_eq "claude.json: only the bus server is gone" "mine" "$(jq_node "$H/.claude.json" 'Object.keys(j.mcpServers)')"
+run_clear --apply
+assert_has "bus: a second run has nothing to remove" "nothing to remove" "$OUT"
+printf '{"mcpServers":{"himmel-bus":{"command":"my-own-server"}}}\n' > "$mcp"
+run_clear --apply
+assert_has "a server of the same name that is the user's stays" "my-own-server" "$(cat "$mcp")"
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "PASS: all clear-retired-harness-entries tests"; exit 0; fi

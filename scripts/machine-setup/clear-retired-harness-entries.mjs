@@ -27,6 +27,7 @@ for (let i = 0; i < argv.length; i++) {
 const home = process.env.HOME || os.homedir();
 const codexHome = process.env.CODEX_HOME || path.join(home, ".codex");
 const t3Home = process.env.T3CODE_HOME || path.join(home, ".t3");
+const claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
 
 const WIN_DRIVE = /^[A-Za-z]:[\\/]/;
 const WIN_UNC = /^\\\\/;
@@ -34,6 +35,13 @@ const WSL_MOUNT = /^\/mnt\/[a-z]\//;
 const RETIRED_SCRIPTS = /^(.*?)[\\/]scripts[\\/]hermes(?=[\\/]|$)/;
 const RETIRED_NAME = /hermes|claudex/i;
 const ADAPTER = /[\\/]scripts[\\/]hooks[\\/]antigravity-hook-adapter\.sh$/;
+const BUS = "himmel-bus";
+const BUS_PLUGIN = "himmel-bus@himmel";
+const BUS_DIR = /[\\/]marketplace[\\/]plugins[\\/]himmel-bus$/;
+const GONE_HOOK = "(?:bus-deliver-hook|bus-deliver-sessionstart|claudex-inbox-hook|claudex-inbox-sessionstart|guard-bus-store)[.]sh";
+const GONE_PATH = new RegExp("[\\\\/]scripts[\\\\/]hooks[\\\\/]" + GONE_HOOK);
+const HOOK_PATH = /[\\/]scripts[\\/]hooks[\\/][A-Za-z0-9_-]+[.]sh/g;
+const GONE_ARGUMENT = new RegExp(' *\\\\"(?:[^"\\\\]|\\\\(?!"))*?/scripts/hooks/' + GONE_HOOK + '\\\\"', "g");
 
 function isWindowsPath(text) {
     return WIN_DRIVE.test(text) || WIN_UNC.test(text) || WSL_MOUNT.test(text);
@@ -238,9 +246,20 @@ function planConfigToml(file) {
     const { lines, endsWithNewline } = splitLines(text);
     const sections = tomlSections(lines);
     const drop = [];
+    const busServer = sections.some((s) => s.header && s.header.parts.join("\n") === "mcp_servers\n" + BUS
+        && /[\\/]marketplace[\\/]+plugins[\\/]+himmel-bus["']/.test(lines.slice(s.start + 1, s.end).join("\n")));
     for (const s of sections) {
         if (!s.header || s.header.array) continue;
         const p = s.header.parts;
+        if (p[0] === "mcp_servers" && p[1] === BUS) {
+            if (busServer) drop.push({ s, what: "MCP server table " + p.join("."), cls: "retired" });
+            else notes.push("kept, may be yours: MCP server " + BUS + " in " + file);
+            continue;
+        }
+        if (p[0] === "plugins" && p[1] === BUS_PLUGIN) {
+            drop.push({ s, what: "plugin table " + BUS_PLUGIN, cls: "retired" });
+            continue;
+        }
         let kind = null;
         let key = "";
         if (p[0] === "hooks" && p[1] === "state" && p.length >= 3) [kind, key] = ["hook record", p[2]];
@@ -330,25 +349,32 @@ function omitEntriesKeepingSource(text, data, removed) {
     return text.slice(0, tokens[0].index) + visit(data) + text.slice(tokens[i - 1].index + 1);
 }
 
-function planHooksJson(file, scopeRoot) {
+function readJsonObject(file, scopeRoot) {
     const link = symlinkInChain(file, scopeRoot);
     if (link) {
         notes.push(`refused: symlink at ${link} on the path to ${file}, left alone`);
-        return;
+        return null;
     }
     const text = readText(file);
-    if (text === null) return;
+    if (text === null) return null;
     let data;
     try {
         data = JSON.parse(text);
     } catch {
         notes.push(`malformed JSON object in ${file}, left alone`);
-        return;
+        return null;
     }
     if (!data || typeof data !== "object" || Array.isArray(data)) {
         notes.push(`malformed JSON object in ${file}, left alone`);
-        return;
+        return null;
     }
+    return { text, data };
+}
+
+function planHooksJson(file, scopeRoot) {
+    const read = readJsonObject(file, scopeRoot);
+    if (!read) return;
+    const { text, data } = read;
     const spec = data[BACKSTOP_KEY];
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) return;
     const items = [];
@@ -361,6 +387,59 @@ function planHooksJson(file, scopeRoot) {
     if (items.length === 0) return;
     if (Object.values(spec).every((v) => removed.has(v))) removed.add(spec);
     const next = omitEntriesKeepingSource(text, data, removed);
+    JSON.parse(next);
+    changes.push({ file, was: text, items, next });
+}
+
+function isObject(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function planRemovedParts(file, scopeRoot) {
+    const read = readJsonObject(file, scopeRoot);
+    if (!read) return;
+    const { text, data } = read;
+    const items = [];
+    const removed = new Set();
+    const drop = (table, key, what) => {
+        if (!table[key] || typeof table[key] !== "object") table[key] = {};
+        removed.add(table[key]);
+        items.push({ what, cls: "retired" });
+    };
+    if (isObject(data.enabledPlugins) && Object.hasOwn(data.enabledPlugins, BUS_PLUGIN)) {
+        drop(data.enabledPlugins, BUS_PLUGIN, "plugin " + BUS_PLUGIN);
+    }
+    const server = isObject(data.mcpServers) ? data.mcpServers[BUS] : undefined;
+    if (server !== undefined) {
+        const args = Array.isArray(server?.args) ? server.args : [];
+        if (args.some((a) => typeof a === "string" && BUS_DIR.test(a))) drop(data.mcpServers, BUS, "MCP server " + BUS);
+        else notes.push("kept, may be yours: MCP server " + BUS + " in " + file);
+    }
+    let rewrite = false;
+    for (const [event, groups] of Object.entries(isObject(data.hooks) ? data.hooks : {})) {
+        if (!Array.isArray(groups)) continue;
+        for (const group of groups) {
+            if (!Array.isArray(group?.hooks)) continue;
+            for (const hook of group.hooks) {
+                if (typeof hook?.command !== "string" || !GONE_PATH.test(hook.command)) continue;
+                const others = (hook.command.match(HOOK_PATH) || []).filter((p) => !GONE_PATH.test(p));
+                if (others.length === 0) {
+                    removed.add(hook);
+                    items.push({ what: `${event} hook of a removed script`, cls: "retired" });
+                } else rewrite = true;
+            }
+            if (group.hooks.length && group.hooks.every((h) => removed.has(h))) removed.add(group);
+        }
+        if (groups.length && groups.every((g) => removed.has(g))) removed.add(groups);
+    }
+    let next = items.length ? omitEntriesKeepingSource(text, data, removed) : text;
+    if (rewrite) {
+        const cut = next.replace(GONE_ARGUMENT, "");
+        if (cut !== next) items.push({ what: "removed script arguments of a hook chain", cls: "retired" });
+        next = cut;
+        if (GONE_PATH.test(next)) notes.push(`a hook line in ${file} still names a removed script, edit it by hand`);
+    }
+    if (items.length === 0) return;
     JSON.parse(next);
     changes.push({ file, was: text, items, next });
 }
@@ -487,10 +566,17 @@ if (!symlinkInChain(providers, t3Home) && providersStat && providersStat.isDirec
     for (const name of fs.readdirSync(providers).sort()) {
         const dir = path.join(providers, name);
         const st = lstatOrNull(dir);
-        if (st && st.isDirectory() && !st.isSymbolicLink()) planHooksJson(path.join(dir, "config", "hooks.json"), providers);
+        if (st && st.isDirectory() && !st.isSymbolicLink()) {
+            planHooksJson(path.join(dir, "config", "hooks.json"), providers);
+            planRemovedParts(path.join(dir, "config", "mcp_config.json"), providers);
+        }
     }
 }
 planHooksJson(path.join(home, ".gemini", "config", "hooks.json"), home);
+planRemovedParts(path.join(home, ".gemini", "config", "mcp_config.json"), home);
+planRemovedParts(path.join(codexHome, "hooks.json"), codexHome);
+planRemovedParts(process.env.CLAUDE_USER_SETTINGS || path.join(claudeHome, "settings.json"), claudeHome);
+planRemovedParts(path.join(process.env.CLAUDE_CONFIG_DIR || home, ".claude.json"), process.env.CLAUDE_CONFIG_DIR || home);
 planLeftovers(root);
 
 process.stdout.write(`==> retired harness entries${apply ? "" : " (dry run: nothing is changed; add --apply to remove)"}\n`);

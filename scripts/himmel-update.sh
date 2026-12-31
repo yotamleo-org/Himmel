@@ -454,7 +454,7 @@ clear_retired_harness_entries() {
     local script="$ROOT/scripts/machine-setup/clear-retired-harness-entries.sh"
     [ -f "$script" ] || return 0
     echo ""
-    echo "==> retired Codex and Antigravity entries"
+    echo "==> retired harness entries"
     if [ "$mode" = "apply" ]; then
         if codex_must_wait; then
             codex_waits
@@ -5314,7 +5314,7 @@ UPD_MIGRATE=(
     "soft|-|retire_map_jobs|removal of the code map's scheduled jobs"
 )
 UPD_TAIL=(
-    "hard|codex|clear_retired_harness_entries apply|removal of retired harness entries|retired entries"
+    "hard|-|clear_retired_harness_entries apply|removal of retired harness entries|retired entries"
     "hard|codex|update_codex apply|codex plugin re-sync of the default set, hooks.json sanitize|codex plugin"
     "hard|-|update_antigravity_backstop apply|antigravity user-scope hook backstop|antigravity backstop"
     "soft|clis|sync_agent_clis apply|Claude Code and Codex programs|agent CLIs"
@@ -5426,7 +5426,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     upd_step "hermes"
     step hermes run_hermes_step check || true
     upd_step "retired entries"
-    step codex clear_retired_harness_entries check
+    step - clear_retired_harness_entries check
     upd_step "codex plugin"
     step codex update_codex check || true
     upd_step "antigravity backstop"

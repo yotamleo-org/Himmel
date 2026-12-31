@@ -75,6 +75,9 @@ uses its own service.
 
 `himmel-update.sh` runs this step; alone it is a dry run, and `--apply` backs up each settings file it rewrites or deletes.
 The update waits to apply it while a Codex session is working, or when that cannot be told.
+- The removed message bus and file inbox, in Claude `settings.json` and `.claude.json`, Codex `config.toml` and
+  `hooks.json`, and Antigravity `mcp_config.json`: the `himmel-bus` plugin and MCP server entries, and the hook
+  lines naming the removed scripts. A `himmel-bus` server that runs something else is kept.
 - Codex `config.toml`: hook records (a `trusted_hash` and nothing else) under a retired script folder of a himmel checkout.
 - Antigravity `hooks.json`: the himmel backstop hook when its adapter path is a Windows path; the rest of the file keeps its text.
 - Checkout, untracked only: empty `.agents/skills/source-command-*` and `.codex/agents` folders, old skill
