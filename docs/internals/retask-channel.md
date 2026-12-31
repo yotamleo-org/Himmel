@@ -403,19 +403,17 @@ chains calls with `&&` or a loop reopens the window. A chief that needs
 confirmation waits for the worker's acknowledgement (a `RESOLVED`/`WRAPPED`
 marker or a reply), never for the send's success.
 
-**himmel-bus residuals (threat-model T1, T4, T6).** Phase 1 runs every session,
-the bus server, the hook and the store as one uid, so anything the uid can do a
-compromised session's Bash can do. The bus API cannot forge, replay or escalate;
-direct store writes are another matter.
+**himmel-bus residuals (threat-model T1, T4, T6).** Every session and the store
+run as one uid, so anything the uid can do a compromised session's Bash can do.
+A stored record is therefore data only (§3b).
 
 - **T1, forged sender:** the sender is stamped from the bound pid (the launcher
   binds the session name to its pid at launch), so the API cannot
   forge it. A same-uid process can still rewrite
   `peers/*.json` or append to a log directly (T6).
-- **T4, a tool result or peer impersonating a ruling:** prevented through the
-  API (hook-only delivery, chief-only `from`). What remains is the model's
-  discipline in telling hook context from tool output, the same discipline the
-  file inbox relies on today.
+- **T4, a tool result or peer impersonating a ruling:** no record is a ruling, so
+  text that claims to be one is declined. What remains is the model's discipline,
+  the same discipline the file inbox relies on today.
 - **T6, storage tampering:** the hash chain detects an edited, inserted,
   reordered record, and truncation below the delivery cursor. Truncating
   undelivered tail records leaves a valid chain and is not detected. A same-uid
