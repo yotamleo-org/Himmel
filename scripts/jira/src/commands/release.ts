@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
-import { authHeader, baseUrl, projectKey, request } from '../client.js';
+import { authHeader, baseUrl, formatNetworkError, hostOf, projectKey, request } from '../client.js';
 import { refuseTestJiraPost } from '../live-test-guard.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
@@ -407,14 +407,21 @@ export const REPAIR_READ_DEADLINE_MS = 5000;
 
 export function repairGetter(deadlineMs: number = REPAIR_READ_DEADLINE_MS): Getter {
   return async <T>(path: string): Promise<T> => {
+    const targetUrl = `${baseUrl()}/rest/api/3${path}`;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(new Error(`read of ${path} timed out`)); }, deadlineMs);
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new Error(`cannot reach ${hostOf(targetUrl)}: read of ${path.split('?')[0]} timed out`));
+      }, deadlineMs);
     });
     try {
       const res = await Promise.race([
-        fetch(`${baseUrl()}/rest/api/3${path}`, { method: 'GET', headers: { Authorization: authHeader(), Accept: 'application/json' }, signal: abort.signal }),
+        fetch(targetUrl, { method: 'GET', headers: { Authorization: authHeader(), Accept: 'application/json' }, signal: abort.signal }).catch((err) => {
+          if (abort.signal.aborted) throw err;
+          throw new Error(formatNetworkError(targetUrl, err), { cause: err });
+        }),
         deadline,
       ]);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

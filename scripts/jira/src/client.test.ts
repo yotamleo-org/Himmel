@@ -2039,6 +2039,34 @@ describe('unreachable server names the host and cause without leaking secrets or
     }
   });
 
+  it('redirected download refusal names the destination host, not the original host', async () => {
+    const deadPort = await closedPort();
+    const deadHost = `127.0.0.1:${deadPort}`;
+    const redir = createServer((_req, res) => {
+      res.writeHead(302, { location: `http://${deadHost}/blob?token=${SECRET_TOKEN}` });
+      res.end();
+    });
+    await new Promise<void>((ok) => redir.listen(0, '127.0.0.1', ok));
+    const origPort = (redir.address() as AddressInfo).port;
+    const origHost = `127.0.0.1:${origPort}`;
+    vi.stubEnv('JIRA_BASE_URL', `http://${origHost}`);
+    vi.stubEnv('JIRA_ALLOW_HOST', origHost);
+    try {
+      let msg = '';
+      try {
+        await downloadTo(`http://${origHost}/secure/attachment/1/a.bin?jql=${SECRET_QUERY}`, join(dir, 'out.bin'));
+      } catch (e) {
+        msg = (e as Error).message;
+      }
+      expect(msg).toContain(`cannot reach ${deadHost}: connection refused`);
+      expect(msg).not.toContain(origHost);
+      assertClean(msg);
+    } finally {
+      redir.closeAllConnections();
+      await new Promise<void>((ok) => redir.close(() => ok()));
+    }
+  });
+
   it('timeout names the host and strips the query string', async () => {
     const hang = createServer((req) => { req.resume(); });
     await new Promise<void>((ok) => hang.listen(0, '127.0.0.1', ok));

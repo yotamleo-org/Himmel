@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
@@ -178,7 +179,16 @@ function retryAfterMs(res: { headers?: Headers }): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
-type CauseLike = { code?: unknown; name?: unknown; message?: unknown; cause?: unknown; errors?: unknown };
+type CauseLike = {
+  code?: unknown;
+  name?: unknown;
+  message?: unknown;
+  cause?: unknown;
+  errors?: unknown;
+  hostname?: unknown;
+  address?: unknown;
+  port?: unknown;
+};
 
 const NETWORK_CODE_PHRASES: Record<string, string> = {
   ENOTFOUND: 'host not found',
@@ -205,7 +215,7 @@ const NETWORK_CODE_PHRASES: Record<string, string> = {
   EPROTO: 'TLS handshake failed',
 };
 
-function hostOf(raw: string | undefined): string {
+export function hostOf(raw: string | undefined): string {
   if (!raw) return 'Jira server';
   try {
     return new URL(raw).host || 'Jira server';
@@ -225,10 +235,8 @@ function safeWhat(what: string, url: string): string {
   }
 }
 
-function describeNetworkCause(err: unknown): string {
-  const codes: string[] = [];
-  const names: string[] = [];
-  const messages: string[] = [];
+function collectCauses(err: unknown): CauseLike[] {
+  const nodes: CauseLike[] = [];
   const seen = new Set<unknown>();
   const stack: unknown[] = [err];
   while (stack.length > 0 && seen.size < 16) {
@@ -236,13 +244,57 @@ function describeNetworkCause(err: unknown): string {
     if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
     seen.add(cur);
     const c = cur as CauseLike;
-    if (typeof c.code === 'string' && c.code) codes.push(c.code);
-    if (typeof c.name === 'string' && c.name) names.push(c.name);
-    if (typeof c.message === 'string' && c.message) messages.push(c.message);
+    nodes.push(c);
     if (Array.isArray(c.errors)) {
       for (let i = c.errors.length - 1; i >= 0; i--) stack.push(c.errors[i]);
     }
     if (c.cause !== undefined) stack.push(c.cause);
+  }
+  return nodes;
+}
+
+function effectivePort(u: URL): number {
+  if (u.port) return Number(u.port);
+  return u.protocol === 'https:' ? 443 : 80;
+}
+
+function formatEndpoint(address: string, port: number | undefined): string {
+  const host = address.includes(':') && !address.startsWith('[') ? `[${address}]` : address;
+  return port !== undefined ? `${host}:${port}` : host;
+}
+
+function targetHost(raw: string | undefined, nodes: CauseLike[]): string {
+  for (const c of nodes) {
+    if (typeof c.hostname === 'string' && /^[A-Za-z0-9._:-]{1,253}$/.test(c.hostname)) return c.hostname;
+  }
+  let parsed: URL | undefined;
+  if (raw) {
+    try {
+      parsed = new URL(raw);
+    } catch {
+      parsed = undefined;
+    }
+  }
+  const urlIsIp = parsed !== undefined && isIP(parsed.hostname.replace(/^\[|\]$/g, '')) !== 0;
+  const urlPort = parsed ? effectivePort(parsed) : undefined;
+  for (const c of nodes) {
+    if (typeof c.address !== 'string' || isIP(c.address) === 0) continue;
+    const port = typeof c.port === 'number' && Number.isInteger(c.port) && c.port > 0 && c.port <= 65535 ? c.port : undefined;
+    if (!parsed || urlIsIp || (port !== undefined && port !== urlPort)) {
+      return formatEndpoint(c.address, port);
+    }
+  }
+  return hostOf(raw);
+}
+
+function describeNetworkCause(nodes: CauseLike[]): string {
+  const codes: string[] = [];
+  const names: string[] = [];
+  const messages: string[] = [];
+  for (const c of nodes) {
+    if (typeof c.code === 'string' && c.code) codes.push(c.code);
+    if (typeof c.name === 'string' && c.name) names.push(c.name);
+    if (typeof c.message === 'string' && c.message) messages.push(c.message);
   }
   for (const code of codes) {
     if (code in NETWORK_CODE_PHRASES) return NETWORK_CODE_PHRASES[code];
@@ -257,13 +309,15 @@ function describeNetworkCause(err: unknown): string {
   if (/terminated/i.test(joined)) return 'connection closed unexpectedly';
   if (/EHOSTUNREACH/i.test(joined)) return 'host unreachable';
   if (/ENETUNREACH/i.test(joined)) return 'network unreachable';
+  if (/\bbad port\b/i.test(joined)) return 'blocked port';
   if (/\b(tls|ssl|certificate|self[- ]signed|wrong version number|handshake)\b/i.test(joined)) return 'TLS handshake failed';
   const safeCode = codes.find((code) => /^[A-Z0-9_]{2,40}$/.test(code));
   return safeCode ? `network error (${safeCode})` : 'network error';
 }
 
 export function formatNetworkError(url: string | undefined, err: unknown): string {
-  return `cannot reach ${hostOf(url)}: ${describeNetworkCause(err)}`;
+  const nodes = collectCauses(err);
+  return `cannot reach ${targetHost(url, nodes)}: ${describeNetworkCause(nodes)}`;
 }
 
 async function fetchWithDeadline(

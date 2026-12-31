@@ -309,7 +309,9 @@ export async function applyVersions(
     try {
       defaultVersion = earliestUnreleased(await fetchVersions(project));
     } catch (e) {
-      const cause = e instanceof Error ? e.message : String(e);
+      const raw = e instanceof Error ? e.message : String(e);
+      const http = /^HTTP \d{3}\b/.exec(raw);
+      const cause = http ? http[0] : raw.split(/\r?\n/, 1)[0]!.slice(0, 200);
       throw new Error(`jira create: could not read versions for project ${project} (${cause}); nothing was created`, { cause: e });
     }
     if (defaultVersion) {
