@@ -93,7 +93,7 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
 
 const KIND_WORDS: [Session["kind"], string[]][] = [
   ["build", ["build", "builder", "ship", "shipper", "fix", "implement", "implementer", "execute", "unblock", "merge"]],
-  ["review", ["critic", "judge", "review", "reviewer"]],
+  ["review", ["critic", "judge", "reader", "review", "reviewer"]],
   ["design", ["spec", "design", "plan", "minerva", "research"]],
 ];
 const KIND_OF = new Map(KIND_WORDS.flatMap(([kind, words]) => words.map((w) => [w, kind] as const)));

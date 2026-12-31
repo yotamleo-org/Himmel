@@ -81,6 +81,7 @@ test("the first listed word of a title gives the kind", () => {
     ["PROJ-1 Build Signed Spec 12", "build"],
     ["PROJ-1 Spec: the guard judges only the command that runs", "design"], ["PROJ-1 Spec: judge check reads only matching verdicts", "design"], ["Minerva Spec & Plan: PROJ-1", "design"],
     ["Minerva Plan Critic r1: PROJ-1", "review"], ["Trust Judge PR #7 PROJ-1", "review"], ["Judge PR #7 (PROJ-1 fix)", "review"],
+    ["Reader", "review"], ["PROJ-1 Reader", "review"],
     ["Billed VM Proof: PROJ-1", "other"], ["FIX-7 proof run", "other"],
   ];
   for (const [title, kind] of rows) expect([title, sessionKind({ title, role: "worker" })]).toEqual([title, kind]);

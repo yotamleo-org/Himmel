@@ -1,7 +1,7 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
   DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
-  paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
+  paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
@@ -26,9 +26,11 @@ function kept(t, ui) {
 }
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
+const WF_STEPS = { "wf/upload": ["Pull request opened", "review"], "wf/checks": ["PR checks", "checks"] };
+const stepMatch = (ticket, id) => (id.startsWith("wf/") ? (ticket.prs ?? []).some((p) => prBucket(p) === id.slice(3)) : ticket.step === id);
 export function match(ticket, ui) {
   const steps = list(ui.step);
-  return (steps.length ? steps.includes(ticket.step) : ticket.step !== DROPPED) && kept(ticket, ui);
+  return (steps.length ? steps.some((id) => stepMatch(ticket, id)) : ticket.step !== DROPPED) && kept(ticket, ui);
 }
 
 function tally(tickets) {
@@ -140,7 +142,7 @@ function filtersOn(model, ui) {
   if (ui.owed) on.push("Proof owed");
   if (ui.dropped) on.push("Dropped work");
   for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
-  if (ui.step) on.push(list(ui.step).map((s) => stepLabel(model, s)).join(", "));
+  if (ui.step) on.push(list(ui.step).map((s) => WF_STEPS[s]?.[0] ?? stepLabel(model, s)).join(", "));
   return on;
 }
 
@@ -221,7 +223,7 @@ export function filters(model, ui, go, work = null) {
   return box;
 }
 
-const asksUnread = (model, ui) => list(ui.step).some((id) => model.stages.some((s) => s.unread && s.id === stageOf(id)));
+const asksUnread = (model, ui) => list(ui.step).some((id) => model.stages.some((s) => s.unread && s.id === (WF_STEPS[id]?.[1] ?? stageOf(id))));
 export function emptyNote(model, ui, go) {
   const n = make("div", "w21-none"), on = filtersOn(model, ui);
   if (asksUnread(model, ui)) {

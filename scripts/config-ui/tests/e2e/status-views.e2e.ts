@@ -124,14 +124,58 @@ test("Waves lays open tickets out by their blockers from wave 0", async ({ page 
   expect(problems).toEqual([]);
 });
 
-test("Workflow lists the steps of a change and marks the open pull requests", async ({ page }) => {
-  const openPullRequests = [{ repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" }];
+test("Workflow draws today's state chart in four looks and opens a state's tickets or pull requests", async ({ page }) => {
+  const openPullRequests = [
+    { repo: "o/n", number: 7, draft: false, step: "go/green", ci: "green", ticket: null, scope: "unlinked" },
+    { repo: "o/n", number: 8, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+  ];
   await open(page, "Workflow", { ...model, prBase: "https://github.com/o/n", openPullRequests, shipped: { minutes: 25, changes: 3 } });
-  await expect(page.locator(".w21-ship > li")).toHaveCount(9);
-  if (!HOST) await expect(page.getByRole("heading", { name: "How a change ships today" })).toBeVisible();
-  await expect(page.locator('[data-ship="merge"] .w21-at')).toContainText("PR #7");
-  await expect(page.locator('[data-ship="merge"]')).toContainText("typically 25 minutes");
+  const look = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(15);
+  await expect(page.locator('.pele-node[data-id="queue"]')).toContainText("Checks passed");
+  await expect(page.locator('.pele-node[data-id="queue"]')).toContainText("1 pull request");
+  await expect(page.locator('.pele-node[data-id="red-check"]')).toContainText("1 pull request");
+  await expect(page.locator('.pele-node[data-id="review"]')).toContainText("1 ticket");
+  await expect(page.locator('.pele-node[data-id="finding"]')).toContainText("–");
+  await expect(page.locator(".w21-workflow .w21-took")).toContainText("typically 25 minutes");
+  await page.locator('.pele-node[data-id="red-check"]').click();
+  await expect(page.locator(".w21-spop")).toBeVisible();
+  await expect(page.locator(".w21-spop")).toContainText("PR #8");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.locator(".w21-spop")).toHaveCount(0);
+  await look("Main line");
+  await expect(page.locator(".w21-kw .pele-node")).toHaveCount(9);
+  await look("By short step");
+  await expect(page.locator(".w21-lnr .w21-kc")).toHaveCount(15);
+  await look("How built");
+  await expect(page.locator(".w21-bdc")).toHaveCount(2);
+  await expect(page.locator(".w21-bd .w21-kc")).toHaveCount(15);
+  await look("Whole chain");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const countMetrics = await page.evaluate(() => {
+    const svg = document.querySelector(".w21-kw svg") as SVGSVGElement;
+    const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+    return [...svg.querySelectorAll(".pele-node")].map((n) => {
+      const rect = n.querySelector("rect")!.getBoundingClientRect();
+      const cnt = n.querySelector(".w21-cnt")!;
+      const tb = cnt.getBoundingClientRect();
+      return {
+        id: (n as HTMLElement).dataset.id,
+        fontPx: Number.parseFloat(getComputedStyle(cnt).fontSize) * scale,
+        heightPx: tb.height,
+        fits: tb.left >= rect.left - 1 && tb.right <= rect.right + 1,
+      };
+    });
+  });
+  expect(countMetrics).toHaveLength(15);
+  for (const m of countMetrics) {
+    expect(m.fontPx, `${m.id} rendered count font size`).toBeGreaterThanOrEqual(11);
+    expect(m.heightPx, `${m.id} rendered count height`).toBeGreaterThanOrEqual(11);
+    expect(m.fits, `${m.id} count fits inside node`).toBe(true);
+  }
+  await page.locator('.pele-node[data-id="backlog"]').click();
+  await expect(page.locator(".w21-spop")).toBeInViewport();
+  await expect(page.locator(".w21-spop")).toBeFocused();
   expect(problems).toEqual([]);
 });

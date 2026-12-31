@@ -115,6 +115,15 @@ export const daysOld = (iso, now) => {
 export const DROPPED = "done/dropped";
 export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
+export function prBucket(p) {
+  if (p.draft) return "upload";
+  if (p.step === "review/conflict") return "conflict";
+  if (p.step === "checks/parked") return "hold";
+  if (p.ci === "red" || p.step === "checks/failing") return "red-check";
+  if (p.ci === "green") return "queue";
+  if (p.ci === "none" || p.step === "review/open") return "upload";
+  return "checks";
+}
 
 const INDEX = new WeakMap();
 /** What every view looks up: the shown tickets by key, who waits on whom, the epics and the steps. */

@@ -21,6 +21,7 @@ class El {
   append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  addEventListener() {}
   get lastChild() { return this.children.at(-1); }
   querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
@@ -140,6 +141,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
     contains() { return false; }
     querySelector() { return null; }
     querySelectorAll() { return []; }
+    getBoundingClientRect() { return { top: 0 }; }
   }
   const names = ["location", "history", "localStorage", "scrollX", "scrollY", "scrollTo", "addEventListener", "removeEventListener", "fetch"] as const;
   const world = globalThis as unknown as Record<string, unknown>, was = names.map((n) => [n, Object.getOwnPropertyDescriptor(world, n)] as const);
@@ -150,7 +152,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
   put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
-  page.document = { createElement: (tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
+  page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
   } finally {
@@ -1144,4 +1146,29 @@ test("12972: the line about API credit that will lapse stands above every view",
       } finally { unmount(); }
     });
   }
+});
+
+test("Workflow drill-downs navigate through the Status page without remounting or re-fetching /api/status", async () => {
+  let statusReads = 0;
+  await onPage("#/status?view=workflow&v=v0.9.1", async (url) => {
+    if (url.includes("/api/status")) statusReads++;
+    return Response.json({ ...fixture.model, openPullRequests: [{ repo: "example/repo", number: 122, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" }] });
+  }, async (host) => {
+    const pushed: string[] = [];
+    (globalThis as any).history.pushState = (_s: unknown, _t: string, to: string) => { pushed.push(to); };
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      expect(statusReads).toBe(1);
+      const readsBefore = statusReads;
+      const hashBefore = (globalThis as any).location.hash;
+      host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0].onclick!();
+      expect(host.dataset.view).toBe("breakdown");
+      expect(statusReads).toBe(readsBefore);
+      expect((globalThis as any).location.hash).toBe(hashBefore);
+      expect(pushed.at(-1)).toContain("view=breakdown");
+      expect(pushed.at(-1)).toContain("step=");
+    } finally { unmount(); }
+  });
 });
