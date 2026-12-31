@@ -1237,16 +1237,8 @@ _c24_line_paths() {
                 *) in_cmd=0; in_env=0 ;;
             esac
         fi
-        dq="${w//[^\"]/}"; sq="${w//[^\']/}"
-        if [ $((${#dq} % 2)) -eq 1 ]; then
-            in_q='"'
-            continue
-        elif [ $((${#sq} % 2)) -eq 1 ]; then
-            in_q="'"
-            continue
-        fi
         if [ "$skip_echo" -eq 1 ]; then
-            if _c24_after_unquoted_sep "$w"; then
+            if _c24_after_unquoted_sep "$w" ""; then
                 in_cmd=1; skip_echo=0; in_env=0; before=""
                 case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
                 w="$_c24_tail"
@@ -1256,8 +1248,14 @@ _c24_line_paths() {
                 esac
                 in_cmd=0
             else
+                in_q="$_c24_q"
                 continue
             fi
+        fi
+        _c24_after_unquoted_sep "$w" "" || true
+        if [ -n "$_c24_q" ]; then
+            in_q="$_c24_q"
+            continue
         fi
         case "$before" in
             --qmd-js|--) ;;

@@ -1788,6 +1788,9 @@ c24_runner_case 'a missing script after a multi-word quoted echo arg and ; insid
 c24_runner_case 'a literal } inside an echo argument does not split a command in x="$(echo hello}...)"' ok '' \
     'x="$(echo hello}@T@/missing/sub-brace.sh)"'
 # shellcheck disable=SC2016
+c24_runner_case 'a literal double quote inside a single-quoted echo arg does not hide a following ; command' fail '@T@/missing/sub-mixq.sh' \
+    "x=\"\$(echo 'say\" hello';@T@/missing/sub-mixq.sh)\""
+# shellcheck disable=SC2016
 c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
     '@T@/missing/redir.sh>@T@/out.log'
 # shellcheck disable=SC2016
