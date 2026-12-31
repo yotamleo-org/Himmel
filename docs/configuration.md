@@ -163,12 +163,12 @@ himmel runs Claude Code as a **managed, PR-gated agent**. Instead of trusting
 the model to remember rules, it enforces the workflow *structurally*, at three
 layers:
 
-- **git hooks** (`.pre-commit-config.yaml` — pre-commit, commit-msg, pre-push)
-  gate what can be committed and pushed: secrets scanning, conventional
-  commits, worktree isolation, attestation trailers (commit-message lines —
-  `Platforms tested:` / `Security reviewed:` — asserting you actually tested
-  and reviewed; [§3.1](#31-git-and-pull-request-gates)), and
-  a mandatory automated review before a PR.
+- **git and pull-request gates** (`.pre-commit-config.yaml` at pre-commit
+  and `.github/workflows/pr.yml` in PR CI; [§3.1](#31-git-and-pull-request-gates))
+  run four checks locally on each commit (`gitleaks`, `shellcheck`,
+  `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
+  changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
+  and affected test suites on every pull request.
 - **Claude Code hooks** (`.claude/settings.json` → `scripts/hooks/`) gate what
   a live session can do at the tool-call layer: no edits on `main`, no secret
   reads, no PR creation while a review is owed, no merging over unresolved
@@ -215,8 +215,8 @@ Step-by-step, with the enforcing file:
 |---|---|---|
 | Branch | `/worktree <type>/<slug>` | branch must be `type/slug`; refuses branches with a merged PR (`scripts/_new-worktree.sh`) |
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh` — must be in a worktree, never `main` |
-| Commit | `git commit` | conventional-commit format (`scripts/hooks/check-commit-msg.sh`); pre-commit stage: gitleaks, shellcheck, lockfile/artifact checks (`.pre-commit-config.yaml`) |
-| Push | `git push` | pre-push stage: attestation trailers, npm audit, no-push-to-main, and `scripts/hooks/check-cr-before-push.sh` writes a **review-owed marker** recording that a review is owed |
+| Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `shellcheck`, `artifact-leakage`, `leak-classes` |
+| Push / PR CI | `git push` / pull request | `.github/workflows/pr.yml`: secret/leak/security scans (gitleaks, lockfiles, npm audit/licenses/signatures), changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks, and affected test suites |
 | Review | `/pr-check` | multi-agent panel (`.claude/commands/pr-check.md`); a clean result clears the marker |
 | Open PR | `gh pr create` | `scripts/hooks/check-cr-marker-on-pr-create.sh` blocks while the marker exists |
 | Merge | `gh pr merge`, or Telegram `/mergepub <pr> <sha12>` (`merge-public-on-green.sh`); armed auto-merge (`merge-on-green.sh`, `ARMAUTOMERGE=1`) admits a confirmed-private repo, or the ONE configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present | `scripts/hooks/block-unresolved-cr-merge.sh` — CI green + zero unresolved review threads. Branch protection is also active on `main` (required status checks, `enforce_admins`, and the `protect-main` ruleset: squash-only, review threads resolved, no force-push, no deletion; it requires no approving review, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check); this hook is one gate among several, not the whole gate |
@@ -227,11 +227,9 @@ Step-by-step, with the enforcing file:
 Every tool call a session makes passes through the same decision funnel.
 Bypass env vars for these **Claude Code hooks** are session-level: set in the
 shell that *launches* `claude` (e.g. `EDIT_ON_MAIN_OK=1 claude`) — a per-call
-`VAR=1 cmd` prefix does not reach the hooks. (The **git-hook** bypasses in
-[§3.1](#31-git-and-pull-request-gates) are different: git
-hooks run in your own shell, so there a per-command prefix like
-`SKIP_CR=1 git push` works — and is preferable, since it scopes the bypass to
-one push instead of a whole session.)
+`VAR=1 cmd` prefix does not reach the hooks. (The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in
+your own shell, so `git commit --no-verify` skips them for a single commit;
+PR CI still runs its checks.)
 
 ```mermaid
 flowchart TD

@@ -186,44 +186,22 @@ for a feature change.
 
 ## 4. Commit
 
-The examples below use `PROJ-N` ticket IDs; they pass the gate when
-`JIRA_PROJECT_KEY=PROJ` (or a matching `TICKET_ID_PATTERN`) is set, as in
-[contributing](contributing.md).
+Use a conventional commit message with a ticket reference (see
+[contributing](contributing.md)):
 
 ```
 git add docs/contributing.md
 git commit -m "docs: [PROJ-289] toy change for daily-loop walkthrough"
 ```
 
-The **commit-msg gate** (`check-commit-msg.sh`) runs and validates:
-
-```
-Pattern:  type[(scope)][!]: [PROJ-N] message
-Types:    feat fix chore docs refactor test style perf ci build revert
-```
-
-If you get the format wrong you see:
-
-```
-COMMIT REJECTED: message does not match conventional commit format.
-
-  Required:  type(scope): message
-  Ticket:    required by default; TICKET_ID_REQUIRED=0 opts out
-
-  Types: feat fix chore docs refactor test style perf ci build revert
-
-  Examples:
-    feat(auth): [#12] add JWT validation
-    fix(api): PROJECT-23 correct status code on 404
-    chore: [#13] update dependencies
-
-  Got: my bad message
-```
-
-Fix the message and commit again. Once the format is valid the commit
-succeeds and pre-commit runs the commit-stage hooks listed in
-[`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (secrets, leak
-classes, stray artifacts, and shellcheck); pull-request CI runs the rest.
+In this repository, `git commit` runs the four pre-commit hooks in
+[`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (`gitleaks`,
+`shellcheck`, `artifact-leakage`, and `leak-classes`). (An adopted project
+without its own `.pre-commit-config.yaml` gets plain git hooks from
+`himmelctl install`, including a local conventional-commit check.) When you
+open the pull request, `.github/workflows/pr.yml` runs the secret, leak, and
+security scans, the changed-file lints in `scripts/ci/lint-changed.sh`, the
+generated catalog checks, and the affected test suites.
 
 ### Attestation trailers — when they are required
 
