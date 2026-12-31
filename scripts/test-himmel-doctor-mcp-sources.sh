@@ -54,7 +54,7 @@ has "C82 plugin version pinned by installed_plugins.json" "fixture-pinned [plugi
 lacks "C82 unpinned newer cache version not listed" "fixture-unpinned" "$out"
 has "C82 repo plugin of the himmel marketplace" "fixture-repo [plugin fixrepo]" "$out"
 lacks "C82 repo plugin of the same name from another marketplace not listed" "fixture-shared" "$out"
-has "C82 lane catalog" "himmel-bus [himmel lane catalog]" "$out"
+has "C82 lane catalog" "playwright [himmel lane catalog]" "$out"
 
 echo "== C82: easel has a named source, never unknown =="
 has "C82 easel runtime source" "easel [runtime: built-in cc-plugin-easel plugin of the Claude Code binary]" "$out"

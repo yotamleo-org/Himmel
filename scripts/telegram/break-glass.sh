@@ -59,7 +59,7 @@
 #
 # Seams (tests): BREAK_GLASS_PRIMARY (primary checkout), BREAK_GLASS_GH (gh),
 # BREAK_GLASS_SYSTEMCTL (systemctl), BREAK_GLASS_RESTART_CMD,
-# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_SEND_CMD, BREAK_GLASS_THREAD_CMD, BREAK_GLASS_BANK_CMD,
+# BREAK_GLASS_CHIEF_CMD, BREAK_GLASS_SEND_CMD, BREAK_GLASS_THREAD_CMD, BREAK_GLASS_USAGE_CMD (or BREAK_GLASS_BANK_CMD),
 # BREAK_GLASS_FLEET (fleet manifest), BREAK_GLASS_STATE (wake messages),
 # BREAK_GLASS_MERGE_TRIES / BREAK_GLASS_MERGE_SLEEP, BREAK_GLASS_ALLOW_REGISTRY
 # (registry file), BREAK_GLASS_ALLOW_TARGET (file allow-rule writes).
@@ -155,6 +155,7 @@ op_station_status() {
         "$(git -C "$PRIMARY" rev-parse --short HEAD 2>/dev/null)" \
         "$( [ -z "$(git -C "$PRIMARY" status --porcelain --untracked-files=no 2>/dev/null)" ] && echo clean || echo dirty)"
     bank="${BREAK_GLASS_BANK_CMD:-bash $PRIMARY/scripts/lib/usage-preflight.sh}"
+    bank="${BREAK_GLASS_USAGE_CMD:-${bank}}"
     echo "bank:"
     # shellcheck disable=SC2086 # the seam is a command line by design
     timeout 20 $bank 2>&1 | head -n 8 | sed 's/^/  /' # gnu-ok: the bridge runs only on the Linux station

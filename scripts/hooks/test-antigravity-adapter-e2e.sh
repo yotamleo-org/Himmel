@@ -951,18 +951,13 @@ assert_pass "T-7 control: a profile with no MCP keys keeps design context7" "$(m
 cp "$TMP/fr-registry.saved" "$FR_REG"
 jq '.profiles.design.catalogMcpServers = "himmel-bus"' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers a string"
 jq '.profiles.design.catalogMcpServers = ["a b"]' "$TMP/fr-registry.saved" > "$FR_REG"; t7_deny "catalogMcpServers name with a space"
-echo "== 10b. The chief profile's himmel-bus, and block-unresolved-cr-merge on the run_command chain =="
+echo "== 10b. himmel-bus outside every profile, and block-unresolved-cr-merge on the run_command chain =="
 CHIEF_ART="$(art_for chief conv-1)"; mkdir -p "$CHIEF_ART"
 WORKER_ART="$(art_for worker conv-1)"; mkdir -p "$WORKER_ART"
 ARTIFACT_DIR="$CHIEF_ART"
-both_pass "chief session himmel-bus send" himmel-bus send
-both_pass "chief session himmel-bus read" himmel-bus read
-for bus_tool in register bind rebind himmel-unlisted-probe; do
-    both_deny "chief session himmel-bus $bus_tool denied" "not a read or write tool" himmel-bus "$bus_tool"
-done
-for art in "$DESIGN_ART" "$WORKER_ART" "$BARE_ART"; do
+for art in "$CHIEF_ART" "$DESIGN_ART" "$WORKER_ART" "$BARE_ART"; do
     ARTIFACT_DIR="$art"
-    both_deny "himmel-bus send outside the chief profile (artifact=<$art>)" "does not declare" himmel-bus send
+    both_deny "himmel-bus send (artifact=<$art>)" "does not declare" himmel-bus send
 done
 ARTIFACT_DIR="$CHIEF_ART"
 BUS_BIN="$REPO/marketplace/plugins/himmel-bus/bin/bus"

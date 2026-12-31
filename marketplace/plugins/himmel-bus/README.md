@@ -17,9 +17,9 @@ Delivery commits validate cursor shape and reject stale or halted cursors.
 An empty, malformed JSON or invalid-shaped persisted cursor wakes the reader;
 `read` persists a fail-closed halt and returns one explicit `notice` explaining
 that recovery will replay from the beginning. Subsequent reads return no records
-and no repeated notice; `pending` is false. The delivery hook (`lib/deliver.mjs`)
-and the MCP server's `read` (`server/index.mjs`) forward `notice` to the reader's
-console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the session's next hook run or `read()` persists the halt and prints the notice.
+and no repeated notice; `pending` is false. The MCP server's `read`
+(`server/index.mjs`) forwards `notice` to the reader's
+console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the next `read()` persists the halt and prints the notice.
 
 After investigating/repairing the cause, call `unhalt(root, name)` explicitly.
 It clears the halt flag and removes the session's read-by-hand marks
@@ -59,9 +59,7 @@ prints `{"event":"bus-wake"}` and exits. It prints no record and commits nothing
 only the delivery hook advances the cursor, and `read n` writes a mark in
 `seen/<name>` instead. Exit 0 = woke, **3 = timed out**, any other nonzero =
 error (unbound identity, bad `--timeout`). It polls `store.wake` every 500 ms,
-scanning once per change of the log, cursor and mark files. Workers on a bus-enabled profile (`worker-bus` among them) get the MCP server through
-the registry `mcpCatalog` entry; its `npm run start` installs or reinstalls the locked deps
-when the installed runtime deps differ from the lockfile (`ensure-deps.mjs`), then execs `server/index.mjs`.
+scanning once per change of the log, cursor and mark files. No profile starts the MCP server any more.
 
 ## Identity and registration CLI
 
