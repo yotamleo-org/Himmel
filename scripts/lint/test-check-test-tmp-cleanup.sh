@@ -76,9 +76,20 @@ trap 'rm -rf "$sub"' EXIT
 EOF
 row "an assigned subpath leaves the root" 1 "$W/test-suffix.sh"
 cat >"$W/test-reset.sh" <<'EOF'
-root="$(mktemp -d "$TMPDIR/root.XXXXXX")"; trap 'rm -rf "$root"' EXIT; trap - exit # reset
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"; trap 'rm -rf "$root"' EXIT
 EOF
+row "an exit trap after an assignment removes the root" 0 "$W/test-reset.sh"
+echo "trap - exit # reset" >>"$W/test-reset.sh"
 row "a trailing reset clears the exit trap" 1 "$W/test-reset.sh"
+echo "trap 0" >>"$W/test-clean.sh"
+row "a numeric reset clears the previous trap" 1 "$W/test-clean.sh"
+cat >"$W/regex.test.ts" <<'EOF'
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "x-")); });
+afterEach(() => { p.split(/\//); });
+it("one", () => { rmSync(root, { recursive: true }); });
+it("two", () => {});
+EOF
+row "an escaped slash cannot extend afterEach into the next test" 1 "$W/regex.test.ts"
 cat >"$W/parent.test.ts" <<'EOF'
 afterEach(() => rmSync(wallet, { recursive: true }));
 describe("nested", () => {
