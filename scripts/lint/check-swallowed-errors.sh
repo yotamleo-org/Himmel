@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+ / Git Bash on Windows.
-#
 # check-swallowed-errors.sh — refuse NEW swallowed errors in gate and hook scripts.
-# A read whose failure is turned into a plausible value reaches the decision as
-# an answer; scripts/lib/result.sh (run_or_unknown, require_ok) is the fail-closed way.
-#
-# Scans scripts/{hooks,cr,handover,ci}/**/*.sh (not test-*.sh, fixtures/, testdata/)
-# for three shapes, one count per (file, shape):
-#   cmdsub-devnull   2>/dev/null inside a $(...) on one line
-#   true-after-read  `|| true` / `|| :` on a line that reads ($(...) or `read`)
-#   default-zero     `|| echo 0` / `|| echo []` (also `printf 0`, quoted forms; a formatted
-#                    `printf '%s\n' 0` is not matched)
-# A line is exempt with `swallow-ok: <reason>` on it or on the comment line above.
-# Existing findings live in the baseline (path, shape, count); only a count ABOVE
-# its baseline row fails, so the lint lands green and refuses only new ones.
-#
-# Usage: check-swallowed-errors.sh [--root DIR] [--baseline FILE] [--write-baseline]
-# Exit: 0 clean · 1 new findings (path:line: shape: text) · 2 cannot evaluate (fail-closed)
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-swallowed-errors.sh - refuses a new failed read that becomes a plausible
+value, in the scripts under scripts/hooks, scripts/cr, scripts/handover and scripts/ci.
+
+Usage: check-swallowed-errors.sh [--root DIR] [--baseline FILE] [--write-baseline]
+  --root DIR        the tree to scan (default: this checkout)
+  --baseline FILE   the accepted counts (default: scripts/lint/swallowed-errors-baseline.txt)
+  --write-baseline  write the counts of the tree to the baseline
+Shapes:
+  cmdsub-devnull   2>/dev/null inside $(...) on one line
+  true-after-read  "|| true" or "|| :" after any $(...) or a read on the line
+  default-zero     "|| echo 0" or "|| echo []", also with printf
+"swallow-ok: <reason>" on the line, or on the comment line above, exempts it.
+Exit: 0 clean, or the baseline was written; 1 new findings (path:line: shape: text);
+      2 usage error or cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 ROOT="$(cd "$SELF_DIR/../.." && pwd)"

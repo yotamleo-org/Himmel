@@ -5,6 +5,7 @@
 # mutate: scripts/jira/src/release/filing-rules.ts::if (status.toLowerCase() === 'backlog') return true;
 # not-shown: live Jira transitions and migration (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
 command -v bun >/dev/null || exit 2

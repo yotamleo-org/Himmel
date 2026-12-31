@@ -5,6 +5,7 @@
 # not-shown: GitHub and the network; a gh stand-in answers with one red run (https://cli.github.com)
 # not-shown: the real final check and quick run; their receipt files are written by hand
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 repo="$PWD"
 fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }

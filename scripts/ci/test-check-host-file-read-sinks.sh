@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-check-host-file-read-sinks.sh -- hermetic suite for
-# scripts/ci/check-host-file-read-sinks.sh. Each case builds a throwaway git repo
-# whose second commit ADDS a fixture, then runs the check over that range.
-# Fixtures live in test-check-host-file-read-sinks-fixtures/*.fixture (not *.sh),
-# so the check does not scan its own test cases.
-#
+# scripts/ci/check-host-file-read-sinks.sh.
 # Platform guard: POSIX bash 3.2+, git.
 # shellcheck disable=SC2015 # ok/bad never fail
 set -uo pipefail

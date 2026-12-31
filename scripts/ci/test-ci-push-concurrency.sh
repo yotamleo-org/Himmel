@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-push-concurrency.sh -- regression suite for the top-level
 # `concurrency:` block of .github/workflows/ci.yml.
-#
-# The first attempts of the runs on main share one group, so one runs and the
-# newest waits; a run on another ref and every re-run keeps a unique per-run
-# group. None of them is cancelled in progress.
-# Pure text assertions over
-# the workflow file (trailing YAML comments stripped, so a comment cannot satisfy
-# a policy check); the group expression is then EVALUATED for sample events to
-# prove the disjointness. No network.
-#
-# Usage: bash scripts/ci/test-ci-push-concurrency.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
