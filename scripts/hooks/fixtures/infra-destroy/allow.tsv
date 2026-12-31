@@ -35,3 +35,4 @@ docker-image-ls	docker image ls
 mongosh-find	mongosh --eval "db.users.find()"
 var-command-word-plain	$EDITOR notes.md
 var-command-word-plan	T=terraform; $T plan
+13321-rtk-read	rtk proxy kubectl get pods
