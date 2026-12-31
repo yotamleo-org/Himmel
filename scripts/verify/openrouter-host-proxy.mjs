@@ -77,7 +77,7 @@ function egress(matrixPath, paths) {
 }
 
 const KINDS = ["json-output", "tool-use", "hook-refusal", "receipt", "verdict", "diff-summary", "error-recovery"];
-const PERSONAL = /\/home\/|\/Users\/|luna|obsidian|salus|sk-|ghp_|AKIA|xox[bp]-|BEGIN [A-Z ]*PRIVATE|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/i;
+const PERSONAL = /\/home\/|\/Users\/|luna|obsidian|salus|sk-|gh[ps]_|AKIA|xox[bp]-|BEGIN [A-Z ]*PRIVATE|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[a-z]{2,}/i;
 function loadDataset(file, maxCases, maxTok) {
   let lines;
   try { lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim() !== ""); }

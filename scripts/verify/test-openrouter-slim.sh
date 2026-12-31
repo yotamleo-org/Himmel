@@ -133,6 +133,7 @@ bad_case "unknown kind" "${good/receipt/chat}"
 bad_case "missing expect" '{"id":"a-1","kind":"receipt","max_tokens":32,"prompt":"Say hi."}'
 bad_case "email shape" "${good/Say hi./mail me at a@b.com}"
 bad_case "home path shape" "${good/Say hi./read /home/x/y}"
+bad_case "GitHub app token shape" "${good/Say hi./use ghs_1234567_abc}"
 bad_case "key shape" "${good/Say hi./use sk-or-v1-abcdef}"
 esc='read the \u006cuna notes'
 bad_case "escaped personal data" "${good/Say hi./$esc}"
