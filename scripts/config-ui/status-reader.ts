@@ -252,7 +252,6 @@ export function readMainCi(
   }
 
   let hasOpenCiEpisode = false;
-  const openCiRunIds = new Set<number>();
   let maxOpenCiRunId = 0;
   if (existsSync(files.redJson)) {
     try {
@@ -276,11 +275,7 @@ export function readMainCi(
           }
           if (hasCiRun) hasOpenCiEpisode = true;
           for (const r of ciRuns) {
-            if (Number.isSafeInteger(r?.id)) {
-              const id = Number(r!.id);
-              openCiRunIds.add(id);
-              if (id > maxOpenCiRunId) maxOpenCiRunId = id;
-            }
+            if (Number.isSafeInteger(r?.id) && Number(r!.id) > maxOpenCiRunId) maxOpenCiRunId = Number(r!.id);
           }
           const lastRun = runs.at(-1);
           red.push({
@@ -302,20 +297,12 @@ export function readMainCi(
     if (!hasOpenCiEpisode) return true;
     return maxOpenCiRunId > 0 && item.runId !== null && item.runId > maxOpenCiRunId;
   });
-  if (activeTsv.length) {
-    red.push(...activeTsv);
-    for (const item of activeTsv) {
-      if (item.runId !== null) {
-        openCiRunIds.add(item.runId);
-        if (item.runId > maxOpenCiRunId) maxOpenCiRunId = item.runId;
-      }
-    }
-  }
+  if (activeTsv.length) red.push(...activeTsv);
 
   if (latestDeciding && latestDeciding.conclusion && FAILED_CONCLUSION.has(latestDeciding.conclusion)) {
-    const coveredByOpen = openCiRunIds.has(latestDeciding.id) || (maxOpenCiRunId > 0 && latestDeciding.id <= maxOpenCiRunId);
-    const coveredByUnnumberedTsv = activeTsv.length > 0 && openCiRunIds.size === 0;
-    if (!coveredByOpen && !coveredByUnnumberedTsv) {
+    const coveredByLinked = red.some((item) => item.runId === latestDeciding.id);
+    const coveredByUnnumberedTsv = activeTsv.length > 0 && activeTsv.every((item) => item.runId === null);
+    if (!coveredByLinked && !coveredByUnnumberedTsv) {
       red.push({
         id: `run-${latestDeciding.id}`,
         runId: latestDeciding.id,
