@@ -16,16 +16,21 @@ The spec must carry:
     (absolute, or relative to the spec)
   - a section '## Alternatives considered' or '## Approaches' with content
   - a section '## Definition of done' with content
-It must also pass the sign-shape check of a himmel checkout. If that check
-cannot run, a NOTE says so and the spec is not refused for it.
+It must also pass the sign-shape check of a himmel checkout. A 'plan:' line in
+the front matter of the spec hands that plan to the check too, so the plan can
+cause a refusal. If the check cannot run, a NOTE says so and nothing is refused
+for it.
 
 With --readiness it also checks the inputs the manifest names and prints one
 JSON receipt on stdout.
 
 Exit codes:
   without --readiness: 0 ok, 1 refused, 2 spec file not found
-  with --readiness:    0 ready, 2 malformed input, 3 stale, missing or
-                       incomplete input, or the spec itself was refused
+  with --readiness:    0 ready
+                       2 wrong flags, or a manifest or other input that is
+                         malformed; also a manifest that cannot be read
+                       3 an input the manifest names is stale, missing or
+                         incomplete, or the spec itself was refused
 
 Environment:
   HIMMEL_REPO  absolute path of the himmel checkout to use (default: the one

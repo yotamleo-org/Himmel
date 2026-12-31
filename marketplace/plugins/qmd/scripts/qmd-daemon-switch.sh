@@ -12,14 +12,20 @@ Usage:
   qmd-daemon-switch.sh on    remove the flag file and run ensure-qmd-daemon.sh
 
 While the flag file exists, no session starts the daemon.
+'off' waits up to about 65 seconds for a launch that is under way. If the
+launch still holds the lock then, a warning on stderr says so: run 'off' again.
 
 Exit codes:
-  off: 0 done, 1 the flag could not be written or the daemon not signalled
+  off: 0 the flag is set and a daemon that was found got the stop signal (also
+       after the warning above, when a launch may still bring one up)
+       1 the flag could not be written or the daemon not signalled
   on:  1 the flag could not be removed, else the code of ensure-qmd-daemon.sh
   2    wrong argument
 
 Environment:
-  QMD_DAEMON_OFF_FLAG  the flag file (default ~/.himmel/state/qmd-daemon.off)
+  QMD_DAEMON_OFF_FLAG    the flag file (default ~/.himmel/state/qmd-daemon.off)
+  QMD_DAEMON_DISABLED=1  keeps the daemon off; 'on' then removes the flag and
+                         exits 0, but starts nothing
 EOF
     exit 0 ;;
 esac

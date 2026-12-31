@@ -15,9 +15,9 @@ Usage:
 Rules:
   1. A spec that names a status, report, doctor, health, probe, check or
      inventory outside a code fence, or that has a '## Fact ownership' section,
-     needs a table there with an owner column. Column 2 of each row cites
-     existing repo-relative paths in backticks, or reads
-     'none (grep: `<pattern>`)'.
+     needs a table there with an owner column and at least one data row. Every
+     row names an owner. Column 2 of each row cites existing repo-relative
+     paths in backticks, or reads 'none (grep: `<pattern>`)'.
   2. Every spec has '## Invariants': 'none', or lines that open with I<n>.
   3. Every I<n> stands in the plan on a line that names its test ('test-',
      '.test.' or 'Test:'). The plan is a file of its own.
