@@ -318,21 +318,18 @@ export function latestByPr(db, limit = LIST_LIMIT) {
     if (r.pr !== null) {
       for (const m of merges) if (repoMatches(m.repo, r.repo, repo)) { const t = ticketIn(m.ticket, true); if (t) return t; }
       for (const s of slices) if (repoMatches(s.repo, r.repo, repo)) { const t = ticketIn(s.ticket, true); if (t) return t; }
-      if (r.head && prRepoOk) {
-        const st = stepByHeadPr.get(`${r.head}#${r.pr}`);
-        if (st) return st;
-      }
-      if (prRepoOk) {
-        const st = stepByPr.get(r.pr);
-        if (st) return st;
-      }
-    }
-    if (headScoped && prRepoOk) {
-      for (const s of headSteps) if (samePr(s.pr, r.pr)) return s.ticket;
     }
     if (!r.path.startsWith('t3:')) {
       const fromPaper = paperTicket(r.path);
       if (fromPaper) return fromPaper;
+    }
+    if (r.pr !== null && prRepoOk) {
+      if (r.head) {
+        const st = stepByHeadPr.get(`${r.head}#${r.pr}`);
+        if (st) return st;
+      }
+      const st = stepByPr.get(r.pr);
+      if (st) return st;
     }
     for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = prKnownTicket(p); if (t) return t; }
     for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = prKnownTicket(p); if (t) return t; }

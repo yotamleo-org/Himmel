@@ -1,6 +1,7 @@
 // Promise: the Judges page shows each pull request's newest paper in plain words with its open points, and only a paper the database holds can be read.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderJudges, ticketOf } from "../public/judges.js";
@@ -341,6 +342,136 @@ test("/api/judges does not cache partial responses when threads or numbers exits
   const r6 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag5 });
   expect(r6.status).toBe(304);
   expect(count()).toBe(12);
+});
+
+test("/api/judges ignores unrelated T3 SQLite WAL writes and invalidates on judge thread updates", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "judges-t3-wal-"));
+  dirs.push(dir);
+  const t3Dir = join(dir, ".t3", "userdata");
+  mkdirSync(t3Dir, { recursive: true });
+  const t3Path = join(t3Dir, "statev2.sqlite");
+  const t3Wal = `${t3Path}-wal`;
+  const t3 = new Database(t3Path);
+  stops.push(() => t3.close());
+  t3.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT);
+    CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT);`);
+  t3.prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)").run(
+    "t-worker-1",
+    "Worker implementing feature",
+    "2026-01-02T10:00:00Z",
+    JSON.stringify({ lineage: { relationshipToParent: "root" }, settledAt: null }),
+  );
+  t3.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)").run(
+    "t-worker-1",
+    0,
+    "user_message",
+    "2026-01-02T10:00:00Z",
+    JSON.stringify({ text: "hello" }),
+  );
+  const modeFile = join(dir, "mode.json");
+  const calls = join(dir, "calls");
+  const cli = join(dir, "reader.mjs");
+  writeFileSync(modeFile, JSON.stringify({ papers: [paper({ pr: 7 })] }));
+  writeFileSync(cli, [
+    'import { appendFileSync, readFileSync } from "node:fs";',
+    "const [op] = process.argv.slice(2);",
+    'appendFileSync(' + JSON.stringify(calls) + ', op + "\\n");',
+    'const cfg = JSON.parse(readFileSync(' + JSON.stringify(modeFile) + ', "utf8"));',
+    'if (op === "threads") console.log("{\\"written\\":0}");',
+    'else if (op === "list") console.log(JSON.stringify(cfg.papers));',
+    'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(numbers)) + ");",
+  ].join("\n"));
+  chmodSync(cli, 0o644);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN,
+    env: { PATH: process.env.PATH, HOME: dir, HANDOVER_DIR: dir, JIRA_BASE_URL: "https://jira.example.test", CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_JUDGES_CLI: cli } });
+  stops.push(() => s.stop());
+  const get = (headers: Record<string, string> = { "X-Himmel-Token": TOKEN }) => fetch("http://127.0.0.1:" + s.port + "/api/judges", { headers });
+  const count = () => readFileSync(calls, "utf8").split("\n").filter(Boolean).length;
+
+  const r1 = await get();
+  expect(r1.status).toBe(200);
+  const etag1 = r1.headers.get("etag")!;
+  expect(count()).toBe(3);
+
+  const walBefore = existsSync(t3Wal) ? statSync(t3Wal).size : 0;
+  for (let i = 1; i <= 5; i++) {
+    t3.prepare("INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?)").run(
+      `t-unrelated-${i}`,
+      `Unrelated worker chat ${i}`,
+      `2026-01-02T10:0${i}:00Z`,
+      JSON.stringify({ lineage: { relationshipToParent: "root" }, settledAt: null }),
+    );
+    t3.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)").run(
+      `t-unrelated-${i}`,
+      i,
+      "assistant_message",
+      `2026-01-02T10:0${i}:01Z`,
+      JSON.stringify({ text: "x".repeat(4096) }),
+    );
+  }
+  t3.prepare("INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES (?,?,?,?)").run(
+    "t-root-judge",
+    "Judges UI discussion",
+    "2026-01-02T10:09:00Z",
+    JSON.stringify({ lineage: { relationshipToParent: "root" }, settledAt: null }),
+  );
+  expect(existsSync(t3Wal)).toBe(true);
+  expect(statSync(t3Wal).size).toBeGreaterThan(walBefore);
+
+  const r2 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag1 });
+  expect(r2.status).toBe(304);
+  expect(count()).toBe(3);
+
+  writeFileSync(modeFile, JSON.stringify({ papers: [paper({ pr: 8 })] }));
+  t3.prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)").run(
+    "t-judge-1",
+    "Judge PR 8",
+    "2026-01-02T10:15:00Z",
+    JSON.stringify({ lineage: { relationshipToParent: "subagent" }, settledAt: "2026-01-02T10:15:00Z", modelSelection: { model: "made-up-model" } }),
+  );
+  t3.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)").run(
+    "t-judge-1",
+    0,
+    "assistant_message",
+    "2026-01-02T10:15:00Z",
+    JSON.stringify({ text: "**GO**" }),
+  );
+
+  const r3 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag1 });
+  expect(r3.status).toBe(200);
+  const etag3 = r3.headers.get("etag")!;
+  expect(etag3).not.toBe(etag1);
+  expect((await r3.json()).papers[0].pr).toBe(8);
+  expect(count()).toBe(6);
+
+  t3.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)").run(
+    "t-unrelated-1",
+    99,
+    "assistant_message",
+    "2026-01-02T10:16:00Z",
+    JSON.stringify({ text: "y".repeat(4096) }),
+  );
+  const r4 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag3 });
+  expect(r4.status).toBe(304);
+  expect(count()).toBe(6);
+
+  writeFileSync(modeFile, JSON.stringify({ papers: [paper({ pr: 9 })] }));
+  t3.prepare("UPDATE orchestration_v2_projection_threads SET updated_at=? WHERE thread_id=?").run(
+    "2026-01-02T10:20:00Z",
+    "t-judge-1",
+  );
+  t3.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?)").run(
+    "t-judge-1",
+    1,
+    "assistant_message",
+    "2026-01-02T10:20:00Z",
+    JSON.stringify({ text: "**NO-GO** one finding" }),
+  );
+  const r5 = await get({ "X-Himmel-Token": TOKEN, "If-None-Match": etag3 });
+  expect(r5.status).toBe(200);
+  expect((await r5.json()).papers[0].pr).toBe(9);
+  expect(count()).toBe(9);
 });
 
 test("ticketOf prefers real ticket fields and finds lowercase himmel tickets without guessing epoch numbers", () => {

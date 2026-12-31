@@ -32,7 +32,7 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
+import { judgesDbStamp, judgesFilesStamp, judgesT3Stamp, readFaults, readJudgePaper, readJudges, spawnJudges, type JudgesRead } from "./judges";
 import { resolveRoot } from "../state/db.mjs";
 import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
@@ -1018,19 +1018,24 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         : join(env.HOME || homedir(), ".himmel", "state", "db", "himmel-state.db");
     }
   };
-  const judgesStamp = async (paths: string[]): Promise<string> =>
-    (await Promise.all(paths.map((p) => stat(p, { bigint: true }).then((s) => `${p}:${s.ino}:${s.size}:${s.mtimeNs}`, () => `${p}:-`)))).join("|");
   async function judgesRoute(req: Request): Promise<Response> {
     const url = new URL("/api/judges", req.url);
     const cli = env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs");
     const t3 = t3File(env);
     const dbFile = judgesDbFile();
     const faultsFile = join(stateDir, "judge-faults.json");
-    const paths = [dbFile, `${dbFile}-wal`, t3, `${t3}-wal`, faultsFile, cli];
     const keyOf = (jb: string | null) => `${cli}\0${jb ?? ""}\0${redaction()}\0${projectsNow().current}`;
-    const fpBefore = await judgesStamp(paths);
+    const snap = async () => {
+      const [t3s, dbs, files] = await Promise.all([
+        judgesT3Stamp(t3),
+        judgesDbStamp(dbFile),
+        judgesFilesStamp([faultsFile, cli]),
+      ]);
+      return { t3: t3s, db: dbs, files, full: `${t3s}|${dbs}|${files}` };
+    };
+    const fpBefore = await snap();
     const keyBefore = keyOf(jiraBase());
-    if (judgesServed && judgesServed.stamp === fpBefore && judgesServed.key === keyBefore) {
+    if (judgesServed && judgesServed.stamp === fpBefore.full && judgesServed.key === keyBefore) {
       return cached(req, judgesServed.etag, () => judgesServed.body);
     }
     const read = async () => {
@@ -1042,16 +1047,17 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return r;
       };
       await run(["threads", t3]);
+      const dbBeforeRead = await judgesDbStamp(dbFile);
       const res = await readJudges(run);
       const data = redactOut({ ...res, faults: readFaults(faultsFile) });
       const jb = jiraBase();
       const body = JSON.stringify({ ...data, jiraBase: jb });
       const etag = weakEtag(url, body);
-      const fpAfter = await judgesStamp(paths);
+      const fpAfter = await snap();
       const keyAfter = keyOf(jb);
       const clean = allOk && res.state !== "error" && (res.state !== "ok" || res.numbers !== null);
-      judgesServed = clean && fpBefore === fpAfter && keyBefore === keyAfter
-        ? { stamp: fpAfter, key: keyAfter, body, etag }
+      judgesServed = clean && fpBefore.t3 === fpAfter.t3 && dbBeforeRead === fpAfter.db && fpBefore.files === fpAfter.files && keyBefore === keyAfter
+        ? { stamp: fpAfter.full, key: keyAfter, body, etag }
         : null;
       return { body, etag };
     };

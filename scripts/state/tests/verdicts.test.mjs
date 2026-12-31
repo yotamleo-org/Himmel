@@ -426,3 +426,33 @@ test('known PR ticket beats runByHead when paper has no explicit ticket, while e
     [9512, `${TK}77777`],
   ]);
 });
+
+test('a cross-repo PR-number go_step does not override an explicit paper ticket, and a pre-PR number:0 go_step never assigns across repos', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const himmel = path.join(f.store, 'user', 'himmel', 'verdicts');
+  const other = path.join(f.store, 'user', 'other', 'verdicts');
+  const hLocal = '1'.repeat(40), hForeign = '2'.repeat(40), hPrePr = '3'.repeat(40);
+  paper(himmel, 'q1', 'judge', { head: hLocal, at: '2026-01-08T00:00:00Z', header: ['pr: 9430', 'repo: o/himmel', 'branch: feat/e20-local', `ticket: ${TK}14230`, 'model: made-up-model'] });
+  paper(other, 'q2', 'judge', { head: hForeign, at: '2026-01-07T00:00:00Z', header: ['pr: 9430', 'repo: o/other', 'branch: feat/e20-foreign', 'model: made-up-model'] });
+  paper(other, 'q3', 'judge', { head: hPrePr, at: '2026-01-06T00:00:00Z', header: ['pr: 9431', 'repo: o/other', 'branch: feat/e20-prepr-other', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', himmel);
+  f.ok('verdicts.mjs', 'import', other);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-08T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('pr.seen', 'o/himmel#9430', { repo: 'o/himmel', number: 9430, branch: 'feat/e20-local', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-08T00:00:00Z', head: hLocal });
+      ev('pr.go_step', 'OTHER-99', { number: 9430, head_sha: hForeign, step: 'judge' });
+      ev('pr.seen', 'o/other#9431', { repo: 'o/other', number: 9431, branch: 'feat/e20-prepr-other', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-06T00:00:00Z', head: hPrePr });
+      ev('pr.go_step', `${TK}14231`, { number: 0, head_sha: hPrePr, step: 'reviewed' });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const got = Object.fromEntries(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [`${p.repo}#${p.pr}`, p.ticket]));
+  assert.deepEqual(got, {
+    'himmel#9430': `${TK}14230`,
+    'other#9430': null,
+    'other#9431': null,
+  });
+});
