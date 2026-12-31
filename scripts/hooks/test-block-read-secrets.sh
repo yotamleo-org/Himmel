@@ -2341,7 +2341,8 @@ assert_rc "11982 ctl delete a line" 0 "$(run_case "$(j_bash "sed -i '/^KEY=/d' .
 assert_rc "11982 ctl BSD empty suffix" 0 "$(run_case "$(j_bash "sed -i '' 's/a/b/' .env")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl two edits" 0 "$(run_case "$(j_bash "sed -i -E 's|a|b|g;s/c/d/' .env 2>/dev/null")")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl quoted value" 0 "$(run_case "$(j_bash "sed -i \"s/^KEY=.*/KEY=v/\" .env")")" # gnu-ok: command text fed to the hook, never run
-assert_rc "11982 ctl append" 0 "$(run_case "$(j_bash "sed -i '\$a KEY=1' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl append" 0 "$(run_case "$(j_bash "sed -i '1a KEY=1' .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 script with a dollar address (documented over-refusal)" 2 "$(run_case "$(j_bash "sed -i '\$a KEY=1' .env")")" # gnu-ok: command text fed to the hook, never run
 rm -rf "$TMP11982"
 
 JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"
