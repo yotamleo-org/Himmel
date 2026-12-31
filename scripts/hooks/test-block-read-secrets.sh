@@ -2630,13 +2630,13 @@ for w in 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@'
     'systemd-run --user -p A=b @' "script -qc '@' /dev/null" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
     "tar -cf a.tar -I '@' d" "tar -xf a.tar --to-command='@'" "tar -cf a.tar --checkpoint-action=exec='@' d" \
     "git -c alias.x='!@' x" "git -c core.pager='@' log" "git rebase -x '@' main" 'git bisect run @' "git submodule foreach '@'" \
-    "git fetch --upload-pack '@' origin"; do
+    "git fetch --upload-pack '@' origin" 'fd -Hx @' 'fd -HIx @' 'fd -HX @' 'fd x --exec=@' 'fd x --exec-batch=@'; do
     assert_rc "13389 started: $w" 2 "$(run_case "$(j_bash "${w//@/cat .env}")")"
 done
 for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel echo ::: a b' 'watch git status' 'flock f git fetch' 'taskset -c 0 ls' \
     'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" "rsync -a -e 'ssh -i k' a b:c" \
     'tar -I zstd -cf a.tzst d' 'git -c core.pager=less log' "git -c alias.x='log -1' x" "git rebase -x 'git status' main" 'git bisect run ls' \
-    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin'; do
+    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' 'fd -ex main' 'fd -tx'; do
     assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
 

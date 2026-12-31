@@ -80,3 +80,8 @@ var-command-word-braced	T=kubectl; ${T} delete pod web-1
 13389-git-bisect	git bisect run terraform destroy
 13389-git-submodule	git submodule foreach 'terraform destroy'
 13389-git-upload-pack	git fetch --upload-pack 'terraform destroy' origin
+13389-fd-joined	fd -Hx terraform destroy
+13389-fd-joined-three	fd -HIx terraform destroy
+13389-fd-joined-batch	fd -HX terraform destroy
+13389-fd-exec-equals	fd x --exec=terraform destroy
+13389-fd-batch-equals	fd x --exec-batch=terraform destroy

@@ -58,3 +58,6 @@ var-command-word-plan	T=terraform; $T plan
 13389-pr-text	gh pr create --title t --body 'watch terraform destroy'
 13389-grep-text	grep 'flock f terraform destroy' notes.md
 13389-echo-text	echo flock f terraform destroy
+13389-fd-extension	fd -ex main
+13389-fd-type	fd -tx
+13389-fd-extension-text	fd -ex terraform destroy

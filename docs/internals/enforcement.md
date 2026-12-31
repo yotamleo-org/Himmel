@@ -6656,7 +6656,15 @@ program is a new row in the table, in both copies, never a rule in one guard.
 Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,
 `podman`). Only what stands in the command line as a plain command is read. Program text in a language of its
 own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
-are not in the table are not read.
+are not in the table are not read. The table does not know every option of the programs in it.
+
+Three live guards judge command text without this step:
+
+- `block-graphify-egress.sh` reads the command with the shared command model (`scripts/lib/bash-ast.sh`); where the
+  model says that a program runs its arguments, the word `graphify` among them counts.
+- `block-docker-privesc.sh` uses the same model and, for such a program, reads on from the word `docker` or
+  `podman`; its text scan looks for that word at any place in each part of the command.
+- `block-agent-native-egress.sh` looks for `higgsfield` anywhere in the tool input, so who starts it does not matter.
 
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 

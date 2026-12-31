@@ -184,12 +184,12 @@ _gu_starter() {
     GU_OP='' GU_RAW=0 GU_SV='' GU_CO='' GU_LV=''
     case "$1" in
         find|gfind|bfs) GU_OP=list GU_CO=' -exec -execdir -ok -okdir ' ;;
-        fd|fdfind) GU_OP=list GU_CO=' -x -X --exec --exec-batch ' ;;
+        fd|fdfind) GU_OP=list GU_SV=dEetScjoC GU_CO=' -x -X --exec --exec-batch ' ;;
         flock) GU_OP=1 GU_SV=wE GU_CO=' c --command ' GU_LV=' --timeout --wait --conflict-exit-code ' ;;
         taskset) GU_OP=1 ;;
         systemd-run) GU_OP=0 GU_SV=pEuMH GU_LV=' --property --setenv --unit --uid --gid --nice --working-directory --slice --description --machine --host --service-type --on-active --on-calendar ' ;;
         watch) GU_OP=0 GU_RAW=1 GU_SV=nqs GU_LV=' --interval --equexit --shotsdir ' ;;
-        parallel) GU_OP=0 GU_RAW=1 GU_SV=jINnPSLsCaE GU_LV=' --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice ' ;;
+        parallel) GU_OP=0 GU_RAW=1 GU_SV=jINnPSLsCaE GU_LV=' --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice --block --env ' ;;
         ssh) GU_OP=1 GU_SV=BbcDEeFIiJLlmOpPQRSWw GU_CO=' o ' ;;
         script) GU_OP=1 GU_SV=EIOBTmo GU_CO=' c --command ' GU_LV=' --echo --log-in --log-out --log-io --log-timing --logging-format --output-limit ' ;;
         su) GU_SV=gGswu GU_CO=' c --command --session-command ' ;;
@@ -253,9 +253,30 @@ _gu_started() {
         w=${ST_W[idx[p]]}
         p=$((p + 1))
         if [ "$GU_OP" = list ]; then
-            if [ -z "$text" ] && [[ $GU_CO == *" $w "* ]]; then
-                open=1
-            elif [ "$open" = 1 ]; then
+            c='' l=''
+            if [ "$open" != 1 ] || [ -z "$text" ]; then
+                c=$w
+                if [ -n "$GU_SV" ]; then
+                    case "$w" in
+                        --*=*) c=${w%%=*} l=${w#*=} ;;
+                        -[!-]*)
+                            l=${w#-}
+                            while [ -n "$l" ]; do
+                                c=-${l:0:1}
+                                l=${l:1}
+                                [[ $GU_CO != *" $c "* ]] || break
+                                [[ $GU_SV != *"${c#-}"* ]] || l=''
+                            done ;;
+                    esac
+                fi
+            fi
+            if [[ $GU_CO == *" $c "* ]]; then
+                _gu_start 0 "$text"
+                text='' open=1
+                if [ -n "$l" ]; then
+                    text="'${l//$_GU_SQ/$_GU_SQ$_GU_BS$_GU_SQ$_GU_SQ}'" open=2
+                fi
+            elif [ "$open" != 0 ]; then
                 if [ "$w" = ';' ] || [ "$prev $w" = '{} +' ]; then
                     _gu_start 0 "$text"
                     text='' open=0

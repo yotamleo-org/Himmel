@@ -57,12 +57,12 @@ type starter struct {
 
 var starters = map[string]starter{
 	"find":                  {operands: actionList, carry: " -exec -execdir -ok -okdir "},
-	"fd":                    {operands: actionList, carry: " -x -X --exec --exec-batch "},
+	"fd":                    {operands: actionList, short: "dEetScjoC", carry: " -x -X --exec --exec-batch "},
 	"flock":                 {operands: 1, short: "wE", carry: " c --command ", long: " --timeout --wait --conflict-exit-code "},
 	"taskset":               {operands: 1},
 	"systemd-run":           {short: "pEuMH", long: " --property --setenv --unit --uid --gid --nice --working-directory --slice --description --machine --host --service-type --on-active --on-calendar "},
 	"watch":                 {raw: true, short: "nqs", long: " --interval --equexit --shotsdir "},
-	"parallel":              {raw: true, short: "jINnPSLsCaE", long: " --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice "},
+	"parallel":              {raw: true, short: "jINnPSLsCaE", long: " --jobs --delay --timeout --retries --joblog --results --tmpdir --workdir --max-args --max-procs --arg-file --colsep --sshlogin --sshloginfile --tagstring --halt --load --memfree --nice --block --env "},
 	"ssh":                   {operands: 1, short: "BbcDEeFIiJLlmOpPQRSWw", carry: " o "},
 	"script":                {operands: 1, short: "EIOBTmo", carry: " c --command ", long: " --echo --log-in --log-out --log-io --log-timing --logging-format --output-limit "},
 	"su":                    {operands: optionOnly, short: "gGswu", carry: " c --command --session-command "},
@@ -531,18 +531,47 @@ func (st *state) startedCommands(s *segment) {
 	}
 }
 
+func (how starter) action(w string) (option, v string) {
+	switch {
+	case how.short == "":
+	case strings.HasPrefix(w, "--"):
+		option, v, _ = strings.Cut(w, "=")
+		return option, v
+	case len(w) > 1 && w[0] == '-':
+		for j := 1; j < len(w); j++ {
+			option = "-" + w[j:j+1]
+			if strings.Contains(how.carry, " "+option+" ") {
+				return option, w[j+1:]
+			}
+			if strings.Contains(how.short, w[j:j+1]) {
+				break
+			}
+		}
+		return option, ""
+	}
+	return w, ""
+}
+
 func (st *state) startedActions(how starter, words []int) {
-	text, previous, open := "", "", false
+	text, previous, open, attached := "", "", false, false
 	flush := func() {
 		if text != "" {
 			st.started = append(st.started, text)
 		}
-		text, open = "", false
+		text, open, attached = "", false, false
 	}
 	for _, k := range words {
 		w := st.Words[k].Text
-		if text == "" && strings.Contains(how.carry, " "+w+" ") {
+		option, v := "", ""
+		if text == "" || attached {
+			option, v = how.action(w)
+		}
+		if strings.Contains(how.carry, " "+option+" ") {
+			flush()
 			open = true
+			if v != "" {
+				text, attached = quoted(v), true
+			}
 		} else if open {
 			if w == ";" || (previous == "{}" && w == "+") {
 				flush()
