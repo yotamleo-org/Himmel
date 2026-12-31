@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# test-inbox-audit.sh — Exercises inbox-audit.sh: a token
-# bullet with a matching sent-record ledger line audits clean; an
-# unrecorded line of any shape (forged, or older than the ledger) is named
-# and fails the audit. bash 3.2-safe.
-#
+# test-inbox-audit.sh — Exercises inbox-audit.sh against matching and forged inbox lines.
 # PLATFORM GUARD: audits inbox-send.sh's Linux-only ledger.
-# Run: bash scripts/handover/chief-kit/test-inbox-audit.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SEND="$HERE/inbox-send.sh"

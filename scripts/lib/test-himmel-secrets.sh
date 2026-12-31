@@ -288,6 +288,9 @@ out=$(cd "$REPO" && printf 'fake-put' | "$HS" put --stdin TEST_HS_P)
 assert_eq "S4 put reports the name only" "stored TEST_HS_P" "$out"
 assert_eq "S4 put stores a user default" "service=himmel key=TEST_HS_P scope=user	fake-put" "$(cat "$KSTUB_STORE")"
 kreset
+got=$(cd "$REPO" && printf 'line1\nline2' | "$HS" put --stdin TEST_HS_P 2>/dev/null; echo "rc=$?")
+assert_eq "S4 put refuses a multi-line value and stores nothing" "rc=2|" "$got|$(cat "$KSTUB_STORE")"
+kreset
 (cd "$REPO" && printf 'fake-proj' | "$HS" put --project --stdin TEST_HS_P >/dev/null)
 assert_eq "S4 put --project stores a project override" "service=himmel key=TEST_HS_P project=$PROJ	fake-proj" "$(cat "$KSTUB_STORE")"
 
@@ -522,6 +525,8 @@ got=$(cd "$REPO" && export CREDENTIALS_DIRECTORY="$CRED" && unset TEST_HS_A && "
 assert_eq "S9 credentials serve, trailing newline stripped" "TEST_HS_A=fake-cred" "$got"
 got=$(cd "$REPO" && export CREDENTIALS_DIRECTORY="$CRED" && unset TEST_HS_M && "$HS" get TEST_HS_M 2>"$TMP/s9.err"; echo "rc=$?")
 assert_eq "S9 a multi-line value is skipped" "rc=1" "$got"
+got=$(cd "$REPO" && export CREDENTIALS_DIRECTORY="$CRED" && unset TEST_HS_A TEST_HS_M && "$HS" get --null TEST_HS_M TEST_HS_A | tr '\n\0' '/|')
+assert_eq "S9 get --null serves a multi-line value whole" "TEST_HS_M=line1/line2|TEST_HS_A=fake-cred|" "$got"
 assert_eq "S9 the skip line names the key only" "1|0" "$(grep -c TEST_HS_M "$TMP/s9.err")|$(grep -c line1 "$TMP/s9.err")"
 
 kreset

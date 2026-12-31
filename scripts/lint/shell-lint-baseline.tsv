@@ -164,8 +164,6 @@ scripts/cr/testdata/known-findings/change1.sh	mktemp	1
 scripts/cr/triviality-gate.sh	errexit	1
 scripts/docs/check-doc-terms.sh	errexit	1
 scripts/docs/check-llms-links.sh	errexit	1
-scripts/eval/lane-quality/pilot-4869/pilot.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/eval/lane-quality/pilot-4869/sandbox.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/a.sh	errexit	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/b.sh	errexit	1
 scripts/eval/lane-quality/tasks/dispatch-chores/fixture/lq-work/chores/c.sh	errexit	1
@@ -264,35 +262,30 @@ scripts/guardrails/test-lint-fail-open.sh	mktemp	1
 scripts/guardrails/test-openrouter-read-fence.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/auto-commit.sh	errexit	1
 scripts/handover/auto-commit.sh	mktemp	1
-scripts/handover/chief-kit/headed-arm-worker.sh	gnu-flag	5	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/launch-cloud.sh	errexit	1
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/stop-worker-processes.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-chief-wait-b.sh	gnu-flag	3	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-chief-wait-c.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	7	pre-existing GNU-only pattern baselined when gnu-flag check expanded
+scripts/handover/chief-kit/test-chief-wait-duty.sh	gnu-flag	5	pre-existing GNU-only pattern baselined after merging main
 scripts/handover/chief-kit/test-chief-wait-e.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-chief-wait-pool.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-chief-wait.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	3	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/handover/chief-kit/test-denied-launch-alert.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-drift-summary-wait.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-fleet-manifest.sh	gnu-flag	8	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-go-gates.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-go.sh	mktemp	1
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/handover/chief-kit/test-headed-arm-worker.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-judge-desk-compare.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
 scripts/handover/chief-kit/test-open-resume-notes.sh	gnu-flag	5	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-pr-stall.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/handover/chief-kit/test-readiness-worker.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-relay-batch.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/handover/chief-kit/test-sign-launch.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
+scripts/handover/chief-kit/test-sign-launch.sh	gnu-flag	3	pre-existing GNU-only pattern baselined after merging main
 scripts/handover/chief-kit/test-size-override.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-succession-tracker.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/chief-kit/test-tick-b.sh	gnu-flag	9	pre-existing GNU-only pattern baselined when gnu-flag check expanded
@@ -316,13 +309,11 @@ scripts/handover/chief-kit/tick.sh	mktemp	1
 scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	9	renamed from leg-digest-step.sh with its 10 findings; the old path is a forwarder, so git sees no rename
 scripts/handover/chief/chief-bus-exec.sh	kill-after	1
 scripts/handover/chief/chief.sh	errexit	1
-scripts/handover/chief/test-chief-b.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc127-fix.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/fixtures/red-control/merge-on-green.pre-rc4-fix.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/fleet-slice-exec.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/flush.sh	errexit	1
 scripts/handover/generate-morning-briefing.sh	errexit	1
-scripts/handover/headed-arm.sh	gnu-flag	3	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/hop.sh	errexit	1
 scripts/handover/merge-on-green.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/pr-merge.sh	errexit	1
@@ -344,8 +335,6 @@ scripts/handover/test-flush.sh	mktemp	1
 scripts/handover/test-friction-gate-docs.sh	mktemp	1
 scripts/handover/test-generate-morning-briefing.sh	errexit	1
 scripts/handover/test-generate-morning-briefing.sh	mktemp	1
-scripts/handover/test-headed-arm-tabs.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/handover/test-headed-arm.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/handover/test-hop.sh	mktemp	1
 scripts/handover/test-lessons-sweep.sh	mktemp	1
 scripts/handover/test-merge-on-green.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
@@ -613,7 +602,6 @@ scripts/lanes/bench/scorecard/tool-usage.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/worker-over-by-day.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/worker-relaunch.sh	gnu-flag	1
 scripts/lanes/gc-launch-profiles.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/lanes/lane-canary.sh	kill-after	1
 scripts/lanes/srt-poc/render-settings.sh	errexit	1
 scripts/lanes/srt-poc/test-recorded-run.sh	mktemp	2
 scripts/lanes/tests/test-stop-worker.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
@@ -640,7 +628,7 @@ scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
 scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/sandbox-run.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/lib/session-name.sh	gnu-flag	3	pre-existing GNU-only pattern in redirection or option bundle baselined
+scripts/lib/session-name.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/suite-bwrap.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/lib/suite-semaphore.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
@@ -818,11 +806,9 @@ scripts/state/observe.sh	gnu-flag	6	pre-existing GNU-only pattern baselined when
 scripts/state/state-feed-cadence.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/state/test-state-feed-cadence.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/state/test-state-observe-foreground.sh	gnu-flag	8	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/station-ops/bypass-launchd.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/station-ops/gcp-worker.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/station-ops/helper-update.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/station-ops/reboot-recover.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/station-ops/test-bypass-secret-sync.sh	gnu-flag	2	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/t3/harness-links.sh	gnu-flag	8	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/t3/prepare-t3-resume.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
 scripts/t3/relay-bind.sh	gnu-flag	1	pre-existing GNU-only pattern baselined when gnu-flag check expanded
@@ -833,7 +819,7 @@ scripts/telegram/break-glass.sh	gnu-flag	3	pre-existing GNU-only pattern baselin
 scripts/telegram/dispatch-lane.sh	kill-after	1
 scripts/telegram/restart-bridge.sh	errexit	1
 scripts/telegram/restart-bridge.sh	gnu-flag	3	pre-existing GNU-only pattern baselined when gnu-flag check expanded
-scripts/telegram/smoke-bridge-sandbox.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded
+scripts/telegram/smoke-bridge-sandbox.sh	gnu-flag	3	pre-existing GNU-only pattern baselined after merging main
 scripts/telegram/test-auto-action.sh	mktemp	1
 scripts/telegram/test-phi-egress-guard-parity.sh	mktemp	2
 scripts/telegram/test-restart-bridge.sh	gnu-flag	4	pre-existing GNU-only pattern baselined when gnu-flag check expanded

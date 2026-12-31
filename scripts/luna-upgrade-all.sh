@@ -307,7 +307,7 @@ is_dirty_owned() {
             [\ MTADRCU?!][\ MTADRCU?!]\ *) path="${entry:3}" ;;
             *) path="$entry" ;;
         esac
-        if printf '%s\n' "$owned" | grep -qxF -- "$path"; then return 0; fi
+        if grep -qxF -- "$path" < <(printf '%s\n' "$owned"); then return 0; fi
     done < <(git -C "$v" status --porcelain -z -uall 2>/dev/null)
     return 1
 }
@@ -326,7 +326,7 @@ parse_banner_version() {
 
 has_plan_lines() {
     local text="$1"
-    printf '%s\n' "$text" | grep -qE '^ +(WRITE|MERGE-JSON|MERGE-3WAY|REPORT)'
+    grep -qE '^ +(WRITE|MERGE-JSON|MERGE-3WAY|REPORT)' < <(printf '%s\n' "$text")
 }
 
 has_conflict_line() {

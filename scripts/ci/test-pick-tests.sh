@@ -96,7 +96,7 @@ tree=$(git -C "$fx" write-tree)
 : > "$fx/scripts/pkg/other.test.mjs"
 is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
-    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\nscripts/pkg/other.test.mjs\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason"; else fail "named tree gave '$got'"; fi
+    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\npackage:scripts/pkg\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason, and a reader inside a package picks the package"; else fail "named tree gave '$got'"; fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
@@ -126,6 +126,25 @@ scripts/config-ui/agui-web/src/poll.ts scripts/config-ui
 scripts/telegram/run.ts scripts/telegram
 scripts/telegram/run-prompt.md scripts/telegram
 ROWS
+while read -r path want; do
+    if (cd "$repo" && bash "$pick" "$path" 2> /dev/null) | cut -f1 | grep -xF "$want" > /dev/null; then pass "$path starts $want"; else fail "$path does not start $want"; fi
+done << 'ROWS'
+.claude/settings.json scripts/guardrails/test-hook-probe.sh
+.claude/settings.json scripts/hermes/test-parity-measure.sh
+.claude/settings.json scripts/lint/test-list-enforced-rules.sh
+.claude/settings.json go:core
+.claude/agents/auditor.md scripts/test-agent-web-tools.sh
+scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
+scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
+scripts/state/CLAUDE.md scripts/agents-md/test-pointers.sh
+scripts/state/_CLAUDE.md scripts/agents-md/test-pointers.sh
+scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
+scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
+scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
+scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
+scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
+scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
+ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
 wrong=""
@@ -148,8 +167,8 @@ cat > "$fx/bin/bun" << 'STUB'
 #!/usr/bin/env bash
 echo "${0##*/} $*" >> "$CALLS"
 STUB
-cp "$fx/bin/bun" "$fx/bin/node"
-chmod +x "$fx/bin/bun" "$fx/bin/node"
+cp "$fx/bin/bun" "$fx/bin/node"; cp "$fx/bin/bun" "$fx/bin/npm"
+chmod +x "$fx/bin/"*
 cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
 echo deps >> "$CALLS"
 STUB
@@ -166,6 +185,8 @@ echo "folder $1 $2" >> "$CALLS"
 STUB
 starts "a folder of Bun tests starts with the program of the full run" 'folder scripts/ui scripts/ui|' bun:scripts/ui
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
+mkdir -p "$fx/scripts/jira"
+starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
 
 if awk '/^  [a-z-]+:$/ { job = $1 } job != "go:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"

@@ -123,7 +123,6 @@ vm_restore "$SNAPSHOT"
 vm_boot
 guest_ssh() { vm_ssh "$@"; }
 
-# directly in the fetch URL (`https://x-access-token:$TOKEN@github.com/...`).
 # shellcheck source=scripts/lib/load-dotenv.sh
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
 load_dotenv himmel_github_token_vm

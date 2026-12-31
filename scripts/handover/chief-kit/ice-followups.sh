@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/ice-followups.sh - HIMMEL keys cited as follow-ups in
 # the last N days of ticket comments that now live in ICE (the icebox project), so a
-# parked follow-up is visible instead of silent. Read-only, over the local Jira mirror.
-#
-#   ice-followups.sh [<mirror dir>] [--days N]
-#
-# Prints `ice-followups=<n>` then the keys, one per line, numerically sorted; `?` for
-# <n> when the mirror is unreadable. Exit 0 always.
-#
-# A key lives in ICE when its mirror file carries the move comment `Moved to ICE-<n>`
-# or `Moved to the ICE project`. A citation is a HIMMEL key on a comment line that
-# mentions follow-up / deferred / residual, under a comment header dated within the
-# window; a ticket's own comments never count for itself. The mirror dir defaults to
-# $BOARD_MIRROR, else the project's mirror (scripts/lib/jira-project.sh: jira_mirror_dir). ICE_FOLLOWUPS_TODAY
-# (YYYY-MM-DD) pins today for tests.
-#
-#
+# parked follow-up is visible instead of silent.
 # Platform guard: POSIX awk, bash 3.2+; GNU or BSD date.
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+ice-followups.sh - follow-up tickets named in recent comments that now lie in the icebox project.
+
+usage: ice-followups.sh [<mirror dir>] [--days N]      N defaults to 14
+
+It counts a ticket that a comment of the last N days names on a line with
+follow-up, deferred or residual, and whose own comments say that it was moved to ICE.
+A ticket's own comments do not count for it.
+Prints ice-followups=<n>, or ice-followups=? when the mirror cannot be read, then the keys.
+
+env:  BOARD_MIRROR  the Jira mirror when no directory is given (else the project's)
+exit: 0
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/jira-project.sh

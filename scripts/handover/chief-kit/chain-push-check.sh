@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# Advisory per-edge single-writer check; no flag gates it and no existing gate is flag-wrapped.
-# Usage: chain-push-check.sh [--repo-dir DIR] [--repo OWNER/NAME] [--base origin/main]
-#        chain-push-check.sh [--repo-dir DIR] [--repo OWNER/NAME] --pr N --peer M
-# Per peer one line: CHECKED <pr> <verdict>, CONFLICT <pr> <files>, SKIPPED <pr> <reason> or
-# TIMEOUT <pr> <what>; then PEERS checked=<n> skipped=<n> conflicting=<n>. A timeout counts as skipped.
-# Exit 0: nothing skipped or conflicting; 1: a conflict (FINDING edge-upgraded); 3: some peer was
-# skipped and none conflicts (unknown); 2: no peer could be checked, the peer list was unreadable,
-# or the request was malformed (a usage error, never the conflict status 1).
-# --pr/--peer reads both PRs' current heads, prints HEADS <n>=<sha> <m>=<sha>, reports that one
-# pair.
-# Every gh and git subprocess is bounded by CHAIN_PUSH_CHECK_TIMEOUT seconds (default 60).
-# Only committed HEAD is checked. merge-tree changes neither index nor worktree.
-# Peer objects must already be available locally; this check never fetches.
+# chain-push-check.sh - advisory: does this branch conflict with the open pull requests that share a file?
 # Platform guard: bash, python3, git and gh.
+# Exit: 0 nothing skipped or conflicting, 1 a conflict, 2 usage or no peer could be checked, 3 a peer was skipped and none conflicts.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
@@ -171,7 +160,14 @@ def finish():
     sys.exit(0)
 
 
-parser = argparse.ArgumentParser(description='Report conflicts against open PRs sharing a file.')
+parser = argparse.ArgumentParser(description='Report conflicts against open PRs sharing a file.',
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog='''Without --pr it compares the committed HEAD with every open pull request that shares a file.
+It never fetches: what it compares must be in the local repository.
+Prints CHECKED, CONFLICT, SKIPPED or TIMEOUT for each, then the PEERS counts.
+
+env:  CHAIN_PUSH_CHECK_TIMEOUT  seconds for each gh or git call (default 60)
+exit: 0 nothing skipped or conflicting; 1 a conflict; 3 one was skipped, none conflicts;
+      2 usage, or none could be checked''')
 parser.add_argument('--repo-dir', default='.')
 parser.add_argument('--repo')
 parser.add_argument('--base', default='origin/main')

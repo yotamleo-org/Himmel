@@ -46,6 +46,10 @@ check "the runner calls librarian.sh" 1 "$(grep -c 'scripts/handover/librarian.s
 check "the registry holds the librarian flow" 1 "$(grep -c '"librarian"' "$HIMMEL_OBSERVABILITY_CONFIG")"
 check "and registers 900 seconds" 900 "$(jq -r '.flows[] | select(.name == "librarian") | .cadence_seconds' "$HIMMEL_OBSERVABILITY_CONFIG")"
 check "status reads ARMED" "ARMED      HIMMEL-Librarian (8,23,38,53 * * * *)" "$(run status | head -1)"
+cp "$TAB" "$W/tab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-Librarian' "$W/tab.live" | head -1)" > "$TAB"
+check "commented-out row reads not armed" "not armed  HIMMEL-Librarian" "$(run status | head -1)"
+cp "$W/tab.live" "$TAB"
 run arm >/dev/null; check "a second arm without --force exits 3" 3 "$?"
 
 run arm --force --every-days 3 --apply >/dev/null; check "arm --force --every-days 3 --apply exits 0" 0 "$?"
@@ -106,6 +110,7 @@ check "the --apply fire logs the top-level count after the move" 1 "$(grep -c '^
 
 FAKE="$W/fake"; mkdir -p "$FAKE/scripts"
 for d in handover lib luna; do ln -s "$REPO/scripts/$d" "$FAKE/scripts/$d"; done
+ln -s "$REPO/scripts/cadence-cron.sh" "$FAKE/scripts/cadence-cron.sh"
 H3="$W/handovers3"; mk_bucket "$H3"
 printf 'HANDOVER_DIR=%s\nUSER_SLUG=u\n' "$H3" > "$FAKE/.env"
 env -u HANDOVER_DIR -u USER_SLUG bash "$FAKE/scripts/handover/librarian-cadence.sh" arm --force >/dev/null
@@ -144,6 +149,7 @@ fire_with_fresh_log false
 check "control: a runner that never starts turns the fire check red, whatever the last fire logged" "FAIL no exit line, no bucket pass" "$(red_state "$H5")"
 CRASH="$W/crash"; mkdir -p "$CRASH/scripts/handover"
 for d in lib luna; do ln -s "$REPO/scripts/$d" "$CRASH/scripts/$d"; done
+ln -s "$REPO/scripts/cadence-cron.sh" "$CRASH/scripts/cadence-cron.sh"
 ln -s "$SUT" "$CRASH/scripts/handover/librarian-cadence.sh"
 printf '#!/usr/bin/env bash\nexit 7\n' > "$CRASH/scripts/handover/librarian.sh"
 H6="$W/handovers6"; mk_bucket "$H6"; rm -f "$W/hook-ran"

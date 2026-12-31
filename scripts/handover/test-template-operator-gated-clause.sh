@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # Every emitted next-session / mission doc must carry the
-# operator-gated wrap clause. A second canonical clause,
-# Chief Rulings, rides on the same "one source, tested presence" mechanism.
-#
-# Why a test and not just prose: an earlier incident showed that the same paragraph
-# copied into N templates silently drifts — the launch preamble lost its copy
-# in essentially every autonomously emitted session for ~2 months before
-# anyone noticed. The lesson banked there was "one source, tested presence",
-# so the canonical clause text lives HERE, once, and this suite asserts every
-# next-session template contains it verbatim. Edit a clause here and the
-# templates fail until they match; edit a template alone and it fails too.
-#
-# Usage: bash scripts/handover/test-template-operator-gated-clause.sh
-# Exit:  0 = every template carries the clause, 1 = at least one does not.
+# operator-gated wrap clause.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

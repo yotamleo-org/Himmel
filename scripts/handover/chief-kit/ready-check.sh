@@ -1791,7 +1791,7 @@ else
             elif [ -n "$row" ]; then
                 if ! why=$(wf_off_list "$steps" "$(printf '%s' "$row" | cut -f3)"); then why="derived: steps cannot be compared"
                 elif [ -n "$why" ]; then why="derived: failed step $why"
-                elif ! printf '%s\n' "$main_jobs" | grep -qxF -- "$(printf '%s' "$row" | cut -f2)"; then why="derived: main's $(printf '%s' "$row" | cut -f2) not red"
+                elif ! grep -qxF -- "$(printf '%s' "$row" | cut -f2)" < <(printf '%s\n' "$main_jobs"); then why="derived: main's $(printf '%s' "$row" | cut -f2) not red"
                 elif [ -z "$suites" ]; then derived="$derived
 $name"; continue
                 fi
@@ -1986,14 +1986,14 @@ EOF
     else
         while IFS= read -r wf; do
             [ -n "$wf" ] || continue
-            printf '%s\n' "$wf_undispatchable" | grep -qxF "$wf" && continue
-            printf '%s' "$WF_DISPATCH_EXEMPT" | grep -qxF "$wf" && continue
+            grep -qxF "$wf" < <(printf '%s\n' "$wf_undispatchable") && continue
+            grep -qxF "$wf" < <(printf '%s\n' "$WF_DISPATCH_EXEMPT") && continue
             wf_base="${wf##*/}"
             if ! wf_body=$("$GH" api -H "Accept: application/vnd.github.raw" "repos/$owner/$repo/contents/$wf?ref=$SHA" 2>/dev/null); then
                 wf_err="$wf_err; $wf cannot be read at $SHA"
                 continue
             fi
-            if ! printf '%s\n' "$wf_body" | grep -qE '^[[:space:]]*workflow_dispatch[[:space:]]*:|^[[:space:]]*-[[:space:]]*workflow_dispatch[[:space:]]*(#.*)?$|^"?on"?[[:space:]]*:.*workflow_dispatch'; then
+            if ! grep -qE '^[[:space:]]*workflow_dispatch[[:space:]]*:|^[[:space:]]*-[[:space:]]*workflow_dispatch[[:space:]]*(#.*)?$|^"?on"?[[:space:]]*:.*workflow_dispatch' < <(printf '%s\n' "$wf_body"); then
                 wf_err="$wf_err; $wf has no workflow_dispatch trigger — add one, or list it in WF_DISPATCH_EXEMPT in ready-check.sh"
                 continue
             fi

@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/known-bugs-sync.sh - keep the known-checker-bugs file and the checker
-# ticket's Jira links in step (K1). Each side keeps its last edit time and the newer edit wins:
-#   - a file row Jira has no link for: if the link was removed in Jira AFTER the row's edit, the
-#     row is removed from the file; otherwise the link is created in Jira (`link`)
-#   - a Relates link Jira has and the file does not: a row is added with class `unset` (a link
-#     cannot name a class) and the link's Jira edit time
-#   - a pair on both sides: nothing
-# Every change prints one log line (and appends it to --log). Only Relates links count; a Blocks
-# link on the checker ticket is not a pairing. Jira writes go through the Jira CLI `link` verb, not
-# jira-write.ts (the plan's Q2, the chief's default).
-#
-# Usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]
-#   --tsv defaults to $HOME/.himmel/state/known-checker-bugs.tsv (rows: checker, class, key, edited-at)
-# Env: KBS_JIRA (an executable standing in for the Jira CLI, tests), JIRA_PROJECT_KEY (default HIMMEL).
-# Exit: 0 synced, 1 a Jira read or write failed or the file could not be read or staged (the file is
-# then left as it was) or there is no file path (HOME unset with no --tsv, or an empty one), 2 usage.
-# One sync at a time: focus-refresh runs it inside its own exclusive refresh lock; a hand run needs
-# no refresh in flight.
-#
-# Platform guard: bash 3.2+ with jq and GNU or BSD date (the Jira times are read with GNU date -d, else BSD date -j -f).
+# known-bugs-sync.sh - keep the known-checker-bugs file and the checker ticket's Jira links in step.
+# Platform guard: bash 3.2+ with jq and GNU or BSD date.
+# Exit: 0 in step, 1 a Jira call or the file failed (the file is unchanged), 2 usage.
 set -u
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+known-bugs-sync.sh - keep the known-checker-bugs file and the checker ticket's Jira links in step.
+
+usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]
+
+The newer edit wins: a row leaves the file when its link was removed in Jira later, otherwise the
+link is made in Jira; a link without a row gets one, with the class unset. Only Relates links count.
+Do not run it by hand while a focus refresh runs: the refresh holds the lock, a hand run takes none.
+  --tsv  default: ~/.himmel/state/known-checker-bugs.tsv
+  --log  append the lines it prints, one for each change
+
+env:  JIRA_PROJECT_KEY  default HIMMEL
+exit: 0 in step; 1 a Jira call or the file failed, the file is unchanged; 2 usage
+HELP
+        exit 0 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 # shellcheck disable=SC1091

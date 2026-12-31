@@ -116,11 +116,28 @@ exit 0
 FAKE
 chmod +x "$FAKE_JIRA"
 
+export REPORT_TRACE="$TMP_ROOT/report.trace"
+mkdir -p "$TMP_ROOT/report-bin"
+export REPORT_BASH="$BASH"
+cat > "$TMP_ROOT/report-bin/bash" <<'STUB'
+#!/bin/sh
+case "$1" in
+    */lib/usage-preflight.sh)
+        echo preflight >> "$REPORT_TRACE"
+        echo "${REPORT_VERDICT:-PROCEED}"
+        exit "${REPORT_GATE_RC:-0}" ;;
+esac
+exec "$REPORT_BASH" "$@"
+STUB
+chmod +x "$TMP_ROOT/report-bin/bash"
+export PATH="$TMP_ROOT/report-bin:$PATH"
+
 FAKE_CLAUDE="$TMP_ROOT/claude-fake.sh"
 cat >"$FAKE_CLAUDE" <<'FAKE'
 #!/usr/bin/env bash
 # Emits sentinel blocks (with surrounding chrome) regardless of prompt; exit 0.
-cat <<'OUT'
+printf 'claude %s\n' "$*" >> "$REPORT_TRACE"
+jq -Rs '{result: ., is_error: false}' <<'OUT'
 some preamble chrome
 <<<TLDR_BEGIN>>>
 LLM TL;DR line one
@@ -141,7 +158,8 @@ chmod +x "$FAKE_CLAUDE"
 FAKE_CLAUDE_PARTIAL="$TMP_ROOT/claude-partial.sh"
 cat >"$FAKE_CLAUDE_PARTIAL" <<'FAKE'
 #!/usr/bin/env bash
-cat <<'OUT'
+printf 'claude %s\n' "$*" >> "$REPORT_TRACE"
+jq -Rs '{result: ., is_error: false}' <<'OUT'
 <<<TLDR_BEGIN>>>
 ONLY TLDR FROM LLM
 <<<TLDR_END>>>
@@ -153,7 +171,8 @@ chmod +x "$FAKE_CLAUDE_PARTIAL"
 FAKE_CLAUDE_BLANK="$TMP_ROOT/claude-blank-order.sh"
 cat >"$FAKE_CLAUDE_BLANK" <<'FAKE'
 #!/usr/bin/env bash
-cat <<'OUT'
+printf 'claude %s\n' "$*" >> "$REPORT_TRACE"
+jq -Rs '{result: ., is_error: false}' <<'OUT'
 <<<ORDER_BEGIN>>>
 
 1. FIRST NONBLANK STEP
@@ -376,11 +395,11 @@ assert_absent "10764: no empty-inbox line while items are open" "Nothing waiting
 out=$(BRIEFING_BUN=/bin/false run_script --since "$MARKER" --out "$TMP_ROOT/owed-unread.md")
 assert_contains "13211: an owed reader that did not run is not a zero" "Items that need you: not available (the owed reader did not run)" "$(cat "$TMP_ROOT/owed-unread.md")"
 assert_contains "10764: an unread owed source is said" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-unread.md")"
-out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm.md" --llm)
+out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm.md" --llm)
 file=$(cat "$TMP_ROOT/owed-llm.md")
 assert_contains "10764: --llm keeps the Needs you items" "Needs you: ACME-9 sign the v1.1.3 release spec" "$file"
 assert_contains "10764: --llm still splices its order" "LLM-suggested first" "$file"
-out=$(BRIEFING_BUN=/bin/false CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm-unread.md" --llm)
+out=$(BRIEFING_BUN=/bin/false HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm-unread.md" --llm)
 assert_contains "10764: --llm keeps the unread note" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-llm-unread.md")"
 rm -f "$OW_BK/owed.jsonl"; mkdir "$OW_BK/owed.jsonl"
 out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" run_script --since "$MARKER" --out "$TMP_ROOT/owed-partial.md")
@@ -401,7 +420,8 @@ assert_absent "10947: a chief signature in the ledger is not the operator's" "ch
 
 echo "TEST: --llm splices multi-line enriched blocks"
 OUT_LLM="$TMP_ROOT/llm.md"
-out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE" \
+: > "$REPORT_TRACE"
+out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_LLM" --llm )
 file=$(cat "$OUT_LLM")
 assert_contains "llm tldr spliced"   "LLM TL;DR line one"  "$file"
@@ -409,10 +429,29 @@ assert_contains "llm tldr multiline" "LLM TL;DR line two"  "$file"
 assert_contains "llm order spliced"  "LLM-suggested first" "$file"
 assert_absent   "llm backlog block is not spliced" "theme A" "$file"
 
+if [ "$(head -1 "$REPORT_TRACE")" = preflight ]; then pass "usage checked first"; else fail "missing preflight before claude"; fi
+assert_contains "noninteractive mode" "--permission-mode dontAsk" "$(cat "$REPORT_TRACE")"
+assert_contains "JSON output" "--output-format json" "$(cat "$REPORT_TRACE")"
+for verdict in SKIPPED-BANK PROCEED; do
+    : > "$REPORT_TRACE"
+    gate_rc=0
+    if [ "$verdict" = PROCEED ]; then gate_rc=1; fi
+    out=$(FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' REPORT_GATE_RC="$gate_rc" REPORT_VERDICT="$verdict" HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$OUT_LLM" --llm)
+    if [ "$(cat "$REPORT_TRACE")" = preflight ]; then pass "refused before claude"; else fail "ran claude after refusal"; fi
+    assert_contains "refusal leaves the plain report" "Advance 1 In-Progress ticket(s)." "$(cat "$OUT_LLM")"
+    assert_contains "refusal is visible" "usage check" "$(cat "$OUT_LLM")"
+done
+
+: > "$REPORT_TRACE"
+rc=0
+out=$(HIMMEL_BILLED_OK=0 MORNING_REPORT_LLM=1 CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$OUT_LLM") || rc=$?
+if [ "$rc" = 2 ] && [ ! -s "$REPORT_TRACE" ]; then pass "no billing opt-in stops before preflight"; else fail "missing opt-in allowed a call or returned $rc"; fi
+assert_contains "no billing opt-in still writes the plain report" "no billing opt-in" "$(cat "$OUT_LLM")"
+
 echo "TEST: --llm fails open to heuristic when claude errors"
 OUT_LLF="$TMP_ROOT/llmfail.md"
 rc=0
-out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="/no/such/claude" \
+out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" HIMMEL_BILLED_OK=1 CLAUDE_CMD="/no/such/claude" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_LLF" --llm ) || rc=$?
 if [ "$rc" -eq 0 ]; then pass "llm failure did not abort"; else fail "llm failure aborted rc=$rc"; fi
 assert_contains "fallback tldr heuristic" "in-flight" "$(cat "$OUT_LLF")"
@@ -421,21 +460,21 @@ if grepq "$(lead_of "$(cat "$OUT_LLF")")" -F -- "one bounded"; then fail "failed
 
 echo "TEST: ORDER block starting with a blank line → next step is the first nonblank line"
 OUT_BLK="$TMP_ROOT/blankorder.md"
-out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
+out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_BLK" --llm )
 assert_contains "blank-first order: next step" "Next step: 1. FIRST NONBLANK STEP" "$(lead_of "$(cat "$OUT_BLK")")"
 OW_ROOT="$TMP_ROOT/owed-root"; mkdir -p "$OW_ROOT/slug/himmel"
 : > "$OW_ROOT/slug/himmel/a-chief.md"
 printf '%s\n' '{"op":"add","id":"c1","kind":"step","text":"sign the control spec","key":"ACME-9","actor":"operator"}' > "$OW_ROOT/slug/himmel/owed.jsonl"
 OUT_BLK_C="$TMP_ROOT/blankorder-control.md"
-out=$( cd "$REPO"; HANDOVER_DIR="$OW_ROOT" GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
+out=$( cd "$REPO"; HANDOVER_DIR="$OW_ROOT" GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_BLK_C" --llm )
 assert_absent "control: a handover root's owed ledger replaces the LLM next step (blank-first order: next step)" "Next step: 1. FIRST NONBLANK STEP" "$(lead_of "$(cat "$OUT_BLK_C")")"
 assert_contains "control: the owed item is the next step" "Next step: 1. Needs you: ACME-9 sign the control spec" "$(lead_of "$(cat "$OUT_BLK_C")")"
 
 echo "TEST: --llm per-block fail-open (TLDR from LLM, ORDER falls back)"
 OUT_PARTIAL="$TMP_ROOT/partial.md"
-out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_PARTIAL" \
+out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" HIMMEL_BILLED_OK=1 CLAUDE_CMD="$FAKE_CLAUDE_PARTIAL" \
        FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_PARTIAL" --llm )
 file=$(cat "$OUT_PARTIAL")

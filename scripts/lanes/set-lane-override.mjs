@@ -1,25 +1,6 @@
 #!/usr/bin/env node
 // scripts/lanes/set-lane-override.mjs — idempotent machine-local overlay
 // writer for scripts/lanes/lanes.local.json.
-//
-// Writes/merges ONE lane's `probe` override by id into the gitignored
-// machine-local overlay file that resolve.mjs's loadRegistry() reads on top
-// of the shared scripts/lanes/lanes.json registry (see resolve.mjs's
-// mergeLocalOverlay()). NEVER touches lanes.json itself — this script only
-// ever opens the file named by --file (default: lanes.local.json next to
-// this script), so a hard-coded local-only path is the only thing it can
-// write. Idempotent: re-running with the same (id, probeKind) reaches the
-// same end-state; every OTHER lane's existing override in the file is left
-// untouched (a shallow per-id upsert, not a wholesale rewrite).
-//
-// Usage:
-//   node set-lane-override.mjs <lane-id> <always|never> [--file <path>]
-//
-// probeKind is deliberately restricted to `always`/`never` (force-on /
-// force-off) — the two forced-override kinds `evalProbe` (probe.mjs)
-// understands; a config toggle that needs a genuinely conditional probe
-// (env/path/installed/crprofile) is hand-authored in lanes.local.json
-// directly, same as lanes.json itself.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync, statSync, renameSync, accessSync, chmodSync, constants } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,6 +210,31 @@ function main(argv) {
   let file = DEFAULT_FILE;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '-h' || a === '--help') {
+      process.stdout.write(`set-lane-override.mjs — upsert one lane's probe override in lanes.local.json.
+
+Usage:
+  node scripts/lanes/set-lane-override.mjs <lane-id> <always|never> [--file <path>]
+  node scripts/lanes/set-lane-override.mjs -h | --help
+
+Writes or updates <lane-id>'s probe.kind to "always" (force-on) or "never"
+(force-off) in the machine-local overlay file, leaving other lanes untouched.
+When setting "always" and the file already has a profileAllowlist that covers
+the lane (by its scope, or because the lane is profile-managed), adds <lane-id>
+to it. Refuses to
+write to the shared scripts/lanes/lanes.json registry.
+
+Options:
+  --file <path>   Overlay file to update (default: lanes.local.json next to
+                  this script; must not be lanes.json)
+  -h, --help      Show this help and exit
+
+Exit codes:
+  0  override written (or help printed)
+  1  usage, validation, lock timeout, or write error
+`);
+      return;
+    }
     if (a === '--file') {
       if (i + 1 >= argv.length) {
         throw new Error('Usage: set-lane-override.mjs <lane-id> <always|never> [--file <path>]');
