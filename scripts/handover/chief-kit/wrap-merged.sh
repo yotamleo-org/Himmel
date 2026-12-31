@@ -19,8 +19,8 @@
 #                 session-scratchpad clone the doc names holds a commit on no remote (rc 8;
 #                 WM_FETCH_TIMEOUT, default 30 s); proof-validate.py records the proof handoff (rc 9); an owed
 #                 proof of a merged PR is woken (PROOF-ESCAPED) or refuses (rc 11); ended launch attempts are
-#                 settled; `fleet-manifest.sh remove` (rc 1). <worker doc> is resolved to its absolute
-#                 physical path.
+#                 settled; `fleet-manifest.sh remove` (rc 1); worker-digest-step.sh, which never stops the
+#                 wrap. <worker doc> is resolved to its absolute physical path.
 #   3. pull       git -C <primary> fetch origin main into refs/remotes/origin/main, then merge --ff-only that ref (rc 5).
 #   4. log        one chief-doc bullet, skipped when `MERGED #<n> → <sha8>`
 #                 is already in the doc (rc 6):
@@ -224,7 +224,7 @@ EOF
 }
 
 retire_worker() {
-    local label marker settled id
+    local label marker settled id digest
     label="$(worker_label "$WORKER")"
     bash "$HERE/../queue-lock.sh" status "$WORKER" >/dev/null 2>&1 \
         || fail retire "the queue lock on $WORKER is not free" 3
@@ -239,6 +239,8 @@ retire_worker() {
     for id in $(printf '%s' "$settled" | jq -r '.settled[]?'); do echo "wrap-merged: settled attempt $id"; done
     bash "$HERE/fleet-manifest.sh" remove "$FLEET" "$WORKER" >/dev/null \
         || fail retire "fleet-manifest.sh remove failed - run: fleet-manifest.sh remove $FLEET $label" 1
+    digest="$(timeout -k 5 120 bash "$HERE/worker-digest-step.sh" --doc "$WORKER" 2>/dev/null </dev/null | grep 'digest=')"  # gnu-ok: Linux-only kit
+    printf '%s\n' "${digest:-digest=failed:step}" | sed 's/^/wrap-merged: /'
 }
 
 if [ "$UNMERGED" -eq 1 ]; then

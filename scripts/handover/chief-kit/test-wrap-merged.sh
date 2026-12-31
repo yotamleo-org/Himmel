@@ -84,6 +84,7 @@ chmod +x "$W"/bin/*
 
 export WM_GH="$W/bin/gh" WM_GIT="$W/bin/git" WM_BOARD="$W/bin/board" WM_JIRA="$W/bin/jira"
 export WM_PRIMARY="$W/primary" WM_CALLS="$W/calls" WM_HEAD_OID="$HEAD_OID" WM_MERGE_OID="$MERGE_OID"
+export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest"
 mkdir -p "$W/primary"
 git -C "$W/primary" init -q
 git -C "$W/primary" remote add origin https://github.com/owner/repo.git
@@ -130,6 +131,8 @@ lacks "2: bullet never carries the head oid" "$bullet" "11111111"
 contains "2: bullet names label + ticket status" "$bullet" "N2034"
 contains "2: bullet names ticket status" "$bullet" "$KP-5594 In Review"
 contains "2: bullet says wrapped" "$bullet" "N2034 WRAPPED."
+contains "2: the wrap prints the digest line" "$out" "wrap-merged: digest=skipped:no-resume-cwd"
+check "2: the skipped digest is recorded for the tick" "$(jq -r .doc "$W/digest/skips.jsonl")" "${WORKER##*/}"
 lacks "2: bullet has no >" "$bullet" ">"
 lacks "2: Jira never transitioned" "$calls" "jira transition"
 
