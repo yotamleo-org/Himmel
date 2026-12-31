@@ -22,6 +22,7 @@ end_groups() {
     [ -z "$watcher" ] || kill -KILL -- "-$watcher" 2>/dev/null
 }
 trap 'end_groups; refuse "its wrapper was interrupted"' HUP INT TERM
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "translate-tool-call.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 run_check() {
     local rc=0 left=$((limit - SECONDS))

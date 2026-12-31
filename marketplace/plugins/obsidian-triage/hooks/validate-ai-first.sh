@@ -4,7 +4,7 @@
 # =============================================================================
 # Ported into obsidian-triage from eugeniughelbur/obsidian-second-brain
 # (hooks/validate-ai-first.sh, v0.18.1) when that plugin was removed from
-# himmel. The body below is unchanged from upstream.
+# himmel. The body below is upstream's, plus one line that loads lib/hook-jq.sh.
 #
 # MIT License
 #
@@ -69,6 +69,8 @@
 # Exit codes:
 #   0 = pass (silent), or warn via JSON on stdout (write is NOT reverted)
 # =============================================================================
+
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "validate-ai-first.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 # Warn via Claude Code hook JSON (systemMessage + additionalContext). stderr
 # is mirrored for logs; exit 0 so the host parses stdout.
