@@ -630,40 +630,29 @@ Rules worth knowing before you edit that line:
 - Launching the bridge with `TELEGRAM_AUTO_ACTIONS=` (defined but empty) is the
   one-run kill switch: an explicitly empty process value beats the file, so it
   turns file-enabled ops off without editing anything.
-- A disabled or unmatched auto-command is not an error: it never enters the
-  auto-action path, it routes as normal chat. An entry in
-  `~/.claude/handover/bridge/auto-action-audit.log` (`result=` labels mapped in
-  `auditResult` and `handleAutoCommand` in [`poller.ts`](poller.ts)) is written
-  only when a message reaches `handleAutoCommand` (or the retired
-  `/launch-bypass-worker` refusal): the command matched in [`router.ts`](router.ts),
-  its op is enabled in `TELEGRAM_AUTO_ACTIONS` (or a confirmable op is enabled,
-  for `/confirm`), the sender and chat pass `auto.authorize`, the message is
-  typed (not a caption) and carries no `model:` tag, the bridge is not in
-  `/lockdown`, and (for non-forwarded commands) the timestamp is not stale. No
-  audit line means one of those gates stopped or bypassed it before
-  `handleAutoCommand` (check: enabled and named explicitly? `/mergepub` 12+ hex?
-  `/restart` with no trailing words? typed, untagged, fresh, unlocked,
-  authorized chat?).
-- Once a message reaches `handleAutoCommand`, forwarded commands are refused and
-  logged (`refused-forwarded`), group break-glass commands are refused and
-  logged (`refused-group`), and executed ops append one audit line — with one
-  exception: an accepted `/restart` logs `restarting` when it fires and a SECOND
-  line (`error`, with the rc) if the restart callback itself returns non-zero.
-  The acceptance and the outcome are separate events, because the process
-  expects not to survive the first one.
+- When unlocked, an unmatched command or a fresh disabled auto-command never
+  enters `handleAutoCommand` and routes as normal chat (freshness is checked
+  first for authorized typed non-forwarded auto-commands, so a stale disabled
+  one still gets the stale refusal).
+- `handleAutoCommand` (and the retired `/launch-bypass-worker` refusal) appends
+  each attempt to `~/.claude/handover/bridge/auto-action-audit.log` (`result=`
+  labels live in `auditResult` and `handleAutoCommand` in
+  [`poller.ts`](poller.ts); a failed write only logs to stderr). An accepted
+  `/restart` writes `restarting` before firing and a second `error` line if the
+  restart callback returns non-zero.
 
 ### Which `/restart` do you want?
 
 The bridge can bounce itself, and the boundary to remember is the
-**environment freeze**: rung 1 (`/restart`) exits the poller `0` and
-`supervisor.ts` respawns it after `nextBackoff` (at least 1 s; longer if the
-poller exited within 5 s of start), re-reading file config at startup
-(including `~/.claude/channels/telegram/.env` and `TELEGRAM_AUTO_ACTIONS`) while
-inheriting the supervisor's environment frozen when the operator's shell
-launched it. Rung 2 (`/restart full`) has no executor: on every platform it
-records `result="restart-unsupported"` (`rc=20`) in `auto-action-audit.log` and
-replies in Telegram with a `⚠️` unsupported warning (without a "restarting"
-ack), so use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
+**environment freeze**: rung 1 (`/restart`) exits the poller `0`; unless early
+exits (`< 5 s`, `code=0` included) trip `supervisor.ts`'s circuit breaker and
+halt it, `supervisor.ts` sleeps `nextBackoff` (at least 1 s) and respawns the
+poller, re-reading file config at startup (including
+`~/.claude/channels/telegram/.env` and `TELEGRAM_AUTO_ACTIONS`) while
+inheriting the supervisor's frozen environment. Rung 2 (`/restart full`) has no
+executor: it records `result="restart-unsupported"` (`rc=20`) in
+`auto-action-audit.log` and replies in Telegram with a `⚠️` unsupported
+warning, so use rung 1 or `bash scripts/telegram/restart-bridge.sh start`.
 
 **Bootstrap, once:** enabling `/restart` for the first time requires a restart, by
 hand, because the flag is read at poller startup. `bash scripts/telegram/restart-bridge.sh start`.
