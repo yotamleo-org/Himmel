@@ -67,6 +67,17 @@ check('the four git gates sit in their module at enforce with only their git eve
     || JSON.stringify(g.allowedModes) !== '["enforce"]' || JSON.stringify(g.harnesses) !== '["git"]';
 }).map(([id]) => id));
 check('only the four git gates carry a git event', reg.guards.filter((g) => g.events.some((e) => e.startsWith('git:')) && !(g.id in GIT)).map((g) => g.id));
+const READS = 'a check that allows warn or off reads its mode';
+const readsMode = (g) => {
+  const file = (g.script.includes('/') ? [g.script] : HOOK_DIRS.map((d) => `${d}/${g.script}`)).map((f) => join(root, f)).find(existsSync);
+  return Boolean(file && g.legacyKey) && new RegExp(`^[^#\\n]*\\bworkflow_guard_enabled\\s+${g.legacyKey}\\b`, 'm').test(readFileSync(file, 'utf8'));
+};
+const relaxable = reg.guards.filter((g) => !g.script.startsWith('builtin:') && g.allowedModes.some((m) => m !== 'enforce'));
+const deaf = relaxable.filter((g) => !readsMode(g)).map((g) => g.id);
+// Not check(): the whole list is wanted here, not the first five.
+out.push(deaf.length ? `FAIL ${READS}: ${deaf.length} of ${relaxable.length}: ${deaf.join(', ')}` : `ok   ${READS}`);
+check('the four mode readers allow all three modes', ['block-rogue-claude-schedule', 'block-subagent-park', 'guard-chief-dispatch', 'guard-worker-wakeup']
+  .filter((id) => [...(reg.guards.find((g) => g.id === id)?.allowedModes ?? [])].sort().join() !== 'enforce,off,warn'));
 console.log(out.join('\n'));
 EOF
 
@@ -107,6 +118,8 @@ refused "a plugin PreToolUse guard tagged internal is refused" '(.guards[] | sel
 refused "an adopter guard with no corpus is refused" '(.guards[] | select(.id == "block-read-secrets") | .corpus) = null' "an adopter guard names an existing corpus; an internal guard names none"
 refused "a git gate lowered to warn is refused" '(.guards[] | select(.id == "check-commit-msg") | .defaultMode) = "warn" | (.guards[] | select(.id == "check-commit-msg") | .allowedModes) = ["warn","enforce"]' "the four git gates sit in their module at enforce with only their git event"
 refused "a standalone flag off the himmel-guard bundle is refused" '(.guards[] | select(.id == "block-read-secrets") | .standalone) = true' "standalone exactly when the guard is in the himmel-guard bundle"
+refused "a check that reads no mode and allows warn is refused" '(.guards[] | select(.id == "read-clamp") | .allowedModes) = ["enforce","warn"]' "a check that allows warn or off reads its mode"
+refused "a mode reader without warn is refused" '(.guards[] | select(.id == "guard-worker-wakeup") | .allowedModes) = ["enforce","off"]' "the four mode readers allow all three modes"
 
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-guards-schema.sh"
