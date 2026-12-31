@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -86,6 +87,46 @@ function buildEagerProgram(): Command {
     .action(async () => {});
 
   return program;
+}
+
+const execFileAsync = promisify(execFile);
+
+async function traceRunAsync(args: string[]): Promise<{ status: number; stdout: string; stderr: string; distModules: string[] }> {
+  const dir = mkdtempSync(join(tmpdir(), 'jira-lazy-'));
+  const outFile = join(dir, 'loaded.json');
+  const preload = [
+    'import { registerHooks } from "node:module";',
+    'import { writeFileSync } from "node:fs";',
+    'const urls = [];',
+    'registerHooks({ load(url, ctx, next) { urls.push(url); return next(url, ctx); } });',
+    `process.on("exit", () => writeFileSync(${JSON.stringify(outFile)}, JSON.stringify(urls)));`,
+  ].join('\n');
+  const importUrl = `data:text/javascript,${encodeURIComponent(preload)}`;
+  try {
+    let status = 0;
+    let stdout = '';
+    let stderr = '';
+    try {
+      const res = await execFileAsync(process.execPath, ['--import', importUrl, distIndex, ...args], {
+        encoding: 'utf8',
+        env: process.env,
+      });
+      stdout = res.stdout;
+      stderr = res.stderr;
+    } catch (e) {
+      const err = e as { code?: number; stdout?: string; stderr?: string };
+      status = typeof err.code === 'number' ? err.code : 1;
+      stdout = err.stdout ?? '';
+      stderr = err.stderr ?? '';
+    }
+    const allUrls = existsSync(outFile) ? (JSON.parse(readFileSync(outFile, 'utf8')) as string[]) : [];
+    const distModules = allUrls
+      .filter((u) => u.startsWith(distDirUrl))
+      .map((u) => u.slice(distDirUrl.length));
+    return { status, stdout, stderr, distModules };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function traceRun(args: string[]): { status: number; stdout: string; stderr: string; distModules: string[]; allUrls: string[] } {
@@ -299,14 +340,19 @@ describe('lazy command loading', () => {
     expect(subTypo.stderr).toContain('(Did you mean state?)');
   });
 
-  it('dispatches every registered top-level command to its exact help without loading unrelated commands', () => {
+  it('dispatches every registered top-level command to its exact help without loading unrelated commands', async () => {
     const eager = buildEagerProgram();
-    for (const cmd of eager.commands) {
-      const r = traceRun([cmd.name(), '--help']);
-      expect(r.status, `${cmd.name()} --help exit`).toBe(0);
-      expect(r.stdout, `${cmd.name()} --help output`).toBe(cmd.helpInformation());
-      const unrelated = cmd.name() === 'assign' ? 'commands/live-test.js' : 'commands/assign.js';
-      expect(r.distModules, `${cmd.name()} --help loaded ${unrelated}`).not.toContain(unrelated);
+    const cmds = eager.commands;
+    for (let i = 0; i < cmds.length; i += 6) {
+      const batch = cmds.slice(i, i + 6);
+      const results = await Promise.all(batch.map((cmd) => traceRunAsync([cmd.name(), '--help'])));
+      batch.forEach((cmd, idx) => {
+        const r = results[idx]!;
+        expect(r.status, `${cmd.name()} --help exit`).toBe(0);
+        expect(r.stdout, `${cmd.name()} --help output`).toBe(cmd.helpInformation());
+        const unrelated = cmd.name() === 'assign' ? 'commands/live-test.js' : 'commands/assign.js';
+        expect(r.distModules, `${cmd.name()} --help loaded ${unrelated}`).not.toContain(unrelated);
+      });
     }
-  });
+  }, 30_000);
 });
