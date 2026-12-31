@@ -30,7 +30,8 @@ for it exists, suspect the rule's path glob before its wording.
 2. Build one checklist from the feed lines it printed (field meanings:
    [`docs/internals/known-findings.md`](../../docs/internals/known-findings.md)),
    one item per line, in this order:
-   - `STALE` — the CodeRabbit learning must be deleted in the CodeRabbit UI.
+   - `STALE` — delete the CodeRabbit learning in the CodeRabbit UI, or keep it
+     with a recorded reason (step 4).
    - `DUPLICATE` — read the group (it matches on the first 12 words only); if
      the rows state the same rule keep one and delete the rest, else keep all.
    - `DEFERRED` — keep; confirm the row's ticket still matches its text.
