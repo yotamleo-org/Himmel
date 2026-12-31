@@ -2470,7 +2470,7 @@ class Closure:
                                 names[bits[-1]] = bits[0]
             else:
                 for group, var_name in JS_DESTRUCT_VAR_RE.findall(source):
-                    if var_name in modules:
+                    if var_name in modules or any(var_name.startswith(name + "$") for name in modules):
                         for part in group.split(","):
                             bits = [b.strip() for b in part.split(":")]
                             if bits[0] in CHILD_FUNCTIONS:
