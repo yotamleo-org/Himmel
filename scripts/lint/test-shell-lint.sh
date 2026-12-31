@@ -626,9 +626,23 @@ env -iS'touch -d yesterday f'
 env --split-str='touch -d yesterday f'
 sed --expr='s/\bfoo\b/bar/' "$f"
 ssh host 'exec /usr/bin/bash -c true'
+env -S 'true # comment'; touch -d yesterday "$f"
+echo "Usage:
+  $(
+    (echo hi)
+    # comment )
+    touch -d yesterday "$f"
+  )
+"
+rg --files /proc/self
+grep --reg=foo /proc/self/stat
+docker run --dns 1.1.1.1 image /usr/bin/bash
+docker container run image /usr/bin/bash
+docker container exec name /usr/bin/bash
+ssh host touch -d yesterday "$f"
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
-for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59 62 65 66 68 70 71 72 73 74; do
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53 54 55 56 57 58 59 62 65 66 68 70 71 72 73 74 75 80 83 84 85 86 87 88; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
@@ -717,6 +731,29 @@ cat <<'DOC' > notes.txt
 cat /proc/meminfo
 DOC
 docker build --build-arg SHELL=/usr/bin/bash .
+rg -g '*.ts' '/proc/self/fd' paths.ts
+rg --glob '*.sh' /proc/self paths.ts
+grep --include '*.sh' /proc/self paths.ts
+echo "Usage:
+  $(
+    echo hi
+  ) /proc/mention
+"
+echo "Usage:
+  `
+    echo hi
+  `
+  touch -d yesterday help
+"
+ssh host echo /usr/bin/bash
+ssh host echo 'touch -d yesterday f'
+cat <<'DOC' 1>& 2
+cat /proc/meminfo
+DOC
+cat <<'DOC' >&'2'
+cat /proc/meminfo
+DOC
+exe=/usr/bin/bash
 x=1 # touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash
 touch -d '2 days ago' "$f" # gnu-ok: Linux-only
 # gnu-ok: Linux-only

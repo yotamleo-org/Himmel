@@ -614,7 +614,6 @@ scripts/lib/bun-install.sh	gnu-flag	1	pre-existing GNU-only shell usage baseline
 scripts/lib/cgroup-run.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
 scripts/lib/chokepoint-seam-guard.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
 scripts/lib/claude-headless.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
-scripts/lib/fixtures/agy-lane/gen.sh	gnu-flag	3	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
 scripts/lib/fleet-launch.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
 scripts/lib/flow-run-ledger.sh	gnu-flag	2	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
 scripts/lib/go-gate.sh	gnu-flag	1	pre-existing GNU-only shell usage baselined after expanded gnu-flag refinement
