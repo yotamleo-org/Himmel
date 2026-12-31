@@ -158,6 +158,33 @@ function hotRows() {
   return [listed(hot.id, on ? 'on' : 'off', script, `bash ${quote(script)} ${on ? 'off' : 'on'}`)];
 }
 
+function onlyEnforces(guard) {
+  return guard.allowedModes.every((mode) => mode === 'enforce');
+}
+
+function modeIsRead(guard) {
+  return Object.keys(guard.group).length > 0 || Object.hasOwn(data.modeReaders, guard.legacyKey);
+}
+
+function guardRow(guard, { root, config, set, legacy, registry }) {
+  const id = `guard:${guard.id}`;
+  const where = `${config} policy.guards`;
+  if (onlyEnforces(guard)) return listed(id, 'on', where, 'this check only enforces; there is nothing to switch');
+  const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'policy.mjs'), 'explain', 'guard', guard.legacyKey || guard.id],
+    { cwd: root, encoding: 'utf8', timeout: 30000 });
+  if (r.status !== 0) return listed(id, 'unreadable', where, 'himmelctl config list policy');
+  const { value, layer } = JSON.parse(r.stdout);
+  const sharers = registry.filter((g) => g.id === guard.id || (guard.legacyKey && g.legacyKey === guard.legacyKey));
+  const own = (g) => set[g.id] ?? (legacy[g.legacyKey] === true ? 'enforce' : g.defaultMode);
+  const change = value === 'off' ? [`${guard.id} enforce`] : sharers.filter((g) => own(g) !== 'off').map((g) => `${g.id} off`);
+  const back = layer === 'project.conf'
+    ? `raised in ${path.join(root, '.himmel', 'project.conf')}; change it there first`
+    : `from your own terminal: ${change.map((words) => `himmelctl config set policy.guards.${words}`).join(' && ')}`;
+  const others = sharers.filter((g) => g.id !== guard.id).map((g) => g.id);
+  const shared = others.length ? ` (one switch with ${others.join(', ')}; the strictest value applies to all)` : '';
+  return listed(id, value === 'enforce' ? 'on' : value, where + shared, back);
+}
+
 function policyRows(root) {
   const config = path.join(home(), '.himmel', 'config.json');
   let policy;
@@ -169,12 +196,8 @@ function policyRows(root) {
   }
   const { guards: set = {}, ...rest } = policy;
   const registry = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'guardrails', 'guards.json'), 'utf8')).guards;
-  const rows = registry.filter((guard) => guard.tier === 'workflow').map((guard) => {
-    const stored = set[guard.id] ?? guard.defaultMode;
-    const mode = guard.allowedModes.includes(stored) ? stored : 'enforce';
-    return listed(`guard:${guard.id}`, mode === 'enforce' ? 'on' : String(mode), `${config} policy.guards (configured value)`,
-      mode === 'enforce' && !guard.allowedModes.includes('off') ? 'this check only enforces; there is nothing to switch' : `from your own terminal: himmelctl config set policy.guards.${guard.id} ${mode === 'off' || !guard.allowedModes.includes('off') ? guard.defaultMode : 'off'}`);
-  });
+  const rows = registry.filter((guard) => guard.tier === 'workflow' && (onlyEnforces(guard) || modeIsRead(guard)))
+    .map((guard) => guardRow(guard, { root, config, set, legacy: rest.workflowGuards || {}, registry }));
   const walk = (prefix, value) => {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       for (const [key, child] of Object.entries(value)) walk(`${prefix}.${key}`, child);

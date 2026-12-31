@@ -203,7 +203,9 @@ report` and check for non-zero rows and a PROVEN collection line.
 guards, policy values, the write holds, merge stops, the CI runner, the bypass
 launcher and the stop files. Each row has an
 id, a state, since when, the reason, the owner (chief or operator), where it
-lives and the way back. A guard row shows the configured value only.
+lives and the way back. A guard row shows the mode that applies: guards that share
+one stored key show the strictest of their values. A guard whose mode no started
+program reads is not listed.
 
 `switches off <id> --reason <text>` and `switches on <id>` change only cron jobs
 already in the crontab. Every other row is listed with the operator's own

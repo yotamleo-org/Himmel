@@ -155,9 +155,24 @@ reset_tab
 mkdir -p "$HOME/.himmel/state/cp" "$HOME/.himmel/state/holds"
 : > "$HOME/.himmel/state/cp/off.pr-1"
 : > "$HOME/.himmel/state/holds/OFF"
-printf '{"policy":{"guards":{"block-bare-qmd-query":"off","guard-worker-wakeup":"warn"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
+printf '{"policy":{"guards":{"block-bare-qmd-query":"off","guard-worker-wakeup":"warn","worktree-ceiling":"warn","rogue-schedule":"enforce"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
 cp "$HOME/.himmel/config.json" "$W/config.orig"
-check "a guard shows its set value" is guard:guard-worker-wakeup state warn
+check "a guard shows its set value" is guard:worktree-ceiling state warn
+for id in implementor-lane-steering guard-worker-wakeup leaf-non-delegation; do
+    check "a mode that no started program reads is not offered: $id" is "guard:$id" state '<none>'
+done
+check "every listed mode reader reads its key and is started" node -e '
+const fs = require("fs"), path = require("path"), root = path.resolve(process.argv[1]);
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const { modeReaders } = require(path.join(root, "scripts/himmelctl/lib/switches.json"));
+for (const [key, reader] of Object.entries(modeReaders)) {
+  if (!read(reader.script).includes("workflow_guard_enabled " + key)) process.exit(1);
+  if (!read(reader.startedBy).includes(path.basename(reader.script))) process.exit(1);
+}' "$HERE/../../.."
+SHARERS="agy-native-orchestration rogue-schedule agy-manage-task-input agy-subagent-registry agy-subagent-type"
+for id in $SHARERS; do check "one enforced sharer shows all as on: $id" is "guard:$id" state on; done
+SHARED_BACK="$(json_get guard:agy-native-orchestration back)"
+check "the off command names the sharer that enforces" has "$SHARED_BACK" "policy.guards.rogue-schedule off"
 check "a stored mode the check does not allow shows as on" is guard:block-bare-qmd-query state on
 refusal="$(node "$HERE/../bin.js" config set policy.guards.read-clamp warn 2>&1 </dev/null)"; rc=$?
 check "config set refuses warn on an enforce-only check" [ "$rc" -ne 0 ]
@@ -173,6 +188,12 @@ for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 hol
     check "off refuses $id" [ "$RC" -eq 3 ]
 done
 check "no guard value changed" cmp -s "$HOME/.himmel/config.json" "$W/config.orig"
+node -e '
+const fs = require("fs"), [file, back] = process.argv.slice(1), doc = JSON.parse(fs.readFileSync(file, "utf8"));
+for (const [, id, mode] of back.matchAll(/policy\.guards\.(\S+) (\S+)/g)) doc.policy.guards[id] = mode;
+fs.writeFileSync(file, JSON.stringify(doc));' "$HOME/.himmel/config.json" "$SHARED_BACK"
+for id in $SHARERS; do check "the shown off command switches all of them off: $id" is "guard:$id" state off; done
+check "a switch that is off is offered enforce" has "$(json_get guard:agy-subagent-type back)" "policy.guards.agy-subagent-type enforce"
 check "the merge stop stays" [ -e "$HOME/.himmel/state/cp/off.pr-1" ]
 check "no runner stop file appeared" [ ! -e "$HOME/.himmel/ci-runner.stop" ]
 STOP="$HERE/../../handover/chief-kit/stop.sh"
