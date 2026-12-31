@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# test-over-install-stage.sh -- hermetic coverage for the VM e2e over-install stage:
-# scripts/vm/over-install-guest.sh (pure helpers, input refusal), scripts/vm/over-install-e2e.sh
-# (host driver, --expect-red control) and the opt-in hook in scripts/test-install-symmetry-vm.sh.
-# No real VM: ssh and git are fakes on PATH.
-#
-# The settings rows run over scripts/vm/fixtures/test-over-install-settings-real.json, the
-# project .claude/settings.json a real release-to-main over-install left on a himmel-ar
-# clone (captured through the stage's own OVERINSTALL_DUMP_SETTINGS output, jq-formatted).
-# The duplicated-hook variant is a mechanical jq transform of that capture, the same
-# one the guest RED control applies, not hand-written JSON.
-#
-# Usage: bash scripts/vm/test-over-install-stage.sh
+# test-over-install-stage.sh -- hermetic coverage for the VM e2e over-install stage
 # shellcheck disable=SC2016,SC2317,SC2329  # fake-tool bodies are single-quoted on purpose
 set -uo pipefail
 
