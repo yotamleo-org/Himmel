@@ -81,7 +81,7 @@ start_of() {
         case "${f[19]:-}" in ''|*[!0-9]*) return 1 ;; esac
         printf '%s' "${f[19]}"
     else
-        rest="$(LC_ALL=C TZ=UTC "$PS_CMD" -o lstart= -p "$1")" || return 1
+        rest="$(env LC_ALL=C TZ=UTC "$PS_CMD" -o lstart= -p "$1")" || return 1
         rest="$(printf '%s' "$rest" | sed -e 's/^ *//' -e 's/ *$//')"
         [ -n "$rest" ] || return 1
         printf '%s' "$rest"
@@ -93,7 +93,7 @@ walk() {
     local pid="$PPID" prev="$$" i=0 out ppid comm st
     while [ "$i" -lt 12 ]; do
         i=$((i + 1))
-        out="$(LC_ALL=C TZ=UTC "$PS_CMD" -o ppid=,comm= -p "$pid")" || return 1
+        out="$(env LC_ALL=C TZ=UTC "$PS_CMD" -o ppid=,comm= -p "$pid")" || return 1
         read -r ppid comm <<< "$out"
         comm="${comm##*/}"
         case "$ppid" in ''|*[!0-9]*) return 1 ;; esac
@@ -115,14 +115,15 @@ in_time() {
     if [ -n "$SPAWN" ] && [ "$OS" = Linux ] && [ -n "$SPAWN_TICKS" ] && [ -n "$CLK" ]; then
         if read -r up _ 2>/dev/null < "$UPTIME_FILE"; then
             case "$up" in ''|*[!0-9.]*) ;; *)
-                LC_ALL=C awk -v u="$up" -v s="$SPAWN_TICKS" -v c="$CLK" -v d="$SPAWN_DEADLINE_SECS" 'BEGIN { exit !(u - s / c < d) }'
+                env LC_ALL=C awk -v u="$up" -v s="$SPAWN_TICKS" -v c="$CLK" -v d="$SPAWN_DEADLINE_SECS" 'BEGIN { exit !(u - s / c < d) }'
                 return ;;
             esac
         fi
     elif [ -n "$SPAWN" ] && [ "$OS" != Linux ]; then
-        et="$(LC_ALL=C "$PS_CMD" -o etime= -p "$SPAWN" | tr -d ' ')"
+        et="$(env LC_ALL=C "$PS_CMD" -o etime= -p "$SPAWN" | tr -d ' ')"
         case "$et" in ''|*[!0-9:-]*) ;; *)
-            et="$(printf '%s' "$et" | LC_ALL=C awk -F'[-:]' '{ n = NF; s = $n; m = (n > 1) ? $(n - 1) : 0; h = (n > 2) ? $(n - 2) : 0; d = (n > 3) ? $(n - 3) : 0; print ((d * 24 + h) * 60 + m) * 60 + s }')"
+            # shellcheck disable=SC2016
+            et="$(printf '%s' "$et" | env LC_ALL=C awk -F'[-:]' '{ n = NF; s = $n; m = (n > 1) ? $(n - 1) : 0; h = (n > 2) ? $(n - 2) : 0; d = (n > 3) ? $(n - 3) : 0; print ((d * 24 + h) * 60 + m) * 60 + s }')"
             [ "$et" -lt "$ETIME_DEADLINE_SECS" ] 2>/dev/null
             return ;;
         esac
