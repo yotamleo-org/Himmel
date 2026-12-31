@@ -37,8 +37,8 @@ t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c30.XXXXXX")" || { fai
 mkdir -p "$t/claude" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 fake_systemctl "$t/probe" enabled 0 3
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C30 --no-color 2>&1)"
-if grepq "$out" 'WARN C30-bridge-liveness' && grepq "$out" -F 'bash scripts/handover/chief-kit/restart-telegram-bridge.sh'; then
-    pass "C30 WARN hint names bash scripts/handover/chief-kit/restart-telegram-bridge.sh"
+if grepq "$out" 'WARN C30-bridge-liveness' && grepq "$out" -F 'bash scripts/handover/restart-telegram-bridge.sh' && ! grepq "$out" -F 'chief-kit/restart-telegram-bridge.sh'; then
+    pass "C30 WARN hint names bash scripts/handover/restart-telegram-bridge.sh"
 else
     fail "C30 wrapper hint -> $(printf '%s' "$out" | grep -A3 C30)"
 fi
