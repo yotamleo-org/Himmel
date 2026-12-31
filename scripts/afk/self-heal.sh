@@ -106,7 +106,6 @@ reconcile OUTPUT (--rows-out, default stdout): the FINAL morning-report rows,
 Exit codes: 0 ok · 1 usage / input error · (failures in the data never fail
 the script — that is the whole point).
 
-bash 3.2-safe; shellcheck-clean; cross-platform (Git Bash / macOS / Linux).
 USAGE
 }
 
