@@ -24,6 +24,7 @@ import stat
 TRIM = "\"'`;&|(){}<>,"
 HOME_FORMS = ("~", "$HOME", "${HOME}")
 MAX_FORMS = 64
+TEXT_CAP = 1 << 20
 
 
 def landing(p):
@@ -303,18 +304,18 @@ def _written(writer, args):
     return {i for i in found if not args[i].startswith("-")}
 
 
-def _text(path):
-    """What the regular file at `path` holds, decoded like a file copy of the request, else None."""
+def _text(path, opener):
+    """What the file at `path` holds, decoded like a file copy of the request, else None. `opener` refuses what no
+    program should read as root; a file over TEXT_CAP is None."""
     try:
-        if not os.path.isfile(path):
-            return None
-        with open(path, "rb") as f:
-            return f.read().decode("utf-8", "replace")
+        with opener(path) as f:
+            head = f.read(TEXT_CAP + 1)
     except (OSError, ValueError):
         return None
+    return head.decode("utf-8", "replace") if len(head) <= TEXT_CAP else None
 
 
-def _writer_sets(argv, texts, cwd, home, checkout, cmd):
+def _writer_sets(argv, texts, cwd, home, checkout, opener, cmd):
     """The word sets of a request that is one plain call of a known writer inside `checkout`, else None: the call without
     the text it writes down and what the results doc already holds, with every other file copy and the stdin, and then
     each line of the writer itself."""
@@ -325,17 +326,17 @@ def _writer_sets(argv, texts, cwd, home, checkout, cmd):
         argv = shlex.split(line)
     if argv and re.fullmatch(r"JIRA_PROJECT_KEY=[A-Z][A-Z0-9]*", argv[0]):
         argv = argv[1:]
-    if not checkout or len(argv) < 2:
+    if not (checkout and opener) or len(argv) < 2:
         return None
     root, script = os.path.realpath(checkout), os.path.realpath(os.path.join(cwd, argv[1]))
     writer = next((w for w, program in WRITERS if argv[0] == program and script == os.path.join(root, w)), None)
     if writer is None:
         return None
-    body = _text(script)
+    body = _text(script, opener)
     if body is None:
         return None
     written = _written(writer, argv[2:])
-    data = (cmd, body, _text(os.path.join(cwd, argv[2])) if writer == APPEND_RESULTS and written else None)
+    data = (cmd, body, _text(os.path.join(cwd, argv[2]), opener) if writer == APPEND_RESULTS and written else None)
     call = argv[:2] + [a for i, a in enumerate(argv[2:]) if i not in written]
     return ([word_set(call, [t for t in texts if t not in data], cwd, home)]
             + [word_set([], [part], cwd, home) for part in body.replace("\\\n", "").split("\n")])
@@ -356,11 +357,11 @@ RULES = (("disk-wipe", _disk_wipe), ("secret-read", _secret_read), ("main-histor
          ("approval-system", _approval_system), ("guards-off", _guards_off))
 
 
-def check(argv, texts, cwd, home, extra=(), cmd=None, checkout=None):
+def check(argv, texts, cwd, home, extra=(), cmd=None, checkout=None, opener=None):
     """The name of the first rule the request trips, else None. `extra` only adds patterns; `cmd` is the command string
-    when the request is one, and `checkout` is the one whose `WRITERS` are known."""
+    when the request is one, and `checkout` is the one whose `WRITERS` are known. `opener` opens a file for reading its bytes."""
     ws = word_set(argv, texts, cwd, home)
-    sets = _writer_sets(argv, texts, cwd, home, checkout, cmd) or [ws]
+    sets = _writer_sets(argv, texts, cwd, home, checkout, opener, cmd) or [ws]
     if ws is None or None in sets:
         return "oversize"
     for name, rule in RULES:

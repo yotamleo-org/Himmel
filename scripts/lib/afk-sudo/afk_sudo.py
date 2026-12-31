@@ -544,7 +544,7 @@ def execute_run(payload, config):
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
         rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [],
-                        checkout=writer_checkout(config))
+                        checkout=writer_checkout(config), opener=open_regular)
         if rule:
             return {"result": "never-remote", "rule": rule}
         if rec["run_as"] not in ("root", config.get("operator_user")):
@@ -806,7 +806,7 @@ def verify_grant(g, config):
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [g["cmd"]]
     extra = config.get("never_remote_extra")
     rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], g["cmd"],
-                    writer_checkout(config))
+                    writer_checkout(config), open_regular)
     return f"never-remote rule={rule}" if rule else "granted"
 
 
@@ -1386,7 +1386,7 @@ def run_request(broker, config, args):
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
     extra = config.get("never_remote_extra")
     rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [],
-                    checkout=writer_checkout(config))
+                    checkout=writer_checkout(config), opener=open_regular)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
@@ -1471,7 +1471,7 @@ def grant_request(broker, config, args):
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
     extra = config.get("never_remote_extra")
     rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], cmd,
-                    writer_checkout(config))
+                    writer_checkout(config), open_regular)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
