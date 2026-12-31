@@ -11,9 +11,6 @@
 # then installs each plugin via `claude plugin install
 # <plugin>@<marketplace> --scope <scope>`.
 #
-# Both CLI calls are idempotent — re-running this script on a fully
-# installed machine is a no-op.
-#
 # Usage:
 #   bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH] [--plugin-set starter]
 #
@@ -217,7 +214,6 @@ prov_finish() {
     [[ "${MKT_CONTAINER_ABSENT:-false}" == true ]] && prov_settings_created /extraKnownMarketplaces .extraKnownMarketplaces
     [[ "${EP_CONTAINER_ABSENT:-false}" == true ]] && prov_settings_created /enabledPlugins .enabledPlugins
   fi
-  if [[ -n "${RECONCILE_TEMPLATE:-}" && "$RECONCILE_TEMPLATE" != "$TEMPLATE" ]]; then rm -f "$RECONCILE_TEMPLATE"; fi
   if [[ $rc -eq 0 ]]; then prov_end ok || true; else prov_end failed "$PROV_STEP" || true; fi
 }
 trap prov_finish EXIT
@@ -516,22 +512,41 @@ SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" --arg also "$ALSO" '
 ' | tr -d '\r' | sort -u)
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
+INSTALL_PRE_LIST=()
+register_plugin() {
+  prov_register plugin "$1" "$2" \
+    --field "marketplace=$(jq -nc --arg v "${1##*@}" '$v')" \
+    --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
+}
 while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
   if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
-    prov_register plugin "$SPEC" "$PLUGIN_PRE" \
-      --field "marketplace=$(jq -nc --arg v "${SPEC##*@}" '$v')" \
-      --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
+    register_plugin "$SPEC" "$PLUGIN_PRE"
   fi
   INSTALL_SPEC_LIST+=("$SPEC")
   INSTALL_OUT_LIST+=("$RUN_STEP_OUT")
+  INSTALL_PRE_LIST+=("$PLUGIN_PRE")
 done <<< "$SPECS"
 
 if [[ $DRY_RUN -eq 1 ]]; then
   echo "──── Done (dry-run; verify skipped) ────"
   exit 0
+fi
+
+if LISTED=$(claude plugin list 2>&1 </dev/null); then
+  LISTED=$(echo "$LISTED" | grep -oE '[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+' || true)
+  for ((i = 0; i < ${#INSTALL_SPEC_LIST[@]}; i++)); do
+    SPEC=${INSTALL_SPEC_LIST[$i]}
+    grep -qxF "$SPEC" <<< "$LISTED" && continue
+    echo "  plugin install retry in 2 seconds: $SPEC" >&2
+    sleep 2
+    if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
+      register_plugin "$SPEC" "${INSTALL_PRE_LIST[$i]}"
+    fi
+    INSTALL_OUT_LIST[i]+=${RUN_STEP_OUT:+$'\n'$RUN_STEP_OUT}
+  done
 fi
 
 if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]]; then
@@ -661,27 +676,22 @@ if [[ -f "$SETTINGS_FILE" && "$SETTINGS_FILE_BASENAME_LC" != "settings.local.jso
 fi
 
 RECONCILE="$SCRIPT_DIR/reconcile-enabled-plugins.sh"
-case "${HIMMEL_RECONCILE_PLUGINS:-}" in
-  1|all|true|yes)
-    if [[ -f "$RECONCILE" ]]; then
-      echo "──── Reconciling enabledPlugins to lean floor (HIMMEL_RECONCILE_PLUGINS) ────"
-      RECONCILE_TEMPLATE="$TEMPLATE"
-      if [[ "$PLUGIN_SET" == starter ]]; then
-        if ! { RECONCILE_TEMPLATE=$(mktemp -t starter-floor.XXXXXX) \
-            && jq --argjson pre "$PRE_INSTALL_ENABLED_JSON" --slurpfile full "$TEMPLATE" \
-                 '.enabledPlugins |= with_entries(.key as $k | .value = (.value or ($pre[$k] == true and $full[0].enabledPlugins[$k] == true)))' \
-                 <<< "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
-          echo "  ERROR: cannot write the starter floor for the reconcile" >&2; exit 1
-        fi
-      fi
-      bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$RECONCILE_TEMPLATE" \
-        || echo "  warn: plugin-set reconcile failed (non-fatal)." >&2
-    else
-      echo "  warn: HIMMEL_RECONCILE_PLUGINS is set but reconcile-enabled-plugins.sh not found ($RECONCILE) — lean floor NOT enforced." >&2
-    fi ;;
-  *)
-    echo "  (install is additive-only; set HIMMEL_RECONCILE_PLUGINS=1 to also disable drifted plugins down to the lean floor)" ;;
-esac
+if [[ "$SCOPE" != user ]]; then
+  echo "  (install is additive-only; the plugin clean-up does not change a $SCOPE settings file)"
+else
+  case "${HIMMEL_RECONCILE_PLUGINS:-}" in
+    1|all|true|yes)
+      if [[ -f "$RECONCILE" ]]; then
+        echo "──── Reconciling enabledPlugins to lean floor (HIMMEL_RECONCILE_PLUGINS) ────"
+        bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$TEMPLATE" \
+          || echo "  warn: plugin-set reconcile failed (non-fatal)." >&2
+      else
+        echo "  warn: HIMMEL_RECONCILE_PLUGINS is set but reconcile-enabled-plugins.sh not found ($RECONCILE) — lean floor NOT enforced." >&2
+      fi ;;
+    *)
+      echo "  (install is additive-only; set HIMMEL_RECONCILE_PLUGINS=1 to also switch off plugins himmel installed that its list no longer wants)" ;;
+  esac
+fi
 
 ONDEMAND_SUMMARY=$(echo "$EXPANDED" | jq -r '
   (.onDemandPlugins // {}) | to_entries[] | "  " + .key + " — " + .value.neededBy

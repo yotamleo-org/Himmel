@@ -22,7 +22,7 @@ session() {
     local mode="$2" cfg="$3" s="$w/$1" payload=""
     mkdir -p "$s/vault" "$s/proj/.claude" "$s/fixture-user/.claude" "$s/other"
     case "$4" in
-        chosen) jq -cn --arg p "$(cd "$s/proj" && pwd -P)" '{opt_in:[$p]}' >"$s/fixture-user/.claude/luna-vaults.json" ;;
+        chosen) jq -cn --arg p "$(cd "$s/proj" && pwd -P)" --arg o "$s/other" '{opt_in:[$p],vaults:{own:$o}}' >"$s/fixture-user/.claude/luna-vaults.json" ;;
         broken) printf '{' >"$s/fixture-user/.claude/luna-vaults.json" ;;
     esac
     [ "$cfg" = "-" ] || printf '%s\n' "$cfg" >"$s/proj/.claude/end-session-wiki.json"

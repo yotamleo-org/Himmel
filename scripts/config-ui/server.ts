@@ -22,7 +22,7 @@ import { readFreshness } from "./freshness";
 import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -33,7 +33,8 @@ import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
-import { creditExpiry } from "../lib/api-credit-state.mjs";
+import { t3File } from "./t3-tool-health";
+import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
 import { toolHealthRunner } from "./tool-health-runner";
@@ -759,7 +760,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     active++;
     const onProgress = (p: Progress) => { if (!run.progress || p.i > run.progress.i) { run.progress = p; wake(run); } };
     run.promise = runFeed(env, opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, onProgress, redactOut)
-      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) saveFeed(env, projectsNow().current, b); } }, () => { run.error = "himmelctl report --json failed or timed out"; })
+      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) { const { current, list } = projectsNow(); saveFeed(env, current, b, list.find((p) => p.name === current)?.path); } } }, () => { run.error = "himmelctl report --json failed or timed out"; })
       .finally(() => { run.done = true; run.at = now(); wake(run); active--; if (deferred && active === 0) { deferred = false; bump(); } });
     return feedRun = run;
   }
@@ -983,7 +984,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const model = await status.read(version), { generatedAt, ...rest } = model;
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
+      const credit = creditLine(creditExpiry(env));
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources, ...(credit ? { credit } : {}) })), base = jiraBase();
       const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
       let last = changed.get(shown);
       if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
@@ -1034,7 +1036,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path !== "/api/setup") gated.add(req);
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
-        return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
+        return json({ current, projects: await Promise.all(list.map(async (p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, protected: await isProtected(env, p.path), broken: redactOut(s.broken), notes: redactOut(s.notes) }; })) });
       }
       const other = req.method === "GET" && path === "/api/feed" ? new URL(req.url).searchParams.get("project") : null;
       if (other && other !== projectsNow().current) {
@@ -1184,7 +1186,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
+        if (path === "/api/judges") {
+          await run(["threads", t3File(env)]);
+          return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
+        }
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }

@@ -1,8 +1,4 @@
-// Judge-call bridge fixtures. Dummy key and a stub claude only: no provider call, no real
-// credential. Breaks caught: a stale or missing verdict recorded as a ruling, a tool denial hidden behind
-// rc=0, a verdict without evidence, a refused launch that skips the alert or the subscription fallback,
-// an unbounded parent artifact,
-// a tool grant wider than Read/Glob/Grep, a non-judgment-tier model.
+// Judge-call bridge fixtures.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);

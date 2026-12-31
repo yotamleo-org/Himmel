@@ -1,87 +1,91 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2089,SC2090
 # shell-lint.sh — Pre-emptive advisory shell lint.
-#
-# Runs shellcheck plus advisory byte/regex portability checks (errexit leak, POSIX-ERE classes, mktemp template, bash-3.2 constructs, GNU-only
-# flags, echo -e/-n) BEFORE the commit attempt, so the autonomous loop fixes
-# issues instead of bouncing off the real pre-commit gate mid-run. The
-# authoritative gate (.pre-commit-config.yaml) stays the source of truth and is
-# UNCHANGED — this is additive and runs earlier. Advisory: it reports findings
-# and exits non-zero if any are found; it never modifies files.
-#
-# Usage:
-#   bash scripts/lint/shell-lint.sh [FILE...]   # lint the named shell files
-#   bash scripts/lint/shell-lint.sh --staged    # lint staged shell files (git)
-#   bash scripts/lint/shell-lint.sh --changed BASE..HEAD   # lint shell files changed in a git range
-#   bash scripts/lint/shell-lint.sh --baseline FILE [...]  # accept findings up to FILE's per-file counts
-#   bash scripts/lint/shell-lint.sh --baseline FILE --write-baseline [...]  # (re)write FILE from the findings
-#   bash scripts/lint/shell-lint.sh --help
-#
-# Checks:
-#   [parse]       the file does not parse (`bash -n`). A hook file is LIVE the
-#                 instant it is written, so a parse error denies EVERY command
-#                 fleet-wide before any commit gate can run. The commonest cause
-#                 is an apostrophe in prose inside a single-quoted awk/sed/perl
-#                 program (`# it's the entry point`) — it ends the shell string
-#                 early.
-#   [quote-break] an apostrophe that TERMINATED a single-quoted awk/sed/perl
-#                 program body: the closing quote is immediately followed by a
-#                 word character, the signature of prose (`it's`, `don't`)
-#                 rather than an intended end-of-program. Catches the same class
-#                 as [parse] in the case where the file still happens to parse
-#                 (the stray quote re-balanced) but awk receives a TRUNCATED
-#                 program.
-#   [errexit]     `set -e` / `-eu` / `-euo` / `-o errexit` — errexit leaks into a
-#                 sourcing shell; himmel convention is `set -uo pipefail`.
-#   [shellcheck]  batched locally, or run by the dedicated ShellCheck hook when SHELL_LINT_SKIP_SHELLCHECK=1.
-#   [regex-class] \s / \d / \w in a grep -E / egrep / sed -E / sed -e pattern —
-#                 POSIX ERE has no such classes (they match a literal letter).
-#   [mktemp]      `mktemp` / `mktemp -d` with no template arg (BSD/macOS needs one).
-#   [bash32]      bash 4+ constructs (declare -A, mapfile/readarray, ${var,,}/
-#                 ${var^^}, |&, &>>; a $(case ... in arm) without its leading
-#                 paren) — not 3.2-safe, the macOS default.
-#   [gnu-flag]    GNU-only flags (sed -i no-suffix, date -d, readlink -f, grep -P,
-#                 stat -c) without a same-line BSD fallback; exempt via
-#                 `# gnu-ok: <reason>`.
-#   [echo-e]      `echo -e` / `echo -n` — non-portable; use printf.
-#   [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
-#   [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
-#   [prim-atomic] `mv` of a tmp variable into place or `sed -i`: use `atomic_write`.
-#   [prim-canon]  `readlink -f` / `realpath`: use `canon_path`.
-#                 The four [prim-*] tags skip test-* files, tests/ and fixtures/ paths and
-#                 prim.sh / canon-path.sh themselves; exempt a line (or the one above) with
-#                 `# prim-ok: <reason>`.
-#   [octal-arith] a variable assigned from `date +%m|%d|%H|%M|%S|%j|%U|%V|%W`
-#                 (or a `cut` of such a value) that later appears inside
-#                 $(( )), (( )) or `let` without 10# normalization — a leading
-#                 zero (08, 09) is octal there and errors. Normalize with
-#                 $((10#$var)). A single-bracket [ "$m" -gt 5 ] is decimal and
-#                 never flagged. Exempt via a same-line `# octal-ok: <reason>`.
-#   [kill-after]  a soft kill, then a bare fixed `sleep <n>`, then `kill -9`/`-KILL`
-#                 (on consecutive code lines, or all on one line). The grace is
-#                 wall-clock: on a loaded runner the process has not settled when
-#                 the KILL lands, so the cleanup it was trapping never runs. Poll
-#                 `kill -0` against a bounded deadline instead. Exempt via
-#                 `# kill-after-ok: <reason>` on the sleep or the KILL line.
-#
-# Baseline: rows of `path<TAB>tag<TAB>count`. A (file, tag) with at most `count`
-# findings is accepted; one above it reports every finding of that tag in the
-# file, so the gate lands green and refuses only NEW findings. [parse]
-# is never baselined.
-# Growth: under --staged / --changed the baseline may not grow silently. A row above
-# its count at the base ref (HEAD, or the left side of the range), or a new row,
-# fails unless the row carries a 4th column holding a reason. A row that follows a
-# renamed file inherits the old row's count. [prim-*] growth only warns.
-#
-# Exit: 0 = clean, 1 = findings, 2 = usage error.
-# bash 3.2-safe; shellcheck-clean; cross-platform (macOS / Linux).
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
 LINT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
-    awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
+    cat <<'EOF'
+shellcheck disable=SC2089,SC2090
+shell-lint.sh — Pre-emptive advisory shell lint.
+
+Runs shellcheck plus advisory byte/regex portability checks (errexit leak, POSIX-ERE classes, mktemp template, bash-3.2 constructs, GNU-only
+flags, echo -e/-n) BEFORE the commit attempt, so the autonomous loop fixes
+issues instead of bouncing off the real pre-commit gate mid-run. The
+authoritative gate (.pre-commit-config.yaml) stays the source of truth and is
+UNCHANGED — this is additive and runs earlier. Advisory: it reports findings
+and exits non-zero if any are found; it never modifies files.
+
+Usage:
+  bash scripts/lint/shell-lint.sh [FILE...]   # lint the named shell files
+  bash scripts/lint/shell-lint.sh --staged    # lint staged shell files (git)
+  bash scripts/lint/shell-lint.sh --changed BASE..HEAD   # lint shell files changed in a git range
+  bash scripts/lint/shell-lint.sh --baseline FILE [...]  # accept findings up to FILE's per-file counts
+  bash scripts/lint/shell-lint.sh --baseline FILE --write-baseline [...]  # (re)write FILE from the findings
+  bash scripts/lint/shell-lint.sh --help
+
+Checks:
+  [parse]       the file does not parse (`bash -n`). A hook file is LIVE the
+                instant it is written, so a parse error denies EVERY command
+                fleet-wide before any commit gate can run. The commonest cause
+                is an apostrophe in prose inside a single-quoted awk/sed/perl
+                program (`# it's the entry point`) — it ends the shell string
+                early.
+  [quote-break] an apostrophe that TERMINATED a single-quoted awk/sed/perl
+                program body: the closing quote is immediately followed by a
+                word character, the signature of prose (`it's`, `don't`)
+                rather than an intended end-of-program. Catches the same class
+                as [parse] in the case where the file still happens to parse
+                (the stray quote re-balanced) but awk receives a TRUNCATED
+                program.
+  [errexit]     `set -e` / `-eu` / `-euo` / `-o errexit` — errexit leaks into a
+                sourcing shell; himmel convention is `set -uo pipefail`.
+  [shellcheck]  batched locally, or run by the dedicated ShellCheck hook when SHELL_LINT_SKIP_SHELLCHECK=1.
+  [regex-class] \s / \d / \w in a grep -E / egrep / sed -E / sed -e pattern —
+                POSIX ERE has no such classes (they match a literal letter).
+  [mktemp]      `mktemp` / `mktemp -d` with no template arg (BSD/macOS needs one).
+  [bash32]      bash 4+ constructs (declare -A, mapfile/readarray, ${var,,}/
+                ${var^^}, |&, &>>; a $(case ... in arm) without its leading
+                paren) — not 3.2-safe, the macOS default.
+  [gnu-flag]    GNU-only flags (sed -i no-suffix, date -d, readlink -f, grep -P,
+                stat -c) without a same-line BSD fallback; exempt via
+                `# gnu-ok: <reason>`.
+  [echo-e]      `echo -e` / `echo -n` — non-portable; use printf.
+  [prim-tmpdir] `mktemp -d` in a non-test script: use `tmpdir` from scripts/lib/prim.sh.
+  [prim-lock]   a `mkdir` lock directory or a raw `flock`: use `with_lock`.
+  [prim-atomic] `mv` of a tmp variable into place or `sed -i`: use `atomic_write`.
+  [prim-canon]  `readlink -f` / `realpath`: use `canon_path`.
+                The four [prim-*] tags skip test-* files, tests/ and fixtures/ paths and
+                prim.sh / canon-path.sh themselves; exempt a line (or the one above) with
+                `# prim-ok: <reason>`.
+  [octal-arith] a variable assigned from `date +%m|%d|%H|%M|%S|%j|%U|%V|%W`
+                (or a `cut` of such a value) that later appears inside
+                $(( )), (( )) or `let` without 10# normalization — a leading
+                zero (08, 09) is octal there and errors. Normalize with
+                $((10#$var)). A single-bracket [ "$m" -gt 5 ] is decimal and
+                never flagged. Exempt via a same-line `# octal-ok: <reason>`.
+  [kill-after]  a soft kill, then a bare fixed `sleep <n>`, then `kill -9`/`-KILL`
+                (on consecutive code lines, or all on one line). The grace is
+                wall-clock: on a loaded runner the process has not settled when
+                the KILL lands, so the cleanup it was trapping never runs. Poll
+                `kill -0` against a bounded deadline instead. Exempt via
+                `# kill-after-ok: <reason>` on the sleep or the KILL line.
+
+Baseline: rows of `path<TAB>tag<TAB>count`. A (file, tag) with at most `count`
+findings is accepted; one above it reports every finding of that tag in the
+file, so the gate lands green and refuses only NEW findings. [parse]
+is never baselined.
+Growth: under --staged / --changed the baseline may not grow silently. A row above
+its count at the base ref (HEAD, or the left side of the range), or a new row,
+fails unless the row carries a 4th column holding a reason. A row that follows a
+renamed file inherits the old row's count. [prim-*] growth only warns.
+
+Exit: 0 = clean, 1 = findings, 2 = usage error.
+bash 3.2-safe; shellcheck-clean; cross-platform (macOS / Linux).
+EOF
 }
 
 
@@ -94,7 +98,6 @@ BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readar
 
 COPIED_PROGRAM='(^|[^[:alnum:]_./-])cp([[:space:]]+-[A-Za-z-]+)*[[:space:]]+["'"'"']?(\$\((command[[:space:]]+-v|type[[:space:]]+-[pP]|which)[[:space:]]|/(usr/)?s?bin/|\$[{]?BASH[}"[:space:]])'
 
-# honors '# gnu-ok:'.
 GNU_FLAG_PAT='(^|[^[:alnum:]_-])(sed[[:space:]]+-i([[:space:]]|$)|date[[:space:]]+(-d|--date)|readlink[[:space:]]+-f|grep[[:space:]]+-[A-Za-z]*P|stat[[:space:]]+(-c|--format))'
 
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
@@ -112,8 +115,8 @@ WRITE_BASELINE=0
 BASE_TEXT=""
 BASE_REL=""
 STAGED_FILES=""
-EXPLICIT=0         # 1 once any explicit file path is given
-FILES=""           # newline-separated (bash 3.2-safe; avoids array edge cases)
+EXPLICIT=0
+FILES=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --staged) STAGED=1; shift ;;

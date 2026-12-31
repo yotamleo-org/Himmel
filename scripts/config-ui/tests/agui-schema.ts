@@ -1,8 +1,6 @@
 // agui-schema.ts — a test-only check of emitted events against the @ag-ui/core
 // 1.0.2 event schemas (dist/schemas.mjs), transcribed by hand: config-ui has no
 // package manifest, so the zod schemas themselves are not importable here.
-// Covers each emitted type's required fields and their JSON types, the integer
-// timestamp, and the RFC 6902 shape of a STATE_DELTA.
 
 type Spec = Record<string, "string" | "array" | "any">;
 

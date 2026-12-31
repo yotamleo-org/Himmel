@@ -1,27 +1,5 @@
 #!/usr/bin/env bash
 # test-himmel-ops-plugin-enablement.sh — regression guard for the himmel-ops plugin's live enablement.
-#
-# himmel-ops (marketplace/plugins/himmel-ops/hooks/hooks.json) delivers
-# block-worker-write-fence.sh — but delivery isn't enablement: a plugin can
-# be fully wired and still sit at "himmel-ops@himmel": false in a machine's
-# live ~/.claude/settings.json (existence != enablement), leaving the guard
-# silently inert. This suite closes that structurally:
-#   1. scripts/install/manifest.json carries a dedicated "himmel-ops-plugin"
-#      item whose probe checks the LIVE enabled VALUE (not mere key
-#      presence) via the new settings-key 'expect' field.
-#   2. docs/setup/settings-template.json (the settings reconciler's own
-#      whitelist/floor) flags himmel-ops@himmel true.
-#   3. install-plugins.sh's new force-enable step (always-on, additive-only)
-#      is what `himmelctl ensure`/`install` actually runs for that item —
-#      it flips a drifted false back to true.
-#
-# Cases a/b/c are the static regression guard this ticket's DoD asks for:
-# strip the manifest item or the template entry and these go red — proving
-# the FAIL side red-before-green (see the ticket's own worker report for the
-# manual proof; not repeated here as a self-referential in-test toggle).
-# Case d proves the probe itself distinguishes false from true (not just
-# presence). Case e proves the installer mechanism this probe is meant to
-# trigger actually repairs a drifted machine end-to-end.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

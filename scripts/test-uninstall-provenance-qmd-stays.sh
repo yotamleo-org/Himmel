@@ -23,7 +23,7 @@ _commit42() {
   git -C "$CASE_DIR/src" push -q "$CASE_DIR/origin.git" HEAD:refs/heads/main
   PIN42="$(git -C "$CASE_DIR/src" rev-parse HEAD)"
 }
-_install42() (
+_in42() (
   export QMD_FORK_DIR="$CASE_QMD_FORK_DIR" BUN_INSTALL="$CASE_BUN_INSTALL"
   export QMD_FORK_REPO="file://$CASE_DIR/origin.git" QMD_FORK_REF="$PIN42"
   # shellcheck disable=SC1091
@@ -34,11 +34,16 @@ _install42() (
   _qmd_sqlite_binding_ok() { return 0; }
   # shellcheck disable=SC2329 # qmd_install calls it
   qmd_cmd() { echo "qmd 2.6.3"; }
+  "$@"
+)
+_record42() {
+  local rc
   prov_begin --writer install.sh -- "seed-42" >/dev/null
   qmd_install >/dev/null 2>&1; rc=$?
   prov_end ok >/dev/null
-  exit "$rc"
-)
+  return "$rc"
+}
+_install42() { _in42 _record42; }
 _seed42() {
   new_case "$1"
   CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
@@ -47,6 +52,12 @@ _seed42() {
   git -C "$CASE_DIR/src" config user.email test@example.invalid
   git -C "$CASE_DIR/src" config user.name "Test"
   git init -q --bare "$CASE_DIR/origin.git"
+  mkdir -p "$CASE_DIR/src/bin"
+  cat > "$CASE_DIR/src/bin/qmd" <<'QMD'
+#!/bin/sh
+echo "search $1"
+QMD
+  chmod +x "$CASE_DIR/src/bin/qmd"
   _commit42 one
   git -C "$CASE_DIR/src" tag off-branch "$(git -C "$CASE_DIR/src" commit-tree 'HEAD^{tree}' -p HEAD -m side)"
   git -C "$CASE_DIR/src" push -q "$CASE_DIR/origin.git" refs/tags/off-branch
@@ -314,23 +325,41 @@ for _c in text commit; do
   check "RED42 stamp changed by the user ($_c): gets no mark" "$(_mark42)" "none"
 done
 
-echo "==== RED42: what the run says ===="
+echo "==== RED42: the qmd command goes and comes with the search tool ===="
+_cmd42() { [ -x "$HOME/.local/bin/qmd" ] && echo there || echo gone; }
+_wired42() {
+  eval "$(sed -n '/^wire_qmd_core() {/,/^}/p' "$repo_root/scripts/adopt.sh")"
+  DRY_RUN=0 HIMMEL_ROOT="$CASE_DIR/no-himmel" wire_qmd_core >/dev/null 2>&1
+}
+_wire42() { _in42 _wired42; }
 _seed42 said
-NOTE42="This run removed its command, $HOME/.local/bin/qmd."
 out42=$(run_uninstall --yes "${_args42[@]}"); rc42=$?
 _stays42 "--yes"
 check "RED42 --yes: the footprint says KEEP" "$(_has42 "$out42" "KEEP    $CASE_QMD_FORK_DIR — ")" "1"
-check "RED42 --yes: the kept line says the qmd command is gone" \
-  "$(printf '%s\n' "$out42" | grep -F "kept: $CASE_QMD_FORK_DIR (not confirmed)" | grep -c -F "$NOTE42")" "1"
-out42=$(run_uninstall --yes "${_args42[@]}"); rc42=$?
-_stays42 "--yes again"
-check "RED42 --yes again: a run that removed no command does not say so" "$(_has42 "$out42" "This run removed its command")" "0"
+out42=$(run_uninstall_ask n "${_args42[@]}")
+check "RED42 a no: the question was asked" "$(_red38_asked "$out42")" "1"
+check "RED42 a no: the qmd command works" "$("$HOME/.local/bin/qmd" --version)" "search --version"
+check "RED42 a no: the kept command is named" "$(_has42 "$out42" "kept: $HOME/.local/bin/qmd — the command of the search tool")" "1"
+check "RED42 a no: no line about a plugin file nothing records" "$(_has42 "$out42" "qmd plugin stub himmel patched")" "0"
+rm -f "$HOME/.local/bin/qmd"
+_wire42
+check "RED42 install again: a missing qmd command works again" "$("$HOME/.local/bin/qmd" --version)" "search --version"
+printf '#!/bin/sh\necho mine\n' > "$HOME/.local/bin/qmd"
+_wire42
+check "RED42 install again: the user's own qmd is untouched" "$(sed -n 2p "$HOME/.local/bin/qmd")" "echo mine"
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+check "RED42 the user's own qmd: stays after a y" "$(sed -n 2p "$HOME/.local/bin/qmd")" "echo mine"
+
+_seed42 yes
+out42=$(run_uninstall_ask y "${_args42[@]}"); rc42=$?
+check "RED42 a y: the checkout goes" "$(_red38_there)" "no"
+check "RED42 a y: the qmd command goes with it" "$(_cmd42)" "gone"
 
 _seed42 halted
 seed_modified_unit "$CASE_DIR/cwd/scripts/red42.sh"
 out42=$(run_uninstall --yes --ask-search-tool "${_args42[@]}"); rc42=$?
 check "RED42 halted: exit status" "$rc42" "2"
 check "RED42 halted: the printed command asks again" "$(_has42 "$out42" "--yes --purge-state --ask-search-tool")" "1"
-unset out42 rc42 _c _args42 NOTE42 PIN42
+unset out42 rc42 _c _args42 PIN42
 
 uninstall_prov_finish

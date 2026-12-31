@@ -193,8 +193,8 @@ lists each path and how to remove it. To change the search models, run
 sends your notes and searches off the machine. `himmelctl status` shows `qmd-binary`,
 `qmd-himmel-collection` and `qmd-daemon` for this project.
 
-You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
-`.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
+You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
+and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
 project's history. That matters in step 9. In your own repository, a path it
 already tracks shows as modified instead, or not at all.
 
@@ -235,7 +235,7 @@ You should see: `git log --oneline -1` on `main` shows
 `chore: install himmel #1`, and `git status` is clean.
 
 The path of your himmel download (the status line and `HIMMEL_REPO`) is written
-to `.claude/settings.local.json`, which the install adds to `.gitignore`. The
+to `.claude/settings.local.json`, which the install lists in `.git/info/exclude`. The
 committed `.claude/settings.json` holds no path of this machine, so a teammate
 needs no edit: they run the install once in their clone.
 
