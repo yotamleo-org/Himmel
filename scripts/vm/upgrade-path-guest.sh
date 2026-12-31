@@ -1,33 +1,6 @@
 #!/usr/bin/env bash
-# upgrade-path-guest.sh -- GUEST side of the VM e2e upgrade-path stage.
-#
-# Runs ON the VM against a staged himmel tree (scripts/vm/upgrade-path-e2e.sh stages
-# it and calls this). It proves an upgrade works end to end before a station roll:
-#   1. baseline: install the tree's own pins (ast-grep, qmd);
-#      himmel-doctor -> "before"
-#   2. upgrade: move ast-grep to the stage INPUT (the
-#      station target; it is an input, not a repo pin, so this stage is independent
-#      of whichever dependency PR carries it) via himmel-update.sh / the installers
-#   3. assert: himmel-doctor shows no new FAIL and no worsened check other than the
-#      named harness artefacts; qmd add + search
-#
-# Live lane canaries stay a HOST step after a station roll (the golden guest is
-# credential-free by design: no claude login, no lane keys, no konsole).
-#
-# Inputs (env, required; refuses with exit 2 when it is missing or malformed):
-#   UPGRADE_AST_GREP_VERSION     e.g. 0.50.0
-#
-# Usage: bash scripts/vm/upgrade-path-guest.sh [repo-root]
-# Exit: 0 every assertion passed; 1 an assertion failed; 2 bad/missing inputs.
-# The final line is `RESULT: N failure(s)`.
-#
-# Sourced (BASH_SOURCE != $0) it defines only the pure helpers, for the hermetic test.
-
-# --- doctor comparison (pure; unit-tested) ----------------------------------
-
-# Check names whose WARN is an artefact of the harness, not of the upgrade: C32 sees
-# a git repo because the guest tree is git-init'd for himmel-update.sh; C42 cannot
-# reach `gh` in the credential-free guest. Allowlisted by NAME, never by count.
+# upgrade-path-guest.sh — guest side of the VM e2e upgrade-path stage.
+# Exit: 0 every assertion passed, 1 an assertion failed, 2 bad or missing inputs.
 DOCTOR_ARTEFACT_ALLOW="C32-main-ref-guard C33-alert-delivery C42-sweep-health"
 
 doctor_worst() {
@@ -89,6 +62,44 @@ if [ "${BASH_SOURCE[0]}" != "$0" ]; then
 fi
 
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+upgrade-path-guest.sh — guest side of the VM end-to-end upgrade-path stage.
+
+Intended for a credential-free guest VM: deletes and recreates
+$HOME/.himmel-upgrade-stage, may run git init in [repo-root] when .git is
+absent, installs uv if missing, and runs baseline and upgrade installers.
+When sourced, defines only its pure comparison helpers and returns 0.
+
+Usage:
+  UPGRADE_AST_GREP_VERSION=x.y.z upgrade-path-guest.sh [repo-root]
+  upgrade-path-guest.sh -h | --help
+
+Arguments:
+  repo-root  Staged Himmel tree to test (default: two directories above this script).
+  -h, --help Show this help and exit 0.
+
+Environment (required):
+  UPGRADE_AST_GREP_VERSION  Target ast-grep version in plain x.y.z form
+                            (refuses with exit 2 if unset or malformed).
+
+Stages:
+  1. Baseline install of the tree-pinned ast-grep and qmd_fork, plus himmel-doctor before.
+  2. Run himmel-update for jira_cli and qmd_fork, and upgrade ast-grep to UPGRADE_AST_GREP_VERSION.
+  3. Assert himmel-doctor has no new FAIL and no un-allowlisted regression
+     (harness-artefact WARNs allowlisted: C32-main-ref-guard, C33-alert-delivery,
+     C42-sweep-health), and qmd collection add + search succeeds.
+  Final line printed: "RESULT: N failure(s)".
+
+Exit codes:
+  0  Every assertion passed (or --help).
+  1  At least one assertion failed.
+  2  Missing/malformed UPGRADE_AST_GREP_VERSION or unreadable repo-root.
+EOF
+    exit 0 ;;
+esac
 
 ROOT="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}"
 fails=0

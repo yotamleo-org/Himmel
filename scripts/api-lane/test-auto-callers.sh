@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# No arguments. Exit 0 when clean, 1 on any hit; each hit prints one line on stdout.
-# AUTO_CALLERS_ROOT points the checks at another git tree (the suite's own rows use it);
-# unset, the checks run over this repo and the suite's rows then inject one violation
-# per check into a temp copy, each of which must print a hit.
-#
+# No arguments.
 # shellcheck disable=SC2016,SC2129
 set -uo pipefail
 

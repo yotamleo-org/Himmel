@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-quick.sh -- the ci-quick fold in .github/workflows/ci.yml.
-# The short check jobs run as step groups of ONE job, ci-quick; each old job name
-# stays a required-context sentinel: it fails when its group did not pass. A
-# sentinel that carries a required name runs (a skipped job would report its raw
-# name expression, never the required context) and fails in a step; the others
-# are skipped (= success) when their group passed. Pure text + a model of the
-# expressions, no network, no PyYAML.
-#
-#   Q1  every folded name is a sentinel: needs ci-quick, fails unless its group
-#       output is 'pass' (in a step for a required-named sentinel, in the job
-#       `if` for the others) and takes no runner when the run was cancelled, a
-#       job timeout, no checkout (the claude-startup sentinel alone has exactly
-#       one, at ci-quick's pin, with persist-credentials: false), no success()
-#   Q2  every ci-quick step but the shared ones belongs to a group (id
-#       <group> or <group>__<x>) and runs under !cancelled()
-#   Q3  each group output is the canonical expression: checkout and the closing
-#       `finished` step succeeded, setup-node succeeded or was skipped (the CI
-#       image has node), every group step succeeded or was skipped
-#   Q5  the doc-invariants group (its orphan checkout is destructive) runs last
-#   Q7  two recorded jobs of one merge sha (S1 passed on ubuntu-24.04, failed on
-#       ubuntu-26.04 once ubuntu-latest moved): every runs-on in ci.yml names the
-#       green job's image, none floats
-#
-# Usage: bash scripts/ci/test-ci-quick.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

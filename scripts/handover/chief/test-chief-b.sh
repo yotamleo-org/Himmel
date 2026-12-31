@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2154,SC2034
 # scripts/handover/chief/test-chief-b.sh — RED/GREEN suite for chief.sh
-#
-# Every case runs against a TEMP handover root AND a throwaway fixture
-# "repo" (a fresh `git init` holding REAL copies of scripts/handover,
-# scripts/lib and docs/handover, the rest of scripts/ and docs/ symlinked
-# back to this checkout's real ones): chief.sh resolves its own "repo"
-# from its OWN location (`git -C $HERE rev-parse --git-common-dir`),
-# never the cwd, and git resolves a symlinked dir
-# physically -- so a symlinked scripts/ would resolve to this checkout's
-# PRIMARY, whose path lives under this operator's real home directory, embed
-# it into every doc chief.sh writes and trip the private-string-leak check
-# (case 8). The suite runs chief.sh from the fixture's copy, so the
-# resolved repo path is a clean temp path.
-#
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

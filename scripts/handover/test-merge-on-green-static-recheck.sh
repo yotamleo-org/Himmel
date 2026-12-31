@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # merge-on-green.sh re-checks the static registries on the MERGE of the live
-# base and the PR head. Fixture pairs of branches: each member is green alone,
-# the pair is red together; the second one merged must be refused (exit 24).
-# Every fixture repo lives under a mktemp dir; the real HOME is never touched.
-#
-# Usage: bash scripts/handover/test-merge-on-green-static-recheck.sh
+# base and the PR head.
 # shellcheck disable=SC2016,SC2034  # fixture scripts are written literally; MOG_LIB_ONLY and MOG_SETUP_SHA are read by the sourced harness
 set -uo pipefail
 MOG_LIB_ONLY=1
