@@ -95,7 +95,7 @@ if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null;
     rm -rf "$out/bundle.git"
     scan+=(--commits "$upstream..$main")
 fi
-(cd "$ROOT" && bash scripts/vm/boat/boat-pool.sh scan "${scan[@]}" -- "$command_text" </dev/null) || refuse "scan-refused"
+why="$(cd "$ROOT" && bash scripts/vm/boat/boat-pool.sh scan "${scan[@]}" -- "$command_text" 2>&1 </dev/null)" || refuse "scan-refused ${why##*$'\n'}"
 
 pool="ev-${number:0:12}"
 if [ "$place" = boat ]; then

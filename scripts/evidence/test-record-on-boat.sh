@@ -33,7 +33,7 @@ cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
 printf 'pool %s\n' "${*//$'\n'/ }" >> "$SUITE/calls"
 case "$1" in
     acquire) echo bx_t1 ;;
-    scan) exit "$(cat "$SUITE/scan")" ;;
+    scan) rc="$(cat "$SUITE/scan")"; [ "$rc" = 0 ] || printf 'boat-pool: the reason\n' >&2; exit "$rc" ;;
     drain) echo drained ;;
 esac
 SH
@@ -309,6 +309,7 @@ refused_before "14032 S3 a listed commit that only the pin brings is refused" ne
 for p in boat instabox; do
     for rc in 125 2; do
         reset; PLACE="$p"; printf '%s' "$rc" > "$SUITE/scan"; refused_before "14607 $p: a no of the scan ($rc) ends the recording before a sandbox is made" scan-refused
+        [ "$OUT" = "EVIDENCE-REFUSED scan-refused boat-pool: the reason" ] && pass "14607 $p: a no of the scan ($rc) is one line" || bad "14607 $p: one line ($rc; got: $(head3))"
     done
 done
 reset; run
