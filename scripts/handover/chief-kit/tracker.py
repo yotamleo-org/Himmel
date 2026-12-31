@@ -855,6 +855,10 @@ KCOL_OF = {'todo': 'todo', 'prog': 'prog', 'rev': 'rev', 'ci': 'ci', 'done': 'do
 RESIDUAL_RE = re.compile(r'(^|-)residual(-|$)')
 
 
+def is_review_extra(labels):
+    return 'remainder' not in labels and any(RESIDUAL_RE.search(x) for x in labels)
+
+
 def kanban(tk, vers, cur, base, wont=(), flight=(), mir=None):
     """One <details> per release with tickets, holding a 5-column board (To Do, In Progress, In Review, IN CI, Done).
 
@@ -874,7 +878,7 @@ def kanban(tk, vers, cur, base, wont=(), flight=(), mir=None):
             cols[KCOL_OF['prog' if t['live'] else t['b']]].append(t)
         n_open = len(a) - len(cols['done'])
         n_res = sum(1 for c in ('todo', 'prog', 'rev', 'ci') for t in cols[c]
-                    if any(RESIDUAL_RE.search(x) for x in (mir or {}).get('HIMMEL-%d' % t['k'], {}).get('labels', [])))
+                    if is_review_extra((mir or {}).get('HIMMEL-%d' % t['k'], {}).get('labels', [])))
         parts = ['<details class="krel"%s data-v="%s" data-open="%d" data-residual="%d"><summary><span class="vn">%s</span> '
                  '<span class="kmeta">%d open · %d residual%s%s</span></summary><div class="kboard">'
                  % (' open' if i == cur else '', esc(v['n']), n_open, n_res, esc(v['n']), n_open, n_res,

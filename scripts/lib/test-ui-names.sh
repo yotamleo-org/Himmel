@@ -3,4 +3,4 @@
 # Platform guard (posix-bash): POSIX bash 3.2+.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
-node --test tests/ui-names.test.mjs
+bash js-tests-end.sh -- node --test tests/ui-names.test.mjs

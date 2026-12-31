@@ -100,7 +100,7 @@ report_plugin_gap() {
         if [ -n "$other" ]; then
             shadowed="$shadowed  $name  (currently: $other)
 "
-        elif printf '%s\n' "$installed_specs" | grep -Fxq "$name@$mp_name"; then
+        elif grep -Fxq "$name@$mp_name" < <(printf '%s\n' "$installed_specs"); then
             ok=$((ok + 1))
             iv=$(jq -r --arg k "$name@$mp_name" "$entry_q | .version // empty" "$installed_json" 2>/dev/null | tr -d '\r' || true)
             lp="$ROOT/marketplace/plugins/$name/.claude-plugin/plugin.json"
@@ -1261,7 +1261,7 @@ _rewire_statusline_file() {
     fi
 
     cur=$(jq -r '.statusLine.command? // ""' "$settings" 2>/dev/null || printf '')
-    if ! printf '%s' "$cur" | grep -Eq "$match_re"; then
+    if ! grep -Eq "$match_re" < <(printf '%s\n' "$cur"); then
         echo "    skip: statusLine not himmel-wired — leaving it alone."
         return 0
     fi
@@ -2295,7 +2295,7 @@ qmd_daemon_serving() {
             -H 'Accept: application/json, text/event-stream' \
             -d "$payload" "$url" 2>/dev/null)" || return 1
     fi
-    if printf '%s' "$body" | grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"'; then
+    if grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"' < <(printf '%s\n' "$body"); then
         return 0
     fi
     hostport="${url#*://}"; hostport="${hostport%%/*}"
@@ -2570,7 +2570,7 @@ update_luna_template() {
         return 0
     fi
     if [ "$rc" -eq 0 ]; then
-        if printf '%s' "$out" | grep -qi "already current"; then
+        if grep -qi "already current" < <(printf '%s\n' "$out"); then
             STATUS_luna_template="up-to-date"
         else
             STATUS_luna_template="updated"
@@ -5239,9 +5239,27 @@ if [ "${1:-}" = "--only" ]; then
     exit "$only_rc"
 fi
 
+rotate_hook_logs() {
+    local script="$ROOT/scripts/observability/hook-log-rotate.mjs" err="" dir
+    local dirs=("$ROOT")
+    [ -f "$script" ] && command -v node >/dev/null 2>&1 || return 0
+    if command -v jq >/dev/null 2>&1; then
+        while IFS= read -r dir; do
+            [ -z "$dir" ] || [ "$dir" -ef "$ROOT" ] || dirs+=("$dir")
+        done <<EOF
+$(_listed_projects 2>/dev/null || true)
+EOF
+    fi
+    if ! err="$(node "$script" "${dirs[@]}" 2>&1 >/dev/null)"; then
+        printf '    warn: hook log rotation failed (non-fatal): %s\n' "${err%%$'\n'*}" >&2
+    fi
+    return 0
+}
+
 if [ "${1:-}" = "--rebuild-stale" ]; then
     rebuild_rc=0
     rebuild_stale || rebuild_rc=$?
+    rotate_hook_logs
     exit "$rebuild_rc"
 fi
 
@@ -5321,6 +5339,7 @@ UPD_TAIL=(
     "soft|t3_providers|sync_t3_providers|T3 provider instances"
     "soft|harness_links|sync_harness_links|skill links for other agents"
     "soft|tmp_reap|sync_tmp_reap|disk temp cleaner (hourly job)"
+    "soft|-|rotate_hook_logs|hook run log rotation"
 )
 
 update_station_facts() {

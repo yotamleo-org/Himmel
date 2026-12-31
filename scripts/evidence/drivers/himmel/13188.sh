@@ -21,6 +21,7 @@ done
 for tree in clean early-failure; do
     mkdir -p "$w/$tree/scripts" || broken "mkdir $tree"
     for d in handover lib luna; do cp -R "$src/scripts/$d" "$w/$tree/scripts/" || broken "copy $d"; done
+    cp "$src/scripts/cadence-cron.sh" "$w/$tree/scripts/cadence-cron.sh" || broken "copy cadence-cron.sh"
 done
 # shellcheck disable=SC2016
 die_early='case "${HANDOVER_DIR:-}" in */handovers4|*/handovers5) echo "injected early failure"; exit 7 ;; esac'

@@ -94,7 +94,7 @@
       "label": "hourly rebuild after updates",
       "script": "scripts/himmel-update-cadence.sh",
       "description": "hourly: rebuild and restart the built parts a moved checkout left behind; it pulls nothing. systemd user timer, LaunchAgent or cron",
-      "doc_note": "Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first",
+      "doc_note": "Runs `himmel-update.sh --rebuild-stale` (config UI, Jira CLI, marketplace), and rotates `hook-runs.jsonl` daily by rename (8 days plain, gzipped after, 90 days kept; normal updates run the rotation too). A failed run raises `cadence-alert.sh`. Uninstall does not remove it; run `disarm` first",
       "requires": "none",
       "needs_git": true,
       "recommended": false

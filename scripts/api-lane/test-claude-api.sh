@@ -61,7 +61,7 @@ export PATH="$LOGS/bin:$PATH"
 run_shard() {
   local idx="$1" part="$2" files="$3" f paths=()
   for f in $files; do paths+=("$LANE/$f"); done
-  CLAUDE_API_TEST_PART="$part" node --test --test-concurrency=2 "${paths[@]}" >"$LOGS/$idx.log" 2>&1
+  CLAUDE_API_TEST_PART="$part" bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test --test-concurrency=2 "${paths[@]}" >"$LOGS/$idx.log" 2>&1
   echo "$?" >"$LOGS/$idx.rc"
 }
 

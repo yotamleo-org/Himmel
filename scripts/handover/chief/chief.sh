@@ -492,7 +492,7 @@ wrapped_open_prs_section() {
             [ "$(worker_tail_status "$ldoc")" = WRAPPED ] || continue
             # shellcheck disable=SC2013 # the words are bare digits
             for n in $(grep -oE '(READY|PR|#)[ #]*[0-9]+' "$ldoc" | grep -oE '[0-9]+$' | sort -u); do
-                printf '%s\n' "$open" | grep -qx "$n" || continue
+                grep -qx "$n" < <(printf '%s\n' "$open") || continue
                 mtime="$(date -r "$ldoc" '+%Y-%m-%d %H:%M' 2>/dev/null)" || mtime="unknown"
                 printf -- '- PR #%s (%s), orphan since %s: %s\n' "$n" "$label" "$mtime" "$ldoc"
                 found=1
@@ -1591,7 +1591,7 @@ rulings_inbox_paragraph() {
 
 add_inbox_words_from_fd8() {
     local more
-    more="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
+    more="$(bash "$repo/scripts/handover/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
     [ -n "$more" ] || return 0
     n=$((n + $(printf '%s\n' "$more" | wc -l)))
     words="$words$(printf '%s\n' "$more" | python3 -I -c '

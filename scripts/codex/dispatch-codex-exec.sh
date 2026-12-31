@@ -858,7 +858,35 @@ _resolve_native_dir() {
 }
 
 _probe_fail() {
-    echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    local reason="" _rd="" _tilde='~'
+    if [ -n "${REVIEW_HOME:-}" ] && [ -s "$REVIEW_HOME/probe.err" ]; then
+        reason="$(awk '
+            /bwrap:/ { bw[++nb] = $0; next }
+            /Operation not permitted|Permission denied/ { perm[++np] = $0; next }
+            /[Ee]rror|[Ff]ailed|sandbox/ { hit[++nh] = $0; next }
+            NF && n < 5 { first[++n] = $0 }
+            END {
+                if (nb > 0) { for (i = 1; i <= nb && i <= 5; i++) print bw[i] }
+                else if (np > 0) { for (i = 1; i <= np && i <= 5; i++) print perm[i] }
+                else if (nh > 0) { for (i = 1; i <= nh && i <= 5; i++) print hit[i] }
+                else { for (i = 1; i <= n; i++) print first[i] }
+            }
+        ' "$REVIEW_HOME/probe.err" 2>/dev/null)"
+        [ -z "${PROBE_TOK_S:-}" ] || reason="${reason//"$PROBE_TOK_S"/<redacted>}"
+        [ -z "${PROBE_TOK_C:-}" ] || reason="${reason//"$PROBE_TOK_C"/<redacted>}"
+        for _rd in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
+            [ -z "$_rd" ] || reason="${reason//"$_rd"/<deny-path>}"
+        done
+        [ -z "${REVIEW_HOME:-}" ] || reason="${reason//"$REVIEW_HOME"/<review-home>}"
+        [ -z "${WORKTREE:-}" ] || reason="${reason//"$WORKTREE"/<workspace>}"
+        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/"$_tilde"}"
+        reason="$(printf '%s' "$reason" | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
+    fi
+    if [ -n "$reason" ]; then
+        echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing: $reason" >&2
+    else
+        echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing" >&2
+    fi
     exit 2
 }
 
@@ -925,6 +953,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         printf '%s\n' 'enabled = false'
         printf '\n%s\n' '[shell_environment_policy]'
         printf '%s\n' 'inherit = "none"'
+        printf '%s\n' 'set = { PATH = "/usr/bin:/bin" }'
         printf '\n%s\n' '[features]'
         for _feat in view_image shell_tool apps browser_use browser_use_external browser_use_full_cdp_access \
             browser_annotation_api in_app_browser in_app_local_automation computer_use image_generation \

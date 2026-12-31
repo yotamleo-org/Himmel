@@ -5,7 +5,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { homedir, setPriority } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chainLogPaths } from './worker-digest/chain-incidents.mjs';
+import { chainLogPaths, eachRunLogLineSync } from './worker-digest/chain-incidents.mjs';
 import { eachLine, findTranscripts } from './worker-digest/tool-health.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,7 @@ function repoRoots(repo) {
 const callHash = (id) => createHash('sha256').update(id).digest('hex');
 const byHash = (a, b) => (a[1].hash < b[1].hash ? -1 : 1);
 
-function readCalls(files, { firstDay, lastDay, allowedCap }) {
+function readCalls(files, { firstDay, lastDay, allowedCap, expand = false }) {
   const denied = new Map(), allowed = new Map(), blocked = new Set();
   let readable = 0;
   const prune = (cap) => {
@@ -86,8 +86,12 @@ function readCalls(files, { firstDay, lastDay, allowedCap }) {
     allowed.set(row.callId, { session: row.session, hash: callHash(row.callId) });
     if (allowed.size > allowedCap * 16) prune(allowedCap * 8);
   };
-  for (const file of files) {
-    try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  if (expand) {
+    readable = eachRunLogLineSync(files, { firstDay, lastDay }, take, { strict: true }).readable;
+  } else {
+    for (const file of files) {
+      try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+    }
   }
   for (const id of [...denied.keys(), ...blocked]) allowed.delete(id);
   prune(allowedCap * 2);
@@ -210,7 +214,7 @@ function build(opt, env) {
   const days = opt.days ?? 21, allowedCap = opt.allowed ?? 300;
   const window = { firstDay: new Date(now - (days - 1) * 86400000).toISOString().slice(0, 10), lastDay: new Date(now).toISOString().slice(0, 10) };
   const logs = opt.log.length ? opt.log : chainLogPaths(env, roots[0]).run;
-  const { denied, allowed, readable } = readCalls(logs, { ...window, allowedCap });
+  const { denied, allowed, readable } = readCalls(logs, { ...window, allowedCap, expand: !opt.log.length });
   if (!readable) { console.log('no hook run log was readable; no corpus written'); return 3; }
 
   const claudeDir = opt['claude-dir'] ?? env.CLAUDE_CONFIG_DIR ?? join(home, '.claude');
@@ -297,8 +301,12 @@ function weekly(opt, env) {
       counts.set(m.member, c);
     }
   };
-  for (const file of opt.log.length ? opt.log : chainLogPaths(env, repoRoots(repo)[0]).run) {
-    try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  if (opt.log.length) {
+    for (const file of opt.log) {
+      try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+    }
+  } else {
+    readable = eachRunLogLineSync(chainLogPaths(env, repoRoots(repo)[0]).run, { firstDay, lastDay }, take, { strict: true }).readable;
   }
   if (!readable) { console.log('no hook run log was readable; nothing to report'); return 3; }
 

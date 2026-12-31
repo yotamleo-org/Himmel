@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # test-vault-status.sh — vault-status.sh classifies the luna vault's
 # commit health for the chief tick (ok | STALL:<age>,<n> | PUSH-LAG:<age> |
-# skip | unknown); bucket-gitleaks.sh is the worker-side pre-check of a bucket
-# file. Fixture git repos under a scratch dir only: the real vault is never read.
+# skip | unknown); bucket-gitleaks.sh is the worker-side pre-check of a bucket.
 # PLATFORM GUARD: the chief kit is Linux-only.
-# Run: bash scripts/handover/chief-kit/test-vault-status.sh
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

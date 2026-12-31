@@ -663,7 +663,6 @@ scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout.sh	pr	guard
-scripts/hooks/test-bus-deliver-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-cadence-approve-engines.sh	pr	guard
 scripts/hooks/test-cadence-deny-background.sh	pr	trust-path
 scripts/hooks/test-cadence-deny-powershell.sh	pr	trust-path
