@@ -159,7 +159,11 @@ printf '{"enabledPlugins": {"graphify@himmel": true, "graphify@mine": true}}\n' 
 mkdir -p "$CHECKOUT_DIR/.claude" "$CHECKOUT_DIR/.git/info"
 printf '/.claude/settings.local.json\n' >> "$CHECKOUT_DIR/.git/info/exclude"
 printf '{"enabledPlugins": {"graphify@himmel": true}}\n' > "$CHECKOUT_DIR/.claude/settings.local.json"
-himmel_wrote() { mkdir -p "$fake_home_2/.himmel"; printf '{"op":"register","kind":"plugin","path":"%s","unit":"graphify@himmel","preexisted":false}\n' "$1" >> "$fake_home_2/.himmel/provenance.jsonl"; }
+himmel_wrote() (
+    unset HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID; export HOME="$fake_home_2"
+    . "$(dirname "$SCRIPT")/lib/provenance.sh"
+    prov_record register plugin "$1" --unit graphify@himmel --scope user --class code --row plugins --field preexisted=false --writer test
+)
 himmel_wrote "$fake_home_2/.claude/settings.json"
 rc=0
 out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \

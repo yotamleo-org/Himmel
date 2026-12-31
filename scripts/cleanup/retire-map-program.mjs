@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // retire-map-program.mjs [--check] [project-dir | settings-file.json ...]: himmel-update runs this once per run.
 // Takes the switch of the graphify plugin (`"graphify@himmel": true`) out of the user's settings and of the projects
-// Himmel knows, where the install record says that Himmel wrote it, and keeps a copy of each file it changes.
+// Himmel knows, where the install record says that Himmel wrote it, once per file, and keeps a copy of each file it changes.
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
@@ -14,7 +14,8 @@ const places = check ? args.slice(1) : args;
 const home = process.env.HOME || homedir();
 const PLUGIN = 'graphify@himmel';
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
-const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
+const allBackups = join(home, '.himmel', 'state', 'graphify-entries-backups');
+const backups = join(allBackups, run);
 const changed = [];
 const failed = [];
 const written = writtenByHimmel(join(process.env.HIMMEL_PROVENANCE_DIR || join(home, '.himmel'), 'provenance.jsonl'));
@@ -25,25 +26,38 @@ function realFile(file) {
 
 function writtenByHimmel(record) {
   const on = createHash('sha256').update('true').digest('hex');
-  const files = new Set();
-  let lines = [];
-  try { lines = readFileSync(record, 'utf8').split('\n'); } catch { return files; }
+  let rows = [];
+  let lines;
+  try { lines = readFileSync(record, 'utf8').split('\n'); } catch { return new Set(); }
   for (const line of lines) {
     let row;
     try { row = JSON.parse(line); } catch { continue; }
-    if (row?.op === 'uninstall-begin') files.clear();
+    if (row?.op === 'uninstall-begin') rows = [];
+    const strippedAgain = row?.op === 'noop' && row.kind === 'json-key' && row.unit === '/enabledPlugins';
+    if (strippedAgain) rows = rows.filter((r) => r.iid !== row.iid || r.path !== row.path);
     const installed = row?.op === 'register' && row.kind === 'plugin' && row.unit === PLUGIN && row.preexisted === false;
     const switched = row?.op === 'create' && row.kind === 'json-key' && row.unit === `/enabledPlugins/${PLUGIN}` && row.post?.sha === on;
-    if (installed || switched) files.add(realFile(row.path));
+    if (installed || switched) rows.push(row);
   }
-  return files;
+  return new Set(rows.map((r) => realFile(r.path)));
+}
+
+const copyIn = (dir, real) => join(dir, real.replace(/^[\\/]+|:/g, ''));
+
+function goneOnce(real) {
+  try { return readdirSync(allBackups).some((dir) => existsSync(copyIn(join(allBackups, dir), real))); } catch { return false; }
+}
+
+function toClean(file) {
+  const real = realpathSync(file);
+  return written.has(real) && !goneOnce(real) && without(readFileSync(file, 'utf8')) !== null;
 }
 
 function replaceUnlessChanged(file, before, after) {
   const real = realpathSync(file);
   const mode = statSync(real).mode & 0o7777;
   const tmp = `${real}.${process.pid}.tmp`;
-  const copy = join(backups, real.replace(/^[\\/]+|:/g, ''));
+  const copy = copyIn(backups, real);
   mkdirSync(dirname(copy), { recursive: true, mode: 0o700 });
   writeFileSync(copy, before, { flag: 'wx', mode: 0o600 });
   try {
@@ -51,6 +65,9 @@ function replaceUnlessChanged(file, before, after) {
     chmodSync(tmp, mode);
     if (readFileSync(real, 'utf8') !== before) throw new Error('another program changed it');
     renameSync(tmp, real);
+  } catch (e) {
+    rmSync(copy, { force: true });
+    throw e;
   } finally {
     rmSync(tmp, { force: true });
   }
@@ -71,7 +88,7 @@ const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_
 const files = places.flatMap((place) => [place, join(place, '.claude', 'settings.json'), join(place, '.claude', 'settings.local.json')]);
 for (const file of new Set([user, ...files])) {
   try {
-    if (!written.has(realpathSync(file)) || without(readFileSync(file, 'utf8')) === null) continue;
+    if (!toClean(file)) continue;
   } catch {
     continue;
   }

@@ -32,9 +32,16 @@ JS
 settings() { # <graphify@himmel value>
     printf '{\n    "model": "m",\n    "enabledPlugins": {\n        "graphify@himmel": %s,\n        "graphify@other": true,\n        "qmd@himmel": true\n    },\n    "hooks": {}\n}\n' "$1"
 }
-record() ( unset HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID; export HOME="$W/home"; . "$ROOT/scripts/lib/provenance.sh"; prov_record "$@" --scope user --class code --row plugins --writer test )
-installed() { record register plugin "$1" --unit graphify@himmel --field "preexisted=$2"; }
-switched() { record create json-key "$1" --unit /enabledPlugins/graphify@himmel --pre-absent --post-json "$2"; }
+ledger() ( unset HIMMEL_PROVENANCE_DIR HIMMEL_PROVENANCE_IID; export HOME="$W/home"; . "$ROOT/scripts/lib/provenance.sh"; "$@" )
+ROW=(--scope user --class code --row plugins --writer test)
+installed() { ledger prov_record register plugin "$1" --unit graphify@himmel --field "preexisted=$2" "${ROW[@]}"; }
+switched() { ledger prov_record create json-key "$1" --unit /enabledPlugins/graphify@himmel --pre-absent --post-json "$2" "${ROW[@]}"; }
+installed_and_stripped() {
+    prov_begin --writer test
+    prov_record register plugin "$1" --unit graphify@himmel --field preexisted=false "${ROW[@]}"
+    prov_record noop json-key "$1" --unit /enabledPlugins --pre-json '{}' --post-json '{}' "${ROW[@]}"
+    prov_end ok
+}
 project() { mkdir -p "$W/$1/.claude"; settings true > "$W/$1/.claude/settings.json"; installed "$W/$1/.claude/settings.json" false; }
 file() { printf '%s/%s/.claude/settings.json' "$W" "$1"; }
 step() { env -i HOME="$W/home" "${WITH[@]}" "$NODE" --require "$W/fault.cjs" "$STEP" "$@" 2>&1; }
@@ -55,6 +62,8 @@ installed "$USER_FILE" true
 stays "a switch that was there before himmel's install"
 switched "$USER_FILE" false
 stays "a switch himmel wrote as off and the user turned on"
+ledger installed_and_stripped "$USER_FILE"
+stays "a switch set after an install that took its own out again"
 mkdir -p "$W/elsewhere/.claude"; cp "$W/before" "$W/elsewhere/.claude/settings.json"
 installed "$W/elsewhere/.claude/settings.json" false
 stays "a switch himmel wrote only in another file"
@@ -81,6 +90,9 @@ kept="${out##*the files as they were: }"; kept="${kept%%; the program*}"
 real="$(cd "$W/home/.claude" && pwd -P)/settings.json"
 cmp -s "$W/before" "$kept$real" && pass "the file as it was is kept, and the line says where" || fail "kept copy: $out"
 [ -z "$(step)" ] && pass "a second run has nothing to say" || fail "a second run speaks"
+cp "$W/before" "$USER_FILE"
+out="$(step)"
+[ -z "$out" ] && cmp -s "$W/before" "$USER_FILE" && pass "a switch the user puts back after it was taken out stays" || fail "put back: $out"
 
 for value in false '["1.0"]'; do
     settings "$value" > "$USER_FILE"
@@ -104,6 +116,8 @@ WITH=(NONE=1)
 [ "$rc" -eq 0 ] && gone "$(file one)" && gone "$(file three)" && pass "a file that cannot be replaced does not stop the next project" || fail "later project: rc=$rc $out"
 case "$out" in *"still there"*"$(file two) (EACCES)"*) pass "the file that failed is named" ;; *) fail "failed file: $out" ;; esac
 cmp -s "$W/before" "$two" && no_temp two && pass "a failure leaves the file whole and no temp file" || fail "after a failure: $(ls "$W/two/.claude")"
+out="$(step "$W/two")"
+gone "$(file two)" && pass "the next run takes the switch out of the file that failed" || fail "next run: $out"
 
 project local.json
 cp "$W/before" "$W/local.json/.claude/settings.local.json"; installed "$W/local.json/.claude/settings.local.json" false
