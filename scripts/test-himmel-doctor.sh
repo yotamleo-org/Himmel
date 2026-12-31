@@ -1767,6 +1767,12 @@ c24_runner_case 'a missing script after -- inside quoted x="$(bash -- ...)"' fai
 c24_runner_case 'a missing script printed by echo inside quoted x="$(echo ... --flag)" is ignored' ok '' \
     'x="$(echo @T@/missing/sub-echo.sh --flag)"'
 # shellcheck disable=SC2016
+c24_runner_case 'a missing script glued after ; following echo inside quoted x="$(echo hello;...)" fails' fail '@T@/missing/sub-semi.sh' \
+    'x="$(echo hello;@T@/missing/sub-semi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script printed by echo after a space inside quoted x="$( echo ... --flag)" is ignored' ok '' \
+    'x="$( echo @T@/missing/sub-echo-sp.sh --flag)"'
+# shellcheck disable=SC2016
 c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
     '@T@/missing/redir.sh>@T@/out.log'
 # shellcheck disable=SC2016

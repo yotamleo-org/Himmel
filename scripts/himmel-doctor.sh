@@ -1187,6 +1187,7 @@ _c24_line_paths() {
                 *=*)
                     case "$w" in
                         [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*)
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
                             case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
                             in_cmd=0; in_env=0 ;;
                         [A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\"\`*)
@@ -1195,6 +1196,7 @@ _c24_line_paths() {
                                 w="${w/=\"/=}"
                                 in_qsub=1
                             fi
+                            case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
                             case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
                             in_cmd=0; in_env=0 ;;
                         *) continue ;;
@@ -1208,9 +1210,23 @@ _c24_line_paths() {
             continue
         fi
         if [ "$skip_echo" -eq 1 ]; then
-            case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
-            case "$w" in *';'|*'|') gate_line="" ;; esac
-            continue
+            case "$w" in
+                *\"*|*\'*)
+                    case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+                    case "$w" in *';'|*'|') gate_line="" ;; esac
+                    continue ;;
+                *';'*|*'|'*|*'&'*)
+                    in_cmd=1; skip_echo=0; in_env=0
+                    case "$w" in *';'*|*'|'*) gate_line="" ;; esac
+                    w="${w#*[;|&]}"
+                    while :; do
+                        case "$w" in ';'*|'|'*|'&'*) w="${w:1}" ;; *) break ;; esac
+                    done
+                    [ -n "$w" ] || continue ;;
+                *')'|*'}')
+                    in_cmd=1; skip_echo=0; in_env=0; continue ;;
+                *) continue ;;
+            esac
         fi
         case "$before" in
             --qmd-js|--) ;;
