@@ -9,6 +9,7 @@ FIX="$HERE/fixtures"
 KEY="$HERE/key/seeds.json"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/review-panel-test.XXXXXX")" || { echo "test-review-panel: mktemp -d failed" >&2; exit 1; }  # prim-ok: the suite scratch dir, removed by its EXIT trap
 trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP" HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never.jsonl"
 
 PASS=0; FAIL=0

@@ -385,7 +385,7 @@ else
 fi
 
 mkdir -p "$txn/real/.himmel"; f="$txn/real/.himmel/config.json"; printf '{"version":1}\n' > "$f"; b=$(sha "$f")
-out=$(env -i PATH="$PATH" HOME="$txn/real" HIMMEL_CONFIG_AUDIT_DIR="$txn/real/state" HIMMEL_CONFIG_DIR="$txn/real/.himmel" \
+out=$(env -i PATH="$PATH" HOME="$txn/real" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_CONFIG_AUDIT_DIR="$txn/real/state" HIMMEL_CONFIG_DIR="$txn/real/.himmel" \
     HIMMEL_CONFIG_AUDIT_ENV_FILE="$txn/real/no.env" CLAUDECODE=1 HIMMEL_LUNA_CONFIG_PATH="$f" "$node_bin" -e '
 const l = require(process.argv[1]);
 try { const d = l.load(); d.telegram = { chats: { general: {} } }; l.save(d); console.log("wrote"); }

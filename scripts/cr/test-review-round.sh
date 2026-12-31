@@ -37,7 +37,7 @@ mkdir -p "$tmp/ghr-root"
 printf 'himmel_github_token_vm2=%s\n' ghp_ROUNDSREADTOKEN > "$tmp/ghr-root/.env"
 export GH_READ_ENV_ROOT="$tmp/ghr-root" HIMMEL_SECRETS_KEYRING=off
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
-export HOME="$tmp/home"
+export HOME="$tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 chmod 600 "$HOME/.config/himmel/go-hmac.key"
@@ -2200,7 +2200,7 @@ cf_sha="$(git -C "$cf_repo" rev-parse feat/cf-demo)"
 cf_led="$cf_repo/.git/cr-critic-scores.jsonl"
 HOME="$cf_tmp/home" CR_LEDGER="$cf_led" bash "$cf_root/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cf-author-1" --actor launcher --worktree "$cf_repo" >/dev/null
 cf_rled="$cf_tmp/route-ledger.jsonl"
-cf_rid="$(HOME="$cf_tmp/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
+cf_rid="$(HOME="$cf_tmp/home" HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
 printf '{"thread":{"threadId":"cf-claude-1","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}\n' > "$cf_tmp/t3/cf-claude-1.json"
 cat > "$cf_tmp/bin/t3" <<EOF
 #!/usr/bin/env bash

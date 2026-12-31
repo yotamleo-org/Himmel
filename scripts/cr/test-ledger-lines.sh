@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 . "$HERE/../lib/prim.sh" || exit 2
 W="$(TMPDIR="${1:-${TMPDIR:-}}" tmpdir)" || exit 2
 trap 'chmod -R u+rw "$W" 2>/dev/null; rm -rf "$W"' EXIT
-export HOME="$W/home" HIMMEL_TMP_ROOT="$W"
+export HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_TMP_ROOT="$W"
 mkdir -p "$HOME/.config/himmel" "$W/new" "$W/repo" || exit 2
 printf '%064d\n' 7 > "$HOME/.config/himmel/go-hmac.key"
 cp -R "$HERE" "$W/new/cr" && cp -R "$HERE/../lib" "$W/new/lib" || exit 2

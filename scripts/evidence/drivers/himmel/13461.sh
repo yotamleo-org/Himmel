@@ -15,7 +15,7 @@ checkout="$PWD"
 . "$checkout/scripts/lib/prim.sh" || fail "no prim.sh"
 work="$(tmpdir)" || fail "no work directory"
 trap 'rm -rf "$work"' EXIT
-export HOME="$work/home"
+export HOME="$work/home" HIMMEL_POLICY_FOLLOWS_HOME=1
 mkdir -p "$HOME/.config/himmel" "$work/bin" || fail "no fixture home"
 printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
 printf '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard","required":true}]}\n' > "$work/critics.json"

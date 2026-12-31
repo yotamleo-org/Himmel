@@ -8,7 +8,6 @@
 set -u
 # shellcheck source=test_review_panel_lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/test_review_panel_lib.sh"
-export HOME="$TMP" HIMMEL_POLICY_FOLLOWS_HOME=1
 export CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
 unset CRITICS_JSON CRITICS_BASE_JSON CRITIC_PARALLEL STUB_PAR_LOG
 

@@ -400,7 +400,7 @@ nodebin_r="$work/nodebin-r"; mkdir -p "$nodebin_r"
 ln -sf "$(PATH="$saved_path" command -v node)" "$nodebin_r/node"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$nodebin_r/npm"; chmod +x "$nodebin_r/npm"
 no_codex_path="$nodebin_r:$work/bin:$(scrub_path "$saved_path" codex qmd bun npm node uv pipx)"
-route_judge=$(HOME="$base_home" HIMMEL_POLICY_FOLLOWS_HOME=1 "$nodebin_r/node" "$repo_root/scripts/lanes/route.mjs" ask --kind judge --no-lanes)
+route_judge=$("$nodebin_r/node" "$repo_root/scripts/lanes/route.mjs" ask --kind judge --no-lanes)
 want_model=$(printf '%s' "$route_judge" | jq -r '.model'); want_effort=$(printf '%s' "$route_judge" | jq -r '.effort')
 [ -n "$want_model" ] && [ "$want_model" != null ] || fail "R1: the router gave no judge model to compare the overlay with"
 

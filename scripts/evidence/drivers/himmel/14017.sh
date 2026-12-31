@@ -8,6 +8,10 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+. scripts/lib/prim.sh || fail "no prim.sh"
+work="$(tmpdir)" || fail "no work directory"
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" HIMMEL_POLICY_FOLLOWS_HOME=1
 
 unset CRITICS_JSON
 rows="$(CRITICS_BASE_JSON="$PWD/scripts/cr/critics.json" node -e '

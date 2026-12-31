@@ -735,7 +735,7 @@ grep -q '"previousBakSurvived":true' <<<"$outN" || fail "caseN: the pre-collisio
 echo "ok: caseN a failed staged-rename during backup collision cleanup leaves no .stage-* artifact and the pre-existing backup intact"
 
 export HIMMEL_ROUTE_LEDGER="$work/route-ledger.jsonl"
-route_ask() { HOME="$work" "$node_bin" "$repo_root/scripts/lanes/route.mjs" ask --kind "$1" --no-lanes; }
+route_ask() { "$node_bin" "$repo_root/scripts/lanes/route.mjs" ask --kind "$1" --no-lanes; }
 want_harvest=$(route_ask pipeline-harvest | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
 want_synthesize=$(route_ask pipeline-synthesize | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
 want_health=$(route_ask pipeline-health | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')

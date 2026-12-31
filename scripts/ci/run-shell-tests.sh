@@ -3033,6 +3033,11 @@ _suite_attempts() {
     export HIMMEL_SECRETS_KEYRING=off
     export HEADED_ARM_CPUSLICE=off
     _live_env "$suite"
+    if [ "$witness_on" -eq 0 ]; then
+      export HOME="$suite_tmp/.home" HIMMEL_POLICY_FOLLOWS_HOME=1
+      unset HIMMEL_LUNA_CONFIG_PATH
+      mkdir -p "$HOME" || { printf '1\n' > "$rcfile"; exit 0; }
+    fi
     if [ -n "$_host_lock" ]; then
       _hl_mode=$_host_lock_parent_mode
       if [ "$_host_lock_nested" -eq 0 ]; then
