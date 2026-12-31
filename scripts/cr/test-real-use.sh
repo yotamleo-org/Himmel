@@ -404,6 +404,10 @@ assert_has "$out" "later run of another head" "substance: and says where it stan
 use 'bash scripts/x.sh' 'this head printed the new line'
 ask
 assert_eq "$rc" 0 "substance: a line of this head's own run stays an effect beside a later run ($out)"
+printf '%s\nthis head printed the new line\n%040d\nanother head printed this\n' "$(h)" 0 > "$tmp/s.log"
+use 'bash scripts/x.sh' 'another head printed this'
+ask
+assert_eq "$rc" 1 "substance: the same with heads that stand alone on their line"
 printf 'run of %s\nmerged %040d\nthe page shows the merge\n' "$(h)" 0 > "$tmp/s.log"
 use 'bash scripts/x.sh' 'the page shows the merge'
 ask

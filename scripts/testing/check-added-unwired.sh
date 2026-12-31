@@ -195,7 +195,8 @@ playwright_collects() {
       text=$(show "$cfg" 2>/dev/null) || return 1
       dir=$(sed -nE "s/^[[:space:]]*testDir:[[:space:]]*[\"']([^\"']+)[\"'],?[[:space:]]*\$/\\1/p" <<<"$text")
       match=$(sed -nE "s/^[[:space:]]*testMatch:[[:space:]]*[\"']([^\"'\\/]+)[\"'],?[[:space:]]*\$/\\1/p" <<<"$text")
-      [ -n "$dir" ] && [ -n "$match" ] && ! grep -qE '^[[:space:]]*testIgnore[[:space:]]*:' <<<"$text" || return 1
+      [ -n "$dir" ] && [ -n "$match" ] && ! grep -qF testIgnore <<<"$text" || return 1
+      git grep -qF --all-match -e 'playwright test' -e "$d" "$ref" -- .github/workflows 2>/dev/null || return 1
       root=$(repo_path "$d/$dir") || return 1
       case "$p" in "$root"/*) ;; *) return 1 ;; esac
       # shellcheck disable=SC2254
