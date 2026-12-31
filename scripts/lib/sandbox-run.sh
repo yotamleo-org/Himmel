@@ -279,7 +279,7 @@ for _ in 1 2 3 4 5 6; do
         --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
         --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
         --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
-    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
+    -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3 || exit 125; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
     rc=$?
     exec 4>&-
     : > "$setup_marker.done"

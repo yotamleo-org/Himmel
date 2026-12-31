@@ -347,11 +347,11 @@ else bad "setup marker descriptor: rc=$RC $OUT"; fi
 mkdir -p "$TMP/vanish"
 { printf '#!/bin/bash\n'; printf 'rm -f %q\n' "$RACE/gone-pipe"; printf 'exec %q "%s"\n' "$(command -v bwrap)" "\$@"; } > "$TMP/vanish/bwrap"
 chmod +x "$TMP/vanish/bwrap"
-mkfifo "$RACE/gone-pipe"
+mkfifo "$RACE/gone-pipe" || bad 'cannot make the pipe that should vanish'
 OUT=$(printf 'PAYLOAD\n' | staged env PATH="$TMP/vanish:$PATH" bash "$SRUNNER" -- cat 2>&1); RC=$?
-if [ "$RC" = 0 ] && [[ "$OUT" == *PAYLOAD* ]]; then ok 'a masked node that vanishes before the mount is rescanned and the hook still reads its payload'
+if [ "$RC" = 0 ] && [[ "$OUT" == *PAYLOAD* ]] && [ ! -e "$RACE/gone-pipe" ]; then ok 'a masked node that vanishes before the mount is rescanned and the hook still reads its payload'
 else bad "vanished masked node: rc=$RC $OUT"; fi
-mkfifo "$RACE/kept-pipe"
+mkfifo "$RACE/kept-pipe" || bad 'cannot make the pipe that stays'
 OUT=$(staged bash "$SRUNNER" -- bash -c 'echo ONCE; exit 1' 2>&1); RC=$?
 rm -f "$RACE/kept-pipe"
 if [ "$RC" = 1 ] && [ "$OUT" = ONCE ]; then ok 'a hook that exits 1 beside a masked node runs once'
