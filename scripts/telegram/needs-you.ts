@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { defaultRoot } from "./bus";
+import { projectPath, readLiveChief } from "./live-chief";
 import { resolveBash } from "../himmelctl/lib/helpers.js";
 
 const USAGE = `usage:
@@ -116,21 +118,29 @@ export function closePoint(body: string, no: string, answer: string, at: Date): 
   return lines.join("\n");
 }
 
-export function refusal(reply: string, standing: string[]): string | null {
-  let fence = "";
+const MIRRORED = /^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:/;
+
+export function refusal(reply: string, standing: string[], mirrored = false): string | null {
+  let fence = "", copied = false;
   const prose: string[] = [];
   for (const line of reply.split("\n")) {
+    copied = mirrored && !fence && (MIRRORED.test(line) || (copied && line.trim() !== ""));
     const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (mark) {
       if (!fence) fence = mark;
       else if (mark.startsWith(fence)) fence = "";
-    } else if (!fence && !/^\s*[>|]/.test(line)) prose.push(line.replace(/`[^`]*`/g, "`_`"));
+    } else if (!fence && !copied && !/^\s*[>|]/.test(line)) prose.push(line.replace(/`[^`]*`/g, "`_`"));
   }
   const stands = (line: string) => [...line.matchAll(/\b(?:needs you|point)\s+([0-9]+[a-z]?|[a-z])\b/gi)].some((m) => standing.includes(m[1]) || standing.includes(m[1].toUpperCase()));
   const forHim = prose.filter((l) => /^\s*(?:(?:[0-9]+[.)]|[-*•])\s*)?\**needs you\b(?!\**\s*:\s*\**\s*(?:nothing|none)\b)/i.test(l));
   const asks = prose.some((l) => /\?[\s*_")\]]*$/.test(l));
   if (forHim.every(stands) && (!asks || prose.some(stands))) return null;
   return `Your reply holds a question or a line for the operator that names no point standing on the Needs you list (standing: ${standing.join(", ") || "none"}). Put it on the list, which also sends it to Telegram: bun scripts/telegram/needs-you.ts add "<text>". Then name it in the reply as "Needs you <number>: <text>". Close an answered one with: bun scripts/telegram/needs-you.ts close <number> "<answer>". A question nobody has to answer is reworded as a statement.`;
+}
+
+async function isMirrored(): Promise<boolean> {
+  const own = process.env.T3CODE_THREAD_ID;
+  return Boolean(own) && (await readLiveChief(defaultRoot(), projectPath()))?.chief.thread === own;
 }
 
 function send(text: string): void {
@@ -165,7 +175,7 @@ if (import.meta.main) {
       locked(file, () => save(file, closePoint(readFileSync(file, "utf8"), args[0], args[1].replace(/\s+/g, " ").trim(), new Date())));
       console.log(`closed point ${args[0]}`);
     } else if (verb === "check" && args.length === 0) {
-      const why = refusal(await Bun.stdin.text(), parse(readFileSync(listFile(), "utf8")).points.map((p) => p.no));
+      const why = refusal(await Bun.stdin.text(), parse(readFileSync(listFile(), "utf8")).points.map((p) => p.no), await isMirrored());
       if (why) console.log(why);
     } else {
       console.error(USAGE);
