@@ -16,7 +16,7 @@ func TestNoAnswerForTheOutputWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got error
-	s := scripttest.Suite{Script: script, Data: "testdata", Check: func(in guards.Input) (guards.Decision, error) {
+	s := scripttest.Suite{Script: script, Data: "../block-destructive-commands/testdata", Check: func(in guards.Input) (guards.Decision, error) {
 		d, err := Check(in)
 		got = err
 		return d, err
