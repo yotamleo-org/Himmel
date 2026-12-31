@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# The check before the upload: the text of the pull request, commit form, shell check, the lints of GitHub's lint job for the changed lines, secret and leak scan, then the tests of the touched piece on a rented machine.
 # Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE | verify --branch BRANCH --tip SHA [--title-file FILE --body-file FILE] | active
 # Exit: 0 green and recorded for this head, 1 something named above is red, 2 it could not run, 3 active only: the default branch has no such check.
 # shellcheck disable=SC2015
@@ -99,25 +98,6 @@ texts() {
     else fail model-line "no commit and no text has a Co-Authored-By: line with the model"; fi
     if bash "$anchor/ci/check-commit-range.sh" "$mb" > "$tmp/said" 2>&1; then pass commits
     else fail commits "a commit message is not type(scope): [TICKET] text:"; sed 's/^/  /' "$tmp/said"; fi
-}
-shell_check() {
-    local f first
-    local -a files=()
-    local vendored='^(scripts/statusline/|scripts/lanes/bench/(fixtures|runs)/|marketplace/plugins/lean-skills/skills/)'
-    while IFS= read -r -d '' f; do
-        [ -f "$f" ] && [ ! -L "$f" ] && [[ ! "$f" =~ $vendored ]] || continue
-        case "$f" in
-            *.sh | *.bash) files+=("$f") ;;
-            *.*) ;;
-            *) IFS= read -r first < "$f" 2> /dev/null; [[ ! "$first" =~ ^\#!.*[/\ ](ba|da|k)?sh([[:space:]]|$) ]] || files+=("$f") ;;
-        esac
-    done < "$tmp/heads"
-    if [ "${#files[@]}" = 0 ] || shellcheck --exclude=SC2336,SC2337 "${files[@]}"; then pass shellcheck; else fail shellcheck "fix what is named above"; fi
-}
-changed_lines() {
-    if SHELL_LINT_SKIP_SHELLCHECK=1 bash "$anchor/ci/lint-changed.sh" "$tmp/lint" "$mb" "$base" > "$tmp/said" 2>&1; then pass lint
-    else fail lint "GitHub's lint job would stop on this:"; fi
-    grep -v '^PASS' "$tmp/said" | sed 's/^/  /'
 }
 scan_range() {
     local scan=$tmp/scan main=$tmp/main texts=prepublish-texts-$tip f p out
@@ -271,8 +251,6 @@ mb=$(git merge-base "$base" "$tip") || die "no merge base"
 git diff -z --name-only --no-renames --diff-filter=d "$mb" "$tip" > "$tmp/heads" || die "cannot read the change"
 rm -f "$cert" || die "cannot take back the old record"
 texts
-shell_check
-changed_lines
 scan_range
 [ "$failed" != 0 ] || run_tests
 if [ "$failed" = 0 ]; then

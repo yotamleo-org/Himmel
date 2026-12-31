@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/ci/check-claude-md-budget.sh.
-#
-# The gate budgets ONLY himmel's own bytes: the `## graphify` section is
-# upstream-owned (written verbatim by `graphify install --platform claude`) and
-# excluded from the count with the installer's own boundary rule. Exercises the
-# guard's direct-file mode against hermetic fixtures (mktemp -d), the real repo
-# CLAUDE.md, and — when the uv-managed graphifyy venv is present — the REAL
-# installer (`graphify.install.claude_install`) for the idempotence contract:
-# a reinstall over the committed file changes nothing.
-#
-# Usage: bash scripts/ci/test-check-claude-md-budget.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 GUARD="$(cd "$(dirname "$0")" && pwd)/check-claude-md-budget.sh"

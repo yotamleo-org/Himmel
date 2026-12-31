@@ -34,6 +34,20 @@ assert_rc() {
     fi
 }
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/rs-lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$lang_dir/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+done
+rm -rf "$lang_dir"
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then echo "PASS 14008 every check starts with a language"; else echo "FAIL 14008 every check starts with a language: got $lang_seen"; FAILED=$((FAILED + 1)); fi
+
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 j_pwsh()  { printf '{"tool_name":"PowerShell","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 j_read()  { printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
@@ -911,6 +925,18 @@ assert_rc "5277 echo \$GITHUB_TOKEN"         2 "$(run_case "$(j_bash 'echo $GITH
 # shellcheck disable=SC2016
 assert_rc "5277 echo \"\${API_KEY}\""       2 "$(run_case "$(j_bash 'echo "${API_KEY}"')")"
 assert_rc "5277 gh auth token"                  2 "$(run_case "$(j_bash 'gh auth token')")"
+assert_rc "14235 t3 auth session issue"         2 "$(run_case "$(j_bash 't3 auth session issue')")"
+assert_rc "14235 t3 log level before auth"      2 "$(run_case "$(j_bash 't3 --log-level debug auth session issue')")"
+assert_rc "14235 t3 log level before pair"      2 "$(run_case "$(j_bash 't3 --log-level debug pair')")"
+assert_rc "14235 t3 auth pairing create"        2 "$(run_case "$(j_bash 't3 auth pairing create --json')")"
+assert_rc "14235 t3 pair"                       2 "$(run_case "$(j_bash 't3 pair')")"
+assert_rc "14235 t3 pair with a flag"           2 "$(run_case "$(j_bash 't3 pair --tailscale')")"
+assert_rc "14235 t3 by its path"                2 "$(run_case "$(j_bash '/opt/t3/bin/t3 auth session issue --json')")"
+assert_rc "14235 t3 under a wrapper"            2 "$(run_case "$(j_bash 'sudo t3 auth pairing create')")"
+assert_rc "14235 t3 inside bash -c"             2 "$(run_case "$(j_bash "bash -c 't3 auth session issue'")")"
+assert_rc "14235 ctl t3 auth session list"      0 "$(run_case "$(j_bash 't3 auth session list')")"
+assert_rc "14235 ctl t3 auth pairing list"      0 "$(run_case "$(j_bash 't3 auth pairing list')")"
+assert_rc "14235 ctl searching for the command" 0 "$(run_case "$(j_bash "grep -rn 't3 auth session issue' docs")")"
 assert_rc "5277 sudo env"                       2 "$(run_case "$(j_bash 'sudo env')")"
 assert_rc "5277 bash -c env"                    2 "$(run_case "$(j_bash "bash -c 'env'")")"
 assert_rc "5277 ctl env FOO=1 cmd"              0 "$(run_case "$(j_bash 'env FOO=1 ls')")"

@@ -999,22 +999,6 @@ EOF
     return 0
 }
 
-report_guardrail_block() {
-    local block="$ROOT/scripts/hooks/guardrail-block.mjs" status
-    echo ""
-    echo "==> guardrail-mode block"
-    if ! command -v node >/dev/null 2>&1; then echo "    skip: node not on PATH."; return 0; fi
-    if [ ! -f "$block" ]; then echo "    skip: guardrail-block.mjs not found."; return 0; fi
-    status=$(node "$block" status 2>/dev/null || echo "unknown")
-    echo "    $status"
-    case "$status" in
-        *guardrail-mode=global*node-resolves=no*)
-            echo "    ⚠ global mode but the baked node path no longer resolves — re-sync:"
-            echo "        bash scripts/setup-hooks.sh --guardrail-mode global --yes" ;;
-    esac
-    return 0
-}
-
 DRIFT_CONVERGE_IDS="pre-commit-hooks qmd-index"
 DRIFT_LINES=""
 
@@ -1327,7 +1311,7 @@ reconcile_plugins() {
             || echo "    warn: plugin-set reconcile failed (non-fatal) — run bash scripts/machine-setup/reconcile-enabled-plugins.sh yourself." >&2
     fi
     if [ "$do_apply" -eq 0 ] && [ "$mode" = "apply" ]; then
-        echo "    (warn-only: set HIMMEL_RECONCILE_PLUGINS=1 to have /himmel-ops:himmel-update enforce the lean floor;"
+        echo "    (warn-only: set HIMMEL_RECONCILE_PLUGINS=1 to have /himmel-ops:himmel-update enforce the lean floor on the plugins himmel installed;"
         echo "     or apply once now: bash scripts/machine-setup/reconcile-enabled-plugins.sh)"
     fi
     return 0
@@ -2501,6 +2485,16 @@ report_qmd_bun_missing() {
     case "${QMD_FORK_MISSING_TOOLS:-}" in
         *git*) echo "    Install git via your OS package manager (see docs/setup/new-machine.md)" ;;
     esac
+    return 0
+}
+
+report_required_tools() {
+    local lib="$ROOT/scripts/setup/ensure-tools.sh" t
+    [ -f "$lib" ] || return 0
+    for t in shfmt timeout; do
+        # shellcheck disable=SC1090
+        ( . "$lib"; _ensure_have "$t" || echo "    WARNING: $t not on PATH — install it: $(_ensure_install_cmd "$t")" )
+    done
     return 0
 }
 
@@ -4931,7 +4925,7 @@ BEGIN {
     ESC = sprintf("%c", 27)
     RE_RED = "(^|[^a-z0-9_-])(error|errors|failed|failure|fatal|aborted|panic)([^a-z0-9]|$)"
     RE_NEG = "(no|0|zero|without|non) (errors?|failures?|failed)|failed: 0"
-    RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|none older|report only|guardrail-mode=|check mode"
+    RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|none older|report only|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
     RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin|need a reload or a new session"
@@ -5337,10 +5331,10 @@ UPD_TAIL=(
     "hard|-|offer_retired_plugin_removal apply|retired plugin removal (asks first)"
     "hard|-|report_cadence_stale apply|stale scheduled job runners"
     "hard|-|report_qmd_bun_missing|qmd programs (report only)"
+    "hard|-|report_required_tools|required tools (report only)"
     "hard|afk_helper|update_afk_helper apply|afk-sudo root helper|root helper"
     "hard|toolchain|report_toolchain apply|node, npm and bun toolchain|toolchain"
     "soft|tools|sync_probe_tools apply|station tools|station tools"
-    "hard|-|report_guardrail_block|guardrail mode (report only)"
     "hard|-|report_dependency_readiness|dependency readiness (report only)"
     "hard|-|update_station_facts|station facts block"
     "hard|-|ensure_bus_state_dirs|message bus state folders"
@@ -5389,6 +5383,7 @@ upd_print_parts() {
 }
 
 if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
+    report_required_tools
     UPD_STEPS=26
     check_pull_rc=0
     upd_step "checkout"
@@ -5452,7 +5447,6 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step toolchain report_toolchain check
     upd_step "station tools"
     step tools sync_probe_tools check || true
-    report_guardrail_block
     upd_step "installer drift"
     skipped drift-check || step drift report_drift check
     upd_step ".env migration"

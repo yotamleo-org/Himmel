@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-ci-tool-pins.sh — every CI bun install is pinned.
-#
-# An unpinned `oven-sh/setup-bun` lists bun's tags through api.github.com and
-# dies on a 503 before any test runs; an exact version (or the repo-root
-# .bun-version via bun-version-file) skips that call. This keeps a NEW setup-bun
-# step from regressing it. The lint itself is exercised on a fixture first, so a
-# check that cannot fail is caught.
-#
-# bash 3.2-safe. Hermetic: reads only files in this repo.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

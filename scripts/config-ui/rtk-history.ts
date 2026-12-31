@@ -1,7 +1,6 @@
 // rtk-history.ts — rtk's ~/.local/share/rtk/history.db, opened read-only, joined to Bash call ids
 // (build spec 0.4 d). hook_decisions.tool_use_id is the join key; parse_failures has no call id,
-// so rtk filter failures stay out (slice B). A call took the rtk path when the hook rewrote it or the
-// command itself starts with "rtk ", but "rtk proxy" runs the raw command, so it is the bash path. Only the path and a deny flag leave here, never a command.
+// so rtk filter failures stay out (slice B).
 import { Database } from "bun:sqlite";
 import { mayExist, openReadOnly } from "../state/open-readonly.mjs";
 import { homedir } from "node:os";

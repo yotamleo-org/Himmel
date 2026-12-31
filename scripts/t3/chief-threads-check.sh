@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # scripts/t3/chief-threads-check.sh - find settled chief-role T3 Code threads, and unsettled
 # ones that hold an open linked PR (T3 settles a thread when its linked PR merges).
-#
-# Usage: chief-threads-check.sh [--wake]
-# Chief-role thread: title ends in -chief or -console (case-insensitive, as the T3 title
-# guard), or the title is a line of HIMMEL_T3_CHIEF_TITLES (default "Manage T3 Code Sync").
-# Skips threadIds starting "import:" and threads settled more than T3_CHIEF_CHECK_WINDOW_HOURS
-# (default 24) ago. Prints "SETTLED <id> <title> <settledAt>" per remaining one; a suffix-only
-# match is marked "(report only: ...)". With --wake, only threads listed in
-# HIMMEL_T3_CHIEF_TITLES are sent a wake message through t3-send.sh (send rc printed).
-# Also prints "LINKED-PR <id> <title> linked=<n> open=<m>" for each unsettled chief-role thread
-# with pullRequestCount > 0 (any linked PR, open or merged: T3 re-settles a thread that holds a
-# merged linked PR at every idle), whatever the window; report only, never woken.
-# rc 0 nothing to report; rc 1 something reported (SETTLED or LINKED-PR); rc 2 usage / list or filter failure.
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), HIMMEL_T3_CHIEF_TITLES,
-# T3_CHIEF_CHECK_WINDOW_HOURS.
 # Platform: POSIX bash 3.2+, jq.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -29,6 +15,22 @@ die() { echo "chief-threads-check: $2" >&2; exit "$1"; }
 case "${1:-}" in
     "") ;;
     --wake) WAKE=1 ;;
+    -h|--help)
+        cat <<'USAGE'
+chief-threads-check.sh - list chief threads that T3 settled, and unsettled ones that hold a linked PR.
+
+Usage: chief-threads-check.sh [--wake]
+  --wake  send a wake message to the settled threads named in HIMMEL_T3_CHIEF_TITLES
+
+A chief thread has a title that ends in -chief or -console, or one listed in
+HIMMEL_T3_CHIEF_TITLES (one per line, default "Manage T3 Code Sync"). Imported threads are left out.
+Prints: SETTLED <id> <title> <settledAt>
+        LINKED-PR <id> <title> linked=<n> open=<m>     (T3 settles a thread that holds a merged PR)
+T3_CHIEF_CHECK_WINDOW_HOURS (default 24): older settled threads are left out.
+T3_SEND_BIN, T3_SEND_PROJECT: as for t3-send.sh.
+Exit codes: 0 nothing to report, 1 something reported, 2 usage or an unreadable thread list.
+USAGE
+        exit 0 ;;
     *) die 2 "usage: chief-threads-check.sh [--wake]" ;;
 esac
 case "$HOURS" in ""|*[!0-9]*) die 2 "T3_CHIEF_CHECK_WINDOW_HOURS must be a whole number" ;; esac

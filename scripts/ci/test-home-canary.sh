@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # scripts/ci/test-home-canary.sh -- hermetic suite for scripts/ci/home-canary.sh.
-#
-# Each fixture is a tiny stand-in "runner" the canary is pointed at with
-# --runner, so no real suite runs. The PR 2883 shape (a test that reads
-# $HOME/.env) must FAIL the canary; a clean run must pass.
-#
 # Platform guard: POSIX bash 3.2+, GNU/BSD coreutils.
 # shellcheck disable=SC2015,SC2016 # fixtures are literal shell text; ok/bad never fail
 set -uo pipefail

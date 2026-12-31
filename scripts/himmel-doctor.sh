@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # himmel-doctor.sh — diagnose common himmel-harness health problems, print a
 # severity-grouped report with remediation, and (on request) file ONE
-# consolidated GitHub issue. Read-only except `--fix` (heals C1-guardrail wiring).
+# consolidated GitHub issue. Read-only except `--fix`.
 
 set -uo pipefail
 
@@ -189,18 +189,10 @@ check_c1_guardrail() {
     if [ -n "$stale" ]; then
         local stale_node
         stale_node="$(printf '%s' "$js" | jq -r '[.hooks[] | select(.present and (.nodeResolves|not)) | .nodePath] | .[0] // empty')"
-        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel-doctor --fix (re-bakes via setup-hooks --guardrail-mode global)"
-        return 1
+        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel no longer installs these hooks: correct that node path in $SETTINGS, or remove the hooks"
+        return 0
     fi
     emit OK C1-guardrail "user-level guardrail block node path resolves"
-    return 0
-}
-
-fix_c1_guardrail() {
-    if check_c1_guardrail; then return 0; fi
-    CLAUDE_USER_SETTINGS="$SETTINGS" bash "$REPO_ROOT/scripts/setup-hooks.sh" --guardrail-mode global --yes
-    echo "  re-checking C1-guardrail after --fix:"
-    check_c1_guardrail
 }
 
 check_c3() {
@@ -807,6 +799,15 @@ check_c15() {
     drift="$(jq -rn --argjson t "$tmpl_ep" --argjson l "$live_ep" --argjson lo "$local_ep" --argjson od "$tmpl_od" '
         [ $l | to_entries[] | select(.value != false)
           | .key as $k | select( (($t[$k]) != true) and (($lo | has($k)) | not) and (($od | has($k)) | not) ) | $k ] | .[]' 2>/dev/null || true)"
+    # shellcheck source=machine-setup/plugin-ownership.sh
+    . "$SELF_DIR/machine-setup/plugin-ownership.sh"
+    local own own_why others unchecked
+    own="$(CLAUDE_CONFIG_DIR="$CLAUDE_DIR_R" plugin_ownership_json user)"
+    own_why="$(jq -r '.why' <<<"$own" | tr -d '\r')"
+    others="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | select(length > 0) | select(. as $k | $own.owned | index($k) == null)
+        | . as $k | "\($k) (\($own.other[$k] // (if $own.why != "" then $own.why else "not recorded as installed by himmel" end)))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    unchecked="$(jq -Rrs --argjson own "$own" 'split("\n") | map(rtrimstr("\r") | . as $k | select($own.other | has($k)) | "\($k) (\($own.other[$k]))") | join(", ")' <<<"$drift" | tr -d '\r')"
+    drift="$(jq -Rr --argjson own "$own" 'rtrimstr("\r") | select(. as $k | $own.owned | index($k) != null)' <<<"$drift" | tr -d '\r')"
     count="$(printf '%s\n' "$drift" | grep -c . || true)"
     local on_demand_enabled on_demand_count
     on_demand_enabled="$(jq -rn --argjson l "$live_ep" --argjson od "$tmpl_od" '
@@ -817,14 +818,23 @@ check_c15() {
         [ -n "$od_list" ] || od_list="$(printf '%s' "$on_demand_enabled" | tr '\n' ' ')"
         emit INFO C15-plugins-ondemand "$on_demand_count on-demand plugin(s) intentionally enabled (informational, not drift): $od_list"
     fi
+    if [ -n "$others" ]; then
+        emit INFO C15-plugins-own "on, not on himmel's list, and left alone: $others"
+    fi
     if [ "${count:-0}" -eq 0 ]; then
-        emit OK C15-plugins "enabled plugins are at the lean floor — no drift"
+        if [ -n "$own_why" ]; then
+            emit INFO C15-plugins "drift not checked: $own_why"
+        elif [ -n "$unchecked" ]; then
+            emit INFO C15-plugins "drift not checked for: $unchecked"
+        else
+            emit OK C15-plugins "no plugin of himmel's is on beyond the lean floor"
+        fi
         return
     fi
     local list; list="$(printf '%s' "$drift" | paste -sd, - 2>/dev/null | sed 's/,/, /g')"
     [ -n "$list" ] || list="$(printf '%s' "$drift" | tr '\n' ' ')"
     emit WARN C15-plugins "$count plugin(s) enabled beyond the lean floor (context cost at session start): $list" \
-        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
+        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it; once the plugin set is no longer recorded at user scope both only report). Apart from what settings.local.json lists, only plugins himmel installed are switched. Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
 check_c17() {
@@ -2365,10 +2375,6 @@ check_c38_uv() {
 }
 
 check_c39_gtimeout_darwin() {
-    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
-        emit OK C39-gtimeout-darwin "not macOS — GNU timeout probe skipped"
-        return
-    fi
     local t
     for t in ${HIMMEL_DOCTOR_TIMEOUT_BINS:-timeout gtimeout}; do
         if command -v "$t" >/dev/null 2>&1 && "$t" -k 1 1 true >/dev/null 2>&1; then
@@ -2376,6 +2382,11 @@ check_c39_gtimeout_darwin() {
             return
         fi
     done
+    if [ "$(uname -s 2>/dev/null || echo x)" != Darwin ]; then
+        emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' — commands are read without a time limit" \
+            "sudo apt-get install -y coreutils (Arch: sudo pacman -S coreutils; see docs/setup/new-machine.md)"
+        return
+    fi
     emit WARN C39-gtimeout-darwin "no functional 'timeout' or 'gtimeout' on macOS — checks and jobs that need a time limit run unbounded or are skipped" \
         "brew install coreutils (installs gtimeout; no PATH change needed — see docs/setup/new-machine.md)"
 }
@@ -4510,9 +4521,9 @@ check_c78_shfmt() {
     local hint
     case "$(uname -s 2>/dev/null || echo x)" in
         Darwin) hint="brew install shfmt" ;;
-        *) hint="sudo apt-get install -y shfmt (or pacman -S shfmt)" ;;
+        *) hint="sudo apt-get install -y shfmt (Arch: sudo pacman -S shfmt)" ;;
     esac
-    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny any command that names a stash, ref-plumbing or graphify verb" \
+    emit WARN C78-shfmt "shfmt not on PATH — the Bash guards that parse commands with it deny what they cannot read without it: a command that names a stash, ref-plumbing or graphify verb, a qmd search, docker or podman, and writes the syntax-tree engine judges" \
         "$hint (see docs/setup/new-machine.md)"
 }
 
@@ -4751,7 +4762,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit WARN C80-status-drift "file $hm is stale: older than one focus refresh" "$refresh"
+        emit INFO C80-status-drift "the last list is $(jq -r '(now - .file.writtenAt) / 3600 | floor' <<< "$s") hours old; for a new one use the check button on the Board page"
         return 0
     fi
     parts=""
@@ -6184,7 +6195,7 @@ check_c152_tmp_reap_cadence() {
 
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
-if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
+run_check C1 check_c1_guardrail
 run_check C3 check_c3
 run_check C4 check_c4
 run_check C5 check_c5

@@ -2,8 +2,6 @@
 # test-ast-update.sh — hermetic tests for ast-update.sh,
 # the wrapper that serializes the hourly free structural (AST) refresh
 # against refresh-graph-map.sh's per-out-dir promote lock.
-# Stubs `graphify` on PATH -- never a real extraction.
-# Run: bash scripts/graphify/test-ast-update.sh
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

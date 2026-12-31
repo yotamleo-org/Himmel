@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Integration test: synthesize-stubs --apply emits the promotion digest.
-#
-# Contract (design §8 + §12.F):
-#   - promoting telegram-origin evidence clips writes ONE batched digest reply
-#     per originating chat to <vault>/.synthesize-stubs.telegram-digest.json
-#     (NOT one per promotion).
-#   - a re-run that promotes nothing new clears the stale digest (sends nothing).
-#   - non-telegram clips trigger NO digest.
-#   - --no-telegram-digest (migration backfill) suppresses the digest entirely.
 
 set -u -o pipefail
 
