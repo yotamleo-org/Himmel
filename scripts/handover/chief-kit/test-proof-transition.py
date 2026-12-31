@@ -57,6 +57,8 @@ class LoopbackFlow(unittest.TestCase):
                     body = {'key': 'ACME-9848', 'fields': {'description': {'type': 'doc', 'version': 1,
                         'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': owner.requirements}]}]},
                         'status': {'name': owner.status, 'statusCategory': {'key': 'done' if owner.status == 'Done' else 'new'}}, 'labels': [], 'fixVersions': []}}
+                elif self.path.startswith('/rest/api/3/issue/ACME-9848/comment?'):
+                    body = {'comments': [], 'total': 0}
                 else:
                     self.send_error(500, 'unexpected fixture GET'); return
                 self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(body).encode())
