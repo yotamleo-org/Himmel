@@ -96,6 +96,43 @@ grepq "$summary1" "install output for foo@mp"   || fail "summary names no instal
 grepq "$summary1" "network unreachable"         || fail "summary lacks the failing plugin's install error"
 grepq "$summary1" "retry: claude plugin install foo@mp" || fail "a plugin that fails for another reason lost its retry line"
 
+cat > "$STUB_DIR/sleep" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+chmod +x "$STUB_DIR/sleep"
+
+mkdir "$TMP/once-bin"
+cat > "$TMP/once-bin/claude" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "2.1.295 (Claude Code)"; exit 0; fi
+case "$*" in
+  'plugin install '*)
+    echo "$*" >> "$STUB_CALLS"
+    [ "$(wc -l < "$STUB_CALLS")" -gt 1 ] || { echo "error: fetch failed once" >&2; exit 1; }
+    touch "$STUB_CALLS.installed" ;;
+  'plugin list') [ ! -e "$STUB_CALLS.installed" ] || echo "  foo@mp" ;;
+esac
+exit 0
+STUB
+cp "$STUB_DIR/sleep" "$TMP/once-bin/sleep"
+chmod +x "$TMP/once-bin/claude"
+
+: > "$TMP/once-calls"; rc_once=0
+out_once=$(PATH="$TMP/once-bin:$PATH" STUB_CALLS="$TMP/once-calls" \
+           bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1) || rc_once=$?
+[ "$rc_once" -eq 0 ] || fail "a plugin that fails once should end installed (got $rc_once): $out_once"
+[ "$(wc -l < "$TMP/once-calls")" -eq 2 ] || fail "a plugin that fails once should be tried twice"
+grepq "$out_once" "fetch failed once" || fail "the first failure is no longer shown"
+echo "ok: a plugin that fails once is installed by the retry"
+
+: > "$TMP/always-calls"
+PATH="$STUB_DIR:$PATH" STUB_INSTALL_FAIL=1 STUB_PRESENT="" STUB_CALLS="$TMP/always-calls" \
+  bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" >/dev/null 2>&1 \
+  && fail "a plugin that fails every time must still end in an error"
+[ "$(grep -c '^plugin install ' "$TMP/always-calls")" -eq 2 ] || fail "a plugin that fails every time should be tried exactly twice"
+echo "ok: a plugin that fails every time is tried twice and ends in an error"
+
 set +e
 out1b=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_SOFTFAIL=1 STUB_PRESENT="" \
         bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1)

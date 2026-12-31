@@ -520,7 +520,9 @@ while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
-  if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
+  if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE" \
+     || { echo "  plugin install retry in 2 seconds: $SPEC" >&2; sleep 2
+          run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; }; then
     prov_register plugin "$SPEC" "$PLUGIN_PRE" \
       --field "marketplace=$(jq -nc --arg v "${SPEC##*@}" '$v')" \
       --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
