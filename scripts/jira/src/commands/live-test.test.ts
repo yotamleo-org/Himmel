@@ -79,6 +79,9 @@ describe('jira live-test --json', () => {
     expect(liveTestContext().set).toBe(false);
     vi.stubEnv('HOME', '');
     await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'ACME-1');
+    await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', undefined as unknown as string);
     vi.stubEnv('HOME', join(dir, 'home'));
     expect(liveTestContext().set).toBe(false);
     vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined as unknown as string);

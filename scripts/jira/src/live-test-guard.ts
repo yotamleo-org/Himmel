@@ -184,9 +184,10 @@ export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; proc
   const pid = opts.pid ?? process.pid;
   const id = ownSessionId(env, procRoot, pid);
   const existing = liveTestContext({ env, procRoot, pid });
+  const anchored = liveTestContext({ env: { ...env, HIMMEL_JIRA_LIVE_TEST: '', HIMMEL_CONFIG_DIR: '' }, procRoot, pid }).set;
   const target = existing.set ? existing.configDir : dirOf(env);
   const home = homeDirOf(env);
-  if (!id || !target || !isAbsolute(target) || (!existing.set && (!home || !isAbsolute(home)))) {
+  if (!id || !target || !isAbsolute(target) || (!anchored && (!home || !isAbsolute(home)))) {
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
   }
   const markedDir = resolve(target);
