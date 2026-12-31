@@ -8,8 +8,8 @@ first message.
 
 **A judge is a worker — a worker kind** (definition and the call-vs-session split:
 [`../glossary.md`](../glossary.md)). It is started as a T3 thread and
-keeps the worker's cost gate, queue-lock discipline and
-RETASK asymmetry (`docs/handover/worker-preface.md` — read for contrast; it is
+keeps the worker's usage check (it runs `usage-preflight.sh` itself), queue-lock
+discipline and RETASK asymmetry (`docs/handover/worker-preface.md` — read for contrast; it is
 not edited to fit the judge role). What differs is the job: a work worker
 implements and ships; a judge rules on one question and writes a verdict
 file, then ends its turn. This template is a **sibling** of
