@@ -1501,7 +1501,7 @@ test("photo with caption /chiefs tells the operator why it cannot run instead of
   const r = root();
   const now = Math.floor(Date.now() / 1000);
   const upd = { update_id: 43, message: { message_id: 55, date: now, chat: { id: 1 }, from: { id: 1 }, caption: "/chiefs", photo: [{ file_id: "p1" }] } };
-  await ingestUpdates(r, [upd], allowAll, async () => "/tmp/att/43.jpg");
+  await ingestUpdates(r, [upd], allowAll, async () => join(r, "43.jpg"));
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
   const replies: Array<[number, string, number | undefined]> = [];
