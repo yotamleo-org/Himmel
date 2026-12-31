@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: the codex lane launcher; a chief or worker dispatches it as the billed act
 # scripts/codex/dispatch-codex-exec.sh — the codex-exec lane's dispatch chokepoint.
-# Exit: 0 ok, 1 worktree vanished, 2 usage/refusal/probe/setup, 4 lock, 96 seam guard, 124 timeout or no budget left, 127 no codex, or codex/relay/signal rc.
+# Exit: 0 ok, 1 worktree vanished, 2 usage/refusal/probe/setup, 4 lock, 96 seam guard, 124 timeout or too little budget, 127 no codex, or codex/relay/signal rc.
 set -uo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -39,7 +39,8 @@ Modes and options (leading wrapper flags must appear in the order shown):
                                uncommitted changes). Holds the single-writer
                                lock for the run and tries to release it on
                                exit; after a hard kill or a failed release,
-                               release it by hand via
+                               make sure that no run holds it any more,
+                               then release it by hand via
                                scripts/lib/shared-branch-lock.sh.
   --stdin-brief                Pass caller stdin through to codex. Without this
                                flag, stdin is redirected from /dev/null so codex
@@ -73,12 +74,12 @@ Behavior:
   Runs codex as a child process under a watchdog, logs start/end rows to the
   flow-runs ledger, records the child PID under CODEX_JOBS_DIR, reaps remaining
   descendants on exit, and moves the job entry to $CODEX_JOBS_DIR/failed/ on
-  timeout or non-zero exit. All of this is best effort: a failed ledger write,
-  PID record or reap does not change the exit code.
+  timeout or non-zero exit. A failed ledger write, PID record or reap does not change the exit code.
 
 Environment:
   CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400 (default
-                           1800), written without leading zeros.
+                           1800) (no leading
+                           zeros: 00 is not refused and means no time at all).
   CODEX_HOME               Codex config/auth dir (default: $HOME/.codex).
   CODEX_JOBS_DIR           Job registry dir (default:
                            $HOME/.himmel/state/codex-exec-jobs).
@@ -98,7 +99,7 @@ Exit codes:
        watchdog/fifo setup failure.
   4    Shared-branch lock not acquired (held by another worker, or helper error).
   96   Chokepoint seam guard did not load, could not read its input, or found a
-       forbidden seam variable.
+       seam variable that is forbidden or differs from the session's launch.
   124  Watchdog timeout, or review sandbox probe left too little budget.
   127  Codex CLI not found.
   other

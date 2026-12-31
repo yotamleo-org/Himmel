@@ -35,8 +35,8 @@ Environment:
                            text and alert kind; honored by merge-block-alert.sh).
 
 Exit codes:
-  0    Accepted by the sender (sent, queued or filed as silent), or skipped as
-       a duplicate cadence:vault-stall finding within 7 days.
+  0    Accepted by the sender (sent, queued, kept for monitoring, or dropped
+       as silent), or skipped as a duplicate cadence:vault-stall finding within 7 days.
   2    No message, an empty message, or --help.
   77   Refused by the test guard; nothing sent and nothing recorded.
   1 or other non-zero
