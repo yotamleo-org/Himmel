@@ -7,8 +7,9 @@ case "${1:-}" in
 rerun-head.sh: rerun CI only on a PR's HEAD run; rerunning an older head cancels the real one.
 Usage: rerun-head.sh [--dry-run] <pr>             the newest run at the current head, if it failed,
                                                   was cancelled or timed out
-       rerun-head.sh [--dry-run] --run <id>       refuse when <id> is not at its PR's head or is a fork PR
-       rerun-head.sh [--dry-run] --exact-run <id> as --run, for exactly that run
+       rerun-head.sh [--dry-run] --run <id>       refuse when <id> is not at its PR's head or is a fork PR;
+                                                  may rerun a newer run at the same head
+       rerun-head.sh [--dry-run] --exact-run <id> as --run, but never another run
        rerun-head.sh [--dry-run] --fleet          cancel superseded runs, then every open PR
 <pr> and --fleet do not check whether a PR comes from a fork.
 A live or green run, one already rerun, or no run at the head is a no-op. Rechecks before each rerun

@@ -12,7 +12,7 @@ Usage: timing-daily.sh [--no-run] [--alerts FILE]... [--ci-hours N]
 --no-run: do not run suites. --alerts: read CAP-ALERT lines from FILE. --ci-hours: read them from
 main's CI runs of the last N hours (needs GNU date and gh).
 Variables: TIMING_DAILY_RUNNER, TIMING_DAILY_SCAN (default scripts/), GH_TOKEN, GITHUB_STEP_SUMMARY.
-Exit: 0 nothing to act on, 1 a daily suite failed, an alert was seen or an alert source was unreadable,
+Exit: 0 nothing to act on, 1 a daily suite failed, an alert asks for a larger cap or an alert source was unreadable,
 2 usage.
 EOF
   exit 2 ;;

@@ -4,10 +4,10 @@ set -uo pipefail
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
-cr-first-measure.sh: how much CI do CodeRabbit findings waste over the last merged PRs? Read-only.
+cr-first-measure.sh: how much CI do CodeRabbit findings waste over the last merged PRs? It only reads GitHub.
 Usage: cr-first-measure.sh [-R owner/repo] [--limit N] [--dump FILE]
        cr-first-measure.sh --bundle FILE [--until ISO]    (re-analyse a --dump, no API)
---limit: how many merged PRs (default 50).
+--limit: how many merged PRs (default 50). --dump: write the raw data to FILE, replacing it.
 Exit: 0 report printed, 1 an API or input error (no partial numbers), 2 usage.
 EOF
   exit 0 ;;

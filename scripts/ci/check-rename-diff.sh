@@ -8,10 +8,10 @@ case "${1:-}" in
 check-rename-diff.sh: refuse a retired name on the lines a pull request adds.
 Usage: check-rename-diff.sh [--registry FILE] [--warn] [<base>]    (scans <base>...HEAD; default origin/main, else main)
        check-rename-diff.sh [--registry FILE] --report <dir>       (scan every tracked line)
---registry: the rename list (default scripts/lib/rename-aliases.tsv). --warn: print hits, exit 0.
+--registry: the rename list (default scripts/lib/rename-aliases.tsv). --warn: print hits without failing.
 --report: write <dir>/hits.txt and <dir>/by-file.tsv, print totals.
 A line carrying `old-term-ok` is skipped.
-Exit: 0 clean (always with --warn or --report), 1 a hit, 2 usage or git failure.
+Exit: 0 clean, 1 a hit (0 with --warn or --report), 2 usage, unreadable registry or git failure.
 EOF
   exit 2 ;;
 esac

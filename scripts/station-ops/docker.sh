@@ -6,7 +6,8 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 docker.sh: start or stop the Docker units for the current boot; it never enables or disables one.
-Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
 Usage: docker.sh [--check] --id ID --operator-user U --action start|stop
 --check changes nothing. stop takes docker.socket first, or socket activation restarts the service.
 Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=docker ... result=...

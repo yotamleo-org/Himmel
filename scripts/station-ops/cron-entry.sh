@@ -6,8 +6,10 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 cron-entry.sh: set or remove ONE line tagged "# HIMMEL-<tag>" in the operator's crontab.
-Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
-Usage: cron-entry.sh [--check] --id ID --operator-user U --action set|remove --tag T [--schedule S --command C]
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
+Usage: cron-entry.sh [--check] --id ID --operator-user U --action set --tag T --schedule S --command C
+       cron-entry.sh [--check] --id ID --operator-user U --action remove --tag T
 --check writes nothing. A repeated call reports result=unchanged.
 Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=cron-entry ... result=...
 EOF

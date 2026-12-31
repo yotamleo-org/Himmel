@@ -6,8 +6,10 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 reboot-recover.sh: arm or disarm the recovery that runs at the operator's next login after a reboot.
-Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
-Usage: reboot-recover.sh [--check] --id ID --operator-user U --action arm|disarm [--doc DOC --repo REPO]
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
+Usage: reboot-recover.sh [--check] --id ID --operator-user U --action arm --doc DOC --repo REPO
+       reboot-recover.sh [--check] --id ID --operator-user U --action disarm
 arm writes a root-owned marker and a user unit that runs <repo>/scripts/station-ops/recover.sh once per
 arming; disarm removes the marker. --check writes nothing.
 Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=reboot-recover ... result=...

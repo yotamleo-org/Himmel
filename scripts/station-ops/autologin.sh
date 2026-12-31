@@ -6,10 +6,12 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 autologin.sh: turn the display manager's automatic login for the operator user on or off.
-Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
 A login keyring stays locked after an automatic login.
-Usage: autologin.sh [--check] --id ID --operator-user U --action enable|disable [--session S]
---check writes nothing. enable needs --session S, an installed desktop session; GDM ignores S.
+Usage: autologin.sh [--check] --id ID --operator-user U --action enable --session S
+       autologin.sh [--check] --id ID --operator-user U --action disable
+--check writes nothing. S is an installed desktop session; GDM needs it too, but does not use it.
 Supports SDDM, LightDM and GDM; any other display manager is refused.
 Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=autologin ... result=...
 EOF

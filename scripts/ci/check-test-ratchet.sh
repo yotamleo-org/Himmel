@@ -6,7 +6,7 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 check-test-ratchet.sh: check the test changes of a range against the test ratchet.
-Usage: check-test-ratchet.sh --range [--merge-ref] <base>
+Usage: check-test-ratchet.sh --range <base> | --range --merge-ref
 Scans merge-base(<base>, HEAD)..HEAD; with --merge-ref, HEAD^1..HEAD.
 Exit: 0 clean, 1 violations (FAIL lines), 2 usage or git error.
 EOF

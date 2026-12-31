@@ -143,7 +143,8 @@ Usage: claude-startup-row.sh <suite-path>        run one scripts/testing/test-<n
        claude-startup-row.sh --expected          print the scripts/testing/ entries of the runner's SKIP_LIST
        claude-startup-row.sh --verify <raw> <out>
                                                  write <out> only when <raw> holds exactly one row per expected suite;
-                                                 <out>'s directory is removed first, and stays absent on a refusal
+                                                 <out>'s directory is removed before <raw> is judged, and stays
+                                                 absent when <raw> is bad
 Exit: record: the suite's rc, or 2 on a refusal or when a passing row cannot be written. --expected: 0 ok,
 2 refusal. --verify: 0 ok, 1 bad raw file, 2 refusal.
 EOF

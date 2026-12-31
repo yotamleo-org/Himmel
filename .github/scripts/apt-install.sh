@@ -8,6 +8,7 @@ case "${1:-}" in
 apt-install.sh: install apt packages on a CI runner; a stalled mirror does not end the job at once.
 Usage: apt-install.sh <pkg>...    (a pkg may carry a version pin, like 'ffmpeg=7:6.1.*')
 Tries, each under its own timeout: the cached .debs, the configured mirror, then another mirror.
+Trying the other mirror rewrites the runner's apt sources, and they stay rewritten.
 Variables: APT_ARCHIVES (.deb cache), APT_ALT_MIRROR (other mirror host).
 Exit: 0 installed, 1 every attempt failed (one line names the mirrors and packages), 2 no package named.
 EOF

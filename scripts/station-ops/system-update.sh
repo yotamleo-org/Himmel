@@ -6,10 +6,11 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 system-update.sh: upgrade every installed package (pacman -Syu, or apt-get update and upgrade).
-Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after.
 Usage: system-update.sh [--check] --id ID [--operator-user U]    (U is not used)
---check syncs nothing and says how many packages the last index sync would upgrade. It and a changed
-run say reboot_recommended=yes|no. A held package lock fails the run; nothing is forced.
+--check syncs nothing and says how many packages the last index sync would upgrade. When there
+is something to upgrade, both say reboot_recommended=yes|no. A held package lock fails the run; nothing is forced.
 The full log is /var/log/himmel/ops/<id>.log.
 Exit: 0 ok, 1 failed. The last line is op=system-update ... result=...
 EOF

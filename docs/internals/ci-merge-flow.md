@@ -10,9 +10,9 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 - The ruleset requires the check named exactly `codeowner-review-gate`, which is the job's `name:`.
 - A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
-- `lockfile-release-age.yml` only reads lockfiles as text and never installs the dependencies it checks.
+- `lockfile-release-age.yml` only reads lockfiles as text and asks the npm registry only for publish times; it never installs the dependencies it checks.
 - `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
-- `main-red-fix-dispatch.yml` runs on a push to main, never on `pull_request_target`, so it runs main's copy of the file.
+- `main-red-fix-dispatch.yml` runs on a push to main (or by hand), never on `pull_request_target`, so no pull request runs its own copy of the file with write rights.
 
 ## CI on main, and why PRs never update-branch
 

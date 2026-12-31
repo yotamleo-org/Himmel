@@ -7,13 +7,13 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 home-canary.sh: run the shell suites with HOME at a sandbox holding a fake .env, and fail when a
-suite reads or prints it.
+suite prints it or, where the file system keeps access times, reads it.
 Usage: home-canary.sh [--runner <script>] [runner args...]    (default runner: run-shell-tests.sh)
 Variables: HOME_CANARY_TIMEOUT (seconds, default 1500), HOME_CANARY_RUNNER_FAIL_OK=1 (a suite failure,
 rc 1, is only a note), HOME_CANARY_REQUIRE_ATIME=1 (fail when a silent read cannot be seen),
 HOME_CANARY_REQUIRE_WITNESS (ask a --runner stub for the live-witness line), PYTHONUSERBASE (kept if set).
-A timeout after the runner's summary showed FAIL: 0 passes with a CAP-ALERT line, except on a
-pull-request run.
+A timeout after the runner's summary showed FAIL: 0 passes with a CAP-ALERT line, unless
+SUITE_IMPACTED_FROM_BASE is set.
 Exit: 0 clean, 1 leak, runner failure or timeout, 2 usage or setup error.
 EOF
   exit 2 ;;

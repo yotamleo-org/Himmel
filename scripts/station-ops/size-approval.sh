@@ -6,7 +6,8 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 size-approval.sh: record that the operator keeps one oversized brief whole, for 7 days.
-Run by the afk-sudo helper as root after the operator's nonce code, from the root-owned installed copy.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check first, the record after
+the operator's one-time code.
 Usage: size-approval.sh [--check] --id ID --operator-user U --key K --label L --files N --scope HEX --reason WORD
 --check writes nothing. Every run writes a fresh expiry, so a re-approval renews.
 Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=size-approval ... result=...

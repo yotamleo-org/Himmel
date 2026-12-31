@@ -6,8 +6,9 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 run-bun-tests.sh: run a bun suite and retry a failing one once.
-Usage: run-bun-tests.sh <repo-relative-suite> [bun test arguments...]
-A directory with several test files runs as concurrent buckets; other flags than --dots,
+Usage: run-bun-tests.sh <suite-name> [bun test arguments...]
+The name is only a label; what to test stands in the bun arguments. A directory there with several
+test files runs as concurrent buckets; other flags than --dots,
 --reporter=junit, --reporter-outfile and --path-ignore-patterns run serially.
 Variables: BUN_TEST_JOBS (default 4, cap 8; 1 runs serially).
 Exit: 0 passed (first try or retry), 1 reports could not be merged or setup failed, 2 usage or a

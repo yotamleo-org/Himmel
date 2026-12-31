@@ -9,7 +9,7 @@ case "${1:-}" in
 check-no-secrets.sh: no workflow file interpolates a GitHub Actions secret, except the listed lines.
 Usage: check-no-secrets.sh [scan-dir]    (default: .github/workflows)
 The allowed lines, each tied to one file, are in the script's `allowed` list.
-Exit: 0 none found (or no such directory), 1 matches printed, 2 this help.
+Exit: 0 none found (also when the directory or a file cannot be read), 1 matches printed, 2 this help.
 EOF
   exit 2 ;;
 esac

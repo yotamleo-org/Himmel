@@ -9,10 +9,10 @@ run.sh: one review-panel recall sweep over frozen diffs. A sweep is billed and n
 Usage: run.sh --out <dir> [--fixtures <dir>] [--key <file>] [--tiers <t>] [--critics a,b]
               [--only case-01,...] [--meta-json <json>] [--ledger <path> | --no-ledger] [--model <m>]
               [--delta] [--allow-claude-api] [--subject <model>]... [--jobs 1-4] [--path <pin>]...
-       run.sh --paired <snapshot> [--head <rev>] [--repeats N] [--results <file>] --out <dir> [sweep flags]
+       run.sh --paired <snapshot> [--head <rev>] [--repeats N] [--results <file>] --out <dir> [sweep flags but --fixtures, --key]
        run.sh --case-repo <case-id> --out <dest> [--src <repo>] [--fixtures <dir>] [--key <file>]
 --allow-claude-api  run a claude-api critic (billed per API token); without it such a sweep refuses
---delta             only the delta cases
+--delta             only the delta cases (not with --only)
 --tiers             panel tiers (default paid)
 --critics           critics to run (default: the registry rows in --tiers)
 --model             recorded on the result row

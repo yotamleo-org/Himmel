@@ -201,7 +201,7 @@ macos-breakage.sh: which suites are red NOW on macOS that were green on the prev
 Usage: macos-breakage.sh suites-from-logs <dir>      suite paths of the runner's failure logs
        macos-breakage.sh diff <prev.json> <cur.json> newly failed suites (a missing prev is a baseline)
        macos-breakage.sh record --run-id N --head-sha S --run-at ISO --shards-result R
-                                --failed-dir D --out FILE [--prev-file F] [--shards-expected N]
+                                --out FILE [--failed-dir D] [--prev-file F] [--shards-expected N]
        macos-breakage.sh prev-record --repo R --run-id N --dest FILE
        macos-breakage.sh report --repo R [--limit N]  (default 12 runs)
 Needs jq, and gh for the GitHub calls. A record marked infra_suspect has an incomplete failed list.

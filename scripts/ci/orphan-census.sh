@@ -22,6 +22,9 @@ Usage: orphan-census.sh [--min-age <minutes>] [--reap] [--expect <n>] [--max <n>
   --run-dir <dir> where reap-selection.txt is written (--reap defaults to
                   ~/.himmel/orphan-census/run-<utc>-<pid>)
 
+The census matches command-line text: a line that only quotes a call can be listed.
+Read it before you use --reap.
+
 A live run prints the selection and selected=<n>. A floor process (pid 1, this
 census or its ancestors, its session leader, systemd, sshd, launchd, a system
 exe or com.apple job) is printed as FLOOR; --reap then, or over a cap, exits 2.

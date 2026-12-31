@@ -326,8 +326,8 @@ async function main() {
     console.log([
     'wire-trust-hooks.mjs: install or remove the shadow ledger\'s hook entries in .claude/settings.json.',
     'Usage: node wire-trust-hooks.mjs [--off | --check] [<settings-path>]',
-    '--off removes them and restores the file byte for byte. --check writes nothing. A file formatted',
-    'differently from how this script writes JSON is refused.',
+    '--off removes them, and a hooks list that is empty then. --check leaves the settings as they are. The',
+    'other two refuse a file formatted differently from how this script writes JSON.',
     'The default target is $CLAUDE_PROJECT_DIR, else this checkout; an ambiguous one is refused.',
   ].join('\n'));
     return;

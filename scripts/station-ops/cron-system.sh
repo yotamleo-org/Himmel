@@ -6,8 +6,10 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 cron-system.sh: set or remove /etc/cron.d/himmel-<tag>, a PERSISTENT system cron job running as root.
-Prefer cron-entry. Run by the afk-sudo helper as root after a Telegram approval.
-Usage: cron-system.sh [--check] --id ID --action set|remove --tag T [--schedule S --user U --command C]
+Prefer cron-entry. Run by the afk-sudo helper as root: --check before the operator approves,
+the change after.
+Usage: cron-system.sh [--check] --id ID --action set --tag T --schedule S --user root --command C
+       cron-system.sh [--check] --id ID --action remove --tag T
 Root jobs only. The command is one absolute path with no arguments under /usr/bin or /usr/sbin, no
 symlink on the way, an executable root owns that group and others cannot write, directories included.
 --check writes nothing. A repeated call reports result=unchanged.

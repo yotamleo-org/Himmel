@@ -6,8 +6,8 @@ case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 helper-update.sh: install the afk-sudo helper tree from one commit of the public repo.
-Run by the afk-sudo helper as root after an approval, from the root-owned installed copy. It sources
-nothing from the checkout or from GitHub.
+Run by the afk-sudo helper as root from the root-owned installed copy: --check before the operator
+approves, the change after. It sources nothing from the checkout or from GitHub.
 Usage: helper-update.sh [--check] --id ID --operator-user U --commit <40 hex>
 --check installs nothing.
 Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=helper-update ... result=...
