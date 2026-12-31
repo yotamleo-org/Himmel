@@ -364,7 +364,7 @@ gate-edge	scripts/handover/chief-kit/owe.sh	bash "$0"	scripts/handover/chief-kit
 gate-edge	scripts/handover/chief-kit/priority.sh	. "$REPO/scripts/lib/handover-path.sh"	scripts/lib/handover-path.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/priority.sh	. "$REPO/scripts/lib/user-slug.sh"	scripts/lib/user-slug.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/readiness-tools.mjs	import(url)))(clientUrl); } catch { throw new ReadinessError('client-unavailable', 'the primary Jira client could not be loaded'); }	scripts/jira/src/index.ts	non-literal import()
-gate-edge	scripts/handover/chief-kit/station-sync.sh	bash "$(dirname "${BASH_SOURCE[0]}")/../station-sync.sh"	scripts/handover/station-sync.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/station-sync.sh	bash "$dir/station-sync.sh"	scripts/handover/station-sync.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/vault-status.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 10}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/worker-doc-lock.sh	. "$(dirname "${BASH_SOURCE[0]}")/../../lib/flock.sh"	scripts/lib/flock.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/worker-jira-status.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position

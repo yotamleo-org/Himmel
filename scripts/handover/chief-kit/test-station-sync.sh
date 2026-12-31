@@ -1113,5 +1113,8 @@ cp "$HERE/station-sync.sh" "$W/fwd/chief-kit/station-sync.sh"
 printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/station-sync.sh"
 fwd_out="$(bash "$W/fwd/chief-kit/station-sync.sh" a 'b c' 2>&1)"; fwd_rc=$?
 check "83 chief-kit/station-sync.sh forwards arguments and exit to ../station-sync.sh" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
+ln -s "$W/fwd/chief-kit" "$W/kit-link"
+fwd_out="$(bash "$W/kit-link/station-sync.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "83 chief-kit/station-sync.sh resolves ../station-sync.sh physically through a symlinked chief-kit" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

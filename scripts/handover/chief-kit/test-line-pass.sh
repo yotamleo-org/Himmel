@@ -198,6 +198,9 @@ cp "$HERE/line-pass.sh" "$W/fwd/chief-kit/line-pass.sh"
 printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/line-pass.sh"
 fwd_out="$(bash "$W/fwd/chief-kit/line-pass.sh" a 'b c' 2>&1)"; fwd_rc=$?
 ok "chief-kit/line-pass.sh forwards arguments and exit to ../line-pass.sh" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "forwarded:2|a|b c" ]'
+ln -s "$W/fwd/chief-kit" "$W/kit-link"
+fwd_out="$(bash "$W/kit-link/line-pass.sh" a 'b c' 2>&1)"; fwd_rc=$?
+ok "chief-kit/line-pass.sh resolves ../line-pass.sh physically through a symlinked chief-kit" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "forwarded:2|a|b c" ]'
 
 echo "test-line-pass: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

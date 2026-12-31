@@ -606,6 +606,9 @@ cp "$HERE/stop.sh" "$T/fwd/chief-kit/stop.sh"
 printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$T/fwd/stop.sh"
 fwd_out="$(bash "$T/fwd/chief-kit/stop.sh" a 'b c' 2>&1)"; fwd_rc=$?
 check "chief-kit/stop.sh forwards arguments and exit to ../stop.sh" test "$fwd_rc" = 7 -a "$fwd_out" = "forwarded:2|a|b c"
+ln -s "$T/fwd/chief-kit" "$T/kit-link"
+fwd_out="$(bash "$T/kit-link/stop.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "chief-kit/stop.sh resolves ../stop.sh physically through a symlinked chief-kit" test "$fwd_rc" = 7 -a "$fwd_out" = "forwarded:2|a|b c"
 
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]

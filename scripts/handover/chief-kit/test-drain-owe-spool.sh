@@ -70,6 +70,9 @@ cp "$HERE/drain-owe-spool.sh" "$W/fwd/chief-kit/drain-owe-spool.sh"
 printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/drain-owe-spool.sh"
 fwd_out="$(bash "$W/fwd/chief-kit/drain-owe-spool.sh" a 'b c' 2>&1)"; fwd_rc=$?
 check "9 chief-kit/drain-owe-spool.sh forwards arguments and exit to ../drain-owe-spool.sh" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
+ln -s "$W/fwd/chief-kit" "$W/kit-link"
+fwd_out="$(bash "$W/kit-link/drain-owe-spool.sh" a 'b c' 2>&1)"; fwd_rc=$?
+check "9 chief-kit/drain-owe-spool.sh resolves ../drain-owe-spool.sh physically through a symlinked chief-kit" "$fwd_rc:$fwd_out" "7:forwarded:2|a|b c"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

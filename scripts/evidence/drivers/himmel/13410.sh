@@ -2,7 +2,7 @@
 # evidence: with one local branch nobody owns and one owned branch, chief.sh next and chief-target.sh register go on, and the successor's record names the first and not the second
 # not-shown: a real GitHub (https://cli.github.com/manual/gh_pr_list), Jira or T3 thread list (all three are stubs), the daily start from the station pulse, a list that is too old or missing (both in test-branch-owners.sh), the owner check of the work folder (a stand-in reads the sandbox's nobody-owned root as root) and the timed run on the real repository
 # verify: feature
-# mutate: scripts/handover/chief-kit/branch-owners.py::out.append([status, ticket, branch, head,
+# mutate: scripts/handover/branch-owners.py::out.append([status, ticket, branch, head,
 set -u
 export HIMMEL_SECRETS_KEYRING=off
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 import os, runpy, sys
 here = os.path.dirname(os.path.realpath(__file__))
-moved = os.path.realpath(os.path.join(here, "..", "branch-owners.py"))
-os.path.dirname(moved) == os.path.dirname(here) or sys.exit("branch-owners: ../branch-owners.py is not a file beside chief-kit")
+target = os.path.join(os.path.dirname(here), "branch-owners.py")
+moved = os.path.realpath(target)
+(moved == target and os.path.isfile(moved)) or sys.exit("branch-owners: ../branch-owners.py is not a file beside chief-kit")
 if __name__ == "__main__":
     runpy.run_path(moved, run_name="__main__")
 else:

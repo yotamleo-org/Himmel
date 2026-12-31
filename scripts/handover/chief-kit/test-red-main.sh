@@ -284,6 +284,9 @@ cp "$HERE/red-main.sh" "$W/fwd/chief-kit/red-main.sh"
 printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/red-main.sh"
 out="$(bash "$W/fwd/chief-kit/red-main.sh" a 'b c' 2>&1)"; rc=$?
 yes "chief-kit/red-main.sh forwards arguments and exit to ../red-main.sh" '[ "$rc" = 7 ] && [ "$out" = "forwarded:2|a|b c" ]'
+ln -s "$W/fwd/chief-kit" "$W/kit-link"
+out="$(bash "$W/kit-link/red-main.sh" a 'b c' 2>&1)"; rc=$?
+yes "chief-kit/red-main.sh resolves ../red-main.sh physically through a symlinked chief-kit" '[ "$rc" = 7 ] && [ "$out" = "forwarded:2|a|b c" ]'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"
