@@ -52,7 +52,7 @@ def tokens(*numbers):
     return sum(numbers)
 
 
-def ingest(db, path, start, yesterday, missing):
+def ingest(db, path, start, yesterday):
     with path.open("rb") as src, db:
         stat = os.fstat(src.fileno())
         key = digest(f"{path}:{stat.st_dev}:{stat.st_ino}")
@@ -60,23 +60,24 @@ def ingest(db, path, start, yesterday, missing):
         offset, group = saved if saved and saved[0] <= stat.st_size else (0, "")
         if offset == stat.st_size:
             return
-        size = db.execute("SELECT max(size) FROM tails WHERE file=?", (key,)).fetchone()[0]
-        invalid = False
+        written = min(int(stat.st_mtime) // DAY * DAY, yesterday)
+        first, size = db.execute("SELECT min(day),max(size) FROM tails WHERE file=?", (key,)).fetchone()
         src.seek(offset)
         while offset < stat.st_size:
             check_load()
             line = src.readline(32 * 1024 * 1024)
             if not line.endswith(b"\n"):
                 if len(line) != size:
-                    db.execute("INSERT OR REPLACE INTO tails VALUES(?,?,?)", (key, yesterday, len(line)))
+                    db.execute("INSERT OR REPLACE INTO tails VALUES(?,?,?)", (key, written, len(line)))
+                    db.execute("INSERT OR IGNORE INTO pending VALUES(?)", (written,))
                 break
-            resumed = size is not None
+            resumed = first is not None
+            day = first if resumed else written
             if resumed:
                 db.execute("INSERT OR IGNORE INTO pending SELECT day FROM tails WHERE file=?", (key,))
                 db.execute("DELETE FROM tails WHERE file=?", (key,))
-                size = None
+                first = size = None
             offset = src.tell()
-            day = yesterday
             try:
                 record = json.loads(line)
                 msg = record.get("message") or {}
@@ -107,10 +108,10 @@ def ingest(db, path, start, yesterday, missing):
                     (digest(call), date(stamp), digest(record.get("sessionId") or path.stem),
                      group or "other", total, bool(record.get("forkedFrom"))))
             except INVALID:
-                invalid = True
-                missing[min(day, yesterday)].add("recording data")
-        if not invalid:
-            db.execute("INSERT OR REPLACE INTO files(id,off,role) VALUES(?,?,?)", (key, offset, group))
+                db.execute("INSERT OR IGNORE INTO invalid_days VALUES(?)", (day,))
+                if day < start:
+                    db.execute("INSERT OR IGNORE INTO pending VALUES(?)", (day,))
+        db.execute("INSERT OR REPLACE INTO files(id,off,role) VALUES(?,?,?)", (key, offset, group))
 
 
 def recordings(db, sources, start, yesterday, missing):
@@ -131,7 +132,7 @@ def recordings(db, sources, start, yesterday, missing):
                     path = Path(folder, name)
                     try:
                         if not path.is_symlink() and path.is_file() and path.stat().st_mtime >= start - DAY:
-                            ingest(db, path, start, yesterday, missing)
+                            ingest(db, path, start, yesterday)
                     except BlockingIOError:
                         raise
                     except OSError:
@@ -183,6 +184,8 @@ def report(db, start, missing):
     day = date(start)
     if db.execute("SELECT 1 FROM tails WHERE day=? LIMIT 1", (start,)).fetchone():
         missing.add("unfinished line")
+    if db.execute("SELECT 1 FROM invalid_days WHERE day=?", (start,)).fetchone():
+        missing.add("recording data")
     totals = Counter(build=0, coordinate=0, judge=0, other=0)
     sessions, required = {}, {}
     try:
@@ -222,6 +225,7 @@ def collect(db, sources):
         CREATE TABLE IF NOT EXISTS tails(file BLOB, day INTEGER, size INTEGER, PRIMARY KEY(file, day));
         CREATE TABLE IF NOT EXISTS calls(id BLOB PRIMARY KEY, day TEXT, session BLOB, role TEXT, tokens INTEGER, copy INTEGER);
         CREATE INDEX IF NOT EXISTS by_day ON calls(day);
+        CREATE TABLE IF NOT EXISTS invalid_days(day INTEGER PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS pending(day INTEGER PRIMARY KEY);
     """)
     today = int(time.time()) // DAY * DAY

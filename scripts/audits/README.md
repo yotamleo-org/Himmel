@@ -89,6 +89,11 @@ the volume of model input and output.
   `other`. The report saves counts, roles, dates, offsets and hashed
   identifiers. It discards message text and titles.
 - A one-minute load above three quarters of the logical CPU count defers
-  reading until the next pass. It catches up missed days and revisits a
-  day when an unfinished line is completed. Recordings must be append-only
-  JSONL with lines no larger than 32 MiB.
+  reading until the next pass. It catches up missed days. Recordings must
+  be append-only JSONL with lines no larger than 32 MiB.
+- The UTC timestamp determines a call's day. For an undated line the
+  audit uses the file's last modification date when it first sees the line,
+  capped at yesterday. An unfinished line keeps that day and each observed
+  day of growth open. Once the newline arrives, the audit revisits those
+  days. A malformed line leaves a permanent gap on its assigned day.
+  The next read starts after that line.

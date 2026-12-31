@@ -166,11 +166,44 @@ with extra.open("a") as out:
 check("recording data" in run(days=10)["missing"] and saved(10)["complete"], "later error")
 Path("records/notice.jsonl").write_text('{"type":"assistant","timestamp":"2025-01-12T12:00:00Z","message":{}}\n')
 check("recording data" not in run(days=11)["missing"], "no usage")
+
+def append(path, day, text):
+    with path.open("a") as out:
+        out.write(text)
+    written = 1735689600 + (day - 1) * 86400 + 3600
+    os.utime(path, (written, written))
+
+lines = Path("records/lines.jsonl")
+delayed = call("delayed", 5, 13)
+append(lines, 13, delayed[:20])
+assert "busy" in run(days=12, busy=True)["missing"]
+caught_up = run(days=13)
+check(saved(13)["missing"] == ["unfinished line"] and caught_up["complete"], "catch-up day")
+append(lines, 15, delayed[20:])
+run(days=14)
+check(saved(13)["complete"] and saved(13)["calls"] == 1, "catch-up repair")
+
+append(lines, 16, "broken JSON\n")
+broken = run(days=15)
+assert broken["missing"] == ["recording data"] and run(days=15) == broken
+append(lines, 17, call("after", 2, 17))
+after = run(days=16)
+check(after["complete"] and after["calls"] == 1 and saved(16) == broken, "bad line charged again")
+
+undated = json.loads(call("undated", 3, 22))
+del undated["timestamp"]
+for day, line in ((19, "broken JSON\n"), (22, json.dumps(undated) + "\n")):
+    path = Path(f"records/late-{day}.jsonl")
+    append(path, day, line[:3])
+    assert "unfinished line" in run(days=day - 1)["missing"]
+    append(path, day + 1, line[3:])
+    finished = run(days=day)
+    check(saved(day)["missing"] == ["recording data"] and finished["complete"], f"undated day {day}")
 assert not failures, failures
 Path(".t3/userdata/statev2.sqlite").unlink()
 git("update-ref", "-d", "refs/remotes/origin/main")
 Path("records").rename("away")
-bad = run(days=11)
+bad = run(days=22)
 assert set(bad["missing"]) >= {"T3", "origin/main", "recordings"}, bad
 assert not bad["complete"] and bad["tokens_per_merge"] is None
 PY
