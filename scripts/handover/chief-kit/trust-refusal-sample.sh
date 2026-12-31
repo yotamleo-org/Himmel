@@ -13,7 +13,8 @@ usage: trust-refusal-sample.sh [--projects DIR]... [--denials FILE] [--launch-re
 
 One JSON row for each refusal: ts, kind (launch, merge, command), source, reason, verdict (real,
 false, or unsorted: sort it by hand). No command text is read out. A refusal that two sources report
-is one row. A missing denial log or launch record is UNKNOWN, not zero.
+within 120 seconds is one row when both name the same session and class, or the same brief.
+A missing denial log or launch record is UNKNOWN, not zero.
 --since defaults to one hour before --now.
   --projects         the transcripts (default ~/.claude/projects)
   --denials          default ~/.himmel/state/classifier-denials.jsonl

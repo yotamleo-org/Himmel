@@ -17,7 +17,8 @@ The path holds a hash of the content, so another checkout cannot change a file i
   --allow-maintainer  write a profile that carries a maintainer grant; only outside a Claude session
 
 env:  HIMMEL_PROFILE_SETTINGS_DIR  where the files go (default ~/.himmel/launch-profiles)
-      HIMMEL_PROFILE_REPO          the checkout whose profiles are read (default: this one)
+      HIMMEL_PROFILE_REPO          the folder the profile is resolved in (default: this checkout)
+      PLUGIN_PROFILES_REGISTRY     the profiles (default: plugin-profiles.json beside this script)
 exit: 0 the path is printed; 2 refused, start nothing (this help too: it prints no path);
       4 the profile carries a maintainer grant and --allow-maintainer is missing, or
         --allow-maintainer was given inside a Claude session

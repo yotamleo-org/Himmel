@@ -133,7 +133,7 @@ usage: cloud-liveness.mjs --bucket <dir> [--repo <dir>] [--json]
 Prints ok, STALL:<ticket>[,<ticket>...] or skip (no sessions file, or GitHub cannot be read).
 --json gives the state of each session. These three are a stall:
   no-branch      no branch and no pull request for the ticket
-  pr-silent      an open pull request without a new commit or a closing comment
+  pr-silent      an open pull request without a new commit or a dated CLOUD-DONE or CLOUD-BLOCKED comment
   unshepherded   it said CLOUD-DONE or CLOUD-BLOCKED, and no live worker doc names its pull request
 
 env:  CLOUD_LIVENESS_BRANCH_MIN  minutes until no-branch (default 30)

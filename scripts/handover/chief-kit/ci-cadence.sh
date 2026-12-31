@@ -27,7 +27,8 @@ for 1.5 times the workflow's period. A queued run shows as running, a workflow w
 env:  CI_CADENCE_INTERVAL_SEC  seconds a read is reused (default 1800)
 exit: 0 ok; 1 a wrong call, or status cannot read the crontab; 2 no crontab program or no checkout;
       3 already armed; 4 the crontab or the runner file failed; 77 refused in a test run.
-      last and field print `?` for a failed read. run gives the exit code of the ledger check.
+      last and field print `?` for a failed read, but can print nothing when GitHub's answer has
+      an unexpected form. run gives the exit code of the ledger check.
 HELP
         exit 0 ;;
 esac

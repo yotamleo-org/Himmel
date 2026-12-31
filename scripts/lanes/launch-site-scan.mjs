@@ -10,10 +10,11 @@ if (["-h", "--help"].includes(process.argv[2])) {
 usage: launch-site-scan.mjs [repo-root] [--guard]      default: the current directory
 
 Prints path:line: text for each place.
-  --guard  the places that start an interactive session without a launch guard
+  --guard  the places that start an interactive session and carry no launch-guard-ok mark
 
-A place is covered by a profile's --settings or profile-settings.sh near the launch (12 lines before to
-3 after), or by a comment launch-profile-ok: <reason> there (for --guard, launch-guard-ok: <reason>).
+A place is covered by --settings, WORKER_SESSION_PROFILE_SETTINGS, profile-settings.sh or a comment
+launch-profile-ok: <reason> near the launch (12 lines before to 3 after). With --guard only a comment
+launch-guard-ok: <reason> there covers it.
 The same mark with -file covers the whole file.
 
 exit: 0 the list is printed; with --guard: 0 none, 1 found;

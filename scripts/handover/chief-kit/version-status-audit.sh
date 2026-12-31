@@ -19,8 +19,8 @@ One row for each ticket: class, key, status, fixVersion, owner, then RESET, OWNE
   BLOCKER-NO-VERSION  without a version, and it blocks a ticket of the active version: give it that
                       version, it is not started; the status Backlog opts out
 A live worker or an open pull request makes a row OWNED: move it into the active version.
-UNKNOWN: no owner was found, but the workers or the pull requests could not be read, or neither
---workers-from nor --owners was given; the exit is then 3.
+UNKNOWN: no owner was found, but the workers or the pull requests could not be read, or there
+is no worker manifest (--workers-from, WORKERS_FROM) and no --owners; the exit is then 3.
 
 env:  WORKERS_FROM  the default of --workers-from
       VSA_REPO      owner/name whose pull requests are read (default: this checkout's origin)

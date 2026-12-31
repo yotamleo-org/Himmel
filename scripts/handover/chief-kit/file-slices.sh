@@ -16,7 +16,7 @@ section, with its text. --apply checks every new slice first, then files them in
   --parent            an Epic gets the slices as children and needs --proposed-version;
                       any other type gets them as follow-ups
   --skip              sections that get no ticket
-  --proposed-version  the version of every new slice
+  --proposed-version  proposed for every new slice; the filing rules can choose another version
   --jira-cli          default: scripts/jira/dist/index.js of the primary checkout
 
 exit: 0 ok; 1 refused, nothing written; 2 usage;

@@ -16,9 +16,12 @@ usage: JIRA_PROJECT_KEY=<KEY> version-counts-check.sh [<version>...]
 Without a <version> it takes every unreleased one. One line for each, then VERDICT SAME or DIFF.
 Only the open counts decide in the first form; the residual counts are shown beside them.
 The second form compares the board or the tracker with the mirror and does not call Jira. A `-`
-stands for a page that does not show the version.
+stands for a page that does not show the version; a version on no given page is left out.
 
-exit: 0 SAME; 1 DIFF; 2 bad input or an unreadable source (this help too, so it never reads as SAME)
+env:  VERSION_COUNTS_MIRROR  the mirror folder (default ~/.himmel/state/jira-mirror/<KEY>)
+      VERSION_COUNTS_JIRA    the Jira command line program
+exit: 0 SAME; 1 DIFF; 2 bad input, an unreadable source, or a page that shows none of the versions
+      (this help too, so it never reads as SAME)
 HELP
         exit 2 ;;
 esac

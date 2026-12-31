@@ -13,7 +13,8 @@ usage: versionless-done.sh                       the count, `<n>+` when cut off,
        versionless-done.sh --backfill --apply    give each the current version
 
 It takes tickets resolved since the last release, no Epics. The current version is the unreleased one
-with the earliest date. Read the list before you apply.
+with the earliest date. Read the list before you apply: when no released version has a
+date there is no limit, and --backfill --apply changes Done tickets of any age.
 
 env:  JIRA_PROJECT_KEY       default HIMMEL
       HIMMEL_JIRA_CLI        the Jira command line program

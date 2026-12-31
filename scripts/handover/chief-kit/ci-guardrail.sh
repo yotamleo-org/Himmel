@@ -16,7 +16,8 @@ Prints, in this order:
 Only concurrent-jobs can read OVER. Its alert re-arms at the first reading at or below the limit;
 unknown changes nothing.
 
-  --runs FILE      replay this runs.json instead of fetching; --jobs FILE is the jobs.json beside it
+  --runs FILE      replay this runs.json instead of fetching; --jobs FILE is the jobs.json beside it,
+                   and without it no jobs are counted
   --now            use this time as now
   --state-dir DIR  where alerts are remembered (default: TICK_STATE_DIR, else ~/.himmel/state).
                    A replay without it uses a throwaway folder. In a replay do not name the live folder:
@@ -26,6 +27,8 @@ env:  CIGUARD_REPO            owner/name to read (default: this checkout's origi
       CIGUARD_MIN_REMAINING   REST calls that must be left before a fetch (default 1500)
       CIGUARD_TTL_MIN         minutes a fetched list is reused (default 10)
       CIGUARD_SLICE_TIMEOUT   seconds for each read (default 25)
+      CIGUARD_METRICS         the script that reads the runs (default scripts/eval/ci-metrics.sh)
+      CIGUARD_BUDGET          the script that reads the calls left (default scripts/ci/api-budget.sh)
 exit: 0 for every answer; 2 usage
 HELP
         exit 0 ;;

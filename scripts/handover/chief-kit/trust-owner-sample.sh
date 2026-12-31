@@ -15,7 +15,7 @@ owner_kind is the first that holds:
   worker     a fleet row whose session has a live process
   t3         a fleet row bound to a T3 thread
   cloud      a cloud session whose pull request is neither merged nor closed
-  peer       a fleet row of another session
+  peer       a fleet row with lane=peer
   chief-go   a chief doc says READY for it, so it waits for that chief
   UNOWNED    none of these; an open pull request alone is no owner
 stale means the mirror is older than 15 minutes; such a sample proves nothing.

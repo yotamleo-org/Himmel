@@ -21,7 +21,7 @@ usage: fleet.mjs --doc <chief doc> --serve [--port 7788]      a live page, on th
        fleet.mjs --doc <chief doc> --json                     the same facts as JSON
        fleet.mjs --ready-lines <tsv>                          READY and MERGED marks of the first column
 
-It only reads, and it redacts nonces and lock tokens.
+It writes nothing but the --out file, which it replaces, and it redacts nonces and lock tokens.
   --logs <dir>           the launch logs (default: himmel-chief in XDG_RUNTIME_DIR, else
                          himmel-chief-<uid> in TMPDIR or the system temp folder)
   --handover-root <dir>  default: HANDOVER_DIR, else two levels above the doc's folder
