@@ -349,6 +349,8 @@ if [ "${0##*/}" = test-boat-run.sh ]; then
 
     if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
         mkdir -p "$WORK/probe-bin" "$WORK/probe-state"
+        printf '#!/usr/bin/env bash\necho 2\n' >"$WORK/probe-bin/nproc"
+        chmod +x "$WORK/probe-bin/nproc"
         cat >"$WORK/probe-bin/timeout" <<'SH'
 #!/usr/bin/env bash
 limit="$1"
@@ -361,33 +363,34 @@ if ! mkdir "$PROBE_DIR/busy" 2>/dev/null; then
     exec 7<>"$PROBE_DIR/fifo"
     printf 'x\n' >&7
     exec 7>&-
+else
+    if [ ! -e "$PROBE_DIR/first.done" ]; then
+        exec 7<>"$PROBE_DIR/fifo"
+        read -r -t 2 -u 7 || true
+        exec 7>&-
+        : >"$PROBE_DIR/first.done"
+    fi
+    rmdir "$PROBE_DIR/busy" 2>/dev/null || true
 fi
-if [ "$last" = "${PROBE_HOLD:-}" ]; then
-    exec 7<>"$PROBE_DIR/fifo"
-    read -r -t 1 -u 7 || true
-    exec 7>&-
-fi
-rmdir "$PROBE_DIR/busy" 2>/dev/null || true
 echo "ok $last: stub"
 SH
         chmod +x "$WORK/probe-bin/timeout"
         probe_solo() {
-            local label="$1" suite="$2" hold="$3" cases="$4" want_limit="$5" pdir
+            local label="$1" suite="$2" cases="$3" want_limit="$4" pdir
             pdir="$WORK/probe-state/$label"
             mkdir -p "$pdir"
             mkfifo "$pdir/fifo"
-            BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="$cases" PROBE_DIR="$pdir" PROBE_HOLD="$hold" \
+            BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="$cases" PROBE_DIR="$pdir" \
                 PATH="$WORK/probe-bin:$PATH" bash "$HERE/$suite" >"$pdir/out" 2>&1; rc=$?
             check "driver-isolation: $label exits 0 without overlap" test "$rc" -eq 0 -a ! -e "$pdir/overlap"
             check "driver-isolation: $label timeout budget ($want_limit)" grep -qxF "$want_limit" "$pdir/limits"
         }
-        probe_solo "paid-waves-before-sibling" test-boat-run-5.sh run-paid-waves-and-guard "run-paid-waves-and-guard model-receipt-acceptance" "run-paid-waves-and-guard:300"
-        probe_solo "paid-waves-after-sibling" test-boat-run-5.sh model-receipt-acceptance "model-receipt-acceptance run-paid-waves-and-guard" "model-receipt-acceptance:180"
-        probe_solo "integration-paid20-solo" test-boat-run-4.sh integration-paid20 "integration-paid20 model-address-parsing" "integration-paid20:300"
+        probe_solo "paid-waves-before-sibling" test-boat-run-5.sh "run-paid-waves-and-guard model-receipt-acceptance" "run-paid-waves-and-guard:300"
+        probe_solo "paid-waves-after-sibling" test-boat-run-5.sh "model-receipt-acceptance run-paid-waves-and-guard" "model-receipt-acceptance:180"
+        probe_solo "integration-paid20-solo" test-boat-run-4.sh "integration-paid20 model-address-parsing" "integration-paid20:300"
         BOAT_RUN_SKIP_PROBE=1 BOAT_CASES="model-receipt-acceptance" PROBE_FAIL_RC=124 \
             PATH="$WORK/probe-bin:$PATH" bash "$HERE/test-boat-run-5.sh" >"$WORK/probe-rc.out" 2>&1; rc=$?
-        check "driver-failure-rc: timed-out case fails the suite" rc_is 1
-        check "driver-failure-rc: reports actual exit code 124" grep -qF "FAIL model-receipt-acceptance: exit 124 (0 assertions," "$WORK/probe-rc.out"
+        check "driver-failure-rc: timed-out case exits 1 and reports exit 124" bash -c '[ "$1" -eq 1 ] && grep -qF "FAIL model-receipt-acceptance: exit 124 (0 assertions," "$2"' _ "$rc" "$WORK/probe-rc.out"
     fi
 fi
 
