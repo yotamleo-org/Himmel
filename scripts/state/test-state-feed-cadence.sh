@@ -153,6 +153,7 @@ STATE_FEED_STATE_CLI="$STUB/state-cli.js" bash "$CAD" run --repo "$TMP" >"$TMP/r
 rm "$HOME/.himmel/himmel.conf"
 check "run hands the Jira project to the step that sets the tickets" 'grep -q "^state-cli import github-merges .* ACME$" "$TMP/run5.out"'
 check "run records merged PRs once; a failed record only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-merges $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: merged pull requests were not recorded" "$TMP/run5.out"'
+check "run updates pull rows once; a failed update only warns" '[ "$rc" = 0 ] && [ "$(grep -c "^state-cli import github-pulls $TMP " "$TMP/run5.out")" = 1 ] && grep -q "WARN state-feed: pull request rows were not updated" "$TMP/run5.out"'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
 
