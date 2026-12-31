@@ -220,13 +220,6 @@ while IFS= read -r -d '' kind && IFS= read -r -d '' input; do
 done < "$mask_list"
 root_specials="$scratch_root/root-specials"
 for input in "${inputs[@]}"; do
-    if [ "$input" != "$ROOT" ]; then
-        first_special "$input" || exit 125
-        if [ -n "$special" ]; then
-            printf 'sandbox-run: refusing socket/device/FIFO input: %s\n' "$special" >&2
-            exit 125
-        fi
-    fi
     binds+=(--ro-bind "$input" "$input")
 done
 
@@ -258,6 +251,14 @@ end_stuck_setup() {
 }
 for _ in 1 2 3 4 5 6; do
     rm -f "$scratch_root/setup-marker"*
+    for input in "${inputs[@]}"; do
+        [ "$input" != "$ROOT" ] || continue
+        first_special "$input" || exit 125
+        if [ -n "$special" ]; then
+            printf 'sandbox-run: refusing socket/device/FIFO input: %s\n' "$special" >&2
+            exit 125
+        fi
+    done
     find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
     root_masks=()
     while IFS= read -r -d '' special; do

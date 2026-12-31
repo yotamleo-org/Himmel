@@ -356,6 +356,14 @@ OUT=$(staged bash "$SRUNNER" -- bash -c 'echo ONCE; exit 1' 2>&1); RC=$?
 rm -f "$RACE/kept-pipe"
 if [ "$RC" = 1 ] && [ "$OUT" = ONCE ]; then ok 'a hook that exits 1 beside a masked node runs once'
 else bad "hook exit 1 beside a masked node: rc=$RC $OUT"; fi
+mkdir -p "$TMP/nomark"
+printf '#!/bin/bash\nexec %q "$@" 3>&-\n' "$(command -v bwrap)" > "$TMP/nomark/bwrap"
+chmod +x "$TMP/nomark/bwrap"
+mkfifo "$RACE/kept-pipe" || bad 'cannot make the pipe that stays'
+OUT=$(staged env PATH="$TMP/nomark:$PATH" bash "$SRUNNER" -- bash -c 'echo ONCE; exit 1' 2>&1); RC=$?
+rm -f "$RACE/kept-pipe"
+if [ "$RC" = 125 ] && [[ "$OUT" != *ONCE* ]]; then ok 'a sandbox that cannot mark its setup never starts the hook'
+else bad "failed setup mark: rc=$RC $OUT"; fi
 churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
