@@ -416,16 +416,20 @@ export function repairGetter(deadlineMs: number = REPAIR_READ_DEADLINE_MS): Gett
         reject(new Error(`cannot reach ${hostOf(targetUrl)}: read of ${path.split('?')[0]} timed out`));
       }, deadlineMs);
     });
+    const read = async (): Promise<T> => {
+      let text: string;
+      try {
+        const res = await fetch(targetUrl, { method: 'GET', headers: { Authorization: authHeader(), Accept: 'application/json' }, signal: abort.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        text = await res.text();
+      } catch (err) {
+        if (abort.signal.aborted || (err instanceof Error && /^HTTP \d{3}$/.test(err.message))) throw err;
+        throw new Error(formatNetworkError(targetUrl, err), { cause: err });
+      }
+      return JSON.parse(text) as T;
+    };
     try {
-      const res = await Promise.race([
-        fetch(targetUrl, { method: 'GET', headers: { Authorization: authHeader(), Accept: 'application/json' }, signal: abort.signal }).catch((err) => {
-          if (abort.signal.aborted) throw err;
-          throw new Error(formatNetworkError(targetUrl, err), { cause: err });
-        }),
-        deadline,
-      ]);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return JSON.parse(await Promise.race([res.text(), deadline])) as T;
+      return await Promise.race([read(), deadline]);
     } finally {
       clearTimeout(timer);
     }

@@ -2039,7 +2039,7 @@ describe('unreachable server names the host and cause without leaking secrets or
     }
   });
 
-  it('redirected download refusal names the destination host, not the original host', async () => {
+  it('redirected download refusal names the destination host, even on the same port', async () => {
     const deadPort = await closedPort();
     const deadHost = `127.0.0.1:${deadPort}`;
     const redir = createServer((_req, res) => {
@@ -2065,6 +2065,29 @@ describe('unreachable server names the host and cause without leaking secrets or
       redir.closeAllConnections();
       await new Promise<void>((ok) => redir.close(() => ok()));
     }
+
+    vi.stubEnv('JIRA_BASE_URL', 'https://origin.atlassian.net');
+    vi.stubEnv('JIRA_ALLOW_HOST', '');
+    let seenSecondAuth: string | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(input);
+      if (target.startsWith('https://origin.atlassian.net/')) {
+        return new Response(null, { status: 302, headers: { location: `https://cdn-target.invalid/blob?token=${SECRET_TOKEN}` } });
+      }
+      seenSecondAuth = new Headers(init?.headers).get('authorization') ?? undefined;
+      const cause = Object.assign(new Error('connect ECONNREFUSED 203.0.113.5:443'), { code: 'ECONNREFUSED', address: '203.0.113.5', port: 443 });
+      throw new TypeError('fetch failed', { cause });
+    }));
+    let samePortMsg = '';
+    try {
+      await downloadTo(`https://origin.atlassian.net/secure/attachment/1/a.bin?jql=${SECRET_QUERY}`, join(dir, 'out2.bin'));
+    } catch (e) {
+      samePortMsg = (e as Error).message;
+    }
+    expect(samePortMsg).toBe('cannot reach cdn-target.invalid: connection refused');
+    expect(samePortMsg).not.toContain('origin.atlassian.net');
+    expect(seenSecondAuth).toBeUndefined();
+    assertClean(samePortMsg);
   });
 
   it('timeout names the host and strips the query string', async () => {

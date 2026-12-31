@@ -1022,7 +1022,7 @@ describe('jira release bucket-check', () => {
     expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: cannot reach 127.0.0.1:9: blocked port');
   });
 
-  it('repairGetter names the host and cause on refused connection and unknown host without leaking queries', async () => {
+  it('repairGetter names the host and cause on refused connection, unknown host and mid-body drop without leaking queries', async () => {
     const { createServer } = await import('node:http');
     const probe = createServer();
     await new Promise<void>((ok) => probe.listen(0, '127.0.0.1', ok));
@@ -1030,14 +1030,48 @@ describe('jira release bucket-check', () => {
     await new Promise<void>((ok) => probe.close(() => ok()));
     const host = `127.0.0.1:${port}`;
     vi.mocked(baseUrl).mockReturnValueOnce(`http://${host}`);
-    await expect(repairGetter()('/issue/ACME-5?fields=secret-query')).rejects.toThrow(`cannot reach ${host}: connection refused`);
+    let refusedMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      refusedMsg = (e as Error).message;
+    }
+    expect(refusedMsg).toBe(`cannot reach ${host}: connection refused`);
+    expect(refusedMsg).not.toContain('secret-query');
+
+    const dropper = createServer((_req, res) => {
+      res.writeHead(200, { 'content-length': '200' });
+      res.write('{"partial":');
+      res.destroy();
+    });
+    await new Promise<void>((ok) => dropper.listen(0, '127.0.0.1', ok));
+    const dropPort = (dropper.address() as { port: number }).port;
+    const dropHost = `127.0.0.1:${dropPort}`;
+    vi.mocked(baseUrl).mockReturnValueOnce(`http://${dropHost}`);
+    let dropMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      dropMsg = (e as Error).message;
+    } finally {
+      dropper.closeAllConnections();
+      await new Promise<void>((ok) => dropper.close(() => ok()));
+    }
+    expect(dropMsg).toMatch(new RegExp(`^cannot reach 127\\.0\\.0\\.1:${dropPort}: connection (closed unexpectedly|reset)$`));
+    expect(dropMsg).not.toContain('secret-query');
+
     const cause = Object.assign(new Error('getaddrinfo ENOTFOUND no-such-release-host.invalid'), { code: 'ENOTFOUND', hostname: 'no-such-release-host.invalid' });
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed', { cause }); }));
+    let unknownMsg = '';
     try {
-      await expect(repairGetter()('/issue/ACME-5?fields=secret-query')).rejects.toThrow('cannot reach no-such-release-host.invalid: host not found');
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      unknownMsg = (e as Error).message;
     } finally {
       vi.unstubAllGlobals();
     }
+    expect(unknownMsg).toBe('cannot reach no-such-release-host.invalid: host not found');
+    expect(unknownMsg).not.toContain('secret-query');
   });
 
   it('an approved key is queued like any other: an INTAKE, an INTAKE on an expired approval and a REVERSION each file their own request', async () => {

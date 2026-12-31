@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
@@ -235,6 +234,9 @@ function safeWhat(what: string, url: string): string {
   }
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 20;
+
 function collectCauses(err: unknown): CauseLike[] {
   const nodes: CauseLike[] = [];
   const seen = new Set<unknown>();
@@ -253,36 +255,9 @@ function collectCauses(err: unknown): CauseLike[] {
   return nodes;
 }
 
-function effectivePort(u: URL): number {
-  if (u.port) return Number(u.port);
-  return u.protocol === 'https:' ? 443 : 80;
-}
-
-function formatEndpoint(address: string, port: number | undefined): string {
-  const host = address.includes(':') && !address.startsWith('[') ? `[${address}]` : address;
-  return port !== undefined ? `${host}:${port}` : host;
-}
-
 function targetHost(raw: string | undefined, nodes: CauseLike[]): string {
   for (const c of nodes) {
     if (typeof c.hostname === 'string' && /^[A-Za-z0-9._:-]{1,253}$/.test(c.hostname)) return c.hostname;
-  }
-  let parsed: URL | undefined;
-  if (raw) {
-    try {
-      parsed = new URL(raw);
-    } catch {
-      parsed = undefined;
-    }
-  }
-  const urlIsIp = parsed !== undefined && isIP(parsed.hostname.replace(/^\[|\]$/g, '')) !== 0;
-  const urlPort = parsed ? effectivePort(parsed) : undefined;
-  for (const c of nodes) {
-    if (typeof c.address !== 'string' || isIP(c.address) === 0) continue;
-    const port = typeof c.port === 'number' && Number.isInteger(c.port) && c.port > 0 && c.port <= 65535 ? c.port : undefined;
-    if (!parsed || urlIsIp || (port !== undefined && port !== urlPort)) {
-      return formatEndpoint(c.address, port);
-    }
   }
   return hostOf(raw);
 }
@@ -320,6 +295,24 @@ export function formatNetworkError(url: string | undefined, err: unknown): strin
   return `cannot reach ${targetHost(url, nodes)}: ${describeNetworkCause(nodes)}`;
 }
 
+function redirectInit(init: RequestInit, status: number, fromUrl: string, toUrl: string): RequestInit {
+  const next: RequestInit = { ...init };
+  const headers = new Headers(init.headers);
+  try {
+    if (new URL(toUrl).origin !== new URL(fromUrl).origin) headers.delete('authorization');
+  } catch {
+    headers.delete('authorization');
+  }
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) {
+    next.method = 'GET';
+    delete next.body;
+    headers.delete('content-type');
+  }
+  next.headers = Object.fromEntries(headers.entries());
+  return next;
+}
+
 async function fetchWithDeadline(
   what: string,
   url: string,
@@ -336,16 +329,32 @@ async function fetchWithDeadline(
     if (caller?.aborted) throw stopped();
     let res: Response;
     let body: string | Buffer;
+    let currentUrl = url;
+    let currentInit = init;
     const deadline = AbortSignal.timeout(ms);
     const signal = caller ? AbortSignal.any([deadline, caller]) : deadline;
     try {
-      res = await fetch(url, { ...init, signal });
+      for (let hops = 0; ; hops++) {
+        res = await fetch(currentUrl, { ...currentInit, signal, redirect: 'manual' });
+        const location = REDIRECT_STATUSES.has(res.status) ? res.headers?.get('location') : null;
+        if (!location) break;
+        await res.body?.cancel();
+        if (hops >= MAX_REDIRECTS) {
+          throw new Error(`cannot reach ${hostOf(currentUrl)}: too many redirects`);
+        }
+        const nextUrl = new URL(location, currentUrl).toString();
+        currentInit = redirectInit(currentInit, res.status, currentUrl, nextUrl);
+        currentUrl = nextUrl;
+      }
       body = bytes ? Buffer.from(await res.arrayBuffer()) : await res.text();
     } catch (err) {
       if (caller?.aborted) throw stopped();
-      if (!signal.aborted) throw new Error(formatNetworkError(url, err), { cause: err });
+      if (!signal.aborted) {
+        if (err instanceof Error && err.message.startsWith('cannot reach ')) throw err;
+        throw new Error(formatNetworkError(currentUrl, err), { cause: err });
+      }
       throw new Error(
-        `cannot reach ${hostOf(url)}: request timed out after ${ms} ms (${label})` +
+        `cannot reach ${hostOf(currentUrl)}: request timed out after ${ms} ms (${label})` +
           (isRead ? '' : '. The request may have been applied: check Jira before repeating it.'),
         { cause: err },
       );
@@ -373,16 +382,20 @@ function hookGetter(auth: string): Getter {
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => { abort.abort(); reject(new Error(`cannot reach ${hostOf(targetUrl)}: version-write hook read timed out`)); }, HOOK_DEADLINE_MS);
     });
+    const read = async (): Promise<T> => {
+      let text: string;
+      try {
+        const res = await fetch(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        text = await res.text();
+      } catch (err) {
+        if (abort.signal.aborted || (err instanceof Error && /^HTTP \d{3}$/.test(err.message))) throw err;
+        throw new Error(formatNetworkError(targetUrl, err), { cause: err });
+      }
+      return JSON.parse(text) as T;
+    };
     try {
-      const res = await Promise.race([
-        fetch(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal }).catch((err) => {
-          if (abort.signal.aborted) throw err;
-          throw new Error(formatNetworkError(targetUrl, err), { cause: err });
-        }),
-        deadline,
-      ]);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return JSON.parse(await Promise.race([res.text(), deadline])) as T;
+      return await Promise.race([read(), deadline]);
     } finally {
       clearTimeout(timer);
     }
