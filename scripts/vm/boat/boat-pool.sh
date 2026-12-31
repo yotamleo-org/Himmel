@@ -1602,6 +1602,8 @@ cmd_run() {
     rc=$?
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
+    # 125 is a failed setup, not a verdict of the command: that machine is not handed out again
+    [ "$rc" != 125 ] || SPOILED=1
     settle "$LEASE_ID" "$WT"
     exit "$rc"
 }
@@ -1626,6 +1628,7 @@ fanout_worker() {
                 # shellcheck disable=SC2086
                 remote "$id" $runner "$suite" >"$SCRATCH/out.$i" 2>&1
                 rc=$?
+                [ "$rc" != 125 ] || : >"$SCRATCH/dead.$id"
             else
                 ready=0
                 : >"$SCRATCH/dead.$id"

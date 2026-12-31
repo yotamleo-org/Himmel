@@ -17,6 +17,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 POOL_SH="$HERE/boat-pool.sh"
+IMG="$(sed -n 's/^TEST_IMAGE=//p' "$POOL_SH")"
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
@@ -430,23 +431,23 @@ check "wallet: a record with automatic top-up is not used" said "admission refus
 # shellcheck disable=SC2329
 boat_places() { mkdir -p "$CASE/home/.himmel" && jq -cn --argjson e "$1" '{vm: {places: [{kind: "boat"} + $e]}}' >"$CASE/home/.himmel/config.json"; }
 echo "== the test-machine image =="
-saved='{"named":[{"name":"himmel-suites-4","status":"ready"}]}'
+saved="{\"named\":[{\"name\":\"$IMG\",\"status\":\"ready\"}]}"
 new_case image-none
 run -- true
 check "no image on the account: exit 0" rc_is 0
-check "no image on the account: said" said "no image himmel-suites-4"
+check "no image on the account: said" said "no image $IMG"
 check "no image on the account: a plain machine" bash -c '! grep -q -- "^new .*--from" "$0"' "$F/calls.log"
 new_case image-default
 echo "$saved" >"$F/snapshots"
 run -- true
-check "the repository's image starts the machine" grep -q -- '^new .*--from himmel-suites-4$\|^new .*--from himmel-suites-4 ' "$F/calls.log"
+check "the repository's image starts the machine" grep -q -- "^new .*--from $IMG " "$F/calls.log"
 touch "$F/fail-snapshots"
 run -- true
 check "an unread image list keeps the warm machine" said "reused bx_fake1 (0 starts)"
 rm "$F/fail-snapshots"
 echo '{"named":[]}' >"$F/snapshots"
 run -- true
-check "a list without the image drops its warm machine" said "no image himmel-suites-4"
+check "a list without the image drops its warm machine" said "no image $IMG"
 check "a list without the image: a plain start" bash -c '! grep "^new " "$0" | tail -n 1 | grep -q -- "--from"' "$F/calls.log"
 check "a list without the image: two starts" calls_are new 2
 new_case image-own
@@ -463,6 +464,19 @@ new_case image-environment
 echo "$saved" >"$F/snapshots"
 run --environment base -- true
 check "--environment wins: no image" bash -c 'grep -q -- "^new .*--environment base" "$0" && ! grep -q -- "--from" "$0"' "$F/calls.log"
+
+echo "== a run that ends 125 leaves no warm machine =="
+new_case setup-125
+run -- sh -c 'exit 125'
+check "a run ending 125: exit 125" rc_is 125
+check "a run ending 125: its machine is deleted" gone bx_fake1
+run -- true
+check "a run ending 125: the next run gets a new machine" calls_are new 2
+new_case setup-125-fanout
+printf 'exit 125\n' >"$WT/scripts/t/test-125.sh"
+echo scripts/t/test-125.sh >"$CASE/suites"
+pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+check "a suite ending 125: its machine is deleted" gone bx_fake1
 
 echo "== the day limit of vm.places, with no number of the caller =="
 new_case place-budget
@@ -3002,11 +3016,11 @@ POLICY
     : >"$F/second"
     run -- true
     check "no image named and none saved: InstaBox refuses" rc_is 125
-    check "no image named and none saved: reason" said "no snapshot himmel-suites-4"
+    check "no image named and none saved: reason" said "no snapshot $IMG"
     check "no image named and none saved: no machine" test "$(grep -c '^create ' "$F/second")" = 0
-    echo '[{"name":"himmel-suites-4","orgId":"demo","status":"ready"}]' >"$F/snapshots"
+    echo "[{\"name\":\"$IMG\",\"orgId\":\"demo\",\"status\":\"ready\"}]" >"$F/snapshots"
     run -- true
-    check "no image named: the repository's image" grep -q '^create .*--snapshot himmel-suites-4 ' "$F/second"
+    check "no image named: the repository's image" grep -q "^create .*--snapshot $IMG " "$F/second"
     cp "$CASE/entry.named" "$CASE/entry"
     places instabox
     : >"$F/second"
