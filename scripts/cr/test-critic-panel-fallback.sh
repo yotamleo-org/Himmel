@@ -885,23 +885,23 @@ printf '%s\n' '{"claude_floor":null}' > "$tmp/local-floor-off24.json"
 floor_run g CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-floor-off24.json" CX_MODE=exhaust
 check "24g: overlay floor null: no Claude critic" "$(grep -c '^claude ' "$tmp/cap24g")" "0"
 check "24g: overlay floor null: no alert" "$(n_lines "$tmp/alerts24g")" "0"
+over_mark() { (. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH="$1" _cra_worker | tr '/' '_'); }
 over_run() {
     _or_br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+    _or_own="$(over_mark "${_or_br:-unknown}").told"
     rm -rf "$tmp/sent24"; mkdir -p "$tmp/sent24"
-    for _or_c in "${_or_br:-unknown}" unknown another; do
-        : > "$tmp/sent24/$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH="$_or_c" _cra_worker | tr '/' '_').told"
-    done
-    _or_other="$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH=another _cra_worker | tr '/' '_').told"
+    for _or_c in "${_or_br:-unknown}" unknown another; do : > "$tmp/sent24/$(over_mark "$_or_c").told"; done
+    _or_others="$(find "$tmp/sent24" -type f ! -name "$_or_own" | wc -l | tr -d ' ')"
     floor_run "$@" CADENCE_ALERT_FILE="$tmp/alerts24.log" CADENCE_ALERT_DEDUPE_DIR="$tmp/sent24"
-    _or_left="$(find "$tmp/sent24" -type f | wc -l | tr -d ' ')"
-    [ -e "$tmp/sent24/$_or_other" ] || _or_left="closed another change's"
+    _or_state=over; [ ! -e "$tmp/sent24/$_or_own" ] || _or_state=open
+    [ "$(find "$tmp/sent24" -type f ! -name "$_or_own" | wc -l | tr -d ' ')" = "$_or_others" ] || _or_state="closed another change's"
 }
 over_run s1 CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
-_or_all="$_or_left"
+check "24s: a missing review leaves the alert of its change open" "$_or_state" "open"
 over_run s2 CRITICS_JSON="$JSON_FLOOR" CX_MODE=ok
-check "24s: a review ends the alert of its own change, a missing one does not" "$_or_left" "$((_or_all - 1))"
+check "24s: a review ends the alert of its own change and of no other" "$_or_state" "over"
 over_run s3 CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-floor-off24.json" CX_MODE=ok
-check "24s: so does a review by a panel without a floor" "$_or_left" "$((_or_all - 1))"
+check "24s: so does a review by a panel without a floor" "$_or_state" "over"
 printf '%s\n' '{"panel":[{"slug":"claude","drop":true}]}' > "$tmp/local-drop24.json"
 floor_run h CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-drop24.json" CX_MODE=exhaust
 check "24h: a claude drop row: the floor still runs when codex ran out" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24h")" "1"
