@@ -414,6 +414,21 @@ fi
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"
 chmod +x "$TMP/bin/claude"
 
+link_base="$TMP/linkdots"
+mkdir -p "$link_base/real/sub" "$link_base/from"
+printf 'x\n' > "$link_base/real/handover.md"
+ln -s "$link_base/real/sub" "$link_base/from/link"
+out=$(cd "$link_base/from" && bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --handover link/../handover.md --dry-run 2>&1)
+rc=$?
+assert_rc "T27f link/.. handover rc=0" 0 "$rc"
+want_link="$(cd -P "$link_base/real" && pwd -P)/handover.md"
+if printf '%s\n' "$out" | grep -qF "$want_link"; then
+    echo "PASS T27f link/.. resolves as the file check did"
+else
+    echo "FAIL T27f link/.. path: want [$want_link]"
+    FAILED=$((FAILED + 1))
+fi
+
 apos_prof="$TMP/o'reilly/profiles"
 mkdir -p "$apos_prof"
 expected_apos_settings=$(HIMMEL_PROFILE_SETTINGS_DIR="$apos_prof" bash "$ROOT/scripts/lanes/profile-settings.sh" user)

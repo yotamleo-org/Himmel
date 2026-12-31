@@ -90,7 +90,7 @@ if [ "$HANDOVER_GIVEN" -eq 1 ]; then
     case "$NAMED_HANDOVER" in
         /*) ;;
         *)
-            _nh_dir="$(CDPATH='' cd -- "$(dirname -- "$NAMED_HANDOVER")" && pwd)"
+            _nh_dir="$(CDPATH='' cd -P -- "$(dirname -- "$NAMED_HANDOVER")" && pwd -P)"
             NAMED_HANDOVER="${_nh_dir%/}/$(basename -- "$NAMED_HANDOVER")"
             ;;
     esac
