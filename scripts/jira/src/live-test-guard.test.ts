@@ -287,6 +287,51 @@ describe('the session record a T3 start writes', () => {
     })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: parentDir });
   });
 
+  it('a Claude worker inheriting a marked Codex session records the launcher config dir even after losing ancestor visibility', () => {
+    const home = temp('live-test-home-');
+    const launcherDir = station({});
+    const workerDir = station({});
+    const launcher = bash(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${launcherDir}`, 'CODEX_THREAD_ID=launcher-codex']);
+    const worker = claude(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${workerDir}`, 'CODEX_THREAD_ID=launcher-codex', 'CLAUDE_CODE_SESSION_ID=worker-claude']);
+    markSession('own=ACME-1,ACME-2', {
+      procRoot: fakeProc([init, launcher, self(30, 10)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: launcherDir, CODEX_THREAD_ID: 'launcher-codex' },
+    });
+    markSession('own=ACME-1', {
+      procRoot: fakeProc([init, launcher, worker, self(30, 20)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: workerDir, CODEX_THREAD_ID: 'launcher-codex', CLAUDE_CODE_SESSION_ID: 'worker-claude' },
+    });
+    expect(readFileSync(join(home, '.himmel', 'state', 'live-test', 'worker-claude'), 'utf8')).toBe(`ACME-1\t${launcherDir}\n`);
+    expect(context({ HOME: home, HIMMEL_CONFIG_DIR: workerDir, CODEX_THREAD_ID: 'launcher-codex', CLAUDE_CODE_SESSION_ID: 'worker-claude' }))
+      .toEqual({ set: true, ownKeys: ['ACME-1'], configDir: launcherDir });
+  });
+
+  it('keeps the claude ancestor env config dir when --mark runs alongside an inherited Codex record from another dir', () => {
+    const home = temp('live-test-home-');
+    const codexDir = station({});
+    const claudeDir = station({});
+    const codex = bash(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${codexDir}`, 'CODEX_THREAD_ID=codex-1']);
+    const worker = claude(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${claudeDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1', 'CODEX_THREAD_ID=codex-1', 'CLAUDE_CODE_SESSION_ID=claude-1']);
+    const root = fakeProc([init, codex, worker, self(30, 20)]);
+    markSession('own=ACME-1,ACME-2', {
+      procRoot: fakeProc([init, codex, self(30, 10)]),
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: codexDir, CODEX_THREAD_ID: 'codex-1' },
+    });
+    markSession('own=ACME-1', {
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: claudeDir, CODEX_THREAD_ID: 'codex-1', CLAUDE_CODE_SESSION_ID: 'claude-1' },
+    });
+    expect(liveTestContext({
+      procRoot: root,
+      pid: 30,
+      env: { HOME: home, HIMMEL_CONFIG_DIR: claudeDir, CODEX_THREAD_ID: 'codex-1', CLAUDE_CODE_SESSION_ID: 'claude-1' },
+    })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: claudeDir });
+  });
+
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
     const url = 'https://station.atlassian.net';
     const dir = marked('s-1', 'ACME-1\n');

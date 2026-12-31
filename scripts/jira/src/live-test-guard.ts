@@ -229,7 +229,7 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
       for (const m of marks) {
         values.push(m.own);
         if (!markConfigDir) markConfigDir = m.configDir;
-        else if (markConfigDir !== m.configDir) failed = true;
+        else if (!ancestorMarked && markConfigDir !== m.configDir) failed = true;
       }
     }
   }
