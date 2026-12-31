@@ -59,9 +59,7 @@ prints `{"event":"bus-wake"}` and exits. It prints no record and commits nothing
 only the delivery hook advances the cursor, and `read n` writes a mark in
 `seen/<name>` instead. Exit 0 = woke, **3 = timed out**, any other nonzero =
 error (unbound identity, bad `--timeout`). It polls `store.wake` every 500 ms,
-scanning once per change of the log, cursor and mark files. Workers on a bus-enabled profile (`worker-bus` among them) get the MCP server through
-the registry `mcpCatalog` entry; its `npm run start` installs or reinstalls the locked deps
-when the installed runtime deps differ from the lockfile (`ensure-deps.mjs`), then execs `server/index.mjs`.
+scanning once per change of the log, cursor and mark files. No profile starts the MCP server any more.
 
 ## Identity and registration CLI
 

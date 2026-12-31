@@ -976,8 +976,8 @@ CHIEF_SKILLS="effort-assess,handover,minerva,pr-check,qmd,release-manager,stuck-
 CHIEF_RESOLVED="effort-assess,gemini-prompting,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
 for sk in $(printf '%s' "$CHIEF_SKILLS" | tr ',' ' '); do mkskill "$T/plug/h/skills/$sk"; done
 jq --arg r "$T/plug" '.plugins["h@mp"] = [{scope:"user",installPath:($r+"/h"),version:"1"}]' "$P/installed_plugins.json" > "$T/installed-chief.json" && cp "$T/installed-chief.json" "$P/installed_plugins.json"
-jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:$real[0].mcpCatalog}' > "$T/pp-chief.json"
-jq '{deniedRoles: .deniedRoles, profiles: {chief: .profiles.chief}}' "$REAL_REGISTRY" > "$T/chief-registry.json"
+jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:($real[0].mcpCatalog + {probe:{command:"npm",args:["--prefix","${HIMMEL_REPO}/probe"]}})}' > "$T/pp-chief.json"
+jq '{deniedRoles: .deniedRoles, profiles: {chief: (.profiles.chief + {catalogMcpServers: ["probe"]})}}' "$REAL_REGISTRY" > "$T/chief-registry.json"
 chief_env() { env T3_AP_REGISTRY="${CHIEF_REG:-$T/chief-registry.json}" T3_AP_PLUGIN_PROFILES="${CHIEF_PP:-$T/pp-chief.json}" "$@"; }
 chief_hex="$(printf '%s' antigravity_chief | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
 
@@ -1045,7 +1045,7 @@ fresh
 chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
 chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-mcp: the apply exits 0" "$?" 0
 REPO_PHYS="$(cd "$HERE/../.." && pwd -P)"
-expect_eq "chief-mcp: mcp_config.json holds only himmel-bus with the repo path filled" "$(jq -S -c . "$chief_home/config/mcp_config.json" 2>/dev/null)" "$(jq -n -S -c --arg r "$REPO_PHYS" '{mcpServers:{"himmel-bus":{command:"npm",args:["--prefix",($r+"/marketplace/plugins/himmel-bus"),"run","--silent","start"]}}}')"
+expect_eq "chief-mcp: mcp_config.json holds only the catalog server with the repo path filled" "$(jq -S -c . "$chief_home/config/mcp_config.json" 2>/dev/null)" "$(jq -n -S -c --arg r "$REPO_PHYS" '{mcpServers:{probe:{command:"npm",args:["--prefix",($r+"/probe")]}}}')"
 # shellcheck disable=SC2016  # a grep pattern: its $ is literal
 expect_eq "chief-mcp: no placeholder is left in the file" "$(grep -c '\${' "$chief_home/config/mcp_config.json" 2>/dev/null)" 0
 chief_env bash "$GEN" --check --profile chief >/dev/null 2>&1; rc=$?
@@ -1057,9 +1057,9 @@ chief_bad() {
 }
 jq '.profiles.chief.catalogMcpServers = ["no-such-server"]' "$T/chief-registry.json" > "$T/chief-reg-unknown.json"
 chief_bad "an unknown catalog name" "$T/chief-reg-unknown.json" "$T/pp-chief.json"
-jq '.profiles.chief.catalogMcpServers = "himmel-bus"' "$T/chief-registry.json" > "$T/chief-reg-string.json"
+jq '.profiles.chief.catalogMcpServers = "probe"' "$T/chief-registry.json" > "$T/chief-reg-string.json"
 chief_bad "a string instead of a list" "$T/chief-reg-string.json" "$T/pp-chief.json"
-jq '.mcpCatalog["himmel-bus"].args[1] = "${OTHER}/x"' "$T/pp-chief.json" > "$T/pp-chief-other.json"
+jq '.mcpCatalog.probe.args[1] = "${OTHER}/x"' "$T/pp-chief.json" > "$T/pp-chief-other.json"
 chief_bad "a placeholder other than HIMMEL_REPO" "$T/chief-registry.json" "$T/pp-chief-other.json"
 jq '.profiles.chief.catalogMcpServers = ["bad name"]' "$T/chief-registry.json" > "$T/chief-reg-space.json"
 chief_bad "a name with a space" "$T/chief-reg-space.json" "$T/pp-chief.json"

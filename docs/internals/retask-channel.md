@@ -339,6 +339,10 @@ refuses a duplicate shard, a manifest naming another shard or handed to the wron
 
 ## 3b. himmel-bus delivery
 
+No session starts the bus server or its delivery hook any more, so no bus message
+reaches a session. A message between a chief and its workers is a T3 thread message.
+The rules below hold for a record that is still in the store.
+
 himmel-bus (`marketplace/plugins/himmel-bus`, see the glossary) adds a second
 transport for messages between a chief and its workers. It adds a transport, not
 an authority: the §1–§3a rules apply to a bus message exactly as to any other
