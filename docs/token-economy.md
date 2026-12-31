@@ -266,8 +266,8 @@ ticket IDs, wrapper plumbing, sub-flag enumerations) that a reader only needs
 `AGENTS.md` is the canonical root instruction file (`CLAUDE.md` contains `@AGENTS.md`). Earlier, Claude Code loaded `CLAUDE.md` directly while Codex and Hermes loaded a generated projection. Rules are sorted by layer
 (hook/gate → one line naming the enforcer; reference detail → `docs/internals/`;
 recovery → the stuck-playbook; general engineering defaults → a user-scope
-block installed once by `adopt.sh`/`himmel-update`). The pre-commit hook
-`scripts/hooks/check-agents-md-fresh.sh` keeps `AGENTS.md` under 5,800 B (and
+block installed once by `adopt.sh`/`himmel-update`). The CI gate
+`scripts/hooks/check-agents-md-fresh.sh` (`doc-invariants__agents-md`) keeps `AGENTS.md` under 5,800 B (and
 `GEMINI.md` under 2,048 B), while `scripts/ci/check-claude-md-budget.sh`
 enforces the `claude-md.himmel-bytes` ceiling in `limits/soft.tsv` against
 `CLAUDE.md`.
