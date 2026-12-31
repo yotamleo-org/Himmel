@@ -98,10 +98,12 @@ function environOf(procRoot: string, pid: number): NodeJS.ProcessEnv | null {
 
 const SESSION_ID = /^[A-Za-z0-9-]+$/;
 
-function sessionMarks(env: NodeJS.ProcessEnv, dir: string): string[] | null {
+const sessionIds = (env: NodeJS.ProcessEnv): string[] =>
+  [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID].filter((id): id is string => !!id && SESSION_ID.test(id));
+
+function sessionMarks(ids: Iterable<string>, dir: string): string[] | null {
   const marks: string[] = [];
-  for (const id of [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID]) {
-    if (!id || !SESSION_ID.test(id)) continue;
+  for (const id of ids) {
     try {
       marks.push(...readFileSync(join(dir, 'state', 'live-test', id), 'utf8').split('\n').filter(Boolean));
     } catch (e) {
@@ -131,33 +133,36 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     configDir = dirOf(env);
   }
   const dir = dirOf(env);
-  const marks = dir ? sessionMarks(env, dir) : [];
-  if (!marks) failed = true;
-  else if (marks.length > 0) {
-    values.push(...marks);
-    configDir = dir;
-  }
+  const ids = new Set(sessionIds(env));
+  const dirs = new Set(dir ? [dir] : []);
+  let ancestorMarked = false;
   if (!underTest(env)) {
     let next = parentOf(procRoot, opts.pid ?? process.pid);
     while (typeof next === 'number' && next > 0) {
       const pid = next;
       next = parentOf(procRoot, pid);
       if (next === 'gone') break;
-      if (!isClaudeProc(procRoot, pid)) continue;
+      const claude = isClaudeProc(procRoot, pid);
       const theirs = environOf(procRoot, pid);
-      if (!theirs) { failed = true; continue; }
+      if (!theirs) { failed ||= claude; continue; }
+      for (const id of sessionIds(theirs)) ids.add(id);
+      if (!claude) continue;
       const theirDir = dirOf(theirs);
-      const theirMarks = theirDir && theirDir !== dir ? sessionMarks(env, theirDir) : [];
-      if (!theirMarks) failed = true;
-      else if (theirMarks.length > 0) {
-        values.push(...theirMarks);
-        configDir = theirDir;
-      }
+      if (theirDir) dirs.add(theirDir);
       if (!theirs.HIMMEL_JIRA_LIVE_TEST) continue;
       values.push(theirs.HIMMEL_JIRA_LIVE_TEST);
-      configDir = dirOf(theirs);
+      configDir = theirDir;
+      ancestorMarked = true;
     }
     if (next === 'malformed') failed = true;
+  }
+  for (const d of dirs) {
+    const marks = sessionMarks(ids, d);
+    if (!marks) failed = true;
+    else if (marks.length > 0) {
+      values.push(...marks);
+      if (!ancestorMarked) configDir = d;
+    }
   }
   if (failed) return { set: true, ownKeys: [], configDir: null };
   if (values.length === 0) return { set: false, ownKeys: [], configDir: null };
