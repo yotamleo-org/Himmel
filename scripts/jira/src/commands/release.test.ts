@@ -1059,12 +1059,17 @@ describe('jira release bucket-check', () => {
     expect(redirMsg).not.toContain('secret-query');
 
     vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      text: async () => { throw new TypeError('terminated'); },
-    })));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('https://origin.atlassian.net/')) {
+        return new Response(null, { status: 302, headers: { location: 'https://cdn-body.invalid/issue/ACME-5' } });
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: async () => { throw new TypeError('terminated'); },
+      };
+    }));
     let dropMsg = '';
     try {
       await repairGetter()('/issue/ACME-5?fields=secret-query');
@@ -1073,7 +1078,8 @@ describe('jira release bucket-check', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(dropMsg).toBe('cannot reach origin.atlassian.net: connection closed unexpectedly');
+    expect(dropMsg).toBe('cannot reach cdn-body.invalid: connection closed unexpectedly');
+    expect(dropMsg).not.toContain('origin.atlassian.net');
     expect(dropMsg).not.toContain('secret-query');
 
     vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
