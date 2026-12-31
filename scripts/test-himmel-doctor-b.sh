@@ -1342,7 +1342,7 @@ SEND
         c40_src="$(PATH="$src_path" command -v "$c40_cmd" 2>/dev/null)" || continue
         case "$c40_src" in
             /*) ;;
-            */*) c40_dir="$(cd "${c40_src%/*}" 2>/dev/null && pwd -P)" || continue; c40_src="$c40_dir/${c40_src##*/}" ;;
+            */*) c40_dir="$(CDPATH="" cd -- "${c40_src%/*}" >/dev/null 2>&1 && pwd -P)" || continue; c40_src="$c40_dir/${c40_src##*/}" ;;
             *) continue ;;
         esac
         ln -sf "$c40_src" "$c40_t/noqmd/$c40_cmd" 2>/dev/null || { cp "$c40_src" "$c40_t/noqmd/$c40_cmd" && chmod +x "$c40_t/noqmd/$c40_cmd"; }
@@ -1440,9 +1440,11 @@ for c40_c in bash sh env tr grep sed cat dirname basename mktemp date uname wc h
     ln -sf "$c40_s" "$c40_coloc/$c40_c" 2>/dev/null || { cp "$c40_s" "$c40_coloc/$c40_c" && chmod +x "$c40_coloc/$c40_c"; }
 done
 c40_pwd="$PWD"
-cd "$FAKEROOT" || { fail "C40 relcoloc: cd FAKEROOT failed"; exit 1; }
+CDPATH="" cd -- "$FAKEROOT" >/dev/null 2>&1 || { fail "C40 relcoloc: cd FAKEROOT failed"; exit 1; }
+export CDPATH=".:$FAKEROOT"
 c40_setup "c40-relcoloc"
-cd "$c40_pwd" || { fail "C40 relcoloc: cd back failed"; exit 1; }
+unset CDPATH
+CDPATH="" cd -- "$c40_pwd" >/dev/null 2>&1 || { fail "C40 relcoloc: cd back failed"; exit 1; }
 if PATH="$c40_nq_path" command -v qmd >/dev/null 2>&1; then fail "C40 relative colocated qmd: qmd leaked onto c40_nq_path"; fi
 c40_probe_fixture down no
 out="$(env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \

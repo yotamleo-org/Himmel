@@ -1704,7 +1704,7 @@ c89_scrub_path() {
         c89_src="$(PATH="$src_path" command -v "$c89_cmd" 2>/dev/null)" || continue
         case "$c89_src" in
             /*) ;;
-            */*) c89_dir="$(cd "${c89_src%/*}" 2>/dev/null && pwd -P)" || continue; c89_src="$c89_dir/${c89_src##*/}" ;;
+            */*) c89_dir="$(CDPATH="" cd -- "${c89_src%/*}" >/dev/null 2>&1 && pwd -P)" || continue; c89_src="$c89_dir/${c89_src##*/}" ;;
             *) continue ;;
         esac
         ln -sf "$c89_src" "$c89_t/stubbin/$c89_cmd" 2>/dev/null || { cp "$c89_src" "$c89_t/stubbin/$c89_cmd" && chmod +x "$c89_t/stubbin/$c89_cmd"; }
@@ -1742,9 +1742,11 @@ for c89_c in bash sh env tr grep sed cat dirname basename mktemp date uname wc h
     ln -sf "$c89_s" "$c89_t/relcoloc/$c89_c" 2>/dev/null || { cp "$c89_s" "$c89_t/relcoloc/$c89_c" && chmod +x "$c89_t/relcoloc/$c89_c"; }
 done
 c89_pwd="$PWD"
-cd "$c89_t" || { fail "C89 relcoloc: cd failed"; exit 1; }
+CDPATH="" cd -- "$c89_t" >/dev/null 2>&1 || { fail "C89 relcoloc: cd failed"; exit 1; }
+export CDPATH=".:$c89_t"
 c89_scrub_path "relcoloc"
-cd "$c89_pwd" || { fail "C89 relcoloc: cd back failed"; exit 1; }
+unset CDPATH
+CDPATH="" cd -- "$c89_pwd" >/dev/null 2>&1 || { fail "C89 relcoloc: cd back failed"; exit 1; }
 if PATH="$c89_path" command -v qmd >/dev/null 2>&1; then fail "C89 relative colocated qmd: qmd leaked onto scrubbed PATH"; fi
 out="$(env -u QMD_RERANK -u QMD_RERANK_MODEL -u QMD_DAEMON_DISABLED -u HIMMEL_DOCTOR_QMD_BIN HOME="$c89_t/home" BUN_INSTALL="$c89_t/bun" PATH="$c89_path" QMD_CONFIG_DIR="$c89_t/cfg" HIMMEL_DOCTOR_QMD_MODELS_DIR="$c89_t/models" QMD_DAEMON_OFF_FLAG="$c89_t/no-such-flag" QMD_RERANK=OFF bash "$DOC" --only c89 --no-color 2>&1)"
 if [ -x "$c89_t/stubbin/bash" ] && [ -x "$c89_t/stubbin/tr" ] && grepq "$out" 'WARN C89-qmd-rerank' && ! grepq "$out" -F 'not installed'; then pass "C89 relative PATH entry -> checked, WARN"; else fail "C89 relative PATH entry -> $(printf '%s' "$out" | head -4)"; fi
