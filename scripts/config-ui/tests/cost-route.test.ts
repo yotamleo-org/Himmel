@@ -25,15 +25,12 @@ const ROWS = [
   row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,ACME-9260-x" }),
 ];
 
-function boot(ledgerLines = 0) {
+function boot(ledger = "") {
   const dir = mkdtempSync(join(tmpdir(), "cost-route-"));
   const store = join(dir, "usage"), home = join(dir, "home"), root = join(dir, "root");
   mkdirSync(store); mkdirSync(home); mkdirSync(root);
   writeFileSync(join(store, "records.jsonl"), ROWS.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  if (ledgerLines) {
-    const one = JSON.stringify({ event: 0, route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, pad: "x".repeat(200) }) + "\n";
-    writeFileSync(join(store, "route-ledger.jsonl"), one.repeat(ledgerLines));
-  }
+  if (ledger) writeFileSync(join(store, "route-ledger.jsonl"), ledger);
   execFileSync("git", ["init", "-q", root]);
   const s = startServer({ onIdle: () => {}, port: 0, root, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HIMMEL_USAGE_STORE: store } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
@@ -120,18 +117,38 @@ test("cost route: ?day= is passed through and an invalid day is a 400", async ()
 });
 
 test("cost route: a slow cost read does not hold up another route", async () => {
-  const base = boot(400_000);
-  let busy = true, worst = 0, probes = 0;
-  const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { expect(r.status).toBe(200); await r.json(); }).finally(() => { busy = false; });
-  while (busy) {
-    const t = performance.now();
-    await (await fetch(`${base}/cost.js`)).text();
-    worst = Math.max(worst, performance.now() - t);
-    probes++;
+  const line = JSON.stringify({ event: 0, route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, pad: "x".repeat(200) });
+  const ledger = (line + "\n").repeat(400_000);
+  const base = boot(ledger);
+  const parse = JSON.parse;
+  let busy = true, probes = 0, first = -1, last = -1, turns = 0;
+  let pending: ReturnType<typeof setImmediate> | undefined;
+  JSON.parse = (text, reviver) => {
+    if (text === line) {
+      if (first < 0) first = probes;
+      last = probes;
+      if (!pending) {
+        turns++;
+        pending = setImmediate(() => { pending = undefined; });
+      }
+    }
+    return parse(text, reviver);
+  };
+  try {
+    const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { expect(r.status).toBe(200); await r.json(); }).finally(() => { busy = false; });
+    while (busy) {
+      const probe = await fetch(`${base}/cost.js`);
+      expect(probe.status).toBe(200);
+      await probe.text();
+      probes++;
+    }
+    await cost;
+    expect(turns).toBeGreaterThan(ledger.length / (1 << 20) / 2);
+    expect(last - first).toBeGreaterThan(3);
+  } finally {
+    JSON.parse = parse;
+    if (pending) clearImmediate(pending);
   }
-  await cost;
-  expect(probes).toBeGreaterThan(3);
-  expect(worst).toBeLessThan(60);
 });
 
 test("cost route: a default-day answer is the same on a second call and with ?day= naming that day", async () => {

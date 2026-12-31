@@ -158,7 +158,8 @@ export const ROWS: Row[] = [
   { id: "1.12", title: "fleet command with a T3 chief", slice: ["G"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(OPERATOR, { text: "/halt" });
-    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: landed(d.sends, w.thread, "halt").length || d.lines.some((l) => /(\/halt|command)[^.]*\b(removed|no longer)\b/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
+    const removed = "⚠️ /halt was removed — nothing was sent. Write to the chief: /chief <words>.";
+    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: d.sends.length ? "/halt reached the thread" : d.lines.includes(removed) ? undefined : "missing the /halt removal notice", trace: d };
   } },
   { id: "1.13", title: "approve reply in a reply group", slice: [], run: (w) => approve(w, NEEDS_YOU, 4242, "b") },
   { id: "1.14", title: "a bare six-digit number is replaced", slice: [], run: async (w) => {

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # test-queue-prune.sh — Exercises queue-prune.sh on fixture chief docs, a fixture Jira mirror and a fixture
 # `gh pr list --state all` file (ORPHAN_PR_CHECK_PRS_ALL): the real orphan-pr-check.sh runs, no gh call is made,
-# and no live chief doc or history dir is touched. QUEUE_PRUNE overrides the script under test (the RED control:
-# a missing script fails every row). bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-queue-prune.sh
+# and no live chief doc or history dir is touched.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 QP="${QUEUE_PRUNE:-$HERE/queue-prune.sh}"

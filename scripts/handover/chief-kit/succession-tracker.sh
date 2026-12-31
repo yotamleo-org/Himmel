@@ -126,7 +126,7 @@ if [ -n "$entries" ] && [ -f "$manifest" ]; then
         exit 1
     fi
     for ml in $mlabels; do
-        printf '%s\n' "$entries" | grep -Fxq -- "$ml" || entries="${entries}${entries:+
+        grep -Fxq -- "$ml" < <(printf '%s\n' "$entries") || entries="${entries}${entries:+
 }$ml"
     done
 fi
