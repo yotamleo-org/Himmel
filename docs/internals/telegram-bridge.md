@@ -141,7 +141,12 @@ interactive runs (no dev-channel load, no prompt to hang on).
   `sessions/<S>/{inbox,outbox,context,meta}`. Single-writer-per-file
   (meta = poller only; outbox = run only; inbox = poller only;
   context = run only); readers use a sibling byte-cursor (`atomicWrite`) and
-  parse only complete `\n`-terminated lines. Also `sendToSession` + the
+  parse only complete `\n`-terminated lines. Every chat has its own `<S>`:
+  a group `group_<id>`, the first private chat `__chat__`, any further private
+  chat `chat_<id>`. A queued message is sent only while its chat is on the
+  access list or is a notice group in the settings; otherwise it waits, and the
+  log says so once. A group notice that names a private chat goes there instead.
+  Also `sendToSession` + the
   `bun bus.ts send` IPC CLI.
 - **bounded run** (`scripts/telegram/run.ts`) — the delivery primitive:
   `runSession` spawns interactive `claude "<prompt>" </dev/null` (Max quota,
