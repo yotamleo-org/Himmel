@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # test-uninstall-provenance.sh -- the RED3-RED19 cases (ledger-driven excision basics, settings, trust keys).
-# One of seven files (test-uninstall-provenance.sh, -qmd, -qmd-ask, -qmd-again, -qmd-stays, -legacy, -tty-block) split from one 525 s
-# suite so no CI shard is bounded by it. The shared fixture is
-# scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
-# jq-only. Usage: bash scripts/test-uninstall-provenance.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

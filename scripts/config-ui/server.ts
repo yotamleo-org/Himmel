@@ -33,6 +33,7 @@ import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
+import { t3File } from "./t3-tool-health";
 import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
@@ -1185,7 +1186,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
+        if (path === "/api/judges") {
+          await run(["threads", t3File(env)]);
+          return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
+        }
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }

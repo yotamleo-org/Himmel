@@ -512,22 +512,41 @@ SPECS=$(echo "$EXPANDED" | jq -r --arg set "$PLUGIN_SET" --arg also "$ALSO" '
 ' | tr -d '\r' | sort -u)
 INSTALL_SPEC_LIST=()
 INSTALL_OUT_LIST=()
+INSTALL_PRE_LIST=()
+register_plugin() {
+  prov_register plugin "$1" "$2" \
+    --field "marketplace=$(jq -nc --arg v "${1##*@}" '$v')" \
+    --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
+}
 while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
   if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
-    prov_register plugin "$SPEC" "$PLUGIN_PRE" \
-      --field "marketplace=$(jq -nc --arg v "${SPEC##*@}" '$v')" \
-      --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
+    register_plugin "$SPEC" "$PLUGIN_PRE"
   fi
   INSTALL_SPEC_LIST+=("$SPEC")
   INSTALL_OUT_LIST+=("$RUN_STEP_OUT")
+  INSTALL_PRE_LIST+=("$PLUGIN_PRE")
 done <<< "$SPECS"
 
 if [[ $DRY_RUN -eq 1 ]]; then
   echo "──── Done (dry-run; verify skipped) ────"
   exit 0
+fi
+
+if LISTED=$(claude plugin list 2>&1 </dev/null); then
+  LISTED=$(echo "$LISTED" | grep -oE '[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+' || true)
+  for ((i = 0; i < ${#INSTALL_SPEC_LIST[@]}; i++)); do
+    SPEC=${INSTALL_SPEC_LIST[$i]}
+    grep -qxF "$SPEC" <<< "$LISTED" && continue
+    echo "  plugin install retry in 2 seconds: $SPEC" >&2
+    sleep 2
+    if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
+      register_plugin "$SPEC" "${INSTALL_PRE_LIST[$i]}"
+    fi
+    INSTALL_OUT_LIST[i]+=${RUN_STEP_OUT:+$'\n'$RUN_STEP_OUT}
+  done
 fi
 
 if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]]; then

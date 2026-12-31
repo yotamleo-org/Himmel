@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for scripts/claude-openrouter. bash 3.2-safe.
-# Harness adapted for the OpenRouter lane's
-# defining behavior: the egress-matrix HARD gate. The real egress matrix
-# declares the `openrouter` provider with allow cells for himmel-code +
-# handover-state ONLY: an unclassified cwd
-# (corpus "unknown") and the vault corpora still REFUSE fail-closed against
-# the REAL matrix, while a himmel-code cwd proceeds; the wildcard/fixture
-# tests use CLAUDE_OPENROUTER_EGRESS_MATRIX hermetic matrices. The OpenRouter
-# credit probe is pointed at a fast-failing loopback (OPENROUTER_API_BASE) so
-# the suite stays hermetic + network-free.
 # shellcheck disable=SC2015  # && || pattern is intentional for ternary-like behavior
 set -u
 FAILS=0
