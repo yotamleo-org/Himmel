@@ -181,7 +181,7 @@ test("every pull step renders through the way view and legacy merge steps keep w
   expect(wordsOf("made-up-step")).toMatchObject({ said: "Made up step", next: ["the chief", "Check what comes next"] });
 });
 
-test("an active queue hold overrides Checks passed without a pull row", () => {
+test("an active queue hold overrides Checks passed without a pull row, unless a same-head worker record reports failing CI", () => {
   const github: Facts["github"] = new Map([
     [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
   ]);
@@ -193,6 +193,9 @@ test("an active queue hold overrides Checks passed without a pull row", () => {
   expect(row(el, 12)).toContain("On hold");
   expect(row(el, 12)).not.toContain("Checks passed");
   expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
+  const failing = page(facts(events, undefined, { github: null, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
+  expect(row(failing, 12)).not.toContain("On hold");
+  expect(groups(failing).map(([label]) => label)).not.toContain("The chief has to act: 1");
 });
 
 test("a pre-PR event still renders in the ticket's record without a pull request number", () => {

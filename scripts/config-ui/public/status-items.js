@@ -66,11 +66,15 @@ export function partitionWork(model) {
   };
 }
 
-export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums) {
+export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums, allOpenPrs = null) {
   const t = r.key ? otherByKey.get(r.key) : undefined;
   const open = distinct(r.prs ?? []).filter((n) => !mergedNums.has(n));
   const prs = open.map((number) => openByNum.get(number) ?? { step: "review/open" });
-  const after = new Set((r.after ?? []).map((a) => ("key" in a ? a.key : "pr" in a ? `#${a.pr}` : a.ref)));
+  const after = new Set((r.after ?? []).flatMap((a) => {
+    if ("key" in a) return model.outside?.[a.key]?.done ? [] : [a.key];
+    if ("pr" in a) return (allOpenPrs && !allOpenPrs.has(a.pr)) || mergedNums.has(a.pr) ? [] : [`#${a.pr}`];
+    return [a.ref];
+  }));
   const step = t ? (t.prs?.length || !prs.length ? t.step : furthestPr(prs)) : stepFor([r], prs, after);
   return {
     type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0,

@@ -186,7 +186,7 @@ export function statusPage(page) {
       const of = ui.place ? ` in ${ui.place === "none" ? "no place" : `place ${ui.place}`}` : "", by = ui.who ? ` ${ui.who === "none" ? "without an owner" : `with ${ui.who}`}` : "";
       const asTicket = (t) => ({ type: "", priority: "", area: "", labels: [], parent: null, jira: "", promise: 0, owed: 0, ...t });
       const inBand = (t) => (t.sessions ?? []).some((s) => s.kind !== "chief") || stageOf(t.step) !== "todo" || READY.has(t.step);
-      const otherSeen = { ...seen, epics: null };
+      const otherSeen = { ...seen, epics: null, promise: "" };
       const otherTickets = m.work ? [] : (m.otherLive ?? []).filter((t) => (d.stage ? stageOf(t.step) === d.stage.id : inBand(t)) && match(asTicket(t), otherSeen));
       const otherCount = m.work ? d.otherRows.length : otherTickets.length;
       const otherBtn = otherCount ? [(() => {

@@ -1297,25 +1297,24 @@ test("work rows pointing only at a merged red PR stay visible without CI failure
 });
 
 test("Live header matches rendered tracks when one ticket groups multiple rows, and work-mode in other versions obeys stage, hidden and type filters", async () => {
-  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running", prs: number[] = []) => ({
+  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running", prs: number[] = [], after: object[] = []) => ({
     id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
-    prs, ref: id, named: prs, after: [], tags: [], key, version, since: ago(1),
+    prs, ref: id, named: prs, after, tags: [], key, version, since: ago(1),
   });
   const t1 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-501", type: "Bug", step: "agent/building" };
   const t2 = { ...fixture.model.tickets.find((t) => t.key === "PROJ-7")!, key: "PROJ-502", type: "Story", step: "checks/running" };
+  const pr601 = { repo: "example/repo", number: 601, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-601", pullStep: "Checks running" };
   const m = {
     ...fixture.model,
     tickets: [t1, t2],
-    openPullRequests: [
-      { repo: "example/repo", number: 601, draft: false, step: "checks/running", ci: "running", ticket: "PROJ-601", scope: "elsewhere", pullStep: "Checks running" },
-    ],
+    openPullRequests: [{ ...pr601, scope: "elsewhere" }],
     otherLive: [
-      { key: "PROJ-601", title: "Other CI bug", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-601", title: "Other CI bug", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [pr601], sessions: [], changed: ago(1) },
       { key: "PROJ-602", title: "Other agent story", version: "v0.9.2", type: "Story", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
     ],
     work: {
       ...WORK,
-      total: 5,
+      total: 6,
       running: [
         row("r1", "PROJ-501", "v0.9.1"),
         row("r2", "PROJ-501", "v0.9.1"),
@@ -1323,7 +1322,10 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
         row("o1", "PROJ-601", "v0.9.2", "running", [601]),
         row("o2", "PROJ-602", "v0.9.2", "running"),
       ],
-      waiting: [], unstarted: [], dropped: [],
+      waiting: [],
+      unstarted: [row("o3", null, "v0.9.2", "open", [], [{ pr: 999 }])],
+      dropped: [],
+      offRows: [],
     },
   };
   await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
@@ -1332,7 +1334,7 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
       await status.load();
       expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(2);
       expect(host.find((e) => e.className === "w21-live-count")[0].textContent).toBe("2 tracks · 3 rows of open work in v0.9.1");
-      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 2");
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 3");
       host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside In CI")!.onclick!();
       expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(1);
       expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
@@ -1341,11 +1343,20 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
       expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).not.toContain("Work o2");
     } finally { unmount(); }
   });
-  await onPage("#/status?view=live&v=v0.9.1&type=Bug&hide=agent", async () => Response.json(m), async (host) => {
+  await onPage("#/status?view=live&v=v0.9.1&type=Bug&hide=agent&promise=1", async () => Response.json(m), async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
     try {
       await status.load();
       expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+    } finally { unmount(); }
+  });
+  await onPage("#/status?view=live&v=v0.9.1&step=todo/ready", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.onclick!();
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).toContain("Work o3");
     } finally { unmount(); }
   });
 });

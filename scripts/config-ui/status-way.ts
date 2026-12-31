@@ -98,7 +98,7 @@ export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => s
     const head = gh?.head || dbHead || "", pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
     const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);
     const row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };
-    const held = [pr.number, pr.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${pr.repo}#${name}`.toLowerCase()));
+    const held = pr.ci !== "red" && pr.ci !== "running" && pr.step !== "review/conflict" && [pr.number, pr.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${pr.repo}#${name}`.toLowerCase()));
     const derived = pullStepOf({ row: pRow, gh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, plain: live?.plain });
     if (derived && "merged" in derived) { landed++; continue; }
     if (derived) {

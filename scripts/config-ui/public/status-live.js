@@ -278,14 +278,15 @@ export function liveData(given, ui) {
   const visible = stage
     ? Math.min(mine.length, shown)
     : Math.min(b.now.length, shown) + Math.min(b.queue.length, shown) + Math.min(b.next.length, shown);
-  const place = inPlace(ui), otherSeen = { ...ui, epics: null };
+  const place = inPlace(ui), otherSeen = { ...ui, epics: null, promise: "" };
   const otherByKey = new Map((given.otherLive ?? []).map((t) => [t.key, t]));
   const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
   const mergedNums = new Set((given.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
   const openByNum = new Map((given.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));
+  const allOpenPrs = here?.offRows && new Set([...here.offRows, ...[...here.dropped, ...here.unstarted, ...here.running, ...here.waiting, ...other].flatMap((r) => r.prs)]);
   const otherRows = other.filter((r) => {
     if (!place(r) || (ui.who && (ui.who === "none" ? r.who : r.who !== ui.who))) return false;
-    const entry = otherWorkEntry(given, r, otherByKey, openByNum, mergedNums);
+    const entry = otherWorkEntry(given, r, otherByKey, openByNum, mergedNums, allOpenPrs);
     return (!stage || stageOf(entry) === stage.id) && match(entry, otherSeen);
   });
   return { model, here, stage, all, mine, bands: b, list, count: weigh(list), tracks: list.length, visible, otherRows };
