@@ -1197,7 +1197,7 @@ mkdir -p "$tmpdir/vault-t26e/Clippings"
 t26e_thread=$'\n## Thread\n<!-- fxtwitter thread -->\n\n**@jack** (author) https://x.com/jack/status/59\n\n> see https://example.com/yaml-scalar for details'
 printf -- '---\nsource: >-\n  https://x.com/jack/status/51\nprocessed: |-\n  true\n---\n# t\n%s\n' "$t26e_thread" >"$tmpdir/vault-t26e/Clippings/block-scalar.md"
 printf -- '---\nsource:\n  "https://x.com/jack/status/52"\nprocessed:\n  true\n---\n# t\n%s\n' "$t26e_thread" >"$tmpdir/vault-t26e/Clippings/flow-scalar.md"
-printf -- '---\nsource: "https://x.com/jack/status/53"\nprocessed: true\nthread_links:\n- "https://stale.example/old"\n# hand note\n- "https://stale.example/second"\nthread_handles:\n- "stalehandle"\ntags:\n  - ai\n---\n# t\n%s\n' "$t26e_thread" >"$tmpdir/vault-t26e/Clippings/unindented.md"
+printf -- '---\nsource: "https://x.com/jack/status/53"\nprocessed: true\nsummary: |\n  keep me\nthread_links:\n- "https://stale.example/old"\n  # hand note\n- "https://stale.example/second"\nthread_handles:\n- "stalehandle"\ntags:\n  - ai\n---\n# t\n%s\n' "$t26e_thread" >"$tmpdir/vault-t26e/Clippings/unindented.md"
 node "$PLAN" --vault "$tmpdir/vault-t26e" >"$tmpdir/t26e.out" 2>&1
 assert "Test26: YAML block scalar source and processed are recognized" "yes" \
     "$(grep -q 'block-scalar.md.*kept.*new-links' "$tmpdir/t26e.out" && echo yes || echo no)"
