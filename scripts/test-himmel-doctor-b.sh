@@ -1527,7 +1527,7 @@ else
 fi
 : > "$c40_t/hdr"
 out="$(HIMMEL_DOCTOR_QMD_URL='http://{a@localhost:8181/,evil.example:8181/}' C40_HDR_LOG="$c40_t/hdr" c40_run ok)"
-if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep 'auth=yes' "$c40_t/hdr" | grep -qv 'glob=yes'; then
+if [ "$(grep -c 'auth=yes' "$c40_t/hdr")" -ge 1 ] && ! grep -qv 'glob=yes' < <(grep 'auth=yes' "$c40_t/hdr"); then
     pass "C40 brace url that passes the loopback host check -> every bearer call has -g, curl cannot expand the braces"
 else
     fail "C40 brace url -> calls: $(tr '\n' ';' < "$c40_t/hdr")"
@@ -1888,7 +1888,7 @@ c40_run reset >/dev/null
 c40_run spawnerr >/dev/null
 c40_run down >/dev/null
 c40_n6="$(grep -c . "$c40_t/sent")"
-if [ "$c40_n1" = 1 ] && printf '%s' "$c40_msg" | grep -Fq 'cadence:qmd-outage qmd-outage: ' && printf '%s' "$c40_msg" | grep -Fq 'not answering' \
+if [ "$c40_n1" = 1 ] && grepq "$c40_msg" -F 'cadence:qmd-outage qmd-outage: ' && grepq "$c40_msg" -F 'not answering' \
     && grep -Fq 'qmd-outage' "$c40_t/home/.himmel/state/cadence-alerts.log" && [ "$c40_n2" = 2 ] && [ "$c40_n3" = 3 ] && [ "$c40_n4" = 4 ] && [ "$c40_n5" = 4 ] && [ "$c40_n6" = 4 ]; then
     pass "C40 refused, qmd set up -> exactly one alert across two runs, a second after the daemon answered in between"
 else

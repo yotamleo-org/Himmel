@@ -1939,7 +1939,7 @@ mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude
 : > "$t/runner/r.sh"; chmod +x "$t/runner/r.sh"
 fake_cron_lines "$t/probe" "15 06 * * * \"$t/runner/r.sh\" --output $t/out/generated.js # HIMMEL-FailureReview"
 out="$(c24_run "$t")"
-if PATH="$t/probe:$PATH" crontab -l 2>/dev/null | grep -qF '# HIMMEL-FailureReview' && grepq "$out" 'C24-cadence-registry' && ! grepq "$out" 'FAIL C24-cadence-registry'; then
+if grep -qF '# HIMMEL-FailureReview' < <(PATH="$t/probe:$PATH" crontab -l 2>/dev/null) && grepq "$out" 'C24-cadence-registry' && ! grepq "$out" 'FAIL C24-cadence-registry'; then
     pass "C24 -> no FAIL (the operand of an option flag is data, not a script)"
 else
     fail "C24 option operand -> $(printf '%s' "$out" | grep C24)"
@@ -3633,7 +3633,7 @@ rm -rf "$t"
 
 echo "== Stage 3: moved scripts/handover helpers run with chief-kit/ and scripts/cr/ absent =="
 t="$(. "$REPO_ROOT/scripts/lib/prim.sh" && tmpdir)" || { fail "Stage 3: tmpdir failed"; exit 1; }
-mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/bucket" "$t/mirror"
+mkdir -p "$t/root/scripts/handover" "$t/home" "$t/claude" "$t/bucket" "$t/mirror" "$t/conf"
 cp "$DOC" "$t/root/scripts/himmel-doctor.sh"
 ln -s "$REPO_ROOT/scripts/lib" "$t/root/scripts/lib"
 for _hf in restart-telegram-bridge.sh fleet-manifest.sh report-fault.sh station-sync.sh drift-summary.mjs sign-launch.sh; do
@@ -3652,7 +3652,7 @@ else
     fi
 
     printf 'VERSION-DRIFT FIXT-6691 says x | writer=release-manager | fix=jira release request v1.1.3\nsdrift=1:abc\n' > "$t/focus-drift.txt"
-    out="$(HIMMEL_DOCTOR_FOCUS_DRIFT="$t/focus-drift.txt" HIMMEL_TRACKER_TEAM_MODE=0 HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C80 --no-color 2>&1)"
+    out="$(HIMMEL_DOCTOR_FOCUS_DRIFT="$t/focus-drift.txt" HIMMEL_CONFIG_DIR="$t/conf" DRIFT_SUMMARY_KNOWN="$t/known.tsv" HOME="$t/home" CLAUDE_DIR="$t/claude" bash "$t/root/scripts/himmel-doctor.sh" --root "$t/root" --only C80 --no-color 2>&1)"
     if grepq "$out" -F 'WARN C80-status-drift: 1 real row, single-user' && ! grepq "$out" -F 'could not read'; then
         pass "Stage 3 C80 runs scripts/handover/drift-summary.mjs with chief-kit/ and scripts/cr/ absent"
     else
