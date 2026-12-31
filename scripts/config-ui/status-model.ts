@@ -158,7 +158,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
   const ghFresh = f.sources.github.state === "ok";
   return rows.map((p) => {
     const mine = same(p.repo, f.slug), rawLive = mine ? f.github?.get(p.number) : undefined, ref = `${p.repo}#${p.number}`;
-    const { head: prHead, staleGh } = resolveHead(ghFresh, p.head, rawLive?.head, f.db?.headSince?.get(ref) ?? f.db?.lastIngest, f.sources.github.at);
+    const { head: prHead, staleGh } = resolveHead(ghFresh, p.head, rawLive?.head, f.db?.lastIngest ?? f.db?.headSince?.get(ref), f.sources.github.at);
     const live = staleGh ? undefined : rawLive;
     const pRow = pullRowFor(pullRows, p.repo, p.number, prHead);
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";

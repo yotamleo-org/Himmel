@@ -530,30 +530,26 @@ test("active queue holds put a green pull request On hold without a pull row, an
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")).toMatchObject({ step: "checks/parked" });
   expect(offlineDraft.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ step: "checks/parked", draft: true, pullStep: "On hold" });
 
-  const cachedGhError = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }], {
+  const cachedGhError = build(world([{ k: 1 }, { k: 2 }, { k: 3 }], {
     github: new Map([
       [7, { ci: "red" as const, conflict: true, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: OLD }],
       [8, { ci: "red" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
       [9, { ci: "none" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: true, head: OLD }],
-      [10, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
     ]),
     db: db({
       lastIngest: "2026-01-15T11:30:00Z",
       headSince: new Map([
-        ["example/repo#7", "2026-01-15T11:30:00Z"],
-        ["example/repo#9", "2026-01-15T11:30:00Z"],
-        ["example/repo#10", "2026-01-15T10:00:00Z"],
+        ["example/repo#7", "2026-01-15T09:00:00Z"],
+        ["example/repo#9", "2026-01-15T09:00:00Z"],
       ]),
       prs: [
         dbPr(7, "PROJ-1", { branch: "feat/proj-1", head: HEAD }),
         dbPr(8, "PROJ-2", { branch: "feat/proj-2", head: HEAD }),
         dbPr(9, "PROJ-3", { branch: "feat/proj-3", head: HEAD, draft: false }),
-        dbPr(10, "PROJ-4", { branch: "feat/proj-4", head: OLD }),
       ],
       rows: [
         pullRow(7, HEAD, "Queued to merge", { ticket: "PROJ-1" }),
         pullRow(8, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", checks: "passed", queued: "no" }),
-        pullRow(10, OLD, "A check failed", { ticket: "PROJ-4", waits_for: "agent", checks: "failed", queued: "no" }),
       ],
     }),
     sources: { ...SOURCES, github: { state: "error", stale: false, at: "2026-01-15T11:00:00Z", reason: "offline" } },
@@ -562,9 +558,22 @@ test("active queue holds put a green pull request On hold without a pull row, an
   expect(cachedGhError.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 7)).toMatchObject({ said: "Queued to merge" });
   expect(cachedGhError.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/parked", pullStep: "On hold", ci: "green" });
   expect(cachedGhError.tickets.find((t) => t.key === "PROJ-3")!.prs[0]).toMatchObject({ draft: false });
-  expect(cachedGhError.tickets.find((t) => t.key === "PROJ-4")!.prs[0]).toMatchObject({ step: "go/green", pullStep: "Checks passed", ci: "green" });
-  expect(cachedGhError.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 10)).toMatchObject({ said: "Checks passed" });
   expect(cachedGhError.notes.find((n) => n.id === "failing-checks")).toBeUndefined();
+
+  const cachedGhNewer = build(world([{ k: 4 }], {
+    github: new Map([
+      [10, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
+    ]),
+    db: db({
+      lastIngest: "2026-01-15T10:00:00Z",
+      headSince: new Map([["example/repo#10", "2026-01-15T10:00:00Z"]]),
+      prs: [dbPr(10, "PROJ-4", { branch: "feat/proj-4", head: OLD })],
+      rows: [pullRow(10, OLD, "A check failed", { ticket: "PROJ-4", waits_for: "agent", checks: "failed", queued: "no" })],
+    }),
+    sources: { ...SOURCES, github: { state: "error", stale: false, at: "2026-01-15T11:00:00Z", reason: "offline" } },
+  })).model;
+  expect(cachedGhNewer.tickets.find((t) => t.key === "PROJ-4")!.prs[0]).toMatchObject({ step: "go/green", pullStep: "Checks passed", ci: "green" });
+  expect(cachedGhNewer.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 10)).toMatchObject({ said: "Checks passed" });
 });
 
 test("unfinished work and review extras are counted apart on open tickets", () => {
