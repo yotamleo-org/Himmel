@@ -165,9 +165,11 @@ export async function openChat(root: string, chat_id: number): Promise<{ session
 export async function settleModes(root: string): Promise<void> {
   await mkdir(root, { recursive: true });
   await chmod(root, 0o700);
-  for await (const name of new Bun.Glob("{*,peers/*,sessions/*/*,consoles/*/*.jsonl}").scan({ cwd: root, dot: true, onlyFiles: true })) {
-    const file = join(root, name);
-    await lstat(file).then((s) => s.isFile() && (s.mode & 0o077) !== 0 ? chmod(file, 0o600) : undefined).catch((e) => { if (e?.code !== "ENOENT") throw e; });
+  for (const pattern of ["*", "peers/*", "sessions/*/*", "consoles/*/*.jsonl"]) {
+    for await (const name of new Bun.Glob(pattern).scan({ cwd: root, dot: true, onlyFiles: true })) {
+      const file = join(root, name);
+      await lstat(file).then((s) => s.isFile() && (s.mode & 0o077) !== 0 ? chmod(file, 0o600) : undefined).catch((e) => { if (e?.code !== "ENOENT") throw e; });
+    }
   }
 }
 
