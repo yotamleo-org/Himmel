@@ -65,7 +65,12 @@ export function wayEvents(now = new Date()) {
   const at = (hours) => new Date(now.getTime() - hours * 3_600_000).toISOString(), [B, C, D] = ['b', 'c', 'd'].map((x) => x.repeat(40));
   const step = (key, number, head_sha, name, hours) => ['pr.go_step', key, { number, head_sha, step: name }, at(hours)];
   const seen = (number, branch, head, hours) => ['pr.seen', `o/n#${number}`, pr('o/n', number, branch, { head }), at(hours)];
-  return [seen(21, 'proj-1-month', B, 90), step('PROJ-1', 21, B, 'go-signed', 72), seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), seen(22, 'proj-7-print', D, 26), step('PROJ-2', 12, HEAD, 'judge', 5)];
+  const pull = (id, number, ticket, head, name, waits_for, hours) => ['row.open', id, { id, type: 'pull', data: { repo: 'o/n', number, ticket, head, step: name, since: at(hours), waits_for, hold_reason: '', checks: 'passed', conflict: 'no', queued: name === 'Queued to merge' ? 'yes' : 'no', merged_at: '' } }, at(hours)];
+  return [
+    seen(21, 'proj-1-month', B, 90), pull('pull-21', 21, 'PROJ-1', B, 'Queued to merge', 'merge program', 72),
+    seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), pull('pull-22', 22, 'PROJ-7', C, 'Queued to merge', 'merge program', 50), seen(22, 'proj-7-print', D, 26),
+    pull('pull-12', 12, 'PROJ-2', HEAD, 'On hold', 'chief', 5),
+  ];
 }
 
 function seedOrder(db) {

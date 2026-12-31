@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Breakdown on the Status page of the config UI (served by Bun, https://bun.sh/docs/api/http) shows the open pull requests that hang, read from himmel-state.db: how many, which one the longest and on whom, grouped by who has to act; a go for an older commit is a step to repeat, a pull request without a recorded step is counted apart, and a ticket lists its recorded events, the newest first
+# evidence: Breakdown on the Status page of the config UI (served by Bun, https://bun.sh/docs/api/http) shows the open pull requests that hang, read from himmel-state.db: how many, which one the longest and on whom, grouped by who has to act; a pull row for an older commit does not apply to the new head, a pull request without a current-head step is counted apart, and a ticket lists its recorded events, the newest first
 # verify: feature
 # mutate: scripts/config-ui/status-way.ts::groups.set(who, [
 # not-shown: the look in a real browser, the live state database, and merge steps that nothing writes yet, such as review rounds; the events are made up with the real schema (https://www.sqlite.org/json1.html)
@@ -24,8 +24,10 @@ const { HEAD, seedStatusDb } = await load("state/tests/status-fixture.mjs"), { o
 const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString(), [B, C, D] = ["b", "c", "d"].map((x) => x.repeat(40));
 const seen = (number: number, branch: string, head: string, ts: string) => ["pr.seen", `o/n#${number}`, { repo: "o/n", number, branch, author: "human", is_draft: 0, is_fork: 0, created_at: ts, head }, ts];
 const step = (key: string, number: number, head_sha: string, name: string, ts: string) => ["pr.go_step", key, { number, head_sha, step: name }, ts];
+const pull = (id: string, number: number, ticket: string, head: string, name: string, waits_for: string, ts: string) =>
+  ["row.open", id, { id, type: "pull", data: { repo: "o/n", number, ticket, head, step: name, since: ts, waits_for, hold_reason: "", checks: "passed", conflict: "no", queued: name === "Queued to merge" ? "yes" : "no", merged_at: "" } }, ts];
 const seeded = seedStatusDb(dir), db = openWriter(seeded.dbPath);
-const events = [seen(21, "proj-1-month", B, at(90)), step("PROJ-1", 21, B, "go-signed", at(72)), seen(22, "proj-7-print", C, at(60)), step("PROJ-7", 22, C, "go-signed", at(50)), seen(22, "proj-7-print", D, at(26)), step("PROJ-2", 12, HEAD, "judge", at(5))];
+const events = [seen(21, "proj-1-month", B, at(90)), pull("pull-21", 21, "PROJ-1", B, "Queued to merge", "merge program", at(72)), seen(22, "proj-7-print", C, at(60)), step("PROJ-7", 22, C, "go-signed", at(50)), pull("pull-22", 22, "PROJ-7", C, "Queued to merge", "merge program", at(50)), seen(22, "proj-7-print", D, at(26)), pull("pull-12", 12, "PROJ-2", HEAD, "On hold", "chief", at(5))];
 transact(db, (tx: any) => { for (const [kind, subject, body, ts] of events) tx.append({ kind, subject, body, ts, actor: "seed", actor_role: "ingest", trust: "claim", source: "driver" }); }, { fence: { generation: 1, run: "seed-run" } });
 
 class El {
@@ -63,11 +65,11 @@ TS
 
 out="$(bun "$w/check.ts" "$w" "$PWD" 2>&1)" || { printf '%s\n' "$out"; fail "the page could not be read"; }
 printf '%s\n' "$out"
-want='says: 3 pull requests hang. PR #21 has waited longest: 3 days, for the agent or the chief. 2 more have no step recorded yet, so this page cannot say whether they hang.
-group: The agent or the chief has to act: 1 | o/n#21
-group: The chief has to act: 2 | o/n#22 o/n#12
-group: No step recorded yet: 2 | o/n#13 o/n#14
-older commit: Go signed, but for an older commit: this step has to be repeated
+want='says: 2 pull requests hang. PR #21 has waited longest: 3 days, for the merge program. 3 more have no step recorded yet, so this page cannot say whether they hang.
+group: The merge program has to act: 1 | o/n#21
+group: The chief has to act: 1 | o/n#12
+group: No step recorded yet: 3 | o/n#13 o/n#14 o/n#22
+older commit: No step recorded yet
 record: No agent has it | PR #22 got new commits | PR #22: Go signed | PR #22 was first seen open'
 [ "$out" = "$want" ] || fail "the page does not show what hangs, since when and on whom"
 echo "EVIDENCE-CLAIM holds"
