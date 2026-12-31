@@ -381,7 +381,7 @@ def snoozed(con, tid, thread, status, completed):
 
 def listing(con, project):
     event = con.execute("SELECT application_event_version FROM orchestration_events ORDER BY sequence DESC LIMIT 1").fetchone()
-    known("event version", event or (), (2,))
+    known("event version", event or (None,), (2,))
     rows = [(tid, updated, json.loads(payload)) for tid, updated, payload in con.execute(
         "SELECT thread_id, updated_at, payload_json FROM orchestration_v2_projection_threads "
         "WHERE deleted_at IS NULL AND archived_at IS NULL AND project_id = ?", (project_id(con, project),))]

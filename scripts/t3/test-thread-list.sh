@@ -814,6 +814,7 @@ changed "G8 a tool call without its name" 'a dynamic_tool item has no toolName' 
 changed "G9 an unknown background task kind" 'unknown background task kind: robot' "UPDATE orchestration_v2_projection_provider_threads SET payload_json = json_set(payload_json, '\$.pendingBackgroundTasks[0].kind', 'robot') WHERE thread_id = 't-agent'"
 changed "G10 an unknown subagent delivery state" 'unknown subagent delivery state: mailed' "UPDATE orchestration_v2_projection_subagents SET completion_delivery_state = 'mailed'"
 changed "G11 T3 writing events of a newer version" 'unknown event version: 3' "INSERT INTO orchestration_events VALUES (3, 3)"
+changed "G14 a database with no event at all" 'unknown event version: None' "DELETE FROM orchestration_events"
 dbcopy oldrun
 sql oldrun "UPDATE orchestration_v2_projection_runs SET payload_json = 'x' WHERE run_id = 't-run/0'"
 from_db "G12 a finished run that decides nothing is not read" "$T/proj" oldrun
