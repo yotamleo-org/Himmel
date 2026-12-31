@@ -653,7 +653,7 @@ CHARTER="$REPO/marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md"
 #    free rows, fall back to the PAID rows rather than an empty panel — an empty
 #    advisory panel silently degrades minerva to claude-only).
 #    Reads the UNIVERSAL critics.json (adopter-neutral), NOT the operator overlay.
-bash "$CR/advisory-rows.sh" "$CR/critics.json"
+bash "$REPO/scripts/handover/advisory-rows.sh"
 # 2. Per row, critique the spec artifact (dead row exits non-zero → FAIL OPEN, note + continue):
 #    bash "$CR/artifact-critic.sh" --artifact <spec-file> --charter "$CHARTER" --model <model> --slug <slug>
 ```

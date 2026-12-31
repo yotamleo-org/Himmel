@@ -368,6 +368,43 @@ mgout="$(cd "$MFGN" && HIMMEL_REPO="$HFX" bash "$PCACHE/minerva-spec-gate.sh" "$
 [ "$mgrc" -eq 0 ] && has "m: plugin-cache minerva-spec-gate.sh --readiness succeeds from foreign repo without chief-kit" '"state":"ready"' "$mgout" \
   || fail "m: plugin-cache minerva-spec-gate.sh --readiness succeeds from foreign repo without chief-kit" "rc=$mgrc out=$mgout"
 
+echo "== n: Minerva advisory-rows invocation works with scripts/cr/advisory-rows.sh absent =="
+N_ADV_BLOCK="$(python3 -I -c '
+import re, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    text = fh.read()
+blocks = re.findall(r"```bash\n(.*?)\n```", text, re.S)
+matches = [b for b in blocks if "advisory-rows.sh" in b]
+print(matches[0] if len(matches) == 1 else "")
+' "$SKILL")"
+if [ -z "$N_ADV_BLOCK" ]; then
+  fail "n: SKILL.md carries one bash block invoking advisory-rows.sh"
+else
+  pass "n: SKILL.md carries one bash block invoking advisory-rows.sh"
+  N_EXP="$(bash "$REPO_ROOT/scripts/handover/advisory-rows.sh" "$REPO_ROOT/scripts/cr/critics.json")"
+  [ -n "$N_EXP" ] && pass "n: real critics.json yields at least one advisory row" || fail "n: real critics.json yields at least one advisory row"
+  NFIX="$T/advisory-no-cr-script"
+  mkdir -p "$NFIX/scripts/handover" "$NFIX/scripts/cr"
+  cp "$REPO_ROOT/scripts/handover/advisory-rows.sh" "$NFIX/scripts/handover/advisory-rows.sh"
+  cp "$REPO_ROOT/scripts/cr/critics.json" "$NFIX/scripts/cr/critics.json"
+  g init -q "$NFIX"
+  [ ! -e "$NFIX/scripts/cr/advisory-rows.sh" ] && pass "n: fixture checkout omits scripts/cr/advisory-rows.sh" || fail "n: fixture checkout omits scripts/cr/advisory-rows.sh"
+  nout="$(cd "$NFIX" && GIT_CEILING_DIRECTORIES="$T" bash -euo pipefail -c "$N_ADV_BLOCK" 2>&1)"; nrc=$?
+  [ "$nrc" -eq 0 ] && [ "$nout" = "$N_EXP" ] \
+    && pass "n: SKILL.md advisory-rows block emits expected rows with scripts/cr/advisory-rows.sh absent" \
+    || fail "n: SKILL.md advisory-rows block emits expected rows with scripts/cr/advisory-rows.sh absent" "rc=$nrc out=$nout"
+  NFIX2="$T/advisory-no-cr-dir"
+  mkdir -p "$NFIX2/scripts/handover"
+  cp "$REPO_ROOT/scripts/handover/advisory-rows.sh" "$NFIX2/scripts/handover/advisory-rows.sh"
+  cp "$REPO_ROOT/scripts/cr/critics.json" "$NFIX2/scripts/handover/critics.json"
+  g init -q "$NFIX2"
+  [ ! -e "$NFIX2/scripts/cr" ] && pass "n: second fixture omits scripts/cr completely" || fail "n: second fixture omits scripts/cr completely"
+  n2out="$(cd "$NFIX2" && GIT_CEILING_DIRECTORIES="$T" bash -euo pipefail -c "$N_ADV_BLOCK" 2>&1)"; n2rc=$?
+  [ "$n2rc" -eq 0 ] && [ "$n2out" = "$N_EXP" ] \
+    && pass "n: SKILL.md advisory-rows block also resolves scripts/handover/critics.json with scripts/cr absent" \
+    || fail "n: SKILL.md advisory-rows block also resolves scripts/handover/critics.json with scripts/cr absent" "rc=$n2rc out=$n2out"
+fi
+
 echo
 printf 'passed=%d failed=%d\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
