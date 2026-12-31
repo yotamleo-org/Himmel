@@ -117,4 +117,51 @@ jq -e '.targets.user | .lastEnsured == "during" and .items["graphify-mcp"].enabl
   || fail "j: --undo left the items marked off: $(jq -c .targets.user "$state_file")"
 ok "j: a record change during a second --remove keeps the first pre-state of the marked items"
 
+cat > "$work/plant.js" <<'JS'
+const fs = require('fs');
+const write = fs.writeFileSync;
+const seen = new Set();
+fs.writeFileSync = function (file, ...rest) {
+  const m = /^(.*)\.(migrate|unwire)\.[^/\\]*$/.exec(String(file));
+  if (m && !seen.has(m[1])) {
+    seen.add(m[1]);
+    try { fs.symlinkSync(process.env.PLANT_VICTIM, `${m[1]}.${m[2]}.${process.pid}`); } catch {}
+  }
+  return write.call(this, file, ...rest);
+};
+JS
+
+reset_station
+write_conf
+rm -f "$HOME/.claude/himmel/"migrate-scopes-undo.json*
+printf 'keep' > "$work/victim-migrate"
+PLANT_VICTIM="$work/victim-migrate" NODE_OPTIONS="--require $work/plant.js" run_ctl migrate-scopes --remove --yes
+[ "$rc" -eq 0 ] || fail "k: --remove failed: $out"
+[ "$(cat "$work/victim-migrate")" = keep ] || fail "k: the settings file was not written in one step"
+[ ! -L "$user_file" ] || fail "k: the user file became a link"
+ok "k: migrate-scopes writes settings in one step"
+
+chmod 640 "$user_file"
+printf 'keep' > "$work/victim-undo"
+rm -f "$user_file".migrate.*
+PLANT_VICTIM="$work/victim-undo" NODE_OPTIONS="--require $work/plant.js" run_ctl migrate-scopes --undo
+[ "$rc" -eq 0 ] || fail "m: --undo failed: $out"
+[ "$(cat "$work/victim-undo")" = keep ] || fail "m: the settings file was not written in one step"
+[ ! -L "$user_file" ] && cmp -s "$user_file" "$work/user.pre" || fail "m: --undo did not restore the user file"
+[ "$(stat -c %a "$user_file" 2>/dev/null || stat -f %Lp "$user_file")" = 640 ] || fail "m: --undo lost the file's mode"
+ok "m: --undo restores the settings in one step"
+
+printf '{"enabledPlugins":{"x@himmel":true},"model":"m"}\n' > "$HOME/.claude/settings.json"
+printf 'keep' > "$work/victim-strip"
+PLANT_VICTIM="$work/victim-strip" NODE_OPTIONS="--require $work/plant.js" node -e '
+const { spawnSync } = require("child_process");
+const { unwireCommand } = require(process.argv[1]);
+const c = unwireCommand({ unwire: { type: "settings-strip", file: "~/.claude/settings.json", keys: ["/enabledPlugins/x@himmel"] } },
+  { scope: "user", env: process.env, repoRoot: process.argv[2] });
+process.exit(spawnSync(c.cmd, c.args, { stdio: "inherit" }).status);
+' "$repo_root/scripts/himmelctl/lib/install-engine.js" "$repo_root" || fail "l: the strip failed"
+[ "$(cat "$work/victim-strip")" = keep ] || fail "l: the settings file was not written in one step"
+[ ! -L "$HOME/.claude/settings.json" ] && [ "$(jq -c . "$HOME/.claude/settings.json")" = '{"model":"m"}' ] || fail "l: the strip did not take effect"
+ok "l: the uninstall strip writes settings in one step"
+
 echo "PASS: test-migrate-scopes-undo.sh"

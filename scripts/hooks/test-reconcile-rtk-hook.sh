@@ -302,6 +302,20 @@ else
     assert_fail "custom-after-guard mangled: $(jq -c . "$f")"
 fi
 
+echo "Test 19: the settings file is written in one step"
+f="$work/onestep.json"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rtk hook claude"}]}]}}\n' > "$f"
+chmod 640 "$f"
+printf 'keep' > "$work/victim19"; ln -s "$work/victim19" "$f.rtk-reconcile.tmp"
+if ! reconcile "$f"; then
+    assert_fail "reconcile exited non-zero"
+elif [ "$(cat "$work/victim19")" = "keep" ] && [ ! -L "$f" ] && [ "$(plain_guard_count "$f")" -eq 1 ] \
+   && [ "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" = "640" ]; then
+    assert_pass "written in one step with the file's own mode"
+else
+    assert_fail "not written in one step, or the mode was lost"
+fi
+
 echo ""
 echo "reconcile-rtk-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
