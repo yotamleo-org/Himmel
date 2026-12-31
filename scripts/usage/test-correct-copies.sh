@@ -70,7 +70,9 @@ collect "$ROOT/new" "$P"
 collect_without_the_rule "$ROOT/old" "$P"
 check "the made-up store counts copies: 16 calls for 9" "16/9" "$(total "$ROOT/old")/$(total "$ROOT/new")"
 
-copy m; M="$ROOT/m/store"; before="$(bytes "$M")"
+copy m; M="$ROOT/m/store"
+echo 2026-11-05 > "$M/copies-counted-until"
+before="$(bytes "$M")"
 fix --store "$M" --projects "$P" > "$ROOT/dry"; rc=$?
 check "without --apply nothing is written" "0/$before/0" "$rc/$(bytes "$M")/$(backups "$M")"
 check "without --apply the change is printed per day" \
@@ -80,6 +82,8 @@ check "copied helper rows are counted" "route-call rows that repeat a helper's t
 routes="$(grep -c '"kind":"route-call"' "$M/records.jsonl")"
 fix --store "$M" --projects "$P" --apply > "$ROOT/apply"; rc=$?
 check "--apply gives the rows of a store built with the rule" "0/$(rows "$ROOT/new")" "$rc/$(rows "$M")"
+check "the backup keeps the printed day comparison" "$(grep '^2026' "$ROOT/dry")" "$(cat "$(backup_of "$M")/comparison.txt")"
+check "a full correction covers the last day with copies" "2026-11-05" "$(sed -n '2p' "$M/copies-counted-until")"
 check "copied helper rows stay" "$routes" "$(grep -c '"kind":"route-call"' "$M/records.jsonl")"
 check "--apply leaves no lock and no commit" "no" "$([ -e "$M/.lock" ] || [ -e "$M/.commit" ] || [ -e "$M/.commit.new" ] && echo yes || echo no)"
 once="$(bytes "$M")"
@@ -180,7 +184,9 @@ day() { rows "$1" | jq -c --arg d "$2" 'select(.day == $d)'; }
 stored_day() { grep "\"day\":\"$2\"" "$1/records.jsonl" | cksum; }
 seen_day() { jq -cS --arg d "$2" '[.meta.session, (.seen | with_entries(select((.value.attr // "") | startswith($d)))), (.agg | with_entries(select(.key | startswith($d))))]' "$1/phase-cost-state"/*.json | cksum; }
 later="$(stored_day "$U/store" 2026-11-05)/$(seen_day "$U/store" 2026-11-05)"
+echo 2026-11-05 > "$U/store/copies-counted-until"
 must --store "$U/store" --projects "$U/projects" --until 2026-11-04 --apply > "$ROOT/apply"
+check "a partial correction covers only the requested days" "2026-11-04" "$(sed -n '2p' "$U/store/copies-counted-until")"
 check "--until corrects the day it names" "$(day "$ROOT/new" 2026-11-04)" "$(day "$U/store" 2026-11-04)"
 check "and a later day stays byte for byte as it was" "$later/0" "$(stored_day "$U/store" 2026-11-05)/$(seen_day "$U/store" 2026-11-05)/$(grep -c '^2026-11-05' "$ROOT/apply")"
 collect "$U/store" "$U/projects"
