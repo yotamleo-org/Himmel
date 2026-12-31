@@ -62,10 +62,11 @@ rc=0
 
 if [ "$names" -eq 1 ]; then
     name_targets=()
+    unreadable=""
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*|scripts/evidence/drivers/*) continue ;; esac
-        [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
+        [ -r "$root/$rel" ] || { unreadable="$rel"; break; }
         name_targets+=("$rel")
     done <<EOF
 $targets
@@ -75,6 +76,7 @@ EOF
             xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE") ||
             { echo "check-state-db-writes: cannot search the targets" >&2; exit 2; }
     fi
+    [ -z "$unreadable" ] || { echo "check-state-db-writes: cannot read $unreadable" >&2; exit 2; }
     exit 0
 fi
 
@@ -1519,7 +1521,7 @@ class JsValues:
         tokens = self.base_tokens
         n = len(tokens)
         for i in self.decls.get(name, ()):
-            if i >= n or tokens[i][1] != "{":
+            if i >= n or tokens[i][0] != "punct" or tokens[i][1] != "{":
                 continue
             depth = 0
             for j in range(i, n):
