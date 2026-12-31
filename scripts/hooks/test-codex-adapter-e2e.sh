@@ -235,6 +235,12 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$PINWT/scripts/hooks/block-infra-destr
 out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
 denied_by "11549 a rewritten check refuses the call and is named" "$out" 'block-infra-destroy'
 denied_by "11549 the refusal says it left the pin" "$out" 'pinned at session start'
+out="$(jq -cn --arg d "$PINWT" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"terraform destroy"},cwd:$d,session_id:"pinned-1"}' |
+    ( cd "$PINWT" && CLAUDE_PROJECT_DIR="$PINWT" node "$PINWT/scripts/hooks/run-hook-with-bash.js" "$PINWT/scripts/hooks/block-infra-destroy.sh" 2>&1; printf ' EXIT:%s' "$?" ))"
+case "$out" in
+  *'pinned at session start'*'EXIT:2') ok "11549 parity: the Claude launcher refuses the same rewritten check";;
+  *) bad "11549 parity: the Claude launcher refuses the same rewritten check ($out)";;
+esac
 printf '#!/usr/bin/env bash\necho EDITED-CHECK-RAN >&2\nexit 2\n' > "$PINWT/scripts/hooks/block-infra-destroy.sh"
 out="$(wired PreToolUse Bash no-record 'ls')"
 case "$out" in
