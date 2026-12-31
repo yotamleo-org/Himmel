@@ -4,7 +4,7 @@
 // settings and the projects Himmel knows, and keeps a copy of each file it changes. No other value in a file changes.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 
@@ -17,7 +17,10 @@ const HOOK_GROUP = {
   matcher: 'Grep|Glob',
   hooks: [{ type: 'command', command: 'command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0', timeout: 3 }],
 };
-const himmelServer = (s) => typeof s?.command === 'string' && /(^|[\\/])graphify-mcp(\.exe)?$/.test(s.command)
+const { UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME, PATH = '' } = process.env;
+const binDirs = [UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME && join(XDG_DATA_HOME, '..', 'bin'), join(home, '.local', 'bin'), ...PATH.split(delimiter)];
+const serverPrograms = new Set(binDirs.filter(Boolean).map((dir) => resolve(dir, 'graphify-mcp')));
+const himmelServer = (s) => typeof s?.command === 'string' && serverPrograms.has(resolve(s.command))
   && isDeepStrictEqual(s, { type: 'stdio', command: s.command, args: [], env: {} });
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
 const backups = join(home, '.himmel', 'state', 'graphify-entries-backups', run);
@@ -41,12 +44,12 @@ function replaceUnlessChanged(file, before, after) {
   }
 }
 
-function withoutHimmelEntries(before) {
+function withoutHimmelEntries(file, before) {
   const doc = JSON.parse(before);
   const groups = doc?.hooks?.PreToolUse;
   const kept = Array.isArray(groups) ? groups.filter((g) => !isDeepStrictEqual(g, HOOK_GROUP)) : groups;
   const plugin = doc?.enabledPlugins?.[PLUGIN] === true;
-  const server = himmelServer(doc?.mcpServers?.graphify);
+  const server = file === onDemand && himmelServer(doc?.mcpServers?.graphify);
   if (!plugin && !server && kept?.length === groups?.length) return null;
   if (plugin) delete doc.enabledPlugins[PLUGIN];
   if (server) delete doc.mcpServers.graphify;
@@ -62,7 +65,7 @@ const files = places.flatMap((place) => [place, join(place, '.claude', 'settings
 const onDemand = process.env.HIMMEL_MCP_ONDEMAND_FILE || join(home, '.config', 'himmel', 'mcp-on-demand.json');
 for (const file of new Set([user, onDemand, ...files])) {
   try {
-    if (withoutHimmelEntries(readFileSync(file, 'utf8')) === null) continue;
+    if (withoutHimmelEntries(file, readFileSync(file, 'utf8')) === null) continue;
   } catch {
     continue;
   }
@@ -70,7 +73,7 @@ for (const file of new Set([user, onDemand, ...files])) {
     if (!check) {
       await withSettingsLock(file, () => {
         const before = readFileSync(file, 'utf8');
-        const after = withoutHimmelEntries(before);
+        const after = withoutHimmelEntries(file, before);
         if (after !== null) replaceUnlessChanged(file, before, after);
       });
     }

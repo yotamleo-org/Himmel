@@ -481,6 +481,10 @@ eq "without rtk the run still exits 0" "0" "$?"
 eq "without rtk only the raw arm is scored" "grep" "$(awk -F'\t' 'NR>1{print $1}' "$W/outr3/scores.tsv" | tr '\n' ' ' | sed 's/ $//')"
 eq "without rtk the skip and its reason are printed" "1" "$(grep -c 'skipping grep-rtk: rtk is not on PATH' "$W/outr3.err")"
 eq "without rtk the ledger row records the skip" "rtk is not on PATH" "$(py -c 'import json,sys; print(json.loads(open(sys.argv[1]).readlines()[-1])["config"]["skipped"]["grep-rtk"])' "$W/ledger-14c.jsonl")"
+env -u RETRIEVAL_EVAL_GRAPH_CMD HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-14d.jsonl" PATH="$W/nortk" python3 -I "$EV" run --repo "$R" --questions "$W/qr.jsonl" --out "$W/outr4" --arms grep,graphify,combined > /dev/null 2> "$W/outr4.err"
+eq "without graphify the run still exits 0" "0" "$?"
+eq "without graphify only the other arm is scored" "grep" "$(awk -F'\t' 'NR>1{print $1}' "$W/outr4/scores.tsv" | tr '\n' ' ' | sed 's/ $//')"
+eq "without graphify both skips and their reason are printed" "2" "$(grep -c 'skipping [a-z]*: graphify is not on PATH' "$W/outr4.err")"
 
 eq "graph_built streams past 5 MiB and keeps the first stamp across a chunk boundary" "abc123def" "$(py -c 'import importlib.util,pathlib,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)

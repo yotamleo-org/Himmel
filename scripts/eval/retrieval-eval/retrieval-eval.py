@@ -52,6 +52,7 @@ Arms (all read-only):
               --arms, not in the default seven and not fused into combined
   graphify    graphify query, the installed program (the primary checkout's graph, or with
               --pair the pair's scratch graph through WORKER_GRAPH_OUT)
+              Himmel does not install it; without it this arm and combined are skipped like grep-rtk
   combined    reciprocal-rank fusion of grep, qmd-hybrid and graphify (not the
               path and ident-grep baselines); its tokens and time are the sum
               of the three
@@ -136,6 +137,7 @@ SPLITS = ("insample", "heldout")
 STRATA = ("code", "doc")
 ARMS =["grep", "grep-rtk", "path", "ident-grep", "ident-grep-rtk", "qmd-lex", "qmd-hybrid", "graphify", "combined"]
 RTK_ARMS = ["grep-rtk", "ident-grep-rtk"]
+GRAPH_ARMS = ["graphify", "combined", "graphify-ast", "fused-no-grep", "fused", "fused-cached"]
 FUSED = ["grep", "qmd-hybrid", "graphify"]
 OPT_IN = ["qmd-hybrid-norerank"]
 LUNA_ARMS = ["qmd-hybrid", "qmd-lex", "graphify-ast", "fused-no-grep"]
@@ -679,11 +681,12 @@ def cmd_check(a):
     return 1 if bad else 0
 
 
-def skip_rtk(arms):
-    """arm -> reason, for the RTK arms asked for when rtk is not installed."""
-    if shutil.which("rtk"):
-        return {}
-    return {x: "rtk is not on PATH" for x in arms if x in RTK_ARMS}
+def skip_absent(arms):
+    """arm -> reason, for the arms asked for whose program is not installed."""
+    skipped = {} if shutil.which("rtk") else {x: "rtk is not on PATH" for x in arms if x in RTK_ARMS}
+    if not os.environ.get("RETRIEVAL_EVAL_GRAPH_CMD") and not shutil.which("graphify"):
+        skipped.update({x: "graphify is not on PATH" for x in arms if x in GRAPH_ARMS})
+    return skipped
 
 
 def run_arm(arm, q, repo, a, k, admit=None):
@@ -912,7 +915,7 @@ def cmd_run(a):
     cap = a.max_qmd_requests
     if cap is not None and cap < 0:
         raise Usage("--max-qmd-requests must be nonnegative")
-    skipped = skip_rtk(arms)
+    skipped = skip_absent(arms)
     for x, why in skipped.items():
         print("retrieval-eval: skipping %s: %s" % (x, why), file=sys.stderr)
     arms = [x for x in arms if x not in skipped]

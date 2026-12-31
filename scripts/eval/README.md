@@ -232,13 +232,8 @@ the route output is never in the prompt. Adding a tool changes the tool block, w
 the front of the cache prefix, so each arm keeps its own prefix cache; within an arm
 the prefix is written once and read by every later call.
 
-<<<<<<< HEAD
-These arms take the question sample whole (`--pool 75 --n 75` is all 74 questions; the
+These arms take the question sample whole (`--pool 71 --n 71` is all 70 questions; the
 `split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
-=======
-These arms take the question sample whole (`--pool 71 --n 71` is all 71 questions; the
-`split` field keeps the 25 held-out ones apart in the row) with no closed-book screen.
->>>>>>> 9d98d578442 (chore: [HIMMEL-14584] the code map's program, commands and pages are gone)
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
 with no price row is reported `unpriced`. The table adds `priced_usd`,

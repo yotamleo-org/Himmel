@@ -804,7 +804,7 @@ def cmd_run(a):
         if x not in ARMS:
             raise Usage("unknown arm '%s' (known: %s)" % (x, ",".join(ARMS)))
     ev = load_eval()
-    skipped = ev.skip_rtk(arms)
+    skipped = ev.skip_absent(arms)
     for x, why in skipped.items():
         print("answer-ab: skipping %s: %s" % (x, why), file=sys.stderr)
     arms = [x for x in arms if x not in skipped]

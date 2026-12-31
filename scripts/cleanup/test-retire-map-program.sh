@@ -96,8 +96,9 @@ for change in 's/Grep|Glob/Grep/' 's/"timeout":3/"timeout":9/' 's/hook-guard sea
 done
 SERVERS="$W/home/.config/himmel/mcp-on-demand.json"
 mkdir -p "${SERVERS%/*}"
+server() { printf '{"mcpServers":{"graphify":{"type":"stdio","command":"%s/graphify-mcp","args":[%s],"env":{}},"mine":{"command":"x"}}}\n' "$1" "$2"; }
 for args in '' '"--mine"'; do
-    printf '{"mcpServers":{"graphify":{"type":"stdio","command":"/u/bin/graphify-mcp","args":[%s],"env":{}},"mine":{"command":"x"}}}\n' "$args" > "$SERVERS"
+    server "$W/home/.local/bin" "$args" > "$SERVERS"
     cp "$SERVERS" "$W/other"
     out="$(step)"
     if [ -z "$args" ]; then
@@ -106,7 +107,16 @@ for args in '' '"--mine"'; do
         [ -z "$out" ] && cmp -s "$W/other" "$SERVERS" && pass "a server entry the user changed stays" || fail "changed server: $out"
     fi
 done
+server "$W/my-build/bin" '' > "$SERVERS"
+cp "$SERVERS" "$W/other"
+out="$(step)"
+[ -z "$out" ] && cmp -s "$W/other" "$SERVERS" && pass "a server entry with the user's own program stays" || fail "own program: $out"
 rm "$SERVERS"
+mkdir -p "$W/server/.claude"
+server "$W/home/.local/bin" '' > "$(file server)"
+cp "$(file server)" "$W/other"
+out="$(step "$W/server")"
+[ -z "$out" ] && cmp -s "$W/other" "$(file server)" && pass "a server entry in a settings file, where himmel wrote none, stays" || fail "server in settings: $out"
 
 project shut/inner
 project open
