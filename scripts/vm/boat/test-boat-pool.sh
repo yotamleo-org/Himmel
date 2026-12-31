@@ -3665,6 +3665,13 @@ SH
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
     run --pool word -- true
     check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
+    for why in core/internal/guards/check.go .codex/run-hook.sh .gitleaks.toml lib/boat-fence.sh; do
+        git -C "$WT" reset -q --hard "$head"
+        mkdir -p "$(dirname "$WT/$why")" && echo probe >>"$WT/$why"
+        git -C "$WT" add -f "$why" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+        run --pool word -- true
+        check "unpublished $why: refused" said "unpublished change to guard or trust files"
+    done
     git -C "$WT" reset -q --hard "$head"
     # an earlier case took the Boat setup away
     cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1

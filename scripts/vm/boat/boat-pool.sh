@@ -1151,7 +1151,8 @@ instabox_guarded() {
         grep -qE -f <(printf '%s\n' "$list") <<<"$changed"
         [ "$?" = 1 ] || return 0
     fi
-    grep -qE '(^|/)(hooks|guardrails)/' <<<"$changed"
+    # guard code the trust list does not name: hooks, gates, fences, harness settings, scan rules
+    grep -qiE '(gate|guard|fence|block-|hook)[^/]*(/|$)|^\.(claude|codex|agents|githooks)/|^(scripts/(hooks|trust|harnesses)|core/internal)/|(^|/)\.gitleaks[^/]*$|(^|/)\.pre-commit[^/]*$' <<<"$changed"
 }
 
 instabox_policy() {
