@@ -36,7 +36,8 @@ WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
-SET_UP = {'cd', 'pushd', 'export', 'set', 'source', '.', 'echo', 'printf'}
+SET_UP = {'cd', 'pushd', 'export', 'set', 'echo', 'printf'}
+SETTINGS = re.compile(r'(?:activate|env|rc)(?:\.\w+)?$')
 READERS = {'tail', 'head', 'tee', 'grep', 'cat'}
 GIT_LOG = re.compile(r'^commit [0-9a-f]{12,40}(?: \(.*\))?\s*$')
 HASH = re.compile(r'\b[0-9a-f]{12,40}\b')
@@ -183,7 +184,7 @@ def stages(command):
                 if not target:
                     words.append(token)
                 target = False
-            elif '<' in token or '>' in token:
+            elif '(' not in token and ('<' in token or '>' in token):
                 if words and words[-1].isdigit():
                     words.pop()
                 target = True
@@ -217,7 +218,8 @@ def started(command):
             if at < len(words) - 1 and re.match(r'-\w*c', words[at]):
                 found += started(words[at + 1])
                 continue
-        if (name in SET_UP or piped and name in READERS) and not any('$(' in w or '`' in w for w in words):
+        settings = words[0] in ('source', '.') and SETTINGS.search(words[-1])
+        if (name in SET_UP or settings or piped and name in READERS) and not any('$(' in w or '`' in w for w in words):
             continue
         found.append(' '.join(words))
     return found
