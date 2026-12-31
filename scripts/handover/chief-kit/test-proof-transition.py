@@ -15,6 +15,14 @@ decisions = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decisions)
 
 
+def setUpModule():
+    jira = HERE.parents[1] / 'jira'
+    if not (jira / 'dist/index.js').exists():
+        if not (jira / 'node_modules').is_dir():
+            subprocess.run(['npm', 'ci', '--ignore-scripts'], cwd=jira, check=True)
+        subprocess.run(['npm', 'run', 'build'], cwd=jira, check=True)
+
+
 class LoopbackFlow(unittest.TestCase):
     write = decisions.ChiefDecision.write
     module = decisions.ChiefDecision.module
