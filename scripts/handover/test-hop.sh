@@ -373,6 +373,15 @@ rc=$?
 assert_rc "T25s verified model=default record skips stale unverified launch record rc=0" 0 "$rc"
 assert_contains "T25s falls through to ANTHROPIC_MODEL instead of stale claudex record" "--model claude-sonnet-5-5 " "$out"
 
+printf 'headed-arm-worker: profile=worker-impl lane=native model=default role=impl session=nosid-lr launched=2026-12-30T10:00:00Z\n' \
+    > "$TMP/cache/launch-logs/nosid-lr.log"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=impl session=nosid-bus launched=2026-12-30T10:00:00Z\n' \
+    > "$TMP/cache/launch-logs/nosid-bus.log"
+out=$(env HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCH_RECORD="$TMP/cache/launch-logs/nosid-lr.log" HIMMEL_BUS_NAME=nosid-bus bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25t no-sid default HEADED_ARM_LAUNCH_RECORD falls through to bus log rc=0" 0 "$rc"
+assert_contains "T25t uses bus log model when no-sid launch record says model=default" "--model claude-opus-5-5 " "$out"
+
 printf 'claude\0--model\0opus[1m]\0' > "$TMP/t25q-cmdline"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5152 SESSION_NAME_CMDLINE_FILE="$TMP/t25q-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?

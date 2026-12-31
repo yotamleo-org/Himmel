@@ -320,7 +320,7 @@ _hop_resolve_model() {
     fi
 
     if [ -n "$lr_info" ]; then
-        verified_lr=1
+        [ -n "$sid" ] && verified_lr=1
         lr_lane="${lr_info%%$'\t'*}"
         lr_model="${lr_info#*$'\t'}"
         [ "$lr_model" = default ] && lr_model=""
