@@ -560,6 +560,7 @@ BUCKET=""
 BUCKET_GIVEN=0
 PREFIX=""
 PROJECT_ARG=""
+PROJECT_GIVEN=0
 DOC_ARG=""
 DATE_ARG=""
 REASON=""
@@ -612,8 +613,8 @@ while [ "$#" -gt 0 ]; do
         --bucket=*) BUCKET="${1#--bucket=}"; BUCKET_GIVEN=1; shift ;;
         --prefix) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PREFIX="$2"; shift 2 ;;
         --prefix=*) PREFIX="${1#--prefix=}"; shift ;;
-        --project) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PROJECT_ARG="$2"; shift 2 ;;
-        --project=*) PROJECT_ARG="${1#--project=}"; shift ;;
+        --project) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PROJECT_ARG="$2"; PROJECT_GIVEN=1; shift 2 ;;
+        --project=*) PROJECT_ARG="${1#--project=}"; PROJECT_GIVEN=1; shift ;;
         -h|--help) usage; exit 0 ;;
         -*) err "unknown arg: $1"; usage >&2; exit 1 ;;
         *)
@@ -712,7 +713,7 @@ if { [ "$CMD" = next ] || [ "$CMD" = start ] || [ "$CMD" = recover ]; } && { [ -
                 PROJECT_ARG="$_predecessor_project_early"
             fi
         fi
-        if [ -z "$BUCKET" ]; then
+        if [ "$PROJECT_GIVEN" -ne 1 ] && [ -z "$BUCKET" ] && { [ "$CMD" = start ] || [ "$CMD" = recover ]; }; then
             _bt="$(printf '\140')"
             _predecessor_bucket_early="$(sed -n "s/.*bucket \*\*${_bt}\([^${_bt}]*\)${_bt}\*\*.*/\1/p" "$_predecessor_doc_early" | head -n1)"
             [ -z "$_predecessor_bucket_early" ] || BUCKET="$_predecessor_bucket_early"
@@ -3269,8 +3270,9 @@ cmd_next() {
 }
 
 update_release_token_in_doc() {
-    local target="$1" tok="$2" tmp="$1.tok.tmp"
-    TOK_VAL="$tok" awk '
+    local target="$1" tok="$2" tmp="$1.tok.tmp" orig_mode=""
+    orig_mode="$(stat -c %a "$target" 2>/dev/null || stat -f %Lp "$target" 2>/dev/null || echo 600)"
+    if ! ( umask 077 && TOK_VAL="$tok" awk '
         BEGIN { state = 0; replaced = 0 }
         state == 0 && !replaced && /^release_token:[[:space:]]/ {
             print "release_token: " ENVIRON["TOK_VAL"]
@@ -3291,20 +3293,39 @@ update_release_token_in_doc() {
         state == 3 { next }
         { print }
         END { if (!replaced) exit 2 }
-    ' "$target" > "$tmp" || { local arc=$?; rm -f "$tmp"; [ "$arc" -eq 2 ] && return 0; return "$arc"; }
+    ' "$target" > "$tmp" ); then
+        local arc=$?
+        rm -f "$tmp"
+        [ "$arc" -eq 2 ] && return 0
+        return "$arc"
+    fi
+    chmod "$orig_mode" "$tmp" 2>/dev/null || true
     mv -f "$tmp" "$target"
+}
+
+recover_pred_lock_ok() {
+    local target="$1" lock_rc=0 lock_out=""
+    lock_out="$(HANDOVER_DIR="$root" bash "$repo/scripts/handover/queue-lock.sh" status "$target" 2>&1)" || lock_rc=$?
+    if [ "$lock_rc" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$lock_rc" -eq 12 ] && grep -q '^status: STALE-DEAD ' <<< "$lock_out"; then
+        return 0
+    fi
+    printf '%s\n' "$lock_out" >&2
+    err "refusing to recover $target — its queue lock is still held or not provably dead"
+    return 1
 }
 
 cmd_start() {
     local start_doc="${DOC_ARG:-${CHIEF_DOC:-}}"
     [ -n "$start_doc" ] || { err "start requires a handover page path (pass <path> or --doc <path>)"; usage >&2; exit 1; }
     [ -f "$start_doc" ] && [ -r "$start_doc" ] || { err "handover page does not exist or is not readable: $start_doc"; exit 1; }
-    local doc_dir doc_base doc_abs page_stem session
+    local doc_dir doc_base doc_abs session
     doc_dir="$(cd "$(dirname "$start_doc")" && pwd -P)"
     doc_base="$(basename "$start_doc")"
     doc_abs="$doc_dir/$doc_base"
-    page_stem="${doc_base%.md}"
-    session="$page_stem"
+    session="${doc_base%.md}"
     case "$session" in
         ''|-*|*[!A-Za-z0-9._-]*)
             err "invalid handover page name '$doc_base' for session id"
@@ -3315,16 +3336,13 @@ cmd_start() {
         exit 1
     fi
 
-    local bus_opt=0 bus_cli bus_st r_num=1
+    local bus_opt=0 bus_cli bus_st
     console_bus_opted_in || bus_opt=$?
     if [ "$bus_opt" -eq 0 ]; then
         bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-        if [ -x "$bus_cli" ]; then
-            while bus_st="$("$bus_cli" status "$session" 2>/dev/null)" && [ "$bus_st" != "unbound" ]; do
-                CHIEF_BUS_PREDECESSOR="$session"
-                r_num=$((r_num + 1))
-                session="${page_stem}-r${r_num}"
-            done
+        if [ -x "$bus_cli" ] && bus_st="$("$bus_cli" status "$session" 2>/dev/null)" && [ "$bus_st" != "unbound" ]; then
+            err "refusing to start $doc_abs — bus session '$session' was already bound ($bus_st); run 'chief.sh recover \"$doc_abs\"' to create the next handover page"
+            exit 1
         fi
     fi
 
@@ -3357,6 +3375,10 @@ cmd_start() {
     fi
     RECOVER_LOCK_DOC="$doc_abs"
     RECOVER_LOCK_TOKEN="$release_token"
+    if [ -e "${doc_abs}.recovered" ]; then
+        err "refusing to start $doc_abs — already recovered ($(head -n 1 "${doc_abs}.recovered" 2>/dev/null || echo recorded))"
+        exit 1
+    fi
     if ! update_release_token_in_doc "$doc_abs" "$release_token"; then
         err "could not record release token in $doc_abs"
         exit 1
@@ -3388,17 +3410,11 @@ cmd_recover() {
     pred_stem="${pred_base%.md}"
     pred_recovered="${pred_abs}.recovered"
 
-    local pred_lock_rc=0 pred_lock_out=""
-    pred_lock_out="$(HANDOVER_DIR="$root" bash "$repo/scripts/handover/queue-lock.sh" status "$pred_abs" 2>&1)" || pred_lock_rc=$?
-    if [ "$pred_lock_rc" -eq 11 ]; then
-        printf '%s\n' "$pred_lock_out" >&2
-        err "refusing to recover $pred_abs — its queue lock is still held (active chief)"
-        exit 1
-    fi
     if [ -e "$pred_recovered" ]; then
         err "refusing to recover $pred_abs — already recovered ($(head -n 1 "$pred_recovered" 2>/dev/null || echo recorded))"
         exit 1
     fi
+    recover_pred_lock_ok "$pred_abs" || exit 1
 
     if [ "$BUCKET_GIVEN" -eq 1 ]; then
         target_dir="$state_dir"
@@ -3424,18 +3440,7 @@ cmd_recover() {
         fi
     fi
 
-    local pred_bus_name="$pred_stem" bus_opt=0 bus_cli r_num=2
-    console_bus_opted_in || bus_opt=$?
-    if [ "$bus_opt" -eq 0 ]; then
-        bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-        if [ -x "$bus_cli" ]; then
-            while "$bus_cli" status "${pred_stem}-r${r_num}" >/dev/null 2>&1; do
-                pred_bus_name="${pred_stem}-r${r_num}"
-                r_num=$((r_num + 1))
-            done
-        fi
-    fi
-    CHIEF_BUS_PREDECESSOR="$pred_bus_name"
+    CHIEF_BUS_PREDECESSOR="$pred_stem"
 
     local pred_live pred_dir_block pred_board pred_tracker carried_extra field fline
     local rec_workers rec_lockless rec_queue rec_go rec_acked rec_pools
@@ -3446,6 +3451,16 @@ cmd_recover() {
     ' "$pred_abs")"
     pred_dir_block="$(direction_block "$pred_abs" | sed '/./,$!d')"
     [ -n "$pred_dir_block" ] || pred_dir_block="Carried from $pred_base."
+    if [ "$target_dir" != "$pred_dir" ]; then
+        local comp_check
+        while IFS= read -r comp_check; do
+            [ -n "$comp_check" ] || continue
+            if [ -f "$pred_dir/$comp_check" ] && [ -e "$target_dir/$comp_check" ] && ! cmp -s "$pred_dir/$comp_check" "$target_dir/$comp_check"; then
+                err "refusing cross-bucket recover: direction companion $target_dir/$comp_check already exists with different text than $pred_dir/$comp_check"
+                exit 1
+            fi
+        done < <(printf '%s\n' "$pred_dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+    fi
     pred_board="$(printf '%s\n' "$pred_live" | sed -n 's/^board:[[:space:]]*//p' | head -n 1)"
     [ -n "$pred_board" ] || pred_board="none"
     pred_tracker="$(printf '%s\n' "$pred_live" | sed -n 's/^tracker:[[:space:]]*//p' | head -n 1)"
@@ -3497,6 +3512,7 @@ cmd_recover() {
     fi
     set +C
     RECOVER_MARKER="$pred_recovered"
+    recover_pred_lock_ok "$pred_abs" || exit 1
 
     mkdir -p "$target_dir"
     local letter="$start_letter" doc claimed=0
@@ -3606,23 +3622,10 @@ cmd_recover() {
     printf '%s\n' "$lock_out"
     echo "launch: $launch_line"
 
-    local pred_inbox_stems=("$pred_stem")
-    [ "$pred_bus_name" = "$pred_stem" ] || pred_inbox_stems+=("$pred_bus_name")
-    local pred_inbox_stem pred_inbox
-    for pred_inbox_stem in "${pred_inbox_stems[@]}"; do
-        pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${pred_inbox_stem}.md"
-        if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
-            [ "$pred_inbox_stem" != "$pred_stem" ] || echo "handover-mode: $pred_inbox.handover"
-            if [ "$RELAY_ON_LIVE" -eq 1 ]; then
-                if printf '%s\n%s\n' "$session" "$doc" > "$pred_inbox.relay-on-live.tmp" 2>/dev/null \
-                    && mv -f "$pred_inbox.relay-on-live.tmp" "$pred_inbox.relay-on-live" 2>/dev/null; then
-                    [ "$pred_inbox_stem" != "$pred_stem" ] || echo "relay-on-live: $pred_inbox.relay-on-live"
-                else
-                    rm -f "$pred_inbox.relay-on-live"
-                fi
-            fi
-        fi
-    done
+    local pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${pred_stem}.md"
+    if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
+        echo "handover-mode: $pred_inbox.handover"
+    fi
 }
 
 case "$CMD" in

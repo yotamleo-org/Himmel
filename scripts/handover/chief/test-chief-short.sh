@@ -90,6 +90,7 @@ rc_st_dry=0
 HANDOVER_DIR="$root" bash "$QL" status "$docA" >/dev/null 2>&1 || rc_st_dry=$?
 check "3 start --dry-run leaves lock free" "$rc_st_dry" "0"
 
+chmod 600 "$docA"
 rc_start=0
 out_start="$(chief start "$docA" 2>&1)" || rc_start=$?
 check "4 start succeeds once lock is free" "$rc_start" "0"
@@ -97,6 +98,8 @@ tokStart="$(token_of "$out_start")"
 check "4 start acquires queue lock and prints release-token" "$([ -n "$tokStart" ] && echo yes)" "yes"
 check "4 start updates release-token inside the handover page" "$(grep -cF "$tokStart" "$docA")" "1"
 check "4 start replaces old release-token inside the handover page" "$(grep -cF "$tokA" "$docA")" "0"
+mode_docA="$(stat -c %a "$docA" 2>/dev/null || stat -f %Lp "$docA" 2>/dev/null)"
+check "4 start preserves 0600 permissions on handover page" "$mode_docA" "600"
 check "4 start prints handover-dir" "$(printf '%s\n' "$out_start" | grep -cFx "handover-dir: $(dirname "$docA")")" "1"
 check "4 start prints launch line naming the page" "$(printf '%s\n' "$out_start" | grep -c "^launch: .*load $docA and continue")" "1"
 rc_st_held=0
@@ -111,6 +114,14 @@ rc_rec_held=0
 out_rec_held="$(chief recover "$docA" 2>&1)" || rc_rec_held=$?
 check "4c recover refuses while predecessor queue lock is still held" "$([ "$rc_rec_held" -ne 0 ] && echo refused || echo allowed)" "refused"
 check "4c recover refusal names the held predecessor lock" "$(printf '%s\n' "$out_rec_held" | grep -c 'queue lock is still held')" "1"
+lock_owner_file="$(find "$root/.locks/queue" -name owner.json | head -n 1)"
+cp "$lock_owner_file" "$tmp/owner-backup.json"
+jq '.host = "remote-host.invalid"' "$tmp/owner-backup.json" > "$lock_owner_file"
+rc_rec_stale=0
+out_rec_stale="$(QUEUE_LOCK_TTL_SECONDS=0 chief recover "$docA" 2>&1)" || rc_rec_stale=$?
+cp "$tmp/owner-backup.json" "$lock_owner_file"
+check "4c recover refuses STALE lock that is not STALE-DEAD" "$([ "$rc_rec_stale" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "4c STALE refusal names not provably dead" "$(printf '%s\n' "$out_rec_stale" | grep -c 'not provably dead')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$docA" "$tokStart" >/dev/null 2>&1
 
 bus_stub="$tmp/bus-stub"
@@ -118,20 +129,16 @@ prof_stub="$tmp/profiles-stub.mjs"
 cat > "$prof_stub" <<'EOF'
 process.stdout.write('["himmel-bus"]\n');
 EOF
-cat > "$bus_stub" <<EOF
+cat > "$bus_stub" <<'EOF'
 #!/usr/bin/env bash
-if [ "\$1" = status ] && [ "\$2" = "$(basename "$docA" .md)" ]; then
-    echo gone
-    exit 0
-fi
+[ "$1" = status ] && [ "$2" = "${BUS_GONE_SESSION:-}" ] && { echo gone; exit 0; }
 exit 1
 EOF
 chmod +x "$bus_stub"
 rc_bus_re=0
-out_bus_re="$(CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docA" --dry-run 2>&1)" || rc_bus_re=$?
-check "4d reopening a previously bound page succeeds" "$rc_bus_re" "0"
-check "4d reopening a previously bound page picks a fresh bus session" "$(printf '%s\n' "$out_bus_re" | grep -cFx "would-session: $(basename "$docA" .md)-r2")" "1"
-check "4d reopening links previous bus identity with --predecessor" "$(printf '%s\n' "$out_bus_re" | grep -c -- "--predecessor $(basename "$docA" .md)")" "1"
+out_bus_re="$(BUS_GONE_SESSION="$(basename "$docA" .md)" CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docA" --dry-run 2>&1)" || rc_bus_re=$?
+check "4d start refuses a previously bound bus session" "$([ "$rc_bus_re" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "4d start refusal directs operator to chief.sh recover" "$(printf '%s\n' "$out_bus_re" | grep -c 'already bound.*chief.sh recover')" "1"
 
 foreign="$tmp/outside-app"
 mkdir -p "$foreign"
@@ -194,7 +201,7 @@ check "6 recover --dry-run does not create next page" "$([ ! -e "$docP_next_dry"
 check "6 recover --dry-run does not create work dir" "$([ ! -e "$tmp/dry-rec-work" ] && echo clean || echo created)" "clean"
 
 rc_rec=0
-out_rec="$(CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec=$?
+out_rec="$(BUS_GONE_SESSION="$(basename "$docP" .md)" CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec=$?
 check "7 recover succeeds without chief-kit" "$rc_rec" "0"
 docP2="$(printf '%s\n' "$out_rec" | sed -n 's/^doc: //p')"
 tokP2="$(token_of "$out_rec")"
@@ -235,6 +242,12 @@ awk '
     $0 == "## Current direction" { print; print ""; print "Full original text: specs/decisions/chief-direction-2026-12-31.md"; next }
     { print }
 ' "$docP2" > "$docP2.tmp" && mv "$docP2.tmp" "$docP2"
+mkdir -p "$root/tester/conflict-app/specs/decisions"
+printf '# Current direction, full text\nConflicting ruling.\n' > "$root/tester/conflict-app/specs/decisions/chief-direction-2026-12-31.md"
+rc_xbc=0
+out_xbc="$(chief recover "$docP2" --bucket conflict-app 2>&1)" || rc_xbc=$?
+check "7c cross-bucket recover refuses conflicting direction companion" "$([ "$rc_xbc" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "7c cross-bucket conflict names the companion file" "$(printf '%s\n' "$out_xbc" | grep -c 'already exists with different text')" "1"
 out_xb="$(chief recover "$docP2" --bucket moved-app 2>&1)"
 rc_xb=$?
 docXB="$(printf '%s\n' "$out_xb" | sed -n 's/^doc: //p')"
@@ -263,6 +276,11 @@ docCol2="$(printf '%s\n' "$out_col_rec" | sed -n 's/^doc: //p')"
 tokCol2="$(token_of "$out_col_rec")"
 check "7d plain recover on collision outside-project page inherits recorded bucket" "$rc_col_rec" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$docCol2" "$tokCol2" >/dev/null 2>&1
+
+rc_other_p=0
+out_other_p="$(HANDOVER_REGISTRY="$reg_file" chief recover "$docCol2" --project "$foreign" --dry-run 2>&1)" || rc_other_p=$?
+check "7e explicit --project without --bucket does not inherit old page bucket to bypass collision check" "$([ "$rc_other_p" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "7e explicit --project collision names the registry collision" "$(printf '%s\n' "$out_other_p" | grep -c 'collides with the registered project')" "1"
 
 rc_miss=0
 out_miss="$(chief start "$tmp/no-such-page.md" 2>&1)" || rc_miss=$?

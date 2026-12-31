@@ -21,7 +21,9 @@
    acquire your own lock before acting. Check with
    `HANDOVER_DIR="{{HANDOVER_ROOT}}" bash "{{REPO}}/scripts/handover/queue-lock.sh" status "<this file>"`.
 2. **Read `## Live state` and `## Current direction` below** before dispatching
-   new work so open work and running workers are never duplicated.
+   new work so open work and running workers are never duplicated. After
+   recovery from a crashed chief, notify carried workers (or have them run
+   `bus adopt` to this session) because a crashed predecessor cannot relay them.
 3. **Run workers by `AGENTS.md`:** one ticket, one worktree, one worker. Each
    worker tests its change, gets a reader of another model family and a judge,
    fixes findings until `none`, pushes, and opens its PR. No desks, no papers,
