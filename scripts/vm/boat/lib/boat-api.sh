@@ -32,7 +32,7 @@ if [ "${HIMMEL_BOAT_TEST:-}" = 1 ] && [ "${HIMMEL_BOAT_CURL_LEAK:-}" = 1 ]; then
 
 if [ -n "${BOAT_UNLOCK_FD:-}" ]; then
     [[ "$BOAT_UNLOCK_FD" =~ ^[0-9]+$ ]] || { echo "boat-api: unlock fd" >&2; exit 2; }
-    args+=(-v)
+    args+=(-v -H 'Expect: 100-continue')
 fi
 relay() {
     local l

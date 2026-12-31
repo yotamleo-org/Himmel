@@ -151,6 +151,11 @@ out=$(cadence arm 2>&1); rc=$?
 check "A2 a second arm without --force is refused with rc 3" test "$rc" -eq 3
 out=$(cadence status 2>&1)
 check "A3 status says ARMED" out_has "ARMED"
+cp "$WORK/cron" "$WORK/cron.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-VmMaintain' "$WORK/cron.live" | head -1)" > "$WORK/cron"
+out=$(cadence status 2>&1)
+check "A3b commented-out row says not armed" out_has "not armed"
+cp "$WORK/cron.live" "$WORK/cron"
 out=$(cadence disarm 2>&1); rc=$?
 check "A4 disarm removes only this entry" bash -c '[ "$1" -eq 0 ] && ! grep -q HIMMEL-VmMaintain "$2" && grep -q other-job "$2"' _ "$rc" "$WORK/cron"
 out=$(cadence arm --day 9 2>&1); rc=$?

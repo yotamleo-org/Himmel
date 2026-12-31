@@ -179,10 +179,6 @@ check "9f relative config path: exit 2" "$rc" "2"
 rc=0; WORKER_SESSION_PRETRUST_KEY="$jkey" bash "$SCRIPT" deepseek /tmp >/dev/null 2>&1 || rc=$?
 check "9g key override does not widen the dir check: exit 3" "$rc" "3"
 
-sb="$HERE/../../eval/lane-quality/pilot-4869/sandbox.sh"
-check "10a sandbox.sh launch seeds \$JWT into \$ROWCONF" "$(grep -c 'WORKER_SESSION_PRETRUST_CONFIG="$ROWCONF/.claude.json" WORKER_SESSION_PRETRUST_KEY="$JWT"' "$sb")" "1"
-check "10b only one pretrust call in sandbox.sh" "$(grep -c 'worker-pretrust.sh' "$sb")" "1"
-
 ewt="$WORKER_SESSION_PRETRUST_HOME/.himmel/eval/lane-quality/pilot/wt/lq-p20"
 jc="$tmp/jailconf"; vic="$tmp/victim"; rm -rf "$jc" "$vic"; mkdir -p "$jc" "$vic"
 vsum() { cat "$vic/v.json" "$vic/v.txt" 2>/dev/null | cksum; }

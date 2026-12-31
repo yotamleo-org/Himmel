@@ -2,24 +2,7 @@
 # selector: tree-scan
 # shellcheck disable=SC2015
 # scripts/handover/chief-kit/test-chief-doc-one-read.sh — a chief doc written
-# by `chief.sh next` reads in one Read (under the 25,000-token limit), and no binding
-# ruling is dropped on the way.
-#
-# Two synthetic fixtures reproduce the section sizes and every decision-number shape of two
-# live chief docs (one 120 KB, one 174 KB; the live docs are private operator text and are
-# never committed or copied): a Live state whose queue line carries many earlier chiefs'
-# segments and whose tracker and last GO lines carry history tails, and a Current direction
-# of one long line per ruling. `next` runs for real against a temp handover root and a
-# throwaway fixture repo (same shape as test-chief-handoff-roundtrip.sh).
-#
-# RED control: RED_CHIEF_SH=<an older chief.sh> copies that file over the fixture's chief.sh,
-# so the size and history rows can be shown failing on the pre-change output.
-#
-# Size bound: the Read limit counts tokens, and a chief doc has no fixed bytes per token (the
-# live TQ doc reads 2.25, a path-heavy successor doc about 1.8). The stated conservative bound
-# is 48,000 bytes: a `chief.sh next` successor of the live TQ doc, 48,372 bytes, was read whole
-# in one Read with no truncation, so a doc at or under 48,000 bytes reads in one Read too.
-#
+# by `chief.sh next` reads in one Read (under the 25,000-token limit).
 # Platform guard: POSIX bash 3.2+; same scope as chief.sh.
 set -uo pipefail
 

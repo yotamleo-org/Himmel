@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # test-adopt-provenance.sh — the settings merge and the provenance ledger scenarios.
-# The adopt.sh smoke tests live in several suites so
-# each stays well under the runner's per-suite time cap. Same fixture
-# (scripts/lib/adopt-test-fixture.sh): stubs `claude` on PATH, throwaway temp
-# dirs, a fake HOME.
-#
-# Covers the settings.json hook-block merge and the provenance ledger rows that
-# adopt.sh records, split from scripts/test-adopt-features.sh.
-
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
 set -euo pipefail
 

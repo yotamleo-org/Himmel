@@ -36,16 +36,16 @@ sides=()
 pids=()
 # shellcheck disable=SC2329
 kill_tree() {
-    local c
-    for c in $(pgrep -P "$1"); do kill_tree "$c"; done
+    local c children
+    children=$(pgrep -P "$1")
     kill "$1" 2>/dev/null
+    for c in $children; do kill_tree "$c"; done
 }
 # shellcheck disable=SC2329
 reap() {
     local p
-    for p in ${pids[@]+"${pids[@]}"}; do
-        [ -z "$p" ] || { kill_tree "$p"; wait "$p" 2>/dev/null; }
-    done
+    for p in $(jobs -rp); do kill_tree "$p"; done
+    wait 2>/dev/null
 }
 trap 'reap' EXIT
 trap 'exit 130' INT TERM HUP

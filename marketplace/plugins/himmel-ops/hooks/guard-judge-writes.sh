@@ -77,6 +77,7 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ]; then
     case "$input" in *judge*) subagent_judge=1 ;; *) exit 0 ;; esac
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-judge-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 deny() {
     local reason
     reason=$(printf '%s' "judge write-deny: $1 ($2) — a judge reports by SendMessage and writes only its verdict, its own doc and its cache scratch" | jq -Rs . 2>/dev/null) \
