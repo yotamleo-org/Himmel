@@ -47,7 +47,7 @@ export FAKE_CRON="$WORK/cron"
 sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 inv() {
     local l="$1" t="$2" p="$3" c="${4-x}"
-    printf '%s\t644\t1\t%s\t\n' "$t" "$p" >>"$INV/inv-$l/home.meta"
+    printf '%s\t644\t1\t%s\t%s\n' "$t" "$p" "${5:-}" >>"$INV/inv-$l/home.meta"
     [ "$t" != f ] || printf '%s  %s\n' "$(sha "$c")" "$p" >>"$INV/inv-$l/home.sha"
 }
 drop() {
@@ -184,6 +184,14 @@ hasnt "plain: emptied proj/scripts/guardrails is not residue" 'CHECK residue [a-
 hasnt "plain: emptied proj/scripts/lib is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/proj/scripts/lib'
 hasnt "plain: the ~/.codex directory itself is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.codex —'
 
+fresh
+inv C d "$H/.cache/uv"; inv C f "$H/.cache/uv/x" u
+inv C d "$H/.himmel/state"; inv C d "$H/.himmel/state/config-audit"; inv C f "$H/.himmel/state/config-audit/stray" s
+run_assert core 0
+hasnt "plain: the shared uv cache is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.cache/uv'
+hasnt "plain: the kept state folder is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.himmel/state —'
+has "plain: a foreign file beside kept state is listed by its path" '^PATH residue left ~/\.himmel/state/config-audit/stray$'
+
 LSH="$H/.local/share/himmel"
 fresh
 inv C d "$LSH"
@@ -279,6 +287,17 @@ cj_world '.theme = "light"'
 run_assert core 0
 has "claude.json neg: a changed user key fails, naming it" 'CHECK identity identity FAIL claude-json-restored — .* at: theme=null->"light"$'
 
+cj_world '.declinedPlugins = ["x@himmel","y@himmel"]'
+run_assert core 0
+has "claude.json: the himmel plugins the CLI records as declined -> PASS" 'CHECK identity identity PASS claude-json-restored '
+cj_world '.declinedPlugins = ["q@other"]'
+printf '%s\n' '{"kind":"plugin","op":"register","unit":"q@other","preexisted":false,"cli_scope":"user"}' >>"$LB/ledger-B.jsonl"
+run_assert core 0
+has "claude.json: a plugin himmel installed, recorded as declined -> PASS" 'CHECK identity identity PASS claude-json-restored '
+cj_world '.declinedPlugins = ["x@himmel","z@other"]'
+run_assert core 0
+has "claude.json neg: a declined plugin of another marketplace fails, naming it" 'CHECK identity identity FAIL claude-json-restored — .* at: declinedPlugins\.0=null->"z@other"$'
+
 cj_world 'del(.theme)'
 run_assert core 0
 has "claude.json: a key the CLI dropped at its default value -> PASS" 'CHECK identity identity PASS claude-json-restored '
@@ -316,8 +335,8 @@ run_assert all 0
 has "all: no cadence line armed at B is a precondition failure" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B '
 printf '5 * * * * /x/pipeline.sh # HIMMEL-Pipeline-Harvest\n' >>"$LB/crontab-B.txt"
 run_assert all 0
-has "all: a partly armed crontab (pipeline only) fails naming the missing cadences" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B — no armed line for: Qmd GraphMap'
-printf '5 * * * * /x/qmd.sh # HIMMEL-Qmd-Reindex\n5 * * * * /x/gm.sh # HIMMEL-GraphMapAst-Luna\n' >>"$LB/crontab-B.txt"
+has "all: a partly armed crontab (pipeline only) fails naming the missing cadences" 'CHECK precondition precondition FAIL cadence-crontab-armed-at-B — no armed line for: Qmd'
+printf '5 * * * * /x/qmd.sh # HIMMEL-Qmd-Reindex\n' >>"$LB/crontab-B.txt"
 run_assert all 0
 has "all: every cadence armed at B passes the precondition" 'CHECK precondition precondition PASS cadence-crontab-armed-at-B '
 run_assert core 0
@@ -348,7 +367,7 @@ QF="$H/.himmel/qmd-fork" QG="$H/.bun/install/global/node_modules/@tobilu/qmd"
 fresh
 inv B d "$QF"; inv C d "$QF"
 run_assert core 1 1
-has "--with-qmd, --purge-state: a leftover qmd-fork FAILs as residue" 'CHECK residue too-little FAIL left:~/\.himmel/qmd-fork '
+has "--with-qmd, --purge-state: a leftover qmd-fork with no uninstall log FAILs as residue" 'CHECK residue too-little FAIL left:~/\.himmel/qmd-fork '
 
 fresh
 inv B d "$QF"
@@ -367,7 +386,49 @@ hasnt "--with-qmd, plain uninstall: the bun global symlink is not flagged" 'CHEC
 fresh
 inv B l "$QG"; inv C l "$QG"
 run_assert core 1 1
-has "--with-qmd, --purge-state: a leftover bun global symlink FAILs" 'CHECK residue too-little FAIL left:~/\.bun/install/global '
+has "--with-qmd, --purge-state: a leftover bun global symlink with no uninstall log FAILs" 'CHECK residue too-little FAIL left:~/\.bun/install/global '
+
+LEFT_FORK='CHECK residue too-little FAIL left:~/\.himmel/qmd-fork '
+LEFT_LINK='CHECK residue too-little FAIL left:~/\.bun/install/global '
+NAMED_FORK="  kept: $QF (not confirmed). To remove the search tool yourself, delete this folder."
+NAMED_LINK="  kept: $QG (the qmd global symlink into the checkout, which was not removed)"
+kept_world() {
+    fresh
+    both "B C" d "$QF"; both "B C" f "$QF/dist/cli/qmd.js"; both "B C" l "$QG" x "$1"
+    shift
+    printf '%s\n' "$@" >"$LB/uninstall.log"
+    run_assert core 1 1
+}
+for target in "$QF" "$QF/"; do
+    kept_world "$target" "$NAMED_FORK" "$NAMED_LINK"
+    has "--with-qmd, --purge-state: a named qmd-fork and its named symlink to ${target#"$H/"} pass" 'CHECK residue too-little PASS left '
+done
+parents_world() {
+    fresh
+    both "B C" d "$QF"; both "B C" l "$QG" x "$QF"
+    local p="$QG"
+    while [ "${p%/*}" != "$H" ]; do p="${p%/*}"; both "B C" d "$p"; done
+    [ -z "${1:-}" ] || both "B C" f "$1" left
+    printf '%s\n' "$NAMED_FORK" "$NAMED_LINK" >"$LB/uninstall.log"
+    run_assert core 1 1
+}
+parents_world
+has "--with-qmd, --purge-state: the parent folders of a named kept symlink pass" 'CHECK residue too-little PASS left '
+has "--with-qmd, --purge-state: a parent folder written at install with no ledger row is still named" 'PATH ledger no-unrecorded-write ~/\.bun/install/global$'
+parents_world "${QG%/*}/leftover"
+has "--with-qmd, --purge-state: a file left beside the kept symlink FAILs" "$LEFT_LINK"
+has "--with-qmd, --purge-state: the file left beside the kept symlink is named" 'PATH residue left ~/\.bun/install/global/node_modules/@tobilu/leftover$'
+has "--with-qmd, --purge-state: the folder that holds it is named" 'PATH residue left ~/\.bun/install/global/node_modules/@tobilu$'
+kept_world "$QF" "  kept: $QF/.himmel-build-ok (already-absent)" "$NAMED_LINK"
+has "--with-qmd, --purge-state: a kept qmd-fork the uninstall did not name FAILs" "$LEFT_FORK"
+has "--with-qmd, --purge-state: the symlink into a qmd-fork the uninstall did not name FAILs" "$LEFT_LINK"
+kept_world "$QF" "$NAMED_FORK"
+hasnt "--with-qmd, --purge-state: a named qmd-fork passes without its symlink" "$LEFT_FORK"
+has "--with-qmd, --purge-state: a symlink the uninstall did not name FAILs" "$LEFT_LINK"
+for target in "$H/elsewhere" "$QF/../elsewhere" "$QF-other"; do
+    kept_world "$target" "$NAMED_FORK" "$NAMED_LINK"
+    has "--with-qmd, --purge-state: a named symlink that points to ${target#"$H/"} FAILs" "$LEFT_LINK"
+done
 
 fresh
 inv B d "$QF"; inv C d "$QF"
@@ -504,6 +565,107 @@ block_world differs; run_assert core 0
 has "block snap bytes differing from the recorded sha FAILs" 'CHECK ledger ledger FAIL ledger-snap-user-claude-md — .*snapshot differs from the recorded block'
 snap_world norows; run_assert core 0
 has "no block rows: SKIP, never a vacuous PASS" 'CHECK precondition precondition SKIP ledger-snap-user-claude-md '
+
+UPD="$H/.himmel/logs" ULOG="$H/.himmel/logs/himmel-update-20261219-120000.log"
+upd_world() { fresh; inv C d "$UPD"; inv C f "$ULOG" lg; inv C f "$UPD/himmel-update-latest.log" lg; }
+upd_world
+RT_UPDATE=1 run_assert core 0
+hasnt "row a: plain, RT_UPDATE=1: the exact update logs are not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.himmel/logs'
+upd_world
+run_assert core 0
+has "row b: plain, no RT_UPDATE: the update logs are residue" 'CHECK residue too-little FAIL left:~/\.himmel/logs'
+upd_world
+RT_UPDATE=1 run_assert core 1
+has "row c: purge, RT_UPDATE=1: the update logs are still residue" 'CHECK residue too-little FAIL left:~/\.himmel/logs'
+fresh; inv C d "$UPD"; inv C f "$UPD/other.txt" x
+RT_UPDATE=1 run_assert core 0
+has "row d: RT_UPDATE=1 does not allow another file under ~/.himmel/logs" 'CHECK residue too-little FAIL left:~/\.himmel/logs/other\.txt'
+
+CHURN="$WORK/churn.txt"
+sys_world() {
+    fresh
+    local l
+    for l in A C; do
+        printf 'd\t755\t4096\t/usr/local\t\n' >"$INV/inv-$l/sys.meta"
+        printf '%s  /etc/hosts\n' "$(sha hosts)" >"$INV/inv-$l/etc.sha"
+        printf '## dpkg\nrtk 1.3.0\nfoo 1.0\n## global node_modules\ncorepack\n## user crontab\n\n## PATH lookups\nclaude -> /usr/local/bin/claude\n' >"$INV/inv-$l/pkgs.txt"
+    done
+    printf '# churn list\n' >"$CHURN"
+}
+sys_run() { RT_SYS=1 RT_SYS_CHURN_FILE="$CHURN" run_assert core 0; }
+sys_world; sys_run
+has "sys: no difference A to C prints one PASS" 'CHECK system [a-z-]+ PASS system '
+hasnt "sys: no difference prints no FAIL" 'CHECK system [a-z-]+ FAIL'
+sys_world; printf 'f\t755\t10\t/usr/local/bin/x\t\n' >>"$INV/inv-C/sys.meta"
+sys_run
+has "row e: a new /usr/local/bin/x fails" 'CHECK system too-little FAIL sys:/usr/local/bin/x '
+sys_world; printf 'f\t755\t10\t/usr/local/bin/x\t\n' >>"$INV/inv-C/sys.meta"
+printf '/usr/local/bin/x # a comment\n' >"$CHURN"; sys_run
+hasnt "row f: an exact path in the churn file passes" 'CHECK system [a-z-]+ FAIL'
+sys_world; printf 'f\t644\t1\t/var/lib/systemd/linger/u\t\n' >>"$INV/inv-C/sys.meta"
+printf '/var/lib/systemd/linger/\n' >"$CHURN"; sys_run
+hasnt "row f: a /-ended prefix passes a path beneath it" 'CHECK system [a-z-]+ FAIL'
+sys_world; sed -i 's/^foo 1.0$/foo 2.0/' "$INV/inv-C/pkgs.txt"  # gnu-ok: linux-only suite (uname guard at the top)
+sys_run
+has "row f: a changed foo line fails without a pkg entry" 'CHECK system too-little FAIL sys:foo '
+printf 'pkg:foo\n' >"$CHURN"; sys_run
+hasnt "row f: pkg:foo passes a changed foo line" 'CHECK system [a-z-]+ FAIL'
+sys_world; RT_SYS=1 RT_SYS_CHURN_FILE="$WORK/none.txt" run_assert core 0
+if [ "$RC" -eq 2 ]; then pass "row g: a missing churn file is rc 2"; else fail_case "row g: a missing churn file is rc 2 (rc=$RC)"; fi
+sys_world; RT_SYS=1 run_assert core 0
+if [ "$RC" -eq 2 ]; then pass "row g: no churn file variable is rc 2"; else fail_case "row g: no churn file variable is rc 2 (rc=$RC)"; fi
+sys_world; sed -i 's/^rtk 1.3.0$/rtk 1.4.0/' "$INV/inv-C/pkgs.txt"  # gnu-ok: linux-only suite (uname guard at the top)
+RT_SYS_UPDATER_PKGS=rtk sys_run
+hasnt "row h: RT_SYS_UPDATER_PKGS=rtk skips the rtk dpkg line" 'CHECK system [a-z-]+ FAIL'
+sys_run
+has "row h: without RT_SYS_UPDATER_PKGS the rtk change fails" 'CHECK system too-little FAIL sys:rtk '
+sys_world; printf 'zzz 1\n' >>"$INV/inv-C/pkgs.txt"; sed -i 's/^## user crontab$/## user crontab\nx/' "$INV/inv-C/pkgs.txt"  # gnu-ok: linux-only suite (uname guard at the top)
+sys_run
+hasnt "sys: a user crontab section change is not compared" 'CHECK system [a-z-]+ FAIL sys:x'
+sys_world; printf '%s  /etc/hosts\n' "$(sha hosts2)" >"$INV/inv-C/etc.sha"
+sys_run
+has "sys: a changed /etc file fails" 'CHECK system too-little FAIL sys:/etc/hosts '
+both_world() {
+    sys_world
+    local l; for l in A C; do printf 'f\t644\t5\t/etc/hosts\t\n' >>"$INV/inv-$l/sys.meta"; done
+}
+both_world; printf '%s  /etc/hosts\n' "$(sha hosts2)" >"$INV/inv-C/etc.sha"
+sys_run
+has "sys: a path in both sys.meta and etc.sha, only its sha changed, fails" 'CHECK system too-little FAIL sys:/etc/hosts '
+both_world; sed -i 's/^f\t644\t/f\t600\t/' "$INV/inv-C/sys.meta"  # gnu-ok: linux-only suite (uname guard at the top)
+sys_run
+has "sys: a path in both sys.meta and etc.sha, only its mode changed, fails" 'CHECK system too-little FAIL sys:/etc/hosts '
+both_world; printf '%s  /etc/hosts\n' "$(sha hosts2)" >"$INV/inv-C/etc.sha"
+printf '/etc/hosts\n' >"$CHURN"; sys_run
+hasnt "sys: a churn path covers both its sha and meta rows" 'CHECK system [a-z-]+ FAIL'
+sys_world; sed -i '/corepack/d' "$INV/inv-C/pkgs.txt"  # gnu-ok: linux-only suite (uname guard at the top)
+sys_run
+has "sys: a global node_modules entry gone at C fails too-much" 'CHECK system too-much FAIL sys:corepack '
+sys_world; printf 'claude -> /usr/bin/claude\n' >>"$INV/inv-C/pkgs.txt"
+sys_run
+has "sys: a new PATH lookup fails" 'CHECK system too-little FAIL sys:claude -> /usr/bin/claude '
+sys_world; rm -f "$INV/inv-C/etc.sha"; sys_run
+if [ "$RC" -eq 2 ]; then pass "sys: a missing etc.sha is rc 2"; else fail_case "sys: a missing etc.sha is rc 2 (rc=$RC)"; fi
+sys_world; : >"$INV/inv-C/sys.meta"; : >"$INV/inv-C/etc.sha"; : >"$INV/inv-C/pkgs.txt"; sys_run
+if [ "$RC" -eq 2 ]; then pass "sys: an empty system inventory is rc 2"; else fail_case "sys: an empty system inventory is rc 2 (rc=$RC)"; fi
+fresh; run_assert core 0
+hasnt "sys: no system group without RT_SYS" 'CHECK system '
+
+CFG="$H/.himmel/config.json"
+cfg_world() { fresh; printf '%s\n' "$CFG" >>"$LB/seeded.list"; both "A B" f "$CFG" cfg; }
+cfg_world
+run_assert core 1
+has "row i: purge, config.json gone: state-purged PASS" 'CHECK state too-little PASS state-purged:\.himmel/config\.json '
+has "row i: purge, config.json gone: the user-value check passes" 'CHECK semantic too-much PASS himmel-config-user-value — not compared'
+hasnt "row i: purge, config.json gone: no seeded line" 'seeded:~/\.himmel/config\.json'
+cfg_world; both C f "$CFG" cfg
+run_assert core 1
+has "row j: purge, config.json still present: state-purged FAIL" 'CHECK state too-little FAIL state-purged:\.himmel/config\.json '
+cfg_world
+run_assert core 0
+has "row k: plain, config.json gone: seeded FAIL as now" 'CHECK identity too-much FAIL seeded:~/\.himmel/config\.json '
+has "row k: plain, config.json gone: the user-value check fails as now" 'CHECK semantic too-much FAIL himmel-config-user-value '
+hasnt "row k: plain: no state-purged line" 'state-purged:\.himmel/config'
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "test-assert-provenance: all passed"; exit 0; fi

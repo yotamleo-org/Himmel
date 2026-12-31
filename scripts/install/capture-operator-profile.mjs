@@ -36,7 +36,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir, userInfo } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../lib/is-main.mjs';
 import { createRequire } from 'node:module';
@@ -177,7 +177,6 @@ function capturePlugins(configDir, repoRoot) {
 
 const CADENCE_TASK_GROUPS = {
   pipeline: ['HIMMEL-Pipeline-FetchHealth', 'HIMMEL-Pipeline-Harvest', 'HIMMEL-Pipeline-Synthesize', 'HIMMEL-Pipeline-Health'],
-  graphmap: { prefix: 'HIMMEL-GraphMap-' },
   qmd: { prefix: 'HIMMEL-Qmd-' },
   'drift-fix': ['HIMMEL-DriftFix'],
   ggs: ['HIMMEL-Graphify-GgsUpdate'],
@@ -435,8 +434,14 @@ function decideBridgePersistence(fileExists, unitState) {
   return { installPersistence: fileExists && enabled, bridgeUnitDisabled: fileExists && !enabled, bridgeUnitStateUnknown: false };
 }
 
-function captureBridge(configDir, usesCustomConfigDir) {
-  const envFile = join(configDir, 'channels', 'telegram', '.env');
+function captureBridge() {
+  let envFile;
+  if (process.env.TELEGRAM_ENV) {
+    envFile = process.env.TELEGRAM_ENV;
+    envFile = envFile.replace(/^~(?=\/|$)/, () => homedir());
+  } else {
+    envFile = join(homedir(), '.claude', 'channels', 'telegram', '.env');
+  }
   let enabled = false;
   if (existsSync(envFile)) {
     const content = readFileSync(envFile, 'utf8');
@@ -450,13 +455,9 @@ function captureBridge(configDir, usesCustomConfigDir) {
   const cliPresent = existsSync(cliFile);
   const unitFileExists = existsSync(join(homedir(), '.config', 'systemd', 'user', 'telegram-bridge.service'));
   const { installPersistence, bridgeUnitDisabled, bridgeUnitStateUnknown } = decideBridgePersistence(unitFileExists, checkSystemdUnitEnabled());
-  const envPath = usesCustomConfigDir ? '<CLAUDE_CONFIG_DIR>/channels/telegram/.env' : '~/.claude/channels/telegram/.env';
   return {
     profile: {
       enabled,
-      envPath,
-      whisperCli: cliPresent ? '<WHISPER_CLI>' : '',
-      whisperModel: modelPresent ? basename(modelFile) : '',
       installPersistence,
     },
     delta: { whisperModelFound: modelPresent, whisperCliFound: cliPresent, bridgeUnitDisabled, bridgeUnitStateUnknown },
@@ -467,7 +468,6 @@ function capture(strict = true) {
   const home = homedir();
   const user = resolveUser();
   const configDir = process.env.CLAUDE_CONFIG_DIR || join(home, '.claude');
-  const usesCustomConfigDir = Boolean(process.env.CLAUDE_CONFIG_DIR) && resolve(process.env.CLAUDE_CONFIG_DIR) !== resolve(join(home, '.claude'));
 
   const cadenceInfo = computeCadences();
   const cadenceRegistryIds = readCadenceRegistryIds(REPO_ROOT);
@@ -500,7 +500,7 @@ function capture(strict = true) {
   const envKeys = captureEnvKeys(REPO_ROOT, primaryEnvKeys);
   const hud = captureHud(configDir);
   const observability = captureObservability();
-  const bridge = captureBridge(configDir, usesCustomConfigDir);
+  const bridge = captureBridge();
 
   const alwaysOnUnknown = Boolean(cadenceInfo.queryFailed) && !bridge.profile.installPersistence;
   if (strict && alwaysOnUnknown) {

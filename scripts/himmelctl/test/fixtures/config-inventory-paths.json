@@ -21,6 +21,7 @@
   ["vm", "remote", "port"],
   ["vm", "remote", "identity"],
   ["jira", "sectorField"],
+  ["station", "heal"],
   ["reports", "report_day"],
   ["reports", "shift_idle_min"],
   ["reports", "shift_cuts"],

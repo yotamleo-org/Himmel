@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pkgbuild.sh -- the AUR package's acceptance test (design
-# §2 and §4.3). Three modes:
+# §2 and §4.3). Four modes:
 #
 #   (default)       CONTAINER. Builds a tarball + git bundle of this checkout's
 #                   HEAD, then runs `--in-container` in archlinux:base-devel
@@ -18,13 +18,13 @@
 #                   `himmelctl update` deferring to pacman, and the hook
 #                   fail-open check against a scratch HOME wired to a prefix
 #                   that is then deleted.
-#   --in-container  internal: the body the default mode runs as root in the
-#                   container (/src = this checkout read-only, /art = artifacts).
+#   --static        no network: PKGBUILD tag vs VERSION, URLs vs upstream slug.
+#   --in-container  internal: the default mode's body, as root (/src, /art).
 #
 # USAGE:
 #   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]
 #   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]
-#   test-pkgbuild.sh --in-container
+#   test-pkgbuild.sh --static | --in-container
 # Exit: 0 all assertions passed | 1 an assertion failed | 2 usage | 3 no usable
 # container runtime (default mode) or no makepkg (--host): not a code failure
 # shellcheck disable=SC2015  # `A && ok || bad`: both helpers return 0, so C never masks a failed A
@@ -37,6 +37,7 @@ mode=container runtime="" image="archlinux:base-devel" keep=0 nc_cmd=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --host) mode=host ;;
+    --static) mode=static ;;
     --in-container) mode=in-container ;;
     --keep) keep=1 ;;
     --namcap) [ $# -ge 2 ] || usage; nc_cmd="$2"; shift ;;
@@ -59,7 +60,7 @@ finish() {
 
 check_print_only() {
   local f="$1" extra d fn out
-  extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'$' "$f")"
+  extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'([[:space:]]+# env-literal-ok: .*)?$' "$f")"
   [ -z "$extra" ] && ok "install hooks: every statement is an echo of a literal" || bad "install hooks carry a non-echo statement" "$extra"
   d="$(mktemp -d)" || { bad "install hooks: mktemp failed"; return 0; }
   for fn in post_install post_upgrade pre_remove; do
@@ -96,7 +97,35 @@ hooks_fail_open() {
   [ "$n" -gt 0 ] && [ "$bad_n" -eq 0 ] && ok "$scope hook fail-open: no hook fails closed or errors beyond the known XFAILs" || true
 }
 
+UPSTREAM_SLUG='yotamleo-org/Himmel'
+OLDEST='1.1.3-pre.1'
+# shellcheck source=scripts/lib/release-check.sh
+. "$HERE/../../scripts/lib/release-check.sh"
+in_range() { release_tag_parts "$1" >/dev/null && release_tag_parts "$2" >/dev/null && ! release_is_older "$2" "$1" && ! release_is_older "$1" "$OLDEST"; }
+# shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
+check_static() {
+  local want got urls n
+  check_print_only "$HERE/himmel.install"
+  want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
+  got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
+  in_range "$got" "$want" && ok "pkgver ($got) is not newer than VERSION ($want) and not older than $OLDEST" || bad "pkgver is newer than VERSION, older than $OLDEST, or no version" "PKGBUILD tag '$got', VERSION '$want'"
+  in_range 1.1.3 1.1.3 && in_range 1.1.3-pre.1 1.1.4 && ! in_range 1.1.2 1.1.4 && ! in_range 1.1.5-pre.1 1.1.4 && ! in_range '' 1.1.4 \
+    && ok "RED: a version older than $OLDEST, one newer than VERSION and an empty one are refused" || bad "the range of accepted versions is wrong"
+  n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
+  [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
+  urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
+  grep -vq "^https://github\.com/$UPSTREAM_SLUG/" <<<"$urls"
+  [ "$?" = 1 ] \
+    && ok "url and every source name the current upstream $UPSTREAM_SLUG" || bad "a PKGBUILD URL does not name $UPSTREAM_SLUG" "$(printf '%s' "$urls" | tr '\n' ' ')"
+}
+
+if [ "$mode" = static ]; then
+  check_static
+  finish
+fi
+
 if [ "$mode" = host ]; then
+  check_static
   command -v makepkg >/dev/null 2>&1 || { echo "test-pkgbuild: --host needs makepkg (an Arch host); use the container mode elsewhere" >&2; exit 3; }
   command -v jq >/dev/null 2>&1 || { echo "test-pkgbuild: jq is required" >&2; exit 2; }
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/himmel-aur-host.XXXXXX")" || exit 1
@@ -106,7 +135,7 @@ if [ "$mode" = host ]; then
 
   # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines source and sha256sums
   ( . "$b/PKGBUILD"
-    [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! printf '%s\n' "${sha256sums[@]}" | grep -qvE '^[0-9a-f]{64}$' ) \
+    [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! grep -qvE '^[0-9a-f]{64}$' < <(printf '%s\n' "${sha256sums[@]}") ) \
     && ok "PKGBUILD pins a 64-hex sha256 for every source (no SKIP)" || bad "PKGBUILD sha256sums missing, short or SKIP"
 
   if ( cd "$b" && BUILDDIR="$b/work" SRCDEST="$b" PKGDEST="$b" makepkg -f -d --noconfirm --nocolor >"$tmp/makepkg.log" 2>&1 ); then
@@ -151,7 +180,6 @@ PY
     || bad "install-kind marker missing or wrong" "$(cat "$x/opt/himmel/.himmel-install-kind" 2>&1)"
   [ -x "$x/usr/bin/himmelctl" ] && ok "wrapper is executable" || bad "wrapper is not executable"
   cmp -s "$x/.INSTALL" "$HERE/himmel.install" && ok "the package's .INSTALL is himmel.install" || bad "package .INSTALL differs from himmel.install"
-  check_print_only "$HERE/himmel.install"
 
   nc="${nc_cmd:-namcap}"
   if command -v "${nc%% *}" >/dev/null 2>&1; then
@@ -171,9 +199,9 @@ PY
   cron0="$(crontab -l 2>/dev/null | sha256sum)"; units0="$(units)"
   mapfile -t envv < "$tmp/env"
   tree0="$( cd "$pre" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum )"
-  ( cd "$home" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope user </dev/null >"$tmp/install.log" 2>&1 ) \
+  ( cd "$home" && env -i "${envv[@]}" HIMMEL_USER_SCOPE_INSTALL=1 node "$pre/scripts/himmelctl/bin.js" install --scope user --without-search </dev/null >"$tmp/install.log" 2>&1 ) \
     && ok "himmelctl install --scope user from a read-only packaged prefix exits 0" || bad "himmelctl install from the packaged prefix failed" "$(tail -4 "$tmp/install.log" | tr '\n' '|')"
-  ( cd "$target" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope project </dev/null >"$tmp/install-project.log" 2>&1 ) \
+  ( cd "$target" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope project --without-search </dev/null >"$tmp/install-project.log" 2>&1 ) \
     && ok "himmelctl install --scope project into a scratch repo exits 0" || bad "himmelctl install --scope project failed" "$(tail -4 "$tmp/install-project.log" | tr '\n' '|')"
   jq -e --arg p "$pre" '.env.HIMMEL_REPO == $p' "$home/.claude/settings.json" >/dev/null 2>&1 \
     && ok "HIMMEL_REPO is the flat packaged prefix (§1.4: stable across pacman upgrades)" || bad "HIMMEL_REPO is not the packaged prefix" "$(jq -c '.env.HIMMEL_REPO' "$home/.claude/settings.json" 2>&1)"
@@ -210,18 +238,19 @@ if [ "$mode" = in-container ]; then
   [ "$(pacman -Qq himmel)" = himmel ] && [ -x /usr/bin/himmelctl ] && ok "pacman owns himmel; /usr/bin/himmelctl is on PATH" || bad "package not installed"
 
   w=/build/w; install -d -o builder "$w"
-  su builder -c "set -e; cd $w; git clone -q /art/himmel.bundle clone; mkdir -p tarball && tar -xzf '$tgz' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
+  install -o builder -m 600 /art/himmel.bundle "$w/himmel.bundle" &&
+    su builder -c "set -e; cd $w; git clone -q ./himmel.bundle clone; mkdir -p tarball && tar -xzf '$b/$name' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
     || bad "could not stage the clone and tarball trees"
   inst() {
     local s="$1"; shift
-    su builder -c "cd $w/\$0 && HOME=$w/home-$s $* install --scope user </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
+    su builder -c "cd $w/\$0 && HOME=$w/home-$s HIMMEL_USER_SCOPE_INSTALL=1 $* install --scope user --without-search </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project --without-search </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
       && ok "$s: himmelctl install (user + project) exits 0" || bad "$s: install failed" "$(tail -3 "/tmp/install-$s.log" | tr '\n' '|')"
   }
   inst clone "node $w/clone/scripts/himmelctl/bin.js"
   inst tarball "node $w/tarball/scripts/himmelctl/bin.js"
   inst aur /usr/bin/himmelctl
   su builder -c "for s in clone tarball aur; do mkdir -p $w/target-\$s/.git/hooks; printf '#!/bin/sh\nexit 0\n' > $w/target-\$s/.git/hooks/commit-msg; chmod 755 $w/target-\$s/.git/hooks/commit-msg; done"
-  su builder -c "bash /src/scripts/release/converge-check.sh \
+  su builder -c "bash $w/clone/scripts/release/converge-check.sh \
     --a-home $w/home-clone --a-prefix $w/clone --a-target $w/target-clone \
     --b-home $w/home-tarball --b-prefix $w/tarball --b-target $w/target-tarball \
     --c-home $w/home-aur --c-prefix /opt/himmel --c-target $w/target-aur" >/tmp/converge.log 2>&1; crc=$?

@@ -16,6 +16,8 @@ result and, in the handover root:
   branch-teams.tsv            owner<TAB>thread id           an owner runs while one of these threads
                                                             is in the T3 thread list and not settled
   branch-owners-proposed.tsv  branch<TAB>owner
+It also reads the state database's branch rows: a branch whose row names a running thread is owned without a line
+in the two files above. A row changes nothing else, and with the database off, empty or unreadable nothing at all.
 With no list, or one over 26 hours old, it starts a collect in the background.
 Names file: status, ticket, branch, head, age in days, owner, uncommitted (yes|no|unread). Status is
 OWNED, PROPOSED, NO-OWNER, UNCHECKED (it has an owner, the threads were never read) or CLOSED (ticket).
@@ -24,7 +26,7 @@ A pull request counts as taken back when a trunk commit reverts it by its commit
 that begins with "Reverts" or "This reverts", or anywhere in a commit titled "revert: ..." or "revert(...): ...".
 Exit: 0 ok or another run holds the lock; 3 collect could not read a source; else a failure.
 """
-import argparse, collections, hashlib, json, os, re, shlex, subprocess as sp, sys, tempfile, time
+import argparse, collections, hashlib, json, os, re, shlex, socket, subprocess as sp, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -168,6 +170,9 @@ def commit_prs(repo, trunk, heads, cache, undone):
     def shipped():
         return {h for h, merges in known.items() if not all(undone(*m) for m in merges)}
 
+    def revoked():
+        return {h for h, merges in known.items() if merges and all(undone(*m) for m in merges)}
+
     todo, held = sorted(set(heads) - shipped()), set()
     for chunk in (todo[i:i + 50] for i in range(0, len(todo), 50)):
         asked = ' '.join(f'c{i}: object(oid: "{h}") {{ ... on Commit {{ associatedPullRequests(first: 20) {{ nodes'
@@ -186,22 +191,43 @@ def commit_prs(repo, trunk, heads, cache, undone):
         except (ValueError, KeyError, TypeError, AttributeError):
             raise Unread('the commit PR list could not be parsed')
         save(cache, {'trunk': trunk, 'shipped': known})
-    return shipped(), held
+    return shipped(), held, revoked()
+
+
+def origin_nwo(repo):
+    try:
+        url = git(repo, 'remote', 'get-url', 'origin').strip()
+    except Unread:
+        return ''
+    m = re.search(r'(?:://[^/]+/|@[^:]+:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$', url)
+    return m.group(1).lower() if m else ''
 
 
 def reverts(repo, main):
     """(a test for merge commit and PR number: is it reverted on the trunk, and the revert not itself reverted?,
-    the branch heads whose merge commit is)"""
+    the branch heads whose merge commit or PR number is, the reverted PR numbers)"""
+    nwo = origin_nwo(repo)
+    pref = rf'(?i:{re.escape(nwo)})?' if nwo else ''
+    name = nwo.split('/')[-1]
+
+    def refs_in(s):
+        out = set(re.findall(r'\b[0-9a-f]{7,40}\b', s))
+        for m in re.finditer(r'(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#(\d+)\b', s):
+            prefix, num = m.group(1), m.group(2)
+            if not prefix or not nwo or prefix.split('/')[1].lower() == name:
+                out.add('#' + num)
+        return out
+
     back = {}
     for entry in git(repo, 'log', '-i', '--grep=revert', '--format=%H%x00%B%x01', main).split('\x01'):
         sha, _, text = entry.lstrip('\n').partition('\0')
         title = text.split('\n')[0]
-        own = re.findall(r'\(#(\d+)\)$', title)
+        own = re.findall(r'\(#(\d+)\)$', title) or re.findall(r'^Merge pull request #(\d+)\b', title)
         sure = {*re.findall(r'(?m)^This reverts commit ([0-9a-f]{40})', text),
-                *('#' + n for n in re.findall(r'(?m)^Reverts #(\d+)', text))} \
+                *('#' + n for n in re.findall(rf'(?m)^Reverts {pref}#(\d+)\b', text))} \
             or {'#' + n for n in re.findall(r'^Revert ".*\(#(\d+)\)"', title)}
         said = text if re.match(r'(?i)revert(\(.*?\))?!?:', title) else '\n'.join(re.findall(r'(?m)^(?:This reverts|Reverts)\b.*', text))
-        named = sure | (set(re.findall(r'#\d+|\b[0-9a-f]{7,40}\b', said)) - {'#' + n for n in own})
+        named = sure | (refs_in(said) - {'#' + n for n in own})
         if named:
             back[sha] = own, sure, named
 
@@ -223,7 +249,19 @@ def reverts(repo, main):
                     heads.add(git(repo, 'rev-parse', '-q', '--verify', spec).strip())
                 except Unread:
                     pass
-    return undone, heads
+    nums = {w[1:] for _, _, named in back.values() for w in named if w[0] == '#' and undone('', w[1:])}
+    if nums:
+        pat = '|'.join(sorted(nums))
+        for entry in git(repo, 'log', '-E', rf'--grep=Merge pull request #({pat})|\(#({pat})\)$',
+                         '--format=%H%x00%P%x00%s%x01', main).split('\x01'):
+            parts = entry.lstrip('\n').split('\0')
+            if len(parts) == 3 and parts[0] and parts[0] not in back:
+                if re.search(rf'(?:^Merge pull request #({pat})\b|\(#({pat})\)$)', parts[2]):
+                    heads.add(parts[0])
+                    parents = parts[1].split()
+                    if len(parents) >= 2:
+                        heads.add(parents[1])
+    return undone, heads, nums
 
 
 def open_keys(primary, project):
@@ -326,7 +364,7 @@ def survey(repo, base, unread):
         dirty = dict(zip((t[0] for t in trees), pool.map(uncommitted, (t[0] for t in trees))))
     opened = source('GitHub', {}, open_prs, repo)
     keys = source('Jira', None, open_keys, os.path.dirname(common_dir(HERE)), project) if project else None
-    undone, reverted = reverts(repo, main)
+    undone, reverted, rev_prs = reverts(repo, main)
     open_heads = {h for heads in opened.values() for h in heads}
 
     def pushed(head, pr_heads):
@@ -346,12 +384,18 @@ def survey(repo, base, unread):
             info['detached:' + path] = (head, int(when), subject)
             state['detached:' + path] = dirty[path]
 
+    if rev_prs:
+        check_contained = {h for h in (info[n][0] for n in info) if h in contained - reverted and h != main}
+        if check_contained:
+            _, _, revoked = source('GitHub', (set(), set(), set()), commit_prs, repo, trunk, check_contained, base + '-shipped.json', undone)
+            reverted = reverted | (revoked & check_contained)
+
     own = {name for name, (head, _, _) in info.items() if head not in contained - reverted and head not in open_heads}
     left = [n for n in info if (n in own or state.get(n, 'no') != 'no')
             and (state.get(n, 'no') != 'no' or not (n in opened and pushed(info[n][0], opened[n])))]
     ask = {info[n][0] for n in left if n in own} - contained
     gone = landed(repo, main, ask, base + '-merge.json')
-    inside, held = source('GitHub', (set(), set()), commit_prs, repo, trunk, ask - gone, base + '-shipped.json', undone)
+    inside, held, _ = source('GitHub', (set(), set(), set()), commit_prs, repo, trunk, ask - gone, base + '-shipped.json', undone)
     gone = gone | inside | held
 
     rows = []
@@ -452,7 +496,19 @@ def running_threads(base, missing, show):
     return seen.get('live')
 
 
-def with_owners(rows, base, missing, show):
+def row_holders(repo):
+    """{branch: holder} of this checkout's branch rows; {} when the database is off, empty or unreadable"""
+    try:
+        tool = os.path.join(HERE, '..', '..', 'state', 'tree-rows.mjs')
+        here = socket.gethostname(), common_dir(repo)
+        found = json.loads(run(['node', tool, 'list', '--type', 'branch', '--json'], HERE, limit=60))
+        return {r['body']['name']: r['body']['holder'] for r in found
+                if (r['body']['host'], r['body']['repo']) == here and r['body'].get('holder')}
+    except (Unread, ValueError, KeyError, TypeError):
+        return {}
+
+
+def with_owners(repo, rows, base, missing, show):
     """(handover root, the rows of the names file)"""
     owners, teams, proposed, root = {}, collections.defaultdict(set), {}, ''
     try:
@@ -464,16 +520,21 @@ def with_owners(rows, base, missing, show):
             teams[owner].add(thread)
     except Unread as e:
         missing.append(('the owner files', str(e), None, show))
-    live = running_threads(base, missing, show) if any(owners.get(r[1]) in teams for r in rows) else []
+    held = row_holders(repo)
+    live = running_threads(base, missing, show) if any(owners.get(r[1]) in teams or r[1] in held for r in rows) else []
     out = []
     for ticket, branch, head, when, flag, closed in rows:
-        who = owners.get(branch, '')
+        who, holder = owners.get(branch, ''), held.get(branch, '')
         if closed:
             status = 'CLOSED'
         elif who in teams and live is None:
             status = 'UNCHECKED'
         elif who in teams and teams[who] & set(live):
             status = 'OWNED'
+        elif live and holder in live:
+            status, who = 'OWNED', holder
+        elif live is None and holder:
+            status, who = 'UNCHECKED', who or holder
         else:
             who = who or proposed.get(branch, '')
             status = 'PROPOSED' if who else 'NO-OWNER'
@@ -515,7 +576,7 @@ def report(repo, names):
                       f' If the file is not there after 10 minutes, run `{again}` and read what it says.')
         print(f'branch-owners: warning: {"there is no list yet" if rows is None else text[0]}; a new one is being made', file=sys.stderr)
     if rows is not None:
-        root, out = with_owners(rows, base, missing, show)
+        root, out = with_owners(repo, rows, base, missing, show)
         header = ['# status', 'ticket', 'branch', 'head', 'days', 'owner', 'uncommitted']
         listing = ''.join('\t'.join(r) + '\n' for r in [header, *out])
         if not write(names, listing):

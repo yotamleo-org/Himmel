@@ -170,6 +170,9 @@ reset yes; go_file "$SHA"; echo 17 > "$STUB/merge.rc"; run
 check "(n10) a refused merge alerts with its rc" "1" "$(n "$STUB/pages" "^SILENT-WORKER-MERGE-FAILED N9 pr=77 head=$SHA rc=17")"
 check "(n10) and the chief doc says so" "1" "$(n "$CD" "SILENT-WORKER-MERGE-FAILED N9")"
 
+reset yes; go_file "$SHA"; echo 29 > "$STUB/merge.rc"; run
+check "(n10b) exit 29 says merged with owed lines unrecorded, never merge by hand" "1/0" "$(n "$STUB/pages" "^SILENT-WORKER-MERGE-OWED N9 pr=77 head=$SHA rc=29")/$(n "$STUB/pages" "merge it by hand")"
+
 reset yes; go_file "$SHA"; touch "$STUB/ps.fail"; run
 check "(n11) a failing process table: no merge" "0" "$(n "$STUB/merges")"
 check "(n11) it is held as alive" "1" "$(n "$STUB/pages" "reason=alive")"
@@ -663,12 +666,19 @@ check "(gs4) not-adopted is SKIPPED" "1/0" "$(out "^SKIPPED pr=77 .* class=trust
 rm -f "$STUB/trust-404"; git -C "$CO" remote set-url origin https://github.com/owner/repo; touch "$STUB/trust-down"; srun --dry-run
 heldas "(gs4) a failing trust check is held" 77 class-unknown
 
-for files in 'scripts/a/run.sh' 'docs/a/test_a.sh\nscripts/a/test-a.sh' 'notes.md' 'scripts/a/test-a.sh\tscripts/a/a.sh'; do
+for files in 'scripts/a/run.sh' 'docs/a/test_a.sh\nscripts/a/test-a.sh' 'docs/guide.md' 'notes.md' 'scripts/a/test-a.sh\tscripts/a/a.sh'; do
     sreset; good 77; printf '%b\n' "$files" > "$STUB/gh/pr-77/files"; srun
-    check "(gs5) no press for: $files" "0/1" "$(presses)/$rc"
+    check "(gs5) one code press for: $files" "1/1/0" "$(out "^MERGED pr=77 head=$(H 77) class=code$")/$(presses)/$rc"
 done
 sreset; good 77; echo 2 > "$STUB/gh/pr-77/count"; srun
 heldas "(gs5) a short listing" 77 class-unknown
+
+sreset; good 77; good 78; echo docs/guide.md > "$STUB/gh/pr-77/files"
+: > "$SH/.himmel/state/cp/off.code"; srun
+check "(gs17) off.code holds docs and lets the tests PR through" "1/1/1" \
+    "$(out "^HELD pr=77 .* class=code reason=off.code$")/$(n "$STUB/presses" "^78 ")/$(presses)"
+rm -f "$SH/.himmel/state/cp/off.code"; : > "$SH/.himmel/state/cp/off.tests"; srun
+check "(gs17) lifting off.code lets docs through even under off.tests" "1/2" "$(n "$STUB/presses" "^77 ")/$(presses)"
 
 for stop in off.merge off.tests off.pr-77; do
     sreset; good 77; : > "$SH/.himmel/state/cp/$stop"; srun
@@ -792,6 +802,17 @@ done
 for code in 15 17 18 27; do
     sreset; good 77; echo "$code" > "$STUB/press.rc"; tick 0; tick 1; tick 30
     check "(gs12) rc=$code retires the head: one press, one message" "1/1" "$(presses)/$(msgs "rc=$code")"
+done
+
+for contract in no yes; do
+    case "$contract" in no) jt="" want_no=1 ;; yes) jt=" --jira-transition" want_no=0 ;; esac
+    sreset; good 77 "$contract"; echo 29 > "$STUB/press.rc"; tick 0; tick 30
+    check "(gs29) contract=$contract: exit 29 gives the chief one message with the command to run again" "1" \
+        "$(msgs "PR #77 merged, but owed lines are missing from the owe spool or could not be checked .*bash scripts/handover/merge-on-green.sh 77$jt --go \".*/.locks/go/77.$(H 77)\"")"
+    check "(gs29) contract=$contract: the chief doc says it merged with owed lines not all recorded" "1" \
+        "$(n "$CHD" "MERGE-RUNNER MERGED pr=77 head=$(H 77) class=tests rc=29, owed lines not all recorded")"
+    check "(gs29) contract=$contract: the contract-no message as for exit 0" "$want_no" "$(msgs "merged with contract=no")"
+    check "(gs29) contract=$contract: the timer does not press again" "1" "$(presses)"
 done
 sreset; good 77
 printf 'timeout 60 sleep 60 &\necho $! > "%s/child"\nwait\n' "$STUB" > "$STUB/press.hook"

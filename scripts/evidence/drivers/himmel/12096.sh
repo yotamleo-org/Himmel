@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# evidence: codex-profiles.sh builds a per-profile Codex home with the Antigravity design skills, no auth.json and links to the base home, and provider-instances.sh adds codex_design on that home only once the home checks OK.
-# mutate: scripts/codex/codex-profiles.sh::chmod 700 "$home"
-# not-shown: a real codex process listing the skills (the smoke mode does that on the station), the Codex adapter denying a read of the shadow auth.json, and a running T3 Code
+# evidence: codex-profiles.sh installs the Antigravity design skills once in the shared Codex home and leaves its sign-in file alone, and provider-instances.sh adds codex_design with launch arguments only, once the installed skills check OK.
+# mutate: scripts/codex/codex-profiles.sh::mv "$out/skills/$n" "$WORK/shared/$n"
+# not-shown: a real codex process listing the skills (test-codex-skill-switch.sh does that), and a running T3 Code (https://github.com/pingdotgg/t3code)
 set -u
 
 . scripts/lib/prim.sh || exit 1
 T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
+T="$(cd "$T" && pwd -P)" || exit 1
 CP="scripts/codex/codex-profiles.sh"
 PI="scripts/t3/provider-instances.sh"
+tree="$PWD"
 
 if [ ! -f "$CP" ] || [ ! -f "$PI" ]; then
     echo "1. $CP is absent at this ref"
@@ -20,13 +22,19 @@ BASE="$T/base"
 PLUG="$T/plug"
 MP="$T/mp"
 MD="$MP/.claude-plugin"
-CX="$BASE/cx"
+CX="$BASE/.codex"
 CL="$BASE/.claude/plugins"
 export HOME="$BASE"
-export CODEX_HOME="$CX"
-export HIMMEL_CODEX_PROFILE_ROOT="$T/pr"
+unset HIMMEL_CODEX_PROFILE_ROOT HIMMEL_AGY_SKILL_CACHE CODEX_HOME
+unset T3_AP_PLUGIN_PROFILES T3_CP_REGISTRY T3_AP_REGISTRY
 export T3CODE_HOME="$T/t3"
-export HIMMEL_AGY_SKILL_CACHE="$T/cache"
+R="$T/repo"
+mkdir -p "$R/scripts/himmelctl" || exit 1
+for d in lib lanes t3 codex guardrails antigravity hooks himmelctl/lib; do
+    cp -R "$tree/scripts/$d" "$R/scripts/$d" || exit 1
+done
+cp "$tree/scripts/chokepoints.json" "$R/scripts/chokepoints.json" || exit 1
+git -C "$R" init -q || exit 1
 mkdir -p "$CL" "$MD" "$CX/skills/.system" "$CX/skills/userskill" "$CX/plugins" "$T/t3/userdata"
 mkskill() {
     mkdir -p "$1"
@@ -43,83 +51,66 @@ printf '{"mp":{"installLocation":"%s"}}\n' "$MP" > "$CL/known_marketplaces.json"
 jq -n --arg r "$PLUG" '{version:2,plugins:({a:"a",h:"h"} | to_entries
     | map({key:(.key+"@mp"), value:[{scope:"user",installPath:($r+"/"+.value),version:"1"}]})
     | from_entries)}' > "$CL/installed_plugins.json"
-printf '{"profiles":{"design":{"enable":["a@mp","h@mp"]}}}\n' > "$T/pp.json"
-printf '{"profiles":{"design":{"fromProfiles":["design"],"resolve":"addon"}}}\n' > "$T/agy.json"
-printf 'base config\n' > "$CX/config.toml"
+reg() { jq "$2" "$tree/scripts/$1" > "$R/scripts/$1" || exit 1; }
+reg lanes/plugin-profiles.json '.profiles.design.enable = ["a@mp","h@mp"]'
+reg t3/antigravity-profiles.json '.profiles = {design: {fromProfiles: ["design"], resolve: "addon"}}'
+printf 'model = "fixture"\n' > "$CX/config.toml"
 printf 'fixture, not a credential\n' > "$CX/auth.json"
+cp "$CX/auth.json" "$T/auth.before"
 printf '# skill\n' > "$CX/skills/userskill/SKILL.md"
-cat > "$T/cp.json" <<'JSON'
+cat > "$R/scripts/codex/codex-profiles.json" <<'JSON'
 {"profiles":{"design":{"fromAgy":"design","dropSkills":["higgsfield-generate"],
   "localSkills":[{"path":"scripts/codex/profile-skills/skills","include":["gpt-prompting"]}],
   "mcpServers":{"context7":{"url":"https://mcp.context7.com/mcp"}}}}}
 JSON
-export T3_CP_REGISTRY="$T/cp.json"
-export T3_AP_REGISTRY="$T/agy.json"
-export T3_AP_PLUGIN_PROFILES="$T/pp.json"
-
-H="$T/pr/design"
 SET="$T/t3/userdata/settings.json"
 printf '{"providerInstances":{}}\n' > "$SET"
 export T3_PI_PROFILES="operator"
 
 inst() { jq -r --arg i codex_design '.providerInstances[$i]'"$1" "$SET"; }
-names() { find "$@" -mindepth 1 -maxdepth 1 "${KIND[@]}" -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -; }
 
-echo "1. bash $CP --check --profile design   (home not built yet)"
-out1="$(bash "$CP" --check --profile design 2>&1)"; rc1=$?
+echo "1. bash $CP --check --profile design   (nothing installed yet)"
+out1="$(bash "$R/$CP" --check --profile design 2>&1)"; rc1=$?
 echo "   $out1 (exit $rc1)"
 
-echo "2. bash $PI --apply   (home not built yet)"
-bash "$PI" --apply --settings-file "$SET" >/dev/null 2>&1
+echo "2. bash $PI --apply   (nothing installed yet)"
+bash "$R/$PI" --apply --settings-file "$SET" >/dev/null 2>&1
 rc2=$?
 early="$(jq -r '.providerInstances | has("codex_design")' "$SET")"
 echo "   exit $rc2, codex_design entry: $early"
 
 echo "3. bash $CP --apply --profile design"
-bash "$CP" --apply --profile design >/dev/null 2>&1
+bash "$R/$CP" --apply --profile design >/dev/null 2>&1
 echo "   exit $?"
-out4="$(bash "$CP" --check --profile design 2>&1)"; rc4=$?
+out4="$(bash "$R/$CP" --check --profile design 2>&1)"; rc4=$?
 echo "4. bash $CP --check --profile design"
 echo "   $out4 (exit $rc4)"
 
-KIND=(-type d ! -type l)
-got_skills="$(names "$H/skills")"
-KIND=(-type l)
-got_links="$(names "$H" "$H/skills")"
-echo "5. the home"
-echo "   skills: $got_skills"
-echo "   linked base entries: $got_links"
-if [ -e "$H/auth.json" ] || [ -L "$H/auth.json" ]; then auth=yes; else auth=no; fi
-echo "   auth.json in the home: $auth"
-if [ -n "$(find "$H" -maxdepth 0 -perm 700)" ]; then perm=owner-only; else perm=open; fi
-echo "   home permissions: $perm"
+H="$CX/skills/himmel-roles"
+got_skills="$(find "$H" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort | paste -sd' ' -)"
+echo "5. the shared Codex home"
+echo "   role skills: $got_skills"
+if cmp -s "$CX/auth.json" "$T/auth.before" && [ "$(find "$BASE" "$T/t3" -name 'auth.json*' | grep -c .)" = 1 ]; then auth=yes; else auth=no; fi
+echo "   the one sign-in file is unchanged and has no copy: $auth"
 
-echo "6. bash $PI --apply   (home built)"
-bash "$PI" --apply --settings-file "$SET" >/dev/null 2>&1
-home_ok=no
-[ "$(inst .config.homePath)" = "$H" ] && home_ok=yes
-shadow_ok=no
-[ "$(inst .config.shadowHomePath)" = "$T/t3/userdata/providers/codex/codex_design/shadow" ] && shadow_ok=yes
+echo "6. bash $PI --apply   (installed)"
+bash "$R/$PI" --apply --settings-file "$SET" >/dev/null 2>&1
 echo "   codex_design entry: $(jq -r '.providerInstances | has("codex_design")' "$SET")"
 echo "   driver: $(inst .driver)"
-echo "   homePath is the profile home: $home_ok"
-echo "   shadowHomePath is this instance's T3 provider shadow: $shadow_ok"
+echo "   config keys: $(inst '.config | keys | join(" ")')"
 echo "   launchArgs: $(inst .config.launchArgs)"
 echo "   built-in codex entry: $(jq -r '.providerInstances | has("codex")' "$SET")"
 
 want_skills="gpt-prompting higgsfield-video-explainer layout-craft motion-craft"
-want_links="config.toml plugins userskill"
-want_args="-c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"'"
+want_paths="$(for n in $want_skills; do printf '{path="%s/%s/SKILL.md",enabled=true}\n' "$H" "$n"; done | paste -sd, -)"
+want_args="-c 'skills.config=[$want_paths]' -c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"'"
 bad=""
 [ "$rc1" -eq 1 ] || bad="$bad check-before-apply"
 [ "$rc2" -eq 0 ] && [ "$early" = false ] || bad="$bad early-registration"
 [ "$rc4" -eq 0 ] && [ "$out4" = "OK codex_design" ] || bad="$bad check-after-apply"
 [ "$got_skills" = "$want_skills" ] || bad="$bad skills"
-[ "$got_links" = "$want_links" ] || bad="$bad links"
-[ "$auth" = no ] || bad="$bad auth-json"
-[ "$perm" = owner-only ] || bad="$bad mode"
-[ "$home_ok" = yes ] || bad="$bad homePath"
-[ "$shadow_ok" = yes ] || bad="$bad shadowHomePath"
+[ "$auth" = yes ] || bad="$bad auth-json"
+[ "$(inst '.config | keys | join(" ")')" = launchArgs ] || bad="$bad config-keys"
 [ "$(inst .driver)" = codex ] || bad="$bad driver"
 [ "$(inst .config.launchArgs)" = "$want_args" ] || bad="$bad launchArgs"
 

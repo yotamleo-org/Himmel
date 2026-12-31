@@ -2,7 +2,6 @@
   "user": {
     "enabled": [
       "find-docs@himmel",
-      "graphify@himmel",
       "handover@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",
@@ -173,6 +172,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 55000
@@ -181,6 +181,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 55000
@@ -206,6 +207,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 53000
@@ -214,6 +216,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 35000
@@ -222,6 +225,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 55000
@@ -230,6 +234,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 40000
@@ -245,7 +250,6 @@
   },
   "auditor": {
     "enabled": [
-      "graphify@himmel",
       "handover@himmel",
       "himmel-ops@himmel",
       "lean-skills@himmel",
@@ -356,5 +360,13 @@
       "qmd@himmel"
     ],
     "contextBudget": 45000
+  },
+  "graphify": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 35000
   }
 }

@@ -1,5 +1,5 @@
 // The frame of the Status page, and the small DOM helpers its views share.
-export const STATUS_VIEWS = [["breakdown", "Breakdown"], ["live", "Live"], ["waves", "Waves"], ["workflow", "Workflow"]];
+export const STATUS_VIEWS = [["now", "Now"], ["breakdown", "Breakdown"], ["live", "Live"], ["waves", "Waves"], ["workflow", "Workflow"]];
 
 export const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -24,6 +24,12 @@ export const pct = (n, total) => {
 };
 /** One decimal, cut and not rounded, so 100% means that every ticket is done. */
 export const pctDone = (done, total) => (total ? Math.floor((1000 * done) / total) / 10 : 0) + "%";
+
+export const unreadMark = () => {
+  const e = make("span", "", "–");
+  e.append(make("span", "w21-sr", " still being read"));
+  return e;
+};
 
 export const stageOf = (step) => step.split("/")[0];
 export const paint = (e, stage) => {
@@ -95,13 +101,19 @@ export const span = (ms) => {
   const m = Math.floor(Math.max(0, ms) / 60_000);
   return m < 1 ? "less than a minute" : m < 120 ? many(m, "minute") : m < 2880 ? many(Math.floor(m / 60), "hour") : many(Math.floor(m / 1440), "day");
 };
+/** How long ago, as text that the page keeps up to date between two reads. */
+export const ago = (iso, now) => {
+  const e = make("span", "", span(now - Date.parse(iso)));
+  e.dataset.since = iso;
+  return e;
+};
 export const daysOld = (iso, now) => {
   const ms = now - Date.parse(iso);
   return Number.isFinite(ms) ? `${Math.max(0, Math.floor(ms / DAY))} d` : "–";
 };
 
 export const DROPPED = "done/dropped";
-export const STOP = new Set(["todo/waits", "built/vm", "built/held", "review/conflict", "checks/failing"]);
+export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
 
 const INDEX = new WeakMap();
@@ -136,6 +148,7 @@ export const meaning = (model, step) => model.chain?.tips?.steps?.[step]?.[1] ??
 export const liveSteps = (stage) => stage.steps.filter((x) => x.live);
 /** The server sends no count for a step that it could not look for; nothing found is then not a zero. */
 export const stepCount = (step, n, say = fmt) => (n || step.count !== null ? say(n) : "–");
+export const stageSum = (stage, n) => (n || stage.steps.some((x) => x.live && x.count !== null) ? fmt(n) : "–");
 export const versionName = (v) => (v.name === "none" ? "No version" : v.name);
 
 /** A peek at the tickets behind a number, drawn on hover by the page. */
@@ -166,7 +179,12 @@ export function float(box, el) {
 
 const SOURCE = { jira: "The Jira copy", db: "The state database", git: "The git history", t3: "The live sessions", workers: "The CI records", promises: "The promises", owed: "The owed proofs", github: "The GitHub check results" };
 const why = (s) => (s.reason ? `: ${s.reason.replace(/[.\s]+$/, "")}` : "");
-const STATE = { absent: "not there", disabled: "switched off", error: "could not be read" };
+const STATE = { absent: "not there", disabled: "switched off", error: "could not be read", reading: "still being read" };
+/** What is wrong with the state database, "" when it was read. `shown` = the page still shows what it gave before. */
+export const dbWords = (model, shown) => {
+  const s = model.sources.db;
+  return s.state === "ok" ? "" : `${SOURCE.db} ${s.state === "error" ? "" : "is "}${STATE[s.state]}${why(s)}.${shown && s.state === "error" ? " This is the last good read." : ""}`;
+};
 /** How old the numbers are, and which source is missing. `at` holds the newest times the server sent. */
 export function sourceLine(model, at, now, failed) {
   const p = make("p", "w21-src"), word = { live: "are", github: "are", owed: "are", promises: "are", workers: "are", t3: "are" };
@@ -183,35 +201,43 @@ export function sourceLine(model, at, now, failed) {
     else if (id === "jira") add(id, old ? `${name} is ${old} old.` : `${name} does not say how old it is.`, s.stale);
     else if (s.stale) add(id, old ? `${name} ${be} ${old} old.` : `${name} ${be} of unknown age.`, true);
   }
+  if (model.owed?.reading?.includes("questions")) add("questions", "The open questions are still being read.", true);
   return p;
 }
 
 /** The seven stages as one line, the furthest first. `count` gives the tickets of a stage. */
 export function progress(model, count, go) {
   const bar = make("div", "w21-prog");
-  for (const s of [...model.stages].reverse()) {
-    const n = count(s);
-    if (!n) continue;
-    const b = btn("", "", () => go({ view: "breakdown", t: "", step: liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id).join(",") }));
+  const part = (stages, n, label, say, words) => {
+    const b = btn("", "", () => go({ view: "breakdown", t: "", step: stages.flatMap((s) => liveSteps(s).filter((x) => x.id !== DROPPED).map((x) => x.id)).join(",") }));
     b.style.setProperty("flex", `${n} 0 0`);
-    paint(b, s.id);
-    b.dataset.stage = s.id;
-    b.setAttribute("aria-label", `${s.label}: ${fmt(n)}`);
-    bar.append(tip(b, `${s.label}: ${many(n, "ticket")}`, true));
+    paint(b, stages[0].id);
+    b.dataset.stage = stages.map((s) => s.id).join(" ");
+    b.setAttribute("aria-label", `${label}: ${say}`);
+    bar.append(tip(b, `${label}: ${words}`, true));
+  };
+  const unread = [...model.stages].reverse().filter((s) => s.unread), together = unread.reduce((n, s) => n + count(s), 0);
+  for (const s of [...model.stages].reverse()) {
+    if (s.unread) {
+      if (s === unread[0] && together) part(unread, together, "Pull request open", "not read yet", "not read yet");
+      continue;
+    }
+    const n = count(s);
+    if (n) part([s], n, s.label, fmt(n), many(n, "ticket"));
   }
   return bar;
 }
 
 export function versionPick(model, go) {
   if (!model.version || !model.versions.length) return null;
-  const options = model.versions.map((v) => [v.name, `${versionName(v)} · ${fmt(v.done)} of ${fmt(v.total)} done`]);
+  const options = model.versions.filter((v) => v.total || v.name === model.version.name).map((v) => [v.name, `${versionName(v)} · ${fmt(v.done)} of ${fmt(v.total)} done`]);
   return pick("Version", options, model.version.name, (v) => go({ v }));
 }
 
 /**
  * The head of every view. `trail` is [[name, fn or null]], `sub` the nodes under the title.
  */
-export function pageHead({ ui, go, trail, title, sub, tail, back }) {
+export function pageHead({ ui, go, trail, title, sub, tail, back, over }) {
   const head = make("header", "w21-head"), bar = make("div", "w21-bar1"), crumbs = make("nav", "w21-crumbs"), views = make("div", "w21-seg w21-views");
   crumbs.setAttribute("aria-label", "Where you are");
   if (back) crumbs.append(back);
@@ -222,6 +248,7 @@ export function pageHead({ ui, go, trail, title, sub, tail, back }) {
   views.setAttribute("role", "group");
   views.setAttribute("aria-label", "View");
   for (const [id, label] of STATUS_VIEWS) {
+    if (id === "now" && !ui.hasNow) continue;
     const b = press(btn("", label, () => go({ view: id, t: "", sub: "" })), ui.view === id && !has(ui.t));
     b.dataset.stView = id;
     views.append(b);
@@ -229,6 +256,6 @@ export function pageHead({ ui, go, trail, title, sub, tail, back }) {
   bar.append(crumbs, views);
   const line = make("div", "w21-sub");
   line.append(...sub);
-  head.append(bar, make("h1", "", title), line, ...tail);
+  head.append(bar, ...(over ? [make("p", "w21-goal", over)] : []), make("h1", "", title), line, ...tail);
   return head;
 }

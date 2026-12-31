@@ -28,7 +28,9 @@ EOF
 
 cat >"$FAKEBIN/fakepy" <<'EOF'
 #!/usr/bin/env bash
-code="$2"; shift 3
+code="$2"
+case "$code" in *'json.load(open(sys.argv[1]))'*) exec python3 -I -c "$code" "${@:3}" ;; esac
+shift 3
 verb=$(printf '%s\n' "$code" | grep -o 'vbox\.[a-z_]*' | tail -n1)
 printf 'PY %s %s\n' "$verb" "$*" >> "$FAKE_LOG"
 case "$verb" in
@@ -42,6 +44,7 @@ cat >"$FAKEBIN/ssh" <<'EOF'
 #!/usr/bin/env bash
 for last in "$@"; do :; done
 printf 'SSH %s\n' "$last" >> "$FAKE_LOG"
+printf '%s ' "${@:1:$#-1}" >>"$FAKE_LOG.argv"
 if [ -n "${FAKE_FAIL_MATCH:-}" ] && [[ "$last" == *"$FAKE_FAIL_MATCH"* ]]; then exit 7; fi
 case "$last" in
   'command -v rsync'*) exit 1 ;;
@@ -123,7 +126,7 @@ run_rt() {
     LOG="$WORK/log-$N"; : >"$LOG"
     OUT=$(PATH="$FAKEBIN:$PATH" FAKE_LOG="$LOG" FAKE_ASSERT="$fixture" \
         VBOXMANAGE_PATH="$FAKEBIN/VBoxManage" HIMMEL_VM_PYTHON="$FAKEBIN/fakepy" \
-        HIMMEL_VM_AR_GUEST_USER=testuser HIMMEL_VM_AR_RAM_MB=1 \
+        HIMMEL_VM_AR_GUEST_USER="${RT_GUEST_USER-testuser}" HIMMEL_VM_AR_RAM_MB=1 \
         HIMMEL_VM_AR_LOCK_DIR="$WORK/slots-$N" HIMMEL_VM_LOCK_DIR="$WORK/vmlock-$N" \
         HIMMEL_VM_AR_SSH_KEY="$WORK/nokey" \
         bash "$SCRIPT" "$@" 2>&1)
@@ -179,7 +182,7 @@ fi
 envline='env -i HOME=/home/testuser PATH=/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $envline" <<<"$OUT" \
    && [ "$(grep '^SSH ' "$LOG" | grep -c "bin.js install" )" -eq 2 ] \
-   && [ "$(grep '^SSH ' "$LOG" | grep "bin.js install" | grep -cF "$envline node ")" -eq 2 ] \
+   && [ "$(grep '^SSH ' "$LOG" | grep "bin.js install" | sed 's/ HIMMEL_USER_SCOPE_INSTALL=1 node / node /' | grep -cF "$envline node ")" -eq 2 ] \
    && grep '^SSH ' "$LOG" | grep 'bin.js uninstall' | grep -qF "$envline node "; then
     pass "D2 printed [env] line equals the env -i passed to both installs and the uninstall"
 else
@@ -268,19 +271,20 @@ else
     fail_case "D7c purge variant tag"; dump
 fi
 # shellcheck disable=SC2016 # $v is jq's
-ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed", graphmap: "armed"}'"'"
+ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed"}'"'"
 if [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-project.install-profile.json >/tmp/rt-work/profile-all-project.json")" -eq 1 ] \
    && [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-user.install-profile.json >/tmp/rt-work/profile-all-user.json")" -eq 1 ] \
    && grep '^SSH ' "$LOG" | grep 'profile-all-user.json' | grep -qF "$ov" \
    && grep -qF "[overlay] $ov" <<<"$OUT" \
    && grep '^SSH ' "$LOG" | grep -qF 'bin.js install --from-profile /tmp/rt-work/profile-all-user.json --scope user' \
+   && grep '^SSH ' "$LOG" | grep 'bin.js install --from-profile' | grep -qF -- 'profile-all-user.json --scope user --without-search' \
    && ! grep '^SSH ' "$LOG" | grep 'bin.js install' | grep -qE -- '--profile |--yes'; then
     pass "D7d --profile all: guest derives adopter-<scope> + printed overlay, installs --from-profile it"
 else
     fail_case "D7d profile-all install argv"; dump
 fi
 run_rt "$BOTH" f73a62f1 --expect-red
-if grep '^SSH ' "$LOG" | grep -qF 'bin.js install --scope project >' \
+if grep '^SSH ' "$LOG" | grep -qF 'bin.js install --scope project --without-search >' \
    && ! grep -q 'profile-all' "$LOG"; then
     pass "D7e core: 'install --scope <s>', no derived profile"
 else
@@ -474,6 +478,7 @@ fi
 run_rt "$ALL_PASS" f73a62f1 --with-qmd
 qenv='env -i HOME=/home/testuser PATH=/home/testuser/.bun/bin:/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $qenv" <<<"$OUT" \
+   && ! grep -qF -- '--without-search' "$LOG" \
    && grep '^SSH ' "$LOG" | grep 'seed-provenance.sh' | grep -qF 'RT_QMD=1 bash /tmp/rt-work/seed-provenance.sh' \
    && grep '^SSH ' "$LOG" | grep 'assert-provenance.sh' | grep -qF 'RT_QMD=1 bash /tmp/rt-work/assert-provenance.sh'; then
     pass "D16h --with-qmd prepends bun to PATH and threads RT_QMD=1 into seed + assert"
@@ -558,6 +563,35 @@ else
     fail_case "D17d clone-gone-purge listing did not use find -L"; dump
 fi
 
+FAKE_FAIL_MATCH='find -L ' run_rt "$ALL_PASS" f73a62f1 --clone-gone --purge-state
+if [ "$RC" -eq 2 ] \
+   && grep -qF 'clone-gone --purge-state listing failed (rc=7)' <<<"$OUT" \
+   && ! grep -q '^RESULT: PASS' <<<"$OUT"; then
+    pass "D17e clone-gone-purge SSH/find failure fails the run (rc 2) instead of passing as empty"
+else
+    fail_case "D17e clone-gone-purge ssh failure: rc=$RC"; dump
+fi
+
+FAKE_HIMMEL_CONTENTS=config run_rt "$ALL_PASS" f73a62f1 --clone-gone --purge-state
+remote_list_cmd=$(grep '^SSH ' "$LOG" | grep 'find -L ' | tail -n1 | sed 's/^SSH //')
+probe_home="$WORK/d17f-home"
+mkdir -p "$probe_home"
+remote_local_cmd=$(printf '%s\n' "$remote_list_cmd" | sed "s|/home/testuser|$probe_home|g")
+d17f_absent_out=$(sh -c "$remote_local_cmd" 2>&1); d17f_absent_rc=$?
+mkdir -p "$probe_home/.himmel"
+: > "$probe_home/.himmel/config.json"
+d17f_present_out=$(sh -c "$remote_local_cmd" 2>&1); d17f_present_rc=$?
+rm -rf "$probe_home/.himmel"
+ln -s "$probe_home/.himmel" "$probe_home/.himmel"
+d17f_broken_out=$(sh -c "$remote_local_cmd" 2>&1); d17f_broken_rc=$?
+if [ "$d17f_absent_rc" -eq 0 ] && [ -z "$d17f_absent_out" ] \
+   && [ "$d17f_present_rc" -eq 0 ] && [ "$d17f_present_out" = "$probe_home/.himmel/config.json" ] \
+   && [ "$d17f_broken_rc" -ne 0 ]; then
+    pass "D17f remote clone-gone-purge command succeeds on absent/valid ~/.himmel and exits nonzero when find -L fails"
+else
+    fail_case "D17f remote command behavior: absent=($d17f_absent_rc,'$d17f_absent_out') present=($d17f_present_rc,'$d17f_present_out') broken=($d17f_broken_rc,'$d17f_broken_out')"
+fi
+
 run_rt "$BOTH" f73a62f1 --install-from bogus
 if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ]; then
     pass "D18 bad --install-from value exits 2 before touching VBoxManage"
@@ -630,6 +664,14 @@ if grep -qE '^\[run\] .*runtime=podman ' <<<"$OUT"; then
     pass "D19b docker refusing 'info' falls back to podman"
 else
     fail_case "D19b docker->podman fallback"; dump
+fi
+
+RT_GUEST_USER='' HIMMEL_VM_AR_SOURCE_VM=lab_src run_rt "$BOTH" f73a62f1 --expect-red
+want_user=$(sed -n 's/.*"ubuntu_new".*"user": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/scripts/lib/vms.json")
+if [ "$RC" -eq 0 ] && [ -n "$want_user" ] && grep -qF " $want_user@127.0.0.1 " "$LOG.argv"; then
+    pass "D20 a vm.pool source without a vms.json row logs in as the ubuntu_new user"
+else
+    fail_case "D20 guest user of an unlisted source"; dump
 fi
 
 echo

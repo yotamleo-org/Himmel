@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # upgrade.sh — content-preserving vault/template upgrade: refreshes template-owned files from a fresh himmel template without touching user content.
-# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--take REL] [--take-all] [--with-github-sync]
+# Usage: bash scripts/upgrade.sh [--template-dir DIR] [--vault-dir DIR] [--check] [--dry-run] [--yes] [--backup-dir DIR] [--keep REL] [--take REL] [--take-all]
 # Exit: 0 applied/current/dry-run/aborted; 1 partial (stamp NOT written); 2 env/usage; 3 NEEDS-RECONCILE (withheld local edits, stamp NOT written).
 set -uo pipefail
 
@@ -14,10 +14,6 @@ BACKUP_DIR=""
 declare -a KEEP_LIST=()
 declare -a TAKE_LIST=()
 TAKE_ALL=0
-case "${LUNA_WITH_GITHUB_SYNC:-}" in
-    ""|0) WITH_GITHUB_SYNC=0 ;;
-    *)    WITH_GITHUB_SYNC=1 ;;
-esac
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 while [ $# -gt 0 ]; do
@@ -33,7 +29,7 @@ while [ $# -gt 0 ]; do
         --dry-run)          DRY_RUN=1; shift ;;
         --check)            CHECK_ONLY=1; shift ;;
         --plan-paths)       PLAN_PATHS_OUT=1; shift ;;
-        --with-github-sync) WITH_GITHUB_SYNC=1; shift ;;
+        --with-github-sync) shift ;;
         --yes|-y)           ASSUME_YES=1; shift ;;
         -h|--help)
             cat <<'USAGE'
@@ -64,13 +60,8 @@ upgrade.sh — content-preserving vault/template upgrade
 
 Your own overrides survive every upgrade: CLAUDE.local.md, any *.local or
 *.local.* file under scripts/, and any file the template does not ship.
-  --with-github-sync  install the optional github-sync plugin (env twin:
-                      LUNA_WITH_GITHUB_SYNC=1). Mutually exclusive with
-                      vault-autosync.sh; a vault that already has it
-                      ENABLED keeps it with no flag needed, but only files
-                      missing from the install get written (skip-if-present).
 
-Refreshes template-owned files (scripts, .obsidian config, plugin assets, docs)
+Refreshes template-owned files (scripts, config, docs)
 WITHOUT touching user content (journal, notes, clips). Version source = the
 template's marketplace.json metadata.version vs the vault's .vault-template.json.
 USAGE
@@ -400,7 +391,8 @@ classify() {
         .obsidian/plugins/*/main.js|.obsidian/plugins/*/manifest.json|.obsidian/plugins/*/styles.css) echo skipexists ;;
         .feed-clip-feeds)                             echo skipexists ;;
         .obsidian/PLUGINS-SETUP.md)                   echo overwrite ;;
-        .obsidian/app.json|.obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
+        .obsidian/app.json)                          echo skipexists ;;
+        .obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
         scripts/*)                                    echo overwrite ;;
         docs/*)                                       echo overwrite ;;
         .pre-commit-config.yaml)                      echo overwrite ;;
@@ -425,10 +417,11 @@ if [ "${#TAKE_LIST[@]}" -gt 0 ]; then
 fi
 
 write_file() {
-    local src="$1" dst="$2"
+    local src="$1" dst="$2" original="${3:-}"
     mkdir -p "$(dirname "$dst")"
     local tmp="$dst.upgrade-tmp.$$"
-    if cp "$src" "$tmp" 2>/dev/null && mv "$tmp" "$dst" 2>/dev/null; then
+    if cp "$src" "$tmp" 2>/dev/null && { [ -z "$original" ] || cmp -s "$original" "$dst"; } \
+        && mv "$tmp" "$dst" 2>/dev/null; then
         return 0
     fi
     rm -f "$tmp" 2>/dev/null
@@ -528,8 +521,7 @@ PY
 
 SNAPSHOT_FILE=""
 KEPT_FILE=""
-GH_SYNC_CP_TMP=""
-trap '[ -n "${SNAPSHOT_FILE:-}" ] && rm -f "$SNAPSHOT_FILE"; [ -n "${KEPT_FILE:-}" ] && rm -f "$KEPT_FILE"; [ -n "${GH_SYNC_CP_TMP:-}" ] && rm -f "$GH_SYNC_CP_TMP"; true' EXIT
+trap '[ -n "${SNAPSHOT_FILE:-}" ] && rm -f "$SNAPSHOT_FILE"; [ -n "${KEPT_FILE:-}" ] && rm -f "$KEPT_FILE"; true' EXIT
 
 SNAPSHOT_FAILURES=0
 record_snapshot() {
@@ -560,55 +552,9 @@ record_kept() {
     fi
 }
 
-PLUGINS_SETUP_REL=".obsidian/PLUGINS-SETUP.md"
-PLUGINS_SETUP_PRIOR_SHA="$(sha_of "$VAULT_DIR/$PLUGINS_SETUP_REL")"
-
-GH_SYNC_REL=".obsidian/plugins/github-sync"
-GH_SYNC_SRC="$TEMPLATE_DIR/optional/plugins/github-sync"
 CP_REL=".obsidian/community-plugins.json"
-gh_sync_present() { [ -f "$VAULT_DIR/$GH_SYNC_REL/manifest.json" ]; }
-gh_sync_enabled() {
-    "$PYTHON" - "$VAULT_DIR/$CP_REL" <<'PY'
-import json, sys
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except (ValueError, OSError):
-    sys.exit(1)
-sys.exit(0 if isinstance(data, list) and "github-sync" in data else 1)
-PY
-}
-INSTALL_GITHUB_SYNC=0
-if [ "$WITH_GITHUB_SYNC" = 1 ] || { gh_sync_present && gh_sync_enabled; }; then
-    INSTALL_GITHUB_SYNC=1
-fi
 
-CP_MERGE_SRC="$TEMPLATE_DIR/$CP_REL"
-if [ "$INSTALL_GITHUB_SYNC" = 1 ] && [ -d "$GH_SYNC_SRC" ]; then
-    gh_sync_cp_ok=0
-    GH_SYNC_CP_TMP="$(mktemp "${TMPDIR:-/tmp}/luna-upgrade-gh-sync-cp.XXXXXX" 2>/dev/null)" || GH_SYNC_CP_TMP=""
-    if [ -n "$GH_SYNC_CP_TMP" ] && [ -f "$GH_SYNC_CP_TMP" ]; then
-        "$PYTHON" - "$CP_MERGE_SRC" "$GH_SYNC_CP_TMP" <<'PY' && gh_sync_cp_ok=1
-import json, os, sys
-tmpl_p, out_p = sys.argv[1], sys.argv[2]
-tmpl = json.load(open(tmpl_p, encoding="utf-8")) if os.path.exists(tmpl_p) else []
-if not isinstance(tmpl, list):
-    sys.exit(1)
-if "github-sync" not in tmpl:
-    tmpl = tmpl + ["github-sync"]
-with open(out_p, "w", encoding="utf-8") as fh:
-    json.dump(tmpl, fh)
-if not isinstance(json.load(open(out_p, encoding="utf-8")), list):
-    sys.exit(1)
-PY
-    fi
-    if [ "$gh_sync_cp_ok" = 1 ]; then
-        CP_MERGE_SRC="$GH_SYNC_CP_TMP"
-    else
-        echo "upgrade: WARNING — could not prepare the github-sync plugin enablement for community-plugins.json; merging from the template's own plugin list, so github-sync will not be enabled by this run." >&2
-    fi
-fi
-
-n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
+n_write=0 n_remove=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
 declare -a PLAN
 declare -a PLAN_PATHS
@@ -661,31 +607,54 @@ PY
 }
 
 claude_threeway() {
-    local execute="$1"
+    local template="" original=""
+    CLAUDE_ROUTING_ADDED=0
+    [ -f "$TEMPLATE_DIR/_CLAUDE.md" ] || return 0
+    if template="$(mktemp -t luna-manual.XXXXXX)" && cp -p "$TEMPLATE_DIR/_CLAUDE.md" "$template" \
+        && { [ ! -f "$VAULT_DIR/_CLAUDE.md" ] || { original="$(mktemp -t luna-manual.XXXXXX)" && cp "$VAULT_DIR/_CLAUDE.md" "$original"; }; }; then
+        merge_manual "$1" "$template" "$original"
+    else
+        CLAUDE_MERGE_RESULT="error"
+        echo "  ERROR: could not read the manuals for comparison" >&2
+    fi
+    rm -f "$template" "$original"
+}
+
+merge_manual() {
+    local execute="$1" theirs="$2" original="$3"
     local ours="$VAULT_DIR/_CLAUDE.md"
-    local theirs="$TEMPLATE_DIR/_CLAUDE.md"
-    local base_dir="$VAULT_DIR/.vault-template.base"
-    local base="$base_dir/_CLAUDE.md"
-    [ -f "$theirs" ] || return 0
+    local base="$VAULT_DIR/.vault-template.base/_CLAUDE.md"
     advance_base() {
-        mkdir -p "$base_dir" && cp "$theirs" "$base" \
-            || echo "  WARN: base snapshot for _CLAUDE.md not updated (next run uses ours-wins fallback)" >&2
+        if [ -d "$base" ] || ! write_file "$theirs" "$base"; then
+            SNAPSHOT_FAILURES=$((SNAPSHOT_FAILURES+1))
+            CLAUDE_MERGE_RESULT="error"
+            echo "  ERROR: could not save the template at $base" >&2
+        fi
     }
-    if [ ! -f "$ours" ]; then
+    if [ ! -f "$original" ]; then
         CLAUDE_MERGE_RESULT="copied"
         if [ "$execute" = 1 ]; then
-            write_file "$theirs" "$ours" || { WRITE_FAILURES=$((WRITE_FAILURES+1)); return 0; }
+            if [ -e "$ours" ] || ! write_file "$theirs" "$ours"; then
+                WRITE_FAILURES=$((WRITE_FAILURES+1))
+                return 0
+            fi
             advance_base
         fi
         return 0
     fi
     local base_use="$base"
     [ -f "$base" ] || base_use="$theirs"
-    local merged mf_err rc resolved="" report="" ours_in="$ours" migrated=""
-    if [ ! -f "$base" ] && ! grep -q '^## Retrieval Routing' "$ours" \
-        && grep -q '^## Retrieval Routing' "$theirs" && migrated="$(mktemp -t luna-upgrade.XXXXXX)" \
-        && migrate_routing_section "$ours" "$theirs" "$migrated"; then
+    local merged mf_err rc resolved="" report="" ours_in="$original" migrated=""
+    if [ ! -f "$base" ] && ! grep -q '^## Retrieval Routing' "$original" \
+        && grep -q '^## Retrieval Routing' "$theirs"; then
+        if ! migrated="$(mktemp -t luna-upgrade.XXXXXX)" || ! migrate_routing_section "$original" "$theirs" "$migrated"; then
+            CLAUDE_MERGE_RESULT="error"
+            echo "  ERROR: could not prepare the Retrieval Routing section" >&2
+            rm -f "$migrated"
+            return 0
+        fi
         ours_in="$migrated"
+        CLAUDE_ROUTING_ADDED=1
     fi
     if ! git --version >/dev/null 2>&1; then
         CLAUDE_MERGE_RESULT="error"
@@ -699,22 +668,28 @@ claude_threeway() {
         rm -f "$migrated" "${merged:-}"
         return 0
     fi
-    git merge-file -p "$ours_in" "$base_use" "$theirs" > "$merged" 2>"$mf_err"; rc=$?
-    if [ "$rc" -eq 0 ]; then
+    git merge-file -p -L "$ours" -L "$base" -L "$TEMPLATE_DIR/_CLAUDE.md" \
+        "$ours_in" "$base_use" "$theirs" > "$merged" 2>"$mf_err"; rc=$?
+    if ! cmp -s "$original" "$ours"; then
+        CLAUDE_MERGE_RESULT="error"
+        echo "  ERROR: _CLAUDE.md changed during the upgrade. Your latest edit is kept." >&2
+    elif [ "$rc" -eq 0 ]; then
         CLAUDE_MERGE_RESULT="clean"
+        [ -f "$base" ] || cmp -s "$original" "$theirs" || CLAUDE_MERGE_RESULT="nobase"
         if [ "$execute" = 1 ]; then
-            if write_file "$merged" "$ours"; then
+            if cmp -s "$merged" "$original" || write_file "$merged" "$ours" "$original"; then
                 advance_base
             else
+                CLAUDE_MERGE_RESULT="error"
                 WRITE_FAILURES=$((WRITE_FAILURES+1))
             fi
         fi
     elif [ "$rc" -ge 1 ] && [ "$rc" -le 127 ] && resolved="$(mktemp -t luna-upgrade.XXXXXX)" && report="$(mktemp -t luna-upgrade.XXXXXX)" \
-        && resolve_vault_deletions "$ours" "$base_use" "$theirs" "$resolved" "$report"; then
+        && resolve_vault_deletions "$original" "$base_use" "$theirs" "$resolved" "$report"; then
         CLAUDE_MERGE_RESULT="clean"
         echo "  _CLAUDE.md: $(sed 's/$/ /' "$report" | tr -d '\n')"
         if [ "$execute" = 1 ]; then
-            if write_file "$resolved" "$ours"; then
+            if write_file "$resolved" "$ours" "$original"; then
                 advance_base
             else
                 WRITE_FAILURES=$((WRITE_FAILURES+1))
@@ -739,21 +714,21 @@ claude_threeway() {
 }
 
 migrate_routing_section() {
-    local ours="$1" theirs="$2" out="$3" sec
-    sec="$(mktemp -t luna-upgrade.XXXXXX)" || return 1
-    awk '/^## Retrieval Routing/ {on=1} on && /^---[ \t]*$/ {exit} on {print}' "$theirs" > "$sec"
-    if [ ! -s "$sec" ]; then rm -f "$sec"; return 1; fi
-    if grep -q '^## Vault Identity' "$ours"; then
-        awk -v secf="$sec" '
-            /^## Vault Identity/ && !done {
-                while ((getline l < secf) > 0) buf = buf l "\n"
-                sub(/\n+$/, "\n", buf); printf "%s\n---\n\n", buf; done=1
-            }
-            {print}' "$ours" > "$out"
-    else
-        { cat "$ours"; printf '\n---\n\n'; cat "$sec"; } > "$out"
-    fi
-    rm -f "$sec"
+    "$PYTHON" - "$1" "$2" "$3" <<'PY'
+from pathlib import Path
+import re, sys
+ours, theirs, out = map(Path, sys.argv[1:])
+text = ours.read_bytes()
+template = theirs.read_bytes()
+section = re.search(rb"(?ms)^## Retrieval Routing.*?(?=^#{1,2}[ \t]|^---[ \t]*\r?$|\Z)", template)
+section = section.group().rstrip(b"\r\n") + b"\n\n"
+identity = re.search(rb"(?m)^## Vault Identity", text)
+if identity:
+    pos = identity.start()
+    out.write_bytes(text[:pos] + section + b"---\n\n" + text[pos:])
+else:
+    out.write_bytes(text + b"\n---\n\n" + section)
+PY
 }
 
 resolve_vault_deletions() {
@@ -813,6 +788,7 @@ skipexists_decision() {
     SKIP_DECISION=seed
     if [ -f "$dst" ]; then SKIP_DECISION=keep; return 0; fi
     case "$rel" in
+        .obsidian/app.json) if [ -d "$VAULT_DIR/.obsidian" ]; then SKIP_DECISION=keep; fi; return 0 ;;
         .obsidian/plugins/*/main.js|.obsidian/plugins/*/manifest.json|.obsidian/plugins/*/styles.css) ;;
         *) return 0 ;;
     esac
@@ -893,54 +869,78 @@ process() {
     done < <(find "$TEMPLATE_DIR" -type f 2>/dev/null)
 
     local cp_rel="$CP_REL"
-    if [ -f "$CP_MERGE_SRC" ]; then
-        local added; added="$(plugins_merge "$VAULT_DIR/$cp_rel" "$CP_MERGE_SRC" "0")"
+    if [ -f "$TEMPLATE_DIR/$cp_rel" ]; then
+        local added; added="$(plugins_merge "$VAULT_DIR/$cp_rel" "$TEMPLATE_DIR/$cp_rel" "0")"
         if [ -n "$added" ]; then
             plan_row MERGE-JSON "$cp_rel" " (+$(echo "$added" | tr '\n' ',' | sed 's/,$//'))"; n_jsonmerge=$((n_jsonmerge+1))
-            [ "$execute" = 1 ] && plugins_merge "$VAULT_DIR/$cp_rel" "$CP_MERGE_SRC" "1" >/dev/null
+            [ "$execute" = 1 ] && plugins_merge "$VAULT_DIR/$cp_rel" "$TEMPLATE_DIR/$cp_rel" "1" >/dev/null
         fi
     fi
 
-    if [ "$INSTALL_GITHUB_SYNC" = 1 ] && [ -d "$GH_SYNC_SRC" ]; then
-        local gsrc gsub gsrel gsclass gsdst
-        while IFS= read -r gsrc; do
-            gsub="${gsrc#"$GH_SYNC_SRC"/}"
-            gsrel="$GH_SYNC_REL/$gsub"
-            gsclass="$(classify "$gsrel")"
-            gsdst="$VAULT_DIR/$gsrel"
-            case "$gsclass" in
-                skipexists)
-                    skipexists_decision "$gsrel" "$gsdst"
-                    case "$SKIP_DECISION" in
-                        keep) n_skip_exists=$((n_skip_exists+1)) ;;
-                        partial)
-                            plan_row REPORT "$gsrel" " (partial plugin install — other release files are present; not seeded so versions are not mixed)"; n_report=$((n_report+1)) ;;
-                        *)
-                            plan_row WRITE-NEW "$gsrel"; n_write=$((n_write+1))
-                            [ "$execute" = 1 ] && { write_file "$gsrc" "$gsdst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); } ;;
-                    esac ;;
-                *)
-                    case "$gsub" in
-                        LICENSE)
-                            if [ -f "$gsdst" ]; then
-                                n_skip_exists=$((n_skip_exists+1))
-                            else
-                                plan_row WRITE-NEW "$gsrel"; n_write=$((n_write+1))
-                                [ "$execute" = 1 ] && { write_file "$gsrc" "$gsdst" || WRITE_FAILURES=$((WRITE_FAILURES+1)); }
-                            fi ;;
-                        *) : ;;
-                    esac ;;
-            esac
-        done < <(find "$GH_SYNC_SRC" -type f 2>/dev/null)
-    fi
+    local retired_row retired_dry=-n
+    [ "$execute" = 1 ] && retired_dry=""
+    for rel in "${RETIRED_PS1_FILES[@]}"; do
+        dst="$VAULT_DIR/$rel"
+        [ -e "$dst" ] || [ -L "$dst" ] || continue
+        retired_row=REPORT
+        retired_ps1_shipped "$rel" && git -C "$VAULT_DIR" rm -q ${retired_dry:+"$retired_dry"} -- "$rel" >/dev/null 2>&1 && retired_row=REMOVE
+        if [ "$retired_row" = REMOVE ]; then
+            plan_row REMOVE "$rel" " (retired Windows script)"; n_remove=$((n_remove+1))
+        else
+            plan_row REPORT "$rel" " (retired Windows script, edited or not tracked by git — kept; delete it yourself if you do not use it)"; n_report=$((n_report+1))
+            [ "$execute" = 1 ] && echo "  kept: retired Windows script $rel" >&2
+        fi
+    done
 
     claude_threeway "$execute"
     case "$CLAUDE_MERGE_RESULT" in
         copied)   plan_row WRITE-NEW _CLAUDE.md; n_threeway=$((n_threeway+1)) ;;
         clean)    plan_row MERGE-3WAY _CLAUDE.md " (clean — merged)"; n_threeway=$((n_threeway+1)) ;;
+        nobase)
+            if [ "$CLAUDE_ROUTING_ADDED" = 1 ]; then
+                plan_row MERGE-3WAY _CLAUDE.md " (only the Retrieval Routing section will be added. Without a merge base, other template changes will not be merged. We will save the template for the next upgrade.)"
+            else
+                plan_row MERGE-3WAY _CLAUDE.md " (no merge base, your text is kept. We will save the template for the next upgrade.)"
+            fi
+            n_threeway=$((n_threeway+1)) ;;
         conflict) plan_row MERGE-3WAY _CLAUDE.md " (CONFLICT — original kept, see _CLAUDE.md.template-merge)"; n_threeway=$((n_threeway+1)) ;;
         error)    plan_row MERGE-3WAY _CLAUDE.md " (ERROR — git merge-file failed, original kept)"; n_threeway=$((n_threeway+1)) ;;
     esac
+}
+
+RETIRED_PS1_FILES=(
+    "scripts/setup.ps1"
+    "scripts/upgrade.ps1"
+    "scripts/test-upgrade.ps1"
+    "scripts/test-vault-git.ps1"
+    "scripts/test-vault-sweeper.ps1"
+    "scripts/vault-autosync.ps1"
+    "scripts/Test-SalusOverlay.ps1"
+    "scripts/lib/Salus-Overlay.ps1"
+)
+
+RETIRED_PS1_BLOBS="
+26d03d257c543a701aa1703a5c4d70e2c1f88d69 9bcfea52b4d522dbd234a0f98e5e5b95e11bf3af d80babba114480ccb1c856fa6d16b909b6268ad2 f0168674dc7312bc371255c99d17f9c8d0729e7a
+3dbad8296f74e155bb9f3fbec8b6ac1a24c0b383 5290f4b5d5f4c8b1fbe7db4f6db77589f50adc9b 52b0ad31bc6175d9c2a343736f7cb68587dbfb65 66fd5189b665135e90ea99fed2ae421a994d3071
+75f6ee06e1cf62d4485a0cf226395baa32426830 76dfad9cae94e68d047405b28ac09a49e856ad5e 7a7fac30b3aab12022b33c9437387e643cd309e6 b176ac0ac15de5fc841356540dda87e4cf5f3dba
+b19658828f418c04f8656b5a0729b3bc9f21310c f1d062dee87208e36071cae8d377492ac2a379c1 fd969b085ad4cd5fa3b4f20677527feca05507da
+33baa48b6be05f0ede413b72c821aa5da2a70aaf 52a76f9628c7146bb6125462d06d7ccf23a56006 5ffd22d72f1e7116d6f68412fe4edb20b8dfffa4 e212c36da04e5d54708ac251648277c376ac6170
+19000513131acf6c050f01e35bde49518927a97a 641321c3fff2d65d6fbf8994034d1216092d6c3a 9c63f06c06342871ab9f3370c2e188ffa5b28e89 afecb711349ef177e7934a3502ac8c3a9f6603d3
+f0696869384f15321191fa8d1db894b3c85767c0 fb740cb467f012968c494fcc28f96f2c669fc21d
+612f1a773cb4b4ebe33bbec1703da0d25af6a376 6f114bb05bb661f9351a1e2f7d49a437add6175e 769833b25d4a1737758f14d0bd1effd1d103290f 7a779e0b81587d5c470dd83af27a733d8d87acbf
+92606fdd3fff3e0bf049801456d990294ad40761 c5eba1ab7240318635af74381b82d2f0d253d6ad
+4f263c289431b9153afd1e406e8ad34e00e85dc8 98b31b2a3d28f31b00eeca1828862ba12b3d8e43
+0fbb7fefd5a55a9305948de587144e37d782ba47 6e69cb5f1e1c40635ab2bd55f323453580fdb801 bb301e3c42d9bace0bf3cec2292ae64fefe2fd9d ef48e074fddfb4fa781a01f0b98cca1d301d5544
+67d95e2bbdcf4c2334b1df0bdbe87e9e19346d2c 86814162834f32a1e368d14dc9ea90a609cb8d4c 8866f09dbabe94c3ea1862bf71981492ffc7f677 89e7bcab310c0db555cd7c6b4b8e32c49f65f13b
+d1db8a3be03d46f94963d69562333305a896d8c4 debf0c487950fbaa5d575ee463ae3dad42ad6a24
+"
+
+retired_ps1_shipped() {
+    local rel="$1" p blob
+    for p in scripts scripts/lib "$rel"; do [ ! -L "$VAULT_DIR/$p" ] || return 1; done
+    blob="$(git -C "$VAULT_DIR" rev-parse -q --verify ":./$rel" 2>/dev/null)" && [ -n "$blob" ] || return 1
+    [ "$(git -C "$VAULT_DIR" hash-object -- "$rel" 2>/dev/null)" = "$blob" ] || return 1
+    grep -qwF -- "$blob" <<< "$RETIRED_PS1_BLOBS"
 }
 
 process 0
@@ -948,7 +948,7 @@ process 0
 if [ "${#PLAN[@]}" -eq 0 ]; then
     echo "No template-owned files differ — vault content is current. Writing version stamp."
 else
-    echo "Plan ($((n_write)) write, $n_jsonmerge json-merge, $n_threeway _CLAUDE.md, $n_report report, $n_skip_identical identical, $n_skip_exists user-kept, $n_local_edit local-edit-withheld):"
+    echo "Plan ($((n_write)) write, $n_remove remove, $n_jsonmerge json-merge, $n_threeway _CLAUDE.md, $n_report report, $n_skip_identical identical, $n_skip_exists user-kept, $n_local_edit local-edit-withheld):"
     printf '  %s\n' "${PLAN[@]}"
     [ "$PLAN_PATHS_OUT" = 1 ] && printf 'PLAN-PATH\t%s\n' "${PLAN_PATHS[@]}"
 fi
@@ -983,7 +983,8 @@ if [ -z "$KEPT_FILE" ] || [ ! -e "$KEPT_FILE" ]; then
     exit 2
 fi
 PLAN=()
-n_write=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
+PLAN_PATHS=()
+n_write=0 n_remove=0 n_skip_identical=0 n_skip_exists=0 n_jsonmerge=0 n_report=0 n_threeway=0 n_local_edit=0
 WRITE_FAILURES=0
 CLAUDE_MERGE_RESULT=""
 process 1
@@ -1008,11 +1009,14 @@ if [ -e "$VAULT_DIR/.git" ] && [ -f "$VAULT_DIR/scripts/hooks/install-nostash-ho
     fi
 fi
 
-if [ "$(sha_of "$TEMPLATE_DIR/$PLUGINS_SETUP_REL")" != "$PLUGINS_SETUP_PRIOR_SHA" ] && [ -f "$VAULT_DIR/$PLUGINS_SETUP_REL" ]; then
+if [ "$CLAUDE_MERGE_RESULT" = "nobase" ]; then
     echo ""
-    echo "================= PLUGINS-SETUP.md changed — manual-install table ================="
-    cat "$VAULT_DIR/$PLUGINS_SETUP_REL"
-    echo "==================================================================================="
+    if [ "$CLAUDE_ROUTING_ADDED" = 1 ]; then
+        echo "NOTE: only the Retrieval Routing section was added to _CLAUDE.md. Without a merge base, other template changes were not merged."
+    else
+        echo "NOTE: the template changes could not be merged into your _CLAUDE.md: this vault has no merge base."
+    fi
+    echo "  Your text is kept. Saved $TEMPLATE_DIR/_CLAUDE.md as the base for the next upgrade."
 fi
 
 if [ "$CLAUDE_MERGE_RESULT" = "conflict" ]; then

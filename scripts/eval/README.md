@@ -2,12 +2,15 @@
 
 himmel's evals: each one measures one thing and writes its own output.
 
+A new count that reads recorded sessions asks [`scripts/lib/session_pick.py`](../lib/session_pick.py) which ones it may open, and opens no other.
+
 | Eval | Measures | Own output |
 |---|---|---|
 | `lane-quality/` | a lane or model on fixed tasks: acceptance, scope, judge scores, cost | `runs.jsonl` per sweep |
 | `qmd-quality/` | qmd retrieval: hit@1, hit@5 and MRR per mode, plus latency | `scores.tsv`, `latency.tsv` |
 | `docs-review/` | the `docs-reviewer` skill on frozen docs PRs: the operator's points found, the code fix named, BLOCKING true against false | a hand-scored result per case (no ledger row) |
 | `guard-corpus/` | a hook change, base vs head, over a command corpus | `diff` stdout plus a `JSON` line |
+| `guard-replay.mjs build`, `shapes`, `run` and `weekly` | the commands guards really refused and allowed: `build` writes a private corpus into a new folder, `~/.himmel/state/guard-replay/` by default (an existing folder is refused), from the hook run log and the session transcripts, leaving out rows that match the secret rules; `shapes` counts fixed shape classes per guard, for writing made-up test rows without showing a real one; `run` replays it through the base and head copy of each changed guard with `guard-corpus/diff`. The corpus holds real commands and stays on the station. Limit: a call made outside the known checkouts is replayed from the primary root (`build` counts such rows), so a guard that decides by directory may see other conditions than it once did. `weekly` (run or scheduled by `guard-refusals-cadence.sh`) prints refusals per guard against its ceiling and owner from `guard-ceilings.tsv` | counts per guard from `build`; `diff` verdict lines from `run` (row numbers, no commands) |
 | `scrape-bench/` | scrape providers on a fixed URL set | one JSONL row per URL |
 | `retrieval-eval/` | `retrieval-eval.py`: grep, qmd-lex, qmd-hybrid, graphify and combined (plus opt-in qmd-hybrid-norerank) on transcript-mined questions: hit@k, reason-carried, tokens and ms; `census` counts qmd and graphify use per session role: sessions per route, failures by cause, used (v2 credits path, ticket key and note title apart), rtk-wrapped sweeps, miss-then-grep per route; `--ledger` appends one aggregate-only `retrieval-census` row, `--sample N --seed S` draws a stratified sample to hand-label, `--agreement FIXTURE` scores the census against `retrieval-eval/fixtures/census-labelled-2026-11-26.jsonl` | `results.jsonl`, `scores.tsv` |
 | `retrieval-eval/answer-ab.py` | tokens per file hit, end to end: a haiku answerer on the questions it fails closed-book, with no retrieval, grep, path + ident-grep, graphify or fused output pasted in; total session tokens per file hit per arm; opt-in realistic worker-session arms (vanilla, fused-cached, bm25-rerank, vec-rerank) priced per call from usage | `table.tsv`, `results.jsonl`, ledger row `answer-ab` |
@@ -17,7 +20,6 @@ himmel's evals: each one measures one thing and writes its own output.
 | `chief-wake-classes.py` | the chief wake mix for one date from session JSONLs: wakes, requests and eq per class (operator, relay-only, escalate) and per wake kind, priced with `handover-cost.py` (the chief-split plan's method); `--exclude` drops live chiefs | `CLASS` and `KIND` rows on stdout (no ledger row) |
 | `lone-comm-count.py` | report-only count of the turns whose only tool call is one comm tool (an `append-results.sh` bullet, a `SendMessage`, an himmel-bus send) per session JSONL, by marker class; GO, NO-GO, token-quoting, SUCCESSION and RETASK rows are counted apart as safety, never batchable; files as arguments, or `--dir D --hours N` | a TSV per session, `CLASS` rows and a `TOTAL` line on stdout (no ledger row) |
 | `compaction-handoff/compaction-defects.py` | the defects in the N turns after each compaction vs a control window, cost-eq per turn on both sides, and a ceiling replay | JSON or a table on stdout (no ledger row) |
-| `compaction-handoff/ab.py` + `ab_tasks.py` | a bounded, billed A/B of the 200k compaction loop, a 450k ceiling with compaction and a 450k ceiling with a hand-off on three generated tasks: hidden check, blind judge, defects, cost-eq and wall time per run; `sweep` is resumable under a cost ceiling and a bank preflight before every cell (`HIMMEL_BILLED_OK=1`) | `summary.json` and `judge.json` per run, a table and a recommended arm per profile from `score` (no ledger row) |
 | `weekly-rollup.py` | velocity, cost and health per ISO week and per stable version, with the change against the previous row; `review` prints the three version-review lines ([`docs/release/version-review.md`](../../docs/release/version-review.md)) | `~/.himmel/state/rollup/weekly.jsonl` (`WEEKLY_ROLLUP_FILE`; ledger row `weekly-rollup`) |
 | `review-page.py` | the reviewers in plain words: how often the critics' findings key-match labelled target defects and how often they block labelled-clean changes (automated proxies, not verified accuracy; a trend only between rows of one known `scorer_sha256`), how often a bug gets past a judge's GO, the trend since the last run, and each feedback change with its re-measured result; `--reviewers-json` and `--reviewers-only` give the [code-reviewer report](#the-code-reviewer-report) | one Markdown page on stdout or `--out`; report v1 JSON or its prose on stdout (no ledger row) |
 | `deferred-outcome.py` | what became of each deferred CR-ledger finding: its follow-up ticket in the Jira mirror is done (fixed later), open, or closed Won't Do (disproved), overall and per critic | ledger row `deferred-outcome` |
@@ -230,8 +232,8 @@ the route output is never in the prompt. Adding a tool changes the tool block, w
 the front of the cache prefix, so each arm keeps its own prefix cache; within an arm
 the prefix is written once and read by every later call.
 
-These arms take the question sample whole (`--pool 75 --n 75` is all 75 questions; the
-`split` field keeps the 25 held-out ones apart in the row) with no closed-book screen.
+These arms take the question sample whole (`--pool 75 --n 75` is all 74 questions; the
+`split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
 with no price row is reported `unpriced`. The table adds `priced_usd`,
@@ -262,12 +264,12 @@ Two opt-in flags measure the cache the way a user meets it:
   `warm.tsv` show the difference. The run removes the session transcripts it created
   under the claude config dir.
 
-The full run is billed (about 300 sessions on Sonnet 5.5) and by hand:
+The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 
 ```bash
-HIMMEL_BILLED_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
+HIMMEL_BILLED_OK=1 HIMMEL_OPENROUTER_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
-  --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-5 \
+  --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
   --pool 75 --n 75 --max-usd 32
 ```
 
@@ -488,7 +490,8 @@ Records go to the `eval-changes` ledger (`$HIMMEL_EVAL_CHANGES_LEDGER`, else
 `~/.himmel/eval-changes.jsonl`). The daily failure review
 (`worker-digest/failure_review.py`) runs this step after the friction
 subsection and shows what it wrote under `### Eval feedback`. Its friction
-run passes `--record`, so `friction.py` appends one `eval: friction` row per
+run passes `--record`, so `friction.py`, which reads only the sessions that
+`scripts/lib/session_pick.py` names, appends one `eval: friction` row per
 run (`tool_calls`, refusals by verdict, `over_deny_share`,
 `over_deny:<source>/<class>`). `tool_calls` counts every `tool_result` in the
 same transcript window, including successful, failed and denied calls; it
@@ -770,6 +773,30 @@ denominators either.
 A `since` cutoff uses day cohorts; a partial first UTC day has unknown
 call denominators because daily data cannot certify an intraday shift rate.
 
+A tool call copied into a forked session (its assistant journal line carries
+`forkedFrom` naming another session) is skipped by `worker-digest.ts`, so the
+fork counts it neither as a call nor as a failure. Limits: a copied call
+without that `forkedFrom` mark still counts again, and if the parent session
+was never digested its copied calls are counted nowhere.
+
+Digest v4 marks this change. Rows recorded before it stay as they are, with
+the copied calls in them (of what was listed from 15 to 25 December 2026,
+about 16 % of the failures and 25 % of the calls were copies); only
+`backfill --refresh` corrects them. Rates from before and after the change are
+not comparable: while the chosen days hold both, the Tool health page says "mixed
+definition versions, not a certified comparison", and the daily record of a
+day that holds both is `partial`.
+
+The report counts a failed call once when two sessions hold the same
+tool-call id in the same class, in rows already written too: failures, errors,
+denials, class counts, guard refusals and the Bash command table. Calls outside
+that table, and the failure and error rates, keep every booking; where copies
+were left out, the Tool health page shows them beside the count the rate is made
+from (`12 (+6 copied)`). A blocked report is no failure and is not reduced. The
+recovery rate counts each failed call once. Limit: a row written before keeps at most five ids per
+session, agent and class (refusals and Bash calls keep more), so copies beyond
+those still count.
+
 The config-ui Tool health page and chief board share this reader. The
 page shows 7/30-day trends, top classes and session/tool-call-id drill-down,
 plus per-lane comparisons and deltas relative to native. All rate math stays
@@ -788,7 +815,7 @@ env assignment or `rtk` wrapper, and `worker-graph.sh`, `leg-graph.sh` and `qmd-
 (by bash, sh or their own path) read as `graphify` and `qmd`, so those rows count calls by
 tool, approximately (the `qmd` row holds every verb, not only searches; a quoted mention
 or a here-doc line that begins like a call also counts).
-`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]... [--handovers DIR]` is
+`bash scripts/eval/worker-digest/graph-use-report.sh [--days N] [--until-epoch EPOCH] [--min-tools N] [--root PROJECTS_DIR]...` is
 read-only: it scans the journals changed in the last N days (default 7) under every
 `~/.claude*/projects` (one lane each: claude, codex, ...), session journals and subagent
 journals apart, and prints per scope (all projects, himmel projects), lane, kind and role
@@ -802,11 +829,8 @@ ambiguous, is a `wrapper_miss`, an honest no-answer, not a `wrapper_fail`), and 
 rests on answered graph calls). The qmd
 table has the journals with a qmd call, with a qmd search and with an answered one (`with_search_ok`,
 `search_ok_pct`, the decision numbers), and the calls split into search
-verbs (`query`, `search`, `vsearch`, `deep_search`) against every other verb, shell against mcp. A third
-table reads the `graph-qmd:` Results bullets of the handover docs under `--handovers` (default
-`$HANDOVER_DIR`) per role: used or cited, called only, none found, n/a shipping, and docs with
-no bullet as no data, not zero. `--until-epoch EPOCH` ends the N-day window at that instant (to re-run a past window); `--min-tools N` keeps journals that ran at least N tools. The
-`counted:`, `bullets:` and `not counted:` lines it prints say where it over- or undercounts.
+verbs (`query`, `search`, `vsearch`, `deep_search`) against every other verb, shell against mcp. `--until-epoch EPOCH` ends the N-day window at that instant (to re-run a past window); `--min-tools N` keeps journals that ran at least N tools. The
+`counted:` and `not counted:` lines it prints say where it over- or undercounts.
 
 Why a guard refused: the page joins each counted refusal to its hook-chain row
 by call id. The reason rows count only refusals with such a row; the rest are
@@ -857,7 +881,9 @@ python3 scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-10-01 
 python3 scripts/eval/worker-digest/worker_ledger.py validate ~/.himmel/leg-failures.jsonl
 ```
 
-`backfill` digests every main journal whose first timestamp is on or after
+`backfill` asks `scripts/lib/session_pick.py` which sessions it may open and
+prints how many were left out; without an answer it opens none and exits 1. Of
+those sessions it digests every main journal whose first timestamp is on or after
 `--since` (a worker, a chief, a judge or an interactive session; the worker and
 ticket come from a `customTitle` of the form `<TICKET>-N<n>-...`, when there is
 one), reading the journals only. Only `~/.claude/projects` is scanned by default; a lane config
@@ -871,6 +897,25 @@ session already digested is skipped. The whole pass is cut at 1800 s
 `.salus` marker on an ancestor, or a root in `~/.config/claude-glm/phi-roots`
 or `egress-denylist`). Every ledger and the state directory take a flag, so a
 trial backfill can write to scratch copies.
+
+The router counts a worker as one session, however it was started. It closes no
+ticket. `failure_router.py closable` (and the live review's "Can close" section)
+lists the open tickets whose failure has had no row for 14 days while other rows
+kept arriving and, for a named test suite, whose newest main CI or daily timing
+run is green.
+
+There is one ticket per cause, and a new one only when at least three workers hit
+it in 14 days. For a guard's refusals only workers that never got past one count:
+the digest marks a row `stopped` when a refused call was never followed by a
+successful call with the same aim (the script or first command word, or the
+file). One run files at most 10 new tickets, the largest first. An existing
+ticket of the same kind, open or closed, or an open one naming the guard or
+script, gets the new rows instead; a closed one goes back to the backlog, except a guard refusal
+(comment only) and a ticket ended as won't do (nothing).
+
+Until the file `~/.himmel/state/failure-routes.go` exists
+(`$HIMMEL_FAILURE_ROUTES_GO`), a live run writes nothing to Jira: it writes the
+list of what it would do to `failure-routes.json.plan.md` and tells the chief.
 
 ## pdd_share: the proof-first share of merged PRs
 

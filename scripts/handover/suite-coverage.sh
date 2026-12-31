@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
-# scripts/handover/suite-coverage.sh — Read-only: says, per suite,
-# whether CI actually runs it, DERIVED from scripts/ci/run-shell-tests.sh's own
-# tables (never hand-copied, so it cannot drift from them).
-#
-#   suite-coverage.sh [--runner <run-shell-tests.sh>] [--root <repo-root>] <suite-path>...
-#
-# Verdicts (one line per suite):
-#   runs in PR CI (ci-quick claude-startup group)   a SKIP_LIST entry under scripts/testing/: the
-#                                              ci-quick claude-startup steps run it on every PR
-#   not run in CI (SKIP_LIST) — uncovered      any other SKIP_LIST entry; NEVER write "CI verifies"
-#   superseded by <wrappers>                   SKIP_LIST entry whose reason names its --only wrappers,
-#                                              each existing under --root and not in SKIP_LIST; else
-#                                              the monolith is reported uncovered
-#   nightly only (extended tier, cap Ns)       SUITE_TIER_DEFAULT "extended"
-#   runs in PR CI (cap Ns)                     everything else
-# The cap is read from the runner's _suite_timeout_for case table as data (Linux
-# caps); the runner's shell is never executed.
-# Exit 0 = every suite classified, 2 = usage / unreadable or unintelligible
-# runner, 3 = at least one suite is unknown (printed as such).
+# suite-coverage.sh: read-only; says per suite whether a pull request's CI runs it, read from the runner's own tables.
+# Usage: suite-coverage.sh [--runner <run-shell-tests.sh>] [--root <repo-root>] <suite-path>...
+# Exit 0 = every suite classified, 2 = usage, unreadable or malformed runner or missing required tier data, 3 = a suite is unknown.
 set -uo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 runner="$HERE/../ci/run-shell-tests.sh"
@@ -91,33 +75,44 @@ if [ -z "$cap_arms" ] || [ -z "$default_cap" ] || [[ "$cap_arms" == *'!ERR'* ]];
   echo "suite-coverage.sh: $runner has no readable _suite_timeout_for case table or SUITE_TIMEOUT default — not a run-shell-tests.sh this helper understands$why" >&2
   exit 2
 fi
+cap_pats=(); cap_ns=()
+while IFS= read -r line; do
+  pats="${line%%$'\t'*}"; n="${line##*$'\t'}"
+  if [ "$pats" = '*' ]; then
+    [ "$n" != D ] || n="$default_cap"
+    cap_pats+=('*'); cap_ns+=("$n"); break
+  fi
+  rest="$pats|"
+  while [ -n "$rest" ]; do
+    cap_pats+=("${rest%%|*}"); cap_ns+=("$n"); rest="${rest#*|}"
+  done
+done <<< "$cap_arms"
+
 cap() {
-  local line pats n pat rest s="${1#./}"
+  local i s="${1#./}"
   REPLY=""
-  while IFS= read -r line; do
-    pats="${line%%$'\t'*}"; n="${line##*$'\t'}"
-    if [ "$pats" = '*' ]; then
-      if [ "$n" = D ]; then REPLY="$default_cap"; else REPLY="$n"; fi
-      return 0
+  for i in "${!cap_pats[@]}"; do
+    # shellcheck disable=SC2053
+    if [[ "$s" == ${cap_pats[i]} ]]; then
+      case "${cap_ns[i]}" in ''|*[!0-9]*) return 1 ;; esac
+      REPLY="${cap_ns[i]}"; return 0
     fi
-    rest="$pats|"
-    while [ -n "$rest" ]; do
-      pat="${rest%%|*}"; rest="${rest#*|}"
-      # shellcheck disable=SC2053 # $pat is a glob on purpose; [[ == ]] matches it without evaluating anything
-      if [[ "$s" == $pat ]]; then
-        case "$n" in ''|*[!0-9]*) return 1 ;; esac
-        REPLY="$n"; return 0
-      fi
-    done
-  done <<< "$cap_arms"
+  done
   return 1
+}
+
+blank=$' \t'
+entry_path_of() {
+  REPLY="${1%%#*}"
+  REPLY="${REPLY#"${REPLY%%[!"$blank"]*}"}"
+  REPLY="${REPLY%%["$blank"]*}"
 }
 
 entry_for() {
   local line path
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    read -r path _ <<< "${line%%#*}"
+    entry_path_of "$line"; path="$REPLY"
     case "$2" in "$path"|*"/$path") REPLY="$line"; return 0 ;; esac
   done <<< "$1"
   REPLY=""
@@ -141,6 +136,17 @@ tsv_skip_reason() {
   done <<< "$tsv_rows"
   return 1
 }
+
+tier_rows=$'\n'
+if [ -f "$runner_dir/suite-tiers.tsv" ] && [ -r "$runner_dir/suite-tiers.tsv" ]; then
+  while IFS=$'\t' read -r path tier _ || [ -n "$path" ]; do
+    case "$tier" in daily|quarantine) ;; *) continue ;; esac
+    tier_rows+="$path"$'\t'"$tier"$'\n'
+  done < "$runner_dir/suite-tiers.tsv"
+elif [ "$default_runner" -eq 1 ] || grep -qF 'suite-tiers.tsv' "$runner"; then
+  echo "suite-coverage.sh: cannot read $runner_dir/suite-tiers.tsv, so what a pull request leaves out is unknown" >&2
+  exit 2
+fi
 
 wrapper_re='test-[A-Za-z0-9._-]*\.sh'
 rc=0
@@ -189,8 +195,12 @@ for s in "${suites[@]}"; do
     case "$c" in ''|*[!0-9]*) echo "suite-coverage.sh: could not evaluate the runner's cap for $s" >&2; exit 2 ;; esac
     tier=""
     if entry_for "$tier_list" "$s"; then read -r _ tier _ <<< "$REPLY"; fi
-    if [ "$tier" = extended ]; then
-      echo "$s: nightly only (extended tier, cap ${c}s) — not in per-PR CI"
+    if [[ "$tier_rows" == *$'\n'"$s"$'\tdaily\n'* ]]; then
+      echo "$s: not in PR CI (tier daily: runs in the timing-daily job, cap ${c}s)"
+    elif [[ "$tier_rows" == *$'\n'"$s"$'\tquarantine\n'* ]]; then
+      echo "$s: not in PR CI for certain (tier quarantine: a pull request runs it only when the runner's own selection reaches it, cap ${c}s)"
+    elif [ "$tier" = extended ]; then
+      echo "$s: runs in PR CI (extended tier, cap ${c}s)"
     else
       echo "$s: runs in PR CI (cap ${c}s)"
     fi

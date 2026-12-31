@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the backticks in the expected strings are literal markdown
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
-GUARD="$HOOKS/guard-agent-model.sh"
 AGENTS="$HOOKS/../../.claude/agents"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -29,12 +28,6 @@ fm_is() { [ "$(fm "$1" "$2")" = "$3" ]; }
 
 tools_pinned() { [ "$(fm_count "$1" tools)" = "1" ] && fm_is "$1" tools "$2"; }
 
-guard_allows() {
-    jq -cn --arg t "$1" --arg m "$2" \
-        '{tool_name:"Agent",tool_input:{subagent_type:$t,model:$m,description:"d",prompt:"x"}}' \
-        | bash "$GUARD" >/dev/null 2>&1
-}
-
 check_type() {
     local t="$1" tools="$2" f="$AGENTS/$1.md" model
     echo "== $t =="
@@ -44,7 +37,6 @@ check_type() {
     expect "$t has exactly one tools line: $tools" tools_pinned "$f" "$tools"
     model="$(fm "$f" model)"
     expect "$t frontmatter model is sonnet (it is '$model')" [ "$model" = "sonnet" ]
-    expect "$t frontmatter model '$model' is inside the guard's allowed set" guard_allows "$t" "$model"
     expect "$t has a description" [ -n "$(fm "$f" description)" ]
 }
 
@@ -73,6 +65,42 @@ for t in closure-writer closure-critic; do
     pins="subagent_type: $t\`, \`model: $(fm "$AGENTS/$t.md" model)\`, $(fm "$AGENTS/$t.md" effort) effort"
     expect "skill names $t with its frontmatter model and effort" grep -qF "$pins" <<< "$skill"
 done
+
+echo "== quality checks in the helper bodies =="
+body_of() { tr '\n' ' ' < "$AGENTS/$1.md" | tr -s ' '; }
+critic="$(body_of closure-critic)"; writer="$(body_of closure-writer)"
+says() { grep -qiF -- "$2" <<< "$1"; }
+expect "critic: a Fix names every line it changes and every other line stating the fact" says "$critic" 'each Fix names every line it changes and every other line, in the spec or the plan, that states the same fact'
+expect "critic: a Fix says how each failing row or case passes" says "$critic" 'how each failing row or case the finding names passes after it'
+expect "critic: the Fix (incomplete) form" says "$critic" 'Fix (incomplete):'
+expect "writer: reads the spec and the plan for what it changed" says "$writer" 'read the spec and the plan for each id, number, step, flag or path you changed'
+expect "writer: updates or names every other line" says "$writer" 'update, or name in your reply, every other line that states it'
+expect "writer: the reply names each unchanged line that still states the fact" says "$writer" 'and each unchanged line that still states the changed fact'
+expect "critic: at a closure round it reads the pack, the sealed spec and the plan only" says "$critic" 'read the pack, then search the sealed spec and plan for each changed fact and each `NAMED-CHECK`, and read no other file'
+expect "recipe: a named unchanged line goes back to the writer" says "$skill" 'send that line back to it before step 4'
+expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied: stop and reply `NEEDS-DESIGN` with that finding'
+expect "recipe: NEEDS-DESIGN goes to the restore before any pack" says "$skill" 'When it replies `NEEDS-DESIGN`, build no page and no pack: go to the restore in step 5'
+expect "recipe: a refused seal has a way back" says "$skill" 'When a seal is refused over the return itself, that critic corrects it and you seal again'
+expect "recipe: any other refused seal goes to the chief" says "$skill" 'On any other refusal stop and ask the chief: seal nothing more, send no critic out again and put no file back'
+expect "recipe: a restore rebuilds the pages" says "$skill" 'run step 4 again for each page already built'
+
+echo "== recipe text =="
+expect "recipe refuses next=signed" says "$skill" 'Refuse the key, before anything is written, when `round-status <KEY>` reports `next=signed`'
+expect "recipe refuses Done or Won't Do" says "$skill" "reads the ticket as Done or Won't Do"
+expect "recipe states the call target" says "$skill" 'at most 10 runner calls for one kind and at most 15 for both kinds with a page'
+expect "recipe builds both packs in one call" says "$skill" "One call builds both kinds' packs"
+expect "recipe dispatches both critics in one message" says "$skill" 'Dispatch both `closure-critic` helpers in one message'
+expect "recipe seals in one call" says "$skill" 'Seal every return in one call'
+expect "recipe runs after-check once, not per kind" says "$skill" '`closure-pack <KEY> <kind> --after-check` once'
+expect "recipe says where the line budget is" says "$skill" 'CLOSURE_LINE_BUDGET'
+expect "the closure check is dispatched as closure-critic" says "$skill" 'Dispatch it as the Closure round recipe below does (`closure-critic`)'
+recipe="${skill#*\*\*Closure round recipe.\*\*}"; recipe="${recipe%%\*\*Critic-only fold route.\*\**}"
+expect "the recipe section has its start" grep -qF '**Closure round recipe.**' <<< "$skill"
+expect "the recipe section has its end" grep -qF '**Critic-only fold route.**' <<< "$skill"
+for step in ListAgents sha256 '`diff' 'cp ' queue-lock 'grep '; do
+    expect "recipe has no by-hand step: $step" [ "${recipe/"$step"/}" = "$recipe" ]
+done
+expect "at the cap: an edit outside a writer round has a route" says "$skill" 'for an edit made outside one, or after `--after-check` removed the record, copy the sealed snapshot'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

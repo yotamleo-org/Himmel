@@ -1,0 +1,3 @@
+auto-approve-safe-bash.sh
+block-read-secrets.sh
+block-destructive-commands.sh

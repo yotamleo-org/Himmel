@@ -55,6 +55,17 @@ wait_hb() {
     done
     return 1
 }
+wait_for_quiet_samples() {
+    local n=0
+    while [ "$n" -lt "$2" ] && kill -0 "$WPID" 2>/dev/null; do
+        if [ -f "$I.wait.ticklog" ] && [ "$(grep -c ' rc=0 ' "$I.wait.ticklog")" -ge "$1" ] &&
+            grep -q "pid=$WPID .*tick=ok state=waiting" "$I.wait" 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1; n=$((n + 1))
+    done
+    fail "waiter did not complete its samples for $I"
+}
 wait_exit() {
     local n=0
     while [ "$n" -lt 100 ]; do
@@ -202,7 +213,7 @@ relay_reset
 fleet_plain sec
 : > "$STUB/relay.out"; echo 0 > "$STUB/relay.rc"
 CHIEF_WAIT_T3_RELAY_SEC=300 start "$I" "$WORK/sec.out" --doc "$FD" --workers-from "$FM"
-sleep 5
+wait_for_quiet_samples 2 50
 check "(sec) once per CHIEF_WAIT_T3_RELAY_SEC, not once per sample" "1" "$(calls)"
 stop_waiter "$WPID"
 
@@ -210,7 +221,7 @@ relay_reset
 mkdir -p "$WORK/nowf"; I="$(new_inbox nowf)"
 start "$I" "$WORK/nowf.out"
 wait_hb "$I" || fail "(nowf) no heartbeat"
-sleep 3
+wait_for_quiet_samples 2 30
 check "(nowf) a sample without --workers-from never calls the binder" "0" "$(calls)"
 stop_waiter "$WPID"
 
@@ -271,7 +282,7 @@ for mode in off on; do
     check "(ask-ready $mode) cr-disposition was not called" "" "$(cat "$STUB/disp.calls" 2>/dev/null)"
     stop_waiter "$WPID"
     start "$I" "$WORK/ar-$mode-again.out" --doc "$FD" --workers-from "$FM"
-    sleep 3
+    wait_for_quiet_samples 1 30
     check "(ask-ready $mode) once per bullet: a re-arm wakes nothing" "" "$(grep '^WAKE ' "$WORK/ar-$mode-again.out")"
     stop_waiter "$WPID"
     ask_run "as-$mode" ask '- 09:20 BLOCKED resolve 5999 PRRT_kwDOabc123' BLOCKED

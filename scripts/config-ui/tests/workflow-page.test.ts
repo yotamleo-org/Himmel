@@ -64,12 +64,12 @@ test("Workflow: 45 step cards in 7 phases, each model step once, numbered 1 to 4
   for (const c of cards) expect(c.panel).toBe(MODEL.nodes.find((n: { id: string }) => n.id === c.id).step.stage);
 });
 
-test("Workflow: every move in the model is one outcome line on its own step's card (59 of today's page plus 24 new)", async () => {
+test("Workflow: every move in the model is one outcome line on its own step's card (58 plus the 24 moves)", async () => {
   const { cards } = await parse(tab());
   const lines = cards.flatMap((c) => c.edges.map((e) => [c.id, e]));
-  expect(lines).toHaveLength(83);
+  expect(lines).toHaveLength(82);
   expect(MODEL.edges.filter((e: { id: string }) => e.id.startsWith("m."))).toHaveLength(24);
-  expect(new Set(lines.map(([, e]) => e)).size).toBe(83);
+  expect(new Set(lines.map(([, e]) => e)).size).toBe(82);
   for (const e of MODEL.edges) expect(lines).toContainEqual([e.from, e.id]);
 });
 

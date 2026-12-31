@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
+# suite-sandbox: git-overlay
 # test-semantic-update.sh — hermetic tests for semantic-update.sh
-# (the incremental semantic layer). Runs the script from a fake repo tree whose
-# scripts/guardrails/ is the REAL fence (so the salus/DENY rows exercise the
-# real egress matrix) while bank-preflight, seed-claude-config and `graphify`
-# are stubs — never a real extraction, never the real bank.
 # Run: bash scripts/graphify/test-semantic-update.sh
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom
 set -u
@@ -21,12 +18,13 @@ REPO="$WS/repo"
 mkdir -p "$REPO/scripts/graphify" "$REPO/scripts/lib" "$REPO/scripts/api-lane" "$WS/bin" "$WS/tmp" "$WS/glm"
 git init -q "$REPO"
 mkdir "$WS/tmp/arm-resume-cache.foreign"
-for f in semantic-update.sh semantic-merge.py harden-graph.py harden-allowlist.json semantic-batch-shim.mjs semantic-batch.mjs; do
+for f in semantic-update.sh semantic-merge.py harden-graph.py harden-allowlist.json semantic-batch-shim.mjs semantic-batch.mjs semantic-t3-shim.mjs; do
   cp "$HERE/$f" "$REPO/scripts/graphify/$f" 2>/dev/null || true
 done
 ln -s "$REAL_REPO/scripts/guardrails" "$REPO/scripts/guardrails"
 cp "$REAL_REPO/scripts/lib/prim.sh" "$REPO/scripts/lib/prim.sh"
 cp "$REAL_REPO/scripts/lib/llm-backend.sh" "$REPO/scripts/lib/llm-backend.sh"
+mkdir -p "$REPO/scripts/lanes" && cp "$REAL_REPO/scripts/lanes/routing-table.json" "$REPO/scripts/lanes/"
 cat > "$REPO/scripts/graphify/seed-claude-config.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -182,8 +180,9 @@ chmod +x "$WS/bin/graphify"
 
 SCRIPT="$REPO/scripts/graphify/semantic-update.sh"
 export GRAPHIFY_LEDGER="$WS/ledger.jsonl" CLAUDE_GLM_CONFIG_DIR="$WS/glm" TMPDIR="$WS/tmp"
+mkdir "$WS/own-home"; export HOME="$WS/own-home"
 export GRAPHIFY_SEMANTIC_LOCK_WAIT=0
-unset ANTHROPIC_BASE_URL GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_API_KEY
+unset ANTHROPIC_BASE_URL GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_API_KEY GRAPHIFY_CLAUDE_CLI_TRANSPORT
 
 new_corpus() {
   local c="$1"
@@ -201,6 +200,85 @@ run() { PATH="$WS/bin:$PATH" bash "$SCRIPT" --backend claude-cli "$@" 2>&1; }
 ids() { python3 -c 'import json,sys;print(" ".join(sorted(n["id"] for n in json.load(open(sys.argv[1]))["nodes"])))' "$1/graphify-out/graph.json"; }
 scratch() { find "$WS/tmp" -maxdepth 1 -name 'graphify-semantic-*'; }
 lastrun() { tail -1 "$1/graphify-out/semantic-runs.jsonl" | python3 -c "import json,sys;print(json.load(sys.stdin)['$2'])"; }
+
+test_t3_transport() (
+  export WS GRAPHIFY_STUB_CALL_CLAUDE=1 GRAPHIFY_STUB_DROP_FAILED=1
+  export CLAUDE_CODE_EFFORT_LEVEL=medium GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3
+  export GRAPHIFY_CLAUDE_CLI_MODEL=sonnet
+  unset T3_RC
+  cp "$HERE/harden_shell_calls.py" "$REPO/scripts/graphify/"
+  mkdir -p "$REPO/scripts/lanes" "$WS/transport"
+  cp "$REAL_REPO/scripts/lanes/routing-table.json" "$REPO/scripts/lanes/"
+  cat > "$WS/transport/claude" <<'EOF'
+#!/usr/bin/env bash
+echo direct >> "$WS/direct"
+echo '{}'
+EOF
+  cat > "$WS/transport/t3" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$WS/threads"
+cat > "$WS/prompt"
+if [ "${T3_MIXED:-}" = 1 ] && grep -q 'extract b.md' "$WS/prompt"; then
+  echo '{"status":"stopped","threadId":"mcp:25b5400c-2236-4967-adb5-48f591940680%3A1"}'
+  exit 1
+fi
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = --output-schema ]; then cp "$2" "$WS/schema"; break; fi
+  shift
+done
+echo "${T3_ANSWER}"
+exit "${T3_RC:-0}"
+EOF
+  chmod +x "$WS/transport/claude" "$WS/transport/t3"
+  export T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[{"id":"a","label":"A","source_file":"a.md"}],"edges":[]}}'
+  attempt() {
+    : > "$WS/threads"; : > "$WS/claude.out"; : > "$WS/direct"
+    new_corpus "$REPO/$1"
+    PATH="$WS/transport:$PATH" run --name graph --corpus-root "$REPO/$1" --corpus-class "${2:-himmel-code}" --max-files "${3:-1}" > "$WS/transport.log"
+  }
+  GRAPHIFY_CLAUDE_CLI_TRANSPORT='' attempt direct
+  [ -s "$WS/direct" ] && [ ! -s "$WS/threads" ] || fail "default skipped direct Claude"
+  attempt success && [ "$(wc -l < "$WS/threads")" -eq 1 ] && [ ! -s "$WS/direct" ] &&
+    [ "$(lastrun "$REPO/success" backend)" = claude-t3 ] && grep -q 'T3 thread mcp:4cd34e22-025f-441e-a3fe-3f230820f854' "$WS/transport.log" &&
+    grep -q '^thread start .*--provider claudeAgent_graphify .*--model claude-sonnet-.*--option effort=medium .*--wait --json .* -$' "$WS/threads" &&
+    grep -Fq -- "--wait --json $(cd "$REPO" && pwd -P) -" "$WS/threads" &&
+    ! grep -q 'extract a.md' "$WS/threads" && grep -q 'extract a.md' "$WS/prompt" &&
+    grep -q "Only use t3_submit_output" "$WS/prompt" &&
+    grep -q -- '--json-schema' "$WS/claude-help.out" && [ -s "$WS/schema" ] &&
+    jq -e '.structured_output.nodes[0].id=="a" and .structured_output.edges==[] and .is_error==false' "$WS/claude.out" >/dev/null &&
+    pass "T3 thread returned one structured graph on stdin prompt" || fail "T3 dispatch: $(cat "$WS/transport.log" "$WS/threads" "$WS/claude.out")"
+  echo BANK-UNKNOWN > "$WS/bank"
+  attempt unknown; rc=$?
+  [ "$rc" = 3 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 ran without PROCEED"
+  echo PROCEED > "$WS/bank"
+  attempt private luna-personal; rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 accepted a private corpus"
+  git init -q "$REPO/unrelated"
+  attempt unrelated; rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$WS/threads" ] && [ ! -s "$WS/direct" ] || fail "T3 accepted an unrelated repository"
+  for reason in waiting malformed badnode badedge stopped; do
+    case "$reason" in
+      waiting) T3_ANSWER='{"status":"waiting","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[],"edges":[]}}' attempt "$reason" ;;
+      malformed) T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[]}}' attempt "$reason" ;;
+      badnode) T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[{}],"edges":[]}}' attempt "$reason" ;;
+      badedge) T3_ANSWER='{"status":"completed","threadId":"mcp:4cd34e22-025f-441e-a3fe-3f230820f854","output":{"nodes":[],"edges":[{}]}}' attempt "$reason" ;;
+      stopped) T3_RC=1 attempt "$reason" ;;
+    esac
+    rc=$?
+    [ "$rc" = 5 ] && [ -s "$WS/threads" ] && [ ! -s "$WS/direct" ] &&
+      jq -e '(.files | has("a.md") | not) and .stuck["a.md"].attempts == 1' "$REPO/$reason/graphify-out/semantic-manifest.json" >/dev/null ||
+      fail "T3 $reason was accepted, retried directly or stamped (rc=$rc)"
+  done
+  T3_MIXED=1 attempt mixed himmel-code 2; rc=$?
+  [ "$rc" = 5 ] && [ "$(wc -l < "$WS/threads")" -eq 2 ] && [ ! -s "$WS/direct" ] &&
+    grep -q 'T3 thread mcp:25b5400c-2236-4967-adb5-48f591940680%3A1' "$WS/transport.log" &&
+    jq -e '(.files | keys) == ["a.md"] and .stuck["b.md"].attempts == 1' "$REPO/mixed/graphify-out/semantic-manifest.json" >/dev/null &&
+    jq -e 'any(.nodes[]; .id == "sem_a.md_alpha")' "$REPO/mixed/graphify-out/graph.json" >/dev/null &&
+    [ "$(lastrun "$REPO/mixed" failed_files)" = "['b.md']" ] || fail "T3 partial result: $(cat "$WS/transport.log")"
+  [ "$FAILS" = 0 ]
+)
+test_t3_transport || fail "T3 transport"
+if [ "${1:-}" = --t3 ]; then [ "$FAILS" = 0 ]; exit $?; fi
 
 echo "T1: salus root refuses before any copy (exit 2, no scratch, no graphify, no bank)"
 C1="$WS/c1"; new_corpus "$C1"; touch "$C1/.salus"; : > "$WS/calls.log"
@@ -436,6 +514,7 @@ ollama_refused T24-lan-host OLLAMA_HOST=192.0.2.5
 ollama_refused T25-ollama-com OLLAMA_BASE_URL=https://ollama.com/v1
 ollama_refused T26-cloud-model OLLAMA_MODEL=gpt-oss:120b-cloud
 ollama_refused T26b-cloud-tag OLLAMA_MODEL=glm-4.6:cloud
+ollama_refused 14275-cloud-latest OLLAMA_MODEL=gpt-oss-cloud:latest
 ollama_refused T27-garbage "OLLAMA_BASE_URL=not a url"
 ollama_refused T28-remote-base-loopback-host OLLAMA_BASE_URL=http://198.51.100.5:11434/v1 OLLAMA_HOST=127.0.0.1
 ollama_refused T28b-userinfo OLLAMA_BASE_URL=http://127.0.0.1@evil.example:11434/v1
@@ -444,6 +523,16 @@ echo "T29: salus root on the ollama path -> exit 2 before any copy"
 C29="$WS/c29"; new_corpus "$C29"; touch "$C29/.salus"; : > "$WS/calls.log"
 out=$(HOME="$WS/home" run --name t29 --corpus-root "$C29" --corpus-class himmel-code --backend ollama); rc=$?
 [ "$rc" -eq 2 ] && [ ! -s "$WS/calls.log" ] && [ -z "$(scratch)" ] && pass "T29 salus refused" || fail "T29 (rc=$rc): $out"
+
+echo "14275: a marked folder below the corpus is left out, and a list that can't be read stops the run"
+CN="$WS/c14275"; HN="$WS/home-14275"; mkdir -p "$HN"; new_corpus "$CN"; touch "$CN/sub/.salus"
+out=$(HOME="$HN" run --name t14275 --corpus-root "$CN" --corpus-class himmel-code); rc=$?
+got=$(ids "$CN")
+[ "$rc" -eq 0 ] && [ "$got" = "code_a head_a.md sem_a.md_alpha sem_b.md_beta" ] && pass "14275 only the other files are in the graph" || fail "14275 (rc=$rc) ids: $got / $out"
+grep -q 'left out 1 file(s)' <<< "$out" && pass "14275 one line says so" || fail "14275 no line: $out"
+mkdir -p "$HN/.config/himmel/phi/phi-roots"; printf 'alef\n' > "$CN/a.md"; : > "$WS/calls.log"
+out=$(HOME="$HN" run --name t14275 --corpus-root "$CN" --corpus-class himmel-code --result-file "$WS/r14275"); rc=$?
+[ "$rc" -eq 2 ] && [ "$(head -n 1 "$WS/r14275")" = corpus-failed ] && [ -z "$(scratch)" ] && { called=0; grep -q '^graphify ' "$WS/calls.log" || called=$?; [ "$called" -eq 1 ]; } && pass "14275 list: exit 2, graphify not called" || fail "14275 list (rc=$rc): $out / $(cat "$WS/calls.log")"
 
 echo "T30: loopback OLLAMA_BASE_URL is accepted"
 C30="$WS/c30"; new_corpus "$C30"
@@ -1757,11 +1846,11 @@ python3 -c 'import json,sys;sys.exit("b.md" not in json.load(open(sys.argv[1]))[
   && pass "T78 failed=0, b.md has nodes and is stamped despite .graphifyignore" || fail "T78 (rc=$rc) failed=$(lastrun "$C78" failed) stamped_rc=$stamped: $out"
 
 echo "T79: a directory the repo's .graphifyignore lists is not corpus (graphify never extracts it, so it would fail every run)"
-C79D="$WS/c79d"; new_corpus "$C79D"; mkdir -p "$C79D/archive/voice/docs"; printf 'voice\n' > "$C79D/archive/voice/docs/voice.md"
-printf '# Voice is archived until it returns for Linux/macOS.\narchive/voice/\n' > "$C79D/.graphifyignore"
+C79D="$WS/c79d"; new_corpus "$C79D"; mkdir -p "$C79D/archive/parked/docs"; printf 'parked\n' > "$C79D/archive/parked/docs/parked.md"
+printf '# Parked files are not corpus.\narchive/parked/\n' > "$C79D/.graphifyignore"
 out=$(run --name t79d --corpus-root "$C79D" --corpus-class himmel-code --seed-manifest); rc=$?
 n=$(python3 -c 'import json,sys;print(" ".join(sorted(json.load(open(sys.argv[1]))["files"])))' "$C79D/graphify-out/semantic-manifest.json" 2>/dev/null)
-[ "$rc" -eq 0 ] && [ "$n" = "a.md b.md sub/c.md" ] && pass "T79 archive/voice/docs/voice.md left out of the corpus" || fail "T79 (rc=$rc) '$n': $out"
+[ "$rc" -eq 0 ] && [ "$n" = "a.md b.md sub/c.md" ] && pass "T79 archive/parked/docs/parked.md left out of the corpus" || fail "T79 (rc=$rc) '$n': $out"
 
 echo "T80: a .graphifyignore with a negation line keeps its directory entries in the corpus (a re-included file must not be dropped)"
 C80="$WS/c80"; new_corpus "$C80"; mkdir -p "$C80/archive"; printf 'keep\n' > "$C80/archive/keep.md"

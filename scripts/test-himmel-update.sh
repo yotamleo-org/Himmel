@@ -388,7 +388,7 @@ chmod +x "$CHECKOUT_DIR/scripts/machine-setup/remove-retired-plugin.sh"
 export T26_MARK="$TMP/t26-mark"
 rm -f "$T26_MARK"
 t26_rc=0
-HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
+HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' TERM=no-such-terminal COLUMNS='' \
     python3 -I "$(dirname "$SCRIPT")/himmelctl/test/pty-run.py" 300 \
     bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo >/dev/null 2>&1 || t26_rc=$?
 assert_eq "terminal update: exits 0" "0" "$t26_rc"
@@ -424,6 +424,13 @@ assert_eq "stale approval: the update still exits 0" "0" "$t27_rc"
 t27_last=$(printf '%s\n' "$t27_out" | tail -n 2)
 assert_contains "stale approval: the count is in the last lines" "2 himmel hook entries are not approved in Codex" "$t27_last"
 assert_contains "stale approval: the steps are the last line" "Fix: open codex in the primary checkout .*, run /hooks, review and approve" "$(printf '%s\n' "$t27_out" | tail -n 1)"
+codex_stub_home "$TMP/t27-new" "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+mkdir -p "$CHECKOUT_DIR/.codex"
+echo '{}' > "$CHECKOUT_DIR/.codex/hooks.json"
+t27_update t27-new
+rm -r "$CHECKOUT_DIR/.codex"
+assert_eq "checkout not yet trusted in Codex: one notice" "1" "$(printf '%s\n' "$t27_out" | grep -c 'attention: codex hook approval')"
+assert_contains "checkout not yet trusted in Codex: it names the steps" "run /hooks, review and approve" "$(printf '%s\n' "$t27_out" | tail -n 1)"
 t27_update t27-ok
 assert_eq "all approved: exits 0" "0" "$t27_rc"
 assert_lacks "all approved: says nothing about the approval" "codex hook approval\|approved in Codex" "$t27_out"

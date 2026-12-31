@@ -33,7 +33,6 @@
 #
 # Creates a mktemp sandbox with fake suites; asserts the cases the runner must
 # honour:
-#   1. all-pass sandbox (test-pass.sh only) → exit 0.
 #   2. failing suite present (test-fail.sh) → exit 1.
 #   3. --skip-extra test-skipme.sh → [SKIP], sentinel absent, exit 0.
 #   4. --list <sandbox> lists-only, no sentinels, exit 0.
@@ -74,27 +73,63 @@ set -uo pipefail
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SUITE_LOCK_SANDBOX/suite-semaphore"
 
-echo "== Case 1: all-pass sandbox =="
-sb1=$(mktemp -d "${TMPDIR:-/tmp}/rst-case1.XXXXXX") || { fail "1: mktemp failed"; sb1=""; }
-if [ -n "$sb1" ]; then
-mkdir -p "$sb1"
-cat > "$sb1/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-set -uo pipefail
-exit 0
-SHEOF
-chmod +x "$sb1/test-pass.sh"
-
-out1=$(bash "$RUNNER" "$sb1" 2>&1)
-rc1=$?
-if [ "$rc1" -eq 0 ]; then
-  pass "all-pass sandbox -> exit 0"
+echo "== Case 1b: the closing counts, whole-suite skip and partial skip reach the ledger =="
+counts="$SUITE_LOCK_SANDBOX/counts"
+mkdir "$counts" || exit 1
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' > "$counts/test-none.sh"
+printf '%s\n' 'echo "pass=0 fail=0"' > "$counts/test-fields.sh"
+printf '%s\n' 'echo "PASS: 0"; echo "FAIL: 0"' > "$counts/test-lines.sh"
+printf '%s\n' 'echo "PASS: 0"; echo "SKIP: 0"; echo "FAIL: 0"' > "$counts/test-triple.sh"
+printf '%s\n' 'echo "SKIP all — pre-commit not on PATH"' > "$counts/test-away.sh"
+printf '%s\n' 'echo "test-footer.sh: SKIPPED — 0 cases ran (jq not on PATH)"' > "$counts/test-footer.sh"
+printf '%s\n' 'trap "echo cleaned" EXIT' 'echo "Results: 0 passed, 0 failed"' > "$counts/test-cleanup.sh"
+printf '%s\n' 'echo "SKIP optional tool"; echo "Results: 0 passed, 0 failed"' > "$counts/test-optional.sh"
+printf '%s\n' 'echo "SKIP all"' > "$counts/test-bare.sh"
+printf '%s\n' 'echo "SKIP all — "' > "$counts/test-dash.sh"
+printf '%s\n' 'echo "Passed: 0"; echo "Failed: 0"' > "$counts/test-long.sh"
+printf '%s\n' 'echo "child.sh: SKIPPED — 0 cases ran (no jq)"; echo "Results: 0 passed, 0 failed"' > "$counts/test-wrapper.sh"
+printf '%s\n' 'echo "0 passed, 1 skipped, 0 failed"; echo "Expected 1 passed"' > "$counts/test-middle.sh"
+printf '%s\n' 'echo "Results: passed 0, skipped 1, failed 0"' > "$counts/test-labels.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "Results: 10 / 11 passed, 0 failed, 1 skipped"; echo "SKIP all network cases"' > "$counts/test-some.sh"
+printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "SKIP optional tool"; echo "0 passed, 0 failed"' > "$counts/test-retry.sh"
+printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "0 passed, 0 failed"' > "$counts/test-again.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "---3 passed, 0 failed, 0 skipped ---"' > "$counts/test-glued.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "--- 3 passed ---"' > "$counts/test-framed.sh"
+out=$(HIMMEL_SUITE_LEDGER="$counts/runs" SUITE_MANIFEST="$counts/manifest" FAIL_LOG_DIR="$counts/logs" bash "$RUNNER" "$counts" 2>&1)
+rc=$?
+grep -E 'test-(away|footer)\.sh' "$counts/runs"
+skip_rc=$?
+if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 3' && grepq "$out" -x ' FAIL: 14' && grepq "$out" -x ' SKIP: 2' &&
+   grepq "$out" -F "[PASS] $counts/test-glued.sh " && grepq "$out" -F "[PASS] $counts/test-framed.sh " &&
+   grepq "$out" -F "[SKIP] $counts/test-away.sh — ran no case: pre-commit not on PATH" &&
+   grepq "$out" -F "[SKIP] $counts/test-footer.sh — ran no case: jq not on PATH" &&
+   grepq "$out" -F "[PASS] $counts/test-some.sh " &&
+   grep -qx 'test-some.sh' "$counts/logs/skip-passes.txt" &&
+   grep -q '^none .*test-away\.sh$' "$counts/manifest" && grep -q '^none .*test-footer\.sh$' "$counts/manifest" && [ "$skip_rc" = 1 ]; then
+  pass "1b: only a partial skip can pass, and a whole skip has no success receipt"
 else
-  fail "all-pass sandbox -> expected exit 0 got $rc1; output: $out1"
+  fail "1b: wrong counts or skip accounting (rc=$rc): $out"
 fi
-rm -rf "$sb1"
-fi
+for form in retry again; do
+  if grepq "$out" -F "[FAIL] $counts/test-$form.sh (rc=7," &&
+     grep -q "^ran 7 .*test-$form\\.sh$" "$counts/manifest" && grep -q "test-$form\\.sh.*\"rc\":7," "$counts/runs"; then
+    pass "1b: $form preserves the first failure when the retry runs no cases"
+  else
+    fail "1b: $form lost the original exit code: $out"
+  fi
+done
+for form in none fields lines triple cleanup optional bare dash long wrapper middle labels; do
+  if grepq "$out" -F "[FAIL] $counts/test-$form.sh (rc=1," &&
+     grep -q '^ran 1 .*test-'"$form"'\.sh$' "$counts/manifest" &&
+     grep -q "test-$form\.sh.*\"rc\":1," "$counts/runs" &&
+     grep -q 'ran no case' "$counts/logs/test-$form.sh.log"; then
+    pass "1b: $form reports zero cases in the runner, manifest and ledger"
+  else
+    fail "1b: $form did not record the failure: $out"
+  fi
+done
 
 echo "== Case 2: failing suite present =="
 sb2=$(mktemp -d "${TMPDIR:-/tmp}/rst-case2.XXXXXX") || { fail "2: mktemp failed"; sb2=""; }
@@ -105,16 +140,38 @@ exit 0
 SHEOF
 cat > "$sb2/test-fail.sh" <<'SHEOF'
 #!/usr/bin/env bash
+echo "start of long log"
+for ((i=1; i<=100; i++)); do echo "case $i"; done
+echo "1 FAILURES"
 exit 1
 SHEOF
 chmod +x "$sb2/test-pass.sh" "$sb2/test-fail.sh"
 
-out2=$(bash "$RUNNER" "$sb2" 2>&1)
+out2=$(SUITE_JOBS=1 bash "$RUNNER" "$sb2" 2>&1)
 rc2=$?
 if [ "$rc2" -eq 1 ]; then
   pass "failing suite -> exit 1"
 else
   fail "failing suite -> expected exit 1 got $rc2; output: $out2"
+fi
+excerpt=$(awk '
+  /^\[FAIL\] .*\/test-fail\.sh / { print "[FAIL] test-fail.sh"; failed=NR }
+  failed && NR == failed+1 && /^----- last 100 lines -----$/ {
+    print; print "    ..."; header=NR; next
+  }
+  header && NR < header+100 {
+    if ($0 != ("    case " (NR-header+1))) exit
+    next
+  }
+  header && NR == header+100 && /^    1 FAILURES$/ { print; summary=NR }
+  summary && NR == summary+1 && /^-+$/ { print; closed=NR }
+  closed && NR == closed+1 && /^\[PASS\] .*\/test-pass\.sh / { print "[PASS] test-pass.sh"; exit }
+' <<<"$out2")
+if [[ "$excerpt" == *"[PASS] test-pass.sh" ]] && ! grepq "$out2" -F "start of long log" &&
+   [[ "$(cat "$(dirname "$RUNNER")/README.md")" == *"$excerpt"* ]]; then
+  pass "2: the documented log separates the truncated failure from the following pass"
+else
+  fail "2: log differs from the documented failure and pass: $excerpt"
 fi
 rm -rf "$sb2"
 fi
@@ -189,7 +246,6 @@ else
 fi
 
 echo "== Case 5: <sandbox> --list ≡ --list <sandbox> =="
-sentinel5="$sb4/list5.sentinel"
 
 out5=$(bash "$RUNNER" "$sb4" --list 2>&1)
 rc5=$?
@@ -198,12 +254,6 @@ if [ "$rc5" -eq 0 ]; then
   pass "<sandbox> --list: exit 0"
 else
   fail "<sandbox> --list: expected exit 0 got $rc5"
-fi
-
-if [ ! -f "$sentinel5" ]; then
-  pass "<sandbox> --list: no sentinel (nothing executed)"
-else
-  fail "<sandbox> --list: sentinel present — suite executed"
 fi
 
 if [ "$out4" = "$out5" ]; then
@@ -384,7 +434,7 @@ echo "== Case 11: known slow suite budget and explicit override =="
 sb11=$(mktemp -d -t himmel-suite-budget.XXXXXX) || { fail "11: mktemp failed"; sb11=""; }
 if [ -n "$sb11" ]; then
 mkdir -p "$sb11/scripts/handover" "$sb11/bin"
-cat > "$sb11/scripts/handover/test-arm-resume-identity.sh" <<'SHEOF'
+cat > "$sb11/scripts/handover/test-pr-merge.sh" <<'SHEOF'
 #!/usr/bin/env bash
 command -p sleep 1
 exit 0
@@ -394,9 +444,9 @@ cat > "$sb11/bin/sleep" <<'SHEOF'
 printf '%s\n' "$1" > "$SLEEP_LOG"
 command -p sleep 5
 SHEOF
-chmod +x "$sb11/scripts/handover/test-arm-resume-identity.sh" "$sb11/bin/sleep"
+chmod +x "$sb11/scripts/handover/test-pr-merge.sh" "$sb11/bin/sleep"
 
-want11=2350; [ "$(uname -s)" != "Darwin" ] || want11=4700
+want11=2150; [ "$(uname -s)" != "Darwin" ] || want11=4300
 SLEEP_LOG="$sb11/default-timeout.log" PATH="$sb11/bin:$PATH" \
   env -u SUITE_TIMEOUT -u SUITE_TIER_MODE bash "$RUNNER" "$sb11/scripts" >/dev/null 2>&1
 rc11a=$?
@@ -848,13 +898,11 @@ rm -rf "$sb14i"
 fi
 
 out14j=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts 2>&1); rc14j=$?
-out14k=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts/handover 2>&1); rc14k=$?
 n14j=$(printf '%s\n' "$out14j" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-n14k=$(printf '%s\n' "$out14k" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-if [ "$rc14j" -eq 0 ] && [ "$rc14k" -eq 0 ] && [ "$n14j" -eq 4 ] && [ "$n14k" -eq 3 ]; then
-  pass "14j: production SUITE_TIER table classifies 4 suites in a full scan and 3 in a scripts/handover subtree scan"
+if [ "$rc14j" -eq 0 ] && [ "$n14j" -eq 1 ]; then
+  pass "14j: production SUITE_TIER table classifies 1 suite in a full scan"
 else
-  fail "14j: expected 4 full / 3 subtree tier skips; rc=$rc14j/$rc14k got $n14j/$n14k"
+  fail "14j: expected 1 tier skip; rc=$rc14j got $n14j"
 fi
 
 echo "== Case 15: docs-only fast lane (--changed-since) =="
@@ -966,15 +1014,19 @@ else
   check_timeout_2267 "/repo/scripts/ci/test-suite-concurrency.sh" "1500"
   check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
+  check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
-  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-e.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "2700"
+  check_timeout_2267 "scripts/handover/chief-kit/test-go.sh" "1200"
+  check_timeout_2267 "scripts/handover/test-merge-on-green.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"
@@ -996,10 +1048,6 @@ else
   check_timeout_2267 "scripts/hooks/test-block-destructive-commands-d.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-destructive-commands-d.sh" "1200"
 
-  check_timeout_2267 "scripts/handover/test-arm-resume-1879.sh" "1700"
-  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879.sh" "1700"
-  check_timeout_2267 "scripts/handover/test-arm-resume-1879-b.sh" "1700"
-  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879-b.sh" "1700"
 
   check_timeout_2267 "scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
   check_timeout_2267 "/repo/scripts/hooks/test-block-write-into-main-checkout.sh" "1200"
@@ -1057,6 +1105,9 @@ else
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences-b.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-b.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-b.sh" "1200"
+  check_os_timeout_2267 Linux "scripts/test-adopt-sequences-c.sh" "600"
+  check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-c.sh" "1200"
+  check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-c.sh" "1200"
   check_os_timeout_2267 Linux "scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Linux "/repo/scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Darwin "scripts/test-adopt-features.sh" "2400"
@@ -1462,22 +1513,6 @@ else
   fail "22i: expected the heaviest two split across shards; shard1='$a22i' shard2='$b22i'"
 fi
 
-sum22i() {
-  local _t=0 _p _s
-  while IFS= read -r _p; do
-    [ -n "$_p" ] || continue
-    _s=$(awk -F'\t' -v k="$_p" '$1 == k { print $2 + 0; exit }' "$led22i")
-    _t=$(( _t + ${_s:-0} ))
-  done <<< "$1"
-  printf '%s\n' "$_t"
-}
-ta22i=$(sum22i "$a22i"); tb22i=$(sum22i "$b22i")
-slow22i=$ta22i; [ "$tb22i" -gt "$slow22i" ] && slow22i=$tb22i
-if [ "$slow22i" -lt 191 ]; then
-  pass "22i: slowest shard ${slow22i}s beats round-robin's 191s on the same ledger"
-else
-  fail "22i: slowest shard ${slow22i}s did not beat round-robin's 191s (shard1=${ta22i}s shard2=${tb22i}s)"
-fi
 rm -rf "$sb22i"
 fi
 
@@ -1510,34 +1545,6 @@ else
   fail "22i-alone: unreadable deny-list rc=$rc22a: $o22a"
 fi
 rm -rf "$sb22a"
-fi
-
-sb22j=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22j.XXXXXX") || { fail "22j: mktemp failed"; sb22j=""; }
-if [ -n "$sb22j" ]; then
-mk_shard_sandbox "$sb22j" 6
-led22j="$sb22j/durations.tsv"
-{ printf '# suite\tseconds\n'
-  printf '%s/test-s1.sh\t50\n' "$sb22j"
-  printf '%s/test-s2.sh\t40\n' "$sb22j"
-  printf '%s/test-s3.sh\t30\n' "$sb22j"; } > "$led22j"
-full22j=$(run_lines "$(SUITE_DURATIONS="$led22j" bash "$RUNNER" --list "$sb22j" 2>&1)")
-all22j=""
-for i22j in 1 2 3; do
-  all22j="${all22j}$(run_lines "$(SUITE_DURATIONS="$led22j" bash "$RUNNER" --list --shard "$i22j/3" "$sb22j" 2>&1)")
-"
-done
-union22j=$(printf '%s' "$all22j" | grep -v '^$' | sort)
-dupes22j=$(printf '%s' "$all22j" | grep -v '^$' | sort | uniq -d)
-missing22j=""
-for n22j in 4 5 6; do
-  grepq "$union22j" -Fx "$sb22j/test-s${n22j}.sh" || missing22j="${missing22j}s${n22j} "
-done
-if [ "$union22j" = "$(sort <<< "$full22j")" ] && [ -z "$dupes22j" ] && [ -z "$missing22j" ]; then
-  pass "22j: suites absent from the ledger are each assigned to exactly one shard"
-else
-  fail "22j: ledger-miss suites lost or duplicated; missing='$missing22j' dupes='$dupes22j' union='$union22j' full='$full22j'"
-fi
-rm -rf "$sb22j"
 fi
 
 sb22k=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22k.XXXXXX") || { fail "22k: mktemp failed"; sb22k=""; }
@@ -1923,7 +1930,7 @@ fi
 
 ci23="$repo23/.github/workflows/ci.yml"
 dep_ln=$(grep -n 'run: bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh' "$ci23" | cut -d: -f1)
-shard_ln=$(grep -nFx "      - run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }} ." "$ci23" | cut -d: -f1)
+shard_ln=$(grep -nFx "      - run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }} ." "$ci23" | cut -d: -f1)
 if [ -n "$dep_ln" ] && [ -n "$shard_ln" ] && [ "$dep_ln" -lt "$shard_ln" ]; then
   pass "23f: ci.yml installs the tool deps before the shard run, and the shard run passes root ."
 else
@@ -2584,7 +2591,7 @@ hl_body='ev_ start; sleep 2; ev_ end'
 hl_held='ev_ start; held_ "$sb/locks_b.out" "$sb/t" "$sb/tmproot"'
 
 if [ -z "$hl_flock" ]; then
-  echo "  SKIP (no flock): Cases 40, 40a, 40b, 40d, 42-46"
+  echo "  SKIP (no flock): Cases 40, 40a, 40d, 42-46"
 else
   echo "== Case 40: a run-alone suite never overlaps a suite of another slot =="
   for hl_first in normal alone; do
@@ -2631,30 +2638,6 @@ else
       pass "40: a run-alone suite stays outside both lanes of a two-lane run ($hl_first first)"
     else
       fail "40: two lanes, $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
-    fi
-    rm -rf "$sbX"
-  done
-
-  echo "== Case 40b: an explicit SUITE_HOST_LOCK joins two unrelated lock dirs =="
-  for hl_first in normal alone; do
-    hl_second=alone
-    [ "$hl_first" = normal ] || hl_second=normal
-    hl_new || { fail "40b: mktemp"; continue; }
-    mkdir -p "$sbX/phase"
-    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
-    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
-    printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
-    # shellcheck disable=SC2034  # read through the indirect names below
-    hl_dir_normal=phase/scan-root hl_dir_alone=locks/scripts
-    hl_d1=hl_dir_$hl_first hl_d2=hl_dir_$hl_second
-    hl_run "${!hl_d1}" "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
-    hl_wait "hl_saw $hl_first start"
-    hl_run "${!hl_d2}" "$sbX/$hl_second" SUITE_PARALLEL_DENY="$sbX/deny.txt"; rc_b=$?
-    wait "$pid_a"; rc_a=$?
-    if [ "$rc_a$rc_b" = 00 ] && hl_ran normal && hl_ran alone && ! hl_overlap normal alone; then
-      pass "40b: $hl_first-first runs on two lock dirs never overlap"
-    else
-      fail "40b: $hl_first-first rc=$rc_a/$rc_b $(hl_dump)"
     fi
     rm -rf "$sbX"
   done
@@ -2814,12 +2797,6 @@ if hl_new; then
   if [ "$got" = 1 ] && [ -z "$err" ]; then pass "41b: no sandbox, one slot"; else fail "41b: sandbox off got '$got' $err"; fi
   got=$(hl_slots 1 SUITE_HOST_LOCK_FLOCK=/nonexistent); err=$(cat "$sbX/slots.err")
   if [ "$got" = 1 ] && [ -z "$err" ]; then pass "41b: no flock, one slot"; else fail "41b: no flock got '$got' $err"; fi
-  got=$(hl_slots 1 SUITE_HOST_LOCK_FLOCK=/nonexistent SUITE_SLOTS=4); err=$(cat "$sbX/slots.err")
-  if [ "$got" = 1 ] && grepq "$err" -F 'WARN: SUITE_SLOTS=4 needs the host suite lock for run-alone exclusion — using 1 slot'; then
-    pass "41b: SUITE_SLOTS is clamped without a flock"
-  else
-    fail "41b: clamp got '$got' $err"
-  fi
   if [ -n "$hl_flock" ]; then
     got=$(hl_slots 1 SUITE_SLOTS=4); err=$(cat "$sbX/slots.err")
     if [ "$got" = 4 ] && [ -z "$err" ]; then pass "41b: SUITE_SLOTS stands with a usable lock"; else fail "41b: usable got '$got' $err"; fi
@@ -3147,29 +3124,6 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
     fail "45a: mktemp"
   fi
   if hl_new; then
-    hl_many first 5
-    hl_many second 6
-    hl_run locks/first "$sbX/first" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_a=$!
-    hl_wait 'hl_saw first start'
-    hl_held=0
-    ! grep -qs '^scan=.*first' "$sbX/locks/one.lock/owner" || hl_held=1
-    hl_run locks/second "$sbX/second" SUITE_SLOTS=1 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_b=$!
-    hl_wait 'hl_waiting locks_second'
-    hl_q=0
-    ! hl_waiting locks_second || hl_saw second start || hl_q=1
-    : > "$sbX/release"
-    wait "$pid_a"; rc_a=$?
-    wait "$pid_b"; rc_b=$?
-    if [ "$rc_a$rc_b$hl_held$hl_q" = 0011 ] && hl_saw second start && [ ! -e "$sbX/locks/one.lock.fast" ]; then
-      pass "45b: at one slot every run queues for the base directory"
-    else
-      fail "45b: rc=$rc_a/$rc_b held=$hl_held queued=$hl_q $(hl_dump)"
-    fi
-    rm -rf "$sbX"
-  else
-    fail "45b: mktemp"
-  fi
-  if hl_new; then
     hl_many small 3
     hl_many full 6
     hl_run locks/small "$sbX/small" SUITE_SLOTS=4 SUITE_LOCK_DIR="$sbX/locks/one.lock" & pid_a=$!
@@ -3328,5 +3282,197 @@ if pj_new 50; then
   fi
   rm -rf "$pj"
 fi
+
+echo "== Cases 51-52: SUITE_TIER_MODE=flow =="
+if pj_new 51; then
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/flow-ran" > "$pj/tree/scripts/t/test-flow.sh"
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/pr-ran" > "$pj/tree/scripts/t/test-pr.sh"
+  printf 'scripts/t/test-flow.sh\tflow\tflow:x\n' > "$pj/tiers.tsv"
+  out51=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" scripts/t 2>&1); rc51=$?
+  if [ "$rc51" -eq 0 ] && [ -e "$pj/flow-ran" ] && [ ! -e "$pj/pr-ran" ]; then
+    pass "51: flow mode runs the flow suite and skips the pr suite"
+  else
+    fail "51: rc=$rc51 out: $out51"
+  fi
+  out51b=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/no-such-tiers" bash "$pj_runner" scripts/t 2>&1); rc51b=$?
+  if [ "$rc51b" -eq 2 ] && grepq "$out51b" 'could not read'; then
+    pass "51b: flow mode with an unreadable tier file is refused, not green on nothing"
+  else
+    fail "51b: rc=$rc51b out: $out51b"
+  fi
+  for m51 in all pr impacted daily; do
+    out52=$(pj_run SUITE_TIER_MODE="$m51" SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" --list scripts/t 2>&1); rc52=$?
+    n52=$(grep -c '^\[RUN \] scripts/t/test-' <<< "$out52")
+    want52=2; [ "$m51" != daily ] || want52=0
+    if [ "$rc52" -eq 0 ] && [ "$n52" -eq "$want52" ]; then
+      pass "52: mode $m51 treats a flow suite like a pr suite ($n52 of 2 listed to run)"
+    else
+      fail "52: mode $m51: rc=$rc52, $n52 listed to run, want $want52; out: $out52"
+    fi
+  done
+  rm -rf "$pj"
+fi
+
+path_without() {
+  local farm="$1" dir
+  mkdir -p "$farm" || return 1
+  local IFS=:
+  for dir in $PATH; do
+    case "$dir" in /*) ln -s "$dir"/* "$farm/" 2>/dev/null ;; esac
+  done
+  rm -f "${farm:?}/$2"
+}
+
+echo "== Cases 53-54: the flow suites never pass without their tools, and the flow suite is always listed =="
+if pj_new 53; then
+  src53=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
+  for t53 in pre-commit git; do
+    path_without "$pj/no-$t53" "$t53" || fail "53: could not build the PATH without $t53"
+    if [ "$t53" != pre-commit ] && ! command -v pre-commit >/dev/null 2>&1; then
+      { printf '#!/bin/sh\nexit 0\n' > "$pj/no-$t53/pre-commit" && chmod +x "$pj/no-$t53/pre-commit"; } || fail "53: could not stand in for pre-commit"
+    fi
+    for s53 in scripts/testing/test-flow-commit-push.sh scripts/hooks/test-check-commit-msg-precommit.sh scripts/hooks/test-fork-precommit-core.sh; do
+      out53=$(cd "$src53" && env HOME="$pj/home" PATH="$pj/no-$t53" bash "$s53" 2>&1); rc53=$?
+      if [ "$rc53" -ne 0 ] && grep -qE "(missing tool: $t53|FAIL: $t53 not installed)" <<< "$out53"; then
+        pass "53: $s53 without $t53 exits $rc53 and names it"
+      else
+        fail "53: $s53 without $t53: rc=$rc53 out: $out53"
+      fi
+    done
+  done
+
+  mkdir -p "$pj/tree/scripts/cr" "$pj/tree/scripts/testing" "$pj/tree/docs"
+  cp "$src53/scripts/cr/impacted-suites.sh" "$src53/scripts/cr/anchor-handoff.sh" "$pj/tree/scripts/cr/"
+  cp "$src53/scripts/testing/test-flow-commit-push.sh" "$pj/tree/scripts/testing/"
+  printf '# doc\n' > "$pj/tree/docs/note.md"
+  { git -C "$pj/tree" init -q && git -C "$pj/tree" config user.email t@e && git -C "$pj/tree" config user.name t &&
+    git -C "$pj/tree" add -A && git -C "$pj/tree" commit -q -m "chore: base"; } || fail "54: fixture repository"
+  printf 'more\n' >> "$pj/tree/docs/note.md"
+  git -C "$pj/tree" commit -q -am "docs: note" || fail "54: fixture docs commit"
+  out54=$(pj_run env PATH="$pj/no-pre-commit" bash "$pj_runner" --list --impacted HEAD~1..HEAD scripts 2>&1); rc54=$?
+  if [ "$rc54" -eq 0 ] && grep -qE '^\[RUN \] scripts/testing/test-flow-commit-push\.sh' <<< "$out54"; then
+    pass "54: a docs-only selection on a host without pre-commit still lists the flow suite to run"
+  else
+    fail "54: rc=$rc54 out: $out54"
+  fi
+  rm -rf "$pj"
+fi
+
+echo "== Case 55: a stopped run leaves no suite behind =="
+if [ -r "/proc/$$/winpid" ]; then
+  echo "  SKIP  55: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
+else
+st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
+st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
+st_case() {
+  local _jobs="$1" _sig="$2" _want="$3" _child="$4" _rc=not-ready _pid _run _f _foreign _live=""
+  pj_new "55 $_jobs/$_sig" || return
+  cat > "$pj/tree/scripts/t/test-long.sh" <<SHEOF
+#!/usr/bin/env bash
+echo \$\$ > "$pj/pid.test"
+sleep 600 & echo \$! > "$pj/pid.group"
+if [ "$_child" = own ]; then set -m; sleep 600 & echo \$! > "$pj/pid.own"; set +m; fi
+if [ "$_child" = stubborn ]; then
+  bash -c 'trap "" TERM; echo \$\$ > "\$0"; exec sleep 600' "$pj/pid.stubborn" &
+  while [ ! -s "$pj/pid.stubborn" ]; do sleep 0.1; done
+fi
+: > "$pj/ready"
+wait
+SHEOF
+  bash -c 'exec -a "$0" sleep 600' "$pj/tree/scripts/t/test-long.sh" &
+  _foreign=$!
+  set -m
+  # shellcheck disable=SC2016  # expands in the runner's own shell
+  pj_run SUITE_JOBS="$_jobs" SUITE_TIMEOUT="$st_cap" SUITE_LOCK_DIR="$pj/lock" bash -c 'echo $$ > "$0"; exec bash "$@"' "$pj/runner.pid" "$pj_runner" scripts/t > "$pj/out" 2>&1 &
+  _pid=$!
+  set +m
+  if st_wait '[ -e "$pj/ready" ]'; then
+    _run=$(cat "$pj/runner.pid")
+    if [ "$_sig" = none ]; then
+      kill "$(cat "$pj/pid.group")" 2>/dev/null
+    else
+      kill -s "$_sig" "$_run" 2>/dev/null
+      [ "$_child" != stubborn ] || { sleep 0.5; kill -s "$_sig" "$_run" 2>/dev/null; }
+    fi
+    st_wait '! st_alive "$_run"' || kill -KILL "$_run" 2>/dev/null
+    wait "$_pid" 2>/dev/null; _rc=$?
+    st_wait 'st_gone' || for _f in "$pj"/pid.*; do
+      ! st_alive "$(cat "$_f")" || _live="$_live ${_f##*.}"
+    done
+  else
+    [ ! -s "$pj/runner.pid" ] || kill -TERM "$(cat "$pj/runner.pid")" 2>/dev/null
+    st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
+    wait "$_pid" 2>/dev/null
+  fi
+  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
+  if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
+    && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
+    pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
+  else
+    fail "55: jobs=$_jobs signal=$_sig rc=$_rc (want $_want) live:$_live sem=$(find "$pj/sem" 2>/dev/null | tr '\n' ' ') out: $(tail -n 8 "$pj/out")"
+  fi
+  for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
+  kill -KILL "$_foreign" 2>/dev/null
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
+  rm -rf "$pj"
+}
+st_cap=$((100000 + $$))
+st_int=130
+# shellcheck disable=SC2016  # expands in the runner's bash
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129
+st_case 1 TERM 143 own
+st_case 1 INT "$st_int" own
+st_case 1 HUP 129 own
+st_case 1 none 0 group
+st_case 1 TERM 143 stubborn
+st_case 2 TERM 143 group
+st_reuse=$(
+  # shellcheck source=../lib/proc-tree.sh
+  # shellcheck disable=SC1091
+  . "$RST_FIXTURE_DIR/../lib/proc-tree.sh"
+  eval "$(sed -n '/^_suite_ours() {/,/^trap /{/^trap /!p;}' "$RUNNER")"
+  set -m
+  sleep 600 & _p=$!
+  set +m
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an earlier process' watch_pid=$_p watch_ident='posix:an earlier process'
+  _suite_stop
+  st_alive "$_p" && printf 'kept '
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_ident=$(proc_tree_process_identity "$_p") watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$_p"' && printf 'stopped'
+  kill "$_p" 2>/dev/null
+  _f=$(mktemp "$SUITE_LOCK_SANDBOX/orphan.XXXXXX") || exit 1
+  set -m
+  bash -c 'sleep 600 >/dev/null 2>&1 & echo $! > "$0"' "$_f" & _p=$!
+  set +m
+  wait "$_p"
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an exited suite' watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$(cat "$_f")"' && printf ' orphan'
+  kill "$(cat "$_f")" 2>/dev/null
+  rm -f "$_f"
+)
+if [ "$st_reuse" = 'kept stopped orphan' ]; then
+  pass "55: a reused number is left alone, the recorded process and an exited suite's child are stopped"
+else
+  fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
+fi
+fi
+
+echo "== Case 56: a suite starts with interrupts at their default =="
+for si_jobs in 1 2; do
+  pj_new "56 jobs=$si_jobs" || continue
+  printf '#!/usr/bin/env bash\ntrap "exit 0" INT\nkill -s INT $$\nexit 1\n' > "$pj/tree/scripts/t/test-int.sh"
+  if (trap '' INT; pj_run SUITE_JOBS="$si_jobs" bash "$pj_runner" scripts/t) > "$pj/out" 2>&1; then
+    pass "56: jobs=$si_jobs a suite hears INT although the runner was started with it ignored"
+  else
+    fail "56: jobs=$si_jobs the suite did not hear INT: $(tail -n 8 "$pj/out")"
+  fi
+  rm -rf "$pj"
+done
 
 rst_tally

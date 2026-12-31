@@ -6,10 +6,21 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$HERE/../../lib/portable-timeout.sh"
-FRV="$HERE/failure_review.py"
 CAD="$HERE/failure-review-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-failure-review: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+touch "$TMP/go"
+export HIMMEL_FAILURE_ROUTES_GO="$TMP/go"
+jq '.min_workers = 1 | del(.max_new, .stuck_workers)' "$HERE/failure-routes.table.json" >"$TMP/table-low.json"
+FRV="$TMP/frv.py"
+cat >"$FRV" <<EOF0
+import runpy, sys
+args = sys.argv[1:]
+if "--table" not in args:
+    args += ["--table", "$TMP/table-low.json"]
+sys.argv = ["$HERE/failure_review.py"] + args
+runpy.run_path("$HERE/failure_review.py", run_name="__main__")
+EOF0
 export TZ=UTC
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
@@ -37,6 +48,7 @@ DAY=2026-10-07
 STUB="$TMP/stub"; mkdir -p "$STUB"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/backfill-noop"; chmod +x "$STUB/backfill-noop"
 export FAILURE_REVIEW_BACKFILL="$STUB/backfill-noop"
+export FAILURE_REVIEW_SLOW_TESTS="$STUB/backfill-noop"
 export WORKER_SESSION_DIGEST_STATE_DIR="$TMP/never-digest-state"
 cat >"$STUB/jira" <<'EOF'
 #!/usr/bin/env bash
@@ -72,7 +84,7 @@ row() {
     {v:1, ts:$ts, host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
      leg:$worker, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
      class:$cls, failure:($cls | split("/")[0]), count:1, identical_retry:$ir, recovered:false,
-     first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$1"
+     first_ts:1, last_ts:2, tool_call_ids:["t"]} + (if ($cls | startswith("denied/")) then {stopped:true} else {} end)' >>"$1"
 }
 review() {
   local d="$1"; shift
@@ -138,6 +150,22 @@ env -u JIRA_PROJECT_KEY timeout "$BOUND" python3 "$FRV" --ledger "$C3k/ledger.js
   --out-dir "$C3k/out" --now "$NOW" --jira-bin "$STUB/jira" --live >"$C3k/run.out" 2>&1; rc=$?
 hung "$rc" "review c3k"
 check "a live review with no JIRA_PROJECT_KEY fails closed and says the key is missing" '[ "$rc" = 1 ] && grep -q "JIRA_PROJECT_KEY is required" "$C3k/run.out" && digest "$C3k" | grep -q "router: failed" && [ "$(calls create)" = "$n3" ]'
+
+echo "a --live run before the yes files nothing and repeats no alert"
+yes_less() { HIMMEL_FAILURE_ROUTES_GO="$1/go" timeout "$BOUND" python3 "$HERE/failure_review.py" --ledger "$1/ledger.jsonl" --state "$1/state.json" \
+  --log "$1/log.jsonl" --inbox "$1/inbox.md" --out-dir "$1/out" --now "$NOW" --jira-bin "$STUB/jira" --live >"$1/run.out" 2>&1; hung "$?" "review $(basename "$1")"; }
+CY="$TMP/cy"; mkdir -p "$CY"
+for i in 1 2 3; do row "$CY/ledger.jsonl" "N9$i" error/Waiting; done
+sy="$(sends)"; ny="$(calls create)"
+yes_less "$CY"; yes_less "$CY"
+check "the new class is told once and the rerun with its would-file is quiet" '[ "$(sends)" = "$((sy + 1))" ] && digest "$CY" | grep -q "would-file error/Waiting" && [ "$(calls create)" = "$ny" ]'
+CZ="$TMP/cz"; mkdir -p "$CZ"
+for i in 1 2 3; do row "$CZ/ledger.jsonl" "N9$i" error/Shut; done
+printf 'ACME-9200\tTask\tDone\tx\n' >"$STUB/list.out"
+sz="$(sends)"
+yes_less "$CZ"; yes_less "$CZ"
+rm -f "$STUB/list.out"
+check "a class with a closed ticket is not told again either" '[ "$(sends)" = "$((sz + 1))" ] && digest "$CZ" | grep -q "recurred-after-done error/Shut ACME-9200"'
 
 echo "4. no daily create cap: a state file that still carries a day's create count holds nothing back"
 C4="$TMP/c4"; mkdir -p "$C4"; cp "$C2/ledger.jsonl" "$C4/ledger.jsonl"
@@ -217,6 +245,21 @@ C6b="$TMP/c6b"; mkdir -p "$C6b"
 row "$C6b/ledger.jsonl" N400 error/Bash
 review "$C6b" --notify-cmd "$STUB/notify-fail" >"$C6b/run.out" 2>&1; rc=$?
 check "an undelivered line fails the run (rc 3), the digest still written" '[ "$rc" = 3 ] && [ -f "$C6b/out/failure-review-$DAY.md" ] && grep -q "NOT delivered" "$C6b/run.out"'
+
+echo "the review hands its gh stand-in to the router, and names the route of a collapsed class"
+CG="$TMP/cg"; mkdir -p "$CG/bin"
+for d in 09-30 10-05; do row "$CG/ledger.jsonl" N100 error/Other 0 "2026-${d}T10:00:00Z"; done
+jq -c '.leg = null' "$CG/ledger.jsonl" >"$CG/l.tmp" && mv "$CG/l.tmp" "$CG/ledger.jsonl"
+for i in 1 2 3; do row "$CG/ledger.jsonl" "N8$i" denied/classifier:aa; done
+printf '{"v":1,"classes":{"suite/test-quiet.sh":{"ticket":"ACME-9"}}}\n' >"$CG/state.json"
+printf 'ACME-9\tTask\tBacklog\tt\n' >"$STUB/list.out"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$CG/path-gh.log" >"$CG/bin/gh"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexit 1\n' "$CG/stub-gh.log" >"$CG/stub-gh"
+chmod +x "$CG/bin/gh" "$CG/stub-gh"
+HIMMEL_FAILURE_ROUTES_GO="$CG/go" PATH="$CG/bin:$PATH" FAILURE_REVIEW_GH="$CG/stub-gh" review "$CG" --live >"$CG/run.out" 2>&1
+rm -f "$STUB/list.out"
+check "before the yes no gh from PATH is called, only the stand-in" '[ -s "$CG/stub-gh.log" ] && [ ! -e "$CG/path-gh.log" ]'
+check "the json carries the route of a collapsed class" 'jq -e ".classes[] | select(.class == \"denied/classifier:aa\") | .route == \"would-comment\"" "$CG/out/failure-review-$DAY.json" >/dev/null'
 
 echo "7. the daily-note section is upserted, never duplicated"
 V="$TMP/vault"; mkdir -p "$V/50-Journal/Daily"
@@ -328,10 +371,14 @@ FAILURE_REVIEW_DIGEST_BOUND=5m FAILURE_REVIEW_BACKFILL="$STUB/backfill-args" FAI
   HIMMEL_FAILURE_ROUTES_STATE="$C8b/state.json" timeout "$BOUND" bash "$CAD" run >"$C8b/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (non-numeric digest bound)"
 check "a non-numeric digest bound falls back to 1800 and the digest still runs with its budget" '[ "$rc" = 0 ] && grep -q "bound-args:backfill .*--budget-seconds 1710" "$C8b/run.out" && ! grep -q "session digest failed" "$C8b/run.out"'
-C8s="$TMP/c8s"; mkdir -p "$C8s/home/.claude/projects/proj" "$C8s/badbun"
+C8s="$TMP/c8s"; mkdir -p "$C8s/badbun"
+# shellcheck source=fixtures/made-up-home.sh
+. "$HERE/fixtures/made-up-home.sh"
+made_up_home "$C8s/home" || bad "the made-up home of the real run cannot be built"
+mkdir -p "$C8s/home/.claude/projects/$MUH_DIR"
 RSID=8942c1a5-0000-4000-8000-000000000001
 YDAY="$(date -u -d '1 day ago' +%FT%T.000Z 2>/dev/null || date -u -v-1d +%FT%T.000Z)"
-printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/proj/$RSID.jsonl"
+printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$YDAY" "$TMP/w" "$RSID" >"$C8s/home/.claude/projects/$MUH_DIR/$RSID.jsonl"
 printf '#!/usr/bin/env bash\nexit 3\n' >"$C8s/badbun/bun"; chmod +x "$C8s/badbun/bun"
 real_run() {
   env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" PATH="$1$PATH" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
@@ -430,7 +477,21 @@ for v in PROCEED BANK-STALE BANK-UNKNOWN; do
   check "verdict '$v' runs the review: rc 0, digest written, no skip row" \
     '[ "$rc" = 0 ] && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ] && [ "$(sends)" = 0 ]'
 done
-for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+export CADENCE_PREFLIGHT_RETRY_SECS=0
+printf '%s\n' '#!/usr/bin/env bash' "n=\$(cat '$C8s/pf.n' 2>/dev/null || echo 0); n=\$((n + 1)); echo \"\$n\" > '$C8s/pf.n'" \
+  "[ \"\$n\" -ge \"\$(cat '$C8s/pf.answer-at')\" ] && { echo PROCEED; exit 0; }" 'echo "usage-preflight.sh: seam refused" >&2; exit 96' >"$STUB/preflight-silent"
+fr_silent() {
+  fr_reset; rm -rf "$C8s/out"; rm -f "$C8s/pf.n"; echo "$1" >"$C8s/pf.answer-at"
+  FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-silent" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
+    HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1
+}
+fr_silent 9; rc=$?
+check "a silent check skips: rc 0, no digest" '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ]'
+check "a silent check logs its exit code and error line" 'grep -q "exit 96, usage-preflight.sh: seam refused" "$C8s/run.out"'
+check "a silent check alerts the first time" 'grep -q "failure-review-skip bank preflight gave no answer twice" "$TMP/cadence-alerts.log" && [ "$(sends)" = 1 ]'
+fr_silent 2
+check "one silent answer then PROCEED runs the review and writes no alert row" 'ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ "$(fr_skip_rows)" = 0 ]'
+for v in SKIPPED-BANK SKIPPED-FLEET; do
   fr_reset; fr_run "$v"; rc=$?
   check "verdict '${v:-<empty>}' skips: rc 0, no digest, one skip row" \
     '[ "$rc" = 0 ] && [ ! -d "$C8s/out" ] && [ "$(fr_skip_rows)" = 1 ] && [ "$(sends)" = 0 ]'
@@ -606,28 +667,33 @@ check "no worker name beyond the sample reaches the JSON" '[ -f "$J92" ] && ! gr
 check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
 
 echo "10. the chief notice reaches a T3 chief that has no kit inbox"
-NT="$HERE/failure-route-notify.sh"; N3="$TMP/n3"; mkdir -p "$N3/consoles"
+NT="$HERE/failure-route-notify.sh"; N3="$TMP/n3"; mkdir -p "$N3/consoles" "$N3/bin"
 T3ID=4842b4c3-6ad4-4f7f-b9b4-009772e580c8
-printf '{"thread":"%s"}' "$T3ID" >"$N3/consoles/chief-neon.t3.json"
+printf '{"thread":"%s"}' "$T3ID" >"$N3/consoles/live-chief.json"
 : >"$N3/sweep"
 printf '#!/usr/bin/env bash\ncat "%s/sweep"\n' "$N3" >"$N3/sweep.sh"
-printf '#!/usr/bin/env bash\necho "no inbox for $1" >&2\nexit 1\n' >"$N3/inbox-fail.sh"
-printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$(cat)" >>"%s/t3.log"\n' "$N3" >"$N3/t3stub.sh"
-printf '#!/usr/bin/env bash\nexit 1\n' >"$N3/t3-fail.sh"
-chmod +x "$N3"/*.sh
+printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/inbox.log"\n' "$N3" >"$N3/inbox.sh"
+cat >"$N3/bin/bun" <<'EOF'
+#!/usr/bin/env bash
+[ "$3" = alert ] || exit 2
+printf '%s\n' "$(cat)" >>"$BRIDGE_ROOT/t3.log"
+exit "${T3_RC:-0}"
+EOF
+chmod +x "$N3"/*.sh "$N3/bin/bun"
 export CADENCE_ALERT_FILE="$N3/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$N3/alert-sent" CADENCE_ALERT_SEND_FAILED_MARK="$N3/send-failed"
-FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-fail.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/consoles" FAILURE_ROUTE_T3_SEND="$N3/t3stub.sh" \
-  bash "$NT" chief "failure-router: filed ACME-9 (denied/z)" >"$N3/out" 2>&1; rc=$?
-check "with no kit inbox and no live lock, the line goes to the registered T3 chief thread and exits 0" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "$T3ID|failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
-: >"$N3/t3.log"
-FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-fail.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/none" FAILURE_ROUTE_T3_SEND="$N3/t3stub.sh" \
-  bash "$NT" chief "failure-router: filed ACME-10 (denied/z)" >"$N3/out2" 2>&1; rc=$?
-check "with no T3 chief registered and no inbox, it still exits 1 and alerts" '[ "$rc" = 1 ] && [ ! -s "$N3/t3.log" ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
+notify_chief() {
+  PATH="$N3/bin:$PATH" BRIDGE_ROOT="$N3" T3_SEND_BIN="$N3/bin/bun" \
+    FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox.sh" \
+    bash "$NT" chief "$1"
+}
+notify_chief "failure-router: filed ACME-9 (denied/z)" >"$N3/out" 2>&1; rc=$?
+check "with no kit inbox, the line goes to the live T3 chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/t3.log")" = "failure-router: filed ACME-9 (denied/z)" ] && [ ! -s "$N3/alerts.log" ]'
 printf 'slug=u__himmel__kit-chief session=s3 host=h age=30s status=OK\n' >"$N3/sweep"
-printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >>"%s/inbox.log"\n' "$N3" >"$N3/inbox-ok.sh"; chmod +x "$N3/inbox-ok.sh"
-FAILURE_ROUTE_SWEEP_CMD="$N3/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$N3/inbox-ok.sh" FAILURE_ROUTE_CONSOLES_DIR="$N3/consoles" FAILURE_ROUTE_T3_SEND="$N3/t3-fail.sh" \
-  bash "$NT" chief "failure-router: filed ACME-11 (denied/z)" >"$N3/out3" 2>&1; rc=$?
-check "a T3 send that fails falls back to the kit inbox of a live chief" '[ "$rc" = 0 ] && [ "$(cat "$N3/inbox.log")" = "kit-chief|failure-router: filed ACME-11 (denied/z)" ]'
+T3_RC=1 notify_chief "failure-router: filed ACME-10 (denied/z)" >"$N3/out2" 2>&1; rc=$?
+check "an unconfirmed T3 send alerts the operator once" '[ "$rc" = 1 ] && [ ! -s "$N3/inbox.log" ] && grep -q "failure-review-route .*ACME-10" "$N3/alerts.log"'
+mv "$N3/consoles/live-chief.json" "$N3/consoles/old-chief.t3.json"
+notify_chief "failure-router: filed ACME-11 (denied/z)" >"$N3/out3" 2>&1; rc=$?
+check "only a legacy registration may use the kit inbox" '[ "$rc" = 0 ] && [ "$(cat "$N3/inbox.log")" = "kit-chief|failure-router: filed ACME-11 (denied/z)" ] && [ "$(wc -l <"$N3/t3.log")" -eq 2 ]'
 
 echo
 echo "test-failure-review:$PASS passed, $FAIL failed"

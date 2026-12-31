@@ -5,8 +5,8 @@ import { cpus, homedir, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 
 import cgroup from "../himmelctl/lib/cgroup.js";
+import { t3Owners } from "../config-ui/agui/fleet";
 import { CHROME_UNIT } from "../config-ui/station-pressure";
-import { readPrivateFile } from "../config-ui/token-file";
 import { append } from "./cgroup-sampler";
 
 type Env = Record<string, string | undefined>;
@@ -29,7 +29,6 @@ export type Options = {
 
 const INTERVAL_MS = 5_000;
 const M = 1024 ** 2;
-const DEFAULT_PORT = 47391;
 
 export type SliceCaps = { CPUWeight: number; CPUQuota: number; IOWeight: number; MemoryHigh: number; MemoryMax: number };
 const SLICE_SHAPE = {
@@ -234,7 +233,7 @@ function cappedByUs(env: Env): Set<string> {
 
 function recordOoms(o: Options, state: State, infos: Map<string, Info>, now: number) {
   const seen = (state.seen ??= new Set());
-  const ooms = (o.journal ?? readJournal)(state.since ?? now - INTERVAL_MS * 2);
+  const ooms = (o.journal ?? readJournal)(state.since!);
   if (ooms === null) return;
   state.since = now - INTERVAL_MS * 2;
   for (const e of ooms) {
@@ -247,7 +246,8 @@ function recordOoms(o: Options, state: State, infos: Map<string, Info>, now: num
 
 export async function tick(o: Options): Promise<void> {
   const state = (o.state ??= {});
-  const fleet = (await o.fleet()) as { t3Tree?: { nodes?: Node[] } | null; t3Threads?: { threadId: string; pids: number[]; sharedPids?: number[] }[] | null } | null;
+  state.since ??= Date.now() - INTERVAL_MS * 2;
+  const fleet =(await o.fleet()) as { t3Tree?: { nodes?: Node[] } | null; t3Threads?: { threadId: string; pids: number[]; sharedPids?: number[] }[] | null } | null;
   const chiefs = readChiefs(o.env);
   const nodeList = fleet?.t3Tree?.nodes;
   const threadList = fleet?.t3Threads;
@@ -310,17 +310,30 @@ function readJournal(since: number): Oom[] | null {
   });
 }
 
-async function fetchFleet(env: Env): Promise<unknown> {
-  try {
-    const unit = read(join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-ui.service")) ?? "";
-    const port = Number(/--service --port (\d+)/.exec(unit)?.[1] ?? DEFAULT_PORT);
-    const token = readPrivateFile(join(home(env), ".himmel", "state", "ui-token"), "token file", "delete it")?.trim();
-    if (!token) return null;
-    const r = await fetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000) });
-    return r.ok ? await r.json() : null;
-  } catch {
-    return null;
-  }
+const KEEP_MS = 60_000;
+const NEW_SCOPE_MS = 35_000;
+
+const SHARES_THREADS = /^t3code-(codex|acp)-/;
+
+export function keptFleet(ask: () => Promise<unknown>, root: string, now: () => number = () => performance.now()): () => Promise<unknown> {
+  let kept: { at: number; fleet: unknown; known: Set<number> } | null = null;
+  let unknownSince = new Map<string, number>();
+  return async () => {
+    const at = now();
+    const unknown = scan(root).scopes.flatMap((s) => {
+      const strangers = s.pids.filter((p) => !kept?.known.has(p));
+      if (SHARES_THREADS.test(s.unit)) return strangers.map((p) => `${s.unit}:${p}`);
+      return strangers.length === s.pids.length ? [s.unit] : [];
+    });
+    unknownSince = new Map(unknown.map((k) => [k, unknownSince.get(k) ?? at]));
+    const fresh = [...unknownSince.values()].some((since) => at - since < NEW_SCOPE_MS);
+    if (kept && !fresh && at - kept.at < KEEP_MS) return kept.fleet;
+    kept = null;
+    const fleet = await ask();
+    const f = fleet as { t3Tree?: { nodes?: unknown[] } | null; t3Threads?: { pids?: number[]; sharedPids?: number[] }[] | null } | null;
+    if (f?.t3Tree?.nodes?.length && f.t3Threads?.length) kept = { at, fleet, known: new Set(f.t3Threads.flatMap((t) => [...(t.pids ?? []), ...(t.sharedPids ?? [])])) };
+    return fleet;
+  };
 }
 
 export async function main(o: { env: Env; once?: boolean }): Promise<number> {
@@ -329,9 +342,10 @@ export async function main(o: { env: Env; once?: boolean }): Promise<number> {
     return 0;
   }
   const state: State = {};
+  const fleet = keptFleet(() => t3Owners({ script: join(import.meta.dir, "../config-ui/fleet.sh"), env: o.env }, (title) => title), userRoot(o.env));
   for (;;) {
     try {
-      await tick({ env: o.env, fleet: () => fetchFleet(o.env), state });
+      await tick({ env: o.env, fleet, state });
     } catch (e) {
       console.error(`cgroup-warden: pass failed: ${e instanceof Error ? e.message : e}`);
     }

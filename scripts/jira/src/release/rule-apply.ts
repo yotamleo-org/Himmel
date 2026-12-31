@@ -2,9 +2,9 @@ import { journalPath, readVersionWrites, type VersionWriteRow, type WriteBinding
 import { appendChain, readChain, withLockAsync } from './ledger.js';
 import { SECTOR_OPT_OUT, sectorField } from '../commands/sector.js';
 import { appendAdmission, assertAdmissionsWritable, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
-import { baselineId, effectOn, recordOf, scopeOk, terminalOf } from './reducer.js';
+import { baselineId, effectOn, recordOf, recordsOnly, scopeOk, terminalOf } from './reducer.js';
 import type { Leave } from './leave.js';
-import type { Authority, Declaration, EventRow, IssueSnap, Op, OperatorRow, PlacementClass, RequestRow, RulingRow, Verb } from './types.js';
+import { byTime, type Authority, type Declaration, type EventRow, type IssueSnap, type Op, type OperatorRow, type PlacementClass, type RequestRow, type RulingRow, type Verb } from './types.js';
 import { appendWithdrawal, isRepair, ISSUE_KEY, placementOf } from './operator-acts.js';
 import { pointerOf, rmFence, voidedRequests } from './request-queue.js';
 import { FILER_GATES, ownProject, readinessLabel, runReadiness } from '../readiness.js';
@@ -264,7 +264,7 @@ export function boundRemoval(env: Record<string, string | undefined>, release: s
     const path = journalPath(env);
     if (!path) return null;
     return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.release === release && w.ruling === r.id && w.from.includes(from) && !w.to.includes(from)
-      && !w.to.includes(to) && w.ts >= r.ts && sameSet(w.to, cur)).sort((a, b) => a.ts.localeCompare(b.ts)).at(-1) ?? null;
+      && !w.to.includes(to) && byTime(w.ts, r.ts) >= 0 && sameSet(w.to, cur)).sort((a, b) => byTime(a.ts, b.ts)).at(-1) ?? null;
   } catch {
     return null;
   }
@@ -278,7 +278,7 @@ export function boundAdd(env: Record<string, string | undefined>, release: strin
     const path = journalPath(env);
     if (!path) return null;
     return readVersionWrites(path).filter((w) => w.key === r.key && w.mechanism === 'rm-apply' && w.release === release && w.ruling === r.id && !w.from.includes(to) && w.to.includes(to)
-      && w.from.includes(from) && w.to.includes(from) && w.ts >= r.ts && sameSet(w.to, cur)).sort((a, b) => a.ts.localeCompare(b.ts)).at(-1) ?? null;
+      && w.from.includes(from) && w.to.includes(from) && byTime(w.ts, r.ts) >= 0 && sameSet(w.to, cur)).sort((a, b) => byTime(a.ts, b.ts)).at(-1) ?? null;
   } catch {
     return null;
   }
@@ -387,6 +387,12 @@ type Applied = { phase: RulingRow['phase']; line: string; note?: string };
 
 type Settled = { verb: Verb; kind: Op['kind']; cls: PlacementClass; key: string; readback: string | undefined };
 
+const confirmOnly = (r: RulingRow, epoch: number): boolean => r.epoch !== epoch || recordsOnly(r);
+
+const confirmed = (r: RulingRow, cur: string[]): boolean => landed(r.op, cur) && (!recordsOnly(r) || cur.length === 1);
+
+const halfDone = (r: RulingRow, cur: string[]): boolean => !recordsOnly(r) && !landed(r.op, cur) && !untouched(r.op, cur);
+
 export async function apply(ctx: Ctx, id: string): Promise<Applied> {
   const { settled, ...done } = await lockedAsync(ctx, async (l): Promise<Applied & { settled?: Settled }> => {
     const lease = rmFence(ctx, l);
@@ -407,13 +413,13 @@ export async function apply(ctx: Ctx, id: string): Promise<Applied> {
       });
     };
 
-    if (last.phase === 'intent' && last.epoch !== lease.epoch) {
+    if (last.phase === 'intent' && confirmOnly(last, lease.epoch)) {
       const cur = await ctx.jira.fixVersions(last.key);
-      if (!landed(last.op, cur) && !untouched(last.op, cur)) {
+      if (halfDone(last, cur)) {
         const half = await finishHalf(ctx, l, lease.epoch, last, cur, event);
         if ('line' in half) return half;
         last = half;
-      } else if (!landed(last.op, cur)) {
+      } else if (!confirmed(last, cur)) {
         const req = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).get(last.req);
         appendChain<RulingRow>(rulingsPath, l.k, phaseRow(ctx, last, 'void', { epoch: lease.epoch }));
         if (req && isRepair(req)) {
@@ -530,6 +536,7 @@ export type DoorJiraPort = JiraPort & {
 };
 
 async function placeWorkflow(jira: JiraPort, r: RulingRow): Promise<string | undefined> {
+  if (recordsOnly(r)) return;
   const versioned = r.op.kind === 'add' || r.op.kind === 'move';
   if (!versioned && r.op.kind !== 'remove' && r.outcome !== 'BACKLOG') return;
   if (jira.placeBacklog) await jira.placeBacklog(r.key, versioned ? 'To Do' : 'Backlog');

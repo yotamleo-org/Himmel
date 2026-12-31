@@ -2,13 +2,13 @@
 // render, no republish); the page draws the kanban by version and theme, the release panels and the drift trend, the
 // worker -> Jira sync plan the chief kit writes, and the librarian's ready-to-approve lists. Read-only throughout.
 import { test, expect, afterEach } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { legSync, readRoadmap, SYNC_LABEL } from "../roadmap";
-import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, renderRoadmap, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
-import { navLinks, parseLanding } from "../public/nav.js";
+import { legSync, readRoadmap, SYNC_LABEL, userAreas } from "../roadmap";
+import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
 import { startServer } from "../server";
 const KP = "HIMMEL";
 const kp = KP.toLowerCase();
@@ -62,7 +62,7 @@ function station() {
   writeFileSync(ready, "## Results\n- 06:00 READY: PR #9\n");
   const workers = { state: "ok" as const, manifest: join(legsDir, "x.fleet.json"), workers: [
     { doc: blocked, status: "BLOCKED" }, { doc: live, status: "RESUMED" }, { doc: ready, status: "READY" }] };
-  return { d, mirror, plan, drift, workers };
+  return { d, mirror, plan, drift, workers, put };
 }
 const read = (s: ReturnType<typeof station>, o: Record<string, unknown> = {}) =>
   readRoadmap({ mirrorDir: s.mirror, planDir: s.plan, driftLog: s.drift, workers: s.workers, ...o });
@@ -82,6 +82,22 @@ test("the kanban: every train ticket sits in its Jira version and its status col
   expect(r.themes[t[2].theme]).toBe("(no sector)");
   expect(r.versions[r.cur].n).toBe("v1.1.2");
   expect(r.versions[1].counts).toEqual({ todo: 1, prog: 2, rev: 1, ci: 0, done: 0, wont: 0 });
+});
+
+test("a customised area list is offered in the Sector picker, a removed area only where a ticket still carries it", () => {
+  const s = station();
+  const home = mkdtempSync(join(tmpdir(), "areas-"));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  expect(userAreas(home)).toBeUndefined();
+  mkdirSync(join(home, ".himmel"));
+  writeFileSync(join(home, ".himmel", "config.json"), JSON.stringify({ jira: { sectorAreas: ["Billing"] } }));
+  const r = readRoadmap({ mirrorDir: s.mirror, areas: userAreas(home), workers: { state: "absent" } });
+  expect(r.areas).toEqual(["Billing"]);
+  expect(r.themes).toContain("Billing");
+  const html = renderBoard(r, { version: null, theme: null, v: "all", writes: true }, null);
+  expect(html).toContain('<option value="Billing"');
+  const picker = /<select[^>]*data-rm-theme-key="2"[^>]*>.*?<\/select>/.exec(html)![0];
+  expect(picker).not.toContain('value="tracker"');
 });
 
 test("buckets follow tracker.py: Closed, wont do and Done with a non-shipping resolution are wont, not done", () => {
@@ -177,35 +193,6 @@ test("librarian: stale In Progress, drift, unthemed, released-but-open and dupli
   for (const list of Object.values(l)) for (const p of list) expect(p.needsApproval).toBe(true);
 });
 
-test("the page renders every section and escapes ticket text", () => {
-  const r = read(station());
-  r.tickets[0].t = "<script>x</script>";
-  const html = renderRoadmap(r, { version: null, theme: null });
-  for (const id of ["rm-releases", "rm-drift", "rm-sync", "rm-librarian"]) expect(html).toContain(`id="${id}"`);
-  expect(html).not.toContain('id="rm-kanban"');
-  expect(html).not.toContain("rm-board");
-  expect(html).toContain('href="#/roadmap/v1.1.2"');
-  expect(html).not.toContain("<script>x");
-  const drill = renderRoadmap(r, { version: null, theme: null, ver: r.versions[r.tickets[0].v].n });
-  expect(drill).not.toContain("<script>x");
-  expect(drill).toContain("&lt;script&gt;x");
-  const board = renderKanban(r, { version: null, theme: null });
-  expect(board).not.toContain("<script>x");
-  expect(board).toContain("&lt;script&gt;x");
-  const tracker = renderRoadmap(r, { version: null, theme: r.themes.indexOf("tracker"), ver: "v1.1.2" });
-  expect(tracker).not.toContain("Orphaned work");
-  expect(renderRoadmap(null, {})).toContain("loading");
-  expect(renderRoadmap({ state: "absent", reason: "no Jira mirror" }, {})).toContain("no Jira mirror");
-});
-
-test("the rail lists one Board entry after Configure, and Board is a console route; the old landings resolve to it", () => {
-  const labels = navLinks({ here: "console", token: TOKEN, current: "board" }).map((l) => l.label);
-  expect(labels).toEqual(["Status", "Configure", "Board", "Health", "Agent setup", "Docs"]);
-  expect(parseLanding(`#t=${TOKEN}&page=board`)).toEqual({ token: TOKEN, page: "board" });
-  expect(parseLanding(`#t=${TOKEN}&page=roadmap`)).toEqual({ token: TOKEN, page: "board" });
-  expect(parseLanding(`#t=${TOKEN}&page=kanban`)).toEqual({ token: TOKEN, page: "board", q: "v=all" });
-});
-
 const driftOk = (real: { class: string; key: string; line: string }[] = [], known = 0, transient = 0) => ({
   file: { exists: true, writtenHm: "03:08" }, sdrift: "3:abc", unknown: false, stale: false, mode: "single-user", modeSource: "default",
   real, known: [], transient: [], checkers: [], counts: { real: real.length, known, transient } });
@@ -226,6 +213,7 @@ test("Tidy up: Refresh starts nothing on open, marks the kept rows while running
   const saved = tidy({});
   expect(saved).toContain('data-act="drift-refresh"');
   expect(cellText(saved)).toContain("every version · saved run 03:08");
+  expect(cellText(tidy({ project: "SALUS" }))).toContain("drift: every project · sync and librarian: every version · project SALUS · saved run 03:08");
   const running = tidy({ driftRun: { state: "running", started: "05:44:39" } });
   expect(cellText(running)).toContain("re-running the check · started 05:44:39 · usually about 2 min, at most 3 min 20 s");
   expect(cellText(running)).toContain("from 03:08");
@@ -515,36 +503,6 @@ test("Board: loading, no tracker, unavailable and GitHub read-only states, and t
   expect(gh).not.toContain("draggable");
 });
 
-test("#/roadmap/<version>: one version's board, four status columns, ticket links, the other versions absent", () => {
-  const r = read(station());
-  const html = renderRoadmap(r, { version: null, theme: null, ver: "v1.1.2" });
-  expect(html).toContain("v1.1.2");
-  for (const col of ["To do", "In progress", "Review / CI", "Done"]) expect(html).toContain(col);
-  expect(html).toContain("Roadmap in the ui");
-  expect(html).toContain("Resumed work");
-  expect(html).not.toContain("Shipped thing");
-  expect(html).not.toContain("Left behind");
-  expect(html).toContain('href="#/roadmap"');
-  expect(html).not.toContain('id="rm-sync"');
-  expect(html).toContain(`<b>${KP}-1</b>`);
-  expect(html).toContain("classifier permission hold");
-  const none = renderRoadmap(r, { version: null, theme: null, ver: "v9.9.9" });
-  expect(none).toContain("v9.9.9");
-  expect(none).toContain("no such version");
-});
-
-test("#/kanban: every version's tickets on one board, no version filter, Done hideable", () => {
-  const r = read(station());
-  const all = renderKanban(r, { version: null, theme: null, hideDone: false });
-  for (const t of ["Roadmap in the ui", "Shipped thing", "Left behind", "Resumed work", "Roadmap in the UI!"]) expect(all).toContain(t);
-  expect(all).not.toContain('data-rm-filter="version"');
-  expect(all).toContain('data-rm-filter="theme"');
-  const hidden = renderKanban(r, { version: null, theme: null, hideDone: true });
-  expect(hidden).not.toContain("Shipped thing");
-  expect(hidden).toContain("Left behind");
-  expect(renderKanban(r, { version: null, theme: r.themes.indexOf("tracker"), hideDone: false })).not.toContain("Orphaned work");
-});
-
 test("a ticket with a sector and no theme label groups under its Sector; the old theme label is the fallback", () => {
   const d = mkdtempSync(join(tmpdir(), "roadmap-sector-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -569,15 +527,6 @@ test("a GitHub issue with no theme gets the plan proposal, not a Jira edit of th
   const r = readRoadmap({ mirrorDir: "", github: [{ number: 7, title: "t", state: "OPEN", labels: [], milestone: null }], workers: { state: "absent" } });
   expect(r.librarian.unthemed.map((p) => p.k)).toEqual([7]);
   expect(r.librarian.unthemed[0].proposal).not.toContain("jira edit");
-});
-
-test("kanban pages: an empty mirror shows the empty state, not a blank board", () => {
-  const r = readRoadmap({ mirrorDir: "/nonexistent/mirror", workers: { state: "absent" } });
-  expect(renderKanban(r, { hideDone: false })).toContain("no Jira mirror");
-  expect(renderRoadmap(r, { ver: "v1.1.2" })).toContain("no Jira mirror");
-  expect(renderKanban(null, {})).toContain("loading");
-  const none = { ...read(station()), tickets: [] };
-  expect(renderKanban(none, { hideDone: false })).toContain("No tickets");
 });
 
 test("GET /api/roadmap: token-gated, GET-only, served live from the mirror the env names", async () => {
@@ -700,7 +649,6 @@ test("Board: the default page has no No version lane and no ticket for it; its t
   const leaked = { ...r, tickets: [...r.tickets, ...nvRead(withNoVersion(station())).tickets] };
   expect(board(leaked)).toContain("Loose ticket");
   expect(board(leaked, { tab: "nv" })).not.toContain("Loose ticket");
-  expect(renderKanban(r, { version: null, theme: null })).not.toContain("Loose ticket");
 });
 
 test("Board: the No version tab draws the fetched tickets in columns with a Jira line, and finds and filters work there; a versioned ticket is not drawn", () => {
@@ -729,7 +677,7 @@ test("Board: the Sector filter on the No version tab is the Sector's name, not t
   expect(shown({ theme: r.themes.indexOf(name) }, turned)).toBe(2);
   expect(shown({ theme: r.themes.indexOf(name) }, nv)).toBe(2);
   expect(shown({ theme: r.themes.indexOf("tracker") }, turned)).toBe(0);
-  expect(shown({ theme: 99 }, turned)).toBe(0);
+  expect(shown({ theme: 99 }, turned)).toBe(2);
 });
 
 test("Board: Done is a folded column, open while a find is set, and each column's number is the cards drawn with a Jira line that says so", () => {
@@ -765,10 +713,10 @@ test("Board: the Project, Theme and Only filters narrow the lanes, and are on th
   const moved = { ...r, tickets: r.tickets.map((t) => (t.k === 1 ? { ...t, id: "LOC-1" } : t)) };
   const proj = board(moved);
   expect(proj).toContain('data-rm-filter="project"');
-  const p = optIdx(proj, "project", "LOC");
-  expect(board(moved, { project: p })).toContain("Roadmap in the ui");
-  expect(board(moved, { project: p })).not.toContain("Orphaned work");
-  expect(board(moved, { project: optIdx(proj, "project", "HIMMEL") })).not.toContain("Roadmap in the ui");
+  expect(proj).toContain('<option value="LOC">LOC</option>');
+  expect(board(moved, { project: "LOC" })).toContain("Roadmap in the ui");
+  expect(board(moved, { project: "LOC" })).not.toContain("Orphaned work");
+  expect(board(moved, { project: "HIMMEL" })).not.toContain("Roadmap in the ui");
   expect(r.planThemes).toEqual(["(no theme)", "fleet", "tracker"]);
   const fleet = board(r, { planTheme: optIdx(board(r), "planTheme", "fleet") });
   expect(fleet).toContain("Ready work");
@@ -1833,6 +1781,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   expect(o.items.filter((i) => i.key === K(2))).toEqual([]);
   expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), `${KP}-5-moved.md: latest critic round 5 reads SPEC FINDINGS 4, no spec row in operator.jsonl`]]);
   writeFileSync(join(specs, "decisions", "verbatim-decision-901-seat.txt"), `Operator, on ${K(1)}: sign it as it stands, the paid seat is approved.\n`);
+  writeFileSync(join(specs, "decisions", "rulings-in-force.jsonl"), `${JSON.stringify({ id: 901, reserved: true, taken: Date.now() + 1000 })}\n`);
   route(["round-critical", K(1), "--finding", "o1", "--decision", "901", "--quote", "sign it as it stands, the paid seat is approved", "--no-round", "--specs", specs], { HIMMEL_CONSOLE: "1" });
   const ruled = readOwed(env);
   expect(ruled.state === "ok" && ruled.items.filter((i) => i.source === "operator-critical finding")).toEqual([]);
@@ -2076,9 +2025,6 @@ test("9559 slice 2 Roadmap: a card is a chain card, and an open ticket's wait re
   const ft = html.match(new RegExp(`<div class="rm-card cc[ "][^>]*aria-label="${K(1)}:[\\s\\S]*?</div></div>`))![0];
   expect(ft).toContain(`<div class="rm-ft">`);
   expect(ft).toContain("FAST-TRACK");
-  const kan = renderKanban(r, { version: null, theme: null });
-  expect(kan).toContain(`<div class="rm-card"`);
-  expect(kan).not.toContain("rm-card cc");
 });
 
 test("9559 slice 2 No version: the panel head says how many tickets have no version, in the Chains head's look, and its cards and lane heads match the Roadmap's", () => {
@@ -2240,4 +2186,113 @@ test("8857: JIRA_PROJECT_KEY=ZED with a ZED-1.md mirror shows its ticket on /api
   const r = await serveBoard(home, { JIRA_PROJECT_KEY: "ZED" })();
   expect(r.state).toBe("ok");
   expect(r.tickets.map((t: { id: string; project: string }) => [t.id, t.project])).toEqual([["ZED-1", "ZED"]]);
+});
+
+function acmeAndZed() {
+  const d = mkdtempSync(join(tmpdir(), "roadmap-pair-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  const home = join(d, "home"), root = join(home, ".himmel", "state", "jira-mirror");
+  for (const key of ["ACME", "ZED"]) {
+    mkdirSync(join(root, key), { recursive: true });
+    writeFileSync(join(root, key, `${key}-1.md`), issueOf(key, 1, ["v1.1.2"], `${key} work`));
+    writeFileSync(join(root, `${key}.versions.tsv`), "v1.1.2\tfalse\t\n");
+  }
+  const read = async (query = "") => {
+    const srv = startServer({ onIdle: () => {}, port: 0, token: TOKEN, legsScript: join(home, "no-workers.sh"),
+      env: { PATH: process.env.PATH, HOME: home, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000" } });
+    cleanups.push(() => srv.stop());
+    return (await fetch(`http://127.0.0.1:${srv.port}/api/roadmap${query}`, { headers: { "X-Himmel-Token": TOKEN } })).json();
+  };
+  return { root, read };
+}
+const appSrc = () => readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
+
+test("8964: the Project filter is a project name, so it means the same project on the No version tab", async () => {
+  const m = acmeAndZed();
+  writeFileSync(join(m.root, "ZED", "ZED-2.md"), issueOf("ZED", 2, [], "zed unversioned"));
+  const r = await m.read(), nv = await m.read("?nv=1");
+  const version = renderBoard(r, { v: "all", project: "ZED" }, {});
+  expect(version).toContain("<b>ZED-1</b>");
+  expect(version).not.toContain("<b>ACME-1</b>");
+  const noVersion = renderBoard(r, { tab: "nv", project: "ZED", nv }, {});
+  expect(noVersion).toContain("<b>ZED-2</b>");
+  expect(noVersion).toContain('<option value="ZED" selected>');
+  expect(renderBoard(r, { tab: "nv", project: "ACME", nv }, {})).toContain('<option value="ACME" selected>');
+  expect(appSrc()).toContain('f === "project" ? e.target.value : Number(e.target.value)');
+});
+
+test("8986 and 8850: the sync and librarian lists follow the Project filter, and a narrowed empty list says so", async () => {
+  const r = await acmeAndZed().read();
+  r.sync = [{ k: 1, id: "ACME-1", marker: "READY", why: "w", argv: ["transition", "ACME-1", "In Review"] }];
+  const tidyOf = (project: string | null) => renderBoard(r, { tab: "tidy", project }, {});
+  const lib = (html: string) => html.slice(html.indexOf('id="rm-librarian"'));
+  expect(lib(tidyOf(null))).toContain("ACME-1");
+  const zed = tidyOf("ZED");
+  expect(lib(zed)).toContain("ZED-1");
+  expect(zed).not.toContain("ACME-1");
+  expect(zed).toContain("project ZED");
+  expect(zed).toContain("No sync ops for this filter");
+  expect(zed).not.toContain("Jira already matches");
+  r.sync = [];
+  expect(tidyOf("ZED")).toContain("Jira already matches the workers");
+});
+
+test("8850: a Sector index past the list still draws the cards, and Chains and Tidy up offer no lane filter", async () => {
+  const r = await acmeAndZed().read();
+  expect(renderBoard(r, { v: "all", theme: 99 }, {})).toContain("<b>ZED-1</b>");
+  for (const tab of ["chains", "tidy"]) {
+    const html = renderBoard(r, { tab }, {});
+    for (const control of ["data-rm-filter", "data-rm-hide-done", "data-rm-chain"]) expect(html).not.toContain(control);
+  }
+});
+
+test("8850: a status write reads the Board's drift and chains again, not only the roadmap", () => {
+  const src = appSrc();
+  expect(src.slice(src.indexOf("async function writeRoadmap"), src.indexOf("const COLS_BY_ID"))).toContain("loadBoard()");
+});
+
+test("8954: a card offers a Sector that only an out-of-train ticket of its project uses", async () => {
+  const m = acmeAndZed();
+  writeFileSync(join(m.root, "ZED", "ZED-2.md"), issueOf("ZED", 2, ["v9.9.9"], "out of train").replace("labels:", 'sector: "Intake"\nlabels:'));
+  const r = await m.read();
+  expect(r.tickets.map((t: { id: string }) => t.id)).not.toContain("ZED-2");
+  const html = renderBoard(r, { v: "all", writes: true }, {});
+  expect(/aria-label="Sector of ZED-1">([\s\S]*?)<\/select>/.exec(html)![1]).toContain("Intake");
+});
+
+test("8955: himmelctl ui passes each --project on to the server, and refuses it with --service", () => {
+  const d = mkdtempSync(join(tmpdir(), "roadmap-ctl-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  const out = join(d, "argv");
+  writeFileSync(join(d, "bun"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGV_OUT"\n', { mode: 0o755 });
+  const bin = resolve(import.meta.dir, "../../himmelctl/bin.js");
+  const ctl = (...args: string[]) => spawnSync("node", [bin, "ui", "--allow-agent-session", ...args], { encoding: "utf8",
+    env: { ...process.env, HOME: d, PATH: `${d}:${process.env.PATH}`, ARGV_OUT: out } });
+  const run = ctl("--project", "ACME", "--project", "ZED");
+  expect(run.status).toBe(0);
+  expect(readFileSync(out, "utf8")).toContain("--project\nACME\n--project\nZED\n");
+  const service = ctl("--service", "status", "--project", "ZED");
+  expect(service.status).toBe(2);
+  expect(service.stderr).toContain("--project does not apply to --service");
+});
+
+test("a secret stored after a Roadmap read is masked in the next one, and an edited ticket is read again", async () => {
+  const s = station();
+  const home = join(s.d, "home"), root = join(s.d, "root"); mkdirSync(home); mkdirSync(root);
+  const canary = "e2e-canary-" + randomBytes(6).toString("hex");
+  s.put(1, issue(1, "In Progress", "In Progress", ["v1.1.2"], `ticket names ${canary}`));
+  const srv = startServer({ onIdle: () => {},
+    port: 0, token: TOKEN, root, projectRoot: root, legsScript: join(s.d, "no-workers.sh"),
+    env: { PATH: process.env.PATH, HOME: home, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000",
+      HIMMEL_JIRA_MIRROR: s.mirror },
+  });
+  cleanups.push(() => srv.stop());
+  const base = `http://127.0.0.1:${srv.port}`;
+  const read = async () => (await fetch(`${base}/api/roadmap`, { headers: { "X-Himmel-Token": TOKEN } })).text();
+  expect(await read()).toContain(canary);
+  const set = await fetch(`${base}/api/setup/secret`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify({ name: "JIRA_API_TOKEN", op: "set", value: canary }) });
+  expect(set.status).toBe(200);
+  expect(await read()).not.toContain(canary);
+  s.put(2, issue(2, "In Progress", "In Progress", ["v1.1.2"], "Orphaned wOrk"));
+  expect(await read()).toContain("Orphaned wOrk");
 });

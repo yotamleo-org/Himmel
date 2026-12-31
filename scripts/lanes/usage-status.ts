@@ -40,8 +40,8 @@
 // toward it" — fires only on `spent`. A `funded` verdict does the OPPOSITE:
 // it refuses the in-process Agent dispatch and names that lane.
 // The codex funded threshold and the dispatch refuse point are now ONE
-// value (funded-max-pct.mjs, default 90), so no 90-98% disagreement band
-// remains for codex; other banks keep their 99 default.
+// value (funded-max-pct.mjs: environment, station setting, then 100), so no
+// disagreement band remains for codex; other banks keep their 100 default.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -58,6 +58,8 @@ import {
 import { fundedMaxPctForBank } from "./funded-max-pct.mjs";
 import {
   CODEX_USAGE_PROBE_REMEDY,
+  claudeOptOutState,
+  optOutWinsLine,
   currentAccountHash,
   formatMeasured,
   formatUnmeasurable,
@@ -75,7 +77,8 @@ const CODEX_USAGE_TTL_DEFAULT_SECONDS = 6 * 60 * 60;
 const nowMs = Date.now();
 const env = process.env;
 const home = env.HOME ?? homedir();
-const claudeCache = defaultClaudeCachePath(env, process.platform);
+const optOutState = claudeOptOutState(env, nowMs);
+const claudeCache = (optOutState && env.CADENCE_USAGE_CACHE) || defaultClaudeCachePath(env, process.platform);
 const codexBankCachePath = env.CODEX_USAGE_CACHE || join(home, ".himmel", "cache", "codex-bank.json");
 const codexBankTtlSeconds = positiveEnvNumber(env.CODEX_USAGE_CACHE_TTL_SECONDS) ?? CODEX_USAGE_TTL_DEFAULT_SECONDS;
 
@@ -199,6 +202,8 @@ const { base, local } = readLaneRegistry();
 const targets = resolveBankTargets(base, local, BANK_IDS) as LaneQuotaTargets;
 const bankCache = new Map<BankId, DisplayResult>();
 let claudeSuffix: string | null = null;
+const optOutLine = optOutState ? optOutWinsLine(fundedMaxPctForBank("claude", env)) : "";
+if (optOutLine) process.stderr.write(`bank-status: ${optOutLine}`);
 for (const { lane, bank, quota } of targets.withBank) {
   let result = bankCache.get(bank);
   if (!result) {
@@ -214,7 +219,10 @@ for (const { lane, bank, quota } of targets.withBank) {
   if (!active.ok) {
     process.stderr.write(`bank-status: lane '${lane}': ${active.reason} — guard unknown\n`);
   }
-  let line = `${lane} ${guardState(result, active, fundedMaxPctForBank(bank, process.env))} ${detail(result)}`;
+  const state = bank === "claude" && active.ok && optOutState
+    ? optOutState
+    : guardState(result, active, fundedMaxPctForBank(bank, process.env));
+  let line = `${lane} ${state} ${detail(result)}`;
   if (bank === "claude") {
     if (claudeSuffix === null) claudeSuffix = claudeProvenanceSuffix();
     line += claudeSuffix;

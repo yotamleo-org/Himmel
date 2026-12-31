@@ -32,12 +32,15 @@ class Gates(unittest.TestCase):
         for path in ('scripts/lib/ticket-status.sh', 'scripts/lib/pr_remainder.py'):
             (self.root / path).unlink()
             (self.root / path).write_text(source(path))
+        owed = 'scripts/handover/chief-kit/owed-events.py'
+        (self.root / owed).write_text(source(owed))
+        (self.root / 'state').mkdir()
         gh = self.root / 'gh'
         gh.write_text('#!/bin/sh\nprintf "%s" "$TEST_BODY"\n')
         gh.chmod(0o700)
 
-    def gate(self, which, ask, owner, mark='-'):
-        body = '## Ticket coverage\n' + mark + ' ' + ask + ': owed -> ' + owner + ' by 2026-11-20\n'
+    def gate(self, which, ask, owner, mark='-', body=None):
+        body = body or '## Ticket coverage\n' + mark + ' ' + ask + ': owed -> ' + owner + ' by 2026-11-20\n'
         if which == 'merge':
             text = source('scripts/handover/merge-on-green.sh')
             start = text.index('_pr_remainder_answer() {')
@@ -49,7 +52,7 @@ class Gates(unittest.TestCase):
             block = text[start:text.index('\n}\n', start) + 3]
             command = 'fails=0\nmark_fail() { fails=$((fails+1)); }\n' + block + '\ncheck_partial_remainder\nexit "$fails"\n'
         env = {**os.environ, 'TEST_BODY': body, 'cov_body': body, 'himmel_repo': str(self.root),
-               'GH_READ_BIN': str(self.root / 'gh'), 'fresh_title': 'fix: [ACME-10220] fixture', 'pr_num': '77', 'nwo': 'fixture/repo',
+               'GH_READ_BIN': str(self.root / 'gh'), 'TICKET_STATUS_STATE_DIR': str(self.root / 'state'), 'fresh_title': 'fix: [ACME-10220] fixture', 'pr_num': '77', 'nwo': 'fixture/repo',
                'ONLY7': '0', 'SELF_DIR': str(self.root / 'scripts/handover/chief-kit'), 'READY_CHECK_ANCHOR': str(self.root),
                'snapshot': '[{"title":"fix: [ACME-10220] fixture"}]', 'REQUIRE_CONTRACT': '1', 'CONTRACT': 'no', 'PR': '77'}
         return subprocess.run(['bash', '-c', command, '_', str(self.root)], env=env, text=True, capture_output=True)
@@ -88,6 +91,16 @@ class Gates(unittest.TestCase):
         r = self.gate('ready', 'run the live proof', 'proof')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('(owed)', r.stdout)
+
+    def test_a_missing_rest_is_a_note(self):
+        for body in ('## Summary\nx\n', '## Ticket coverage\n- one: done\n- two: deferred -> ACME-9\n'):
+            for which in ('merge', 'ready'):
+                with self.subTest(body=body, gate=which):
+                    r = self.gate(which, '', '', body=body)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertIn('ACME-10220 stays open', r.stdout + r.stderr)
+                    if which == 'merge':
+                        self.assertEqual(r.stdout, '/')
 
 
 if __name__ == '__main__':

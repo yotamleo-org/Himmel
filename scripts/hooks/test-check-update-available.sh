@@ -18,6 +18,7 @@
 #         look-alikes ignored, null/non-JSON → bad-response, no-jq degrades.
 #  24. state lives under ~/.claude/himmel, survives a reboot: offline
 #      past the window still says so, online stays quiet, /tmp leftovers ignored.
+#  27. core.bare=true on the shared config is named in every worktree, whatever the update check does.
 #   9. Cold remote-tracking refs → silent this run; the detached fetch refreshes
 #      them so the NEXT check nudges.
 #
@@ -50,7 +51,8 @@ cleanup() {
 trap cleanup EXIT
 
 export HIMMELCTL_CACHE_DIR="$TMP/no-profile"
-unset HIMMEL_UPDATE_CHANNEL
+unset HIMMEL_UPDATE_CHANNEL HIMMEL_CODEX_HOOK_PROBE_TIMEOUT
+export HIMMEL_CODEX_BIN="$TMP/no-codex"
 
 pass=0
 fail=0
@@ -289,7 +291,7 @@ i=0
 while [ "$i" -lt 20 ] && [ ! -s "$SD/himmel-latest-release" ]; do sleep 1; i=$((i + 1)); done
 assert_eq_hook() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi; }
 assert_eq_hook "refresh wrote the latest tag to the cache" "v0.9.0" "$(cat "$SD/himmel-latest-release" 2>/dev/null || true)"
-assert_contains "refresh asked ONLY the fixed releases/latest URL over https" "https://api.github.com/repos/yotamleo/Himmel/releases/latest" "$(cat "$CURLLOG")"
+assert_contains "refresh asked ONLY the fixed releases/latest URL over https" "https://api.github.com/repos/yotamleo-org/Himmel/releases/latest" "$(cat "$CURLLOG")"  # read-sink-ok: test reads its own curl log under its mktemp dir
 assert_contains "refresh pins the protocol to https, redirects included" "proto =https --proto-redir =https" "$(cat "$CURLLOG")"
 out=$(run_nongit "$SD" UPDATE_CHECK_INTERVAL=0)
 assert_contains "next check nudges off the tag the detached refresh left" "v0\.9\.0" "$out"
@@ -660,6 +662,89 @@ cp "$HOOK" "$LIBLESS/scripts/hooks/"; cp "$LIBS_SRC/detach.sh" "$LIBLESS/scripts
 profile "$TMP/c25n" '{"channel":"pre"}'
 out=$(env UPDATE_CHECK_STATE_DIR="$TMP/s25n" HIMMELCTL_CACHE_DIR="$TMP/c25n" CLAUDE_PROJECT_DIR="$CHECKOUT_DIR" bash "$LIBLESS/scripts/hooks/check-update-available.sh" 2>/dev/null) || true
 assert_contains "25n: shared library missing: fails open to the branch nudge" "2 commit(s) behind" "$out"
+
+echo "Test 26: codex hook approval alarm"
+# shellcheck source=scripts/tests/testlib-codex-hook-stub.sh disable=SC1091
+. "$(dirname "$HOOK")/../tests/testlib-codex-hook-stub.sh"
+codex_stub_make "$TMP/codex-stub"
+OFF_HOOK=$(codex_stub_hook project - modified pre_tool_use:0:0 "bash run-hook.sh block-git-stash.sh")
+OK_HOOK=$(codex_stub_hook project - trusted pre_tool_use:0:0 "bash run-hook.sh block-git-stash.sh")
+make_repo_behind 0
+PRIMARY=$(cd "$CHECKOUT_DIR" && pwd -P)
+git -C "$PRIMARY" worktree add --quiet -b linked "$PRIMARY-linked"
+CH="$TMP/codex-home"; SD="$TMP/s26"; mkdir -p "$SD"; touch "$SD/himmel-update-check-last"
+alarm_run() {
+    env HIMMEL_CODEX_BIN="$TMP/codex-stub" CODEX_HOME="$CH" HIMMEL_DETACH_INLINE=1 \
+        UPDATE_CHECK_STATE_DIR="$SD" CLAUDE_PROJECT_DIR="$PRIMARY-linked" "$@" bash "$HOOK" 2>/dev/null
+}
+codex_stub_home "$CH" "$OFF_HOOK"
+out=$(alarm_run)
+assert_contains "26a: linked worktree inside the update limit: alarm with the count" "1 himmel hook entries are not approved" "$out"
+assert_contains "26a: the steps name the primary checkout and /hooks" "open codex in the primary checkout (the first line of: git worktree list; without git, the himmel folder), type /hooks" "$out"
+rm -f "$SD"/himmel-codex-hook-trust.* "$TMP/codex-started"
+printf '#!/usr/bin/env bash\n: > "%s"\nexec "%s" "$@"\n' "$TMP/codex-started" "$TMP/codex-stub" > "$TMP/codex-seen"; chmod +x "$TMP/codex-seen"
+assert_empty "26a: the kill switch turns the alarm off too" "$(alarm_run UPDATE_CHECK_DISABLE=1 HIMMEL_CODEX_BIN="$TMP/codex-seen")"
+if [ -e "$TMP/codex-started" ]; then assert_fail "26a: the kill switch still starts codex"; else assert_pass "26a: the kill switch starts no codex"; fi
+alarm_run HIMMEL_CODEX_BIN="$TMP/codex-seen" >/dev/null
+if [ -e "$TMP/codex-started" ]; then assert_pass "26a: control: without the switch codex is started"; else assert_fail "26a: control: codex was not started"; fi
+codex_stub_home "$CH" "$OK_HOOK"
+printf '[hooks.state."/scratch/.codex/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:1"\n' > "$CH/config.toml"
+assert_empty "26b: approved right after an alarm: silent at once" "$(alarm_run)"
+printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$TMP/codex-hang"; chmod +x "$TMP/codex-hang"
+rm -f "$SD"/himmel-codex-hook-trust.*
+start=$(date +%s)
+out=$(alarm_run HIMMEL_CODEX_BIN="$TMP/codex-hang")
+assert_contains "26c: hung codex: says it did not check" "not checked: codex app-server gave no answer in" "$out"
+if [ $(($(date +%s) - start)) -lt 20 ]; then assert_pass "26c: hung codex is bounded"; else assert_fail "26c: hung codex was not bounded"; fi
+
+cb="$TMP/corebare"
+mkdir -p "$cb/scripts/hooks"
+cp "$HOOK" "$cb/scripts/hooks/"
+git -C "$cb" init -q .
+git -C "$cb" add scripts
+git -C "$cb" -c user.email=t@t -c user.name=t commit -q -m x
+git -C "$cb" worktree add -q "$cb-wt" -b wt 2>/dev/null
+: > "$TMP/cb-file"
+cb_run() { # <VAR=value>...   prints the hook's output and its exit code
+    local out rc=0
+    out=$(env UPDATE_CHECK_STATE_DIR="$TMP/cb-state" CLAUDE_PROJECT_DIR="$cb-wt" "$@" bash "${CB_HOOK:-$cb-wt/scripts/hooks/check-update-available.sh}" 2>/dev/null) || rc=$?
+    printf '%s' "${out:+$out
+}rc=$rc"
+}
+git -C "$cb" config --unset core.bare
+assert_eq_hook "27a: core.bare unset is silent" "rc=0" "$(cb_run)"
+git -C "$cb" config core.bare false
+assert_eq_hook "27b: core.bare=false is silent" "rc=0" "$(cb_run)"
+assert_eq_hook "27c: a folder that is no repository is silent" "rc=0" "$(cb_run CLAUDE_PROJECT_DIR="$TMP/not-a-repo")"
+git -C "$cb" config core.bare true
+sum_before="$(cksum < "$cb/.git/config")"
+out=$(cb_run)
+assert_contains "27d: core.bare=true is named with the shared config file" "core.bare=true is set on the shared git config ($cb/.git/config)" "$out"
+assert_contains "27d: the one-command fix" "git config --local --unset core.bare" "$out"
+assert_contains "27d: plain reset, never the hard form" "a plain git reset and NEVER the hard form" "$out"
+assert_contains "27d: extensions.worktreeConfig stays set" "leave extensions.worktreeConfig SET" "$out"
+assert_contains "27d: exit 0" "rc=0" "$out"
+assert_eq_hook "27d: the config is not touched" "$sum_before" "$(cksum < "$cb/.git/config")"
+for how in UPDATE_CHECK_DISABLE=1 HIMMEL_LEAN_WORKER_SESSION=1 "UPDATE_CHECK_STATE_DIR=$TMP/cb-file/no" UPDATE_CHECK_INTERVAL=0; do
+    out=$(cb_run "$how")
+    assert_eq_hook "27e: ${how%%=*}: one warning" 1 "$(grep -c 'core.bare=true is set' <<< "$out" || true)"
+    assert_contains "27e: ${how%%=*}: exit 0" "rc=0" "$out"
+done
+assert_contains "27f: the main folder's own script speaks for a worktree" "core.bare=true is set" "$(CB_HOOK="$cb/scripts/hooks/check-update-available.sh" cb_run)"
+assert_eq_hook "27g: another project's bare clone is its own choice" "rc=0" "$(CB_HOOK="$HOOK" cb_run)"
+git clone -q --bare "$cb" "$TMP/other.git"
+assert_contains "27i: an inherited GIT_DIR of another repository does not silence it" "core.bare=true is set on the shared git config ($cb/.git/config)" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_DIR="$TMP/no-such.git")"
+assert_contains "27i: an inherited GIT_CONFIG does not silence it" "core.bare=true is set" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_CONFIG=/dev/null)"
+git -C "$cb" config core.bare false
+assert_eq_hook "27i: an inherited GIT_DIR of a bare repository does not raise it" "rc=0" "$(cb_run UPDATE_CHECK_DISABLE=1 GIT_DIR="$TMP/other.git")"
+assert_eq_hook "27h: the old map notice is a silent stub" "rc=0" "$(CB_HOOK="$(dirname "$HOOK")/graphify-freshness-advisory.sh" cb_run)"
+
+HOOK="$LIBLESS/scripts/hooks/check-update-available.sh"
+out=$(alarm_run)
+assert_contains "26d: installed codex without the alarm gives a reason" "not checked: the approval check is missing or unreadable" "$out"
+assert_eq_hook "26d: one reminder on stdout" 1 "$(grep -c 'not checked:' <<< "$out")"
+assert_empty "26d: without codex the missing alarm stays quiet" "$(alarm_run HIMMEL_CODEX_BIN="$TMP/no-codex")"
+assert_empty "26d: the switch also silences a missing alarm" "$(alarm_run UPDATE_CHECK_DISABLE=1)"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"

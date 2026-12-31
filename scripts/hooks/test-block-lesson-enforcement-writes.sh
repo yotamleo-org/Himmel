@@ -28,7 +28,7 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 check() {
     local label="$1" expect="$2" json="$3" hookpath="$4"; shift 4
     local rc got
-    printf '%s' "$json" | env "$@" bash "$hookpath" >/dev/null 2>&1
+    env "$@" bash "$hookpath" >/dev/null 2>&1 <<<"$json"
     rc=$?
     case "$rc" in
         0) got=allow ;;
@@ -76,33 +76,25 @@ check "active + malformed JSON -> deny (strict, no narrow fallback)" block \
 check "inactive + malformed JSON -> allow (fast-exit before parse)" allow \
     '{not json' "$HOOK"
 
-echo "== plugin hooks.json fail-closed under stale checkout (round-3 CR fix) =="
+echo "== started from a list: fail-closed under stale checkout (round-3 CR fix) =="
 PLUGIN_ROOT="$HOOKS/../../marketplace/plugins/himmel-ops"
-HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
-if [ -f "$HOOKS_JSON" ]; then
-    PLUGIN_CMD="$(jq -r '[.hooks.PreToolUse[] | select(.hooks[0].command | test("block-lesson-enforcement-writes")) | .hooks[0].command] | last // empty' "$HOOKS_JSON" 2>/dev/null)"
-    if [ -n "$PLUGIN_CMD" ]; then
-        EMPTY_PROJECT="$(mktemp -d "${TMPDIR:-/tmp}/himmel-lesson-empty-project.XXXXXX")"
-        env CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$EMPTY_PROJECT" HIMMEL_LESSON_LOOP=1 bash -c "$PLUGIN_CMD" >/dev/null 2>&1
-        rc_loop=$?
-        env CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$EMPTY_PROJECT" bash -c "$PLUGIN_CMD" >/dev/null 2>&1
-        rc_normal=$?
-        rm -rf "$EMPTY_PROJECT"
-        if [ "$rc_loop" -eq 2 ]; then
-            ok "plugin command, hook missing + HIMMEL_LESSON_LOOP=1 -> exit 2 (fail closed)"
-        else
-            bad "plugin command, hook missing + LOOP=1 - expected exit 2 got $rc_loop"
-        fi
-        if [ "$rc_normal" -eq 0 ]; then
-            ok "plugin command, hook missing + LOOP unset -> exit 0 (normal session no-op)"
-        else
-            bad "plugin command, hook missing + LOOP unset - expected exit 0 got $rc_normal"
-        fi
-    else
-        bad "plugin hooks.json: could not extract block-lesson-enforcement-writes command via jq"
-    fi
+# shellcheck disable=SC2016  # the started shell expands the variables
+PLUGIN_CMD='if command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_LESSON_LOOP=1; then exit 0; fi; command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope --optional --fail-closed-when "HIMMEL_LESSON_LOOP=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-lesson-enforcement-writes.sh"'
+EMPTY_PROJECT="$(mktemp -d -t himmel-lesson.XXXXXX)" || exit 1
+env CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$EMPTY_PROJECT" HIMMEL_LESSON_LOOP=1 bash -c "$PLUGIN_CMD" >/dev/null 2>&1
+rc_loop=$?
+env CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$EMPTY_PROJECT" bash -c "$PLUGIN_CMD" >/dev/null 2>&1
+rc_normal=$?
+rm -rf "$EMPTY_PROJECT"
+if [ "$rc_loop" -eq 2 ]; then
+    ok "plugin command, hook missing + HIMMEL_LESSON_LOOP=1 -> exit 2 (fail closed)"
 else
-    printf '  SKIP  plugin hooks.json test (file not found: %s)\n' "$HOOKS_JSON"
+    bad "plugin command, hook missing + LOOP=1 - expected exit 2 got $rc_loop"
+fi
+if [ "$rc_normal" -eq 0 ]; then
+    ok "plugin command, hook missing + LOOP unset -> exit 0 (normal session no-op)"
+else
+    bad "plugin command, hook missing + LOOP unset - expected exit 0 got $rc_normal"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

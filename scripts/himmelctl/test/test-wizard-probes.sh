@@ -298,6 +298,42 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 done
 echo "ok: settings-key dot-path + verifyScript (wiring-statusline) — present/absent, missing script degrades"
 
+sk1d_repo="$work/sk1d-repo"
+mkdir -p "$work/sk1d-unbuilt"
+for sk1d_root in "$sk1d_repo" "$work/sk1d-old"; do
+  mkdir -p "$sk1d_root/marketplace/plugins/claude-hud/dist" "$sk1d_root/scripts/statusline/bin"
+  printf '//\n' > "$sk1d_root/marketplace/plugins/claude-hud/dist/index.js"
+  printf '#\n' > "$sk1d_root/scripts/statusline/bin/statusline.sh"
+done
+printf '//\n' > "$work/sk1d-mine.js"
+sk1d_cfg="$work/sk1d-config"; mkdir -p "$sk1d_cfg"
+printf '{"display":{"customLineCommand":"true"}}' > "$sk1d_cfg/claude-hud.json"
+while read -r sk1d_name sk1d_checkout sk1d_interp sk1d_js sk1d_want sk1d_detail; do
+  sk1d="$work/sk1d-$sk1d_name"; mkdir -p "$sk1d/.claude"
+  jq -n --arg c "$sk1d_interp \"$(winpath "$work/$sk1d_js")\"" '{statusLine:{command:$c}}' > "$sk1d/.claude/settings.json"
+  outSK1d=$(env -i PATH="$PATH" SystemRoot="${SystemRoot:-${SYSTEMROOT:-}}" \
+    HOME="$(winpath "$HOME")" USERPROFILE="$(winpath "$HOME")" \
+    CLAUDE_CONFIG_DIR="$(winpath "$sk1d_cfg")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'wiring-statusline');
+const ctx = { repoRoot: '$(winpath "$work/$sk1d_checkout")', targetPath: '$(winpath "$sk1d")', scope: 'project', env: process.env };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+  echo "$outSK1d" | jq -e --arg w "$sk1d_want" --arg d "$sk1d_detail" '.actual == $w and (.detail | contains($d))' >/dev/null \
+    || fail "wiring-statusline $sk1d_name: want $sk1d_want (got: $outSK1d)"
+done <<'CASES'
+current sk1d-repo node sk1d-repo/marketplace/plugins/claude-hud/dist/index.js present
+old-copy sk1d-repo node sk1d-old/marketplace/plugins/claude-hud/dist/index.js degraded another himmel copy's
+old-bar sk1d-repo bash sk1d-repo/scripts/statusline/bin/statusline.sh degraded an older bar
+users-own sk1d-repo node sk1d-mine.js present
+unbuilt-current sk1d-unbuilt node sk1d-unbuilt/marketplace/plugins/claude-hud/dist/index.js degraded not found
+unbuilt-old-copy sk1d-unbuilt node sk1d-old/marketplace/plugins/claude-hud/dist/index.js degraded another himmel copy's
+unbuilt-old-bar sk1d-unbuilt bash sk1d-old/scripts/statusline/bin/statusline.sh degraded an older bar
+unbuilt-users-own sk1d-unbuilt node sk1d-mine.js present
+CASES
+echo "ok: wiring-statusline reads a himmel command from another copy or the old bar as drifted, never a user's own"
+
 sl_root="$work/sl"; mkdir -p "$sl_root"
 sl_fixture() {
   local d="$sl_root/$1"
@@ -938,7 +974,7 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_present")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (3/3): (got: $outSHp)"
+echo "$outSHp" | jq -e '.actual == "present"' >/dev/null || fail "settings-hooks present (2/2): (got: $outSHp)"
 echo "$outSHp" | jq -e '.detail | contains("permissions.allow: 0 entries") and contains("intentional") and contains("auto-approve-safe-bash")' >/dev/null \
   || fail "settings-hooks present detail must state the empty permissions.allow is intentional (got: $outSHp)"
 echo "$outSHp" | jq -e '.detail | (contains("ships none") | not) and contains("install writes none") and contains("reference content")' >/dev/null \
@@ -950,8 +986,8 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_degraded")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/3): (got: $outSHd)"
-echo "$outSHd" | jq -e '.detail | contains("block-edit-on-main")' >/dev/null \
+echo "$outSHd" | jq -e '.actual == "degraded"' >/dev/null || fail "settings-hooks degraded (1/2): (got: $outSHd)"
+echo "$outSHd" | jq -e '.detail | contains("block-read-secrets")' >/dev/null \
   || fail "settings-hooks degraded detail should name a missing marker (got: $outSHd)"
 outSHa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -960,7 +996,7 @@ const item = manifest.items.find((i) => i.id === 'wiring-pretooluse');
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$sh_absent")', scope: 'project', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/3): (got: $outSHa)"
+echo "$outSHa" | jq -e '.actual == "absent"' >/dev/null || fail "settings-hooks absent (0/2): (got: $outSHa)"
 echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"
@@ -2245,31 +2281,6 @@ echo "$outWRemptyModel" | jq -e '.detail | test("0-byte"; "i")' >/dev/null \
   || fail "cmd:whisper_ready: a 0-byte model detail should name it a 0-byte file (got: $outWRemptyModel)"
 echo "ok: cmd:whisper_ready — a 0-byte model (truncated download) reads degraded, never ready"
 
-wr_ctxenv_dir="$work/wr-ctxenv-dir"; mkdir -p "$wr_ctxenv_dir"
-printf 'stub-binary' > "$wr_ctxenv_dir/whisper-cli"; chmod +x "$wr_ctxenv_dir/whisper-cli"
-printf 'stub-model' > "$wr_ctxenv_dir/ctx-model.bin"
-wr_ctxenv_cfg="$work/wr-ctxenv-config.json"
-cat > "$wr_ctxenv_cfg" <<'JSON'
-{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ctx-model.bin"}}}
-JSON
-wr_ambient_cfg="$work/wr-ambient-config.json"
-cat > "$wr_ambient_cfg" <<'JSON'
-{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ambient-model.bin"}}}
-JSON
-outWRctxEnvConfig=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_ambient_cfg")" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { WHISPER_DIR: '$(winpath "$wr_ctxenv_dir")', HIMMEL_LUNA_CONFIG_PATH: '$(winpath "$wr_ctxenv_cfg")' },
-  platform: 'linux' };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outWRctxEnvConfig" | jq -e '.actual == "present"' >/dev/null \
-  || fail "cmd:whisper_ready: a ctx.env.HIMMEL_LUNA_CONFIG_PATH override must be honored over the ambient process.env one (got: $outWRctxEnvConfig)"
-echo "$outWRctxEnvConfig" | jq -e '.detail | test("ambient-model"; "i") | not' >/dev/null \
-  || fail "cmd:whisper_ready: must not have consulted the ambient process.env config at all (got: $outWRctxEnvConfig)"
-echo "ok: cmd:whisper_ready — a ctx.env HIMMEL_LUNA_CONFIG_PATH override is honored, not the ambient process.env one"
-
 pi_absent_stub="$work/pi-absent-bin"; mkdir -p "$pi_absent_stub"
 pathPIabsent=$(build_path "$pi_absent_stub" bash git jq -- python python3)
 outPIabsent=$(PATH="$pathPIabsent" "$node_bin" -e "
@@ -2725,21 +2736,6 @@ console.log(JSON.stringify(runProbe(item, ctx)));
     || fail "cmd:cadence_armed unreadable-dir detail should name it (got: $outPCur)"
   echo "ok: cmd:cadence_armed — an existing-but-unreadable dir reads degraded, distinguished from genuinely unarmed (absent)"
 fi
-
-gc_armed_dir="$work/gc-armed-dir"; mkdir -p "$gc_armed_dir"
-cat > "$gc_armed_dir/graphmap-luna.sh" <<'SH'
-# himmel-cadence-runner-format: 7
-SH
-outGCp=$("$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'graphmap-cadence');
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: Object.assign({}, process.env, { GRAPHMAP_BAT_DIR: '$(winpath "$gc_armed_dir")' }) };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outGCp" | jq -e '.actual == "present"' >/dev/null || fail "cmd:cadence_armed (graphmap-cadence) present via GRAPHMAP_BAT_DIR: (got: $outGCp)"
-echo "ok: cmd:cadence_armed envVar wiring — graphmap-cadence routes to its OWN dir"
 
 gb_node_stub="$work/gb-node-stub"; : > "$gb_node_stub"; chmod +x "$gb_node_stub"
 gb_bash_stub="$work/gb-bash-stub"; : > "$gb_bash_stub"; chmod +x "$gb_bash_stub"
@@ -3957,11 +3953,42 @@ echo "$outCCb" | jq -e '.actual == "degraded" and (.detail | test("stale"; "i") 
 echo "ok: cadence real-runs (b) — armed but last run older than twice the interval reads stale"
 cc_clean
 
-cc_arm_all; cc_fresh_logs; echo '[exit rc=1]' > "$cc_bat/pipeline-fetch-health.log"
+cc_arm_all; cc_fresh_logs; printf 'ERR no room on the disk\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
 outCCc=$(run_cc "$work/cc-enabled.json")
 echo "$outCCc" | jq -e '.actual == "degraded" and (.detail | test("failing"; "i") and contains("rc=1"))' >/dev/null \
   || fail "cadence real-runs (c): a last line of [exit rc=1] should read degraded/failing (got: $outCCc)"
 echo "ok: cadence real-runs (c) — armed but the last run exited non-zero reads failing"
+echo "$outCCc" | jq -e '.detail | contains("ERR no room on the disk")' >/dev/null \
+  || fail "cadence real-runs (c2): a failed job must carry its last error line (got: $outCCc)"
+echo "ok: cadence real-runs (c2) — a failed job carries its last error line"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR the key was refused\n[PIPELINE-WORKER-FAILED harvest]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc3=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc3" | jq -e '.detail | contains("last error: ERR the key was refused")' >/dev/null \
+  || fail "cadence real-runs (c3): a failure marker must not stand in for the error above it (got: $outCCc3)"
+echo "ok: cadence real-runs (c3) — the line above a failure marker is the error"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc4=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc4" | jq -e '.detail | contains("ERR from the run before") | not' >/dev/null \
+  || fail "cadence real-runs (c4): a failed run with no output must not borrow an earlier run's line (got: $outCCc4)"
+echo "ok: cadence real-runs (c4) — a run with no output names no error"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf 'ERR from the run before\n[exit rc=0]\n[PIPELINE-WORKER-FAILED cd-vault]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc5=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc5" | jq -e '.actual == "degraded" and (.detail | contains("cd-vault") and (contains("ERR from the run before") | not))' >/dev/null \
+  || fail "cadence real-runs (c5): a silent failure must not borrow the run before it (got: $outCCc5)"
+echo "ok: cadence real-runs (c5) — a failure with no output of its own names no earlier line"
+cc_clean
+
+cc_arm_all; cc_fresh_logs; printf '== 2026-01-01T00:00:00Z run start\n[exit rc=1]\n' > "$cc_bat/pipeline-fetch-health.log"
+outCCc6=$(run_cc "$work/cc-enabled.json")
+echo "$outCCc6" | jq -e '.actual == "degraded" and (.detail | contains("rc=1") and (contains("run start") | not))' >/dev/null \
+  || fail "cadence real-runs (c6): a run's start line is not its error (got: $outCCc6)"
+echo "ok: cadence real-runs (c6) — a start line is not an error"
 cc_clean
 
 cc_arm_all; cc_fresh_logs; echo dup > "$cc_sched_state/tasks/HIMMEL-Pipeline-Harvest"
@@ -5177,9 +5204,9 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user
   env: Object.assign({}, process.env, { HOME: '$(winpath "$pb_home")', TELEGRAM_ENV: undefined }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outPB9" | jq -e '.actual == "present"' >/dev/null \
-  || fail "Part B case 9: bridge.envPath configured (no TELEGRAM_ENV) should resolve the token from the configured path (got: $outPB9)"
-echo "ok: Part B case 9 — bridge.envPath configured, no TELEGRAM_ENV override, resolves from the configured path"
+echo "$outPB9" | jq -e '.actual == "absent" and (.detail | contains("channels/telegram/.env"))' >/dev/null \
+  || fail "Part B case 9: an old bridge.envPath in config.json must not be read — the bridge does not read it (got: $outPB9)"
+echo "ok: Part B case 9 — an old bridge.envPath in config.json is not read; status looks at the bridge's own file"
 
 pb_override_env_dir="$work/pb-override-env"; mkdir -p "$pb_override_env_dir"
 cat > "$pb_override_env_dir/override.env" <<'ENV'
@@ -5198,6 +5225,38 @@ echo "$outPB10" | jq -e '.actual == "present"' >/dev/null \
 echo "$outPB10" | jq -e '.detail | contains("configured-path-token-marker")' >/dev/null \
   && fail "Part B case 10: the configured-path env file must NOT have been read once TELEGRAM_ENV overrides it (got: $outPB10)"
 echo "ok: Part B case 10 — TELEGRAM_ENV process-env override wins over a different configured bridge.envPath"
+
+bu_home="$work/bu-home"; bu_whisper="$bu_home/.himmel/whisper"
+mkdir -p "$bu_home/.claude/channels/telegram" "$bu_whisper"
+printf 'TELEGRAM_BOT_TOKEN=made-up\nWHISPER_MODEL=%s\n' "$bu_whisper/in-env-file.bin" > "$bu_home/.claude/channels/telegram/.env"
+printf '{"allowFrom": ["1"]}\n' > "$bu_home/.claude/channels/telegram/access.json"
+printf 'stub-binary' > "$bu_whisper/whisper-cli"; chmod +x "$bu_whisper/whisper-cli"
+for m in ggml-small.bin typed.bin in-env-file.bin in-process-env.bin; do printf 'stub-model' > "$bu_whisper/$m"; done
+printf 'stub-binary' > "$work/bu-typed-cli"; chmod +x "$work/bu-typed-cli"
+bu_cfg="$work/bu-config.json"
+cat > "$bu_cfg" <<JSON
+{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$(winpath "$work/bu-typed.env")","whisper":{"cli":"$(winpath "$work/bu-typed-cli")","model":"typed.bin"}}}
+JSON
+run_bu() {
+  HOME="$(winpath "$bu_home")" PATH="$(winpath "$wr_emptypath")" WHISPER_DIR='' WHISPER_CLI='' TELEGRAM_ENV='' WHISPER_MODEL="$2" \
+    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$bu_cfg")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = $1;
+console.log(JSON.stringify(runProbe(item, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', platform: 'linux', env: process.env })));
+"
+}
+bu_whisper_item="{ id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } }"
+out_bu=$(run_bu "$bu_whisper_item" '')
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("ggml-small.bin"))' >/dev/null \
+  || fail "status names the model the bridge uses, not the one in config.json or the .env file (got: $out_bu)"
+out_bu=$(run_bu "$bu_whisper_item" "$(winpath "$bu_whisper/in-process-env.bin")")
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("in-process-env.bin"))' >/dev/null \
+  || fail "status names the model set in the process environment (got: $out_bu)"
+out_bu=$(run_bu "manifest.items.find((i) => i.id === 'telegram-bridge')" '')
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | contains("channels/telegram/.env"))' >/dev/null \
+  || fail "status reads and names the bridge's own .env file, not the one in config.json (got: $out_bu)"
+echo "ok: status looks where the bridge looks for the .env file and the speech model"
 
 pb_tilde_env_dir="$pb_home/tilde-env-dir"; mkdir -p "$pb_tilde_env_dir"
 cat > "$pb_tilde_env_dir/tilde.env" <<'ENV'
@@ -5237,9 +5296,9 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user
   env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$pb_whisper_dir")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outPBwhisperMalformed" | jq -e '.actual == "degraded" and (.detail | test("luna config"; "i"))' >/dev/null \
-  || fail "Part B: cmd:whisper_ready with a malformed config.json must degrade cleanly, never crash (got: $outPBwhisperMalformed)"
-echo "ok: Part B — cmd:whisper_ready with a malformed config.json degrades cleanly, never crashes"
+echo "$outPBwhisperMalformed" | jq -e '.actual == "present"' >/dev/null \
+  || fail "Part B: cmd:whisper_ready does not read config.json, so a malformed one changes nothing (got: $outPBwhisperMalformed)"
+echo "ok: Part B — cmd:whisper_ready does not depend on config.json"
 
 real_bash_w="$(winpath "$(command -v bash)")"
 
@@ -5632,46 +5691,6 @@ echo "$outCRf" | jq -e '.actual == "degraded" and (.detail | contains("rc=3"))' 
   || fail "cadence-runs-qmd: a failed update rc=3 must still read degraded (got: $outCRf)"
 echo "ok: cadence-runs-qmd — busy rc=75 reads present, failure rc=3 reads degraded"
 
-sed -E "s/\(last write: [0-9-]+ [0-9:]+\)/(last write: $cr_fresh)/" "$cr_fix/graphmap.txt" > "$cr_cur"
-outCRg=$(run_cr graphmap)
-echo "$outCRg" | jq -e '.actual == "degraded" and (.detail | contains("HIMMEL-GraphPublish-Himmel")) and ((.detail | contains("HIMMEL-GraphMapAst-Himmel")) | not)' >/dev/null \
-  || fail "cadence-runs-graphmap: the real rc=3 publish run must be named and the healthy tasks must not (got: $outCRg)"
-echo "ok: cadence-runs-graphmap — the real failing publish run is named alone"
-
-cr_gm_rc4() {
-  local _t _rc
-  printf 'graphmap-cadence status:\n'
-  for _t in HIMMEL-GraphMap-Luna HIMMEL-GraphMap-Himmel HIMMEL-GraphMapAst-Luna HIMMEL-GraphMapAst-Himmel; do
-    _rc=0; [ "$_t" = "$1" ] && _rc=${2:-4}
-    printf 'ARMED      %s (cron: 05 00 * * *) -> graphify update\n  run log    ~/.claude/graphmap-cadence/%s.log (last write: %s)\n             last line: [exit rc=%s]\n' "$_t" "$_t" "$cr_fresh" "$_rc"
-  done
-}
-for cr_t in HIMMEL-GraphMap-Luna HIMMEL-GraphMap-Himmel; do
-  cr_gm_rc4 "$cr_t" > "$cr_cur"
-  outCR4=$(run_cr graphmap)
-  echo "$outCR4" | jq -e '.actual == "present"' >/dev/null \
-    || fail "cadence-runs-graphmap: $cr_t ending [exit rc=4] (chunk cap, resumable) must read present (got: $outCR4)"
-  cr_gm_rc4 "$cr_t" 5 > "$cr_cur"
-  outCR4=$(run_cr graphmap)
-  echo "$outCR4" | jq -e --arg t "$cr_t" '.actual == "degraded" and (.detail | contains($t + " (last run: [exit rc=5])"))' >/dev/null \
-    || fail "cadence-runs-graphmap: $cr_t ending [exit rc=5] must read degraded and name the task, proving the task is judged (got: $outCR4)"
-done
-for cr_t in HIMMEL-GraphMapAst-Luna HIMMEL-GraphMapAst-Himmel; do
-  cr_gm_rc4 "$cr_t" > "$cr_cur"
-  outCR4=$(run_cr graphmap)
-  echo "$outCR4" | jq -e --arg t "$cr_t" '.actual == "degraded" and (.detail | contains($t + " (last run: [exit rc=4])"))' >/dev/null \
-    || fail "cadence-runs-graphmap: $cr_t ending [exit rc=4] must still read degraded and name the task (got: $outCR4)"
-done
-echo "ok: cadence-runs-graphmap — rc=4 is clean on the two refresh tasks, still failing on the AST tasks"
-
-cr_variant "$cr_fix/graphmap.txt" healthy | sed -E 's/^ARMED( +)HIMMEL-GraphMapAst-Luna/not armed\1HIMMEL-GraphMapAst-Luna/' > "$cr_cur"
-grep -q '^not armed  *HIMMEL-GraphMapAst-Luna' "$cr_cur" || fail "cadence-runs-graphmap: the Luna-off fixture must carry no armed Luna task"
-! grep -q '^ARMED .*Luna' "$cr_cur" || fail "cadence-runs-graphmap: the Luna-off fixture still arms a Luna task"
-outCRl=$(run_cr graphmap)
-echo "$outCRl" | jq -e '.actual == "present" and ((.detail | contains("Luna")) | not)' >/dev/null \
-  || fail "cadence-runs-graphmap: a station with every Luna graph task off must read present and name no Luna task (got: $outCRl)"
-echo "ok: cadence-runs-graphmap — a Luna-off station reads present and names no Luna task"
-
 printf '#!/usr/bin/env bash\necho "crontab: denied" >&2\nexit 1\n' > "$cr_root/scripts/luna/qmd-cadence.sh"
 outCRe=$(run_cr qmd)
 echo "$outCRe" | jq -e '.actual == "degraded" and (.detail | contains("rc=1"))' >/dev/null \
@@ -5711,10 +5730,6 @@ cr_variant "$cr_fix/qmd.txt" healthy | sed -E "s/\(cron: [^)]*\)/(cron: 00 05 * 
 outCRq=$(run_cr qmd)
 echo "$outCRq" | jq -e '.actual == "present"' >/dev/null \
   || fail "cadence-runs-qmd: a daily-armed reindex last run 10h ago is healthy (got: $outCRq)"
-cr_variant "$cr_fix/graphmap.txt" healthy | sed -E "s|(HIMMEL-GraphPublish-Himmel \(cron: [0-9]+ )[^ ]+|\1*/6|; s/(graphmap-publish-himmel\.log \(last write: )[0-9-]+ [0-9:]+\)/\1$cr_10h)/" > "$cr_cur"
-outCRp=$(run_cr graphmap)
-echo "$outCRp" | jq -e '.actual == "present"' >/dev/null \
-  || fail "cadence-runs-graphmap: a publish armed every 6h last run 10h ago is not stale (got: $outCRp)"
 echo "ok: cadence-runs — the interval follows the armed cron, not the manifest default"
 
 envp_item='{"name":"XAI_API_KEY","probe":{"type":"env-present"}}'

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doctor-luna-checks.sh — sourced by himmel-doctor.sh: Luna job health, enrichment SLA, QMD and graph freshness.
+# doctor-luna-checks.sh — sourced by himmel-doctor.sh: Luna job health, enrichment SLA and QMD freshness.
 
 _luna_now() { printf '%s' "${HIMMEL_DOCTOR_NOW:-$(date +%s)}"; }
 _luna_state_dir() { printf '%s' "${HIMMEL_STATE_DIR:-${HOME:-}/.himmel/state}"; }
@@ -12,14 +12,64 @@ _luna_job_missing() {
     emit INFO "$1" "no jobs/$2.json yet — the runner has not been re-armed with job-status writes" "$3"
 }
 
+_luna_pipeline_dir() { printf '%s' "${PIPELINE_BAT_DIR:-${HOME:-}/.claude/pipeline-cadence}"; }
+
+_luna_uncommented() {
+    awk -v want="$1" '!/^[[:space:]]*#/ && index($0, want) { found = 1 } END { exit !found }'
+}
+
+_luna_pipeline_installed() {
+    local f tag=''
+    case "${1:-}" in pipeline-harvest) tag=Harvest ;; pipeline-synthesize) tag=Synthesize ;; esac
+    case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
+    if [ -n "${1:-}" ]; then
+        [ ! -f "$(_luna_pipeline_dir)/$1.sh" ] || return 0
+    else
+        for f in "$(_luna_pipeline_dir)"/pipeline-*.sh; do [ ! -f "$f" ] || return 0; done
+    fi
+    _luna_cron_entry "${PIPELINE_CRONTAB:-crontab}" "HIMMEL-Pipeline-$tag"
+}
+
+_luna_cron_entry() {
+    local tab rc
+    tab=$(LC_ALL=C "$1" -l 2>&1); rc=$?
+    case "$rc:$tab" in
+        0:*) printf '%s\n' "$tab" | _luna_uncommented "$2"; rc=$?; [ "$rc" -le 1 ] || return 2; return "$rc" ;;
+        1:*[Nn]o\ crontab*) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+_luna_clip_installed() {
+    case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
+    [ ! -f "${CLIP_RELEVANCE_RUNNER_DIR:-${HOME:-}/.claude/clip-relevance-cadence}/clip-relevance-cadence.sh" ] || return 0
+    _luna_cron_entry "${CLIP_RELEVANCE_CRONTAB:-crontab}" HIMMEL-ClipRelevance
+}
+
 luna_check_heartbeats() {
+    local here=0 now job f rc status err ok_ts age arm="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh arm"
+    _luna_pipeline_installed || here=$?
+    [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "not switched on here: no pipeline job is installed on this computer, so there is no real run on record" "$arm   # only if this computer should run the nightly jobs"; return; }
     command -v jq >/dev/null 2>&1 || { emit INFO C134-luna-job-heartbeats "jq missing — job status files not read"; return; }
-    local now job f rc status err ok_ts age arm="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh arm"
     now=$(_luna_now)
     for job in pipeline-harvest pipeline-synthesize; do
+        here=0; _luna_pipeline_installed "$job" || here=$?
+        [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "$job is not switched on here: no runner and no crontab entry for it, so there is no real run on record" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; continue; }
+        f="$(_luna_pipeline_dir)/$job.sh"
+        if [ -f "$f" ] && { tr -d "\"'" < "$f" | _luna_uncommented "job-status.sh write $job "; [ $? = 1 ]; }; then
+            emit FAIL C134-luna-job-heartbeats "$job is installed but its runner writes no status, so there is no real run on record" "$arm --force   # rewrites the runner with the status write"
+            continue
+        fi
         f="$(_luna_jobs_dir)/$job.json"
         if [ ! -f "$f" ]; then
-            _luna_job_missing C134-luna-job-heartbeats "$job" "$arm   # regenerates the runner with the status write"
+            f="$(_luna_pipeline_dir)/$job.sh"
+            if [ "$here" = 2 ]; then
+                _luna_job_missing C134-luna-job-heartbeats "$job" "$arm   # regenerates the runner with the status write"
+            elif age=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) && [ $((now - age)) -lt $((36 * 3600)) ]; then  # gnu-ok: BSD stat -f is paired on the same line
+                emit INFO C134-luna-job-heartbeats "$job is installed, no real run on record yet: armed $(_luna_hours $((now - age))) ago" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"
+            else
+                emit FAIL C134-luna-job-heartbeats "$job is installed but has no run on record" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
+            fi
             continue
         fi
         rc=$(_luna_job_field "$f" exit_code); status=$(_luna_job_field "$f" status)
@@ -44,7 +94,9 @@ luna_check_heartbeats() {
 
 luna_check_clip_relevance() {
     command -v jq >/dev/null 2>&1 || { emit INFO C135-luna-clip-relevance "jq missing — job status file not read"; return; }
-    local f now rc status err run_ts age fix
+    local f now rc status err run_ts age fix here=0
+    _luna_clip_installed || here=$?
+    [ "$here" != 1 ] || { emit INFO C135-luna-clip-relevance "not switched on here: no runner and no crontab entry for clip-relevance" "bash $REPO_ROOT/scripts/luna/clip-relevance-cadence.sh status"; return; }
     f="$(_luna_jobs_dir)/clip-relevance.json"
     fix="bash $REPO_ROOT/scripts/statusline/usage-cache-producer.sh && bash $REPO_ROOT/scripts/lib/usage-preflight.sh   # refresh the usage bank cache, expect PROCEED; then run ~/.claude/clip-relevance-cadence/clip-relevance-cadence.sh"
     if [ ! -f "$f" ]; then
@@ -89,24 +141,30 @@ _luna_pending_scan() {
                 /^date_clipped: / { d = $2 }
                 /^telegram_ts: / { gsub(/"/, "", $2); t = $2 }
                 /^(needs_thread|x_media_pending|evidence_pending|ig_media_pending): *true/ { p = 1 }
-                /^[a-z_]+: *slides-pending-digest/ { p = 1 }
+                /^needs_thread: *true|^pending_stages:.*thread/ { th = 1 }
+                /^(x|ig)_media_pending: *true|^pending_stages:.*media/ { me = 1 }
+                /^[a-z_]+: *slides-pending-digest/ { p = 1; ev = 1 }
                 /^pending_stages: *[^[ ]/ { p = 1 }
                 /^pending_stages: *\[ *[^] ]/ { p = 1 }
                 /^pending_stages: *$/ { inps = 1; next }
-                inps && /^[ ]*- / { p = 1; next }
+                /^terminal_reason: *"?thread_unreadable/ { unread = 1 }
+                /^evidence_pending: *true|^pending_stages:.*evidence/ { ev = 1 }
+                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; if (/evidence/) ev = 1; next }
                 /^[^ ]/ { inps = 0 }
-                END { if (p && !dead) print f "\t" (t != "" ? t : d) }' "$f"
+                END { if (dead && unread && (me || ev)) { dead = 0; th = 0 }
+                      if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") "-\t" (t != "" ? t : d) }' "$f"
         done
 }
 
 _luna_pct95() { sort -n | awk '{ a[NR] = $1 } END { if (NR) { i = int(NR * 0.95 + 0.999999); if (i > NR) i = NR; print a[i] } else print 0 }'; }
 
 luna_check_enrichment_sla() {
-    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f stamp ts age oldest=0 p95 snap prev_paths cur_paths prev_drain drain_ts snap_new
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f kind stamp ts age oldest=0 oldest_kind="" threads=0 media=0 remedy queues p95 snap prev_paths cur_paths prev_drain drain_ts snap_new
     [ -d "$vault/Clippings" ] || { emit OK C136-luna-enrichment-sla "no vault Clippings directory at $vault — nothing to scan"; return; }
+    _luna_pipeline_installed || [ $? != 1 ] || { emit INFO C136-luna-enrichment-sla "not switched on here: no pipeline job is installed on this computer, so this copy's queue is not drained here" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; return; }
     now=$(_luna_now)
     rows=$(_luna_pending_scan "$vault")
-    while IFS=$'\t' read -r f stamp; do
+    while IFS=$'\t' read -r f kind stamp; do
         [ -n "$f" ] || continue
         ts=""
         case "$stamp" in
@@ -117,7 +175,9 @@ luna_check_enrichment_sla() {
         [ -n "$ts" ] || ts=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || ts=$now  # gnu-ok: BSD stat -f is paired on the same line
         age=$((now - ts)); [ "$age" -ge 0 ] || age=0
         count=$((count + 1)); ages="$ages$age"$'\n'; paths="$paths$f"$'\n'
-        [ "$age" -le "$oldest" ] || oldest=$age
+        case "$kind" in *t*) threads=$((threads + 1)) ;; esac
+        case "$kind" in *m*) media=$((media + 1)) ;; esac
+        [ "$age" -le "$oldest" ] || { oldest=$age; oldest_kind=$kind; }
     done <<EOF_ROWS
 $rows
 EOF_ROWS
@@ -137,10 +197,16 @@ EOF_ROWS
         snap_new=$(printf '%s\n' "$cur_paths" | jq -c -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null) || snap_new=""
         [ -z "$snap_new" ] || printf '%s\n' "$snap_new" | atomic_write "$snap" 2>/dev/null || true
     fi
+    queues="thread queue $threads, media queue $media"
+    case "$oldest_kind" in
+        *t*) remedy="node $(printf '%q' "$REPO_ROOT/marketplace/plugins/obsidian-triage/tools/x-thread-backfill.mjs") --vault $(printf '%q' "$vault") --needs-thread --apply --limit 40   # the thread queue is stuck" ;;
+        *m*) remedy="bash ~/.claude/pipeline-cadence/pipeline-harvest.sh   # the media queue is stuck; log: ~/.claude/pipeline-cadence/pipeline-harvest.log" ;;
+        *) remedy="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh" ;;
+    esac
     if [ "$count" -gt 0 ] && [ "$oldest" -gt $((24 * 3600)) ]; then
-        emit FAIL C136-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h)" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh"
+        emit FAIL C136-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h); $queues" "$remedy"
     elif [ "$count" -gt 0 ] && [ $((now - drain_ts)) -gt $((6 * 3600)) ]; then
-        emit FAIL C136-luna-enrichment-sla "$count notes still enriching and none drained in $(_luna_hours $((now - drain_ts))) (limit 6h)" "tail -n 40 ~/.claude/pipeline-cadence/pipeline-harvest.log"
+        emit FAIL C136-luna-enrichment-sla "$count notes still enriching and none drained in $(_luna_hours $((now - drain_ts))) (limit 6h); $queues" "$remedy"
     elif [ "$p95" -gt $((6 * 3600)) ] || [ "$count" -gt 40 ]; then
         emit WARN C136-luna-enrichment-sla "$count notes still enriching; p95 wait $(_luna_hours "$p95") (limits 6h and 40 notes)" "tail -n 40 ~/.claude/pipeline-cadence/pipeline-harvest.log"
     else
@@ -196,30 +262,23 @@ _luna_head_lag() {
     printf '%s' $(( $(_luna_now) - first ))
 }
 
-_luna_check_head() {
-    local name="$1" label="$2" pmr fails sha lag
+luna_check_index_freshness() {
+    local pmr fails sha lag remedy="bash $REPO_ROOT/scripts/luna/post-merge-cadence.sh status   # shows the refresh tick and its log"
     pmr="${PMR_STATE:-${HOME:-}/.himmel/state/post-merge-refresh}"
-    fails=$(head -n 1 "$pmr/$label.fails" 2>/dev/null | tr -d ' \t\r\n')
+    fails=$(head -n 1 "$pmr/keyword.fails" 2>/dev/null | tr -d ' \t\r\n')
     case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
     if [ "$fails" -ge 3 ]; then
-        emit FAIL C138-himmel-index-freshness "$name refresh failed $fails times in a row" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit FAIL C138-himmel-index-freshness "qmd refresh failed $fails times in a row" "$remedy"
         return 0
     fi
-    [ -f "$pmr/${name}_head_sha" ] || return 1
-    sha=$(head -n 1 "$pmr/${name}_head_sha" 2>/dev/null | tr -d ' \t\r\n')
-    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "$name watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
+    [ -f "$pmr/qmd_head_sha" ] || { emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha watermark"; return 0; }
+    sha=$(head -n 1 "$pmr/qmd_head_sha" 2>/dev/null | tr -d ' \t\r\n')
+    if ! lag=$(_luna_head_lag "$sha"); then emit INFO C138-himmel-index-freshness "qmd watermark ${sha:-empty} not comparable with origin/main"; return 0; fi
     if [ "$lag" -gt 3600 ]; then
-        emit FAIL C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 60m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit FAIL C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 60m)" "$remedy"
     elif [ "$lag" -gt 900 ]; then
-        emit WARN C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main (limit 15m)" "bash $REPO_ROOT/scripts/luna/graphmap-cadence.sh status   # shows the refresh tick and its log"
+        emit WARN C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main (limit 15m)" "$remedy"
     else
-        emit OK C138-himmel-index-freshness "$name index is $((lag / 60))m behind origin/main"
+        emit OK C138-himmel-index-freshness "qmd index is $((lag / 60))m behind origin/main"
     fi
-}
-
-luna_check_index_freshness() {
-    local any=1
-    _luna_check_head qmd keyword && any=0
-    _luna_check_head graphify graph && any=0
-    [ "$any" = 0 ] || emit OK C138-himmel-index-freshness "not yet armed: no qmd_head_sha or graphify_head_sha watermark; the graph signal is C33-graph-stale"
 }

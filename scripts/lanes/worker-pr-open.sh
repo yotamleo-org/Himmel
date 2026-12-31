@@ -20,7 +20,7 @@
 # and updates its body instead of opening a second one.
 #
 # Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
-# body file, on a body whose first heading is not a passing `## User summary`
+# body file, when opening, on a core change with neither a signed spec nor a bypass (scripts/lib/core-spec-gate.sh), on a body whose first heading is not a passing `## User summary`
 # (scripts/lib/pr_user_summary.py, open and update alike), when updating, in a repo whose opens need a certificate, with a body that
 # scripts/ci/check-pr-body-local.sh refuses, or when opening (not updating) a PR before /pr-check finished: a cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
 # repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
@@ -97,12 +97,6 @@ PUBLISH_BODY_FILE="$BODY_FILE"
 if [ -z "$body" ]; then
     echo "ERR worker-pr-open: body file is empty: $BODY_FILE" >&2
     exit 1
-fi
-
-if ! grep -Eq '(^|[^A-Za-z0-9])RED([^A-Za-z0-9].*[^A-Za-z0-9]|[^A-Za-z0-9])GREEN([^A-Za-z0-9]|$)' <<< "$body"; then
-    if git diff --name-only "origin/$BASE...HEAD" 2>/dev/null | bash "$HERE/../lib/attest-trailers.sh" needs 2>/dev/null | grep -x security >/dev/null; then
-        echo "WARN worker-pr-open: PR body has no RED-then-GREEN line (ready-check item 13 requires one for code PRs, e.g. 'RED -> GREEN: test-x.sh failed before the change, passes after it')" >&2
-    fi
 fi
 
 if [ -n "$HUMANIZED_BODY" ]; then
@@ -209,22 +203,13 @@ if [ -n "$title_key" ]; then
 fi
 
 body_contract_check() {
-    local cov_lines ans partial=no us_out us_rc=0
+    local ans partial=no us_out us_rc=0
     us_out=$(printf '%s\n' "$body" | python3 -I "$HERE/../lib/pr_user_summary.py" -) || us_rc=$?
     case "$us_rc" in
         0) ;;
         1) printf 'ERR worker-pr-open: %s\n' "$us_out" >&2; return 1 ;;
         *) echo "ERR worker-pr-open: cannot run the user-summary check (exit $us_rc)" >&2; return 1 ;;
     esac
-    cov_lines=$(printf '%s\n' "${body//$'\r'/}" | awk '
-        /^##[ \t]+[Tt]icket [Cc]overage[ \t]*$/ { f = 1; next }
-        f && /^#/ { exit }
-        f' | grep -E '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true) # swallow-ok: no list line is the empty answer
-    if [ -z "$cov_lines" ]; then
-        printf '%s\n' "ERR worker-pr-open: the body has no '## Ticket coverage' section with list lines. Add one list line per ask:" \
-            "  ## Ticket coverage" "  - <ask>: done" "  - <ask>: deferred -> <KEY>" >&2
-        return 1
-    fi
     local brief="${HIMMEL_WORKER_SESSION_DOC:-${WORKER_SESSION_DOC:-${HIMMEL_HOLD_DOC:-}}}"
     if [ -n "$brief" ] && { [ ! -f "$brief" ] || [ ! -r "$brief" ]; }; then
         echo "ERR worker-pr-open: cannot read the session brief $brief, so the PR cannot be checked for a partial merge" >&2
@@ -249,7 +234,7 @@ body_contract_check() {
     case "${ans%%$'\t'*}" in
         remaining|owed) return 0 ;;
         handed-off) echo "ERR worker-pr-open: every remaining ask is deferred to another ticket, so this merge would complete $title_key but the brief says it is partial. Add a 'Remaining: <what stays on $title_key>' line." >&2 ;;
-        *) echo "ERR worker-pr-open: the brief says this PR is a partial merge of $title_key but the body records no remainder. Add a 'Remaining: <what stays on $title_key>' line, or a '- <ask>: deferred -> <KEY>' line under '## Ticket coverage'." >&2 ;;
+        *) echo "ERR worker-pr-open: the brief says this PR is a partial merge of $title_key but the body records no remainder. Add a 'Remaining: <what stays on $title_key>' line." >&2 ;;
     esac
     return 1
 }
@@ -438,9 +423,58 @@ update_body_check() {
     bash "$HERE/../ci/check-pr-body-local.sh" "$TITLE_FILE" "$PUBLISH_BODY_FILE" >&2 || rc=$?
     [ "$rc" -ne 0 ] || return 0
     printf '%s\n' "ERR worker-pr-open: the body breaks a rule or could not be checked (see above); the PR body is unchanged. The rules:" \
-        "  - each '## Ticket coverage' line reads '- the ask: done' or '- the ask: deferred -> KEY-123'" \
         "  - Remaining: is a line of its own, never a list line; it names plain work that is left, without 'owed ->'" \
-        "  - a code change has a line 'RED -> GREEN: what failed before and passes now'" >&2
+        "  - a change of code shows its proof under '## Proof': before and after, or one sentence that names the check that fits" >&2
+    return 1
+}
+
+core_default="" core_base="" core_rules=""
+core_spec_unmeasured() {
+    echo "ERR worker-pr-open: could not measure the change against origin/$BASE: ${1#FAIL }" >&2
+    core_spec_remedy "$1" >&2
+    return 1
+}
+core_spec_fresh() {
+    local lib="$HERE/../lib/core-spec-gate.sh" answer db commit
+    local -a refspecs
+    # shellcheck disable=SC1090,SC1091
+    if ! { [ -r "$lib" ] && . "$lib" && . "$HERE/../lib/portable-timeout.sh"; }; then
+        echo "ERR worker-pr-open: core spec gate: FAIL unread (cannot load $lib)" >&2
+        return 1
+    fi
+    answer=$(core_spec_default 30)
+    case "$answer" in
+        "SKIP "*) return 0 ;;
+        "DEFAULT "*) ;;
+        *) core_spec_unmeasured "${answer:-FAIL unread (cannot read the default branch)}"; return 1 ;;
+    esac
+    read -r _ db commit <<< "$answer"
+    refspecs=("+refs/heads/$db:refs/remotes/origin/$db")
+    if [ "$BASE" != "$db" ]; then
+        git check-ref-format --branch "$BASE" >/dev/null || { core_spec_unmeasured "FAIL unread (bad base branch $BASE)"; return 1; }
+        refspecs+=("+refs/heads/$BASE:refs/remotes/origin/$BASE")
+    fi
+    GIT_TERMINAL_PROMPT=0 timeout -k 5 30 git fetch --refmap= origin "${refspecs[@]}" ||
+        { core_spec_unmeasured "FAIL unread (cannot fetch $db and $BASE from origin)"; return 1; }
+    git merge-base --is-ancestor "$commit" "refs/remotes/origin/$db" ||
+        { core_spec_unmeasured "FAIL unread (the fetched $db does not contain origin's default commit)"; return 1; }
+    if ! core_default=$(git rev-parse --verify "refs/remotes/origin/$db^{commit}") ||
+        ! core_base=$(git rev-parse --verify "refs/remotes/origin/$BASE^{commit}"); then
+        core_spec_unmeasured "FAIL unread (cannot read origin/$BASE)"; return 1
+    fi
+    core_rules=$(core_spec_rules "$core_default")
+    case "$core_rules" in
+        RULES|"SKIP "*) return 0 ;;
+    esac
+    core_spec_unmeasured "${core_rules:-FAIL unread (cannot read the core rules)}"
+}
+core_spec_judge() {
+    local out lines
+    [ "$core_rules" = RULES ] || return 0
+    out=$(core_spec_gate_range "$title" "$core_default" "$core_base") && return 0
+    lines=$(printf '%s\n' "$out" | grep '^FAIL ') || lines="FAIL unread (the core gate gave no result)"
+    printf '%s\n' "$lines" | sed 's/^/ERR worker-pr-open: core spec gate: /' >&2
+    core_spec_remedy "$lines" >&2
     return 1
 }
 
@@ -453,14 +487,16 @@ if ! existing_pr=$(forge_pr_find_open "$branch" 2>"$find_open_err"); then
     exit 1
 fi
 rm -f "$find_open_err"
-existing_pr=$(printf '%s\n' "$existing_pr" | head -n 1)
+existing_pr=${existing_pr%%$'\n'*}
 
 if [ -z "$existing_pr" ]; then
+    core_spec_fresh || exit 1
     if ! measure_pr_size; then
         echo "ERR worker-pr-open: $PR_SIZE_ERR" >&2
         exit 1
     fi
     set_pr_size_body_line
+    core_spec_judge || exit 1
     common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
     if [ -e "$common_dir/cr-pending/$branch" ]; then
         echo "ERR worker-pr-open: /pr-check is still pending for branch '$branch' (cr-pending marker present) — finish /pr-check until it clears the marker, then open the PR" >&2
@@ -490,7 +526,7 @@ if [ -z "$existing_pr" ]; then
         if [ "$PUBLISH_BODY_FILE" != "$BODY_FILE" ] && pr_head_reviewed "$toplevel" "$common_dir" "$head_sha" "$TITLE_FILE" "$BODY_FILE"; then
             use_raw_body=1
         else
-            echo "ERR worker-pr-open: no /pr-check record for head $head_sha (or the PR title or body changed since the certificate) — run /pr-check on this head. In an active repo, follow Review before pushing in scripts/cr/README.md and run pr-check-prepublish.sh check before pushing" >&2
+            echo "ERR worker-pr-open: no green upload check for head $head_sha (or the PR title or body changed since the certificate) — run pr-check-prepublish.sh check on this head" >&2
             exit 1
         fi
     fi
@@ -522,7 +558,7 @@ if [ -z "$existing_pr" ]; then
         exit 1
     fi
     rm -f "$create_err"
-    url=$(printf '%s\n' "$out" | head -n 1)
+    url=${out%%$'\n'*}
     number=${url##*/}
     size_note_real
 else
@@ -574,6 +610,7 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" != "0" ]; then
 fi
 
 echo "PR ${number} ${url} ${head_sha}"
+echo "NEXT: when CI is green, run 'bash scripts/handover/chief-kit/row.sh ready ${number}' from this worktree; at exit 9 send READY as a message" >&2
 
 if [ "$NOTIFY_READY" -eq 1 ]; then
     bash "$HERE/../t3/ready-wake.sh" send ${CHIEF_THREAD:+--chief-thread "$CHIEF_THREAD"} --pr "$number" --url "$url" --head "$head_sha" >&2 || exit 1

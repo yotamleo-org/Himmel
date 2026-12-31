@@ -172,6 +172,16 @@ check '2. the doc is <KEY>-N<k>-t3-<slug>-<date>.md' present "$([ -f "$doc" ] &&
 check '2. the doc has a Writes line' 'yes' "$(grep -qxF '> **Writes:** scripts/a.sh scripts/b.sh' "$doc" && echo yes)"
 check '2. the doc has a Completes line' yes "$(grep -qxF '> **Completes ticket:** no' "$doc" && echo yes)"
 check '2. the doc has a Results section' yes "$(grep -q '^## Results' "$doc" && echo yes)"
+shape='# DEMO-12 - a T3 thread bound to the chief - worker N7 (t3)
+
+> **Writes:** scripts/a.sh scripts/b.sh
+
+> **Completes ticket:** no
+
+> **Launch gate:** passed TIME (brief-lint.sh --core-only: core-check, spec-check, guard-lib)
+
+## Results (newest at the bottom)'
+check '2. the whole doc keeps the shape merge-block-alert.sh routes by ticket key (no resume_cwd)' "$shape" "$(sed 's/passed [0-9TZ:-]* /passed TIME /' "$doc")"
 check '2. the row is lane t3 and lockless' 't3 true' "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | "\(.lane) \(.lockless)"' "$M")"
 check '2. the row starts at t3_thread pending' pending "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
 check '2. the printed block names the doc' yes "$(grep -qF "DOC $doc" <<<"$out" && echo yes)"
@@ -731,9 +741,9 @@ check '14. a refused prepare leaves no doc and no row' "absent 0" "$([ -e "$(gdo
 check '14. a key missing from the mirror is refused rc 3, naming it' "3 yes" "$(gate DEMO-77 N2 scripts/a.sh) $(grep -q 'DEMO-77 is not in the Jira mirror' "$T/err" && echo yes)"
 mkdir -p "$CO/scripts"; ln -sfn "$REAL/scripts/hooks" "$CO/scripts/hooks"
 check '14. a hook-bypass build is refused rc 3 with the bypass set in the launching shell' 3 \
-    "$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 T3_SEND_PROJECT="$REAL" gate DEMO-403 N3 scripts/hooks/guard-t3-thread-tools.sh)"
+    "$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 T3_SEND_PROJECT="$REAL" gate DEMO-403 N3 scripts/hooks/block-read-secrets.sh)"
 check '14. the refusal names the missing T3 bypass grant record' yes "$(grep -q 'no T3 hook-bypass grant record' "$T/err" && echo yes)"
-check '14. and the pinned file it would edit' yes "$(grep -q 'scripts/hooks/guard-t3-thread-tools.sh' "$T/err" && echo yes)"
+check '14. and the pinned file it would edit' yes "$(grep -q 'scripts/hooks/block-read-secrets.sh' "$T/err" && echo yes)"
 check '14. control: a signed core key launches rc 0' 0 "$(gate DEMO-401 N4 scripts/handover/chief-kit/go.sh)"
 sd="$(gdoc DEMO-401 N4)"
 check '14. the signed launch records the gate decision in its doc' yes "$(grep -q '^> \*\*Launch gate:\*\* passed ' "$sd" && echo yes)"

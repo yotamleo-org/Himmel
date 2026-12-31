@@ -52,6 +52,7 @@ facts_linux() {
   _sb_net_probe() { return 0; }
   _sb_marker_ok() { return 1; }
   _sb_home_bad() { return 1; }
+  _sb_rented() { return 1; }
 }
 facts_linux
 
@@ -101,7 +102,7 @@ eq "path-without-bwrap-still-bwrap" "$(PATH=/nonexistent decide scripts/x/test-p
 echo "== readonly constants and ignored environment"
 {
   printf '. "%s"\n' "$LIB"
-  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_net_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }\n'
+  printf '_sb_uname() { echo Linux; }; _sb_probe() { return 0; }; _sb_net_probe() { return 0; }; _sb_marker_ok() { return 1; }; _sb_home_bad() { return 1; }; _sb_rented() { return 1; }\n'
   printf '"$@"\n'
 } > "$SCRATCH/probe.sh"
 eq "env-suite-direct-ignored" "$(env SUITE_DIRECT='*/test-plain.sh needs the host' bash "$SCRATCH/probe.sh" suite_bwrap_decide scripts/x/test-plain.sh)" "bwrap"
@@ -150,6 +151,22 @@ eq "marker-symlink-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
 rm -f "$MK"
 eq "marker-absent-sandboxed" "$(decide scripts/x/test-plain.sh)" "bwrap"
 . "$LIB"
+echo "== rented machine: only a mark that somebody else owns opens the network"
+RM="$SCRATCH/rented"
+_sb_rented_path() { printf '%s' "$RM"; }
+eq "rented-mark-absent-cut" "$(_sb_net_host_reason x/test-plain.sh; echo rc=$?)" "rc=1"
+: > "$RM"; chmod 444 "$RM"
+eq "rented-mark-of-the-test-user-cut" "$(_sb_net_host_reason x/test-plain.sh; echo rc=$?)" "rc=1"
+rm -f "$RM"; ln -s /etc/passwd "$RM"
+eq "rented-mark-link-cut" "$(_sb_net_host_reason x/test-plain.sh; echo rc=$?)" "rc=1"
+rm -f "$RM"
+if [ "$(id -u)" -eq 0 ]; then
+  skip "rented-mark-of-the-administrator-open (root owns every mark)"
+else
+  eq "rented-mark-of-the-administrator-open" "$(RM=/etc/passwd; _sb_net_host_reason x/test-plain.sh; echo " rc=$?")" "rented machine rc=0"
+fi
+. "$LIB"
+eq "rented-default-path" "$(_sb_rented_path)" "/etc/himmel-rented-machine"
 eq "marker-default-path" "$(_sb_marker_path)" "/run/.himmel-suite-sandbox"
 lib_src=$(cat "$LIB")
 lacks "no-device-number-test" "$lib_src" "stat -c %d" # gnu-ok: a string the library must not contain, not a command run here
@@ -196,6 +213,16 @@ O=$(argv "$FAKE/test-overlay.sh")
 has "git-overlay-header" "$O" "--tmp-overlay
 $FAKE/.git"
 has "git-overlay-header-net-unshared" "$O" "--unshare-net"
+said() { ( REPO_ROOT="$FAKE"; cd "$FAKE" && { _suite_bwrap_build "$1" >/dev/null; } 2>&1 ); }
+NO=$(_sb_overlay_ok() { return 1; }; argv "$FAKE/test-overlay.sh")
+has "git-overlay-refused-stays-ro" "$NO" "--ro-bind
+$FAKE/.git
+$FAKE/.git"
+lacks "git-overlay-refused-no-overlay" "$NO" "--tmp-overlay"
+printf '#!/usr/bin/env bash\n[ "$*" = --version ] && echo "bubblewrap 0.9.0"\n' > "$SCRATCH/bwrap-old" && chmod +x "$SCRATCH/bwrap-old"
+eq "git-overlay-refused-says-why" "$(_sb_bwrap_bin() { echo "$SCRATCH/bwrap-old"; }; _sb_overlay_ok() { return 1; }; said "$FAKE/test-overlay.sh" | grep -c 'cannot mount a writable git copy.*(installed: bubblewrap 0\.9\.0)')" "1"
+lacks "git-overlay-refused-silent-without-header" "$(_sb_overlay_ok() { return 1; }; said "$FAKE/test-plain.sh")" "writable git copy"
+lacks "git-overlay-mounted-silent" "$(said "$FAKE/test-overlay.sh")" "writable git copy"
 N=$(argv "$FAKE/test-nethdr.sh")
 has "net-host-header-ignored" "$N" "--unshare-net"
 HR=$(argv "$FAKE/test-plain.sh" --home-rw "$SCRATCH/canary")
@@ -208,6 +235,18 @@ eq "net-host-default-empty" "$(_sb_net_host_reason scripts/x/test-plain.sh >/dev
 printf '# a\n' > "$SCRATCH/h1"
 eq "overlay-header-absent" "$(_sb_has_overlay_header "$SCRATCH/h1"; echo $?)" "1"
 eq "overlay-header-found" "$(_sb_has_overlay_header "$FAKE/test-overlay.sh"; echo $?)" "0"
+
+echo "== settings file rows (pure): a hidden settings file is an empty file, not a device"
+lacks "no-settings-file-no-mask" "$A" "$FAKE/.env"
+lacks "no-settings-file-no-wrapper" "$A" "/bin/sh"
+printf 'MADE_UP=hidden-13634\n' > "$FAKE/.env"
+E=$(argv "$FAKE/test-plain.sh")
+has "settings-file-masked-by-data" "$E" "--ro-bind-data
+5
+$FAKE/.env"
+lacks "settings-file-not-a-device" "$E" "/dev/null
+$FAKE/.env"
+rm -f "$FAKE/.env"
 
 echo "== hardening rows (pure): resolver socket, credentials, .git pointer, TMPDIR, net-only denial"
 lacks "no-resolver-bind-when-net-unshared" "$A" "/run/systemd/resolve"
@@ -260,6 +299,15 @@ has "plain-home-keeps-a-hidden-entry" "$P" "--ro-bind-try
 $SCRATCH/homes/plain/.hidden"
 has "plain-home-keeps-an-entry-that-starts-with-two-dots" "$P" "--ro-bind-try
 $SCRATCH/homes/plain/..twodots"
+has "plain-home-binds-a-host-folder" "$P" "--ro-bind-try
+/usr
+/usr"
+eq "every-host-entry-is-bound-read-only" "$(awk '
+  left > 0 { left--; next }
+  $0 == "--ro-bind-try" || $0 == "--symlink" { left = 2; next }
+  $0 == "--dir" { left = 1; next }
+  { opt = $0; getline; print opt " " $0; left = 1 }
+  END { print "walked" }' <<<"$P")" "walked"
 eq "symlinked-user-home-keeps-the-bound-host-root" "$(HOMES=links root_args | tr '\n' ' ')" "--ro-bind / / "
 eq "symlink-that-starts-with-two-dots-keeps-the-bound-host-root" "$(HOMES=dotlinks root_args | tr '\n' ' ')" "--ro-bind / / "
 eq "symlinked-home-folder-keeps-the-bound-host-root" "$(HOMES=linked root_args | tr '\n' ' ')" "--ro-bind / / "
@@ -295,6 +343,7 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   unset -f _sb_uname _sb_probe _sb_marker_ok _sb_home_bad _sb_bwrap_bin _sb_overlay_ok
   # shellcheck disable=SC1091
   . "$LIB"
+  _sb_rented() { return 1; }
   RR="$SCRATCH/realrepo"
   mkdir -p "$RR"
   git -C "$RR" init -q . >/dev/null 2>&1
@@ -307,6 +356,9 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   eq "nested-marker-direct-real" "$nested" "direct nested already sandboxed"
   net=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'wc -l < /proc/net/dev' 2>/dev/null | tr -d ' ')
   eq "no-outside-network-lo-only" "$net" "3"
+  net=$(_sb_rented() { return 0; }; cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'readlink /proc/self/ns/net; [ -w / ] || echo closed' 2>/dev/null)
+  eq "rented-machine-network-kept-box-kept" "$net" "$(readlink /proc/self/ns/net)
+closed"
   cred=$(cd "$RR" && GH_TOKEN=leak ANTHROPIC_API_KEY=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'echo "gh=${GH_TOKEN-unset} an=${ANTHROPIC_API_KEY-unset}"' 2>/dev/null)
   eq "credentials-scrubbed-real" "$cred" "gh=unset an=unset"
   pid1=$(cd "$RR" && GH_TOKEN=leak DOCKER_AUTH_CONFIG=leak REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'e=$(tr "\0" "\n" < /proc/1/environ) || exit 3; [ -n "$e" ] || { echo unreadable; exit 3; }; n=$(printf "%s\n" "$e" | grep -c -E "^(GH_TOKEN|DOCKER_AUTH_CONFIG)="); [ "$?" -le 1 ] || exit 3; echo "$n"' 2>/dev/null)
@@ -328,6 +380,28 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   has "root-still-shows-usr-real" "$new" "usr"
   # shellcheck disable=SC2012  # top-level names only, compared as text
   eq "root-shows-only-what-the-host-has-real" "$(comm -23 <(printf '%s\n' "$new") <(ls -A / /home | LC_ALL=C sort -u))" ""
+  inside() { local d="$1"; shift; (cd "$d" && REPO_ROOT="$d" suite_bwrap_exec "$d/test-probe.sh" -- bash -c "$@" 2>&1 | grep -v '^suite-sandbox: '); }
+  eq "missing-settings-file-stays-missing-real" "$(inside "$RR" '[ -e .env ] && echo there || echo missing')" "missing"
+  mkdir -p "$RR/conf"
+  printf 'MADE_UP=hidden-13634\n' > "$RR/.env"
+  eq "settings-file-opens-and-is-empty-real" "$(inside "$RR" 'cat .env && echo "rc=0 bytes=$(wc -c < .env | tr -d " ")"')" "rc=0 bytes=0"
+  eq "settings-file-is-a-plain-file-real" "$(inside "$RR" '[ -f .env ] && [ -r .env ] && echo plain')" "plain"
+  ln -s ../.env "$RR/conf/link"
+  eq "settings-text-hidden-everywhere-in-the-checkout-real" "$(inside "$RR" 'grep -rl hidden-13634 . /proc/1/root"$PWD"; cat conf/link; echo done')" "done"
+  eq "settings-file-refuses-every-write-real" "$(inside "$RR" 'for c in "echo x > .env" "echo x >> conf/link" "chmod 600 .env" "rm -f .env" "mv .env gone" "mv conf/link .env" "truncate -s 5 .env"; do bash -c "$c" 2>/dev/null && echo "worked: $c"; done; wc -c < .env | tr -d " "')" "0"
+  eq "empty-file-has-no-other-path-real" "$(inside "$RR" 'awk -v p="$PWD/.env" "\$5 == p { print (\$4 ~ /deleted\$/ ? \"no path\" : \$4) }" /proc/self/mountinfo')" "no path"
+  eq "settings-file-untouched-on-the-host-real" "$(cat "$RR/.env")" "MADE_UP=hidden-13634"
+  mv "$RR/.env" "$RR/conf/settings"; ln -s conf/settings "$RR/.env"
+  eq "linked-settings-file-hidden-at-both-paths-real" "$(inside "$RR" 'cat .env conf/settings && grep -rl hidden-13634 .; echo done')" "done"
+  rm "$RR/.env"; mv "$RR/conf/settings" "$RR/.env"
+  git -C "$RR" add test-probe.sh
+  git -C "$RR" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false commit -qm base
+  git -C "$RR" worktree add -q "$SCRATCH/realwt"
+  eq "main-checkout-settings-file-opens-and-is-empty-real" "$(inside "$SCRATCH/realwt" 'cat "$0/.env" && echo "bytes=$(wc -c < "$0/.env" | tr -d " ")"; grep -rl hidden-13634 "$0"; [ -e .env ] || echo none-here' "$RR")" "bytes=0
+none-here"
+  printf 'MADE_UP=hidden-13634\n' > "$SCRATCH/realwt/.env"
+  eq "both-settings-files-hidden-at-once-real" "$(inside "$SCRATCH/realwt" 'cat .env "$0/.env" && echo read; grep -rl hidden-13634 . "$0"; echo done' "$RR")" "read
+done"
 else
   skip "bwrap cannot create a namespace here"
 fi

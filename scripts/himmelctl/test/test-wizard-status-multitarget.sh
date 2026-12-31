@@ -35,8 +35,9 @@ JSON
 fixtureRepo="$work/repo"
 mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/lib"
 cp "$manifest_path" "$fixtureRepo/scripts/install/manifest.json"
-printf '// fixture stub\n' > "$fixtureRepo/scripts/lib/statusline-stub.js"
-statuslineStub_w="$(winpath "$fixtureRepo/scripts/lib/statusline-stub.js")"
+mkdir -p "$fixtureRepo/marketplace/plugins/claude-hud/dist"
+printf '// fixture stub\n' > "$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js"
+statuslineStub_w="$(winpath "$fixtureRepo/marketplace/plugins/claude-hud/dist/index.js")"
 fixtureRepo_w="$(winpath "$fixtureRepo")"
 
 targetA="$work/targetA"; mkdir -p "$targetA/.claude"
@@ -44,6 +45,8 @@ baselineSettings='{"statusLine":{},"hooks":{"PreToolUse":[]}}'
 printf '%s' "$baselineSettings" > "$targetA/.claude/settings.json"
 
 homeDir="$work/home"; mkdir -p "$homeDir/.claude"
+export CLAUDE_CONFIG_DIR="$homeDir/.claude"
+printf '{"display":{"customLineCommand":"true"}}' > "$homeDir/.claude/claude-hud.json"
 printf '%s' "$baselineSettings" > "$homeDir/.claude/settings.json"
 
 cacheDir="$work/cache"; mkdir -p "$cacheDir"

@@ -25,7 +25,7 @@ Each entry point compares its toolchain files with `refs/remotes/origin/main` an
 | 5 | `gate.sh` | The publish gate. Scans every byte about to be published, five ways, and fails closed. |
 | 6 | `publish.sh` | Uploads the gated bundle to the evidence host and posts one comment on the PR. When `gh pr comment --attach` is available it also uploads `before-after.mp4` as a GitHub attachment and puts that URL in the comment, so the video plays in the comment; otherwise the comment links the release copy. |
 | 7 | `prove.sh` | After merge, re-records at the merge commit and writes the proof artifact the proof ledger accepts. |
-| - | `required.sh` | Decides whether a PR needs evidence, and whether a PR comment satisfies it. Read by ready-check check 25. |
+| - | `required.sh` | Decides from the changed paths whether a PR needs a proof, and whether a PR comment holds a recording. Read by ready-check check 25 and by the upload check. |
 | - | `verify.py` | The one verifier. Prepublish, the rehearsal and ready-check check 26 all call it, so one driver gets one verdict. See [The unified verifier](#the-unified-verifier). |
 
 The pilot driver is `scripts/evidence/drivers/himmel/12408.sh`. It exercises `required.sh decide` and `match` on fixture files.
@@ -40,16 +40,48 @@ A driver is one bash file at `scripts/evidence/drivers/<project>/<number>.sh`, c
 
 A driver must not ask the station's key store when somebody runs it directly. One that starts the config page puts `NODE_ENV: "test"` in the server's environment. Any other driver that needs it writes the line `export HIMMEL_SECRETS_KEYRING=off`, the only line that names a key store and passes the driver scan. `scripts/evidence/test-driver-key-store.sh` counts the calls of every driver that uses the config page's code.
 
-The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold. In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure.
+The last non-empty output line is `EVIDENCE-CLAIM holds` with exit 0, or `EVIDENCE-CLAIM fails: <reason>` with exit 1. In a PR the Before side must fail and the After side must hold; for class `refactor` both must hold (see [Refactorings](#refactorings)). In proof mode the After side must hold. Anything else is refused as `claim-mismatch`, so a sandbox setup error never counts as a Before failure. The refusal is followed by `record: claim line read: <the last line>`, taken from the scanned and cleaned transcript; `record-on-boat.sh` passes both lines on.
 
 Output is line-oriented UTF-8 text. Only LF, CR, BS, TAB, colour (SGR) and erase-in-line escapes are allowed. A driver never prints a key-shaped string, not even a fake one.
+
+A driver prints no web address, long path or generated name; it prints a short fixed word for it, such as `W` for its temporary folder. The publish scan refuses a run of 24 or more mixed characters without a space. In the script's own text it also refuses a name ending in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` whose value runs to 8 or more characters, counting text behind it: give it a line of its own with a short quoted value, such as `NAME="abc"`. It refuses a path with `/home/`, `.himmel` or `.env` in it too, also under a made-up home. Before asking for a recording, scan both with `node <primary checkout>/scripts/evidence/secret-scan.mjs`: `--driver <script>` for the script, `--raw <saved output>` for its output.
 
 ## Record modes
 
 - **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. A checkout or git directory outside the masked trees is masked too. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
-- **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
+- **`--no-sandbox` (test fixtures only).** Accepted only together with `--test-gh`, which limits it to a fixture repository and a `TEST-` ticket. The driver runs on the host with a private scratch `TMPDIR`, which does not stop it reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
+
+### On a rented test machine
+
+Recordings can be made on a rented test machine, and the evidence names it. Save the pull request's data where `gh` works, and copy the file to the machine:
+
+```bash
+gh pr view <N> --repo <owner/name> --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title > pr.json
+record.sh --mode pr ... --pr <N> --slug <owner/name> --pr-data pr.json
+```
+
+`--pr-data` works in mode `pr` only, with the sandbox, and the recorder then calls no `gh`. It accepts only a file for the named pull request (`pr-metadata-unavailable` otherwise), and only on a supported rented machine (`machine-not-rented` otherwise). Both sides must be recorded this way, from the same file, or `compose.mjs build` refuses with `stamp-mismatch`. The comment names the machine, and `publish.sh` also requires the pull request's base on GitHub to match the recorded one (`stale-base`).
+
+Recordings can also be made on a second kind of rented test machine, and the evidence names it. One script, run where `gh` works, does both sides and, when the driver has a `# mutate:` line, the planted fault:
+
+```bash
+record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin-ref <ref>] [--place boat|instabox]
+compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <dir>/boat.json [--mutant <dir>/mutant]
+```
+
+The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
+
+Before the first side the same command puts Node and Bun on the machine, in the versions and with the checksums that `scripts/vm/ci-runner/check25-tools.sh` names at the `main` commit of the recording. The recorder runs with these, and so does the driver, on every side. It stops before any side with `tool-download`, `tool-checksum`, `tool-unpack`, `tool-version` or `tool-install` and the tool's name; pins that cannot be read refuse as `tool-pin-unreadable`. The bundle's `manifest.json` names both versions under `boat.tools`, or `instabox.tools` for a recording made on InstaBox. A driver that uses `node` needs no `# tools:` line. One that uses `bun` must name it: without the line it gets the machine's own `bun` or none. `npm` and `npx` stay the machine's own.
+
+The set-up also installs `gitleaks` and `shfmt`, each checked by its sha256. The `shfmt` version and sum are the ones `.github/ci-image/Dockerfile` names; a pin that cannot be read refuses as `tool-pin-unreadable shfmt`.
+
+The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, a start is used only while the prepaid credit has paid every overage, and what is left of the plan's allowance and of the credit (the service's `creditsUSD`), after paid starts not yet billed, stays above a reserve of 2 dollars; a start that costs money is bought only where the workspace chose to pay for extra starts, and setup installs `bubblewrap` and `ffmpeg`. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
+
+Go is set up only when the changed files hold Go or lie under `core/` or `controlplane/`, or when the driver's own text runs it. The version is the highest that a `go.mod` of the base or the head names, with `GOTOOLCHAIN=local`, and the modules of both are loaded before the network is cut. It is unpacked to `/usr/local/go`, after the Go that the machine's image brings is removed. The download's sum comes from go.dev in the same run and is not pinned in the repository.
+
+With `--mutant <dir>`, `build` puts the planted fault's result on the comment (`mutant-mismatch` when it is not this driver's, this head's and a failing claim). Without it the comment says that no planted fault was tried. Of a refactoring's several `# mutate:` lines the machine tries the first, and `build` takes only that one; the final check tries each.
 
 ## Verify mode
 
@@ -66,14 +98,31 @@ record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --
 | 1 | `claim-mismatch`: the last line is a claim that differs from `--expect`. |
 | 2 | Everything else, with one `EVIDENCE-REFUSED <word>` line: `no-claim`, `timeout`, `output-cap`, `trace-unavailable`, `mutate-invalid`, a secret finding or a setup refusal. A claim that matches `--expect` with the wrong exit code is `exit-mismatch`. |
 
-- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax where its type has a rule. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. `.sh`, `.py`, `.mjs`, `.js`, `.cjs`, `.ts`, `.tsx`, `.jsx` and `.json` are syntax-checked; `.css` and `.html` take no check, because their parsers skip a bad line; `.tsv` takes none either (a `#` comment line in a `.tsv` is refused); any other type cannot be mutated. The driver sees `EVIDENCE_SIDE=after`.
-- **Mutate target.** `# mutate:` names the line in one of two forms. The text form `<path>::<text>` is the one line of `<path>` that contains `<text>` as a plain substring (never a pattern); `<text>` may hold `,`, `:` and `::`, and no tab. `<path>::<text>::+k` is the `k`th line after that line, `k` from 1 to 30; a trailing `::+<digits>` is always an offset, so `<path>::+5` (empty text) and `::+0`, `::+07`, `::+31` are refused. The line form `<path>:<n>` is a line number. The text must be on exactly one line: no match, more than one, or an offset past the end of the file refuses as `mutate-invalid`, and nothing falls back to a number or to the first match. A text target survives any edit that leaves its text and the lines up to its offset alone; an offset target still moves when a line is added or removed between its anchor and its target, so pick another target line whose own text is unique. `scripts/evidence/mutate-resolve.awk` is the one resolver of a value to a line number (`parse_mutate` in `verify.py` must stay in step with it through the shared fixture table), `scripts/evidence/fixtures/mutate-grammar.tsv` holds the shared test table, and `scripts/evidence/test-mutate-targets.sh` checks every driver's target against the tree. Until the cutoff commit lands, a line-form value on a driver the PR adds or edits passes with a `WARN mutate-line-form-deprecated` line on stderr; a PR whose base already holds the cutoff commit gets `mutate-invalid` for it. `/pr-check` runs the target check for any PR that edits a driver or a file a driver targets.
+- **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax where its type has a rule. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. `.sh`, `.py`, `.mjs`, `.js`, `.cjs`, `.ts`, `.tsx`, `.jsx`, `.json` and `.go` are syntax-checked (`.go` with `gofmt -e`; with no `gofmt` the side refuses `tool-missing gofmt`, while the target check says the file was not parse-checked there and accepts it; it only parses, so a Go driver builds the package first and ends as a set-up error when it does not compile); `.css` and `.html` take no check, because their parsers skip a bad line; `.tsv` takes none either (a `#` comment line in a `.tsv` is refused); any other type cannot be mutated.
+- **Mutate target.** `# mutate:` names the line in one of two forms. The text form `<path>::<text>` is the one line of `<path>` that contains `<text>` as a plain substring (never a pattern); `<text>` may hold `,`, `:` and `::`, and no tab. `<path>::<text>::+k` is the `k`th line after that line, `k` from 1 to 30; a trailing `::+<digits>` is always an offset, so `<path>::+5` (empty text) and `::+0`, `::+07`, `::+31` are refused. The line form `<path>:<n>` is a line number. The text must be on exactly one line: no match, more than one, or an offset past the end of the file refuses as `mutate-invalid`, and nothing falls back to a number or to the first match. A text target survives any edit that leaves its text and the lines up to its offset alone; an offset target still moves when a line is added or removed between its anchor and its target, so pick another target line whose own text is unique. `scripts/evidence/mutate-resolve.awk` is the one resolver of a value to a line number (`parse_mutate` in `verify.py` must stay in step with it through the shared fixture table), `scripts/evidence/fixtures/mutate-grammar.tsv` holds the shared test table, and `scripts/evidence/test-mutate-targets.sh` checks drivers' targets against the tree; [Re-verifying merged drivers](#re-verifying-merged-drivers) says which. Until the cutoff commit lands, a line-form value on a driver the PR adds or edits passes with a `WARN mutate-line-form-deprecated` line on stderr; a PR whose base already holds the cutoff commit gets `mutate-invalid` for it. `/pr-check` runs the target check for any PR that edits a driver or a file a driver targets.
+- **Guest driver.** The recorder reads the original header, then replaces each `# mutate:` line in the guest driver with `#` to preserve line numbers. It passes no side variable. `secret-scan.mjs --driver` reports `side-read <file>:<line>` for any literal mention of `EVIDENCE_SIDE`. A driver should check the behavior of the code it runs.
 - **Trace.** `<out>/opened.txt` lists the tree files the driver opened, one path per line. `opened-trace.py` records them with inotify; an overflow, a failed watch, or a driver that renames a directory holding tree files, or puts anything (a directory, a symlink or a file) at its path, refuses `trace-unavailable` and writes no list.
 - **`side.json`** carries `"mode": "verify"` and `opened_sha256`, so `compose.mjs build` refuses it.
 
-Two helpers share the entry point. `record.sh --print-header <driver>` prints the `verify`, `mutate`, `tools` and `capture` header lines as `key<TAB>value`, and refuses a repeated or out-of-header one. `record.sh --probe <file>` prints the video size of a file, read by `ffprobe` inside the sandbox.
+Two helpers share the entry point. `record.sh --print-header <driver>` prints the `verify`, `mutate`, `tools` and `capture` header lines as `key<TAB>value`, and refuses a repeated or out-of-header one; a driver of class `refactor` may repeat `# mutate:`. `record.sh --probe <file>` prints the video size of a file, read by `ffprobe` inside the sandbox.
 
 A driver that needs `bun` names it on a `# tools: bun` header line. The recorder then binds the host binary read-only at `/run/tools/bin`. Any other name, `playwright` included for now, refuses `tool-missing`.
+
+## Refactorings
+
+A refactoring changes the code and nothing that anyone can see. A driver with `# verify: refactor` holds on the base and on the head with the same output, and fails with each of its mutants. The builder declares the class in the driver; no option or variable sets it. The recording and the publishing refuse the class with `title-mismatch` under a `fix` or `feat` PR title. Main's floors stay: an added code file is opened by After, a change that only deletes opens deleted code on Before, and After opens at least one changed runtime file.
+
+The driver's duties:
+
+- **It cannot ask which side it is on.** Both checkouts contain the same driver with its mutation headers blanked. Every file has one fixed modification time, including on the mutant side.
+- **It opens every changed runtime file**, on Before each one that exists on the base, on After each one that exists on the head. A settings or data file (`.json`, `.jsonc`, `.yml`, `.yaml`, `.toml`, `.tsv`, `.csv`, `.ini`, `.cfg`, `.conf`) may stay unopened when its full path is the first word after `# not-shown: `, on a line of printable ASCII characters, and no `# evidence:` or `# not-shown:` line of the driver holds a `<`. So the PR comment shows the name. Code is never exempt.
+- **It has a `# mutate:` line for every changed code file with new code lines** (`.sh`, `.py`, `.mjs`, `.cjs`, `.js`, `.ts`, `.tsx`, `.jsx`; blank lines, comments, bare block keywords and `.d.ts` files do not count; in JavaScript and TypeScript a `/* */` comment below the file's first backtick counts as code), and fails with each. An empty `# mutate:` line is refused as `header-invalid`. Several `# mutate:` lines are allowed for this class only. A deletions-only change takes none. The target must be a line that can be blanked without a syntax error: if there is no other, set the changed condition into a variable on a line of its own and test the variable. An `if` with only the condition moved to its own line does not work in shell and JavaScript.
+
+No machine check proves that behaviour is unchanged. So a change whose driver says `# verify: refactor` always gets a judge, also off the trust list, and `go.sh` and `auto-go.sh` give no GO for a refactoring without a judge's GO at that head. **The judge's duty**, for a driver of class `refactor`, is to read three things. Each point that fails is a NO-GO.
+
+- **The diff:** no visible change of behaviour, no changed or dropped expectation in an existing test, and no file on `# not-shown:` that does change something. Read each removed line of a code file that has no mutant: the machine asks nothing about it.
+- **The driver:** it runs each changed code file that needs a mutant and does not only read it, and it does not branch on the text or the times of the files in the checkout. The machine stops neither.
+- **The title:** at the head that merges it is still not `fix` or `feat`. After the publishing the machine only warns.
 
 ## The unified verifier
 
@@ -81,11 +130,11 @@ A driver that needs `bun` names it on a `# tools: bun` header line. The recorder
 
 | Profile | Caller | Reuse |
 |---|---|---|
-| `collect`, `prepublish` | `pr-check-prepublish.sh` | A signed receipt and a signed Before cache are reused. |
+| `collect`, `prepublish` | by hand | A signed receipt and a signed Before cache are reused. |
 | `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
-| `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
+| `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 for `refactor`, with both outputs compared; After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
 
-- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`, named by text (see Mutate target; the line form warns). A deletions-only refactor takes no mutate line. A driver the PR does not touch is grandfathered as a `fix` and runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
+- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`, named by text (see Mutate target; the line form warns). A deletions-only refactor takes no mutate line. A driver the PR does not touch keeps its class, only a missing class counts as `fix`, and it runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
 - **Receipts.** `<git-common-dir>/evidence/receipts/<sha256>.json`, keyed by head, driver blob and merge-base tree, signed with the `go-gate.sh` message MAC. A missing key or a bad MAC means no reuse.
 - **Refusal words.** One table maps every `EVIDENCE-REFUSED` word to fail or unread. An unlisted word is `fail unknown-<word>`.
 - **Platforms.** Linux runs the sides in bwrap. Darwin runs them under `sandbox-exec` only when `scripts/evidence/macos-sandbox.sb` exists, otherwise the key is `skip no-sandbox`. A side with `platform: darwin` and `trace: deferred-linux` may omit `opened.txt`; such a receipt is never spot-checked.
@@ -94,6 +143,8 @@ A driver that needs `bun` names it on a `# tools: bun` header line. The recorder
 ## Toolchain pin
 
 The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh`, `prove.sh` and, for `record.sh`, `opened-trace.py` and `mutate-resolve.awk`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
+
+One run uses one `main` commit, fixed by the Before side. Give the After side that commit with `--main-commit <sha>` (the 40 hex after `main@` in the Before side's `side.json`). The commit must be on `origin/main`, and the recorder files must be the same there, at the `main` tip and on disk. `compose.mjs` then builds although `main` has moved on. Halves that name different commits are refused, and so is a `--boat-record` whose command ran at another commit than the halves name.
 
 ## Leak layers
 
@@ -115,49 +166,32 @@ No layer prints a matched value. A finding is a class and a file (and line), nev
 
 The host is the public repository `yotamleo-org/himmel-evidence`, one prerelease per bundle. Everything it holds is public. Before the first live publish, confirm that the station `gh` token has upload access to it.
 
+Use the directory printed by `compose.mjs build`. The default directory and release tag share a 12-character fingerprint of the ticket, repository, PR number, base and head. A replacement PR for the same commit gets its own bundle. Retrying the same comparison selects the same location. Publishing still refuses to replace assets whose bytes differ.
+
+Earlier bundles used the first 12 characters of the head commit. Use their original paths and receipts for verification. The full commit IDs remain in each manifest.
+
 ## Proof binding
 
 `prove.sh` writes no ledger row. It checks `published.json` against `manifest.json` and the final comment body, re-records the After side at the merge commit on `origin/main`, and writes a proof artifact that says `VERDICT CLOSE` only when that run holds. The existing proof validator and the `owe.sh close` path accept the artifact unchanged. It is cited in the decision JSON as a proof artifact path under `~/.himmel/state/evidence/<KEY>/`.
 
 ## Rules in `required.sh`
 
-`required.sh decide` reads the ticket's Proof section and the changed paths and applies these rules in order:
+`required.sh decide` reads the changed paths alone, both names of a rename: a PR that changes only docs, tests or chore files needs no proof, every other PR does. No line in a ticket changes that, and there are no classes to opt out with.
 
-1. An `Evidence: before-after` line together with an `Evidence: none` line is an error.
-2. An `Evidence: none` line needs a reason of 10 or more characters, or it is an error.
-3. `Evidence: before-after` requires evidence.
-4. A PR changing only docs, tests or chore files is exempt.
-5. Otherwise the PR is exempt only when opt-out lines cover every other changed path (both names of a rename). Any path left over requires evidence.
+The proof stands in the PR body under `## Proof`: before and after, or one sentence that names the check that fits. The upload check and ready-check check 25 ask whether that part is filled in, with one reader (`scripts/lib/pr_user_summary.py --proof`). It also takes the older `RED -> GREEN` line, and check 25 takes a recording at the head instead. Whether the proof is the real thing and fits is the judge's question, or the chief's before a GO where no judge is owed; the kinds are in [`shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md#tests).
 
-An opt-out covers paths only when it declares a class and a scope:
-
-```text
-Evidence: none (class: macos; paths: scripts/x/keychain.sh, scripts/x/mac/) — macOS-only keychain path
-```
-
-A path is one exact file, or a directory ending in `/`. Globs are not supported. A ticket may carry several lines, and their scopes add up. A later slice that touches a path outside them needs its own line or a recording.
-
-| Class | Use when |
-|---|---|
-| `docs-only` | Only Markdown changes. Covers only `.md` files. |
-| `test-only` | Only test code changes. Covers only files whose name starts with `test`. |
-| `comment-only` | No behaviour changes. |
-| `vm`, `macos` | The proof needs a VM or macOS. |
-| `nested-bwrap` | The proof needs namespaces or privileges the sandbox lacks. |
-| `live-api` | The proof needs a live or paid API, credentials or the network. |
-| `browser-tui` | The behaviour is a browser page or a full-screen TUI. |
-| `host-tool` | The proof needs a tool or model under the operator's home. |
-
-Unit tests or a test suite passing is not a class, so a line that offers only that exempts no behaviour path. The chief judges the class and reason at GO.
-
-`required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash. Evidence is required by default.
+`required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash.
 
 ## Re-verifying merged drivers
 
 `scripts/evidence/rerun-drivers.sh` re-runs merged drivers against the current HEAD, so a driver that rotted after its PR merged shows up.
 
+A pull request is judged by the drivers it adds or changes and by the safety drivers. A driver is a safety driver when the file its `# mutate:` line names is on `scripts/ci/ci-trust-paths.txt` or in a hook or guardrail folder, when it names none, or when the merge base's rules say so (`scripts/evidence/driver-class.py`). `test-mutate-targets.sh` defers only unchanged ordinary drivers directly under `scripts/evidence/drivers/himmel/` with a regular file, a simple ASCII name and an `# evidence:` line.
+
+The workflow `proofs-nightly` scans that directory once a night and writes one list into the run summary and the `proofs-list` artifact. It counts skipped files separately. It files nothing. himmel-doctor's C150 shows the age of its last successful run and warns after 30 hours. To switch it off: `gh workflow disable proofs-nightly.yml`.
+
 ```bash
-bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]
+bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
 ```
 
 It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, under `timeout` (default 120 s). The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
@@ -171,6 +205,16 @@ It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaw
 | `skipped` | no `# evidence:` header |
 
 It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2. A committed driver runs from its copy in the HEAD clone; an uncommitted or untracked driver file runs in the live checkout.
+
+### A merged driver moves into its path
+
+A driver proves a claim for an open pull request. After merge, check which cases the end-to-end suite covers before retiring the driver. Each row in `scripts/ci/path-faults.tsv` names a path, its suite, the line to blank and the expected failure text.
+
+- Add the driver's `# mutate:` line as a row and verify that the suite detects the fault. Keep the driver until its other cases and controls also have coverage.
+- A new change adds its step to a path instead of keeping a driver, wherever a path already runs the changed file.
+- A driver whose claim no path runs stays.
+
+This changes nothing before the merge: an open pull request still records its own driver, and the check that asks for a proof is the same.
 
 ### The E2E-first driver bar
 
@@ -187,7 +231,7 @@ A `broken`, `timeout` or `obsolete-target` driver is triaged, not ignored:
 ## Not supported
 
 - Browser pages and full-screen TUIs.
-- Drivers that need credentials, a network, a VM or tools under the operator's home. These use a scoped `Evidence: none` opt-out.
+- Drivers that need credentials, a network, a VM or tools under the operator's home. The proof is then another check, named in the PR body.
 - macOS. Recording is Linux only.
 - Screen-grabbing a live desktop.
 

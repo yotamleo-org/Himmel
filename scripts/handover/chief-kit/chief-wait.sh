@@ -78,7 +78,7 @@
 #                               its version, each with its reason, under `# rows left in <version>`;
 #                               the wake line carries
 #                               dispatchable=<n> keys=<KEY>,..., the count and keys of
-#                               the rows tick.sh --pool-dispositions calls dispatchable
+#                               the rows tick.sh --pool-dispositions calls dispatchable and unparked
 #                               (LOCAL, CLOUD, RESUME, DESIGN rows and a series' tickets; also on a
 #                               pool-unresolved wake; a pool that lists a row keeps
 #                               this wake even when every key carries a
@@ -218,10 +218,8 @@
 #                               repeats_suppressed; class runtime_request and a usage_limit with reset `-` are never suppressed.
 #                               HIMMEL_T3_FAIL_WAVE_OFF=1 wakes each failure alone at once with no repeat suppression. Lines carry
 #                               ids and enum values only. State files: <inbox>.wait.t3fail.seen, .state, .last, .rep.
-#   WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>
-#                               An unsettled fleet thread exceeds its limit (repeats after 900 s; a provider-thread change restarts it).
-#   WAKE t3-ctx <TICKET|-> <threadId> pth=<id> k=<n> action=handover|unmeasured [reason=third-compaction] budget_role=<role> driver=<d> limit=<tokens>
-#   WAKE t3-ctx skipped=timeout|error|compact ...  a bounded read failed; the advisor (compact-thread.sh, CHIEF_WAIT_T3_COMPACT) pauses 900 s
+#   WAKE t3-ctx <TICKET|-> <threadId> pth=<id> k=<n> action=handover reason=third-compaction budget_role=<role> driver=<d>
+#   WAKE t3-ctx skipped=compact rc=<n>  a bounded read failed; the advisor (compact-thread.sh, CHIEF_WAIT_T3_COMPACT) pauses 900 s
 #   WAKE worker-renudge <label> <go-owed|answer-owed> waited=<m>m n=<k> hold=<hold id> [id=<id> head=<sha>] [t3=ask]
 #                               with --workers-from: a worker still owed a GO or an answer (chief_owed_state, scripts/lib/
 #                               chief-owed.sh), again once per 30-minute slot of this inbox, with no cap on k. A slot
@@ -243,7 +241,7 @@
 #   WAKE ready-mismatch <value>  the tick's ready-mismatch= carries ALERT: on entering ALERT and
 #                               when its flagged or NO-GO count rises (<inbox>.wait.readymismatch keeps
 #                               `<flagged> <nogo>`, removed when ALERT leaves). The tick line follows.
-#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL>
+#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED>
 #        disposition=<ok|open:<n>|STALLED> out=<file> [after-quota=<caller>]
 #   WAKE ready <pr> <head40> ready-check=STALLED out=<file> [after-quota=<caller>]
 #                               with --workers-from and the auto_go flag off
@@ -257,7 +255,7 @@
 #                               rate-limit refusal PAUSED) and `timeout -k 5 <CHIEF_WAIT_DISPOSITION_TIMEOUT,
 #                               default 90> cr-disposition.sh check <pr> <head> --trust-path
 #                               <ready-check's TRUST-PATH>` (read only; open:? = it could not
-#                               evaluate). coverage= is ready-check's item 7. At quota out the READY
+#                               evaluate). At quota out the READY
 #                               is not spent: a head with a rate-limit marker (see quota-back below)
 #                               runs no check; when every GraphQL route of quota.tsv reads 0 or refused
 #                               the waiter marks the head itself (caller=chief-wait) and runs none; when
@@ -357,8 +355,8 @@
 #                               (default 15) paces the tally; CHIEF_WAIT_TRACKER
 #                               replaces the tracker (tests).
 #   WAKE handover-budget [repeat] <line>  with --doc <chief doc>: chief-budget.sh --title
-#                               <the doc's basename> says HANDOVER (400 turns, 120M
-#                               cache-read or 45 % context fill (chief-budget.sh defaults));
+#                               <the doc's basename> says HANDOVER (400 turns or 120M
+#                               cache-read (chief-budget.sh defaults));
 #                               the marker clears only on an OK whose line carries `fill=` (an OK without it leaves it);
 #                               while HANDOVER holds, the wake repeats (marked `repeat`) every CHIEF_WAIT_BUDGET_REPEAT_MIN
 #                               minutes (default 30). The TICK line's `fill=` is this budget's reading, replacing the
@@ -381,7 +379,7 @@
 #                               periods). Urgent, never digested. Once per run id: <inbox>.wait.cadence holds
 #                               every run id woken or seen at the first sample (the baseline, so installing the
 #                               field wakes nothing for runs that already finished), a MISSED one as
-#                               missed-<last run id>; a re-armed waiter replays nothing. cadence=? wakes
+#                               missed-<last run id> (missed-none-<workflow> when it never ran); a re-armed waiter replays nothing. cadence=? wakes
 #                               nothing. The cause line comes from `ci-cadence.sh cause` (the first failing job
 #                               and step), CHIEF_WAIT_CADENCE replaces it (tests). More than one new run: one
 #                               line each under one WAKE, then the tick line.
@@ -679,7 +677,6 @@ if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit $?; fi
 if [ -n "${REPO+x}" ]; then cw_orig_repo="$REPO"; fi
 cw_tick_repo=""; [ -z "${REPO:-}" ] || cw_tick_repo="$(CDPATH='' cd -- "$REPO" 2>/dev/null && pwd)" || cw_tick_repo=""  # swallow-ok: a REPO that names no directory keeps the waiter's own checkout, as before
 REPO="$(cd "$HERE/../../.." && pwd)"
-. "$REPO/scripts/lib/context-defaults-switch.sh"
 # shellcheck source=../../lib/flock.sh
 . "$REPO/scripts/lib/flock.sh" || exit 2
 GH_READ_BIN="$REPO/scripts/lib/gh-read.sh"; [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
@@ -710,6 +707,11 @@ inbox="$1"; shift
 realpath_m() {
     realpath -m -- "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"  # prim-ok: canon_path resolves a directory only; the inbox is a file that may not exist yet; gnu-ok: python3 is the fallback where realpath has no -m
 }
+inbox_single_link() {
+    local links
+    links="$(stat -c %h -- "$1" 2>&1)" || links="$(stat -f %l "$1")" || return 1
+    [ "$links" = 1 ]
+}
 inbox_fence() {
     local canon name
     # prim-ok: canon_path resolves a directory only; the inbox is a file that may be a symlink or not exist yet
@@ -723,7 +725,7 @@ inbox_fence() {
         "" | *[!A-Za-z0-9._-]*) name="" ;;
     esac
     if [ -z "$name" ] || [ "${canon%/consoles/*}/consoles/$name" != "$canon" ] \
-        || { [ -e "$inbox" ] && { [ ! -f "$canon" ] || [ "$(stat -c %h -- "$canon")" != 1 ]; }; }; then  # gnu-ok: Linux-only kit
+        || { [ -e "$inbox" ] && { [ ! -f "$canon" ] || ! inbox_single_link "$canon"; }; }; then
         echo "chief-wait: refusing inbox '$inbox' - it must be a */consoles/<name>.md bridge inbox (a regular file with one link, no symlink out of the layout)" >&2
         return 1
     fi
@@ -844,7 +846,12 @@ if ! mkdir -p "$(dirname "$inbox")" || ! exec 9>>"$inbox.wait.lock"; then
     echo "chief-wait: cannot open $inbox.wait.lock" >&2
     exit 1
 fi
-if ! himmel_flock -n 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+lock_rc=0
+himmel_flock -n 9 || lock_rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+if [ "$lock_rc" -gt 1 ]; then
+    echo "chief-wait: cannot take $inbox.wait.lock (lock call exit $lock_rc)" >&2
+    exit 1
+elif [ "$lock_rc" -eq 1 ]; then
     # swallow-ok: the pid only decorates the refusal message below; exit 3 does not depend on it
     other="$(sed -n 's/.* pid=\([0-9][0-9]*\) .*/\1/p' "$hb_file" 2>/dev/null | head -n 1)"
     echo "chief-wait: a waiter is already live on $inbox (pid ${other:-?}) — not starting a second" >&2
@@ -1302,10 +1309,10 @@ tick_commit() {
 }" | atomic_write "$tick_shown_f" 2>/dev/null || true
 }
 child_stop() { [ -z "$child_pid" ] || kill "$child_pid" 2>/dev/null; return 0; }  # swallow-ok: a child that already ended needs no kill
-trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
-trap "exit_reason='signal-TERM'; child_stop; exit 143" TERM
-trap "exit_reason='signal-INT'; child_stop; exit 130" INT
-trap "exit_reason='signal-HUP'; child_stop; exit 129" HUP
+trap 'trap "" TERM INT HUP; [ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
+trap "read -r _ </dev/null; exit_reason='signal-TERM'; child_stop; exit 143" TERM
+trap "read -r _ </dev/null; exit_reason='signal-INT'; child_stop; exit 130" INT
+trap "read -r _ </dev/null; exit_reason='signal-HUP'; child_stop; exit 129" HUP
 stream_stop_point() {
     [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] || return 0
     if [ -e "$inbox.wait.stop" ]; then exit_reason='stream-stop'; exit 143; fi
@@ -2097,7 +2104,7 @@ underfill_block() {
             { print }')"
     fi
     if [ -n "$short" ] || [ -n "$listed" ]; then
-        dkeys="$({ printf '%s\n' "$pool_dispatch"; printf '%s\n' "$back_dispatch"; } | sed '/^$/d' | sort -u)"
+        dkeys="$({ printf '%s\n' "$pool_dispatch"; printf '%s\n' "$back_dispatch"; } | sed '/^$/d' | sort -u | grep -vxF -f <(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-parked //p'))"  # swallow-ok: every key parked leaves no line, which counts 0
         count="$(printf '%s\n' "$dkeys" | grep -c . || true)"  # swallow-ok: grep -c prints 0 and exits 1 on no key
         [ "$count" = 0 ] || dkeys="$(printf '%s\n' "$dkeys" | paste -sd, -)"
         [ "$count" != 0 ] || [ -z "$back_failed" ] || count=""
@@ -2808,9 +2815,9 @@ cadence_wake() {
     while IFS= read -r e; do
         [ -n "$e" ] || continue
         IFS=: read -r name state _ id flag <<< "$e"
-        case "$id" in ''|0|*[!0-9]*) continue ;; esac
+        case "$id" in ''|*[!0-9]*) continue ;; 0) [ "$flag" = MISSED ] || continue ;; esac
         if [ "$base" -eq 1 ] && [ "$state" = running ]; then continue; fi
-        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"
+        key="$id"; [ "$flag" != MISSED ] || key="missed-$id"; [ "$id" != 0 ] || key="missed-none-$name"
         grep -qxF -- "$key" "$cadence_file" 2>/dev/null && continue
         if [ "$base" -eq 0 ] && [ -z "$flag" ]; then continue; fi
         printf '%s\n' "$key" >> "$cadence_file" 2>/dev/null
@@ -3316,7 +3323,7 @@ r0_relay() {
         r0_attempted=1
         heartbeat sampling
         h0="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
-        out="$(printf '%s\n' "$line" | timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        out="$(printf '%s\n' "$line" | _CHIEF_RELAY_UNTIL=$(($(date +%s) + 240)) timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         h1="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
         r0_log_attempt "$label" "$marker" "$event_line" "$h0" "$h1" "$rc"
         out="$(printf '%s\n' "$out" | r0_scrub)"
@@ -3449,7 +3456,7 @@ stall_clear() {
     [ "$(_ghq_field "$quota_blocked/$1.$2" reason)" != stall ] || rm -f "$quota_blocked/$1.$2"
 }
 ready_wake() {
-    local label ldoc bullet rb pr head rc_out rc trust ci disp drc cov rck dsp outf word aq rcd ci_t disp_t
+    local label ldoc bullet rb pr head rc_out rc trust ci disp drc rck dsp outf word aq rcd ci_t disp_t
     ready_fold=""
     [ -n "$legs_from" ] || return 1
     if auto_go_on; then
@@ -3474,7 +3481,7 @@ ready_wake() {
         aq=""
         [ ! -s "$ready_hint_file" ] || aq="$(awk -v k="$pr $head" '$1 " " $2 == k { c = $3 } END { print c }' "$ready_hint_file")"
         heartbeat sampling
-        rc_out="$(cd "$GATE_DIR" && timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        rc_out="$(cd "$GATE_DIR" && READY_CHECK_DEADLINE="$rcd" timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         word="$(checks_word "$rc" "$rc_out")"
         if [ "$word" = pause ]; then return 1; fi
         outf="$inbox.wait.ready-$pr"
@@ -3489,7 +3496,6 @@ ready_wake() {
             return 0
         fi
         if [ "$rc" -eq 0 ]; then rck=PASS; else rck=FAIL; fi
-        if printf '%s\n' "$rc_out" | grep -q '^\[PASS\] 7\.'; then cov=PASS; else cov=FAIL; fi
         if printf '%s\n' "$rc_out" | grep -qx 'TRUST-PATH: yes'; then trust=yes; else trust=no; fi
         heartbeat sampling
         ci="$(ready_ci "$pr" "$head" "$ci_t")"
@@ -3513,7 +3519,7 @@ ready_wake() {
         printf '%s %s\n' "$pr" "$head" >> "$ready_woke_file"
         stall_clear "$pr" "$head"
         ready_hint_drop "$pr" "$head"
-        printf 'WAKE ready %s %s ready-check=%s ci=%s coverage=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$cov" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
+        printf 'WAKE ready %s %s ready-check=%s ci=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
         return 0
     done <<EOF
 $(jq -r "$JQ_WR"'W[]? | [.label, .doc] | @tsv' "$legs_from")
@@ -3741,64 +3747,11 @@ t3w_seen="$inbox.wait.t3waiting.seen"
 t3w_pending="$inbox.wait.t3waiting.pending"
 t3w_fail="$inbox.wait.t3waiting.fail"
 t3w_off="$inbox.wait.t3waiting.off"
-t3_context_step() {
-    local out rc now tmo repeat last state fail tk id pth model role used limit reread old_id old_pth
-    local next="" wakes="" previous
-    [ -n "$console_doc" ] || return 1
-    [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_CTX:-}" ] || return 1
-    context_defaults_off && return 1
-    local ctx_args=(--doc "$console_doc" --over-limit)
-    [ -z "$legs_from" ] || ctx_args+=(--manifest "$legs_from")
-    state="$inbox.wait.t3ctx.state"
-    fail="$inbox.wait.t3ctx.fail"
-    now="$(stuck_now)"
-    tmo="${CHIEF_WAIT_T3_CTX_TIMEOUT:-5}"
-    case "$tmo" in ''|*[!0-9]*) tmo=5 ;; esac
-    [ "$tmo" -gt 0 ] || tmo=5
-    repeat="${CHIEF_WAIT_T3_CTX_REPEAT_SEC:-900}"
-    case "$repeat" in ''|*[!0-9]*) repeat=900 ;; esac
-    if [ -f "$fail" ]; then
-        read -r last < "$fail" || last=0
-        case "$last" in ''|*[!0-9]*) last=0 ;; esac
-        [ "$((now - last))" -ge 900 ] || return 1
-    fi
-    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_CTX:-$REPO/scripts/t3/thread-context-table.sh}" "${ctx_args[@]}" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
-    case "$rc" in
-        0) rm -f "$fail" ;;
-        3|4) return 1 ;;
-        *)
-            printf '%s\n' "$now" > "$fail" || return 1
-            case "$rc" in 124|137) previous=timeout ;; *) previous=error ;; esac
-            printf 'WAKE t3-ctx skipped=%s timeout_s=%s rc=%s\n' "$previous" "$tmo" "$rc"
-            return 0
-            ;;
-    esac
-    while IFS=$'\t' read -r tk id pth model role used limit reread; do
-        [[ "$tk" =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ && "$id" =~ ^[A-Za-z0-9:._-]+$ && "$pth" =~ ^[A-Za-z0-9:._-]+$ ]] || continue
-        [[ "$model" =~ ^[A-Za-z0-9:/._+@%-]+$ && "$role" =~ ^[a-z_]+$ ]] || continue
-        [[ "$used" =~ ^[0-9]+$ && "$limit" =~ ^[0-9]+$ && "$reread" =~ ^([0-9]+|unavailable)$ ]] || continue
-        previous=""
-        [ ! -f "$state" ] || previous="$(awk -v id="$id" '$1 == id {print; exit}' "$state")"
-        read -r old_id old_pth last <<< "$previous"
-        case "$last" in ''|*[!0-9]*) last=0 ;; esac
-        if [ -n "$old_id" ] && [ "$old_pth" != "$pth" ]; then
-            last="$now"
-        elif [ -z "$old_id" ] || [ "$((now - last))" -ge "$((10#$repeat))" ]; then
-            wakes="${wakes}WAKE t3-ctx $tk $id pth=$pth model=$model role=$role used=$used limit=$limit reread=$reread"$'\n'
-            last="$now"
-        fi
-        next="${next}$id $pth $last"$'\n'
-    done <<< "$out"
-    printf '%s' "$next" | atomic_write "$state" || return 1
-    [ -n "$wakes" ] || return 1
-    printf '%s' "$wakes"
-}
 t3compact_fail="$inbox.wait.t3compact.fail"
 t3_compact_step() {
     local out rc now tmo last line wakes=""
     [ -n "$console_doc" ] || return 1
     [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_COMPACT:-}" ] || return 1
-    context_defaults_off && return 1
     local compact_args=(--doc "$console_doc")
     [ -z "$legs_from" ] || compact_args+=(--manifest "$legs_from")
     now="$(stuck_now)"
@@ -3813,7 +3766,7 @@ t3_compact_step() {
     out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_COMPACT:-$REPO/scripts/t3/compact-thread.sh}" "${compact_args[@]}" --scan --now "$now" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
     case "$rc" in
         0) rm -f "$t3compact_fail" ;;
-        3|4|10) return 1 ;;
+        3|4) return 1 ;;
         *)
             printf '%s\n' "$now" > "$t3compact_fail" || return 1
             printf 'WAKE t3-ctx skipped=compact rc=%s\n' "$rc"
@@ -4536,10 +4489,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
 fi
 tick_line=""; tick_out=""; key=""; owed_notifications=""; owed_unknown=""; rm -f "$tick_flag"
 heartbeat sampling
-if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
-    : >> "$inbox"
-    timeout -k 2 15 bun "$REPO/scripts/telegram/chief-route.ts" announce "$inbox" 9>&- >/dev/null 2>&1 || true  # gnu-ok: Linux-only kit
-fi
+: >> "$inbox"
 while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
@@ -4622,12 +4572,9 @@ while :; do
     fi
     if [ -z "$handover_live" ] && [ "$(date +%s)" -ge "$next_tick" ]; then
         if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
-        t3ctx_out="$(t3_context_step)" || t3ctx_out=""
-        t3compact_out="$(t3_compact_step)" || t3compact_out=""
-        if [ -n "$t3ctx_out$t3compact_out" ]; then
-            [ -z "$t3ctx_out" ] || printf '%s\n' "$t3ctx_out"
-            [ -z "$t3compact_out" ] || printf '%s\n' "$t3compact_out"
-            if [ -n "$t3ctx_out" ]; then exit_reason='wake-t3-ctx'; else exit_reason='wake-t3-compact'; fi
+        if t3compact_out="$(t3_compact_step)" && [ -n "$t3compact_out" ]; then
+            printf '%s\n' "$t3compact_out"
+            exit_reason='wake-t3-compact'
             exit 0
         fi
         stream_tick_turn=""

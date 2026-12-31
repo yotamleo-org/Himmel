@@ -9,9 +9,9 @@
 // only the PURE functions below (parse/extract/evaluate/format) against a
 // checked-in fixture — no live spawn there.
 //
-// billed-opt-in: HIMMEL_BILLED_OK
-// node scripts/lanes/profile-context-probe.mjs [--profile <name>] [--ledger live|<path>] [--no-ledger]
-// node scripts/lanes/profile-context-probe.mjs --tool-bytes [--untrimmed] [--profile <name>]
+// billed-opt-in: --billed|HIMMEL_BILLED_OK
+// node scripts/lanes/profile-context-probe.mjs [--billed] [--profile <name>] [--ledger live|<path>] [--no-ledger]
+// node scripts/lanes/profile-context-probe.mjs [--billed] --tool-bytes [--untrimmed] [--profile <name>]
 //
 // --tool-bytes: per-tool byte ranking. Routes one turn per profile through a local
 // logging proxy (ANTHROPIC_BASE_URL) and ranks the tool schemas in the request that
@@ -352,9 +352,10 @@ export function formatToolBytes(name, ranking, top = 12) {
 }
 
 export function parseProbeArgs(argv) {
-  let profile = null, ledgerFlag, noLedger = false, toolBytes = false, untrimmed = false;
+  let profile = null, ledgerFlag, noLedger = false, toolBytes = false, untrimmed = false, billed = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--billed') { billed = true; continue; }
     if (a === '--no-ledger') { noLedger = true; continue; }
     if (a === '--tool-bytes') { toolBytes = true; continue; }
     if (a === '--untrimmed') { untrimmed = true; continue; }
@@ -372,7 +373,7 @@ export function parseProbeArgs(argv) {
   }
   if (noLedger && ledgerFlag) throw new Error('--no-ledger and --ledger are mutually exclusive');
   if (untrimmed && !toolBytes) throw new Error('--untrimmed requires --tool-bytes');
-  return { profile, ledgerFlag, noLedger, toolBytes, untrimmed };
+  return { profile, ledgerFlag, noLedger, toolBytes, untrimmed, ...(billed && { billed }) };
 }
 
 export function resolveLedgerTarget({ ledgerFlag, noLedger }, env) {
@@ -383,8 +384,24 @@ export function resolveLedgerTarget({ ledgerFlag, noLedger }, env) {
   return null;
 }
 
+export function routedModelArgs(router = process.env.CONTEXT_PROBE_ROUTE_MJS || join(REPO_ROOT, 'scripts', 'lanes', 'route.mjs')) {
+  const r = spawnSync(process.execPath, [router, 'ask', '--kind', 'context-probe', '--no-lanes', '--record'], { encoding: 'utf8', timeout: 20_000 });
+  let route = null;
+  try { route = JSON.parse(r.stdout); } catch {}
+  if (r.status !== 0 || !route?.alias) throw new Error('route.mjs gave no model for kind context-probe, no claude call');
+  return ['--model', route.alias, ...(route.effort_sent ? ['--effort', route.effort_sent] : [])];
+}
+
+let modelArgs = null;
+
+function routeOnce() {
+  try { modelArgs = routedModelArgs(); }
+  catch (e) { process.stderr.write(`profile-context-probe: ${e.message}\n`); process.exitCode = 2; }
+  return modelArgs !== null;
+}
+
 function spawnClaude(extraArgs, prompt) {
-  const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--permission-mode', 'dontAsk',
+  const args = ['-p', ...modelArgs, '--max-turns', '1', '--permission-mode', 'dontAsk',
     '--output-format', 'stream-json', '--verbose', ...extraArgs, prompt];
   // launch-profile-ok: the probe passes the profile under test via extraArgs (--settings per run)
   // launch-guard-ok: unattended probe (-p is on a continuation line), runs in the repo root
@@ -417,8 +434,8 @@ function runClaude(extraArgs, prompt = BASELINE_PROMPT, retriesLeft = 1) {
   return { initEvent: findInitEvent(events), resultEvent, measured: firstTurnTokens(resultEvent), contextUsage: findContextUsage(events) };
 }
 
-function bankPreflightSkip() {
-  if (process.env.HIMMEL_BILLED_OK !== '1') return 'makes real, billed claude calls; set HIMMEL_BILLED_OK=1 (on-demand only)';
+function bankPreflightSkip(billed) {
+  if (!billed && process.env.HIMMEL_BILLED_OK !== '1') return 'makes real, billed claude calls; pass --billed or set HIMMEL_BILLED_OK=1 (on-demand only)';
   const bash = resolveBash();
   if (!bash) return 'no usable bash found to run bank-preflight';
   const preflight = spawnSync(bash, ['scripts/lib/usage-preflight.sh'], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30_000 });
@@ -449,7 +466,7 @@ async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
     });
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--permission-mode', 'dontAsk', ...extraArgs, prompt];
+  const args = ['-p', ...modelArgs, '--max-turns', '1', '--permission-mode', 'dontAsk', ...extraArgs, prompt];
   // launch-profile-ok: the probe passes the profile under test via extraArgs (--settings per run)
   // launch-guard-ok: unattended probe (-p is on a continuation line), runs in the repo root
   const child = spawn('claude', args, { cwd: REPO_ROOT, env: { ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${srv.address().port}` }, stdio: 'ignore' });
@@ -462,8 +479,9 @@ async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
 }
 
 async function toolBytesMain(opts) {
-  const skip = bankPreflightSkip();
+  const skip = bankPreflightSkip(opts.billed);
   if (skip) { process.stdout.write(`profile-context-probe: skipped — ${skip}\n`); process.exitCode = 3; return; }
+  if (!routeOnce()) return;
   let registry, installed;
   try {
     registry = loadRegistry();
@@ -499,8 +517,9 @@ function main() {
   catch (e) { process.stderr.write(`profile-context-probe: ${e.message}\n`); process.exitCode = 2; return; }
   const ledgerTarget = resolveLedgerTarget(opts, process.env);
 
-  const skip = bankPreflightSkip();
+  const skip = bankPreflightSkip(opts.billed);
   if (skip) { process.stdout.write(`profile-context-probe: skipped — ${skip}\n`); process.exitCode = 3; return; }
+  if (!routeOnce()) return;
 
   process.stdout.write('profile-context-probe: measuring baseline (no --settings)…\n');
   const baselineRun = runClaude([]);

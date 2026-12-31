@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Exit: 0 for every handled outcome (a hold, a skip and a failed run included);
-# 1 when the tick itself cannot work (no primary checkout, no main); 2 on usage
-# or when --halves is run by anything but the armed runner; 3 when keyword-lag.py
-# is missing (the graph half's step still runs first).
+# 1 when the tick cannot work (no primary checkout or main, an unreadable
+# crontab, or a failed lock call); 2 on usage or an unarmed caller; 3 when keyword-lag.py is missing.
 set -u
 
 pmr_decide() {
@@ -22,11 +21,10 @@ pmr_decide() {
 }
 
 pmr_usage() {
-    echo "usage: post-merge-refresh.sh --halves graph|both | --decide <now> <quiet> <max> < times" >&2
+    echo "usage: post-merge-refresh.sh --halves search | --decide <now> <quiet> <max> < times" >&2
     exit 2
 }
 
-HALVES=""
 case "${1:-}" in
     --decide)
         [ $# -eq 4 ] || pmr_usage
@@ -38,11 +36,13 @@ case "${1:-}" in
         ;;
     --halves)
         [ $# -eq 2 ] || pmr_usage
-        case "$2" in graph | both) HALVES="$2" ;; *) pmr_usage ;; esac
+        case "$2" in search | both | graph) ;; *) pmr_usage ;; esac
         if [ "${PMR_ARMED_PID:-}" != "$PPID" ]; then
             printf 'post-merge-refresh: ERR refused: parent process %s is not the armed runner\n' "$PPID" >&2
             exit 2
         fi
+        # A runner armed before the code map left passes both or graph until the update after the one that brought this file.
+        [ "$2" != graph ] || exit 0
         ;;
     *) pmr_usage ;;
 esac
@@ -56,19 +56,19 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 QUIET_SECS=90
 MAX_WAIT_SECS=600
 REFRESH_DEADLINE_SECS=900
-GRAPH_SLOW_SECS=300
 LOAD_DEFER_MAX_SECS=1800
 LOCK_ALERT_SECS=1800
 SKIP_ALERT_COUNT=12
 FLOW_TASK="HIMMEL-PostMergeRefresh"
+STALE_SECS=7200
+FETCH_SECS=1800
 
 PMR_STATE="${PMR_STATE:-$HOME/.himmel/state/post-merge-refresh}"
 PMR_ALERT="${PMR_ALERT:-$HERE/cadence-alert.sh}"
-PMR_AST="${PMR_AST:-$HERE/../graphify/ast-update.sh}"
 PMR_LAG="${PMR_LAG:-$HERE/keyword-lag.py}"
 PMR_REINDEX_LOCK="${PMR_REINDEX_LOCK:-$HOME/.claude/qmd-cadence/qmd-reindex.log.lock}"
 PMR_REINDEX="${PMR_REINDEX:-$HERE/qmd-reindex.sh}"
-PMR_LOG="${PMR_LOG:-$HOME/.claude/graphmap-cadence/post-merge-refresh.log}"
+PMR_LOG="${PMR_LOG:-$HOME/.claude/qmd-cadence/post-merge/post-merge-refresh.log}"
 if [ -z "${PMR_PRIMARY:-}" ]; then
     _common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _common=""
     PMR_PRIMARY="${_common%/.git}"
@@ -91,12 +91,7 @@ pmr_now() {
 st_get() {
     local v
     v=$(cat "$PMR_STATE/$1" 2>/dev/null || true)
-    if [ -z "$v" ]; then
-        case "$1" in
-            qmd_head_sha) v=$(cat "$PMR_STATE/qmd.sha" 2>/dev/null || true) ;;
-            graphify_head_sha) v=$(cat "$PMR_STATE/graph.sha" 2>/dev/null || true) ;;
-        esac
-    fi
+    if [ -z "$v" ] && [ "$1" = qmd_head_sha ]; then v=$(cat "$PMR_STATE/qmd.sha" 2>/dev/null || true); fi
     printf '%s' "$v"
 }
 st_put() {
@@ -106,21 +101,21 @@ st_put() {
 st_rm() { rm -f "$PMR_STATE/$1"; }
 
 alert_fail() {
-    local half="$1" reason="$2" cause="$3" action="$4"
-    "$PMR_ALERT" fail "post-merge-$half" "$reason" "$PMR_LOG" "$cause" "$action" >/dev/null 2>&1 || true
+    local step="$1" reason="$2" cause="$3" action="$4"
+    "$PMR_ALERT" fail "post-merge-$step" "$reason" "$PMR_LOG" "$cause" "$action" >/dev/null 2>&1 || true
 }
 alert_clear() { "$PMR_ALERT" clear "$1" >/dev/null 2>&1 || true; }
 
 pmr_skip() {
-    local half="$1" reason="$2" prev prev_reason prev_count count
-    log "$half skip=$reason"
-    prev=$(st_get "$half.skips")
+    local reason="$1" prev prev_reason prev_count count
+    log "keyword skip=$reason"
+    prev=$(st_get keyword.skips)
     prev_reason="${prev%% *}"
     prev_count="${prev##* }"
     if [ "$prev_reason" = "$reason" ] && [ -n "$prev_count" ]; then count=$((prev_count + 1)); else count=1; fi
-    st_put "$half.skips" "$reason $count"
+    st_put keyword.skips "$reason $count"
     if [ "$count" -ge "$SKIP_ALERT_COUNT" ]; then
-        alert_fail "$half" "skipping for $reason" "the $half refresh has skipped for $reason $count ticks running" "read $PMR_LOG and clear the cause"
+        alert_fail keyword "skipping for $reason" "the keyword refresh has skipped for $reason $count ticks running" "read $PMR_LOG and clear the cause"
     fi
 }
 
@@ -136,7 +131,7 @@ lock_release() {
     fi
     LOCK_HELD=""
 }
-trap 'lock_release' EXIT
+trap lock_release EXIT
 trap 'lock_release; exit 143' INT TERM
 
 lock_acquire() {
@@ -175,11 +170,7 @@ reindex_lock_is_live() {
 }
 
 collect_times() {
-    local half="$1" from="$2" to="$3" line cur="" got acc=""
-    if [ "$half" = graph ]; then
-        git -C "$PMR_PRIMARY" log --first-parent --format=%ct "$from..$to"
-        return 0
-    fi
+    local from="$1" to="$2" line cur="" got acc=""
     local paths=()
     while IFS= read -r line; do
         case "$line" in
@@ -278,12 +269,8 @@ run_keyword() {
         "${CAP[@]+"${CAP[@]}"}" "${LOWPRIO[@]}" bash "$PMR_REINDEX" "${args[@]}"
 }
 
-run_graph() {
-    "${CAP[@]+"${CAP[@]}"}" "${LOWPRIO[@]}" bash "$PMR_AST" "$PMR_PRIMARY"
-}
-
 flow_rows() {
-    local flow="$1" started="$2" ended="$3" rc="$4" from="$5" to="$6" fired_at ended_at run_id outcome
+    local started="$1" ended="$2" rc="$3" from="$4" to="$5" flow=post-merge-keyword fired_at ended_at run_id outcome
     fired_at=$(date -u -d "@$started" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$started" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || _fr_now_utc)
     ended_at=$(date -u -d "@$ended" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$ended" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || _fr_now_utc)
     run_id=$(flow_run_id "$flow" "$fired_at" "$$")
@@ -293,44 +280,41 @@ flow_rows() {
 }
 
 wait_gate_holds() {
-    local half="$1" now="$2" retry floor
-    retry=$(st_get "$half.retry")
-    if [ -n "$retry" ] && [ "$now" -lt "$retry" ]; then log "$half hold=backoff until=$retry"; return 0; fi
-    if [ "$half" = graph ]; then
-        floor=$(st_get graph.floor)
-        if [ -n "$floor" ] && [ "$now" -lt $((floor + 3600)) ]; then log "$half hold=slow-floor since=$floor"; return 0; fi
-    fi
+    local step="$1" now="$2" retry
+    retry=$(st_get "$step.retry")
+    if [ -n "$retry" ] && [ "$now" -lt "$retry" ]; then log "$step hold=backoff until=$retry"; return 0; fi
     return 1
 }
 
-pmr_half() {
-    pmr_half_step "$1"
-    lock_release
-    return 0
+pmr_backoff() {
+    PMR_FAILS=$(st_get "$1.fails"); PMR_FAILS=$(( ${PMR_FAILS:-0} + 1 ))
+    st_put "$1.fails" "$PMR_FAILS"
+    PMR_DELAY=3600
+    if [ "$PMR_FAILS" -le 4 ]; then PMR_DELAY=$((300 << (PMR_FAILS - 1))); fi
+    st_put "$1.retry" $(($2 + PMR_DELAY))
 }
 
-pmr_half_step() {
-    local half="$1" pfx now branch main w force=0 times newest oldest t first retry floor
-    local lock rc out start end flow wm paths_n=0
-    if [ "$half" = keyword ]; then pfx="qmd"; wm=qmd_head_sha; flow="post-merge-keyword"; else pfx="graph"; wm=graphify_head_sha; flow="post-merge-graph"; fi
+pmr_keyword() {
+    local now branch main w force=0 times newest oldest t first writer
+    local lock rc out start end paths_n=0
     now=$(pmr_now)
     branch=$(git -C "$PMR_PRIMARY" symbolic-ref -q --short HEAD 2>/dev/null || true)
-    if [ "$branch" != main ]; then pmr_skip "$half" primary-off-main; return 0; fi
+    if [ "$branch" != main ]; then pmr_skip primary-off-main; return 0; fi
     main=$(git -C "$PMR_PRIMARY" rev-parse --verify -q refs/heads/main) || die "no refs/heads/main in $PMR_PRIMARY"
-    w=$(st_get "$wm")
+    w=$(st_get qmd_head_sha)
     [ "$w" != "$main" ] || return 0
     if [ -z "$w" ]; then
         force=1
-        log "$half no watermark; running whole"
+        log "keyword no watermark; running whole"
     else
         git -C "$PMR_PRIMARY" merge-base --is-ancestor "$w" "$main" 2>/dev/null || force=1
     fi
 
     if [ "$force" = 0 ]; then
-        if ! times=$(collect_times "$half" "$w" "$main"); then pmr_skip "$half" filter-error; return 0; fi
+        if ! times=$(collect_times "$w" "$main"); then pmr_skip filter-error; return 0; fi
         if [ -z "$times" ]; then
-            st_put "$wm" "$main"
-            log "$half nothing from=$w to=$main"
+            st_put qmd_head_sha "$main"
+            log "keyword nothing from=$w to=$main"
             return 0
         fi
         if [ "$(printf '%s\n' "$times" | pmr_decide "$now" "$QUIET_SECS" "$MAX_WAIT_SECS")" != fire ]; then
@@ -339,107 +323,197 @@ pmr_half_step() {
                 if [ -z "$newest" ] || [ "$t" -gt "$newest" ]; then newest="$t"; fi
                 if [ -z "$oldest" ] || [ "$t" -lt "$oldest" ]; then oldest="$t"; fi
             done
-            log "$half hold=window newest=$((now - newest))s oldest=$((now - oldest))s"
+            log "keyword hold=window newest=$((now - newest))s oldest=$((now - oldest))s"
             return 0
         fi
     else
-        [ -z "$w" ] || log "$half watermark $w is not an ancestor of main; running whole once"
+        [ -z "$w" ] || log "keyword watermark $w is not an ancestor of main; running whole once"
     fi
 
-    if wait_gate_holds "$half" "$now"; then return 0; fi
-    if [ "$half" = keyword ] && reindex_lock_is_live; then pmr_skip "$half" reindex-lock; return 0; fi
-    if [ "$half" = keyword ]; then
-        local writer; writer=$(index_writer_pid)
-        if [ -n "$writer" ]; then log "$half index write lock held by pid $writer"; pmr_skip "$half" writer-lock; return 0; fi
-    fi
+    if wait_gate_holds keyword "$now"; then return 0; fi
+    if reindex_lock_is_live; then pmr_skip reindex-lock; return 0; fi
+    writer=$(index_writer_pid)
+    if [ -n "$writer" ]; then log "keyword index write lock held by pid $writer"; pmr_skip writer-lock; return 0; fi
     if load_is_high; then
-        first=$(st_get "$half.defer")
-        if [ -z "$first" ]; then first="$now"; st_put "$half.defer" "$now"; fi
-        if [ $((now - first)) -lt "$LOAD_DEFER_MAX_SECS" ]; then pmr_skip "$half" load; return 0; fi
+        first=$(st_get keyword.defer)
+        if [ -z "$first" ]; then first="$now"; st_put keyword.defer "$now"; fi
+        for t in ${times:-}; do [ "$t" -ge "$first" ] || first="$t"; done
+        if [ $((now - first)) -lt "$LOAD_DEFER_MAX_SECS" ]; then pmr_skip load; return 0; fi
     else
-        st_rm "$half.defer"
+        st_rm keyword.defer
     fi
 
-    lock="$PMR_STATE/$pfx.lock"
+    lock="$PMR_STATE/qmd.lock"
     lock_acquire "$lock" "$now"
     rc=$?
     if [ "$rc" = "$LOCK_LIVE" ]; then
         local acquired holder; acquired=$(cat "$lock/acquired" 2>/dev/null || echo "$now")
         holder=$(cat "$lock/pid" 2>/dev/null || true)
         case "$acquired" in '' | *[!0-9]*) acquired="$now" ;; esac
-        if [ $((now - acquired)) -ge "$LOCK_ALERT_SECS" ] && [ "$(st_get "$half.lockalert")" != "$acquired" ]; then
-            st_put "$half.lockalert" "$acquired"
-            alert_fail "$half" "lock held over 30 minutes" "the $half refresh lock $lock has been held since $acquired by live pid $holder" "wait, or stop pid $holder"
+        if [ $((now - acquired)) -ge "$LOCK_ALERT_SECS" ] && [ "$(st_get keyword.lockalert)" != "$acquired" ]; then
+            st_put keyword.lockalert "$acquired"
+            alert_fail keyword "lock held over 30 minutes" "the keyword refresh lock $lock has been held since $acquired by live pid $holder" "wait, or stop pid $holder"
         fi
-        pmr_skip "$half" live-lock
+        pmr_skip live-lock
         return 0
     elif [ "$rc" = "$LOCK_DEAD" ]; then
-        log "$half ERR dead lock holder: $lock is left in place; remove that directory to resume"
-        alert_fail "$half" "dead lock holder" "lock $lock names a process that is gone" "remove the directory $lock"
-        pmr_skip "$half" dead-lock
+        log "keyword ERR dead lock holder: $lock is left in place; remove that directory to resume"
+        alert_fail keyword "dead lock holder" "lock $lock names a process that is gone" "remove the directory $lock"
+        pmr_skip dead-lock
         return 0
     fi
-    st_rm "$half.lockalert"
-    st_rm "$half.defer"
-    if [ "$(st_get "$wm")" != "$w" ]; then log "$half hold=raced"; return 0; fi
-    if wait_gate_holds "$half" "$now"; then return 0; fi
+    st_rm keyword.lockalert
+    st_rm keyword.defer
+    if [ "$(st_get qmd_head_sha)" != "$w" ]; then log "keyword hold=raced"; return 0; fi
+    if wait_gate_holds keyword "$now"; then return 0; fi
 
     if command -v flock >/dev/null 2>&1; then
-        exec 8>"$PMR_STATE/$pfx.flock"
-        if ! flock -n 8; then # prim-ok: probes a per-half lock held for the whole run; with_lock cannot hold it across the half
+        exec 8>"$PMR_STATE/qmd.flock"
+        rc=0
+        flock -n 8 || rc=$? # prim-ok: probes a lock held for the whole run; with_lock cannot hold it across the run
+        if [ "$rc" -ne 0 ]; then
             exec 8>&-
-            pmr_skip "$half" live-lock
+            if [ "$rc" -ne 1 ]; then
+                printf 'post-merge-refresh: ERR keyword cannot take %s (lock call exit %s)\n' "$PMR_STATE/qmd.flock" "$rc" >&2
+                TICK_FAILED=1
+                return 0
+            fi
+            pmr_skip live-lock
             return 0
         fi
     fi
-    rm -f "$PMR_STATE/$pfx.paths"
+    rm -f "$PMR_STATE/qmd.paths"
     unset PMR_CHANGED_PATHS
     if [ "$force" = 0 ]; then
-        if git -C "$PMR_PRIMARY" -c core.quotepath=off diff --name-status --no-renames "$w..$main" > "$PMR_STATE/$pfx.paths.tmp.$$" \
-            && mv -f "$PMR_STATE/$pfx.paths.tmp.$$" "$PMR_STATE/$pfx.paths"; then
-            paths_n=$(wc -l < "$PMR_STATE/$pfx.paths" | tr -d ' ')
-            export PMR_CHANGED_PATHS="$PMR_STATE/$pfx.paths"
-            log "$half changed paths=$paths_n list=$PMR_CHANGED_PATHS"
+        if git -C "$PMR_PRIMARY" -c core.quotepath=off diff --name-status --no-renames "$w..$main" > "$PMR_STATE/qmd.paths.tmp.$$" \
+            && mv -f "$PMR_STATE/qmd.paths.tmp.$$" "$PMR_STATE/qmd.paths"; then
+            paths_n=$(wc -l < "$PMR_STATE/qmd.paths" | tr -d ' ')
+            export PMR_CHANGED_PATHS="$PMR_STATE/qmd.paths"
+            log "keyword changed paths=$paths_n list=$PMR_CHANGED_PATHS"
         else
-            rm -f "$PMR_STATE/$pfx.paths.tmp.$$"
-            log "$half changed-path list unavailable; running whole"
+            rm -f "$PMR_STATE/qmd.paths.tmp.$$"
+            log "keyword changed-path list unavailable; running whole"
         fi
     fi
     pmr_cap_init
     start=$(pmr_now)
-    if [ "$half" = keyword ]; then out=$(run_keyword 2>&1); rc=$?; else out=$(run_graph 2>&1); rc=$?; fi
+    out=$(run_keyword 2>&1); rc=$?
     end=$(pmr_now)
     exec 8>&-
-    [ -z "$out" ] || printf '%s\n' "$out" | sed "s/^/post-merge-refresh: $half | /"
+    [ -z "$out" ] || printf '%s\n' "$out" | sed "s/^/post-merge-refresh: keyword | /"
 
     if [ "$rc" = 0 ]; then
-        st_put "$wm" "$main"
-        st_rm "$half.fails"; st_rm "$half.skips"; st_rm "$half.retry"
-        alert_clear "post-merge-$half"
-        flow_rows "$flow" "$start" "$end" 0 "$w" "$main"
-        if [ "$half" = graph ]; then
-            if [ $((end - start)) -gt "$GRAPH_SLOW_SECS" ]; then st_put graph.floor "$start"; else st_rm graph.floor; fi
-        fi
-        log "$half ok from=$w to=$main secs=$((end - start))"
+        st_put qmd_head_sha "$main"
+        st_rm keyword.fails; st_rm keyword.skips; st_rm keyword.retry
+        alert_clear post-merge-keyword
+        flow_rows "$start" "$end" 0 "$w" "$main"
+        log "keyword ok from=$w to=$main secs=$((end - start))"
         return 0
     fi
-    if [ "$half" = keyword ] && [ "$rc" = 9 ]; then pmr_skip "$half" embed-busy; return 0; fi
-    if { [ "$half" = keyword ] && qmd_output_is_busy "$out"; }; then pmr_skip "$half" db-busy; return 0; fi
-    if [ "$half" = graph ] && [ "$rc" = 4 ]; then pmr_skip "$half" promote-lock; return 0; fi
+    if [ "$rc" = 9 ]; then pmr_skip embed-busy; return 0; fi
+    if qmd_output_is_busy "$out"; then pmr_skip db-busy; return 0; fi
 
-    local fails delay
-    fails=$(st_get "$half.fails"); fails=$(( ${fails:-0} + 1 ))
-    st_put "$half.fails" "$fails"
-    st_rm "$half.skips"
-    delay=3600
-    if [ "$fails" -le 4 ]; then delay=$((300 << (fails - 1))); fi
-    st_put "$half.retry" $((end + delay))
-    flow_rows "$flow" "$start" "$end" "$rc" "$w" "$main"
-    log "$half fail rc=$rc from=$w to=$main failures=$fails retry_in=${delay}s"
-    if [ "$fails" -ge 3 ]; then
-        alert_fail "$half" "repeated failed refreshes" "$fails failed refreshes in a row, the latest exited $rc for $w..$main" "read $PMR_LOG"
+    st_rm keyword.skips
+    pmr_backoff keyword "$end"
+    flow_rows "$start" "$end" "$rc" "$w" "$main"
+    log "keyword fail rc=$rc from=$w to=$main failures=$PMR_FAILS retry_in=${PMR_DELAY}s"
+    if [ "$PMR_FAILS" -ge 3 ]; then
+        alert_fail keyword "repeated failed refreshes" "$PMR_FAILS failed refreshes in a row, the latest exited $rc for $w..$main" "read $PMR_LOG"
     fi
     return 0
+}
+
+pmr_crontab() {
+    local cmd err="$PMR_STATE/crontab.err" rc
+    read -ra cmd <<<"${PMR_CRONTAB:-crontab -l}"
+    PMR_CRON_ROWS=$(LC_ALL=C "${cmd[@]}" 2>"$err")
+    rc=$?
+    [ "$rc" = 0 ] || { [ "$rc" = 1 ] && grep -qi 'no crontab' "$err"; }
+}
+
+pmr_armed() {
+    grep -qE "^[[:space:]]*[^#[:space:]].*# $1([[:space:]]|\$)" <<<"$PMR_CRON_ROWS"
+}
+
+pmr_jira_dirs() {
+    local cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml"
+    [ -r "$cfg" ] || return 1
+    awk '
+        function bare(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2); return s }
+        /^  [^ #].*:[ \t]*$/ { n = $0; sub(/:[ \t]*$/, "", n); n = bare(n) }
+        /^    path:/ {
+            p = $0; sub(/^    path:/, "", p); p = bare(p)
+            if (p != "" && n ~ /^jira-/) { found = 1; print p }
+        }
+        END { exit !found }' "$cfg"
+}
+
+pmr_fetch_due() { local last; last=$(st_get watch.fetch); [ $(($(pmr_now) - ${last:-0})) -ge "$FETCH_SECS" ]; }
+
+pmr_fetch() {
+    local now rc
+    now=$(pmr_now)
+    if wait_gate_holds fetch "$now"; then return 0; fi
+    git -C "$PMR_PRIMARY" remote get-url origin >/dev/null 2>&1 || [ -n "$(st_get watch.fetch)" ] || return 0
+    st_put fetch.retry $((now + 300))
+    pmr_bounded 120 env GIT_TERMINAL_PROMPT=0 git -C "$PMR_PRIMARY" fetch --quiet --no-write-fetch-head origin \
+        +refs/heads/main:refs/remotes/origin/main >/dev/null 2>&1
+    rc=$?
+    if [ "$rc" = 0 ]; then
+        st_put watch.fetch "$now"
+        st_rm fetch.fails; st_rm fetch.retry
+        alert_clear post-merge-fetch
+        log "fetch ok"
+        return 0
+    fi
+    pmr_backoff fetch "$(pmr_now)"
+    log "fetch fail rc=$rc failures=$PMR_FAILS retry_in=${PMR_DELAY}s"
+    [ "$PMR_FAILS" -lt 3 ] || alert_fail fetch "repeated failures" "origin main cannot be fetched, so the health check of the search index may miss newer merges" "read $PMR_LOG"
+}
+
+pmr_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; } # gnu-ok: the BSD form follows
+
+pmr_aged() { [ -e "$1" ] && [ $(($(pmr_now) - $(pmr_mtime "$1"))) -gt "$STALE_SECS" ]; }
+
+pmr_unknown() {
+    local first
+    first=$(st_get "watch.$1.since")
+    if [ -z "$first" ]; then first=$(pmr_now); st_put "watch.$1.since" "$first"; fi
+    VERDICT=""
+    [ $(($(pmr_now) - first)) -le "$STALE_SECS" ] || VERDICT=1
+}
+
+pmr_stale() {
+    local what="$1" cause="$2"
+    case "$VERDICT" in
+        1)
+            log "stale $what: $cause"
+            alert_fail "stale-$what" "older than 2 hours" "$cause" "read $PMR_LOG" ;;
+        0) alert_clear "post-merge-stale-$what" ;;
+    esac
+}
+
+pmr_watch() {
+    local d dirs unread
+    if ! pmr_crontab; then
+        TICK_FAILED=1
+        log "ERR cannot read the crontab; no fetch and no age alarm"
+        return 0
+    fi
+    pmr_fetch
+    if pmr_armed HIMMEL-JiraMirror; then
+        if dirs=$(pmr_jira_dirs); then
+            VERDICT=0; unread=0
+            while IFS= read -r d; do
+                [ -n "$d" ] || continue
+                if [ ! -e "$d/.cursor.json" ]; then unread=1; elif pmr_aged "$d/.cursor.json"; then VERDICT=1; fi
+            done <<<"$dirs"
+            if [ "$unread" = 1 ] && [ "$VERDICT" = 0 ]; then pmr_unknown jira; else st_rm watch.jira.since; fi
+        else
+            pmr_unknown jira
+        fi
+        pmr_stale jira "the Jira copy has not been synced for more than 2 hours, or its sync mark cannot be read"
+    fi
 }
 
 pmr_sample() {
@@ -456,10 +530,13 @@ pmr_sample() {
 git -C "$PMR_PRIMARY" rev-parse --git-dir >/dev/null 2>&1 || die "$PMR_PRIMARY is not a git checkout"
 mkdir -p "$PMR_STATE" || die "cannot create $PMR_STATE"
 
-[ "$HALVES" = both ] && pmr_half keyword
+TICK_FAILED=0
+pmr_keyword
+lock_release
 pmr_sample
 SAMPLE_RC=$?
-pmr_half graph
+if pmr_fetch_due; then pmr_watch; fi
 if [ "$SAMPLE_RC" = 3 ]; then exit 3; fi
+[ "$TICK_FAILED" = 0 ] || exit 1
 alert_clear post-merge-tick
 exit 0

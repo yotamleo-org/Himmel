@@ -4,6 +4,7 @@
 # controls show a truly absent list is still a miss. bash 3.2-safe.
 # shellcheck disable=SC2329  # the reader functions are called by name
 set -u
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ "$(id -u)" -eq 0 ]; then
@@ -14,6 +15,7 @@ W="$(mktemp -d "${TMPDIR:?}/phi-readers.XXXXXX")" || exit 1
 W="$(cd "$W" && pwd -P)"
 cleanup() { chmod -R u+rwX "$W" 2>/dev/null; rm -rf "$W"; }
 trap cleanup EXIT
+export HIMMEL_ROUTE_LEDGER="$W/route-ledger.jsonl"
 
 R="$W/root"
 mkdir -p "$R" "$W/hand" "$W/qmdcfg" "$W/bin"

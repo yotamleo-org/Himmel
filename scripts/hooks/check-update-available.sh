@@ -35,14 +35,9 @@
 #   - IMPORTANT: stamp is written / touch'd BEFORE the network fetch so a
 #     hung git fetch never wedges future checks (operator restarts a session,
 #     hung job from the previous run holds the interval open).
-#   - The fetch itself is DETACHED: the count is read from the
-#     LOCAL remote-tracking refs, and the fetch only refreshes them for the
-#     NEXT check. Nothing here touches the network on the session-start path,
-#     so this hook can no longer be killed mid-run by the harness timeout.
-#     First run on a fresh clone therefore sees pre-fetch refs and is silent.
 #
 # Env knobs (all optional):
-#   UPDATE_CHECK_DISABLE=1           kill switch
+#   UPDATE_CHECK_DISABLE=1           kill switch of the update check, not of the core.bare warning
 #   UPDATE_CHECK_INTERVAL            seconds between checks (default 14400)
 #   UPDATE_CHECK_STATE_DIR           state dir override (test seam; default
 #                                    $HIMMELCTL_CACHE_DIR or ~/.claude/himmel)
@@ -55,6 +50,26 @@
 #
 # Bash 3.2 compatible.
 
+# The core.bare warning is no update check: it stands before the off switch and the error trap, so it always speaks.
+# Only for the repository this script lies in: this hook also runs in other projects, where a bare clone with worktrees is a choice.
+_cb_dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+_cb_git() ( unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG; git -C "$@" 2>/dev/null )
+_cb_common() { _cb_git "$1" rev-parse --path-format=absolute --git-common-dir; }
+if [ "$(_cb_git "$_cb_dir" config --local --type=bool --get core.bare)" = true ] &&
+    [ "$(_cb_common "$_cb_dir")" = "$(_cb_common "$(dirname "${BASH_SOURCE[0]}")")" ]; then
+    _cb_file="$(_cb_common "$_cb_dir")/config"
+    printf '<system-reminder>\n'
+    printf 'core.bare=true is set on the shared git config (%s). Reads still work but\n' "$_cb_file"
+    printf 'writes misbehave in every worktree, and a worktree created while it is set\n'
+    printf 'stages mass deletions on its first git add (git status --short then looks\n'
+    printf 'like the tree is being wiped). Fix: git config --local --unset core.bare\n'
+    printf '(leave extensions.worktreeConfig SET; it is unrelated and load-bearing).\n'
+    printf 'If a worktree already shows the bogus deletions, recover with\n'
+    printf 'a plain git reset and NEVER the hard form (it destroys real working-tree content).\n'
+    printf 'Tell the operator in your first reply.\n'
+    printf '</system-reminder>\n'
+fi
+
 set -euo pipefail
 
 trap 'exit 0' ERR
@@ -62,6 +77,14 @@ trap 'exit 0' ERR
 [ "${UPDATE_CHECK_DISABLE:-0}" = "1" ] && exit 0
 
 STATE_DIR="${UPDATE_CHECK_STATE_DIR:-${HIMMELCTL_CACHE_DIR:-${HOME:-/tmp}/.claude/himmel}}"
+check_approvals() {
+    if [ -f "$1" ] && [ -r "$1" ]; then
+        bash "$1" "$STATE_DIR" || true # swallow-ok: the alarm must never fail a session start; it prints its own "not checked" line
+    elif command -v "${HIMMEL_CODEX_BIN:-codex}" >/dev/null 2>&1; then
+        printf '<system-reminder>\nWARNING: codex hook approval not checked: the approval check is missing or unreadable. Details: bash scripts/himmel-doctor.sh --only C148\n</system-reminder>\n'
+    fi
+}
+check_approvals "$(dirname "${BASH_SOURCE[0]}")/../codex/hook-trust-alarm.sh"
 INTERVAL="${UPDATE_CHECK_INTERVAL:-14400}"
 case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=14400 ;; esac
 STALE="${UPDATE_CHECK_STALE:-604800}"

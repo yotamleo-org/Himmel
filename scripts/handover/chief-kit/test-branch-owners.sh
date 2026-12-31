@@ -13,7 +13,8 @@ REPO_REAL="$(cd "$HERE/../../.." && pwd -P)"
 tmp="$(himmel_tmp_mkdir branch-owners)" || { echo "test-branch-owners: himmel_tmp_mkdir failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-export HOME="$tmp/home"; mkdir -p "$HOME"
+export HOME="$tmp/home" TMPDIR="$tmp/tmp" HIMMEL_WORKTREE_LOG_DIR="$tmp/worktree-logs"; mkdir -p "$HOME" "$TMPDIR"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME CHIEF_CONTEXT CHIEF_CTL_ROLE_OK HIMMEL_CP_TOKEN_FILE INVOCATION_ID
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" HANDOVER_REGISTRY="$tmp/no-registry.json" BRIDGE_ROOT="$tmp/bridge"
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$tmp/facts-bank.sh"
@@ -284,6 +285,45 @@ check "11 b a number, and further down an inner commit: listed" "$(row feat/demo
 check "11 b a revert that was reverted on the PR page: not listed" "$(row feat/demo-101-r35)" ""
 check "11 b a commit that only speaks of a revert takes nothing back" "$(row feat/demo-101-r36)$(row feat/demo-101-r37)" ""
 
+mk "$tmp/w2"
+s remote add origin https://github.com/acme/app.git
+sb feat/demo-101-m50; s merge -q --no-ff -m 'Merge pull request #50' feat/demo-101-m50
+sb feat/demo-101-ff51; s merge -q --ff-only feat/demo-101-ff51; ff51="$(sha main)"
+sb feat/demo-101-keep52; s merge -q --squash feat/demo-101-keep52 >/dev/null; s commit -qm 'keep52 (#52)'; keep52="$(sha main)"
+echo later >> "$S/demo-101-keep52.txt"; s commit -qam 'edit keep52'
+sb feat/demo-101-conv53; s merge -q --squash feat/demo-101-conv53 >/dev/null; s commit -qm 'conv53 (#53)'; conv53="$(sha main)"
+sb feat/demo-101-moved59; s merge -q --squash feat/demo-101-moved59 >/dev/null; s commit -qm 'moved59 (#59)'; moved59="$(sha main)"
+sb feat/demo-101-lower63; s merge -q --squash feat/demo-101-lower63 >/dev/null; s commit -qm 'lower63 (#63)'; lower63="$(sha main)"
+inpr "$(sha feat/demo-101-ff51) merged 51 $ff51 main
+$(sha feat/demo-101-keep52) merged 52 $keep52 main
+$(sha feat/demo-101-conv53) merged 53 $conv53 main
+$(sha feat/demo-101-moved59) merged 59 $moved59 main
+$(sha feat/demo-101-lower63) merged 63 $lower63 main"
+taken demo-101-moved59.txt 'chore: undo moved (#60)' 'Reverts oldacme/app#59'
+taken demo-101-lower63.txt 'chore: undo lower (#64)' 'Reverts #63'
+s commit -q --allow-empty -m 'chore: prose (#65)' -m 'reverts #64 only in part'
+taken demo-101-m50.txt 'chore: undo merge (#54)' 'Reverts #50'
+taken demo-101-ff51.txt 'chore: undo ff (#55)' 'Reverts #51'
+s commit -q --allow-empty -m 'chore: upstream note (#56)' -m 'Reverts other/lib#52'
+taken demo-101-conv53.txt 'Revert "conv53 (#53)" (#57)' 'Reverts acme/app#53'
+printf 'reapplied\n' > "$S/demo-101-conv53.txt"; s add demo-101-conv53.txt
+s commit -qm 'revert(app): take back #57 (#58)' -m 'Reverts acme/app#57'
+sb feat/demo-101-m66; s merge -q --no-ff -m 'Merge pull request #66' feat/demo-101-m66
+sb feat/demo-101-undo67; s merge -q --no-ff -m 'Merge pull request #67' -m 'Reverts #66' feat/demo-101-undo67
+s commit -q --allow-empty -m 'chore: restore (#68)' -m 'Reverts #67'
+sb feat/demo-101-talk71; s merge -q --no-ff -m 'chore: notes on Merge pull request #71' feat/demo-101-talk71
+s commit -q --allow-empty -m 'chore: drop (#72)' -m 'Reverts #71'
+publish; scan
+check "11 c a merge-commit revert that was itself taken back: not listed" "$(row feat/demo-101-m66)" ""
+check "11 c a merge subject that only mentions a merged PR takes no branch with it" "$(row feat/demo-101-talk71)" ""
+check "11 c merge commit reverted by PR number only: listed" "$(row feat/demo-101-m50)" "NO-OWNER no"
+check "11 c fast-forward reverted by PR number only: listed" "$(row feat/demo-101-ff51)" "NO-OWNER no"
+check "11 c foreign owner/repo#n revert does not list our PR" "$(row feat/demo-101-keep52)" ""
+check "11 c conventional revert with own repo prefix voids earlier revert" "$(row feat/demo-101-conv53)" ""
+check "11 c a revert under the repository's former owner still counts" "$(row feat/demo-101-moved59)" "NO-OWNER no"
+check "11 c prose that starts with a lowercase 'reverts' takes no revert back" "$(row feat/demo-101-lower63)" "NO-OWNER no"
+prs ''; : > "$FAKE_GH/commits"
+
 mk "$tmp/b"
 s checkout -q -b feat/demo-101-old main; printf 'x\n' > "$S/old.txt"; s add old.txt; GIT_COMMITTER_DATE='@1650000000 +0000' s commit -qm old
 s checkout -q -b feat/demo-101-setback main; sc newer; printf 'y\n' > "$S/back.txt"; s add back.txt; GIT_COMMITTER_DATE='@1000000000 +0000' s commit -qm setback; s checkout -q main
@@ -362,6 +402,47 @@ check "18 and the successor learns it, with the command" "$(names_in '^The list 
 reg six
 check "18 the script fails: registration warns and goes on" "$rc $(has 'registered c1') $(has 'warning: the list of local branches could not be made')" "0 yes yes"
 mv "$tmp/bo.kept" "$BO"
+
+mk "$tmp/rows"
+for b in held gone-thread merged-row; do sb "feat/demo-101-$b"; done
+for b in held gone-thread; do
+    s worktree add -q "$tmp/tree-$b" "feat/demo-101-$b"
+    printf 'thread %s\n' "$([ "$b" = held ] && echo thr-a || echo thr-old)" > "$(git -C "$tmp/tree-$b" rev-parse --absolute-git-dir)/himmel-owner"
+done
+rm -f "$root/branch-owners.tsv" "$root/branch-teams.tsv" "$root/branch-owners-proposed.tsv"
+scan
+check "19 no database: the rows change nothing" "$(row feat/demo-101-held) $(row feat/demo-101-gone-thread)" "NO-OWNER no NO-OWNER no"
+dbenv() { HIMMEL_TMP_ROOT="$tmp" HIMMEL_STATE_DB_DIR="$tmp/db" "$@"; }
+dbenv node "$REPO_REAL/scripts/state/himmel-state.mjs" enable >/dev/null
+check "19 the fixture database is there" "$([ -s "$tmp/db/himmel-state.db" ] && echo yes)" yes
+dbenv rep
+check "19 an empty database changes nothing" "$(row feat/demo-101-held) $(row feat/demo-101-gone-thread)" "NO-OWNER no NO-OWNER no"
+dbenv node --input-type=module -e '
+const [, tool, repo, head] = process.argv.slice(1);
+const { sync } = await import(tool);
+sync({ repo, seed: new Map([["feat/demo-101-merged-row", { head, state: "merged" }]]), scan: () => {} });
+' "$tmp" "$R/scripts/state/tree-rows.mjs" "$S" "$(sha feat/demo-101-merged-row)"
+check "19 the row of unshipped work says merged" "$(dbenv node "$R/scripts/state/tree-rows.mjs" list --state merged | cut -f 3 | grep -cx feat/demo-101-merged-row)" 1
+dbenv scan
+check "19 a row whose thread runs owns the branch without a line" "$(row feat/demo-101-held)" "OWNED no"
+check "19 a row whose thread is settled does not" "$(row feat/demo-101-gone-thread)" "NO-OWNER no"
+check "19 a row that says merged does not take unshipped work off the list" "$(row feat/demo-101-merged-row)" "NO-OWNER no"
+sb feat/demo-101-landed
+for b in landed merged-row; do s worktree add -q "$tmp/tree-$b" "feat/demo-101-$b"; done
+s remote add origin https://github.com/Acme/Rows.git
+printf '# nwo=Acme/Rows\n# scope=all\nAcme/Rows\tfeat/demo-101-landed\tmerged\t%s\n# complete rows=1\n' "$(sha feat/demo-101-landed)" > "$tmp/pr-cache"
+prc=0; (cd "$S" && GIT_ALLOW_PROTOCOL="file" dbenv bash "$R/scripts/worktree.sh" prune --pr-cache "$tmp/pr-cache" --apply) >"$tmp/prune.out" 2>&1 || prc=$?
+s remote remove origin; publish
+check "19 the clean-up removes the tree whose pull request is merged" "$prc $([ -d "$tmp/tree-landed" ] && echo kept || echo gone)" "0 gone"
+check "19 and keeps the tree and branch whose row alone says merged" "$(s rev-parse -q --verify feat/demo-101-merged-row >/dev/null && echo kept) $([ -d "$tmp/tree-merged-row" ] && echo kept)" "kept kept"
+[ -d "$tmp/tree-landed" ] && cat "$tmp/prune.out"
+touch "$FAKE_GH/threads-down"; rm -f "$(result | sed 's/\.json$/-threads.json/')"
+dbenv rep
+check "19 the threads were never read: a held branch is unchecked" "$(row feat/demo-101-held)" "UNCHECKED no"
+rm -f "$FAKE_GH/threads-down"
+printf 'not a database\n' > "$tmp/db/himmel-state.db"
+dbenv rep
+check "19 an unreadable database changes nothing" "$rc $(row feat/demo-101-held)" "0 NO-OWNER no"
 
 echo
 [ "$fails" -eq 0 ] && echo "test-branch-owners: all rows ok" || { echo "test-branch-owners: $fails FAILED"; exit 1; }

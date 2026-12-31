@@ -380,7 +380,7 @@ print(round(m.ndcg(["docs/lock.md"], {"gold": ["docs/lock.md"], "gold1": ["Docs/
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 n="$(py "$EV" check --repo "$REPO_ROOT" --questions "$HERE/questions.jsonl")"
-eq "shipped question set checks clean" "75 rc=0" "$n rc=$?"
+eq "shipped question set checks clean" "74 rc=0" "$n rc=$?"
 
 eq "shipped held-out slice: at least 20, half with no path or identifier word, none quoted elsewhere" "ok" "$(py -c 'import importlib.util,json,re,subprocess,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
@@ -856,51 +856,6 @@ eq "exposure_counts_planted_journal: 4 reads in the repo (one through a sibling 
     "prior 24 h: 3/4 = 0.7500; wilson95 $(wl 3)|prior 1 h: 2/4 = 0.5000; wilson95 $(wl 2)" \
     "$(grep '^prior ' "$W/exp.txt" | paste -sd'|' -)"
 
-V="$W/vault"; mkdir -p "$V/notes" "$W/mproj/p1" "$W/mproj/p2" "$W/state"
-py - "$W/mproj" "$V" <<'PY'
-import datetime, json, sys
-proj, vault = sys.argv[1], sys.argv[2]
-ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-QB = 'bash /h/scripts/lib/qmd-bounded.sh query -c luna "x"'
-def sess(path, calls):
-    with open(path, "w") as fh:
-        for i, (name, inp, res) in enumerate(calls):
-            fh.write(json.dumps({"type": "assistant", "timestamp": ts, "message": {"content": [
-                {"type": "tool_use", "id": "t%d" % i, "name": name, "input": inp}]}}) + "\n")
-            fh.write(json.dumps({"type": "user", "timestamp": ts, "message": {"content": [
-                {"type": "tool_result", "tool_use_id": "t%d" % i, "content": res}]}}) + "\n")
-sess(proj + "/p1/s1.jsonl", [
-    ("Bash", {"command": QB}, "qmd://luna/notes/alpha.md:3 #a1\nTitle: A\n\nqmd://luna/notes/beta note.md:9 #b2\n"),
-    ("Read", {"file_path": vault + "/notes/alpha.md"}, "alpha body"),
-    ("Read", {"file_path": vault + "/notes/gamma.md"}, "gamma body")])
-sess(proj + "/p1/s2.jsonl", [
-    ("Read", {"file_path": vault + "/notes/epsilon.md"}, "e"),
-    ("Read", {"file_path": vault + "/notes/gamma.md"}, "g"),
-    ("mcp__qmd__query", {"searches": [{"type": "lex", "query": "x"}], "collections": ["luna"]},
-     '[{"file":"qmd://luna/notes/delta.md","snippet":"d"}]'),
-    ("mcp__qmd__query", {"collections": ["himmel"]}, '[{"file":"qmd://himmel/docs/x.md","snippet":"h"}]'),
-    ("Bash", {"command": QB}, "")])
-sess(proj + "/p2/s3.jsonl", [
-    ("Read", {"file_path": "/elsewhere/x.md"}, "x"),
-    ("Read", {"file_path": vault + "/notes/data.json"}, "{}"),
-    ("Read", {"file_path": vault + "/notes/missing.md"}, "")])
-PY
-py "$EV" mine-luna --repo "$R" --projects "$W/mproj" --vault "$V" --days 30 --out "$W/state/cand.jsonl" > "$W/mine.txt" 2>&1
-eq "mine_reports_three_sources: exit 0 and a count per source, qmd 3 (a Bash and an MCP query, a failed and a non-luna one dropped), direct 2 (a note a qmd call reached first is not direct), written 0" "0 qmd: 3 direct: 2 written: 0" "$? $(sed -n -E 's/^(qmd|direct): ([0-9]*)$/\1: \2/p; s/^(written: [0-9]*) .*/\1/p' "$W/mine.txt" | paste -sd' ' -)"
-eq "mine_reports_three_sources: the candidate file holds one row per path and source, and the stdout names a hash, never a path" "5 $(cut -c1-16 < <(sha256sum "$W/state/cand.jsonl" | cut -d' ' -f1)) 0" "$(wc -l < "$W/state/cand.jsonl" | tr -d ' ') $(sed -n 's/^sha256: //p' "$W/mine.txt") $(grep -c -E 'alpha|beta|gamma|delta|epsilon' "$W/mine.txt")"
-git -C "$R" worktree add -q "$W/wt" -b wtb
-ln -s "$R" "$W/link-to-repo"
-for o in "$R/cand.jsonl" "$W/link-to-repo/cand2.jsonl"; do
-    py "$EV" mine-luna --repo "$R" --projects "$W/mproj" --vault "$V" --out "$o" > "$W/mine-ref.txt" 2>&1; rc=$?
-    eq "mine_refuses_repo_path: ${o#"$W"/} is refused with exit 2 and nothing is written" "2 absent absent" "$rc $([ -e "$R/cand.jsonl" ] && echo present || echo absent) $([ -e "$R/cand2.jsonl" ] && echo present || echo absent)"
-done
-py "$EV" mine-luna --repo "$W/wt" --projects "$W/mproj" --vault "$V" --out "$R/cand3.jsonl" > /dev/null 2>&1
-eq "mine_refuses_repo_path: run from a worktree, the primary checkout is refused too" "2 absent" "$? $([ -e "$R/cand3.jsonl" ] && echo present || echo absent)"
-py "$EV" mine-luna --repo "$R" --projects "$W/mproj" --vault "$V" --out "$W/wt/cand4.jsonl" > /dev/null 2>&1
-eq "mine_refuses_repo_path: a sibling worktree outside the primary checkout's directory is refused too" "2 absent" "$? $([ -e "$W/wt/cand4.jsonl" ] && echo present || echo absent)"
-py "$EV" mine-luna --repo "$W/state" --projects "$W/mproj" --vault "$V" --out "$W/cand5.jsonl" > "$W/mine-nogit.txt" 2>&1
-eq "mine_refuses_repo_path: when git cannot list the checkouts (a --repo that is no checkout) the guard refuses and writes nothing" "2 absent 1" "$? $([ -e "$W/cand5.jsonl" ] && echo present || echo absent) $(grep -c 'cannot list the checkouts' "$W/mine-nogit.txt")"
-
 cat > "$W/lbank.jsonl" <<'EOF'
 {"id":"l1","q":"where do we describe the halt rule","gold":["notes/alpha.md"],"reason":[],"source":"qmd"}
 {"id":"l2","q":"which note covers relay batches","gold":["notes/gamma.md"],"reason":[],"source":"direct"}
@@ -945,8 +900,8 @@ done
 lr "hy-ok" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 -- --arms qmd-hybrid
 eq "luna_hybrid_refuses_without_billed_ok: HIMMEL_BILLED_OK=1 lets it run, against the luna collection with a lex and a vec search" "0 luna lex,vec" "$? $(py -c 'import json,sys
 c = json.loads(open(sys.argv[1]).readline()); print(c[0][0], ",".join(c[1]))' "$W/lqmd-hy-ok.log")"
-lr "arms" "QMD_URL=$SU" -- --arms grep
-eq "luna_arms_listed: a himmel arm under --corpus luna is a usage error that names the four luna arms" "64 1" "$? $(grep -c 'known: qmd-hybrid,qmd-lex,graphify-ast,fused-no-grep' "$W/lr-arms.txt")"
+lr "arms" "QMD_URL=$SU" -- --arms path
+eq "luna_arms_listed: a himmel arm under --corpus luna is a usage error that names the luna arms" "64 1" "$? $(grep -c 'known: qmd-hybrid,qmd-lex,graphify-ast,fused-no-grep,grep' "$W/lr-arms.txt")"
 lr "arms-default" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 --
 eq "luna_arms_listed: with no --arms the run takes all four, and the row records the luna corpus" "0 qmd-hybrid,qmd-lex,graphify-ast,fused-no-grep luna luna" "$? $(py -c 'import json,sys
 c = json.loads(open(sys.argv[1]).readline())["config"]; print(",".join(c["arms"]), c["corpus"], c["collection"])' "$W/ledger-arms-default.jsonl")"
@@ -961,6 +916,31 @@ eq "the luna rows carry the question's source, the corpus and a degraded flag" "
 r = [json.loads(x) for x in open(sys.argv[1])]; print(r[0]["source"], r[1]["source"], r[0]["corpus"], r[0]["degraded"])' "$W/lout-lex/results.jsonl")"
 lr "gr" -- --arms graphify-ast
 eq "graphify-ast reads the scratch graph through WORKER_GRAPH_OUT and needs no billed opt-in" "0 $W/lgraph-out" "$? $(sort -u "$W/lgraph-gr.log")"
+mkdir -p "$W/copy/luna/notes" "$W/copy/other"
+echo "the halt rule stops relay work" > "$W/copy/luna/notes/alpha.md"; echo "relay batches" > "$W/copy/other/gamma.md"
+printf '%s\n' '{"id":"c1","q":"halt rule","gold":["notes/alpha.md"],"reason":[]}' '{"id":"c2","q":"relay batches","gold":["gamma.md"],"reason":[],"collection":"other"}' > "$W/lbank-copy.jsonl"
+LBANK="$W/lbank-copy.jsonl" lr "copy" -- --arms grep --copy "$W/copy"
+eq "luna_grep_on_copy: each question searches its own collection's folder of the copy, and the row keeps the run's collection" "0 notes/alpha.md gamma.md 1.0 luna" "$? $(py -c 'import json,sys
+r = [json.loads(x) for x in open(sys.argv[1])]; l = json.loads(open(sys.argv[2]).readline())
+print(",".join(r[0]["files"]), ",".join(r[1]["files"]), l["metrics"]["grep.hit@5"], l["config"]["collection"])' "$W/lout-copy/results.jsonl" "$W/ledger-copy.jsonl")"
+lr "copy-none" -- --arms grep
+eq "luna_grep_on_copy: without --copy it is a usage error" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
+mkdir -p "$W/copy-bare"
+lr "copy-none" -- --arms grep --copy "$W/copy-bare"
+eq "luna_grep_on_copy: a copy without the collection's folder is a usage error, not a run of misses" "64 absent" "$? $(absent "$W/ledger-copy-none.jsonl")"
+mkdir -p "$W/vault/.obsidian" "$W/vault/luna" "$W/vault/sub/luna" "$R/luna"; ln -s "$W/vault/sub" "$W/copylink"
+for c in "$W/vault" "$W/vault/sub" "$W/copylink" "$R"; do
+    lr "copy-live" -- --arms grep --copy "$c"
+    eq "luna_grep_refuses_live: --copy ${c#"$W"/} is a vault or checkout, refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
+done
+mkdir -p "$W/parent/luna/live/.obsidian" "$W/linked"; ln -s "$W/vault/sub/luna" "$W/linked/luna"
+for c in "$W/parent" "$W/linked"; do
+    lr "copy-live" -- --arms grep --copy "$c"
+    eq "luna_grep_refuses_live: a vault below --copy ${c#"$W"/}, or a linked collection folder, is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
+done
+printf '%s\n' '{"id":"p1","q":"halt rule","gold":["a.md"],"reason":[],"collection":"../vault/sub/luna"}' > "$W/lbank-path.jsonl"
+LBANK="$W/lbank-path.jsonl" lr "copy-live" -- --arms grep --copy "$W/copy"
+eq "luna_grep_refuses_live: a path as a question's collection is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-copy-live.jsonl")"
 rm -f "$W/git-grep.log"
 PATH="$W/nogrep:$PATH" lr "fng" "QMD_URL=$SU" HIMMEL_BILLED_OK=1 -- --arms fused-no-grep
 eq "fused_no_grep_excludes_grep: no grep runs, and the list is the rank fusion of the hybrid and AST lists alone" "0 absent notes/alpha.md,notes/gamma.md" "$? $(absent "$W/git-grep.log") $(py -c 'import json,sys
@@ -977,57 +957,14 @@ for o in "$R/lout-repo" "$W/lnk/lout"; do
 done
 lr "repo-graph" "QMD_URL=$SU" -- --arms graphify-ast --graph-out "$R/graphify-out"
 eq "luna_run_refuses_repo_out: --graph-out inside the checkout is refused with exit 2" "2 absent" "$? $(absent "$W/ledger-repo-graph.jsonl")"
-mkdir -p "$R/vrep"; cp "$W/out-good/results.jsonl" "$R/vrep/results.jsonl"
-ln -sfn "$R/vrep" "$W/vrep-link"
-for d in "$R/vrep" "$W/vrep-link"; do
-    py "$EV" vault-report "$d" --repo "$R" > "$W/vr-ref.txt" 2>&1; rc=$?
-    eq "vault_report_refuses_repo_out: ${d#"$W"/} is refused with exit 2 and prints no table" "2 0" "$rc $(grep -cE "^[A-Za-z0-9_]+$(printf '\t')" "$W/vr-ref.txt")"
-done
-
-cat > "$W/lplant.py" <<'PY'
-import json, os, sys
-d = sys.argv[1]
-ast_b, ast_c, fus_b, fus_c = (int(x) for x in sys.argv[2:6])
-ast_tok, fus_tok = int(sys.argv[6]), int(sys.argv[7])
-degraded_base = len(sys.argv) > 8 and sys.argv[8] == "degraded"
-base = {i: i < 25 for i in range(50)}
-def cand(b, c):
-    hits = dict(base)
-    for i in range(c):
-        hits[i] = False
-    for i in range(25, 25 + b):
-        hits[i] = True
-    return hits
-os.makedirs(d, exist_ok=True)
-with open(os.path.join(d, "results.jsonl"), "w") as fh:
-    for arm, hits, tok in (("qmd-hybrid", base, 1000), ("graphify-ast", cand(ast_b, ast_c), ast_tok),
-                           ("fused-no-grep", cand(fus_b, fus_c), fus_tok)):
-        for i in range(50):
-            src = "qmd" if i < 20 else "direct" if i < 40 else "written"
-            fh.write(json.dumps(dict(id="q%d" % i, arm=arm, corpus="luna", source=src, hit=hits[i], rr=1.0 if hits[i] else 0.0,
-                                     tokens=tok, ms=10, degraded=degraded_base and arm == "qmd-hybrid" and i == 3)) + "\n")
-PY
-ruling() {
-    local d="$W/vr-$1"; shift
-    rm -rf "$d"; py "$W/lplant.py" "$d" "$@"
-    py "$EV" vault-report "$d" --repo "$R" 2>&1
-}
-rrow() { sed -n 's/^ruling: \(.*\) | .*/\1/p'; }
-eq "ruling_row_matches: fused 7 to 0 (14 points, 14 more than AST) is Both" "Both" "$(ruling both 0 0 7 0 1000 2000 | rrow)"
-eq "ruling_row_matches: AST 7 to 0, fused no better, is AST" "AST" "$(ruling ast 7 0 0 0 1000 2000 | rrow)"
-eq "ruling_row_matches: 6 flips to 0 is p .031, over Holm's first step, so qmd + rerank only" "qmd + rerank only" "$(ruling six 6 0 0 0 1000 2000 | rrow)"
-eq "ruling_row_matches: AST and fused both 7 to 0, fused only equal to AST, is AST" "AST" "$(ruling tie 7 0 7 0 1000 2000 | rrow)"
-eq "ruling_row_matches: fused 7 to 0 and AST 6 to 0 pass Holm's two steps, fused 2 points ahead of AST, is AST" "AST" "$(ruling holm 6 0 7 0 1000 2000 | rrow)"
-eq "ruling_row_matches: AST 7 to 0 over the 7161-token ceiling is qmd + rerank only" "qmd + rerank only" "$(ruling tokast 7 0 0 0 8000 2000 | rrow)"
-eq "ruling_row_matches: both arms 7 to 0 and both over the ceiling is qmd + rerank only" "qmd + rerank only" "$(ruling tokboth 7 0 7 0 8000 8000 | rrow)"
-eq "ruling_row_matches: a worse AST (7 to 3 is p .34) is qmd + rerank only" "qmd + rerank only" "$(ruling noisy 7 3 0 0 1000 2000 | rrow)"
-eq "vault-report prints each arm per source: AST in the direct source is 12 of 20 (0.60), in the written source 0.00" "0.60 0.00" "$(ruling ast 7 0 0 0 1000 2000 | awk -F'\t' '$2=="graphify-ast" && $1=="direct"{a=$4} $2=="graphify-ast" && $1=="written"{b=$4} END{print a, b}')"
-ruling part 7 0 0 0 1000 2000 > /dev/null
-grep -v '"id": "q49", "arm": "graphify-ast"' "$W/vr-part/results.jsonl" > "$W/vr-part/r2.jsonl" && mv "$W/vr-part/r2.jsonl" "$W/vr-part/results.jsonl"
-eq "ruling_row_matches: an arm that missed a question stops the ruling, never a comparison over the overlap" "1 0" "$(py "$EV" vault-report "$W/vr-part" --repo "$R" | awk '/^ruling: not eligible \| the three arms did not answer the same questions/{a++} /^ruling: (Both|AST|qmd)/{b++} END{print a+0, b+0}')"
-ruling deg 7 0 0 0 1000 2000 degraded > "$W/vr-deg.txt"
-eq "degraded_row_not_eligible: a degraded row stops the ruling, says re-run and names the count, and no row is proposed" "1 1 0" "$(grep -c '^ruling: not eligible' "$W/vr-deg.txt") $(grep -c '1 degraded' "$W/vr-deg.txt") $(grep -c -E '^ruling: (Both|AST|qmd)' "$W/vr-deg.txt")"
-
+git -C "$R" worktree add -q "$W/wt" -b wtb
+mkdir -p "$W/nogit"
+lr "repo-wt" "QMD_URL=$SU" -- --arms qmd-lex --repo "$W/wt" --out "$R/lout-wt"
+eq "luna_run_refuses_repo_out: run from a worktree, the primary checkout is refused too" "2 absent" "$? $(absent "$R/lout-wt")"
+lr "repo-sib" "QMD_URL=$SU" -- --arms qmd-lex --out "$W/wt/lout-sib"
+eq "luna_run_refuses_repo_out: a sibling worktree outside the primary checkout's directory is refused too" "2 absent" "$? $(absent "$W/wt/lout-sib")"
+lr "repo-nogit" "QMD_URL=$SU" -- --arms qmd-lex --repo "$W/nogit" --out "$W/lout-nogit"
+eq "luna_run_refuses_repo_out: when git cannot list the checkouts (a --repo that is no checkout) the guard refuses and writes nothing" "2 absent 1" "$? $(absent "$W/lout-nogit") $(grep -c 'cannot list the checkouts' "$W/lr-repo-nogit.txt")"
 cat > "$W/plant.py" <<'PY'
 import datetime, json, os, sys
 

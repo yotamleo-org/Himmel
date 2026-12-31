@@ -1,13 +1,14 @@
+// Promise: Fleet and the run stream agree on which journals are unique and inside the project roots.
 import { test, expect, afterEach } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
-import { journalStream, resolveJournal } from "../agui/sse.ts";
+import { journalStream, resolveJournal, resolveJournals } from "../agui/sse.ts";
 import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
-import { stubKeyring } from "./keyring-stub";
+import { KEYRING_TOOL, stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const FIX = join(import.meta.dir, "fixtures", "agui");
@@ -19,7 +20,7 @@ let cleanup: (() => void)[] = [];
 afterEach(() => { for (const f of cleanup.reverse()) f(); cleanup = []; });
 
 function home(): string {
-  const h = mkdtempSync(join(tmpdir(), "agui-sse-"));
+  const h = mkdtempSync(join(realpathSync(tmpdir()), "agui-sse-"));
   cleanup.push(() => rmSync(h, { recursive: true, force: true }));
   mkdirSync(join(h, ".claude", "projects"), { recursive: true });
   return h;
@@ -30,15 +31,33 @@ function journal(h: string, slug: string, run: string, body: string): string {
   writeFileSync(p, body);
   return p;
 }
-type Extra = { aguiIdleMs?: number; aguiMaxMs?: number; aguiPollMs?: number; onIdle?: () => void; idleMs?: string; env?: Record<string, string> };
+type Extra = { root?: string; now?: () => number; aguiIdleMs?: number; aguiMaxMs?: number; aguiPollMs?: number; onIdle?: () => void; idleMs?: string; env?: Record<string, string> };
 function boot(h: string, extra: Extra = {}) {
   const s = startServer({
-    port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: h, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: extra.idleMs ?? "60000", ...extra.env },
+    port: 0, token: TOKEN, root: extra.root, now: extra.now, env: { PATH: process.env.PATH, HOME: h, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: extra.idleMs ?? "60000", ...extra.env },
     aguiPollMs: extra.aguiPollMs ?? 20, aguiIdleMs: extra.aguiIdleMs ?? 200, aguiMaxMs: extra.aguiMaxMs ?? 10_000, onIdle: extra.onIdle ?? (() => {}),
   });
   cleanup.push(() => s.stop());
   return s;
 }
+test("one census keeps distinct runs, aliases, collisions and escaped journals separate", async () => {
+  const h = home(), other = RUN.replace(/^0/, "1"), escaped = RUN.replace(/^0/, "2");
+  const unique = journal(h, "a", RUN, ""), second = journal(h, "b", other, "");
+  const outside = join(h, "outside");
+  writeFileSync(outside, "");
+  symlinkSync(outside, join(h, ".claude/projects/a", escaped + ".jsonl"));
+  symlinkSync(unique, join(h, ".claude/projects/b", RUN + ".jsonl"));
+  const runs = [RUN, other, escaped, RUN, "../bad", null];
+  const first = await resolveJournals(h, runs);
+  expect(first.size).toBe(2);
+  expect(first.get(RUN)).toEqual({ path: unique });
+  expect(first.get(other)).toEqual({ path: second });
+  journal(h, "a", other, "");
+  const next = await resolveJournals(h, runs);
+  expect(next.get(other)).toEqual({ status: 409 });
+  expect(next.get(RUN)).toEqual({ path: unique });
+});
+
 const get = (port: number, run: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }, signal?: AbortSignal) =>
   fetch(`http://127.0.0.1:${port}/api/agui/${run}`, { headers: { Accept: "text/event-stream", ...headers }, signal });
 
@@ -122,6 +141,42 @@ test("a run link to a custom config session opens with no Fleet poll first", asy
 test("a run id outside every live root still 404s after the census retry", async () => {
   const s = customRoot(true);
   expect((await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5c")).status).toBe(404);
+});
+
+test("a failing fleet census returns 503 instead of no such run for an undiscovered run", async () => {
+  const s = customRoot(true);
+  const originalPgrep = readFileSync(s.pgrep, "utf8");
+  writeFileSync(s.pgrep, "#!/bin/sh\nexit 2\n");
+  chmodSync(s.pgrep, 0o755);
+  const failed = await get(s.port, FLEET.worker.run);
+  expect(failed.status).toBe(503);
+  const body = await failed.text();
+  expect(body).toContain("census");
+  expect(body).not.toContain("no such run");
+  writeFileSync(s.pgrep, originalPgrep);
+  chmodSync(s.pgrep, 0o755);
+  const recovered = await get(s.port, FLEET.worker.run);
+  expect(recovered.status).toBe(200);
+  await recovered.body?.cancel();
+});
+
+test("a degraded fleet census returns 503 for an undiscovered run while a confirmed miss stays 404", async () => {
+  const s = customRoot(true);
+  const cmdline = join(s.dir, "proc", String(FLEET.worker.pid), "cmdline");
+  chmodSync(cmdline, 0o000);
+  cleanup.push(() => chmodSync(cmdline, 0o644));
+  const degraded = await get(s.port, FLEET.worker.run);
+  expect(degraded.status).toBe(503);
+  const body = await degraded.text();
+  expect(body).toContain("degraded");
+  expect(body).not.toContain("no such run");
+  const nativeRun = await get(s.port, FLEET.console.run);
+  expect(nativeRun.status).toBe(200);
+  await nativeRun.body?.cancel();
+  chmodSync(cmdline, 0o644);
+  const miss = await get(s.port, "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5d");
+  expect(miss.status).toBe(404);
+  expect(await miss.text()).toBe("no such run");
 });
 
 test("a custom config projects symlink escaping the root is not served on the retry either", async () => {
@@ -349,23 +404,165 @@ test("a value only the keyring holds is masked in the stream", async () => {
   const h = home();
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(h);
+  stubKeychain(h);
   k.put("FIRECRAWL_API_KEY", kr);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
   journal(h, "-proj", RUN, body);
-  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" } });
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HOME: h } });
   const text = await (await get(port, RUN)).text();
   expect(text).toContain("List ‹redacted› files.");
   expect(text).not.toContain(kr);
+});
+
+async function readOn(reader: ReadableStreamDefaultReader<Uint8Array>, dec: TextDecoder, sofar: string): Promise<string> {
+  const { value, done } = await reader.read();
+  if (done) throw new Error(`the stream ended early: ${sofar}`);
+  return sofar + dec.decode(value, { stream: true });
+}
+
+function keyed(secretTool: string) {
+  const h = home(), kr = "kr-only-" + "q7x2".repeat(2), k = stubKeyring(h), bin = join(h, "kbin");
+  k.put("FIRECRAWL_API_KEY", kr);
+  const tool = join(bin, KEYRING_TOOL);
+  writeFileSync(tool, readFileSync(tool, "utf8").replace("\n", () => `\nop=$1; [ "$1" = find-generic-password ] && op=lookup\n${secretTool}\n`));
+  if (process.platform === "darwin") stubKeychain(h);
+  const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
+  const path = journal(h, "-proj", RUN, body);
+  const env = { ...k.env, HOME: h, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" };
+  return { h, kr, k, path, env };
+}
+const NOT_CURRENT = "the key list could not be read again; nothing is sent";
+const lateRecord = (content: string) => JSON.stringify({ parentUuid: null, isSidechain: false, promptId: "p-late", type: "user", message: { role: "user", content },
+  uuid: "u-late", timestamp: "2026-10-06T11:00:00.000Z", sessionId: "sess-happy" }) + "\n";
+
+async function openRun(port: number) {
+  const open = await get(port, RUN);
+  expect(open.status).toBe(200);
+  const reader = open.body!.getReader(), dec = new TextDecoder();
+  let text = "";
+  while (!text.includes("TOOL_CALL_START")) text = await readOn(reader, dec, text);
+  return { reader, dec, text };
+}
+
+test("after a later read fails the live view sends nothing, and answers again once the list is read", async () => {
+  const s = keyed('[ "$op" = lookup ] && [ -e "$KSTUB_STORE.broken" ] && { echo "the store failed" >&2; exit 1; }');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  writeFileSync(`${s.env.KSTUB_STORE}.broken`, "");
+  t += 10_000;
+  const refused = await get(port, RUN);
+  expect(refused.status).toBe(503);
+  expect(await refused.json()).toEqual({ error: NOT_CURRENT });
+  expect((await get(port, "fleet")).status).toBe(503);
+  appendFileSync(s.path, lateRecord("after-the-change"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-change")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-change");
+  rmSync(`${s.env.KSTUB_STORE}.broken`);
+  t += 10_000;
+  expect((await get(port, "fleet")).status).toBe(200);
+});
+
+test("a key changed while the list is being read again is masked in an open stream", async () => {
+  const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  const next = "kr-next-" + "z9w4".repeat(2);
+  writeFileSync(s.k.store, s.k.raw().replace(s.kr, next));
+  writeFileSync(`${s.env.KSTUB_STORE}.slow`, "");
+  t += 10_000;
+  appendFileSync(s.path, lateRecord(`after ${next} end`));
+  let text = run.text;
+  while (!text.includes(" end")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(text).not.toContain(next);
+  expect(text).toContain("after ‹redacted› end");
+});
+
+for (const other of [false, true]) test(`an open stream sends nothing more once the key store locks${other ? ", also when another request saw it first" : ""}`, async () => {
+  const s = keyed("");
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  s.k.lock();
+  t += 10_000;
+  if (other) expect((await get(port, "fleet")).status).toBe(200);
+  appendFileSync(s.path, lateRecord("after-the-lock"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-lock")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-lock");
+});
+
+test("a stream opened on a locked store ends once the store unlocks and locks again, seen by other requests", async () => {
+  const s = keyed("");
+  s.k.lock();
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t, aguiIdleMs: 30_000 });
+  const run = await openRun(port);
+  for (const turn of [s.k.unlock, s.k.lock]) {
+    turn();
+    t += 10_000;
+    expect((await get(port, "fleet")).status).toBe(200);
+  }
+  appendFileSync(s.path, lateRecord("after-the-relock"));
+  let text = run.text;
+  while (!text.includes("RUN_ERROR") && !text.includes("after-the-relock")) text = await readOn(run.reader, run.dec, text);
+  await run.reader.cancel();
+  expect(parse(text).at(-1)).toEqual({ type: "RUN_ERROR", message: NOT_CURRENT });
+  expect(text).not.toContain("after-the-relock");
+});
+
+test("a new live view waits for a slow later read before it sends", async () => {
+  const s = keyed('if [ "$op" = lookup ] && [ -e "$KSTUB_STORE.slow" ]; then rm -f "$KSTUB_STORE.slow"; sleep 2; fi');
+  let t = Date.now();
+  const { port } = boot(s.h, { root: s.h, env: s.env, now: () => t });
+  await (await get(port, RUN)).text();
+  const next = "kr-next-" + "z9w4".repeat(2);
+  writeFileSync(s.k.store, s.k.raw().replace(s.kr, next));
+  writeFileSync(s.path, readFileSync(s.path, "utf8").replace(s.kr, next));
+  writeFileSync(`${s.env.KSTUB_STORE}.slow`, "");
+  t += 10_000;
+  const text = await (await get(port, RUN)).text();
+  expect(text).not.toContain(next);
+  expect(text).toContain("List ‹redacted› files.");
+});
+
+test("a machine with no keyring: the live view answers and nothing is called unread", async () => {
+  const s = keyed("");
+  writeFileSync(join(s.h, "kbin", "busctl"), "#!/bin/sh\nexit 1\n");
+  rmSync(join(s.h, "Library", "Keychains", "login.keychain-db"), { force: true });
+  const { port } = boot(s.h, { root: s.h, env: s.env });
+  const r = await get(port, RUN);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-himmel-key-store")).toBe("read");
+  expect(parse(await r.text()).at(-1)?.type).toBe("RUN_FINISHED");
+});
+
+test("a keyring that is there but fails its check is called unread, not absent", async () => {
+  const s = keyed("");
+  writeFileSync(join(s.h, "kbin", "busctl"), '#!/bin/sh\ncase "$*" in *list) echo "org.freedesktop.secrets 1 x";; *) exit 1;; esac\n');
+  writeFileSync(join(s.h, "kbin", "security"), "#!/bin/sh\nexit 51\n", { mode: 0o755 });
+  const { port } = boot(s.h, { root: s.h, env: s.env });
+  const r = await get(port, RUN);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-himmel-key-store")).toBe("unread");
 });
 
 test("a keyring value holding a quote and a backslash is masked in a tool call's arguments", async () => {
   const h = home();
   const kr = 'kr"only\\q7x2';
   const k = stubKeyring(h);
+  stubKeychain(h);
   k.put("FIRECRAWL_API_KEY", kr);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
   journal(h, "-proj", RUN, body);
-  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" } });
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HOME: h } });
   const text = await (await get(port, RUN)).text();
   const args = parse(text).find((e) => e.type === "TOOL_CALL_ARGS" && (e as any).toolCallId === "toolu_ls") as any;
   expect(JSON.parse(args.delta).command).toBe("echo ‹redacted›");
@@ -636,152 +833,4 @@ test("the max duration releases the stream even when the client stops reading", 
   await reader.read();
   await sleep(500);
   expect(closed).toBe(1);
-});
-
-test("the stream merges only the bus events of the run's own session", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  const rec = (o: Record<string, unknown>) => ({ t, b: "x", c: 0, ...o });
-  await append(root, "worker-a", rec({ i: "S1", f: "chief-x", r: "worker-a", c: 1, b: "GO 1 abc", t: t + 1 }));
-  await append(root, "chief-x", rec({ i: "S2", f: "worker-b", r: "chief-x", t: t + 2 }));
-  await append(root, "chief-x", rec({ i: "S3", f: "worker-a", r: "chief-x", t: t + 3 }));
-  writeFileSync(join(root, "ack", "worker-a.jsonl"), JSON.stringify({ i: "S1", re: "Z", t: t + 4 }) + "\n");
-  writeFileSync(join(root, "ack", "console-x.jsonl"), JSON.stringify({ i: "S2", re: "Z", t: t + 5 }) + "\n");
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 800, busRoot: root })).text();
-  await sleep(100);
-  await append(root, "worker-a", rec({ i: "S4", f: "chief-x", r: "worker-a", t: Date.now() }));
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/S1");
-  expect(paths).toContain("/bus/msgs/S1/acked");
-  expect(paths).toContain("/bus/msgs/S3");
-  expect(paths).toContain("/bus/msgs/S4");
-  expect(paths.filter((x) => x.includes("S2"))).toEqual([]);
-});
-
-test("a session rename mid-stream restarts the bus merge for the new name", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  const rec = (o: Record<string, unknown>) => ({ t, b: "x", c: 0, ...o });
-  await append(root, "worker-a", rec({ i: "R1", f: "chief-x", r: "worker-a", t: t + 10 }));
-  await append(root, "worker-c", rec({ i: "R2", f: "chief-x", r: "worker-c", t: t + 1 }));
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 800, busRoot: root })).text();
-  await sleep(150);
-  appendFileSync(p, JSON.stringify({ type: "agent-name", agentName: "worker-c", sessionId: RUN }) + "\n");
-  await sleep(100);
-  writeFileSync(join(root, "ack", "worker-a.jsonl"), JSON.stringify({ i: "R1", re: "Z", t: Date.now() }) + "\n");
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/R1");
-  expect(paths).toContain("/bus/msgs/R2");
-  expect(paths).not.toContain("/bus/msgs/R1/acked");
-});
-
-test("a large out-of-order bus batch advances the cursor once, with no re-emission", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  for (const [i, off] of [["B1", 30], ["B2", 10], ["B3", 20]] as const) await append(root, "worker-a", { t: t + off, b: "x", c: 0, i, f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 600, busRoot: root })).text();
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths.filter((x) => x === "/bus/msgs/B1")).toHaveLength(1);
-  expect(paths.filter((x) => x === "/bus/msgs/B2")).toHaveLength(1);
-  expect(paths.filter((x) => x === "/bus/msgs/B3")).toHaveLength(1);
-});
-
-test("GET /api/agui/<run> merges the run's bus events through the server", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  await append(root, "worker-a", { t, b: "x", c: 0, i: "H1", f: "chief-x", r: "worker-a" });
-  await append(root, "chief-x", { t, b: "x", c: 0, i: "H2", f: "worker-b", r: "chief-x" });
-  journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const s = startServer({ onIdle: () => {},
-    port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: h, XDG_STATE_HOME: join(h, "state"), CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" },
-    aguiPollMs: 20, aguiIdleMs: 300, aguiMaxMs: 10_000,
-  });
-  cleanup.push(() => s.stop());
-  const paths = parse(await (await get(s.port, RUN)).text()).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/H1");
-  expect(paths.filter((x) => x.includes("H2"))).toEqual([]);
-});
-
-test("a run's journal events stream while the bus collection is still running", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const { withChainLock } = await import("../../telegram/bus.ts");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  await append(root, "worker-a", { t: Date.now() - 5000, b: "x", c: 0, i: "W1", f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n" + readFileSync(join(FIX, "happy-path.jsonl"), "utf8"));
-  let unlock!: () => void, locked!: () => void;
-  const held = new Promise<void>((r) => { locked = r; });
-  const holder = withChainLock(join(root, "lock", "worker-a"), () => new Promise<void>((r) => { unlock = r; locked(); }));
-  await held;
-  try {
-    const r = new Response(journalStream(p, { ...direct, idleMs: 200, busRoot: root }));
-    const first = await readUntil(r, (events) => events.some((e) => e.type === "RUN_FINISHED"), 3000);
-    expect(first.events.map((e) => e.type)).toContain("RUN_FINISHED");
-  } finally { unlock(); await holder; }
-  let unlock2!: () => void;
-  const held2 = new Promise<void>((ok) => { void withChainLock(join(root, "lock", "worker-a"), () => new Promise<void>((r) => { unlock2 = r; ok(); })); });
-  await held2;
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 200, busRoot: root })).text();
-  await sleep(600);
-  unlock2();
-  await sleep(50);
-  await append(root, "worker-a", { t: Date.now(), b: "x", c: 0, i: "W2", f: "chief-x", r: "worker-a" });
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/W1");
-  expect(paths).toContain("/bus/msgs/W2");
-});
-
-test("a failed bus scan does not let the stream idle-close without the bus events", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  await append(root, "worker-a", { t: Date.now() - 5000, b: "x", c: 0, i: "W1", f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  renameSync(join(root, "log"), join(root, "log.away"));
-  const stream = new Response(journalStream(p, { ...direct, pollMs: 400, idleMs: 0, busRoot: root })).text();
-  await sleep(150);
-  renameSync(join(root, "log.away"), join(root, "log"));
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/W1");
-});
-
-test("a stream with only bus traffic does not idle-close", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 400, busRoot: root })).text();
-  for (const i of ["I1", "I2", "I3", "I4", "I5"]) {
-    await sleep(200);
-    await append(root, "worker-a", { t: Date.now(), b: "x", c: 0, i, f: "chief-x", r: "worker-a" });
-  }
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/I5");
-});
-
-test("a late-written bus message with an older timestamp is still delivered", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now();
-  await append(root, "worker-a", { t, b: "x", c: 0, i: "L1", f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 600, busRoot: root })).text();
-  await sleep(200);
-  await append(root, "worker-a", { t: t - 3000, b: "x", c: 0, i: "L2", f: "chief-x", r: "worker-a" });
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/L1");
-  expect(paths).toContain("/bus/msgs/L2");
-  expect(paths.filter((x) => x === "/bus/msgs/L1")).toHaveLength(1);
 });

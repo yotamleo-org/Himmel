@@ -18,7 +18,10 @@ trap cleanup EXIT
 # shellcheck source=../../guardrails/testlib-phi-dirs.sh
 . "$HERE/../../guardrails/testlib-phi-dirs.sh"
 export HOME="$TMP/home"
-mkdir -p "$HOME"
+# shellcheck source=fixtures/made-up-home.sh
+. "$FX/made-up-home.sh"
+made_up_home "$HOME" || { echo "test-worker-ledger: the made-up home cannot be built" >&2; exit 1; }
+export MUH_DIR
 unset CLAUDE_GLM_CONFIG_DIR
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/no-chain-skips.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$TMP/no-chain-runs.jsonl"
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval.jsonl"
@@ -46,7 +49,7 @@ check "validate passes on the worker-failures ledger" 'python3 "$LL" validate "$
 check "validate passes on the eval-runs ledger" 'python3 "$EVR" validate "$EL" >/dev/null'
 check "a worker-failures row carries the envelope and the worker fields" 'jq -e "select(.class == \"denied/guard-pr-check-literal\") | .v == 1 and .kind == \"leg-failure\" and .source == \"scripts/eval/worker-digest/worker_ledger.py\" and (.host | length > 0) and (.ts | length > 0) and .session == \"$SID\" and .leg == \"N1373\" and .ticket == \"ACME-4670\" and .console == \"demo-chief\" and .pr == 1990 and .count == 2 and .identical_retry == 1 and .recovered == false" "$FL" >/dev/null'
 check "a suite row keeps final_red" 'jq -e "select(.class == \"suite/test-eval-runs.sh\") | .final_red == true" "$FL" >/dev/null'
-check "the eval-runs row is the observational leg-trajectory row keyed by session" 'jq -e ".eval == \"leg-trajectory\" and .run_id == \"$SID\" and .status == \"ok\" and .meta.observational == true and .meta.leg == \"N1373\" and .meta.pr == 1990 and .n == 3 and .reps == 1 and .cases == null and .config.digest_v == 3 and .model == \"claude-opus-5-5\"" "$EL" >/dev/null'
+check "the eval-runs row is the observational leg-trajectory row keyed by session" 'jq -e ".eval == \"leg-trajectory\" and .run_id == \"$SID\" and .status == \"ok\" and .meta.observational == true and .meta.leg == \"N1373\" and .meta.pr == 1990 and .n == 3 and .reps == 1 and .cases == null and .config.digest_v == 4 and .model == \"claude-opus-5-5\"" "$EL" >/dev/null'
 check "its metrics are the digest metrics, booleans as 1/0" 'jq -e ".metrics | .fail_denied == 10 and .turns == 3 and .identical_denied_retries == 1 and has(\"red_before_green\") and has(\"verify_before_claim\")" "$EL" >/dev/null'
 check "the digest file is written last and the row points at it" '[ -f "$ST/$SID.json" ] && [ "$(jq -r .artifact "$EL")" = "$ST/$SID.json" ]'
 
@@ -105,23 +108,23 @@ rec --digest "$TMP/inc2.json" >/dev/null 2>&1
 check "and an ok run is final" '[ "$(grep -c "\"run_id\":\"$IS\"" "$EL")" = 2 ]'
 
 echo "6. backfill --since"
-P="$TMP/projects"; mkdir -p "$P/-home-x-himmel" "$P/-home-x-other"
+P="$TMP/projects"; mkdir -p "$P/$MUH_DIR"
 B1=4670b000-0000-4000-8000-000000000001; B2=4670b000-0000-4000-8000-000000000002
 B3=4670b000-0000-4000-8000-000000000003; B4=4670b000-0000-4000-8000-000000000004
 title() { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$1" "$2"; }
-{ title ACME-4670-N1365-agui-spec "$B1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B1.jsonl"
+{ title ACME-4670-N1365-agui-spec "$B1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/$MUH_DIR/$B1.jsonl"
 B5=4670b000-0000-4000-8000-000000000005
-{ title ACME-5-N6-nocwd "$B5"; cat "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B5.jsonl"
-cat "$FX/classes.jsonl" >"$P/-home-x-himmel/$B2.jsonl"
+{ title ACME-5-N6-nocwd "$B5"; cat "$FX/classes.jsonl"; } >"$P/$MUH_DIR/$B5.jsonl"
+cat "$FX/classes.jsonl" >"$P/$MUH_DIR/$B2.jsonl"
 B6=4670b000-0000-4000-8000-000000000006
-{ title chief-roadmap "$B6"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B6.jsonl"
+{ title chief-roadmap "$B6"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/$MUH_DIR/$B6.jsonl"
 B7=4670b000-0000-4000-8000-000000000007
-sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl" >"$P/-home-x-himmel/$B7.jsonl"
-{ title ACME-1-N9-old "$B3"; sed 's/2026-10-06T/2026-09-01T/g' "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B3.jsonl"
+sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl" >"$P/$MUH_DIR/$B7.jsonl"
+{ title ACME-1-N9-old "$B3"; sed 's/2026-10-06T/2026-09-01T/g' "$FX/classes.jsonl"; } >"$P/$MUH_DIR/$B3.jsonl"
 mkdir -p "$TMP/salus-root" && : >"$TMP/salus-root/.salus"
-{ title ACME-2-N8-phi "$B4"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/salus-root/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-other/$B4.jsonl"
-mkdir -p "$P/-home-x-himmel/$B1/subagents"
-{ title ACME-3-N7-sub "$B1"; cat "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B1/subagents/agent-x.jsonl"
+{ title ACME-2-N8-phi "$B4"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/salus-root/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/$MUH_DIR/$B4.jsonl"
+mkdir -p "$P/$MUH_DIR/$B1/subagents"
+{ title ACME-3-N7-sub "$B1"; cat "$FX/classes.jsonl"; } >"$P/$MUH_DIR/$B1/subagents/agent-x.jsonl"
 BF="$TMP/bf-fail.jsonl"; BE="$TMP/bf-eval.jsonl"; BS="$TMP/bf-state"
 bf() { python3 "$LL" backfill --since 2026-10-01 --projects "$P" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$BF" --eval-ledger "$BE" --state-dir "$BS"; }
 bf >"$TMP/bf1.out" 2>&1 || bad "backfill exits 0: $(head -c 300 "$TMP/bf1.out")"
@@ -152,16 +155,19 @@ echo "6b. every PHI list state of phi-dir-cases.tsv, through backfill, with one 
 PHIS=4670b000-0000-4000-8000-0000000000c1
 for id in $(phi_dirs_cases); do
   case "$id" in C8|C9|C12|C13|C14|C17|C22|C23) if [ "$(id -u)" -eq 0 ]; then echo "  skip $id: chmod 000 takes nothing away from root"; continue; fi ;; esac
-  d="$TMP/phi-$id"; h="$d/home"; PHI_HOMES+=("$h")
+  d="$TMP/roots-$id"; h="$d/home"; PHI_HOMES+=("$h")
+  ( made_up_home "$h" ) || { bad "$id: the made-up home is built"; continue; }
+  pd="$d/p/$(made_up_dir "$h/.t3/worktrees/himmel/plain")"
   phi_dirs_build "$id" "$h" || { bad "$id: the fixture builds"; continue; }
-  mkdir -p "$d/p/proj"
-  { title ACME-1-N9-phi "$PHIS"; sed "s#\"sessionId\"#\"cwd\": \"$h/phi-root-fixture/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/proj/$PHIS.jsonl"
+  mkdir -p "$pd"
+  { title ACME-1-N9-phi "$PHIS"; sed "s#\"sessionId\"#\"cwd\": \"$h/phi-root-fixture/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$pd/$PHIS.jsonl"
   rcp=0
   ( phi_dirs_enter "$id" "$h" && python3 "$LL" backfill --since 2026-10-01 --projects "$d/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" ) >"$d/out" 2>&1 || rcp=$?
   if [ "$id" = C22 ]; then chmod 755 "$h/work"; fi
   case "$(phi_dirs_expect "$id" reader)" in
     covered*) check "PHI $id: the session under a listed root is salus and refused" '[ "$rcp" = 0 ] && grep -q "salus=1" "$d/out"' ;;
     unreadable) check "PHI $id: an unreadable list fails closed, nothing written" '[ "$rcp" != 0 ] && [ ! -s "$d/e.jsonl" ]' ;;
+    unreadable-for-*) check "PHI $id: a list that only the shared script reads cannot be read: no session is opened" '[ "$rcp" = 1 ] && grep -q "stopped, no further session is opened" "$d/out" && [ ! -s "$d/e.jsonl" ]' ;;
     *) check "PHI $id: no new refusal" '[ "$rcp" = 0 ] && grep -q "salus=0" "$d/out"' ;;
   esac
   if [ "$(phi_dirs_expect "$id" rc_roots)" = 2 ]; then check "PHI $id: the error names the dir it cannot prove" 'grep -q "cannot be proven: " "$d/out"'; fi
@@ -198,19 +204,19 @@ urec --digest "$TMP/up-ok.json" >/dev/null 2>&1
 check "a second ok run changes nothing" '[ "$(grep -c "\"session\":\"$US\"" "$UF")" = "$(jq ".failures | length" "$TMP/up-ok.json")" ]'
 
 echo "9. backfill reads the LAST title in the whole journal"
-P2="$TMP/projects2"; mkdir -p "$P2/-home-x-himmel"
+P2="$TMP/projects2"; mkdir -p "$P2/$MUH_DIR"
 T1=4670b000-0000-4000-8000-000000000011
-{ title ACME-1-N1-scratch "$T1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; title ACME-4701-N1418-late-title "$T1"; } >"$P2/-home-x-himmel/$T1.jsonl"
-check "the fixture's final title sits past line 40" '[ "$(grep -n "late-title" "$P2/-home-x-himmel/$T1.jsonl" | cut -d: -f1)" -gt 40 ]'
+{ title ACME-1-N1-scratch "$T1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; title ACME-4701-N1418-late-title "$T1"; } >"$P2/$MUH_DIR/$T1.jsonl"
+check "the fixture's final title sits past line 40" '[ "$(grep -n "late-title" "$P2/$MUH_DIR/$T1.jsonl" | cut -d: -f1)" -gt 40 ]'
 python3 "$LL" backfill --since 2026-10-01 --projects "$P2" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/t-fail.jsonl" --eval-ledger "$TMP/t-eval.jsonl" --state-dir "$TMP/t-state" >"$TMP/t.out" 2>&1 || bad "title backfill exits 0"
 check "the title after line 40 wins: worker and ticket come from it" 'jq -e ".meta.leg == \"N1418\" and .meta.ticket == \"ACME-4701\"" "$TMP/t-eval.jsonl" >/dev/null'
 
 echo "10. backfill --live-minutes skips a still-live journal"
-P3="$TMP/projects3"; mkdir -p "$P3/-home-x-himmel"
+P3="$TMP/projects3"; mkdir -p "$P3/$MUH_DIR"
 L1=4670b000-0000-4000-8000-000000000021; L2=4670b000-0000-4000-8000-000000000022
 NOW="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-{ title ACME-4701-N1-live "$L1"; jq -c --arg n "$NOW" --arg c "$TMP/w" '.cwd = $c | if has("timestamp") then .timestamp = $n else . end' "$FX/classes.jsonl"; } >"$P3/-home-x-himmel/$L1.jsonl"
-{ title ACME-4701-N2-old "$L2"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P3/-home-x-himmel/$L2.jsonl"
+{ title ACME-4701-N1-live "$L1"; jq -c --arg n "$NOW" --arg c "$TMP/w" '.cwd = $c | if has("timestamp") then .timestamp = $n else . end' "$FX/classes.jsonl"; } >"$P3/$MUH_DIR/$L1.jsonl"
+{ title ACME-4701-N2-old "$L2"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P3/$MUH_DIR/$L2.jsonl"
 lbf() { python3 "$LL" backfill --since 2026-10-01 --projects "$P3" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/l-fail.jsonl" --eval-ledger "$TMP/l-eval.jsonl" --state-dir "$TMP/l-state" "$@"; }
 lbf >"$TMP/l1.out" 2>&1 || bad "live backfill exits 0: $(head -c 300 "$TMP/l1.out")"
 check "the recent journal is counted live=1 and the old one is digested" 'grep -qE "workers=2 .*eval\+=1 live=1" "$TMP/l1.out" && [ "$(jq -r .run_id "$TMP/l-eval.jsonl")" = "$L2" ]'
@@ -389,13 +395,15 @@ printf '%s\n' "$0 $*" >>"$(dirname "$0")/../tripwire.log"
 EOF
 chmod +x "$PIN/stub/jira" "$PIN/stub/notify" "$PIN/stub/route-notify" "$PIN/stub/tripwire"
 PNOW=2026-10-07T12:00:00Z
+touch "$PIN/go"
+export HIMMEL_FAILURE_ROUTES_GO="$PIN/go"
 pinrows() {
   local n
-  for n in 1 2; do
+  for n in 1 2 3; do
     jq -nc --arg cls "$2" --argjson rl "$3" --arg w "N$n" --arg sid "8575c1a5-0000-4000-8000-00000000009$n" '
       {v:1, ts:"2026-10-07T08:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
        leg:$w, console:"c", ticket:"ACME-8575", pr:2030, agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
-       class:$cls, failure:"denied", count:2, identical_retry:1, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"], refusal_line:$rl}' >>"$1"
+       class:$cls, failure:"denied", count:2, identical_retry:1, recovered:false, stopped:true, first_ts:1, last_ts:2, tool_call_ids:["t"], refusal_line:$rl}' >>"$1"
   done
 }
 pinrun() {
@@ -446,8 +454,8 @@ check "the himmel-side digest of the salus-rooted journal carries a null line fo
 SF="$TMP/salus-fail.jsonl"
 python3 "$LL" record --failures-ledger "$SF" --eval-ledger "$TMP/salus-eval.jsonl" --state-dir "$TMP/salus-state" --digest "$TMP/salus-digest.json" --worker N1 >"$TMP/salus-rec.out" 2>&1 || bad "record of the salus-rooted digest exits 0: $(head -c 300 "$TMP/salus-rec.out")"
 check "the salus-rooted session's denied rows carry a null refusal_line, and the canary is in no digest, ledger, marker or eval row" '[ "$(jq -s "map(select(.failure == \"denied\")) | length" "$SF")" -gt 0 ] && [ "$(jq -s "map(select(.failure == \"denied\" and .refusal_line != null)) | length" "$SF")" = 0 ] && absent SALUSCANARY8575ph "$TMP/salus-digest.json" "$SF" "$TMP/salus-eval.jsonl" "$TMP/salus-state/$SS.json"'
-SP="$TMP/salus-projects"; mkdir -p "$SP/-home-x-other"
-{ title ACME-8575-N9-salus "$SS"; cat "$TMP/$SS.jsonl"; } >"$SP/-home-x-other/$SS.jsonl"
+SP="$TMP/salus-projects"; mkdir -p "$SP/$MUH_DIR"
+{ title ACME-8575-N9-salus "$SS"; cat "$TMP/$SS.jsonl"; } >"$SP/$MUH_DIR/$SS.jsonl"
 python3 "$LL" backfill --since 2026-10-01 --projects "$SP" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/salus-bf-f.jsonl" --eval-ledger "$TMP/salus-bf-e.jsonl" --state-dir "$TMP/salus-bf-s" >"$TMP/salus-bf.out" 2>&1
 check "backfill refuses the salus-rooted journal (salus=1) and writes nothing, the canary included" 'grep -q "salus=1" "$TMP/salus-bf.out" && [ ! -s "$TMP/salus-bf-f.jsonl" ] && [ ! -s "$TMP/salus-bf-e.jsonl" ] && absent SALUSCANARY8575ph "$TMP/salus-bf.out"'
 
@@ -455,8 +463,8 @@ echo "16. backfill --refresh: a corrected classifier reaches an old session with
 R1=4670b000-0000-4000-8000-0000000000f1
 OLD_E=2026-10-06T12:30:00Z; OLD_F=2026-10-06T12:31:00Z
 setup_refresh() {
-    local d="$1"; mkdir -p "$d/p/-home-x-himmel"
-    { title ACME-4670-N1365-refresh "$R1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$R1.jsonl"
+    local d="$1"; mkdir -p "$d/p/$MUH_DIR"
+    { title ACME-4670-N1365-refresh "$R1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/$MUH_DIR/$R1.jsonl"
     python3 "$LL" backfill --since 2026-10-01 --projects "$d/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" >/dev/null 2>&1
     jq -c --arg t "$OLD_E" '.ts = $t | del(.meta.digest_id, .meta.tool_failures)' "$d/e.jsonl" >"$d/e2" && mv "$d/e2" "$d/e.jsonl"
     jq -c --arg t "$OLD_F" '.ts = $t' "$d/f.jsonl" >"$d/f2" && mv "$d/f2" "$d/f.jsonl"
@@ -502,10 +510,10 @@ rf "$D" >"$D/out" 2>&1
 rcr=0; rf "$D" >/dev/null 2>&1 || rcr=$?
 check "a refused refresh is a failed session, exit 1" '[ "$rcr" = 1 ] && grep -q "failed=1" "$D/out" && jq -e ".attempt.state == \"failed\"" "$D/s/backfill.status" >/dev/null'
 check "no original ok eval row: refused, never stamped with the refresh time" 'grep -q "refused=1" "$D/out" && grep -q "no original ok eval row" "$D/out" && [ ! -s "$D/e.jsonl" ] && cmp -s "$D/f.jsonl" "$D/f.before"'
-D="$TMP/rf5"; setup_refresh "$D"; printf '{not json\n' >>"$D/p/-home-x-himmel/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"; cp "$D/e.jsonl" "$D/e.before"
+D="$TMP/rf5"; setup_refresh "$D"; printf '{not json\n' >>"$D/p/$MUH_DIR/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"; cp "$D/e.jsonl" "$D/e.before"
 rf "$D" >"$D/out" 2>&1
 check "a partial re-digest leaves the previous measurement untouched" 'grep -q "inconclusive=1" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before" && cmp -s "$D/e.jsonl" "$D/e.before"'
-D="$TMP/rf6"; setup_refresh "$D"; printf '{"type":"system","subtype":"x","timestamp":"%s","sessionId":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$R1" >>"$D/p/-home-x-himmel/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"
+D="$TMP/rf6"; setup_refresh "$D"; printf '{"type":"system","subtype":"x","timestamp":"%s","sessionId":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$R1" >>"$D/p/$MUH_DIR/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"
 rf "$D" >"$D/out" 2>&1
 check "a live session is not refreshed" 'grep -q "live=1" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before"'
 D="$TMP/rf7"; setup_refresh "$D"
@@ -545,10 +553,10 @@ print("scans=%d" % scans[0])
 sys.exit(rc)
 EOF
 setup_attr() {
-    local d="$1" s; shift; mkdir -p "$d/p/-home-x-himmel"
+    local d="$1" s; shift; mkdir -p "$d/p/$MUH_DIR"
     for s in "$@"; do
-        { title ACME-4670-N1365-attr "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$s.jsonl"
-        bun "$DIG" --transcript "$d/p/-home-x-himmel/$s.jsonl" --denials-ledger "$FX/classifier-denials.jsonl" >"$d/$s.digest" 2>/dev/null
+        { title ACME-4670-N1365-attr "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/$MUH_DIR/$s.jsonl"
+        bun "$DIG" --transcript "$d/p/$MUH_DIR/$s.jsonl" --denials-ledger "$FX/classifier-denials.jsonl" >"$d/$s.digest" 2>/dev/null
         env PATH="$CV/bin1:$PATH" CLAUDE_CODE_EFFORT_LEVEL=medium HIMMELCTL_CACHE_DIR="$CV/cache" python3 "$LL" record --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" --digest "$d/$s.digest" --worker N7777 --ticket "$AT_TICKET" --chief demo-chief --pr 4242 --doc himmel/x.md --launch-name attr-launch >/dev/null 2>&1
         jq -c 'del(.digest_id)' "$d/s/$s.json" >"$d/m2" && mv "$d/m2" "$d/s/$s.json"
     done
@@ -648,8 +656,8 @@ echo "18. backfill --refresh keeps a failure row's stored refusal line when the 
 K1=9877c1a5-0000-4000-8000-000000000001
 CKLOG=(RUN_HOOK_CHAIN_SKIP_LOG="$TMP/rl/no-skips.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$TMP/rl/hook-runs.jsonl")
 ck_setup() {
-    local d="$1"; mkdir -p "$d/p/-home-x-himmel"
-    { title ACME-4670-N1365-keep "$K1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#; s#$RS#$K1#g" "$CR/journal.jsonl"; } >"$d/p/-home-x-himmel/$K1.jsonl"
+    local d="$1"; mkdir -p "$d/p/$MUH_DIR"
+    { title ACME-4670-N1365-keep "$K1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#; s#$RS#$K1#g" "$CR/journal.jsonl"; } >"$d/p/$MUH_DIR/$K1.jsonl"
     env "${CKLOG[@]}" python3 "$LL" backfill --since 2026-10-01 --projects "$d/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" >"$d/setup.out" 2>&1
     cp "$d/f.jsonl" "$d/f.before"; jq -r .digest_id "$d/s/$K1.json" >"$d/id.before"
 }
@@ -682,7 +690,7 @@ jq -c 'if .class == "denied/block-read-secrets" then .agent.id = "other-agent-98
 ckr "$D" >"$D/out" 2>&1 || bad "refresh over another agent's stored row exits 0: $(head -c 300 "$D/out")"
 check "a stored line under another agent id is never carried onto this agent's row of the same class" 'grep -q "refreshed=1" "$D/out" && [ "$(jq -c "select(.class == \"denied/block-read-secrets\") | .refusal_line" "$D/f.jsonl")" = null ] && absent other-agent-9877 "$D/f.jsonl"'
 D="$TMP/ck6"; ck_setup "$D"; ck_stale "$D"
-sed "s#\"cwd\": \"$TMP/w\"#\"cwd\": \"$TMP/salus-root/w\"#" "$D/p/-home-x-himmel/$K1.jsonl" >"$D/j2" && mv "$D/j2" "$D/p/-home-x-himmel/$K1.jsonl"
+sed "s#\"cwd\": \"$TMP/w\"#\"cwd\": \"$TMP/salus-root/w\"#" "$D/p/$MUH_DIR/$K1.jsonl" >"$D/j2" && mv "$D/j2" "$D/p/$MUH_DIR/$K1.jsonl"
 cp "$D/s/$K1.json" "$D/m.before"
 ckr "$D" >"$D/out" 2>&1 || bad "refresh over a salus-rooted journal exits 0: $(head -c 300 "$D/out")"
 check "a salus-rooted session is skipped before any digest: backfill refuses it, so the refresh neither reads nor rewrites its rows (the salus skip wins, nothing is carried or recorded)" 'grep -q "salus=1" "$D/out" && grep -q "refreshed=0" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before" && cmp -s "$D/s/$K1.json" "$D/m.before"'
@@ -703,7 +711,7 @@ check "the next run resumes from the markers and finishes the rest without a dup
 
 echo "20. a failed digest is counted, exits 1, leaves no ok marker and is digested again"
 FD="$TMP/faildig"; mkdir -p "$FD/nobun" "$FD/bin"
-ln -s "$(command -v git)" "$FD/nobun/git"
+ln -s "$(command -v git)" "$FD/nobun/git"; ln -s "$(command -v stat)" "$FD/nobun/stat"
 PY="$(python3 -c 'import sys; print(sys.executable)')"
 printf '#!/bin/sh\nexit 3\n' >"$FD/bin/crash"
 printf '#!/bin/sh\necho not-json\n' >"$FD/bin/badjson"
@@ -713,7 +721,7 @@ printf '#!/bin/sh\nexec sleep 30\n' >"$FD/bin/hang"
 chmod +x "$FD/bin/"*
 F1=4670b000-0000-4000-8000-0000000000a1
 jline() { printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$1" "$2" "$3"; }
-fjournal() { mkdir -p "$1/p/proj"; { title ACME-8942-N1-fail "$F1"; jline 2026-10-05T10:00:00.000Z "$TMP/w" "$F1"; } >"$1/p/proj/$F1.jsonl"; }
+fjournal() { mkdir -p "$1/p/$MUH_DIR"; { title ACME-8942-N1-fail "$F1"; jline 2026-10-05T10:00:00.000Z "$TMP/w" "$F1"; } >"$1/p/$MUH_DIR/$F1.jsonl"; }
 fargs() { fa=(backfill --since 2026-10-01 --projects "$1/p" --failures-ledger "$1/f.jsonl" --eval-ledger "$1/e.jsonl" --state-dir "$1/s"); }
 fbf() { local d="$1" bunstub="$2" fa; fargs "$d"
   mkdir -p "$d/stub"; rm -f "$d/stub/bun"; [ -z "$bunstub" ] || [ "$bunstub" = real ] || ln -s "$FD/bin/$bunstub" "$d/stub/bun"
@@ -733,31 +741,32 @@ for mode in '' crash badjson notobject hang valueerror; do
   check "$name: the next run digests the session again and exits 0" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out2" && [ "$(jq -r .status "$d/s/$F1.json")" = ok ]'
 done
 if [ "$(id -u)" -eq 0 ]; then echo "  skip unreadable journal: chmod 000 takes nothing away from root"; else
-  d="$FD/unreadable"; fjournal "$d"; chmod 000 "$d/p/proj/$F1.jsonl"
+  d="$FD/unreadable"; fjournal "$d"; chmod 000 "$d/p/$MUH_DIR/$F1.jsonl"
   fbf "$d" real >"$d/out" 2>&1; rc=$?
-  chmod 644 "$d/p/proj/$F1.jsonl"
+  chmod 644 "$d/p/$MUH_DIR/$F1.jsonl"
   check "an unreadable journal is counted as failed, not a traceback" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out" && ! grep -q Traceback "$d/out"'
 fi
 
 d="$FD/vanished"; fjournal "$d"; FV=4670b000-0000-4000-8000-0000000000a9
-ln -s "$d/gone.jsonl" "$d/p/proj/$FV.jsonl" || bad "the vanished-journal fixture"
-fbf "$d" real >"$d/out" 2>&1; rc=$?
-check "a journal deleted after the listing is skipped, not failed: exit 0, the rest settled" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out" && ! grep -q "unreadable" "$d/out" && ! grep -q Traceback "$d/out"'
+{ title ACME-8942-N3-vanished "$FV"; jline 2026-10-05T10:00:00.000Z "$TMP/w" "$FV"; } >"$d/p/$MUH_DIR/$FV.jsonl"
+printf '#!/bin/sh\nrm -f "%s"\nexec "%s" "$@"\n' "$d/p/$MUH_DIR/$FV.jsonl" "$(command -v bun)" >"$FD/bin/delete-next"; chmod +x "$FD/bin/delete-next"
+fbf "$d" delete-next >"$d/out" 2>&1; rc=$?
+check "a journal deleted after the listing is skipped, not failed: exit 0, the rest settled" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out" && grep -qx "changed, gone or marked meanwhile: 1" "$d/out" && ! grep -q Traceback "$d/out"'
 d="$FD/vanished-mid"; fjournal "$d"
-printf '#!/bin/sh\nrm -f "%s"\nexit 3\n' "$d/p/proj/$F1.jsonl" >"$FD/bin/delete"; chmod +x "$FD/bin/delete"
+printf '#!/bin/sh\nrm -f "%s"\nexit 3\n' "$d/p/$MUH_DIR/$F1.jsonl" >"$FD/bin/delete"; chmod +x "$FD/bin/delete"
 fbf "$d" delete >"$d/out" 2>&1; rc=$?
 check "a journal deleted while it is digested is skipped: exit 0 and no row or marker" '[ "$rc" = 0 ] && grep -q "settled=0 failed=0" "$d/out" && [ ! -e "$d/s/$F1.json" ] && [ ! -s "$d/e.jsonl" ]'
 if [ "$(id -u)" -ne 0 ]; then
   d="$FD/locked-mid"; fjournal "$d"
-  printf '#!/bin/sh\nchmod 000 "%s"\nexit 3\n' "$d/p/proj" >"$FD/bin/lock"; chmod +x "$FD/bin/lock"
+  printf '#!/bin/sh\nchmod 000 "%s"\nexit 3\n' "$d/p/$MUH_DIR" >"$FD/bin/lock"; chmod +x "$FD/bin/lock"
   fbf "$d" lock >"$d/out" 2>&1; rc=$?
-  chmod 755 "$d/p/proj"
+  chmod 755 "$d/p/$MUH_DIR"
   check "a journal whose folder is locked while it is digested counts as failed" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out"'
 fi
 d="$FD/norestamp"; fjournal "$d"
 fbf "$d" real >"$d/out" 2>&1 || bad "the first run exits 0: $(head -c 300 "$d/out")"
 mkdir -p "$d/stub" "$d/nocache"
-printf '#!/bin/sh\necho x >>"%s"\nexit 1\n' "$d/git.calls" >"$d/stub/git"; chmod +x "$d/stub/git"
+printf '#!/bin/sh\ncase "$*" in *--git-common-dir) exec "%s" "$@" ;; esac\necho x >>"%s"\nexit 1\n' "$(command -v git)" "$d/git.calls" >"$d/stub/git"; chmod +x "$d/stub/git"
 fargs "$d"
 env PATH="$d/stub:$PATH" HIMMELCTL_CACHE_DIR="$d/nocache" "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
 check "a recorded session with no launch record to gain is not rebuilt on the next run" '[ "$rc" = 0 ] && grep -q "already=1 .*settled=1 failed=0" "$d/out" && [ ! -e "$d/git.calls" ]'
@@ -765,13 +774,13 @@ check "a recorded session with no launch record to gain is not rebuilt on the ne
 echo "21. freshness: only a complete run moves the watermarks, and only a settled session counts"
 d="$FD/fresh"; fjournal "$d"
 F2=4670b000-0000-4000-8000-0000000000a2; F3=4670b000-0000-4000-8000-0000000000a3
-{ title ACME-2-N8-phi "$F2"; jline 2026-10-09T10:00:00.000Z "$TMP/salus-root/w" "$F2"; } >"$d/p/proj/$F2.jsonl"
+{ title ACME-2-N8-phi "$F2"; jline 2026-10-09T10:00:00.000Z "$TMP/salus-root/w" "$F2"; } >"$d/p/$MUH_DIR/$F2.jsonl"
 fbf "$d" real >"$d/out" 2>&1 || bad "the good run exits 0: $(head -c 300 "$d/out")"
 st="$d/s/backfill.status"
 check "a good run publishes ok, its success time and the newest settled entry, not the excluded journal's" 'grep -q "salus=1 .*settled=1 failed=0" "$d/out" && jq -e ".attempt.state == \"ok\" and .attempt.settled == 1 and (.last_success_ts | type == \"string\") and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
 check "the excluded session reaches neither ledger, marker nor status" 'absent "$F2" "$d/e.jsonl" "$st" && [ ! -e "$d/s/$F2.json" ]'
 jq -c '.last_success_ts = "2026-10-05T11:00:00Z"' "$st" >"$d/st" && mv "$d/st" "$st"
-{ title ACME-8942-N2-broken "$F3"; jline 2026-10-08T10:00:00.000Z "$TMP/w" "$F3"; } >"$d/p/proj/$F3.jsonl"
+{ title ACME-8942-N2-broken "$F3"; jline 2026-10-08T10:00:00.000Z "$TMP/w" "$F3"; } >"$d/p/$MUH_DIR/$F3.jsonl"
 fbf "$d" crash >"$d/out" 2>&1; rc=$?
 check "a failed run keeps both earlier watermarks and reports settled and failed apart" '[ "$rc" = 1 ] && jq -e ".attempt.state == \"failed\" and .attempt.settled == 1 and .attempt.failed == 1 and .last_success_ts == \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
 mkdir -p "$d/stub"; rm -f "$d/stub/bun"; ln -s "$FD/bin/hang" "$d/stub/bun"
@@ -784,13 +793,29 @@ fi
 fbf "$d" real >"$d/out" 2>&1 || bad "the retry exits 0: $(head -c 300 "$d/out")"
 check "the retry settles both and moves the watermarks forward" 'jq -e ".attempt.state == \"ok\" and .attempt.settled == 2 and .last_success_ts > \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
 
-jline 2026-10-09T12:00:00.000Z "$TMP/w" "$F1" >>"$d/p/proj/$F1.jsonl"
+jline 2026-10-09T12:00:00.000Z "$TMP/w" "$F1" >>"$d/p/$MUH_DIR/$F1.jsonl"
 fbf "$d" real >"$d/out" 2>&1 || bad "the run over a resumed session exits 0: $(head -c 300 "$d/out")"
 check "entries added after a session was digested never move the event watermark" 'jq -e ".attempt.state == \"ok\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
 if ! command -v flock >/dev/null 2>&1; then echo "  skip the status lock: no flock command on this host"; else
   exec 8>"$st.lock"; flock -x 8
   fargs "$d"; "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1 8>&- & bfpid=$!
-  sleep 2
+  "$PY" -I -S - "$bfpid" "$st.lock" <<'PY' || bad "could not observe the status lock"
+import os, sys, time
+
+pid, path = sys.argv[1:]
+inode = str(os.stat(path).st_ino)
+deadline = time.monotonic() + 2
+while time.monotonic() < deadline:
+    try:
+        with open("/proc/locks") as locks:
+            if any(line.split()[1:6] == ["->", "FLOCK", "ADVISORY", "WRITE", pid]
+                   and line.split()[6].endswith(":" + inode) for line in locks):
+                break
+    except (FileNotFoundError, PermissionError):
+        time.sleep(max(0, deadline - time.monotonic()))
+        break
+    time.sleep(0.02)
+PY
   check "a status publication waits for the writer that holds the lock" 'kill -0 "$bfpid" 2>/dev/null'
   flock -u 8; exec 8>&-
   wait "$bfpid" || bad "the blocked run finishes once the lock is free: $(head -c 300 "$d/out")"
@@ -821,7 +846,7 @@ check "an unreadable events ledger records the rows without a cause" '[ "$urc" =
 check "validate refuses any other cause" '! vrow "$(jq -c ".cause = \"flaky\"" <<<"$row1")"'
 
 echo "22. an unchanged journal is not read again, and a spent budget opens none"
-NR="$TMP/noread"; NP="$NR/p/proj"; mkdir -p "$NP"
+NR="$TMP/noread"; NP="$NR/p/$MUH_DIR"; mkdir -p "$NP"
 N1=1283600a-0000-4000-8000-000000000001; N2=1283600a-0000-4000-8000-000000000002; N3=1283600a-0000-4000-8000-000000000003
 for s in "$N1" "$N2"; do { title ACME-1-N1-read "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl" | grep '^{.*}$'; } >"$NP/$s.jsonl"; done
 { title ACME-2-N8-phi "$N3"; jline 2026-10-05T10:00:00.000Z "$TMP/salus-root/w" "$N3"; } >"$NP/$N3.jsonl"
@@ -872,6 +897,118 @@ if [ "$(id -u)" -eq 0 ]; then echo "  skip cached unreadable journal: chmod 000 
   chmod 644 "$NP/$N1.jsonl"
   check "a cached journal that became unreadable is counted, and the rest are still digested" 'grep -q "^rc=1 " "$NR/10.out" && grep -q "settled=1 failed=1" "$NR/10.out" && ! grep -q Traceback "$NR/10.out"'
 fi
+
+echo "24. backfill opens only the sessions that session_pick.py names"
+PK="$TMP/pick"; PP="$PK/p"; PD="$PP/$MUH_DIR"; PV="$PP/$(made_up_dir "$MUH_PRIVATE")"; mkdir -p "$PD" "$PV"
+pid() { printf '1364600a-0000-4000-8000-00000000000%s' "$1"; }
+for n in 1 2 3; do
+  o="$PD"; [ "$n" != 3 ] || o="$PV"
+  { title "ACME-1-N$n-pick" "$(pid "$n")"; jline 2026-10-05T10:00:00.000Z "$TMP/w" "$(pid "$n")"; } >"$o/$(pid "$n").jsonl"
+done
+pk() { python3 "$NR/opened.py" "$HERE" "$PP" live backfill --since 2026-10-01 --projects "$PP" --failures-ledger "$PK/$1.f" --eval-ledger "$PK/$1.e" --state-dir "$PK/$1"; }
+: >"$MUH_MARKS/$(pid 2)"
+pk a >"$PK/a.out" 2>&1
+check "a marked session and one from a private folder are never opened, not even their first line" 'grep -qx "rc=0 opened=1" "$PK/a.out" && [ "$(jq -r .run_id "$PK/a.e")" = "$(pid 1)" ] && [ -z "$(find "$PK/a" -name "$(pid 2)*" -o -name "$(pid 3)*")" ]'
+check "the run says how many sessions and folders were left out" 'grep -qx "sessions left out: 1" "$PK/a.out" && grep -qx "folders left out, only their file names were read: 1" "$PK/a.out"'
+rm -f "$MUH_MARKS/$(pid 2)"
+mkdir -p "$PK/stub"; printf '#!/bin/sh\n: >"%s"\nexec "%s" "$@"\n' "$MUH_MARKS/$(pid 2)" "$(command -v bun)" >"$PK/stub/bun"; chmod +x "$PK/stub/bun"
+PATH="$PK/stub:$PATH" pk b >"$PK/b.out" 2>&1
+check "a session that gets its mark during the run is not opened any more" 'grep -qx "rc=0 opened=1" "$PK/b.out" && grep -qx "changed, gone or marked meanwhile: 1" "$PK/b.out"'
+mv "$MUH_MARKS" "$MUH_MARKS.away"
+pk c >"$PK/c.out" 2>&1
+mv "$MUH_MARKS.away" "$MUH_MARKS"
+check "without the marks no session is opened, the run fails and says so" 'grep -qx "rc=1 opened=none" "$PK/c.out" && grep -q "stopped, no further session is opened" "$PK/c.out" && jq -e ".attempt.state == \"failed\"" "$PK/c/backfill.status" >/dev/null'
+
+echo "23. forked sessions skip copied calls marked with forkedFrom"
+FK="$TMP/forked"; mkdir -p "$FK/st" "$FK/home"
+P_SID=13555000-0000-4000-8000-000000000101
+F_SID=13555000-0000-4000-8000-000000000102
+cat >"$FK/$P_SID.jsonl" <<EOF
+{"type":"user","uuid":"u1","message":{"role":"user","content":"Check files."},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:01.000Z","isSidechain":false}
+{"type":"assistant","uuid":"a1","message":{"model":"claude-opus-5-6","id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"toolu_shared1","name":"Read","input":{"file_path":"/repo/missing-a.txt"}}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:02.000Z","isSidechain":false}
+{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_shared1","content":"File does not exist.","is_error":true}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:03.000Z","isSidechain":false}
+{"type":"assistant","uuid":"a2","message":{"model":"claude-opus-5-6","id":"msg_2","role":"assistant","content":[{"type":"tool_use","id":"toolu_ok1","name":"Read","input":{"file_path":"/repo/ok.txt"}}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:04.000Z","isSidechain":false}
+{"type":"user","uuid":"u3","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ok1","content":"ok","is_error":false}]},"sessionId":"$P_SID","timestamp":"2026-10-07T12:00:05.000Z","isSidechain":false}
+EOF
+{
+  jq -c --arg f "$F_SID" --arg p "$P_SID" '.sessionId = $f | .forkedFrom = {sessionId: $p, messageUuid: .uuid}' "$FK/$P_SID.jsonl" &&
+  printf '%s\n' "{\"type\":\"assistant\",\"uuid\":\"a3\",\"message\":{\"model\":\"claude-opus-5-6\",\"id\":\"msg_3\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_fork2\",\"name\":\"Read\",\"input\":{\"file_path\":\"/repo/missing-b.txt\"}}]},\"sessionId\":\"$F_SID\",\"timestamp\":\"2026-10-07T12:00:06.000Z\",\"isSidechain\":false}" &&
+  printf '%s\n' "{\"type\":\"user\",\"uuid\":\"u4\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_fork2\",\"content\":\"File does not exist.\",\"is_error\":true}]},\"sessionId\":\"$F_SID\",\"timestamp\":\"2026-10-07T12:00:07.000Z\",\"isSidechain\":false}"
+} >"$FK/$F_SID.jsonl"
+: >"$FK/no-denials.jsonl"
+fk_a_marks="$(grep -c '"forkedFrom"' "$FK/$F_SID.jsonl" || true)"
+fk_a_rc=1
+if [ "$fk_a_marks" = 5 ]; then
+  bun "$DIG" --transcript "$FK/$P_SID.jsonl" --denials-ledger "$FK/no-denials.jsonl" >"$FK/p.json" 2>"$FK/p.err" &&
+  bun "$DIG" --transcript "$FK/$F_SID.jsonl" --denials-ledger "$FK/no-denials.jsonl" >"$FK/f.json" 2>"$FK/f.err" &&
+  python3 "$LL" record --digest "$FK/p.json" --failures-ledger "$FK/fail.jsonl" --eval-ledger "$FK/eval.jsonl" --state-dir "$FK/st" >/dev/null 2>"$FK/rp.err" &&
+  python3 "$LL" record --digest "$FK/f.json" --failures-ledger "$FK/fail.jsonl" --eval-ledger "$FK/eval.jsonl" --state-dir "$FK/st" >/dev/null 2>"$FK/rf.err" &&
+  HOME="$FK/home" HIMMEL_EVAL_RUNS_LEDGER="$FK/eval.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$FK/fail.jsonl" TH_PATH="$TH" \
+    bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-10-10T00:00:00Z"))))' >"$FK/report.json" 2>"$FK/report.err" &&
+  fk_a_rc=0
+fi
+check "forked session skips copied calls end to end: ledger counts 2 with only toolu_fork2 on fork, report counts 2 of 3 Read calls" '[ "$fk_a_marks" = 5 ] && [ "$fk_a_rc" = 0 ] && [ "$(jq -s "[.[] | select(.class == \"error/Read\")] | map(.count) | add // 0" "$FK/fail.jsonl")" = 2 ] && [ "$(jq -rs "[.[] | select(.session == \"$F_SID\" and .class == \"error/Read\")] | .[0].tool_call_ids | join(\",\")" "$FK/fail.jsonl")" = "toolu_fork2" ] && jq -e "(.tools[] | select(.tool == \"Read\") | .failures == 2 and .errors == 2 and .calls == 3 and .outcomes.error == 2 and .outcomes.ok == 1 and .rate == 0.6666666666666666) and ([.tools[].classes[] | select(.class == \"error/Read\") | .count] | add == 2)" "$FK/report.json" >/dev/null && python3 "$LL" validate "$FK/fail.jsonl" >/dev/null'
+
+PB_SID=13555000-0000-4000-8000-000000000201
+FB_SID=13555000-0000-4000-8000-000000000202
+cat >"$FK/$PB_SID.jsonl" <<EOF
+{"type":"user","uuid":"bu1","message":{"role":"user","content":"Check file."},"sessionId":"$PB_SID","timestamp":"2026-10-07T12:01:01.000Z","isSidechain":false}
+{"type":"assistant","uuid":"ba1","message":{"model":"claude-opus-5-6","id":"msg_b1","role":"assistant","content":[{"type":"tool_use","id":"toolu_denied1","name":"Read","input":{"file_path":"/repo/x.md"}}]},"sessionId":"$PB_SID","timestamp":"2026-10-07T12:01:02.000Z","isSidechain":false}
+{"type":"user","uuid":"bu2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_denied1","content":"PreToolUse:Read hook error: \u26d4 read-clamp: already read","is_error":true}]},"sessionId":"$PB_SID","timestamp":"2026-10-07T12:01:03.000Z","isSidechain":false}
+EOF
+{
+  jq -c --arg f "$FB_SID" --arg p "$PB_SID" '.sessionId = $f | .forkedFrom = {sessionId: $p, messageUuid: .uuid}' "$FK/$PB_SID.jsonl" &&
+  printf '%s\n' "{\"type\":\"assistant\",\"uuid\":\"ba2\",\"message\":{\"model\":\"claude-opus-5-6\",\"id\":\"msg_b2\",\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_own1\",\"name\":\"Read\",\"input\":{\"file_path\":\"/repo/y.md\"}}]},\"sessionId\":\"$FB_SID\",\"timestamp\":\"2026-10-07T12:01:04.000Z\",\"isSidechain\":false}" &&
+  printf '%s\n' "{\"type\":\"user\",\"uuid\":\"bu3\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_own1\",\"content\":\"ok\",\"is_error\":false}]},\"sessionId\":\"$FB_SID\",\"timestamp\":\"2026-10-07T12:01:05.000Z\",\"isSidechain\":false}"
+} >"$FK/$FB_SID.jsonl"
+fk_b_marks="$(grep -c '"forkedFrom"' "$FK/$FB_SID.jsonl" || true)"
+fk_b_rc=1
+if [ "$fk_b_marks" = 3 ]; then
+  bun "$DIG" --transcript "$FK/$FB_SID.jsonl" --denials-ledger "$FK/no-denials.jsonl" >"$FK/fb.json" 2>"$FK/fb.err" &&
+  fk_b_rc=0
+fi
+check "forked session with copied guard refusal counts only its own call and reports no denial divergence" '[ "$fk_b_marks" = 3 ] && [ "$fk_b_rc" = 0 ] && jq -e ".status == \"ok\" and .metrics.tool_calls == 1 and .metrics.fail_denied == 0 and ([.failures[] | select(.failure == \"denied\")] | length) == 0 and .stats.denial_divergence == []" "$FK/fb.json" >/dev/null'
+
+echo "24. rows already written count a call that two sessions hold once, and keep the rate"
+cat >"$FK/rows.mjs" <<'EOF'
+const { rollupToolHealth } = await import(process.env.TH_PATH);
+const now = Date.parse('2026-10-08T12:00:00Z');
+const day = (day, cls, denied) => ({ agent: { id: 'main' }, day, tool: 'Read', calls: 2, failures: 1, errors: denied ? 0 : 1, denials: denied ? 1 : 0, classes: { [cls]: 1 }, denied_calls: denied ? [[denied, cls]] : [] });
+function report(sessions, query = 'days=7') {
+  const evals = sessions.map((s, i) => ({ eval: 'leg-trajectory', run_id: `s${i}`, status: 'ok', ts: '2026-10-07T08:00:00Z', lane: 'native', config: { digest_v: 3 }, meta: { leg: 'N1', tool_health: s.days.map((d, n) => day(d, s.cls, s.denied ? s.ids[n] : null)) } }));
+  const rows = sessions.map((s, i) => ({ session: `s${i}`, class: s.cls, failure: s.denied ? 'denied' : 'error', count: s.days.length, agent: { id: 'main' }, tool_call_ids: s.ids }));
+  return rollupToolHealth(evals, rows, new URLSearchParams(query), now);
+}
+const pair = (a, b, extra = {}) => [{ days: ['2026-10-07'], cls: 'error/Read', ids: a, ...extra }, { days: ['2026-10-07'], cls: 'error/Read', ids: b, ...extra }];
+const read = (r) => r.tools.find((t) => t.tool === 'Read');
+const shared = report(pair(['a'], ['a']));
+const t = read(shared), point = t.trend.find((p) => p.day === '2026-10-07');
+const denied = report(pair(['d'], ['d'], { cls: 'denied/read-clamp', denied: true }));
+const two = [{ days: ['2026-10-05', '2026-10-07'], cls: 'error/Read', ids: ['a', 'p'] }, { days: ['2026-10-05', '2026-10-07'], cls: 'error/Read', ids: ['a', 'f'] }];
+const cls = 'denied/read-clamp';
+const tool = (name, ids) => ({ agent: { id: 'main' }, day: '2026-10-07', tool: name, calls: 2, failures: ids.length, errors: 0, denials: ids.length, classes: { [cls]: ids.length }, denied_calls: ids.map((id) => [id, cls]) });
+const forked = [[tool('Bash', ['x'])], [tool('Read', ['y']), tool('Bash', ['x'])]];
+const split = rollupToolHealth(
+  forked.map((tool_health, i) => ({ eval: 'leg-trajectory', run_id: `s${i}`, status: 'ok', ts: '2026-10-07T08:00:00Z', lane: 'native', config: { digest_v: 3 }, meta: { leg: 'N1', tool_health } })),
+  [['x'], ['y', 'x']].map((ids, i) => ({ session: `s${i}`, class: cls, failure: 'denied', count: ids.length, agent: { id: 'main' }, tool_call_ids: ids })),
+  new URLSearchParams('days=7'), now);
+const counted = (name) => { const r = split.tools.find((x) => x.tool === name); return [r.failures, r.denials, r.copied]; };
+console.log(JSON.stringify({
+  split: [counted('Read'), counted('Bash')],
+  shared: [t.failures, t.errors, t.copied, t.calls, t.rate, t.error_rate, shared.class_counts['error/Read'], t.classes[0].count, point.failures, point.rate, shared.class_rates['error/Read']],
+  distinct: read(report(pair(['a'], ['b']))).failures,
+  noIds: read(report(pair([], []))).failures,
+  denied: [read(denied).failures, read(denied).denials, denied.hooks[0].failures, denied.class_counts['denied/read-clamp']],
+  allDays: read(report(two)).failures,
+  lastDay: read(report(two, 'since=2026-10-07T00:00:00Z')).failures,
+}));
+EOF
+TH_PATH="$TH" bun "$FK/rows.mjs" >"$FK/rows.json" 2>"$FK/rows.err"
+check "rows already written: a shared call counts once in failures, errors and class counts; calls and rates keep every booking" 'jq -e ".shared == [1,1,1,4,0.5,0.5,1,1,1,0.5,0.5]" "$FK/rows.json" >/dev/null'
+check "rows already written: two different calls, and rows without ids, still count as two" 'jq -e ".distinct == 2 and .noIds == 2" "$FK/rows.json" >/dev/null'
+check "rows already written: a copied refusal counts once" 'jq -e ".denied == [1,1,1,1]" "$FK/rows.json" >/dev/null'
+check "rows already written: a copy before the window does not come off a later failure inside it" 'jq -e ".allDays == 3 and .lastDay == 2" "$FK/rows.json" >/dev/null'
+check "rows already written: a copied refusal comes off the tool that holds the copy, not another tool in its class" 'jq -e ".split == [[1,1,0],[1,1,1]]" "$FK/rows.json" >/dev/null'
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

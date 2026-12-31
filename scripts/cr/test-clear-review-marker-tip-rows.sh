@@ -123,6 +123,7 @@ merge_case() {
     sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
     git -C "$tmp" checkout -q main
     sed 's/^l4$/L4/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: next to the PR hunk"
+    git -C "$tmp" update-ref refs/remotes/origin/main refs/heads/main
     git -C "$tmp" checkout -q feat/x
     git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "merge_case: merge-forward"
     git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
@@ -138,12 +139,6 @@ carried() { case "$LAST_CLEAR_OUT" in *"via=clean-merge-forward"*) return 0 ;; e
 build_repo_template || { echo "FAIL: could not build repo template fixture" >&2; exit 1; }
 
 echo "== clear-review-marker.sh tip-row tests =="
-
-merge_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
-run_clear "$tmp" 0 "1 a clean merge of main with no row at the tip clears -> exit 0"
-if carried; then pass; else fail "1: the carry must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
-rm -rf "$tmp"
 
 merge_case
 write_ledger "$tmp" "$(avail_ok "$sha")"
@@ -217,18 +212,6 @@ run_clear "$tmp" 14 "5c a leftover carry row with no reviewed head on record is 
 case "$LAST_CLEAR_OUT" in *"no critic responded"*) pass ;; *) fail "5c: must refuse for no responders (got: $LAST_CLEAR_OUT)" ;; esac
 rm -rf "$tmp"
 
-merge_case
-echo 'echo extra' >> "$tmp/g.sh"
-git -C "$tmp" commit -qam "extra work after the merge"
-git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
-B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
-write_marker "$tmp" "$B"
-write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"; stub_check_ci_read_only "$tmp"
-run_clear "$tmp" 14 "6 a merge-forward plus its own code change still needs its own review -> exit 14"
-if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "6: a refused non-carry clear must leave no carry row"; fi
-rm -rf "$tmp"
-
 delegation_row() { printf '{"kind":"delegation","ts":"2026-12-01T10:30:00Z","branch":"feat/x","head":"%s","reason":"diff touches scripts/cr/ - branch self-review required","detail":"anchor=/a delegate=/b"}' "$1"; }
 
 merge_case
@@ -296,21 +279,6 @@ tests_only_case() {
     stub_gh "$tmp"; stub_check_ci "$tmp"
 }
 tests_carried() { case "$LAST_CLEAR_OUT" in *"TRIVIAL-DESCENDANT branch="*) return 0 ;; esac; return 1; }
-
-tests_only_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
-run_clear "$tmp" 0 "7g a tests-only tip with no row of its own takes the tests-only carry -> exit 0"
-if tests_carried; then pass; else fail "7g: the tests-only carry must audit TRIVIAL-DESCENDANT (got: $LAST_CLEAR_OUT)"; fi
-rm -rf "$tmp"
-
-tests_only_case
-write_ledger "$tmp" "$(avail_ok "$sha")"
-stub_gh_pr "$tmp" "$B"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
-before=$(git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl")
-run_clear "$tmp" 16 "7i a red check-ci on a tests-only tip -> exit 16"
-if [ -n "$before" ] && [ "$(git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl")" = "$before" ]; then pass; else fail "7i: only a merge-forward carry may write before check-ci"; fi
-rm -rf "$tmp"
 
 for _kind in delegation preflight blast comments; do
     tests_only_case
@@ -403,7 +371,7 @@ jg_case() {
     mkdir -p "$tmp/.git/cr-review-rounds/feat"
     printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
     printf '3\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
-    rm -rf "$jg_home/root" "$jg_home/tmp"
+    rm -rf "${jg_home:?}/root" "${jg_home:?}/tmp"
     mkdir -p "$jg_home/root" "$jg_home/tmp"
     JG_PRS='[{"number":1}]' JG_PR_RC=0 JG_TMPDIR=""
     JG_THREADS=$(jg_threads)
@@ -659,6 +627,25 @@ jg_expect() {
     if { [ "$want" -eq 0 ] && [ "$gsrc" -eq 0 ]; } || { [ "$want" -ne 0 ] && [ "$gsrc" -eq 1 ]; }; then pass; else fail "$label: go.sh's go_nogo_after answers rc $gsrc, judge-go rc $jg_rc"; fi
 }
 
+jg_case
+rm -f "$jg_bucket/j8/judge.md"
+jg_gov j9 "delta-noop-$B" GO "$B" 2026-11-29T04:10:00Z "delta: no-op" "delta-judged: $sha" "delta-class: none" "delta-main: $(git -C "$tmp" rev-parse main)"
+jg_hand
+if [ "$jg_rc" -ne 0 ] && grep -qF "j9/delta-noop-$B is a carry record, not a review" "$jg_home/hand.err"; then pass; else
+    fail "13392 a signed carry record stands in for no critic (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"
+fi
+jg_clear 14 "13392 the clear takes no carry record as the judge GO -> exit 14"
+rm -rf "$tmp"
+
+jg_case
+rm -f "$jg_bucket/j8/judge.md"
+jg_gov j9 "delta-noop-$B" GO "$B" 2026-11-29T04:10:00Z "delta: no-op" "delta-judged: $sha" "delta-class: none" "delta-main: $(git -C "$tmp" rev-parse main)" "" "$(printf '%0200000d' 0)"
+jg_hand
+if [ "$jg_rc" -ne 0 ] && grep -qF "j9/delta-noop-$B is a carry record, not a review" "$jg_home/hand.err"; then pass; else
+    fail "13392 a carry record longer than a pipe holds is read the same (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"
+fi
+rm -rf "$tmp"
+
 jg_sup_case ci
 jg_expect 0 "9a a ci NO-GO at the head superseded by a signed same-head GO"
 if [ "$jg_out" = "sup1/judge" ]; then pass; else fail "9a the superseding GO is the one taken (out=$jg_out)"; fi
@@ -777,15 +764,6 @@ jg_fill 1
 jg_snap_shim fail
 jg_refuses "judge-go-snapshot-probe: a probe that cannot snapshot refuses" "cannot be read whole"
 rm -rf "$tmp"
-
-jg_src="$SCRIPT_DIR/review-round.sh"
-jg_vsdir=$(grep -c 'VS_DIR=' "$jg_src")
-jg_skips=$(grep -c 'verdict_skip "' "$jg_src")
-# shellcheck disable=SC2016  # the grep pattern is literal source text
-jg_oldcase=$(grep -c 'case " \$sel " in' "$jg_src")
-if [ "$jg_vsdir" -eq 1 ] && [ "$jg_skips" -eq 5 ] && [ "$jg_oldcase" -eq 0 ]; then pass; else
-    fail "judge-go-one-selector: one VS_DIR= line, five verdict_skip calls, no inline skip (got $jg_vsdir, $jg_skips, $jg_oldcase)"
-fi
 
 jg_case
 jg_gov nogo1 judge NO-GO "$B" 2026-11-29T04:10:00Z

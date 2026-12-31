@@ -233,14 +233,16 @@ fi
 
 LINT="$ROOT/scripts/ci/lint-required-check-cancel.sh"
 RULES="$CORPUS/rules-main.json"
+# The two recorded workflows are from the time when this check was required.
+printf 'codeowner-review-gate\n' > "$TMP/required-then"
 if python3 -I -c 'import yaml' 2>/dev/null; then
-    lint_out=$(bash "$LINT" --required "$RULES" "$CORPUS/lint/3588-pr1226-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?
+    lint_out=$(bash "$LINT" --required "$TMP/required-then" "$CORPUS/lint/3588-pr1226-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?
     if [ "$lint_rc" -eq 1 ] && grep -q ': cancel: ' <<< "$lint_out"; then
         ok "lint flags the cancel-in-progress workflow (cancel-in-progress on the required codeowner-review-gate)"
     else
         bad "lint on the cancel-in-progress workflow: rc=$lint_rc, out: $lint_out"
     fi
-    lint_out=$(bash "$LINT" --required "$RULES" "$CORPUS/lint/6562-pr3194-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?
+    lint_out=$(bash "$LINT" --required "$TMP/required-then" "$CORPUS/lint/6562-pr3194-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?
     if [ "$lint_rc" -eq 1 ] && grep -q ': shared: ' <<< "$lint_out"; then
         ok "lint flags the shared-group workflow (review event shares the pull_request group)"
     else
@@ -252,11 +254,9 @@ if python3 -I -c 'import yaml' 2>/dev/null; then
     if [ "$lint_rc" -eq 2 ]; then ok "lint: a call without --required is a usage error (rc 2)"; else bad "lint usage: rc=$lint_rc, want 2"; fi
     bash "$LINT" --required "$TMP/no-such-rules" "$ROOT/.github/workflows/ci.yml" >/dev/null 2>&1; lint_rc=$?
     if [ "$lint_rc" -eq 2 ]; then ok "lint: an unreadable required file is rc 2"; else bad "lint unreadable required: rc=$lint_rc, want 2"; fi
-    for wf in ci codeowner-review-gate; do
-        sed 's/^\( *cancel-in-progress:\).*/\1 true/' "$ROOT/.github/workflows/$wf.yml" > "$TMP/mutant-$wf.yml"
-        lint_out=$(bash "$LINT" --required "$RULES" "$TMP/mutant-$wf.yml" 2>&1); lint_rc=$?
-        if [ "$lint_rc" -eq 1 ]; then ok "lint control: $wf.yml with cancel-in-progress: true is flagged"; else bad "lint control $wf.yml: rc=$lint_rc, out: $lint_out"; fi
-    done
+    sed 's/^\( *cancel-in-progress:\).*/\1 true/' "$ROOT/.github/workflows/pr.yml" > "$TMP/mutant-pr.yml"
+    lint_out=$(bash "$LINT" --required "$RULES" "$TMP/mutant-pr.yml" 2>&1); lint_rc=$?
+    if [ "$lint_rc" -eq 1 ]; then ok "lint control: pr.yml with cancel-in-progress: true is flagged"; else bad "lint control pr.yml: rc=$lint_rc, out: $lint_out"; fi
 else
     echo "skip - lint rows need python3 with PyYAML (the CI image carries it)"
 fi

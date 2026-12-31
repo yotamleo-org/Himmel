@@ -8,7 +8,7 @@ import { buildTable, resolveAction } from "../actions";
 // @ts-ignore plain ES module, no types
 import { slugOf } from "../../../site/src/plugins/remark-docs.mjs";
 
-const GROUPS = ["Plugins", "Review by a second model", "Auto-ship steps", "Scheduled jobs", "Commit rules", "Session switches", "Your install answers"];
+const GROUPS = ["Plugins", "Models and tools for handed-out work", "Auto-ship steps", "Scheduled jobs", "Commit rules", "Session switches", "Your install answers"];
 const toggle = (id: string, action: string, target: string, health = "ok", state = "present") => ({
   id, source: "item", group: "core", title: id, health,
   declared: { where: "w", desired: "required", profile: "all" }, installed: { state, detail: `detail-${id}` },
@@ -75,7 +75,7 @@ test("the plugin set row offers lean and full through profile.set, the action th
 });
 
 test("the plugin set row shows every open preview, so clicking full while lean is open never leaves lean's confirm on screen alone", () => {
-  const plan = (target: string) => ({ stage: "plan", command: `himmelctl profile ${target}`, output: `would set ${target}`, effect: "next Claude launch", typed: "", consent: { kind: "typed", expect: target } });
+  const plan = (target: string) => ({ stage: "plan", command: `himmelctl profile ${target}`, output: `would set ${target}`, effect: "the next Claude Code session (Claude Code only)", typed: "", consent: { kind: "typed", expect: target } });
   const html = R.renderSettings(feed, { plans: { "settings|profile-set-lean": plan("lean"), "settings|profile-set-full": plan("full") } });
   expect(html).toContain("would set lean");
   expect(html).toContain("would set full");
@@ -104,7 +104,7 @@ test("settingsCommand spells exactly the argv the server runs, for every action 
     ["config.commitRules", "tracker", "jira"], ["config.commitRules", "ticket-id-required", "off"],
     ["config.tracker", "team-mode", "on"], ["config.tracker", "team-mode", "off"],
     ["config.paths", "handover-root", "/srv/state/handovers"], ["config.paths", "luna-vault", "/srv/My Vault"],
-    ...["pipeline", "graphmap", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
+    ...["pipeline", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
   ];
   expect(new Set(cases.map((c) => c[0]))).toEqual(new Set(table.keys()));
   for (const [action, target, value] of cases) {
@@ -133,7 +133,7 @@ const setupData = {
   account: { status: "set", user: "me", setLogin: "himmelctl ui set-login" },
   secrets: [sec("TELEGRAM_BOT_TOKEN"), sec("BITBUCKET_API_TOKEN"), sec("BITBUCKET_EMAIL"),
     sec("JIRA_BASE_URL"), sec("JIRA_EMAIL"), sec("JIRA_API_TOKEN"), sec("JIRA_PROJECT_KEY"),
-    ...["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY", "PERPLEXITY_API_KEY", "XAI_API_KEY"].map((n) => sec(n, "probe"))],
+    ...["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY"].map((n) => sec(n, "probe"))],
   commit: { tracker: "jira", ticketIdRequired: true },
   choices: { paths: [{ target: "handover-root", key: "HANDOVER_DIR", value: "/srv/h", fallback: "d" }, { target: "luna-vault", key: "LUNA_VAULT_PATH", value: null, fallback: "none" }], forge: { value: "github", error: null } },
   coderabbit: { installed: "installed", armed: true, requirement: "optional", what: "reviews PRs", steps: ["step one"], manual: "" },
@@ -146,9 +146,9 @@ const cfg = (tile: string | null, over: Record<string, unknown> = {}): string =>
 };
 const panel = (html: string) => html.slice(html.indexOf('<div class="cpanel"'));
 
-test("Configure draws four group tiles in order, and only the picked one is open", () => {
+test("Configure draws five group tiles in order, and only the picked one is open", () => {
   const html = cfg("review");
-  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope"]);
+  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
   expect(html).toMatch(/data-tile="review"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-tile="review"/);
   expect(cfg(null)).not.toContain('class="cpanel"');
@@ -162,7 +162,7 @@ test("the Check this install strip sits under the tile row, runs the old Verify,
   expect(html).toContain("Check this install");
   expect(html).toContain('data-act="setup-verify"');
   expect(cfg(null, { verify: { state: "done", ok: 2, info: 0, warn: 1, fail: 1, findings: [{ sev: "FAIL", id: "C65-git-hooks", msg: "m", remedy: "r" }] } })).toMatch(/1 fail[\s\S]*0 warn[\s\S]*setup checks/);
-  for (const t of ["secrets", "review", "tracker", "scope"]) {
+  for (const t of ["secrets", "review", "tracker", "scope", "remote"]) {
     expect(cfg(t)).not.toContain('class="chk"');
     expect(cfg(t)).not.toContain("Check this install");
   }
@@ -202,7 +202,7 @@ test("the Secrets tile has the account, 7 saveable entries (Jira last) and the t
   const html = cfg("secrets"), p = panel(html);
   expect(p).toContain("me");
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])).toEqual(["TELEGRAM_BOT_TOKEN", "BITBUCKET_API_TOKEN", "BITBUCKET_EMAIL", "JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"]);
-  for (const n of ["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY", "PERPLEXITY_API_KEY", "XAI_API_KEY"]) expect(p).toContain(n);
+  for (const n of ["FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL", "WHISPER_MODEL", "GEMINI_API_KEY"]) expect(p).toContain(n);
   expect(html).not.toContain("0600");
 });
 
@@ -267,4 +267,15 @@ test("the Secrets tile lists the required entry first, whatever order the server
   const secrets = setupData.secrets.map((s) => (s.name === "TELEGRAM_BOT_TOKEN" ? { ...s, required: "required" } : s.name.startsWith("BITBUCKET") ? { ...s, required: "optional" } : s));
   const p = panel(cfg("secrets", { setup: { ...setupData, secrets: [...secrets.filter((s) => s.name !== "TELEGRAM_BOT_TOKEN"), secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN")!] } }));
   expect([...p.matchAll(/data-setup-form data-name="([A-Z_]+)"/g)].map((m) => m[1])[0]).toBe("TELEGRAM_BOT_TOKEN");
+});
+
+test("a plugin change says it is for Claude Code only, in the preview and in its row", () => {
+  for (const [action, target] of [["plugin.enable", "p@himmel"], ["plugin.disable", "p@himmel"], ["profile.set", "lean"]]) {
+    expect(resolveAction(table, action, target).effect, action).toBe("the next Claude Code session (Claude Code only)");
+    expect(R.settingsEffect(action), action).toBe("the next Claude Code session (Claude Code only)");
+  }
+});
+
+test("the preview of every action names the same moment as its row", () => {
+  for (const [action, spec] of table) expect(spec.effect, action).toBe(R.settingsEffect(action));
 });

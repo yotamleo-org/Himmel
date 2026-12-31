@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:0",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/auto-approve-safe-bash.sh",
+          "guard": "auto-approve-safe-bash",
+          "order": 0,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-read-secrets.sh",
+          "guard": "block-read-secrets",
+          "order": 1,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-destructive-commands.sh",
+          "guard": "block-destructive-commands",
+          "order": 2,
+          "timeout_ms": 9500
+        }
+      ]
+    }
+  ]
+}

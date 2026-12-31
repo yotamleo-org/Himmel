@@ -6,6 +6,7 @@
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 # shellcheck disable=SC2016  # the heredoc report fixture is literal on purpose (no expansion wanted)
 set -u
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/refresh-graph-map.sh"
 FAILS=0
@@ -19,6 +20,7 @@ HERMETIC_HOME="$WS/hermetic-home"; mkdir -p "$HERMETIC_HOME/.claude"
 printf 'test-subscription-auth\n' > "$HERMETIC_HOME/.claude/.credentials.json"
 printf '{}\n' > "$HERMETIC_HOME/.claude/settings.json"
 export HOME="$HERMETIC_HOME"
+export HIMMEL_ROUTE_LEDGER="$WS/route-ledger.jsonl"
 mkdir -p "$HERMETIC_HOME/.himmel"
 printf '{"graphify":{"semantic_api_ok":true}}\n' > "$HERMETIC_HOME/.himmel/config.json"
 unset HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_LUNA_CONFIG_PATH
@@ -238,6 +240,13 @@ t3d_run() {
     bash "$SCRIPT" --name "$1" --corpus-root "$T3B_CORPUS" --backend claude \
     --maps-dir "$WS/$1-maps" --title "Lock $1" --slug "$1-map" --corpus-tag "$1" 2>&1
 }
+t3_wait_for_holder() {
+  local name="$1" poller i=0
+  t3d_run "$name" "$2" > "$WS/$name.out" 2>&1 & poller=$!
+  while ! grep -q "waiting up to" "$WS/$name.out" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
+  rm -rf "$T3B_CORPUS/graphify-out/.promote.lock"
+  wait "$poller"
+}
 sleep 600 & HOLDER_PID=$!
 t3d_case t3d-live "$HOLDER_PID-123"
 out_l=$(t3d_run t3d-live 3); rc_l=$?
@@ -246,9 +255,9 @@ out_l=$(t3d_run t3d-live 3); rc_l=$?
   && pass "T3d live holder: no takeover, rc 2 at the live-wait ceiling, its lock intact" \
   || fail "T3d live holder should be waited on then rc 2 (got $rc_l, owner=$(cat "$T3B_CORPUS/graphify-out/.promote.lock/owner" 2>/dev/null)): $out_l"
 t3d_case t3d-release "$HOLDER_PID-456"
-( sleep 3; rm -rf "$T3B_CORPUS/graphify-out/.promote.lock" ) &
-out_r=$(t3d_run t3d-release 60); rc_r=$?
-{ [ "$rc_r" -eq 0 ] && ! grep -qi "taking over" <<<"$out_r" && grep -q '"gen":"E"' "$T3B_CORPUS/graphify-out/graph.json" 2>/dev/null; } \
+t3_wait_for_holder t3d-release 60; rc_r=$?
+out_r=$(cat "$WS/t3d-release.out")
+{ [ "$rc_r" -eq 0 ] && grep -q "waiting up to 60s" <<<"$out_r" && ! grep -qi "taking over" <<<"$out_r" && grep -q '"gen":"E"' "$T3B_CORPUS/graphify-out/graph.json" 2>/dev/null; } \
   && pass "T3d live holder releases: refresh proceeds after the wait, no takeover" \
   || fail "T3d refresh should proceed after the live holder releases (got $rc_r): $out_r"
 kill "$HOLDER_PID" 2>/dev/null; wait "$HOLDER_PID" 2>/dev/null
@@ -268,7 +277,7 @@ mkdir -p "$1/graphify-out/cache"
 printf '{}' > "$1/graphify-out/cache/t3c-chunk.json"
 : > "$T3C_CAPPED"
 echo "[graphify extract] chunk 1/2 done" >&2
-sleep 5
+sleep "$T3C_CHUNK_DELAY"
 echo "[graphify extract] chunk 2/2 done" >&2
 exit 0
 STUB
@@ -278,7 +287,7 @@ printf '# g\ncontent g\n' > "$T3C/notes/g.md"
 sleep 600 & T3C_PID=$!
 date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
-export T3C_CAPPED="$WS/t3c-capped"
+export T3C_CAPPED="$WS/t3c-capped" T3C_CHUNK_DELAY=5
 t3c_release_helper() {
   local tries=0
   until [ -e "$1" ]; do
@@ -356,7 +365,7 @@ fi
 
 echo "T3l: the T3c stub writes its ready file before the chunk-done line the monitor kills it on"
 T3L_DIR="$WS/t3l"; mkdir -p "$T3L_DIR"
-T3C_CAPPED="$T3L_DIR/capped" PS4='+TRACE ' bash -x "$CBIN/graphify" "$T3L_DIR" 2>"$T3L_DIR/trace" >/dev/null
+T3C_CAPPED="$T3L_DIR/capped" T3C_CHUNK_DELAY=0 PS4='+TRACE ' bash -x "$CBIN/graphify" "$T3L_DIR" 2>"$T3L_DIR/trace" >/dev/null
 t3l_ready_at=$(grep -n -m1 '^+TRACE :$' "$T3L_DIR/trace" | cut -d: -f1)
 t3l_chunk_at=$(grep -n -m1 '^+TRACE echo .*chunk 1/2 done' "$T3L_DIR/trace" | cut -d: -f1)
 { [ -n "$t3l_ready_at" ] && [ -n "$t3l_chunk_at" ] && [ "$t3l_ready_at" -lt "$t3l_chunk_at" ]; } \
@@ -364,13 +373,10 @@ t3l_chunk_at=$(grep -n -m1 '^+TRACE echo .*chunk 1/2 done' "$T3L_DIR/trace" | cu
   || fail "T3l the stub must write its ready file before the chunk-done line: the monitor kills it on that line (ready at trace line '$t3l_ready_at', chunk line at '$t3l_chunk_at')"
 
 t3f_live_wait() {
-  local name="$1" value="$2" holder poller i=0
+  local name="$1" value="$2" holder
   sleep 600 & holder=$!
   t3d_case "$name" "$holder-654"
-  t3d_run "$name" "$value" > "$WS/$name.out" 2>&1 & poller=$!
-  while ! grep -q "waiting up to" "$WS/$name.out" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.2; i=$((i + 1)); done
-  rm -rf "$T3B_CORPUS/graphify-out/.promote.lock"
-  wait "$poller"; rc_f3=$?
+  t3_wait_for_holder "$name" "$value"; rc_f3=$?
   out_f3=$(cat "$WS/$name.out")
   kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 }

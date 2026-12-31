@@ -7,8 +7,8 @@
 #                              docs/setup/settings-template.json) — same
 #                              idiom as scripts/lib/load-dotenv.sh's --root
 #   CLAUDE_CONFIG_DIR          fixture ~/.claude (settings.json,
-#                              settings.local.json, handover/registry.json,
-#                              channels/telegram/.env)
+#                              settings.local.json, handover/registry.json)
+#   TELEGRAM_ENV              fixture channels/telegram/.env
 #   HIMMEL_OBSERVABILITY_CONFIG  fixture observability.json
 #   LANES_REGISTRY             fixture lanes.json (moot here — the fixture
 #                              repo carries no scripts/lanes/resolve.mjs, so
@@ -35,7 +35,7 @@
 # observability entries are dropped not leaked, plus: (t)
 # matchCadenceGroups skips commented-out crontab lines, (u) a malformed
 # observability.json is a read failure not present-and-empty, (v)
-# bridge.envPath names CLAUDE_CONFIG_DIR when it differs from ~/.claude, (w)
+# bridge holds only the fields the installer asks for, (w)
 # assertScrubbed catches a backslash-doubled home path, (x) --check never
 # echoes the caller-supplied path unscrubbed, plus:
 # (y) --check drift output scrubs the COMMITTED
@@ -74,7 +74,7 @@ module.exports = { V1_LANES };
 EOF
 
 cat > "$FIX_REPO/scripts/himmelctl/lib/cadence-registry.json" <<'EOF'
-{ "cadences": [ { "id": "pipeline" }, { "id": "qmd" }, { "id": "graphmap" } ] }
+{ "cadences": [ { "id": "pipeline" }, { "id": "qmd" } ] }
 EOF
 
 cat > "$FIX_REPO/scripts/guardrails/lib.sh" <<'EOF'
@@ -157,6 +157,7 @@ HIMMEL_CAPTURE_REPO_ROOT="$FIX_REPO"
 export HIMMEL_CAPTURE_REPO_ROOT
 CLAUDE_CONFIG_DIR="$FIX_CONFIG"
 export CLAUDE_CONFIG_DIR
+unset TELEGRAM_ENV
 HIMMEL_OBSERVABILITY_CONFIG="$work/observability.json"
 export HIMMEL_OBSERVABILITY_CONFIG
 LANES_REGISTRY="$work/lanes.json"
@@ -255,9 +256,7 @@ const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const c = j.profile.cadences;
 const problems = [];
 if (c.pipeline !== 'armed') problems.push('pipeline should be armed (FetchHealth present), got ' + c.pipeline);
-for (const id of ['graphmap','qmd']) {
-  if (c[id] !== 'off') problems.push(id + ' should be off, got ' + c[id]);
-}
+if (c.qmd !== 'off') problems.push('qmd should be off, got ' + c.qmd);
 console.log(problems.join('|'));
 " <<< "$outA")
 if [ -z "$cadenceCheck" ]; then pass "case e: cadence armed/off reflects the stubbed crontab"; else fail "case e: cadence detection" "$cadenceCheck"; fi
@@ -438,19 +437,17 @@ fi
 matchCadenceOut=$("$node_bin" --input-type=module -e "
 import { pathToFileURL } from 'node:url';
 const { matchCadenceGroups } = await import(pathToFileURL(process.env.CAPTURE_SCRIPT_PATH).href);
-const text = '0 * * * * /usr/bin/HIMMEL-GraphMap-Refresh --quiet\n0 5 * * * HIMMEL-Qmd-Reindex some args here\n0 6 * * * HIMMEL-Pipeline-FetchHealth\n';
+const text = '0 * * * * /usr/bin/HIMMEL-Qmd-Refresh --quiet\n0 5 * * * HIMMEL-Qmd-Reindex some args here\n0 6 * * * HIMMEL-Pipeline-FetchHealth\n';
 const { cadences, taskDetail } = matchCadenceGroups(text);
 const problems = [];
-if (cadences.graphmap !== 'armed') problems.push('graphmap should be armed, got ' + cadences.graphmap);
 if (cadences.qmd !== 'armed') problems.push('qmd should be armed, got ' + cadences.qmd);
 if (cadences.pipeline !== 'armed') problems.push('pipeline should be armed, got ' + cadences.pipeline);
 if (cadences['drift-fix'] !== 'off') problems.push('drift-fix should be off, got ' + cadences['drift-fix']);
-if (JSON.stringify(taskDetail.graphmap) !== JSON.stringify(['HIMMEL-GraphMap-Refresh'])) problems.push('graphmap taskDetail should be just the token, got ' + JSON.stringify(taskDetail.graphmap));
-if (JSON.stringify(taskDetail.qmd) !== JSON.stringify(['HIMMEL-Qmd-Reindex'])) problems.push('qmd taskDetail should be just the token (no full cron line), got ' + JSON.stringify(taskDetail.qmd));
+if (JSON.stringify(taskDetail.qmd) !== JSON.stringify(['HIMMEL-Qmd-Refresh', 'HIMMEL-Qmd-Reindex'])) problems.push('qmd taskDetail should be just the tokens (no full cron line), got ' + JSON.stringify(taskDetail.qmd));
 console.log(problems.join('|'));
 " 2>&1) || true
 if [ -z "$matchCadenceOut" ]; then
-  pass "case n: matchCadenceGroups matches POSIX prefix groups (graphmap/qmd) by token, taskDetail names-only (no full cron line)"
+  pass "case n: matchCadenceGroups matches the POSIX prefix group (qmd) by token, taskDetail names-only (no full cron line)"
 else
   fail "case n: matchCadenceGroups prefix matching" "$matchCadenceOut"
 fi
@@ -514,7 +511,7 @@ fi
 commentedCronOut=$("$node_bin" --input-type=module -e "
 import { pathToFileURL } from 'node:url';
 const { matchCadenceGroups, filterCommentedLines, EXTRA_KNOWN_TASKS } = await import(pathToFileURL(process.env.CAPTURE_SCRIPT_PATH).href);
-const text = '# 0 3 * * * HIMMEL-DriftFix --disabled-comment\n  # 0 4 * * * HIMMEL-Qmd-Reindex --indented-comment\n0 5 * * * HIMMEL-GraphMap-Refresh\n0 6 * * * HIMMEL-ForkResync --active-extra-task\n';
+const text = '# 0 3 * * * HIMMEL-DriftFix --disabled-comment\n  # 0 4 * * * HIMMEL-Qmd-Reindex --indented-comment\n0 5 * * * HIMMEL-Pipeline-FetchHealth\n0 6 * * * HIMMEL-ForkResync --active-extra-task\n';
 const { cadences } = matchCadenceGroups(text);
 const activeLines = filterCommentedLines(text);
 const extraArmedTasks = EXTRA_KNOWN_TASKS.filter((n) => activeLines.some((line) => line.includes(n))).sort();
@@ -523,7 +520,7 @@ const commentedExtra = EXTRA_KNOWN_TASKS.filter((n) => filterCommentedLines(comm
 const problems = [];
 if (cadences['drift-fix'] !== 'off') problems.push('drift-fix should be off (commented-out line), got ' + cadences['drift-fix']);
 if (cadences['qmd'] !== 'off') problems.push('qmd should be off (indented commented-out line), got ' + cadences['qmd']);
-if (cadences['graphmap'] !== 'armed') problems.push('graphmap should be armed (a real active line), got ' + cadences['graphmap']);
+if (cadences['pipeline'] !== 'armed') problems.push('pipeline should be armed (a real active line), got ' + cadences['pipeline']);
 if (commentedExtra.includes('HIMMEL-ForkResync')) problems.push('HIMMEL-ForkResync should not be in extraArmedTasks (commented-out line), got ' + JSON.stringify(commentedExtra));
 if (!extraArmedTasks.includes('HIMMEL-ForkResync')) problems.push('HIMMEL-ForkResync should be in extraArmedTasks (active line), got ' + JSON.stringify(extraArmedTasks));
 console.log(problems.join('|'));
@@ -569,16 +566,17 @@ else
   fail "case u: observability read-failure handling" "$malformedObsCheck"
 fi
 
-customConfigCheck=$("$node_bin" -e "
+bridgeKeysCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
-if (j.profile.bridge.envPath !== '<CLAUDE_CONFIG_DIR>/channels/telegram/.env') problems.push('bridge.envPath should use the <CLAUDE_CONFIG_DIR> placeholder when CLAUDE_CONFIG_DIR differs from ~/.claude, got ' + j.profile.bridge.envPath);
+const keys = Object.keys(j.profile.bridge).sort().join(',');
+if (keys !== 'enabled,installPersistence') problems.push('bridge should hold only enabled and installPersistence, got ' + keys);
 console.log(problems.join('|'));
 " <<< "$outA")
-if [ -z "$customConfigCheck" ]; then
-  pass "case v: bridge.envPath uses the <CLAUDE_CONFIG_DIR> placeholder when CLAUDE_CONFIG_DIR differs from the default ~/.claude"
+if [ -z "$bridgeKeysCheck" ]; then
+  pass "case v: bridge holds only the fields the installer asks for"
 else
-  fail "case v: custom CLAUDE_CONFIG_DIR envPath" "$customConfigCheck"
+  fail "case v: bridge fields" "$bridgeKeysCheck"
 fi
 
 backslashScrubOut=$("$node_bin" --input-type=module -e "
@@ -773,7 +771,7 @@ fi
 FIX_CONFIG_QEMPTY="$work/config-qempty/.claude"
 mkdir -p "$FIX_CONFIG_QEMPTY/handover" "$FIX_CONFIG_QEMPTY/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN=""\n' > "$FIX_CONFIG_QEMPTY/channels/telegram/.env"
-qEmptyOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" run_json)
+qEmptyOut=$(TELEGRAM_ENV="$FIX_CONFIG_QEMPTY/channels/telegram/.env" run_json)
 qEmptyCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
@@ -789,7 +787,7 @@ fi
 FIX_CONFIG_HASHCOMMENT="$work/config-hashcomment/.claude"
 mkdir -p "$FIX_CONFIG_HASHCOMMENT/handover" "$FIX_CONFIG_HASHCOMMENT/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN=# not configured\n' > "$FIX_CONFIG_HASHCOMMENT/channels/telegram/.env"
-hashCommentOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_HASHCOMMENT" run_json)
+hashCommentOut=$(TELEGRAM_ENV="$FIX_CONFIG_HASHCOMMENT/channels/telegram/.env" run_json)
 hashCommentCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
@@ -805,7 +803,13 @@ fi
 FIX_CONFIG_QNONEMPTY="$work/config-qnonempty/.claude"
 mkdir -p "$FIX_CONFIG_QNONEMPTY/handover" "$FIX_CONFIG_QNONEMPTY/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN="realtoken123-marker"\n' > "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env"
-qNonemptyOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QNONEMPTY" run_json)
+customOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QNONEMPTY" run_json)
+if "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled === false ? 0 : 1)' <<< "$customOut"; then
+  pass "case ff: a custom Claude directory alone does not configure the poller"
+else
+  fail "case ff: capture enabled a bridge the poller cannot use"
+fi
+qNonemptyOut=$(HOME="$work/config-qnonempty" USERPROFILE="$work/config-qnonempty" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" run_json)
 if grepq "$qNonemptyOut" -F "realtoken123-marker"; then
   fail "case ff: the token VALUE (realtoken123-marker) must never appear in output"
 else
@@ -823,20 +827,35 @@ else
   fail "case ff: quoted-nonempty token" "$qNonemptyCheck"
 fi
 
+check_telegram_env() {
+  local envOut
+  if envOut=$(HOME="$1" USERPROFILE="$1" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" TELEGRAM_ENV="$2" run_json) &&
+    "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled === true ? 0 : 1)' <<< "$envOut"; then
+    pass "case ff: $3"
+  else
+    fail "case ff: $3"
+  fi
+}
+check_telegram_env "$HOME" "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" "capture reads the absolute TELEGRAM_ENV path"
+dollarHome="$work/"'home-$&'
+mkdir -p "$dollarHome"
+cp "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env" "$dollarHome/bridge.conf"
+check_telegram_env "$dollarHome" \~/bridge.conf "tilde expansion keeps a literal dollar sequence in the home path"
+
 WHISPER_TEST_MODEL="$work/whisper/ggml-large-v3-turbo.bin"
 touch "$WHISPER_TEST_MODEL"
 ggOut=$(WHISPER_MODEL="$WHISPER_TEST_MODEL" run_json)
 ggCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
-if (j.profile.bridge.whisperModel !== 'ggml-large-v3-turbo.bin') problems.push('whisperModel should be the BASENAME ggml-large-v3-turbo.bin, not hardcoded ggml-small.bin, got ' + j.profile.bridge.whisperModel);
-if (j.profile.bridge.whisperModel.includes('/') || j.profile.bridge.whisperModel.includes('\\\\')) problems.push('whisperModel should be a basename only (no path separators), got ' + j.profile.bridge.whisperModel);
+if ('whisperModel' in j.profile.bridge) problems.push('the profile should carry no whisperModel, got ' + j.profile.bridge.whisperModel);
+if (j.delta.bridge.whisperModelFound !== true) problems.push('delta.bridge.whisperModelFound should be true for the model WHISPER_MODEL names');
 console.log(problems.join('|'));
 " <<< "$ggOut")
 if [ -z "$ggCheck" ]; then
-  pass "case gg: whisperModel emits the BASENAME of the actual model file (ggml-large-v3-turbo.bin), not the full path or a hardcoded default"
+  pass "case gg: the model WHISPER_MODEL names is reported in the delta and not in the profile"
 else
-  fail "case gg: whisperModel basename" "$ggCheck"
+  fail "case gg: whisper model" "$ggCheck"
 fi
 
 FIX_REPO_QEMPTY_HANDOVER="$work/repo-qempty-handover"
@@ -970,7 +989,7 @@ fi
 FIX_CONFIG_QWS="$work/config-qws/.claude"
 mkdir -p "$FIX_CONFIG_QWS/handover" "$FIX_CONFIG_QWS/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN="   "\n' > "$FIX_CONFIG_QWS/channels/telegram/.env"
-qwsOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QWS" run_json)
+qwsOut=$(TELEGRAM_ENV="$FIX_CONFIG_QWS/channels/telegram/.env" run_json)
 qwsCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];

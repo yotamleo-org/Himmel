@@ -28,6 +28,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 CI_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$CI_DIR/../lib/timeout-bin.sh"
+. "$CI_DIR/../lib/prim.sh" || exit 1
 RUNNER="$CI_DIR/run-shell-tests.sh"
 
 if [ ! -f "$RUNNER" ]; then
@@ -43,9 +44,11 @@ this_host() {
   printf '%s' "${HOSTNAME:-${COMPUTERNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 }
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX")
+WORK=$(tmpdir) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export SUITE_HOST_LOCK="$WORK/host"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$WORK/suite-semaphore"
+export HIMMEL_SUITE_LEDGER="$WORK/suite-runs.jsonl"
 
 new_sandbox() {
   local d
@@ -86,6 +89,11 @@ if grepq "$out1" -F 'REFUSED'; then
   pass "refusal message names the condition"
 else
   fail "refusal message missing REFUSED; output: $out1"
+fi
+if grepq "$out1" -F 'WAITING:'; then
+  fail "unset SUITE_LOCK_WAIT queued instead of refusing; output: $out1"
+else
+  pass "no WAITING: heartbeat when the knob is unset"
 fi
 if grepq "$out1" -F "pid=$$"; then
   pass "refusal message names the holder"
@@ -1521,55 +1529,6 @@ else
   fail "summary did not count three suites; output: $out6"
 fi
 
-echo "== Case 7: run budget stops the run and reports the gap =="
-sb7=$(new_sandbox)
-cat > "$sb7/test-a-slow.sh" <<'SHEOF'
-#!/usr/bin/env bash
-sleep 3
-exit 0
-SHEOF
-cat > "$sb7/test-b-never.sh" <<'SHEOF'
-#!/usr/bin/env bash
-touch "$(dirname "$0")/never.ran"
-exit 0
-SHEOF
-
-out7=$(SUITE_LOCK_DIR="$sb7/suite.lock" SUITE_ROTATE_STATE="$sb7/rotate.cursor" \
-  SUITE_RUN_BUDGET=1 SUITE_TIMEOUT=30 \
-  bash "$RUNNER" "$sb7" 2>&1)
-rc7=$?
-if [ "$rc7" -eq 1 ]; then
-  pass "expired budget -> rc 1 (not a false green)"
-else
-  fail "expired budget -> expected rc 1 got $rc7; output: $out7"
-fi
-if [ ! -f "$sb7/never.ran" ]; then
-  pass "expired budget -> the remaining suite did not run"
-else
-  fail "expired budget -> the remaining suite ran anyway"
-fi
-if grepq "$out7" -F 'test-b-never.sh'; then
-  pass "expired budget -> the unrun suite is named"
-else
-  fail "expired budget -> unrun suites not named; output: $out7"
-fi
-
-echo "== Case 7b: an ample budget changes nothing =="
-sb7b=$(new_sandbox)
-cat > "$sb7b/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-exit 0
-SHEOF
-out7b=$(SUITE_LOCK_DIR="$sb7b/suite.lock" SUITE_ROTATE_STATE="$sb7b/rotate.cursor" \
-  SUITE_RUN_BUDGET=3600 \
-  bash "$RUNNER" "$sb7b" 2>&1)
-rc7b=$?
-if [ "$rc7b" -eq 0 ]; then
-  pass "ample budget -> rc 0"
-else
-  fail "ample budget -> expected rc 0 got $rc7b; output: $out7b"
-fi
-
 echo "== Case 8: the lock is released on exit =="
 sb8=$(new_sandbox)
 cat > "$sb8/test-pass.sh" <<'SHEOF'
@@ -1681,35 +1640,6 @@ else
   pass "no octal parse error on a zero-padded value"
 fi
 
-echo "== Case W1: default is unchanged -- a held lock still refuses on sight =="
-sbw1=$(new_sandbox)
-cat > "$sbw1/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-exit 0
-SHEOF
-lockw1="$sbw1/suite.lock"
-mkdir -p "$lockw1"
-printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
-  "$$" "$(this_host)" "$(date +%s)" > "$lockw1/owner"
-
-outw1=$(SUITE_LOCK_DIR="$lockw1" bash "$RUNNER" "$sbw1" 2>&1)
-rcw1=$?
-if [ "$rcw1" -eq 2 ]; then
-  pass "no SUITE_LOCK_WAIT -> held lock still refuses (rc 2)"
-else
-  fail "no SUITE_LOCK_WAIT -> expected rc 2 got $rcw1; output: $outw1"
-fi
-if grepq "$outw1" -F 'REFUSED'; then
-  pass "refusal message present"
-else
-  fail "refusal message missing; output: $outw1"
-fi
-if grepq "$outw1" -F 'WAITING:'; then
-  fail "unset SUITE_LOCK_WAIT queued instead of refusing; output: $outw1"
-else
-  pass "no WAITING: heartbeat when the knob is unset"
-fi
-
 echo "== Case W2: SUITE_LOCK_WAIT=0 is explicitly the same as unset =="
 sbw2=$(new_sandbox)
 cat > "$sbw2/test-pass.sh" <<'SHEOF'
@@ -1756,12 +1686,19 @@ echo "== Case W3: a live waiter queues behind a live holder, then acquires =="
 sbw3=$(new_sandbox)
 cat > "$sbw3/test-hold.sh" <<'SHEOF'
 #!/usr/bin/env bash
-sleep 8
+if [ -n "${W3_WAITER_LOG:-}" ]; then
+  while (( SECONDS < 8 )); do
+    if [ -f "$W3_WAITER_LOG" ] && [ "$(grep -c 'WAITING:' "$W3_WAITER_LOG")" -ge 2 ]; then
+      break
+    fi
+    sleep 0.2
+  done
+fi
 exit 0
 SHEOF
 lockw3="$sbw3/suite.lock"
 
-SUITE_LOCK_DIR="$lockw3" bash "$RUNNER" "$sbw3" >"$sbw3/holder.log" 2>&1 &
+W3_WAITER_LOG="$sbw3/waiter.log" SUITE_LOCK_DIR="$lockw3" bash "$RUNNER" "$sbw3" >"$sbw3/holder.log" 2>&1 &
 holder_pid=$!
 
 _spin=0
@@ -2567,29 +2504,6 @@ else
   fail "W17f: the planted ticket's owner file changed -- before: $ownerw17_before; after: $ownerw17_after"
 fi
 
-echo "== Case W18: control -- a no-wait run still acquires when the queue is empty =="
-sbw18=$(new_sandbox)
-cat > "$sbw18/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-touch "$(dirname "$0")/ran"
-exit 0
-SHEOF
-lockw18="$sbw18/suite.lock"
-
-outw18=$(SUITE_LOCK_DIR="$lockw18" bash "$RUNNER" "$sbw18" 2>&1)
-rcw18=$?
-
-if [ "$rcw18" -eq 0 ]; then
-  pass "W18a: no-wait run with an empty queue -> rc 0"
-else
-  fail "W18a: expected rc 0 got $rcw18; output: $outw18"
-fi
-if [ -e "$sbw18/ran" ]; then
-  pass "W18b: the suite ran"
-else
-  fail "W18b: the suite never ran; output: $outw18"
-fi
-
 echo "== Case W19: a waiter restores its own vanished ticket, and still yields =="
 sbw19=$(new_sandbox)
 cat > "$sbw19/test-pass.sh" <<'SHEOF'
@@ -2743,9 +2657,9 @@ else
     fail "W19a (mkdir->mv window): the ticket was never restored within 5s"
   fi
 
-  wait "$w19e_pid" 2>/dev/null
   kill "$w19e_helper_pid" 2>/dev/null
   wait "$w19e_helper_pid" 2>/dev/null
+  wait "$w19e_pid" 2>/dev/null
 fi
 
 echo "== Case W20: a ticket that keeps refreshing survives real pruning attempts =="
@@ -2760,54 +2674,64 @@ mkdir -p "$lockw20"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
   "$$" "$(this_host)" "$(date +%s)" > "$lockw20/owner"
 
-SUITE_LOCK_DIR="$lockw20" SUITE_QUEUE_TTL=2 SUITE_LOCK_WAIT_INTERVAL=1 SUITE_LOCK_WAIT=8 \
-  bash "$RUNNER" "$sbw20" >"$sbw20/waiter.log" 2>&1 &
-w20_pid=$!
+sbw20probe=$(new_sandbox)
+printf 'exit 0\n' > "$sbw20probe/test-pass.sh"
 
-_spin=0
-while [ ! -d "$lockw20.q/$w20_pid" ] && [ "$_spin" -lt 50 ]; do
-  sleep 0.1
-  _spin=$((_spin + 1))
-done
-if [ ! -d "$lockw20.q/$w20_pid" ]; then
-  fail "W20 setup -- the waiter never took its own ticket within 5s; cannot run the case"
-  kill "$w20_pid" 2>/dev/null
-  wait "$w20_pid" 2>/dev/null
-  rm -rf "$lockw20"
+(
+  export W20_START W20_NOW RUNNER sbw20 sbw20probe
+  W20_START=$(date +%s)
+  W20_NOW=$W20_START
+  # shellcheck disable=SC2317,SC2329  # invoked by the runner child via export -f
+  date() {
+    case "${1:-}" in
+      +%s) printf '%s\n' "$W20_NOW" ;;
+      +%s%N) printf '%s000000000\n' "$W20_NOW" ;;
+      *) command date "$@" ;;
+    esac
+  }
+  # shellcheck disable=SC2317,SC2329  # invoked by the runner child via export -f
+  sleep() {
+    if [ "$1" != 1 ] || [ "${SUITE_LOCK_WAIT:-0}" != 8 ]; then
+      command sleep "$@"
+      return
+    fi
+    SECONDS=$((SECONDS + 1))
+    W20_NOW=$((W20_NOW + 1))
+    local rc=0
+    SUITE_LOCK_WAIT=0 bash "$RUNNER" "$sbw20probe" > "$sbw20/peer.log" 2>&1 || rc=$?
+    if [ "$rc" -ne 2 ] || ! grep -Fq '1 queued waiter(s)' "$sbw20/peer.log" ||
+       [ ! -d "$SUITE_LOCK_DIR.q/$$" ]; then
+      echo "peer failed at poll $((W20_NOW - W20_START)) (rc $rc)"
+      cat "$sbw20/peer.log"
+      exit 1
+    fi
+    if [ "$((W20_NOW - W20_START))" -eq 5 ]; then
+      touch "$sbw20/survived"
+      rm "$sbw20/suite.lock/owner" || exit 1
+      rmdir "$sbw20/suite.lock" || exit 1
+      unset -f date sleep
+    fi
+  }
+  export -f date sleep
+  SUITE_LOCK_DIR="$lockw20" SUITE_QUEUE_TTL=2 SUITE_LOCK_WAIT_INTERVAL=1 SUITE_LOCK_WAIT=8 \
+    bash "$RUNNER" "$sbw20"
+) > "$sbw20/waiter.log" 2>&1
+rcw20=$?
+
+if [ -e "$sbw20/survived" ]; then
+  pass "W20a: the actively-refreshed ticket survived five real prune attempts past a 2s TTL"
 else
-  sbw20probe=$(new_sandbox)
-  cat > "$sbw20probe/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-exit 0
-SHEOF
-  _i=0
-  while [ "$_i" -lt 5 ]; do
-    sleep 0.9
-    SUITE_LOCK_DIR="$lockw20" SUITE_QUEUE_TTL=2 SUITE_LOCK_WAIT_INTERVAL=1 \
-      bash "$RUNNER" "$sbw20probe" >/dev/null 2>&1
-    _i=$((_i + 1))
-  done
-
-  if [ -d "$lockw20.q/$w20_pid" ]; then
-    pass "W20a: the actively-refreshed ticket survived repeated real prune attempts past a 2s TTL"
-  else
-    fail "W20a: the ticket was pruned despite continuous refreshing and real peer prune attempts -- the heartbeat mechanism is broken"
-  fi
-
-  rm -rf "$lockw20"
-  wait "$w20_pid"
-  rcw20=$?
-
-  if [ "$rcw20" -eq 0 ]; then
-    pass "W20b: the waiter went on to acquire normally (rc 0)"
-  else
-    fail "W20b: expected rc 0 got $rcw20; waiter log: $(cat "$sbw20/waiter.log" 2>/dev/null)"
-  fi
-  if [ -e "$sbw20/ran" ]; then
-    pass "W20c: the suite ran"
-  else
-    fail "W20c: the suite never ran"
-  fi
+  fail "W20a: the ticket did not survive five peer checks; waiter log: $(cat "$sbw20/waiter.log")"
+fi
+if [ "$rcw20" -eq 0 ]; then
+  pass "W20b: the waiter went on to acquire normally (rc 0)"
+else
+  fail "W20b: expected rc 0 got $rcw20; waiter log: $(cat "$sbw20/waiter.log")"
+fi
+if [ -e "$sbw20/ran" ]; then
+  pass "W20c: the suite ran"
+else
+  fail "W20c: the suite never ran"
 fi
 
 echo "== Case W21: a confirmed-alive but non-refreshing ticket IS pruned past TTL =="

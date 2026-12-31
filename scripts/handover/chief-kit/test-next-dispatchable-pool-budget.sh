@@ -55,14 +55,14 @@ chmod +x "$WORK/gh" "$WORK/classify"
 export PR_ROWS="$WORK/prs.tsv"
 printf '7\tfeat: [%s-901] a parked slice\tfeat/x\tfalse\t2026-11-01T00:00:00Z\n8\tchore: no key at all\tchore/y\tfalse\t2026-11-01T00:00:00Z\n' "$KP" > "$PR_ROWS"
 
-run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
+run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --classify "$@" 2>/dev/null; }
 pool() { run --priority-pool-only --owners "$KP-900 $KP-901" "$@"; }
 budget() { printf '%s\n' "$1" | grep '^# pool-budget' || true; }
 rows() { printf '%s\n' "$1" | grep -v '^#' || true; }
 caps() { printf '{"policy":{"HIMMEL_BUILD_WIP_CAP":%s,"HIMMEL_PARKED_PR_CAP":%s}}\n' "$1" "$2" > "$HOME/.himmel/config.json"; }
 
 open="$(pool)"
-check "with no config the default caps show; a worker whose ticket has an open PR counts as parked, not as a build" "# pool-budget build=1/20 parked=2/30" "$(budget "$open")"
+check "with no config the default caps show; a worker whose ticket has an open PR counts as parked, not as a build" "# pool-budget build=1/- parked=2/-" "$(budget "$open")"
 check "the budget line stands directly above the pool line" "# pool-budget" "$(printf '%s\n' "$open" | grep -B1 '^# pool=' | head -n 1 | cut -d' ' -f1-2)"
 check "the fixture lists its fresh ticket" "LOCAL $KP-31" "$(rows "$open" | cut -f1,2 | tr '\t' ' ')"
 

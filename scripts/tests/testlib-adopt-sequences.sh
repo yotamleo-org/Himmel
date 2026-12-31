@@ -49,7 +49,7 @@ write_stub() {
 # `marketplace remove` of a marketplace the scope's settings do not declare
 # fails ("not declared in <scope> settings"), as the real CLI does.
 set -u
-[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
+[ "${1:-}" != --version ] || { echo "${STUB_VERSION-2.1.357} (Claude Code)"; exit 0; }
 st="$STUB_STATE"
 n=$(( $(cat "$st/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$st/calls"
 printf '%s\n' "$*" >> "$st/log"
@@ -119,7 +119,7 @@ STUB_EOF
 new_fixture() {
   local d="$1" t
   mkdir -p "$d/home/.claude" "$d/home/proj/.claude" "$d/bin" "$d/state"
-  for t in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
+  for t in bash git jq python3 grep sed cat cp mv rm ln mkdir rmdir chmod diff wc tr head tail \
            basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find \
            sha256sum readlink env ls; do
     link_hermetic_tool "$t" "$d/bin"
@@ -183,7 +183,7 @@ fixture_env() {
   export HOME="$X/home" CLAUDE_CONFIG_DIR="$X/home/.claude" STUB_STATE="$X/state" STUB_TEMPLATE="$R/docs/setup/settings-template.json" HIMMELCTL_CACHE_DIR="$X/home/.claude/himmel"
   export HIMMEL_LUNA_CONFIG_PATH="$X/home/.himmel/config.json"
   export PATH="$X/bin"
-  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED
+  unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED STUB_VERSION
 }
 
 status_unexpected_red() {
@@ -251,19 +251,84 @@ v_adopt() {
   ( cd "$X/home/proj" && env ${k:+STUB_FAIL_AT=$k} bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
   rc=$?
   if [ -n "$k" ]; then
+    INJECTED=1
     if [ "$(cat "$X/state/injected" 2>/dev/null)" = "$k" ]; then row ok "$label: adopt ran (rc=$rc, injected)"
     else row bad "$label: injection at claude call $k never fired (only $(cat "$X/state/calls") calls)"; fi
   elif [ "$rc" -eq 0 ]; then row ok "$label: adopt rc 0"; check_green "$scope" "$label"
   else row bad "$label: adopt rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
 }
 
+v_refused() {
+  local scope="$1" label="$2" ver="$3" rc
+  : > "$X/state/log"
+  snapshot "$X" "$X/snap.floor"
+  ( cd "$X/home/proj" && STUB_VERSION="$ver" bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  rc=$?
+  snapshot "$X" "$X/snap.now"
+  if [ "$rc" -ne 0 ]; then row ok "$label: refused (rc=$rc)"; else row bad "$label: rc 0 with Claude Code '$ver'"; fi
+  if [ -s "$X/snap.floor" ] && diff "$X/snap.floor" "$X/snap.now" > "$X/floor.diff"; then row ok "$label: no file changed"
+  else row bad "$label: files changed: $(grep -E '^[<>]' "$X/floor.diff" | awk '{print $NF}' | head -5 | tr '\n' ' ')"; fi
+  if grep -qE '^plugin (install|marketplace add)' "$X/state/log"; then row bad "$label: a plugin call was made"; else row ok "$label: no plugin call"; fi
+  if grep -q "${ver:-cannot be read}.*2\.1\.295.*run the same install command again" "$X/adopt.out" \
+      && ! grep -q 'retry: claude plugin install himmel-ops@himmel' "$X/adopt.out"; then row ok "$label: the text fits an install"
+  else row bad "$label: text: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
+}
+
+v_commit_offered() {
+  local label="$1"
+  if grep -q 'Commit it once with:' "$X/adopt.out" && ! grep -q 'already had uncommitted edits' "$X/adopt.out"; then row ok "$label: the one allowed commit is offered"
+  else row bad "$label: no commit offer: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
+}
+
+v_no_claude() {
+  local scope="$1" label="$2" rc
+  rm -f "$X/bin/claude"
+  ( cd "$X/home/proj" && bash "$R/scripts/adopt.sh" --profile core --scope "$scope" --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ] && grep -q "'claude' not found" "$X/adopt.out"; then row ok "$label: without Claude Code the install goes through"
+  else row bad "$label: rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
+}
+
+only_named_kept_remains() {
+  local d="$1" ids p pre now before
+  ids="$(sed -n 's/^  note: \([^ ]*\) — installed from .* but no ledger row claims it; left installed$/\1/p' "$d/un.out" | jq -Rnc '[inputs]')"
+  [ "$ids" != '[]' ] || return 1
+  jq -es --argjson ids "$ids" 'all(.[]; .kind != "plugin" or .preexisted == true or (.unit as $u | $ids | index($u) == null))' \
+    "$d/before-un/provenance.jsonl" >/dev/null || return 1
+  while IFS= read -r p; do
+    case "$p" in
+      home/.claude/settings.json) pre="$(norm_settings "$d/pre/home-settings.json")"
+        [ "$(stat -c %a "$d/$p" 2>/dev/null || stat -f %Lp "$d/$p")" = "$(stat -c %a "$d/pre/home-settings.json" 2>/dev/null || stat -f %Lp "$d/pre/home-settings.json")" ] || return 1 ;;
+      home/proj/.claude/settings.local.json) pre='{}' ;;
+      *) return 1 ;;
+    esac
+    before="$d/before-un/${p##*/}"
+    [ -f "$d/$p" ] && [ ! -L "$d/$p" ] && [ -f "$before" ] || return 1
+    [ "$(stat -c %a "$d/$p" 2>/dev/null || stat -f %Lp "$d/$p")" = "$(stat -c %a "$before" 2>/dev/null || stat -f %Lp "$before")" ] || return 1
+    jq -e --argjson ids "$ids" --slurpfile was "$before" '
+      . as $now | all($ids[]; . as $id | ($id | split("@") | last) as $m
+        | $now.enabledPlugins[$id] == $was[0].enabledPlugins[$id]
+          and $now.extraKnownMarketplaces[$m] == $was[0].extraKnownMarketplaces[$m])' "$d/$p" >/dev/null || return 1
+    jq --argjson ids "$ids" '
+      reduce $ids[] as $id (.; del(.enabledPlugins[$id]) | del(.extraKnownMarketplaces[$id | split("@") | last]))' \
+      "$d/$p" > "$d/named-removed.json" || return 1
+    now="$(norm_settings "$d/named-removed.json")"
+    [ "$now" = "$pre" ] || return 1
+  done <<< "$2"
+}
+
 v_uninstall() {
-  local label="$1" rc left n; shift
+  local label="$1" rc left n f; shift
+  rm -rf "$X/before-un"; mkdir -p "$X/before-un"
+  for f in home/.claude/settings.json home/proj/.claude/settings.local.json home/.himmel/provenance.jsonl; do
+    if [ -f "$X/$f" ]; then cp -p "$X/$f" "$X/before-un/"; fi
+  done
   ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
   rc=$?
   left="$(remaining "$X" "$X/snap.pre")"
   n="$(printf '%s' "$left" | grep -c . || true)"
   if [ "$rc" -eq 0 ] && [ "$n" -eq 0 ]; then row ok "$label: rc 0 and fixture restored"
+  elif [ "$rc" -eq 0 ] && [ "$INJECTED" -eq 1 ] && only_named_kept_remains "$X" "$left"; then row ok "$label: rc 0 and only the named unrecorded plugins' settings remain"
   elif [ "$rc" -eq 0 ]; then row bad "$label: rc 0 but $n path(s) differ from the pre-install snapshot: $(printf '%s' "$left" | head -5 | tr '\n' ' ')"
   elif [ "$n" -eq 0 ]; then row bad "$label: rc=$rc but nothing remains: $(sed -n '/^Uninstall INCOMPLETE/,/^Nothing was removed/p' "$X/un.out" | cut -c1-200 | head -8 | tr '\n' ';')"
   else row ok "$label: rc=$rc and $n path(s) remain (consistent)"; fi
@@ -296,7 +361,7 @@ run_seq() {
   mkdir -p "$X/pre"
   cp -p "$X/home/.claude/settings.json" "$X/pre/home-settings.json"
   cp -p "$X/home/proj/.claude/settings.json" "$X/pre/proj-settings.json"
-  STRICT=0 MUST_PASS=0
+  STRICT=0 MUST_PASS=0 INJECTED=0
   : > "$X/rows"
   for verb in "$@"; do
     i=$((i + 1))
@@ -311,6 +376,13 @@ run_seq() {
       D)  export STUB_UNDECLARED=1 ;;
       W)  MUST_PASS=1; v_uninstall "$id#$i W" ;;
       B)  printf 'stray\n' > "$X/home/.claude/stray-from-broken-restore" ;;
+      RA*) v_refused user "$id#$i $verb" "${verb#RA}" ;;
+      RP*) v_refused project "$id#$i $verb" "${verb#RP}" ;;
+      C)  v_commit_offered "$id#$i C" ;;
+      G)  if ! { git -C "$X/home/proj" add .claude/settings.json && git -C "$X/home/proj" -c user.email=t@t -c user.name=t commit -q -m settings; }; then row bad "$id#$i G: fixture commit failed"; fi ;;
+      M)  export STUB_VERSION=2.1.295 ;;
+      ZA) v_no_claude user "$id#$i ZA" ;;
+      ZP) v_no_claude project "$id#$i ZP" ;;
     esac
   done
   : > "$X/done"

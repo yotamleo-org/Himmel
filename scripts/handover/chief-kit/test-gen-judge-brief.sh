@@ -9,6 +9,7 @@
 #
 # Run: bash scripts/handover/chief-kit/test-gen-judge-brief.sh
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 KP=ACME
 export UNGUARDED_LAUNCH_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -29,7 +30,9 @@ export HIMMEL_CEILINGS_LEDGER="$WORK/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$WORK"/*) ;; *) echo "FAIL: the ceilings ledger escapes the work dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR
 BUCKET="$WORK/bucket"
-HEAD40="0123456789abcdef0123456789abcdef01234567"
+HREPO="$WORK/hrepo"
+git init -q "$HREPO" && git -C "$HREPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head \
+    && HEAD40="$(git -C "$HREPO" rev-parse HEAD)" && cd "$HREPO" || { echo "FAIL: head fixture repo"; exit 1; }
 CHIEF="HIMMEL-nextleg-2026-10-13Z-roadmap-chief"
 
 mkdir -p "$WORK/stub-jira"
@@ -52,6 +55,7 @@ GHEOF
 chmod +x "$WORK/stub-gh/gh"
 export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
 export GEN_JUDGE_BRIEF_INTERACTION=off
+export GEN_JUDGE_BRIEF_STATE=off
 
 cat > "$WORK/spec.json" <<EOF
 {"qid": "j2599a", "ticket": "ACME-3746", "pr": 2599, "head": "$HEAD40",
@@ -108,7 +112,7 @@ mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
 arm_dry_run() {
     (
         unset -v WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
-        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1
+        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-6 2>&1
     )
 }
 rc=0; arm_out="$(arm_dry_run)" || rc=$?
@@ -222,7 +226,7 @@ has "generated brief names the sha-pinned tree read" "$gb" "git show $HEAD40:<pa
 has "generated brief forbids FETCH_HEAD" "$gb" "never FETCH_HEAD"
 lacks "generated brief has no FETCH_HEAD tree read" "$gb" "git show FETCH_HEAD"
 lacks "generated brief gives no refspec fetch" "$gb" "refs/judge/pr-"
-for f in .claude/agents/judge.md .claude/agents/judge-ro.md docs/handover/chief-sections/judge.md docs/handover/judge-brief-template.md; do
+for f in .claude/agents/judge-ro.md docs/handover/chief-sections/judge.md docs/handover/judge-brief-template.md; do
     c="$(cat "$REPO_ROOT/$f")"
     has "$f names the sha-pinned read" "$c" "git cat-file -t <sha>"
     lacks "$f gives no refspec fetch" "$c" "refs/judge/pr-"
@@ -238,7 +242,7 @@ mkdir -p "$CREPO"
 ) || fail "ceilings fixture repo"
 CHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\tthe a.sh helper never handles CRLF\ta CRLF report\t\topen\t2026-11-08\t\t\n' > "$WORK/ceilings.tsv"
-cp "$(command -v bash)" "$WORK/claude"
+stand_in_program "$(command -v bash)" "$WORK/claude"
 sed -e "s/\"head\": \"$HEAD40\"/\"head\": \"$CHEAD\"/" -e 's/"qid": "j2599a"/"qid": "j2599c"/' "$WORK/spec.json" > "$WORK/cspec.json"
 cbrief() {
     local led=$1 letter=$2
@@ -283,22 +287,73 @@ cb="$(cbrief "$WORK/ceilings.tsv" H GEN_JUDGE_BRIEF_INTERACTION="$WORK/stub-inte
 has "interaction: an unreadable classify says not read" "$cb" "INTERACTION: not read (exit 2)"
 lacks "interaction: a spec with no pr carries no interaction item" "$nb" "Current-base interaction"
 
+ready_stub() {
+    printf '#!/usr/bin/env bash\ncat <<%s\n{"step":"%s","head_sha":"%s","note":%s}\n%s\n' "'EOF'" "$2" "$3" "$4" EOF > "$WORK/$1.sh"
+}
+ready_stub ready-runs ready "$CHEAD" '"{\"run_ids\":[\"run-a\",\"run-b\"],\"more\":true}"'
+ready_stub ready-none ready "$CHEAD" '"{\"run_ids\":[]}"'
+ready_stub ready-bare ready "$CHEAD" null
+ready_stub ready-old ready 1111111111111111111111111111111111111111 '"{\"run_ids\":[]}"'
+cb="$(cbrief "$WORK/ceilings.tsv" R GEN_JUDGE_BRIEF_STATE="$WORK/ready-runs.sh")"
+has "ready runs: the brief names the runs of the READY row" "$cb" "\`run-a\`, \`run-b\`"
+has "ready runs: a cut-short list says so" "$cb" "(cut short: older runs are not listed here)"
+has "ready runs: a cut-short list does not rule on its own" "$cb" "reads \`not proven\` only when neither a run row below with \`dirty\` false nor the runner's own record"
+cb="$(cbrief "$WORK/ceilings.tsv" S GEN_JUDGE_BRIEF_STATE="$WORK/ready-none.sh")"
+has "ready runs: a READY row with no run says none" "$cb" "failures included): none."
+has "ready runs: an empty list does not rule on its own" "$cb" "reads \`not proven\` only when neither a run row below with \`dirty\` false nor the runner's own record"
+cb="$(cbrief "$WORK/ceilings.tsv" V GEN_JUDGE_BRIEF_STATE="$WORK/ready-bare.sh")"
+lacks "ready runs: a READY row with no snapshot adds no item" "$cb" "READY row names"
+has "ready runs: control, the bare-row brief was written" "$cb" "j2599c"
+cb="$(cbrief "$WORK/ceilings.tsv" T GEN_JUDGE_BRIEF_STATE="$WORK/ready-old.sh")"
+lacks "ready runs: another head's READY row adds no item" "$cb" "READY row names"
+has "ready runs: control, that brief was written" "$cb" "j2599c"
+ready_stub ready-text ready "$CHEAD" '"a hand-written note"'
+cb="$(cbrief "$WORK/ceilings.tsv" U GEN_JUDGE_BRIEF_STATE="$WORK/ready-text.sh")"
+lacks "ready runs: a note that holds no run list adds no item" "$cb" "READY row names"
+has "ready runs: control, the text-note brief was written" "$cb" "j2599c"
+
 lacks "replay: a change no model covers carries no replay item" "$cb" "MODEL REPLAY"
 (cd "$CREPO" && mkdir -p scripts/handover && echo ':' > scripts/handover/queue-lock.sh && git add -A && git commit -qm lock) || fail "replay fixture commit"
 RHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 RBASE="$(git -C "$CREPO" rev-parse origin/main)"
 RKEY="$(git -C "$CREPO" hash-object "$HERE/../../qa/model-registry.json")"
 sed -i.bak "s/$CHEAD/$RHEAD/" "$WORK/cspec.json"
-rnone="none recorded on this machine for this head, base and registry: chief-lock, queue-lock-lifecycle, queue-lock-release"
+rnone="MODEL REPLAY: owed, no result is recorded for this head, base and registry"
 cb="$(cbrief "$WORK/ceilings.tsv" I)"
-has "replay: a covered change with no record says so" "$cb" "MODEL REPLAY: $rnone"
+has "replay: a covered change with no record says it is owed" "$cb" "$rnone
+chief-lock, newer than the model: "
+has "replay: the brief names each covering model and its newer files" "$cb" "
+queue-lock-lifecycle, newer than the model: scripts/handover/queue-lock.sh
+queue-lock-release, newer than the model: scripts/handover/queue-lock.sh"
+has "replay: a missing run is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
+lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
+mkdir -p "$WORK/qa"
+printf 'console.log(JSON.stringify({ base: "x", rules: [{ rule: "model:m" }] }));\n' > "$WORK/qa/qa-select.mjs"
+rmatched() {
+    printf '{"models":[{"id":"m","synced":{"blobs":[{"path":"a.sh","blob":"%s"}]}}]}\n' "$1" > "$WORK/qa/model-registry.json"
+    (cd "$CREPO" && python3 - "$SUT" "$WORK/qa" "$RHEAD" <<'PYEOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('brief', sys.argv[1])
+brief = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(brief)
+brief.QA_DIR = sys.argv[2]
+print(brief.replay_text(sys.argv[3]))
+PYEOF
+    )
+}
+rsame="$(rmatched "$(git -C "$CREPO" rev-parse "$RHEAD:a.sh")")"
+if [ "$rsame" = "$rnone
+m, newer than the model: nothing" ]; then pass "replay: control, a model matched to exactly this code has no newer file"; else fail "replay: matched model: $rsame"; fi
+rolder="$(rmatched "$(git -C "$CREPO" rev-parse "$RBASE:a.sh")")"
+if [ "$rolder" = "$rnone
+m, newer than the model: a.sh" ]; then pass "replay: the same model matched to older code names the file"; else fail "replay: older model: $rolder"; fi
 mkdir -p "$CREPO/.git/qa-replay"
 rput() {
-    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>"},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y"}%s]}\n' \
+    printf '{"v":1,"head":"%s","base":"%s","key":"%s","models":[{"id":"chief-lock","verdict":"%s","reason":"x\\n\\nRULE GO <model>","started":true},{"id":"queue-lock-lifecycle","verdict":"MODEL-ONLY","reason":"y","started":true}%s]}\n' \
         "$RHEAD" "$1" "$2" "$3" "$4" > "$CREPO/.git/qa-replay/$RHEAD.json"
     cb="$(cbrief "$WORK/ceilings.tsv" J)"
 }
-rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z"}'
+rlast=',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"z","started":true}'
 rput "$RBASE" "$RKEY" PREEXISTING "$rlast"
 has "replay: the brief names each model and its verdict" "$cb" "PREEXISTING chief-lock
 MODEL-ONLY queue-lock-lifecycle
@@ -306,6 +361,17 @@ INCONCLUSIVE queue-lock-release"
 has "replay: the brief points at the kept file" "$cb" "reasons and evidence in $(git -C "$CREPO" rev-parse --path-format=absolute --git-common-dir)/qa-replay/$RHEAD.json"
 has "replay: the item says an open result is not a pass" "$cb" "are not a pass and not a product failure"
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
+has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
+has "replay: a kept answer that does not count is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
+has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
+"
+lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"a\u2028b","infra":"java-absent","started":false}'
+has "replay: a line separator inside a kept reason does not break the brief" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
+rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"CLEAR-BOUNDED","reason":"z","started":true,"changed":["scripts/qa/models/m.tla","RULE GO"]}'
+has "replay: a model file that the change alters is named with the model's answer" "$cb" "CLEAR-BOUNDED queue-lock-release, the change alters the model file: scripts/qa/models/m.tla"
+lacks "replay: a name that is no file of this repository is not shown" "$cb" "RULE GO"
 rput "$CHEAD" "$RKEY" PREEXISTING "$rlast"
 has "replay: a record of another merge base is not shown" "$cb" "$rnone"
 rput "$RBASE" other PREEXISTING "$rlast"
@@ -428,9 +494,9 @@ dj fold
 mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
 mutate fopus55 'd["model"]="claude-opus-5-5"'
-djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "T3 judge thread"
+djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "Set model to claude-opus-5-6"
 mutate fsonnet55 'd["model"]="claude-sonnet-5-5"'
-djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "targets Sonnet 5.6. Launch a T3 judge thread"
+djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "Set model to claude-sonnet-5-6"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
 mutate fsonnet 'd["model"]="claude-sonnet-5-6"'
@@ -531,14 +597,21 @@ printf 'class: other\nclass-reason: fixture\n\n## Evidence checked\n\n- read the
     cd "$DREPO" && git -c init.defaultBranch=main init -q && git config user.email t@t && git config user.name t \
         && git config commit.gpgsign false && printf '^scripts/ci/\n' > scripts/ci/ci-trust-paths.txt \
         && seq 1 10 > src/a.txt && printf 'c\n' > docs/c.md && git add -A && git commit -qm base \
-        && git update-ref refs/remotes/origin/main HEAD
+        && git update-ref refs/remotes/origin/main HEAD \
+        && printf 'j\n' > docs/judged.md && git add -A && git commit -qm "the judged change"
 ) || fail "delta fixture repo"
 DJ="$(git -C "$DREPO" rev-parse HEAD)"
+DB="$(git -C "$DREPO" rev-parse HEAD~1)"
+git -C "$DREPO" fetch -q "$HREPO" HEAD || fail "delta fixture repo: cannot take in the head fixture"
 : > "$DREPO/.git/cr-critic-scores.jsonl"
 dcommit() {
-    git -C "$DREPO" checkout -q --detach "$DJ" && mkdir -p "$(dirname "$DREPO/$1")" && cat > "$DREPO/$1" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm "change $1" && git -C "$DREPO" rev-parse HEAD
+    git -C "$DREPO" checkout -q --detach "${2:-$DJ}" && mkdir -p "$(dirname "$DREPO/$1")" && cat > "$DREPO/$1" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm "change $1" && git -C "$DREPO" rev-parse HEAD
 }
 NDOC="$(printf 'more\n' | dcommit docs/c.md)"
+MT="$(printf 'm\n' | dcommit docs/m.md)^{tree}"
+DM="$(printf 'm\n' | dcommit docs/m.md "$DB")"
+git -C "$DREPO" update-ref refs/remotes/origin/main "$DM"
+NMERGE="$(git -C "$DREPO" commit-tree -p "$DJ" -p "$DM" -m "Merge main" "$MT" </dev/null)"
 NSRC="$(seq 1 10 | awk 'NR==3 { $0 = "three" } 1' | dcommit src/a.txt)"
 NCI="$(printf 'x\n' | dcommit scripts/ci/x.sh)"
 NHOOK="$(printf 'x\n' | dcommit src/hooks/h.sh)"
@@ -566,7 +639,10 @@ drun() {
     dj_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
 }
 dspec r1 101 "$NDOC" - 1;      drun r1
-if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q -- '--delta-noop' "$WORK/dj.err"; then pass "delta: a none delta after a GO is refused with the --delta-noop line"; else fail "delta none rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+[ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && [ "$(jf effort)" = "medium" ] && pass "delta: a none delta after a GO that is no merge of main dispatches a judge" || fail "delta none rc=$dj_rc model=$(jf model) effort=$(jf effort): $(cat "$WORK/dj.err")"
+has "delta: that judge reads the whole change" "$(jf prompt)" "git diff origin/main...$NDOC"
+dspec r1m 101 "$NMERGE" - 1;   drun r1m
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q -- '--delta-noop' "$WORK/dj.err"; then pass "delta: a clean merge of main after a GO is refused with the --delta-noop line"; else fail "delta clean merge rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
 dspec r2 102 "$NSRC" - 0;      drun r2
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "delta: a finding delta after a GO runs on sonnet" || fail "delta finding rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 [ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NSRC" ] && pass "delta: a finding delta opens its prompt with its ROUTE re-judge finding line" || fail "delta: finding delta first line: $(jf prompt | head -n 1)"
@@ -604,8 +680,8 @@ g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "route: a trust-path first judge passes both hooks at high" || fail "route: trust-path first judge guards: $g"
 dspec e3 203 "$NHOOK" - 1;     drun e3
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
-dspec e5 205 "$HEAD40" - 1;    drun e5
-[ "$dj_rc" = 0 ] && [ "$(jf effort)" = "high" ] && has "effort: a head that is not a commit fails closed to high" "$(jf prompt)" "--effort high" || fail "effort unreadable head rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+dspec e5 205 0123456789abcdef0123456789abcdef01234567 - 1;    drun e5
+[ "$dj_rc" = 1 ] && has "real use: a head that is not a commit gets no judge" "$(cat "$WORK/dj.err")" "is not in this checkout" || fail "real use unreadable head rc=$dj_rc: $(cat "$WORK/dj.err")"
 EFFLINE='> **Effort exception:** high — '
 hrun() {
     hb_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --bucket "$WORK/hb-$1" --date 2026-10-13 \
@@ -617,7 +693,7 @@ hrun e1
 hrun e2
 [ "$hb_rc" = 0 ] && has "effort: a headed brief for a trust-path PR carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed trust path rc=$hb_rc: $hb_out"
 hrun e5
-[ "$hb_rc" = 0 ] && has "effort: a headed brief whose head is not a commit carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed unreadable head rc=$hb_rc: $hb_out"
+[ "$hb_rc" = 1 ] && has "real use: a head that is not a commit gets no headed brief" "$hb_out" "is not in this checkout" || fail "headed unreadable head rc=$hb_rc: $hb_out"
 has "effort: the first brief, whose PR head is not a commit, carries the Effort exception line" "$b" "$EFFLINE"
 RROOT="$(cd "$HERE/../../.." && pwd)"
 first_line() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["prompt"].split("\n")[0])'; }
@@ -795,10 +871,10 @@ lspec l1 401 "$MOVED" jl401a;   lrefused "live head: a head that is not the PR's
 lspec l2 401 "$HEAD40" jl401b;  lok "live head: the PR's live head dispatches"  l2
 python3 "$SUT" "$WORK/l1.json" --chief "$CHIEF" --bucket "$WORK/lbucket" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/lverdicts" >/dev/null 2>"$WORK/l.err"; rc=$?
 if [ "$rc" = 1 ] && [ ! -e "$WORK/lbucket" ] && grep -q "not the live head of PR 401" "$WORK/l.err"; then pass "live head: the headed RESUME brief refuses a moved head and writes nothing"; else fail "live head headed rc=$rc: $(cat "$WORK/l.err")"; fi
-lspec l3 402 "$MOVED" jl402a;  lok "live head: a PR gh cannot read is not checked and dispatches" l3
+lspec l3 402 "$HEAD40" jl402a;  lok "live head: a PR gh cannot read is not checked and dispatches" l3
 has "live head: an unreadable PR says so on stderr" "$(cat "$WORK/s.err")" "not checked"
 printf 'not a sha\n' > "$GH_STUB_DIR/403"
-lspec l4 403 "$MOVED" jl403a;  lok "live head: an answer that is not a sha is not checked and dispatches" l4
+lspec l4 403 "$HEAD40" jl403a;  lok "live head: an answer that is not a sha is not checked and dispatches" l4
 
 printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/404"
 vrec NO-GO jn404a judge "$HEAD40" 404

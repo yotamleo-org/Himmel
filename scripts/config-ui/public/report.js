@@ -114,7 +114,7 @@ const lane = (label, segs, aria) => {
     const from = Math.max(g.from, at);
     if (g.to <= from) continue;
     if (from > at) cells.push(`<td class="cseg gap" colspan="${from - at}"></td>`);
-    cells.push(`<td class="cseg" colspan="${g.to - from}" title="${esc(g.title)}">${esc(g.text)}</td>`);
+    cells.push(`<td class="cseg${g.fut ? " fut" : ""}" colspan="${g.to - from}" title="${esc(g.title)}">${esc(g.text)}</td>`);
     at = g.to;
   }
   if (at < CELLS) cells.push(`<td class="cseg gap" colspan="${CELLS - at}"></td>`);
@@ -126,7 +126,7 @@ const clock = (m) => String(Math.floor((((m % 1440) + 1440) % 1440) / 60)).padSt
 const hhmm = (m) => `${clock(m)}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`;
 const closeSpans = (sections, shifts) => sections.map((s) => (/Chiefs/.test(s.title) ? { ...s, blocks: s.blocks.map((b) => (b.t !== "table" ? b : { ...b, rows: b.rows.map((r) => {
   const sh = shifts.find((x) => x.key === r[3]);
-  return sh ? [r[0], (r[1] || "").replace(/^(\d\d:\d\d) to open/, `$1 to ${hhmm(sh.close)}`), ...r.slice(2)] : r;
+  return sh ? [r[0], (r[1] || "").replace(/^(\d\d:\d\d) to open(.*)$/, `$1 to ${hhmm(sh.close)}$2 (open at the close)`), ...r.slice(2)] : r;
 }) })) } : s));
 const tag = (name) => (/\d{4}-\d\d-\d\d([A-Za-z]+)-/.exec(name) || [])[1] || name;
 function timeline(sections, day, shifts) {
@@ -142,7 +142,7 @@ function timeline(sections, day, shifts) {
     const p = placed(m[1], m[2], sh);
     if (!(p.ok ? p.a < w1 && p.z > w0 : p.a >= w0 && p.a < w1)) continue;
     const from = Math.min(cellOf(p.a - w0), CELLS - 1);
-    segs.push({ from, to: p.ok ? Math.min(Math.max(cellOf(p.z - w0), from + 1), CELLS) : from + 1, text: tag(r[0]), title: `${r[0]}: ${r[1]}` });
+    segs.push({ from, to: p.ok ? Math.min(Math.max(cellOf(p.z - w0), from + 1), CELLS) : from + 1, text: tag(r[0]), title: `${r[0]}: ${r[1]}`, fut: /\((no end mark|open at the close)\)/.test(r[1]) });
   }
   const lanes = [];
   for (const g of segs.sort((a, b) => a.from - b.from)) {
@@ -157,7 +157,7 @@ function timeline(sections, day, shifts) {
   const chiefLanes = lanes.map((l, i) => lane(i ? "" : "chiefs", l.segs, i ? null : say(segs.length, "chief", segs.map((c) => c.title)))).join("");
   const later = shifts.length - inWin.length, off = (ch ? ch.rows.length : 0) - segs.length;
   const left = [later && `${later} earlier shift${later === 1 ? "" : "s"}`, off && `${off} chief${off === 1 ? "" : "s"}`].filter(Boolean);
-  const cap = `${win}, the 24 h that end when the last shift closed.${left.length ? ` ${left.join(" and ")} ${later + off === 1 ? "is" : "are"} in the tables below, not on this chart.` : ""}`;
+  const cap = `${win}, the 24 h that end when the last shift closed.${left.length ? ` ${left.join(" and ")} ${later + off === 1 ? "is" : "are"} in the tables, not on this chart.` : ""}`;
   return `<div class="rp-tl" role="group" aria-label="${esc(`Shifts and chiefs from ${win}`)}"><p class="sub rp-tlcap">${esc(cap)}</p>${lane("shifts", bands, say(inWin.length, "shift", inWin.map((s) => `${s.name} ${s.span}`)))}${chiefLanes}${axis}</div>`;
 }
 

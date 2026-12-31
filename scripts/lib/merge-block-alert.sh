@@ -6,11 +6,10 @@
 # merge_block_alert ONCE. It always prints one `MERGE-BLOCKED` line naming the
 # rule, then reaches exactly one recipient:
 #   1. nobody, for a transient exit-5 read check-ci marked for this head (below);
-#   2. the chief that owns the PR, when that chief is LIVE (_mba_live_chief): the
-#      block is appended to its bridge inbox. A runner with HIMMEL_CONSOLE_NAME set
-#      (a chief worker) names its chief; a runner without it (a T3 worker) gets the
-#      chief whose fleet manifest lists the PR's branch, else the newest live chief;
-#   3. otherwise the operator, ONE Telegram DM through the bridge reply path
+#   2. the live T3 chief for the project, when there is one;
+#   3. the live legacy chief's inbox, using the worker's console name or the PR's
+#      fleet owner, then the newest live chief when the worker is unnamed;
+#   4. otherwise, or after an unconfirmed T3 send, the operator, ONE Telegram DM
 #      (scripts/telegram/chief-route.ts reply -> replyViaOutbox).
 #
 #   merge_block_alert <owner/repo> <pr-number> <head-sha> <rule text...>
@@ -26,9 +25,9 @@
 #   MERGE_BLOCK_ALERT_PR_BRANCH_CMD  replaces the PR head-branch read; called as `$CMD <owner/repo> <pr>`
 #                           (under HIMMEL_TEST_FIXTURE=1 the default read never reaches GitHub)
 #   MERGE_BLOCK_ALERT_HANDOVER_DIR  replaces the handover root (default handover_root) whose <chief>.fleet.json manifests name each
-#                           worker's doc; a doc's resume_cwd names the worktree of the branch (the
-#                           newest 30 manifests, found at most two directory levels below the root,
-#                           are read, the first match wins)
+#                           worker's doc; a doc's resume_cwd names the worktree of the branch, else a lane-t3 doc with none
+#                           matches by the ticket key in its file name (newest 30 manifests, at most two directory
+#                           levels below the root; an exact match wins over a key match, then the newest manifest)
 #   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
 #                           the bridge root and census seams _mba_live_chief reads
 #
@@ -167,6 +166,54 @@ _mba_bridge_root() {
     printf '%s\n' "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
 }
 
+# Prints the bridge root when it holds a T3 pointer this process may use. A suite that replaces
+# a sender but names no bridge root gets none: on macOS the test guard would not refuse it.
+_mba_t3_root() {
+    local root guard_rc=0
+    if [ -n "${FAILURE_ROUTE_INBOX_SEND:-}${MERGE_BLOCK_ALERT_CMD:-}${HIMMEL_API_ALERT_CMD:-}" ] \
+        && [ -z "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-}${BRIDGE_ROOT:-}" ]; then
+        return 1
+    fi
+    root=$(_mba_bridge_root) && [ -f "$root/consoles/live-chief.json" ] || return 1
+    bash "$_MBA_LIB_DIR/test-run-guard" check --quiet merge-watch-route "$root" || guard_rc=$?
+    [ "$guard_rc" != 77 ] || return 1
+    printf '%s\n' "$root"
+}
+
+# 0 delivered, 3 no T3 route, 77 refused, 1 delivery failed or is unknown.
+chief_alert_t3() {
+    local root rc=0 path="$PATH:${HOME:-}/.bun/bin"
+    root=$(_mba_t3_root) || return 3
+    PATH="$path" command -v bun >/dev/null || return 3
+    printf '%s' "$1" | PATH="$path" BRIDGE_ROOT="$root" bun --no-env-file "$_MBA_LIB_DIR/../telegram/live-chief.ts" alert \
+        "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" "${2:-}" >/dev/null 2>&1 || rc=$?
+    case "$rc" in 0|3|77) return "$rc" ;; *) return 1 ;; esac
+}
+
+_mba_t3_once() (
+    local mark="$1"
+    [ "${_mba_operator_only:-}" != 1 ] || return 3
+    [ -e "$mark.t3-lock" ] || _mba_t3_root >/dev/null || return 3
+    mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null || return 3
+    # shellcheck source=./prim.sh
+    # shellcheck disable=SC1091
+    . "$_MBA_LIB_DIR/prim.sh" || return 3
+    with_lock "$mark.t3-lock" _mba_t3_locked "$@" || return 3
+)
+
+_mba_t3_locked() {
+    local mark="$1" key="$2" prefix="$3" text="$4" rc=0 paged="${1%.watch-t3}"
+    [ ! -e "$mark" ] || return 0
+    chief_alert_t3 "$prefix ${text//$'\n'/ }" "$key" || rc=$?
+    case "$rc" in
+        0) : > "$mark" 2>/dev/null || true ;;
+        1)
+            if ( set -o noclobber; : > "$paged" ) 2>/dev/null; then _mba_page_operator "$paged" "$text"; fi
+            if [ -e "$paged" ]; then : > "$mark" 2>/dev/null || true; fi ;;
+        *) return 3 ;;
+    esac
+}
+
 _mba_bounded() {
     if command -v timeout >/dev/null 2>&1; then
         timeout -k 5 "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" "$@"
@@ -190,7 +237,7 @@ _mba_pr_branch() {
 }
 
 _mba_branch_owner() {
-    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd
+    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd lane lower="" key_re name_re by_key="" found
     # shellcheck source=scripts/lib/handover-path.sh
     [ -n "$root" ] || root=$( . "$_MBA_LIB_DIR/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null ) || root=""
     if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
@@ -199,20 +246,34 @@ _mba_branch_owner() {
     fi
     [ -n "$branch" ] && command -v jq >/dev/null 2>&1 || return 1
     want="${branch//\//+}"
+    name_re='^([a-z]+-[0-9]+)-n[0-9]+[a-z]*-t3-'
+    lower=$(printf '%s' "$branch" | tr '[:upper:]' '[:lower:]')
     # shellcheck disable=SC2012  # manifest names are chief console names (alnum, - and _), never odd bytes
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        while IFS= read -r doc; do
-            [ -r "$doc" ] || continue
-            cwd=$(grep -m1 '^resume_cwd:' "$doc" 2>/dev/null) || continue
+        while IFS=$'\t' read -r lane doc; do
+            [ -f "$doc" ] && [ -r "$doc" ] || continue
+            found=0
+            cwd=$(grep -m1 '^resume_cwd:' "$doc" 2>/dev/null) || found=$?
+            if [ "$found" != 0 ]; then
+                if [ "$found" = 1 ] && [ -z "$by_key" ] && [ "$lane" = t3 ] \
+                    && [[ $(printf '%s' "${doc##*/}" | tr '[:upper:]' '[:lower:]') =~ $name_re ]]; then
+                    key_re="(^|[^a-z0-9])${BASH_REMATCH[1]}(\$|[^a-z0-9])"
+                    [[ $lower =~ $key_re ]] && by_key="$f"
+                fi
+                continue
+            fi
             cwd="${cwd#resume_cwd:}"; cwd="${cwd#"${cwd%%[![:space:]]*}"}"; cwd="${cwd%"${cwd##*[![:space:]]}"}"
             [ "${cwd##*/}" = "$want" ] || continue
             f="${f##*/}"
             printf '%s\n' "${f%.fleet.json}"
             return 0
-        done < <(jq -r '(.workers // .legs // [])[]?.doc // empty' "$f" 2>/dev/null)
+        done < <(jq -r '(.workers // .legs // [])[]? | select((.doc // "") != "") | "\(if (.lane // "") == "" then "-" else .lane end)\t\(.doc)"' "$f" 2>/dev/null)
     done < <(ls -t "$root"/*.fleet.json "$root"/*/*.fleet.json "$root"/*/*/*.fleet.json 2>/dev/null | head -30)
-    return 1
+    [ -n "$by_key" ] || return 1
+    by_key="${by_key##*/}"
+    printf '%s\n' "${by_key%.fleet.json}"
+    return 3
 }
 
 _mba_newest_live_chief() {
@@ -231,9 +292,12 @@ _mba_resolve_chief() {
     local repo="$1" pr="$2" branch="" owner="" L="" why="no branch"
     if branch=$(_mba_pr_branch "$repo" "$pr"); then
         why="no fleet manifest owns $branch"
-        if owner=$(_mba_branch_owner "$branch"); then
+        local how="" found=0
+        owner=$(_mba_branch_owner "$branch") || found=$?
+        [ "$found" != 3 ] || how=", by ticket key"
+        if [ "$found" = 0 ] || [ "$found" = 3 ]; then
             if L=$(_mba_live_chief "$owner") && [ -n "$L" ]; then
-                echo "merge-block-alert: route=owner chief=$L (branch $branch, fleet manifest $owner)" >&2
+                echo "merge-block-alert: route=owner chief=$L (branch $branch, fleet manifest $owner$how)" >&2
                 printf '%s\n' "$L"; return 0
             fi
             why="owner $owner is not live"
@@ -270,12 +334,20 @@ merge_block_alert() {
     local sentinel
     sentinel=$(_mba_sentinel_path "$repo" "$pr" "$head") || return 0
 
+    case "$rule" in
+        *"(check-ci exit 5)"*) [ ! -e "$sentinel.watch-t3" ] || return 0 ;;
+    esac
     [ ! -e "$sentinel" ] || return 0
     local chief_key chief_told="" L route=1
     if chief_key=$(_mba_sentinel_path "$repo" "$pr" "$head" .chief) && [ -f "$chief_key" ]; then
         IFS= read -r chief_told < "$chief_key" 2>/dev/null || true
         if [ -n "$chief_told" ] && _mba_live_chief "$chief_told" >/dev/null; then return 0; fi
         route=0
+    fi
+
+    local text="MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"
+    if _mba_t3_once "$sentinel" "merge-block:$repo#$pr@$head" "[merge-watch $repo#$pr]" "$text"; then
+        return 0
     fi
 
     L=""
@@ -288,7 +360,7 @@ merge_block_alert() {
     fi
     if [ -n "$L" ]; then
         if ( set -o noclobber; printf '%s\n' "$L" > "$chief_key" ) 2>/dev/null; then
-            if _mba_route_chief "$repo" "$pr" "$L" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"; then return 0; fi
+            if _mba_route_chief "$repo" "$pr" "$L" "$text"; then return 0; fi
             rm -f "$chief_key" 2>/dev/null
         elif [ -e "$chief_key" ]; then
             return 0
@@ -296,7 +368,12 @@ merge_block_alert() {
     fi
 
     ( set -o noclobber; : > "$sentinel" ) 2>/dev/null || return 0
+    _mba_page_operator "$sentinel" "$text"
+    return 0
+}
 
+_mba_page_operator() {
+    local sentinel="$1" text="$2"
     local chat
     chat=$(_mba_operator_chat) || chat=""
     if [ -z "$chat" ]; then
@@ -305,7 +382,7 @@ merge_block_alert() {
         return 0
     fi
     local send_rc=0
-    _mba_send "$chat" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}" merge-blocked || send_rc=$?
+    _mba_send "$chat" "$text" merge-blocked || send_rc=$?
     if [ "$send_rc" != 0 ]; then
         rm -f "$sentinel" 2>/dev/null
         echo "merge-block-alert: DM delivery failed — exit code unchanged" >&2
@@ -417,13 +494,20 @@ merge_watch_alert() {
         fi
         local _mba_operator_only=1
     elif chief_worker; then
-        local key L
+        local key="" L="" text="MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"
+        key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch) || key=""
+        if [ -n "$key" ]; then
+            if [ -e "$key" ]; then L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=""; fi
+            if [ -n "$L" ] || _mba_t3_once "$key-t3" "merge-watch:$repo#$pr@$head" "[merge-watch $repo#$pr]" "$text"; then
+                echo "$text" >&2
+                return 0
+            fi
+        fi
         L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=""
         [ -n "$L" ] || local _mba_operator_only=1
-        if [ -n "$L" ] \
-            && mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null && key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch); then
+        if [ -n "$L" ] && [ -n "$key" ] && mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null; then
             if ( set -o noclobber; : > "$key" ) 2>/dev/null; then
-                if _mba_route_chief "$repo" "$pr" "$L" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"; then
+                if _mba_route_chief "$repo" "$pr" "$L" "$text"; then
                     echo "MERGE-BLOCKED ${repo}#${pr} @${short:-unknown-head}: ${rule}" >&2
                     return 0
                 fi

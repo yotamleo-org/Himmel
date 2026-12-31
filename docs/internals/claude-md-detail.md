@@ -34,9 +34,9 @@ read correctly (for example what the Git-workflow approval is). It is not preloa
   Retro-filing is fine; search Jira and extend an existing ticket before
   re-filing. [enforced: conventional-commit-msg]
 - Attestation trailers (`Platforms tested: <os>`, `Security reviewed: <token>`)
-  belong in the **first commit**, written after genuinely testing and reviewing
-  (the pre-push gate fires too late to teach this). Never recover with a
-  reactive `git commit --amend`; recovery:
+  belong in a commit of the branch, best the first, written after genuinely
+  testing and reviewing. Any commit that isn't a merge counts. A missing one gets
+  a new commit, never a rewritten one (`git commit --amend`); recovery:
   [`docs/internals/stuck-playbook.md`](stuck-playbook.md). [enforced: security-reviewed]
 
 ### Jira — prefer plugin over MCP
@@ -50,6 +50,8 @@ mapping: [`docs/internals/jira-plugin.md`](jira-plugin.md). Ticket bodies carry
 the seven sections of that doc's "Ticket shape".
 
 ### Claude invocation billing
+Every Claude call draws a bank named in `scripts/lanes/lanes.json`;
+`scripts/lanes/route.mjs` routes it and `~/.himmel/config.json` sets policy.
 Subscription-authenticated `claude -p`/`--print`/`--bg` draws the same 5-hour /
 weekly subscription usage budget as interactive use. Unattended
 sites preflight with `scripts/lib/usage-preflight.sh`, parse
@@ -57,6 +59,10 @@ sites preflight with `scripts/lib/usage-preflight.sh`, parse
 explicit `--permission-mode` (never `bypassPermissions`). Evidence, sources +
 re-measure recipe:
 [`docs/internals/enforcement.md`](enforcement.md#claude-invocation-billing).
+The Antigravity plan is two independent pools, not one: Gemini models draw bank
+`antigravity-gemini` ("Gemini Models") and Claude Opus and Sonnet 5.5 draw bank
+`antigravity-third-party` ("Claude and GPT models"); see
+[`enforcement.md`](enforcement.md#antigravity-pools-and-the-claude-bank-fallback).
 
 ### Subagent policy — delegation & escalation
 **Delegate what is genuinely independent and sizeable — and only that.** Don't
@@ -107,7 +113,7 @@ top-tier parent is the anti-pattern** — exception and budget in [enforcement.m
 
 Invariants (not model-tuned): spawn depth and concurrency are capped by
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`.
-Every himmel launcher (worker-claude-launcher.sh, headed-arm.sh, arm-resume.sh,
+Every himmel launcher (worker-claude-launcher.sh, headed-arm.sh,
 chief.sh's printed chief line) sets them from `scripts/lib/subagent-caps.sh`:
 spawn depth **2** (main → child → grandchild; the measured nested-vs-flat
 overhead is 1.63-1.84×, against a harness default of 3) and concurrency **20**
@@ -122,7 +128,8 @@ the main conversation's model, so a Haiku spawn can raise cost. A Haiku helper
 that should not spawn uses `haiku-worker` (`.claude/agents/haiku-worker.md`,
 Agent disallowed). Decision 2074 lifted the old guard deny. [prose]
 **Single-writer** — many readers,
-one writer, never fan parallel writes at one shared artifact. **salus dev/impl
+one writer per working tree and per state document. The same repo file in two
+worktrees is dealt with at the merge. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
 Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
@@ -168,17 +175,19 @@ When Claude usage reads spent, the router itself moves a spec, design, audit or 
 thread to the Antigravity T3 lane. A Claude outage with usage left does not make it
 move one. The Gemini model's own usage must read open. The router decides from the usage
 reading `scripts/lanes/resolve.mjs` takes from
-`scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent;
-all Gemini models draw one quota group, so one reading covers each of them. An unknown
-or empty Gemini usage keeps the thread on Claude: unknown usage is never chosen
+`scripts/lib/gemini-quota-probe.sh`, which it runs only while Claude usage reads spent; the Gemini models draw the `antigravity-gemini` pool and
+Claude Opus and Sonnet 5.5 (Opus ranked on `impl`, `think` and `helper`, Sonnet on `impl` and `helper`, never as a judge,
+decision 2123) draw the separate `antigravity-third-party` pool, so one reading covers
+every model of its own pool and an empty pool refuses only the models that draw it. An
+unknown or empty usage keeps the thread on Claude: unknown usage is never chosen
 automatically.
 
 **RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 
 ### Project engineering defaults
 
-Prove a new Himmel mechanism end to end and check its value and cost before
-building further. Reserve the highest-capability tier for the hard judgment call.
+Prove a new mechanism once, live and from end to end, before you build on it.
+Check its value and cost before building further. Reserve the highest-capability tier for the hard judgment call.
 Use a suitable lower tier to coordinate routine operations, ingests and bulk triage.
 
 <!-- mem:e9c0126c43f0 -->
@@ -197,7 +206,9 @@ examples:
 Three kinds of text, told apart by how they reached you:
 
 - **Hard.** An `[enforced]` rule: a hook or gate holds it, whatever the prose says.
-  A hook or gate that looks wrong is reported, never worked around.
+  A hook or gate that looks wrong is reported, never worked around. To repair a check,
+  first show that it is wrong, then show that the real problem is still refused.
+  Never quiet it to get green.
 - **Escalation.** A rule you were loaded with and nothing enforces: a `CLAUDE.md`,
   your brief and its preface, a skill or command you run with its reference files,
   and the docs those point to for detail. A brief, preface, skill, command or
@@ -241,23 +252,24 @@ Code comments: keep list only, never ticket/review history. No added line of any
 - **Vault content** (clips, notes, daily entries) → stays in luna. [prose]
 
 ### Retrieval routing
-Three organs, in order. **`MEMORY.md` routes, it does not store** — on a
+**`MEMORY.md` routes, it does not store** — on a
 surprising harness or tool symptom, read the theme topic file its keyword names
-before improvising; that read is the primary path. **qmd finds content** —
-second hop (cross-repo, historic), via
+before improvising. For everything else the kind of question decides where to look:
+
+- **A decision, or the operator's words:** the decisions ledger,
+  `bash scripts/handover/chief-kit/rulings-in-force.sh find --bucket <bucket> <word>`,
+  then the file it names. The word-for-word files are `.txt` and not in the search index.
+- **A ticket:** qmd on the `jira-himmel` collection.
+- **An exact name, key or error text:** file search in the repo, never over a whole vault.
+- **Was it tried, what came out, why:** qmd on the vault collection, asked in your own words.
+
+qmd means the connected `query` tool; without it,
 `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a bare qmd call is
 refused; `--collections` is not a qmd flag — silently ignored, searching
-everything while looking scoped); a qmd miss is not evidence a fact is absent.
-**graphify explains structure**
-(`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
-sentence is noise, and the bare `graphify` form fails in a worktree; root
-`CLAUDE.md` carries this routing under `## WORKFLOWS`, outside the installer-owned
-`## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
-merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
-An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
+everything while looking scoped). A qmd miss is not evidence a fact is absent.
 Luna's hot cache
 `~/Documents/luna/hot.md` comes before crawling luna `index.md`. Extraction runs
-on scratchpad copies, **never live vaults**. A live external URL is none of the three organs' job — `WebFetch` it directly.
+on scratchpad copies, **never live vaults**. A live external URL is no search job: `WebFetch` it directly.
 
 ## WORKFLOWS
 

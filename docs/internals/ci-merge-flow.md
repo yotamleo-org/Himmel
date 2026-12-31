@@ -8,17 +8,14 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 ## CI on main, and why PRs never update-branch
 
-A PR runs `ci.yml` as a `pull_request` event, which can check out a merge ref rather than
-the PR head (the `plugin-version-bump` job pins the head sha explicitly for that reason),
-and some jobs run only for pull requests. Main runs `ci.yml` on a schedule, a sweep cron
-roughly every 7 h plus a nightly, with a different job set, and `workflow_dispatch` for a
-run on a selected ref; the completed run's `headSha` names the exact commit it covered.
-There is no `push` trigger: per-merge runs on main
-cost about 2,300 runner hours on the green ones alone and competed with PR runs for the
-account's runner slots. The price is that a break on main surfaces up to a nominal 7 h
-later (GitHub fires schedules late on this repo, so the real gap can reach about 11 to
-12 h) and spans every merge since the previous run; the sweep prints that range and the
-main-red issue names it.
+A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that
+`scripts/ci/pick-tests.sh` names for the changed files. The full run is `ci.yml`, on main only:
+`main-full.yml` starts it at every tenth merged commit, and once a night if main moved. By hand:
+`gh workflow run ci.yml --ref main`. The completed run's `headSha` names the exact commit it
+covered. One full run goes at a time and only the newest waits behind it, so a break on main can
+span ten merges and more; the run prints that range and the main-red issue names it. A merge
+below the tenth has no full run of its own. A red full run does not block a
+merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
 
 Because main is verified separately, a PR does **not** have to contain the current tip of
 main before it merges. Strict ("require branches to be up to date") is **off** on both the
@@ -39,9 +36,9 @@ completed `CI` run on main is red: the merge proceeds and prints one
 run=<red run id> class=<class> suites=<failed suites>`; a PR that declares the fix
 (`Fixes-main-red:` line or a fix-GO; see the [stuck-playbook](stuck-playbook.md)) is
 audited `via=<declaration>` and a cap-only red `via=cap-only`, as labels only. A red PR is
-still refused by the PR-green gate (exit 14), and the run list, a run being re-run whose
+still refused by the PR-green gate (exit 14). An unreadable run list, a run being re-run whose
 previous attempt cannot be read, or a window with no completed run at its `--limit 50` cap
-still exit 22, because main's state is then unknown. A run that is being re-run counts by its previous
+is advice too (`main-red=unknown`): the merge goes ahead. A run that is being re-run counts by its previous
 attempt. The gate reads the failed log and prints
 `main-red: <class> (<suites>)`; a red made only of runner cap timeouts with assertions
 passing (`cap-only`), in suites the PR does not reach per `scripts/cr/impacted-suites.sh`,
@@ -55,11 +52,11 @@ failed in a second step, a rollup that failed in another step, the runner's
 `ERROR: run budget` or `STOPPED:` line, a job missing from the failed log and a job list
 that cannot be read are `unclassified`. An
 `assertion`, `cap-overlap`, `cap-unverified` or `unclassified` red is an advisory merge,
-not a block. A green merge onto a red main still means fix main first: the chief triages
-it below.
+not a block. A red main never stops all merges: the chief triages it below and the repair
+comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
-because there is no push trigger to re-check main at the fix; a failed dispatch is a WARN
+because the next full run may be up to ten merges away; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
 
 First classify the red, then act:
@@ -67,7 +64,7 @@ First classify the red, then act:
 | Class | Example | Action |
 |---|---|---|
 | **Test only** | a flaky, racy or skewed test case; no product breakage | **Quarantine at once** (next section) with a ticket so the fleet keeps merging, then fix it ASAP, usually the same shift. |
-| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **HOLD the fleet.** Freeze GOs and merges until main is fixed (the merge gate only advises now, so the chief's withheld GO is the hold). Dispatch the fix. |
+| **Real blocker** | product breakage, a guard or invariant regression, a broken install or ship path | **Dispatch the repair, or the revert, at once.** Other green PRs keep merging. If pulling this main would break the live agents on a station, the pull waits, not the merges. |
 | **Complex fix** | the cause or the fix is beyond the worker that found it | **Escalate** to a higher tier, a judge or the operator. Never leave it skipped and forgotten. |
 
 <!-- mem:a79804f5adf1 -->
@@ -85,6 +82,31 @@ Before acting on a red, check what it actually is:
 - A worker that finds a general red it did not cause sends the chief one
   `MAIN-RED <job> <failing case> caused-by: #<pr>` (or `caused-by: unknown`); the chief
   has it fixed once, not once per worker.
+
+## Take back or repair
+
+When a merge breaks main, the chief weighs it and writes one line why. In doubt, take it
+back. Repair instead when the fix is smaller than the reversal is safe to reason about,
+when a later change builds on the broken one, or when the change touches the safety checks
+on commands or the database. Workflow and CI script files can be taken back, the list the
+proof reads cannot. The change that was taken back comes in again as a new pull
+request with all the normal checks.
+
+The chief's three steps, for the merged PR `<n>`:
+
+1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
+   number and head.
+2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
+3. `merge-on-green.sh <reversal-pr> --go <the file go.sh printed>`.
+
+`take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
+on today's main and holds nothing else; both programs ask it, so no judge, recording or
+upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
+(the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`,
+`not-squash`.
+GitHub's required checks still apply and nothing passes branch protection; if no run
+starts, the merge does not happen. `break-glass.sh revert-main` stays the operator's own
+way for the newest merge.
 
 ## Quarantine
 
@@ -106,7 +128,7 @@ Quarantine is how a test-only red stops blocking the fleet without hiding.
 - **A ticket is required.** A quarantine entry's trailing comment carries the ticket ID
   and the reason. A quarantine without a ticket is a silent skip, which is not allowed.
   `SKIP_LIST` also holds standing skips that are not quarantines, such as suites that need
-  something CI lacks (a real VM, a live `claude`, the hermes runtime, network access, an
+  something CI lacks (a real VM, a live `claude`, network access, an
   Arch container) and a monolith its split wrappers already run. Their comment says why
   the suite is skipped, and some also name where it is covered instead (the VM e2e, a
   dedicated `ci.yml` job, the wrappers).
@@ -127,8 +149,10 @@ Quarantine is how a test-only red stops blocking the fleet without hiding.
 
 ## When a branch merges main in
 
-Strict is off, so a branch merges main in only for a reason. Each reason below is a
-deliberate merge commit, never a rebase and never a force-push.
+Strict is off, so a green PR merges as it is although main has moved: nobody merges main
+in, starts a fresh run or runs a combined test only for that. A branch merges main in only
+for a reason. Each reason below is a deliberate merge commit, never a rebase and never a
+force-push.
 
 1. **Real conflicts.** Git cannot merge the branch cleanly.
 2. **A needed fix on main.** Your PR is red from a break it inherited and main has since
@@ -163,12 +187,13 @@ suite with an `interaction-add: <suite path>` line and can never remove one.
 `home-canary.sh`, with paired controls at the head and the base, and writes a MAC'd
 record. A floor of more than 10 suites, or an estimated 120 seconds from
 `scripts/ci/suite-durations.tsv`, is not run: `prove` records `BLOCKED` with kind `budget`
-(exit 4), `status` refuses with `blocked-budget`, and the PR falls back to merging main in
-and re-running its checks, which loses no recall because the classification stays
-`INTERACTION`. `replay` measures the classifier on past merges and writes nothing to the anchor.
+(exit 4), and `status` answers `blocked-budget` with a line of advice: the PR merges as it
+is. `replay` measures the classifier on past merges and writes nothing to the anchor.
 `scripts/lib/interaction-gate.sh` (`INTERACTION_GATE=shadow`) returns 0 or 30 and sets the
 audit, reason and next command; `ready-check.sh` item 19 prints them and `ready-go.sh`
-prints the next command. In shadow nothing refuses a merge.
+prints the next command. In shadow the gate's answer refuses no merge; a caller still
+refuses when the base changed or cannot be read, or when the gate library or its phase
+cannot be read.
 
 `merge-on-green.sh` makes three checks through `scripts/lib/interaction-call.sh`: an
 early gate call after the static re-check, a late tip check plus gate call just before
@@ -188,9 +213,10 @@ residual window is the gap between the final tip check and the forge accepting t
 a push to the PR head, or a retarget, in that gap is caught by the head and base-name
 checks after the merge and receipted as `head-mismatch` or `base-mismatch`, not prevented.
 A push to the base branch in that gap is not detected: the base tip is read once, as for
-the static re-check. `dependabot-go.sh`, `pr-merge.sh` and
-`go-gate.sh` do not call the gate yet; wiring them, and flipping the constant to enforce,
-are separate later changes.
+the static re-check. `dependabot-go.sh` and `pr-merge.sh` call the gate before their merge,
+and the sweep and `pr-merge`'s `--admin` retry refuse, in shadow too, when the base changed
+or cannot be read (`pr-merge` exits 10). `go-gate.sh` does not call the gate yet; wiring it,
+and flipping the constant to enforce, are later changes.
 
 Each merge-in costs a full round: a fresh CI run (PR median about 22 min, p90 about 36),
 a CodeRabbit delta on the new range, a fresh `READY` and a fresh `GO` at the new head.
@@ -200,9 +226,8 @@ median of 2.2 h. So do not merge main in speculatively "to be current".
 <!-- mem:a2054d2d92a1 -->
 ## main-linux and main-macos are separate states
 
-"Main red" means **`ci.yml` on main**, the Linux CI, and nothing else. The macOS cadence
-(`macos-cadence.yml`, its own twice-weekly workflow) is tracked as its own state. A
-macOS red never turns Linux CI red, never holds GOs and never makes "main green" false
+"Main red" means **`ci.yml` on main**, the Linux CI, and nothing else. macOS is
+checked on a Mac, as its own state. A macOS red never turns Linux CI red, never holds GOs and never makes "main green" false
 for a Linux PR.
 
 Report them side by side, never merged into one word:
@@ -211,31 +236,39 @@ Report them side by side, never merged into one word:
 main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 ```
 
+A push, scheduled or hand-started `ci.yml` run on main that fails or times out at its first
+attempt repeats its failed jobs once by itself (the job `rerun-once` in
+`main-sweep-red.yml`), and main counts as red until that second attempt, or a newer run on
+main, has ended green.
+
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.
 
-## Shadow aggregate gates
+## The line board
 
-Two checks report beside the 19 required contexts and are not required yet.
+`bash scripts/handover/chief-kit/line-board.sh` prints one row per open PR, and one per branch that has a
+verdict of the last three days and no PR: ticket, PR, head, the judge's answer, CI, hold, GO file and the next act.
+It is a view and no permission. No gate, hook or script may read it to decide something.
 
-- `ci-gate` is the last job of `ci.yml`. It needs every required `ci.yml` job and
-  runs whatever they did. It is green when each required job succeeded and no
-  optional job (`plan`, `ci-quick`, the two sentinels, `plugin-version-bump`)
-  failed, was cancelled or is missing from its needs.
-- `pr-policy-gate` is the one job of `pr-policy.yml`: PR title lint, code-owner
-  review and the live-base plugin version bump, on every pull_request type and on
-  review events. No step is gated on the event, so a review-event run cannot report
-  green past a red pull_request run. Every checker runs from the base tip, never the
-  PR checkout, and the title is read live.
+| Act | Meaning |
+|---|---|
+| `MERGE` | `go.sh` has signed this head, and `ready-check.sh`, the findings and the predecessor ticket pass again now |
+| `MERGE?` | a signed judge GO at this head, green CI, no hold; the reason names what `go.sh` still checks |
+| `JUDGE` | no signed answer for this PR at this head |
+| `NEW-HEAD` | the last answer is for an older head, so this head needs its own |
+| `WAIT` | the reason names what it waits for |
+| `UNKNOWN` | a source is unreadable, older than 15 minutes or contradicts another one |
 
-`scripts/ci/test-ci-gate.sh` holds both: a `ci.yml` job that is neither gated by
-`ci-gate` nor excluded fails it, and so does a legacy required context that
-`ci-gate` or `pr-policy-gate` does not cover.
+With `--tsv` the board prints tab-separated lines with full heads. A source that could not be read is named in a
+`# MISSING` line, and the exit code is 3. The board cannot know who builds a head or since when.
 
-Ruleset 17745842 still requires the legacy contexts, and the `fail-fast-*` twins and
-`ci-quick` sentinels stay until it changes. Operator step: after 20 pull requests
-where both gates agreed with every legacy context, require only `ci-gate` and
-`pr-policy-gate`. Neither gate arms auto-merge or replaces the exact-head GO.
+A head with a verified GO file needs no judge's answer. A NO-GO names its cause when another judge may lift it.
+With `--ready-check`, a signed head on a trust path whose GO names no judge is `WAIT`. A head that `go.sh` signed with
+`--pred-override` also shows `WAIT` for as long as the predecessor is open; the reason says so.
+
+A plain run leaves no file behind. With `--ready-check` it also runs, one PR after the other, what `go.sh` runs before it
+signs: the ready check, the findings check and the predecessor check. The ready check fetches origin into the primary
+checkout.
 
 ## Measuring the ship loop
 

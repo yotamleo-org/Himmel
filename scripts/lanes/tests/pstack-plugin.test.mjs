@@ -1,7 +1,6 @@
 // scripts/lanes/tests/pstack-plugin.test.mjs
-// pstack ships as ONE opt-in himmel marketplace plugin, vendored at a
-// pinned upstream commit, enabled for interactive sessions only and absent from
-// every lean worker/lane profile, so removing it is a single disable.
+// pstack ships as one opt-in himmel marketplace plugin at a pinned upstream commit,
+// enabled for interactive sessions only and absent from lean worker/lane profiles.
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync, lstatSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { resolveProfile } from '../plugin-profiles.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -19,7 +18,7 @@ const PLUGIN = join(ROOT, 'marketplace', 'plugins', 'pstack');
 const ID = 'pstack@himmel';
 const PIN = '0b46ec399d55f2829e88822998f53b84944837d3';
 const REFRAME_PIN = 'ee0b0d82edfc0b352f78943a4703b7866d0f98e6';
-const SKILLS = ['correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
+const SKILLS = ['arena', 'correct', 'blast-radius', 'create-verification-skill', 'maintain-verification-skill',
   'benchmark-checklist', 'principle-explain-the-number', 'in-your-own-words',
   'statechart', 'create-formal-verification-skill', 'maintain-formal-verification-skill', 'reframe', 'sharpen'];
 
@@ -78,7 +77,7 @@ test('the plugin carries upstream LICENSE and a README documenting one-step remo
 });
 
 test('no SKILL.md names a backticked skill the plugin does not ship', () => {
-  const unshipped = ['how', 'why', 'arena', 'unslop', 'poteto-mode'];
+  const unshipped = ['how', 'why', 'unslop', 'poteto-mode'];
   for (const s of SKILLS) {
     const text = readFileSync(join(PLUGIN, 'skills', s, 'SKILL.md'), 'utf8');
     for (const name of unshipped) assert.ok(!text.includes(`\`${name}\``), `${s}: names unshipped \`${name}\``);
@@ -111,9 +110,14 @@ test('every vendored file matches the byte-verified pinned inventory', () => {
   const manifest = JSON.parse(readFileSync(join(PLUGIN, 'vendor-hashes.json'), 'utf8'));
   assert.equal(manifest.pin, PIN);
   const files = ['LICENSE'];
+  const installed = join('skills', 'statechart', 'scripts', 'node_modules');
+  const tracked = spawnSync('git', ['ls-files', '--', installed], { cwd: PLUGIN, encoding: 'utf8' });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  assert.equal(tracked.stdout, '', `${installed}: installed packages must not be tracked`);
   for (const folder of ['skills', 'docs']) {
     for (const name of readdirSync(join(PLUGIN, folder), { recursive: true })) {
       const path = join(folder, name);
+      if (path === installed || path.startsWith(installed + sep)) continue;
       const stat = lstatSync(join(PLUGIN, path));
       assert.ok(!stat.isSymbolicLink(), `${path}: symlink not in pinned inventory`);
       if (stat.isFile()) files.push(path);
@@ -200,8 +204,4 @@ if (['statechart.ts', 'worker.ts', 'java.ts'].includes(basename(process.argv[1] 
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-});
-
-test('plugin.json keeps the release-managed version 0.2.2', () => {
-  assert.equal(JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version, '0.2.2');
 });

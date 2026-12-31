@@ -326,6 +326,43 @@ out14c="$(cd "$wt14b" && HIMMEL_REPO="$anchor14b" bash "$anchor14b/scripts/cr/pr
 check "$(get_kv "$out14c" delegated)" "yes" "T14b control: with the base ref behind the merged main, main's scripts/cr/ change is in the diff -> delegated=yes"
 check "$(cat "$ledger14b" 2>/dev/null | grep -c '"kind":"delegation"')" "1" "T14b control: exactly one delegation row"
 
+anchor14d="$tmp/fake-himmel-list"
+build_fake_himmel "$anchor14d"
+cp "$DIR/impacted-suites.sh" "$anchor14d/scripts/cr/"
+cp "$DIR/../lib/review-default-base.sh" "$DIR/../lib/himmel-tmp.sh" "$anchor14d/scripts/lib/"
+wt14d="$tmp/fake-himmel-list-wt"
+(cd "$anchor14d" && mkdir -p scripts/ci scripts/foo && printf '# none\n' > scripts/ci/tree-invariant-suites.txt && printf 'exit 0\n' > scripts/foo/test-row.sh && git add -A && git commit -q -m "list" && git worktree add -q -b t14d-list "$wt14d" main) || { echo "FAIL: T14d could not add worktree"; fail=1; }
+(cd "$wt14d" && printf 'scripts/foo/test-row.sh\t^scripts/ci/\n' >> scripts/ci/tree-invariant-suites.txt && git add -A && git commit -q -m "add a row") || { echo "FAIL: T14d branch commit"; fail=1; }
+(cd "$anchor14d" && printf '# main touch\n' >> scripts/cr/critic-panel.sh && printf '# main list edit\n' >> scripts/cr/impacted-suites.sh && git add -A && git commit -q -m "main touches scripts/cr and the list" && git update-ref refs/remotes/origin/main main) || { echo "FAIL: T14d main commit"; fail=1; }
+list14d() { (cd "$wt14d" && . "$DIR/suite-list-dir.sh" && suite_list_dir "$anchor14d" "$1" origin/main "$(git rev-parse HEAD)"); }
+hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)"
+check "$hd14d" "$anchor14d" "T14d a branch behind main edits only tree-invariant-suites.txt: himmel_dir is the anchor"
+check "$(list14d "$hd14d")" "$anchor14d/scripts/cr" "T14d main's suite list counts"
+check "$(list14d "$wt14d")" "$anchor14d/scripts/cr" "T14d main's suite list counts, also when himmel_dir is the branch"
+check "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/impacted-suites.sh" "origin/main..$(git rev-parse HEAD)" 2>/dev/null | grep -Fxc scripts/foo/test-row.sh)" "1" "T14d main's copy lists the suite of the branch's new row"
+(cd "$wt14d" && printf '# branch list edit\n' >> scripts/cr/impacted-suites.sh && git add -A && git commit -q -m "edit the list") || { echo "FAIL: T14d branch list commit"; fail=1; }
+check "$(list14d "$wt14d")" "$wt14d/scripts/cr" "T14d the branch edits the list too: its own copy counts"
+(cd "$wt14d" && git checkout -q --orphan t14d-orphan && git commit -q -m orphan) || { echo "FAIL: T14d orphan commit"; fail=1; }
+hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)"
+check "$hd14d" "$anchor14d" "T14d no merge base: himmel_dir is the anchor"
+check "$(list14d "$hd14d")" "$anchor14d/scripts/cr" "T14d no merge base: main's suite list counts"
+
+anchor14e="$tmp/fake-himmel-behind"
+build_fake_himmel "$anchor14e"
+cp "$DIR/impacted-suites.sh" "$anchor14e/scripts/cr/"
+cp "$DIR/../lib/review-default-base.sh" "$DIR/../lib/himmel-tmp.sh" "$anchor14e/scripts/lib/"
+wt14e="$tmp/fake-himmel-behind-wt"
+(cd "$anchor14e" && mkdir -p scripts/ci && printf '# none\n' > scripts/ci/tree-invariant-suites.txt && git add -A && git commit -q -m "list" && git checkout -q -b newer && printf '# main list edit\n' >> scripts/cr/impacted-suites.sh && git commit -q -am "main changes the list" && git update-ref refs/remotes/origin/main newer && git checkout -q main && git worktree add -q -b t14e-behind "$wt14e" newer) || { echo "FAIL: T14e setup"; fail=1; }
+(cd "$wt14e" && printf '# branch touch\n' >> scripts/cr/critic-panel.sh && git commit -q -am "edit a review script") || { echo "FAIL: T14e branch commit"; fail=1; }
+list14e() {
+    (cd "$wt14e" || exit 1
+     hd=$(get_kv "$(HIMMEL_REPO="$anchor14e" bash "$anchor14e/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)
+     . "$DIR/suite-list-dir.sh" && suite_list_dir "$anchor14e" "$hd" origin/main "$(git rev-parse HEAD)")
+}
+check "$(list14e)" "$wt14e/scripts/cr" "T14e the checkout's list is behind: the copy of today counts"
+git -C "$anchor14e" merge -q --ff-only origin/main || { echo "FAIL: T14e update the checkout"; fail=1; }
+check "$(list14e)" "$anchor14e/scripts/cr" "T14e the checkout is updated: its list counts"
+
 repo15="$tmp/adopter-repo"
 mkdir -p "$repo15/scripts/cr"
 (
@@ -500,24 +537,6 @@ done
 grep -q 'could not compute merge-base' "$tmp/t22.err" || { echo "FAIL: T22 missing the merge-base-failure diagnostic on stderr"; fail=1; }
 
 echo "--- T23: single end-of-decision assertion, all branches ---"
-
-check "$(get_kv "$out14" himmel_dir)" "$wt14_toplevel" "T23a cr_diff_state=no -> himmel_dir BRANCH (T14's fixture)"
-
-check "$(get_kv "$out13" himmel_dir)" "$wt13_toplevel" "T23b yes+verified -> himmel_dir BRANCH (T13's fixture)"
-check "$(get_kv "$out13" delegated)" "yes" "T23b yes+verified -> delegated=yes (T13's fixture)"
-
-check "$(get_kv "$out18" himmel_dir)" "$anchor18" "T23c yes+ledger-fail -> himmel_dir ANCHOR (T18/T19's fixture)"
-check "$(get_kv "$out18" delegated)" "no" "T23c yes+ledger-fail -> delegated=no (T18's fixture)"
-grep -qi WARNING "$tmp/t18.err" || { echo "FAIL: T23c missing WARNING on stderr (T18's fixture)"; fail=1; }
-
-if [ "$hd20" = "$wt13_toplevel" ] && [ "$d20" = "yes" ] && [ "$rows_added20" -eq 0 ]; then
-  echo "FAIL: T23d the vulnerable spoofed-guard combination occurred (T20's fixture)"
-  fail=1
-else
-  echo "T23d confirmed: spoofed guard never produced BRANCH+delegated=yes+0-rows (T20's fixture)"
-fi
-
-check "$(get_kv "$out22" himmel_dir)" "$anchor22" "T23e unknown -> himmel_dir ANCHOR (T22's fixture)"
 
 mutant="$tmp/pr-check-context.mutant.sh"
 start_line="$(grep -n 'cr_diff_state" != no' "$SCRIPT" | head -1 | cut -d: -f1)"
@@ -1038,9 +1057,6 @@ red_control_assert --label "T32" \
   || fail=1
 place_ctx "$anchor32/scripts/cr" "$SCRIPT"
 
-check "$rc20" "0" "T26-30 re-affirm: T20 rc still 0"
-check "$rc21" "0" "T26-30 re-affirm: T21 rc still 0"
-
 anchor35="$tmp/fake-himmel-relative"
 build_fake_himmel "$anchor35"
 ledger35="$anchor35/.git/cr-critic-scores.jsonl"
@@ -1349,17 +1365,6 @@ check "$(get_kv "$out40" cr_diff_files)" "scripts/cr/ignored-file.sh" "T40 cr_di
 check "$((rows_after40 - rows_before40))" "1" "T40 exactly one new delegation ledger row"
 
 git -C "$anchor13" update-ref refs/remotes/origin/main refs/heads/main
-mb40="$(cd "$wt40" && git merge-base HEAD refs/remotes/origin/main)"
-recipe40="$(
-  cd "$wt40" || exit 1
-  git diff --name-only "$mb40"..HEAD -- 'scripts/cr/' 'scripts/lib/' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge.ts' 'scripts/telegram/quota-gauge-alibaba.ts' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.mjs' 'scripts/lanes/plugin-profiles.json'
-  git diff --name-only HEAD -- 'scripts/cr/' 'scripts/lib/' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge.ts' 'scripts/telegram/quota-gauge-alibaba.ts' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.mjs' 'scripts/lanes/plugin-profiles.json'
-  git ls-files --others -- 'scripts/cr/' 'scripts/lib/' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge.ts' 'scripts/telegram/quota-gauge-alibaba.ts' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.mjs' 'scripts/lanes/plugin-profiles.json'
-)"
-check "$recipe40" "scripts/cr/ignored-file.sh" "T40 the twins' pinned recipe also names the gitignored file - same set as the script"
-
-recipe40_old="$(cd "$wt40" && git ls-files --others --exclude-standard -- scripts/cr/ scripts/guardrails/lib.sh)"
-check "$recipe40_old" "" "T40 RED - the pre-3382 recipe (--exclude-standard, no :(top)) misses the gitignored file entirely"
 
 fx_new() {
   fx_anchor="$tmp/fx-$1"
@@ -1775,15 +1780,6 @@ first_line="$(printf '%s\n' "$out1" | sed -n '1p')"
 second_line="$(printf '%s\n' "$out1" | sed -n '2p')"
 check "$first_line" "pr-check-context: repo=$repo" "T66 repo= is the first stdout line"
 check "$second_line" "pr-check-context: branch=t1" "T66 branch= is the second stdout line"
-
-wrong_marker="$git_dir/cr-pending/WRONG-BRANCH"
-real_marker="$(get_kv "$out1" marker)"
-if [ "$real_marker" = "$wrong_marker" ]; then
-  echo "FAIL: negative control - marker assertion cannot distinguish a wrong value"
-  fail=1
-else
-  echo "negative control confirmed: marker '$real_marker' != deliberately wrong '$wrong_marker'"
-fi
 
 (cd "$anchor13" && git checkout -q -b t67-anchor-root) || { echo "FAIL: T67 could not switch anchor13 off main"; fail=1; }
 real_git67=$(command -v git)

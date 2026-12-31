@@ -2,7 +2,7 @@
 # billed-opt-in: HIMMEL_BILLED_OK
 """judge.py -- the RAG pilot's blinded judge rounds (design section 5, D3; plan B5).
 
-At most fifteen judge calls, five reserved per arm, each a one-turn tool-less Sonnet 5.5 call
+At most fifteen judge calls, five reserved per arm, each a one-turn tool-less Sonnet 5.6 call
 capped at .05 and booked at .06 inside the $25 ledger. After the common cohort is frozen:
 
   * each arm's candidates are the first five eligible disputes in its sealed priority order
@@ -214,7 +214,7 @@ class RealJudge:
         env = {"PATH": "/usr/bin:/bin", "HOME": self.cfg["judge_home"], "CLAUDE_CODE_OAUTH_TOKEN": open(self.cfg["eval_token_file"]).read().strip(),
                "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
         argv = [self.cfg["claude"], "-p", "--safe-mode", "--strict-mcp-config", "--setting-sources", "", "--tools", "",
-                "--model", "claude-sonnet-5-5", "--max-budget-usd", str(CAP), "--output-format", "json", "--no-session-persistence"]
+                "--model", "claude-sonnet-5-6", "--max-budget-usd", str(CAP), "--output-format", "json", "--no-session-persistence"]
         p = subprocess.run(argv, input=text, capture_output=True, text=True, env=env, timeout=600)
         try:
             r = json.loads(p.stdout)

@@ -12,6 +12,7 @@ SCRIPT="$ROOT/scripts/check-plugin-drift.sh"
 MJSON="$ROOT/marketplace/.claude-plugin/marketplace.json"
 fails=0
 PIN_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-pinempty.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }; export DRIFT_PIN_ROOT="$PIN_EMPTY"
+QUOTA_TMP="$(mktemp -d -t pdrift-quota.XXXXXX)" || exit 1; export HIMMEL_QUOTA_DIR="$QUOTA_TMP"; trap 'rm -rf "$QUOTA_TMP"' EXIT
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
@@ -87,6 +88,9 @@ ups = json.load(open(sys.argv[3], encoding='utf-8'))
 entries = {e['name']: e for e in reg.get('entries', [])}
 
 assert 'claude-obsidian' not in ups
+for gone in ('claude-obsidian', 'luna-calendar', 'luna-dataview', 'luna-obsidian-banners',
+             'luna-obsidian-local-rest-api', 'luna-qmd-as-md-obsidian'):
+    assert gone not in entries, gone + ' is not bundled and must not be drift-checked'
 
 holds = {f['fork_repo']: f.get('hold-reason', '').strip() for f in reg.get('forks', [])}
 for retired in ('yotamleo/claude-obsidian', 'yotamleo/claude-squad'):
@@ -125,16 +129,6 @@ assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
 assert not (root / 'templates/luna-second-brain/.obsidian/community-plugins.json').exists()
 assert (root / 'templates/luna-second-brain/.obsidian/app.json').is_file()
 
-# github-sync: opt-in, out of community-plugins.json, vendored
-# under optional/plugins/ instead of .obsidian/plugins/ — checked separately
-# since it is no longer one of the always-installed community entries above.
-gs_manifest = json.load(open(root / 'templates/luna-second-brain/optional/plugins/github-sync/manifest.json', encoding='utf-8'))
-gs_entry = entries['luna-github-sync']
-assert gs_entry['tracked_repo'] == 'kevinmkchin/Obsidian-GitHub-Sync'
-assert gs_entry['kind'] == 'tag_release' and gs_entry['mode'] == 'base'
-assert gs_entry['synced_base'].lstrip('v') == gs_manifest['version'].lstrip('v'), (gs_entry['synced_base'], gs_manifest['version'])
-assert 'version_pin' not in gs_entry
-
 audit = reg['coverage_audit']
 covered = {row['name'] for row in audit['covered_elsewhere']}
 skips = {row['name'] for row in audit['skips']}
@@ -147,7 +141,7 @@ PY
 )"
 audit_rc=$?
 if [ "$audit_rc" -eq 0 ]; then
-  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, the opt-in github-sync, scripts/lib pins, codex dynamic discovery, and explicit skips"
+  ok "zero-gap inventory covers qmd (carried fork), no bundled desktop plugins or claude-obsidian, scripts/lib pins, codex dynamic discovery, and explicit skips"
 else
   bad "zero-gap inventory invalid: $audit_out"
 fi
@@ -220,6 +214,14 @@ if [ "$staged_low_rc" -ne 0 ] && grepq "$staged_low_out" "is not above 0.1.0"; t
 staged_same_out="$(cd "$W_BUMP" && bash "$SCRIPT" --bump-required 2>&1)"; staged_same_rc=$?
 if [ "$staged_same_rc" -ne 0 ] && grepq "$staged_same_out" "plugin-a's plugin.json version 0.1.0 is not above 0.1.0"; then ok "--bump-required (staged): a release cut that edits a plugin without raising it fails"; else bad "--bump-required (staged): release cut with an unraised edited plugin passed (rc=$staged_same_rc): $staged_same_out"; fi
 (cd "$W_BUMP" && printf '{"name": "plugin-a", "version": "0.1.1"}\n' > marketplace/plugins/plugin-a/.claude-plugin/plugin.json && git add -A && git commit -q -m 'chore(release): VERSION 1.1.0, plugin-a 0.1.1')
+clean_trace="$(cd "$W_BUMP" && bash -x "$SCRIPT" --bump-required 2>&1)"
+if grepq "$clean_trace" "vm-mode.sh"; then ok "--bump-required without --staged still runs the full check on a clean index"; else bad "--bump-required without --staged took the staged-index early exit on a clean index"; fi
+clean_staged_trace="$(cd "$W_BUMP" && bash -x "$SCRIPT" --bump-required --staged 2>&1)"
+if grepq "$clean_staged_trace" "vm-mode.sh"; then ok "--bump-required --staged still runs the full check on an empty index"; else bad "--bump-required --staged took the early exit on an empty index"; fi
+(cd "$W_BUMP" && printf 'x\n' > unrelated.txt && git add unrelated.txt)
+unrelated_trace="$(cd "$W_BUMP" && bash -x "$SCRIPT" --bump-required --staged 2>&1)"
+(cd "$W_BUMP" && git reset -q && rm -f unrelated.txt)
+if grepq "$unrelated_trace" "vm-mode.sh"; then bad "--bump-required --staged did not early-exit on an unrelated staged file"; else ok "--bump-required --staged exits early on an unrelated staged file"; fi
 
 base_sha="$(cd "$W_BUMP" && git rev-parse HEAD)"
 (cd "$W_BUMP" && printf '# skill v3\n' > marketplace/plugins/plugin-a/skills/one.md && git add -A && git commit -q -m 'fix: tweak plugin-a skill, no bump')
@@ -1497,6 +1499,14 @@ case "$*" in
       *) exit 1 ;;
     esac ;;
   'api repos/upstream/'*/tags*) printf 'v1.0.0\n' ;;
+  'api search/issues?'*)
+    [ "${SEARCH_FAIL:-0}" = 1 ] && exit 1
+    printf '{"total_count":1,"items":[{"number":7,"repository_url":"https://api.github.com/repos/%s"}]}\n' "${OPEN_PR_REPO:-kepano/obsidian-skills}" ;;
+  "api repos/${OPEN_PR_REPO:-kepano/obsidian-skills}/pulls/7")
+    printf '{"state":"open","head":{"repo":{"full_name":"%s"}}}\n' "${OPEN_PR_HEAD:-${FORK_OWNER:-none}/obsidian-skills}" ;;
+  'api repos/upstream/current/pulls/33') printf '{"state":"closed","merged_at":null}\n' ;;
+  'api repos/upstream/current/pulls/31') printf '{"state":"closed","merged_at":"2026-01-02T00:00:00Z"}\n' ;;
+  'api repos/upstream/current/pulls/32') printf '{"state":"open","merged_at":null}\n' ;;
   'api repos/upstream/fast') printf '{"default_branch":"main"}\n' ;;
   'api repos/upstream/'*) printf '{"default_branch":"trunk"}\n' ;;
   *) exit 1 ;;
@@ -1592,12 +1602,24 @@ fork_out="$(FORK_LIST_FAIL=1 fork_run)"; fork_rc=$?
 if [ "$fork_rc" -eq 3 ] && grepq "$fork_out" 'fork inventory: .*UNCHECKED'; then ok "fork-behind: failed inventory alone is incomplete, not current"; else bad "fork-behind: failed inventory exit $fork_rc, expected 3"; fi
 fork_out="$(FORK_LIST_FAIL=1 DRIFT_ADAPTERS="$W17/absent.json" fork_run)"; fork_rc=$?
 if [ "$fork_rc" -eq 3 ] && grepq "$fork_out" 'adapter registry .*not found.*UNCHECKED'; then ok "fork-behind: a missing adapter registry is incomplete, not skipped"; else bad "fork-behind: missing adapter registry exit $fork_rc, expected 3 UNCHECKED; $fork_out"; fi
+printf '{"entries":[],"model_wording":{"known_ids":[],"registries":["scripts/lanes/lanes.json"],"pages":[]}}' > "$W17/reg.json"
+fork_out="$(FORK_LIST_FAIL=1 DRIFT_WORDING_ROOT="$ROOT" fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && grepq "$fork_out" '^== model wording' && grepq "$fork_out" ': DRIFT .*new model id'; then ok "model wording: a full run reports a new id and exits 2"; else bad "model wording: full run exit $fork_rc, expected 2 with a finding; $fork_out"; fi
+printf '{"entries":[],"model_wording":{"known_ids":[],"registries":["scripts/lanes/lanes.json","absent.json"],"pages":[]}}' > "$W17/reg.json"
+fork_out="$(DRIFT_WORDING_ROOT="$ROOT" fork_run)"; fork_rc=$?
+if [ "$fork_rc" -eq 2 ] && grepq "$fork_out" 'absent.json: .*UNCHECKED' && grepq "$fork_out" 'some checks were also INCOMPLETE'; then
+  ok "model wording: drift and a missing list both reach the summary"
+else
+  bad "model wording: combined result exit $fork_rc, expected drift with an incomplete notice; $fork_out"
+fi
 FORK_OWNER="$(python3 - "$ROOT/.github/workflows/fork-drift.yml" "$ROOT/scripts/upstreams.json" "$ROOT/scripts/guardrails/himmel-adapters.json" "$W17" <<'PY'
 import json, re, subprocess, sys
 wf, reg, adapters, w = sys.argv[1:5]
 expr = re.search(r"jq '([^']*)'\s*\\\s*\n\s*scripts/upstreams\.json", open(wf).read()).group(1)
 ci = json.loads(subprocess.run(['jq', expr, reg], capture_output=True, text=True, check=True).stdout)
 ci['entries'] = []
+if (ci.pop('model_wording') or {}).get('pages'):
+    open(w + '/ci-wording', 'w').close()
 json.dump(ci, open(w + '/reg.json', 'w'))
 rows = [r for r in json.load(open(adapters)) if r['nwo'].endswith('/home-assistant.io')]
 json.dump(rows, open(w + '/ha-adapters.json', 'w'))
@@ -1605,9 +1627,47 @@ print(rows[0]['nwo'].split('/')[0])
 PY
 )"
 export FORK_OWNER
+if [ -f "$W17/ci-wording" ]; then ok "model wording: the nightly job hands its page list on"; else bad "model wording: the nightly job drops the block"; fi
 fork_out="$(FORK_NAME=home-assistant.io DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
-if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && ! grepq "$fork_out" "home-assistant.io"; then ok "fork-behind: CI-rebuilt registry lists no Home Assistant fork"; else bad "fork-behind: a Home Assistant fork is listed or the fork section aborted (adapter row and discovery); $fork_out"; fi
+if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" 'home-assistant.io: EXCLUDED (' && ! grepq "$fork_out" -E 'home-assistant.io@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
 unset FORK_OWNER
+
+printf '{"plugins":[]}' > "$W17/m.json"
+printf '{}' > "$W17/u.json"
+one_fork() {
+  printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current"%s}]}' "$1" > "$W17/reg.json"
+  fork_run
+}
+cov="$(one_fork '')"
+if grepq "$cov" 'yotamleo/fast: UNREGISTERED' && ! grepq "$cov" 'yotamleo/current: UNREGISTERED'; then ok "coverage: a public fork with no row is a finding"; else bad "coverage: unregistered fork not reported; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#31","hold-reason":"carries #31","hold-owner":"ann","hold-since":"2026-01-01"')"
+if grepq "$cov" 'yotamleo/current@main: RETIRE .*upstream/current#31 is merged' && ! grepq "$cov" -E 'yotamleo/current@main: (HELD|CURRENT)'; then ok "coverage: a merged upstream pull request says retire, over its hold"; else bad "coverage: merged upstream PR not a finding; $cov"; fi
+cov="$(one_fork ',"role":"upstream-contribution"')"
+cov_open="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/current one_fork ',"upstream-pr":"upstream/current#32","role":"upstream-contribution"')"
+if grepq "$cov_open" 'yotamleo/current@main: CURRENT' && ! grepq "$cov_open" -E 'yotamleo/current.*(RETIRE|ARCHIVE IT|HOLD)'; then ok "coverage: a used, current fork with an open pull request gives no finding"; else bad "coverage: a used fork was flagged; $cov_open"; fi
+if grepq "$cov" 'yotamleo/current@main: ARCHIVE IT' && ! grepq "$cov" 'yotamleo/current@main: CURRENT'; then ok "coverage: an unused fork says archive it and leaves the behind list"; else bad "coverage: unused fork not reported; $cov"; fi
+cov="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/sibling one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: ARCHIVE IT'; then ok "coverage: a sibling fork's pull request is not a use"; else bad "coverage: sibling pull request counted as a use; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#32","role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: an open upstream pull request named by the row is a use"; else bad "coverage: open upstream-pr read as unused; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#33"')"
+if grepq "$cov" 'RETIRE .*#33 is closed unmerged.*keep every pin'; then ok "coverage: a closed unmerged pull request keeps the pins"; else bad "coverage: closed pull request advice; $cov"; fi
+cov="$(OPEN_PR_REPO=upstream/current OPEN_PR_HEAD=yotamleo/current one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a found open pull request is a use"; else bad "coverage: found pull request not counted; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#33"')"
+if grepq "$cov" 'yotamleo/current@main: CURRENT'; then ok "coverage: a closed unmerged pull request keeps the branch compared"; else bad "coverage: branch check stopped; $cov"; fi
+cov="$(SEARCH_FAIL=1 one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: .*UNCHECKED' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a failed pull request search never claims a fork unused"; else bad "coverage: failed search read as unused; $cov"; fi
+cov="$(one_fork ',"hold-reason":"undated"')"
+if grepq "$cov" 'yotamleo/current@main: HOLD INCOMPLETE (no hold-owner and no hold-since)'; then ok "coverage: a hold without owner and day is a finding"; else bad "coverage: undated hold passed; $cov"; fi
+printf '{"entries":[],"forks":[{"fork_repo":"fast","owner":"personal"}]}' > "$W17/reg.json"
+cov="$(fork_run)"
+if grepq "$cov" 'yotamleo/carried: UNREGISTERED' && ! grepq "$cov" 'yotamleo/fast: UNREGISTERED'; then ok "coverage: a row for the personal account registers its fork"; else bad "coverage: personal-account row not read; $cov"; fi
+printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"newer","hold-owner":"bob","hold-since":"2026-02-01"},{"fork_repo":"yotamleo/held","hold-reason":"older","hold-owner":"ann","hold-since":"2026-01-01"}]}' > "$W17/reg.json"
+cov="$(fork_run)"
+order="$(printf '%s\n' "$cov" | grep ': HELD (' | sed 's/^ *\([^@]*\)@.*/\1/' | tr '\n' ' ')"
+if [ "$order" = "yotamleo/held yotamleo/current " ] && ! grepq "$cov" 'HOLD INCOMPLETE'; then ok "coverage: complete holds are listed oldest first"; else bad "coverage: held order '$order'; $cov"; fi
+
 rm -rf "$W17"
 
 W18="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w18.XXXXXX")" || { bad "hold fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W18/bin" "$W18/state"
@@ -1726,6 +1786,7 @@ cat >"$W19/bin/gh" <<'GH'
 #!/usr/bin/env bash
 a="$*"
 [ "$1" = auth ] && [ "$2" = status ] && exit 0
+if [ "$a" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 case "$1" in api) printf 'tok=%s argv=%s\n' "${GH_TOKEN:-main}" "$a" >>"$GH19LOG" ;; esac
 case "$a" in
   *"commits/HEAD"*) printf 'ffffeeeeddddcccc999988887777666655554444\n'; exit 0 ;;
@@ -1779,6 +1840,37 @@ line1="$(grep '^  pin-' "$W20/out.txt")"
 loads3="$(drift20 "$W20/m3.json")"
 if [ "$loads1" -gt 0 ] && [ "$loads1" -eq "$loads3" ]; then ok "token loads: $loads1 for one pinned remote and $loads3 for three"; else bad "token loads grow with the reads or never fired: $loads1 for one pinned remote, $loads3 for three"; fi
 if [ "$line1" = "  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)" ]; then ok "token loads: the one-pin run reaches the same read path"; else bad "token loads: the one-pin report changed: $line1"; fi
+W21="$(mktemp -d -t pdrift-w21.XXXXXX)" || { bad "--only fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W21/bin"
+cat >"$W21/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ "$1" = auth ] && [ "$2" = status ] && exit 0
+printf '%s\n' "$*" >>"$GH21LOG"
+case "$*" in *"/tags"*) printf 'v2.0.0\n' ;; esac
+exit 0
+GH
+printf '#!/bin/sh\necho 1.0.0\n' >"$W21/bin/alpha"; printf '#!/bin/sh\necho 1.0.0\n' >"$W21/bin/beta"
+chmod +x "$W21/bin/gh" "$W21/bin/alpha" "$W21/bin/beta"
+printf '{"plugins":[{"name":"pin-x","source":{"source":"url","url":"https://github.com/o/pin-x.git","sha":"aaaabbbbccccdddd000011112222333344445555"}}]}\n' >"$W21/m.json"
+printf '{}' >"$W21/u.json"
+printf '{"entries":[{"name":"alpha","kind":"tag_release","mode":"probe","tracked_repo":"acme/alpha","version_command":"alpha","version_regex":"[0-9.]+"},{"name":"beta","kind":"tag_release","mode":"probe","tracked_repo":"acme/beta","version_command":"beta","version_regex":"[0-9.]+"}]}\n' >"$W21/reg.json"
+drift21() {
+  : >"$W21/calls"
+  GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="$W21/m.json" DRIFT_UPSTREAMS="$W21/u.json" DRIFT_REGISTRY="$W21/reg.json" DRIFT_KNOWN_MARKETPLACES=/dev/null bash "$SCRIPT" "$@" >"$W21/out.txt" 2>&1
+}
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 2 ] && grepq "$(cat "$W21/out.txt")" '^  beta: BEHIND' && ! grepq "$(cat "$W21/out.txt")" 'alpha\|pin-x'; then ok "--only: reports the named entry and nothing else"; else bad "--only: rc=$rc21 out: $(cat "$W21/out.txt")"; fi
+if [ "$(cat "$W21/calls")" = "api repos/acme/beta/tags?per_page=100 --jq .[].name" ]; then ok "--only: one upstream read"; else bad "--only: upstream reads: $(tr '\n' '|' <"$W21/calls")"; fi
+drift21 --only nosuch; rc21=$?
+if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'nosuch: ? not in the upstream registry'; then ok "--only: an unknown name is INCOMPLETE, never current"; else bad "--only: unknown name rc=$rc21: $(cat "$W21/out.txt")"; fi
+printf '{"mk":{"source":{"source":"github","repo":"acme/mk"},"installLocation":"%s"}}' "$W21" >"$W21/known.json"
+GH21LOG="$W21/calls" GH_READ_ENV_ROOT="$W21" PATH="$W21/bin:$PATH" DRIFT_MJSON="$W21/m.json" DRIFT_UPSTREAMS="$W21/u.json" DRIFT_REGISTRY="$W21/reg.json" DRIFT_KNOWN_MARKETPLACES="$W21/known.json" bash "$SCRIPT" --only mkt:mk >"$W21/out.txt" 2>&1; rc21=$?
+if [ "$rc21" -eq 3 ] && grepq "$(cat "$W21/out.txt")" 'mkt:mk: ? not in the upstream registry'; then ok "--only: a marketplace checkout is not a registry entry"; else bad "--only: marketplace name rc=$rc21: $(cat "$W21/out.txt")"; fi
+drift21 --only; rc21=$?
+if [ "$rc21" -eq 64 ]; then ok "--only: a missing name is a usage error"; else bad "--only: missing name rc=$rc21"; fi
+printf '#!/bin/sh\nexit 1\n' >"$W21/bin/gh"
+drift21 --only beta; rc21=$?
+if [ "$rc21" -eq 3 ]; then ok "--only: without a signed-in gh it is INCOMPLETE, never current"; else bad "--only: signed-out gh rc=$rc21: $(cat "$W21/out.txt")"; fi
+rm -rf "$W21"
 pins20="$(grep '^  pin-' "$W20/out.txt")"
 want20="  pin-1: BEHIND   (o/pin-1 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
   pin-2: BEHIND   (o/pin-2 upstream is 3 commit(s) ahead — pin aaaabbb -> ffffeee)
@@ -1825,6 +1917,10 @@ DRIFT_HARNESS_DIR="$HP/br[1]" DRIFT_HARNESS_INSTALLED="$HP/old.json" bash "$SCRI
 if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers: DRIFT'; then ok "harness plugins: a descriptor directory with brackets in its name is read"; else bad "harness plugins: bracketed directory skipped (rc=$hp_rc)"; fi
 DRIFT_HARNESS_INSTALLED="$HP/absent.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
 if [ "$hp_rc" -eq 0 ] && grepq "$(cat "$HP/out.txt")" 'cursor/superpowers'; then ok "harness plugins: the shipped descriptors are read by default"; else bad "harness plugins: shipped descriptors not read (rc=$hp_rc)"; fi
+printf '{"claude":{"ui-ux-pro-max":"2.13.0"},"codex":{"diagram-design":"d493a68c0000"}}\n' >"$HP/shipped.json"
+DRIFT_HARNESS_INSTALLED="$HP/shipped.json" bash "$SCRIPT" --harness-plugins >"$HP/out.txt" 2>&1; hp_rc=$?
+if [ "$hp_rc" -eq 2 ] && grepq "$(cat "$HP/out.txt")" 'claude/ui-ux-pro-max: DRIFT'; then ok "harness plugins: a shipped pin reports the audit's ui-ux-pro-max drift"; else bad "harness plugins: ui-ux-pro-max 2.13.0 not reported (rc=$hp_rc)"; fi
+if grepq "$(cat "$HP/out.txt")" 'codex/diagram-design: CURRENT'; then ok "harness plugins: codex diagram-design is compared and CURRENT"; else bad "harness plugins: codex diagram-design not compared"; fi
 rm -rf "$HP"
 
 echo ""

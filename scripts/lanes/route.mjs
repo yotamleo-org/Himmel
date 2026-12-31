@@ -2,7 +2,7 @@
 //   node route.mjs verify --brief <path> ...  the decision again on a brief's own inputs
 //   node route.mjs verify --helper ...        the decision on one ROUTE line
 //   node route.mjs explain <kind>
-//   node route.mjs table --lint
+//   node route.mjs table --lint | --helper-doc
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -10,9 +10,9 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realp
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankCache } from './bank-status-core.mjs';
+import { claudeCacheReadings, claudeOptOutState, defaultClaudeCachePath, formatMeasured, guardState, optOutWinsLine, readCodexBankCache, spentNote } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
-import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
+import { resolveActiveAccessPath, resolveBankTargets, buildCtx, isDormant, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
 import { main as runBalanceMachines } from './balance-machines.mjs';
 import { loadTrust } from './cloud-route.mjs';
@@ -20,6 +20,12 @@ import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 const { resolveBash } = createRequire(import.meta.url)('../hooks/run-hook-with-bash.js');
 const { preferredGptModel } = createRequire(import.meta.url)('../lib/supported-models.cjs');
+const { familyOf } = (() => {
+  try { return createRequire(import.meta.url)('../lib/model-family.cjs'); } catch {
+    const floor = [['anthropic', /claude|opus|sonnet|haiku|fable/], ['openai', /gpt|codex/], ['google', /gemini|gemma/]];
+    return { familyOf: (id) => floor.find(([, re]) => re.test(String(id ?? '').toLowerCase()))?.[0] ?? null };
+  }
+})();
 const modelData = await import('../models/model-data.mjs').catch((e) => {
   if (e.code === 'ERR_MODULE_NOT_FOUND') return null;
   throw e;
@@ -38,6 +44,8 @@ export function loadTable(path = TABLE_PATH) {
   return { ...table, ...modelData?.derivedRungs() };
 }
 
+export const withSites = (table) => ({ ...table, rows: [...table.rows, ...(table.site_rows ?? [])] });
+
 const loadRegistry = () => applyLanePolicy(loadBaseRegistry());
 const present = (v) => v !== undefined && v !== null && v !== '';
 const own = (object, key) => (object && typeof key === 'string' && Object.hasOwn(object, key) ? object[key] : undefined);
@@ -52,6 +60,12 @@ export function aliasOfModel(table, model) {
 
 const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const KNOWN_PROVIDERS = ['anthropic', 'openai-codex', 'google-antigravity', 'grok-harness'];
+
+const VENDOR_FAMILY = { 'openai-codex': 'openai', 'openai-api': 'openai', 'google-antigravity': 'google', 'grok-harness': 'xai' };
+const canonFamily = (name) => VENDOR_FAMILY[name] ?? name;
+const vendorFamilyOf = (modelId, provider) => familyOf(modelId) ?? (provider ? canonFamily(provider) : null);
+const inExcludedFamily = (ask, modelId, provider) =>
+  present(ask.exclude_family) && (vendorFamilyOf(modelId, provider) ?? canonFamily(ask.exclude_family)) === canonFamily(ask.exclude_family);
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
 const NATIVE_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
@@ -298,8 +312,9 @@ function candidates(registry, snapshot, chainName, chain, cls, { effort = null, 
   for (const entry of chain.lanes) {
     const ranked = rankedModels(registry, entry, cls, chainName, { effort, kind })
       .filter(({ lane }) => entry !== 'api' || kind !== 'judge' ||
-        (!snapshot.cooldowns?.[lane.provider] && (!provider || provider === lane.provider) && lane.provider !== exclude_family))
-      .filter(({ model }) => kind !== 'judge' || !effort || effortsForClass(model, cls).includes(effort));
+        (!snapshot.cooldowns?.[lane.provider] && (!provider || provider === lane.provider)))
+      .filter(({ model }) => kind !== 'judge' || !effort || effortsForClass(model, cls).includes(effort))
+      .filter(({ lane, model }) => !inExcludedFamily({ exclude_family }, model.id, lane.provider ?? (NATIVE_ENTRIES.includes(entry) ? 'anthropic' : null)));
     if (!ranked.length) continue;
     if (NATIVE_ENTRIES.includes(entry)) {
       const alias = ranked[0].lane.id;
@@ -315,7 +330,7 @@ function candidates(registry, snapshot, chainName, chain, cls, { effort = null, 
     const bankOfModel = (id) => L?.models?.[id]?.bank ?? L?.bank ?? 'unknown';
     const fallbackBank = provider ? 'unknown' : 'spent';
     const model = models.find((id) => bankOfModel(id) === 'open') ?? models.find((id) => bankOfModel(id) === fallbackBank) ?? models[0];
-    out.push({ entry, lane: entry, laneId: entry, alias: model, model, provider: ranked[0].lane.provider ?? null, up: Boolean(L?.up), bank: bankOfModel(model), egress: L?.egress ?? 'deny' });
+    out.push({ entry, lane: entry, laneId: entry, alias: model, model, provider: ranked[0].lane.provider ?? null, up: Boolean(L?.up), bank: bankOfModel(model), note: L?.note ?? '', egress: L?.egress ?? 'deny' });
   }
   return out;
 }
@@ -346,7 +361,7 @@ function pickLaneless(table, registry, chain, chainName, cls, ask) {
     const ranked = chain.lanes.flatMap(e => rankedModels(registry, e, cls, chainName, opts));
     const first = orderJudges(registry, ask.kind, ranked).find((r) => {
       const provider = r.lane.provider ?? 'anthropic';
-      return (!ask.provider || ask.provider === provider) && provider !== ask.exclude_family;
+      return (!ask.provider || ask.provider === provider) && !inExcludedFamily(ask, r.model.id, provider);
     });
     if (!first) return { no_model: `no eligible ${cls} model for the requested family constraints on the ${chainName} chain` };
     return { lane: null, laneId: first?.lane.id ?? null, alias: aliasOfModel(table, first?.model.id) ?? first?.model.id ?? null, model: first?.model.id ?? null };
@@ -397,7 +412,7 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
     const downTier = nativeCallerTierDown(table, snapshot, named, ask.caller_model);
     if (downTier) return { refuse: `lane ${downTier} is down` };
     const mBank = bankOfModel(ask.caller_model);
-    if (mBank === 'spent') return { bank_refuse: `bank spent on lane ${named} for model ${ask.caller_model}; refusing rather than downgrading` };
+    if (mBank === 'spent') return { bank_refuse: `bank spent on lane ${named} for model ${ask.caller_model}${L.note ?? ''}; refusing rather than downgrading` };
     return { lane: named, laneId: named, alias: aliasOfModel(table, ask.caller_model) ?? ask.caller_model, model: ask.caller_model, bank: mBank };
   }
   const allRanked = rankedModels(registry, named, cls, chainName, { effort: ask._target_effort ?? null, kind: ask.kind ?? null });
@@ -405,7 +420,7 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   const ranked = named === 'native' ? allRanked.filter((r) => snapshot.lanes[r.lane.id]?.up) : allRanked;
   if (!ranked.length) return { refuse: `lane ${allRanked[0].lane.id} is down` };
   const openOrUnknown = ranked.map((r) => r.model.id).filter((id) => bankOfModel(id) !== 'spent');
-  if (!openOrUnknown.length) return { bank_refuse: `bank spent on lane ${named}; refusing rather than downgrading` };
+  if (!openOrUnknown.length) return { bank_refuse: `bank spent on lane ${named}${L.note ?? allRanked.map((r) => snapshot.lanes[r.lane.id]?.note).find(Boolean) ?? ''}; refusing rather than downgrading` };
   const model = openOrUnknown.find((id) => bankOfModel(id) === 'open') ?? openOrUnknown[0];
   const pickedLaneId = NATIVE_ENTRIES.includes(named) ? ranked.find((r) => r.model.id === model).lane.id : named;
   return withBankNote({ lane: named === 'native' ? pickedLaneId : named, laneId: pickedLaneId, alias: aliasOfModel(table, model) ?? model, model, bank: bankOfModel(model) });
@@ -417,12 +432,12 @@ function pickPinnedProvider(cands, chainName, cls, ask) {
   const upEgress = provCands.filter((c) => c.up && (NATIVE_ENTRIES.includes(c.entry) || c.egress === 'allow'));
   if (!upEgress.length) return { refuse: `no lane of provider ${ask.provider} on the ${chainName} chain may see this content and is up` };
   const nonSpent = upEgress.filter((c) => c.bank !== 'spent');
-  if (!nonSpent.length) return { bank_refuse: `bank spent on provider ${ask.provider}; refusing rather than downgrading` };
+  if (!nonSpent.length) return { bank_refuse: `bank spent on provider ${ask.provider}${upEgress.find((c) => c.note)?.note ?? ''}; refusing rather than downgrading` };
   return withBankNote(nonSpent.find((c) => c.bank === 'open') ?? nonSpent[0]);
 }
 
 function pickExcludedFamily(cands, chainName, cls, ask) {
-  const cross = cands.filter((c) => c.provider !== ask.exclude_family && c.up && c.egress === 'allow' &&
+  const cross = cands.filter((c) => !inExcludedFamily(ask, c.model, c.provider) && c.up && c.egress === 'allow' &&
     (c.bank === 'open' || (c.entry === 'api' && ask.kind === 'judge' && c.bank === 'unknown')));
   if (!cross[0]) return { refuse: `no open lane outside family ${ask.exclude_family} on the ${chainName} chain may see this content and fills ${cls}` };
   return withBankNote(cross[0]);
@@ -497,11 +512,11 @@ function checkPinFlags(ask, base, refuse) {
   return null;
 }
 
-function providerConstraintError(ask, provider, laneLabel) {
+function providerConstraintError(ask, provider, laneLabel, modelId = null) {
   if (present(ask.provider) && provider !== ask.provider) {
     return `lane ${laneLabel || 'selected'} resolves to provider ${provider || 'unknown'}, not pinned provider ${ask.provider}`;
   }
-  if (present(ask.exclude_family) && (!provider || provider === ask.exclude_family)) {
+  if (present(ask.exclude_family) && ((!provider && !modelId) || inExcludedFamily(ask, modelId, provider))) {
     return `cannot select this lane outside excluded family ${ask.exclude_family}`;
   }
   return null;
@@ -512,7 +527,7 @@ function checkResolvedLane(ask, lane, resolved, baseId, refuse, snapshot) {
   if (ask.kind === 'judge' && lane.lane === 'api' && snapshot.cooldowns?.[resolved.provider]) {
     return refuse('no-lane', `provider ${resolved.provider} is on cooldown`, baseId);
   }
-  const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId);
+  const err = providerConstraintError(ask, resolved.provider, lane.lane ?? lane.laneId, resolved.model);
   return err ? refuse('no-lane', err, baseId) : null;
 }
 
@@ -549,10 +564,11 @@ function frontierCandidates(row, snapshot, { registry, models, frontier, chain, 
       const native = lane.class === 'claude-tier';
       const provider = lane.provider ?? (native ? 'anthropic' : null);
       if (!state?.up || (!native && state.egress !== 'allow')) continue;
-      if ((ask.provider && ask.provider !== provider) || (ask.exclude_family && ask.exclude_family === provider)) continue;
+      if (ask.provider && ask.provider !== provider) continue;
       if (ask.named_lane && (ask.named_lane === 'native' ? !native : ask.named_lane !== lane.id)) continue;
       for (const m of lane.models ?? []) {
         if (!rankedClass(m) || !onChain(m, chainName) || !kindAllowedForModel(m, kind)) continue;
+        if (inExcludedFamily(ask, m.id, provider)) continue;
         if ((state.models?.[m.id]?.bank ?? state.bank) === 'spent') continue;
         if (bandAt(modelData.resolveModelId(models, m.id).band) < floor) continue;
         const laneDefault = [m.effort, lane.effort].find((e) => EFFORT_ORDER.includes(e));
@@ -673,7 +689,7 @@ function frontierLint(table) {
 export function decide(table, snapshot, ask, registry = loadRegistry()) {
   if (snapshot?.spare?.value !== 'yes') return decideOne(table, snapshot, ask, registry);
   const spared = decideOne(table, snapshot, ask, registry);
-  const full = !(snapshot.spare.used < table.spare_cap_6h);
+  const full = !snapshot.opt_out && !(snapshot.spare.used < table.spare_cap_6h);
   if (spared.spare && !full) return spared;
   const plain = decideOne(table, { ...snapshot, spare: undefined }, ask, registry);
   if (spared.spare) plain[plain.refusal ? 'next' : 'reason'] += '; spare cap reached';
@@ -891,17 +907,41 @@ function readSpare(env, deps) {
   }
 }
 
+const optOutState = (env) => claudeOptOutState(env, Date.now());
+
+let saidOptOutWins = false;
+function withOptOut(registry, statuses, env = process.env) {
+  const state = optOutState(env);
+  if (!state) return statuses;
+  const line = saidOptOutWins ? '' : optOutWinsLine(fundedMaxPctForBank('claude', env));
+  if (line) process.stderr.write(`route: ${line}`);
+  saidOptOutWins = true;
+  const note = state === 'spent' ? ' (100% used on the current account)' : '';
+  const out = new Map(statuses);
+  for (const { lane, quota } of resolveBankTargets(registry, null, ['claude']).withBank) {
+    if (resolveActiveAccessPath(quota).ok) out.set(lane, { ...out.get(lane), guardState: state, note });
+  }
+  return out;
+}
+
 function readNativeBank(deps) {
   try {
     if (activeCooldowns(deps.providerHealth ?? readProviderHealth(), deps.now ?? Date.now()).has('anthropic')) return 'spent';
     const registry = deps.registry ?? loadRegistry();
-    return bankOf((deps.statuses ?? runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec)).get('fable')) === 'open' ? 'open' : 'spent';
+    return bankOf((deps.statuses ?? withOptOut(registry, runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec))).get('fable')) === 'open' ? 'open' : 'spent';
   } catch {
     return 'spent';
   }
 }
 
 const hasLiveSpare = (table, kind) => table.rows.some((r) => r.kinds.includes(kind) && r.when_spare && !r.pending?.when_spare);
+
+function noteSpentLanes(registry, snapshot, statuses) {
+  for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
+    const status = statuses.get(lane);
+    if (status?.guardState === 'spent' && snapshot.lanes[lane]) snapshot.lanes[lane].note = status.note ?? spentNote(status.detail, fundedMaxPctForBank(bank, process.env), resolveActiveAccessPath(quota).path?.windows);
+  }
+}
 
 export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   const files = (ask.files ?? []).map((f) => posix.normalize(f));
@@ -916,6 +956,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   if (!table || hasLiveSpare(table, ask.kind)) {
     const env = deps.env ?? process.env;
     snapshot.spare = ask.spare_no ? { value: 'no', account: '?' } : readSpare(env, deps);
+    if (snapshot.spare.value === 'yes' && optOutState(env)) snapshot.opt_out = true;
     snapshot.lane = env.HIMMEL_CLAUDE_LANE || 'native';
     if (!lanes && snapshot.spare.value === 'yes') snapshot.native_bank = readNativeBank(deps);
   }
@@ -929,27 +970,27 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   const probeGemini = Boolean(
     cooling.has('anthropic')
     || ask.provider === 'google-antigravity'
-    || String(ask.named_lane ?? '').startsWith('antigravity-t3')
-    || ask.exclude_family === 'anthropic',
+    || String(ask.named_lane ?? '').startsWith('antigravity-t3'),
   );
-  const statuses = deps.statuses ?? runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec, { probeGemini });
+  const statuses = deps.statuses ?? withOptOut(registry, runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec, { probeGemini }));
   snapshot.lanes = {
     parent: { up: true, bank: 'open', egress: 'allow' },
     api: { up: deps.apiUp ?? existsSync(join(REPO_ROOT, 'scripts', 'api-lane')), bank: 'unknown', egress: 'allow' },
   };
   for (const rawLane of registry.lanes ?? []) {
     const l = effectiveLane(registry, rawLane);
-    const dormant = rawLane.dormant && !ctx.env?.[rawLane.dormant.optInEnv];
+    const dormant = isDormant(rawLane, ctx);
     const statusId = rawLane.id === 'antigravity-t3-design' || rawLane.id === 'antigravity-t3-creative' || rawLane.id === 'antigravity-t3-chief' ? 'antigravity-t3' : rawLane.id;
     const entry = { up: resolved.has(rawLane.id) && !dormant, bank: bankOf(statuses.get(statusId)), egress: egressOf(l, corpus, matrix) };
     if (l.models) {
       entry.models = Object.fromEntries(l.models.map((m) => [
         m.id,
-        { bank: bankOf(m.quota ? statuses.get(m.id) : (statuses.get(m.id) ?? statuses.get(statusId))) },
+        { bank: bankOf(m.quota ? statuses.get(m.id) : statuses.get(statusId)) },
       ]));
     }
     snapshot.lanes[rawLane.id] = entry;
   }
+  noteSpentLanes(registry, snapshot, statuses);
   if (OPENAI_API_KINDS.includes(ask.kind) && wantsCodex(ask)) {
     const verdict = evaluate(matrix, corpus, 'openai-api', 'inference').verdict;
     snapshot.openaiApi = verdict === 'allow' || verdict === 'allow+log'
@@ -1010,7 +1051,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'check-resilience', 'record', 'need-effort', 'escalation', 'keep-line', 'inherit-claude', 'reason-stdin', 'json', 'up-only', 'no-record']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'helper-doc', 'check-resilience', 'record', 'need-effort', 'escalation', 'keep-line', 'inherit-claude', 'reason-stdin', 'json', 'up-only', 'no-record']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -1080,7 +1121,10 @@ function askFromFlags(flags) {
 function parseBrief(path) {
   const text = [...outsideFences(readFileSync(path, 'utf8'))].join('\n');
   const line = (re) => text.match(re)?.[1]?.trim();
-  const brief = { text, files: (line(/^> \*\*Writes:\*\* (.*)$/m) ?? '').split(/\s+/).filter(Boolean) };
+  const files = (line(/^> \*\*Writes:\*\* (.*)$/m) ?? '')
+    .replace(/[,;`]/g, ' ')
+    .split(/\s+/).map((f) => f.replace(/[.:)\]]+$/, '')).filter(Boolean);
+  const brief = { text, files };
   const record = line(/^> \*\*Effort-record:\*\* (.+)$/m);
   if (record) brief.estimate = JSON.parse(readFileSync(record, 'utf8'));
   const stepLine = line(/^(?:> \*\*)?Route-step:(?:\*\*)? \+1 (.+)$/m);
@@ -1102,10 +1146,10 @@ export function laneOfInstance(instance) {
   return null;
 }
 
-function findModelLaneId(registry, model) {
+function findModelLaneId(registry, model, lane = null) {
   const given = String(model ?? '').toLowerCase();
   const nonClaude = (registry.lanes ?? []).find((l) => l.class !== 'claude-tier' && (l.models ?? []).some((m) => m.id === given));
-  return nonClaude?.id ?? null;
+  return familyOf(given) === 'anthropic' && lane !== nonClaude?.id ? null : nonClaude?.id ?? null;
 }
 
 function compareNative(route, given, claudeAlias, isChief, instLane, add) {
@@ -1122,7 +1166,7 @@ function compareNative(route, given, claudeAlias, isChief, instLane, add) {
 }
 
 function compareCrossLane(table, registry, route, ask, given, baseRow, instLane, isChief, differences, add) {
-  const targetLaneId = instLane ?? findModelLaneId(registry, given.model);
+  const targetLaneId = instLane ?? findModelLaneId(registry, given.model, given.lane);
   const baseLaneId = baseChainEntryForLane(targetLaneId);
   const chainName = ask.role === 't3' && baseRow?.thread_chain ? baseRow.thread_chain : (baseRow?.chain ?? 'helper');
   const rec = baseLaneId ? resolveModel(registry, { lane: baseLaneId, modelClass: route.class, chain: chainName, effort: route.effort, kind: ask.kind, liftFloor: true }) : null;
@@ -1130,7 +1174,7 @@ function compareCrossLane(table, registry, route, ask, given, baseRow, instLane,
   const recEffort = rec && !rec.refusal ? (rec.effort_resolved ?? route.effort) : route.effort;
   const laneObj = baseLaneId ? effectiveLane(registry, (registry.lanes ?? []).find((l) => l.id === baseLaneId)) : null;
   if (laneObj) {
-    const err = providerConstraintError(ask, laneObj.provider ?? 'anthropic', targetLaneId);
+    const err = providerConstraintError(ask, laneObj.provider ?? 'anthropic', targetLaneId, given.model);
     if (err) return { kindRefusal: refused(table, 'no-lane', err, route.rule) };
   }
   const m = judgeModel(laneObj?.models?.find((x) => x.id === String(given.model ?? '').toLowerCase()), ask.kind);
@@ -1208,7 +1252,7 @@ function outcome(table, snapshot, ask, given, registry = loadRegistry()) {
   if (!cmp.differences.length && cmp.effective) {
     const { effective, targetLaneId } = cmp;
     if (effective.refusal) return refused(table, effective.refusal, effective.next, route.rule);
-    const err = providerConstraintError(ask, effective.provider, targetLaneId);
+    const err = providerConstraintError(ask, effective.provider, targetLaneId, effective.model);
     if (err) return refused(table, 'no-lane', err, route.rule);
     const effectiveRoute = { ...route, class: cmp.matchedCls, lane: targetLaneId, alias: aliasOfModel(table, effective.model) ?? effective.model,
       model: effective.model, provider: effective.provider, effort: effective.effort_resolved, effort_sent: effective.effort_sent,
@@ -1388,9 +1432,14 @@ function cachedBanks(registry, env = process.env) {
   } catch { result.claude = null; }
   const banks = new Map();
   for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
-    if (result[bank]) banks.set(lane, { guardState: guardState(result[bank], resolveActiveAccessPath(quota), fundedMaxPctForBank(bank, env)) });
+    if (!result[bank]) continue;
+    const maxPct = fundedMaxPctForBank(bank, env);
+    const active = resolveActiveAccessPath(quota);
+    const state = guardState(result[bank], active, maxPct);
+    const note = state === 'spent' ? spentNote(formatMeasured(result[bank].readings ?? []), maxPct, active.path?.windows) : '';
+    banks.set(lane, { guardState: state, note });
   }
-  return banks;
+  return withOptOut(registry, banks, env);
 }
 
 function modelInfo(table, data, model) {
@@ -1426,7 +1475,7 @@ function checkGivenLane(table, flags, deps, model, laneId) {
     }
   }
   const bank = deps.statuses.get(model.id) ?? deps.statuses.get(baseChainEntryForLane(laneId));
-  if (bankOf(bank) === 'spent' || deps.cooling.has(provider)) return refused(table, 'bank-spent', `the ${provider} bank is spent`);
+  if (bankOf(bank) === 'spent' || deps.cooling.has(provider)) return refused(table, 'bank-spent', `the ${provider} bank is spent${bank?.note ?? ''}`);
   return null;
 }
 
@@ -1857,6 +1906,37 @@ function lintPins(table, agents, registry) {
   return gaps;
 }
 
+const HELPER_WORK = [
+  ['Worker-brief or `workers.json` drafting, wave prep', 'brief-drafter'],
+  ['Ticket audit (still open, fixed or partial)', 'ticket-auditor'],
+  ['Read-only audit or research with qmd, graphify, Jira read, web and the notes vault', 'auditor'],
+  ['Per-page docs review', 'page-reviewer'],
+  ['A specified edit list ending in a machine check', 'edit-runner'],
+  ['Other bulk or mechanical Haiku work (a Haiku child never spawns)', 'haiku-worker'],
+  ['A verdict-grade judge call (never a spec or plan critic round or a closure check)', 'judge', 'judge-ro'],
+  ['Comment cleanup (`/no-comments`)', 'comment-sicko'],
+  ["A closure round's writer (applies the findings in place)", 'closure-writer'],
+  ["A closure round's critic (spec or plan, both kinds; never a judge, decision 1606)", 'closure-critic'],
+];
+
+export function helperDoc(table, agents) {
+  const code = (v) => `\`${v}\``;
+  const own = agents.filter((a) => !a.name.includes(':'));
+  const named = new Set(HELPER_WORK.flatMap(([, ...names]) => names));
+  const groups = [...HELPER_WORK, ...own.filter((a) => !named.has(a.name)).map((a) => [a.description, a.name])];
+  const rows = groups.flatMap(([work, ...names]) => {
+    const byPin = new Map();
+    for (const a of own.filter((x) => names.includes(x.name)).sort((x, y) => names.indexOf(x.name) - names.indexOf(y.name))) {
+      const pin = `${code(a.model)} | ${code(a.effort)}`;
+      byPin.set(pin, [...(byPin.get(pin) ?? []), code(a.name)]);
+    }
+    return [...byPin].map(([pin, list]) => `| ${work} | ${list.join(', ')} | ${pin} |`);
+  });
+  const hard = decide(table, { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} }, { kind: 'hard-call' });
+  rows.push(`| The one hard call | ${code('general-purpose')} | ${code(hard.alias)} | ${code(hard.effort)} |`);
+  return ['| Helper kind | Agent | Model | Effort |', '|---|---|---|---|', ...rows, ''].join('\n');
+}
+
 export function lintTable(table, { registry, agents, paragraphs }) {
   const kinds = new Set(table.rows.flatMap((r) => r.kinds));
   const byName = new Map(agents.map((a) => [a.name, a]));
@@ -1887,7 +1967,7 @@ function familiesFor(table, registry, chainName, cls) {
   for (const entry of chain?.lanes ?? []) {
     const native = NATIVE_ENTRIES.includes(entry);
     if (!native && (chain.named_only?.includes(entry) || chain.fallback?.[entry] === 'explicit-only')) continue;
-    for (const r of rankedModels(registry, entry, cls, chainName)) out.add(r.lane.provider ?? 'anthropic');
+    for (const r of rankedModels(registry, entry, cls, chainName)) out.add(vendorFamilyOf(r.model.id, r.lane.provider ?? 'anthropic'));
   }
   return out;
 }
@@ -2006,7 +2086,7 @@ export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
   try {
-    if (command === 'machine') return runBalanceMachines(argv.slice(argv.indexOf('machine') + 1));
+    if (command === 'machine') return argv[0] === 'machine' ? runBalanceMachines(argv.slice(1)) : (process.stderr.write('machine must be the first argument\n'), 2);
     if (command === 'escalate') return escalateCommand(argument);
     if (command === 'deviations') return deviations(ledgerPath(), flags);
     const table = loadTable(flags.table ?? (process.env.HIMMEL_ROUTE_TABLE || TABLE_PATH));
@@ -2020,22 +2100,24 @@ export function main(argv) {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }
         const ask = askFromFlags(flags);
         deps.registry = loadRegistry();
-        const snapshot = collect(ask, { lanes: !flags['no-lanes'], table, deps });
-        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(table, snap, ask, decide(table, snap, ask, deps.registry), deps.registry),
-          (a) => ledgerRows(table, ask, a, who, Boolean(flags.record)));
+        const all = withSites(table);
+        const snapshot = collect(ask, { lanes: !flags['no-lanes'], table: all, deps });
+        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(all, snap, ask, decide(all, snap, ask, deps.registry), deps.registry),
+          (a) => ledgerRows(all, ask, a, who, Boolean(flags.record)));
         print(answer);
         return answer.refusal ? 3 : 0;
       }
       case 'verify': return verifyCommand(table, flags, path, who);
       case 'table': {
         if (flags['check-resilience']) {
-          const gaps = resilienceGaps(table, loadRegistry());
+          const gaps = resilienceGaps(withSites(table), loadRegistry());
           for (const g of gaps) fail(g);
           if (gaps.length === 0) process.stdout.write(`table resilience: ok (${table.version}, every slot keeps >= ${table.resilience.min_families ?? 2} vendor families after any one provider is removed)\n`);
           return gaps.length === 0 ? 0 : 1;
         }
-        if (!flags.lint) { fail('table needs --lint or --check-resilience'); return 2; }
-        const gaps = lintTable(table, lintInputs());
+        if (flags['helper-doc']) { process.stdout.write(helperDoc(table, lintInputs().agents)); return 0; }
+        if (!flags.lint) { fail('table needs --lint, --helper-doc or --check-resilience'); return 2; }
+        const gaps = lintTable(withSites(table), lintInputs());
         for (const g of gaps) fail(g);
         for (const note of modelData?.ladderNotes(loadRegistry()) ?? []) process.stdout.write(`table lint: note: ${note}\n`);
         if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);

@@ -96,7 +96,7 @@ For work that will need mid-flight decisions or will outlive one context window,
    or the machine it names is verifiably offline): a live double-acquire
    is the failure this step exists to prevent. Release the lock at wrap
    (Phase 11, with the captured token) or via `/stop`; an un-released lock
-   is covered by the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing is an open operator question on the queue-lock design) so a crashed session never strands the queue. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
+   is covered by the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing is an open operator question on the queue-lock design) so a crashed session never strands the queue. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs --on` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
 1. **Plan:** `lean-skills:writing-plans` on the active brief; commit to `<plans-root>/YYYY-MM-DD-<slug>.md` where `<plans-root>` resolves as:
    - `$HANDOVER_DIR/plans/` when `HANDOVER_DIR` is set (Mode B: plans live with handover state in `<state-repo>/handovers/plans/`).
    - `<repo>/docs/superpowers/plans/` otherwise (Mode A default, for backwards-compat;
@@ -105,7 +105,7 @@ For work that will need mid-flight decisions or will outlive one context window,
 
    The Mode B path collocates the plan with the per-ticket session notes (`<state-root>/<repo>/{epics,standalones}/<TICKET>/next-session-N.md`), so a reviewer auditing the work can grep one root for plan + decisions + outcomes. Mode A keeps plans inside the code repo for solo-operator no-env-var setups.
 2. **Worktree:** `/clean_garden feat/himmel-<N>-<slug>`.
-3. **Impl:** `lean-skills:subagent-driven-development`. Sequential per task: implementer subagent → spec-compliance reviewer → code-quality reviewer → fix-on-finding → next task. **Verifier cadence (periodic fresh-context check):** every 3 completed tasks, dispatch one fresh-context verifier subagent (`general-purpose` on `sonnet` at high effort, its prompt opening `ROUTE: review`) that re-checks the accumulated branch diff against the Phase-1 plan. Fresh-context verification beats self-critique, and the per-task reviewers see one task at a time; this is the layer that catches cross-task drift before Phase 4. **Stop-check:** before EACH subagent dispatch in this loop, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). When rc=0, finish the in-flight subagent if one is running, then halt the loop gracefully (write a `next-session-N.md` snapshot at the partial-completion point, file followup tickets for remaining tasks, and exit Phase 3). Operator-triggered via `/stop` (soft) or `/stop --hard` (also `TaskStop`s in-flight). `/stop --reset` clears the marker.
+3. **Impl:** `lean-skills:executing-plans`, inline in the running session, task by task; the review is Phase 4's `/pr-check`. A top-tier session (Fable or Opus) does not implement inline (root `CLAUDE.md`): it hands the whole plan to one `sonnet` implementer at medium effort, its prompt opening `ROUTE: implement`, which follows the same steps. Phase 4's `/pr-check` and Phase 8 replace the skill's own Final Review and Finish sections. After the last task, compare the branch diff with the Phase-1 plan item by item, then run the stop-check once more before Phase 4. **For a long or high-risk plan** use `lean-skills:subagent-driven-development` instead: per task an implementer subagent → one task review (spec and code quality) → fix-on-finding → next task. **Verifier cadence on that path (periodic fresh-context check):** every 3 completed tasks, dispatch one fresh-context verifier subagent (`general-purpose` on `sonnet` at high effort, its prompt opening `ROUTE: review`) that re-checks the accumulated branch diff against the Phase-1 plan. Fresh-context verification beats self-critique, and the per-task reviewers see one task at a time; this is the layer that catches cross-task drift before Phase 4. **Stop-check (both paths):** before EACH task, and before EACH subagent dispatch, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). When rc=0, finish the in-flight subagent if one is running, then halt the loop gracefully (write a `next-session-N.md` snapshot at the partial-completion point, file followup tickets for remaining tasks, and exit Phase 3). Operator-triggered via `/stop` (soft) or `/stop --hard` (also `TaskStop`s in-flight). `/stop --reset` clears the marker.
 4. **Final review:** one holistic pass over the full diff vs main, run as ONE `/pr-check`: the cross-model automated review matrix is the gate, not a hand-dispatched reviewer set. `/pr-check` runs the critic panel (default: the paid codex critic, as there is no free anchor; `CR_PROFILE=none` skips it) and **you, the orchestrating session, adjudicate its `[<slug>-N]` candidates inline** (`agreed|disproved|conflict|unaddressed`); no `pr-review-toolkit:*` Claude agents are dispatched. CodeRabbit is NOT part of the matrix: it is the GitHub App and reviews the PR once it exists (its threads are handled after the PR is open). **Optional, opt-in Claude pass:** only with `CR_CLAUDE_AGENTS=1` (launching shell / `.env`; default OFF) does `/pr-check` also dispatch the upstream `pr-review-toolkit:code-reviewer`. Keep that to ONE holistic `code-reviewer` for this phase; the full per-agent matrix is the same opt-in branch, never the default. **Never zero automated review:** a docs-only diff still gets the **docs-audit lane**: `/pr-check` applies the docs charter inline (or via ONE `code-reviewer` under `CR_CLAUDE_AGENTS=1`), scoped to repo-claim accuracy (hooks/gates/flags/paths/commands vs actual code), dead links, stale file/flag/ticket refs, example correctness, internal consistency; NOT prose nitpicks (`CLAUDE.md` → `/claude-md-audit`). Review is never skipped outright. Full semantics: [`.claude/commands/pr-check.md`](../../.claude/commands/pr-check.md) (steps 2.5, 3.0, 3.5).
 5. **Automated review gate (`/pr-check` clears the marker)** — aggregate the adjudicated findings into Critical/Important/Minor counts by file; `/pr-check` clears the pre-push review-owed marker only on a clean result, and without a clean run `gh pr create` is blocked by the PreToolUse hook. Cross-model floor behaviour (`CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK=claude-only`) and the park path when it is exhausted are in § Park protocol. **The parallel per-agent Claude heavy automated review is NOT the default** (it dispatched a Claude subagent per reviewer every round and was retired; an overnight run that followed the old text of this doc did exactly that). It exists only as the `CR_CLAUDE_AGENTS=1` branch of `/pr-check` step 3.5, where the applicable subset of `pr-review-toolkit` agents (`code-reviewer`, `pr-test-analyzer`, `comment-analyzer`, `silent-failure-hunter`, `type-design-analyzer`) runs in parallel and docs-only or test-free PRs skip the no-op reviewers. **`/code-review ultra` sits ABOVE the matrix (eval — ADOPT):** it is the MOST expensive lane — more than a default `/pr-check` run or the opt-in agent fan-out — so it is the top/last-resort escalation for the biggest/riskiest PRs, run AFTER `/pr-check` is clean, never as a cheaper first reach. It is operator-triggered + billed; the agent cannot launch it — record an `ultra` pass as a one-action operator step.
 6. **Fix batch:** dispatch fix subagent(s) for ALL Critical + Important findings. Run tests after each batch.
@@ -124,7 +124,7 @@ For work that will need mid-flight decisions or will outlive one context window,
 
 Any prompt that launches an overnight/scheduled run carries the standing
 instructions below. Delivery paths: the
-`arm-resume.sh` / `schedule-resume.sh` relaunch prompt names this section
+`schedule-resume.sh` relaunch prompt names this section
 explicitly; the next-session `## Overnight Mode Trigger` block points here;
 and manual "overnight mode" invocations reach it because executing the
 pipeline requires reading this doc. This section is the SINGLE copy of the
@@ -188,10 +188,8 @@ snippets stay as they are:
 > undefined references and ideas in line 1 that won't make sense until the
 > reader reaches line 12. Use plain words, and write in clear, understandable
 > full sentences. Do not use a term or abbreviation that you made up during
-> the work. Say what the thing is in a way any reader would understand. Write
-> mostly in the style of ASD-STE100 Simplified Technical English: short
-> sentences, one idea per sentence, active voice, and consistently using the
-> same word for the same thing. Use a paragraph of flowing prose where ideas
+> the work. Say what the thing is in a way any reader would understand. Use
+> the same word for the same thing. Use a paragraph of flowing prose where ideas
 > connect, and keep bullets for lists of separate items. Leave out
 > unnecessary details unless the reader asks and practice concision, but do
 > ensure that your messages have the key context. Aim to make your
@@ -223,26 +221,15 @@ calls. The original Fable guide's grounded-progress-claims snippet is NOT duplic
 the attestation discipline (§ Auto-mode classifier) and the block-only
 criteria already cover it.
 
-**"Ample context remaining" is now checkable, not a reassurance to take on
-faith.** `bash scripts/context-fill.sh` prints this session's
-own context-window fill; `--percent` gives a bare integer. It exits 3 (STALE)
-or 4 (UNKNOWN) with an EMPTY stdout rather than guessing, so a wrap check must
-branch on the exit status. A bare `[ "$(…)" -ge 65 ]` turns a missing reading
-into a false comparison that reads exactly like "below threshold":
-
-```bash
-if fill=$(bash scripts/context-fill.sh --percent); then
-  [ "$fill" -ge 65 ] && echo "wrap: ${fill}% of the context window used"
-else
-  echo "fill is STALE or UNKNOWN — launch a successor on other evidence"
-fi
-```
+**Context fill is readable.** `bash scripts/context-fill.sh` prints this
+session's own context-window fill; `--percent` gives a bare integer. It exits 3
+(STALE) or 4 (UNKNOWN) with an EMPTY stdout rather than guessing. No wrap or
+successor is owed for any fill: a session compacts at its provider's own summary
+point, and may write its state into a page at any time.
 
 <!-- mem:a8b40056813a -->
-A chief deciding whether to launch a successor for a worker should ask the worker
-for this number instead of an estimate. It measures context-window FILL, not
-the `<total_tokens>` spend budget, which is a different, much larger
-allowance and was routinely conflated with fill before this ticket.
+The number measures context-window FILL, not the `<total_tokens>` spend budget,
+which is a different, much larger allowance.
 
 **Safety-classifier reroute is not a failure.** ~5% of Fable sessions trip
 a (trigger-happy) safety classifier and route to Opus **with a
@@ -268,15 +255,6 @@ stuck on a prompt" once a FRESH lock's heartbeat exceeds
 well before the hours-scale TTL/aging thresholds fire. See
 [`environment-gotchas.md`](../internals/environment-gotchas.md) for the
 operator recovery.
-
-**A top-level scheduled session self-exits once its successor is scheduled
-(macOS/Linux; `HIMMEL_ARMED_RELAUNCH=1` marks it).** A session launched by
-`arm-resume.sh`'s crontab or `at` body carries `HIMMEL_ARMED_RELAUNCH=1` in
-its environment. When such a session's work is done and, if the plan calls
-for one, a successor is scheduled, it runs `kill -TERM "$CLAUDE_PID"`. SIGTERM
-runs SessionEnd hooks, so this is the clean shutdown path; never `kill -9`.
-This does not apply to a subagent: only the top-level session carries the
-grant.
 
 ## Operator-Gated Wrap
 
@@ -400,12 +378,11 @@ unverified base): **launch a worker on a fence only once every merged PR that
 touched it carries its after-report SUMMARY.**
 `scripts/chief/base-status.sh <fence-path>...` lists the merged PRs on a
 fence that are still PENDING (no after-report comment yet) or RED (a red
-one); `arm-resume.sh` reads the handover's own `fence:` frontmatter key and
-calls it before scheduling the launch, refusing (rc=21) on a non-clean fence, or when the
+one). Run it on the handover's own `fence:` frontmatter key before you start
+the run, and do not start on a non-clean fence, or when the
 certification itself fails (missing script, `gh` query error, truncated
-merged-PR list), because "cannot verify" refuses exactly like "verified
-dirty", unless `--provisional-base-ok` is passed, which WARNS loudly and
-prints the warning text for the worker's first message instead of refusing.
+merged-PR list), because "cannot verify" counts exactly like "verified
+dirty".
 `scripts/handover/merge-on-green.sh` records its own local
 after-report-pending marker at merge time (best-effort, mirrors the
 cr-pending marker dir), and `scripts/ci/run-shell-tests.sh --pr <N>` (or
@@ -459,9 +436,9 @@ review *surface* is batched.
 
 ## Budget (informational)
 
-- **Subagent dispatches:** ~50-60 per overnight run. Per phase 3, impl is ~3 subagents per task (implementer + 2 reviewers); a 16-task plan = ~48 just for impl. The default `/pr-check` automated review matrix adds ~0 Claude subagent dispatches (cross-model critic calls + inline adjudication); only the opt-in `CR_CLAUDE_AGENTS=1` fan-out adds ~6-12 over 1-2 rounds. Plus fix-batch dispatches (5-10).
+- **Subagent dispatches:** on the default inline path Phase 3 dispatches none, or one implementer when the session is top-tier. On the per-task path it is 2 per task (implementer + task reviewer); a 16-task plan = ~32 for impl, plus the verifiers. The default `/pr-check` automated review matrix adds ~0 Claude subagent dispatches (cross-model critic calls + inline adjudication); only the opt-in `CR_CLAUDE_AGENTS=1` fan-out adds ~6-12 over 1-2 rounds. Plus fix-batch dispatches (5-10).
 - **Wall time:** ~3-4 hours.
-- **Inference cost:** ~$10-20 on Sonnet. Bump to Opus for the planning / final-review phases if extra rigor is wanted; Sonnet is enough for impl + per-task reviews.
+- **Inference cost:** ~$10-20 on Sonnet. Bump to Opus for the planning / final-review phases if extra rigor is wanted; Sonnet is enough for impl and any per-task reviews.
 - **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
 
 These are estimates from the reference run. The operator decides when to stop; there are no auto-pause guardrails.
@@ -511,20 +488,17 @@ gate does this, and only this:
 | 1 | Cross-model floor exhaustion: `CR_REQUIRE_CROSS_MODEL` set, every non-Claude critic down | `CR_FLOOR_FALLBACK=claude-only` (opt-in) when the exhaustion is VERIFIED quota/rate-limit; otherwise **park** the branch and continue |
 | 2 | Plugin-tool permission wall | Operator allow-rules close it; **park** the blocked item if hit |
 | 3 | CodeRabbit rate-limit vs. stale review | Neither blocks: CodeRabbit is best effort, so a rate-limited, absent or stale review is a NOTE from `check-ci.sh`, never a park. The gate that remains is CI green + zero unresolved threads + the panel; an unresolved CodeRabbit thread still blocks like any other reviewer's |
-| 4 | Live-worker rc=10 at scheduling | Wrap discipline (finish/reconcile the worker before scheduling the launch) closes it in-worker; **park** if it cannot be resolved before the worker ends |
-| 5 | `ARMAUTOMERGE` unset | Pre-scheduling WARN only (`arm-resume.sh`); the run still deliberately stops at every green PR instead of merging; not itself a park |
+| 4 | Live worker at wrap | Wrap discipline (finish or reconcile the worker before the session ends) closes it in-worker; **park** if it cannot be resolved before the worker ends |
+| 5 | `ARMAUTOMERGE` unset | The run still deliberately stops at every green PR instead of merging; not itself a park |
 
 ## Telegram relaunch — always PLAIN, never `--channels`
 
-When an overnight/scheduled session is scheduled to relaunch (via the
-`handover-arm-resume` skill / `scripts/handover/arm-resume.sh`), the relaunch
-is **PLAIN, with no `--channels`**. The always-on bun Telegram bridge
+A session started for overnight work is started **PLAIN, with no `--channels`**. The always-on bun Telegram bridge
 owns the single `getUpdates` slot and reaches Telegram
 independent of any session, so a `--channels` relaunch is actively harmful: it
 becomes a 2nd `getUpdates` consumer (409 Conflict) and its
 `--dangerously-load-development-channels` prompt **hangs the unattended
-launch**. `arm-resume.sh` enforces this: it refuses `--channels` (rc=5) while
-the bridge is live. Keep the bun bridge up; relaunch plain. Full rationale:
+launch**. Keep the bun bridge up; start plain. Full rationale:
 [`docs/internals/telegram-bridge.md`](../internals/telegram-bridge.md).
 
 ## Auto-mode classifier & attestation
@@ -557,8 +531,7 @@ should check **after** a shift:
 
 1. **Voice blur:** sub-agents converge on the same style after enough shared
    context; the N PRs read cookie-cutter and reviewers stop noticing.
-   - *Mitigation:* **NONE.** Candidate: seed each ticket's implementer with a
-     per-ticket persona (different altitude/emphasis) so approaches diverge.
+   - *Mitigation:* **NONE.**
    - *Post-shift check:* skim the N PRs side by side. Do they vary in approach
      and commit cadence, or is every one structurally identical? Identical = blur.
 
@@ -573,9 +546,8 @@ should check **after** a shift:
 3. **Handoff drift:** context lost between agent A and agent B.
    - *Mitigation:* **ADDRESSED.** `next-session-N.md` snapshots carry decisions
      forward; `/handover-flush` consolidates across `handover/*`
-     branches; the Phase-3 implementer → spec-compliance reviewer →
-     code-quality reviewer → fix loop hands forward a reviewed diff, not raw
-     intent.
+     branches; the Phase-4 `/pr-check` → Phase-6 fix loop hands forward a
+     reviewed diff, not raw intent.
    - *Post-shift check:* read the resume snapshot cold. Can you reconstruct
      *why* each decision was made, or only *what* shipped? Only-what = drift.
 

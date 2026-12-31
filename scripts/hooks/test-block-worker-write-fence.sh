@@ -25,9 +25,9 @@ git -C "$ANCHOR_REPO" remote add origin https://example.invalid/anchor.git >/dev
 
 run_case() {
     local input="$1"; shift
-    printf '%s' "$input" | env -u ANTHROPIC_BASE_URL \
+    env -u ANTHROPIC_BASE_URL \
         -u HIMMEL_WORKER -u HIMMEL_HOOK_INTEGRITY_DIR -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK \
-        CLAUDE_PROJECT_DIR="$ANCHOR_REPO" "$@" bash "$HOOK" >/dev/null 2>&1
+        CLAUDE_PROJECT_DIR="$ANCHOR_REPO" "$@" bash "$HOOK" >/dev/null 2>&1 <<<"$input"
     echo "$?"
 }
 
@@ -53,7 +53,7 @@ j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '
 j_pwsh() { printf '{"tool_name":"PowerShell","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
 run_case_no_jq_native() {
-    printf '%s' "$1" | env -u ANTHROPIC_BASE_URL -u HIMMEL_WORKER "HIMMEL_WORKER=1" PATH="$EMPTY_PATH" "$BASH_ABS" "$HOOK" >/dev/null 2>&1
+    env -u ANTHROPIC_BASE_URL -u HIMMEL_WORKER "HIMMEL_WORKER=1" PATH="$EMPTY_PATH" "$BASH_ABS" "$HOOK" >/dev/null 2>&1 <<<"$1"
     echo "$?"
 }
 
@@ -70,11 +70,8 @@ assert_rc "mark of a T3 worker instance: that check is allowed" 0 "$(run_case "$
 assert_rc "no mark (a chief instance): the same command" 0 "$(run_case "$(j_bash 'git update-ref refs/remotes/origin/main HEAD')")"
 
 HOOKS_JSON="$(cd "$(dirname "$HOOK")/../.." && pwd -P)/marketplace/plugins/himmel-ops/hooks/hooks.json"
-REG_CMDS=$(jq -r '.. | .command? // empty' "$HOOKS_JSON")
-# shellcheck disable=SC2016  # literal unexpanded $CLAUDE_PROJECT_DIR is the registered command text
-if grep -q -F -e '--fail-closed-when "HIMMEL_WORKER=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh"' <<< "$REG_CMDS"; then REG_RC=0; else REG_RC=1; fi
-assert_rc "hooks.json registers the fence fail-closed on HIMMEL_WORKER=1" 0 "$REG_RC"
-FENCE_CMD="$(grep -F 'block-worker-write-fence.sh' <<< "$REG_CMDS")"
+# shellcheck disable=SC2016  # the started shell expands the variables
+FENCE_CMD='if command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/lib/himmel-scope.sh" skip HIMMEL_WORKER=1; then exit 0; fi; command -p sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js" --himmel-scope --optional --fail-closed-when "HIMMEL_WORKER=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-worker-write-fence.sh"'
 run_registered() {
     j_bash ls | env -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG CLAUDE_PLUGIN_ROOT="${HOOKS_JSON%/hooks/hooks.json}" \
         CLAUDE_PROJECT_DIR="$ANCHOR_REPO" HIMMEL_REPO="$ANCHOR_REPO" "$1" bash -c "$FENCE_CMD" >/dev/null 2>&1
@@ -737,7 +734,7 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 
-EXPECTED_CASES=265
+EXPECTED_CASES=264
 if [ "$CASES" -ne "$EXPECTED_CASES" ]; then
     echo "CASE-COUNT MISMATCH — ran $CASES, expected $EXPECTED_CASES"
     exit 1

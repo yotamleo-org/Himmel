@@ -75,12 +75,12 @@
 # Vendored single-file forks (telegram-himmel) still
 # require a manual file-level delta judgment when their UPSTREAM_PIN changes.
 #
-# Exit codes (a cadence keys its alert on these):
+# Exit codes (a cadence keys its alert on these; --only <name>: 64 without a name, 3 unknown name or no usable gh):
 #   0  every plugin verified CURRENT, OR gh is absent/unauthenticated (fail-open
 #      for CI / fresh clones — nothing was claimed, the run was skipped).
-#   2  DRIFT — at least one plugin is behind/changed upstream.
+#   2  DRIFT — a plugin is behind/changed upstream, a model id is new, or a model guide page changed.
 #   3  INCOMPLETE — gh is present but one or more checks could not complete
-#      (network blip, rate-limit, python3 missing). We never report "all current"
+#      (network blip, rate-limit, python3 missing, a guide page not fetched). We never report "all current"
 #      when a check silently failed — that would be a dangerous false-negative.
 #
 # Lean-invoke: run `bash scripts/check-plugin-drift.sh` on demand, or arm it on a
@@ -98,6 +98,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MJSON="${DRIFT_MJSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
 UPSTREAMS="${DRIFT_UPSTREAMS:-$ROOT/scripts/plugin-upstreams.json}"
 PLUGINS_DIR="${DRIFT_PLUGINS_DIR:-$ROOT/marketplace/plugins}"
+if [ "${1:-}" = "--bump-required" ] && [ "${2:-}" = "--staged" ] && [ -z "${3:-}" ] \
+    && ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+    && [ -n "$(git -c core.quotePath=false diff --cached --no-renames --name-only)" ] \
+    && _staged_plugins=$(git -c core.quotePath=false diff --cached --no-renames --name-only -- marketplace/plugins marketplace/.claude-plugin/marketplace.json scripts/check-plugin-drift.sh) \
+    && [ -z "$_staged_plugins" ]; then
+  echo "check-plugin-drift --bump-required: no plugin files changed"
+  exit 0
+fi
 # shellcheck source=lib/vm-mode.sh
 . "$ROOT/scripts/lib/vm-mode.sh"
 if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
@@ -160,6 +168,15 @@ PY
 if [ "${1:-}" = "--manifest-only" ]; then
   check_manifest_versions
   exit $?
+fi
+
+ONLY=""
+if [ "${1:-}" = "--only" ]; then
+  ONLY="${2:-}"
+  if [ -z "$ONLY" ]; then
+    echo "check-plugin-drift --only: needs the name of a scripts/upstreams.json entry" >&2
+    exit 64
+  fi
 fi
 
 check_harness_plugins() {
@@ -241,6 +258,146 @@ PY
 
 if [ "${1:-}" = "--harness-plugins" ]; then
   check_harness_plugins
+  exit $?
+fi
+
+check_model_wording() {
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  ? python3 not available — model wording UNCHECKED."
+    return 3
+  fi
+  python3 - "${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}" "${DRIFT_WORDING_ROOT:-$ROOT}" <<'PY'
+import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
+
+reg_path, root = sys.argv[1], sys.argv[2]
+ID = re.compile(r'claude-(?:(haiku|sonnet|opus|fable)(?:-\d+)+|(?:\d+-)+(haiku|sonnet|opus|fable)(?:-\d+)?)(?:-latest)?'
+                r'|(gpt)-\d+[a-z]*(?:\.\d+)?(?:-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
+
+try:
+    conf = None
+    if os.path.getsize(reg_path):
+        with open(reg_path, encoding='utf-8') as fh:
+            conf = json.load(fh).get('model_wording')
+    if conf is None:
+        print('  model-wording: not configured in this registry')
+        sys.exit(0)
+    known, registries, pages = set(conf['known_ids']), conf['registries'], conf['pages']
+    if not isinstance(pages, list) or not all(
+        isinstance(page, dict) and isinstance(page.get('url'), str) and page['url'].startswith('https://')
+        and isinstance(page.get('families'), list) and all(isinstance(f, str) for f in page['families'])
+        for page in pages
+    ):
+        raise ValueError('invalid guide entry')
+    with open(os.path.join(root, 'scripts/models/wording-sites.json'), encoding='utf-8') as fh:
+        sites = [(s['id'], s['file'], s['families']) for s in json.load(fh)['sites']]
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    print('  model-wording: ? registry or wording inventory unreadable — UNCHECKED')
+    sys.exit(3)
+
+def model_values(registry):
+    for lane in registry.get('lanes', []):
+        if 'profileDefaultModel' in lane:
+            yield lane['profileDefaultModel']
+        for model in lane.get('models', []):
+            yield model['id']
+    for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
+        if 'model' in critic:
+            yield critic['model']
+    yield from registry.get('alias', {}).values()
+
+def model_id(text):
+    name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
+    if name.startswith('claude-'):
+        name = name.replace('.', '-')
+    found = ID.fullmatch(name)
+    if not found:
+        return None
+    return name, next(family for family in found.groups() if family)
+
+def listing(families):
+    rows = [(i, f) for i, f, fams in sites if set(fams) & set(families)]
+    return len(rows), ''.join(f'\n      - {i} {f}' for i, f in rows)
+
+drift = incomplete = False
+new = {}
+for rel in registries:
+    try:
+        with open(os.path.join(root, rel), encoding='utf-8') as fh:
+            if rel.endswith('.tsv'):
+                words = [l.split('\t')[0] for l in fh if l.strip() and not l.startswith('#')]
+            else:
+                words = list(model_values(json.load(fh)))
+                if not all(isinstance(word, str) for word in words):
+                    raise ValueError('invalid model id')
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        print(f'  {rel}: ? model list unreadable — UNCHECKED')
+        incomplete = True
+        continue
+    for word in words:
+        found = model_id(word)
+        if found and found[0] not in known:
+            new.setdefault(found, set()).add(rel)
+for (name, family), where in sorted(new.items()):
+    count, rows = listing([family])
+    print(f'  {name}: DRIFT    (new model id in {", ".join(sorted(where))}; family {family}; {count} wording sites to re-check, '
+          f'then add the id to model_wording.known_ids in scripts/upstreams.json){rows}')
+    drift = True
+
+def fetch(url):
+    with tempfile.TemporaryDirectory() as tmp:
+        body_path = os.path.join(tmp, 'page')
+        try:
+            res = subprocess.run(['curl', '-q', '-fsS', '--proto', '=https', '--max-time', '30', '-o', body_path,
+                                  '-w', '%{content_type} %{http_code}', url], capture_output=True, text=True, timeout=45)
+        except (OSError, subprocess.SubprocessError):
+            return False, None
+        status = res.stdout.rsplit(' ', 1)[-1]
+        if status in ('301', '308', '404', '410'):
+            return True, b''
+        if res.returncode or status.startswith('3'):
+            return False, None
+        media_type = res.stdout.rsplit(' ', 1)[0].split(';', 1)[0].strip().lower()
+        if media_type not in ('text/markdown', 'text/plain'):
+            return True, b''
+        try:
+            with open(body_path, 'rb') as fh:
+                return False, fh.read()
+        except OSError:
+            return False, None
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+    fetched = list(pool.map(lambda page: fetch(page.get('url', '')), pages))
+
+unchanged = 0
+for page, (gone, body) in zip(pages, fetched):
+    name, url = page.get('name', '?'), page.get('url', '')
+    if gone:
+        count, rows = listing(page.get('families', []))
+        print(f'  {name}: DRIFT    (page gone or moved: {url}; find its new address, re-check {count} wording sites, '
+              f'then set this page\'s url and sha256 in scripts/upstreams.json){rows}')
+        drift = True
+        continue
+    if body is None or not page.get('sha256'):
+        print(f'  {name}: ? page not fetched ({url}) — UNCHECKED')
+        incomplete = True
+        continue
+    got = hashlib.sha256(body).hexdigest()
+    if got == page['sha256']:
+        unchanged += 1
+        continue
+    count, rows = listing(page.get('families', []))
+    print(f'  {name}: DRIFT    (page changed: {url}; {count} wording sites to re-check, then set this page\'s '
+          f'sha256 to {got} in scripts/upstreams.json){rows}')
+    drift = True
+
+if not drift and not incomplete:
+    print(f'  model-wording: CURRENT  (no new model id; {unchanged} pages unchanged)')
+sys.exit(2 if drift else 3 if incomplete else 0)
+PY
+}
+
+if [ "${1:-}" = "--model-wording" ]; then
+  check_model_wording
   exit $?
 fi
 
@@ -454,7 +611,8 @@ sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver"
 }
 
 if [ "${1:-}" = "--bump-required" ]; then
-  check_bump_required "${2:-}"
+  _base="${2:-}"; [ "$_base" = "--staged" ] && _base="${3:-}"
+  check_bump_required "$_base"
   exit $?
 fi
 
@@ -492,14 +650,17 @@ print("" if h is None else (h.get("reason") or "-")+("" if not r else "; release
 
 if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
   echo "drift-check: gh CLI not available/authenticated — skipping (fail-open)."
+  [ -z "$ONLY" ] || exit 3
   exit 0
 fi
 
 drift=0
 incomplete=0
 
-echo "== pinned remotes (SHA-pin vs HEAD; fork → true-upstream release) =="
-if ! command -v python3 >/dev/null 2>&1; then
+[ -n "$ONLY" ] || echo "== pinned remotes (SHA-pin vs HEAD; fork → true-upstream release) =="
+if [ -n "$ONLY" ]; then
+  :
+elif ! command -v python3 >/dev/null 2>&1; then
   echo "  ? python3 not available — cannot parse marketplace.json; pinned-remote class UNCHECKED."
   incomplete=1
 else
@@ -622,9 +783,9 @@ PY
   fi
 fi
 
-echo ""
-echo "== vendored forks (UPSTREAM_PIN sha vs upstream file now) =="
+[ -n "$ONLY" ] || printf '\n%s\n' "== vendored forks (UPSTREAM_PIN sha vs upstream file now) =="
 for pin in "$ROOT"/marketplace/plugins/*/UPSTREAM_PIN; do
+  [ -z "$ONLY" ] || break
   [ -f "$pin" ] || continue
   plug="$(basename "$(dirname "$pin")")"
   urepo="$(sed -n 's/^upstream_repo=//p' "$pin" | head -1)"
@@ -683,7 +844,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 else
   IFS= read -r -d '' _reg_py <<'PY' || true
 import json, os, re, sys
-reg_path, mkt_path = sys.argv[1], sys.argv[2]
+reg_path, mkt_path, only = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def expand(p):
     # Cross-platform env expansion ($VAR / ${VAR} / ${VAR:-default} / %VAR%) so
@@ -710,6 +871,8 @@ def expand(p):
     return os.path.expanduser(p).replace('\\', '/')
 
 def line(name, kind, repo, mode, v1, v2, tier, extra='', prefix=''):
+    if only and name != only:
+        return
     # \x1f (ASCII unit separator), not '|': version_regex (v2, probe mode) can
     # legitimately contain '|' for regex alternation, which would misalign a
     # pipe-delimited record. `extra` (8th field) carries the tag_release
@@ -740,7 +903,7 @@ if os.path.exists(reg_path) and os.path.getsize(reg_path) > 0:
             # "unknown kind"). Empty kind -> 'unknown' for a stable message.
             line(e.get('name', '?'), kind or 'unknown', repo, mode, '', '', tier)
 
-if os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
+if not only and os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
     km = json.load(open(mkt_path))   # malformed -> raises -> class UNCHECKED
     for mname, info in km.items():
         src = info.get('source', {}) or {}
@@ -758,7 +921,7 @@ if os.path.exists(mkt_path) and os.path.getsize(mkt_path) > 0:
                 line('mkt:' + mname, 'commit_head', src['repo'], 'checkout',
                      expand(loc), '', tier)
 PY
-  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" 2>/dev/null | tr -d '\r')"
+  reg_out="$(python3 -c "$_reg_py" "$REGISTRY" "$KNOWN_MKTS" "$ONLY" 2>/dev/null | tr -d '\r')"
   reg_rc=$?
   if [ "$reg_rc" -ne 0 ]; then
     echo "  ? upstreams.json / known_marketplaces.json parse failed (python3 error) — carried-upstreams class UNCHECKED."
@@ -947,7 +1110,17 @@ PY
           ;;
       esac
     done <<< "$reg_out"
+    if [ -n "$ONLY" ] && [ -z "$reg_out" ]; then
+      echo "  $ONLY: ? not in the upstream registry — UNCHECKED"
+      incomplete=1
+    fi
   fi
+fi
+
+if [ -n "$ONLY" ]; then
+  [ "$drift" -eq 0 ] || exit 2
+  [ "$incomplete" -eq 0 ] || exit 3
+  exit 0
 fi
 
 echo ""
@@ -962,7 +1135,11 @@ from urllib.parse import quote
 
 status = 0
 metadata = {}
-excluded = set()
+excluded = {}
+registered = set()
+facts = {}
+open_prs = None
+hold_meta = {}
 expiry = {}
 today = (datetime.datetime.strptime(sys.argv[5], '%Y-%m-%dT%H:%MZ') if sys.argv[5]
          else datetime.datetime.now(datetime.timezone.utc)).date()
@@ -1003,8 +1180,10 @@ try:
                 owner = repo_name(row['nwo']).split('/')[0]
                 if owner not in owners:
                     owners.append(owner)
+                registered.add(repo_name(row['nwo']))
                 if row.get('upstream'):
-                    configs.append({'fork_repo': row['nwo'], 'branch': row.get('himmel_branch')})
+                    configs.append({'fork_repo': row['nwo'], 'branch': row.get('himmel_branch'),
+                                    'role': row.get('role')})
     else:
         unchecked('fork inventory', f'adapter registry {adapters_path} not found')
     for path in sys.argv[1:3]:
@@ -1013,8 +1192,10 @@ try:
         with open(path) as f:
             doc = json.load(f)
         for row in doc.get('forks', []):
+            if row.get('owner') == 'personal':
+                row = dict(row, fork_repo=owners[0] + '/' + row['fork_repo'])
             if row.get('exclude') is True:
-                excluded.add(repo_name(row['fork_repo']))
+                excluded[repo_name(row['fork_repo'])] = ' '.join(str(row.get('reason') or '').split())
             else:
                 configs.append(row)
         entries = doc.get('entries', []) if path == sys.argv[1] else doc.values()
@@ -1024,6 +1205,12 @@ try:
     targets = {}
     for config in configs:
         repo = repo_name(config['fork_repo'])
+        registered.add(repo)
+        fact = facts.setdefault(repo, {})
+        if config.get('role'):
+            fact.setdefault('role', config['role'])
+        if config.get('upstream-pr'):
+            fact.setdefault('upstream-prs', set()).add(config['upstream-pr'])
         if repo in excluded:
             continue
         branch = config.get('branch') or info(repo)['default_branch']
@@ -1046,19 +1233,23 @@ try:
                 if until < today:
                     expiry[key] = until
                     reason = ''
+        if reason.strip():
+            hold_meta[key] = {field: config[field] for field in ('hold-owner', 'hold-since') if config.get(field)}
         # A duplicate registry declaration must not erase an explicit hold.
         targets[key] = reason.strip() or targets.get(key, '')
 except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
     unchecked('fork registry', 'could not load fork branches / holds')
     sys.exit(status)
 
+discovered = set()
 for fork_owner in owners:
     try:
-        forks = gh('repo', 'list', fork_owner, '--fork', '--limit', '1000', '--json', 'nameWithOwner')
+        forks = gh('repo', 'list', fork_owner, '--fork', '--visibility', 'public', '--limit', '1000', '--json', 'nameWithOwner')
         if not isinstance(forks, list):
             raise ValueError('invalid fork inventory')
         for fork in forks:
             repo = repo_name(fork['nameWithOwner'])
+            discovered.add(repo)
             if repo in excluded:
                 continue
             try:
@@ -1085,17 +1276,117 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     unchecked('marketplace pins', 'could not read pins for the fork pin-alignment check')
 
+def pr_repos():
+    # Every open pull request of ours, one search for all forks.
+    global open_prs
+    if open_prs is None:
+        found, seen = {}, 0
+        for page in range(1, 11):
+            data = gh('api', f'search/issues?q=is%3Apr+is%3Aopen+author%3A{owners[0]}&per_page=100&page={page}')
+            items = data['items']
+            for item in items:
+                parent = item['repository_url'].split('/repos/', 1)[1].lower()
+                found.setdefault(parent, []).append(int(item['number']))
+            seen += len(items)
+            if data.get('incomplete_results') or not items or seen >= data['total_count']:
+                break
+        if data.get('incomplete_results') or seen < data['total_count']:
+            raise ValueError('incomplete pull request search')
+        open_prs = found
+    return open_prs
+
+def used_by_pr(repo, parent):
+    for number in pr_repos().get(parent.lower(), []):
+        head = gh('api', f'repos/{parent}/pulls/{number}')['head']['repo']
+        if head and head['full_name'].lower() == repo.lower():
+            return True
+    return False
+
+def verdict(repo, held_now):
+    # (finding, whether it ends the fork's branch checks)
+    fact = facts.get(repo, {})
+    closed = []
+    for ref in sorted(fact.get('upstream-prs', ())):
+        match = re.fullmatch(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)', ref)
+        if not match:
+            raise ValueError('invalid upstream-pr')
+        pull = gh('api', f'repos/{match.group(1)}/pulls/{match.group(2)}')
+        if pull['state'] == 'open':
+            return None, False
+        closed.append((ref, bool(pull.get('merged_at'))))
+    unmerged = [ref for ref, merged in closed if not merged]
+    if unmerged:
+        return f'RETIRE   (upstream pull request {unmerged[0]} is closed unmerged; upstream has not taken our change, so keep every pin until it is dropped on purpose or offered again)', False
+    if closed:
+        return f'RETIRE   (upstream pull request {closed[0][0]} is merged; point every pin at upstream, drop the rows, then the operator archives the fork)', True
+    if not held_now and fact.get('role') in ('dormant', 'upstream-contribution'):
+        parents = {repo_name(info(repo)[kind]['full_name']) for kind in ('parent', 'source') if info(repo).get(kind)}
+        if not any(used_by_pr(repo, parent) for parent in sorted(parents)):
+            at = repo_name(info(repo)['parent']['full_name'])
+            return f'ARCHIVE IT (role {fact["role"]}, no open pull request of ours at {at}; archiving stays with the operator)', True
+    return None, False
+
+for repo in sorted(discovered & set(excluded)):
+    print(f'  {repo}: EXCLUDED ({excluded[repo]})')
+for repo in sorted(discovered - registered - set(excluded)):
+    try:
+        if info(repo).get('archived') is True:
+            continue
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        unchecked(repo, 'fork metadata unavailable')
+        continue
+    print(f'  {repo}: UNREGISTERED (public fork with no row; add one to scripts/upstreams.json forks or himmel-adapters.json)')
+    status |= 1
+
+held_repos = {repo for (repo, _), reason in targets.items() if reason}
+judged, held, reported = {}, [], set()
+
+def expired(repo, branch):
+    global status
+    if (repo, branch) not in expiry:
+        return False
+    print(f'  {repo}@{branch}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
+    status |= 1
+    reported.add((repo, branch))
+    return True
+
 for (repo, branch), reason in sorted(targets.items()):
     name = f'{repo}@{branch}'
-    if (repo, branch) in expiry:
-        print(f'  {name}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
-        status |= 1
-    if reason and (repo, branch) not in expiry:
-        print(f'  {name}: HELD ({" ".join(reason.split())})')
-        continue
     try:
         if info(repo).get('archived') is True:
             print(f'  {name}: ARCHIVED (read-only fork, not synced; unarchive to resume checks)')
+            continue
+        if repo not in judged:
+            # One finding per fork, whatever its number of branches.
+            try:
+                finding, ends = verdict(repo, repo in held_repos)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                unchecked(name, 'pull request check unavailable')
+                expired(repo, branch)
+                continue
+            judged[repo] = ends
+            if finding:
+                print(f'  {name}: {finding}')
+                status |= 1
+        if judged[repo]:
+            continue
+        if expired(repo, branch):
+            pass
+        elif reason:
+            fact = hold_meta.get((repo, branch), {})
+            owner, since = str(fact.get('hold-owner', '')).strip(), str(fact.get('hold-since', ''))
+            try:
+                if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', since):
+                    raise ValueError
+                datetime.date.fromisoformat(since)
+            except ValueError:
+                since = ''
+            missing = [word for word, value in (('hold-owner', owner), ('hold-since', since)) if not value]
+            if missing:
+                print(f'  {name}: HOLD INCOMPLETE (no {" and no ".join(missing)})')
+                status |= 1
+            stamp = ''.join(f'; {label} {value}' for label, value in (('owner', owner), ('since', since)) if value)
+            held.append((since, name, f'{" ".join(reason.split())}{stamp}'))
             continue
         parent = repo_name(info(repo)['parent']['full_name'])
         base = info(parent)['default_branch']
@@ -1128,6 +1419,11 @@ for (repo, branch), reason in sorted(targets.items()):
                 status |= 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         unchecked(name, 'upstream default-branch comparison unavailable')
+        if (repo, branch) not in reported:
+            expired(repo, branch)
+# Oldest hold first; an undated one leads.
+for _, name, text in sorted(held):
+    print(f'  {name}: HELD ({text})')
 sys.exit(status)
 PY
   fork_rc=$?
@@ -1157,8 +1453,18 @@ case $? in
 esac
 
 echo ""
+echo "== model wording (registry ids and prompting guides) =="
+wording=$(check_model_wording)
+case $? in
+  0) ;;
+  2) drift=1; if [[ "$wording" == *UNCHECKED* ]]; then incomplete=1; fi ;;
+  *) incomplete=1 ;;
+esac
+printf '%s\n' "$wording"
+
+echo ""
 if [ "$drift" -ne 0 ]; then
-  echo "DRIFT DETECTED — one or more plugins are behind upstream (see above)."
+  echo "DRIFT DETECTED — see the BEHIND and DRIFT rows above."
   if [ "$incomplete" -ne 0 ]; then
     echo "NOTE: some checks were also INCOMPLETE (see '? … UNCHECKED' above) — exit 2 takes precedence over exit 3."
   fi

@@ -19,7 +19,24 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   stamped `ok` over nothing. Opt-in `--firecrawl-thin` adds the paid firecrawl
   `/v2/scrape` rung (`harvest_skill: firecrawl`; `--firecrawl-budget N`, default 20;
   needs `FIRECRAWL_API_KEY`, opt. `FIRECRAWL_BASE_URL`). Re-screens fetched text
-  for injection. Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`.
+  for injection. From a freshly fetched page, paragraphs that are wholly script or
+  style elements or serialized page state are cut, and so is a docs site's data dump
+  on the last line (`lib/render_data.py`); a page left
+  with at most 80 words, and more cut than left, is a retryable partial. A harvest run
+  changes no stored clip. `--strip-render-data` lists the stored clips whose fetched
+  text holds such data and writes nothing; `--apply` cuts it, saving each original
+  under `$LUNA_STATE_DIR/clip-backups/` (else `$XDG_STATE_HOME/luna/`, else
+  `~/.local/state/luna/`) first, and `<vault> --restore <dir>` puts one run's
+  originals back unless a note changed since (`--dry-run` only lists them); a note
+deleted or moved since stays gone. A note is replaced by hard link, so a folder
+that cannot hold hard links is left untouched and named. The
+  fetched text ends at a `## Source` link to the clip's own address; a note without
+  that is named and left alone. A save that collides with the write stays in the
+  note or in the replaced file, and then the message says where. The replaced file
+  itself is never deleted: it moves to `replaced/` in that run's backup folder,
+  or stays beside the note when that folder is on another disk.
+  Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
+  `tests/test-scrape-backends.{sh,py}`.
 - **fxtwitter enricher** (`fxtwitter-enrich.mjs`) — **default X path**
   (the fast path for public tweets). Browser-free + auth-free; hits `api.fxtwitter.com`. Handles
   plain tweets, long tweets (`is_note_tweet`), X Articles (Draft.js
@@ -270,11 +287,8 @@ Clips enriched *before* the quote-tweet chooser fix whose tweet carried a quote 
 the quoted author's words; the `enriched_at` idempotence gate then skips them
 forever. `--reenrich-quote-only` re-processes exactly those — `enrichment_source:
 fxtwitter` + `tweet_has_quote: true` + **no** `## The Idea` + a **thin** body
-(`isThinTweetBody`) — and skips every other clip. The thinness requirement is
-load-bearing, not belt-and-braces: a clip that has no `## The Idea` but already
-carries the author's own prose elsewhere (a different heading, or plain prose
-before the first `## `) was never a casualty of the old chooser, and
-body-filling it would duplicate text it already has.
+(`isThinTweetBody`) — and skips every other clip. The thinness test is
+load-bearing; the comment on `isQuoteOnlyClip` in `fxtwitter-enrich.mjs` says why.
 
 ```bash
 node fxtwitter-enrich.mjs --vault ~/Documents/luna --reenrich-quote-only --dry-run   # inspect selection
@@ -409,7 +423,7 @@ cd marketplace/plugins/obsidian-triage/tools
 bun install
 ```
 
-`package.json` still lists `playwright@1.65.2`, but no script here imports it; page fetches go through Scrapling (`yt-scrapling-meta.py`) and yt-dlp. Bun runtime preferred; `node` (>=20) also works.
+`package.json` still lists `playwright@1.66.1`, but no script here imports it; page fetches go through Scrapling (`yt-scrapling-meta.py`) and yt-dlp. Bun runtime preferred; `node` (>=20) also works.
 
 `node_modules/` is gitignored ("source files only ship in git"), so a
 git-derived copy of this directory (notably the Claude plugin cache
@@ -570,14 +584,9 @@ bun component-scan.mjs --repo owner/repo --vault ~/Documents/luna --dry-run --em
 bun component-scan.mjs --repo owner/repo --vault ~/Documents/luna
 ```
 
-CLI: `--repo <owner/repo>` (required) `[--vault <path>] [--components-dir <rel>]
-[--trust-tier <t>] [--safety-flag <term>] [--max-components <N>] [--emit json|none] [--dry-run]`.
-
-On existing notes it appends to the `seen_in:` frontmatter block AND the
-`## Seen in` body list (every other section byte-identical); js-yaml-validates
-and reverts on failure; dedups cross-repo via the `seen_in:` block; and enforces
-a resolve()-based vault-containment check (rejects `..` traversal in
---components-dir; does not resolve symlinks). Idempotent.
+Flags, exit codes and the note-merge rules (append to `seen_in:` and `## Seen in`,
+revert on a YAML failure, vault containment) are in the header of
+`component-scan.mjs`.
 
 ## Follow-list scorer
 
@@ -716,7 +725,6 @@ bash ../tests/test-playwright-crawl.sh
 bash ../tests/test-dedup-sweep.sh
 bash ../tests/test-component-scan.sh
 for t in ../tests/test-follow-*.sh; do bash "$t" || exit 1; done
-bash ../tests/test-ensure-deps.sh
 ```
 
 Verifies: scripts pass `node --check`, package.json declares the right

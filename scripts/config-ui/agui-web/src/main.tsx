@@ -8,6 +8,28 @@ import { isRagEvalHash } from "./rag-eval-model";
 import { Shell } from "./Shell";
 import { consoleFromHash, fleetToken, sourceFromLocation } from "./stream";
 
+const plainFetch = typeof window === "undefined" ? null : window.fetch;
+if (plainFetch) window.fetch = (async (...args: Parameters<typeof fetch>) => {
+  const r = await plainFetch(...args);
+  if (r.status === 503) r.clone().json().then((j) => showNotReady(j?.error), () => {});
+  showKeyStore(r.headers?.get("x-himmel-key-store"));
+  return r;
+}) as typeof fetch;
+function showKeyStore(state: string | null | undefined) {
+  if (state !== "unread" || document.getElementById("key-store-unread")) return;
+  const el = document.createElement("div");
+  el.id = "key-store-unread"; el.className = "run-error"; el.textContent = "The key store or another secret source could not be read. Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
+function showNotReady(text: unknown) {
+  if (typeof text !== "string" || !text.startsWith("not ready yet") || document.getElementById("not-ready")) return;
+  const el = document.createElement("div");
+  el.id = "not-ready"; el.className = "run-error"; el.textContent = text;
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
+
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {

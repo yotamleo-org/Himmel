@@ -8,6 +8,14 @@ bash scripts/lib/gh-pr-snapshot.sh owner/repo 60 77 88
 
 Arguments are the repository, TTL in seconds (`0` forces refresh), and one or more positive PR numbers. Successful stdout is a JSON array in requested order. Each member includes `number`, `headRefOid`, `mergeStateStatus`, `reviewDecision`, `statusCheckRollup`, `commits`, `body`, and `reviewThreads`; PR display metadata is also available. Commits carry `parents.totalCount`. CheckRun rows expose `workflowName`, preserving ready-check's check identity grouping. Any unreadable member fails the entire batch with nonzero exit and no partial stdout.
 
+## Changed files of one head
+
+```bash
+bash scripts/lib/gh-pr-snapshot.sh --files owner/repo 77 <head-sha>
+```
+
+Prints the pull request's file list for exactly that head, one JSON object per line. It reads the head and changed-file count before the listing and the head again after it, and requires fewer than 3000 rows with as many unique names as that count. A failed read, a moved head or a short list exits 1. It is never cached. `ready-check.sh` reads it once per run; with no head argument (`--only 7`) it reads the pull request's current head first.
+
 ## Cache and freshness
 
 - `GH_PR_SNAPSHOT_CACHE_DIR` defaults to `$HOME/.himmel/state/pr-snapshot`. `GH_CMD` selects the gh binary for offline tests; `GH_HOST` separates API hosts in the cache key.
@@ -20,9 +28,9 @@ Arguments are the repository, TTL in seconds (`0` forces refresh), and one or mo
 
 All misses in a batch share one aliased GraphQL query. Commits, check contexts and review threads follow continuation pages independently, with head binding, cursor-cycle detection and a 50-page ceiling. Pagination is never silently truncated; an incomplete/unreadable connection fails closed.
 
-A settled, one-page ready-check (TTL 0, so it always reads the PR fresh) uses **2 GraphQL calls instead of 7**: repository resolution and the snapshot. Files remain a paginated REST read, and freshness checks use REST. Cache hits use only repository resolution in GraphQL. Existing UNKNOWN merge-state retries force fresh snapshots; retries and continuation pages necessarily add calls.
+The offline test in `scripts/handover/chief-kit/test-ready-check-i.sh` allows **at most 2 GraphQL calls** for a settled, one-page ready-check with TTL 0. It counts `gh repo view`, `gh pr view` and `gh api graphql` in the stub's log. File listing and head checks use REST. Retries for an `UNKNOWN` merge state and extra pages can add calls.
 
-`ready-check.sh --only 7` retains its body-only lint path, without requiring unrelated CI/commit/thread data: it runs check 7 plus the warn-only check 14. The full ready-check consumes the shared snapshot for checks 1, 2, 3, 5, 6, 7 and 14. An unreadable snapshot fails all those checks. CR-ledger check 4 remains local.
+`ready-check.sh --only 7` retains its body-only lint path, without requiring unrelated CI/commit/thread data: it runs check 24, the release note. The full ready-check consumes the shared snapshot for checks 1, 2 and 3. An unreadable snapshot fails all those checks. The review readings (note 4) remain local.
 
 Tick and board migration is a separate follow-up slice: their open/recent-merged/epic discovery queries and historical worker PR-state lookups need a shared or REST-backed discovery strategy. `merge-on-green.sh`, `go.sh`, `chief-wait.sh`, `gh-ci-cache.sh`, and `check-ci-watch.sh` are unchanged.
 

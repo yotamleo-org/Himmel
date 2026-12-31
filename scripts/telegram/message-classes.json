@@ -6,7 +6,7 @@
       "class": "escalate",
       "group": "needs-you",
       "sender": "scripts/lib/merge-block-alert.sh",
-      "pin": "@${short}: ${rule}\" merge-blocked",
+      "pin": "_mba_send \"$chat\" \"$text\" merge-blocked",
       "sample": "Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants"
     },
     {
@@ -20,7 +20,7 @@
     {
       "kind": "config-audit",
       "class": "escalate",
-      "group": "needs-you",
+      "group": "dm",
       "sender": "scripts/lib/config-audit.sh",
       "pin": "reply --kind config-audit \"$chat\" \"$text\"",
       "sample": "A session changed .env: JIRA_API_TOKEN. Blocks: nothing. Do: check it was you, else restore the file from its backup"
@@ -369,6 +369,26 @@
       }
     },
     {
+      "kind": "cadence:daily-suites",
+      "class": "monitor",
+      "sender": "scripts/ci/daily-suites.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a red or missing suite on main needs a repair by a person or a worker, not a fixed command"
+      }
+    },
+    {
+      "kind": "cadence:daily-suites-missed",
+      "class": "monitor",
+      "sender": "scripts/ci/daily-suites.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a day without a result has no single safe repair command"
+      }
+    },
+    {
       "kind": "cadence:station-pulse",
       "class": "monitor",
       "sender": "scripts/observability/station-state-pulse.sh",
@@ -505,56 +525,6 @@
       }
     },
     {
-      "kind": "cadence:graphmap-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-himmel",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-ast-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
-      "kind": "cadence:graphmap-semantic-luna",
-      "class": "monitor",
-      "sender": "scripts/luna/graphmap-cadence.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
-      }
-    },
-    {
       "kind": "cadence:graph-config-unreadable",
       "class": "monitor",
       "sender": "scripts/graphify/refresh-graph-map.sh",
@@ -568,6 +538,16 @@
       "kind": "cadence:pipeline-harvest",
       "class": "monitor",
       "sender": "scripts/luna/pipeline-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:pipeline-harvest-enrich-queue",
+      "class": "monitor",
+      "sender": "scripts/luna/enrich-queue-alert.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",
@@ -669,7 +649,6 @@
       "kind": "bypass-ask",
       "class": "escalate",
       "group": "go-grants",
-      "copy": false,
       "sender": "scripts/station-ops/bypass-launchd.sh",
       "sample": "A chief asked to launch a worker with a bypass: it wants settings access for one ticket. Blocks: that launch. Do: reply go 4821 to launch it, or no 4821 to refuse; the ask expires in 6 h"
     },
@@ -891,6 +870,16 @@
       }
     },
     {
+      "kind": "cadence:grafana-Observability_scrape_target_or_expected_metrics_absent",
+      "class": "monitor",
+      "sender": "scripts/observability/grafana-cadence-hook.ts",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "the line reports a symptom (a Grafana rule, a rate), not one fault a verb can fix"
+      }
+    },
+    {
       "kind": "cadence:grafana-DatasourceNoData",
       "class": "monitor",
       "sender": "scripts/observability/grafana-cadence-hook.ts",
@@ -911,9 +900,9 @@
       "kind": "spec-cc",
       "class": "escalate",
       "group": "spec-copy",
-      "sender": "scripts/handover/chief-kit/spec-cc.sh",
-      "pin": "_mba_send \"$chat\" \"$text\" spec-cc",
-      "sample": "Copy, no action needed: the chief signed a ticket spec under your standing approval; no page sent: no page sealed at its current bytes"
+      "sender": "scripts/telegram/poller.ts",
+      "pin": "kindChat(\"spec-cc\"",
+      "sample": "Signed under your standing approval, no action needed (1): a spec. Ask the chief for any page."
     },
     {
       "kind": "spec-signer",
@@ -971,7 +960,6 @@
       "kind": "pair-request",
       "class": "escalate",
       "group": "sign-in",
-      "copy": false,
       "sender": "docs/internals/telegram-bridge.md",
       "sample": "A Telegram user asked to pair with the bridge. Blocks: nothing. Do: send the pairing code to allow them, or ignore it"
     },

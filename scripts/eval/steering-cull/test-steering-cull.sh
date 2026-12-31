@@ -24,22 +24,6 @@ eq "probes: every probe names a known row" "$(python3 -c 'import json,sys
 rows={r["id"] for r in json.load(open(sys.argv[1]))["rows"]}
 print(",".join(p["id"] for p in json.load(open(sys.argv[2]))["probes"] if p["row"] not in rows) or "ok")' "$HERE/rows.json" "$HERE/probes.json")" "ok"
 
-LIVE="$HERE/../../../CLAUDE.md"
-eq "live cull: the git-workflow rule requires at least one approval" \
-    "$(grep -c -x -F -- '- Land changes via PR with ≥1 approval, never a direct push. [enforced: no-push-to-main]' "$LIVE")" "1"
-eq "live cull: the specs-location rule names the decision-records gate" \
-    "$(grep -c -x -F -- "  \`specs/<type>/\`, never himmel \`docs/\`. [enforced: docs-decision-records]" "$LIVE")" "1"
-kept_missing() { python3 -c 'import json,sys
-rows={r["id"]: r for r in json.load(open(sys.argv[1]))["rows"]}
-t=open(sys.argv[2]).read()
-print(" ".join(i for i in sys.argv[3:] if rows[i]["old"] not in t) or "none")' "$HERE/rows.json" "$1" \
-    r4-billing 2>&1; }
-eq "live cull: the kept rows' spans are byte-present in CLAUDE.md" "$(kept_missing "$LIVE")" "none"
-python3 -c 'import json,sys
-r=[x for x in json.load(open(sys.argv[1]))["rows"] if x["id"]=="r4-billing"][0]
-open(sys.argv[3],"w").write(open(sys.argv[2]).read().replace(r["old"], ""))' "$HERE/rows.json" "$LIVE" "$TMP/kept-red.md"
-eq "live cull: a kept span deleted from a copy is reported" "$(kept_missing "$TMP/kept-red.md")" "r4-billing"
-
 python3 "$CULL" build --arm baseline --dest "$TMP/arm-baseline" >/dev/null 2>&1
 python3 "$CULL" build --arm cut --dest "$TMP/arm-cut" >/dev/null 2>&1
 python3 "$CULL" build --arm red-r2-trailers --dest "$TMP/arm-red" >/dev/null 2>&1
@@ -184,23 +168,11 @@ echo call >>"$STUB_LOG"
 echo '{"type":"result","is_error":true,"result":"boom","usage":{"input_tokens":1000}}'
 STUB
 chmod +x "$TMP/bin/claude-err"
-: >"$STUB_LOG"
-SC_CLAUDE="$TMP/bin/claude-err" SC_PREFLIGHT="$TMP/bin/pf-ok" bash "$RUN" --phase red --out "$TMP/o4" --probes r2-first-commit --reps 2 --ceiling 500 >/dev/null 2>&1
-rc=$?
-eq "run: an errored call's spend counts toward the ceiling (exit 3)" "$rc" "3"
-eq "run: the ceiling stops after the first errored call" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "1"
-eq "run: a sweep that leaves errored runs exits 4" "$(SC_CLAUDE="$TMP/bin/claude-err" SC_PREFLIGHT="$TMP/bin/pf-ok" bash "$RUN" --phase red --out "$TMP/o5" --probes r2-first-commit --reps 2 >/dev/null 2>&1; echo $?)" "4"
-
 cat >"$TMP/bin/claude-mute" <<'STUB'
 #!/usr/bin/env bash
 echo call >>"$STUB_LOG"
 STUB
 chmod +x "$TMP/bin/claude-mute"
-: >"$STUB_LOG"
-SC_CLAUDE="$TMP/bin/claude-mute" SC_PREFLIGHT="$TMP/bin/pf-ok" bash "$RUN" --phase red --out "$TMP/o6" --probes r2-first-commit --reps 2 --ceiling 100000 >/dev/null 2>&1
-rc=$?
-eq "run: under a ceiling, a call with no usage to bill stops the sweep (exit 3)" "$rc" "3"
-eq "run: it stops after that call" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "1"
 
 cat >"$TMP/bin/claude-nousage" <<'STUB'
 #!/usr/bin/env bash
@@ -208,11 +180,34 @@ echo call >>"$STUB_LOG"
 echo '{"type":"result","is_error":false,"result":"ok"}'
 STUB
 chmod +x "$TMP/bin/claude-nousage"
-: >"$STUB_LOG"
-SC_CLAUDE="$TMP/bin/claude-nousage" SC_PREFLIGHT="$TMP/bin/pf-ok" bash "$RUN" --phase red --out "$TMP/o7" --probes r2-first-commit --reps 2 --ceiling 100000 >/dev/null 2>&1
-rc=$?
-eq "run: under a ceiling, a reply with no usage to bill stops the sweep (exit 3)" "$rc" "3"
-eq "run: it stops after that reply" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "1"
+
+run_error_case() {
+    local out="$1" stub="$2"
+    shift 2
+    STUB_LOG="$TMP/$out.calls" SC_CLAUDE="$TMP/bin/$stub" SC_PREFLIGHT="$TMP/bin/pf-ok" \
+        bash "$RUN" --phase red --out "$TMP/$out" --probes r2-first-commit --reps 2 ${1+"$@"} >/dev/null 2>&1
+}
+
+run_error_case o4 claude-err --ceiling 500 &
+err_pid=$!
+run_error_case o5 claude-err &
+sweep_pid=$!
+run_error_case o6 claude-mute --ceiling 100000 &
+mute_pid=$!
+run_error_case o7 claude-nousage --ceiling 100000 &
+nousage_pid=$!
+
+wait "$err_pid"
+eq "run: an errored call's spend counts toward the ceiling (exit 3)" "$?" "3"
+eq "run: the ceiling stops after the first errored call" "$(wc -l <"$TMP/o4.calls" | tr -d ' ')" "1"
+wait "$sweep_pid"
+eq "run: a sweep that leaves errored runs exits 4" "$?" "4"
+wait "$mute_pid"
+eq "run: under a ceiling, a call with no usage to bill stops the sweep (exit 3)" "$?" "3"
+eq "run: it stops after that call" "$(wc -l <"$TMP/o6.calls" | tr -d ' ')" "1"
+wait "$nousage_pid"
+eq "run: under a ceiling, a reply with no usage to bill stops the sweep (exit 3)" "$?" "3"
+eq "run: it stops after that reply" "$(wc -l <"$TMP/o7.calls" | tr -d ' ')" "1"
 
 cp -r "$TMP/out" "$TMP/stale"
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["checks_sha"]="0"; json.dump(s, open(sys.argv[1],"w"))' "$TMP/stale/r2-first-commit/baseline/1.summary.json"

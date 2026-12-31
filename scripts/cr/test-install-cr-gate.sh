@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
+# suite-sandbox: git-overlay
 # Tests for scripts/cr/install-cr-gate.sh.
-# SC2015: `cond && pass || fail` is this suite family's house assertion
-# shape (test-cr-pending-audit.sh, test-clear-cr-marker.sh) — pass() cannot
-# fail, so the A&&B||C caveat does not apply here.
-# SC2012: retained for any remaining ls-based listing in this suite.
-#
 # shellcheck disable=SC2015,SC2012
 set -uo pipefail
 

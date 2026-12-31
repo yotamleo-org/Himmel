@@ -384,6 +384,11 @@ test('one run writes page, entries and catalog', () => {
 
   const page = text(root, PAGE);
   const j = json(root);
+  for (const name of ['alpha', 'beta']) {
+    const expected = cellOf(j, name, 'codex').expected.skills;
+    assert.ok(expected.length > 0);
+    assert.deepEqual(jget(root, CDX).profiles[name].expectedSkills, expected);
+  }
   const rows = new Map(page.split('\n').filter((l) => l.startsWith('| `')).map((l) => {
     const c = l.split(/(?<!\\)\|/).map((s) => s.trim());
     return [c[1].replace(/`/g, ''), { antigravity: c[2], codex: c[3] }];
@@ -612,17 +617,41 @@ test('live repo check', () => {
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
 });
 
-test('live repo decides all 35 launch profiles', () => {
+test('only the Antigravity chief loads the message bus and no profile loses another server', () => {
+  const agy = jget(REPO, AGY).profiles;
+  const { profiles: roles, mcpCatalog } = jget(REPO, ROLES);
+  const declared = (e) => [...(e.catalogMcpServers ?? []), ...(e.optionalMcpServers ?? []), ...Object.keys(e.mcpServers ?? {})];
+  assert.deepEqual(Object.keys(agy).filter((n) => declared(agy[n]).includes('himmel-bus')), ['chief']);
+  for (const [name, entry] of Object.entries(agy).filter(([, e]) => e.generated === true)) {
+    const role = roles[entry.fromProfiles[0]].mcpServers ?? [];
+    const lost = role.filter((s) => s !== 'himmel-bus' && s in mcpCatalog && !declared(entry).includes(s) && !JSON.stringify(mcpCatalog[s]).replaceAll('${HIMMEL_REPO}', '').includes('${'));
+    assert.deepEqual(lost, [], `${name} lost a server`);
+  }
+});
+
+test('live repo decides all 36 launch profiles', () => {
   const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   const roles = Object.keys(jget(REPO, ROLES).profiles);
-  assert.equal(roles.length, 35);
-  assert.equal(j.cells.length, 70);
+  assert.equal(roles.length, 36);
+  assert.equal(j.cells.length, 72);
+  for (const harness of ['antigravity', 'codex']) {
+    assert.equal(j.cells.find(c => c.profile === 'graphify' && c.harness === harness)?.decision, 'not-applicable');
+  }
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);
   assert.equal(j.cells.filter((c) => c.decision === 'generate' && c.proof !== 'none').length, 27, 'both harnesses emit, proven or not');
+});
+
+test('live repo marks a cell whose profile has no T3 entry', () => {
+  const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const cells = JSON.parse(r.stdout).cells;
+  const cell = (instance) => cells.find((c) => c.instance === instance);
+  assert.equal(cell('antigravity_lane-impl').t3Entry, false);
+  assert.equal(Object.hasOwn(cell('antigravity_worker'), 't3Entry'), false);
 });
 
 test('live repo names the tracking ticket of every missing cell', () => {

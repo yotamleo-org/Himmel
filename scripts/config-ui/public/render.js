@@ -1,7 +1,5 @@
-// pure rendering, no DOM. render(feed, state) → HTML string.
+// render(feed, state) → HTML string; the DOM is read only for which folded categories are open.
 // state: { open: Set<string>, bundles: { "<region>|<bundle>": { open, rank } }, filt: { health, kind, q, problems }, plans: { [k]: plan } }.
-// A toggle in Settings opens a plan: preview (dry-run) → consent → run →
-// before/after. Confirm stays disabled until a typed consent matches.
 import { docsHref } from "./nav.js";
 
 const ST = { ok: "● ok", warn: "◐ warn", fail: "✕ fail", off: "○ off", info: "· info" };
@@ -20,8 +18,11 @@ export const pageHeader = (title, sub) => `<header class="ph"><h1>${esc(title)}<
 export const copyCommand = (command, label = "copy command", tip = command) => `<button class="btn" type="button" data-act="copy" data-cmd="${esc(command)}" title="${esc(tip)}">${esc(label)}</button>`;
 
 const catOpen = {};
-export const category = (id, title, body, first = false) =>
-  `<details class="cat"${(id in catOpen ? catOpen[id] : first) ? " open" : ""} data-cat="${esc(id)}"><summary>${esc(title)}</summary>${body}</details>`;
+export const category = (id, title, body, first = false) => {
+  const drawn = typeof document === "undefined" ? null : document.querySelector(`details[data-cat="${id}"]`);
+  if (drawn) catOpen[id] = drawn.open;
+  return `<details class="cat"${(id in catOpen ? catOpen[id] : first) ? " open" : ""} data-cat="${esc(id)}"><summary>${esc(title)}</summary>${body}</details>`;
+};
 if (typeof document !== "undefined") {
   document.addEventListener("toggle", (e) => {
     const id = e.target.dataset && e.target.dataset.cat;
@@ -196,39 +197,6 @@ export function renderVm(vm, plain = false) {
     <button class="btn" data-act="vm-save">save</button>${msg}</div>`);
 }
 
-const GRAPH_LEAVES = "What leaves this machine: a model can describe your repos' markdown files. Those files go to the provider, including uncommitted ones and any session notes kept in the repo; nothing scans them for secrets, and a .graphify-corpus-ignore file keeps a path out. Code stays here.";
-export function renderGraphChoices(gc, plain = true) {
-  const d = gc && gc.data;
-  const box = (inner) => machineBox(plain, "graph-choices", "Code graph: what to graph and who pays", d ? esc(d.sentence) : "Which of your repos graphify describes with a model, and who pays for it.",
-    d ? esc(d.sentence) : "Which of your repos graphify describes with a model, and who pays for it (graphify.choices in the himmel config).", inner);
-  if (!gc || (!gc.data && !gc.error)) return box(`<div class="empty">loading…</div>`);
-  if (!d) return box(`<div class="nodata">${esc(gc.error)}</div>`);
-  const worst = `<ul class="gc-worst">${d.worst_case.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
-  const job = `<p class="sub">Daily graph job: <b>${esc(d.job)}</b> · arm or disarm it under <a href="#/config?tile=scope">Scheduled jobs</a>.</p>`;
-  const msg = gc.msg ? `<div class="${gc.msg.ok ? "ro" : "nodata"}" role="status">${esc(gc.msg.text)}</div>` : "";
-  if (d.role === "publisher" || d.role === "unreadable") {
-    const route = d.primary ? [d.primary, ...d.fallbacks].join(", ") : "no choice";
-    return box(`<div class="card"><div class="ro" role="status">Read-only here. ${esc(d.reason)}</div>
-      <p class="sub">Repos: ${d.corpora.length ? d.corpora.map((c) => esc(c.root)).join(", ") : "none"} · who pays: ${esc(route)}</p>${worst}${job}</div>`);
-  }
-  const dr = gc.draft || { roots: d.corpora.map((c) => c.root).join("\n"), primary: d.primary || "none", fallbacks: d.fallbacks.join(", "), cap: d.max_usd_per_pass == null ? "5.00" : String(d.max_usd_per_pass) };
-  const configured = d.accounts.filter((a) => a.configured);
-  const offered = [{ v: "none", l: "none" }, { v: "subscription", l: "subscription" }, ...configured.map((a) => ({ v: a.account, l: `${a.account} · ${a.tag}` }))];
-  if (/^[A-Z]$/.test(dr.primary) && !configured.some((a) => a.account === dr.primary)) offered.push({ v: dr.primary, l: `${dr.primary} · not configured` });
-  const opts = offered.map((o) => `<option value="${esc(o.v)}"${dr.primary === o.v ? " selected" : ""}>${esc(o.l)}</option>`).join("");
-  const rest = [...configured.map((a) => a.account), "subscription"].filter((v) => v !== dr.primary);
-  const q3 = dr.primary === "none" ? "" : `<div class="gc-q" data-q="3"><label>If that one has no credit or budget left, try what next, in order? A comma list, empty for nothing (offered: ${esc(rest.join(", "))}).
-      <input data-gc="fallbacks" value="${esc(dr.fallbacks)}" aria-label="fallbacks, in order"></label>
-      <label>At most how many USD, estimated, per pass while an API account is in the route? <input data-gc="cap" value="${esc(dr.cap)}" inputmode="decimal" aria-label="most USD per pass"></label></div>`;
-  return box(`<div class="card">
-    <div class="gc-q" data-q="1"><label>${esc(d.first_question)} Which of your own git repos should be graphed on this machine? One path per line, empty for none. Notes vaults cannot be added.
-      <textarea data-gc="roots" rows="3" aria-label="repos to graph">${esc(dr.roots)}</textarea></label></div>
-    <div class="gc-q" data-q="2"><p class="sub">${esc(GRAPH_LEAVES)}</p>${d.roster ? `<p class="sub" role="status">${esc(d.roster)}</p>` : ""}
-      <label>Who pays first? <select data-gc="primary" aria-label="who pays first">${opts}</select></label></div>
-    ${q3}${worst}${job}
-    <button class="btn" data-act="gc-save">save</button>${msg}</div>`);
-}
-
 export function renderReports(rs, plain = false) {
   const box = (inner) => machineBox(plain, "reports", "Reports and shifts", "Where the Morning report's day starts and how a shift is cut. A new day start applies from the next report on; past reports keep the window they were made with.",
     "Where the Morning report's day starts and how a shift is cut (reports.* in the himmel config). A new day start applies from the next report on; past reports keep the window they were made with.", inner);
@@ -261,7 +229,7 @@ function worktreeLimitRows(wt, plain) {
 }
 
 export function renderFleetCap(fc, plain = false) {
-  const why = "How many workers may run at once. Launching one more than this is refused.";
+  const why = "How many workers may run at once. Himmel's own worker launcher refuses one more. Threads you start in T3 Code are not checked against it.";
   const box = (inner) => machineBox(plain, "fleet-cap", plain ? "Worker limit" : "Fleet cap", why, why, inner);
   if (!fc || (!fc.data && !fc.error)) return box(`<div class="empty">loading…</div>`);
   if (!fc.data) return box(`<div class="nodata">${esc(fc.error)}</div>`);
@@ -291,9 +259,9 @@ const ENV_HOME = {
   CR_PROFILE: "Set in ~/.himmel/himmel.conf (machine), ~/.himmel/himmel.conf.local (local override), or .himmel/himmel.conf in your project. This selects the /pr-check panel, not the reviewer definitions in critics.json.",
   CR_REQUIRE_CROSS_MODEL: "Edit policy.CR_REQUIRE_CROSS_MODEL in ~/.himmel/config.json by hand. This is operator-owned gate policy, so the UI cannot change it and the launching shell does not override it.",
   CR_FLOOR_FALLBACK: "Edit policy.CR_FLOOR_FALLBACK in ~/.himmel/config.json by hand. This is operator-owned gate policy, so the UI cannot change it and the launching shell does not override it.",
-  CRITIC_PANEL_TIERS: "Export in the shell that starts Claude Code, before launching it. critic-panel.sh reads this process variable, not himmel.conf; CR_PROFILE takes precedence when set.",
-  CRITIC_TIMEOUT_SECS: "Export in the shell that starts Claude Code, before launching it. critic-panel.sh reads this process variable, not himmel.conf; it bounds one reviewer, not the whole panel.",
-  CRITIC_PARALLEL: "Export in the shell that starts Claude Code, before launching it. critic-panel.sh reads this process variable, not himmel.conf; 1 runs reviewers concurrently, 0 sequentially.",
+  CRITIC_PANEL_TIERS: "Export in the shell that starts your agent, before launching it. critic-panel.sh reads this process variable, not himmel.conf; CR_PROFILE takes precedence when set.",
+  CRITIC_TIMEOUT_SECS: "Export in the shell that starts your agent, before launching it. critic-panel.sh reads this process variable, not himmel.conf; it bounds one reviewer, not the whole panel.",
+  CRITIC_PARALLEL: "Export in the shell that starts your agent, before launching it. critic-panel.sh reads this process variable, not himmel.conf; 1 runs reviewers concurrently, 0 sequentially.",
 };
 const MODE_SAYS = { hard: "must pass at the head, anything else holds the merge", "best-effort": "holds the merge only on an open finding; any other state is a note", advisory: "critic findings are notes until precision reaches the floor; review threads still hold" };
 export function renderReviewGate(rg, extra = "") {
@@ -332,15 +300,14 @@ const HIMMEL_HOME = "~/himmel";
 const CTL = `node ${HIMMEL_HOME}/scripts/himmelctl/bin.js`;
 const CADENCE_PATH = {
   pipeline: "scripts/luna/pipeline-cadence.sh",
-  graphmap: "scripts/luna/graphmap-cadence.sh",
   qmd: "scripts/luna/qmd-cadence.sh",
   doctor: "scripts/doctor-cadence.sh",
 };
 const EFFECT = {
   "cadence.arm": "at the next scheduled run", "cadence.disarm": "at the next scheduled run",
-  "plugin.enable": "next Claude launch", "plugin.disable": "next Claude launch", "profile.set": "next Claude launch",
-  "config.lanes": "next time work is handed to a lane", "config.initiative": "next Claude launch", "config.commitRules": "your next commit", "config.tracker": "the next Board read and the next doctor run",
-  "config.paths": "next Claude launch",
+  "plugin.enable": "the next Claude Code session (Claude Code only)", "plugin.disable": "the next Claude Code session (Claude Code only)", "profile.set": "the next Claude Code session (Claude Code only)",
+  "config.lanes": "next time work is handed to a lane", "config.initiative": "the next Claude Code or Codex session", "config.commitRules": "your next commit", "config.tracker": "the next Board read and the next doctor run",
+  "config.paths": "the next command or session that reads it",
 };
 const PATH_KEYS = { "handover-root": "handover.root", "luna-vault": "luna.vaultPath" };
 
@@ -377,8 +344,6 @@ const STEP = {
 };
 const JOB = {
   pipeline: ["Clip pipeline", "Runs the clip pipeline on a schedule, so new clips are processed without you asking."],
-  graphmap: ["Code map refresh", "Refreshes the code map on a schedule, so it keeps up with your changes."],
-  "graph-choices": ["Daily graph pass", "Builds the code graph of the repos you chose each day, on the accounts you chose, within the spend cap you set."],
   qmd: ["Search index refresh", "Refreshes the note search index on a schedule, so recent notes can be found."],
   doctor: ["Daily health check", "Runs the health checks each day and tells you when it finds something new."],
 };
@@ -411,8 +376,8 @@ const SETTINGS_GROUPS = [
       cmd: ["lean", "full"].map((t) => settingsCommand({ action: "profile.set", target: t })).join("\n"),
       keys: ["lean", "full"].map((t) => `settings|profile-set-${t}`),
       slot: ["lean", "full"].map((t) => `<button class="btn" data-act="plan" data-k="settings|profile-set-${t}" data-action="profile.set" data-target="${t}">${t}</button>`).join(" ") }] },
-  { id: "review", title: "Review by a second model", feed: ["config.lanes"], learn: "/setup/codex/", fedWhy: "Adds this reviewer to the code review.",
-    intro: "Which extra reviewers join Claude on /pr-check. Off unless you turn one on." },
+  { id: "review", title: "Models and tools for handed-out work", feed: ["config.lanes"], learn: "/setup/codex/", fedWhy: "Turns this model or tool on or off for handed-out work.",
+    intro: "Each switch turns one model or tool on or off on this machine, for work that is handed out. Which reviewers run on /pr-check is set in the Review gate." },
   { id: "auto-ship", title: "Auto-ship steps", feed: ["config.initiative"], learn: "/configuration/", fedWhy: "Runs this step on its own when you ship.",
     intro: "Each step is its own switch; merging is never one of them here. Saved as HIMMEL_INITIATIVE in the .env of the himmel download.",
     plainIntro: "Each step is its own switch; merging is never one of them here." },
@@ -435,9 +400,9 @@ const SETTINGS_GROUPS = [
   { id: "install-answers", title: "Your install answers", learn: "/setup/profiles/",
     intro: "The wizard saves your answers so you can replay them on another machine, or switch scope later.",
     shown: [
-      SHOWN("Saved answers", "replay them elsewhere, or move the install between user and project scope",
+      SHOWN("Saved answers", "replay them elsewhere, or move the Claude Code wiring between user and project scope",
         `${CTL} install --from-profile <file>\n${CTL} scope set user --dry-run`, "when you run the command"),
-      SHOWN("Machine settings", "where himmel keeps your machine-wide answers", "~/.himmel/config.json", "your next Claude launch", "Where himmel keeps your machine-wide answers, such as the worker limit and the report settings."),
+      SHOWN("Machine settings", "where himmel keeps your machine-wide answers", "~/.himmel/config.json", "the next command or session that reads it", "Where himmel keeps your machine-wide answers, such as the worker limit and the report settings."),
     ] },
 ];
 

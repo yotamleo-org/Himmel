@@ -55,7 +55,10 @@ Batch tooling. Triage stage stays LLM-driven via /triage-clips.
 import argparse
 import contextlib
 import fcntl
+import glob
+import hashlib
 import itertools
+import json
 import os
 import re
 import socket
@@ -69,6 +72,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+from render_data import fetched_span, strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -307,23 +311,65 @@ FETCH_MIN_WORDS = 20
 BOT_CHECK_MAX_WORDS = 80
 
 
-def unusable_fetch_reason(text: str) -> str | None:
+def _trim_blank_lines(md: str) -> str:
+    return re.sub(r"\A(?:[ \t]*\n)+", "", md).rstrip() + "\n"
+
+
+def unusable_fetch_reason(text: str, cut: bool = True) -> str | None:
+    fetched = len(text)
+    text = strip_render_data(text) if cut else text
     words = sum(1 for _ in itertools.islice(re.finditer(r"\w+", text), BOT_CHECK_MAX_WORDS + 1))
     if words <= BOT_CHECK_MAX_WORDS and _BOT_CHECK_RE.search(re.sub(r"\s+", " ", text)):
         return "fetched text is a bot-check or error notice"
+    if words <= BOT_CHECK_MAX_WORDS and fetched - len(text) > len(text):
+        return f"fetched text is mostly page rendering data ({words} words of text)"
     if words < FETCH_MIN_WORDS:
         return f"fetched text has too few words ({words})"
     return None
 
 
 _HARVESTED_SECTION_RE = re.compile(r"(?ms)^## Harvested content[ \t]*\r?\n(?:<!--.*?-->[ \t]*\r?\n)?(.*?)(?=^## |\Z)")
+_FETCH_HEADING_RE = re.compile(r"(?m)^## Harvested content[ \t]*\n")
+_FETCH_STAMP_RE = re.compile(
+    r"<!-- harvest-clips \S+ via \S+ (?:chars=(\d{1,12}) sha256=([0-9a-f]{64}) )?\(.*\) -->\n\n"
+)
 
 
-def junk_fetch_section(fm: dict, body: str):
+def junk_fetch_section(fm: dict, body: str) -> tuple[int, int] | None:
+    """Return the bounds that can be replaced when a stored fetch needs a retry.
+
+    A legacy stamp cannot tell whether lines after the first notice line came
+    from the fetch, so leave those lines in the clip.
+    """
     if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
         return None
-    m = _HARVESTED_SECTION_RE.search(body)
-    return m if m and unusable_fetch_reason(m.group(1)) else None
+    heading = _FETCH_HEADING_RE.search(body)
+    if not heading:
+        return None
+    stamp = _FETCH_STAMP_RE.match(body, heading.end())
+    if not stamp:
+        return None
+    start = stamp.end()
+    if stamp[1]:
+        end = start + int(stamp[1])
+        article = body[start:end]
+        if body[end:end + 2] != "\n\n" or hashlib.sha256(article.encode()).hexdigest() != stamp[2]:
+            return None
+        if flagged_thin_article(fm) or unusable_fetch_reason(article, cut=False):
+            return heading.start(), end + 2
+        return None
+
+    span = fetched_span(body)
+    if not span or span[2]:
+        return None
+    notice = body[start:span[1]].rstrip()
+    first_line, _, rest = notice.partition("\n")
+    if re.search(r"(?m)^## |\n[ \t]*\n", notice) or len(re.findall(r"\w+", notice)) > BOT_CHECK_MAX_WORDS:
+        return None
+    if _BOT_CHECK_RE.search(first_line):
+        end = start + len(first_line) + 1 if rest else span[1]
+        return heading.start(), end
+    return None
 
 
 def _source_text(body: str) -> str:
@@ -1006,7 +1052,7 @@ class JinaReaderClient:
         md = text[idx + len(marker):] if idx >= 0 else text
         if not md.strip():
             raise RuntimeError("jina returned empty markdown")
-        return md.strip() + "\n"
+        return _trim_blank_lines(md)
 
 
 def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
@@ -1176,10 +1222,10 @@ class LocalHeadlessClient:
         status = getattr(page, "status", 200)
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
-        md = to_markdown(page).strip()
-        if not md:
+        md = to_markdown(page)
+        if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
-        return md + "\n"
+        return _trim_blank_lines(md)
 
 
 class FirecrawlClient:
@@ -1573,8 +1619,10 @@ def flagged_thin_article(fm: dict) -> bool:
 
 
 def reharvest_due(fm_raw: str, fm: dict, body: str) -> bool:
+    if fm.get("harvest_skill") in BACKEND_REGISTRY and _FETCH_HEADING_RE.search(body):
+        return junk_fetch_section(fm, body) is not None
     return (not already_harvested(fm_raw) or stamped_thin(fm, body) or flagged_thin_article(fm)
-            or junk_fetch_section(fm, body) is not None or stamped_youtube_partial(fm))
+            or stamped_youtube_partial(fm))
 
 
 ARTICLE_RETRY_MAX_AGE_DAYS = 2
@@ -1762,19 +1810,22 @@ def write_pending_report(vault: Path, clips: list) -> tuple[int, int]:
     deferred, attention = [], []
     for p in clips:
         try:
-            fm, fm_raw, _b, ok = parse_frontmatter(p.read_text(encoding="utf-8"))
+            fm, fm_raw, body, ok = parse_frontmatter(p.read_text(encoding="utf-8"))
         except Exception:
             continue
         if not ok or fm.get("harvest_status") != "partial":
             continue
         rel = p.relative_to(vault).with_suffix("").as_posix()
         line = f"- [[{rel}]] — {pending_reason(fm)}, deferred {fm.get('harvest_defer_count') or 0}/{DEFER_ATTENTION_AFTER}"
-        (attention if fm.get("harvest_needs_attention") == "true" else deferred).append(line)
+        if fm.get("harvest_skill") in BACKEND_REGISTRY and not reharvest_due(fm_raw, fm, body):
+            attention.append(line + "; stored fetch needs manual review")
+        else:
+            (attention if fm.get("harvest_needs_attention") == "true" else deferred).append(line)
     out = [f"# Harvest pending — {TODAY}", "",
            "Deferred partials do not block .harvest.done; they are retried each run.", "",
            "## Deferred", ""] + (deferred or ["(none)"]) + [
            "", "## Needs attention", "",
-           f"Deferred {DEFER_ATTENTION_AFTER}+ times; no longer retried. Fix the source or the clip, then remove harvest_needs_attention.", ""
+           f"Deferred {DEFER_ATTENTION_AFTER}+ times or needs manual review. Fix the source or the clip, then remove harvest_needs_attention if present.", ""
            ] + (attention or ["(none)"])
     (vault / PENDING_REPORT).write_text("\n".join(out) + "\n", encoding="utf-8")
     return len(deferred), len(attention)
@@ -1964,6 +2015,7 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             reason = unusable_fetch_reason(md)
             if reason:
                 raise RuntimeError(reason)
+            md = strip_render_data(md)
         except FirecrawlUnavailable as e:
             if park is not None:
                 park(path, e.reason)
@@ -1980,15 +2032,20 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         if on_disk != text:
             return ("~", "partial (thin-body): the clip changed while it was fetched; nothing written (credit spent), re-run to retry", injection_hits)
         served_by = getattr(chain, "last_backend", None) or "firecrawl"
+        article = md.replace("\r\n", "\n").replace("\r", "\n").strip()
+        digest = hashlib.sha256(article.encode()).hexdigest()
         section = (
             f"## Harvested content\n"
-            f"<!-- harvest-clips {TODAY} via {served_by} ({canonical}) -->\n\n"
-            f"{md.strip()}\n\n"
+            f"<!-- harvest-clips {TODAY} via {served_by} chars={len(article)} sha256={digest} ({canonical}) -->\n\n"
+            f"{article}\n\n"
         )
-        base = body[:junk.start()] + body[junk.end():] if junk else body
-        new_body, insert_ok = insert_harvested_section(base, section)
-        if not insert_ok:
-            return ("x", "failed (G-3, credit spent): firecrawl insert altered original body content", injection_hits)
+        if junk:
+            start, end = junk
+            new_body = body[:start] + section + body[end:]
+        else:
+            new_body, insert_ok = insert_harvested_section(body, section)
+            if not insert_ok:
+                return ("x", "failed (G-3, credit spent): firecrawl insert altered original body content", injection_hits)
         fc_hits = scan_injection(md)
         merged_hits = injection_hits + [h for h in fc_hits if h not in injection_hits]
         markers = {
@@ -2280,6 +2337,249 @@ def run_reflag_silent_partials(vault: Path, dry_run: bool, limit: int = 0) -> in
     return 4 if failed else 0
 
 
+def _clip_backup_root() -> Path:
+    state = os.environ.get("LUNA_STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.join(Path.home(), ".local", "state"), "luna")
+    return Path(state) / "clip-backups"
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class ClipKept(Exception):
+    pass
+
+
+def _free_name(clip: Path) -> Path:
+    fd, name = tempfile.mkstemp(dir=clip.parent, prefix=f"{clip.name}.kept-")
+    os.close(fd)
+    return Path(name)
+
+
+def _linkable(clip: Path) -> None:
+    probe = _free_name(clip)
+    probe.unlink()
+    try:
+        os.link(clip, probe)
+    except OSError as e:
+        raise OSError(f"this folder cannot hold hard links, so the note cannot be replaced safely ({e})") from e
+    probe.unlink()
+
+
+def _put_by(aside: Path, keep: Path) -> Path:
+    """Move the replaced file out of the vault; it is never deleted, so a save
+    that still arrives through an open handle stays in it."""
+    try:
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(aside, keep)
+    except OSError:
+        return aside
+    return keep
+
+
+def _replace_keeping(clip: Path, expect: bytes, new_text: str, keep: Path) -> Path:
+    """Write `new_text` over `clip` only if it still holds `expect`. Returns
+    where the replaced file went."""
+    _linkable(clip)
+    staged, aside = _free_name(clip), None
+    try:
+        aside = _free_name(clip)
+        _atomic_write(staged, new_text)
+        os.chmod(staged, stat.S_IMODE(clip.stat().st_mode))
+        os.replace(clip, aside)
+    except BaseException:
+        if aside is not None and clip.exists():
+            aside.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)
+        raise
+    try:
+        taken = aside.read_bytes()
+        os.link(staged if taken == expect else aside, clip)
+    except FileExistsError:
+        raise ClipKept(f"the note was saved while it was written; the earlier text is kept in {_put_by(aside, keep)}")
+    except BaseException:
+        try:
+            os.link(aside, clip)
+            if clip.samefile(aside):
+                aside.unlink()
+        except OSError:
+            print(f"the note is kept in {aside}", file=sys.stderr)
+        raise
+    finally:
+        staged.unlink(missing_ok=True)
+    if taken != expect:
+        if clip.samefile(aside):
+            aside.unlink()
+        raise ClipChanged("the clip changed since it was read")
+    held = _put_by(aside, keep)
+    if held.read_bytes() != expect:
+        raise ClipKept(f"an editor saved during the write; that text is kept in {held}")
+    return held
+
+
+def run_strip_render_data(folder: Path, apply: bool, limit: int = 0) -> int:
+    """--strip-render-data: cut rendering data out of the fetched text of the
+    stored clips under `folder`. A note is changed only when both ends of its
+    fetched text are certain, and its original is saved first."""
+    found = changed = failed = skipped = 0
+    run_dir, notes = None, []
+    for clip in sorted(p for p in folder.rglob("*.md") if p.is_file() and not p.is_symlink()):
+        rel = clip.relative_to(folder).as_posix()
+        try:
+            data = clip.read_bytes()
+            text = data.decode("utf-8")
+        except (OSError, UnicodeError) as e:
+            print(f"FAIL {rel} -- failed (read): {e}", file=sys.stderr)
+            failed += 1
+            continue
+        _fm, _fm_raw, body, fm_present = parse_frontmatter(text.replace("\r\n", "\n"))
+        span = fetched_span(body, (_fm.get("source") or "").strip().strip('"')) if fm_present else None
+        if span is None:
+            continue
+        fetched = body[span[0]:span[1]]
+        kept = strip_render_data(fetched)
+        if kept == fetched:
+            continue
+        why = span[2]
+        if not why and "\r" in text:
+            why = "CRLF line ends"
+        if not why and not kept.strip():
+            why = "nothing but rendering data, fetch it again"
+        if not why and strip_render_data(kept) != kept:
+            why = "a second run would cut more"
+        if why:
+            print(f"SKIP {rel} -- left untouched ({why})")
+            skipped += 1
+            continue
+        if limit > 0 and found >= limit:
+            break
+        found += 1
+        note = f"{len(fetched) - len(kept)} of {len(fetched)} fetched characters are page rendering data"
+        if not apply:
+            print(f"DATA {rel} -- {note} [dry-run]")
+            continue
+        at = len(text) - len(body) + span[0]
+        new_text = text[:at] + kept + text[at + len(fetched):]
+        try:
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, text):
+                if run_dir is None:
+                    root = _clip_backup_root()
+                    root.mkdir(parents=True, exist_ok=True)
+                    run_dir = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+                backup = run_dir / "files" / rel
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write(backup, text)
+                notes.append({"path": rel, "before": _sha(data), "after": _sha(new_text.encode("utf-8")),
+                              "mode": stat.S_IMODE(clip.stat().st_mode)})
+                _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
+                held = _replace_keeping(clip, data, new_text, run_dir / "replaced" / rel)
+                notes[-1]["done"] = True
+                _atomic_write(run_dir / "manifest.json", json.dumps({"folder": str(folder.resolve()), "notes": notes}, indent=1))
+                if held.parent == clip.parent:
+                    print(f"NOTE {rel} -- the replaced file stays beside the note as {held.name}")
+        except ClipKept as e:
+            print(f"FAIL {rel} -- {e}", file=sys.stderr)
+            failed += 1
+            continue
+        except (ClipChanged, TimeoutError) as e:
+            print(f"SKIP {rel} -- {e}; left untouched")
+            skipped += 1
+            continue
+        except OSError as e:
+            print(f"FAIL {rel} -- failed (write): {e}", file=sys.stderr)
+            failed += 1
+            continue
+        changed += 1
+        print(f"DATA {rel} -- {note}; cut")
+    print(f"\nharvest-clip-body-batch --strip-render-data: {found} found, {changed} changed, "
+          f"{failed} failed, {skipped} skipped. (dry_run={not apply})")
+    if not apply:
+        print("  (DRY-RUN: no files modified; --apply cuts the blocks)")
+    elif run_dir is not None:
+        print(f"  originals saved; to put them back: {folder.parent} --restore {run_dir}")
+    return 4 if failed else 0
+
+
+def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -> int:
+    """--restore: put back the originals one --strip-render-data run saved. A
+    note that was changed since that run is named and left alone."""
+    try:
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"harvest-clip-body-batch --restore: no readable manifest in {run_dir}: {e}", file=sys.stderr)
+        return 2
+    restored = left = 0
+    clippings = (vault / "Clippings").resolve()
+    if Path(manifest.get("folder") or "") != clippings:
+        print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
+        return 2
+
+    def settled(note):
+        """"done" is absent from a note only while its file may be missing."""
+        note["done"] = True
+        _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+
+    for note in manifest["notes"]:
+        clip = clippings / note["path"]
+        if ".." in Path(note["path"]).parts or clip.suffix != ".md" or clip.is_symlink() or not clip.resolve().is_relative_to(clippings):
+            print(f"SKIP {note['path']} -- not a note under {clippings}; left untouched")
+            left += 1
+            continue
+        try:
+            original = (run_dir / "files" / note["path"]).read_bytes()
+            if not clip.exists() and _sha(original) == note["before"]:
+                lost = [p for p in clip.parent.glob(glob.escape(clip.name) + ".kept-*") if p.read_bytes() == original]
+                if note.get("done") or not lost:
+                    print(f"SKIP {note['path']} -- deleted or moved since that run; its original is in {run_dir / 'files' / note['path']}")
+                    left += 1
+                    continue
+                if dry_run:
+                    print(f"WOULD BACK {note['path']} (missing)")
+                    continue
+                staged = _free_name(clip)
+                try:
+                    staged.write_bytes(original)
+                    os.chmod(staged, note.get("mode", 0o600))
+                    os.link(staged, clip)
+                finally:
+                    staged.unlink(missing_ok=True)
+                settled(note)
+                restored += 1
+                print(f"BACK {note['path']} (it was missing)")
+                continue
+            current = clip.read_bytes()
+            if current == original:
+                if not dry_run:
+                    settled(note)
+                continue
+            if _sha(current) != note["after"] or _sha(original) != note["before"]:
+                print(f"SKIP {note['path']} -- changed since that run; left untouched")
+                left += 1
+                continue
+            if dry_run:
+                print(f"WOULD BACK {note['path']}")
+                continue
+            with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
+                note.pop("done", None)
+                _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+                held = _replace_keeping(clip, current, original.decode("utf-8"),
+                                        run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
+                settled(note)
+                if held.parent == clip.parent:
+                    print(f"NOTE {note['path']} -- the replaced file stays beside the note as {held.name}")
+        except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
+            if not dry_run and clip.exists():
+                settled(note)
+            print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
+            left += 1
+            continue
+        restored += 1
+        print(f"BACK {note['path']}")
+    print(f"\nharvest-clip-body-batch --restore: {restored} restored, {left} left.")
+    return 4 if left else 0
+
+
 def evidence_retry_host(canonical: str) -> bool:
     return firecrawl_eligible(canonical) or bool(YT_WATCH_RE.match(canonical))
 
@@ -2327,6 +2627,24 @@ def main():
                          "template-only body, an unavailable transcript, an "
                          "uncaptured thread or a fetched bot-check notice as partial. "
                          "Frontmatter only; --limit N caps the clips changed.")
+    ap.add_argument("--extract-body-repos", action="store_true",
+                    help="Extract GitHub owner/repo links from clip bodies, match existing vault notes, "
+                         "rank missing candidates, and stamp body_repos_extracted only with "
+                         "--resolve-redirects and without --dry-run.")
+    ap.add_argument("--resolve-redirects", action="store_true",
+                    help="With --extract-body-repos: resolve canonical repo names and stars via gh api.")
+    ap.add_argument("--api-budget", type=int, default=20,
+                    help="With --extract-body-repos --resolve-redirects: max gh api calls per run (default 20).")
+    ap.add_argument("--stamp-limit", type=int, default=50,
+                    help="With --extract-body-repos --resolve-redirects: max clips stamped per run (default 50).")
+    ap.add_argument("--strip-render-data", action="store_true",
+                    help="Repair: cut page rendering data from the fetched text of "
+                         "stored clips. Lists only, unless --apply; --limit N caps "
+                         "the notes changed.")
+    ap.add_argument("--apply", action="store_true",
+                    help="With --strip-render-data: write, saving each original first.")
+    ap.add_argument("--restore", type=Path, default=None, metavar="DIR",
+                    help="Put back the originals saved by one --strip-render-data run.")
     ap.add_argument("--fetch-budget", type=int, default=None,
                     help="Max clips fetched per default run (one unit per clip, whatever "
                          "the number of rungs tried). "
@@ -2342,6 +2660,12 @@ def main():
     args = ap.parse_args()
     if args.scan_only is not None:
         sys.exit(run_scan_only(args.scan_only))
+    if args.apply and (args.dry_run or not args.strip_render_data):
+        ap.error("--apply goes with --strip-render-data and without --dry-run")
+    if args.restore is not None:
+        if args.vault is None:
+            ap.error("--restore needs the vault path")
+        sys.exit(run_restore_render_data(args.restore, args.vault, args.dry_run))
     if args.vault is None:
         ap.error("vault path is required (unless --scan-only)")
     import datetime
@@ -2351,6 +2675,8 @@ def main():
     if not clippings.is_dir():
         print(f"harvest-clip-body-batch: no Clippings/ at {clippings}", file=sys.stderr)
         sys.exit(2)
+    if args.strip_render_data:
+        sys.exit(run_strip_render_data(clippings, args.apply, args.limit))
     if not args.dry_run:
         _sweep_stale_tmp(clippings)
 
@@ -2364,6 +2690,32 @@ def main():
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
+    if args.extract_body_repos:
+        _tools_dir = str(Path(__file__).resolve().parent)
+        if _tools_dir not in sys.path:
+            sys.path.insert(0, _tools_dir)
+        from lib.clip_body_repos import extract_and_rank_clip_body_repos
+        import json as _json
+        import os as _os
+        extract_clips = sorted(
+            p for p in clippings.rglob("*.md")
+            if "_synthesis" not in p.relative_to(clippings).parts
+            and not any(part.startswith(".") for part in p.relative_to(clippings).parts)
+            and not p.is_symlink()
+        )
+        rep = extract_and_rank_clip_body_repos(
+            args.vault,
+            extract_clips,
+            resolve=args.resolve_redirects,
+            api_budget=args.api_budget,
+            limit=args.limit if args.limit > 0 else 25,
+            stamp_limit=args.stamp_limit,
+            dry_run=args.dry_run,
+            gh_bin=_os.environ.get("GH_BIN", "gh"),
+            lock_fn=_clip_lock,
+        )
+        print(_json.dumps(rep, indent=2, sort_keys=True))
+        sys.exit(4 if rep.get("stamp_errors") else 0)
 
     import os
     chain = None

@@ -25,8 +25,9 @@ const PATHS = {
   registry: { antigravity: 'scripts/t3/antigravity-profiles.json', codex: 'scripts/codex/codex-profiles.json' },
 };
 const SKILL_LIMIT = 56;
-const CONTEXT_KNOBS = ['contextMode', 'contextBudget', 'autocompact', 'sonnetAutocompact', 'opusAutocompact', 'sonnetContextGuard', 'opusContextGuard', 'sonnetContextShare', 'opusContextShare'];
-const ROLE_FIELDS = new Set(['purpose', 'enable', 'drop', 'nativeDrop', 'mcpServers', 'denyTools', 'disallowedTools', 'artifact', 'disableWorkflows', 'gateAllow', 'vmLaunch', 'chiefAllow', 'readiness', 'uiProfile', ...CONTEXT_KNOBS]);
+const CONTEXT_KNOBS = ['contextMode', 'contextBudget'];
+const ENTRY_KNOBS = ['t3Entry', 'replacedBy'];
+const ROLE_FIELDS = new Set(['purpose', 'enable', 'drop', 'nativeDrop', 'mcpServers', 'denyTools', 'disallowedTools', 'artifact', 'disableWorkflows', 'gateAllow', 'vmLaunch', 'chiefAllow', 'readiness', 'uiProfile', ...CONTEXT_KNOBS, ...ENTRY_KNOBS]);
 const TOOL_CLASSES = {
   denyTools: {
     claudeOnly: ['Artifact', 'AskUserQuestion', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'SendFeedback', 'DesignSync', 'RemoteTrigger', 'NotebookEdit'],
@@ -36,7 +37,7 @@ const TOOL_CLASSES = {
   disallowedTools: { write: ['Write', 'Edit', 'NotebookEdit'] },
 };
 const ENFORCEMENTS = new Set(['absence', 'none', 'sandbox-read-only']);
-const DECISION_KEYS = new Set(['state', 'via', 'reason', 'ticket', 'resolve']);
+const DECISION_KEYS = new Set(['state', 'via', 'reason', 'ticket', 'resolve', ...ENTRY_KNOBS]);
 const DECISION_STATES = new Set(['generate', 'hand', 'not-applicable', 'missing']);
 const LOCAL_SKILLS = {
   antigravity: { path: 'scripts/t3/agy-skills/skills', include: ['gemini-prompting'] },
@@ -278,7 +279,7 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
   const wanted = wantedMcp(st, role, rolePlugins(st, profile, role, dec.resolve));
   if (h === 'antigravity') {
     entry.localSkills = [cloneLocal(LOCAL_SKILLS.antigravity)];
-    entry.catalogMcpServers = wanted.filter((n) => catalogAllowed(st, n));
+    entry.catalogMcpServers = wanted.filter((n) => n !== 'himmel-bus' && catalogAllowed(st, n));
     entry.optionalMcpServers = [];
     entry.mcpServers = {};
   } else {
@@ -292,6 +293,8 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
     }
   }
   if (role.uiProfile === true) entry.uiProfile = true;
+  if (st.matrix.harnesses[h].t3Entry === false || dec.t3Entry === false) entry.t3Entry = false;
+  if (dec.replacedBy !== undefined) entry.replacedBy = dec.replacedBy;
   return entry;
 }
 
@@ -538,11 +541,12 @@ function rolePlan(st, cell) {
 }
 
 const withoutPurpose = (entry) => Object.fromEntries(Object.entries(entry).filter(([k]) => k !== 'purpose'));
+const withoutEntryKnobs = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !ENTRY_KNOBS.includes(k)));
 
 function parentInputs(st, h, entry) {
   if (h !== 'codex' || typeof entry.fromAgy !== 'string') return {};
   const view = viewOf(st, 'antigravity', entry.fromAgy);
-  return { parent: { entry: withoutPurpose(st.finalEntries.antigravity.get(entry.fromAgy)), plugins: [...view.plugins].sort(), skills: [...view.skills].sort() } };
+  return { parent: { entry: withoutEntryKnobs(withoutPurpose(st.finalEntries.antigravity.get(entry.fromAgy))), plugins: [...view.plugins].sort(), skills: [...view.skills].sort() } };
 }
 
 function planAll(st, cells) {
@@ -555,8 +559,9 @@ function planAll(st, cells) {
       continue;
     }
     cell.out = { unsupported: plan.unsupported, expected: plan.expected, archetype: plan.archetype, view: plan.view };
+    if (cell.harness === 'codex' && cell.state === 'generate') plan.entry.expectedSkills = plan.expected.skills;
     const parent = parentInputs(st, cell.harness, plan.entry);
-    cell.out.entryHash = sha(canon({ entry: withoutPurpose(plan.entry), ...parent, role: noComments(cell.role), decision: cell.dec }));
+    cell.out.entryHash = sha(canon({ entry: withoutEntryKnobs(withoutPurpose(plan.entry)), ...parent, role: withoutEntryKnobs(noComments(cell.role)), decision: withoutEntryKnobs(cell.dec) }));
   }
 }
 
@@ -607,6 +612,7 @@ function jsonCellOf(st, cell, wiring) {
     expected: launchable ? cell.out.expected : { skills: [], mcp: [] },
     reason: pendingSlice ? `generation lands in ${SLICE[h]}` : cell.reason,
     ticket: cell.ticket,
+    ...(launchable && st.finalEntries[h].get(cell.instance.slice(h.length + 1))?.t3Entry === false && { t3Entry: false }),
   };
 }
 

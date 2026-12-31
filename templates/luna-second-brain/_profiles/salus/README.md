@@ -37,11 +37,26 @@ bash scripts/setup.sh --medical      # base setup + apply the salus overlay
 (`_skin-photo-archive.md`, `_media/skin/`, the derm-prep template) are written on
 **scaffold-new only** — `upgrade.sh` never overwrites them on an existing vault.
 
+## A broken check refuses the call
+With the shipped `.claude/settings.json` entry, a check that crashes, hangs or is
+missing refuses the call (Claude Code 2.1.295 or newer). An existing vault keeps its
+own settings file: put in the entry that setup and upgrade print.
+
+If every call is refused, close the session and run `bash scripts/setup.sh --medical`
+in the vault from a terminal; it puts the check's file back.
+
+If calls are still refused, close the session and repair the check from the terminal:
+`bash` must be found, the entry must be the one setup prints, and the check must answer
+within its time limit. Leave `onFailure` in: without it a broken check lets calls
+through. Do no medical work until calls go through again.
+
 ## Trusted processors
 Interactive inference may run on Claude, Codex and Google Antigravity (`agy`, the
 Gemini harness; operator decision 1259). API-key Gemini and untrusted clouds stay
 denied. The overlay installs no repo-local `.agents/hooks.json`: Antigravity hooks
-come from the user-scope backstop.
+come from the user-scope backstop. It is opt-in: before Antigravity opens a medical
+vault, run `install-antigravity-backstop.sh --enable-global` or work in a Himmel
+Antigravity profile.
 
 ## Safety invariant
 Salus and this overlay contain **zero PHI**. All personal health data lives only

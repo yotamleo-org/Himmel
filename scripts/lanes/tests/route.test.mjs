@@ -9,7 +9,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, readProviderHealth, activeCooldowns, resilienceGaps, laneOfInstance, loadTable, withSites, lintInputs, lintTable, TABLE_PATH, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const bankHome = makeTmpDir('verify-banks-');
@@ -197,10 +197,18 @@ test('collect: no-lane comes back only when every lane is down', () => {
   assert.equal(decide(FIXTURE, some, { kind: 'thinker' }).refusal, undefined);
 });
 
-test('a dormant lane is never up for an automatic choice', () => {
-  const s = collect({ kind: 'thinker' }, { deps: deps({ ctx: { env: { OPENROUTER_API_KEY: 'x' }, pathHas: () => false, installed: {} } }) });
-  assert.equal(s.lanes['openrouter-claude'].up, false);
-});
+for (const value of [undefined, '', '0', 'false', 'true', 'yes', ' 1 ', '1']) {
+  test(`dormant lanes require an exact opt-in (value: ${JSON.stringify(value)})`, () => {
+    const env = { OPENROUTER_API_KEY: 'x' };
+    const dormant = REGISTRY.lanes.filter(l => l.dormant);
+    assert.ok(dormant.some(l => l.id === 'openrouter-claude'));
+    if (value !== undefined) for (const l of dormant) env[l.dormant.optInEnv] = value;
+    const ctx = { env, pathHas: () => true, installed: { hermes: true } };
+    const s = collect({ kind: 'thinker' }, { deps: deps({ ctx }) });
+    for (const l of dormant) assert.equal(s.lanes[l.id].up, value === '1', l.id);
+    assert.equal(s.lanes.opus.up, true);
+  });
+}
 
 test('the router trust answer equals classifyTicket for the same planned files', () => {
   const trust = loadTrust();
@@ -553,6 +561,20 @@ test('verify --brief reads the written files, the estimate record, the Tier line
   assert.equal(s.status, 0, s.stdout + s.stderr);
 });
 
+test('a Writes line separated by commas still matches a trust path', () => {
+  const dir = makeTmpDir('route-comma-');
+  const record = join(dir, 'record.json');
+  writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
+  const run = (writes, effort) => verify(dir, brief(dir, [`> **Effort-record:** ${record}`, `> **Writes:** ${writes}`]),
+    ['--kind', 'build', '--model', 'sonnet', '--effort', effort, '--lane', 'sonnet']);
+  for (const writes of ['scripts/lib/bash-ast.sh, docs/x.md', 'docs/x.md,scripts/lib/bash-ast.sh', '`scripts/lib/bash-ast.sh`;',
+    'scripts/lib/bash-ast.sh;docs/x.md', 'docs/x.md and scripts/lib/bash-ast.sh.', 'docs/x.md, .claude/agents/judge-ro.md.']) {
+    assert.equal(out(run(writes, 'high')).route.rule, 'F-W4', writes);
+  }
+  const plain = run('scripts/lanes/a.mjs, docs/x.md,', 'medium');
+  assert.equal(plain.status, 0, plain.stdout + plain.stderr);
+});
+
 test('ask with a judge facts and verify --helper on the matching ROUTE line return the same route_id', () => {
   const asked = cli(['ask', '--no-lanes', '--kind', 'judge', '--phase', 're-judge', '--delta-class', 'finding', '--head', 'abc123']);
   const checked = cli(['verify', '--helper', '--route-line', 'ROUTE: judge re-judge finding abc123', '--model', 'sonnet', '--effort', 'high']);
@@ -589,7 +611,7 @@ test('record --bypass writes nothing and exits 0; explain prints a kind row', ()
   assert.equal(cli(['explain', 'nope']).status, 1);
 });
 
-const REAL = loadTable();
+const REAL = withSites(loadTable());
 const rsnap = (o = {}) => ({ trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {}, ...o });
 const route = (ask, o) => decide(REAL, rsnap(o), ask);
 
@@ -609,6 +631,15 @@ const STANDING = [
   ['release-manager routes to Opus at medium', { kind: 'release-manager' }, ['W8', 'opus', 'medium']],
   ['consult routes to Sonnet at medium', { kind: 'consult' }, ['W10', 'sonnet', 'medium']],
   ['a whole chief session routes to Opus at medium', { kind: 'chief' }, ['C1', 'opus', 'medium']],
+  ['the dependabot sweep routes to Sonnet at medium', { kind: 'dependabot-judge' }, ['O1', 'sonnet', 'medium']],
+  ['the steering cull routes to Sonnet with no effort', { kind: 'steering-cull' }, ['O2', 'sonnet', null]],
+  ['the weekly distill routes to Sonnet with no effort', { kind: 'compound-distill' }, ['O3', 'sonnet', null]],
+  ['the pipeline harvest routes to Sonnet with no effort', { kind: 'pipeline-harvest' }, ['O4', 'sonnet', null]],
+  ['the pipeline synthesis routes to Sonnet with no effort', { kind: 'pipeline-synthesize' }, ['O4a', 'sonnet', null]],
+  ['the pipeline health check routes to Haiku with no effort', { kind: 'pipeline-health' }, ['O4b', 'haiku', null]],
+  ['the clip relevance run routes to Sonnet with no effort', { kind: 'clip-relevance' }, ['O5', 'sonnet', null]],
+  ['the graph map routes to Sonnet at high', { kind: 'graph-map' }, ['O6', 'sonnet', 'high']],
+  ['the context probe routes to Haiku with no effort', { kind: 'context-probe' }, ['O9', 'haiku', null]],
 ];
 for (const [name, ask, [rule, alias, effort]] of STANDING) {
   test(`standing row: ${name}`, () => {
@@ -616,6 +647,44 @@ for (const [name, ask, [rule, alias, effort]] of STANDING) {
     assert.deepEqual([r.rule, r.alias, r.effort, r.pending], [rule, alias, effort, {}]);
   });
 }
+
+test('a site row answers only its own job: verify refuses the kind for a helper and for a thread, and the rows the hooks read do not hold it', () => {
+  const kinds = ['dependabot-judge', 'steering-cull', 'compound-distill', 'pipeline-harvest', 'pipeline-synthesize', 'pipeline-health', 'clip-relevance', 'graph-map', 'telegram-run', 'context-probe'];
+  const launchRows = JSON.parse(readFileSync(TABLE_PATH, 'utf8')).rows.flatMap((r) => r.kinds);
+  for (const kind of kinds) {
+    assert.ok(!launchRows.includes(kind), kind);
+    const { alias, effort } = JSON.parse(realCli(['ask', '--kind', kind, '--no-lanes']).stdout);
+    const given = ['--route-line', `ROUTE: ${kind}`, '--model', alias, ...(effort ? ['--effort', effort] : [])];
+    for (const role of [[], ['--role', 't3']]) {
+      const r = realCli(['verify', '--helper', ...role, ...given]);
+      assert.equal(r.status, 1, `${kind} ${role} ${r.stdout}`);
+    }
+    assert.equal(realCli(['explain', kind]).status, 1, kind);
+  }
+});
+
+test('a one-shot site keeps its Claude model when every bank is open and when the Claude banks are spent', () => {
+  const lanesAt = (spent) => {
+    const lanes = { parent: lane(), api: lane({ bank: spent ? 'spent' : 'open' }) };
+    for (const l of REGISTRY.lanes) {
+      const bank = spent && l.class === 'claude-tier' ? 'spent' : 'open';
+      lanes[l.id] = lane({ bank, ...(l.models && { models: Object.fromEntries(l.models.map((m) => [m.id, { bank }])) }) });
+    }
+    return lanes;
+  };
+  const sites = REAL.rows.filter((r) => r.family === 'site');
+  assert.deepEqual(sites.map((r) => r.id), ['O1', 'O2', 'O3', 'O4', 'O4a', 'O4b', 'O5', 'O6', 'O8', 'O9']);
+  for (const row of sites) {
+    assert.equal(row.kinds.length, 1, row.id);
+    for (const kind of row.kinds) {
+      const want = [route({ kind }).alias, row.today.effort];
+      for (const spent of [false, true]) {
+        const r = route({ kind }, { lanes: lanesAt(spent) });
+        assert.deepEqual([r.alias, r.effort], want, `${kind} spent=${spent}`);
+      }
+    }
+  }
+});
 
 const LIVE = [
   ['H6: docs helper on Sonnet at medium with one Opus review pass', { kind: 'docs' }, ['H6', 'sonnet', 'medium', 'opus-pass']],
@@ -662,6 +731,8 @@ const PENDING = [
   ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258', top_rung: 'ticket 11258' }],
   ['C3 chief judgement stays on Opus until the chief split', { kind: 'chief-judgement' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
   ['C3 chief operator stays on Opus until the chief split', { kind: 'chief-operator' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
+  ['O8 a bridge session takes Opus at medium when the caller names no model', { kind: 'telegram-run' }, ['O8', 'opus', 'medium'], { class: "ticket 11708 (pass-through: the bridge's caller chooses the model)" }],
+  ['O8 a bridge session keeps a Sonnet the caller names', { kind: 'telegram-run', caller_model: 'sonnet' }, ['O8', 'sonnet', 'medium'], { class: "ticket 11708 (pass-through: the bridge's caller chooses the model)" }],
 ];
 for (const [name, ask, [rule, alias, effort], pending] of PENDING) {
   test(`pending row: ${name}`, () => {
@@ -1071,6 +1142,7 @@ test('a launch model verifies only as the table model or a prefix of its id; a l
   const helper = (model) => cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', model, '--effort', 'medium']);
   for (const same of ['sonnet', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-sonnet-5-6[1m]', 'Sonnet']) assert.equal(helper(same).status, 0, same);
   for (const other of ['sonnet-garbage', 'xsonnetx', 'claude-sonnet-4-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) assert.equal(helper(other).status, 1, other);
+  assert.equal(cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--instance', 'claudeAgent']).status, 1);
   assert.equal(aliasOf(REAL, 'claude-sonnet-5'), 'sonnet');
   assert.equal(aliasOf(REAL, 'sonnet-garbage'), null);
 });
@@ -1220,7 +1292,7 @@ function repoCopy(fenceBody) {
   cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
   mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
-  for (const f of ['supported-models.cjs', 'judge-calibration.mjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
+  for (const f of ['supported-models.cjs', 'judge-calibration.mjs', 'policy-home.cjs']) cpSync(join(REPO, 'scripts', 'lib', f), join(dir, 'scripts', 'lib', f));
   for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
   cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
   if (fenceBody !== undefined) {
@@ -1570,6 +1642,9 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   assert.equal(v('ROUTE: design', 'claude-opus-5-6', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1);
   assert.equal(v('ROUTE: implement', 'gemini-4-hydrogen', 'medium', ['--instance', 'antigravity']).status, 1);
   assert.equal(v('ROUTE: build', 'gemini-4-hydrogen', 'high', ['--instance', 'antigravity']).status, 1);
+  assert.equal(v('ROUTE: design', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 0, 'Opus is ranked deep on the third-party pool (decision 2123)');
+  assert.equal(v('ROUTE: design', 'claude-sonnet-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1, 'Sonnet is ranked standard, not deep');
+  assert.equal(v('ROUTE: judge', 'claude-opus-5-5', 'high', ['--instance', 'antigravity', '--role', 't3']).status, 1, 'a third-party Claude model never judges');
 
   assert.equal(v('ROUTE: chief', 'claude-fable-5-2', 'high').status, 0);
   for (const e of ['max', 'persistent']) {
@@ -1587,7 +1662,15 @@ test('multi-lane verify --helper enforces class_efforts floors, Terra/Helium kin
   const s = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
   assert.ok(calls.length > 0, 'explicit antigravity-t3 ask runs the Gemini quota probe even when Claude is open');
   assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
-  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'unknown', 'antigravity-third-party stays separate from antigravity-gemini');
+  assert.equal(s.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the Claude pool is probed on its own group');
+  const split = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-EMPTY until=2026-12-09T00:00:00Z\n' : 'GEMINI-ADMIT\n'));
+  const t = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: split }) });
+  assert.equal(t.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
+  assert.equal(t.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'spent', 'an empty Claude pool refuses Claude models while the Gemini pool stays open');
+  const nativeSpent = (cmd, args, opts = {}) => (cmd === 'bun' ? ALL_OPEN.replace('opus funded', 'opus spent') : (opts.env?.GEMINI_QUOTA_GROUP === 'Claude and GPT models' ? 'THIRD-PARTY-ADMIT\n' : 'GEMINI-ADMIT\n'));
+  const u = collect({ kind: 'design', named_lane: 'antigravity-t3', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: nativeSpent }) });
+  assert.equal(u.lanes['antigravity-t3'].models['claude-opus-5-5'].bank, 'open', 'the third-party pool serves Opus while native Opus is spent');
+  assert.equal(u.lanes.opus.models['claude-opus-5-5'].bank, 'spent', 'the third-party pool verdict never relabels the native Opus lane open (same model id, separate banks)');
 });
 
 test('a build or a critic starts on Antigravity or Codex without a reason, and a weaker model or a lower effort still needs one', () => {
@@ -1656,6 +1739,31 @@ test('judge family constraints hold without lane discovery and conflicting pins 
 
 });
 
+test('exclude-family reads the model vendor, not the lane provider: a Claude model on antigravity-t3 is never cross-family (Carbon 1, decision 2123)', () => {
+  const forged = structuredClone(REGISTRY);
+  forged.judge_fallback = { order: [{ provider: 'gemini', model: 'claude-opus-5-5' }, { provider: 'gemini', model: 'gemini-4-neon' }] };
+  for (const lane of forged.lanes.filter((l) => l.id === 'antigravity-t3')) {
+    for (const m of lane.models) {
+      if (m.id === 'claude-opus-5-5') { delete m.denied_kinds; m.chains = ['api', 'impl', 'think', 'helper']; }
+      if (m.id === 'gemini-4-neon') m.chains = ['api', ...m.chains];
+    }
+  }
+  const live = snap({ lanes: { ...snap().lanes, 'antigravity-t3': lane({ models: {
+    'gemini-4-neon': { bank: 'spent' }, 'claude-opus-5-5': { bank: 'open' }, 'claude-sonnet-5-5': { bank: 'open' } } }) } });
+  const ask = { kind: 'judge', api: true, phase: 'first', delta_class: 'trust', head: 'abc1234', exclude_family: 'anthropic' };
+  const r = decideWith(loadTable(), live, ask, forged);
+  assert.notEqual(r.model, 'claude-opus-5-5', 'the Claude model is outranked by the family it is excluded from, whatever its lane provider says');
+  assert.equal(r.refusal, undefined);
+  assert.equal(r.model, 'gemini-4-neon');
+  const noGoogle = structuredClone(forged);
+  noGoogle.judge_fallback.order.pop();
+  const refused = decideWith(loadTable(), live, ask, noGoogle);
+  assert.equal(refused.refusal, 'no-lane');
+  assert.match(refused.next, /no open lane outside family anthropic on the api chain/);
+  const unflagged = decideWith(loadTable(), live, { ...ask, exclude_family: undefined }, noGoogle);
+  assert.equal(unflagged.model, 'claude-opus-5-5', 'without the exclusion the same registry serves the Claude model');
+});
+
 test('chief verification uses the active floor, admits top escalation and returns a usable correction', () => {
   const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-chief-')) };
   const verify = (kind, model, effort, instance) => out(helperCli(['--route-line', `ROUTE: ${kind}`, '--model', model, '--effort', effort, '--instance', instance], env));
@@ -1686,6 +1794,7 @@ test('explicit instance profiles verify against their driver catalog', () => {
   for (const instance of ['CODEX_relay', 'antigravity_worker', 'grok', 'xai', 'cursor', 'unmapped']) {
     assert.equal(verify(instance, 'claude-opus-5-6').ok, false, instance);
   }
+  assert.equal(verify('antigravity_worker', 'claude-opus-5-5').ok, true, 'the third-party pool serves Opus on the antigravity lane (decision 2123)');
   assert.equal(verify('grok', 'gemini-4-carbon').ok, false);
   assert.equal(verify('claudeAgent', 'gemini-4-carbon').ok, false);
   for (const instance of ['AGY', 'google-antigravity']) {

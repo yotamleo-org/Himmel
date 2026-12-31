@@ -221,7 +221,7 @@ _ts_repo_key() {
     u="${u%/}"; u="${u%.git}"
     case "$u" in *://*) u="${u#*://}"; scp=0 ;; esac
     case "${u%%/*}" in *@*) u="${u#*@}" ;; esac
-    [ "$scp" -eq 0 ] || u="${u/:/\/}"
+    [ "$scp" -eq 0 ] || u=${u/:/\/}
     r="${u##*/}"; rest="${u%/*}"
     [ "$rest" != "$u" ] || return 1
     o="${rest##*/}"
@@ -748,6 +748,22 @@ ts_owed_lines() {
     python3 -I "$_TS_LIB_DIR/pr_remainder.py" --owed-lines
 }
 
+ts_owed_text_ok() {
+    case "$1" in *$'\n'*|*$'\037'*) return 1 ;; esac
+    [ -z "${2:-}" ] || [[ "$2" =~ ^[0123456789]{4}-[0123456789]{2}-[0123456789]{2}$ ]]
+}
+
+ts_owed_refused() {
+    local who due ask text found=1
+    while IFS=$'\t' read -r who due ask text; do
+        [ -n "$who" ] || continue
+        ts_owed_text_ok "$text" "$due" && continue
+        printf '%s\n' "$ask"
+        found=0
+    done
+    return "$found"
+}
+
 ts_owed_chief_paths() {
     local ans owed text paths found=1
     local re='(^|[[:space:]`'"'"'"(,;[])(\.\.?/)*(([A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.(sh|bash|py|mjs|cjs|js|ts|tsx|json|jsonl|tsv|yml|yaml|md|toml)|([A-Za-z0-9_][A-Za-z0-9_.-]*/){2,})([[:space:]`'"'"'"),;:.]|$)'
@@ -863,7 +879,7 @@ ts_derive() {
         if [ "$TS_LOCK_HELD" = yes ]; then
             TS_LOCK_SEEN=true; TS_GONE=0
         elif [ "$TS_LOCK_HELD" = no ] && [ "$TS_LOCK_SEEN" = true ]; then
-            [ "${TS_EVENT:-}" != sweep ] || TS_GONE=$((TS_GONE + 1))
+            [ "${TS_EVENT:-}" != sweep ] || [ "$TS_GONE" -ge 2 ] || TS_GONE=$((TS_GONE + 1))
             [ "$TS_GONE" -lt 2 ] || TS_WORKER_STATE=wrapped
         fi
     fi

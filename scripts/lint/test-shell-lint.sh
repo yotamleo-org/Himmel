@@ -68,6 +68,8 @@ command -v shellcheck >/dev/null 2>&1 && HAVE_SHELLCHECK=1
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/shell-lint.XXXXXX")" || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
 [ -n "$TMP_ROOT" ] || { echo "FATAL: mktemp -d returned empty" >&2; exit 1; }
 
+TMP_ROOT="$(CDPATH='' cd "$TMP_ROOT" && pwd -P)" || exit 1
+
 if [ "$HAVE_SHELLCHECK" -eq 0 ]; then
     STUB_SC_BIN="$TMP_ROOT/stub-shellcheck-bin"
     mkdir -p "$STUB_SC_BIN"
@@ -109,18 +111,58 @@ command -v realpath || printf -- '%s\n' 'realpath unavailable'
 command -v flock || printf -v message '%s\n' 'flock unavailable'
 command -v realpath || echo -n "$(realpath "$1")"
 command -v flock || { echo -en "flock unavailable"; flock -x 9; }
+echo "ERR: \"quoted\" flock not on PATH"
+printf '%s\n' "ERR: \"quoted\" flock unavailable"
+echo "ERR: \\"; flock -x 9
+echo flock unavailable
+echo "$(date)" "flock unavailable"
+printf '# prim-ok: example'; flock -x 9
+printf '# prim-ok: example'
+flock -x 9
+printf "# prim-ok: \"example\""; flock -x 9
+echo "$(realpath "$1")" "flock unavailable"
+flock -x 9 # swallow-ok: advisory # prim-ok: descriptor owned here
+python3 -c '
+x = 1
+' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: atomic rename after python block
+case "$x" in a) echo "flock unavailable" ;; esac
+if echo "flock unavailable"; then :; fi
+while printf '%s\n' "flock unavailable"; do break; done
+until echo "flock unavailable"; do break; done
+msg="$(echo "flock unavailable")"
+echo $'couldn\'t open lock'; flock -x 9
+echo "$(case "$mode" in shared) flock -s 9 ;; esac)"
+echo "$(printf '%s' "text # prim-ok: example")"; flock -x 9
+echo ${prefix} 'realpath unavailable'
+echo ${x:-$(realpath "$1")}
+echo ${json#{}; realpath "$file"
+result=`printf '%s %s' \`realpath "$1"\` "$2"`
+echo '\''held'\''; flock -x 9
+echo foo"; flock -x 9
+python3 -c '
+x = 1
+' "$1" && mv -f "$tmpfile" "$dest"
+python3 -c '
+x = 1
+' "$1" && mv -f "$tmpfile" "$dest" # prim-ok: it's atomic
+true
+>&2 echo "flock unavailable"
 PRIMEOF
     out="$(bash "$LINT" "$fixture" 2>&1)"
-    for line in 4 9 11 13 14 18 25 30; do
+    for line in 4 9 11 13 14 18 25 30 33 36 38 39 50 51 52 57 58; do
         assert_contains "probe filter keeps raw flock on line $line" "[prim-lock] line $line:" "$out"
     done
-    for line in 5 19 22 29; do
+    for line in 5 19 22 29 40 54 55 56; do
         assert_contains "probe filter keeps realpath on line $line" "[prim-canon] line $line:" "$out"
     done
-    for line in 3 6 7 15 17 20 23 24 26 28; do
+    assert_contains "probe filter keeps unexempted mv on closing line of quoted block" "[prim-atomic] line 61:" "$out"
+    for line in 3 6 7 15 17 20 23 24 26 28 31 32 34 35 40 41 45 46 47 48 49 66; do
         assert_not_contains "probe filter ignores probes, messages and reasoned exemptions on line $line" "[prim-lock] line $line:" "$out"
     done
-    for line in 8 21 23 24 25 27; do
+    for line in 44 64; do
+        assert_not_contains "probe filter honors prim-ok on closing line of quoted block on line $line" "[prim-atomic] line $line:" "$out"
+    done
+    for line in 8 21 23 24 25 27 53; do
         assert_not_contains "probe filter ignores realpath probes and messages on line $line" "[prim-canon] line $line:" "$out"
     done
 }
@@ -436,6 +478,39 @@ x="$(case "$v" in (*a*) echo y ;; (*) echo n ;; esac)"
 EOF
 OUT13C="$(bash "$LINT" "$B32P" 2>&1)"
 if grepq "$OUT13C" -F '[bash32]'; then fail "bash32 should not flag the leading-paren case form" "$OUT13C"; else pass "bash32 leaves the leading-paren case form alone"; fi
+
+printf '\nCase 13d: bash32 flags a double-quoted substitution with a quoted or escaped slash\n'
+B32Q="$TMP_ROOT/b32q.sh"
+B32U="$TMP_ROOT/b32u.sh"
+cat > "$B32Q" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+s="${s//\/\//\/}"
+u="${u/:/\/}"
+t="${t//"$d/"/x}"
+x="pre $(printf '%s' "${s//\/.\//\/}") post"
+refuse "${first//"$run/ev/driver.sh"/$path}" 1
+EOF
+tr -d '"' < "$B32Q" > "$B32U"
+OUT13D="$(bash "$LINT" "$B32Q" 2>&1)"
+for q_line in 3 4 5 6 7; do
+    if grepq "$OUT13D" -F "[bash32] line $q_line:"; then pass "bash32 flags the quoted form on line $q_line"; else fail "bash32 should flag line $q_line" "$OUT13D"; fi
+done
+OUT13E="$(bash "$LINT" "$B32U" 2>&1)"
+if grepq "$OUT13E" -F '[bash32]'; then fail "bash32 should pass the same text without double quotes" "$OUT13E"; else pass "bash32 passes the same text without double quotes"; fi
+B32S="$TMP_ROOT/b32s.sh"
+cat > "$B32S" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+a="${s//"$art_dir"/x/y}"
+b="${s//\//_}"
+c="${s%/*}/${s#*/}"
+d="${s/"${BASH_REMATCH[0]}"/}"
+f="${s//'\'//}"
+e='${s//\/\//\/}'
+EOF
+OUT13F="$(bash "$LINT" "$B32S" 2>&1)"
+if grepq "$OUT13F" -F '[bash32]'; then fail "bash32 should leave the portable quoted forms alone" "$OUT13F"; else pass "bash32 leaves the portable quoted forms alone"; fi
 
 printf '\nCase 14: echo-e detection\n'
 EFLAG="$TMP_ROOT/eflag.sh"
@@ -1141,7 +1216,7 @@ EOF
         fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
 fi
-HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
+HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
 GATE="$TMP_ROOT/gate"
@@ -1246,15 +1321,11 @@ fi
 
 OUT21J="$(cd "$REPO_ROOT" && bash scripts/lint/shell-lint.sh --baseline scripts/lint/shell-lint-baseline.tsv scripts/lint/shell-lint.sh scripts/lint/test-shell-lint.sh 2>&1)"; EC21J=$?
 if [ "$EC21J" -eq 0 ]; then pass "21j committed baseline: the lint's own files are clean"; else fail "21j expected exit 0, got $EC21J" "$OUT21J"; fi
-if grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -F "shell-lint.sh --changed"; then
-    pass "21k ci.yml runs shell-lint over the PR's changed files"
+if grepq "$(cat "$REPO_ROOT/scripts/ci/lint-changed.sh")" -E 'bash "scripts/lint/[$]1[.]sh" --changed "[$]base[.][.]HEAD"' &&
+    grepq "$(cat "$REPO_ROOT/.github/workflows/pr.yml")" -E 'bash "[$]lint" "[$]RUNNER_TEMP/lint-changed" HEAD\^1$'; then
+    pass "21k the lint job lints HEAD^1..HEAD, the PR's changed files, not a stale base sha range"
 else
-    fail "21k ci.yml has no shell-lint --changed step"
-fi
-if grepq "$(cat "$REPO_ROOT/.github/workflows/ci.yml")" -F 'shell-lint.sh --changed "HEAD^1..HEAD"'; then
-    pass "21t ci.yml lints HEAD^1..HEAD, not a stale base sha range"
-else
-    fail "21t ci.yml shell-lint step does not use the merge-ref range HEAD^1..HEAD"
+    fail "21k the lint job does not run shell-lint over HEAD^1..HEAD"
 fi
 
 (
@@ -1315,7 +1386,7 @@ assert_contains "21s --staged lints a name holding a control byte" "ctl" "$OUT21
 printf '\nCase 22: pinned shellcheck + fail-closed without shellcheck\n'
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
+PR_YML="$REPO_ROOT/.github/workflows/pr.yml"
 PC_YAML="$REPO_ROOT/.pre-commit-config.yaml"
 
 PIN_REV="$(awk '/repo:.*shellcheck-py/ {f=1; next} f && /rev:/ {sub(/^.*rev:[ ]*v?/, ""); print; exit}' "$PC_YAML")"
@@ -1329,22 +1400,37 @@ for x in 1 2; do
     echo "$x"
 done
 FIXEOF
-if command -v uv >/dev/null 2>&1 && [ -n "$PIN_REV" ] \
-   && uv pip install -q --target "$TMP_ROOT/sc-old" shellcheck-py==0.9.0.6 >/dev/null 2>&1 \
-   && uv pip install -q --target "$TMP_ROOT/sc-pin" "shellcheck-py==$PIN_REV" >/dev/null 2>&1; then
-    OUT22B="$(PATH="$TMP_ROOT/sc-old/bin:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22B=$?
-    if [ "$EC22B" -eq 1 ]; then pass "22b shellcheck 0.9 first on PATH: shell-lint exits 1"; else fail "22b expected exit 1, got $EC22B" "$OUT22B"; fi
-    assert_contains "22b names SC2015" "SC2015" "$OUT22B"
-    OUT22C="$(PATH="$TMP_ROOT/sc-pin/bin:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22C=$?
-    if [ "$EC22C" -eq 0 ]; then pass "22c pinned shellcheck first on PATH: shell-lint exits 0"; else fail "22c expected exit 0, got $EC22C" "$OUT22C"; fi
+sc_version() { "$1" --version 2>/dev/null | awk '/^version:/ {print $2}'; }
+sc_fetch() { uv pip install -q --target "$TMP_ROOT/$1" "shellcheck-py==$2" >/dev/null 2>&1; }
+PIN_VER="${PIN_REV%.*}"
+PIN_BIN=""
+if command -v uv >/dev/null 2>&1 && sc_fetch sc-old 0.10.0.1; then
+    if [ "$(sc_version "$TMP_ROOT/sc-old/bin/shellcheck")" = 0.10.0 ]; then
+        OUT22B="$(PATH="$TMP_ROOT/sc-old/bin:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22B=$?
+        if [ "$EC22B" -eq 1 ]; then pass "22b shellcheck 0.10 first on PATH: shell-lint exits 1"; else fail "22b expected exit 1, got $EC22B" "$OUT22B"; fi
+        assert_contains "22b names SC2015" "SC2015" "$OUT22B"
+    else
+        fail "22b the fetched shellcheck 0.10 does not run here"
+    fi
 else
-    printf '  SKIP: uv or network unavailable — 22b/22c (0.9 vs pinned shellcheck) skipped\n'
+    printf '  SKIP: uv or network unavailable — 22b (shellcheck 0.10) skipped\n'
+fi
+if command -v uv >/dev/null 2>&1 && [ -n "$PIN_REV" ] && sc_fetch sc-pin "$PIN_REV"; then
+    if [ "$(sc_version "$TMP_ROOT/sc-pin/bin/shellcheck")" = "$PIN_VER" ]; then
+        PIN_BIN="$TMP_ROOT/sc-pin/bin"
+        OUT22C="$(PATH="$PIN_BIN:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22C=$?
+        if [ "$EC22C" -eq 0 ]; then pass "22c pinned shellcheck first on PATH: shell-lint exits 0"; else fail "22c expected exit 0, got $EC22C" "$OUT22C"; fi
+    else
+        fail "22c the fetched pinned shellcheck does not run here as $PIN_VER"
+    fi
+else
+    printf '  SKIP: uv or network unavailable — 22c (pinned shellcheck) skipped\n'
 fi
 
-LINT_JOB="$(awk '/^  lint:/ {f=1; print; next} f && /^  [a-z]/ {exit} f {print}' "$CI_YML")"
+LINT_JOB="$(awk '/^  lint:/ {f=1; print; next} f && /^  [a-z]/ {exit} f {print}' "$PR_YML")"
 PIN_LN="$(grep -n 'requirements-shellcheck.txt' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
-SL_LN="$(grep -n 'shell-lint.sh --changed' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
-if [ -n "$PIN_LN" ] && [ -n "$SL_LN" ] && [ "$PIN_LN" -lt "$SL_LN" ]; then pass "22d lint job installs the pinned shellcheck before the shell-lint step"; else fail "22d pinned shellcheck install not before shell-lint step in ci.yml" "pin line=${PIN_LN:-none} shell-lint line=${SL_LN:-none}"; fi
+SL_LN="$(grep -n 'name: lints of the changed lines' <<< "$LINT_JOB" | head -1 | cut -d: -f1)"
+if [ -n "$PIN_LN" ] && [ -n "$SL_LN" ] && [ "$PIN_LN" -lt "$SL_LN" ]; then pass "22d lint job installs the pinned shellcheck before the shell-lint step"; else fail "22d pinned shellcheck install not before shell-lint step in pr.yml" "pin line=${PIN_LN:-none} shell-lint line=${SL_LN:-none}"; fi
 assert_contains "22d rev is read from .pre-commit-config.yaml" "pre-commit-config.yaml" "$LINT_JOB"
 assert_not_contains "22d no hand-copied rev in the lint job" "shellcheck-py==0." "$LINT_JOB"
 assert_contains "22d prints the shellcheck version" "shellcheck --version" "$LINT_JOB"
@@ -1378,16 +1464,19 @@ if [ "$EC22G" -ne 0 ]; then pass "22g --changed without shellcheck exits non-zer
 assert_contains "22g says shellcheck is required" "shellcheck is required" "$OUT22G"
 
 STEP22H="$TMP_ROOT/step22h.sh"
-awk '/- name: shell-lint changed files/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
+awk '/- name: lints of the changed lines/ {f=1; next} f && /run: \|/ {g=1; next} g && /^      - name:/ {exit} g {sub(/^          /, ""); print}' <<< "$LINT_JOB" > "$STEP22H"
 STUB22H="$TMP_ROOT/stub22h"
-mkdir -p "$STUB22H/scripts/lint" "$STUB22H/bin"
-cat > "$STUB22H/scripts/lint/shell-lint.sh" <<'EOF'
-test "${SHELL_LINT_REUSE_SHELLCHECK:-0}" = 1
+mkdir -p "$STUB22H/scripts/ci" "$STUB22H/bin"
+cat > "$STUB22H/bin/git" <<'EOF'
+#!/bin/sh
+[ "$1" != cat-file ]
 EOF
+chmod +x "$STUB22H/bin/git"
+cp "$PC_YAML" "$STUB22H/" && echo 'exit 0' > "$STUB22H/scripts/ci/lint-changed.sh"
 for _v in 0.9.0 0.11.0; do
     printf '#!/bin/sh\nprintf "ShellCheck - shell script analysis tool\\nversion: %s\\nlicense: GNU GPL, version 3\\n"\n' "$_v" > "$STUB22H/bin/shellcheck"
     chmod +x "$STUB22H/bin/shellcheck"
-    OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" SHELLCHECK_PIN=0.11.0.1 bash "$STEP22H" 2>&1)"; EC22H=$?
+    OUT22H="$(cd "$STUB22H" && PATH="$STUB22H/bin:$PATH" bash "$STEP22H" 2>&1)"; EC22H=$?
     if [ "$_v" = 0.9.0 ]; then
         if [ "$EC22H" -ne 0 ]; then pass "22h step fails when shellcheck $_v is not the pinned 0.11.0.1"; else fail "22h step passed with the wrong shellcheck" "$OUT22H"; fi
     else
@@ -1662,6 +1751,14 @@ else
     fail "24p --shell-only failed to filter non-shell blobs or dropped shell scripts"
 fi
 
+lint25() { (cd "$REPO_ROOT" && PATH="${PIN_BIN:+$PIN_BIN:}$PATH" bash scripts/lint/shell-lint.sh "$@" 2>&1); }
+if [ -n "$PIN_BIN" ] || [ "$HAVE_SHELLCHECK" -eq 1 ]; then
+    printf '#!/bin/sh\nunused=value\n' > "$TMP_ROOT/planted25.sh"
+    OUT25="$(lint25 "$TMP_ROOT/planted25.sh")"; EC25=$?
+    if [ "$EC25" -eq 1 ]; then pass "25 a planted shellcheck fault is still refused"; else fail "25 planted fault: expected exit 1, got $EC25" "$OUT25"; fi
+    assert_contains "25 the planted fault is SC2034" "SC2034" "$OUT25"
+fi
+
 for _pc in scripts/codex/bump-codex-sessionend-timeout.sh \
     scripts/eval/lane-quality/pilot-4869/lq-allow-hook.sh \
     scripts/eval/lane-quality/pilot-4869/pilot.sh \
@@ -1673,7 +1770,7 @@ for _pc in scripts/codex/bump-codex-sessionend-timeout.sh \
     else
         pass "25 $_pc has no prim-canon baseline row"
     fi
-    OUT25="$(cd "$REPO_ROOT" && bash scripts/lint/shell-lint.sh --baseline scripts/lint/shell-lint-baseline.tsv "$_pc" 2>&1)"; EC25=$?
+    OUT25="$(lint25 --baseline scripts/lint/shell-lint-baseline.tsv "$_pc")"; EC25=$?
     if [ "$EC25" -eq 0 ]; then pass "25 $_pc lints clean against the baseline"; else fail "25 $_pc expected lint exit 0, got $EC25" "$OUT25"; fi
 done
 
@@ -1727,6 +1824,33 @@ OUT26="$(awk_bracket_slash "$TMP_ROOT/good.awk" "$TMP_ROOT/good.sh")"; EC26=$?
 if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 the bracket-slash scan passes the portable forms"; else fail "26 false positive, rc=$EC26" "$OUT26"; fi
 OUT26="$(cd "$REPO_ROOT" && git ls-files -z '*.awk' '*.sh' '*.bash' ':!scripts/lint/test-shell-lint.sh' ':!scripts/ci/run-unchecked-mktemp-under-bwk.sh' | xargs -0 bash -c "$(declare -f awk_bracket_slash)"'; awk_bracket_slash "$@"' _)"; EC26=$?
 if [ "$EC26" -eq 0 ] && [ -z "$OUT26" ]; then pass "26 no awk regex literal ends early at a / inside a bracket (BSD awk: write [^\\/])"; else fail "26 BSD awk rejects an unescaped / in a bracket (write [^\\/]), rc=$EC26" "$OUT26"; fi
+
+printf '\nCase 27: copied-program detection\n'
+mkdir -p "$TMP_ROOT/c27"
+cat > "$TMP_ROOT/c27/test-copy.sh" <<'SH'
+cp "$(command -v bash)" "$d/claude"
+cp -p /bin/sh "$d/hook"
+cp "$BASH" "$d/agy"
+cp -- /bin/sh "$d/dash"
+SH
+cat > "$TMP_ROOT/c27/test-link.sh" <<'SH'
+ln -s "$(command -v bash)" "$d/claude"
+cp "$d/stub" "$d/codex"
+cp "$d/bin/claude" "$d/claude.ok"
+SH
+cp "$TMP_ROOT/c27/test-copy.sh" "$TMP_ROOT/c27/tool.sh"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/test-copy.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 1 ]; then pass "27a a test file that copies a system program fails"; else fail "27a expected rc 1, got $EC27" "$OUT27"; fi
+assert_contains "27b [copied-program] cites the command -v copy" "[copied-program] line 1" "$OUT27"
+assert_contains "27c [copied-program] cites the /bin copy" "[copied-program] line 2" "$OUT27"
+assert_contains "27d [copied-program] cites the \$BASH copy" "[copied-program] line 3" "$OUT27"
+assert_contains "27e [copied-program] cites the copy behind --" "[copied-program] line 4" "$OUT27"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/test-link.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 0 ]; then pass "27f a link and a copy of the test's own stub pass"; else fail "27f expected rc 0, got $EC27" "$OUT27"; fi
+assert_not_contains "27g a link and a copy of the test's own stub are clean" "[copied-program]" "$OUT27"
+OUT27="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$TMP_ROOT/c27/tool.sh" 2>&1)"; EC27=$?
+if [ "$EC27" -eq 0 ]; then pass "27h a script that is not a test file passes"; else fail "27h expected rc 0, got $EC27" "$OUT27"; fi
+assert_not_contains "27i a script that is not a test file is not held to the rule" "[copied-program]" "$OUT27"
 
 printf '\n====================================\n'
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"

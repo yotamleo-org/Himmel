@@ -75,18 +75,18 @@ check 'untouched input fails' '! bash "$HERE/tasks/bench-t4/accept.sh" "$TMP/t4r
 check 'expected output passes' 'bash "$HERE/tasks/bench-t4/accept.sh" "$TMP/t4green" x >/dev/null 2>&1'
 
 echo "3. init sizes the DeepSeek allocation from the launcher read"
-a_for() { rm -rf "$TMP/root"; echo "$1" >"$FAKE_BAL"; bash "$P" init --chief c1-chief >/dev/null 2>&1; sed -n 's/^PILOT_A=//p' "$TMP/root/pilot.env"; }
+a_for() { rm -rf "${TMP:?}/root"; echo "$1" >"$FAKE_BAL"; bash "$P" init --chief c1-chief >/dev/null 2>&1; sed -n 's/^PILOT_A=//p' "$TMP/root/pilot.env"; }
 check 'B=43.77 gives A=3.00' '[ "$(a_for 43.77)" = 3.00 ]'
 check 'B=5.00 gives A=1.50' '[ "$(a_for 5.00)" = 1.50 ]'
 check 'B=3.20 gives A=0.00' '[ "$(a_for 3.20)" = 0.00 ]'
-rm -rf "$TMP/root"; echo 43.77 >"$FAKE_BAL"
+rm -rf "${TMP:?}/root"; echo 43.77 >"$FAKE_BAL"
 evil="c 1;touch $TMP/pwned"
 bash "$P" init --chief "$evil" >/dev/null 2>&1
 check 'pilot.env round-trips a chief name with shell metacharacters' '[ "$(bash -c ". \"\$1/pilot.env\"; printf %s \"\$PILOT_CHIEF\"" _ "$TMP/root")" = "$evil" ] && [ ! -e "$TMP/pwned" ]'
 bash "$P" prepare p02 >/dev/null 2>&1
 elaunch="$(cat "$TMP/root/rows/p02.launch" 2>/dev/null)"
 check 'the launch wrapper shell-quotes the chief name' 'printf "%s" "$elaunch" | grep -qF -- "--chief $(printf %q "$evil") "'
-rm -rf "$TMP/root"
+rm -rf "${TMP:?}/root"
 bash "$P" init --chief c1-chief >/dev/null 2>&1
 check 'a second init refuses' '! bash "$P" init --chief c1-chief >/dev/null 2>&1'
 
@@ -342,7 +342,6 @@ ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=DeepSeek Flash 1M
 ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash[1m]
 ANTHROPIC_DEFAULT_SONNET_MODEL_NAME=DeepSeek Flash 1M
 ANTHROPIC_MODEL=sonnet
-CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432
 CLAUDE_CODE_AUTO_MODE_SERVER=0
 CLAUDE_CODE_EFFORT_LEVEL=max
 CLAUDE_CODE_MAX_CONTEXT_TOKENS=786432
@@ -365,8 +364,8 @@ if bwrap --ro-bind / / true 2>/dev/null; then
   check 'live: the jail guard passes inside the jail' '"${R1[@]}" bash -c "$G"'
   check 'live: /var/lib, /var/spool and /var/cache are empty in the jail (core dumps, crontabs)' '[ -n "$(ls -A /var/lib)" ] && (for d in /var/lib /var/spool /var/cache; do [ -z "$("${R1[@]}" ls -A "$d" 2>/dev/null)" ] || exit 1; done)'
   HP=$((20000 + $$ % 20000))
-  socat TCP-LISTEN:$HP,bind=127.0.0.1,reuseaddr,fork SYSTEM:"echo pong" & S4=$!
-  socat TCP6-LISTEN:$HP,bind='[::1]',reuseaddr,fork SYSTEM:"echo pong" & S6=$!
+  socat TCP-LISTEN:$HP,bind=127.0.0.1,reuseaddr,fork SYSTEM:"IFS= read -r request && echo pong" & S4=$!
+  socat TCP6-LISTEN:$HP,bind='[::1]',reuseaddr,fork SYSTEM:"IFS= read -r request && echo pong" & S6=$!
   sleep 0.5
   check 'live: control, the host listeners answer on the host' '(exec 4<>/dev/tcp/127.0.0.1/$HP) 2>/dev/null && (exec 4<>/dev/tcp/::1/$HP) 2>/dev/null'
   check 'live: host loopback (v4 and v6) is unreachable in the row jail' '! "${R1[@]}" bash -c "(exec 4<>/dev/tcp/127.0.0.1/$HP) || (exec 4<>/dev/tcp/::1/$HP)" 2>/dev/null'
@@ -513,14 +512,18 @@ check 'sandbox modes create no file at a planted symlink target' '[ -z "$(ls -A 
 (. "$TMP/root/rows/p03.env"; rm -rf -- "$GITOBJ/info"; ln -s "$V/dir" "$GITOBJ/info")
 for m in argv run check; do bash "$HERE/sandbox.sh" "$m" "$E3" true >/dev/null 2>&1; done
 check 'sandbox modes write nothing through a symlinked info dir' '[ -z "$(ls -A "$V/dir")" ]'
+had_done=0
+[ ! -e .done ] || had_done=1
 mkdir -p "$TMP/lanebin"; mkfifo "$TMP/lane.fifo"
 printf '%s\n' '#!/usr/bin/env bash' 'command -p rm "$@" || exit' \
+  '[ -n "${LANE_FIFO:-}" ] || exit 0' \
   'for a; do case "$a" in */.git) [ -e "$LANE_FIFO.done" ] || { : >"$LANE_FIFO.done"; ln -s "$LANE_FIFO" "$a"; } ;; esac; done' >"$TMP/lanebin/rm"
 chmod +x "$TMP/lanebin/rm"
 LANE_FIFO="$TMP/lane.fifo" PATH="$TMP/lanebin:$PATH" timeout 60 bash "$P" finish p03 >/dev/null 2>&1; rc=$? # gnu-ok: Linux-only kit
 check 'finish never follows a .git symlink put back in the gap' '[ -e "$TMP/lane.fifo.done" ] && [ "$rc" != 124 ]'
 check 'finish creates no file at a planted symlink target' '[ -z "$(ls -A "$V" | grep -vx dir)" ] && [ -z "$(ls -A "$V/dir")" ]'
 check 'finish still scores the row' '[ -f "$TMP/root/results/p03.json" ]'
+rm "$TMP/lanebin/rm" || exit 1
 printf '%s\n' '#!/usr/bin/env bash' \
   'for a; do case "$a" in */.git) [ -e "$LANE_DONE" ] || { : >"$LANE_DONE"; case "$LANE_PLANT" in' \
   '  dir) mkdir "$a" && : >"$a/keep" ;; dirlink) ln -s "$LANE_DIR" "$a" ;; esac; } ;; esac; done' \
@@ -537,6 +540,7 @@ check 'finish replaces a symlink-to-directory at .git and scores the row' '[ "$r
 LANE_DONE="$TMP/lane.done11" LANE_PLANT=dir PATH="$TMP/lanebin:$PATH" timeout 60 bash "$P" finish p11 >/dev/null 2>&1; rc=$? # gnu-ok: Linux-only kit
 check 'finish plants the gap directory case' '[ -e "$TMP/lane.done11" ] && [ "$rc" != 124 ]'
 check 'finish stops when a directory is put at .git and leaves it a directory' '[ "$rc" != 0 ] && [ -d "$WT11/.git" ] && [ ! -L "$WT11/.git" ] && [ -e "$WT11/.git/keep" ]'
+check 'finish leaves no .done marker in the checkout' '[ "$had_done" = 1 ] || [ ! -e .done ]'
 
 echo
 echo "test-pilot: $PASS passed, $FAIL failed"

@@ -125,8 +125,8 @@ docs reviewer cites it as its NIT-only generic layer. Its licence is the same
 
 ## Vendored plugin: `pstack` (MIT, Lauren Tan)
 
-`marketplace/plugins/pstack/` distributes twelve skills
-(`correct`, `blast-radius`, `create-verification-skill`,
+`marketplace/plugins/pstack/` distributes thirteen skills
+(`arena`, `correct`, `blast-radius`, `create-verification-skill`,
 `maintain-verification-skill`, `benchmark-checklist`,
 `principle-explain-the-number`, `in-your-own-words`, `statechart`,
 `create-formal-verification-skill`, `maintain-formal-verification-skill`, `reframe`, `sharpen`),
@@ -368,7 +368,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:ai-image-prompts | — | — | MIT | — |
 | plugin:platform-design-skills | — | — | MIT | — |
 | plugin:diagram-design | — | — | MIT | — |
-| plugin:archify | https://github.com/tt-a1i/archify | tt-a1i | Apache-2.0 (historical MIT preserved in LICENSE-MIT) | fdca69ddb12499a0f1c9264f1857a8410bf3df49 |
+| plugin:archify | https://github.com/tt-a1i/archify | tt-a1i | Apache-2.0 (historical MIT preserved in LICENSE-MIT) | 61a8366a3cb50b2c6c69a0b9570adce324bcce15 |
 | plugin:builder-visual | — | — | MIT | — |
 | plugin:higgsfield-skills | https://github.com/higgsfield-ai/skills | Higgsfield AI | MIT | 27000402070db19d958789d05b3b52b6f4718d7c |
 | plugin:higgsfield-prompting | https://higgsfield.ai/creator-hub/help-center/getting-started/how-do-i-write-a-good-prompt | Higgsfield AI / yotamleo (guide) | MIT | In-tree |

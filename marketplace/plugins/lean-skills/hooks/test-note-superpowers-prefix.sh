@@ -87,11 +87,23 @@ while IFS= read -r row; do
   [ -n "$marker" ] || { bad "deviation row names no marker=: $row"; continue; }
   files=${row#deviation=}; files=${files%% *}
   for f in $(printf '%s' "$files" | tr ',' ' '); do
-    grep -qF "$marker" "$PLUGIN_ROOT/$f" 2>/dev/null || bad "VENDORED.md lists a deviation in $f but the file lacks '$marker'"
+    grep -qF -- "$marker" "$PLUGIN_ROOT/$f" 2>/dev/null || bad "VENDORED.md lists a deviation in $f but the file lacks '$marker'"
   done
 done <<EOF
 $devs
 EOF
+
+pins="$PLUGIN_ROOT/../../../scripts/plugin-upstreams.json"
+vendored=$(sed -n 's|^vendored_from=mattpocock/skills@\([0-9a-f]*\) .*|\1|p' "$PLUGIN_ROOT/VENDORED.md")
+tracked=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))["mattpocock-skills"].ref' "$pins")
+{ [ -n "$vendored" ] && [ "$vendored" = "$tracked" ]; } || bad "VENDORED.md names mattpocock/skills@$vendored but plugin-upstreams.json pins $tracked"
+grep -qE "^ +mattpocock-skills +mattpocock/skills +ref $tracked\$" "$PLUGIN_ROOT/VENDORED.md" || bad "VENDORED.md source list does not name ref $tracked"
+grep -qF -- "/tree/$tracked/skills/productivity/grilling" "$PLUGIN_ROOT/README.md" || bad "README.md does not link grilling at $tracked"
+
+grep -qF -- "${tracked:0:10}" "$PLUGIN_ROOT/../../../THIRD-PARTY-NOTICES.md" || bad "THIRD-PARTY-NOTICES.md does not name grilling at ${tracked:0:10}"
+grilling="$PLUGIN_ROOT/skills/grilling/SKILL.md"
+grep -qF "every fact looked up" "$grilling" || bad "grilling lost the 'every fact looked up' stop condition"
+grep -qF "Don't block on it" "$grilling" && bad "grilling still asks questions while a helper explores, which upstream removed"
 
 for d in "$PLUGIN_ROOT"/skills/*/; do
   n=$(basename "$d")
@@ -102,5 +114,33 @@ for d in "$PLUGIN_ROOT"/skills/*/; do
     [ -z "$out" ] || bad "$n does not cite superpowers: but was hinted"
   fi
 done
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/lean-skills.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
+trap 'rm -rf "$W"' EXIT
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+git init -q "$W"
+
+mkdir -p "$W/docs" "$W/archive/v2"
+printf '# Docs\n' >"$W/docs/plan.md"
+printf '# Archive\n' >"$W/archive/plan.md"
+ln -s ../archive/v2 "$W/docs/current"
+workspace() { bash "$PLUGIN_ROOT/skills/subagent-driven-development/scripts/sdd-workspace" -C "$W" "$1" 2>/dev/null; }
+if [ -L "$W/docs/current" ]; then
+  docs_ws=$(workspace docs/plan.md)
+  linked_ws=$(workspace docs/current/../plan.md)
+  [ -n "$docs_ws" ] || bad "sdd-workspace gave no folder for docs/plan.md"
+  [ "$linked_ws" != "$docs_ws" ] || bad "a plan named through a link and .. got the workspace of docs/plan.md"
+  archive_ws=$(workspace archive/plan.md)
+  [ -n "$archive_ws" ] || bad "sdd-workspace gave no folder for archive/plan.md"
+  [ "$linked_ws" = "$archive_ws" ] || bad "a plan named through a link and .. did not get the workspace of the file it opens (got '$linked_ws')"
+  [ "$(workspace docs/nowhere/../plan.md)" = "$docs_ws" ] || bad "a plan path with .. behind a missing folder no longer resolves"
+  rm -r "$W/archive/v2"
+  for gone in docs/current/../plan.md docs/current/./../plan.md; do
+    gone_ws=$(workspace "$gone"); gone_rc=$?
+    { [ "$gone_rc" = 2 ] && [ -z "$gone_ws" ]; } || bad "$gone, a link with no target, was not refused (rc=$gone_rc got '$gone_ws')"
+  done
+else
+  echo "SKIP: this system makes no symlinks"
+fi
 
 [ "$fail" = "0" ] && echo "ALL PASS"; exit "$fail"

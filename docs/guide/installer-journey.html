@@ -182,17 +182,18 @@
   <!-- no-JS fallback: generated from the steps array in the script below, one example answer per question -->
   <section class="static-steps" id="static-steps" aria-labelledby="static-h">
     <h2 id="static-h">Every step</h2>
-    <p>These are all the questions the installer can ask, in order, each with an example answer; the prompt names the default. Which of the later ones you meet depends on your earlier answers: for example, choosing no companion vault skips every vault question. With scripts enabled, this becomes an interactive stepper for your own path.</p>
+    <p>These are the questions the installer can ask, in order, with defaults and example answers. Each step stands on its own, so it may show a question that an earlier answer would skip. For example, choosing no companion vault skips the Telegram bridge. With scripts enabled, you can step through your own path.</p>
       <details class="sstep" open>
         <summary><span class="n">1</span> Prerequisites <small>tools + one command</small></summary>
         <p class="intro">himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d"># 1. Claude Code itself (Linux/macOS)</span>
 <span class="in">$ curl -fsSL https://claude.ai/install.sh | bash</span>
 <span class="d"># 2. clone himmel once, then run the installer from the repo you want it in</span>
-<span class="in">$ git clone https://github.com/yotamleo-org/Himmel himmel</span>
-<span class="in">$ node himmel/scripts/himmelctl/bin.js install --scope project</span>
-<span class="d"># no Node yet? run this first, then re-run install:</span>
-<span class="in">$ bash himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
+<span class="in">$ git clone https://github.com/yotamleo-org/Himmel ~/himmel</span>
+<span class="in">$ cd ~/path/to/your-project</span>
+<span class="in">$ node ~/himmel/scripts/himmelctl/bin.js install</span>
+<span class="d"># no Node yet? run this instead: it installs Node and starts the installer</span>
+<span class="in">$ bash ~/himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).</li><li>A missing tool stops the run before the first question, with the command to install it.</li></ul></div>
           <div><h3>What it does</h3><ul><li>Nothing yet. No question has been answered, and nothing on your machine has changed.</li></ul></div>
@@ -200,7 +201,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">2</span> Profile <small>how much to set up</small></summary>
-        <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.</p>
+        <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? profile [starter|luna|custom] (default: starter)</span>
 <span>  1) starter (recommended — press Enter) — guardrails, git gates and worktrees for this project</span>
 <span>  2) luna — starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets</span>
@@ -212,28 +213,28 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">3</span> Scope <small>this repo or every repo</small></summary>
-        <p class="intro">Where the installed config lives. The --scope flag you passed fills in the default.</p>
+        <summary><span class="n">3</span> Scope <small>only on an existing machine-wide install</small></summary>
+        <p class="intro">A new install is for one project and this question is not asked. It appears only on a computer that already has himmel for every project.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? scope [project|user] (default: project)</span>
 <span>  1) project (recommended — press Enter) — this install's config lives inside this repo's own .claude/ — wire it again separately for another project</span>
-<span>  2) user — this install's config lives at ~/.claude/ — applies once, to every project you open</span>
+<span>  2) user — this install's config lives at ~/.claude/ — applies once, to every project you open (only on a computer that already has himmel for every project)</span>
 <span class="in">&gt; project</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>Two options; Enter keeps the value from --scope.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>Two options; press Enter for project.</li></ul></div>
           <div><h3>What it does</h3><ul><li>project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.</li></ul></div>
         </div>
       </details>
       <details class="sstep">
         <summary><span class="n">4</span> Companion vault <small>with or without notes</small></summary>
-        <p class="intro">himmel can run with a companion vault: an Obsidian folder of notes, clips and daily entries that its scheduled jobs keep indexed. Saying none skips every vault question below.</p>
+        <p class="intro">A companion vault is an Obsidian folder for notes, clips and daily entries. Choose none to skip setting one up. You can still tell himmel about a personal or medical vault.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? vault [none|default-template|existing] (default: none)</span>
-<span>  1) none (recommended — press Enter) — no second brain on this machine; every vault question below is skipped</span>
+<span>  1) none (recommended — press Enter) — skip companion vault setup and the Telegram bridge</span>
 <span>  2) default-template — scaffold a fresh vault from templates/luna-second-brain</span>
 <span>  3) existing — point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)</span>
 <span class="in">&gt; none</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>The vault menu only.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>No vault. The privacy and Telegram questions are skipped, and only the general scheduled jobs are offered.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>The installer skips the companion vault path, its health declaration and the Telegram bridge. Only general scheduled jobs are offered.</li></ul></div>
         </div>
       </details>
       <details class="sstep">
@@ -279,19 +280,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">8</span> Graph choices <small>what to graph and who pays</small></summary>
-        <p class="intro">If graphify is installed, the installer asks which of your own repos to graph on this machine. On a first run, press Enter to skip it: nothing is saved, nothing else is asked and no job is armed.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="d">The himmel code graph comes from us with each update; you do not build it.</span>
-<span class="q">? Which of your own git repos should be graphed on this machine? Type a path for each, one per line. Enter for none. Notes vaults cannot be added.</span>
-<span class="in">&gt; </span>
-<span>Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine&#39;s Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.</span></pre></div>
-        <div class="means">
-          <div><h3>What you see</h3><ul><li>One question, and on a first run Enter means none; a re-run shows your stored answers and Enter keeps each. With a repo typed, it asks who pays first, the fallbacks in order, a cost cap when an API account is in the route, and whether to run the graph job once a day.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>Enter saves nothing and arms nothing. A typed answer is saved as graphify.choices in ~/.himmel/config.json, never in your answer profile, and only a typed yes arms the daily job.</li></ul></div>
-        </div>
-      </details>
-      <details class="sstep">
-        <summary><span class="n">9</span> Test VM <small>where risky steps are proved</small></summary>
+        <summary><span class="n">8</span> Test VM <small>where risky steps are proved</small></summary>
         <p class="intro">Some jobs change your machine on a timer, so himmel wants them proved on a throwaway test VM first. Tell it where that VM is.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? vm.mode — where VM-proof steps run [local|remote|none] (default: local)</span>
 <span>  1) local (recommended — press Enter) — the local test VM (ssh localhost:2222) — the default</span>
@@ -304,7 +293,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">10</span> Scheduled jobs <small>what runs on a timer</small></summary>
+        <summary><span class="n">9</span> Scheduled jobs <small>what runs on a timer</small></summary>
         <p class="intro">A menu of recurring jobs you can arm now. Only jobs whose requirement your answers meet are listed, and nothing arms unless you choose it.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? cadences — recurring scheduled jobs to arm now [doctor|none] (default: none)</span>
 <span>  1) doctor — daily himmel-doctor run from the primary checkout</span>
@@ -316,33 +305,35 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">11</span> Health data <small>privacy declaration</small></summary>
-        <p class="intro">If your vault will hold health records, himmel keeps them away from models outside your machine. It asks you to declare that, and prints the checklist you complete by hand.</p>
+        <summary><span class="n">10</span> Health data <small>privacy declaration</small></summary>
+        <p class="intro">The installer always asks about a personal or medical vault. If you set up a companion vault, it asks about protected health information there first.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────</span>
 <span class="d">  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)</span>
 <span class="d">  [ ] 2. add the vault's absolute path as a line in ~/.config/claude-glm/phi-roots</span>
 <span class="d">  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist</span>
 <span class="q">? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)</span>
+<span class="in">&gt; no</span>
+<span class="q">? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)</span>
 <span class="in">&gt; no</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>A read-only checklist, then a yes/no question you must type in words. A bare number is not accepted here.</li><li>A second question asks about a separate personal or medical vault.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>Records your answer only. The markers themselves are yours to create.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>With a companion vault, you see a read-only checklist and a yes/no question about that vault.</li><li>Type yes to enter a personal or medical vault path, or press Enter to skip it.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>When you confirm the install, himmel adds the path you supplied to phi-roots. It asks separately before creating a .salus marker.</li></ul></div>
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">12</span> Telegram bridge <small>voice and text notes</small></summary>
+        <summary><span class="n">11</span> Telegram bridge <small>voice and text notes</small></summary>
         <p class="intro">An optional bridge that turns Telegram voice and text messages into vault notes, transcribed locally with whisper.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? configure the telegram bridge (voice/text ingestion)? [off|on] (default: off)</span>
 <span>  1) off (recommended — press Enter) — no telegram bridge configured</span>
-<span>  2) on — configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)</span>
+<span>  2) on — configure telegram voice/text ingestion (optional persistence)</span>
 <span class="in">&gt; off</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>Two options; on asks for the bridge’s own .env path, the whisper program, the model and whether to keep it running.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>Two options; on asks whether to keep it running.</li></ul></div>
           <div><h3>What it does</h3><ul><li>Off writes nothing. The bridge keeps its token in its own .env file.</li></ul></div>
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">13</span> Secrets <small>tokens stay yours</small></summary>
+        <summary><span class="n">12</span> Secrets <small>tokens stay yours</small></summary>
         <p class="intro">Tokens and API keys stay out of the answers file. The installer can walk you through them: it shows each secret's status, then you keep, set or skip it. A value you type is hidden as you type and goes to a private file only you can read.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only) [run|skip] (default: skip)</span>
 <span>  1) run — show each secret status, then keep / set / skip it; a typed value goes to the 0600 store, never the answers file</span>
@@ -354,7 +345,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">14</span> Commit rules <small>tracker and ticket IDs</small></summary>
+        <summary><span class="n">13</span> Commit rules <small>tracker and ticket IDs</small></summary>
         <p class="intro">This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
 <span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
@@ -375,7 +366,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">15</span> Safety guards <small>optional, this repo only</small></summary>
+        <summary><span class="n">14</span> Safety guards <small>optional, this repo only</small></summary>
         <p class="intro">himmel-guard is a separate plugin with five safety guards, off by default. The installer asks about it only when the scope is project.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project's .claude/settings.local.json only [yes|no] (default: no)</span>
 <span class="in">&gt; no</span></pre></div>
@@ -385,8 +376,8 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">16</span> Summary <small>nothing is installed before this</small></summary>
-        <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.</p>
+        <summary><span class="n">15</span> Summary <small>nothing is installed before this</small></summary>
+        <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">…your answers, one per line…</span>
 <span>derived: adopt.sh --scope project …</span>
 <span class="q">Proceed? [Y/n]</span>
@@ -398,7 +389,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">17</span> Your config file <small>rules you can edit</small></summary>
+        <summary><span class="n">16</span> Your config file <small>rules you can edit</small></summary>
         <p class="intro">The commit rules you confirmed land in a plain file you can read and edit: ~/.himmel/himmel.conf. Re-running the installer updates those lines and leaves every other line alone.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="ok">himmelctl: wrote TRACKER, TICKET_ID_REQUIRED to ~/.himmel/himmel.conf</span>
 <span class="d"># the file</span>
@@ -410,18 +401,17 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">18</span> Your first session <small>the loop starts</small></summary>
-        <p class="intro">The harness only acts inside a Claude Code session. Open one at the repo root and run one change through the loop.</p>
-        <div class="term"><pre aria-label="What the terminal shows"><span class="in">$ claude</span>
-<span class="in">&gt; /worktree my-first-change</span>
+        <summary><span class="n">17</span> Your first session <small>the loop starts</small></summary>
+        <p class="intro">The harness only acts inside a Claude Code session. Commit the install, cut a worktree, open a session in it and run one change through the loop.</p>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="in">$ bash scripts/worktree.sh feat/my-first-change</span>
+<span class="in">$ cd .claude/worktrees/feat+my-first-change &amp;&amp; claude</span>
 <span class="d">  …edit, commit, push…</span>
-<span class="in">&gt; /pr-check</span>
-<span class="in">&gt; /handover</span>
+<span class="in">&gt; /himmel-ops:pr-check</span>
 <span class="d"># later, to steer many sessions from one:</span>
-<span class="in">&gt; /chief new</span></pre></div>
+<span class="in">&gt; /himmel-ops:chief new</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>/worktree gives you an isolated branch, /pr-check reviews the diff, /handover saves where you stopped.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>worktree.sh gives you an isolated branch, /himmel-ops:pr-check reviews the diff.</li></ul></div>
         </div>
       </details>
   </section>
@@ -470,7 +460,7 @@
   var presets = {
     starter: { vault: 'none', handover: 'inline', alwaysOn: 'no', cadences: [] },
     luna: { vault: 'default-template', handover: 'inline', alwaysOn: 'no', cadences: [] },
-    operator: { vault: 'existing', handover: 'external', alwaysOn: 'yes', cadences: ['pipeline', 'qmd', 'graphmap'] },
+    operator: { vault: 'existing', handover: 'external', alwaysOn: 'yes', cadences: ['pipeline', 'qmd'] },
     custom: { vault: 'none', handover: 'inline', alwaysOn: 'no', cadences: [] }
   };
   var p = {};
@@ -506,14 +496,14 @@
   // source: scripts/himmelctl/bin.js PROFILE_HELP, SCOPE_HELP, VAULT_HELP, HANDOVER_HELP, ALWAYS_ON_HELP, SECRETS_WALK_HELP, BRIDGE_HELP, VM_HELP, TRACKER_HELP, TICKET_REQUIRED_HELP
   var help = {
     profile: { starter: 'guardrails, git gates and worktrees for this project',luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets', operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)', custom: 'walk every question from scratch, no seeding' },
-    scope: { project: "this install's config lives inside this repo's own .claude/ — wire it again separately for another project", user: "this install's config lives at ~/.claude/ — applies once, to every project you open" },
-    vault: { none: 'no second brain on this machine; every vault question below is skipped', 'default-template': 'scaffold a fresh vault from templates/luna-second-brain', existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)' },
+    scope: { project: "this install's config lives inside this repo's own .claude/ — wire it again separately for another project", user: "this install's config lives at ~/.claude/ — applies once, to every project you open (only on a computer that already has himmel for every project)" },
+    vault: { none: 'skip companion vault setup and the Telegram bridge', 'default-template': 'scaffold a fresh vault from templates/luna-second-brain', existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)' },
     handover: { inline: "no-op — handover state stays in this repo's own handovers/ (adopt.sh/setup.sh default)", external: 'persists HANDOVER_DIR to an external state repo you point at next' },
     alwaysOn: { yes: 'print the unattended/scheduled-run hardening checklist (nothing is executed either way)', no: 'print a one-line pointer to the checklist instead' },
     secrets: { run: 'show each secret status, then keep / set / skip it; a typed value goes to the 0600 store, never the answers file', skip: 'skip the walk-through' },
     tracker: { jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets', local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered', none: 'no ticket tracker; a commit needs no ticket ID' },
     ticketRequired: { yes: 'the commit-msg gate refuses a commit that names no ticket', no: 'a commit may omit the ticket ID' },
-    bridge: { off: 'no telegram bridge configured', on: 'configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)' },
+    bridge: { off: 'no telegram bridge configured', on: 'configure telegram voice/text ingestion (optional persistence)' },
     vm: { local: 'the local test VM (ssh localhost:2222) — the default', remote: 'a VM you reach over ssh (asks for user@host, port, identity)', none: 'no VM available — VM-proof steps need an operator ack + rollback point' },
     lanes: { codex: "requires the codex CLI + its own login; skip if you don't have it", hermes: 'gateway lane; own opt-in, own install profile, own credentials' }
   };
@@ -522,13 +512,13 @@
   var cadenceRows = [
     { id: 'pipeline', req: 'vault', d: 'daily fetch-health/harvest/synthesize + weekly health runs against the vault' },
     { id: 'qmd', req: 'vault', d: 'daily qmd update+embed+completeness assert over every configured collection' },
-    { id: 'graphmap', req: 'vault', d: "hourly free structural (AST) refresh + daily semantic refresh of himmel's graphify graph; the luna graph is opt-in" },
     { id: 'drift-fix', req: 'none', d: 'nightly /drift-fix (bump auto-bumpable pins, open an ordinary PR)' },
     { id: 'upstream-watch', req: 'none', d: "daily scan of himmel's open upstream PRs/issues for a delta" },
     { id: 'security-audit', req: 'none', d: 'weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings' },
     { id: 'doctor', req: 'none', d: 'daily himmel-doctor run from the primary checkout' },
     { id: 'rollup', req: 'none', d: 'weekly (Monday 06:00) velocity, cost and health roll-up for the Fleet Trends tab and the Health page' },
-    { id: 'vault-stall', req: 'vault', vm: true, d: 'every 15 min: detect a stalled vault auto-commit' }
+    { id: 'vault-stall', req: 'vault', vm: true, d: 'every 15 min: detect a stalled vault auto-commit' },
+    { id: 'himmel-update', req: 'none', d: 'hourly: rebuild the built parts after your checkout has moved; pulls nothing' }
   ];
   // bin.js hideCadenceIds: starter offers only the doctor among the 'none' rows
   function offered() {
@@ -540,27 +530,39 @@
   }
   function hasVault() { return p.vault !== 'none'; }
 
+  function privacyQuestions() {
+    var companion = {
+      term: function () { return [['d', '── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────'], ['d', '  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)'], ['d', '  [ ] 2. add the vault\'s absolute path as a line in ~/.config/claude-glm/phi-roots'], ['d', '  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist'], ['q', '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)'], ['in', '> no']]; },
+      see: 'With a companion vault, you see a read-only checklist and a yes/no question about that vault.'
+    };
+    var personal = {
+      term: function () { return [['q', "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)"], ['in', '> no']]; },
+      see: 'Type yes to enter a personal or medical vault path, or press Enter to skip it.'
+    };
+    return hasVault() ? [companion, personal] : [personal];
+  }
+
   var steps = [
     // source: scripts/himmelctl/bin.js HARD_GATE_TOOLS; docs/getting-started.md §1; docs/setup/new-machine.md
     { id: 'pre', short: 'Prerequisites', sub: 'tools + one command', kind: 'info',
       intro: 'himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.',
-      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel himmel'], ['in', '$ node himmel/scripts/himmelctl/bin.js install --scope project'], ['d', '# no Node yet? run this first, then re-run install:'], ['in', '$ bash himmel/scripts/himmelctl/bootstrap.sh']]; },
+      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? run this instead: it installs Node and starts the installer'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
       means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
-      intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.',
+      intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it. A first install on a computer asks only the main ones; run it with --ask-all to be asked every one.',
       term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
       means: function () {
-        var d = { starter: 'The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.',luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and three scheduled jobs: pipeline, qmd and graphmap.', custom: 'No seeding at all. Every question starts from its plain default.' };
+        var d = { starter: 'The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.',luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and two scheduled jobs: pipeline and qmd.', custom: 'No seeding at all. Every question starts from its plain default.' };
         return { see: ['Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.'], does: [d[p.profile]] };
       } },
     // source: bin.js SCOPE_HELP
-    { id: 'scope', short: 'Scope', sub: 'this repo or every repo', kind: 'ask',
-      intro: 'Where the installed config lives. The --scope flag you passed fills in the default.',
+    { id: 'scope', short: 'Scope', sub: 'only on an existing machine-wide install', kind: 'ask',
+      intro: 'A new install is for one project and this question is not asked. It appears only on a computer that already has himmel for every project.',
       term: function () { return menu('scope', ['project', 'user'], 'project', help.scope).concat(answer('project')); },
-      means: function () { return { see: ['Two options; Enter keeps the value from --scope.'], does: ['project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.'] }; } },
+      means: function () { return { see: ['Two options; press Enter for project.'], does: ['project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.'] }; } },
     // source: bin.js askQuestions() step 3 + the existing-vault STAMPED gate
     { id: 'vault', short: 'Companion vault', sub: 'with or without notes', kind: 'ask',
-      intro: 'himmel can run with a companion vault: an Obsidian folder of notes, clips and daily entries that its scheduled jobs keep indexed. Saying none skips every vault question below.',
+      intro: 'A companion vault is an Obsidian folder for notes, clips and daily entries. Choose none to skip setting one up. You can still tell himmel about a personal or medical vault.',
       term: function () {
         var t = menu('vault', ['none', 'default-template', 'existing'], presets[p.profile].vault, help.vault).concat(answer(p.vault));
         if (hasVault()) t = t.concat([['q', '? vault path (default: ~/Documents/luna)'], ['in', '> ']]);
@@ -568,7 +570,7 @@
         return t;
       },
       means: function () {
-        var d = { none: 'No vault. The privacy and Telegram questions are skipped, and only the general scheduled jobs are offered.', 'default-template': 'A new vault is created from the bundled template at the path you give.', existing: 'Your existing vault is upgraded in place, but only if the template created it. Converting some other vault is not supported yet.' };
+        var d = { none: 'The installer skips the companion vault path, its health declaration and the Telegram bridge. Only general scheduled jobs are offered.', 'default-template': 'A new vault is created from the bundled template at the path you give.', existing: 'Your existing vault is upgraded in place, but only if the template created it. Converting some other vault is not supported yet.' };
         return { see: hasVault() ? ['The vault menu, then a path prompt. Enter accepts ~/Documents/luna.'] : ['The vault menu only.'], does: [d[p.vault]] };
       } },
     // source: bin.js HANDOVER_HELP; scripts/lib/handover-path.sh
@@ -596,11 +598,6 @@
       intro: 'Will this machine run work while you are away, such as scheduled jobs or AFK shifts?',
       term: function () { return menu('always-on machine (unattended/scheduled runs)', ['yes', 'no'], presets[p.profile].alwaysOn, help.alwaysOn).concat(answer(presets[p.profile].alwaysOn)); },
       means: function () { return { see: ['Two options.'], does: ['yes prints a hardening checklist for unattended machines; no prints a one-line pointer to it. Neither runs anything.'] }; } },
-    // source: bin.js askGraphChoices(); graph-choices.js first-question and NO_CHOICE_SENTENCE; asked only when graphify is installed
-    { id: 'graph', short: 'Graph choices', sub: 'what to graph and who pays', kind: 'ask',
-      intro: 'If graphify is installed, the installer asks which of your own repos to graph on this machine. On a first run, press Enter to skip it: nothing is saved, nothing else is asked and no job is armed.',
-      term: function () { return [['d', 'The himmel code graph comes from us with each update; you do not build it.'], ['q', '? Which of your own git repos should be graphed on this machine? Type a path for each, one per line. Enter for none. Notes vaults cannot be added.']].concat(answer('')).concat([['', 'Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine\'s Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.']]); },
-      means: function () { return { see: ['One question, and on a first run Enter means none; a re-run shows your stored answers and Enter keeps each. With a repo typed, it asks who pays first, the fallbacks in order, a cost cap when an API account is in the route, and whether to run the graph job once a day.'], does: ['Enter saves nothing and arms nothing. A typed answer is saved as graphify.choices in ~/.himmel/config.json, never in your answer profile, and only a typed yes arms the daily job.'] }; } },
     // source: bin.js askVm() + VM_HELP; asked only when an offered cadence has vm_proof
     { id: 'vm', short: 'Test VM', sub: 'where risky steps are proved', kind: 'ask',
       skip: function () { return hasVault() ? '' : 'Skipped on your path. This question appears only when a job that needs proof on a test VM is on offer, and the only such job (vault-stall) needs a companion vault.'; },
@@ -632,18 +629,16 @@
         var rows = offered();
         return { see: [rows.length + (rows.length === 1 ? ' job' : ' jobs') + ' on offer for your path.', 'If you decline a job that is already armed from an earlier install, one more question asks whether to disarm it now.'], does: ['Each chosen job is armed with its own script; the rest are recorded as off. See the loops and graphs guide for what each job does.'] };
       } },
-    // source: bin.js askQuestions() steps 9–11 (vault-gated); adopter-profile.js phiChecklistLines()
     { id: 'privacy', short: 'Health data', sub: 'privacy declaration', kind: 'ask',
-      skip: function () { return hasVault() ? '' : 'Skipped on your path: asked only when you set up a companion vault.'; },
-      intro: 'If your vault will hold health records, himmel keeps them away from models outside your machine. It asks you to declare that, and prints the checklist you complete by hand.',
-      term: function () { return [['d', '── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────'], ['d', '  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)'], ['d', '  [ ] 2. add the vault\'s absolute path as a line in ~/.config/claude-glm/phi-roots'], ['d', '  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist'], ['q', '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)'], ['in', '> no']]; },
-      means: function () { return { see: ['A read-only checklist, then a yes/no question you must type in words. A bare number is not accepted here.', 'A second question asks about a separate personal or medical vault.'], does: ['Records your answer only. The markers themselves are yours to create.'] }; } },
+      intro: 'The installer always asks about a personal or medical vault. If you set up a companion vault, it asks about protected health information there first.',
+      term: function () { return privacyQuestions().reduce(function (lines, q) { return lines.concat(q.term()); }, []); },
+      means: function () { return { see: privacyQuestions().map(function (q) { return q.see; }), does: ['When you confirm the install, himmel adds the path you supplied to phi-roots. It asks separately before creating a .salus marker.'] }; } },
     // source: bin.js BRIDGE_HELP
     { id: 'bridge', short: 'Telegram bridge', sub: 'voice and text notes', kind: 'ask',
       skip: function () { return hasVault() ? '' : 'Skipped on your path: the bridge files messages into a companion vault.'; },
       intro: 'An optional bridge that turns Telegram voice and text messages into vault notes, transcribed locally with whisper.',
       term: function () { return menu('configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], p.profile === 'operator' ? 'on' : 'off', help.bridge).concat(answer(p.profile === 'operator' ? 'on' : 'off')); },
-      means: function () { return { see: ['Two options; on asks for the bridge’s own .env path, the whisper program, the model and whether to keep it running.'], does: ['Off writes nothing. The bridge keeps its token in its own .env file.'] }; } },
+      means: function () { return { see: ['Two options; on asks whether to keep it running.'], does: ['Off writes nothing. The bridge keeps its token in its own .env file.'] }; } },
     // source: bin.js SECRETS_WALK_HELP, collectSecrets(); asked on every profile, after the bridge
     { id: 'secrets', short: 'Secrets', sub: 'tokens stay yours', kind: 'ask',
       intro: 'Tokens and API keys stay out of the answers file. The installer can walk you through them: it shows each secret\'s status, then you keep, set or skip it. A value you type is hidden as you type and goes to a private file only you can read.',
@@ -668,7 +663,7 @@
       means: function () { return { see: ['One yes/no question, typed in words. Enter means no.'], does: ['yes turns the plugin on for this repo only, in .claude/settings.local.json, and leaves a false you set there as it is. no changes nothing.'] }; } },
     // source: bin.js runPlan(): answers summary, "derived:" line, Proceed? [Y/n], --dry-run
     { id: 'summary', short: 'Summary', sub: 'nothing is installed before this', kind: 'info',
-      intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.',
+      intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.',
       term: function () {
         return [['d', '…your answers, one per line…'], ['', 'derived: adopt.sh --scope project …'], ['q', 'Proceed? [Y/n]'], ['in', '> '], ['ok', '✓ installed — re-run any time: it converges, it does not duplicate']];
       },
@@ -682,9 +677,9 @@
       means: function () { return { see: ['One line naming the file and the keys written.'], does: ['Everyday settings are KEY=value lines in himmel.conf; an environment variable still wins over the file.'] }; } },
     // source: docs/getting-started.md §3; docs/daily-loop.md; docs/handover/running-a-chief.md
     { id: 'first', short: 'Your first session', sub: 'the loop starts', kind: 'info',
-      intro: 'The harness only acts inside a Claude Code session. Open one at the repo root and run one change through the loop.',
-      term: function () { return [['in', '$ claude'], ['in', '> /worktree my-first-change'], ['d', '  …edit, commit, push…'], ['in', '> /pr-check'], ['in', '> /handover'], ['d', '# later, to steer many sessions from one:'], ['in', '> /chief new']]; },
-      means: function () { return { see: ['Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.'], does: ['/worktree gives you an isolated branch, /pr-check reviews the diff, /handover saves where you stopped.' + (p.handover === 'external' ? ' Your handovers land in the external state repo.' : '')] }; } }
+      intro: 'The harness only acts inside a Claude Code session. Commit the install, cut a worktree, open a session in it and run one change through the loop.',
+      term: function () { return [['in', '$ bash scripts/worktree.sh feat/my-first-change'], ['in', '$ cd .claude/worktrees/feat+my-first-change && claude'], ['d', '  …edit, commit, push…'], ['in', '> /himmel-ops:pr-check'], ['d', '# later, to steer many sessions from one:'], ['in', '> /himmel-ops:chief new']]; },
+      means: function () { return { see: ['Hooks fire on every tool call from here on: editing on main is refused, commits are checked, a review is required before a pull request.'], does: ['worktree.sh gives you an isolated branch, /himmel-ops:pr-check reviews the diff.' + (p.handover === 'external' ? ' Your handovers land in the external state repo.' : '')] }; } }
   ];
 
   var cur = 0;

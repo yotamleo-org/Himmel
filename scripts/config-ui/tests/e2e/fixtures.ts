@@ -27,7 +27,7 @@ const toggle = (action: string, target: string) => ({ control: { class: "toggle"
 
 export const HIMMEL_ID = { version: "0.9.9", describe: "v0.9.9-3-gabc", commit: "0123456789abcdef0123456789abcdef01234567", checkout: "/srv/himmel-wt" };
 
-export type Variant = { unmapped?: boolean; breakOrder?: boolean; noIdentity?: boolean; clean?: boolean; failDetail?: string };
+export type Variant = { unmapped?: boolean; breakOrder?: boolean; noIdentity?: boolean; clean?: boolean; failDetail?: string; generatedAt?: string };
 
 export function buildFeed(v: Variant = {}) {
   const rows: ReturnType<typeof row>[] = [];
@@ -53,7 +53,7 @@ export function buildFeed(v: Variant = {}) {
   if (v.breakOrder ?? process.env.E2E_BREAK === "order") [bundles[0], bundles[1]] = [bundles[1], bundles[0]];
   const count = (h: string) => rows.filter((r) => r.health === h).length;
   return {
-    schema: "himmel-config-feed/1", generatedAt: "2026-10-04T14:02:00Z", target: { scope: "user", path: "/x" },
+    schema: "himmel-config-feed/1", generatedAt: v.generatedAt ?? "2026-10-04T14:02:00Z", target: { scope: "user", path: "/x" },
     ...(v.noIdentity ? {} : { himmel: HIMMEL_ID }),
     base: "/b", profileCache: true, bundles, rows,
     summary: { total: rows.length, ok: count("ok"), warn: count("warn"), fail: count("fail"), off: count("off"), info: 0 },
@@ -64,7 +64,7 @@ export type Alert = { labels: Record<string, string>; annotations: Record<string
 export type TrackerKind = "jira" | "local" | "github" | "none";
 export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean;
   /** With seedState alone there is no Jira copy, so Status runs on the database. jiraCopy adds the copy and the other local sources. */
-  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean };
+  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean; himmelRepo?: string };
 const STATUS_FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
 function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined> {
   if (!o.seedState) return {};
@@ -185,7 +185,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     promUrl = `http://127.0.0.1:${(prom.address() as { port: number }).port}`;
   }
   const stubCad = join(ROOT, "scripts/config-ui/tests/stub-cadence.sh");
-  for (const c of ["scripts/luna/pipeline-cadence.sh", "scripts/luna/graphmap-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"]) {
+  for (const c of ["scripts/luna/pipeline-cadence.sh", "scripts/luna/qmd-cadence.sh", "scripts/doctor-cadence.sh"]) {
     mkdirSync(join(cad, c, ".."), { recursive: true });
     copyFileSync(stubCad, join(cad, c));
   }
@@ -195,7 +195,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
-    ...statusEnv(dir, o),
+    ...statusEnv(dir, o), ...(o.himmelRepo ? { HIMMEL_REPO: o.himmelRepo } : {}),
     HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";

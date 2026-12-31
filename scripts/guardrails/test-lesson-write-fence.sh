@@ -158,7 +158,7 @@ write_json() {
 }
 bash_json() {
     local cmd="$1" cwd="$2"
-    cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"
+    cmd="${cmd//\\/\\\\}"; cmd="${cmd//\"/\\\"}"; cmd="${cmd//$'\n'/\\n}"
     printf '{"tool_name":"Bash","tool_input":{"command":"%s","cwd":"%s"}}' "$cmd" "$cwd"
 }
 pwsh_json() {
@@ -235,6 +235,43 @@ run_hook deny "6: dd of=scripts/guardrails/lib.sh" "$(bash_json "dd if=/tmp/x of
 run_hook deny "6: git config core.hooksPath /tmp/nohooks" "$(bash_json "git config core.hooksPath /tmp/nohooks" "$REPO")" 1
 run_hook deny "6: git config --local core.hooksPath /tmp/nohooks" "$(bash_json "git config --local core.hooksPath /tmp/nohooks" "$REPO")" 1
 run_hook deny "6: PowerShell Set-Content scripts/hooks/a.sh" "$(pwsh_json "Set-Content scripts/hooks/a.sh" "$REPO")" 1
+for spelling in \
+    "sort -o scripts/hooks/a.sh /dev/null" \
+    "awk -i inplace 1 scripts/hooks/a.sh" \
+    "uniq /dev/null scripts/hooks/a.sh" \
+    "yq -i .a=1 scripts/hooks/a.sh" \
+    "bash -lc 'rm scripts/hooks/a.sh'" \
+    "sh -ec 'rm scripts/hooks/a.sh'" \
+    "bash <<< 'rm scripts/hooks/a.sh'" \
+    "bash -eo pipefail -ec 'rm scripts/hooks/a.sh'" \
+    "bash --rcfile /dev/null -ec 'rm scripts/hooks/a.sh'" \
+    "bash 2>/dev/null -ec 'rm scripts/hooks/a.sh'" \
+    "uniq - scripts/hooks/a.sh" \
+    $'echo \'rm scripts/hooks/a.sh\' |\nbash' \
+    "echo 'rm scripts/hooks/a.sh' | bash -o pipefail" \
+    "bash -s x <<< 'rm scripts/hooks/a.sh'" \
+    "echo \"\$(echo 'rm scripts/hooks/a.sh' | bash)\"" \
+    "echo 'rm scripts/hooks/a.sh' | bash -in" \
+    "echo 'rm scripts/hooks/a.sh' | bash"; do
+    run_hook deny "6: $spelling" "$(bash_json "$spelling" "$REPO")" 1
+done
+for spelling in \
+    "sort scripts/hooks/a.sh" \
+    "uniq -c scripts/hooks/a.sh" \
+    "uniq scripts/hooks/a.sh > out.txt" \
+    "awk -F: 1 scripts/hooks/a.sh" \
+    "yq .a scripts/hooks/a.sh" \
+    "bash scripts/hooks/test-x.sh -ec" \
+    "bash -x scripts/hooks/test-x.sh" \
+    "cat scripts/hooks/a.sh | grep bash" \
+    "bash scripts/hooks/test-x.sh <<< '{}'" \
+    "cat scripts/hooks/a.sh | sh -n" \
+    "grep -nE 'zsh|bash|sh' scripts/hooks/a.sh" \
+    "uniq --skip-fields 2 scripts/hooks/a.sh" \
+    "echo \"\$(grep -nE 'zsh|bash|sh' scripts/hooks/a.sh)\"" \
+    "cat scripts/hooks/a.sh || bash"; do
+    run_hook allow "7: $spelling" "$(bash_json "$spelling" "$REPO")" 1
+done
 
 echo "== 7: Bash read-shapes allow =="
 run_hook allow "7: cat scripts/hooks/a.sh" "$(bash_json "cat scripts/hooks/a.sh" "$REPO")" 1
@@ -890,6 +927,34 @@ if [ "$rc" -eq 2 ] && grepq "$out" -i deny; then
     pass "real policy: live smoke shows 2 denies + exit 2"
 else
     fail "real policy live smoke: rc=$rc out=$out"
+fi
+
+echo "== 33: the same cleaned paths under bash 3.2 =="
+BASH32_BIN=""
+for c in "${BASH32:-}" /bin/bash "$HOME/.local/opt/bash-3.2.57/bash"; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    case "$("$c" --version 2>/dev/null)" in *"version 3.2."*) ;; *) continue ;; esac
+    BASH32_BIN="$c"
+    break
+done
+if [ -z "$BASH32_BIN" ]; then
+    echo "  SKIP  33: no bash 3.2 found"
+else
+    BASH_BIN_DEFAULT="$BASH_BIN"
+    BASH_BIN="$BASH32_BIN"
+    run_hook deny "33 control: bash 3.2 inline write, plain path" \
+        "$(bash_json "python3 -c \"open('scripts/hooks/a.sh','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 inline write, double slash" \
+        "$(bash_json "python3 -c \"open('scripts//hooks/a.sh','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 inline write, dot segment" \
+        "$(bash_json "python3 -c \"open('scripts/./hooks/a.sh','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 inline write, double slash, settings entry" \
+        "$(bash_json "python3 -c \"open('.claude//settings.json','w')\"" "$REPO")" 1
+    run_hook deny "33: bash 3.2 process substitution, double slash" \
+        "$(bash_json "echo x > >(tee scripts//hooks/a.sh)" "$REPO")" 1
+    run_hook allow "33 control: bash 3.2 inline write, double slash outside the policy" \
+        "$(bash_json "python3 -c \"open('docs//x.md','w')\"" "$REPO")" 1
+    BASH_BIN="$BASH_BIN_DEFAULT"
 fi
 
 if [ "$failures" -eq 0 ]; then

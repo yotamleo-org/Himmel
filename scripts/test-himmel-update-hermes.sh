@@ -660,9 +660,10 @@ unset PS_STUB_FAIL
 expect_restarts "process list unreadable -> no restart" 0
 check "unreadable process list is named in the pending step" "pending: hermes-gateway restart NOT done.*could not read the process list" "$out"
 
+export DRIFTFIX_BAT_DIR="$tmp/drift-none"
 
 out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 if [ -z "$out" ]; then echo "ok: cadence absent → silent"; else echo "FAIL: cadence absent not silent"; printf '%s\n' "$out"; fail=1; fi
 
 mkdir -p "$tmp/cad-bat-current"
@@ -683,36 +684,38 @@ fi
 mkdir -p "$tmp/cad-stale"
 printf '#!/bin/sh\necho old\n' > "$tmp/cad-stale/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-stale" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 check "stale pipeline cadence nudged (message)" "pipeline-cadence runners are STALE" "$out"
 check "stale pipeline cadence nudged (rearm hint)" "bash scripts/luna/pipeline-cadence.sh arm --force" "$out"
-
-mkdir -p "$tmp/cad-graphmap-stale"
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old\n' "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" \
-  > "$tmp/cad-graphmap-stale/graphmap-himmel.sh"
-out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" \
-  GRAPHMAP_BAT_DIR="$tmp/cad-graphmap-stale" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
-check "stale graphmap cadence nudged (message)" "graphmap-cadence runners are STALE" "$out"
-check "stale graphmap cadence nudged (rearm hint)" "bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed" "$out"
 
 mkdir -p "$tmp/cad-current"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho cur\n' "$CADENCE_RUNNER_FORMAT_VERSION" \
     > "$tmp/cad-current/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-current" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 if [ -z "$out" ]; then echo "ok: current cadence → silent"; else echo "FAIL: current cadence wrongly nudged"; printf '%s\n' "$out"; fail=1; fi
 
 mkdir -p "$tmp/cad-steering-stale"
 printf '#!/usr/bin/env bash\necho old\n' > "$tmp/cad-steering-stale/steering-cull-cadence.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" STEERING_CULL_RUNNER_DIR="$tmp/cad-steering-stale" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 check "stale steering-cull cadence nudged (message)" "steering-cull-cadence runners are STALE" "$out"
 check "stale steering-cull cadence nudged (rearm hint)" "bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir" "$out"
+
+mkdir -p "$tmp/cad-clip-stale" "$tmp/clip-rearm/scripts/luna"
+printf '#!/usr/bin/env bash\necho old\n' > "$tmp/cad-clip-stale/clip-relevance-cadence.sh"
+printf '#!/usr/bin/env bash\ntouch %q\n' "$tmp/clip-arm-called" > "$tmp/clip-rearm/scripts/luna/clip-relevance-cadence.sh"
+out=$(PIPELINE_BAT_DIR="$tmp/cad-empty" CLIP_RELEVANCE_RUNNER_DIR="$tmp/cad-clip-stale" \
+  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" \
+  HIMMEL_REARM_ROOT="$tmp/clip-rearm" report_cadence_stale apply 2>&1)
+check "stale clip-relevance cadence nudged (message)" "clip-relevance-cadence runners are STALE" "$out"
+check "stale clip-relevance cadence nudged (rearm hint)" "bash scripts/luna/clip-relevance-cadence.sh arm --force" "$out"
+if [ -e "$tmp/clip-arm-called" ]; then echo "FAIL: update ran clip-relevance arm"; fail=1; fi
 
 mkdir -p "$tmp/cad-malformed"
 printf '#!/bin/sh\n# himmel-cadence-runner-format:\necho bad\n' > "$tmp/cad-malformed/pipeline-harvest.sh"
 out=$(PIPELINE_BAT_DIR="$tmp/cad-malformed" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 check "malformed stamp → stale fallback (message)" "pipeline-cadence runners are STALE" "$out"
 check "malformed stamp → stale fallback (rearm hint)" "bash scripts/luna/pipeline-cadence.sh arm --force" "$out"
 
@@ -724,7 +727,7 @@ printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old\n' "$((CADENCE_R
 ver=$(cadence_runner_stamp "$tmp/cad-mixed")
 if [ "$ver" = "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" ]; then echo "ok: mixed versions → minimum wins"; else echo "FAIL: mixed-version probe got '$ver'"; fail=1; fi
 out=$(PIPELINE_BAT_DIR="$tmp/cad-mixed" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 check "mixed-version cadence nudged" "pipeline-cadence runners are STALE" "$out"
 
 mkdir -p "$tmp/cad-platform-twin"
@@ -735,7 +738,7 @@ printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho cur\n' "$CADENCE_RUN
 ver=$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$tmp/cad-platform-twin")
 if [ "$ver" = "$CADENCE_RUNNER_FORMAT_VERSION" ]; then echo "ok: Linux probe reads only the .sh twin (dormant .bat ignored)"; else echo "FAIL: Linux probe pinned by dormant .bat twin (got '$ver')"; fail=1; fi
 out=$(CADENCE_RUNNER_PLATFORM_OS=linux PIPELINE_BAT_DIR="$tmp/cad-platform-twin" \
-  GRAPHMAP_BAT_DIR="$tmp/graphmap-empty" QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
+  QMD_CADENCE_BAT_DIR="$tmp/qmd-empty" report_cadence_stale 2>&1)
 if [ -z "$out" ]; then echo "ok: pipeline platform-twin fixture → no STALE line on Linux"; else echo "FAIL: pipeline platform-twin fixture wrongly nudged on Linux"; printf '%s\n' "$out"; fail=1; fi
 
 ver=$(CADENCE_RUNNER_PLATFORM_OS=windows cadence_runner_stamp "$tmp/cad-platform-twin")
@@ -744,14 +747,14 @@ if [ "$ver" = "$CADENCE_RUNNER_FORMAT_VERSION" ]; then echo "ok: retired platfor
 uh=$(USERPROFILE='' HOME="$tmp/fake-home" cadence_user_home)
 if [ "$uh" = "$tmp/fake-home" ]; then echo "ok: cadence_user_home falls back to HOME"; else echo "FAIL: cadence_user_home got '$uh'"; fail=1; fi
 
-rr="$tmp/rearm-root"; mkdir -p "$rr/scripts/luna" "$rr/scripts/cleanup" "$rr/scripts/upstreams" "$rr/scripts/graphify"
-for s in luna/pipeline-cadence luna/graphmap-cadence luna/qmd-cadence upstreams/upstream-watch-cadence graphify/graph-choices-cadence cleanup/steering-cull-cadence; do
+rr="$tmp/rearm-root"; mkdir -p "$rr/scripts/luna" "$rr/scripts/cleanup" "$rr/scripts/upstreams"
+for s in luna/pipeline-cadence luna/qmd-cadence upstreams/upstream-watch-cadence cleanup/steering-cull-cadence upstreams/drift-fix-cadence; do
   printf '#!/usr/bin/env bash\necho "%s $* [$#]" >> "%s/arm.log"\necho "stub ARMED"\n' "$s" "$rr" > "$rr/scripts/$s.sh"
 done
-mkdir -p "$tmp/rr-pipeline" "$tmp/rr-graphmap-absent" "$tmp/rr-qmd-absent"
+mkdir -p "$tmp/rr-pipeline" "$tmp/rr-qmd-absent"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old\n' "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" > "$tmp/rr-pipeline/pipeline-harvest.sh"
-rr_env() { HIMMEL_REARM_ROOT="$rr" PIPELINE_BAT_DIR="$tmp/rr-pipeline" GRAPHMAP_BAT_DIR="$tmp/rr-graphmap-absent" \
-  QMD_CADENCE_BAT_DIR="$tmp/rr-qmd-absent" UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" \
+rr_env() { HIMMEL_REARM_ROOT="$rr" PIPELINE_BAT_DIR="$tmp/rr-pipeline" \
+  QMD_CADENCE_BAT_DIR="$tmp/rr-qmd-absent" UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" \
   STEERING_CULL_RUNNER_DIR="$tmp/rr-none" "$@"; }
 : > "$rr/arm.log"
 out=$(rr_env report_cadence_stale check 2>&1)
@@ -763,39 +766,55 @@ if [ ! -s "$rr/arm.log" ]; then echo "ok: unreadable pipeline settings are not a
 rrp="$tmp/rr-pipeline-full"; mkdir -p "$rrp"
 stampP="$((CADENCE_RUNNER_FORMAT_VERSION - 1))"
 # shellcheck disable=SC2016  # fixture runner text stays literal
-printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n    cd /v/my-vault || { echo x; }\n    _nightly_step nightly-feeds /t/feed.mjs --vault /v/my-vault --cap 3\n_rc=0; /bin/claude --model m-harvest --permission-mode acceptEdits x ig-media-enrich\\ --limit\\ 7\\ --include-evidence.\\ The\n' "$stampP" > "$rrp/pipeline-harvest.sh"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n    cd /v/my-vault || { echo x; }\n    _nightly_step nightly-feeds /t/feed.mjs --vault /v/my-vault --cap 3\n_rc=0; /bin/claude --model m-harvest --permission-mode acceptEdits x ig-media-enrich\\ --limit\\ 7\\ --include-evidence.\\ Then\\ run\\ /x-media-enrich\\ --limit\\ 8\\ --include-evidence\n' "$stampP" > "$rrp/pipeline-harvest.sh"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n_nightly_step nightly-promote /t/p.mjs /v/my-vault --apply --limit 9 --no-telegram-digest\n_nightly_step nightly-actions /t/a.mjs --vault /v/my-vault --apply --limit 4\n_rc=0; /bin/claude --model m-synth --permission-mode acceptEdits x\n' "$stampP" > "$rrp/pipeline-synthesize.sh"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n_rc=0; /bin/claude --model m-health --permission-mode acceptEdits x\n' "$stampP" > "$rrp/pipeline-health.sh"
 mkdir -p "$tmp/rr-crons"
-printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 09 * * * /x/h.sh # HIMMEL-Pipeline-Harvest\n08 08 * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n30 09 * * 3 /x/l.sh # HIMMEL-Pipeline-Health\n05 03 * * * /x/q.sh # HIMMEL-Qmd-Reindex\n09 08 * * * /x/u.sh # HIMMEL-UpstreamWatch\n40 09 * * * /x/g.sh # HIMMEL-GraphChoices\nEOT\n' > "$tmp/rr-crons/crontab"; chmod +x "$tmp/rr-crons/crontab"
+printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 09 * * * /x/h.sh # HIMMEL-Pipeline-Harvest\n08 08 * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n30 09 * * 3 /x/l.sh # HIMMEL-Pipeline-Health\n05 03 * * * /x/q.sh # HIMMEL-Qmd-Reindex\n09 08 * * * /x/u.sh # HIMMEL-UpstreamWatch\nEOT\n' > "$tmp/rr-crons/crontab"; chmod +x "$tmp/rr-crons/crontab"
 : > "$rr/arm.log"
-out=$(PIPELINE_CRONTAB="$tmp/rr-crons/crontab" PIPELINE_BAT_DIR="$rrp" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
+out=$(PIPELINE_CRONTAB="$tmp/rr-crons/crontab" PIPELINE_BAT_DIR="$rrp" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
 check "stale armed pipeline cadence is re-armed (one line)" "pipeline-cadence runners were STALE" "$out"
 check "pipeline re-armed with its own non-default settings, zero-padded 08/09 intact" \
-  "luna/pipeline-cadence arm --force --fetch-health-time 01:45 --harvest-time 09:00 --synth-time 08:08 --health-day WED --health-time 09:30 --harvest-model m-harvest --synth-model m-synth --health-model m-health --feed-cap 3 --promote-limit 9 --actions-limit 4 --ig-limit 7 --vault /v/my-vault" "$(cat "$rr/arm.log")"
-if [ "$(wc -l < "$rr/arm.log")" -eq 1 ]; then echo "ok: unarmed graphmap/qmd/others were not armed"; else echo "FAIL: apply armed an unarmed cadence"; cat "$rr/arm.log"; fail=1; fi
-mkdir -p "$tmp/rr-qmd" "$tmp/rr-up" "$tmp/rr-gc"
+  "luna/pipeline-cadence arm --force --fetch-health-time 01:45 --harvest-time 09:00 --synth-time 08:08 --health-day WED --health-time 09:30 --harvest-model m-harvest --synth-model m-synth --health-model m-health --feed-cap 3 --promote-limit 9 --actions-limit 4 --ig-limit 7 --x-media-limit 8 --vault /v/my-vault" "$(cat "$rr/arm.log")"
+if [ "$(wc -l < "$rr/arm.log")" -eq 1 ]; then echo "ok: unarmed qmd/others were not armed"; else echo "FAIL: apply armed an unarmed cadence"; cat "$rr/arm.log"; fail=1; fi
+sed '/ # HIMMEL-Pipeline-/s/^/#2520# /' "$tmp/rr-crons/crontab" > "$tmp/rr-crons/paused"; chmod +x "$tmp/rr-crons/paused"
+: > "$rr/arm.log"
+out=$(PIPELINE_CRONTAB="$tmp/rr-crons/paused" rr_env report_cadence_stale apply 2>&1)
+check "stale job warns before reactivating a paused schedule" "paused on purpose in the crontab" "$out"
+if [ -s "$rr/arm.log" ]; then echo "FAIL: a paused cadence was re-armed"; fail=1; fi
+synth_rearm() {
+  local f
+  for f in harvest synthesize health; do
+    sed "s/^\(# himmel-cadence-runner-format:\).*/\1 $1/" "$rrp/pipeline-$f.sh" > "$tmp/rr-synth.tmp" && cat "$tmp/rr-synth.tmp" > "$rrp/pipeline-$f.sh"
+  done
+  printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 02 * * * /x/h.sh # HIMMEL-Pipeline-Harvest\n%s * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n00 04 * * 0 /x/l.sh # HIMMEL-Pipeline-Health\nEOT\n' "$2" > "$tmp/rr-crons/crontab-synth"
+  chmod +x "$tmp/rr-crons/crontab-synth"
+  PIPELINE_CRONTAB="$tmp/rr-crons/crontab-synth" _pipeline_rearm_args "$rrp" | grep -A1 -x -- --synth-time | tail -1
+}
+check "03:00 chosen after the default moved is kept" "^03:00$" "$(synth_rearm 34 '00 03')"
+check "synthesize still at the old 03:00 default moves to 03:05" "^03:05$" "$(synth_rearm 33 '00 03' 2>"$tmp/synth-warning")"
+check "old schedule migration explains how to restore a deliberate 03:00" "03:00 to 03:05.*--synth-time 03:00" "$(cat "$tmp/synth-warning")"
+check "synthesize at an operator-chosen 03:45 is kept" "^03:45$" "$(synth_rearm 30 '45 03')"
+mkdir -p "$tmp/rr-qmd" "$tmp/rr-up"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n' > "$tmp/rr-qmd/qmd-reindex.sh"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n' > "$tmp/rr-up/upstream-watch.sh"
-printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n' > "$tmp/rr-gc/graph-choices.sh"
 : > "$rr/arm.log"
-out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab" UPSTREAMWATCH_CRONTAB="$tmp/rr-crons/crontab" GRAPH_CHOICES_CRONTAB="$tmp/rr-crons/crontab" \
-  PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-up" GRAPH_CHOICES_BAT_DIR="$tmp/rr-gc" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
+out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab" UPSTREAMWATCH_CRONTAB="$tmp/rr-crons/crontab" \
+  PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-up" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
 check "qmd re-armed at its own time" "luna/qmd-cadence arm --force --time 03:05" "$(cat "$rr/arm.log")"
 check "upstream-watch re-armed at its own zero-padded 08:09" "upstreams/upstream-watch-cadence arm --force --time 08:09" "$(cat "$rr/arm.log")"
-check "graph-choices re-armed at its own time" "graphify/graph-choices-cadence arm --force --time 09:40" "$(cat "$rr/arm.log")"
 printf '#!/bin/sh\necho "17 * * * * /x/q.sh # HIMMEL-Qmd-Reindex"\n' > "$tmp/rr-crons/crontab-hourly"; chmod +x "$tmp/rr-crons/crontab-hourly"
 : > "$rr/arm.log"
-out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab-hourly" PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
+out=$(QMD_CADENCE_CRONTAB="$tmp/rr-crons/crontab-hourly" PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-qmd" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
 check "qmd armed --hourly falls back to the nudge" "qmd-cadence runners are STALE" "$out"
 if [ ! -s "$rr/arm.log" ]; then echo "ok: hourly qmd is not re-armed at the daily default"; else echo "FAIL: hourly qmd re-armed"; cat "$rr/arm.log"; fail=1; fi
 printf '#!/bin/sh\ncat <<EOT\n45 01 * * * /x/f.sh # HIMMEL-Pipeline-FetchHealth\n00 09 * * 2 /x/h.sh # HIMMEL-Pipeline-Harvest\n08 08 * * * /x/s.sh # HIMMEL-Pipeline-Synthesize\n30 09 * * 3 /x/l.sh # HIMMEL-Pipeline-Health\nEOT\n' > "$tmp/rr-crons/crontab-weekly"; chmod +x "$tmp/rr-crons/crontab-weekly"
 : > "$rr/arm.log"
-out=$(PIPELINE_CRONTAB="$tmp/rr-crons/crontab-weekly" PIPELINE_BAT_DIR="$rrp" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
+out=$(PIPELINE_CRONTAB="$tmp/rr-crons/crontab-weekly" PIPELINE_BAT_DIR="$rrp" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" report_cadence_stale apply 2>&1)
 check "pipeline harvest armed on a weekday falls back to the nudge" "pipeline-cadence runners are STALE" "$out"
 if [ ! -s "$rr/arm.log" ]; then echo "ok: weekly harvest is not re-armed as daily"; else echo "FAIL: weekly harvest re-armed"; cat "$rr/arm.log"; fail=1; fi
 mkdir -p "$tmp/rr-steer" "$tmp/rr-cronstub"
@@ -803,31 +822,57 @@ mkdir -p "$tmp/rr-steer" "$tmp/rr-cronstub"
 printf '#!/usr/bin/env bash\n# himmel-cadence-runner-format: %s\nlog=x\nexport STEERING_CULL_BACKEND=claude-cli\nbash /r/steering-cull-cadence.sh run --repo /r --proposal-dir /p/dir --chief chief-a >> "$log" 2>&1\n' "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" > "$tmp/rr-steer/steering-cull-cadence.sh"
 printf '#!/bin/sh\necho "30 6 * * 3 \\"/x/steering-cull-cadence.sh\\" # HIMMEL-SteeringCull"\n' > "$tmp/rr-cronstub/crontab"; chmod +x "$tmp/rr-cronstub/crontab"
 : > "$rr/arm.log"
-out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
+out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
   STEERING_CULL_CRONTAB="$tmp/rr-cronstub/crontab" report_cadence_stale apply 2>&1)
 check "steering-cull re-armed with its proposal dir, schedule, chief and backend" \
   "cleanup/steering-cull-cadence arm --force --proposal-dir /p/dir --day 3 --time 06:30 --chief chief-a --backend claude-cli" "$(cat "$rr/arm.log")"
 # shellcheck disable=SC2016  # the fixture runner's own $log stays literal
 printf '#!/usr/bin/env bash\n# himmel-cadence-runner-format: %s\nlog=x\nexport STEERING_CULL_BACKEND=claude-cli\nbash /r/steering-cull-cadence.sh run --repo /r --proposal-dir /p/my\\ dir --chief chief-a >> "$log" 2>&1\n' "$((CADENCE_RUNNER_FORMAT_VERSION - 1))" > "$tmp/rr-steer/steering-cull-cadence.sh"
 : > "$rr/arm.log"
-out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
+out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
   STEERING_CULL_CRONTAB="$tmp/rr-cronstub/crontab" report_cadence_stale apply 2>&1)
 check "steering-cull proposal dir with a space stays one argument" "steering-cull-cadence arm --force --proposal-dir /p/my dir --day 3 --time 06:30 --chief chief-a --backend claude-cli \[12\]" "$(cat "$rr/arm.log")"
 printf '#!/bin/sh\necho "09 08 * * 3 \\"/x/steering-cull-cadence.sh\\" # HIMMEL-SteeringCull"\n' > "$tmp/rr-cronstub/crontab"
 : > "$rr/arm.log"
-out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
+out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
   STEERING_CULL_CRONTAB="$tmp/rr-cronstub/crontab" report_cadence_stale apply 2>&1)
 check "steering-cull zero-padded 08:09 is not read as octal" "steering-cull-cadence arm --force --proposal-dir /p/my dir --day 3 --time 08:09" "$(cat "$rr/arm.log")"
 rm -f "$tmp/rr-steer/steering-cull-cadence.sh"; printf '#!/usr/bin/env bash\n# himmel-cadence-runner-format: 1\nunreadable\n' > "$tmp/rr-steer/steering-cull-cadence.sh"
 : > "$rr/arm.log"
-out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" GRAPHMAP_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
-  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" GRAPH_CHOICES_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
+out=$(PIPELINE_BAT_DIR="$tmp/rr-none" HIMMEL_REARM_ROOT="$rr" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-steer" \
   STEERING_CULL_CRONTAB="$tmp/rr-cronstub/crontab" report_cadence_stale apply 2>&1)
 check "steering-cull with an unreadable runner falls back to the nudge" "steering-cull-cadence runners are STALE" "$out"
 if [ ! -s "$rr/arm.log" ]; then echo "ok: unreadable steering-cull runner is not armed blind"; else echo "FAIL: steering-cull armed without its proposal dir"; fail=1; fi
+
+mkdir -p "$tmp/rr-drift"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n    /bin/claude --model opus do\\ it < /dev/null\n' > "$tmp/rr-drift/drift-fix.sh"
+printf '#!/bin/sh\ncat <<EOT\n15 06 * * * /x/d.sh # HIMMEL-DriftFix\n09 08 * * * /x/r.sh # HIMMEL-ForkResync\nEOT\n' > "$tmp/rr-crons/crontab-drift"; chmod +x "$tmp/rr-crons/crontab-drift"
+drift_env() { HIMMEL_REARM_ROOT="$rr" PIPELINE_BAT_DIR="$tmp/rr-none" QMD_CADENCE_BAT_DIR="$tmp/rr-none" \
+  UPSTREAMWATCH_BAT_DIR="$tmp/rr-none" STEERING_CULL_RUNNER_DIR="$tmp/rr-none" \
+  DRIFTFIX_BAT_DIR="$tmp/rr-drift" DRIFTFIX_CRONTAB="$tmp/rr-crons/crontab-drift" "$@"; }
+: > "$rr/arm.log"
+out=$(drift_env report_cadence_stale check 2>&1)
+check "stale drift-fix cadence is named" "drift-fix-cadence runners are STALE" "$out"
+check "stale drift-fix cadence gets a re-arm hint" "bash scripts/upstreams/drift-fix-cadence.sh arm --force" "$out"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "drift-fix re-armed with its own times and model" "upstreams/drift-fix-cadence arm --force --time 06:15 --resync-time 08:09 --model opus" "$(cat "$rr/arm.log")"
+printf '#!/bin/sh\necho "# 15 06 * * * /x/d.sh # HIMMEL-DriftFix"\necho "09 08 * * * /x/r.sh # HIMMEL-ForkResync"\n' > "$tmp/rr-crons/crontab-drift"
+: > "$rr/arm.log"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "a commented drift-fix row leaves the stale runner for manual review" "drift-fix-cadence runners are STALE" "$out"
+if [ ! -s "$rr/arm.log" ]; then echo "ok: a disabled drift-fix stays off"; else echo "FAIL: drift-fix was re-armed despite the commented row"; fail=1; fi
+printf '#!/bin/sh\necho "15 06 * * * /x/d.sh # HIMMEL-DriftFix"\n' > "$tmp/rr-crons/crontab-drift"
+: > "$rr/arm.log"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "drift-fix with one entry missing falls back to the nudge" "drift-fix-cadence runners are STALE" "$out"
+if [ ! -s "$rr/arm.log" ]; then echo "ok: half-read drift-fix is not re-armed"; else echo "FAIL: drift-fix re-armed without both times"; cat "$rr/arm.log"; fail=1; fi
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\n' "$CADENCE_RUNNER_FORMAT_VERSION" > "$tmp/rr-drift/drift-fix.sh"
+out=$(drift_env report_cadence_stale check 2>&1)
+if [ -z "$out" ]; then echo "ok: current drift-fix cadence → silent"; else echo "FAIL: current drift-fix cadence wrongly nudged"; printf '%s\n' "$out"; fail=1; fi
 
 bareP="$tmp/bareP/NousResearch/hermes-agent.git"
 mkdir -p "$bareP"; git init -q --bare "$bareP"

@@ -49,7 +49,7 @@ run() {
 now() { date -u +'%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "unknown-time"; }
 
 find_open_issue() {
-  if [ "${DRY_RUN:-0}" = "1" ]; then
+  if [ "${DRY_RUN:-0}" = "1" ] && [ "${DRY_RUN_LOOKUP:-}" != live ]; then
     [ "${DRY_RUN_LOOKUP_FAIL:-0}" = "1" ] && return 1
     printf '%s' "${DRY_RUN_OPEN_ISSUE:-}"
     return 0
@@ -66,8 +66,9 @@ parse_report() {
   local re_arrow='([^ ]+) -> ([^ )]+)'
   local re_tag='latest tag ([^;]+); (fork synced to|installed) ([^ ]+)'
   local re_latest='latest ([^ )]+)'
+  local re_verdict='^([^ ]+): (RETIRE|ARCHIVE IT|UNREGISTERED|HOLD INCOMPLETE|HOLD EXPIRED) +\((.*)\)$'
   local re_fork='fork-behind upstream=([^ ]+) behind=([0-9]+) ahead=([0-9]+) action=(.+)\)$'
-  : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"
+  : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"; : > "$wd/wording.txt"
   local carried held
   carried="$(sed -n 's/^  \([^@ ]*\)@[^:]*: .*fork-behind upstream=[^ ]* behind=[0-9]* ahead=[1-9][0-9]*.*/\1/p' "$REPORT" | sort -u)"
   held="$(sed -n 's/^  \([^@ :]*\/[^@ :]*\)@[^: ]*: HELD .*/\1/p' "$REPORT" | sort -u)"
@@ -77,12 +78,22 @@ parse_report() {
       "== vendored forks"*) sec=vendored; continue ;;
       "== carried upstreams"*) sec=carried; continue ;;
       "== pinned tools"*) sec=pins; continue ;;
+      "== model wording"*) sec=wording; continue ;;
       "=="*) sec=""; continue ;;
       "  "*) ;;
       *) continue ;;
     esac
     rest="${line#  }"
-    if [[ "$rest" == *": VENDORED"* ]]; then
+    if [ "$sec" = wording ]; then
+      case "$rest" in
+        *": CURRENT"*|*": not configured"*) printf '%s\n' "$line" >> "$wd/other.txt" ;;
+        *) printf '%s\n' "$rest" >> "$wd/wording.txt" ;;
+      esac
+      continue
+    fi
+    if [[ "$rest" =~ $re_verdict ]]; then
+      printf '%s|fork: %s|-|-|%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" >> "$wd/behind.tsv"
+    elif [[ "$rest" == *": VENDORED"* ]]; then
       printf -- '- %s\n' "$rest" >> "$wd/vendored.txt"
     elif [[ "$rest" == *": BEHIND"* ]]; then
       detail="${rest#*: BEHIND}"
@@ -139,7 +150,8 @@ parse_report() {
       printf '%s\n' "$line" >> "$wd/other.txt"
     fi
   done < "$REPORT"
-  cut -d'|' -f1 "$wd/behind.tsv" | LC_ALL=C sort > "$wd/behind-names.txt"
+  { cut -d'|' -f1 "$wd/behind.tsv"; sed -n 's/^\([^ ]*\): DRIFT .*/model-wording:\1/p' "$wd/wording.txt"; } \
+    | LC_ALL=C sort > "$wd/behind-names.txt"
 }
 
 build_body() {
@@ -160,6 +172,14 @@ build_body() {
       echo "Nothing is BEHIND upstream in this run."
     fi
     echo ""
+    if [ -s "$wd/wording.txt" ]; then
+      echo "### Wording sites to re-check"
+      echo ""
+      echo '```'
+      cat "$wd/wording.txt"
+      echo '```'
+      echo ""
+    fi
     if [ -s "$wd/vendored.txt" ]; then
       echo "### Vendored (upstream-owned pins) — no action unless upstream advances"
       echo ""
@@ -177,20 +197,20 @@ build_body() {
     echo ""
     echo "_Maintained in place by the nightly \`fork-drift\` workflow; auto-closed when drift clears. Last drift detected: $(now)._"
     echo ""
-    echo "To resolve: run the action in each row, then this issue closes on the next nightly run."
+    echo "To resolve: run the action in each table row. For a wording finding, re-check the listed sites, then change scripts/upstreams.json as the finding says. The issue closes after the next nightly run that finds everything current."
     echo ""
     echo "<!-- fork-drift-behind: $names -->"
   } > "$body_file"
 }
 
 old_body() {
-  if [ "${DRY_RUN:-0}" = "1" ]; then printf '%s' "${DRY_RUN_OLD_BODY:-}"; return 0; fi
+  if [ "${DRY_RUN:-0}" = "1" ] && [ "${DRY_RUN_LOOKUP:-}" != live ]; then printf '%s' "${DRY_RUN_OLD_BODY:-}"; return 0; fi
   gh issue view "$1" --json body --jq .body 2>/dev/null
 }
 
 delta_comment() {
   local num="$1" wd="$2" n added cleared d prev
-  n="$(wc -l < "$wd/behind.tsv" | tr -d ' ')"
+  n="$(wc -l < "$wd/behind-names.txt" | tr -d ' ')"
   if ! prev="$(old_body "$num")"; then
     printf 'Still drifting: %s items (change since last run unavailable)' "$n"
     return 0

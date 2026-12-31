@@ -9,7 +9,7 @@ import { reduce, type ReleaseState } from './reducer.js';
 import { sealRowPins } from './pin-seal.js';
 import type { SignerState } from './signer.js';
 import type { WriteBinding } from './version-writes.js';
-import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
+import { byTime, type Baseline, type Declaration, type EventRow, type IssueSnap, type Lease, type Op, type OperatorKind, type OperatorRow, type RequestRow, type RulingRow } from './types.js';
 
 export interface JiraPort {
   placeBacklog?(key: string, target: 'Backlog' | 'To Do'): Promise<string>;
@@ -42,8 +42,9 @@ const f = (ctx: Ctx, name: string) => join(ctx.dir, name);
 const ts = (ctx: Ctx) => ctx.now().toISOString();
 
 const seq = (prefix: string, ids: Iterable<string>) => {
-  const re = new RegExp(`^${prefix}-(\\d+)$`);
-  const n = Math.max(0, ...[...ids].map((id) => Number(re.exec(id)?.[1] ?? 0)));
+  const head = `${prefix}-`;
+  const num = (tail: string) => (/^\d+$/.test(tail) ? Number(tail) : 0);
+  const n = Math.max(0, ...[...ids].map((id) => (id.startsWith(head) ? num(id.slice(head.length)) : 0)));
   return `${prefix}-${String(n + 1).padStart(4, '0')}`;
 };
 
@@ -105,7 +106,7 @@ function load(ctx: Ctx): Loaded | { unknown: string } {
     k, decl: decl.value, baselines, base_history, operator,
     rulings: readChain<RulingRow>(f(ctx, 'rulings.jsonl'), k),
     events: readChain<EventRow>(f(ctx, 'events.jsonl'), k),
-    requests: readChain<RequestRow>(f(ctx, 'requests.jsonl'), k),
+    requests: withOwnNumbers(readChain<RequestRow>(f(ctx, 'requests.jsonl'), k)),
   };
 }
 
@@ -228,7 +229,7 @@ export function readSignerState(env: Record<string, string | undefined>, mirrorR
     if (chain.bad.length) unreadable ??= `release ${release}: operator.jsonl does not verify (${chain.bad[0]})`;
     chain.verified.forEach((r, i) => { if (r.kind === 'spec-signer') rows.push({ r, release, i }); });
   }
-  rows.sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
+  rows.sort((a, b) => byTime(a.r.ts, b.r.ts) || a.release.localeCompare(b.release) || a.i - b.i);
   const records = rows.map(({ r }) => r);
   const issues = records.some((r) => r.keys?.length) ? readMirrorFilesUnverified(mirrorRoot).issues : null;
   return { records, unreadable, issues };
@@ -261,11 +262,30 @@ export function readLease(ctx: Ctx, k: Buffer): Lease {
   return l.value;
 }
 
+const sameAsk = (a: RequestRow, b: RequestRow): boolean => a.key === b.key && a.verb === b.verb && a.from_v === b.from_v && a.to_v === b.to_v;
+
+export function withOwnNumbers(requests: Chain<RequestRow>): Chain<RequestRow> {
+  const asksOf = new Map<string, RequestRow[]>();
+  const numbered = (r: RequestRow): RequestRow => {
+    const asks = asksOf.get(r.req);
+    if (!asks) {
+      asksOf.set(r.req, [r]);
+      return r;
+    }
+    let n = asks.findIndex((x) => sameAsk(x, r));
+    if (n < 0) n = asks.push(r) - 1;
+    return n === 0 ? r : { ...r, req: `${r.req}-${n + 1}` };
+  };
+  return { ...requests, verified: requests.verified.map(numbered) };
+}
+
+export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {
+  return new Map(withOwnNumbers(requests).verified.map((r) => [r.req, r]));
+}
+
 export function latestRequests(requests: Chain<RequestRow>): Map<string, RequestRow> {
   if (requests.bad.length) throw new Error(`release: requests.jsonl does not verify (${requests.bad[0]})`);
-  const m = new Map<string, RequestRow>();
-  for (const r of requests.verified) m.set(r.req, r);
-  return m;
+  return latestOrEmpty(requests);
 }
 
 export const vName = (v: string | null) => v ?? 'backlog';

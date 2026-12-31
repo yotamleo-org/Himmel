@@ -13,7 +13,7 @@
 #
 # This test therefore drives `git commit` through a REAL
 # `pre-commit install --hook-type commit-msg`, using the conventional-commit-msg
-# entry EXTRACTED FROM THE REPO'S OWN .pre-commit-config.yaml — so re-adding
+# entry EXTRACTED FROM fixtures/former-commit-checks.yaml — so re-adding
 # `pass_filenames: false` to that file turns this suite red rather than
 # silently restoring the vacuous gate.
 #
@@ -28,9 +28,8 @@
 # at all). Before load-dotenv.sh stripped a trailing comment, fixing the
 # wiring alone made every machine installed from that shape un-committable.
 #
-# Skips cleanly (exit 0) where pre-commit is not installed, matching
-# test-check-cr-before-push-precommit.sh. That exit 0 looks exactly like a
-# pass to any caller reading only rc — read the `== Summary ==` block instead.
+# Exits non-zero where pre-commit or git is missing: a suite that tested nothing
+# must not read as a pass. The runner skips it by name on a host without the tool.
 # `pre-commit` can also be present but off the NON-LOGIN PATH (measured on
 # ubuntu_new: lives at /home/osboxes/.local/bin/pre-commit, rc=127 under a
 # bare ssh exec, fine under `bash -lc`) — the same shape. Drive
@@ -46,7 +45,7 @@ REPO_ROOT="$(cd "$REPO_ROOT/.." && pwd)"
 HOOK="$SCRIPT_DIR/check-commit-msg.sh"
 LOADER="$REPO_ROOT/scripts/lib/load-dotenv.sh"
 MODE_LIB="$REPO_ROOT/scripts/lib/project-mode.sh"
-CONFIG="$REPO_ROOT/.pre-commit-config.yaml"
+CONFIG="$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml"
 ENV_EXAMPLE="$REPO_ROOT/.env.example"
 KEY_PFX=HIMMEL
 
@@ -63,8 +62,8 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1" >&2; FAIL=$((FAIL+1)); }
 
-command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"; exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v pre-commit >/dev/null 2>&1 || { echo "FAIL: pre-commit not installed - nothing was tested" >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "FAIL: git not installed - nothing was tested" >&2; exit 1; }
 for required in "$HOOK" "$LOADER" "$CONFIG" "$ENV_EXAMPLE"; do
     [ -f "$required" ] || { echo "FAIL: missing fixture input $required" >&2; exit 1; }
 done

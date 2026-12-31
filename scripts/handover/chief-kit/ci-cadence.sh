@@ -4,7 +4,7 @@
 #   ci-cadence.sh last              one TSV row per scheduled workflow, read at most once per
 #                                   CI_CADENCE_INTERVAL_SEC (default 1800), else served from the cache:
 #                                   <workflow>\t<status>\t<conclusion>\t<created epoch>\t<run id>
-#   ci-cadence.sh field             the tick's cadence= value: <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],...
+#   ci-cadence.sh field             the tick's cadence= value: <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],..., and daily-suites where the watched repo leaves suites out,
 #                                   or `?` when gh cannot be read and nothing fresh is cached
 #   ci-cadence.sh review            the tick's review= value: the daily failure review as one more scheduled
 #                                   row (see cmd_review): <date>:<age>:<failures>:<new>:<new 5+>:<filed>[:STALE]
@@ -15,20 +15,19 @@
 #                                   the station row for the ledger-drift check (see below)
 #
 # WATCHED: every workflow under .github/workflows with a `schedule:` trigger, listed in WORKFLOWS below
-# with its period in hours. The last SCHEDULED run (`--event schedule`) is the one that counts, so a
-# pull_request run of macos-cadence.yml that skipped for want of the ci:macos label never shows.
+# with its period in hours. The last SCHEDULED run (`--event schedule`) is the one that counts.
 #   RED     the run concluded failure or timed_out.
 #   SKIP    the run concluded skipped. A gate that skips on purpose (SNYK_TOKEN unset, a non-main ref) skips
 #           a STEP or a JOB and the run still concludes success, so a skipped run is always a wrong skip.
-#   MISSED  the newest scheduled run is older than 1.5 times the period.
-# A run still queued or in progress shows `running` and flags nothing. A workflow with no scheduled run
-# yet shows `none`.
+#   MISSED  the newest scheduled run is older than 1.5 times the period, or there is none and the workflow
+#           file has been on main longer than that (`<name>:none:<age>:0:MISSED`).
+# A run still queued or in progress shows `running` and flags nothing. A younger workflow with no scheduled run yet shows `none`.
 #
 # STATION ROW: fork-drift is already covered at the station (drift-fix-cadence.sh runs
 # check-plugin-drift.sh, the guard fork-drift.yml runs); ledger-drift had no row, so `arm` installs a
 # daily cron row that runs scripts/ci/ledger-drift.sh and reports a failure through
 # scripts/luna/cadence-alert.sh. The crontab is edited ONLY through crontab_locked_rmw (the cadence lock).
-# Pages, ci-image, macos-cadence and the ci nightly are CI-only: watched here, not mirrored. The Snyk
+# Pages, ci-image and main-full are CI-only: watched here, not mirrored. The Snyk
 # station row belongs to snyk-scan-cadence.sh; this file only watches snyk-weekly.
 #
 # Exit (last/field/cause): 0 always, a failed read prints `?`. Exit (arm etc.): 0 ok; 1 usage; 2 no cron
@@ -47,7 +46,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../../lib/timeout-bin.sh"
 GH_CMD="${CI_CADENCE_GH:-$SCRIPT_DIR/../../lib/gh-read.sh}"
 STATE_FILE="${CI_CADENCE_STATE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/ci-cadence.cache}"
-WORKFLOWS="ci.yml:24 ledger-drift.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 macos-cadence.yml:96 snyk-weekly.yml:168"
+WORKFLOWS="main-full.yml:24 fork-drift.yml:24 pages.yml:24 ci-image.yml:168 snyk-weekly.yml:168"
 
 now() { local n="${CI_CADENCE_NOW:-}"; case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s\n' "$n" ;; esac; }
 
@@ -97,17 +96,60 @@ fmt_age() {
     else printf '%sd' $(( s / 86400 )); fi
 }
 
+workflow_born() {
+    local dir="${CI_CADENCE_DIR:-$PWD}" wf="$1" ref=""
+    for ref in origin/main main HEAD; do
+        git -C "$dir" rev-parse --verify -q "${ref}^{commit}" >/dev/null 2>&1 && break  # swallow-ok: probes origin/main, main, HEAD in order
+        ref=""
+    done
+    [ -n "$ref" ] || return 1
+    git -C "$dir" cat-file -e "${ref}:.github/workflows/$wf" 2>/dev/null || return 1  # swallow-ok: absent workflow file stays none
+    git -C "$dir" -c log.showSignature=false log --first-parent --diff-merges=first-parent --no-patch --diff-filter=A -n 1 --format=%ct "$ref" -- ".github/workflows/$wf" 2>/dev/null  # swallow-ok: unreadable git history stays none
+}
+
+daily_entry() {
+    local t="$1" stamp age
+    [ -f "${CI_CADENCE_DIR:-$PWD}/scripts/ci/full-run-leaves-out.txt" ] || return 0
+    if ! stamp="$(stat -c %Y "${HOME:-}/.himmel/state/daily-suites.tsv" 2>/dev/null)"; then  # gnu-ok: Linux-only kit; swallow-ok: no state file is the MISSED case
+        printf 'daily-suites:missing:?:1:MISSED'
+        return
+    fi
+    age=$(( t - stamp )); [ "$age" -ge 0 ] || age=0
+    printf 'daily-suites:written:%s:%s' "$(fmt_age "$age")" "$stamp"
+    [ "$age" -le 129600 ] || printf ':MISSED'
+}
+
 cmd_field() {
-    local rows rc=0 out="" wf status concl epoch id period state age flag name p t
+    local rows rc=0 out="" wf status concl epoch id period state age flag name p t daily born
     t="$(now)"
+    daily="$(daily_entry "$t")"
     rows="$(cmd_last)" || rc=$?
-    [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] || printf '?\n'; return 0; }
+    if [ "$rc" -ne 0 ]; then
+        case "$daily" in
+            *:MISSED) if [ "$rc" -eq 2 ]; then printf '%s\n' "$daily"; else printf '%s,?\n' "$daily"; fi ;;
+            *) [ "$rc" -eq 2 ] || printf '?\n' ;;
+        esac
+        return 0
+    fi
     while IFS=$'\t' read -r wf status concl epoch id; do
         [ -n "$wf" ] || continue
         name="${wf%.yml}"
-        if [ "$status" = none ]; then out="${out:+$out,}$name:none"; continue; fi
         period=24
         for p in $WORKFLOWS; do [ "${p%%:*}" = "$wf" ] && period="${p##*:}"; done
+        if [ "$status" = none ]; then
+            born="$(workflow_born "$wf")" || born=""
+            case "$born" in
+                ''|0|*[!0-9]*) out="${out:+$out,}$name:none" ;;
+                *)
+                    age=$(( t - born )); [ "$age" -ge 0 ] || age=0
+                    if [ "$age" -gt $(( period * 5400 )) ]; then
+                        out="${out:+$out,}$name:none:$(fmt_age "$age"):0:MISSED"
+                    else
+                        out="${out:+$out,}$name:none"
+                    fi ;;
+            esac
+            continue
+        fi
         state="$concl"; [ "$status" = completed ] || state=running
         age=$(( t - epoch )); [ "$age" -ge 0 ] || age=0
         flag=""
@@ -115,7 +157,7 @@ cmd_field() {
         [ -n "$flag" ] || [ "$status" != completed ] || [ "$epoch" -eq 0 ] || [ "$age" -le $(( period * 5400 )) ] || flag=MISSED
         out="${out:+$out,}$name:$state:$(fmt_age "$age"):$id${flag:+:$flag}"
     done <<< "$rows"
-    printf '%s\n' "${out:-?}"
+    printf '%s\n' "${out:+$out${daily:+,}}$daily"
 }
 
 cmd_review() {
@@ -141,6 +183,14 @@ cmd_cause() {
     local wf="${1:-}" id="${2:-}" kind="${3:-}" view url why
     wf="${wf%.yml}"
     case "$id" in ''|*[!0-9]*) echo "ERR ci-cadence: cause needs a numeric run id" >&2; return 1 ;; esac
+    if [ "$id" -eq 0 ] && [ "$kind" = MISSED ]; then
+        printf '%s run=0 MISSED no scheduled run cause: no scheduled run was found, past 1.5 times its period\n' "$wf"
+        return 0
+    fi
+    if [ "$wf" = daily-suites ]; then
+        printf '%s %s cause: the daily job has written no result file for 36 hours, or never; see ~/.claude/daily-suites-cadence/cron.log\n' "$wf" "$kind"
+        return 0
+    fi
     view="$(gh_run run view "$id" --json url,jobs --jq '[.url, (first(.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out")) // {} | [.name // "", (first(.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name) // "")] | join(" / "))] | @tsv' 2>/dev/null)" || view=""  # swallow-ok: an unreadable run view still wakes, with the cause said unreadable
     IFS=$'\t' read -r url why <<< "$view"
     [ -n "$url" ] || url="run $id (url unreadable)"

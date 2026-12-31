@@ -319,317 +319,48 @@ else
 fi
 rm -rf "$t"
 
-echo "== C33: HANDOVER_DIR set but unresolvable -> WARN (the runner refuses with rc=2; broken is not healthy) =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-root: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/does-not-exist" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'handover root is broken' && grepq "$c33_line" -F 'NOT the same as healthy' \
-    && ! grepq "$c33_line" -F 'bash scripts/graphify/graph-cadence.sh'; then
-    pass "C33 -> WARN (handover root unresolvable)"
+echo "== C33: an undelivered station finding -> WARN naming why; no mark -> silent =="
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 station: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home/.himmel/state/station-checks"; write_settings "$t/claude" "$WRAPPER"
+printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks/undelivered"
+out="$(env -u STATION_CHECK_STATE_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+mkdir "$t/elsewhere"; printf 'elsewhere-mark-why\n' > "$t/elsewhere/undelivered"
+out3="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/elsewhere" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out3" 'WARN C33-alert-delivery: elsewhere-mark-why'; then pass "C33 station mark is read from STATION_CHECK_STATE_DIR"; else fail "C33 station dir -> $(printf '%s' "$out3" | grep C33)"; fi
+rm -f "$t/home/.himmel/state/station-checks/undelivered"
+out2="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && grepq "$out2" 'Summary:' && ! grepq "$out2" 'C33-alert-delivery'; then
+    pass "C33 undelivered station finding -> WARN, gone with the mark"
 else
-    fail "C33 no-root -> $c33_line"
+    fail "C33 station -> $(printf '%s' "$out$out2" | grep C33)"
 fi
+mkdir "$t/home/.himmel/state/station-checks/undelivered"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: the undelivered station finding mark cannot be read'; then pass "C33 unreadable station mark -> WARN"; else fail "C33 unreadable mark -> $(printf '%s' "$out" | grep C33)"; fi
 rm -rf "$t"
 
-echo "== C33: inline handover chosen at install, dir not yet created -> OK (a valid configured state) =="
-t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 inline: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/cache" "$t/repo"; write_settings "$t/claude" "$WRAPPER"
-git init -q "$t/repo"
-printf '{"schemaVersion":2,"handover":{"mode":"inline","path":""}}\n' > "$t/cache/install-profile.json"
-out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE_DIR="$t/cache" bash "$DOC" --only C33 --no-color --root "$t/repo" 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'inline handover configured'; then
-    pass "C33 inline chosen -> OK"
-else
-    fail "C33 inline -> $c33_line"
-fi
-echo "== C33: no inline answer recorded and no handovers dir -> still WARN =="
-rm -f "$t/cache/install-profile.json"
-out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE_DIR="$t/cache" bash "$DOC" --only C33 --no-color --root "$t/repo" 2>&1)"
-if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else fail "C33 unrecorded -> $(printf '%s' "$out" | grep C33-graph)"; fi
-rm -rf "$t"
-
-echo "== C33: handover root resolvable but no ledger file -> OK, never WARN =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ledger: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover"; write_settings "$t/claude" "$WRAPPER"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'ledger absent'; then
-    pass "C33 -> OK (handover root resolvable, ledger absent — not yet armed)"
-else
-    fail "C33 no-ledger -> $c33_line"
-fi
-rm -rf "$t"
-
-echo "== C33: ledger present but EMPTY (readable) -> OK, the benign half of the split =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 empty-ledger: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-: > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'present but empty'; then
-    pass "C33 -> OK (ledger readable and genuinely empty — cadence armed but never fired)"
-else
-    fail "C33 empty-ledger -> $c33_line"
-fi
-rm -rf "$t"
-
-echo "== C33: ledger present but UNREADABLE -> WARN, never the empty-ledger OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 unreadable: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-chmod 000 "$t/handover/.graph-cadence/ledger.jsonl" 2>/dev/null || true
-if [ "$(id -u 2>/dev/null || echo 0)" = "0" ]; then
-    echo "  SKIP: C33 unreadable-ledger — running as root, chmod 000 does not deny read"
-elif tail -n 1 "$t/handover/.graph-cadence/ledger.jsonl" >/dev/null 2>&1; then
-    echo "  SKIP: C33 unreadable-ledger — chmod 000 did not deny this filesystem, fixture cannot be built"
-else
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-    c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-    if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'could not be READ'; then
-        pass "C33 -> WARN (unreadable ledger: undetermined, never a silent OK)"
-    else
-        fail "C33 unreadable -> $c33_line"
-    fi
-    if grepq "$c33_line" -F 'present but empty'; then
-        fail "C33 unreadable -> reported as the EMPTY-ledger OK, the exact codex-1 defect"
-    else
-        pass "C33 unreadable is not misreported as the empty-ledger case"
-    fi
-fi
-chmod 644 "$t/handover/.graph-cadence/ledger.jsonl" 2>/dev/null || true
-rm -rf "$t"
-
-echo "== C33: last recorded action=failed -> WARN immediately, regardless of age =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 failed-action: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":40,"action":"failed","pr":null,"duration_s":5,"error":"boom"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'FAILED (boom)' && ! grepq "$c33_line" -F 'graph-cadence.sh'; then
-    pass "C33 -> WARN (last recorded action=failed)"
-else
-    fail "C33 failed-action -> $c33_line"
-fi
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":40,"action":"failed","pr":null,"duration_s":5,"error":"semantic-update.sh exited 1: semantic-update: graphify extract exited 1 (refused: stale-snapshot) -- graph and manifest untouched"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'refused: stale-snapshot'; then
-    pass "C33 -> WARN names the ledger's refusal reason"
-else
-    fail "C33 refusal reason -> $c33_line"
-fi
-printf '{"ts":"%s","head":"aaa","graph_head":null,"merges_behind":null,"action":"failed","pr":null,"duration_s":88,"error":"semantic-update.sh exited 2: semantic-update: account A credit exhausted; retrying the batch on the other account semantic-batch: credit exhausted (HTTP 400) semantic-update: submitting the batch failed (rc 5) -- nothing submitted, graph and manifest untouched"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'FAILED (API credit exhausted)' \
-    && ! grepq "$c33_line" -F '? commits' && ! grepq "$c33_line" -F 'graph-cadence.sh'; then
-    pass "C33 -> WARN names the credit refusal, no '?' count, no bare-cadence remedy"
-else
-    fail "C33 credit refusal -> $c33_line"
-fi
-printf '{"ts":"%s","head":"aaa","graph_head":null,"merges_behind":null,"action":"failed","pr":null,"duration_s":97,"error":"semantic-update.sh exited 2: [graphify extract] wrote /x/graph.json — 0 nodes, 0 edges (no clustering) semantic-update: refusing the batch: auto routing: no account has room ({\\"verdict\\":\\"SKIPPED-BANK\\",\\"reason\\":\\"no-account-with-headroom\\"}) semantic-update: submitting the batch failed (rc 2) -- nothing submitted, graph and manifest untouched"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'FAILED (no API account has credit room)' \
-    && ! grepq "$c33_line" -F 'graph-cadence.sh'; then
-    pass "C33 -> WARN names the auto-routing credit refusal"
-else
-    fail "C33 no-room refusal -> $c33_line"
-fi
-c33_lock_row() {
-    printf '{"ts":"%s","head":"aaa","graph_head":null,"merges_behind":null,"action":"failed","pr":null,"duration_s":97,"error":"%s"}\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" > "$t/handover/.graph-cadence/ledger.jsonl"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" HIMMEL_API_CREDIT_CONFIG="$t/api-credit.json" bash "$DOC" --only C33 --no-color 2>&1)"
-    c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
-}
-no_room_err='semantic-update.sh exited 2: semantic-update: refusing the batch: auto routing: no account has room ({\"verdict\":\"SKIPPED-BANK\",\"reason\":\"no-account-with-headroom\"}) semantic-update: submitting the batch failed (rc 2)'
-walk_err='semantic-update.sh exited 2: semantic-update: refusing the batch: the credit state of account A cannot be read ({\"verdict\":\"SKIPPED-BANK\",\"reason\":\"no-account-with-headroom\",\"rows\":[{\"account\":\"A\",\"verdict\":\"BANK-UNKNOWN\",\"reason\":\"ledger-locked-or-unwritable\"}]}); the walk stops'
-status_err='api credit-state: ledger-locked-or-unwritable (/x/ledger.json.lock age 18000s, empty, holder unrecorded)'
-printf '{"ledger_path":"%s/credit/ledger.json"}\n' "$t" > "$t/api-credit.json"
-mkdir -p "$t/credit/ledger.json.lock"
-touch -t 202601010000 "$t/credit/ledger.json.lock"
-for c33_case in "$no_room_err" "$walk_err"; do
-    c33_lock_row "$c33_case"
-    if grepq "$c33_line" -F "WARN C33-graph-stale" && grepq "$c33_line" -F "clear the lock before topping up" \
-        && grepq "$c33_line" -E "FAILED \(credit ledger locked: $t/credit/ledger.json.lock, age [0-9]+d\)" \
-        && ! grepq "$c33_line" -F 'credit room' && ! grepq "$c33_line" -F 'top it up'; then
-        pass "C33 -> WARN names the locked ledger and its age, not missing credit"
-    else
-        fail "C33 locked ledger -> $c33_line"
-    fi
-done
-touch "$t/credit/ledger.json.lock"
-c33_lock_row "$no_room_err"
-if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'no single command fixes a credit refusal' \
-    && grepq "$c33_line" -F 'FAILED (no API account has credit room)'; then
-    pass "C33 -> a lock younger than the bound keeps the credit-room wording"
-else
-    fail "C33 young lock -> $c33_line"
-fi
-rmdir "$t/credit/ledger.json.lock" || fail "C33 removed-lock setup failed"
-c33_lock_row "$status_err"
-if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'check that the ledger folder is writable' \
-    && grepq "$c33_line" -F 'FAILED (credit ledger locked at that fire: lock age 18000s;'; then
-    pass "C33 -> WARN takes the lock age from the reason line once the lock is gone"
-else
-    fail "C33 locked reason line -> $c33_line"
-fi
-c33_lock_row "$walk_err"
-if grepq "$c33_line" -F 'WARN C33-graph-stale' && grepq "$c33_line" -F 'check that the ledger folder is writable' \
-    && grepq "$c33_line" -F 'FAILED (credit ledger locked or unwritable at that fire: lock age not recorded;'; then
-    pass "C33 -> WARN names a locked or unwritable ledger whose error records no age"
-else
-    fail "C33 locked walk with no lock left -> $c33_line"
-fi
-mkdir -p "$t/home/.himmel/state"
-printf '2026-10-23T14:35:00Z graph-cadence semantic-failed\n' > "$t/home/.himmel/state/cadence-alert-send-failed"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
+echo "== C33: a cadence alert that could not be delivered -> WARN naming the cadence; no marker -> silent =="
+t="$(mktemp -d -t himmel-doctor-c33.XXXXXX)" || { fail "C33 alert: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home/.himmel/state"; write_settings "$t/claude" "$WRAPPER"
+printf '2026-10-23T14:35:00Z qmd-reindex rc-4\n' > "$t/home/.himmel/state/cadence-alert-send-failed"
+rc=0; out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)" || rc=$?
 al_line="$(printf '%s' "$out" | grep 'C33-alert-delivery')"
-if grepq "$al_line" 'WARN C33-alert-delivery' && grepq "$al_line" -F 'graph-cadence'; then
+if grepq "$al_line" 'WARN C33-alert-delivery' && grepq "$al_line" -F 'qmd-reindex'; then
     pass "C33 -> WARN when the last cadence alert could not be delivered"
 else
     fail "C33 alert delivery -> $al_line"
 fi
-rm -f "$t/home/.himmel/state/cadence-alert-send-failed"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-if grep -q 'C33-alert-delivery' <<< "$out"; then
-    fail "C33 alert delivery reported with no failed-send marker"
-else
-    pass "C33 alert delivery is silent without the marker"
-fi
-rc=0; CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then
     pass "C33 WARN never flips himmel-doctor's own exit code"
 else
     fail "C33 WARN flipped the exit code" "rc=$rc"
 fi
-rm -rf "$t"
-
-echo "== C33: last row is old (beyond 3x the armed interval) -> WARN on age alone =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 stale-age: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-OLD_EPOCH=$(( $(date -u +%s) - 100000 ))
-OLD_TS="$(date -u -d "@$OLD_EPOCH" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$OLD_EPOCH" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
-if [ -z "$OLD_TS" ]; then
-    fail "C33 stale-age: could not derive a portable old timestamp — skipping this case's assertion"
+rm -f "$t/home/.himmel/state/cadence-alert-send-failed"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+if grep -q 'C33-alert-delivery' <<< "$out"; then
+    fail "C33 alert delivery reported with no failed-send marker"
 else
-    printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":40,"action":"merged","pr":null,"duration_s":5,"error":null}\n' \
-        "$OLD_TS" > "$t/handover/.graph-cadence/ledger.jsonl"
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-    c33_line="$(printf '%s' "$out" | grep -A1 'C33-graph-stale')"
-    if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F '3x the armed interval' \
-        && ! grepq "$c33_line" -F 'graph-cadence.sh'; then
-        pass "C33 -> WARN (last run older than 3x the armed cadence interval)"
-    else
-        fail "C33 stale-age -> $c33_line"
-    fi
-fi
-rm -rf "$t"
-
-echo "== C33: BSD date fallback (no GNU -d) reads a Z timestamp as UTC, not local time =="
-if ! date -u -d '1 hour ago' +%s >/dev/null 2>&1; then
-    echo "  SKIP: C33 bsd-date — host date lacks GNU -d, the BSD emulation shim cannot be built"
-else
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 bsd-date: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence" "$t/shim"; write_settings "$t/claude" "$WRAPPER"
-REAL_DATE="$(command -v date)"
-cat > "$t/shim/date" <<SHIM
-#!/usr/bin/env bash
-case "\$1" in
-    -d) exit 1 ;;
-    -j)
-        utc=0; shift
-        [ "\$1" = "-u" ] && { utc=1; shift; }
-        [ "\$1" = "-f" ] || exit 1
-        ts="\$3"; ts="\${ts%Z}"
-        if [ "\$utc" = 1 ]; then TZ=UTC "$REAL_DATE" -d "\$ts" +%s; else "$REAL_DATE" -d "\$ts" +%s; fi ;;
-    *) exec "$REAL_DATE" "\$@" ;;
-esac
-SHIM
-chmod +x "$t/shim/date"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
-    "$("$REAL_DATE" -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(PATH="$t/shim:$PATH" TZ=Etc/GMT-14 CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'OK   C33-graph-stale' && grepq "$c33_line" -F 'run 1h ago'; then
-    pass "C33 -> BSD date fallback parses the Z timestamp as UTC (age 1h)"
-else
-    fail "C33 bsd-date -> $c33_line"
-fi
-rm -rf "$t"
-fi
-
-echo "== C33: jq not on PATH -> WARN, never falls through to OK (codex-8: 'cannot tell' is not 'healthy') =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-jq: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-NOJQ_BIN="$t/nojq-bin"
-mkdir -p "$NOJQ_BIN"
-for f in /usr/bin/*; do
-    b="${f##*/}"
-    [ "$b" = "jq" ] && continue
-    [ -x "$f" ] && ln -s "$f" "$NOJQ_BIN/$b" 2>/dev/null
-done
-if PATH="$NOJQ_BIN" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
-    out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" PATH="$NOJQ_BIN" bash "$DOC" --only C33 --no-color 2>&1)"
-    c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-    if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'jq not on PATH'; then
-        pass "C33 -> WARN (jq missing, never a silent OK)"
-    else
-        fail "C33 no-jq -> $c33_line"
-    fi
-else
-    echo "  SKIP: C33 no-jq — the curated shadow PATH cannot run bash without jq here, so the fixture cannot be built"
-fi
-rm -rf "$t"
-
-echo "== C33: unparseable/unrecognized ledger row action -> WARN, never OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 bad-action: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"%s","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"some-future-action-this-doctor-does-not-know","pr":null,"duration_s":1,"error":null}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'unrecognized or undetermined'; then
-    pass "C33 -> WARN (unrecognized action value, never a silent OK)"
-else
-    fail "C33 bad-action -> $c33_line"
-fi
-rm -rf "$t"
-
-echo "== C33: RECOGNIZED action but a MISSING timestamp -> WARN (age cannot be established), never OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ts: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"head":"aaa","graph_head":"bbb","merges_behind":2,"action":"skipped","pr":null,"duration_s":1,"error":null}\n' \
-    > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'missing or unparseable timestamp'; then
-    pass "C33 -> WARN (recognized action, missing ts -- age undetermined, never a silent OK)"
-else
-    fail "C33 no-ts -> $c33_line"
-fi
-rm -rf "$t"
-
-echo "== C33: RECOGNIZED action but an INVALID (unparseable) timestamp -> WARN, never OK =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 bad-ts: mktemp -d failed"; exit 1; }
-mkdir -p "$t/claude" "$t/handover/.graph-cadence"; write_settings "$t/claude" "$WRAPPER"
-printf '{"ts":"not-a-real-timestamp","head":"aaa","graph_head":"bbb","merges_behind":2,"action":"merged","pr":null,"duration_s":1,"error":null}\n' \
-    > "$t/handover/.graph-cadence/ledger.jsonl"
-out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" HANDOVER_DIR="$t/handover" bash "$DOC" --only C33 --no-color 2>&1)"
-c33_line="$(printf '%s' "$out" | grep 'C33-graph-stale')"
-if grepq "$c33_line" 'WARN C33-graph-stale' && grepq "$c33_line" -F 'missing or unparseable timestamp'; then
-    pass "C33 -> WARN (recognized action, unparseable ts -- age undetermined, never a silent OK)"
-else
-    fail "C33 bad-ts -> $c33_line"
+    pass "C33 alert delivery is silent without the marker"
 fi
 rm -rf "$t"
 
@@ -671,7 +402,7 @@ c34_ha="$(. "$REPO_ROOT/scripts/lib/usage-cache-identity.sh"; current_account_ha
 c34_hb="$(. "$REPO_ROOT/scripts/lib/usage-cache-identity.sh"; current_account_hash "$t/login-b.json")"
 c34_now="$(date +%s)"
 c34_lift() {
-    jq -cn --arg a "$c34_ha" --argjson s "$1" --arg by "$2" --argjson u "$((c34_now+3600))" \
+    jq -cn --arg a "${3:-$c34_ha}" --argjson s "$1" --arg by "$2" --argjson u "$((c34_now+3600))" \
         '{window:"seven_day",until:$u,standing:$s,account:$a,set_by:$by,set_at:"x"}' > "$t/home/.himmel/state/usage-lift.json"
     chmod 600 "$t/home/.himmel/state/usage-lift.json"
 }
@@ -684,6 +415,13 @@ c34_follow_line() {
 }
 c34_no_hash() { ! grepq "$1" -E '[0-9a-f]{5}'; }
 c34_lift true "$(id -un)"
+c34_line="$(c34_follow_line "$c34_ha")"
+if grepq "$c34_line" -F 'OK   C34-cost-guards: lift set and VALID (standing=true, followed)' && c34_no_hash "$c34_line"; then
+    pass "C34 the user's standing lift holds before the first reading of the new account"
+else
+    fail "C34 standing lift before the first reading -> $c34_line"
+fi
+c34_lift false "$(id -un)" "$c34_hb"
 c34_line="$(c34_follow_line "$c34_ha")"
 if grepq "$c34_line" -F 'lift set but INVALID: cache-account' && grepq "$c34_line" -F 'force a refresh' && c34_no_hash "$c34_line"; then
     pass "C34 cache-account names the cache refresh"
@@ -1046,7 +784,7 @@ c3839_setup() {
     c3839_absent_t="$c3839_t/no-timeout $c3839_t/no-gtimeout"
 }
 
-echo "== C38: no uv -> WARN naming uv + graphify never installing, curl hint on Linux (RED) =="
+echo "== C38: no uv -> WARN naming uv, curl hint on Linux (RED) =="
 c3839_setup
 if [ -e "$c3839_absent_uv" ] || PATH="$FAKEBIN:$PATH" bash -c 'command -v "$1"' _ "$c3839_absent_uv" >/dev/null 2>&1; then
     fail "C38 no-uv: precondition — the absent-uv seam path resolves"
@@ -1054,9 +792,9 @@ elif [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
     fail "C38 no-uv: precondition — the uname stub did not report Linux"
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_UV="$c3839_absent_uv" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C38 --no-color 2>&1)"
-    if grepq "$out" 'WARN C38-uv-graphify' && grepq "$out" 'uv' && grepq "$out" -F 'graphify is uv-managed' \
+    if grepq "$out" 'WARN C38-uv' && grepq "$out" -F 'uv not on PATH' \
        && grepq "$out" -F 'https://astral.sh/uv/install.sh' && ! grepq "$out" -F 'brew install uv'; then
-        pass "C38 no uv -> WARN naming uv/graphify, astral curl hint (not brew) on Linux"
+        pass "C38 no uv -> WARN naming uv, astral curl hint (not brew) on Linux"
     else
         fail "C38 no uv -> $(printf '%s' "$out" | grep -A1 C38)"
     fi
@@ -1069,7 +807,7 @@ if [ "$(PATH="$c3839_t/uvbin:$FAKEBIN:$PATH" command -v uv)" != "$c3839_t/uvbin/
     fail "C38 uv-present: precondition — the stub uv is not what PATH resolves"
 else
     out="$(PATH="$c3839_t/uvbin:$FAKEBIN:$PATH" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C38 --no-color 2>&1)"
-    if grepq "$out" 'OK   C38-uv-graphify' && ! grepq "$out" 'WARN C38-uv-graphify'; then
+    if grepq "$out" 'OK   C38-uv' && ! grepq "$out" 'WARN C38-uv'; then
         pass "C38 uv present -> OK, no warning"
     else
         fail "C38 uv present -> $(printf '%s' "$out" | grep -A1 C38)"
@@ -1083,7 +821,7 @@ if [ "$(PATH="$c3839_t/darwin:$PATH" uname -s)" != Darwin ] || PATH="$c3839_t/da
     fail "C38 darwin: precondition — uname is not Darwin or the absent-uv seam resolves"
 else
     out="$(PATH="$c3839_t/darwin:$PATH" HIMMEL_DOCTOR_UV="$c3839_absent_uv" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C38 --no-color 2>&1)"
-    if grepq "$out" 'WARN C38-uv-graphify' && grepq "$out" -F 'brew install uv' && ! grepq "$out" -F 'astral.sh'; then
+    if grepq "$out" 'WARN C38-uv' && grepq "$out" -F 'brew install uv' && ! grepq "$out" -F 'astral.sh'; then
         pass "C38 darwin no uv -> WARN with the brew install uv remedy"
     else
         fail "C38 darwin no uv -> $(printf '%s' "$out" | grep -A1 C38)"
@@ -1091,7 +829,7 @@ else
 fi
 rm -rf "$c3839_t"
 
-echo "== C39: Darwin without a functional timeout/gtimeout -> WARN naming coreutils, unbounded refresh (RED) =="
+echo "== C39: Darwin without a functional timeout/gtimeout -> WARN naming coreutils, unbounded jobs (RED) =="
 c3839_setup
 if [ "$(PATH="$c3839_t/darwin:$PATH" uname -s)" != Darwin ]; then
     fail "C39 darwin no-timeout: precondition — the uname stub did not report Darwin"
@@ -1279,6 +1017,37 @@ rm -rf "$c79_t"
 c79_paths() { c79_tree="$c79_t/repo/marketplace/plugins/p1"; c79_cachedir="$c79_t/claude/plugins/cache/himmel/p1/1.0.0"; }
 c79_run() { CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1; }
 
+echo "== C79 (14316): many installs of one cache folder are compared once, and a second folder is still compared =="
+c79_setup "$c79_main"; c79_paths
+cp -R "$c79_cachedir" "$c79_t/second"
+printf '%s\n' "$c79_cache" > "$c79_t/second/hooks/hooks.json"
+mkdir -p "$c79_t/proj" "$c79_t/bin"
+c79_real_cmp="$(command -v cmp)"
+printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$c79_t" "$c79_real_cmp" > "$c79_t/bin/cmp"
+chmod +x "$c79_t/bin/cmp"
+c79_rows() {
+    local i=0
+    printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}' "$c79_cachedir"
+    while [ "$i" -lt 20 ]; do printf ',{"scope":"project","projectPath":"%s/proj","installPath":"%s","version":"1.0.0"}' "$c79_t" "$1"; i=$((i + 1)); done
+    printf ']}}\n'
+}
+c79_rows "$c79_cachedir" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(PATH="$c79_t/bin:$PATH" c79_run)"
+c79_once="$(wc -l < "$c79_t/cmps" | tr -d ' ')"
+if [ "$c79_once" = 2 ] && grepq "$out" -F '21 installed @himmel plugin cache(s) match'; then
+    pass "C79 (14316) 21 installs of one folder with two files -> two file compares, all 21 counted"
+else
+    fail "C79 (14316) one folder -> $c79_once file compares, $(printf '%s' "$out" | grep -A1 C79)"
+fi
+c79_rows "$c79_t/second" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(c79_run)"
+if [ "$(printf '%s\n' "$out" | grep -o 'p1@himmel 1.0.0: hooks/hooks.json' | wc -l | tr -d ' ')" = 1 ]; then
+    pass "C79 (14316) a second, drifted folder is compared too and named once"
+else
+    fail "C79 (14316) second folder -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
 echo "== C79 (11344-e1): an agents/ drift -> WARN naming the file =="
 c79_setup "$c79_main"; c79_paths
 mkdir -p "$c79_tree/agents" "$c79_cachedir/agents"
@@ -1418,6 +1187,7 @@ while [ $# -gt 0 ]; do
     case "$1" in -m) m="$2"; shift ;; -d) d="$2"; shift ;; -w) w="$2"; shift ;; -K) k=$(cat) ;; --noproxy) np="$2"; shift ;; -g|--globoff) gl=yes ;; esac
     shift
 done
+[ -n "$k" ] || cat > /dev/null
 mode="${C40_MODE:-ok}"
 case "$k" in *"Authorization: Bearer tok-for-the-test-only"*) hdr_auth=yes ;; *) hdr_auth=no ;; esac
 case "$d" in *'"method":"initialize"'*) hdr_call=init ;; *) hdr_call=vec ;; esac
@@ -1519,7 +1289,7 @@ c40_run() {
 }
 c40_precond() {
     local got rc
-    got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x)"; rc=$?
+    got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x </dev/null)"; rc=$?
     : > "$c40_t/log"
     case "$1" in
         down) [ "$rc" -eq 7 ] && [ -z "$got" ] ;;
@@ -2679,12 +2449,162 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" 
 else
     fail "C148 plugin -> rc=$rc $out"
 fi
+codex_stub_home "$t/untrusted-checkout" "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+rc=0; out="$(c148_run untrusted-checkout)" || rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" -F 'Codex lists no project hook entry for this checkout'; then
+    pass "C148 beside an unapproved plugin entry the untrusted checkout is still named"
+else
+    fail "C148 untrusted checkout -> rc=$rc $out"
+fi
 rc=0; out="$(c148_run ok "$t/no-such-codex")" || rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && ! grepq "$out" 'OK   C148'; then
     pass "C148 with no codex says it did not check, never OK"
 else
     fail "C148 no codex -> rc=$rc $out"
 fi
+rm -rf "$t"
+
+echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="
+t="$(mktemp -d -t c151.XXXXXX)" || { echo "FATAL: C151 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/old" "$t/new" "$t/gone" "$t/none" "$t/home/.config/qmd" "$t/empty"
+printf 'made-up-value-8126\n' > "$t/home/.config/qmd/http-token"; chmod 600 "$t/home/.config/qmd/http-token"
+c151_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
+printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c151_url" > "$t/old/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
+c151_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C151 --no-color 2>&1; }
+out="$(c151_run old home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 an entry that takes a variable is a WARN naming the installer"
+else
+    fail "C151 old entry -> $out"
+fi
+out="$(c151_run new home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
+    pass "C151 control: the helper with a token file is OK, and the value is not printed"
+else
+    fail "C151 control -> $out"
+fi
+out="$(c151_run new empty)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'Claude Code session with the qmd plugin once'; then
+    pass "C151 the helper with no token file is a WARN naming the step"
+else
+    fail "C151 no token -> $out"
+fi
+out="$(c151_run gone home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 a helper script that is not there is a WARN naming the installer"
+else
+    fail "C151 missing script -> $out"
+fi
+out="$(c151_run none home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 with no qmd entry there is nothing to warn about"
+else
+    fail "C151 no entry -> $out"
+fi
+mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
+sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
+out="$(c151_run comment home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin'; then
+    pass "C151 a table header with a comment is still the qmd entry"
+else
+    fail "C151 commented header -> $out"
+fi
+printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
+    pass "C151 runs the script the entry names, so a broken one is a WARN"
+else
+    fail "C151 broken script elsewhere -> $out"
+fi
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own header table is not called unsigned"
+else
+    fail "C151 header table -> $out"
+fi
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers on one line is not called unsigned"
+else
+    fail "C151 inline headers -> $out"
+fi
+printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 an empty sign-in header is a WARN"
+else
+    fail "C151 empty header -> $out"
+fi
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers helper is not called unsigned"
+else
+    fail "C151 own helper -> $out"
+fi
+mkdir -p "$t/bare"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C151 --no-color 2>&1)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 still checks with --root at a project that has no scripts"
+else
+    fail "C151 bare root -> $out"
+fi
+rm -rf "$t"
+
+echo "== C152: the hourly clean-up of the temp folder =="
+t="$(mktemp -d -t c152.XXXXXX)" || { echo "FATAL: C152 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/bin" "$t/home" "$t/claude" "$t/bare/scripts"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' '[ "$1" = -l ] || exit 9' '[ -z "${C152_DENY:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }' \
+    '[ -f "$C152_TAB" ] || { echo "crontab: no crontab for u" >&2; exit 1; }' 'cat "$C152_TAB"' > "$t/bin/crontab"
+chmod +x "$t/bin/crontab"
+ln -s "$REPO_ROOT/scripts/lib" "$t/bare/scripts/lib"
+c152_env() { env PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_TMP_ROOT="$t/tmp" CLAUDE_DIR="$t/claude" C152_TAB="$t/tab" "$@"; }
+c152_run() { c152_env bash "$DOC" --only C152 --no-color "$@" 2>&1; }
+row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run | sed -n 's/^DRY tmp-reap-cadence: would install the cron row: //p')"
+[ -n "$row" ] || fail "C152 setup: arm --dry-run printed no cron row"
+printf '%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
+gone=scripts/gone-c152.sh
+printf '%s\n' "${row//scripts\/tmp-reap.sh/$gone}" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
+spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
+printf '%s\n' "${row//$REPO_ROOT\/scripts\/tmp-reap.sh/$spaced}" > "$t/tab"
+grepq "$(cat "$t/tab")" -F 'my\ disk/tmp-reap.sh' || fail "C152 setup: the row holds no path with a space"
+out="$(c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 a path with a space -> not checked, never OK"; else fail "C152 spaced -> $out"; fi
+cat > "$t/bin/other-crontab" <<EOF
+#!/bin/sh
+[ "\$1" = -l ] || exit 9
+cat "$t/alt"
+EOF
+chmod +x "$t/bin/other-crontab"
+cp "$t/tab" "$t/alt"
+printf '%s\n' "$row" > "$t/tab"
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/bin/other-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked'; then pass "C152 the space check reads the crontab program the status read"; else fail "C152 override -> $out"; fi
+printf '#%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'commented out' && grepq "$out" -F 'tmp-reap-cadence.sh disarm && bash' && ! grepq "$out" 'OK   C152'; then pass "C152 a commented-out line -> WARN, disarm then arm"; else fail "C152 commented -> $out"; fi
+printf '0 0 * * * true\n' > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab' && grepq "$out" -F 'tmp-reap-cadence.sh arm' && ! grepq "$out" 'OK   C152'; then pass "C152 no line -> WARN with the remedy"; else fail "C152 missing -> $out"; fi
+rm -f "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab'; then pass "C152 no crontab at all -> WARN"; else fail "C152 empty -> $out"; fi
+out="$(C152_DENY=1 c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 an unreadable crontab -> not checked, never OK"; else fail "C152 unreadable -> $out"; fi
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/no-such-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: no crontab program' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 no crontab program -> no warning"; else fail "C152 no program -> $out"; fi
+out="$(c152_run --root "$t/bare")"
+if grepq "$out" 'OK   C152-tmp-reap' && grepq "$out" -F 'not found (skipped)'; then pass "C152 the script is not in the checkout -> skipped"; else fail "C152 no script -> $out"; fi
 rm -rf "$t"
 
 rm -rf "${c40_t:-}"

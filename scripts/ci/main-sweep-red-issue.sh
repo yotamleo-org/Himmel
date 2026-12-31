@@ -2,9 +2,9 @@
 # scripts/ci/main-sweep-red-issue.sh -- maintain ONE `main-red` issue for the
 # push-to-main CI sweep.
 #
-# Main has no per-merge push run; a sweep is a cron / dispatch run
-# of ci.yml on main, each testing the tip at its start, so completed sweeps
-# cover contiguous ranges of merges. main-sweep-red.yml runs this once per
+# A sweep is a push, cron or dispatch run of ci.yml on main. Merges that land
+# while a push run is busy share the next one, so completed sweeps cover
+# contiguous ranges of merges. main-sweep-red.yml runs this once per
 # completed sweep with the run id. A red job means "a green merge produced a red
 # main" (CI red triage policy: fix main); the issue names the tested sha and the
 # range since the last green sweep so the owning worker can be found by bisect.
@@ -39,9 +39,17 @@ REPO="${GITHUB_REPOSITORY:-}"
 LABEL="${MAIN_RED_ISSUE_LABEL:-main-red}"
 TITLE="main is red: the push-to-main CI sweep is failing (main-red)"
 MAX_RANGE=40
+CI_FILE=".github/workflows/ci.yml"
+REFUSED_JOB="GitHub refuses $CI_FILE"
+
+PUSHED=""
+if [ "$RUN_ID" = --refused ]; then
+  PUSHED="${2:-}"; RUN_ID=0
+  case "$PUSHED" in ''|*[!0-9a-f]*) RUN_ID="" ;; esac
+fi
 
 case "$RUN_ID" in
-  ''|*[!0-9]*) echo "usage: main-sweep-red-issue.sh <ci-run-id>  (GITHUB_REPOSITORY=owner/repo)" >&2; exit 2 ;;
+  ''|*[!0-9]*) echo "usage: main-sweep-red-issue.sh <ci-run-id> | --refused <pushed-sha>  (GITHUB_REPOSITORY=owner/repo)" >&2; exit 2 ;;
 esac
 if [ -z "$REPO" ]; then
   echo "main-sweep-red-issue: GITHUB_REPOSITORY is unset" >&2
@@ -66,6 +74,28 @@ static_name() {
 pass_deferred() {
   if grep -Fxq ci-quick "$2"; then cat "$1" >> "$2"; fi # read-sink-ok: both paths are this script's own files under $TMP
 }
+
+if [ -n "$PUSHED" ]; then
+  found=""
+  for _ in 1 2 3 4 5 6; do
+    if ! found="$(gh api "repos/$REPO/actions/runs?head_sha=$PUSHED&event=push&per_page=100" \
+        --jq ".workflow_runs[] | select((.path | split(\"@\")[0]) == \"$CI_FILE\") | \"\(.id) \(.name)\"")"; then
+      echo "main-sweep-red-issue: could not read the runs of $PUSHED (gh api failed)" >&2
+      exit 1
+    fi
+    [ -z "$found" ] || break
+    sleep 10
+  done
+  if [ -z "$found" ]; then
+    echo "main-sweep-red-issue: no $CI_FILE run listed for $PUSHED -- cannot tell whether GitHub refused it" >&2
+    exit 1
+  fi
+  RUN_ID="$(awk -v f="$CI_FILE" '$2 == f { print $1; exit }' <<< "$found")"
+  if [ -z "$RUN_ID" ]; then
+    echo "main-sweep-red-issue: no refused $CI_FILE run for $PUSHED -- nothing to report."
+    exit 0
+  fi
+fi
 
 if ! run_line="$(gh api "repos/$REPO/actions/runs/$RUN_ID" \
     --jq '"\(.head_sha) \(.conclusion // "none") \(.html_url)"')"; then
@@ -113,7 +143,6 @@ while IFS= read -r line; do
       esac
       continue ;;
     "main-sweep"*) continue ;;
-    *"(windows-latest"*) is_nightly=1; continue ;;
     "guard-corpus-full"*)
       [ "$concl" = "skipped" ] || is_nightly=1
       continue ;;
@@ -147,8 +176,13 @@ if [ -s "$TMP/agg-failed" ]; then
   fi
 fi
 
+if [ -n "$PUSHED" ]; then
+  printf '%s\n' "$REFUSED_JOB" >> "$TMP/failed"
+  n_jobs=1
+fi
+
 if [ "$is_nightly" -eq 1 ]; then
-  echo "main-sweep-red-issue: run $RUN_ID is the nightly (windows workers / guard-corpus-full ran) -- its tier=all jobs are not the fast-sweep verdict; nothing to report."
+  echo "main-sweep-red-issue: run $RUN_ID is the nightly (guard-corpus-full ran) -- its tier=all jobs are not the fast-sweep verdict; nothing to report."
   exit 0
 fi
 
@@ -160,6 +194,7 @@ if [ "$RUN_CONCLUSION" = "cancelled" ] && [ ! -s "$TMP/failed" ] && [ ! -s "$TMP
   echo "main-sweep-red-issue: run $RUN_ID was cancelled with no job finished -- not a verdict on main; nothing to report."
   exit 0
 fi
+[ -n "$PUSHED" ] || printf '%s\n' "$REFUSED_JOB" >> "$TMP/passed"
 
 if ! num="$(gh issue list --label "$LABEL" --state open --limit 1 \
     --json number --jq '.[0].number // empty' 2>/dev/null)"; then
@@ -211,6 +246,7 @@ newer_sweep_clears() {
   jl="$(gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=100" --paginate \
     --jq '.jobs[] | "\(.conclusion // "none")\t\(.name)"' 2>/dev/null)" || return 1
   : > "$TMP/newer-passed"; : > "$TMP/newer-deferred"
+  [ -z "$jl" ] || printf '%s\n' "$REFUSED_JOB" > "$TMP/newer-passed"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     c="${line%%"$tab"*}"; n="${line#*"$tab"}"
@@ -218,7 +254,6 @@ newer_sweep_clears() {
       "shell-unit (dispatch verify) ("*) n="${n/ (dispatch verify)/}" ;;
     esac
     case "$n" in
-      *"(windows-latest"*) return 1 ;;
       "guard-corpus-full"*) [ "$c" = "skipped" ] || return 1; continue ;;
     esac
     [ "$c" = "success" ] && printf '%s\n' "$n" >> "$TMP/newer-passed"
@@ -231,8 +266,9 @@ newer_sweep_clears() {
 }
 
 if [ -s "$TMP/failed" ]; then
-  newer_ids="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20" \
-    --jq ".workflow_runs[] | select(.id > $RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\")) | .id" 2>/dev/null)" || newer_ids=""
+  newer_q=".workflow_runs[] | select(.id > $RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\" or .event == \"push\") and .conclusion != \"cancelled\") | .id"
+  newer_ids="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100" \
+    --jq "$newer_q" 2>/dev/null)" || newer_ids=""
   for nid in $newer_ids; do
     case "$nid" in ''|*[!0-9]*) continue ;; esac
     if newer_sweep_clears "$nid"; then
@@ -271,7 +307,7 @@ range_text() {
 if [ -s "$TMP/failed" ]; then
   body_file="$TMP/body.md"
   {
-    echo "**Automated main-red report** -- maintained in place by main-sweep-red.yml. Do not open duplicates; this issue is refreshed each completed main CI sweep (cron or dispatch) and is closed automatically only after a later sweep runs and passes every job listed below."
+    echo "**Automated main-red report** -- maintained in place by main-sweep-red.yml. Do not open duplicates; this issue is refreshed each completed main CI sweep (push, cron or dispatch) and is closed automatically only after a later sweep runs and passes every job listed below."
     echo ""
     echo "Policy (CI red triage): a green merge followed by a red main means **fix main**. Find the owning PR from the range below and bisect by the failed jobs."
     echo ""

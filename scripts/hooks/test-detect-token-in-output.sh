@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/hooks/detect-token-in-output.sh.
-#
 # Usage: bash scripts/hooks/test-detect-token-in-output.sh
-#
-# Fixture tokens are BUILT at run time (prefix + a repeated character), so this
-# file holds no token-shaped literal: reading it trips neither gitleaks nor the
-# detector itself. The DM sender is the merge-block-alert seam
-# (MERGE_BLOCK_ALERT_CMD), a stub that records what it was asked to send.
 set -uo pipefail
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/detect-token-in-output.sh"
@@ -172,6 +166,65 @@ if [ "$(uname -s)" = Linux ]; then
     j_post Bash s-refused "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/refused-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" \
         TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
     if [ "$(sent_count)" = "$((before + 1))" ]; then pass "control: the next run with a working sender pages"; else fail "next run did not page (count=$(sent_count), before=$before)"; fi
+fi
+
+cat >"$TMP/start.sh" <<'EOF'
+echo "$$" >"$END_PID"
+exec bash "$1"
+EOF
+cat >"$TMP/end-send.sh" <<'EOF'
+#!/usr/bin/env bash
+kill -9 "$(cat "$END_PID")"
+EOF
+chmod +x "$TMP/end-send.sh"
+j_post Bash s-ended "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/ended-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/end-send.sh" \
+    END_PID="$TMP/end.pid" TELEGRAM_ACCESS_PATH="$TMP/access.json" \
+    bash "$TMP/start.sh" "$HOOK" >"$TMP/out" 2>"$TMP/err"
+rc=$?
+ended=$(find "$TMP/ended-alerts" -name 's-ended__*' 2>/dev/null)
+if [ "$rc" != 0 ] && [ -n "$ended" ]; then pass "control: the first run ended between its claim and its send"; else fail "first run was not ended (rc=$rc)"; fi
+next_run() {
+    j_post Bash s-ended "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/ended-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" \
+        TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+}
+before=$(sent_count)
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ] && [ "$(cat "$ended")" = sent ]; then pass "a claim whose sender is gone is taken over at once"; else fail "ended sender: nothing sent (count=$(sent_count), before=$before)"; fi
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ]; then pass "after the take-over the find is not sent again"; else fail "sent twice (count=$(sent_count), before=$before)"; fi
+printf '%s\n' "$$" >"$ended"
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ]; then pass "a claim whose sender still runs suppresses"; else fail "live claim re-paged"; fi
+cp "$TMP/end.pid" "$ended"
+guard_file="$TMP/ended-alerts/.after-$(cat "$TMP/end.pid")-${ended##*/}"
+: >"$guard_file"
+next_run
+if [ "$(sent_count)" = "$((before + 1))" ]; then pass "a take-over under way is not taken a second time"; else fail "second take-over sent (count=$(sent_count), before=$before)"; fi
+touch -t 200001010000 "$guard_file"
+next_run
+if [ "$(sent_count)" = "$((before + 2))" ] && [ "$(cat "$ended")" = sent ]; then pass "a take-over that was itself cut off is taken again"; else fail "cut-off take-over: nothing sent (count=$(sent_count), before=$before)"; fi
+printf '%s\n' "$$" >"$ended"
+cat >"$TMP/confirms.sh" <<'EOF'
+kill() { printf 'sent\n' >"$ENDED_MARK"; return 1; }
+EOF
+ENDED_MARK="$ended" BASH_ENV="$TMP/confirms.sh" next_run
+if [ "$(sent_count)" = "$((before + 2))" ] && [ "$(cat "$ended")" = sent ]; then pass "a sender that confirms and ends while its mark is read is not sent again"; else fail "confirmed find sent again (count=$(sent_count), before=$before)"; fi
+
+if command -v timeout >/dev/null 2>&1; then
+cat >"$TMP/int-send.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\t%s\n' "$1" "$2" >>"$SENT_LOG"
+kill "$(cat "$END_PID")"
+EOF
+chmod +x "$TMP/int-send.sh"
+before=$(sent_count)
+j_post Bash s-int "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/int-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/int-send.sh" \
+    END_PID="$TMP/int.pid" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" \
+    bash "$TMP/start.sh" "$HOOK" >"$TMP/out" 2>"$TMP/err"
+int_mark=$(find "$TMP/int-alerts" -name 's-int__*' 2>/dev/null)
+j_post Bash s-int "T=$TOK_GHP" | env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/int-alerts" MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" \
+    TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+if [ "$(sent_count)" = "$((before + 1))" ] && [ "$(cat "$int_mark" 2>/dev/null)" = sent ]; then pass "a stop signal during the send: confirmed, not sent twice"; else fail "stop signal during the send: sent twice or unconfirmed (count=$(sent_count), before=$before)"; fi
 fi
 
 cat >"$TMP/kind-send.sh" <<'EOF'
@@ -380,6 +433,17 @@ for sep in "" '"' ' ' '=' $'\n'; do
     glued_live "control $n: a service-account ya29 token alone or after a separator is named" "s39-$n" "${sep:+$seq_oauth$sep}$g_sa" "$(g_masked "$g_sa")"
     glued_live "control $n: a real ya29 token alone or before a separator is named" "s40-$n" "$g_real${sep:+$sep$seq_gh}" "$(g_masked "$g_real")"
 done
+dotted="ya29"".${pat_body:0:5}.${pat_body:0:60}"
+seq_short="ya29"".${B62:10:8}"
+glued_live "one more combination, 1" s45 "$seq_oauth$dotted" "$(g_masked "$dotted")"
+glued_live "one more combination, 2" s46 "$dotted$seq_short" "$(g_masked "$dotted")"
+before=$(sent_count)
+run_hook "$(j_post Bash s47 "T=$seq_oauth""ya29"".${B62:10:5}.${B62:20:10}")"
+if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then
+    pass "one more combination, 3"
+else fail "one more combination, 3 (rc=$rc, count=$(sent_count), before=$before)"; fi
+whole="ya29"".${pat_body:0:8}ya29"".${pat_body:8:5}.${pat_body:13:6}"
+glued_live "one more combination, 4" s48 "$whole" "$(g_masked "$whole")"
 
 ROOT=$(cd "$(dirname "$HOOK")/../.." && pwd)
 if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

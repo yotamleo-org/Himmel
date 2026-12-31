@@ -31,6 +31,29 @@ fakekey_debuglog() {
   return 1
 }
 
+fakekey_build_path() {
+  local claude_dir="${1%/*}" node_dir="${2%/*}" bun_bin bun_dir="" raw_dir
+  bun_bin=$(type -P bun 2>/dev/null) || bun_bin=""
+  if [ -z "$bun_bin" ] && [ -n "${HOME:-}" ] && [ -f "$HOME/.bun/bin/bun" ] && [ -x "$HOME/.bun/bin/bun" ]; then
+    bun_bin="$HOME/.bun/bin/bun"
+  fi
+  if [ -n "$bun_bin" ]; then
+    case "$bun_bin" in
+      */*) raw_dir="${bun_bin%/*}"; raw_dir="${raw_dir:-/}" ;;
+      *) raw_dir="." ;;
+    esac
+    bun_dir=$(CDPATH='' cd -P -- "$raw_dir" 2>/dev/null && pwd -P) || bun_dir=""
+  fi
+  local path="$claude_dir:$node_dir:/usr/local/bin:/usr/bin:/bin"
+  if [ -n "$bun_dir" ]; then
+    case ":$path:" in
+      *":$bun_dir:"*) ;;
+      *) path="$claude_dir:$node_dir:$bun_dir:/usr/local/bin:/usr/bin:/bin" ;;
+    esac
+  fi
+  printf '%s' "$path"
+}
+
 fakekey_run() {
   local out="${1:?fakekey_run: outdir}"
   shift
@@ -55,7 +78,8 @@ fakekey_run() {
   mkdir -p "$out/cfg" "$out/home" || return 4
   out=$(cd "$out" && pwd) || return 4
   rm -rf "$out/rc" "$out/out.json" "$out/err.txt" "$out/cfg/debug"
-  local path="${claude_bin%/*}:${node_bin%/*}:/usr/local/bin:/usr/bin:/bin"
+  local path
+  path=$(fakekey_build_path "$claude_bin" "$node_bin")
   local -a envv=(
     "PATH=$path" "HOME=$out/home" "CLAUDE_CONFIG_DIR=$out/cfg"
     "ANTHROPIC_API_KEY=$FAKEKEY_KEY" "ANTHROPIC_BASE_URL=$base"

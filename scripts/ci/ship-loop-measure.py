@@ -32,8 +32,9 @@ from datetime import datetime, timedelta, timezone
 
 PR_5941_MERGE = "2026-11-25T05:25:55Z"
 STATION_UTC_PLUS_1 = timezone(timedelta(hours=1))
-HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "bun-suites",
-         "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
+HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "hook-lib-suites",
+         "observability-and-himmelctl-suites", "bun-suites",
+         "node-suites", "other-js-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 GATE_JOB = "heavy-gate"
 HOLD_CAPS = (6, 12, 20, 60)
 TRANSIENT_GH = re.compile(r"HTTP 5\d\d|stream error|unexpected EOF|connection reset|INTERNAL_ERROR|GOAWAY")
@@ -229,13 +230,14 @@ query($q: String!, $after: String) {
         while t < hi:
             u = min(t + timedelta(hours=12), hi)
             rng = "%s..%s" % (t.strftime("%Y-%m-%dT%H:%M:%SZ"), u.strftime("%Y-%m-%dT%H:%M:%SZ"))
-            got = json.loads(self.gh(
-                "run", "list", "--repo", self.repo, "--workflow", "ci.yml", "--event", "pull_request",
-                "--created", rng, "--limit", "1000",
-                "--json", "databaseId,headBranch,headSha,status,conclusion,createdAt,startedAt,updatedAt,attempt"))
-            if len(got) >= 1000:
-                raise SystemExit("run list %s returned its 1000 limit: the slice is truncated" % rng)
-            out += got
+            for workflow in ("ci.yml", "pr.yml"):
+                got = json.loads(self.gh(
+                    "run", "list", "--repo", self.repo, "--workflow", workflow, "--event", "pull_request",
+                    "--created", rng, "--limit", "1000",
+                    "--json", "databaseId,headBranch,headSha,status,conclusion,createdAt,startedAt,updatedAt,attempt"))
+                if len(got) >= 1000:
+                    raise SystemExit("run list %s returned its 1000 limit: the slice is truncated" % rng)
+                out += got
             t = u
         seen, uniq = set(), []
         for r in out:

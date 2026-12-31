@@ -70,7 +70,7 @@ claude_json="$HOME/.claude.json"
 ctl() { node "$anchor/scripts/himmelctl/bin.js" "$@"; }
 
 write_profile() {
-  jq '.scope = "user"' "$anchor/docs/setup/profiles/adopter-project.install-profile.json" \
+  jq '.scope = "user" | del(.qmd)' "$anchor/docs/setup/profiles/adopter-project.install-profile.json" \
     > "$HOME/.claude/himmel/install-profile.json" || fail "cannot write the install profile"
 }
 

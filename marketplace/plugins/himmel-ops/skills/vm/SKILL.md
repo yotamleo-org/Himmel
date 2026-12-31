@@ -40,7 +40,8 @@ Do not use this as an always-on rule.
   free; enumerate via `VBoxManage list vms` + `showvminfo --machinereadable`
   before hardcoding a port. `vmsdk.py himmel-ar-<n>` (n in 1..`HIMMEL_VM_AR_MAX`,
   default 2) reads that port from the clone's NAT rule and takes the user and
-  password from `ubuntu_new`; no registry entry is needed.
+  password from the source VM's registry entry (`ubuntu_new` by default); the
+  clone itself needs no entry.
 - **After-report clones are persistent, never deleted** — `VBoxManage
   unregistervm --delete` is refused by this harness's auto-mode classifier,
   so `scripts/vm/after-report.sh` creates each clone once and restores it to
@@ -83,7 +84,7 @@ pass as a clean base run.
 Full usage line from the script:
 
 ```
-usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|push FILE [DEST]|trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>
+usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|push FILE [DEST]|trigger HANDOVER [--cwd DIR] [--timeout N]>
 ```
 
 | Verb | What it does |
@@ -98,7 +99,7 @@ usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NA
 | `provision` | Run the per-OS provisioner (`ubuntu-vm-setup.py` or `windows-vm-setup.py`) |
 | `e2e` | Run the install/uninstall symmetry e2e against an Ubuntu VM (delegates to `scripts/test-install-symmetry-vm.sh`) |
 | `push FILE [DEST]` | Copy one host file to the guest via SFTP (`DEST` defaults to `~/handover-inbox/<name>`; `.env*`, `*.local.json` and any other secret-set file refused) |
-| `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` | Fire a claude session ON the guest from a host handover file: pushes the handover, then either drives an immediate bounded session (default) or, with `--at`, arms the guest's own `arm-resume.sh` (at/atd backend). `--cwd` defaults to the guest's private-checkout path under `~/Documents/github/` (the ubuntu_new layout, verified 2026-07-09). `--long-gap` forwards arm-resume's `--long-gap` so a far `--at TIME` (>60 min out) is not refused (rc 9) by the long-gap guard; only valid with `--at`. Single-writer: do not trigger a ticket another writer owns |
+| `trigger HANDOVER [--cwd DIR] [--timeout N]` | Fire a claude session ON the guest from a host handover file: pushes the handover, then drives an immediate bounded session. `--cwd` defaults to the guest's private-checkout path under `~/Documents/github/` (the ubuntu_new layout, verified 2026-07-09). Single-writer: do not trigger a ticket another writer owns |
 
 **Secret boundary.** Every host→guest copy excludes `.env`,
 `.env.*` and `*.local.json` (incl. `.claude/settings.local.json`), and the guest
@@ -138,6 +139,14 @@ Same verbs: `up`, `down`, `snapshot NAME`, `restore NAME` / `revert NAME`, `exec
 - **At most 2 macOS VMs run at once** (Apple licence); `up` refuses a third.
 - `provision` and `e2e` are VirtualBox-only (exit 4); no vm-lease for tart VMs.
 - Never run, change or delete a golden; only `up` clones it.
+
+**Updating a golden** is one command, run on the Mac. It never boots the golden: it updates a copy
+(same macOS major, Homebrew tools) and puts the copy in its place only when a booted clone of it
+reports the expected version. See [Mac VMs](../../../../../docs/setup/vms.md#mac-vms-tart).
+
+```bash
+bash scripts/vm/tart-refresh.sh tahoe-dev-base-v2
+```
 
 ## After-report runner — `scripts/vm/after-report.sh`
 

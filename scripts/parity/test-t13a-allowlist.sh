@@ -19,10 +19,15 @@ PRE='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","comma
 BOTH='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 
 run_case() {
-    local name="$1" expect="$2" hpath="$3" body="$4"
+    local name="$1" expect="$2" hpath="$3" body="$4" before="${5:-}"
     local dir="$TMP_ROOT/$name"
-    mkdir -p "$dir/scripts/parity" "$dir/scripts/lib" "$dir/docs/internals" "$dir/src"
+    mkdir -p "$dir/scripts/parity" "$dir/scripts/lib" "$dir/scripts/himmel" "$dir/docs/internals" "$dir/src"
     cp "$REPO/scripts/parity/test-ws5-invariants.sh" "$REPO/scripts/parity/t12-no-bloat-lib.sh" "$dir/scripts/parity/"
+    cp "$REPO/scripts/himmel/go-phase.mjs" "$REPO/scripts/himmel/registry-effective.mjs" "$dir/scripts/himmel/"
+    if [ -n "$before" ]; then
+        mkdir -p "$dir/$(dirname "$hpath")"
+        printf '%s\n' "$before" > "$dir/$hpath"
+    fi
     printf '| copilot | deferred |\n' > "$dir/docs/internals/lane-parity.md"
     printf '# fixture\n' > "$dir/CLAUDE.md"
     printf 'export const x = 1;\n' > "$dir/src/a.ts"
@@ -59,9 +64,62 @@ echo "== T13(a): anything else still FAILS =="
 run_case listed-path-extra-event FAIL marketplace/plugins/himmel-guard/hooks/hooks.json "$BOTH"
 run_case unlisted-vendored-path FAIL marketplace/plugins/other-vendored/hooks/hooks.json "$SESSION"
 
+table() {
+    node --input-type=module - "$1" "$REPO/scripts/himmel/go-phase.mjs" <<'TABLE'
+import { pathToFileURL } from 'node:url';
+
+const [kind, lib] = process.argv.slice(-2);
+const { wrap } = await import(pathToFileURL(lib).href);
+const run = '"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh"';
+const runner = '"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js"';
+const chain = (...names) => {
+  const args = ` --chain --entry-timeout-s=180${names.map((n) => ` "$CLAUDE_PROJECT_DIR/scripts/hooks/${n}.sh"`).join('')}`;
+  return `if [ -f ${run} ]; then command -p sh ${run} ${runner}${args}; else node ${runner}${args}; fi`;
+};
+const start = (...names) => chain(...names).replaceAll('--entry-timeout-s=180', '--lifecycle');
+const wrapped = wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two'));
+const entry = (command, matcher = 'Bash') => ({ matcher, hooks: [{ type: 'command', command, timeout: 180 }] });
+const tables = {
+  base: [entry(chain('one', 'two'))],
+  wrapped: [entry(wrapped)],
+  fewer: [entry(chain('one'))],
+  second: [entry(wrapped), entry(wrapped)],
+  wider: [entry(wrapped, 'Bash|Write')],
+  more: [entry(wrap('PreToolUse', 'shell-chain', 180, chain('one', 'two', 'three')))],
+  front: [entry(`evil.sh; ${wrapped}`)],
+  startBase: [entry(start('one', 'two'))],
+  startFewer: [entry(start('one'))],
+  startOther: [entry(start('one', 'three'))],
+  startMore: [entry(start('one', 'two', 'three'))],
+  startFront: [entry(`evil.sh; ${start('one')}`)],
+  misnamed: [entry(wrap('PreToolUse', 'other', 180, chain('one', 'two')))],
+};
+process.stdout.write(JSON.stringify({ hooks: { PreToolUse: tables[kind] } }));
+TABLE
+}
+
+echo "== T13(a): the table is compared, not searched for the event's name =="
+project=.claude/settings.json
+base="$(table base)"
+[ -n "$base" ] || fail "the base table was not written"
+for kind in wrapped fewer; do
+    run_case "table-$kind" PASS "$project" "$(table "$kind")" "$base"
+done
+for kind in second wider more front misnamed; do
+    run_case "table-$kind" FAIL "$project" "$(table "$kind")" "$base"
+done
+start="$(table startBase)"
+[ -n "$start" ] || fail "the session-start table was not written"
+run_case start-to-startFewer PASS "$project" "$(table startFewer)" "$start"
+for kind in startOther startMore startFront base; do
+    run_case "start-to-$kind" FAIL "$project" "$(table "$kind")" "$start"
+done
+run_case guards-to-start-chain FAIL "$project" "$start" "$base"
+run_case table-unreadable FAIL "$project" '{' "$base"
+
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) allowlist control (3 cases)"
+echo "PASS: T13(a) control (17 cases)"
 exit 0
