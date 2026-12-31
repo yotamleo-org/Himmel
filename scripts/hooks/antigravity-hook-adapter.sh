@@ -1247,9 +1247,16 @@ case "$RAW_TOOL" in
         ;;
     search_web|send_message|ask_question)
         PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
-        run_chain_with_payload gate "$PAYLOAD" \
-            block-agy-salus-egress.sh \
-            peer-taint-gate.sh
+        if [ "$RAW_TOOL" != search_web ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                peer-taint-gate.sh
+        else
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                block-token-shaped-web-query.sh \
+                peer-taint-gate.sh
+        fi
         exit 0
         ;;
     exit_plan_mode|update_steps)

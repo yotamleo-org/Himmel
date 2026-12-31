@@ -113,7 +113,7 @@ export const daysOld = (iso, now) => {
 };
 
 export const DROPPED = "done/dropped";
-export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "built/limit", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
+export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
 
 const INDEX = new WeakMap();

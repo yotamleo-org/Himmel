@@ -56,6 +56,7 @@ the index is over two days old and no refresh is scheduled.
 | `doctor` | `scripts/doctor-cadence.sh` | always | Daily `himmel-doctor` run from the primary checkout. A FAIL or a new WARN goes to Telegram and the statusline shows the counts. Report only, fixes nothing. Cron only (Linux, macOS) |
 | `rollup` | `scripts/eval/rollup-cadence.sh` | always | Weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read. Runs `weekly-rollup.py write --versions 2` from the primary checkout: git and local scripts only, no Claude session, no usage. Its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch. Until it has run, Trends says whether the job is off or on and not run yet |
 | `pull-cadence` | `scripts/luna-vitals/connectors/pull-cadence.sh` | `GOOGLE_HEALTH_REFRESH_TOKEN` is set | Daily Google Health connector pull to a review artifact. No Claude session. Setup: [luna/google-health-connector-setup.md](luna/google-health-connector-setup.md) |
+| `himmel-update` | `scripts/himmel-update-cadence.sh` | installed from a git checkout | Hourly `himmel-update.sh --rebuild-stale`: rebuilds and restarts the built parts (config UI, Jira CLI, bypass launcher, marketplace) after your checkout has moved. It pulls nothing. A failed run raises the shared `cadence-alert.sh` alert. Uninstall does not remove it; run `disarm` first |
 
 `morning-report` (`scripts/handover/morning-report-cadence.sh`) is not in the
 registry, so the install wizard does not offer it. It runs daily at 07:10 local
@@ -87,14 +88,17 @@ under `~/.himmel/state/reconcile-backlog/`. A failed run keeps the last `latest.
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`), looks for new red runs of main (`red-main.sh look`) and
-runs the Codex reset alert, with no Claude session and no chief tick. A failed pull request read is tried once more in the same run; the
+runs the Codex reset alert, with no Claude session and no chief tick. A pull request
+merged since the last run is recorded, and the ticket in its title goes to Done with one
+line naming it. It stays open when the text has a line `completes-ticket: no` or
+`Remaining: <what is left>`, has a heading `Remaining` with text under it, or says `part of <ticket>`, when it has
+another open pull request, or when it carries an operator label; what Jira refuses is tried again on the next run. A failed pull request read is tried once more in the same run; the
 alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
 (default 3; `arm` carries the setting into the runner).
 The same run records the pull requests GitHub reports as merged, with one call, from
 30 December 2026 22:08 (Europe/Berlin) on. A pull request that already has a record keeps it;
 only a record from GitHub gives way to a later one from the status log, and keeps its merge commit.
-GitHub does not say whether a merge completes its ticket, so such a record counts as not
-complete and its text begins with `unknown:`.
+A record from before that rule counts as not complete and its text begins with `unknown:`.
 The same run copies the work lists into the database's rows, which
 the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
 handover bucket has `specs/status/work-import.json`, which names the files:

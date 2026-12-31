@@ -1809,5 +1809,11 @@ else
 fi
 rm -rf "$CRASH"
 
+echo "== Web search refusals =="
+FAKE_TOKEN="ghp_$(printf 'a%.0s' {1..36})"
+assert_deny "a token-shaped search query is refused" "block-token-shaped-web-query" \
+    "$(make_pre search_web "$(jq -cn --arg q "what is $FAKE_TOKEN" '{query:$q}')")"
+assert_pass "control: an ordinary search query passes" "$(make_pre search_web '{"query":"ghp token prefix"}')"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

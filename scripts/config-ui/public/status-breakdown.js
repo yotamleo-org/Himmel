@@ -3,7 +3,7 @@ import {
   DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
-import { droppedCounts, droppedRows } from "./status-dropped.js";
+import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
 const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status";
@@ -234,7 +234,7 @@ const WAITS = {
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
   "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
   "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
-  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "built/limit": { text: "A decision" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
+  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
 };
 function waitOf(model, t) {
   const open = openBlockers(model, t);
@@ -657,6 +657,6 @@ export function breakdown(model, given, go) {
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
   const split = ui.step && depth(ui) < 2 ? rows : null;
   if (ui.step || !rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui)), split));
-  el.append(...droppedRows(model, ui, go));
+  el.append(...droppedRows(model, ui, go, !depth(ui) && listsDropped(model, ui)));
   return el;
 }

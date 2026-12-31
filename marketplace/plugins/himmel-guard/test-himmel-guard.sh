@@ -29,6 +29,7 @@ for pair in \
     scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
     scripts/hooks/lib/guard-unwrap.sh:fences/hooks/lib/guard-unwrap.sh \
     scripts/hooks/lib/shell-tokenize.sh:fences/hooks/lib/shell-tokenize.sh \
+    scripts/hooks/lib/shell-tokenize.sh:lib/shell-tokenize.sh \
     scripts/lib/bash-ast.sh:fences/lib/bash-ast.sh \
     scripts/lib/timeout-bin.sh:fences/lib/timeout-bin.sh \
     scripts/lib/himmel-scope.sh:lib/himmel-scope.sh; do
@@ -119,6 +120,8 @@ printf 'readonly GREP_OPTIONS=x\n' > "$tmp/ro-env"
 jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV="$tmp/ro-env" bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
 grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
 want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
+
+if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
 
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"

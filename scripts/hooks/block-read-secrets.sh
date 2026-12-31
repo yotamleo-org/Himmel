@@ -242,6 +242,23 @@ _canon_parent() {
     _CP_OUT="$d"
 }
 
+_fp_dir_globs() {
+    local g
+    _FP_GLOBS=()
+    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        case "$g" in
+            /*/*|\*/*|\~/*)
+                case "$1:${g##*/}" in
+                    /:*|*[][*?\\]*) ;;
+                    *)
+                        # shellcheck disable=SC2254 # a descriptor token path is a glob
+                        case "$1" in ${g%/*}) ;; *) case "$_FP_CANON" in ${g%/*}) ;; *) continue ;; esac ;; esac ;;
+                esac ;;
+        esac
+        _FP_GLOBS[${#_FP_GLOBS[@]}]=$g
+    done
+}
+
 _fp_plain_file() {
     local t="$1" b d nc=0 hit=0
     case "$t" in
@@ -262,6 +279,7 @@ _fp_plain_file() {
         shopt -s nocasematch
         case "$d/" in *.ssh*|*config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         case "$c/" in *config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        _fp_dir_globs "$d"
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -277,7 +295,7 @@ _fp_plain_file() {
         *cr-floor-key*|*peer-bridge*|*api-credit*|*gcloud*) hit=1 ;;
     esac
     local g
-    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+    for g in ${_FP_GLOBS[@]+"${_FP_GLOBS[@]}"}; do
         # shellcheck disable=SC2254 # a descriptor token path is a glob
         case "$t" in $g) hit=1 ;; esac
         # shellcheck disable=SC2254
@@ -879,6 +897,21 @@ rs_ast_prove() {
     return 0
 }
 
+rs_glob_thin() {
+    local n run=0 i=0 last=$((${#g[@]} - 1))
+    RS_THIN=()
+    for n in "${g[@]}"; do
+        case "$n" in
+            [-+]*|*[!A-Za-z0-9_./:@%+,-]*|sudo|doas|env|xargs|time|nice|command|nohup|timeout|if|while|until|then|else|elif|inplace) run=0 ;;
+            *[Gg][Cc][Ll][Oo][Uu][Dd]*|*[Pp][Ee][Ee][Rr]-[Bb][Rr][Ii][Dd][Gg][Ee]*) run=0 ;;
+            /*) if _fp_plain_file "$n"; then run=$((run + 1)); else run=0; fi ;;
+            *) if _fp_plain_file "$PWD/$n"; then run=$((run + 1)); else run=0; fi ;;
+        esac
+        if [ "$run" -le 4 ] || [ "$i" = "$last" ]; then RS_THIN[${#RS_THIN[@]}]=$n; fi
+        i=$((i + 1))
+    done
+}
+
 rs_tokens() {
     local raw q='' tq c pre rest off=0 g glob=1 tqv
     RS_TOKS=()
@@ -922,7 +955,12 @@ rs_tokens() {
             # shellcheck disable=SC2206 # the glob is the point
             g=($raw)
             set -f
-            RS_TOKS+=("${g[@]}")
+            if [ "${#g[@]}" -gt 8 ] && [ -z "${CR_FLOOR_KEY_DIR:-}" ]; then
+                if [ "${RS_THIN_KEY-}" != "$PWD|$raw|${g[*]}" ]; then rs_glob_thin; RS_THIN_KEY="$PWD|$raw|${g[*]}"; fi
+                RS_TOKS+=("${RS_THIN[@]}")
+            else
+                RS_TOKS+=("${g[@]}")
+            fi
         fi
     done
     set +f
@@ -2263,6 +2301,15 @@ case "$tool" in
     Bash|PowerShell)
         cmd="$_rd_cmd"
         [ -z "$cmd" ] && exit 0
+        if [ "$tool" = Bash ] && [[ $cmd == *rtk* ]]; then
+            case "${BASH_SOURCE[0]}" in
+                */*) _gu_lib=${BASH_SOURCE[0]%/*}/lib/guard-unwrap.sh ;;
+                *) _gu_lib=lib/guard-unwrap.sh ;;
+            esac
+            # shellcheck source=lib/guard-unwrap.sh
+            . "$_gu_lib" 2>/dev/null || { echo "block-read-secrets: cannot load $_gu_lib - failing closed" >&2; exit 2; }
+            guard_drop_rtk "$cmd"; cmd=$GU_NO_RTK
+        fi
         rs_in=${RS_SKIP_CLAUSES:-}
         unset RS_SKIP_CLAUSES
 

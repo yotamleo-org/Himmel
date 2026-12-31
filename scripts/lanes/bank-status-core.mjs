@@ -8,6 +8,7 @@ export const CODEX_USAGE_PROBE_REMEDY = 'run: bun scripts/lanes/codex-usage-prob
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,6 +91,10 @@ export function claudeCacheReadings(parsed, nowMs, env = process.env) {
 
 const USAGE_LIFT = fileURLToPath(new URL('../lib/usage-lift.sh', import.meta.url));
 
+function launcherBash() {
+  try { return createRequire(import.meta.url)('../hooks/run-hook-with-bash.js').resolveBash(); } catch { return null; }
+}
+
 /**
  * The Claude lanes' state while the user's standing opt-out holds, else null: 'spent' only when the
  * last reading of the current account is at 100 percent and its reset is not known to have passed.
@@ -98,7 +103,8 @@ const USAGE_LIFT = fileURLToPath(new URL('../lib/usage-lift.sh', import.meta.url
  * @returns {'spent' | 'funded' | null}
  */
 export function claudeOptOutState(env, nowMs) {
-  if (spawnSync('bash', [USAGE_LIFT, 'opted-out'], { env, stdio: 'ignore', timeout: 5000 }).status !== 0) return null;
+  const bash = launcherBash();
+  if (!bash || spawnSync(bash, [USAGE_LIFT, 'opted-out'], { env, stdio: 'ignore', timeout: 5000 }).status !== 0) return null;
   let cache;
   try { cache = JSON.parse(readFileSync(env.CADENCE_USAGE_CACHE || defaultClaudeCachePath(env), 'utf8')); } catch { return 'funded'; }
   const account = currentAccountHash(env);

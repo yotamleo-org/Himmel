@@ -6,6 +6,8 @@
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
 ^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
+(^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
+^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
 ^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
 # a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
 ^marketplace/plugins/obsidian-triage/tools$	no-test-command
@@ -16,10 +18,13 @@
 ^scripts/cr/[^/]*\.sh$	scripts/cr/test-pr-check-run.sh	wide
 ^(\.claude/commands/pr-check|docs/handover/(worker-preface[^/]*|chief-template)|docs/internals/enforcement|scripts/cr/pr-check-ref/[^/]*)\.md$	scripts/testing/test-documented-commands.sh
 ^scripts/ci/suite-reasons\.tsv$	scripts/cr/test-pr-check-offbox.sh
+^scripts/(cr/pr-check-context\.sh|lib/review-paths\.tsv)$	scripts/cr/test-cr-guarded-closure.sh scripts/cr/test-pr-check-pair.sh
 ^scripts/cr/pr-check-offbox[^/]*\.sh$	scripts/cr/test-pr-check-offbox*.sh
 ^(scripts|plugins|marketplace)/.*\.(sh|mjs|py)$	scripts/lint/test-check-state-db-writes.sh	wide
 ^(\.claude/settings\.json|docs/internals/lane-parity\.md)$	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh
 ^marketplace/plugins/[^/]+/hooks/	scripts/lanes/test-lane-parity-check.sh scripts/antigravity/test-antigravity-hook-parity.sh	wide
 ^\.github/workflows/ci\.yml$	scripts/vm/boat/test-boat-run.sh
+^\.github/workflows/pr\.yml$	scripts/ci/test-pick-tests.sh scripts/ci/test-pick-parts.sh scripts/ci/test-ci-container-jobs.sh
+^scripts/(config-ui/(status-github\.ts|tests/test-status-page-flow\.sh)|evidence/drivers/himmel/(13638|13844)\.sh)$	scripts/evidence/test-driver-key-store.sh
 ^scripts/lib/merge-rows-effective\.py$	scripts/lib/test-ticket-status.sh scripts/handover/chief-kit/test-open-resume-notes.sh
 ^scripts/(telegram/operator-digest\.ts|handover/chief-kit/owed-service\.py)$	scripts/handover/chief-kit/test-t4-event-fixes.sh scripts/handover/chief-kit/test-chief-wait-stream.sh scripts/evidence/test-driver-key-store.sh
