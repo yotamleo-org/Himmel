@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic test for wire-statusline.sh.
+# Every case that can write the hud config pins CLAUDE_CONFIG_DIR to a throwaway folder; without it the real one is written.
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/wire-statusline.sh"
