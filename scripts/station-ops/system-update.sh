@@ -10,7 +10,7 @@ Run by the afk-sudo helper as root from the root-owned installed copy: --check b
 approves, the change after.
 Usage: system-update.sh [--check] --id ID [--operator-user U]    (U is not used)
 --check syncs nothing and says how many packages the last index sync would upgrade. When there
-is something to upgrade, both say reboot_recommended=yes|no. A held package lock fails the run; nothing is forced.
+is something to upgrade, both say reboot_recommended=yes|no. A held package lock fails the upgrade; nothing is forced.
 The full log is /var/log/himmel/ops/<id>.log.
 Exit: 0 ok, 1 failed. The last line is op=system-update ... result=...
 EOF

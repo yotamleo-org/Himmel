@@ -7,7 +7,7 @@ case "${1:-}" in
   cat <<'EOF'
 run-bun-tests.sh: run a bun suite and retry a failing one once.
 Usage: run-bun-tests.sh <suite-name> [bun test arguments...]
-The name is only a label; what to test stands in the bun arguments. A directory there with several
+The name labels the run and sets its default time limits; what to test stands in the bun arguments. A directory there with several
 test files runs as concurrent buckets; other flags than --dots,
 --reporter=junit, --reporter-outfile and --path-ignore-patterns run serially.
 Variables: BUN_TEST_JOBS (default 4, cap 8; 1 runs serially).
