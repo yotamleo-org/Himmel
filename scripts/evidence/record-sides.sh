@@ -46,7 +46,6 @@ reap() {
     for p in ${pids[@]+"${pids[@]}"}; do
         [ -z "$p" ] || kill_tree "$p"
     done
-    # Only now: in this trap, bash's wait for a side that is already dead can last until the next side ends.
     wait 2>/dev/null
 }
 trap 'reap' EXIT

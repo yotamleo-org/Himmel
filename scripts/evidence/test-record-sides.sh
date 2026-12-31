@@ -101,7 +101,6 @@ STUB_NORECEIPT=before run_sides 3
 assert_eq "missing receipt: exit 2" 2 "$RC"
 assert_has "missing receipt: named" "$ERR" "receipt-missing side=before"
 
-# Every process of the run holds the pipe open, so its end says that the last one is gone.
 mkfifo "$TMP/alive" || exit 1
 (STUB_HOLD=1 exec bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out3" --ticket TEST-1 --driver-ref "$A" --jobs 3 "${SPECS[@]}" >/dev/null 2>&1) 9>"$TMP/alive" &
 helper=$!
