@@ -189,7 +189,6 @@ load_config() {
     # shellcheck disable=SC2034
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
-# The test-machine image of Boat and InstaBox; the snapshot of a vm.places entry replaces it.
 TEST_IMAGE=himmel-suites-4
 IMAGE=""
 PLACED=0 PLACES=""
@@ -240,7 +239,6 @@ may_use() {
     return 0
 }
 
-# --from and --environment win. The repository's image is used only where the account has it.
 use_image() {
     local mine="" has
     IMAGE="$FROM"
@@ -251,11 +249,9 @@ use_image() {
     if [ -n "$mine" ]; then
         IMAGE="$mine"
     else
-        # true or false from a list that was read, empty from one that was not
         has="$(CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
             jq -rs --arg n "$TEST_IMAGE" 'select(length == 1 and (.[0].named | type) == "array")
                 | any(.[0].named[]; .name == $n and .status == "ready")' 2>/dev/null)"
-        # an unread list must not drop the warm machines this pool made from the image
         if [ "$has" = true ] || { [ -z "$has" ] &&
             state_read | jq -e --arg c "$TYPE//$TEST_IMAGE${PAYLOAD:+/payload}" 'any(.sandboxes[]; .config == $c)' >/dev/null; }; then
             IMAGE="$TEST_IMAGE"
@@ -1620,7 +1616,6 @@ cmd_run() {
     rc=$?
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
-    # 125 is a failed setup, not a verdict of the command: that machine is not handed out again
     [ "$rc" != 125 ] || SPOILED=1
     settle "$LEASE_ID" "$WT"
     exit "$rc"
