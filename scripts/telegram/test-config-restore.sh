@@ -2,10 +2,6 @@
 # shellcheck disable=SC2015 # cond && pass || fail: pass and fail always return 0
 # Tests for scripts/telegram/config-restore.py, the TOTP-gated station config
 # restore the Telegram bridge runs.
-# Usage: bash scripts/telegram/test-config-restore.sh
-# Hermetic: a fixture HOME, a fixture .env, a fixed clock through
-# CONFIG_RESTORE_NOW (honoured only under HIMMEL_TEST_FIXTURE=1). Values are
-# planted dummies and must never appear in any output.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
