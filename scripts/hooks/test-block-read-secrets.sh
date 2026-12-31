@@ -2307,7 +2307,7 @@ assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc
 assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
 rm -rf "$CC_ROOT"
 
-TMP11982=$(mktemp -d "${TMPDIR:-/tmp}/rs-11982.XXXXXX") || exit 1
+TMP11982=$(mktemp -d) || exit 1
 mkfifo "$TMP11982/.env"
 assert_rc "11982 R1" 2 "$(run_case "$(j_bash 'sed -f -i .env')")"
 assert_rc "11982 R2" 2 "$(run_case "$(j_bash "awk -F -i inplace '{print}' .env")")"

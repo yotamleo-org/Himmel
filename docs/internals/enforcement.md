@@ -2382,7 +2382,8 @@ regression rows. The detection half is `detect-token-in-output.sh` below.
   The exemption is read from the program's own option list; a command whose
   options cannot be read that way, a script or program that may write outside
   the edited file, or an `awk` operand that is not a regular file, gets the
-  full scan.
+  full scan. So does a `sed` script with a dollar address such as `$a`,
+  because the variable re-read takes it for a variable; a line number works.
 
 `sed` and `awk` WITHOUT `-i`/`--in-place` ARE blocked, because they
 print file contents to stdout (`awk '{print}' .env`, `sed s/X/Y/ .env`).
