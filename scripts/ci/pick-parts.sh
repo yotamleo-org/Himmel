@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Splits the picked tests of a pull request over runners, sized by plan-shards.sh.
 set -uo pipefail
 case "$#:${1:-}" in
     2:--all-run-here | 3:--others | 1:[!-]*) ;;
