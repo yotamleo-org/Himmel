@@ -320,7 +320,6 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
   const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<Facts["github"] & {}>(HOUR, o);
-  let mainRuns: { state: "reading" | "ok" | "absent" | "error"; runs: GhMainCiRun[] | null } = { state: "reading", runs: null };
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
   const kept = new Map<string, { at: number; value: unknown }>();
   const reuse = <T>(key: string, get: () => T): T => {
@@ -398,23 +397,16 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }), unshare);
   const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
     const { env, slug } = settings();
-    const [prRes, runRes] = await Promise.all([
-      readGithub(env, slug).then(
-        (res) => ({ ok: true as const, res }),
-        (error) => ({ ok: false as const, error }),
-      ),
-      readMainCiRuns(env, slug).then(
-        (r) => ("runs" in r ? { state: "ok" as const, runs: r.runs } : { state: "absent" as const }),
-        () => ({ state: "error" as const }),
-      ),
-    ]);
-    if (runRes.state === "ok") mainRuns = { state: "ok", runs: runRes.runs };
-    else if (runRes.state === "absent") mainRuns = { state: "absent", runs: null };
-    else mainRuns = { state: "error", runs: null };
-    if (!prRes.ok) throw prRes.error;
+    const res = await readGithub(env, slug);
     const at = new Date(o.now()).toISOString();
-    if (!("prs" in prRes.res)) return { value: null, reason: prRes.res.absent };
-    return { value: prRes.res.prs, at };
+    if (!("prs" in res)) return { value: null, reason: res.absent };
+    return { value: res.prs, at };
+  }, unshare);
+  const readMainRuns = behind<GhMainCiRun[]>(GITHUB_MS, o.now, async () => {
+    const { env, slug } = settings();
+    const res = await readMainCiRuns(env, slug);
+    if (!("runs" in res)) return { value: null, state: "absent" };
+    return { value: res.runs, state: "ok" };
   }, unshare);
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
@@ -459,7 +451,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
 
   async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
     const { env, slug } = settings();
-    const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
+    const [j, g, h, l, mr] = await Promise.all([
+      jira.read(() => readJira(env)),
+      git.read(() => readGit(env)),
+      github.read(readHub),
+      owed.read(() => readOwed(env)),
+      readMainRuns().catch(() => ({ value: null, state: "error" as const })),
+    ]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     let d = await db.read(() => readDb(about));
     const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
@@ -479,8 +477,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    const mainUnavailable = mainRuns.state === "reading" || mainRuns.state === "error";
-    const mainCi = readMainCi(env, slug, plain, mainRuns.runs, mainUnavailable);
+    const mainUnavailable = mr.state === "reading" || mr.state === "error";
+    const mainCi = readMainCi(env, slug, plain, mr.value, mainUnavailable);
     return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {

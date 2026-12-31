@@ -450,7 +450,18 @@ test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.js
   expect(await res.json()).toEqual(canonical);
 });
 
-test("14220: GET /api/status reads active ci.yml runs on main and reconciles red-main without leaking SHAs or paths", async () => {
+async function waitMainCi(b: ReturnType<typeof boot>) {
+  let raw = await (await b.ask()).text();
+  let m = JSON.parse(raw) as StatusModel;
+  for (let i = 0; i < 80 && m.mainCi === null; i++) {
+    await Bun.sleep(25);
+    raw = await (await b.ask()).text();
+    m = JSON.parse(raw) as StatusModel;
+  }
+  return { raw, m };
+}
+
+test("GET /api/status reads active ci.yml runs on main and reconciles red-main without leaking SHAs or paths", async () => {
   const b = boot();
   const cpDir = join(b.db.home, ".himmel/state/cp");
   const cadence = join(b.db.home, ".himmel/state/ci-cadence.cache");
@@ -467,8 +478,7 @@ test("14220: GET /api/status reads active ci.yml runs on main and reconciles red
       { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`], state: "open" },
     ],
   }));
-  const raw = await (await b.ask()).text();
-  const m = JSON.parse(raw) as StatusModel;
+  const { raw, m } = await waitMainCi(b);
   expect(m.mainCi?.running).toEqual([{ id: 9050, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
   expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)"] }]);
   expect(raw).not.toContain(HEAD);
@@ -479,7 +489,7 @@ test("14220: GET /api/status reads active ci.yml runs on main and reconciles red
     { databaseId: 8810, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
   ]);
   b.clock.ahead = 6 * 60_000;
-  const repaired = await b.model();
+  const { m: repaired } = await waitMainCi(b);
   expect(repaired.mainCi?.running).toEqual([]);
   expect(repaired.mainCi?.red).toEqual([]);
 
@@ -488,7 +498,7 @@ test("14220: GET /api/status reads active ci.yml runs on main and reconciles red
   expect(corrupt.mainCi).toBeNull();
 });
 
-test("14220: readMainCi reconciles open episodes against green runs and falls back from empty episode files to station checks or failed runs", () => {
+test("readMainCi reconciles open episodes against green runs and falls back from empty episode files to station checks or failed runs", () => {
   const dir = scratch();
   const cpDir = join(dir, "cp");
   const stDir = join(dir, "station-checks");
@@ -545,7 +555,7 @@ test("14220: readMainCi reconciles open episodes against green runs and falls ba
   expect(afterSameIdRerun?.red).toEqual([]);
 });
 
-test("14220: readMainCi keeps a newer live ci.yml failure when an older mixed episode is still open", () => {
+test("readMainCi keeps a newer live ci.yml failure when an older mixed episode is still open", () => {
   const dir = scratch();
   const cpDir = join(dir, "cp");
   const stDir = join(dir, "station-checks");
@@ -609,7 +619,7 @@ test("14220: readMainCi keeps a newer live ci.yml failure when an older mixed ep
   ]);
 });
 
-test("14220: failed PR lookup on a cold load still preserves live main CI runs and station-check failures", async () => {
+test("failed PR lookup on a cold load still preserves live main CI runs and station-check failures", async () => {
   const b = boot();
   const stDir = join(b.db.home, ".himmel/state/station-checks");
   mkdirSync(stDir, { recursive: true });
@@ -619,14 +629,14 @@ test("14220: failed PR lookup on a cold load still preserves live main CI runs a
     { databaseId: 9055, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
   ]));
   writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; exit 0; fi\necho 'HTTP 502: bad gateway' >&2\nexit 1\n`, { mode: 0o755 });
-  const m = await b.model();
+  const { m } = await waitMainCi(b);
   expect(m.sources.github.state).toBe("error");
   expect(m.openPullRequests).toBeNull();
   expect(m.mainCi?.running).toEqual([{ id: 9055, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
   expect(m.mainCi?.red).toEqual([{ id: "main", runId: 8991, workflow: "ci.yml", commit: "deadbeef1", checks: ["Main is red: CI run 8991 failed at commit deadbeef1."] }]);
 });
 
-test("14220: failed main-CI refresh clears stale running and failed runs instead of keeping them fresh forever", async () => {
+test("failed main-CI refresh clears stale running and failed runs instead of keeping them fresh forever", async () => {
   const b = boot();
   const prRows = join(b.dir, "gh-prs-refresh.json");
   const runRows = join(b.dir, "gh-runs-refresh.json");
@@ -637,7 +647,7 @@ test("14220: failed main-CI refresh clears stale running and failed runs instead
   ]));
   writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
 
-  const initial = await b.model();
+  const { m: initial } = await waitMainCi(b);
   expect(initial.sources.github.state).toBe("ok");
   expect(initial.mainCi?.running).toEqual([{ id: 9200, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
   expect(initial.mainCi?.red).toEqual([{ id: "run-9190", runId: 9190, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
@@ -654,7 +664,7 @@ test("14220: failed main-CI refresh clears stale running and failed runs instead
   ]));
   writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
   b.clock.ahead += 6 * 60_000;
-  const recovered = await b.model();
+  const { m: recovered } = await waitMainCi(b);
   expect(recovered.mainCi?.running).toEqual([]);
   expect(recovered.mainCi?.red).toEqual([]);
 });
@@ -673,4 +683,43 @@ test("pull row hold_reason is redacted and path-filtered in the /api/status answ
   expect(text).not.toContain("~/priv.txt");
   const prRow = m.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 12);
   expect(prRow?.note).toStartWith("See (file) and (file) for ");
+});
+
+test("slow main-CI run polling does not delay publishing GitHub pull requests", async () => {
+  const b = boot();
+  const gate = join(b.dir, "release-runs");
+  const prRows = join(b.dir, "gh-prs-fast.json");
+  const runRows = join(b.dir, "gh-runs-slow.json");
+  writeFileSync(prRows, JSON.stringify([ghPr(12, "proj-2-review", "feat: [PROJ-2] count")]));
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9301, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]));
+  writeFileSync(
+    b.db.env.GH_CMD,
+    `#!/bin/sh\nif [ "$1" = "run" ]; then\n  while [ ! -e '${gate}' ]; do [ -d '${b.dir}' ] || exit 1; sleep 0.05; done\n  cat '${runRows}'\nelse\n  cat '${prRows}'\nfi\n`,
+    { mode: 0o755 },
+  );
+  const fetchStatus = async () => (await fetch(`http://127.0.0.1:${b.port}/api/status`, { headers: { "x-himmel-token": TOKEN } })).json() as Promise<StatusModel>;
+  let published: StatusModel | null = null;
+  for (const end = performance.now() + 1500; performance.now() < end;) {
+    const m = await fetchStatus();
+    if (m.sources.github.state === "ok") { published = m; break; }
+    await Bun.sleep(25);
+  }
+  expect(published).not.toBeNull();
+  expect(published!.openPullRequests?.map((p) => p.number)).toEqual([12]);
+  expect(typeof published!.sources.github.at).toBe("string");
+  expect(published!.mainCi).toBeNull();
+
+  const ghAt = published!.sources.github.at;
+  writeFileSync(gate, "");
+  let withMainCi: StatusModel | null = null;
+  for (const end = performance.now() + 2000; performance.now() < end;) {
+    const m = await fetchStatus();
+    if (m.mainCi !== null) { withMainCi = m; break; }
+    await Bun.sleep(25);
+  }
+  expect(withMainCi).not.toBeNull();
+  expect(withMainCi!.mainCi?.running).toEqual([{ id: 9301, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(withMainCi!.sources.github.at).toBe(ghAt);
 });

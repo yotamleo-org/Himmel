@@ -1,6 +1,6 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
-  DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, has, indexOf, isQueuedPr, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
+  DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, has, indexOf, isHoldTicket, isQueuedPr, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
@@ -37,13 +37,16 @@ const WF_STEPS = {
   "wf/hold": ["Held pull request", "checks"],
 };
 const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
-const HOLD_TICKET_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "agent/blocked", "checks/parked"]);
 const wfPrBuckets = (ui) => {
   const steps = list(ui.step);
   if (!steps.length || !steps.every((id) => id.startsWith("wf/") && PR_BUCKETS.has(id.slice(3)))) return null;
   return new Set(steps.map((id) => id.slice(3)));
 };
-const stepMatch = (ticket, id) => (id === "wf/hold" ? false : id.startsWith("wf/") ? (ticket.prs ?? []).some((p) => prBucket(p) === id.slice(3)) : ticket.step === id);
+const stepMatch = (ticket, id) => (id === "wf/hold"
+  ? (ticket.step === "checks/parked" && isHoldTicket(ticket))
+  : id.startsWith("wf/")
+    ? (ticket.prs ?? []).some((p) => prBucket(p) === id.slice(3))
+    : ticket.step === id);
 export function match(ticket, ui) {
   const steps = list(ui.step);
   return (steps.length ? steps.some((id) => stepMatch(ticket, id)) : ticket.step !== DROPPED) && kept(ticket, ui);
@@ -458,7 +461,7 @@ function prRow(model, p, go) {
   else name.append(make("span", "w21-dim", title));
   const tags = [];
   if (p.draft) tags.push("Draft");
-  if (p.awaitingApproval) tags.push("Waiting for your approval");
+  if ((p.awaitingApproval || p.pullStep === "Waiting for you") && bucket !== "operator") tags.push("Waiting for your approval");
   if (isQueuedPr(p) && bucket !== "queue") tags.push("In merge queue");
   if (p.scope === "elsewhere") tags.push("Other version");
   else if (p.scope === "unlinked") tags.push("Unlinked");
@@ -764,7 +767,7 @@ export function breakdown(model, given, go) {
       const hasTicketFilter = Boolean(has(ui.promise) || has(ui.group) || ui.type || ui.prio || ui.jira || ui.label || ui.area || ui.blocked || ui.owed || ui.dropped);
       if (list(ui.step).includes("wf/hold") && !hasTicketFilter && !list(ui.hide).includes(WF_STEPS["wf/hold"][1])) {
         const allPrs = collectOpenPrs(model) ?? [];
-        const holdMatchedKeys = new Set(matched.filter((t) => HOLD_TICKET_STEPS.has(t.step)).map((t) => t.key));
+        const holdMatchedKeys = new Set(matched.filter(isHoldTicket).map((t) => t.key));
         const q = (ui.q ?? "").trim().toLowerCase();
         extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || !holdMatchedKeys.has(p.ticket)) && prMatchesSearch(model, p, q));
       }

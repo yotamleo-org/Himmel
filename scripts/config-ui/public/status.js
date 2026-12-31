@@ -116,25 +116,33 @@ export const DROPPED = "done/dropped";
 export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
 export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue" || p.note === "Also queued to merge");
+export const isMergedPr = (p) => Boolean(p && (p.pullStep === "Merged" || p.step === "done" || (typeof p.step === "string" && p.step.startsWith("done/")) || p.merged === true));
 export function prBucket(p) {
+  if (isMergedPr(p)) return null;
   if (p.draft) return "upload";
   if (p.step === "review/conflict") return "conflict";
+  if (p.awaitingApproval || p.pullStep === "Waiting for you") return "operator";
   if (p.step === "checks/parked") return "hold";
-  if (p.awaitingApproval) return "operator";
   if (p.ci === "red" || p.step === "checks/failing") return "red-check";
   if (isQueuedPr(p)) return "queue";
   if (p.ci === "green") return "passed";
   if (p.ci === "none" || p.step === "review/open") return "upload";
   return "checks";
 }
+export const isHoldTicket = (t) => {
+  if (!t) return false;
+  if (t.step === "todo/waits" || t.step === "todo/held" || t.step === "todo/locked" || t.step === "agent/blocked") return true;
+  if (t.step !== "checks/parked") return false;
+  return !(t.prs?.length && t.prs.every((p) => prBucket(p) !== "hold"));
+};
 export function collectOpenPrs(model) {
   if (model.openPullRequests === null || (model.sources?.github && model.sources.github.state !== "ok")) return null;
-  if (Array.isArray(model.openPullRequests)) return model.openPullRequests;
+  if (Array.isArray(model.openPullRequests)) return model.openPullRequests.filter((p) => !isMergedPr(p));
   const seen = new Map();
   for (const t of model.tickets ?? []) {
-    for (const p of t.prs ?? []) seen.set(`${p.repo}#${p.number}`, p);
+    for (const p of t.prs ?? []) if (!isMergedPr(p)) seen.set(`${p.repo}#${p.number}`, p);
   }
-  for (const p of model.loosePrs ?? []) seen.set(`${p.repo}#${p.number}`, p);
+  for (const p of model.loosePrs ?? []) if (!isMergedPr(p)) seen.set(`${p.repo}#${p.number}`, p);
   return [...seen.values()];
 }
 

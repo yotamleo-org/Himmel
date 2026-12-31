@@ -321,7 +321,8 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
       return (Boolean(head) && v.head === head)
         || (Boolean(v.branch) && (v.branch === branch || (Boolean(p.ticket) && v.branch === p.ticket)));
     });
-    if (p.ticket && matching.length && (!f.slug || repoMatches(p.repo, f.slug))) {
+    const sameDashboardRepo = !f.slug || repoMatches(p.repo, f.slug);
+    if (p.ticket && matching.length && sameDashboardRepo) {
       const list = prVerdictsByTicket.get(p.ticket) ?? [];
       list.push(...matching);
       prVerdictsByTicket.set(p.ticket, list);
@@ -329,7 +330,7 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
     const unresolved = unresolvedVerdicts(matching);
     if (unresolved.length) {
       out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: causesOf(unresolved, plain) });
-      if (p.ticket) seenTickets.add(p.ticket);
+      if (p.ticket && sameDashboardRepo) seenTickets.add(p.ticket);
     }
   }
   for (const t of tickets) {

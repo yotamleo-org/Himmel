@@ -2,6 +2,7 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { workflow } from "../public/status-workflow.js";
 import { CLEAR, breakdown } from "../public/status-breakdown.js";
+import { prBucket } from "../public/status.js";
 import fixture from "./fixtures/status-model.json";
 
 const kebab = (k: string) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
@@ -537,4 +538,64 @@ test("outside text stays plain text and never parses as HTML", () => {
   const root = workflow(m as any, { wn: "finding" } as any, () => {}) as unknown as El;
   expect(root.textContent).toContain(evil);
   expect(root.all().filter((e) => e.tag === "img")).toEqual([]);
+});
+
+test("merged pull requests are excluded from active Workflow buckets and Breakdown PR drill-downs", () => {
+  const active = pr(301, { ci: "green", step: "go/green", ticket: "PROJ-12", scope: "here" });
+  const mergedPullStep = pr(302, { ci: "green", step: "go/green", pullStep: "Merged", ticket: "PROJ-10", scope: "here" });
+  const mergedStep = pr(303, { ci: "green", step: "done/merged", ticket: null, scope: "unlinked" });
+  const mergedDoneQueued = pr(304, { ci: "green", step: "done", autoMerge: true, ticket: null, scope: "unlinked" });
+  expect(prBucket(active)).toBe("passed");
+  expect(prBucket(mergedPullStep)).toBeNull();
+  expect(prBucket(mergedStep)).toBeNull();
+  expect(prBucket(mergedDoneQueued)).toBeNull();
+
+  const model = makeModel({ openPullRequests: [active, mergedPullStep, mergedStep, mergedDoneQueued] });
+  const root = workflow(model as any, {} as any, () => {}) as unknown as El;
+  expect(nodeById(root, "passed")!.textContent).toContain("1 pull request");
+  expect(nodeById(root, "queue")!.textContent).toContain("0 pull requests");
+  expect(root.textContent).toContain("1 open pull request stands in the chart now.");
+
+  const bd = breakdown(model as any, { step: "wf/passed,wf/queue" } as any, () => {}) as unknown as El;
+  expect(bd.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#301"]);
+});
+
+test("Waiting for you and awaitingApproval precede checks/parked while genuinely held pull requests stay in On hold", () => {
+  const prWait = pr(311, { step: "checks/parked", ci: "green", pullStep: "Waiting for you", ticket: "PROJ-10", scope: "here" });
+  const prHeld = pr(312, { step: "checks/parked", ci: "green", pullStep: "On hold", ticket: "PROJ-11", scope: "here" });
+  const prApprovalParked = pr(313, { step: "checks/parked", ci: "green", awaitingApproval: true, ticket: null, scope: "unlinked" });
+  expect(prBucket(prWait)).toBe("operator");
+  expect(prBucket(prApprovalParked)).toBe("operator");
+  expect(prBucket(prHeld)).toBe("hold");
+
+  const tickets = structuredClone(fixture.model.tickets).map((t) => (
+    t.key === "PROJ-10" ? { ...t, step: "checks/parked", prs: [prWait] }
+      : t.key === "PROJ-11" ? { ...t, step: "checks/parked", prs: [prHeld] }
+        : t
+  ));
+  const model = makeModel({ tickets, openPullRequests: [prWait, prHeld, prApprovalParked] });
+
+  const opPatches: any[] = [];
+  const opRoot = workflow(model as any, { wn: "operator" } as any, ((p: any) => opPatches.push(p)) as any) as unknown as El;
+  expect(nodeById(opRoot, "operator")!.textContent).toContain("2 pull requests");
+  expect(nodeById(opRoot, "hold")!.textContent).toContain("2 tickets");
+  const opPop = opRoot.byClass("w21-spop")[0];
+  expect(opPop.textContent).toContain("PR #311");
+  expect(opPop.textContent).toContain("PR #313");
+  expect(opPop.textContent).not.toContain("PR #312");
+  opPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const opBd = breakdown(model as any, opPatches.at(-1), () => {}) as unknown as El;
+  expect(opBd.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#311", "example/repo#313"]);
+
+  const holdPatches: any[] = [];
+  const holdRoot = workflow(model as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  const holdPop = holdRoot.byClass("w21-spop")[0];
+  expect(holdPop.textContent).toContain("PROJ-5");
+  expect(holdPop.textContent).toContain("PROJ-11");
+  expect(holdPop.textContent).not.toContain("PROJ-10");
+  expect(holdPop.textContent).not.toContain("PR #313");
+  holdPop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const holdBd = breakdown(model as any, holdPatches.at(-1), () => {}) as unknown as El;
+  expect(holdBd.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket).sort()).toEqual(["PROJ-11", "PROJ-5"]);
+  expect(holdBd.byClass("w21-pr-row")).toHaveLength(0);
 });

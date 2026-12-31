@@ -347,7 +347,7 @@ test("a ticket a row of the list waits for comes with its title, its version and
   expect([m.outside["PROJ-90"]?.title, m.outside["PROJ-90"]?.done]).toEqual(["Read an old file", true]);
 });
 
-test("14220: readMainCiRuns reads active ci.yml runs on main including workflow_dispatch and ignores pull_request runs", async () => {
+test("readMainCiRuns reads active ci.yml runs on main including workflow_dispatch and ignores pull_request runs", async () => {
   const dir = scratch(), gh = (body: string) => { const f = join(dir, `gh-runs-${Math.random()}`); writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return { PATH: process.env.PATH, GH_CMD: f }; };
   const sample = [
     { databaseId: 910, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00Z", headSha: HEAD, event: "workflow_dispatch" },
@@ -365,7 +365,7 @@ test("14220: readMainCiRuns reads active ci.yml runs on main including workflow_
   expect(await readMainCiRuns({ GH_CMD: join(dir, "none") }, "o/n")).toEqual({ absent: "the gh program is not on this machine" });
 });
 
-test("14220: approval-only checks classify from real gh pr list fields without timeouts or non-FAILURE conclusions, and per-role verdicts stay independent on one head", () => {
+test("approval-only checks classify from real gh pr list fields without timeouts or non-FAILURE conclusions, and per-role verdicts stay independent on one head", () => {
   const ok = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS", startedAt: "2026-01-15T10:00:00Z" };
   const gateFail = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-01-15T10:00:00Z" };
   const gateTimeout = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "TIMED_OUT", startedAt: "2026-01-15T10:00:00Z" };
@@ -438,7 +438,7 @@ test("14220: approval-only checks classify from real gh pr list fields without t
   ]);
 });
 
-test("14220: newer PR-specific GO clears an earlier ticket-only NO-GO for the same role without resurrecting it in ticket fallback", () => {
+test("newer PR-specific GO clears an earlier ticket-only NO-GO for the same role without resurrecting it in ticket fallback", () => {
   const ok = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS", startedAt: "2026-01-15T10:00:00Z" };
   const github = parsePrs(JSON.stringify([
     { number: 71, headRefName: "feat/proj-3-cleared", headRefOid: HEAD, title: "[PROJ-3] cleared finding", statusCheckRollup: [ok] },
@@ -462,7 +462,7 @@ test("14220: newer PR-specific GO clears an earlier ticket-only NO-GO for the sa
   ]);
 });
 
-test("14220: a newer PR-specific GO from another repository does not clear a ticket-only NO-GO in the dashboard repository", () => {
+test("a newer PR-specific GO from another repository does not clear a ticket-only NO-GO in the dashboard repository", () => {
   const db = {
     ...facts().db!,
     prs: [
@@ -479,5 +479,27 @@ test("14220: a newer PR-specific GO from another repository does not clear a tic
   const m = build({ github: null, db });
   expect(m.reviewFindings).toEqual([
     { pr: null, repo: "Example/Repo", ticket: "PROJ-3", cause: "dashboard repo reader defect" },
+  ]);
+});
+
+test("an unresolved NO-GO on another repository PR does not suppress a dashboard repository ticket-only NO-GO for the same ticket", () => {
+  const db = {
+    ...facts().db!,
+    prs: [
+      { repo: "other/repo", number: 77, ticket: "PROJ-3", branch: "feat/proj-3-other", author: "human", head: HEAD, draft: false },
+      { repo: "example/repo", number: 78, ticket: "PROJ-4", branch: "feat/proj-4-same", author: "human", head: HEAD, draft: false },
+    ],
+    verdicts: [
+      { repo: "other/repo", pr: 77, branch: "feat/proj-3-other", head: HEAD, qid: "r-other-nogo", name: "reader", verdict: "NO-GO" as const, cause: "other repo defect", at: "2026-01-15T11:00:00Z" },
+      { repo: "example/repo", pr: null, branch: "PROJ-3", head: null, qid: "r-dash-nogo", name: "reader", verdict: "NO-GO" as const, cause: "dashboard repo ticket defect", at: "2026-01-15T10:30:00Z" },
+      { repo: "example/repo", pr: 78, branch: "feat/proj-4-same", head: HEAD, qid: "r-same-nogo", name: "reader", verdict: "NO-GO" as const, cause: "same repo PR defect", at: "2026-01-15T11:00:00Z" },
+      { repo: "example/repo", pr: null, branch: "PROJ-4", head: null, qid: "r-same-ticket", name: "reader", verdict: "NO-GO" as const, cause: "same repo ticket defect", at: "2026-01-15T10:30:00Z" },
+    ],
+  };
+  const m = build({ github: null, db });
+  expect(m.reviewFindings).toEqual([
+    { pr: 77, repo: "other/repo", ticket: "PROJ-3", cause: "other repo defect" },
+    { pr: 78, repo: "example/repo", ticket: "PROJ-4", cause: "same repo PR defect" },
+    { pr: null, repo: "Example/Repo", ticket: "PROJ-3", cause: "dashboard repo ticket defect" },
   ]);
 });

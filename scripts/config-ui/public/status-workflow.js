@@ -1,5 +1,5 @@
 // The Workflow view: today's state chart with main line, side ways, live counts and clickable details.
-import { collectOpenPrs, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
+import { collectOpenPrs, isHoldTicket, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
 import { CLEAR } from "./status-breakdown.js";
 import { btn, fmt, pick, press, seg, swatch, tint, tip } from "./status-live.js";
 
@@ -19,7 +19,7 @@ const PLACES = {
   github: "GitHub",
 };
 const READY_STEPS = new Set(["todo/ready", "todo/signed", "todo/part", "todo/last"]);
-const HOLD_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "agent/blocked", "checks/parked"]);
+const HOLD_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "agent/blocked"]);
 const READY_LIST = [...READY_STEPS];
 const HOLD_LIST = [...HOLD_STEPS, "wf/hold"];
 const STAGES = [
@@ -81,13 +81,16 @@ function readData(model) {
   const prs = collectOpenPrs(model);
   const prsByBucket = { upload: [], checks: [], "red-check": [], conflict: [], passed: [], queue: [], operator: [], hold: [] };
   if (prs) {
-    for (const p of prs) prsByBucket[prBucket(p)].push(p);
+    for (const p of prs) {
+      const bucket = prBucket(p);
+      if (bucket && prsByBucket[bucket]) prsByBucket[bucket].push(p);
+    }
   }
   const byStep = (set) => openTickets.filter((t) => set.has(t.step));
   const noTickets = srcBad(model, "jira") && srcBad(model, "db");
   const reviewBad = srcBad(model, "t3");
   const reviewTickets = openTickets.filter((t) => (t.sessions ?? []).some((s) => s.kind === "review"));
-  const holdTickets = byStep(HOLD_STEPS);
+  const holdTickets = openTickets.filter(isHoldTicket);
   const holdTicketKeys = new Set(holdTickets.map((t) => t.key));
   const holdPrsByTicket = new Map();
   const extraHoldPrs = [];
@@ -327,7 +330,7 @@ function prPopRow(s, p, model, go, tag) {
   } else if (isQueuedPr(p)) {
     row.append(make("span", "w21-pop-tag", "In merge queue"));
   }
-  if (p.awaitingApproval && s.id !== "operator") row.append(make("span", "w21-pop-tag", "Waiting for your approval"));
+  if ((p.awaitingApproval || p.pullStep === "Waiting for you") && s.id !== "operator") row.append(make("span", "w21-pop-tag", "Waiting for your approval"));
   if (p.ticket) row.append(btn("w21-lnk", p.ticket, () => go({ t: p.ticket })));
   if (p.scope === "elsewhere") row.append(make("span", "w21-pop-tag", "Other version"));
   else if (p.scope === "unlinked") row.append(make("span", "w21-pop-tag", "Unlinked"));
