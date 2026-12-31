@@ -6,6 +6,12 @@
 [extend]
 useDefault = true
 
+[[rules]]
+id = "himmel-github-app-token-long"
+description = "GitHub App installation token, long form"
+regex = '''ghs_[0-9A-Za-z_.-]{100,}'''
+keywords = ["ghs_"]
+
 [[allowlists]]
 description = "git SHA-1 and sha256 digests, exact match only"
 targetRules = ["generic-api-key"]
