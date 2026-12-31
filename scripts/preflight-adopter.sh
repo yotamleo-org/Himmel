@@ -1,26 +1,5 @@
 #!/usr/bin/env bash
-# preflight-adopter.sh — standalone check-only adopter preflight
-# An adopter can run this BEFORE committing to adopt.sh to surface
-# the common fresh-machine gaps (uv/pipx, npm-less distro node, unbuilt
-# scripts/jira/dist) in one pass, instead of discovering them one `set -e`
-# abort at a time across three downstream scripts.
-#
-# Sources scripts/lib/preflight-adopter.sh — the SAME shared checks adopt.sh
-# calls — so the two entry points can never drift (operator answer Q4: "BOTH
-# standalone check-only AND auto-invoked").
-#
-# Advisory-first, matching adopt.sh's WARN-not-fail culture: prints WARN lines
-# and ALWAYS exits 0 unless --strict is passed (then any WARN exits 1, for use
-# in CI / a verification pass where "does this reach zero warnings" is the thing
-# being measured). No fixes are applied — adopt.sh does the building; this only
-# reports.
-#
-# Usage:
-#   bash scripts/preflight-adopter.sh [--strict] [--no-vault]
-#
-#   --no-vault skip the uv/pipx check: it exists for the luna
-#                vault's pre-commit install, so a vault=none profile has no use
-#                for it.
+# preflight-adopter.sh: check-only adopter preflight, run before adopt.sh (--help).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,7 +13,18 @@ while [ $# -gt 0 ]; do
     --strict) STRICT=1; shift ;;
     --no-vault) NO_VAULT=1; shift ;;
     -h|--help)
-      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
+      cat <<'EOF'
+preflight-adopter.sh: check-only adopter preflight. Run it before adopt.sh to see the
+common fresh-machine gaps (uv/pipx, npm, unbuilt scripts/jira/dist) in one pass.
+It fixes nothing and, without --strict, exits 0 even with warnings.
+
+Usage:
+  bash scripts/preflight-adopter.sh [--strict] [--no-vault]
+
+  --strict    exit 1 on any warning
+  --no-vault  skip the uv/pipx check, which only the luna vault's pre-commit
+              install needs
+EOF
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;

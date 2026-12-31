@@ -33,7 +33,8 @@ cd <your-project>
 
 **Prerequisites**, checked by the installer, which fails fast with install
 hints: `git`, `bash` 3.2+, `node`, `jq` and `python3`. It also wants the Claude Code CLI on
-your `PATH`; without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
+your `PATH`, version 2.1.295 or newer (an older one stops the install before it writes a file:
+`Claude Code <version> is too old for himmel-ops`; update Claude Code and run the same command again). Without it (and without Codex) it stops and installs nothing. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed for the local UI (`himmelctl ui`) and the optional
 extras (companion vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
@@ -112,7 +113,7 @@ the secrets in the terminal instead.
 
 ## Persist: commit it before you branch
 
-A project-scope install writes `.claude/`, `scripts/` and `.gitignore` into the
+A project-scope install writes `.claude/` and `scripts/` into the
 working tree and leaves them **untracked**. A worktree is cut from committed
 history, so one created before the install is committed has none of those
 files: no `.claude/settings.json`, no `scripts/hooks/block-edit-on-main.sh`,
@@ -148,7 +149,7 @@ worktree. A project with no `origin` branches from the local `main`. The command
 differs.
 
 The path of your himmel download (the status line and `HIMMEL_REPO`) is written
-to `settings.local.json` in the project's `.claude/` folder, which the install adds to `.gitignore`. The
+to `settings.local.json` in the project's `.claude/` folder, which the install lists in `.git/info/exclude` (it does not edit your `.gitignore`). The
 committed `.claude/settings.json` holds no path of this machine, so a teammate
 needs no edit: they run the install once in their clone.
 
