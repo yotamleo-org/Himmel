@@ -1,4 +1,23 @@
 #!/usr/bin/env bash
+# migrate-env-config.sh — copy behaviour-config keys out of .env into ~/.himmel/himmel.conf.
+# shellcheck disable=SC2016 # the printed command is literal text for the operator
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/load-dotenv.sh
+. "$HERE/../lib/load-dotenv.sh"
+
+envfile="" vault="" profile="" profile_set=0 dry=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --env|--vault|--profile)
+            [ "$#" -ge 2 ] || { echo "migrate-env-config: $1 needs a value" >&2; exit 2; }
+            case "$1" in --env) envfile="$2" ;; --vault) vault="$2" ;; *) profile="$2"; profile_set=1 ;; esac
+            shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        --ahead-of-setup) shift ;;
+        -h|--help)
+            cat <<'USAGE'
 # migrate-env-config.sh — copy behaviour-config keys out of .env into
 # ~/.himmel/himmel.conf, so .env can hold secrets only.
 # Layer table: docs/internals/config-layers.md.
@@ -27,23 +46,8 @@
 # belong in ~/.himmel/config.json .policy, which an agent may not write. For
 # each one found, this prints a command for the operator to run at their own
 # prompt; the command reads the value from .env itself, so it is never shown.
-# shellcheck disable=SC2016 # the printed command is literal text for the operator
-set -uo pipefail
-
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../lib/load-dotenv.sh
-. "$HERE/../lib/load-dotenv.sh"
-
-envfile="" vault="" profile="" profile_set=0 dry=0
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --env|--vault|--profile)
-            [ "$#" -ge 2 ] || { echo "migrate-env-config: $1 needs a value" >&2; exit 2; }
-            case "$1" in --env) envfile="$2" ;; --vault) vault="$2" ;; *) profile="$2"; profile_set=1 ;; esac
-            shift 2 ;;
-        --dry-run) dry=1; shift ;;
-        --ahead-of-setup) shift ;;
-        -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+USAGE
+            exit 0 ;;
         *) echo "migrate-env-config: unknown argument: $1" >&2; exit 2 ;;
     esac
 done

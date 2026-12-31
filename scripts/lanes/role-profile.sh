@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # scripts/lanes/role-profile.sh - the role-to-profile rule.
-# Prints the plugin profile a session resumed from a handover doc should run
-# under. Precedence:
-#   1. an explicit `profile: <name>` line in the doc's first 60 lines (a worker
-#      brief field; the override that wins over any inference)
-#   2. a chief doc (its first heading says CHIEF, or the file name carries
-#      `console`)                                      -> chief
-#   3. a worker doc (RETASK token, or "your RETASK nonce is") -> worker-impl
-#   4. anything else                                   -> user  (stderr note)
-# Usage: role-profile.sh <doc>      stdout: profile name, rc 0; rc 2 on no doc.
 # Platform: POSIX bash 3.2+.
 set -u
 DOC="${1:-}"
+case "$DOC" in
+    -h|--help)
+        cat <<'USAGE'
+role-profile.sh - print the plugin profile a session resumed from a handover doc runs under.
+
+Usage: role-profile.sh <handover doc>
+The first match wins:
+  1. a `profile: <name>` line in the first 60 lines
+  2. chief: the first `# ` heading in the first 60 lines says CHIEF, or the file name has `console` or ends in -chief.md
+  3. worker-impl: the doc has a RETASK token or nonce
+  4. user, with a note on stderr
+Exit codes: 0 printed, 2 no readable doc.
+USAGE
+        exit 0 ;;
+esac
 # shellcheck disable=SC2015  # the braced group exits; A && B || C is the intended guard
 [ -n "$DOC" ] && [ -f "$DOC" ] && [ -r "$DOC" ] || { echo "role-profile: usage: role-profile.sh <handover doc> (not a readable file: '$DOC')" >&2; exit 2; }
 HEAD60="$(head -n 60 "$DOC")"
