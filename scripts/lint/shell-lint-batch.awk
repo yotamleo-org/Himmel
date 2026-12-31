@@ -703,6 +703,117 @@ function has_trailing_bs(s,   n, i, bs) {
     return (bs % 2) == 1
 }
 
+function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt) {
+    n = length(s)
+    i = 1
+    while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == " " || c == "\t") { i++; continue }
+        if (c == "#") break
+        if (c == "\\") { i += 2; continue }
+        if (c == "$" && substr(s, i + 1, 1) == "'") {
+            i += 2
+            while (i <= n) {
+                nxt = substr(s, i, 1)
+                if (nxt == "\\") { i += 2; continue }
+                i++
+                if (nxt == "'") break
+            }
+            continue
+        }
+        if (c == "'") {
+            i++
+            while (i <= n && substr(s, i, 1) != "'") i++
+            if (i <= n) i++
+            continue
+        }
+        if (c == "\"") {
+            i++
+            while (i <= n && substr(s, i, 1) != "\"") {
+                if (substr(s, i, 1) == "\\") { i += 2; continue }
+                i++
+            }
+            if (i <= n) i++
+            continue
+        }
+        if (c == "$" && substr(s, i + 1, 1) == "(") { i = scan_cmdsub(s, i, n) + 1; continue }
+        if (c == "$" && substr(s, i + 1, 1) == "{") { i = scan_param_exp(s, i, n) + 1; continue }
+        if (c == "`") { i = scan_backtick(s, i, n) + 1; continue }
+        if (c == "<" && substr(s, i + 1, 1) == "<") {
+            op_start = i
+            if (substr(s, i, 3) == "<<<") { i += 3; continue }
+            if (substr(s, i, 3) == "<<-") j = i + 3
+            else j = i + 2
+            rop = substr(s, op_start, j - op_start)
+            while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
+            rtok = ""
+            while (j <= n) {
+                c = substr(s, j, 1)
+                if (c ~ /[ \t;|&(){}<>#]/) break
+                if (c == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
+                if (c == "$" && substr(s, j + 1, 1) == "'") {
+                    rtok = rtok "$'"
+                    j += 2
+                    while (j <= n) {
+                        nxt = substr(s, j, 1)
+                        if (nxt == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
+                        rtok = rtok nxt
+                        j++
+                        if (nxt == "'") break
+                    }
+                    continue
+                }
+                if (c == "$" && substr(s, j + 1, 1) == "{") {
+                    endp = scan_param_exp(s, j, n)
+                    rtok = rtok substr(s, j, endp - j + 1)
+                    j = endp + 1
+                    continue
+                }
+                if (c == "'") {
+                    rtok = rtok c
+                    j++
+                    while (j <= n && substr(s, j, 1) != "'") { rtok = rtok substr(s, j, 1); j++ }
+                    if (j <= n) { rtok = rtok "'"; j++ }
+                    continue
+                }
+                if (c == "\"") {
+                    rtok = rtok c
+                    j++
+                    while (j <= n && substr(s, j, 1) != "\"") {
+                        if (substr(s, j, 1) == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
+                        rtok = rtok substr(s, j, 1)
+                        j++
+                    }
+                    if (j <= n) { rtok = rtok "\""; j++ }
+                    continue
+                }
+                if (c == "$" && substr(s, j + 1, 1) == "(") {
+                    endp = scan_cmdsub(s, j, n)
+                    rtok = rtok substr(s, j, endp - j + 1)
+                    j = endp + 1
+                    continue
+                }
+                if (c == "`") {
+                    endp = scan_backtick(s, j, n)
+                    rtok = rtok substr(s, j, endp - j + 1)
+                    j = endp + 1
+                    continue
+                }
+                rtok = rtok c
+                j++
+            }
+            if (rtok != "") {
+                hd_tail++
+                hd_q[hd_tail] = unquote_shell_word(rtok)
+                hd_strip_q[hd_tail] = (rop == "<<-")
+            }
+            i = j
+            continue
+        }
+        i++
+    }
+}
+
 function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs, rtok, ru, op_start, rop, is_heredoc, cmd_pos, in_sed, sed_saw_ef, sed_expect_expr, sed_saw_script, sed_opts_done, sed_after_i, in_touch, touch_opts_done, cur_touch_d, cur_touch_t, pending_touch_d, in_seq, seq_opts_done, in_realpath, realpath_opts_done, skip_next, in_sh_c, in_eval, in_decl, in_timeout, in_wrap, in_find, endp, inner, nxt, sub_s, is_or) {
     if (depth > 4) return 0
     if (s ~ /^[[:space:]]*[0-9]+\|[0-9]+\|/) return 0
@@ -861,14 +972,9 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                     rtok = rtok c
                     j++
                 }
-                if (rtok != "") {
+                if (!is_heredoc && rtok != "") {
                     ru = unquote_shell_word(rtok)
-                    if (is_heredoc) {
-                        if (depth == 0) {
-                            hd_delim = ru
-                            hd_strip = (rop == "<<-")
-                        }
-                    } else if (is_proc_token(rtok, ru)) return 1
+                    if (is_proc_token(rtok, ru)) return 1
                 }
             }
             i = j
@@ -1130,8 +1236,10 @@ FNR == 1 {
     gnu_start_ln = 0
     gnu_prev_ok = 0
     gnu_has_ok = 0
-    hd_delim = ""
-    hd_strip = 0
+    hd_head = 1
+    hd_tail = 0
+    delete hd_q
+    delete hd_strip_q
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
@@ -1146,12 +1254,11 @@ FNR == 1 {
         finding("gnu-flag", FNR, $0)
         next
     }
-    if (hd_delim != "") {
+    if (hd_head <= hd_tail) {
         hd_cmp = $0
-        if (hd_strip) sub(/^\t+/, "", hd_cmp)
-        if (hd_cmp == hd_delim) {
-            hd_delim = ""
-            hd_strip = 0
+        if (hd_strip_q[hd_head]) sub(/^\t+/, "", hd_cmp)
+        if (hd_cmp == hd_q[hd_head]) {
+            hd_head++
             next
         }
     }
@@ -1168,8 +1275,9 @@ FNR == 1 {
     } else {
         gnu_raw = gnu_buf $0
         gnu_buf = ""
+        gnu_code = strip_prim_messages(gnu_raw, 1)
+        if (hd_head > hd_tail && index(gnu_code, "<<")) collect_heredocs(gnu_code)
         if (!gnu_prev_ok && !gnu_has_ok) {
-            gnu_code = strip_prim_messages(gnu_raw, 1)
             gnu_hit = 0
             if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
             if (!gnu_hit && (index(gnu_code, "touch") || index(gnu_code, "seq") || index(gnu_code, "realpath") || index(gnu_code, "/proc/") || index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
