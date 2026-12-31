@@ -444,16 +444,31 @@ test("health: at 390 px the page does not scroll horizontally", async ({ page })
 
 const TK = "HIMMEL-";
 const PAPERS = [
-  { id: "made-up-1", repo: "demo", pr: 412, branch: "feat/made-up-export-a-calendar-with-a-very-long-branch-name-that-has-to-wrap", verdict: "NO-GO", cause: "defect", model: "made-up-model", writtenAt: "2026-10-01T12:00:00Z",
+  { id: "made-up-1", repo: "demo", pr: 412, branch: "feat/acme-412-export-a-calendar-with-a-very-long-branch-name-that-has-to-wrap", verdict: "NO-GO", cause: "defect", model: "made-up-large-model", writtenAt: "2026-10-01T12:00:00Z",
     points: [{ kind: "why", text: "the export drops every event that repeats, so a weekly meeting shows once", state: "open" },
       { kind: "repair", text: "expand repeats before writing, in src/export/calendar-file-writer.ts", state: "open" },
       { kind: "place", text: "src/export/calendar-file-writer-with-a-path-long-enough-to-break.ts:118", state: "open" }] },
-  { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/made-up-colours", verdict: "GO", cause: null, model: "made-up-model", writtenAt: "2026-09-30T09:00:00Z",
+  { id: "t3:made-up#1", repo: "himmel", pr: null, branch: TK + "77", verdict: "NO-GO", cause: null, model: "made-up-large-model", writtenAt: "2026-10-01T10:30:00Z", points: [] },
+  { id: "made-up-3", repo: "demo", pr: 409, branch: "fix/acme-409-ci-timeout", verdict: "NO-GO", cause: "ci", model: "made-up-small-model", writtenAt: "2026-09-30T17:00:00Z",
+    points: [{ kind: "why", text: "the nightly job failed before the check finished", state: "open" }] },
+  { id: "made-up-4", repo: "demo", pr: 407, branch: "feat/acme-407-guard-rule", verdict: "NO-GO", cause: "authority", model: "made-up-large-model", writtenAt: "2026-09-29T15:00:00Z",
+    points: [{ kind: "owed", text: "operator ruling on the scope change", state: "open" }] },
+  { id: "made-up-5", repo: "demo", pr: 405, branch: "fix/acme-405-thin-proof", verdict: "NO-GO", cause: "thin-question", model: "made-up-small-model", writtenAt: "2026-09-28T11:00:00Z",
+    points: [{ kind: "why", text: "the proof log was missing", state: "open" }] },
+  { id: "made-up-6", repo: "demo", pr: 401, branch: "fix/acme-401-older-no", verdict: "NO-GO", cause: "defect", model: "made-up-large-model", writtenAt: "2026-09-26T09:00:00Z",
+    points: [{ kind: "why", text: "older no answer hidden behind more", state: "open" }] },
+  { id: "made-up-7", repo: "demo", pr: 399, branch: "fix/acme-399-oldest-no", verdict: "NO-GO", cause: "outside-code", model: "made-up-small-model", writtenAt: "2026-09-24T08:00:00Z",
+    points: [] },
+  { id: "made-up-2", repo: "demo", pr: 411, branch: "fix/acme-411-colours", verdict: "GO", cause: null, model: "made-up-large-model", writtenAt: "2026-10-01T11:00:00Z",
     points: [{ kind: "leftover", text: "ACME-12 the second colour list", state: "filed" }] },
-  { id: "t3:made-up#1", repo: "himmel", pr: null, branch: TK + "77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-09-29T08:00:00Z", points: [] },
+  { id: "t3:made-up#2", repo: "himmel", pr: 410, branch: TK + "78", verdict: "GO", cause: null, model: "made-up-large-model", writtenAt: "2026-09-30T19:00:00Z", points: [] },
+  { id: "made-up-8", repo: "demo", pr: 408, branch: "feat/acme-408-charts", verdict: "GO", cause: null, model: "made-up-small-model", writtenAt: "2026-09-30T14:00:00Z", points: [] },
+  { id: "made-up-9", repo: "demo", pr: 406, branch: "fix/acme-406-retry", verdict: "GO", cause: null, model: "made-up-large-model", writtenAt: "2026-09-29T12:00:00Z", points: [] },
+  { id: "made-up-10", repo: "demo", pr: 404, branch: "feat/acme-404-cache", verdict: "GO", cause: null, model: "made-up-large-model", writtenAt: "2026-09-28T08:00:00Z", points: [] },
+  { id: "made-up-11", repo: "demo", pr: 402, branch: "fix/acme-402-older-yes", verdict: "GO", cause: null, model: "made-up-small-model", writtenAt: "2026-09-25T16:00:00Z", points: [] },
 ];
 const NUMBERS = { go: 310, nogo: 90,
-  weeks: [{ from: "2026-09-28", go: 41, nogo: 9 }, { from: "2026-09-21", go: 66, nogo: 24 }, { from: "2026-09-14", go: 52, nogo: 18 }, { from: "2026-09-07", go: 38, nogo: 17 }],
+  weeks: [{ from: "2026-09-28", go: 41, nogo: 9 }, { from: "2026-09-21", go: 66, nogo: 24 }, { from: "2026-09-14", go: 52, nogo: 18 }, { from: "2026-09-07", go: 38, nogo: 17 }, { from: "2026-08-31", go: 59, nogo: 12 }, { from: "2026-08-24", go: 54, nogo: 10 }],
   reasons: [{ cause: null, nogo: 52, flipped: 3 }, { cause: "defect", nogo: 27, flipped: 0 }, { cause: "thin-question", nogo: 7, flipped: 4 }, { cause: "ci", nogo: 4, flipped: 2 }],
   models: [{ model: "made-up-large-model", go: 250, nogo: 60 }, { model: "made-up-small-model", go: 40, nogo: 25 }, { model: null, go: 20, nogo: 5 }] };
 const FAULTS = { note: "Made-up example reading, 1 October 2026, about 5 points either way", rows: [
@@ -462,61 +477,126 @@ const FAULTS = { note: "Made-up example reading, 1 October 2026, about 5 points 
   { kind: "Words claim what the code does not do", share: "25 %", catch: "Reader (5 of 6)" }] };
 const stub = (dir: string) => {
   const cli = join(dir, "judges-stub.mjs");
+  const data = join(dir, "judges-papers.json");
   const state = join(dir, "home", ".himmel", "state", "config-ui");
+  const mirror = join(dir, "mirror");
   mkdirSync(state, { recursive: true });
+  mkdirSync(mirror, { recursive: true });
+  writeFileSync(join(mirror, "ACME-412.md"), [
+    "---",
+    'key: "ACME-412"',
+    'type: "Bug"',
+    'status: "In Review"',
+    'statusCategory: "In Progress"',
+    'priority: "High"',
+    "labels: []",
+    'fixVersions: ["v1.1.3"]',
+    "parent: null",
+    'created: "2026-09-20T09:00:00.000+0000"',
+    'updated: "2026-10-01T12:00:00.000+0000"',
+    "resolution: null",
+    "links:",
+    "  blocks: []",
+    "  blocked_by: []",
+    "  relates: []",
+    "---",
+    "",
+    "# ACME-412: Export repeating calendar events",
+    "",
+    "## Description",
+    "",
+    "Repeating events should appear on every occurrence.",
+    "",
+  ].join("\n"));
+  writeFileSync(join(mirror, ".cursor.json"), JSON.stringify({ lastSync: "2026-10-01T12:00:00Z" }));
+  writeFileSync(`${mirror}.versions.tsv`, "v1.1.3\tfalse\t\n");
   writeFileSync(join(state, "judge-faults.json"), JSON.stringify(FAULTS));
+  writeFileSync(data, JSON.stringify(PAPERS));
   writeFileSync(cli, [
+    'import { readFileSync } from "node:fs";',
     "const [op] = process.argv.slice(2);",
-    'if (op === "list") console.log(' + JSON.stringify(JSON.stringify(PAPERS)) + ");",
+    'if (op === "list") process.stdout.write(readFileSync(' + JSON.stringify(data) + ', "utf8"));',
     'else if (op === "numbers") console.log(' + JSON.stringify(JSON.stringify(NUMBERS)) + ");",
     'else process.stdout.write("# VERDICT made up\\n\\nnote: the whole paper, with one-very-long-unbroken-token-' + "x".repeat(120) + '\\n");',
   ].join("\n"));
-  return { CONFIG_UI_JUDGES_CLI: cli };
+  return { CONFIG_UI_JUDGES_CLI: cli, JIRA_BASE_URL: "https://jira.example.test" };
 };
 
-test("the Judges page reads on a narrow dark screen and one tap shows the whole paper", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("the Judges page shows drawings, NO and YES columns, ticket links, and fits 390 and 1440 px dark screens", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
   h = await boot({}, { seedState: stub });
   await page.goto(h.url + "&page=judges");
-  const cards = page.locator("#main article.jp");
-  await expect(cards).toHaveCount(3);
-  await expect(cards.first()).toContainText("The judge said no: something in the change has to be fixed.");
-  await expect(cards.nth(1)).toContainText("The judge said yes.");
-  await expect(cards.nth(1)).toContainText("ticket filed");
-  await expect(cards.nth(2)).toContainText(TK + "77");
-  await expect(cards.nth(2)).toContainText("Answered in its own session; the text is not copied here.");
-  await expect(cards.nth(2).locator("summary")).toHaveCount(0);
   const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(await wide()).toBe(0);
+  await expect(page.locator("#main article.jp").first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.dataset.theme ?? "dark")).toBe("dark");
-  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-list-390.png"), fullPage: true });
-  await cards.first().locator("summary").click();
-  await expect(cards.first().locator("pre")).toContainText("the whole paper");
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, `${process.env.SHOT_PREFIX ?? "judges"}-1440.png`), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, `${process.env.SHOT_PREFIX ?? "judges"}-390.png`), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const noCol = page.locator('#main [data-col="no"]');
+  const yesCol = page.locator('#main [data-col="yes"]');
+  await expect(noCol.locator("article.jp")).toHaveCount(5);
+  await expect(yesCol.locator("article.jp")).toHaveCount(5);
+  const [noBox, yesBox] = await Promise.all([noCol.boundingBox(), yesCol.boundingBox()]);
+  expect(noBox!.x).toBeLessThan(yesBox!.x);
+  await expect(page.locator("#main table")).toHaveCount(0);
+  await expect(page.locator("#main svg.jn-split")).toHaveCount(1);
+  await expect(page.locator("#main svg.jn-weeks")).toHaveCount(1);
+  await expect(noCol.locator("article.jp").first()).toContainText("The judge said no: something in the change has to be fixed.");
+  await expect(noCol.locator("article.jp").first().locator('a[href="#/status?t=ACME-412"]')).toBeVisible();
+  await expect(noCol.locator("article.jp").first().locator('a[href="https://jira.example.test/browse/ACME-412"]')).toBeVisible();
+  await expect(noCol.locator("article.jp").nth(1)).toContainText(TK + "77");
+  await expect(noCol.locator("article.jp").nth(1).locator(`a[href="#/status?t=${TK}77"]`)).toBeVisible();
+  await expect(noCol.locator("article.jp").nth(1).locator(`a[href="https://jira.example.test/browse/${TK}77"]`)).toBeVisible();
+  await expect(noCol.locator("article.jp").nth(1).locator("summary")).toHaveCount(0);
+  await expect(yesCol.locator("article.jp").first()).toContainText("The judge said yes.");
+  await expect(yesCol.locator("article.jp").first()).toContainText("ticket filed");
+  await noCol.locator('[data-jp-more="no"]').click();
+  await expect(noCol.locator("article.jp")).toHaveCount(7);
+  await expect(noCol.locator('[data-jp-more="no"]')).toHaveCount(0);
+  await yesCol.locator('[data-jp-more="yes"]').click();
+  await expect(yesCol.locator("article.jp")).toHaveCount(6);
   expect(await wide()).toBe(0);
-  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-paper-390.png"), fullPage: true });
-  await cards.first().locator("summary").click();
-  const numbers = page.locator("#main details[data-numbers]");
-  await numbers.locator("summary").click();
-  await expect(numbers).toContainText("This does not compare the models");
-  await expect(numbers).toContainText("Made-up example reading");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [noMob, yesMob] = await Promise.all([noCol.boundingBox(), yesCol.boundingBox()]);
+  expect(noMob!.y).toBeLessThan(yesMob!.y);
+  expect(Math.abs(noMob!.x - yesMob!.x)).toBeLessThan(4);
   expect(await wide()).toBe(0);
-  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
-  await page.setViewportSize({ width: 390, height: 1800 });
-  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, "judges-numbers-390.png"), fullPage: true });
-  await numbers.locator("td").last().evaluate((el) => { el.textContent = "x".repeat(120); });
+  await noCol.locator("article.jp").first().locator("summary").click();
+  await expect(noCol.locator("article.jp").first().locator("pre")).toContainText("the whole paper");
   expect(await wide()).toBe(0);
-  expect(await numbers.evaluate((el) => [...el.querySelectorAll("table")].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right).length)).toBe(0);
+  await noCol.locator("article.jp").first().locator("a[data-jp-board]").click();
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("t"))).toBe("ACME-412");
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-view", "ticket");
+  await expect(page.locator("#w21-status h1")).toContainText("Export repeating calendar events");
+  await expect(page.locator("#w21-status .w21-ticket")).toBeVisible();
+  await expect(page.locator("#w21-status")).toContainText("ACME-412");
+  await expect(page.locator("#w21-status")).not.toContainText("Not found");
 });
 
-test("the Judges page keeps a tap made as the page repaints", async ({ page }) => {
-  h = await boot({}, { seedState: stub });
+test("the Judges page refreshes by itself and keeps taps across repaints", async ({ page }) => {
+  test.setTimeout(45_000);
+  let dataFile = "";
+  h = await boot({}, { seedState: (dir) => { dataFile = join(dir, "judges-papers.json"); return stub(dir); } });
   await page.goto(h.url + "&page=judges");
-  await expect(page.locator("#main article.jp")).toHaveCount(3);
+  const noCol = page.locator('#main [data-col="no"]');
+  await expect(noCol.locator("article.jp")).toHaveCount(5);
   await page.evaluate(() => {
-    (document.querySelector("#main article.jp summary") as HTMLElement).click();
-    (document.querySelector("#main details[data-numbers] summary") as HTMLElement).click();
+    (document.querySelector('#main [data-col="no"] article.jp summary') as HTMLElement).click();
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
-  await expect(page.locator("#main article.jp").first().locator("pre")).toContainText("the whole paper");
-  await expect(page.locator("#main details[data-numbers]")).toHaveAttribute("open", "");
+  await expect(noCol.locator("article.jp").first().locator("pre")).toContainText("the whole paper");
+  const opened = page.locator('details[data-paper="made-up-1"]');
+  await opened.locator("summary").focus();
+  await expect(opened.locator("summary")).toBeFocused();
+  await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/judges" && r.status() === 304, { timeout: 20_000 });
+  const added = { id: "made-up-new", repo: "demo", pr: 499, branch: "fix/acme-499-live", verdict: "NO-GO", cause: "defect", model: "made-up-large-model", writtenAt: "2026-10-02T09:00:00Z", points: [{ kind: "why", text: "freshly arrived answer", state: "open" }] };
+  writeFileSync(dataFile, JSON.stringify([added, ...PAPERS]));
+  writeFileSync(join(h.home, ".himmel", "state", "config-ui", "judge-faults.json"), JSON.stringify({ ...FAULTS, note: `${FAULTS.note} ` }));
+  await expect(noCol.locator("article.jp").first()).toContainText("demo #499", { timeout: 20_000 });
+  await expect(noCol.locator("article.jp").first()).toContainText("freshly arrived answer");
+  await expect(opened).toHaveAttribute("open", "");
+  await expect(opened.locator("pre")).toContainText("the whole paper");
+  await expect(opened.locator("summary")).toBeFocused();
 });

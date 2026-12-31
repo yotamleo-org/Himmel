@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, importGithubMerges, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, importGithubMerges, importGithubPulls, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 import { alert } from './alerts.mjs';
@@ -277,7 +277,12 @@ function cmdImport([, op, file, flag, ...extra]) {
     if (db) out(`imported ${importGithubMerges(db, file, flag)} merge events`);
     return 0;
   }
-  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run] | import github-merges <repo-dir> <cursor-file>');
+  if (op === 'github-pulls' && file && flag === undefined) {
+    const { R, db } = open(false);
+    if (db) out(`imported ${importGithubPulls(db, file, { root: R })} pull events`);
+    return 0;
+  }
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run] | import github-merges <repo-dir> <cursor-file> | import github-pulls <repo-dir>');
   const { events, incomplete } = mergeHistory(file);
   if (flag) out(`would consider ${events.length} merges`);
   else {
@@ -334,6 +339,7 @@ function cmdRow([, op, json, ...rest]) {
 
 /** The alerts of the cadences, a row per cause. Exit 3: no rows are kept here, so the caller tells it its own way. */
 function cmdAlert(args) {
+  if (!process.env.HIMMEL_STATE_DB_DIR && process.env.HOME !== D.hooks.home()) return 3;
   const { R, db } = open(false);
   const off = (why) => { err(`no alert row is kept here: ${why}`); return 3; };
   if (!db) return 3;
