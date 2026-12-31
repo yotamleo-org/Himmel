@@ -1,7 +1,5 @@
 # Claudex coordination
 
-Appended by `headed-arm-worker.sh --lane deepseek`
-
 Use the brief's outcome and completion checks to drive the work. State any
 reasonable, reversible assumptions. Continue independent work when a step is
 blocked, subject to the stop conditions below. In Results, record the outcome,

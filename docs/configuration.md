@@ -1267,7 +1267,7 @@ tables; this is the layer level.)
 | Layer | Off switch | Scope |
 |---|---|---|
 | Initiative mode | leave/unset `HIMMEL_INITIATIVE` (default OFF); per-repo override: `"env": { "HIMMEL_INITIATIVE": "0", "HIMMEL_INITIATIVE_AFK": "0" }` in that repo's `.claude/settings.json` | session start |
-| Armed auto-merge | remove `"ARMAUTOMERGE"` from `"policy"` in `~/.himmel/config.json`, and any legacy `ARMAUTOMERGE=` line from `.env` (default OFF); unset the shell `ARMAUTOMERGE` to drop a one-run grant. A `headed-arm.sh` launch carries its own grant, which this does not remove | policy: every run; shell: that run |
+| Armed auto-merge | remove `"ARMAUTOMERGE"` from `"policy"` in `~/.himmel/config.json`, and any legacy `ARMAUTOMERGE=` line from `.env` (default OFF); unset the shell `ARMAUTOMERGE` to drop a one-run grant. | policy: every run; shell: that run |
 | Cap watchdogs (auto-arm) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) | launching shell |
 | A resume scheduled before this version | find the job with `atq` then `at -c <job-id>` (look for `HIMMEL-Resume-`), or `crontab -l`; remove that one job with `atrm <job-id>`, or delete that one line with `crontab -e` | OS scheduler |
 | Recurring vault cadence | `scripts/luna/pipeline-cadence.sh disarm` | OS scheduler |
@@ -1284,7 +1284,7 @@ tables; this is the layer level.)
 | Update-available nudge and Codex hook approval check | `UPDATE_CHECK_DISABLE=1` | launching shell |
 | Session vault capture | `CLAUDE_END_SESSION_WIKI=0` | `himmel.conf` / env |
 
-`headed-arm.sh` and `graph-cadence.sh` pass `ARMAUTOMERGE=1` on their own launch or merge command lines, so neither the policy entry nor the shell variable stops those grants.
+`graph-cadence.sh` passes `ARMAUTOMERGE=1` on its own merge command line, so neither the policy entry nor the shell variable stops that grant.
 
 What is **not** switchable from inside a session, by design: the
 `leak-classes.sh` leak-class gate, the graphify egress hard-deny cells, and

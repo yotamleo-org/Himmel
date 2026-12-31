@@ -41,7 +41,7 @@ that enforce it are `scripts/ci/check-rename-diff.sh` and
 | Gate | Reads | Refuses |
 |---|---|---|
 | `scripts/ci/check-rename-diff.sh` | the lines a PR **adds**, against every registry row | a retired name (see the mapping below) |
-| `scripts/ci/check-doc-literals.sh` | `docs/**/*.md`, `marketplace/**/SKILL.md`, `.claude/commands/*.md` | a `--flag`, or a `--role` value, on a documented invocation of `bus`, `tick.sh`, `board.mjs`, `chief.sh`, `headed-arm-worker.sh`, `gen-briefs` or `append-results.sh` that the CLI does not accept |
+| `scripts/ci/check-doc-literals.sh` | `docs/**/*.md`, `marketplace/**/SKILL.md`, `.claude/commands/*.md` | a `--flag`, or a `--role` value, on a documented invocation of `bus`, `tick.sh`, `board.mjs`, `chief.sh`, `gen-briefs` or `append-results.sh` that the CLI does not accept |
 
 **Registry direction as mode.** `check-rename-diff.sh` scans, per `kind`:
 prose, path and directory rows when the direction is `fail`; identifier and

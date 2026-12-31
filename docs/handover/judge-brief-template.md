@@ -36,12 +36,10 @@ finished answer looks like, not what the answer should be.
 ---
 
 **`resume_cwd` is the judge's scratch directory, never a path under the
-handover root.** `headed-arm-worker.sh` refuses (exit 15) any worker or judge whose
-doc's `resume_cwd` resolves inside the handover root (symlinks followed) — the root commonly lives in an Obsidian vault, and a judge
+handover root.** The root commonly lives in an Obsidian vault, and a judge
 whose working tree is there hung it twice. Write `resume_cwd` as an absolute
-path (a leading `~` is not expanded at launch) and `mkdir -p` it
-before launch: a `resume_cwd` that is not yet a directory is ignored and the
-judge falls back to the chief's own cwd. A judge that needs a real worktree
+path (a leading `~` is not expanded) and `mkdir -p` it
+before the judge starts. A judge that needs a real worktree
 uses one under the repo's `.claude/worktrees/` instead.
 
 ```markdown
@@ -70,19 +68,11 @@ template_version: 1
 > Sonnet), `tier-return` (a Sonnet worker returned the question as above its
 > tier), or `operator-ruling` (a standing operator ruling on model choice,
 > e.g. `operator-ruling: Opus default for judges`).
-> The tier gate in `headed-arm-worker.sh` refuses the launch without this exact line —
-> `<category>: <free text>` must sit on this ONE physical line (the gate
-> reads one matched line, so wrapping the reason across a second markdown
-> line truncates it silently), the category tag is exact-lowercase, and the
-> free text after `: ` must be non-blank.
+> `<category>: <free text>` sits on this ONE physical line, the category tag is
+> exact-lowercase, and the free text after `: ` is non-blank.
 
-> A native `--judge` defaults to `CLAUDE_CODE_EFFORT_LEVEL=medium`, and to `high` only when its brief carries an
-> Effort exception line (`gen-judge-brief.py` writes it for a trust-path, hooks or unreadable-diff PR). To dispatch a judge at another effort, set
-> `HIMMEL_CONSOLE_JUDGE_EFFORT=<level>` in the LAUNCHING shell before calling
-> `headed-arm-worker.sh --judge` — the channel meant for a chief's deliberate
-> override (`HIMMEL_CONSOLE_JUDGE_EFFORT` in `headed-arm-worker.sh`; a caller-preset
-> `HEADED_ARM_LAUNCHER_ENV` token is a separate, deliberate-only channel that
-> still wins downstream — see the comment there).
+> A judge runs at `medium`, and at `high` only when its brief carries an
+> Effort exception line (`gen-judge-brief.py` writes it for a trust-path, hooks or unreadable-diff PR).
 
 > **The question (verbatim, one line):** <the single question this verdict
 > answers — a finding to confirm or reject, a disposition to choose among
@@ -450,10 +440,10 @@ Proof-fail: <concrete predicate on its output that means it does not>
 | Part | What goes wrong without it |
 |---|---|
 | Blind-not-thin | A judge given the chief's conclusion has nothing to independently confirm or reject — its verdict becomes a rubber stamp, defeating the reason a judge subagent or session exists. |
-| `description:` line (required) | A judge is named by its label and question id, which says nothing a reader of the board or tick can act on. The front-matter line is the plain-language description a surface shows next to the label; `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh --judge` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. |
-| Prior art line (required) | Chief, judge and consult sessions made 0 qmd calls in the 7 days to 2026-10-06, so a judge ruled on a question whose related tickets and prior fixes nobody had looked up. The chief retrieves once at dispatch; as pointers only, so blindness is kept. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh --judge` refuses the launch unless `--no-prior-art-check` is passed. |
+| `description:` line (required) | A judge is named by its label and question id, which says nothing a reader of the board or tick can act on. The front-matter line is the plain-language description a surface shows next to the label; `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`. Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. |
+| Prior art line (required) | Chief, judge and consult sessions made 0 qmd calls in the 7 days to 2026-10-06, so a judge ruled on a question whose related tickets and prior fixes nobody had looked up. The chief retrieves once at dispatch; as pointers only, so blindness is kept. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes). |
 | `## Evidence` as a real, numbered section | A judge whose evidence is scattered through prose cannot cite it by number in its verdict's `## Evidence checked`, breaking the verdict template's contract. |
-| Tier line | The tier gate in `headed-arm-worker.sh` refuses to launch an Opus or Fable session without an exact-lowercase category tag and non-blank free text after it — every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
+| Tier line | It says why the judge runs on Opus or Fable: an exact-lowercase category tag and non-blank free text after it. Every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
 | Proof-bar attack and Completion Gate | A judge that reads a deferred proof's metric on the PR's word cannot see that it reads the same on a passing and a failing run; running it on one fixture of each is the only check that shows the metric can fail. |
 | Completion condition | Without a stated shape for "done", a judge can return a verdict too vague to act on, or keep gathering evidence past the point the question needed — and a condition that only admits one answer produces a judge that cannot say no. |
 | RETASK block | The same asymmetry as a worker's: a narrowing needs no token, an EXPANSION does, and no revision from anyone widens what the judge may act with — which for a judge is nothing to begin with. |

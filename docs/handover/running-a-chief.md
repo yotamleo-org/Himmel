@@ -242,7 +242,7 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
 
-The waiter pages a worker's `SHIP-STEP` or `PAUSE-RISK` classifier denials (the PAGE block in the header of `scripts/handover/chief-kit/chief-wait.sh` has the rules), and a paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`; `--ignore-denials` overrides. Detail: [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
+The waiter pages a worker's `SHIP-STEP` or `PAUSE-RISK` classifier denials (the PAGE block in the header of `scripts/handover/chief-kit/chief-wait.sh` has the rules). Look at a paged worker before you start it again, then run `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`. Detail: [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Sections, read on demand
 

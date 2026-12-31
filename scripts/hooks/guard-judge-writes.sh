@@ -3,9 +3,8 @@
 # "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*").
 #
 # A chief judge only advises: it reads, writes its verdict, appends Results
-# bullets to its own doc, and reports by SendMessage. headed-arm-worker.sh --judge
-# exports HIMMEL_CONSOLE_JUDGE=1 into the judge session; this guard denies that
-# session every outward or mutating transition a judge has no business making.
+# bullets to its own doc, and reports by SendMessage. With HIMMEL_CONSOLE_JUDGE=1
+# in the judge session's environment this guard denies that session every outward or mutating transition a judge has no business making.
 #
 # Delivered by the himmel-ops PLUGIN lane, not the project lane: a judge's cwd
 # is its resume_cwd under ~/.cache/himmel/verdicts/<qid>/scratch, outside any
@@ -13,8 +12,7 @@
 # load there. The plugin copy is byte-identical to this file and sources
 # nothing, for the same reason.
 #
-# Platform guard: any POSIX bash 3.2+. The judge lane
-# (headed-arm-worker.sh --judge) is Linux-only.
+# Platform guard: any POSIX bash 3.2+.
 #
 # TRIP CONDITION: HIMMEL_CONSOLE_JUDGE=1 in this process's environment AND one
 # of:
@@ -44,8 +42,7 @@
 #       - claude-<uid>/ under the disk temp root or the legacy scratch root (judge-dir.sh's j<PR> scratch),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
 #         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/, the one file $HIMMEL_CONSOLE_JUDGE_DOC
-#         and its "-judge-<qid>b-" successor (exported by headed-arm-worker.sh
-#         --judge). An unset or malformed binding allows nothing under the root.
+#         and its "-judge-<qid>b-" successor. An unset or malformed binding allows nothing under the root.
 #     With HANDOVER_DIR unset only the cache and /tmp scratch are allowed.
 #     A symlink that does not resolve is denied, never judged by its own path.
 #
@@ -62,7 +59,7 @@
 # interpreter -c) are not screened at all: the structural fix is a
 # judge-lane sandbox or permission profile.
 #
-# BYPASS: launch the session without --judge (the marker is then unset); a
+# BYPASS: start the session without the marker; a
 # judge subagent has no bypass. There is no per-call bypass.
 #
 # Bash 3.2-compatible. Exit codes: 0 allow (no output); 2 deny (JSON

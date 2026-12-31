@@ -66,7 +66,7 @@ brief's `completes-ticket: yes` says the PR completes it).
 The chief sends the GO file (merge approval) by first running `bash scripts/handover/chief-kit/go.sh
 --contract yes|no <pr> <full head sha>`, or `go.sh --contract yes|no --trust-reviewed <qid> <pr> <full head sha>`
 on a trust path. `--contract` is the brief's `Completes ticket:` answer. The file IS the GO; the SendMessage is the
-notification: a worker launched by `headed-arm-worker.sh` carries
+notification: a worker carries
 `HIMMEL_CONSOLE_LEG=1`, and `merge-on-green.sh` refuses it (exit 17) without a
 GO for the exact head it certifies, so a push after GO needs a fresh one.
 `go.sh` runs `ready-check.sh` itself and writes nothing unless

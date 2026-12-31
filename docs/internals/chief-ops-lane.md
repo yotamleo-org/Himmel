@@ -13,7 +13,7 @@ full-context turns: launch, end-of-turn text, wake). Measured launch-to-notifica
 
 ## Decision: the ops lane is the relay
 
-No new role. The relay (`headed-arm-worker.sh --relay`, Sonnet, effort low, the
+No new role. The relay (Sonnet, effort low, the
 `chief-relay` profile, [`relay-brief-template.md`](../handover/relay-brief-template.md))
 already has the right authority shape: it holds no chief lock, cannot run
 `go.sh` (`HIMMEL_CONSOLE_RELAY`), cannot send `inbox-send.sh --token` (Guard C),

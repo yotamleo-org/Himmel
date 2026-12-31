@@ -135,7 +135,7 @@ release is declared (`jira release state <R>` prints a status other than
 - **A worker's FINDING that asks "file it where?"** is a request. So is a
   follow-up you file yourself: file it to backlog, then request its INTAKE.
 - **A launch on a ticket outside the current version is refused** (`brief-lint.sh`
-  `bucket_rule`, exit 3; `--no-prior-art-check` does not skip it). The refusal names
+  `bucket_rule`, exit 3). The refusal names
   the key, its version, current and the open count, and asks why this ticket and not
   the bucket. Your routes: place it in the bucket with a request and `rm-run`
   (above); or, if the operator approved it as out of version, record that with

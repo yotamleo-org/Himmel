@@ -9,11 +9,9 @@
 # READINESS CONTEXT: the environment variable HIMMEL_READINESS is exactly 1 (the value the signed supervisor/delivery
 # protocol uses). Anything else - unset, empty, 0, yes, "1 ", 01 - is the GENERIC context: this hook exits 0 at once,
 # reads nothing, prints nothing and has no effect, the existing protocol for a marker-gated guard (guard-judge-writes.sh).
-# WIRING: headed-arm-worker.sh sets HIMMEL_READINESS=1 for the readiness role only and scrubs an inherited value from every
-# other launch. The himmel-ops plugin's hooks.json runs this project copy through the runner's lone `--optional
+# WIRING: the himmel-ops plugin's hooks.json runs this project copy through the runner's lone `--optional
 # --fail-closed-when HIMMEL_READINESS=1` protocol: with the marker a missing script fails closed, without it the hook is
-# silent. WORKER_SESSION_PROFILE_READINESS (worker-claude-launcher.sh) is a different, launcher-side variable that selects the
-# readiness argv; it is not this hook's marker.
+# silent.
 #
 # This hook judges ONLY the tool name and the envelope shape. It never looks at tool_input beyond requiring a valid
 # JSON document, so ActRequest semantics stay the adapter's job and no new tool is granted here. No credential, lease
@@ -46,7 +44,7 @@
 #
 # The himmel-ops plugin carries a byte-identical copy (marketplace/plugins/himmel-ops/scripts/) that sources nothing;
 # test-guard-readiness-tools.sh pins the identity. hooks.json runs the project copy, because the readiness session starts in
-# the launcher's checkout (headed-arm.sh changes into the checkout and opens the session there).
+# the launcher's checkout.
 set -uo pipefail
 
 [ "${HIMMEL_READINESS-}" = 1 ] || exit 0

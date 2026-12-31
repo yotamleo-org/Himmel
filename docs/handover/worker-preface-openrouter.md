@@ -1,7 +1,5 @@
 # OpenRouter coordination
 
-This preface is appended by `headed-arm-worker.sh --lane openrouter`.
-
 You run under `CLAUDE_CONFIG_DIR=~/.claude-openrouter`. OpenRouter sessions in
 that namespace discover and message each other with `ListAgents` and
 `SendMessage`; the native chief is not visible there. Do not try to message

@@ -15,9 +15,6 @@ hook denies a call for context fill and no compaction is refused. A session may
 write its state into a summary page at any time; a reminder to do so refuses
 nothing.
 
-A launch that still passes `--context-guard` is refused by
-`headed-arm-worker.sh` with exit 2.
-
 ## Scope, hand-off calls and fail-open
 
 - **Scope.** The hook acts only on a chief-spawned worker: `HIMMEL_CONSOLE_LEG=1`

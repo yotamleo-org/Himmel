@@ -108,17 +108,6 @@ adopted) has no edge to the live chief. It is
 absent when every held worker has a record naming this chief or the bus has no peers dir, and
 `chief-wait.sh` does not wake on it, so read it at the next tick.
 
-`wakerstate=<label>:rc3|rc4|capped[,...]` is conditional the same way: a held worker whose
-`bus-idle-waker` ended on rc 3 (konsole refuses sendText: the window predates
-`EnableSecuritySensitiveDBusAPI`, relaunch it) or rc 4 (the session is not the
-named claude). Its mail wakes nothing. `capped` is different: the waker is still
-running but typed its wake 5 times (`--max-wakes`) for the same unread mail and nobody
-read it, so it types no more until a new message arrives. The worker is finished, stuck
-or cannot read: check its newest Results bullet, then send
-it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch it from its RESUME doc,
-or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
-left a state file.
-
 A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
 Five, and no more — each filters to actionable changes. Tick and Telegram run
