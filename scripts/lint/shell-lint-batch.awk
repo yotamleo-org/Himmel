@@ -357,7 +357,7 @@ function strip_prim_messages(s, drop_c,   n, i, out, cmd_pos, in_msg, c, nxt, j,
                 while (j <= n && substr(s, j, 1) ~ /[ \t]/) { out = out substr(s, j, 1); j++ }
                 while (j <= n) {
                     c = substr(s, j, 1)
-                    if (c ~ /[ \t;|&(){}<>#]/) break
+                    if (c ~ /[ \t;|&(){}<>]/) break
                     if (c == "\\") { out = out substr(s, j, 2); j += 2; continue }
                     if (c == "$" && substr(s, j + 1, 1) == "'") {
                         out = out "$'"; j += 2
@@ -760,7 +760,7 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, a
             rtok = ""
             while (j <= n) {
                 c = substr(s, j, 1)
-                if (c ~ /[ \t;|&(){}<>#]/) break
+                if (c ~ /[ \t;|&(){}<>]/ || (c == "#" && rtok == "")) break
                 if (c == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
                 if (c == "$" && substr(s, j + 1, 1) == "'") {
                     rtok = rtok "$'"
@@ -817,6 +817,7 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, a
                 hd_tail++
                 hd_q[hd_tail] = unquote_shell_word(rtok)
                 hd_strip_q[hd_tail] = (rop == "<<-")
+                hd_quoted_q[hd_tail] = (rtok ~ /[\047"\\]/)
             }
             ws = 1
             i = j
@@ -895,7 +896,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                 rtok = ""
                 while (j <= n) {
                     c = substr(s, j, 1)
-                    if (c ~ /[ \t;|&(){}<>#]/) break
+                    if (c ~ /[ \t;|&(){}<>]/ || (c == "#" && rtok == "")) break
                     if (c == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
                     if (c == "$" && substr(s, j + 1, 1) == "'") {
                         rtok = rtok "$'"
@@ -1251,8 +1252,10 @@ FNR == 1 {
     gnu_has_ok = 0
     hd_head = 1
     hd_tail = 0
+    hd_bs_cont = 0
     delete hd_q
     delete hd_strip_q
+    delete hd_quoted_q
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
@@ -1268,12 +1271,18 @@ FNR == 1 {
         next
     }
     if (hd_head <= hd_tail) {
-        hd_cmp = $0
-        if (hd_strip_q[hd_head]) sub(/^\t+/, "", hd_cmp)
-        if (hd_cmp == hd_q[hd_head]) {
-            hd_head++
-            gnu_buf = ""
-            next
+        if (!hd_quoted_q[hd_head] && hd_bs_cont) {
+            hd_bs_cont = has_trailing_bs($0)
+        } else {
+            hd_cmp = $0
+            if (hd_strip_q[hd_head]) sub(/^\t+/, "", hd_cmp)
+            if (hd_cmp == hd_q[hd_head]) {
+                hd_head++
+                hd_bs_cont = 0
+                gnu_buf = ""
+                next
+            }
+            hd_bs_cont = (!hd_quoted_q[hd_head] && has_trailing_bs($0))
         }
     }
     if (gnu_buf == "" && /^[[:space:]]*#/) next

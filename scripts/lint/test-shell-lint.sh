@@ -599,9 +599,15 @@ cat <<'TRAIL'
 trailing \
 TRAIL
 touch -d yesterday "$f"
+cat <<UNQ
+foo \
+UNQ
+cat <<'after=$(touch -d yesterday f)'
+UNQ
+after=$(touch -d yesterday f)
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
-for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47; do
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32 34 35 36 37 38 43 47 53; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
@@ -653,6 +659,11 @@ body
 $(touch -d yesterday f)
 : foo#bar <<'$(touch -d yesterday f)'
 body
+$(touch -d yesterday f)
+cat <<DOC#marker <<'$(touch -d yesterday f)'
+first
+DOC#marker
+second
 $(touch -d yesterday f)
 cat <<'$(touch -d yesterday f)' # gnu-ok: heredoc example
 body
