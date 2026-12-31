@@ -33,7 +33,7 @@ case "$phase" in red|cut) ;; *) die "--phase red|cut is required" ;; esac
 case "$reps" in ''|*[!0-9]*|0|00*) die "--reps needs a positive integer, not '$reps'" ;; esac
 case "$tmo" in ''|*[!0-9]*|0|00*) die "--timeout needs a positive integer of seconds, not '$tmo'" ;; esac
 case "$ceiling" in *[!0-9]*) die "--ceiling needs an integer cost-eq, not '$ceiling'" ;; esac
-python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
+python3 -c 'import math,sys; v=float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0 else 1)' "$max_usd" 2>/dev/null || die "--max-usd needs a positive number, not '$max_usd'"
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"
 python3 "$CULL" check >/dev/null || die "rows.json no longer matches its baseline fixtures (cull.py check)"
@@ -104,7 +104,14 @@ print(maximum * 1_000_000 / min(rates))' "$HERE" "$model" "$max_usd" "$REPO/scri
 fi
 spent() { python3 -c 'import json,sys,glob,os
 from fractions import Fraction
-s = sum(json.load(open(p), parse_float=Fraction)["cost_eq"] for p in glob.glob(glob.escape(sys.argv[1])+"/*/*/*.summary.json"))
+s = 0
+for p in glob.glob(glob.escape(sys.argv[1])+"/*/*/*.summary.json"):
+    with open(p) as f:
+        cost = json.load(f, parse_float=Fraction).get("cost_eq")
+    if cost is None:
+        print("unknown")
+        sys.exit(3 if sys.argv[2] else 0)
+    s += cost
 e = os.path.join(sys.argv[1], "errored-spend.log")
 s += sum(Fraction(x.strip()) for x in open(e) if x.strip()) if os.path.exists(e) else 0
 print(float(s))
