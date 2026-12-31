@@ -14,7 +14,8 @@ usage: stop-worker-processes.sh <scratchpad dir> [--live]
 <scratchpad dir> is the one full path <root>/claude-<uid>/<project>/<session>/scratchpad; a shorter
 path, a pattern or `..` is refused. A process of yours matches when its command line names the
 directory or it works in it, and every process it started matches too.
-Without --live it only lists them. --live sends TERM and, three seconds later, KILL.
+Without --live it only lists them. --live sends TERM, waits up to three seconds, and
+sends KILL to what is left and is still the same process.
 Prints one line for each match, then matched=<n> stopped=<n> killed=<n> remaining=<n>.
 
 exit: 0 ok; 1 a process is still there; 2 usage or not a scratchpad directory;

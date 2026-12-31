@@ -14,7 +14,7 @@ usage: graph-pass-detached.sh start     run the pass until it is complete, five 
 
 status also names the outcome: resumable, continuing (a pass stopped at its cap, the next one goes
 on); promoted (complete); failed rc=<n>; exhausted (still not complete after five passes, the
-background process then ended with 4). pass_log= is the log to read for the result.
+background process then ended with 4; it ends with 143 when it is stopped). pass_log= is the log to read for the result.
 
 env:  GRAPH_PASS_SCRIPT, GRAPH_PASS_LOG, GRAPH_PASS_STATE_DIR
       (default: graphmap-himmel.sh, graphmap-himmel.log and detached/ in ~/.claude/graphmap-cadence)
