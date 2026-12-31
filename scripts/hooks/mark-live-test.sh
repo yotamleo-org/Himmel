@@ -38,7 +38,10 @@ if [ -n "$file" ] && [ ! -e "$file" ]; then
         esac
         [ -f "$brief" ] && [ -r "$brief" ] || continue
         text+=$'\n'$(grep -E "$LINE_RE" "$brief")
-    done < <(printf '%s\n' "$prompt" | grep -oE "[^][:space:]\`\"'()<>[@:=,]+\.md" | sort -u)
+    done < <({
+        printf '%s\n' "$prompt" | grep -oE "/[^][:space:]\`\"'()<>[]+\.md"
+        printf '%s\n' "$prompt" | grep -oE "[^][:space:]\`\"'()<>[@]+\.md"
+    } | sort -u)
 fi
 
 marks=$(printf '%s\n' "$text" | grep -E "$LINE_RE")

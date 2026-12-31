@@ -36,6 +36,10 @@ for form in "$tilde/brief.md" "${dollar}HOME/brief.md" "${dollar}{HOME}/brief.md
     check "a brief named as $form marks the session" "$(record "$sid")" "ACME-1,ACME-2"
 done
 
+mkdir "$TMP/a,b:c=d" && cp "$TMP/brief.md" "$TMP/a,b:c=d/"
+submit s-punct "Read $TMP/a,b:c=d/brief.md in full."
+check "an absolute path with punctuation marks the session" "$(record s-punct)" "ACME-1,ACME-2"
+
 submit s-plain "Now review $TMP/brief.md"
 check "a later prompt that only names a brief does not mark" "$(record s-plain)" ""
 
