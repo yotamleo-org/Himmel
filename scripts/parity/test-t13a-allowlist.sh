@@ -131,10 +131,14 @@ run_case recorder-and-member FAIL "$codex" "$(codex_table 'map(.command += "+oth
 run_case recorder-and-entry FAIL "$codex" "$(codex_table '. + [.[0] | .command = "other.sh"]')" "$unrecorded"
 run_case recorder-other-event FAIL "$project" "$(table startRecorder)" "$start"
 run_case recorder-unlisted-table FAIL marketplace/plugins/other/hooks/hooks.json "$recorded" "$unrecorded"
+antigravity=.agents/hooks.json
+run_case antigravity-new-entry FAIL "$antigravity" "$(jq -c '.[].SessionStart += [{type: "command", command: "other.sh"}]' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
+run_case antigravity-changed-entry FAIL "$antigravity" "$(jq -c '.[].SessionStart[0].command |= "other.sh; " + .' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
+run_case antigravity-other-event PASS "$antigravity" "$(jq -c '.[].Stop[0].timeout = 20' "$REPO/$antigravity")" "$(cat "$REPO/$antigravity")"
 
 if [ "$failures" -ne 0 ]; then
     echo "FAIL: $failures case(s) failed"
     exit 1
 fi
-echo "PASS: T13(a) control (23 cases)"
+echo "PASS: T13(a) control (26 cases)"
 exit 0

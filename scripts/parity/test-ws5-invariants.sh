@@ -138,7 +138,6 @@ else
     )
     t13a_recorder=(
         ".claude/settings.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
-        "marketplace/plugins/himmel-ops/hooks/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
         ".codex/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
         ".agents/hooks.json|SessionStart|operator ruling 2026-12-31 (decision 3108)"
     )
@@ -166,13 +165,14 @@ try {
   const read = (text) => {
     const doc = JSON.parse(text);
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a table');
-    const hooks = doc.hooks ?? {};
-    if (typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error('hooks is not an object');
-    const entries = hooks[event] ?? [];
-    const list = entries.flatMap((entry) => entry.hooks.map((hook) => ({ matcher: entry.matcher ?? null, hook })));
+    const isTable = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const tablesOf = (table) => (Object.hasOwn(table, 'hooks') ? [table.hooks] : Object.values(table).filter(isTable));
+    if (!tablesOf(doc).every(isTable)) throw new Error('hooks is not an object');
+    const entries = tablesOf(doc).flatMap((hooks) => hooks[event] ?? []);
+    const list = entries.flatMap((entry) => (entry.hooks ?? [entry]).map((hook) => ({ matcher: entry.matcher ?? null, hook })));
     const matchers = entries.map((entry) => entry.matcher ?? null);
     const rest = structuredClone(doc);
-    if (rest.hooks) delete rest.hooks[event];
+    for (const hooks of tablesOf(rest)) delete hooks[event];
     return { list, matchers, elsewhere: JSON.stringify(rest).split(event).length - 1 };
   };
   const headText = readFileSync(headFile, 'utf8');
