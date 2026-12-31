@@ -57,8 +57,8 @@ Symmetric teardown of what setup.sh + install-plugins.sh onboard:
          (install-profile.json, state.json), the observability registry
          (~/.himmel/observability.json), himmel shims/caches/leftovers,
          and with --purge-state Himmel's configuration files
-         (~/.himmel/himmel.conf, himmel.conf.local, config.json), an
-         unmodified himmel qmd boot unit, the qmd fork (if confirmed),
+         (~/.himmel/himmel.conf, himmel.conf.local, config.json), a
+         himmel-matching qmd boot unit, the qmd fork (if confirmed),
          provenance ledger/backups, and standalone uninstaller
 
 Two removal choices, never conflated:
@@ -66,7 +66,7 @@ Two removal choices, never conflated:
                    wiring, scheduled jobs, marketplaces, the himmelctl cache,
                    the observability registry, shims, and caches/leftovers.
                    Operator STATE (telegram pairing, bridge state, Himmel's
-                   configuration files, unmodified himmel qmd boot unit, qmd
+                   configuration files, himmel-matching qmd boot unit, qmd
                    fork, provenance ledger) is KEPT.
   --purge-state    additionally removes that operator state.
 Every surface either choice touches is listed in the path manifest
@@ -81,7 +81,7 @@ Removes ONLY the fixed target set listed in scripts/install/uninstall-manifest.t
   $HOME/.himmel/observability.json (or $HIMMEL_OBSERVABILITY_CONFIG) [code]
   $HOME/.himmel/{himmel.conf,himmel.conf.local,config.json}          [state]
   plus the other manifest-listed cadence dirs, shims, caches, leftovers,
-  unmodified himmel qmd boot unit, qmd fork (if confirmed), provenance
+  himmel-matching qmd boot unit, qmd fork (if confirmed), provenance
   ledger/backups, and standalone uninstaller.
 An override pointing INSIDE a protected location (e.g. $HOME/.ssh,
 $HOME/Documents) is refused unless it names one of the manifest's allowed
@@ -114,12 +114,13 @@ Flags:
   --purge-state          ALSO remove operator state: the telegram channel dir
                          (bot token + access.json), the bridge state, Himmel's
                          configuration files ($HOME/.himmel/himmel.conf,
-                         himmel.conf.local, config.json), an unmodified himmel
-                         qmd boot unit (operator-modified units are kept), the
-                         qmd fork (if confirmed), the standalone uninstaller,
-                         and the provenance ledger + its backups, last. Without
-                         it that state is kept (the conservative default); the
-                         bridge process is stopped either way.
+                         himmel.conf.local, config.json), a qmd boot unit that
+                         matches himmel's template (only the ExecStart path to
+                         ensure-qmd-daemon.sh may vary; any other unit is kept),
+                         the qmd fork (if confirmed), the standalone
+                         uninstaller, and the provenance ledger + its backups,
+                         last. Without it that state is kept (the conservative
+                         default); the bridge process is stopped either way.
   --keep-backups         Keep provenance-backups/ after a clean, ledger-
                          driven run instead of pruning it (backups are kept
                          on a halt regardless). Under --purge-state, retains
