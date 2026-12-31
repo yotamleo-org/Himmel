@@ -173,6 +173,16 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
+Before anything is sent, gitleaks looks at it, whichever service is used: the
+commit, changed and new files, the files of an upload check, files inside a `.tar`
+and the words of the command. The rules are those of the default branch as you last
+fetched it (InstaBox: as it is on GitHub now), or those of
+the Himmel checkout when the folder has no default branch. A finding ends the start with exit
+code 125, and so does a scan that cannot run. A commit that was scanned clean is not
+scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
+marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
+start; exit code 0 means nothing was found.
+
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits; without them Boat's limits are the only ones. A
 `run` or `fanout` that gets no new start takes a warm machine, and waits up to an
@@ -233,9 +243,7 @@ the suite runner. Use only a helper you trust to run locally. It and its
 directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
-An unpublished head can go if the shared policy clears the change and the
-entire commit tree passes gitleaks. The scan does not use the branch's
-`.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
+An unpublished head can go if the shared policy clears the change. From a
 clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
@@ -249,6 +257,10 @@ The machine is deleted after the command and has a server expiry in case
 the caller disappears. The upload check still records `place=boat` with
 an `instabox-` prefix on the machine. The pool reports the actual provider,
 machine, commit and exit code. The upload check still judges its own result.
+
+The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
+Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
+([NodeSource](https://github.com/nodesource/distributions)).
 
 ### Your own limits on Boat
 
@@ -807,8 +819,7 @@ tick reads it into two compact fields:
 
 Each field is absent when empty. A cache over 10 minutes old, missing or unreadable
 reads `vmorphan=?`. A host with no VirtualBox reads `vmorphan=skip`, which the compact
-line drops. `chief-wait.sh` wakes the chief when a VM enters `vmorphan=`. An orphan
-growing older does not wake it, and neither does `vms=`.
+line drops. The chief's tick line shows a VM that enters `vmorphan=`.
 
 **The doctor.** `himmel-doctor.sh` check C124 runs `vm-lease.sh status` under a
 75-second bound. It WARNs on an orphan or an unknown VM and names the `take

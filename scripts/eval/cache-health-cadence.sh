@@ -16,26 +16,9 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-live_chief() {
-    local line slug age st best="" best_age=-1
-    while IFS= read -r line; do
-        case "$line" in slug=*) ;; *) continue ;; esac
-        slug="${line#slug=}"; slug="${slug%% *}"
-        age="${line#*age=}"; age="${age%%s *}"
-        st="${line##*status=}"
-        case "$slug" in *-console|*-chief) ;; *) continue ;; esac
-        case "$st" in OK|'IDLE-HELD?') ;; *) continue ;; esac
-        [[ "$age" =~ ^[0-9]+$ ]] || continue
-        if [ "$best_age" -lt 0 ] || [ "$age" -lt "$best_age" ]; then best="${slug##*__}"; best_age="$age"; fi
-    done < <(if [ -n "${CACHE_HEALTH_SWEEP_CMD:-}" ]; then "$CACHE_HEALTH_SWEEP_CMD" 2>/dev/null
-             else bash "$1/scripts/handover/queue-lock.sh" status --sweep 2>/dev/null; fi)
-    printf '%s' "$best"
-}
-
 cmd_notify() {
-    local msg="${1:-}" repo chief root inbox ok=1 tg tg_rc=0
+    local msg="${1:-}" ok=1 tg tg_rc=0
     [ -n "$msg" ] || { echo "ERR cache-health: notify needs a message" >&2; return 64; }
-    repo="${CACHE_HEALTH_REPO:-$(resolve_primary)}" || repo=""
     tg="${CACHE_HEALTH_TELEGRAM_CMD:-$SCRIPT_DIR/../luna/vault-stall-alert.sh}"
     HIMMEL_ALERT_KIND=cache-health "$tg" "$msg" || tg_rc=$?
     case "$tg_rc" in
@@ -43,40 +26,28 @@ cmd_notify() {
         77) echo "cache-health: Telegram refused by the test guard, nothing sent" >&2 ;;
         *) echo "cache-health: Telegram send failed" >&2 ;;
     esac
-    chief="${CACHE_HEALTH_CHIEF:-}"
-    [ -n "$chief" ] || { [ -z "$repo" ] || chief="$(live_chief "$repo")"; }
-    root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
-    if [ -n "$chief" ]; then
-        inbox="$root/consoles/$chief.md"
-        guard_rc=0
-        bash "$SCRIPT_DIR/../lib/test-run-guard" check cache-health-inbox "$inbox" || guard_rc=$?
-        if [ "$guard_rc" = 77 ]; then
-            :
-        elif [ -f "$inbox" ] && printf -- '- %s [cache-health] %s\n' "$(date +%H:%M)" "$(printf '%s' "$msg" | tr '\n' ' ')" >> "$inbox"; then
-            ok=0
-        else
-            echo "cache-health: no inbox for chief $chief" >&2
-        fi
+    # shellcheck source=../lib/merge-block-alert.sh
+    if ( . "$SCRIPT_DIR/../lib/merge-block-alert.sh" \
+        && chief_alert "[cache-health] $(printf '%s' "$msg" | tr '\n' ' ')" "${CACHE_HEALTH_CHIEF:-}" ); then
+        ok=0
     else
-        echo "cache-health: no live chief" >&2
+        echo "cache-health: no chief thread reached" >&2
     fi
     return "$ok"
 }
 
 cmd_run() {
-    local repo="" chief="" dry=0 rc
+    local chief="" dry=0 rc
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo|--chief)
                 [ $# -ge 2 ] || { echo "ERR cache-health: $1 needs a value" >&2; return 64; }
-                case "$1" in --repo) repo="$2" ;; --chief) chief="$2" ;; esac
+                [ "$1" = --repo ] || chief="$2"
                 shift 2 ;;
             --dry-run) dry=1; shift ;;
             *) echo "ERR cache-health: unknown arg: $1" >&2; return 64 ;;
         esac
     done
-    [ -n "$repo" ] || repo="$(resolve_primary)" || { echo "ERR cache-health: cannot resolve the repo" >&2; return 64; }
-    export CACHE_HEALTH_REPO="$repo"
     [ -z "$chief" ] || export CACHE_HEALTH_CHIEF="$chief"
     local args=(check --state-dir "$STATE_DIR" --notify-cmd "bash $(printf '%q' "$SCRIPT_DIR/cache-health-cadence.sh") notify")
     [ -z "${CACHE_HEALTH_ROOT:-}" ] || args+=(--root "$CACHE_HEALTH_ROOT")

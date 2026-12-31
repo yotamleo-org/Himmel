@@ -13,7 +13,7 @@ export type Route =
   | { kind: "auto"; op: "merge-public"; arg: string; time: string }
   | { kind: "auto"; op: "restart"; arg: string; time: string }
   | { kind: "auto"; op: "launch-bypass-worker" | "cr-grant-delta"; arg: string; time: string }
-  | { kind: "auto"; op: "station-status" | "revert-main" | "repin-hooks" | "launch-worker" | "cr-reset" | "close-wrapped" | "relaunch-chief" | "restart-bridge" | "allow-rule" | "confirm"; arg: string; time: string }
+  | { kind: "auto"; op: "station-status" | "revert-main" | "repin-hooks" | "launch-worker" | "cr-reset" | "relaunch-chief" | "restart-bridge" | "allow-rule" | "confirm"; arg: string; time: string }
   | { kind: "console"; name: string; text: string }
   | { kind: "consoles" }
   | { kind: "removed"; verb: string }
@@ -59,10 +59,8 @@ export function classify(raw: string, botUsername?: string | null): Route {
   if (/^\/(?:station-status|repin-hooks|restart-bridge)$/.test(t)) return { kind: "auto", op: t.slice(1) as "station-status", arg: "-", time: "-" };
   const pr = t.match(/^\/(revert-main|cr-reset)\s+#?(\d{1,6})$/);
   if (pr) return { kind: "auto", op: pr[1] as "revert-main" | "cr-reset", arg: pr[2], time: "-" };
-  const worker = t.match(/^\/launch-(?:worker|leg)\s+(N\d+[a-z]*)(\s+--hook-bypass)?$/);
-  if (worker) return { kind: "auto", op: "launch-worker", arg: worker[1], time: worker[2] ? "bypass" : "-" };
-  const closeW = t.match(/^\/close-wrapped(?:\s+(N\d+[a-z]*))?$/);
-  if (closeW) return { kind: "auto", op: "close-wrapped", arg: closeW[1] ?? "-", time: "-" };
+  const worker = t.match(/^\/launch-(?:worker|leg)\s+(N\d+[a-z]*)$/);
+  if (worker) return { kind: "auto", op: "launch-worker", arg: worker[1], time: "-" };
   const relaunch = t.match(/^\/relaunch-(?:chief|console)(?:\s+([a-z0-9][a-z0-9-]{0,63}))?$/);
   if (relaunch) return { kind: "auto", op: "relaunch-chief", arg: relaunch[1] ?? "-", time: "-" };
   const allowRule = t.match(/^\/allow-rule\s+([a-z0-9][a-z0-9-]{0,63})$/);

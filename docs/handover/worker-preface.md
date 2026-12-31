@@ -124,8 +124,8 @@ or any `skip=` but the two below). Never close it by hand on `skip=never-touch-t
 `skip=cannot-verify-type`: report it to the chief. Run the live proof
 (`worker-sections/live-proof.md`), release the
 lock, append `WRAPPED`, print the closable-window banner and stop:
-the chief's `close-wrapped-worker.sh` ends the session
-once the lock frees. A worker never idles: on an outside event, write `LIVE — HOLD-OUTSIDE pr=<n>` and WRAP with a resume brief; if
+the chief retires you with `wrap-merged.sh` once the lock frees
+and settles your thread. A worker never idles: on an outside event, write `LIVE — HOLD-OUTSIDE pr=<n>` and WRAP with a resume brief; if
 the PR is open, send the chief `ORPHAN PR <n> <full head sha>, resume brief <absolute path>`.
 
 **HALT / WRAP: TaskStop each live agent you spawned, then prove the

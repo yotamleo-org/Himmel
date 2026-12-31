@@ -533,6 +533,8 @@ test("the order of work opens the first view in words, in place of the three ans
   expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
   expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
+  expect(part("front").tags("summary").map((s) => s.textContent)).toEqual(["Next: 2 more"]);
+  expect(part("front").tags("details")[0].tags("li").map((li) => li.value)).toEqual([1, 2]);
   expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
   expect(part("you").dataset.waits).toBe("1");
   expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
@@ -1083,4 +1085,17 @@ test("14220: the order of work holds the open dropped pieces, under their line o
   expect(beside(true)).not.toContain("Piece off");
   expect(beside(true)).toContain("Piece gone");
   expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
+});
+
+test("12972: the line about API credit that will lapse stands above every view", async () => {
+  for (const hash of ["#/status", "#/status?view=live", "#/status?view=needs"]) {
+    await onPage(hash, async () => Response.json({ ...fixture.model, credit: "API credit will lapse unused: made up." }), async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        expect(host.find((e) => e.className === "w21-credit w21-warn").map((e) => e.textContent)).toEqual(["API credit will lapse unused: made up."]);
+      } finally { unmount(); }
+    });
+  }
 });

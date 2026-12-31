@@ -1,9 +1,5 @@
 // scripts/where-are-we/lib/dock.mjs — L2 dock: staleness + freshness + scoped
-// render. PURE (no I/O): all time/mtime values are passed in as milliseconds so
-// the debounce + render logic is unit-testable. Reuses the L1 contract
-// (fold/query/render/renderItem) — adds no new relevance rule beyond the one
-// display-routing rule: a terminal (done/merged) ticket-branch shows the global
-// digest, not the item card.
+// render.
 import { fold, isTerminal } from './fold.mjs';
 import { query } from './query.mjs';
 import { render, renderItem } from './render.mjs';

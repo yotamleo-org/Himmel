@@ -175,7 +175,7 @@ function reportDenyLine(ctx) {
   else if (!ctx.doc || ctx.doc.includes("'")) append = 'no append report: no usable handover doc was found for this session';
   return 'run-hook-with-bash: this session can still report while it is refused: ToolSearch select:SendMessage; '
     + `ListAgents; SendMessage to ${ctx.chief}; ${append}. Every other call stays refused: ask your chief to `
-    + 'relaunch you through the bypass queue (docs/internals/bypass-launch-route.md).';
+    + 'start you again.';
 }
 
 function skipOnNonGatingEvent(hookInput, member, integrity) {
@@ -378,7 +378,6 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'guard-outside-issue-create.sh',
   'block-edit-live-settings.sh',
   'block-write-into-main-checkout.sh',
-  'guard-relay-writes.sh',
   'block-edit-on-main.sh',
   'guard-memory-capture.sh',
   'block-bare-qmd-query.sh',

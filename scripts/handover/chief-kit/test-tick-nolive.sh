@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-tick-nolive.sh — tick.sh reads a worker that never went LIVE as
 # `<N>:NOLIVE` and a worker whose session transcript ends in a `continued-in`
-# record as `<N>:FORKED`; chief-wait.sh then wakes on the workers= change.
+# record as `<N>:FORKED`.
 # Hermetic: stubs for every external probe, scratch HOME / handover / projects.
 # Its own file because test-tick.sh is being edited by another open PR.
 #
@@ -11,7 +11,6 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
-WAIT="$HERE/chief-wait.sh"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tick-nolive-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
@@ -150,40 +149,6 @@ touch -d '30 minutes ago' "$ln"
 } > "$W/chief-work/chain/b.launch.log"
 check 'the newest armed: timestamp wins over an older one (2 min ago is FREE)' 'N914:FREE' "$(field workers "$(bash "$SUT" --workers "$ln" 2>/dev/null)")"
 rm -f "$W/chief-work/chain/b.launch.log"
-
-STUB="$W/stub"; mkdir -p "$STUB"
-cat > "$STUB/tick.sh" <<'EOF'
-#!/usr/bin/env bash
-cat "$STUB/tick.line"
-EOF
-printf '#!/usr/bin/env bash\ncat "$STUB/bank"\n' > "$STUB/bank.sh"
-export STUB CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
-export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000
-printf 'PROCEED\n' > "$STUB/bank"
-tick_line() {
-    printf 'TICK 03:00 hb=1m legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:? inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip\n' "$1" > "$STUB/tick.line"
-}
-# shellcheck disable=SC2329  # run by name through wait_event
-gone() { ! kill -0 "$1" 2>/dev/null; }
-based() { grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null; }
-# shellcheck disable=SC2329  # run by name through wait_event
-based_or_gone() { based "$1" || gone "$2"; }
-wait_event() { local n=0; while [ "$n" -lt 1200 ]; do "$@" && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
-waiter_case() {
-    local inbox="$W/in-$1/consoles/c.md" pid
-    inbox="$W/in-${#1}-$2-$3/consoles/c.md"
-    mkdir -p "$(dirname "$inbox")"; : > "$inbox"
-    tick_line "$2"
-    bash "$WAIT" "$inbox" --workers "N1.md" > "$W/w.out" 2>/dev/null &
-    pid=$!
-    wait_event based_or_gone "$inbox" "$pid"
-    based "$inbox" || fail "$1: waiter never took its baseline"
-    tick_line "$3"
-    if ! wait_event gone "$pid"; then kill "$pid" 2>/dev/null; fail "$1: waiter did not wake"; else wait "$pid"; fi
-    case "$(cat "$W/w.out")" in *'WAKE tick changed=workers'*) pass "$1" ;; *) fail "$1 (out: $(cat "$W/w.out"))" ;; esac
-}
-waiter_case 'the waiter wakes with changed=workers when a silent-baseline leg turns NOLIVE' 'N1:FREE' 'N1:NOLIVE'
-waiter_case 'the waiter wakes when a leg turns FORKED' 'N1:FREE' 'N1:FORKED'
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed"; exit 1

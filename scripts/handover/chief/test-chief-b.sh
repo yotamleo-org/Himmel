@@ -14,29 +14,11 @@
 # (case 8). The suite runs chief.sh from the fixture's copy, so the
 # resolved repo path is a clean temp path.
 #
-# Platform guard: POSIX bash 3.2+; exercises chief.sh, whose --arm
-# launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
-# macOS (see chief.sh's own header) — same platform scope.
+# Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
-
-bus79="$tmp/bus79"; mkdir -p "$bus79"
-cat > "$bus79/arm.sh" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = --role ] && shift 2
-printf 'bus_name=%s extra=%s\n' "${HIMMEL_BUS_NAME:-<unset>}" "${HIMMEL_BUS_EXTRA:-<unset>}" >> "$5"
-STUB
-chmod +x "$bus79/arm.sh"
-out79a="$( ( cd "$fixture_repo" && env HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    HIMMEL_BUS_NAME=old-chief HIMMEL_BUS_EXTRA=1 \
-    CHIEF_HEADED_ARM="$bus79/arm.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work79" \
-    bash "$C" new --bucket bus79 --name bus79-chief --arm --deadline-min 0 ) 2>&1 )"
-session79a="DEMO-nextleg-${today}A-bus79-chief"
-check "79 the armed env carries the new chief's name and no other HIMMEL_BUS_*" \
-    "$(cat "$tmp/work79"/*/launch-"$session79a".log 2>/dev/null | grep -c "^bus_name=$session79a extra=<unset>\$")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/bus79/$session79a.md" "$(token_of "$out79a")" >/dev/null 2>&1
 
 w80="$tmp/wrap80"; mkdir -p "$w80"
 printf '#!/usr/bin/env bash\necho live-subagents=0\n' > "$w80/lsa.sh"
@@ -101,102 +83,10 @@ check "80 idle session: wrap succeeds" "$rc" "0"
 check "80 idle session: WRAPPED written" "$(grep -c '^- .*WRAPPED' "$doc80")" "1"
 check "80 idle session: lock released" "$(lock80)" "free"
 
-mk80 waiter
-printf '#!/usr/bin/env bash\nsleep 300\n' > "$w80/chief-wait.sh"
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.3
-child80="$(pgrep -P "$waiter80" | head -n 1)"
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$child80" "$waiter80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 chief-wait waiter: wrap succeeds" "$rc" "0"
-check "80 chief-wait waiter: WRAPPED written" "$(grep -c '^- .*WRAPPED' "$doc80")" "1"
-check "80 chief-wait waiter: stopped by the wrap" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "dead"
-check "80 chief-wait waiter: its child is stopped too" "$(kill -0 "$child80" 2>/dev/null && echo alive || echo dead)" "dead"
-kill "$waiter80" "$child80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-
-mk80 grandchild
-# shellcheck disable=SC2016  # the fixture script body must keep $0 literal
-printf '#!/usr/bin/env bash\nbash "$(dirname "$0")/mid.sh" &\nwait\n' > "$w80/chief-wait.sh"
-printf '#!/usr/bin/env bash\nsleep 300\ntrue\n' > "$w80/mid.sh"
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.5
-mid80="$(pgrep -P "$waiter80" | head -n 1)"
-grand80="$(pgrep -P "$mid80" | head -n 1)"
-check "80 waiter grandchild: fixture pids found" "$([ -n "$mid80" ] && [ -n "$grand80" ] && echo yes || echo no)" "yes"
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=bash %s/mid.sh\npid=%s ppid=%s etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$mid80" "$waiter80" "$w80" "$grand80" "$mid80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 waiter grandchild: wrap succeeds" "$rc" "0"
-check "80 waiter grandchild: waiter stopped" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "dead"
-check "80 waiter grandchild: direct child stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
-check "80 waiter grandchild: grandchild stopped" "$(kill -0 "$grand80" 2>/dev/null && echo alive || echo dead)" "dead"
-kill "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-
-mk80 stubborn
-printf '#!/usr/bin/env bash\ntrap "" TERM\nsleep 300\ntrue\n' > "$w80/mid.sh"
-# shellcheck disable=SC2016  # the fixture script body must keep $0 literal
-printf '#!/usr/bin/env bash\nbash "$(dirname "$0")/mid.sh" &\nwait\n' > "$w80/chief-wait.sh"
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.5
-mid80="$(pgrep -P "$waiter80" | head -n 1)"
-grand80="$(pgrep -P "$mid80" | head -n 1)"
-check "80 TERM-ignoring descendant: fixture pids found" "$([ -n "$mid80" ] && [ -n "$grand80" ] && echo yes || echo no)" "yes"
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=bash %s/mid.sh\npid=%s ppid=%s etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$mid80" "$waiter80" "$w80" "$grand80" "$mid80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 TERM-ignoring descendant: wrap succeeds" "$rc" "0"
-check "80 TERM-ignoring descendant: stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
-kill -KILL "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
-printf '#!/usr/bin/env bash\nsleep 300\ntrue\n' > "$w80/mid.sh"
-
-mk80 argvchanged
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=bash %s/other.sh\n' "$waiter80" "$w80" "$foreign80" "$waiter80" "$w80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 changed descendant argv: wrap refused (rc 5)" "$rc" "5"
-check "80 changed descendant argv: names the reason" "$(printf '%s\n' "$out" | grep -c 'descendant .* changed since the check')" "1"
-check "80 changed descendant argv: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 changed descendant argv: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 changed descendant argv: lock still held" "$(lock80)" "held"
-reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
-
-mk80 emptycmd
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=%s etime=00:05 cmd=\n' "$waiter80" "$w80" "$foreign80" "$waiter80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 empty descendant cmd: wrap refused (rc 5)" "$rc" "5"
-check "80 empty descendant cmd: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 empty descendant cmd: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 empty descendant cmd: lock still held" "$(lock80)" "held"
-reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
-
-mk80 mixed
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 300 & foreign80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\npid=%s ppid=1 etime=00:05 cmd=sleep 300\n' "$waiter80" "$w80" "$foreign80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
-check "80 waiter plus foreign process: wrap refused (rc 5)" "$rc" "5"
-check "80 waiter plus foreign process: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 waiter plus foreign process: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
-
-mk80 badtoken
-bash "$w80/chief-wait.sh" & waiter80=$!
-sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=bash %s/chief-wait.sh /x/inbox\n' "$waiter80" "$w80" > "$w80/rows"
-rc=0; out="$(wrap80 "$doc80" "wrong-token")" || rc=$?
-check "80 wrong token: wrap refused" "$([ "$rc" -ne 0 ] && echo refused || echo ran)" "refused"
-check "80 wrong token: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
-check "80 wrong token: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-reap80 "$waiter80"; wait "$waiter80" 2>/dev/null
-
 mk80 lookalike
 sleep 300 & foreign80=$!
 sleep 0.3
-printf 'pid=%s ppid=1 etime=00:05 cmd=tail -f %s/chief-wait.sh.log\n' "$foreign80" "$w80" > "$w80/rows"
+printf 'pid=%s ppid=1 etime=00:05 cmd=tail -f %s/other.sh.log\n' "$foreign80" "$w80" > "$w80/rows"
 rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 lookalike argv: wrap refused (rc 5)" "$rc" "5"
 check "80 lookalike argv: process left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"

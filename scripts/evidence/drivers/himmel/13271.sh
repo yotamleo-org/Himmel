@@ -2,7 +2,7 @@
 # verify: fix
 # mutate: scripts/config-ui/public/status-notes.js::if (!saved) words.push(make("p", "", UNSAVED));
 # tools: bun
-# evidence: the bell panel, drawn by its own module under Bun (https://bun.com), says when the browser cannot keep that an item was seen; a path with a space in a folder name is shown as (file) whole; and the ask drift check stops at a ledger line without a text id
+# evidence: the bell panel, drawn by its own module under Bun (https://bun.com), says when the browser cannot keep that an item was seen; and a path with a space in a folder name is shown as (file) whole
 # not-shown: the look in a real browser and the redraw after midnight, which the config-ui status tests read (https://bun.sh)
 set -u
 
@@ -43,11 +43,4 @@ echo "$seen"
 [ "$seen" = "unsaved said: yes
 Read (file) now" ] || fail "the panel keeps silent about an unsaved item, or part of a path is shown"
 
-printf '%s\n' '# chief' >"$w/doc.md"
-printf '%s\n' '{"op":"add","kind":"step","actor":"operator","text":"t"}' >"$w/owed.jsonl"
-out="$(bash scripts/handover/chief-kit/waiting-ask-drift.sh --doc "$w/doc.md" --bucket "$w" 2>"$w/err")"
-rc=$?
-echo "ask drift over a row without an id: exit $rc"
-{ [ "$rc" -eq 2 ] && [ -z "$out" ]; } || fail "a ledger line without a text id is read as sound"
-grep -q "line 1 is unreadable" "$w/err" || fail "the drift check does not name the line"
 echo "EVIDENCE-CLAIM holds"

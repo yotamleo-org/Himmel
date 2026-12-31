@@ -27,12 +27,14 @@ const { saveFeed } = await load("scripts/config-ui/projects.ts");
 
 const long = "qrstuv7x".repeat(5);
 const secret = "kr-only-" + "q7x2".repeat(2);
-const registry = join(root, "registry.json");
-writeFileSync(registry, JSON.stringify({ repos: { [long]: { path: join(root, "long") }, plain: { path: project } } }));
-const env = { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, HANDOVER_REGISTRY: registry, FIRECRAWL_API_KEY: secret, FORGE: secret,
+const checkout = join(root, long);
+mkdirSync(checkout, { recursive: true });
+mkdirSync(join(home, ".claude", "himmel"), { recursive: true });
+writeFileSync(join(home, ".claude", "himmel", "state.json"), JSON.stringify({ targets: {}, given: { [checkout]: {}, [project]: {} } }));
+const env = { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, FIRECRAWL_API_KEY: secret, FORGE: secret,
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("HIMMEL_SECRETS_"))), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js") };
 const feed = { rows: [{ id: "longbad", source: "doctor", health: "fail", scope: "project", installed: { detail: `token ${secret}` }, fix: { by: "operator", remedy: `run ${secret}` } }] };
-saveFeed(env, long, JSON.stringify(feed));
+saveFeed(env, long, JSON.stringify(feed), checkout);
 
 const token = "e".repeat(64);
 const s = startServer({ onIdle: () => {}, port: 0, token, root, projectRoot: project, env });

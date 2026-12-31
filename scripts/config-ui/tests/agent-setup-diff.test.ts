@@ -126,7 +126,6 @@ test("GET /api/agent-setup serves the scan; any other method is refused", async 
     expect(profiles.find((p: any) => p.name === "auditor")).toMatchObject({ readOnly: true, gate: false });
     expect(profiles.find((p: any) => p.name === "graphify")).toMatchObject({ resultOnly: true });
     expect(profiles.find((p: any) => p.name === "readiness")).toMatchObject({ probeOnly: true });
-    expect(profiles.find((p: any) => p.name === "t3-relay")).toMatchObject({ denied: ["Agent", "Task"] });
     expect(profiles.find((p: any) => p.name === "worker-impl")).toMatchObject({ readOnly: false, gate: true });
     expect(JSON.stringify(body.catalog)).not.toContain("Bash(");
     expect(JSON.stringify(body)).not.toContain(SECRET);

@@ -61,7 +61,8 @@ takes its work, and `guard-t3-route.sh` names it when a launch still uses the ol
 - The Claude or Antigravity instance the script wrote for such a profile, and its `_relay`
   copy, is removed. Codex instances are never removed, and neither is `operator`'s. The
   removal happens only while it is exactly what the script writes: enabled, its generated name, no
-  further key, no environment entry of your own, and a config holding only the generated
+  further key (`"usageAccess": "allowed"`, which T3 Code writes once you allow usage reading, does
+  not count and goes with the entry), no environment entry of your own, and a config holding only the generated
   launch line (`usageLimits` false beside it on a Claude one; an Antigravity one has no
   `config`). Anything else under that id is named and left alone.
 - An entry with a thread that is neither settled nor archived is kept, whatever
@@ -254,7 +255,8 @@ launch arguments still cause refusal with exit code 3. See `docs/internals/codex
 
 ## Relay copies (`.t3.relay_instances`)
 
-A relay-marked instance is the one-click switch for a thread to reach the chief.
+A relay-marked instance is a second, marked entry for a base instance. Nothing binds a thread started on one
+to a chief: a worker in a T3 thread reaches its chief through its handover doc.
 The operator lists base instance ids in `~/.himmel/config.json`,
 beside `.t3.instance_narrow`:
 
@@ -264,7 +266,7 @@ beside `.t3.instance_narrow`:
 
 - For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
   same run (same driver and `config`; the server list can differ, see below), `enabled: true`, named `<base displayName> + chief relay`.
-  A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
+  A hand-edited copy is regenerated from its base.
 - A copy of a base instance whose server list the script shortened keeps the full list, bus included.
 - A `*_relay` key never marks a profile covered, so the base still refreshes.
 - An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare

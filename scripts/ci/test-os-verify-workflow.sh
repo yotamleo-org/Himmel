@@ -202,7 +202,6 @@ scripts/eval/worker-digest/test-failure-review.sh
 scripts/eval/worker-digest/test-failure-router.sh
 scripts/eval/worker-digest/test-worker-digest.sh
 scripts/handover/chief-kit/test-append-results.sh
-scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/himmelctl/test/test-config-feed.sh
@@ -210,7 +209,6 @@ scripts/himmelctl/test/test-wizard-probes.sh
 scripts/hooks/test-auto-approve-safe-bash.sh
 scripts/hooks/test-block-destructive-commands.sh
 scripts/hooks/test-wired-hooks-integrity-resolution.sh
-scripts/lanes/test-lane-canary.sh
 scripts/lib/test-claude-headless.sh
 scripts/lib/test-fixture-trap-clean.sh
 scripts/observability/test-suite-flake-summary.sh

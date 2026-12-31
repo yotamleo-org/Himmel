@@ -757,13 +757,19 @@ printf '%s|%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_KIND" "$(printf '%s' "$TG_MESSA
 EOS
 chmod +x "$tmp/alert-rec.sh"
 mkdir -p "$tmp/bridge/consoles"
-CHIEF24="$tmp/bridge/consoles/test-chief.md"
+CHIEF24="$tmp/chief-sent.log"
+printf '{"thread":"thread:mcp:test-chief"}\n' > "$tmp/bridge/consoles/test-chief.t3.json"
+cat > "$tmp/t3-send.sh" <<'EOF'
+#!/usr/bin/env bash
+{ cat; echo; } >> "$CHIEF_SENT"
+EOF
 floor_run() {
     _ft="$1"; shift
     : > "$tmp/cap24$_ft"; : > "$tmp/alerts24$_ft"; : > "$CHIEF24"
     printf '%s' "$DIFF" | env -u HIMMEL_API_LANE CRITIC_PANEL_TIERS=paid CR_TRIVIALITY_OVERRIDE=full CRITIC_FIRST_PASS="$STUB_FLOOR" \
         FLOOR_CAPTURE="$tmp/cap24$_ft" FLOOR_ALERTS="$tmp/alerts24$_ft" CX_FIXTURE="$HERE/testdata/codex-usage-limit-2026-09-16.txt" \
         CR_CRITIC_ALERT_CMD="$tmp/alert-rec.sh" BRIDGE_ROOT="$tmp/bridge" HIMMEL_CONSOLE_NAME=test-chief \
+        MERGE_BLOCK_ALERT_T3_SEND="$tmp/t3-send.sh" CHIEF_SENT="$CHIEF24" \
         "$@" bash "$PANEL" >"$tmp/out24$_ft" 2>"$tmp/err24$_ft"
 }
 n_lines() { if [ -s "$1" ]; then grep -c . "$1"; else echo 0; fi; }
@@ -781,7 +787,7 @@ check "24b: exactly one loud Telegram alert" "$(n_lines "$tmp/alerts24b")" "1"
 check_contains "24b: the floor ran, so the alert is the floor-only monitor line" "$(cat "$tmp/alerts24b")" "critic codex-exhausted|critic-floor-only|"
 check_contains "24b: the alert says in plain words that only Claude reviewed it" "$(cat "$tmp/alerts24b")" "reviewed by Claude only: codex ran out on"
 check_contains "24b: the alert names why codex was judged exhausted" "$(cat "$tmp/alerts24b")" "codex reason=quota-long"
-check "24b: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+check "24b: exactly one message to the chief's thread" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
 check_contains "24b: the floor's review counts" "$(cat "$tmp/err24b")" "panel-availability: claude ok"
 
 floor_run c CRITICS_JSON="$JSON_FLOOR" CX_MODE=exhaust CRITIC_PARALLEL=1
@@ -815,13 +821,13 @@ check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "cr
 check_contains "24q: the alert says there was no review" "$(cat "$tmp/alerts24q")" "got no review: no non-Claude critic answered on"
 check_contains "24q: the alert names the floor's exit" "$(cat "$tmp/alerts24q")" "ran rc=1"
 check_contains "24q: the alert carries a Do: step" "$(cat "$tmp/alerts24q")" ". Do: rerun the critic panel"
-check "24q: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+check "24q: exactly one message to the chief's thread" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
 
 floor_run k CRITICS_JSON="$JSON_FLOOR" CX_MODE=auth
 check "24k: codex not logged in: the Claude floor ran once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24k")" "1"
 check "24k: codex not logged in: exactly one alert" "$(n_lines "$tmp/alerts24k")" "1"
 check_contains "24k: the alert names the auth failure" "$(cat "$tmp/alerts24k")" "codex reason=auth"
-check "24k: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+check "24k: exactly one message to the chief's thread" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
 
 floor_run r CRITICS_JSON="$JSON_FLOOR" CX_MODE=gateway
 check_contains "24r: gateway refusal: the codex avail line carries reason=hermes-gateway-down" "$(cat "$tmp/err24r")" "panel-availability: codex unavailable (rc=1) reason=hermes-gateway-down"

@@ -40,10 +40,7 @@ jobs:
             scripts/handover/chief-kit/test-append-results.sh
             scripts/handover/chief-kit/test-fleet-fill.sh
             scripts/handover/chief-kit/test-go.sh
-            scripts/handover/chief-kit/test-headed-arm-worker-env.sh
             scripts/handover/chief-kit/test-holds.sh
-            scripts/handover/chief-kit/test-launch-confirm.sh
-            scripts/handover/chief-kit/test-relay-batch.sh
             scripts/handover/chief-kit/test-status-drift-b.sh
             scripts/handover/chief-kit/test-status-drift.sh
             scripts/handover/chief-kit/test-succession-tracker.sh
@@ -61,5 +58,4 @@ jobs:
             scripts/lib/test-worktree-ceiling.sh
             scripts/state/test-state-core.sh
             scripts/state/test-state-ingest.sh
-            scripts/station-ops/test-bypass-launchd.sh
         run: bash scripts/ci/run-tree-invariant-suites.sh

@@ -247,7 +247,7 @@ ${HASH}# Verdict
 **GO** for head \`$SHA_A\`.
 EOF"
 abs_call="bash $REPO/scripts/handover/chief-kit/write-verdict.sh j1979-never-denies NO-GO $SHA_A --pr 501 --evidence-file /tmp/claude-1000/j1979/evidence.md --judge $KP-4689-judge-j1979"
-for h in block-chokepoint-env-prefix guard-pr-check-literal block-edit-live-settings block-write-into-main-checkout guard-relay-writes; do
+for h in block-chokepoint-env-prefix guard-pr-check-literal block-edit-live-settings block-write-into-main-checkout; do
     if [ "$h" != guard-pr-check-literal ]; then
         rc=0; guard_rc "$h" "$call" || rc=$?
         check "9: $h passes the writer call" "$rc" 0

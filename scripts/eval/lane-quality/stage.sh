@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/lane-quality/stage.sh - the stage driver of the Opus-or-Sonnet eval.
-#
-#   stage.sh run --cells <model>:<effort>,<model>:<effort> --quote <cell>=<usd>... --cap <usd>
-#                --grant-file <path> --timeout <class>=<seconds>... --out <dir>
-#
-# Runs one task at a time, every cell of a task back to back, the four classes in turn (many-file,
-# spec-backed, bug-fix, ordinary; tasks are the folders under tasks/ whose task.json carries a class).
-# Each call is `run.sh run --lane api --no-judge --on-timeout record` for one cell and one task: it
-# offers no other lane and no judge. Money:
-#   - a call's cap is twice the dearest quote, never above what is left, where what is left is the smaller
-#     of --cap less this stage's spend and the grant's amount less its spend file (which run.sh keeps:
-#     a reservation before each call, the real cost or the reserved budget after);
-#   - before each task the stage stops if what is left is under twice the dearest run so far (twice the
-#     dearest quote before any run), or under twice the dearest quote plus every cell's quote less the cheapest (any one cell
-#     timing out at its cap and the others run at their quotes), so a stop leaves whole tasks;
-#   - a spend file with fewer lines than <grant>.spent.jsonl.floor records (run.sh writes it after each
-#     append) stops the stage: a deleted or cut spend file never resets the count;
-#   - after the third task, six runs, it stops when the mean cost of a cell is above 1.2 times its quote.
-# <out>/<class>/<task>/<model>_<effort>/ holds each call's runs.jsonl; <out>/stage.jsonl holds one event
-# per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
-# (exit 3). Exit 64 is a refusal before any call.
-# A call the provider refused (run.sh's last row has status api-error, exit 78) ends the stage at once, the first
-# such call: `partial credit-exhausted ...` for "Credit balance is too low", else `partial api-error <status> ...`.
-#
-# Test seams (env): LQ_STAGE_RUN (the run.sh to call), LQ_STAGE_TASKS (the tasks directory).
 # shellcheck disable=SC2016
 set -u
 
@@ -32,7 +8,34 @@ RUN="${LQ_STAGE_RUN:-$HERE/run.sh}"
 TASKS="${LQ_STAGE_TASKS:-$HERE/tasks}"
 CLASSES="many-file spec-backed bug-fix ordinary"
 die() { echo "stage: $*" >&2; exit 64; }
-usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() {
+  cat >&2 <<'USAGE'
+scripts/eval/lane-quality/stage.sh - the stage driver of the Opus-or-Sonnet eval.
+
+  stage.sh run --cells <model>:<effort>,<model>:<effort> --quote <cell>=<usd>... --cap <usd>
+               --grant-file <path> --timeout <class>=<seconds>... --out <dir>
+
+Runs one task at a time, every cell of a task back to back, the four classes in turn (many-file,
+spec-backed, bug-fix, ordinary; tasks are the folders under tasks/ whose task.json carries a class).
+Each call is `run.sh run --lane api --no-judge --on-timeout record` for one cell and one task: it
+offers no other lane and no judge. Money:
+  - a call's cap is twice the dearest quote, never above what is left, where what is left is the smaller
+    of --cap less this stage's spend and the grant's amount less its spend file (which run.sh keeps:
+    a reservation before each call, the real cost or the reserved budget after);
+  - before each task the stage stops if what is left is under twice the dearest run so far (twice the
+    dearest quote before any run), or under twice the dearest quote plus every cell's quote less the cheapest (any one cell
+    timing out at its cap and the others run at their quotes), so a stop leaves whole tasks;
+  - a spend file with fewer lines than <grant>.spent.jsonl.floor records (run.sh writes it after each
+    append) stops the stage: a deleted or cut spend file never resets the count;
+  - after the third task, six runs, it stops when the mean cost of a cell is above 1.2 times its quote.
+<out>/<class>/<task>/<model>_<effort>/ holds each call's runs.jsonl; <out>/stage.jsonl holds one event
+per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
+(exit 3). Exit 64 is a refusal before any call.
+A call the provider refused ends the stage at once: `partial credit-exhausted ...` or `partial api-error <status> ...`.
+Test seams: LQ_STAGE_RUN (the run.sh to call), LQ_STAGE_TASKS (the tasks folder).
+USAGE
+  exit 64
+}
 command -v jq >/dev/null 2>&1 || die "jq is required"
 isnum() { awk -v v="$1" 'BEGIN{exit !(v ~ /^([0-9]+\.?[0-9]*|\.[0-9]+)$/ && v + 0 > 0)}'; }
 kv_get() { printf '%s\n' "$1" | awk -F= -v k="$2" '$1 == k {print $2; exit}'; }

@@ -89,9 +89,9 @@ mkdir -p "$HO/breadcrumbs"; printf '{}\n' > "$HO/breadcrumbs/ACME-1.json"
 out="$(probe bash "$SCRIPTS/where-are-we/statusline-segment.sh" --branch feat/acme-1-x --cwd "$tmp/work")"
 has "statusline-segment: breadcrumb marker found via the .env root" "$out" "📋"
 
-for f in hermes/egress-gate.sh guardrails/graphify-fence.sh handover/chief-kit/smoke-consult-sandbox.sh \
+for f in hermes/egress-gate.sh guardrails/graphify-fence.sh \
          hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
-         hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh \
+         hooks/chief-precompact-snapshot.sh hooks/stop-chief-idle-guard.sh \
          handover/chief-kit/tick.sh; do
     ld="$(grep -n 'load_dotenv HANDOVER_DIR' "$SCRIPTS/$f" | head -1 | cut -d: -f1)"
     hr="$(grep -nE '(^|[^_a-z])handover_root( |\)|"|$)' "$SCRIPTS/$f" | grep -v '^[0-9]*:[[:space:]]*#' | head -1 | cut -d: -f1)"
@@ -100,7 +100,7 @@ done
 
 if command -v node >/dev/null 2>&1; then
     for f in hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
-             hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh; do
+             hooks/chief-precompact-snapshot.sh hooks/stop-chief-idle-guard.sh; do
         un="$(node -e 'const {sourcedClosure}=require(process.argv[1]);const r=sourcedClosure(process.argv[2],process.argv[3]);process.stdout.write(r.unresolved.join("\n"))' \
             "$SCRIPTS/hooks/hook-integrity.js" "$SCRIPTS/$f" "$(cd "$SCRIPTS/.." && pwd)" 2>&1)" || un="$un [node rc=$?]"
         check "$f: every source statement resolves under hook-integrity" "$un" ""

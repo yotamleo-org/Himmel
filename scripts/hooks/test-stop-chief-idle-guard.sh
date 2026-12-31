@@ -56,7 +56,6 @@ XDG_RUNTIME_DIR="$TMP/xdg"
 mkdir -p "$HANDOVER_DIR" "$XDG_RUNTIME_DIR"
 export HANDOVER_DIR XDG_RUNTIME_DIR
 BRIDGE_ROOT="$TMP/bridge"
-WAIT_HB="$BRIDGE_ROOT/consoles/FIXTURE-nextleg-chief.md.wait"
 mkdir -p "$BRIDGE_ROOT/consoles"
 export BRIDGE_ROOT
 
@@ -83,7 +82,6 @@ cleanup() {
     for f in "$XDG_RUNTIME_DIR/himmel-queue-lock"/*; do rm -f "$f" 2>/dev/null; done
     rmdir "$XDG_RUNTIME_DIR/himmel-queue-lock" 2>/dev/null
     rmdir "$XDG_RUNTIME_DIR" 2>/dev/null
-    rm -f "$WAIT_HB" 2>/dev/null
     rmdir "$BRIDGE_ROOT/consoles" "$BRIDGE_ROOT" 2>/dev/null
     rm -f "$TMP/bank-preflight-stub.sh" 2>/dev/null
     rm -f "$TMP/prefix-repo-acme-3148/scripts/hooks/stop-chief-idle-guard.sh" 2>/dev/null
@@ -109,11 +107,6 @@ WORKER_SESSION_PAYLOAD='{"session_id":"a-worker-session-not-a-chief","stop_hook_
 
 is_block() { local out; out="$(printf '%s' "$1" | grep '"decision":"block"')"; [ -n "$out" ]; }
 
-write_hb() {
-    printf 'hb=%s pid=%s key=- tick=ok state=%s\n' \
-        "$(( $(date +%s) - $1 ))" "$2" "$3" > "$WAIT_HB"
-}
-
 run_guard() {
     local payload="$1"; shift
     printf '%s' "$payload" | env "$@" bash "$HOOK"
@@ -136,7 +129,7 @@ if is_block "$out"; then ok "(a) chief stop, lock held -> block"; else bad "(a) 
 reason="$(printf '%s' "$out" | sed -n 's/.*"reason":"\(.*\)"}$/\1/p')"
 if [ -n "$reason" ]; then ok "(a) reason is non-empty"; else bad "(a) reason is empty"; fi
 case "$reason" in
-    *'/chief next --arm'*) ok "(a) reason names a concrete next action" ;;
+    *'/chief next'*) ok "(a) reason names a concrete next action" ;;
     *) bad "(a) reason does not name a concrete next action — got: $reason" ;;
 esac
 
@@ -200,8 +193,6 @@ WORKER_SESSION_LOCKDIR="$HANDOVER_DIR/.locks/queue/FIXTURE-worker-N1.lock"
 WORKER_SESSION_RELEASE_TOKEN="$(printf '%s\n' "$worker_lock_out" | sed -n 's/^release-token: `\(.*\)`$/\1/p')"
 [ -n "$WORKER_SESSION_RELEASE_TOKEN" ] || { echo "setup: worker acquire printed no release token" >&2; exit 1; }
 
-write_hb 0 "$$" waiting
-
 if [ -n "$PREFIX_HOOK" ]; then
     out="$(run_guard_hook "$PREFIX_HOOK" "$CHIEF_PAYLOAD" \
         HIMMEL_STOP_GUARD_USAGE_PREFLIGHT="$REPO/scripts/lib/usage-preflight.sh" \
@@ -253,25 +244,6 @@ out="$(run_guard "$CHIEF_PAYLOAD")"
 if is_block "$out"; then bad "(ALIVE) past-TTL worker lock with a live owner pid -> expected allow, got: $out"; else ok "(ALIVE) past-TTL worker lock with a live owner pid is still held -> allow"; fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$REPO/scripts/handover/queue-lock.sh" release "$WORKER_SESSION_DOC" >/dev/null 2>&1
 
-PRE4567_HOOK=""
-if [ -n "$PREFIX_HOOK" ] && cp "$HOOKS/fixtures/red-control/stop-chief-idle-guard.pre-himmel4567.sh" \
-        "$PREFIX_ROOT/scripts/hooks/stop-chief-idle-guard.pre4567.sh" 2>/dev/null; then
-    PRE4567_HOOK="$PREFIX_ROOT/scripts/hooks/stop-chief-idle-guard.pre4567.sh"
-else
-    bad "setup: could not stage the pre-fix hook — a missing red-control fixture is a failure"
-fi
-
-if [ -n "$PRE4567_HOOK" ]; then
-    rm -f "$WAIT_HB"
-    out="$(run_guard_hook "$PRE4567_HOOK" "$CHIEF_PAYLOAD" \
-        HIMMEL_STOP_GUARD_USAGE_PREFLIGHT="$REPO/scripts/lib/usage-preflight.sh" \
-        HIMMEL_STOP_GUARD_QUEUE_LOCK="$REPO/scripts/handover/queue-lock.sh")"
-    rc=$?
-    if [ "$rc" -ne 0 ]; then bad "(reach) 4567 pre-fix hook exited $rc (a crash proves nothing)"
-    elif is_block "$out"; then ok "(reach) 4567 pre-fix hook blocks with no worker and no waiter — it reaches its predicate"
-    else bad "(reach) 4567 pre-fix hook did not block with no worker and no waiter — it exits before its predicate: $out"; fi
-fi
-
 if ! worker_lock_out="$(QUEUE_LOCK_SESSION_SCOPE="worker-fixture-session-2" bash "$REPO/scripts/handover/queue-lock.sh" acquire "$WORKER_SESSION_DOC" 2>&1)"; then
     echo "setup: could not re-acquire the fixture worker lock: $worker_lock_out" >&2
     exit 1
@@ -279,94 +251,8 @@ fi
 # shellcheck disable=SC2016  # backtick span pattern, not a shell expansion
 WORKER_SESSION_RELEASE_TOKEN="$(printf '%s\n' "$worker_lock_out" | sed -n 's/^release-token: `\(.*\)`$/\1/p')"
 
-( exit 0 ) &
-DEAD_PID=$!
-wait "$DEAD_PID"
-
-check_waiter() {
-    local label="$1" expect="$2"; shift 2
-    case "$1" in
-        absent) rm -f "$WAIT_HB" ;;
-        raw) printf '%s\n' "$2" > "$WAIT_HB" ;;
-        *) write_hb "$1" "$2" "$3" ;;
-    esac
-    if [ -n "$PRE4567_HOOK" ] && [ "$expect" = block ]; then
-        out="$(run_guard_hook "$PRE4567_HOOK" "$CHIEF_PAYLOAD" \
-            HIMMEL_STOP_GUARD_USAGE_PREFLIGHT="$REPO/scripts/lib/usage-preflight.sh" \
-            HIMMEL_STOP_GUARD_QUEUE_LOCK="$REPO/scripts/handover/queue-lock.sh")"
-        rc=$?
-        if [ "$rc" -ne 0 ]; then bad "$label RED: pre-fix hook exited $rc (a crash proves nothing)"
-        elif is_block "$out"; then bad "$label RED: pre-fix hook already blocks — got: $out"
-        else ok "$label RED: pre-fix hook allows (bug reproduced)"; fi
-    fi
-    out="$(run_guard "$CHIEF_PAYLOAD")"
-    rc=$?
-    if [ "$rc" -ne 0 ]; then
-        bad "$label -> hook exited $rc (a crash, not a decision): $out"
-    elif [ "$expect" = block ]; then
-        if is_block "$out"; then ok "$label -> block"; else bad "$label -> expected block, got: $out"; fi
-        case "$out" in
-            *'waiter is armed ()'*) bad "$label -> the reason names no waiter cause: $out" ;;
-        esac
-    else
-        if is_block "$out"; then bad "$label -> expected allow, got: $out"; else ok "$label -> allow"; fi
-    fi
-}
-
-check_waiter "(i) fresh waiting heartbeat, pid alive, worker held"   allow 0 "$$" waiting
-check_waiter "(j) fresh sampling heartbeat, pid alive, worker held"  allow 0 "$$" sampling
-check_waiter "(k) no heartbeat file, worker held"                    block absent
-check_waiter "(l) stale heartbeat (1000 s), pid alive, worker held"  block 1000 "$$" waiting
-check_waiter "(m) fresh heartbeat, state=exited, worker held"        block 0 "$$" exited
-check_waiter "(n) fresh heartbeat, dead pid, worker held"            block 0 "$DEAD_PID" waiting
-check_waiter "(q) heartbeat epoch with an embedded colon"         block raw "hb=1:2 pid=$$ key=- tick=ok state=waiting"
-check_waiter "(r) heartbeat epoch with a leading zero (09)"       block raw "hb=09 pid=$$ key=- tick=ok state=waiting"
-check_waiter "(s) heartbeat epoch an hour in the future"          block -3600 "$$" waiting
-check_waiter "(t) heartbeat epoch of 20 digits (overflows 64-bit)" block raw "hb=99999999999999999999 pid=$$ key=- tick=ok state=waiting"
-check_waiter "(u) heartbeat epoch of 13 digits"                   block raw "hb=1234567890123 pid=$$ key=- tick=ok state=waiting"
-check_waiter "(v) heartbeat epoch of 0"                           block raw "hb=0 pid=$$ key=- tick=ok state=waiting"
-for hb in 99999999999999999999 1234567890123 0; do
-    printf 'hb=%s pid=%s key=- tick=ok state=waiting\n' "$hb" "$$" > "$WAIT_HB"
-    out="$(run_guard "$CHIEF_PAYLOAD")"
-    case "$out" in
-        *'no valid waiter heartbeat'*) ok "(w) epoch $hb -> refused as malformed" ;;
-        *) bad "(w) epoch $hb -> not refused as malformed: $out" ;;
-    esac
-done
-
-rm -f "$WAIT_HB"
-out="$(run_guard "$CHIEF_PAYLOAD")"
-case "$out" in
-    *chief-wait.sh*) ok "(o) the no-waiter reason names chief-wait.sh" ;;
-    *) bad "(o) the no-waiter reason does not name chief-wait.sh — got: $out" ;;
-esac
-for sidecar in absent present; do
-    if [ "$sidecar" = present ]; then : > "$WAIT_HB.stream"; else rm -f "$WAIT_HB.stream"; fi
-    out="$(run_guard "$CHIEF_PAYLOAD")"
-    case "$out" in
-        *Monitor*--stream*Bash*run_in_background*) ok "missing waiter names both modes ($sidecar sidecar)" ;;
-        *) bad "missing waiter must name both modes ($sidecar sidecar): $out" ;;
-    esac
-done
-rm -f "$WAIT_HB.stream" "$WAIT_HB"
-out="$(run_guard "$CHIEF_PAYLOAD")"
-reason_names_exceptions() {
-    local w
-    for w in STOPPED refusal waiter-error waiter.md 'step 10'; do
-        case "$1" in *"$w"*) ;; *) return 1 ;; esac
-    done
-}
-if reason_names_exceptions "$out"; then ok "(o2) the no-waiter reason names STOPPED, a refusal, a waiter-error, waiter.md and keeps the step 10 pointer"
-else bad "(o2) the no-waiter reason lacks an exception word or the step 10 pointer — got: $out"; fi
-old_sentence="No live chief-wait.sh waiter is armed (x): re-arm it with the Monitor --stream arm if your approved waiter mode is stream (chief doc ACTION ZERO step 10), otherwise with Bash run_in_background, before ending the turn, or Telegram lines and tick changes will not wake you."
-if reason_names_exceptions "$old_sentence"; then bad "(o2) control: a reason that keeps re-arm it but drops the exception words still passed the row"
-else ok "(o2) control: a reason that keeps re-arm it but drops the exception words fails the row"; fi
-for w in STOPPED refusal waiter-error waiter.md 'step 10'; do
-    if reason_names_exceptions "${out//"$w"/}"; then bad "(o2) control: a reason without '$w' still passed the row"
-    else ok "(o2) control: a reason without '$w' fails the row"; fi
-done
 out="$(run_guard "$WORKER_SESSION_PAYLOAD")"
-if is_block "$out"; then bad "(p) non-chief stop with no waiter -> expected allow, got: $out"; else ok "(p) non-chief stop with no waiter -> allow"; fi
+if is_block "$out"; then bad "(p) non-chief stop with a worker held -> expected allow, got: $out"; else ok "(p) non-chief stop with a worker held -> allow"; fi
 
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$REPO/scripts/handover/queue-lock.sh" release "$WORKER_SESSION_DOC" "$WORKER_SESSION_RELEASE_TOKEN" >/dev/null 2>&1
 

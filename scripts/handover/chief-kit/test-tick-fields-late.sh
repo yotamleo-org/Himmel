@@ -152,42 +152,10 @@ contains 'a disposition whose blocker is still open reads the all-clear pool-sta
 contains 'no --doc falls back to the exported DOC and reads pool-stale=0' "$(DOC="$pc_doc" pc_tick)" ' pool-stale=0'
 printf '%s\n' '## Live state' 'priority: 904 901' > "$pc_doc"
 pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on a doc with no disposition line' || fail 'the tick exits 0 on a doc with no disposition line'
-contains 'a doc with no disposition line still reads pool-stale=0, so the waiter can clear a marker whose line was removed' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
+contains 'a doc with no disposition line still reads pool-stale=0, so a removed line reads as clear' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
 printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
-pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on the waiter fixture doc' || fail 'the tick exits 0 on the waiter fixture doc'
+pc_tick --doc "$pc_doc" >/dev/null && pass 'the tick exits 0 on an open-blocker doc' || fail 'the tick exits 0 on an open-blocker doc'
 contains 'a read disposition with no stale blocker prints the all-clear pool-stale=0' "$(pc_tick --doc "$pc_doc")" ' pool-stale=0'
-wt_dir="$W/wt-stale"; mkdir -p "$wt_dir/consoles" "$wt_dir/stub"
-: > "$wt_dir/consoles/c.md"; wt_inbox="$wt_dir/consoles/c.md"
-# shellcheck disable=SC2016  # $? must reach the generated stub literally, not expand here
-printf '#!/usr/bin/env bash\nenv NEXT_DISPATCH_MIRROR=%q NEXT_DISPATCH_GH_CMD=%q NEXT_DISPATCH_GIT_DIR=%q NEXT_DISPATCH_MAIN_REF=main TOKEN= bash %q --doc %q\nrc=$?\necho x >> %q\nexit $rc\n' "$OW" "$W/ow-gh" "$W/ow-main" "$SUT" "$pc_doc" "$wt_dir/ticks" > "$wt_dir/stub/tick.sh"
-printf '#!/usr/bin/env bash\nprintf "PROCEED\\n"\n' > "$wt_dir/stub/bank.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$wt_dir/stub/off.sh"
-printf '#!/usr/bin/env bash\nexit 2\n' > "$wt_dir/stub/budget-off.sh"
-printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$wt_dir/stub/dispatch.sh"
-chmod +x "$wt_dir/stub/"*.sh
-wt_arm() {
-    CHIEF_WAIT_TICK="$wt_dir/stub/tick.sh" CHIEF_WAIT_USAGE="$wt_dir/stub/bank.sh" CHIEF_WAIT_DISPATCH="$wt_dir/stub/dispatch.sh" \
-    CHIEF_WAIT_PAGE_CMD="$wt_dir/stub/off.sh" CHIEF_WAIT_BUDGET="$wt_dir/stub/budget-off.sh" WAIT_SWEEP_CMD="$wt_dir/stub/off.sh" WAIT_FOCUS_CMD="$wt_dir/stub/off.sh" \
-    CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 HIMMEL_DENIAL_ACK_DIR="$wt_dir/acks" \
-        timeout "${2:-40}" bash "$HERE/chief-wait.sh" "$wt_inbox" --workers "N1.md" > "$1" 2>/dev/null  # gnu-ok: Linux-only kit
-    wt_rc=$?
-}
-printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
-wt_ticks() { if [ -f "$wt_dir/ticks" ]; then wc -l < "$wt_dir/ticks" | tr -d ' '; else echo 0; fi; }
-wt_quiet() { local t0; wt_quiet_ok=no; : > "$1"; for _ in 1 2 3 4 5; do t0="$(wt_ticks)"; wt_arm "$1.arm" 12; cat "$1.arm" >> "$1"; if [ "$wt_rc" -eq 124 ] && [ "$(( $(wt_ticks) - t0 ))" -ge 2 ]; then wt_quiet_ok=yes; break; fi; done; }
-wt_stale() { : > "$1"; for _ in 1 2 3 4; do wt_arm "$1.arm" 20; cat "$1.arm" >> "$1"; grep -q '^WAKE pool-stale' "$1.arm" && break; done; }
-wt_quiet "$W/wt0.out"
-[ "$wt_quiet_ok" = yes ] && pass 'the warm-up drains every non-stale wake' || fail 'the warm-up drains every non-stale wake'
-printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-911 then the rest' > "$pc_doc"
-wt_stale "$W/wt1.out"
-contains 'the real tick makes the waiter wake for a stale disposition' "$(cat "$W/wt1.out")" 'WAKE pool-stale '"$KP"'-7120'
-grep -q ''"$KP"'-7120' "$wt_inbox.wait.stale" 2>/dev/null && pass 'the waiter marker holds the stale key' || fail 'the waiter marker holds the stale key'
-printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-904 then the rest' > "$pc_doc"
-wt_quiet "$W/wt2.out"
-[ "$wt_quiet_ok" = yes ] && [ ! -e "$wt_inbox.wait.stale" ] && pass 'a real all-clear from the tick clears the waiter marker' || fail 'a real all-clear from the tick clears the waiter marker'
-printf '%s\n' '## Live state' 'pool-disposition: '"$KP"'-7120 slice '"$KP"'-911 then the rest' > "$pc_doc"
-wt_stale "$W/wt3.out"
-contains 'a key that went stale again after an all-clear wakes again' "$(cat "$W/wt3.out")" 'WAKE pool-stale '"$KP"'-7120'
 rm -f "$pc_doc"
 
 cat > "$W/df-stub.sh" <<'STUB'
@@ -204,25 +172,11 @@ contains 'tmp= carries ! at 80' "$(tmp_run 80)" ' tmp=80!'
 contains 'tmp= carries ! above 80' "$(tmp_run 97)" ' tmp=97!'
 contains 'verbose labels tmp' "$(tmp_run 42 --verbose)" 'tmp: 42'
 not_contains 'tmp= is absent when the dir is unreadable' "$(bash "$SUT")" ' tmp='
-IFS= read -r cw_loop <<'LOOP'
-for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
-LOOP
-# shellcheck disable=SC2016  # the text searched for is the loop's own, not an expansion
-cw_have="$(grep -F -e 'for f in $(awk' "$HERE/chief-wait.sh" | sed -E 's/^[[:space:]]+//')"
-cw_keys=""
-if [ "$cw_have" = "$cw_loop" ]; then
-    # shellcheck disable=SC2016  # $4 is awk's field, not an expansion
-    cw_prog="$(printf '%s' "$cw_loop" | awk -F"'" '{ print $4 }')"
-    cw_keys=" $(awk -F'\t' "$cw_prog" "$HERE/wake-rules.tsv" | tr '\n' ' ')"
-fi
-contains "chief-wait's wake key list was found" "$cw_keys" ' vmrun '
-not_contains "tmp= is not in chief-wait's wake key" "$cw_keys" ' tmp'
 cired_tick() { STUB_CIRED_OUT="$1" bash "$SUT" 2>/dev/null; }
 contains 'cired= prints the open ci-red issue count' "$(cired_tick 3)" ' cired=3 '
 contains 'a failed ci-red read prints cired=unknown' "$(STUB_CIRED_RC=1 bash "$SUT" 2>/dev/null)" ' cired=unknown '
 contains 'a non-count ci-red read prints cired=unknown' "$(cired_tick 'oops')" ' cired=unknown '
 contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)" ' cired=1000+ '
-not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
 bw_tick() { STUB_BUDGET_WATCH_OUT="$1" bash "$SUT" "${@:2}" 2>/dev/null; }
 contains 'budget-watch= prints the open budget-watch issue count' "$(bw_tick 1)" ' budget-watch=1 '
 bw_zero="$(bw_tick 0)"
@@ -230,7 +184,6 @@ contains 'a zero budget-watch count still prints a TICK line' "$bw_zero" 'TICK '
 not_contains 'budget-watch= is absent at zero' "$bw_zero" ' budget-watch='
 contains 'a failed budget-watch read prints budget-watch=unknown' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" 2>/dev/null)" ' budget-watch=unknown '
 contains 'a non-count budget-watch read prints budget-watch=unknown' "$(bw_tick 'oops')" ' budget-watch=unknown '
-not_contains "budget-watch= is not in chief-wait's wake key" "$cw_keys" ' budget-watch'
 contains 'verbose prints budget-watch issues: 0 at zero' "$(bw_tick 0 --verbose)" 'budget-watch issues: 0'
 contains 'verbose prints budget-watch issues: unknown on a failed read' "$(STUB_BUDGET_WATCH_RC=1 bash "$SUT" --verbose 2>/dev/null)" 'budget-watch issues: unknown'
 
@@ -260,7 +213,6 @@ contains 'verbose labels slotage' "$(sa_tick --verbose)" 'slot age: N3912:aaa111
 contains 'HIMMEL_SUITE_SLOT_CAP lowers the cap' "$(HIMMEL_SUITE_SLOT_CAP=30 sa_tick)" 'N3913:ccc..ddd:9suites:1m'
 not_contains 'a raised cap lists nothing' "$(HIMMEL_SUITE_SLOT_CAP=99999 sa_tick)" 'slotage='
 not_contains 'no semaphore dir leaves slotage= off the line' "$(HIMMEL_SUITE_SEMAPHORE_DIR="$W/no-sem5788" bash "$SUT" 2>/dev/null)" 'slotage='
-not_contains "slotage= is not in chief-wait's wake key" "$cw_keys" 'slotage'
 sd_uid=''
 sd_default=''
 for _ in 1 2 3 4 5 6 7 8 9 10; do

@@ -71,10 +71,6 @@ esac
 STUB
 chmod +x "$W/bin/gh"
 
-cat > "$W/bin/sessions-empty.sh" <<'STUB'
-claude_sessions() { :; }
-STUB
-
 cat > "$W/open.json" <<JSON
 [
  {"number":2001,"title":"feat(x): [$KP-3332] slice S3","headRefName":"feat/acme-3332-s3","isDraft":false,
@@ -160,7 +156,6 @@ printf '%s\n' '# console' '' '## Live state' '' \
 
 run() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="${BOARD_SESSIONS:-$W/bin/sessions-empty.sh}" \
         GH_OPEN="${BOARD_TEST_GH_OPEN:-$W/open.json}" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOC" --repo "$W/repo" "$@" 2>"$W/stderr.log"
 }
@@ -179,7 +174,6 @@ mkdir -p "$NH"
 cp "$DOC" "$NH/chief-nh.md"
 run_nh() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv-nh.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$NH/chief-nh.md" --repo "$W/repo" "$@" 2>"$W/stderr.log"
 }
@@ -215,7 +209,6 @@ STUB
 chmod +x "$W/bin/tick-stub-pool"
 run_pool() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-pool" TICK_STUB_POOL="$1" TICK_ARGV_LOG="$W/argv-pool.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/pool-board.json" --changed 2>"$W/stderr.log"
 }
@@ -237,7 +230,6 @@ STUB
 chmod +x "$W/bin/tick-stub-queue"
 run_queue() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-queue" TICK_STUB_QUEUE="$1" TICK_ARGV_LOG="$W/argv-queue.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$2" ${3:+"$3"} 2>"$W/stderr.log"
     local rc=$?
@@ -321,7 +313,7 @@ chmod +x "$W/bin/tick-stub-stall"
 rm -f "$W/stall-board.json"
 stall_t0=$SECONDS
 PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-stall" BOARD_TICK_TIMEOUT_MS=1500 TICK_ARGV_LOG="$W/argv-stall.log" \
-    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
     node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/stall-board.json" --changed >"$W/stall.out" 2>"$W/stall.err"
 stall_rc=$?
 stall_secs=$((SECONDS - stall_t0))
@@ -342,7 +334,7 @@ STUB
 chmod +x "$W/bin/tick-stub-slow-full"
 fast_t0=$SECONDS
 PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-slow-full" TICK_STUB_FAST_BIN="$W/bin/tick-stub" BOARD_TICK_TIMEOUT_MS=3000 TICK_ARGV_LOG="$W/argv-fast.log" \
-    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
+    GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
     node "$SUT" --doc "$DOC" --repo "$W/repo" --json "$W/fast-board.json" --changed >"$W/fast.out" 2>"$W/fast.err"
 fast_rc=$?
 same 'a tick slow only in the sections the board never reads lets --changed exit 0' "$fast_rc" 0
@@ -363,17 +355,6 @@ shorterr="$(cat "$W/stderr.log")"
 contains 'a short label lookup still renders the board (rc 0)' "rc=$rc" 'rc=0'
 contains 'a short label lookup warns with the shortfall' "$shorterr" 'returned 1 of'
 
-cat > "$W/bin/sessions-n5-alive.sh" <<STUB
-claude_sessions() { printf '999\t${KP}-3300-N5-eps\tsonnet\ton\n'; }
-STUB
-
-
-cat > "$W/bin/sessions-fail.sh" <<'STUB'
-claude_sessions() { return 1; }
-STUB
-out="$(BOARD_SESSIONS="$W/bin/sessions-fail.sh" run)"; rc=$?
-contains 'an unavailable census still renders the board (rc 0)' "rc=$rc" 'rc=0'
-
 out1="$(run --json "$W/changed-board.json" --changed)"; rc1=$?
 same '--changed on the first render (nothing to compare against) reports CHANGED' "$out1" "CHANGED $W/changed-board.json"
 contains '--changed rc is still 0' "rc=$rc1" 'rc=0'
@@ -381,14 +362,6 @@ out2="$(run --json "$W/changed-board.json" --changed)"
 same '--changed on an identical re-render reports UNCHANGED' "$out2" "UNCHANGED $W/changed-board.json"
 out3="$(TICK_STUB_FAIL=1 run --json "$W/changed-board.json" --changed)"
 same '--changed after tick goes unavailable (fp now empty, prior fp was real) reports CHANGED' "$out3" "CHANGED $W/changed-board.json"
-
-out4="$(run --json "$W/changed-census-board.json" --changed)"; rc4=$?
-same 'census --changed: first render reports CHANGED' "$out4" "CHANGED $W/changed-census-board.json"
-contains 'census --changed: rc is still 0' "rc=$rc4" 'rc=0'
-out5="$(BOARD_SESSIONS="$W/bin/sessions-n5-alive.sh" run --json "$W/changed-census-board.json" --changed)"
-same 'a WRAPPED worker gaining a live window flips CHANGED although tick-fp is unchanged' "$out5" "CHANGED $W/changed-census-board.json"
-out6="$(BOARD_SESSIONS="$W/bin/sessions-n5-alive.sh" run --json "$W/changed-census-board.json" --changed)"
-same 'the same still-open worker on a re-render reports UNCHANGED' "$out6" "UNCHANGED $W/changed-census-board.json"
 
 run --json "$W/changed-cf.json" --changed >/dev/null
 same 'ci/fleet --changed: an identical re-render reports UNCHANGED' "$(run --json "$W/changed-cf.json" --changed)" "UNCHANGED $W/changed-cf.json"
@@ -435,7 +408,7 @@ DOCV="$B/HIMMEL-nextleg-2026-09-21V-chief-v.md"
 sed 's/^epics: .*/&\nversions: v1.0.0, v1.0.1/' "$DOC" > "$DOCV"  # gnu-ok: console kit is Linux-only
 runv() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" BOARD_JIRA="${BOARD_JIRA:-$W/bin/jira-stub}" \
+        BOARD_JIRA="${BOARD_JIRA:-$W/bin/jira-stub}" \
         JIRA_ARGV_LOG="$W/jira-argv.log" JIRA_DIR="$JD" JIRA_PROJECT_KEY=HIMMEL \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOCV" --repo "$W/repo" "$@" 2>"$W/stderr.log"
@@ -504,7 +477,7 @@ DOCR="$B/HIMMEL-nextleg-2026-09-21V-chief-r.md"
 sed 's/^epics: .*/&\nrelease: R1/' "$DOC" > "$DOCR"  # gnu-ok: console kit is Linux-only
 runr() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" BOARD_JIRA="$W/bin/jira-rm-stub" \
+        BOARD_JIRA="$W/bin/jira-rm-stub" \
         JIRA_ARGV_LOG="$W/jira-argv.log" JIRA_PROJECT_KEY=HIMMEL \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOCR" --repo "$W/repo" "$@" 2>"$W/stderr.log"
@@ -531,7 +504,6 @@ MDOC="$M/chief-m.md"
 MFLEET="$M/chief-m.fleet.json"
 mrun() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$MDOC" --repo "$W/repo" "$@" 2>"$W/stderr.log"
 }
@@ -718,11 +690,10 @@ for secret in aaaa1111 pid111111 pid777777 cafe1919 x8664; do
     lacks "--json: no nonce/lock-token text: $secret" "$jtxt" "$secret"
 done
 
-BOARD_SESSIONS="$W/bin/sessions-n5-alive.sh" BOARD_CLOSE_CHECK="$W/bin/no-such-close-check.sh" run --json "$W/n5-board.json" >/dev/null; rc=$?
+run --json "$W/n5-board.json" >/dev/null; rc=$?
 same '--json: the worker-wording render exits 0' "rc=$rc" 'rc=0'
 jtxt="$(cat "$W/n5-board.json" 2>/dev/null)"
 jcheck '--json: a BLOCKED worker need reads clear the BLOCKED worker' 'M.needs_you.some((n) => n.worker === "N7" && n.action === "clear the BLOCKED worker")'
-jcheck '--json: a still-open WRAPPED worker need reads close the worker window' 'M.needs_you.some((n) => n.worker === "N5" && n.action === "close the worker window")'
 jcheck '--json: the health line counts workers, never the pre-rename word' '/workers? need you/.test(M.cards.health.recommendation) && !/\bleg/.test(M.cards.health.recommendation)'
 
 printf '# chief\n' > "$W/chief-wk.md"
@@ -730,7 +701,7 @@ printf '[]\n' > "$W/open-none.json"
 for wk in 99 100; do
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h8/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$wk" > "$W/bin/tick-stub-wk"
     chmod +x "$W/bin/tick-stub-wk"
-    env -u LANE_FUNDED_MAX_PCT -u USAGE_LIFT_FILE HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+    env -u LANE_FUNDED_MAX_PCT -u USAGE_LIFT_FILE HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" \
         GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
     jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
@@ -757,7 +728,7 @@ while IFS='|' read -r five wk account used opted held; do
     fi
     printf '{"account":"%s","five_hour":{"utilization":%s,"resets_at":4102444800},"seven_day":{"utilization":%s,"resets_at":4102444800}}' "$account" "$five" "$used" > "$W/wk-cache.json"
     env -u USAGE_LIFT_FILE -u CADENCE_USAGE_CACHE -u CLAUDE_ACCOUNT_CONFIG -u CLAUDE_CONFIG_DIR LANE_FUNDED_MAX_PCT=90 CLAUDE_USAGE_CACHE="$W/wk-cache.json" \
-        HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        HOME="$W/home-wk" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" \
         GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
     jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
@@ -788,7 +759,6 @@ txmsg() {
 } > "$TX/pred.jsonl"
 printf '%s\n' '{"type":"custom-title","customTitle":"someone-else","sessionId":"s9"}' "$(txmsg m50 10:01:00)" > "$TX/other.jsonl"
 TZ=UTC BOARD_TRANSCRIPTS="$TX" PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-size" TICK_ARGV_LOG="$W/argv.log" \
-    BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
     GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
     node "$SUT" --doc "$S/chief-s.md" --repo "$W/repo" --json "$S/board.json" >/dev/null 2>"$W/stderr.log"
 jtxt="$(cat "$S/board.json" 2>/dev/null)"
@@ -830,7 +800,7 @@ mirror_issue $KP-9105 '["theme"]' '["v1.1.3"]' 'To Do' 1
 for n in $(seq 9110 9125); do mirror_issue "HIMMEL-$n" '["residual"]' '["v1.1.4"]' 'To Do' 30; done
 crrun() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="${CL_LEDGER:-$CL/ledger.jsonl}" BOARD_MIRROR="${CL_MIRROR:-$CL/mirror/HIMMEL}" \
+        CR_LEDGER="${CL_LEDGER:-$CL/ledger.jsonl}" BOARD_MIRROR="${CL_MIRROR:-$CL/mirror/HIMMEL}" \
         GH_OPEN="$W/open.json" GH_MERGED="${CL_MERGED:-$CL/merged.json}" GH_VIEW="$W/view" \
         node "$SUT" --doc "$CL/chief-c.md" --repo "$W/repo" --json "$CL/board.json" 2>"$W/stderr.log"
 }
@@ -920,7 +890,7 @@ hrun() {
     rm -f "$HB/board.json"
     env -u HANDOVER_DIR -u CR_TUNE_DIR -u WORKER_SESSION_COST_LEDGER HIMMEL_CONFIG_DIR="$cfg" "$@" \
         PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
+        CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
         GH_OPEN="$W/open.json" GH_MERGED="$CL/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$CL/chief-c.md" --repo "$W/repo" --json "$HB/board.json" 2>"$W/stderr.log"
 }
@@ -950,7 +920,7 @@ jcheck 'conf root: neither set, cr-tune proposals read as never run' 'M.trends.c
 
 crchanged() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
+        CR_LEDGER="$CL/ledger.jsonl" BOARD_MIRROR="$CL/mirror/HIMMEL" \
         GH_OPEN="$W/open.json" GH_MERGED="$CL/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$CL/chief-c.md" --repo "$W/repo" --json "$CL/cap-board.json" --changed 2>"$W/stderr.log"
 }
@@ -1012,7 +982,7 @@ sed -e "s|@ROOT@|$W/adopted|" -e "s|@PROJECT@|$AP|" "$HERE/fixtures/adopted-repo
 printf '%s\n' '{"schema":"himmel.board-sections/1","rev":3,"sections":[{"id":"n","title":"N","body":"b","tone":"info","order":10}]}' > "$AB/ADOPT-nextleg-2026-01-01A-chief.sections.json"
 sections_before="$(cksum < "$AB/ADOPT-nextleg-2026-01-01A-chief.sections.json")"
 PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv-adopted.log" \
-    BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_CWD_LOG="$W/adopted-gh-cwd.log" \
+    GH_CWD_LOG="$W/adopted-gh-cwd.log" \
     GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
     node "$SUT" --doc "$AB/ADOPT-nextleg-2026-01-01A-chief.md" --repo "$W/repo" 2>"$W/stderr-adopted.log" >/dev/null
 contains 'adopted-repo chief: PR lookups run in the adopted project, not the himmel checkout' "$(cat "$W/adopted-gh-cwd.log")" "$(cd "$AP" && pwd -P)"
@@ -1034,7 +1004,7 @@ mg_old="$(date -u -d 'yesterday 23:59:59' +%Y-%m-%dT%H:%M:%SZ)"
 node -e "const at = process.argv[1], old = process.argv[2]; console.log(JSON.stringify(Array.from({ length: 62 }, (_, i) => ({ number: 3101 + i, title: 't' + i, mergedAt: i < 61 ? at : old, headRefName: 'feat/m' + i }))))" "$mg_at" "$mg_old" > "$MG/merged.json"
 mgrun() {
     TZ=UTC PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_FAIL="${MG_GH_FAIL:-}" GH_FAIL_OPEN="${MG_FAIL_OPEN:-}" \
+        GH_FAIL="${MG_GH_FAIL:-}" GH_FAIL_OPEN="${MG_FAIL_OPEN:-}" \
         GH_OPEN="$W/open.json" GH_MERGED="$MG/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$MG/chief-m.md" --workers "$MG/${KP}-9701-N31-mrg-2026-09-21-RESUME.md" --repo "$W/repo" --json "$MG/board.json" 2>"$W/stderr.log"
 }
@@ -1073,7 +1043,7 @@ ttboard() {
         GH_STUB_DELEGATE="$W/bin/gh" S8A_DELEGATE="$W/bin/gh" \
         S8A_ENVLOG="$ENVLOG" \
         TZ=Europe/Berlin \
-        BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_VIEW="$W/view" \
         "$@" node "$SUT" --doc "$MDOC" --repo "$W/repo" --json "$M/tt-board.json" 2>"$W/stderr.log"
 }
@@ -1106,7 +1076,7 @@ printf 'v9.9.9\ttrue\t2026-01-01\n' > "$RK/home/.himmel/state/jira-mirror/CONFKE
 rkrun() {
     env -u BOARD_MIRROR HOME="$RK/home" JIRA_PROJECT_KEY= HIMMEL_JIRA_MIRROR= HIMMEL_CONFIG_DIR="$RK/conf" HIMMELCTL_CACHE_DIR="$RK/cache" "$@" \
         PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
-        BOARD_SESSIONS="$W/bin/sessions-empty.sh" CR_LEDGER="$CL/ledger.jsonl" \
+        CR_LEDGER="$CL/ledger.jsonl" \
         GH_OPEN="$W/open.json" GH_MERGED="$CL/merged.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$CL/chief-c.md" --repo "$W/repo" --json "$RK/board.json" 2>"$W/stderr.log"
 }

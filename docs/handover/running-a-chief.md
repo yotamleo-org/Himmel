@@ -3,9 +3,8 @@
 A chief is one long-running Claude session that keeps several tickets moving
 at once. You talk to the chief; the chief runs the workers.
 
-`WAKE mon` means the Telegram monitoring group is down (`mon-down=<since>`
-on the tick); inspect the bridge's `monitor/state` and monitoring bot/group
-wiring. It wakes once per down streak and clears only after recovery.
+`mon-down=<since>` on the tick means the Telegram monitoring group is down;
+inspect the bridge's `monitor/state` and monitoring bot/group wiring.
 
 ## What the chief does
 
@@ -53,8 +52,8 @@ past it is refused. A PR that conflicts with main and has no worker is flagged
 
 A worker never merges on its own say-so. When it reports ready, the chief
 re-checks the PR at that exact commit, and only then writes a GO file for that
-one PR at that one commit. With the `auto_go` flag on (the default), the chief's
-waiter hands each READY of a manifest worker to `auto-go.sh`, which runs those
+one PR at that one commit. With the `auto_go` flag on (the default), the chief
+runs `auto-go.sh` on a READY of a manifest worker, which runs those
 checks and signs the GO itself when every one passes; any refusal arrives as
 `ESCALATE auto-go <check>`. The chief first clears what the refused check names,
 lifting a hold only on its owner's word. `auto-go.sh` stops at the first failed
@@ -70,13 +69,10 @@ directly, in its terminal or from Telegram with `/chief <session> <text>`.
 
 ```bash
 /chief new           # writes the chief's document, takes its lock, prints the launch line
-/chief new --arm     # also schedules the launch for you
 /chief next          # hands the shift to a fresh chief
 ```
 
-Without `--arm`, paste the printed launch line, whole, into a terminal of its
-own. With `--arm` the line is printed for information only: do not paste it,
-or a second chief starts on the same document.
+Paste the printed launch line, whole, into a terminal of its own.
 
 ## Where the shift board is
 
@@ -151,7 +147,6 @@ decisions you cannot pre-write, or will outlive one context window.
 ```bash
 /chief new                        # writes the doc, takes the lock, prints the launch line
 /chief new --name night-chief     # a differently-named succession in the same bucket
-/chief new --arm                  # also schedules it headed, on a signal file + deadline
 /chief new --dry-run              # print what it would write, touch nothing
 ```
 
@@ -194,7 +189,7 @@ the lock at wrap requires it. The chief *adopts* this lock; it does not
 acquire a second one. (`new` takes the lock and then exits, so a chief that
 tried to acquire again would be refused by its own startup lock.)
 
-Without `--arm`, paste the printed `launch:` line **verbatim, including its `env -u …` prefix**. With `--arm`, `headed-arm.sh` launches the chief and the printed line is informational: pasting it as well starts a second chief on the same document. Why the prefix: the header of `scripts/handover/headed-arm.sh`.
+Paste the printed `launch:` line **verbatim, including its `env -u …` prefix**.
 
 The printed line is built by `launch_cmd` in `scripts/handover/chief/chief.sh` and is authoritative.
 
@@ -219,13 +214,9 @@ it records the lock token `new` printed (confirming with `queue-lock.sh
 status` that the lock is held, and acquiring one only if it reports `free`)
 and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
-It also opens a **Telegram inbox**: it creates
-`<bridge root>/consoles/<session>.md` and watches it with its one event waiter,
-`chief-kit/chief-wait.sh`, run with Bash `run_in_background` (no `Monitor` restart loop, so an idle chief takes no turns; a persisted read
-cursor means a line appended while no waiter ran is delivered on the next
-start; at-least-once, so a waiter killed mid-emit can repeat one line), so
+It also **registers as the live chief**, a T3 Code thread, so that
 the operator's `/chief <session> <text>` from
-Telegram reaches the running chief with the operator's authority (rulings,
+Telegram reaches it, in that thread, with the operator's authority (rulings,
 halts, new work) but never a permission or settings change and never a
 skipped GO verification. The chief replies with
 `bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`. A
@@ -242,8 +233,6 @@ wider into a Telegram `voice asked: <X> — reply yes` that acts on a later
 `[telegram from=...] yes`. That yes carries Telegram authority and no more, so
 it never changes a permission or setting either. Operator-side
 usage: [`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief).
-
-The waiter pages a worker's `SHIP-STEP` or `PAUSE-RISK` classifier denials (the PAGE block in the header of `scripts/handover/chief-kit/chief-wait.sh` has the rules), and a paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14) until someone has looked and run `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`; `--ignore-denials` overrides. Detail: [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Sections, read on demand
 
@@ -263,17 +252,9 @@ original text moved verbatim, and every standing rule in it still binds (standin
 
 ## Signing designs in parallel
 
-`bash scripts/handover/chief-kit/sign-launch.sh list` shows the READY-TO-SIGN designs that have no sign record, and
-`launch --chief <doc> --manifest <file>` starts up to four signer sessions for them (`--max` goes to 8, `--keys K,K`
-picks keys). Each key is checked by code first (sign-check, signer-check, the release from its fixVersion); a refusal prints
-`SKIP <KEY> <reason>`, an operator-signed spec prints `OPERATOR <KEY>`, and neither costs a session. A key whose worker
-documents hold different bullets prints `CONFLICT` and is never launched until one document is wrapped. While any worker
-document cannot be read, `launch` prints `UNREAD <doc>` and `SKIP <KEY> unread` for every candidate and launches nothing,
-because the unreadable document's keys, and so any conflict, cannot be known (`list` still judges the other documents). A key whose signer
-doc is still live prints `LIVE`; one that ended `BLOCKED` prints `BLOCKED-HELD` with the bullet's text until its files change
-or you pass `--retry <KEY>`; one that ended `WRAPPED` without a signature prints `WRAPPED-UNSIGNED` and stays with you.
-Each signer's row leaves the fleet manifest once its end state is reported. Run `launch` again on each signer's WRAPPED
-wake to fill the freed seat. What the signer fence does not hold is recorded in one ceilings row and its residual ticket.
+`bash scripts/handover/chief-kit/sign-launch.sh list` shows the READY-TO-SIGN designs that have no sign record. A key whose
+worker documents hold different bullets prints `CONFLICT`: wrap one document before you sign. Sign them yourself, or give
+one signing helper in a T3 thread one key each, from `docs/handover/signer-template.md`.
 
 ## Helper subagents
 

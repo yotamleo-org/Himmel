@@ -84,7 +84,7 @@ Bash(rtk git stash drop*)
 Bash(rtk git stash clear*)
 ```
 
-`permissions.allow` has 174 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 170 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -540,7 +540,7 @@ _Generated from `marketplace/plugins/himmel-ops/commands/*.md` by `scripts/docs/
 
 | Command | Arguments | What it does |
 |---------|-----------|--------------|
-| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. Use when asked to run or hand over a chief session. |
+| `/chief` | `new\|next [--bucket <slug>] [--name <slug>] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]` | Any repo; start or hand over a chief. Use when asked to run or hand over a chief session. |
 | `/cloud-route` | `HIMMEL-<n> [HIMMEL-<n> ...]` | Pick tickets for the cloud lane. |
 | `/fanout` | `[work items, one per line or a numbered list]` | Fan out work to lanes by type. |
 | `/himmel-doctor` |  | Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave. |
@@ -620,9 +620,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 ## himmel-doctor (`scripts/himmel-doctor.sh`)
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
-`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
-user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
-retired earlier and the ids were NOT renumbered), C3 dirty
+`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail (report only), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8

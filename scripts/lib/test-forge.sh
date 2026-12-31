@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the forge-dispatch seam: forge_detect across every
 # remote-URL shape + verb routing to each backend via the GH_CMD / BITBUCKET_CMD
-# stub seams. No network. Mirrors the repo's bash test convention.
-#
-# The forge_* verbs are intentionally called bare (no positional args) here.
+# stub seams.
 # shellcheck disable=SC2119
 set -uo pipefail
 

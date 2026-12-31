@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
-# Hermetic test for scripts/cr/impacted-suites.sh. Builds a
-# throwaway repo shaped like PR #2261: a changed script (uninstall-plugins.sh)
-# whose end-to-end suite (test-uninstall.sh) lives one directory UP and that
-# neither a directory sweep nor "the owning suites" prose would have reached.
-#
+# Hermetic test for scripts/cr/impacted-suites.sh.
 # Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
-#
-# Usage: bash scripts/cr/test-impacted-suites.sh [--part a|b]; a is the default, b also runs as test-impacted-suites-b.sh.
-# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
+# Exit: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
 impacted_part=a
 if [ "${1:-}" = --part ]; then
@@ -302,7 +296,6 @@ change scripts/eval/guard-corpus/diff
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-diff-var\.sh$'; then pass "extensionless diff: a variable-built \$HERE/diff reference stays listed"; else fail "\$HERE/diff suite under-listed: $out"; fi
 
-# --- 11c. a bare source / . / shellcheck source= of a single-word file ---
 if grepq "$out" '^scripts/test-diff-source\.sh$'; then pass "bare 'source diff' after a cd is listed"; else fail "source diff suite under-listed: $out"; fi
 if grepq "$out" '^scripts/test-diff-dot\.sh$'; then pass "bare '. \"diff\"' after a cd is listed"; else fail ". diff suite under-listed: $out"; fi
 if grepq "$out" '^scripts/test-diff-directive\.sh$'; then pass "'# shellcheck source=diff' is listed"; else fail "shellcheck source=diff suite under-listed: $out"; fi
@@ -1012,13 +1005,13 @@ done
 mkf scripts/handover/chief-kit/grant-round.sh
 mkf scripts/hooks/lib/headless-spawn-join.sh
 mkf docs/plan-charter.md
-mkf scripts/handover/chief-kit/relay-batch.sh
+mkf scripts/handover/chief-kit/chief-budget.sh
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: real widening suites"
 for pair in scripts/handover/chief-kit/grant-round.sh:scripts/docs/test-dev-graph.sh \
             scripts/hooks/lib/headless-spawn-join.sh:scripts/hooks/test-escape-class-corpus.sh \
             docs/plan-charter.md:scripts/docs/test-workflow-page-drift.sh \
-            scripts/handover/chief-kit/relay-batch.sh:scripts/docs/test-how-a-change-ships.sh; do
+            scripts/handover/chief-kit/chief-budget.sh:scripts/docs/test-how-a-change-ships.sh; do
     named="${pair%%:*}"; suite="${pair#*:}"
     change "$named"
     out="$( cd "$FX" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$range" 2>/dev/null | awk '$1 == "LOCAL" { print $2 }' )"
@@ -2846,6 +2839,7 @@ case "$scenario" in
     slots75) exit 75 ;;
     slots75-token) cat "$HOME/.env"; exit 75 ;;
     slots75-read) touch -a "$HOME/.env"; exit 75 ;;
+    slots75-gone) rm -f "$HOME/.env"; exit 75 ;;
     slots75-acct) mkdir -p "$LIVE_WITNESS_ACCOUNT_HOME/.himmel"; exit 75 ;;
     token) cat "$HOME/.env" ;;
     read) touch -a "$HOME/.env" ;;
@@ -3046,7 +3040,7 @@ flr_case slots5; flr_run
 flr_header status invalid 'FL3r runner rc 5 without a witness line is a refused busy record'
 flr_header reason slots-busy 'FL3r runner rc 5 reason is slots-busy'
 flr_header P1_runner_rc 5 'FL3r runner rc 5'
-for scenario in slots75-token:token_in_output slots75-read:env_read; do
+for scenario in slots75-token:token_in_output slots75-read:env_read slots75-gone:env_gone; do
     flr_case "${scenario%%:*}"; flr_run
     flr_header status invalid "FL3r ${scenario%%:*} keeps the canary failure"
     fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"

@@ -681,6 +681,11 @@ rm -f "$W/handover/.locks/go/4568.$head4568"
 printf '%s\n' '# worker' "- 10:40 READY 4568 $head4568 GREEN" '- 10:41 LIVE — fixing a review finding' > "$d4568"
 touch -d '31 minutes ago' "$d4568"
 [ "$(tail4568)" = N568:LIVE ] && printf 'ok - an old LIVE tail is never marked stale\n' || { fails=$((fails+1)); printf 'FAIL - old LIVE went stale\n'; }
+printf '%s\n' '# worker' '## Results' "- 10:40 READY 4568 $head4568 GREEN" '## Notes' '- READY is what to write once it is green' > "$d4568"
+touch -d '31 minutes ago' "$d4568"
+contains 'a READY bullet in a later section does not hide a stale READY' "$(tail4568)" 'N568:READY!stale'
+printf '%s\n' '# worker' '## Results' "- 10:41 LIVE — holding at READY 4568 $head4568" '## Resume' '- a later step' > "$d4568"
+contains 'a later section does not hide a LIVE that holds at READY' "$(tail4568)" 'N568:READY'
 
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 d6292="$W/handover/${KP}-6292-N6292-acts-2026-10-19.md"
@@ -750,8 +755,8 @@ for kg in APP2 MY_APP; do
     contains "(10306) $kg: a carried STALE-DISPOSITION row is read back" "$kg_out" "# pool-unresolved stale $kg-106 its pool-disposition target is gone: $kg-902=Done;"
     contains "(10306) $kg: a carried CHANGED-DISPOSITION row is read back" "$kg_out" "# pool-unresolved changed $kg-107 $kg-903 merged abc1234 since the line was written"
 done
-same '(10306) no tick.sh or chief-wait.sh project-key pattern is the letters-only grammar' \
-    "$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/tick.sh")|$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/chief-wait.sh")" '0|0'
+same '(10306) no tick.sh project-key pattern is the letters-only grammar' \
+    "$(grep -cF -e '[A-Z]+-\d+' -e '[A-Z]+-[0-9]+' "$HERE/tick.sh")" '0'
 
 dc_rel1='specs/decisions/chief-direction-2026-11-07-p1.md'
 dc_rel2='specs/decisions/chief-direction-2026-11-07-p2.md'

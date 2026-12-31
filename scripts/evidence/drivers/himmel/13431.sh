@@ -4,6 +4,7 @@
 # mutate: scripts/state/version-count.ts::if (!(at - Date.parse(lastSync!) <= LIMIT_MS)) none(`the Jira copy is older than two hours (last sync ${lastSync})`);
 # not-shown: the live state database and Jira copy, the import of the real trend file, two points on the live computer, and macOS (https://www.sqlite.org/wal.html)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

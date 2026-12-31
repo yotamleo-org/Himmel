@@ -3,13 +3,13 @@
 # scripts/handover/chief-kit/test-append-results.sh - suite for
 # append-results.sh, the helper that appends a worker's marker
 # bullet at a handover doc's true EOF so it can never land mid-doc (the
-# Edit-tool-anchors-on-an-old-bullet failure close-wrapped-worker.sh hit twice
+# Edit-tool-anchors-on-an-old-bullet failure the old close script hit twice
 # in one shift):
 #   1. doc whose Results section is last  -> bullet appended at EOF, `- HH:MM ` prefix
 #   2. doc with no trailing newline        -> bullet still lands as its own line
 #   3. missing doc                        -> rc != 0, nothing written
 #   4. doc with no `## Results` heading   -> rc != 0, doc unchanged
-#   5. close-wrapped-worker.sh's WRAPPED gate (worker_tail_status, the shared
+#   5. wrap-merged.sh's WRAPPED gate (worker_tail_status, the shared
 #      parser) accepts a WRAPPED bullet the helper appended AFTER older
 #      out-of-order bullets, first try
 #   6. a `## Results-old` heading (grep -q's old prefix match)

@@ -75,7 +75,7 @@ The `worker-…` profiles for Claude have no tools for asking you questions or f
 nobody sits in front of them.
 
 Some profiles have no entry of their own in T3 Code, because another entry has the same rights: Claude's
-`worker-eval`, `worker-gcp` and `worker-bus` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
+`worker-eval`, `worker-gcp`, `worker-bus` and `worker-docs` use `worker-impl`; on Antigravity `lane-impl` and `lane-content` use
 `worker`, and `worker-eval`, `worker-docs`, `worker-vm` and `worker-gcp` use `worker-bus`. The `operator`
 profile, Antigravity's three `design-…` add-ons and the add-on profiles generated for Codex have no entry
 either. In a terminal every Claude profile works as before.
@@ -94,7 +94,7 @@ You don't need to choose these. They are listed so that you know a name when you
 | `maintainer-hooks` | Work on Himmel's own guard files. Only you or a chief can start it | Claude |
 | `operator` | A normal Claude session without profile settings. In T3 Code that is the built-in Claude entry | Claude |
 | `worker-bus` | For the message bus between sessions, not needed for normal work | Claude, Antigravity |
-| `chief-relay`, `t3-relay` | For the message bus between sessions, not needed for normal work | Claude |
+| `chief-relay` | For the message bus between sessions, not needed for normal work | Claude |
 
 ## Start a session with a profile
 

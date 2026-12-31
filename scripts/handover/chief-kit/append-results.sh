@@ -2,7 +2,7 @@
 # scripts/handover/chief-kit/append-results.sh - put a worker's marker bullet
 # at the end of a handover doc's `## Results` section, so it can never land
 # mid-section. A bullet written with the Edit tool anchored on an earlier bullet
-# lands ABOVE later bullets, and close-wrapped-worker.sh and tick.sh both read the
+# lands ABOVE later bullets, and wrap-merged.sh and tick.sh both read the
 # newest `- ` line (scripts/lib/worker-tail-status.sh) as the worker's current
 # status, so a misordered WRAPPED bullet is invisible to them and the wrap is
 # refused. A RESUME doc has more sections after Results, so the end of the file
@@ -14,7 +14,7 @@
 #
 # Writes `- HH:MM <text>` as the last line of the doc's `## Results` section (the timestamp is
 # always the current wall-clock HH:MM, never taken from <text>). A RESUME doc has more sections
-# after Results; the bullet goes before the next `## ` heading so close-wrapped-worker.sh, which
+# after Results; the bullet goes before the next `## ` heading so wrap-merged.sh, which
 # reads Results, sees it. When the section runs to the end of the file (a `## Chief
 # Rulings` / `## Console Rulings` section that follows Results counts as the same run: the last of
 # them is the target) the bullet is a new final line. If the file

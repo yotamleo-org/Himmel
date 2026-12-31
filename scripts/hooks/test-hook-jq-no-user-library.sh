@@ -138,7 +138,6 @@ scripts/hooks/guard-merge-compound.sh	pending	-	-
 scripts/hooks/guard-outside-issue-create.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
-scripts/hooks/guard-relay-writes.sh	static:needs-live-state	-	-
 scripts/hooks/guard-retask-channel.sh	static:nondeterministic	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
 scripts/hooks/guard-subagent-model.sh	pending	-	-
@@ -221,15 +220,11 @@ scripts/guardrails/lesson-write-fence.sh	run	scripts/hooks/block-lesson-enforcem
 scripts/ci/run-shell-tests.sh	text	scripts/hooks/block-tail-pipe-on-gates.sh:1200
 scripts/cr/impacted-suites.sh	run	scripts/hooks/check-cr-before-push.sh:355
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
-scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
-scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
 scripts/handover/chief-kit/ready-check.sh	text	scripts/hooks/guard-chief-foreground.sh:238
 scripts/handover/chief-kit/rulings-in-force.sh	text	scripts/hooks/guard-decision-number.sh:101
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-merge-compound.sh:209
 scripts/handover/merge-on-green.sh	text	scripts/hooks/guard-t3-thread-tools.sh:127
 scripts/lanes/worker-pr-open.sh	text	scripts/hooks/guard-t3-thread-tools.sh:116
-scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:282
-scripts/station-ops/bypass-launchd.sh	text	scripts/hooks/guard-t3-thread-tools.sh:284
 scripts/lanes/worker-pr-open.sh	text	scripts/lib/lane-grants.sh:494
 scripts/lib/pr-poll-own-comment.sh	run	scripts/hooks/trigger-cr-on-pr-create.sh:192
 scripts/lib/outside-issue-search.sh	run	scripts/hooks/guard-outside-issue-create.sh:329

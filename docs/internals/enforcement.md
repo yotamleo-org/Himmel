@@ -94,7 +94,10 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   tracked anywhere is refused; findings and an unevaluated run block, while only a missing `node` or `bun` fails open,
   and only outside CI; a fresh worktree's first commit touching a JS/TS file
   or a trigger path needs a one-time `bun install` from the registry, which
-  the gate runs itself).
+  the gate runs itself; the gate starts oxlint in the background because bash
+  runs a trap only after a foreground child has ended, and its Node code sets
+  `process.exitCode` because `process.exit()` can drop output still on its way
+  to a pipe).
 - **Doctor check-ID + unchecked-mktemp gates (pre-commit):**
   doctor-check-ids (`check-doctor-check-ids.sh`, scoped to
   `scripts/himmel-doctor.sh` — every `check_cNN()` must be defined exactly
@@ -231,7 +234,7 @@ A contributor without hooks installed, or committing with `--no-verify`, skips
 every pre-commit gate. Ten gates had no CI copy; each is now either mirrored in
 CI or inherently local. `scripts/ci/lint-changed.sh` is the one list of the lints that look at
 the changed lines or files only. The `lint` job of a pull request (`pr.yml`)
-and the check before the upload both run it, so the two cannot hold different lists.
+runs it; the check before the upload does not.
 
 | Gate | CI copy |
 |---|---|
@@ -2867,7 +2870,7 @@ refuses, naming its reason:
 - An unreadable `status`, or a process gone mid-walk.
 - An unreadable `environ`. One exception: the same-uid hop directly below pid 1
   with a single `NSpid:` field. `systemd --user` is non-dumpable, so a konsole
-  chief and the waiter's tick both descend from an ancestor whose environ
+  chief and its tick both descend from an ancestor whose environ
   cannot be read.
 - 64 hops, a `status` without `PPid:`, an ancestry that ends short of pid 1, or
   a pid 1 whose `NSpid:` has more than one field.
@@ -3889,10 +3892,7 @@ and `scripts/t3/t3-send.sh`. The allow covers those three T3 tools only, not the
 command line.
 
 **Starting and finishing a hook edit.** The operator can select the maintainer instance
-in the T3 window for one thread in a new worktree. When the chief cannot launch or
-send directly, it can request [approval by phone](bypass-launch-route.md#hook-workers-in-t3-code-launch-and-send-on-a-go).
-The operator's go code authorizes one launch (`t3-maintainer-launch`) or one message
-(`t3-maintainer-send`). The permission to edit hooks applies only to the maintainer
+in the T3 window for one thread in a new worktree. The permission to edit hooks applies only to the maintainer
 thread in its linked worktree. Other threads keep their usual checks. After the pull
 request merges, the chief settles the thread with `t3_thread_organize` and `settle`.
 
@@ -3900,9 +3900,8 @@ request merges, the chief settles the thread with `t3_thread_organize` and `sett
 `~/.himmel/config.json` closes the chief's direct route: `true`, or a file the
 guard cannot read as one JSON document with a boolean or absent flag (a symlinked
 `~/.himmel` or `config.json`, mode 000, a directory, a FIFO, a non-boolean), refuses
-the chief's launch and send, naming `kind=t3-maintainer-launch` and
-`kind=t3-maintainer-send`. Absent, `null` or `false` leaves it open. The flag only
-removes the chief's direct route. Both phone requests remain available. Set the flag with `jq` and a tmp-and-`mv` from
+the chief's launch and send. Absent, `null` or `false` leaves it open. The flag only
+removes the chief's direct route. Set the flag with `jq` and a tmp-and-`mv` from
 your own shell. Setting the instance `enabled:false` is a second lever, and needs no flag.
 
 **Never-bypass set.** `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` lets a maintainer
@@ -5055,8 +5054,7 @@ the `bash-ast.sh` header describes, which fail closed on rc 2 and rc 5.
 
 A **detached** run (`&`, `coproc`, `nohup`, `setsid`, `systemd-run`) is denied even with
 `run_in_background: true`: the harness wakes the chief only when the command itself
-exits, so a detached run's output and wake reach no reader, and a detached
-`chief-wait.sh` holds the one-waiter lock. Its message starts
+exits, so a detached run's output and wake reach no reader. Its message starts
 `You are a CHIEF session running a long chief-kit script (<name>) DETACHED — DENIED.`;
 the foreground message keeps `in the foreground — DENIED`. Both begin with the prefix
 `worker-digest.ts` classifies. A workflow nudge: fails open on missing `jq` or an
@@ -5093,7 +5091,7 @@ station and the word is ordinary in himmel (claude skills).
 
 The refusal is `permissionDecision: deny` plus exit 2. It names each live claude
 (`claude pid=<n> session=<name>`) or the reason the command was not understood, and points to
-`close-wrapped-worker.sh <doc>`, `close-wrapped-worker.sh --reap-window <pid>` and
+settling a worker's thread (`t3_thread_organize`) and
 `stop-worker-processes.sh <scratchpad dir> --live`. It fails closed in a chief session: no `jq`,
 an unparseable payload, an unreadable process table or a `claude_sessions` return other than 0
 is a deny that says which.
@@ -5291,7 +5289,7 @@ checkout workers branch from having pulled the merge.
 > is not the same as being enabled. Closed structurally, not by re-wiring:
 > `scripts/install/manifest.json`'s `himmel-ops-plugin` item probes the LIVE
 > enabled value (not mere key presence); `docs/setup/settings-template.json`
-> (the lean-plugin reconciler's own whitelist) already flags it `true`; and
+> (the list the lean-plugin reconciler reads) already flags it `true`; and
 > `install-plugins.sh`'s force-enable step — the mechanism `himmelctl
 > ensure`/`install` runs for that item — flips a drifted `false` back to
 > `true`, additive-only. Re-executing #1992's settings-chain steps was
@@ -5335,7 +5333,7 @@ to ask either.
 
 PreToolUse, matcher `SendMessage`, keyed on `HIMMEL_CONSOLE_LEG=1` like the
 two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
-or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
+or `CHECKPOINT` is a Results bullet: the chief reads it from
 the bullet, so the same text sent as a message costs the chief a second turn.
 The text read is `tool_input.message`; a text that is absent or not a string passes. It is refused when its
 first word, after leading whitespace, is exactly one of the six markers (case
@@ -5929,7 +5927,7 @@ owned by this user and writable by nobody else — its contents go verbatim into
 the session context, so anything else reads as no cache at all and the hook
 probes inline instead.
 
-Guard exit codes are listed in the header of `scripts/luna/qmd-staleness.sh`. A bad
+Guard exit codes: `bash scripts/luna/qmd-staleness.sh --help`. A bad
 `QMD_STALENESS_MAX_AGE_HOURS` or `QMD_STALENESS_REQUIRE_COLLECTIONS` surfaces
 as a loud MISCONFIGURED banner (rc 1) rather than a check that silently stops
 running. Suites: `scripts/luna/test-qmd-staleness.sh` (guard) and
@@ -6259,7 +6257,7 @@ than the chief's own — deliberately not gated on freshness, since
 wake path (a worker's `SendMessage` starts a new turn), so the hook does not block
 then. The block reason names the lock document, the
 `bank-preflight` FLEET line, the usage budget token and the held worker locks, and says to
-dispatch the next queued item, verify a READY PR, or run `/chief next --arm`.
+dispatch the next queued item, verify a READY PR, or run `/chief next`.
 Every subprocess shares ONE 8 s budget (`HIMMEL_STOP_GUARD_TIMEOUT`, under the
 wired 10 s Stop timeout), and the JSON is printed only as the last statement.
 It does not inspect the held Jira/dispatch queue. Test seams:
@@ -6275,6 +6273,9 @@ payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/chief-kit/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
 `TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
+wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
+which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
 reply is queued behind it. `ask-mirror.sh` keeps the chief gate, the parse and the
@@ -6488,73 +6489,19 @@ catches short secrets in `KEY=value` and flag forms (`DB_PASS=x`, `--password x`
 `HIMMEL_CLASSIFIER_DENIALS_MAX_BYTES` (default 1 MiB, one generation kept).
 `tick.sh` labels a non-worktree row `<dir>#<session_id[0:8]>` so a re-dispatched
 slug never inherits an old session's count, and reads `denials=none` when the
-log does not exist yet. `chief-wait.sh` wakes on `denials=` only when it gets
-worse (a new worker, a higher count or class), so one denial wakes the chief once
-and not again when it ages out of the 30-minute window.
+log does not exist yet.
 
 **Hard rule:** `input_head` and `reason_tag` never leave the host. They are
 redacted best-effort, not scrubbed; `tick.sh` classifies on them locally and
-prints only `worker:count:class`. The page (phase 2b, below) sends the worker label,
-count and class and nothing else. `test-log-classifier-denial.sh` pins the set of
+prints only `worker:count:class`. `test-log-classifier-denial.sh` pins the set of
 files allowed to name either field, so a new reader fails the suite until that
-list is edited on purpose. None of the phase 2b files reads the log: they see
-only the tick's `denials=` field.
+list is edited on purpose.
 
-**Phase 2b: page, ack, refuse re-dispatch** (`scripts/handover/chief-kit/`).
-- **Page.** When a `chief-wait.sh` wake's `denials=` change raises a worker to
-  `SHIP-STEP` or `PAUSE-RISK` (a new worker, or a higher class; a count rising inside
-  one class wakes but does not page), the waiter sends ONE Telegram message per
-  rise through the kit's existing bridge path (`scripts/lib/merge-block-alert.sh`:
-  first `allowFrom` of `access.json`, `chief-route.ts reply`; no new bot, token
-  or client):
-  `DENIAL-PAGE <worker> <class> x<count> - a classifier denial parked this worker. ...`.
-  It fails open and is bounded by `CHIEF_WAIT_PAGE_TIMEOUT`
-  (default 45 s, also the most a hung sender can delay the wake). It pages only
-  what a running waiter saw rise. The `denial-page` kind routes silent.
-- **Unavailable denials.** `tick.sh` drops every "Classifier unavailable" row (the
-  classifier failing under load, not a refusal) before it classes, in the window
-  and in the total. `denial-unavail=<worker>[,<worker>]@<epoch>` names each worker whose
-  every row in the read tail is one, with the ts of the first row the tail read.
-  The field carries labels only.
-- **Stuck page, chief first.** A page that is still un-acked 30 min on, with no doc
-  write and no commit on the worker's worktree since, wakes the chief once:
-  `WAKE denial-stuck <worker> <class> …`. `<key>.<ts>.chief` holds the wake time.
-  The operator's `denial-stuck` page goes 30 min after that wake. The marker is
-  written to a temp file and linked into place, so it never exists empty. If the
-  waiter cannot write it, the operator page goes at once (fail open). A marker an
-  earlier crash left empty counts from its mtime.
-- **Waiter ack.** For a page whose worker is on `denial-unavail=`, the waiter writes
-  `<key>.<ts>.wack` (`by=waiter-progress`) once the worker commits after the page.
-  It does so only while the page still carries that ts, and only when the tail
-  starts 5 min or more before the page's own window (`win=` on the page record).
-  It never writes `.ack`.
-- **No-session retire.** A page that is still un-acked 30 min on, whose label is a
-  worktree slug (`<type>+<name>`) that no process of this station holds (no process
-  has its cwd in `worktrees/<slug>`), gets the same `.wack` with `by=waiter-no-session`
-  before the chief wake and the operator page. Liveness fails open: a label that is
-  not a slug (`himmel#<hex>`, a worker label), a process table that cannot be read, and
-  a process of ours whose cwd or state cannot be read leave the page on the chief-first
-  path above.
-- **Records.** Before the send, the waiter writes `<key>.page` (worker, count, class,
-  timestamp) to `${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}` (dir 0700,
-  files 0600; format in `denial-ack-lib.sh`). The key is the worker label reduced to
-  `[A-Za-z0-9._#+-]`: the worktree slug, or `<dir>#<sid8>` for a non-worktree cwd.
-- **`ack-denial.sh <worker-label-or-handover-doc>`** writes `<key>.ack` (worker, the
-  paged count and class, timestamp). A doc resolves through its frontmatter
-  `resume_cwd` to the worktree slug. Idempotent; a worker never paged is a no-op.
-  Exit 0 acked / already acked / nothing to ack; 1 record dir not writable; 2
-  usage, unusable label, or a doc with no `resume_cwd`.
-- **Refusal.** `headed-arm-worker.sh` exits **14**, naming `ack-denial.sh`, when the
-  session name or the doc's worktree slug has a `SHIP-STEP`/`PAUSE-RISK` page
-  newer than its latest ack and with no matching waiter ack. `--ignore-denials` overrides. No record, an acked
-  one or a `REPEAT` launches; an existing page record that is unreadable or corrupt
-  refuses with exit 14 and names the file; the check runs
-  before `--dry-run`'s exit, so a dry run predicts the refusal.
-- **Known limits.** Timestamps are 1 s granularity (a page in the same second as
-  an ack reads as acked). A `<dir>#<sid8>` worker can be paged and acked but a
-  launch cannot be matched to it. The refusal covers only denials a running
-  `chief-wait.sh` paged. Tests: `test-ack-denial.sh`, `test-chief-wait.sh`
-  (`p*` cases), `test-headed-arm-worker-b.sh` (case 38).
+**Unavailable denials.** `tick.sh` drops every "Classifier unavailable" row (the
+classifier failing under load, not a refusal) before it classes, in the window
+and in the total. `denial-unavail=<worker>[,<worker>]@<epoch>` names each worker whose
+every row in the read tail is one, with the ts of the first row the tail read.
+The field carries labels only.
 
 **What the classifier is told to allow.** `docs/setup/settings-template.json`
 carries a `permissions.allow` block and an `autoMode` block for the steps our own
@@ -6618,6 +6565,14 @@ without marker collision.
 (hook-only). Both must be set in the LAUNCHING shell.
 
 **Wiring:** `matcher: "Agent"` PostToolUse stanza in `.claude/settings.json`.
+
+### Command guards judge what `rtk` runs
+
+A guard sees the text the agent typed, before the rewrite of `rtk hook claude`. The guards for deleting,
+for reading secrets, for infrastructure, for graph-tool egress and for `git stash` call `guard_drop_rtk`
+(`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
+and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
+program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
 
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 

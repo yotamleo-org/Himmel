@@ -181,7 +181,7 @@ for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/c
         scripts/handover/generate-morning-briefing.sh scripts/handover/merge-fork-pr.sh \
         scripts/handover/merge-forward-check.sh scripts/handover/merge-on-green.sh scripts/handover/pr-merge.sh \
         scripts/handover/chief-kit/auto-go.sh scripts/handover/chief-kit/board.mjs scripts/handover/chief-kit/cancel-runs.sh \
-        scripts/handover/chief-kit/chain-graph.py scripts/handover/chief-kit/chain-plan-core.sh scripts/handover/chief-kit/chief-wait.sh \
+        scripts/handover/chief-kit/chain-graph.py scripts/handover/chief-kit/chain-plan-core.sh \
         scripts/handover/chief-kit/cloud-liveness.mjs scripts/handover/chief-kit/cr-disposition.sh scripts/handover/chief-kit/cut-tag.sh \
         scripts/handover/chief-kit/fleet.mjs scripts/handover/chief-kit/focus-refresh.sh scripts/handover/chief-kit/gen-briefs.py \
         scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/handoff-facts.sh scripts/handover/chief-kit/holds.py \
@@ -705,13 +705,8 @@ sed 's/; gh-main-ok: [^#]*$//' "$REPO/scripts/handover/chief-kit/write-verdict.s
 cmp -s "$REPO/scripts/handover/chief-kit/write-verdict.sh" "$W/f0wv/scripts/handover/chief-kit/write-verdict.sh" && fail "F0 control: the write-verdict.sh copy equals the original (no marker was stripped)"
 f0_wv="$(printf 'scripts/handover/chief-kit/write-verdict.sh\n' | python3 -I "$W/f0.py" "$W/f0wv" 2>/dev/null)"
 check "F0 control: write-verdict.sh without its gh-main-ok marker is a hit on the --bind head read" "yes" "$(case "$f0_wv" in (*'in_reviewed'*'gh pr view "$PR"'*) echo yes ;; esac)"
-mkdir -p "$W/f0real/scripts/handover/chief-kit"
-sed 's|CHIEF_WAIT_GH:-\$GH_READ_BIN|CHIEF_WAIT_GH:-gh|' "$REPO/scripts/handover/chief-kit/chief-wait.sh" > "$W/f0real/scripts/handover/chief-kit/chief-wait.sh"
-cmp -s "$REPO/scripts/handover/chief-kit/chief-wait.sh" "$W/f0real/scripts/handover/chief-kit/chief-wait.sh" && fail "F0 control: the chief-wait.sh copy equals the original (nothing moved)"
-f0_mut="$(printf 'scripts/handover/chief-kit/chief-wait.sh\n' | python3 -I "$W/f0.py" "$W/f0real" 2>/dev/null)"
-check "F0 control: chief-wait.sh with its PR watch seam default back on gh is a hit" "yes" "$(case "$f0_mut" in (*'"$gh_cmd" api'*) echo yes ;; esac)"
 f0_tracked="$(git -C "$REPO" ls-files scripts/handover)"
-check "F0 reads the tracked files (chief-wait.sh is among them, so the empty result below is not vacuous)" "yes" "$(case "$f0_tracked" in (*chief-kit/chief-wait.sh*) echo yes ;; esac)"
+check "F0 reads the tracked files (tick.sh is among them, so the empty result below is not vacuous)" "yes" "$(case "$f0_tracked" in (*chief-kit/tick.sh*) echo yes ;; esac)"
 check "F0 no read-shaped gh call under scripts/handover is unjustified" "" "$(printf '%s\n' "$f0_tracked" | python3 -I "$W/f0.py" "$REPO" 2>&1)"
 
 export HIMMEL_QUOTA_DIR="$W/quota"

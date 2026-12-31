@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/telegram/chief-census.sh - Thin TSV bridge for
-# chief-heartbeat-watch.ts's censusSessionAlive(): prints
+# break-glass.sh: prints
 # pid<TAB>name<TAB>model<TAB>autocompact for every live claude session via
 # the same claude_sessions() census tick.sh and ceiling-conformance.sh use
 # (scripts/lanes/lib/claude-sessions.sh, real /proc/<pid>/cmdline argv, no

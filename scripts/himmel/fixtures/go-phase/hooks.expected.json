@@ -52,16 +52,6 @@
             "timeout": 60
           }
         ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "command -p sh -c 'exec bash -p \"$0\" \"$@\"' \"$CLAUDE_PROJECT_DIR/scripts/himmel/phase-entry.sh\" PostToolUse bus-deliver-hook 30 'if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-hook.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-hook.sh\"; fi'",
-            "timeout": 30
-          }
-        ]
       }
     ],
     "SessionStart": [
@@ -71,11 +61,6 @@
             "type": "command",
             "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" --chain --lifecycle \"$CLAUDE_PROJECT_DIR/scripts/hooks/check-update-available.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/qmd-staleness-notice.sh\"; fi",
             "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-sessionstart.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/bus-deliver-sessionstart.sh\"; fi",
-            "timeout": 30
           }
         ]
       },
@@ -123,7 +108,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"${XDG_RUNTIME_DIR:-}\" ] || { set -- \"$XDG_RUNTIME_DIR\"/himmel-queue-lock/*; [ -e \"$1\" ] || exit 0; }; if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; fi",
+            "command": "[ -n \"${T3CODE_THREAD_ID:-}\" ] || [ -z \"${XDG_RUNTIME_DIR:-}\" ] || { set -- \"$XDG_RUNTIME_DIR\"/himmel-queue-lock/*; [ -e \"$1\" ] || exit 0; }; if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; else node \"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-chief-ask-mirror.sh\"; fi",
             "timeout": 10
           }
         ]

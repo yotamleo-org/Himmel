@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
 # test-check-skillspector-source.sh — tests for scripts/lint/check-skillspector-source.sh.
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

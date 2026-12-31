@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: scripts/docs/check-old-terms.sh, its test, its baseline and all unprotected references to them are gone, the 12 unprotected files with real old-term leftovers are repaired (none remain), the hygiene search catches a planted old name, and check-rename-diff.sh and check-doc-literals.sh still work
+# evidence: scripts/docs/check-old-terms.sh, its test, its baseline and all unprotected references to them are gone, the 11 unprotected files with real old-term leftovers are repaired (none remain), the hygiene search catches a planted old name, and check-rename-diff.sh and check-doc-literals.sh still work
 # verify: fix
 # mutate: scripts/handover/chief-kit/current-base-interaction.sh::prove is chief-only - a chief-spawned worker or relay
 # not-shown: scripts/config-ui/agui/fleet.ts (left for a page change), protected files (scripts/ci/suite-durations.tsv and trust/core files listed in the PR packet), and live GitHub Actions runs (https://docs.github.com/en/actions)
@@ -26,10 +26,6 @@ checks = [
     ("scripts/eval/chief-wake-classes.py", r"headed-arm-leg\.sh", r"headed-arm-\(\?:leg\|worker\)"), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/chief-duty-sweep.sh", r"relaunch the leg", None), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/current-base-interaction.sh", r"console leg or relay", None), # old-term-ok: hygiene search target
-    ("scripts/handover/chief-kit/test-headed-arm-worker.sh", r"/bank-preflight\.sh", None), # old-term-ok: hygiene search target
-    ("scripts/handover/chief-kit/tests/testlib-headed-arm-worker.sh", r"skipped-bank-preflight\.sh", None), # old-term-ok: hygiene search target
-    ("scripts/handover/chief-kit/worker-event.sh", r"`## Live state` legs: line", None), # old-term-ok: hygiene search target
-    ("scripts/handover/konsole-macos.sh", r"TABTITLE:-leg", None), # old-term-ok: hygiene search target
     ("templates/luna-second-brain/.gitignore", r"(?i)\blegs?\b", None), # old-term-ok: hygiene search target
     ("templates/luna-second-brain/.pre-commit-config.yaml", r"roadmap console", None), # old-term-ok: hygiene search target
 ]
@@ -137,7 +133,7 @@ doc_literals; rc=$?
 { [ "$rc" -eq 1 ] && grep -Fq 'no-such-option' "$w/out"; } || fail "check-doc-literals.sh does not refuse an option that tick.sh lacks"
 
 echo "1. The three files of the removed check are gone, and no other file in the tree names it, apart from the protected duration list and the test of the removal."
-echo "2. All 12 repaired files were found and searched, with 0 old names left."
+echo "2. All 11 repaired files were found and searched, with 0 old names left."
 echo "3. The same search finds a planted old name: $planted"
 echo "4. check-rename-diff.sh passes a clean page and refuses a planted old name."
 echo "5. check-doc-literals.sh passes a real option and refuses an invented one."

@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # test-chief-kit-e2e.sh - The chief kit's pieces are unit-tested
-# one at a time (test-tick.sh, test-close-wrapped-worker.sh, test-board.sh,
-# test-wrap-subtree-check.sh) with the others stubbed; this suite runs the REAL
-# tick.sh, queue-lock.sh, append-results.sh, close-wrapped-worker.sh,
-# wrap-subtree-check.sh and board.mjs together against one fixture fleet in a
-# scratch handover root, and asserts what a chief relies on across them:
+# one at a time (test-tick.sh, test-board.sh, test-wrap-subtree-check.sh) with
+# the others stubbed; this suite runs the REAL tick.sh, queue-lock.sh,
+# append-results.sh, wrap-subtree-check.sh and board.mjs together against one
+# fixture fleet in a scratch handover root, and asserts what a chief relies on
+# across them:
 #   1. a FINDING tail stays visible (tick tails=, board) until a RESOLVED bullet
 #   2. a succession (relay, token kept) keeps the worker FRESH, and tick reads
 #      nonces= UNCONFIRMED until the worker's SUCCESSION bullet, then RELAYED
-#   3. a wrapped worker (WRAPPED + lock released) is CLOSABLE and
-#      close-wrapped-worker.sh signals exactly that session
-#   4. a worker with a live non-harness child is refused (rc 6), not killed
-#   5. a misordered WRAPPED (above a later marker bullet) is refused (rc 4);
-#      appending a fresh WRAPPED with append-results.sh makes it closable
+#   3. a wrapped worker (WRAPPED + lock released) is CLOSABLE
 # The workers are real processes: a copy of bash named `claude`, parked on a fifo
 # read, argv `claude -c <script> <fifo> -n <session>`, so the real
 # `pgrep -x claude` + /proc/<pid>/cmdline census sees them. No network and no
@@ -79,53 +75,33 @@ export HIMMEL_FAILURE_ROUTES_LOG="$W/routes.jsonl" SUITE_FLAKE_LEDGER="$W/flake.
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl" HIMMEL_EVAL_RUNS_LEDGER="$W/eval-runs.jsonl"
 unset HIMMEL_BUS_NAME
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
-export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
 mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
-LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$CK/live-subagents.sh")"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/close-sweep-noop"; chmod +x "$W/bin/close-sweep-noop"
-export CLOSE_SWEEP_STATE_DIR="$W/close-sweep" CLOSE_SWEEP_BIN="$W/bin/close-sweep-noop"
 export WORKER_SESSION_JIRA_STATUS=0
 export WRAP_SUBTREE_START_WINDOW=0
 
 spawn_worker() {
     local name="$1" f="$W/fifo/$1" pid
     mkfifo "$f"
-    if [ "${2:-}" = with-child ]; then
-        "$W/bin/claude" -c 'sleep 300 & wait' "$f" -n "$name" >/dev/null 2>&1 &
-    else
-        # shellcheck disable=SC2016  # the script body is deliberately literal for the child shell
-        "$W/bin/claude" -c 'exec 3<>"$0"; read -r -t 300 -u 3 _' "$f" -n "$name" >/dev/null 2>&1 &
-    fi
+    # shellcheck disable=SC2016  # the script body is deliberately literal for the child shell
+    "$W/bin/claude" -c 'exec 3<>"$0"; read -r -t 300 -u 3 _' "$f" -n "$name" >/dev/null 2>&1 &
     pid=$!
     PIDS="$PIDS $pid"
     SPAWNED="$pid"
 }
-gone() {
-    local i=0
-    while [ -d "/proc/$1" ] && [ "$i" -lt 50 ]; do
-        if ! alive "$1"; then wait "$1" 2>/dev/null; fi
-        [ -d "/proc/$1" ] || break
-        i=$((i + 1)); sleep 0.1
-    done
-    [ ! -d "/proc/$1" ] || [ "$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$1/status" 2>/dev/null)" = Z ]
-}
-alive() { [ -d "/proc/$1" ] && [ "$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$1/status" 2>/dev/null)" != Z ]; }
 
 C="$B/HIMMEL-nextleg-2026-10-11DC-e2e-chief.md"
 L1="$B/$KP-9001-N1-alpha$$-2026-10-11.md"
 L2="$B/$KP-9002-N2-beta$$-2026-10-11.md"
 L3="$B/$KP-9003-N3-gamma$$-2026-10-11.md"
-L4="$B/$KP-9004-N4-delta$$-2026-10-11.md"
-L5="$B/$KP-9005-N5-eps$$-2026-10-11.md"
-for d in "$L1" "$L2" "$L3" "$L4" "$L5"; do printf '# worker\n\n## Results\n\n' > "$d"; done
+for d in "$L1" "$L2" "$L3"; do printf '# worker\n\n## Results\n\n' > "$d"; done
 for d in "$L1" "$L2" "$L3" "$C"; do bash "$QL" acquire "$d" >/dev/null 2>&1 || fail "queue-lock acquire $d"; done
 
 spawn_worker $KP-9001-N1-alpha$$-2026-10-11; P1="$SPAWNED"
 spawn_worker $KP-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
 spawn_worker $KP-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
 SID=11111111-2222-3333-4444-555555555555
-printf '{"type":"user","timestamp":"2026-10-11T10:00:00Z","version":"%s"}\n' "$LSA_KMAX" > "$W/projects/proj/$SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-11T10:00:00Z","version":"2.1.341","message":{"content":"go"}}\n' > "$W/projects/proj/$SID.jsonl"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P1.json"
 
 cat > "$C" <<EOC
@@ -184,42 +160,9 @@ check "nonces: a succession to another chief reads UNCONFIRMED again" "$(tick_fi
 
 bash "$AR" "$L1" "WRAPPED — done" >/dev/null
 tok1="$(bash "$QL" status "$L1" | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')"
-out="$(bash "$CK/close-wrapped-worker.sh" "$L1" 2>&1)"; rc=$?
-check "close: a WRAPPED worker with its lock still held is refused (rc 3)" "$rc" 3
-if alive "$P1"; then pass "close: refused close left the session alive"; else fail "close: refused close killed pid $P1"; fi
 bash "$QL" release "$L1" "$tok1" >/dev/null 2>&1
 check "tails: N1 reads WRAPPED" "$(tick_field tails)" "N1:WRAPPED,N2:RESOLVED,N3:LIVE"
 contains "workers: a wrapped, subtree-clean worker reads CLOSABLE" "$(tick_field workers)" "N1:CLOSABLE"
-out="$(bash "$CK/close-wrapped-worker.sh" "$L1" 2>&1)"; rc=$?
-check "close: a wrapped worker closes (rc 0)" "$rc" 0
-contains "close: TERM went to the matched pid" "$out" "sent TERM to pid $P1"
-check "close: its housekeeping record is queued in the suite's sweep state, never the real one" "$(n=0; for f in "$W"/close-sweep/pending/*.json; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n")" 1
-if gone "$P1"; then pass "close: the wrapped worker's session is gone"; else fail "close: pid $P1 still running"; fi
-if alive "$P2" && alive "$P3"; then pass "close: other workers' sessions untouched"; else fail "close: a sibling session died"; fi
-
-spawn_worker $KP-9005-N5-eps$$-2026-10-11 with-child; P5="$SPAWNED"
-printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P5.json"
-sleep 0.5
-K5="$(pgrep -P "$P5" -x sleep | head -n 1)"
-bash "$AR" "$L5" "WRAPPED — done" >/dev/null
-out="$(bash "$CK/close-wrapped-worker.sh" "$L5" 2>&1)"; rc=$?
-check "close: a live worker-spawned child refuses the close (rc 6)" "$rc" 6
-contains "close: the subtree check says WITHHELD" "$out" "WITHHELD"
-if alive "$P5"; then pass "close: the session with a live child was not killed"; else fail "close: pid $P5 was killed"; fi
-if [ -n "$K5" ] && alive "$K5"; then pass "close: the live child was not killed either"; else fail "close: child [$K5] of pid $P5 is gone"; fi
-
-spawn_worker $KP-9004-N4-delta$$-2026-10-11; P4="$SPAWNED"
-printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P4.json"
-printf '%s\n' "- 10:00 WRAPPED — done" "- 10:05 LIVE — CHECKPOINT abc pushed" >> "$L4"
-out="$(bash "$CK/close-wrapped-worker.sh" "$L4" 2>&1)"; rc=$?
-check "close: a WRAPPED above a later LIVE bullet is refused (rc 4)" "$rc" 4
-contains "close: the refusal names the real tail" "$out" "last Results marker-bullet is 'LIVE'"
-if alive "$P4"; then pass "close: the misordered worker was not killed"; else fail "close: pid $P4 was killed"; fi
-bash "$AR" "$L4" "WRAPPED — done" >/dev/null
-out="$(bash "$CK/close-wrapped-worker.sh" "$L4" 2>&1)"; rc=$?
-check "close: append-results.sh's EOF WRAPPED makes it closable (rc 0)" "$rc" 0
-if gone "$P4"; then pass "close: the corrected worker's session is gone"; else fail "close: pid $P4 still running"; fi
-
 if [ "$fails" -gt 0 ]; then
     printf '%s check(s) failed\n' "$fails"
     exit 1

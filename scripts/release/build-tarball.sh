@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
 # build-tarball.sh -- build the checksummed Linux release tarball (decision: the
 # ADR "himmel's installable unit is a checksummed release tarball").
-#
-# Emits, into --out:
-#   himmel-<version>-linux.tar.gz          the whole himmel tree, PRE-BUILT
-#   himmel-<version>-linux.tar.gz.sha256   `sha256sum` line for that exact file
-#
-# WHY pre-built: the tracked tree is not build-complete -- scripts/jira/dist/,
-# scripts/bitbucket/dist/ and their node_modules/ are gitignored and produced by
-# setup.sh step [3/9] / adopt.sh build_jira_cli. The tarball carries both, so
-# the adopter never runs `npm install` (and adopt.sh's "already built" skip --
-# node_modules/ AND dist/index.js both present -- fires).
-#
-# WHY we hash our OWN asset: the hash covers the BUILT tree the adopter
-# installs, and nothing depends on the byte-stability of GitHub's generated
-# source archives. The .sha256 names the tarball by its bare filename so the
-# adopter's one-liner `sha256sum -c <file>.sha256` works from the download dir.
-#
-# The tree comes from `git archive HEAD` of --src (tracked files only, no .git,
-# no untracked/ignored leftovers -- so a dirty working tree cannot leak into the
-# artifact), unpacked into a temp stage, built THERE, then tarred. The source
-# checkout is never modified. archive/ is left out: it holds retired features
-# kept for a later revival, not shipped code.
-#
 # USAGE:
 #   bash scripts/release/build-tarball.sh --version <v> [--out <dir>] [--src <dir>] [--no-build]
 #     --version <v>   tag without the leading `v` (0.3.0, 0.3.0-pre.4); used in filenames and as the VERSION in the archive

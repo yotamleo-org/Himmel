@@ -196,8 +196,8 @@ live chief must relay for itself. The decision table there is the fixture set
 asks the predecessor to re-brief each worker from its own socket, sends
 no LIVE to the predecessor once it reports `RELAYED <n> of <m>` (its relays
 delivered), and updates a worker's `## Live state` nonce only after that worker's
-quote-back, which its informational `--succession` tally reports. The predecessor
-re-briefs before it releases (`chief.sh next` relays on live by default (`--no-relay-on-live` opts out)) and wraps right after `RELAYED`, without waiting for a LIVE or the quote-backs:
+quote-back, which it reads from the worker's doc. The predecessor
+re-briefs before it releases (once the successor holds its lock) and wraps right after `RELAYED`, without waiting for a LIVE or the quote-backs:
 a delivered relay is drained at the worker's next tool round whether the predecessor
 is live or gone, so S1 holds either way. Prose
 alone drifted twice (the two occurrences above), so the catch is structural:
@@ -251,10 +251,10 @@ uses the bucket's physical absolute path and never reads `HANDOVER_DIR` for deri
 generation keeps its old key until its next rotation. Moving or re-cloning the handover root at a
 different physical path requires relaunching its live workers. A rotation becomes
 current only through the worker's own `SUCCESSION accepted` bullet naming its chief plus a `sent`
-row (the proof the fresh token was handed over, written by `relay-batch.sh` or `worker-token.sh sent`),
+row (the proof the fresh token was handed over, written by `worker-token.sh sent`),
 or the chief's `set` after a quote-back it saw. After a mismatched relay `worker-token.sh reissue`
 records the next generation, pending to nobody: no bullet or `sent` confirms it (the bullet was in
-the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
+the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `go-batch.sh` and `auto-go.sh` ask
 `worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
 worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
 (no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
@@ -279,8 +279,7 @@ renegotiate the threat model.
 
 A T3 lane chief (sub-chief, `docs/handover/t3-lane-chief-brief-template.md`) owns one **shard**: the
 picks of its provider lane. Per shard it owns its workers, its capacity (live-worker count against the
-lane's slots), its checkpoint (the `HIMMEL-<provider>-lane-chief-HANDOFF` file and its Results lines)
-and its waiter (the wake that ends its turn between children). One shard's retirement never touches
+lane's slots), its checkpoint (the `HIMMEL-<provider>-lane-chief-HANDOFF` file and its Results lines). One shard's retirement never touches
 another's.
 
 **Continuation.** A retiring sub-chief writes its handoff and `SUBCHIEF-RETIRING handoff=<path>`. Its

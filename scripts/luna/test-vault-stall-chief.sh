@@ -24,6 +24,7 @@ mkdir -p "$TMP/bin" "$TMP/bridge/consoles"
 cat > "$TMP/bin/bun" <<'EOF'
 #!/usr/bin/env bash
 [ "$3" = alert ] || exit 2
+jq -e '(.thread | type == "string" and test("^thread:(mcp|project|delegated-task)(:[A-Za-z0-9_.%-]+)+$")) and (.name | type == "string") and (.checkout | type == "string") and (.project | type == "string")' "$BRIDGE_ROOT/consoles/live-chief.json" >/dev/null 2>&1 || exit 3
 cat >> "$BRIDGE_ROOT/t3.log"
 echo >> "$BRIDGE_ROOT/t3.log"
 exit "${T3_RC:-0}"
@@ -31,7 +32,8 @@ EOF
 chmod +x "$TMP/bin/bun"
 export PATH="$TMP/bin:$PATH" BRIDGE_ROOT="$TMP/bridge" T3_SEND_BIN="$TMP/bin/bun"
 LIVE="$TMP/bridge/consoles/live-chief.json"
-printf '{}\n' >"$LIVE"
+live_record() { jq -cn --arg c "$ROOT" '{project: ($c | split("/") | last | ascii_downcase), checkout: $c, thread: "thread:mcp:opsdesk", name: "opsdesk", since: "2026-01-01T00:00:00.000Z"}'; }
+live_record >"$LIVE"
 
 count() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 chief_case() {
@@ -47,7 +49,7 @@ assert_eq "C1 the live T3 chief gets the stall, Telegram is not used, exit 0" \
 rm -f "$LIVE"
 rc="$(chief_case cadence:vault-stall "msg two")"
 assert_eq "C2 no live chief: Telegram gets it, the chief nothing" "0 0 1" "$rc $(count "$TMP/bridge/t3.log") $(count "$TMP/sent.log")"
-printf '{}\n' >"$LIVE"
+live_record >"$LIVE"
 rc="$(chief_case cadence:qmd-reindex "msg four")"
 assert_eq "C4 another cadence kind goes to Telegram even with a chief live" "0 0 1" "$rc $(count "$TMP/bridge/t3.log") $(count "$TMP/sent.log")"
 rc="$(chief_case cadence:vault-stall-repair "vault-stall REPAIRED: x")"
@@ -70,10 +72,18 @@ assert_eq "C9 an unconfirmed T3 send goes to the operator" \
     '0 repair for T3 1' "$rc $(cat "$TMP/bridge/t3.log") $(count "$TMP/sent.log")"
 home_bridge="$TMP/home/.claude/handover/bridge"
 mkdir -p "$home_bridge/consoles"
-printf '{}\n' > "$home_bridge/consoles/live-chief.json"
+live_record > "$home_bridge/consoles/live-chief.json"
 rc="$(unset BRIDGE_ROOT T3_SEND_BIN HIMMEL_TEST_FIXTURE; export HOME="$TMP/home"; chief_case cadence:vault-stall 'from a suite')"
 assert_eq "C10 a suite with a stub sender and no bridge root never reaches the home T3 chief" \
     '0 0' "$rc $(count "$home_bridge/t3.log")"
+
+printf '{"thread":"thread:mcp:chief-x"}\n' >"$TMP/bridge/consoles/chief-x.t3.json"
+# shellcheck disable=SC2016  # the stub's own $3 stays literal
+printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$3" "$(cat)" >>"%s"\n' "$TMP/bridge/t3.log" >"$TMP/t3-send.sh"
+rm -f "$LIVE"
+rc="$(MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send.sh" chief_case cadence:vault-stall 'for the registered chief')"
+assert_eq "C11 with no live chief known the registered T3 chief takes the stall" \
+    '0 thread:mcp:chief-x|for the registered chief 0' "$rc $(cat "$TMP/bridge/t3.log") $(count "$TMP/sent.log")"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-chief ($0)"; else echo "FAIL: vault-stall-chief — $FAILED failed ($0)" >&2; exit 1; fi

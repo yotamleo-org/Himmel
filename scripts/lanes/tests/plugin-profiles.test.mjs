@@ -1428,7 +1428,7 @@ const SHIP_STEP_ANCHOR_RULES = [
 for (const name of WORKER_SESSION_PROFILES) {
   test(`${name} with an anchor adds exactly every ship-step anchor twin, nothing more`, () => {
     const { permissions } = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
-    assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES, ...busAllow(name)]);
+    assert.deepEqual(permissions.allow, [...REG.gateAllow, ...SHIP_STEP_ANCHOR_RULES]);
   });
 
   for (const rule of SHIP_STEP_ANCHOR_RULES) {
@@ -1600,7 +1600,7 @@ test('lane-impl, lane-review and lane-content keep the floor and lean-skills; th
   }
   const brief = readFileSync(join(root, 'docs', 'handover', 'chief-adhd-brief.md'), 'utf8');
   assert.match(brief, /^# Chief reply style/);
-  for (const launcher of [['scripts', 'handover', 'headed-arm.sh'], ['scripts', 'handover', 'chief', 'chief.sh']]) {
+  for (const launcher of [['scripts', 'handover', 'chief', 'chief.sh']]) {
     assert.match(readFileSync(join(root, ...launcher), 'utf8'), /chief-adhd-brief\.md/, `${launcher.at(-1)} wires the chief brief`);
   }
 });
@@ -1965,8 +1965,8 @@ for (const name of TRIM_PROFILES) {
 
 test('no shipped profile denies a tool a worker needs, and non-worker profiles carry no trim', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
-    for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t) || (name === 't3-relay' && t === 'Agent'), `${name} denies ${t}`);
-    if (!TRIM_PROFILES.includes(name) && name !== 'chief' && name !== 'signer' && name !== 't3-relay') {
+    for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t), `${name} denies ${t}`);
+    if (!TRIM_PROFILES.includes(name) && name !== 'chief' && name !== 'signer') {
       assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }
@@ -2003,29 +2003,6 @@ test('validateRegistry holds the denyTools / disableWorkflows contract', () => {
   for (const v of [true, false]) assert.ok(errs({ disableWorkflows: v }, 'bare').some((e) => /"bare" must not declare disableWorkflows/.test(e)), `bare refuses disableWorkflows: ${v}`);
 });
 
-test('t3-relay resolves with Agent and Task denied, so the Haiku relay has no spawn tool', () => {
-  assert.deepEqual(REG.profiles['t3-relay'].denyTools, ['Agent', 'Task']);
-  assert.deepEqual(validateRegistry(structuredClone(REG)), []);
-  const settings = resolveProfile(REG, 't3-relay', { installed: [] });
-  for (const t of ['Agent', 'Task', 'Artifact']) assert.ok(settings.permissions.deny.includes(t), `t3-relay denies ${t}`);
-  for (const t of ['SendMessage', 'Bash', 'Read', 'Edit', 'Write']) assert.ok(!settings.permissions.deny.includes(t), `t3-relay keeps ${t}`);
-});
-
-test('only a relay-shaped profile may deny Agent or Task; a worker-shaped profile naming them is still refused', () => {
-  const errs = (spec, name) => {
-    const reg = structuredClone(REG);
-    reg.profiles[name] = { ...reg.profiles[name], ...spec };
-    return validateRegistry(reg);
-  };
-  for (const name of ['worker-impl', 'worker-bus', 'chief', 'signer']) {
-    for (const t of ['Agent', 'Task']) assert.ok(errs({ denyTools: [t] }, name).some((e) => new RegExp(`"${name}" denyTools names ${t}`).test(e)), `${name} must not lose ${t}`);
-  }
-  assert.deepEqual(errs({ denyTools: ['Agent', 'Task'] }, 't3-relay'), []);
-  assert.ok(errs({ denyTools: ['Bash'] }, 't3-relay').some((e) => /"t3-relay" denyTools names Bash/.test(e)), 'the relay may drop only the spawn tools');
-  assert.ok(errs({ denyTools: ['Agent'] }, 'user').some((e) => /"user" denyTools is restricted/.test(e)));
-  assert.ok(errs({ disableWorkflows: true }, 't3-relay').some((e) => /"t3-relay" disableWorkflows is restricted/.test(e)), 'the relay exemption covers denyTools only');
-});
-
 for (const list of ['worker-impl,code', 'code,worker-impl,code-ui', 'worker-impl,design']) {
   test(`CLI preserves worker restrictions for ${list}`, () => {
     const home = makeTmpDir('pp-compose-');
@@ -2041,13 +2018,25 @@ for (const list of ['worker-impl,code', 'code,worker-impl,code-ui', 'worker-impl
   });
 }
 
+test('no profile may deny Agent or Task', () => {
+  const errs = (spec, name) => {
+    const reg = structuredClone(REG);
+    reg.profiles[name] = { ...reg.profiles[name], ...spec };
+    return validateRegistry(reg);
+  };
+  for (const name of ['worker-impl', 'worker-bus', 'chief', 'signer']) {
+    for (const t of ['Agent', 'Task']) assert.ok(errs({ denyTools: [t] }, name).some((e) => new RegExp(`"${name}" denyTools names ${t}`).test(e)), `${name} must not lose ${t}`);
+  }
+  assert.ok(errs({ denyTools: ['Agent'] }, 'user').some((e) => /"user" denyTools is restricted/.test(e)));
+});
+
 test('a profile list unions distinct denies and disables workflows if any member does', () => {
   const both = resolveProfile(REG, 'worker-impl,worker-bus');
   assert.deepEqual(both.permissions.deny, TRIM_DENY);
   assert.equal(both.disableWorkflows, true);
-  const mixed = resolveProfileByName('t3-relay,code,signer');
+  const mixed = resolveProfileByName('code,signer');
   assert.equal(mixed.disableWorkflows, true);
-  assert.deepEqual(mixed.permissions.deny.toSorted(), [...TRIM_DENY, 'WebFetch', 'WebSearch', 'Agent', 'Task'].sort());
+  assert.deepEqual(mixed.permissions.deny.toSorted(), [...TRIM_DENY, 'WebFetch', 'WebSearch'].sort());
 });
 
 test('a profile list removes conflicting allows in either order and preserves unrelated grants', () => {

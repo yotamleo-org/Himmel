@@ -18,10 +18,7 @@
 //
 // State comes from tick.sh (worker locks, tails, fleet, open PRs, and the board
 // fingerprint via --emit-fp), the chief doc's `## Live state` block, the worker
-// docs' Results bullets, `gh` (open + merged PRs), and -- for a WRAPPED worker
-// only -- the SAME process census tick.sh's procs= builds from
-// (claude-sessions.sh), read independently because tick.sh's own procs= counts
-// only HELD workers. tick.sh's `board=` field compares the fingerprint kept in
+// docs' Results bullets and `gh` (open + merged PRs). tick.sh's `board=` field compares the fingerprint kept in
 // the board file's `freshness` object with a freshly recomputed one, so a stale
 // board is structurally visible. Nonces, lock tokens and token spans are redacted
 // from everything written.
@@ -32,7 +29,7 @@
 // PLATFORM GUARD: The chief kit is Linux-only (tick.sh
 // reads pgrep, atq and the konsole launch logs). Node ESM, no dependencies.
 //
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -364,48 +361,6 @@ const workers = labels.map((label) => {
     return { label, ticket: info.ticket, desc: info.desc || '', phase, tail, lock, prNum: info.pr, ci: pr ? ciOf(pr) : '', last: info.last, needs, lostLock };
 });
 
-const SESSIONS_BIN = process.env.BOARD_SESSIONS || join(HERE, '..', '..', 'lanes', 'lib', 'claude-sessions.sh');
-let censusNames = null;
-try {
-    const out = execFileSync('bash', ['-c', 'source "$1" || exit 1; claude_sessions', 'bash', SESSIONS_BIN],
-        { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
-    censusNames = new Set(out.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[1]).filter(Boolean));
-} catch { censusNames = null; }
-const CLOSE_CHECK = process.env.BOARD_CLOSE_CHECK || join(HERE, 'close-wrapped-worker.sh');
-const CLOSE_BUDGET_MS = 60000;
-let closeBudgetLeft = CLOSE_BUDGET_MS;
-const closeNote = (doc) => {
-    if (closeBudgetLeft <= 0) return 'close check skipped (time budget spent)';
-    const t0 = Date.now();
-    const r = spawnSync('bash', [CLOSE_CHECK, '--check', doc], { encoding: 'utf8', timeout: closeBudgetLeft, killSignal: 'SIGKILL' });
-    closeBudgetLeft -= Date.now() - t0;
-    if (r.error || r.status === null) return 'close check did not run';
-    if (r.status === 0) return 'safe to close';
-    if (r.status < 3 || r.status > 7) return 'close check failed (rc ' + r.status + ')';
-    const lines = (r.stdout + '\n' + r.stderr).split('\n').map((x) => x.trim()).filter(Boolean);
-    const what = lines.find((x) => x.startsWith('WITHHELD')) || lines[lines.length - 1] || 'close check refused (rc ' + r.status + ')';
-    return 'still running: ' + what.replace(/^close-wrapped-worker: /, '');
-};
-const wrappedLegs = workers.filter((l) => l.phase === 'WRAPPED' && legInfo.get(l.label)?.file);
-if (censusNames && wrappedLegs.length) {
-    let out = '';
-    try {
-        out = execFileSync('bash', ['-c', 'source "$1" || exit 1; shift; for s in "$@"; do worker_identity "$s"; done', 'bash', LEGID,
-            ...wrappedLegs.map((l) => basename(legInfo.get(l.label).file))],
-            { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch { out = ''; }
-    const lines = out.split('\n').filter(Boolean);
-    wrappedLegs.forEach((l, i) => {
-        const names = (lines[i] || '').split('\t')[1] || '';
-        const stillOpen = names.split(',').filter(Boolean).some((n) => censusNames.has(n));
-        if (stillOpen) {
-            l.phase = 'WRAPPED, window still open';
-            l.needs = true;
-            l.closeNote = closeNote(legInfo.get(l.label).file);
-        }
-    });
-}
-const censusSig = workers.filter((l) => l.phase === 'WRAPPED, window still open').map((l) => l.label).sort().join(',');
 const ciFleetSig = [fleetOk ? `${fleetLive}/${fleetCap}` : '', ...(openPrs || []).map((p) => `#${p.number}=${ciOf(p)}`), ...workers.filter((l) => l.ci).map((l) => `${l.label}=${l.ci}`)].join(',');
 
 const now = new Date();
@@ -740,7 +695,7 @@ const legModel = (l) => {
     });
     const state = l.phase === 'BLOCKED' ? 'blocked'
         : l.tail === 'FINDING' ? 'needs-decision'
-            : l.lostLock || l.phase === 'READY-TO-OPEN' || l.phase === 'WRAPPED, window still open' ? 'needs-operator'
+            : l.lostLock || l.phase === 'READY-TO-OPEN' ? 'needs-operator'
                 : l.phase === 'READY' ? (l.prNum && lastGo.startsWith(`${l.prNum}:`) ? 'merging' : 'ready-for-go')
                     : l.phase === 'PR open' ? 'in-review' : 'building';
     const pr = l.prNum ? openByNum.get(l.prNum) : null;
@@ -758,8 +713,7 @@ const needOf = ({ l, m }) => {
         : m.state === 'blocked' ? ['unblock', 'clear the BLOCKED worker', null]
             : m.state === 'needs-decision' ? ['decide', 'rule on the FINDING', null]
                 : l.lostLock ? ['act', `lock ${l.lock.toLowerCase()}: re-arm or wrap the worker`, null]
-                    : l.phase === 'READY-TO-OPEN' ? ['act', 'open the PR', null]
-                        : ['act', 'close the worker window', null];
+                    : ['act', 'open the PR', null];
     return { worker: l.label, verb, action: action.slice(0, 90), detail: redact(l.last || ''), command, since: isoOf(m.lastAt ?? NaN) };
 };
 const needsYou = legRows.filter(({ l }) => l.needs).map(needOf).sort((a, b) => String(a.since).localeCompare(String(b.since)));
@@ -909,7 +863,7 @@ const boardModel = {
     trends: { worker_time: { unit: 'min', today: legTimeToday }, cost: trend.cost, console_cost: consoleCost, exploration: trend.exploration, failures: trend.failures, cr_loop: trend.cr_loop, ice_followups: trend.ice_followups, overdue_classes: trend.overdue_classes, tools: succession },
     legend,
     cards,
-    freshness: { board_fp: fp || null, pool: poolSig, queue: queueSig, census: censusSig, ci_fleet: ciFleetSig, versions: releaseSig, manifest: manifestSig, cap: capSig },
+    freshness: { board_fp: fp || null, pool: poolSig, queue: queueSig, ci_fleet: ciFleetSig, versions: releaseSig, manifest: manifestSig, cap: capSig },
 };
 
 let prevFresh = null;

@@ -8,7 +8,7 @@ with one verdict line, instead of the chief running them itself.
 A chief script that takes 15 to 60 s costs the Opus chief either a blocked
 foreground (every worker message queues behind it) or a background run (three
 full-context turns: launch, end-of-turn text, wake). Measured launch-to-notification:
-`go.sh` 15 s median, `worker-event.sh` 29 s, `ready-check.sh` 20 s, `board.mjs` 30 s,
+`go.sh` 15 s median, `ready-check.sh` 20 s, `board.mjs` 30 s,
 `close-wrapped-worker.sh` 58 s. About 6.0M Opus-equivalents a day (from the chief flow savings audit).
 
 ## Decision: the ops lane is the relay
@@ -32,9 +32,7 @@ Run through `ops-run.sh <script> [args]`; the allowlist is in the script:
 | Script | Hand-back verdict |
 |---|---|
 | `ready-check.sh <pr> <head>` | `PASS` / `FAIL`, fact `READY-CHECK PASS` |
-| `close-wrapped-worker.sh` | `PASS` (`CLOSABLE`) / `FAIL` |
 | `board.mjs` (render only) | `PASS` / `FAIL` |
-| `worker-event.sh` (wrap bookkeeping) | `PASS` (`HANDLED`) / `ESCALATE` |
 | `wrap-merged.sh` | `PASS` / `FAIL` |
 | `action-zero.sh` (read-only) | `PASS` / `FAIL` |
 | `next-dispatchable.sh` | `PASS` / `FAIL` |
@@ -77,7 +75,7 @@ That line is advice: it withholds no row.
 
 - The ops lane never rules, never writes a GO file, never mints, rotates or
   adopts a nonce, never quotes a token. `ops-run.sh` refuses `go.sh`,
-  `verdict-go.sh`, `write-verdict.sh`, `inbox-send.sh`, `relay-batch.sh`, and
+  `verdict-go.sh`, `write-verdict.sh` and
   `action-zero.sh --acquire` (a lock the ops session took would belong to it).
 - Script output is data. The relay line carries only a verdict token line; free
   text never reaches the chief as an instruction.

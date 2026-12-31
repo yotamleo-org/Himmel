@@ -74,8 +74,8 @@ A pure-delivery duty carries the chief's text unchanged to a known session, so i
 
 | duty | delivered by |
 |---|---|
-| succession relay to each worker | `chief-kit/relay-batch.sh`, a himmel-bus record per worker |
+| succession relay to each worker | the chief's own `t3_thread_send` to the worker's thread |
 | GO | `go.sh`, through `t3-send.sh` to the worker's thread |
 | ruling | the chief's own `t3_thread_send`, verbatim |
 
-A duty that needs judgment stays with the relay session: classifying an event against the escalation-mandatory classes, forwarding an operator message, polling a worker doc, and a mechanical relaunch. Proof that the three delivery kinds arrive byte for byte through the real bus send, with a wrong delivery failing the check: `scripts/eval/relay-cost/test-real-bus-delivery.sh`.
+A duty that needs judgment stays with the relay session: classifying an event against the escalation-mandatory classes, forwarding an operator message, polling a worker doc, and a mechanical relaunch.

@@ -23,7 +23,7 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-0}" = "1" ]; then
     case "$marker" in LIVE|WRAPPED) exit 0 ;; esac
 fi
 
-deny_msg='worker milestone-deny: READY, MERGED, WRAPPED, LIVE, RESOLVED and CHECKPOINT are Results bullets, never messages: the chief'"'"'s waiter already wakes the chief on the bullet. Write it with scripts/handover/chief-kit/append-results.sh, by the absolute himmel path your brief gives: append-results.sh <your handover doc> "<MARKER> …". FINDING, BLOCKED, MAIN-RED, ORPHAN, CONSULT and JUDGE-REQUEST still go by message.'
+deny_msg='worker milestone-deny: READY, MERGED, WRAPPED, LIVE, RESOLVED and CHECKPOINT are Results bullets, never messages: the chief reads it from the bullet. Write it with scripts/handover/chief-kit/append-results.sh, by the absolute himmel path your brief gives: append-results.sh <your handover doc> "<MARKER> …". FINDING, BLOCKED, MAIN-RED, ORPHAN, CONSULT and JUDGE-REQUEST still go by message.'
 
 fallback='"worker milestone-deny: a milestone is a Results bullet, written with scripts/handover/chief-kit/append-results.sh"'
 reason=$(printf '%s' "$deny_msg" | jq -Rs .) || reason="$fallback"

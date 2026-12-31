@@ -95,7 +95,7 @@ echo "   doctor: $(grep -c . "$w/doctor.before") rows, of the map: $(of_map "$w/
 shown "$w/doctor.before"
 
 echo "2. the real update"
-left_out="marketplace,jira_cli,config_ui,statechart,bypass_daemon,cgroup_watch,telegram,afk_helper,qmd_fork,hermes,luna_template,graphify,marketplaces,toolchain,clis,plugins" # t13b-ok: step names only, starts nothing
+left_out="marketplace,jira_cli,config_ui,statechart,cgroup_watch,telegram,afk_helper,qmd_fork,hermes,luna_template,graphify,marketplaces,toolchain,clis,plugins" # t13b-ok: step names only, starts nothing
 left_out="$left_out,plugin-refresh,tools,drift,env_migration,t3_providers,agy_profiles,harness_links,tmp_reap,codex,luna_mcp"
 clean bash "$repo/scripts/himmel-update.sh" --skip "$left_out" -v </dev/null >"$w/update.out" 2>&1
 rc=$?

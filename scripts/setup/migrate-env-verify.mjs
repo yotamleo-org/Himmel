@@ -1,13 +1,5 @@
 #!/usr/bin/env node
 // migrate-env-verify.mjs — the node half of migrate-env.sh's verify step.
-//
-//   node migrate-env-verify.mjs <scratch repo> <.env> <empty home> <home> <himmel root> KEY...
-//
-// Runs each node reader of the behaviour keys twice in the scratch checkout:
-// once with the keys only in .env (a copy in the scratch repo, HOME empty),
-// once with them only in their new place (HOME, an empty .env). Prints
-// `MISMATCH <key> (<reader>)` for every difference or throw and exits 1; then
-// `readers: <names>`. Values are compared as digests and never printed.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

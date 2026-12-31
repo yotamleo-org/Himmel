@@ -135,7 +135,7 @@ function proc(ln,   t, n, segs, i, w, nw, j, cmd, tgt, k, isb, call, ok, l, P, g
             if (tgt !~ /^\$(QUEUE_LOCK|GUARD|CEILING_LIB)$/ && tgt !~ /queue-lock\.sh$/) call = 1
         } else {
             tgt = stripq(cmd)
-            if ((tgt in svars) || tgt ~ /(^|\/)(worktree|clean|close-sweep|_new-worktree)\.sh$/) call = 1
+            if ((tgt in svars) || tgt ~ /(^|\/)(worktree|clean|_new-worktree)\.sh$/) call = 1
         }
         if (!call) continue
         calls++
@@ -149,7 +149,7 @@ function proc(ln,   t, n, segs, i, w, nw, j, cmd, tgt, k, isb, call, ok, l, P, g
     }
 }
 FNR == NR {
-    if ($0 ~ /^[ \t]*(export[ \t]+)?[A-Z_][A-Z0-9_]*=/ && $0 ~ /(worktree|clean|close-sweep|_new-worktree)\.sh/) {
+    if ($0 ~ /^[ \t]*(export[ \t]+)?[A-Z_][A-Z0-9_]*=/ && $0 ~ /(worktree|clean|_new-worktree)\.sh/) {
         v = $0; sub(/^[ \t]*(export[ \t]+)?/, "", v); sub(/=.*/, "", v); svars["$" v] = 1
     }
     next
@@ -202,9 +202,6 @@ fx nobash "$PRE
 run() { ( cd \"\$R\" && \"\$CLEAN_GARDEN\" prune ); }"
 fx envprefix "$PRE
 run() { ( cd \"\$R\" && FORGE=github nohup env X=1 bash \"\$CLEAN_GARDEN\" prune ); }"
-# shellcheck disable=SC2016
-fx sweep 'SWEEP="$HERE/close-sweep.sh"
-run_sweep() { CLOSE_SWEEP_STATE_DIR="$1" bash "$SWEEP" --drain; }'
 fx comment "$PRE
 run() {
     # frg_check \"\$ROOT\" \"\$R\" || return 1
@@ -240,13 +237,13 @@ $(printf "    a=1\n%.0s" 1 2 3 4 5 6 7 8 9 10 11 12 13)
     ( cd \"\$R\" && bash \"\$CLEAN_GARDEN\" prune )
 }"
 if [ -z "$(scan_bad "$ROOT/fx-green.sh")" ] && [ "$(scan_calls "$ROOT/fx-green.sh")" = 1 ]; then pass "tripwire: a guarded call is accepted and counted"; else fail "tripwire: a guarded call is accepted and counted" "$(scan "$ROOT/fx-green.sh")"; fi
-for shape in braces unquoted literal param nobash envprefix sweep comment otherfn otherpath mention openguard stale; do
+for shape in braces unquoted literal param nobash envprefix comment otherfn otherpath mention openguard stale; do
     if [ -n "$(scan_bad "$ROOT/fx-$shape.sh")" ]; then pass "tripwire flags: $shape"; else fail "tripwire flags: $shape" "$(scan "$ROOT/fx-$shape.sh")"; fi
 done
 
-echo "ROW: no worktree.sh, clean or close-sweep call in the guarded suites bypasses the guard"
+echo "ROW: no worktree.sh or clean call in the guarded suites bypasses the guard"
 for s in test-clean-stray-sweep test-worktree-orphans test-clean-only test-clean-fresh-lock \
-         test-clean-garden-accounting test-new-worktree-ceiling handover/chief-kit/test-close-sweep; do
+         test-clean-garden-accounting test-new-worktree-ceiling; do
     f="$SCRIPT_DIR/$s.sh"
     if ! grep -q 'testlib-fixture-root-guard.sh' "$f"; then fail "$s sources the guard"; continue; fi
     bad=$(scan_bad "$f")

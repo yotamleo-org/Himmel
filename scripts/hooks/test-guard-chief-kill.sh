@@ -91,8 +91,7 @@ allow() {
 }
 
 deny "K1 kill <window pid> names the claude" 'kill 7000' 'claude pid=7001 session=ACME-1-N2-a'
-deny "K1 the refusal names --reap-window" 'kill 7000' 'close-wrapped-worker.sh --reap-window <pid>'
-deny "K1 the refusal names close-wrapped-worker.sh <doc>" 'kill 7000' 'close-wrapped-worker.sh <doc>'
+deny "K1 the refusal names the thread settle" 'kill 7000' 't3_thread_organize, action settle'
 deny "K1 the refusal names stop-worker-processes.sh" 'kill 7000' 'stop-worker-processes.sh <scratchpad dir> --live'
 deny "K1 the refusal names the bypass" 'kill 7000' 'CHIEF_KILL_OK=1'
 

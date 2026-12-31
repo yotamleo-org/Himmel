@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
 import { openLedger, type OwedItem } from "../board";
 import CHAIN from "../public/chain-w21.json";
-import UI from "../public/ui-names.json";
+import UI from "../../lib/ui-names.json";
 import { bucketOf } from "../roadmap";
 import type { DbFacts } from "../status-db";
 import { buildStatus, isOwedProof, sessionKind, stepOf, ticketMore, UnknownVersion, type Facts, type Issue, type OwedRow, type StepFacts } from "../status-model";
@@ -113,7 +113,7 @@ const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: 
 const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
 const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
 const read = (rows: { key: string; branch?: string }[] = [], unread = false) => ({ rows, unread });
-const WAITS = (x = {}) => ({ blocked: read(), proofs: read(), ...x });
+const WAITS = (x = {}) => ({ proofs: read(), ...x });
 const world = (issues: Partial<Issue>[], x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(issues.map((i) => [`PROJ-${i.k}`, issue(i)])), current: "v0.9.1", versions: [{ n: "v0.9.0", rel: true, date: "" }, { n: "v0.9.1", rel: false, date: "" }, { n: "v0.9.2", rel: false, date: "" }] },
   db: db(), git: new Map(), t3: [], workers: {}, promises: null, owed: [], questions: [], specsRead: true, waits: WAITS(), github: null, sources: SOURCES, slug: "Example/Repo", ...x,
@@ -233,14 +233,13 @@ const unsigned = (key: string, actor: OwedItem["actor"] = "operator"): OwedItem 
 const decide = (key: string) => ({ id: `v-${key}`, kind: "proof", key, actor: "chief", action: "validate-proof", text: "x" });
 const countOf = (f: Facts, id: string, version: string | null = null) => build(f, version).model.stages.flatMap((s) => s.steps).find((s) => s.id === id)?.count;
 
-test("a record of its own gives each of nine steps its ticket", () => {
+test("a record of its own gives each of seven steps its ticket", () => {
   const rows: [string, Partial<Issue>, Partial<Facts>][] = [
     ["todo/held", {}, { db: db({ holds: [hold("PROJ-1", "operator")] }) }],
     ["todo/locked", {}, { db: db({ holds: [hold("PROJ-1", "file-collision")] }) }],
     ["todo/sign", { labels: ["phase:design"] }, { questions: [unsigned("PROJ-1")] }],
     ["todo/proof", { labels: ["phase:build"] }, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }],
     ["todo/decide", { labels: ["phase:build"] }, { owed: [decide("PROJ-1")] }],
-    ["agent/blocked", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }],
     ["checks/parked", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], parked: [{ repo: "example/repo", name: "7" }] }) }],
     ["go/signed", {}, { db: db({ prs: [dbPr(7, "PROJ-1")], signed: [{ pr: 7, head: HEAD }] }) }],
   ];
@@ -257,8 +256,8 @@ test("a record that was not read leaves its step without a number, and a last go
     [db0, { db: null }], [db0, { sources: failed("db") }],
     [["todo/sign"], { questions: null }], [["todo/sign"], { specsRead: false }],
     [["todo/decide"], { owed: null }], [["todo/decide"], { sources: failed("owed") }],
-    [["todo/proof", "agent/blocked"], { waits: undefined }],
-    [["todo/proof"], { waits: WAITS({ proofs: read([], true) }) }], [["agent/blocked"], { waits: WAITS({ blocked: read([], true) }) }],
+    [["todo/proof"], { waits: undefined }],
+    [["todo/proof"], { waits: WAITS({ proofs: read([], true) }) }],
   ];
   for (const [ids, x] of rows) for (const id of ids) expect([id, countOf(world([{ k: 1 }], x), id)]).toEqual([id, null]);
   expect(countOf(world([{ k: 1 }, { k: 2, fv: ["v0.9.2"] }]), "todo/sign", "v0.9.2")).toBeNull();
@@ -274,8 +273,6 @@ test("a ticket that is further on, or whose record is over, is not counted a sec
     ["a design that a chief signs", {}, { questions: [unsigned("PROJ-1", "chief")] }, "todo/ready"],
     ["a proof run of a ticket that is built again", PROG, { waits: WAITS({ proofs: read([{ key: "PROJ-1" }]) }) }, "agent/building"],
     ["a recommendation on a ticket that is built again", PROG, { owed: [decide("PROJ-1")] }, "agent/building"],
-    ["a blocked start after a new session took over", PROG, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }), t3: [node("PROJ-1 Build it")] }, "agent/building"],
-    ["a blocked start of a ticket Jira still shows as to do", {}, { waits: WAITS({ blocked: read([{ key: "PROJ-1" }]) }) }, "agent/blocked"],
     ["a parked pull request in the queue", {}, { db: { ...open, parked: [{ repo: "example/repo", name: "7" }], queue: [{ repo: "example/repo", pr: 7, state: "in_flight" }] } }, "go/queue"],
     ["a parked number of another repository", {}, { db: { ...open, parked: [{ repo: "example/other", name: "7" }] } }, "checks/unknown"],
     ["a go for an older head", {}, { db: { ...open, signed: [{ pr: 7, head: OLD }] } }, "checks/unknown"],
@@ -375,7 +372,9 @@ test("pending questions keep their reading mark even when an imported operator l
 test("14220: a line says its state and what it waits for, and a ticket named only in its sentence changes neither", () => {
   const line = (id: string, rank: number, body: Record<string, unknown>) => ({ id, type: "line", state: "front", owner: "lead", changed: "", body: { rank, what: id, ...body } });
   const rows = [line("a", 1, { runs: "merged:PROJ-9", sentence: "Begins after PROJ-2." }), line("b", 2, { sentence: "BEING BUILT: half done", runs: "now" }), line("c", 3, { sentence: "PROJ-1 is done." })];
-  const got = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model.order!.rows.map((r) => [r.title, r.state, r.wait]);
+  const { order, top } = build(world([{ k: 1, ...DONE }], { db: db({ rows }) })).model;
+  expect(top!.front.filter((r) => r.now).map((r) => r.title)).toEqual(["b"]);
+  const got = order!.rows.map((r) => [r.title, r.state, r.wait]);
   expect(got).toEqual([["a", "waits", "PROJ-9 to be on main"], ["b", "being built", undefined], ["c", "not known", undefined]]);
 });
 

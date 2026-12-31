@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: periodic-state.sh drains owe-spool rows into owed.jsonl and syncs the station to a newly merged main with no kit console waiter running, runs heal and usage only when no waiter is live, is idempotent on a re-run, and refuses its test seams outside HIMMEL_TEST_FIXTURE=1 (a T3 chief runs no waiter, so without this pass merged guard fixes and owed rows never reach the station).
+# Promise: periodic-state.sh drains owe-spool rows into owed.jsonl and syncs the station to a newly merged main, runs heal and usage, is idempotent on a re-run, and refuses its test seams outside HIMMEL_TEST_FIXTURE=1 (no other program carries merged guard fixes and owed rows to the station).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,22 +30,18 @@ cat > "$W/usage" <<'EOF'
 echo "usage" >> "$PS_T_CALLS"
 echo PROCEED
 EOF
-cat > "$W/waiter" <<'EOF'
-#!/usr/bin/env bash
-[ -f "$PS_T_WAITER" ]
-EOF
-chmod +x "$W/sync" "$W/usage" "$W/waiter"
-export PS_T_CALLS="$CALLS" PS_T_WAITER="$W/waiter-live"
+chmod +x "$W/sync" "$W/usage"
+export PS_T_CALLS="$CALLS"
 export HIMMEL_TEST_FIXTURE=1 PS_STATE_DIR="$W/pstate" PS_PRIMARY="$P" PS_BUCKET="$BUCKET" PS_CHIEF=chief-a
-export PS_STATION_SYNC="$W/sync" PS_USAGE="$W/usage" PS_FETCH=true PS_WAITER_LIVE="$W/waiter"
+export PS_STATION_SYNC="$W/sync" PS_USAGE="$W/usage" PS_FETCH=true
 export HANDOVER_DIR="$ROOT" JIRA_PROJECT_KEY=ACME
 run() { : > "$CALLS"; out="$(bash "$SCRIPT" 2>&1)"; rc=$?; calls="$(cat "$CALLS")"; }
 
 run
 check "1 first pass rc" "$rc" 0
 contains "1 baseline stamp, no sync of the whole history" "$out" "catchup=baseline"
-contains "1 heal ran with no waiter" "$calls" "sync --heal --bucket $BUCKET --chief chief-a"
-contains "1 usage ran with no waiter" "$calls" "usage"
+contains "1 heal ran" "$calls" "sync --heal --bucket $BUCKET --chief chief-a"
+contains "1 usage ran" "$calls" "usage"
 lacks "1 no per-files sync yet" "$calls" "sync --files"
 
 git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m merged
@@ -67,14 +63,6 @@ check "4 a failed sync fails the pass" "$rc" 1
 contains "4 the failure is named" "$out" "catchup=fail-sync"
 run
 contains "4 the failed range is retried, not skipped" "$out" "catchup=synced"
-
-: > "$W/waiter-live"
-git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m later
-git -C "$P" update-ref refs/remotes/origin/main HEAD
-run
-contains "5 a live waiter owns heal, usage and catch-up" "$out" "waiter=live drain=ok catchup=skip-waiter heal=skip-waiter usage=skip-waiter"
-check "5 no step ran under a live waiter" "$calls" ""
-rm -f "$W/waiter-live"
 
 G="git -C $P -c user.email=t@t -c user.name=t"
 advance() { $G checkout -q -b adv && echo "$1" > "$P/marketplace/plugins/himmel-guard/$1.sh" && $G add . && $G commit -q -m "ahead $1" \
@@ -246,7 +234,7 @@ paired_cfg() { jq -n --arg a "$1" --arg b "$UB" '{station:{id:"overlord",t3_envi
 solo_cfg() { jq -n --arg a "$1" '{station:{id:"overlord",t3_environment_id:$a},policy:{K:"1"}}' > "$CFG"; }
 bind_file() { printf '%s\n' "$1" > "$T3CODE_HOME/userdata/environment-id"; }
 reference() { bash "$HERE/policy-parity.sh" emit --repo "$P"; }
-rm -f "$GEN"; : > "$W/waiter-live"
+rm -f "$GEN"
 pass() {
     printf 'old\n' > "$SNAP"; printf 'LAST-SEED\n' > "$ST/station-periodic.last"; : > "$ST/station-periodic.out"
     : > "$W/t3calls"
@@ -263,7 +251,7 @@ fresh() { check "$1 snapshot is a fresh emit" "$(cat "$SNAP")" "$(reference)"; }
 
 bind_file "$UA"; solo_cfg "$UA"
 pass
-check "P1 full line" "$(printf '%s\n' "$out" | grep PERIODIC)" "PERIODIC waiter=live drain=ok catchup=skip-waiter heal=skip-waiter usage=skip-waiter parity=emitted t3parity=skip-unpaired"
+check "P1 full line" "$(printf '%s\n' "$out" | grep PERIODIC)" "PERIODIC drain=ok catchup=none heal=ok usage=ok parity=emitted t3parity=skip-unpaired"
 expect "P1 no peer" "parity=emitted t3parity=skip-unpaired" 0; fresh "P1"
 lacks "P1 no t3-compare line" "$outfile" "t3 parity"
 solo_cfg "$UC"; pass
@@ -310,24 +298,21 @@ pass; expect "P11 after failed publish" "t3parity=ok" 0
 
 jq -c '.envelopes.peer.preferences.newWorktreesStartFromOrigin=false' "$W/good.json" > "$W/A.json"
 jq -c '.peer_policy.policy.K="2"' "$W/good.json" > "$W/B.json"
-for waiter in live none; do
-    if [ "$waiter" = live ]; then : > "$W/waiter-live"; else rm -f "$W/waiter-live"; fi
-    for pair in "A B parity=ok t3parity=fail-drift" "B A parity=fail-drift t3parity=ok"; do
-        read -r first second a b <<< "$pair"
-        cp "$W/$first.json" "$GEN"; cp "$W/$second.json" "$W/next.json"
-        printf '#!/usr/bin/env bash\ncp "%s" "%s.new" && mv "%s.new" "%s"\n' "$W/next.json" "$GEN" "$GEN" "$GEN" > "$W/between"; chmod +x "$W/between"
-        PS_PARITY_BETWEEN="$W/between" pass
-        expect "P12 $first $waiter" "$a $b" 1
-        check "P12 $first $waiter one probe" "$(grep -c x "$W/t3calls")" 1
-    done
-    gen .
-    printf '#!/usr/bin/env bash\necho junk > "%s"\n' "$T3CODE_HOME/userdata/environment-id" > "$W/between"; chmod +x "$W/between"
+for pair in "A B parity=ok t3parity=fail-drift" "B A parity=fail-drift t3parity=ok"; do
+    read -r first second a b <<< "$pair"
+    cp "$W/$first.json" "$GEN"; cp "$W/$second.json" "$W/next.json"
+    printf '#!/usr/bin/env bash\ncp "%s" "%s.new" && mv "%s.new" "%s"\n' "$W/next.json" "$GEN" "$GEN" "$GEN" > "$W/between"; chmod +x "$W/between"
     PS_PARITY_BETWEEN="$W/between" pass
-    expect "P13 binding turns bad $waiter" "parity=ok t3parity=fail" 1
-    contains "P13 $waiter diagnostic" "$outfile" "T3 environment-id malformed"
-    check "P13 $waiter one probe" "$(grep -c x "$W/t3calls")" 1
-    bind_file "$UA"; fresh "P13 $waiter"
+    expect "P12 $first" "$a $b" 1
+    check "P12 $first one probe" "$(grep -c x "$W/t3calls")" 1
 done
+gen .
+printf '#!/usr/bin/env bash\necho junk > "%s"\n' "$T3CODE_HOME/userdata/environment-id" > "$W/between"; chmod +x "$W/between"
+PS_PARITY_BETWEEN="$W/between" pass
+expect "P13 binding turns bad" "parity=ok t3parity=fail" 1
+contains "P13 diagnostic" "$outfile" "T3 environment-id malformed"
+check "P13 one probe" "$(grep -c x "$W/t3calls")" 1
+bind_file "$UA"; fresh "P13"
 RU="$W/retire-units"; mkdir -p "$RU"
 for u in himmel-pr-poll.service himmel-pr-poll.timer himmel-pr-poll-watchdog.service himmel-pr-poll-watchdog.timer himmel-station-periodic.timer; do : > "$RU/$u"; done
 : > "$CALLS"
@@ -338,7 +323,7 @@ check "15 the retired poller timer is removed" "$([ -e "$RU/himmel-pr-poll.timer
 check "15 the retired watchdog timer is removed" "$([ -e "$RU/himmel-pr-poll-watchdog.timer" ] && echo present || echo gone)" gone
 contains "15 the poller timer is disabled" "$calls" "systemctl --user disable --now himmel-pr-poll.timer"
 check "15 the periodic cadence unit is kept" "$([ -e "$RU/himmel-station-periodic.timer" ] && echo kept || echo lost)" kept
-contains "15 the PERIODIC line is unchanged" "$out" "PERIODIC waiter="
+contains "15 the PERIODIC line is unchanged" "$out" "PERIODIC drain="
 
 : > "$CALLS"
 out="$(PS_DRAIN=true PS_UNIT_DIR="$RU" PS_SYSTEMCTL="$W/systemctl" PS_OS=Linux bash "$SCRIPT" 2>&1)"

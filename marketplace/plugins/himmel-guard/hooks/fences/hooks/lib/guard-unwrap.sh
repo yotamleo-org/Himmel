@@ -227,6 +227,37 @@ _gu_strip_heredocs() {
     GU_NOHD=${out%$'\n'}
 }
 
+guard_drop_rtk() {
+    local s=$1 re start step one
+    start=$'(^|[;&|({`\n]|-[A-Za-z]*c[[:space:]]+["\']|(^|[[:space:]])(sudo|env|command|nohup|time|xargs|then|do|else|timeout[^;&|]*[[:space:]][0-9.]+[smhd]?)[[:space:]])'
+    start+='[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+    re="($start)([^[:space:];&|\"'(]*/)?rtk([[:blank:]]+-[A-Za-z-]+)*[[:blank:]]+((proxy|bypass|err|test|summary|run|read|smart|json|log)([[:blank:]]+|\$)((--skip-env|--shell(=|[[:blank:]]+)[^[:space:]]+)[[:blank:]]+)*)?"
+    one=$'^("([^"\\\\]|\\\\.)*"|\'[^\']*\')[[:space:]]*($|[;&|)<>#\n]|[0-9]+[<>])'
+    while [[ $s == *rtk* && $s =~ $re ]]; do
+        case ${BASH_REMATCH[9]} in
+            proxy | bypass | err | test | summary | run)
+                local m=${BASH_REMATCH[0]} p=${BASH_REMATCH[1]} rest
+                rest=${s#*"$m"}
+                step=''
+                case $rest in
+                    -c*) step='sh ' ;;
+                    --command[=[:blank:]]*)
+                        s=${s/"$m--command="/"$m-c "}
+                        s=${s/"$m--command"/"$m-c"}
+                        step='sh ' ;;
+                    *) if [[ $rest =~ $one ]]; then step='sh -c '; fi ;;
+                esac
+                s=${s/"$m"/"$p$step"}
+                continue ;;
+            read | smart | json | log) step='cat ' ;;
+            *) step='' ;;
+        esac
+        s=${s/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}$step"}
+    done
+    # shellcheck disable=SC2034 # the caller reads it
+    GU_NO_RTK=$s
+}
+
 guard_unwrap() {
     local hook=$1 cmd=$2 depth=${GUARD_UNWRAP_DEPTH:-0} s k w e sep render='' seg child first
     local trigger=0 nl=$'\n' err rc cwd_env xrender='' xseg vs='' xkept=${GUARD_UNWRAP_XKEPT:-0} ci=0 noskip

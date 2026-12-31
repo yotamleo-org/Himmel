@@ -211,29 +211,6 @@ reset yes; go_file "$SHA"; printf '4242 claude --name ACME-1-N9-thing-2026-11-05
 check "(k1) the default sender is called exactly once" "1" "$(n "$STUB/kind-pages")"
 check "(k1) the default sender gets the kind silent-go-merge as its third argument" "1" "$(n "$STUB/kind-pages" "^3|silent-go-merge|SILENT-WORKER-HELD N9 pr=77 head=$SHA reason=alive")"
 
-WAIT="$HERE/chief-wait.sh"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB/sgm-args"\necho "SILENT-WORKER-MERGE N9 pr=77 head=1111111111111111111111111111111111111111 silent=90m: merged"\n' > "$STUB/sgm.sh"
-printf '#!/usr/bin/env bash\nprintf "TICK 03:00 hb=1m workers=N9:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#77 bank=5h8/wk15/codex=? fill=40 tails=N9:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\\n"\n' > "$STUB/tick.sh"
-printf '#!/usr/bin/env bash\necho PROCEED\n' > "$STUB/bank.sh"
-printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/noop.sh"
-mkdir -p "$WORK/consoles"
-I="$WORK/consoles/chief.md"; : > "$I"
-reset yes "- 01:00 LIVE — still going"
-if [ "$(uname -s)" = Linux ]; then
-( cd "$CO" && CHIEF_WAIT_SILENT_GO="$STUB/sgm.sh" CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh" \
-    CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_DISPATCH="$STUB/noop.sh" CHIEF_WAIT_FAIL_WAKE=1000 \
-    CHIEF_WAIT_BUDGET="$STUB/budget-off.sh" WAIT_SWEEP_CMD="$STUB/noop.sh" WAIT_FOCUS_CMD="$STUB/noop.sh" \
-    HIMMEL_DENIAL_ACK_DIR="$WORK/acks" timeout 20 bash "$WAIT" "$I" --doc "$CD" --workers-from "$WM" > "$WORK/w1.out" 2>/dev/null )
-check "(w1) the waiter wakes with WAKE silent-go" "WAKE silent-go" "$(head -n 1 "$WORK/w1.out")"
-check "(w1) the helper's line follows" "1" "$(n "$WORK/w1.out" "^SILENT-WORKER-MERGE N9 pr=77 head=$SHA ")"
-check "(w1) the helper got the chief doc, the manifest and the state file" \
-    "--doc $CD --workers-from $WM --state $I.wait.silentgo" "$(head -n 1 "$STUB/sgm-args" 2>/dev/null)"
-check "(w1) the exit reason is logged" "1" "$(n "$I.wait" "exit=wake-silent-go")"
-else
-    printf 'SKIP: (w1) waiter wake rows: chief-wait.sh is not yet ported off the GNU userland (slice 2)\n'
-fi
-
 WSTEM="$(basename "$WD" .md)"
 REAL_QL="$SGM_DIR/../queue-lock.sh"
 

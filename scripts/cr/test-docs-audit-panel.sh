@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/docs-audit-panel.sh.
-#
-# Hermetic: builds a throwaway "toolroot" fixture (mirroring the real
-# scripts/cr, scripts/lib, scripts/guardrails layout so the SUT's
-# SCRIPT_DIR/HIMMEL_ROOT derivation resolves inside the fixture) plus a
-# throwaway git repo the SUT's own git commands run against. The real
-# critic-panel.sh is NEVER on disk under the fixture's HIMMEL_ROOT - a stub
-# takes its place, so the (paid, real-money) critic panel can never be
-# invoked no matter what the SUT does. PATH is stripped of rtk's install dir
-# for every SUT invocation, so the SUT's `command -v rtk` fails unless a row
-# puts the STUB rtk (below) on PATH on purpose: only T3f and T7d do, so the
-# real rtk is never run and can never write its own cache/log files outside
-# this fixture.
+# test-docs-audit-panel.sh: suite for docs-audit-panel.sh; the paid critic panel is stubbed.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUT_SRC="$DIR/docs-audit-panel.sh"
@@ -83,14 +71,30 @@ mkdir -p "$repo"
 head_feat="$(git -C "$repo" rev-parse feat)"
 head_main="$(git -C "$repo" rev-parse main)"
 
-rtk_bin="$(command -v rtk 2>/dev/null || true)"
-if [ -n "$rtk_bin" ]; then
-    rtk_dir="$(cd "$(dirname "$rtk_bin")" && pwd)"
-    SAFE_PATH="$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -v -x -F "$rtk_dir" | tr '\n' ':')"
-else
-    SAFE_PATH="$PATH"
-fi
-SAFE_PATH="${SAFE_PATH%:}"
+hide_rtk() {
+    local d m file out=""
+    local -a dirs files
+    IFS=: read -r -a dirs <<< "$1"
+    for d in "${dirs[@]}"; do
+        [ -n "$d" ] || continue
+        if [[ ( -f "$d/rtk" && -x "$d/rtk" ) || ( -f "$d/rtk.exe" && -x "$d/rtk.exe" ) ]]; then
+            m="$(mktemp -d "$tmp/no-rtk.XXXXXX")" || return 1
+            d="$(CDPATH='' cd -- "$d" >/dev/null && pwd)" || return 1
+            files=()
+            for file in "$d"/*; do
+                [ -f "$file" ] && files+=("$file")
+            done
+            if (( ${#files[@]} )); then
+                ln -s "${files[@]}" "$m"/ || return 1
+                rm -f "$m/rtk" "$m/rtk.exe" || return 1
+            fi
+            d=$m
+        fi
+        out="$out${out:+:}$d"
+    done
+    printf '%s' "$out"
+}
+SAFE_PATH="$(hide_rtk "$PATH")" || { echo "FAIL: cannot build a search path without rtk"; exit 1; }
 
 stdout_file="$tmp/out.txt"
 stderr_file="$tmp/err.txt"
@@ -150,6 +154,40 @@ rc=0
 check "$rc" "0" "T3e rc"
 contains "$(cat "$stderr_file")" "mktemp failed - check free space in TMPDIR) - the merge gate holds" "T3e names the cause and the hold"
 [ ! -e "$STUB_MARKER" ] || { echo "FAIL: T3e the panel ran without a temp file"; fail=1; }
+
+mkdir -p "$tmp/beside" "$tmp/alone" "$tmp/folder/rtk" "$tmp/exe"
+check "$(hide_rtk ":$tmp/folder::$tmp/alone:")" "$tmp/folder:$tmp/alone" "T3k ignores empty entries and a directory named rtk"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/exe/rtk.exe"
+chmod +x "$tmp/exe/rtk.exe"
+check "$(PATH="$tmp/exe" command -v rtk.exe)" "$tmp/exe/rtk.exe" "T3k rtk.exe resolves before hiding"
+filtered="$(hide_rtk "$tmp/exe")" || exit 1
+check "$(PATH="$filtered" command -v rtk.exe)" "" "T3k rtk.exe is hidden"
+ln -s "$(command -v bash)" "$tmp/beside/bash"
+beside_marker="beside-${tmp##*/}"
+: > "$tmp/beside/$beside_marker"
+for layout in beside alone; do
+    printf '#!/bin/sh\n: > "%s"\n' "$tmp/$layout-ran" > "$tmp/$layout/rtk"
+    chmod +x "$tmp/$layout/rtk"
+    check "$(PATH="$tmp/$layout:$PATH" command -v rtk)" "$tmp/$layout/rtk" "T3k $layout fixture resolves before hiding"
+    filtered="$(hide_rtk "$tmp/$layout:$SAFE_PATH")" || exit 1
+    check "$(PATH="$filtered" command -v rtk >/dev/null && echo found || echo hidden)" "hidden" "T3k $layout rtk is hidden"
+    if [ "$layout" = beside ]; then
+        [ -f "${filtered%%:*}/$beside_marker" ] || { echo "FAIL: T3k lost the directory beside rtk"; fail=1; }
+        check "$(PATH="$filtered" command -v bash)" "${filtered%%:*}/bash" "T3k the bash beside rtk is still reached"
+        if [ -L "$tmp/beside/bash" ] || [ -L "${filtered%%:*}/bash" ]; then
+            beside_dir="$(CDPATH='' cd -- "$tmp/beside" && pwd)" || exit 1
+            check "$(readlink "${filtered%%:*}/bash")" "$beside_dir/bash" "T3k the original bash is linked"
+        else
+            cmp -s "$tmp/beside/bash" "${filtered%%:*}/bash" || { echo "FAIL: T3k the copy differs from bash"; fail=1; }
+        fi
+    fi
+    rc=0
+    ( cd "$repo" && PATH="$filtered" bash "$SUT" --head "$head_feat" --branch feat ) \
+        >"$stdout_file" 2>"$stderr_file" || rc=$?
+    check "$rc" "0" "T3k $layout rc"
+    contains "$(cat "$stderr_file")" "panel-availability: codex unavailable (quota)" "T3k $layout the script ran the panel"
+    [ ! -e "$tmp/$layout-ran" ] || { echo "FAIL: T3k $layout rtk was started"; fail=1; }
+done
 
 mkdir -p "$tmp/rtk-stub" "$tmp/vanishing"
 RTK_MARKER="$tmp/rtk-called"

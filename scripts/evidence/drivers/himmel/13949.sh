@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a judge brief that asks for an old model is refused with the current model to set, and the headed launcher refuses a judge on an older Opus or Sonnet while it starts one on the current id; the preface's reading has its wording-sites row.
+# evidence: a judge brief that asks for an old model is refused with the current model to set; the preface's reading has its wording-sites row.
 # verify: fix
 # mutate: scripts/models/wording-sites.json::"id": "judge-preface-opus56-other-agents"
-# not-shown: a judge running on any of these models (https://platform.claude.com/docs/en/about-claude/models/overview; the script runs the brief generator and a dry run of the launcher on a made-up request and no model)
+# not-shown: a judge running on any of these models (https://platform.claude.com/docs/en/about-claude/models/overview; the script runs the brief generator on a made-up request and no model)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -53,30 +53,6 @@ done
 
 spec claude-opus-5-6
 out="$(brief)" || fail "no headed judge brief: $out"
-doc="$(find "$tmp/bucket" -name '*-judge-j1-*.md' | head -n 1)"
-[ -n "$doc" ] || fail "no headed judge brief file: $out"
-printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$tmp/preflight.sh" || fail "no made-up preflight"
-{ git init -q "$tmp/work" && mkdir -p "$tmp/work/.claude" "$tmp/work/scripts/hooks" &&
-    cp "$repo/.claude/settings.json" "$tmp/work/.claude/settings.json" &&
-    cp "$repo/scripts/hooks/wire-hook-bash.mjs" "$tmp/work/scripts/hooks/"; } || fail "no made-up checkout"
-
-arm() {
-    HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp/work" \
-        bash "$repo/scripts/handover/chief-kit/headed-arm-worker.sh" --dry-run --judge --chief "$chief" \
-        ACME-1-judge-j1 "$doc" "$tmp/signal" 9999999999 "$tmp/arm.log" "$1" 2>&1
-}
-
-for family in Opus Sonnet; do
-    low="$(printf '%s' "$family" | tr '[:upper:]' '[:lower:]')"
-    out="$(arm "claude-$low-5-5")"; rc=$?
-    echo "launch on $family 5.5: rc=$rc [$(printf '%s\n' "$out" | grep -o "[^ ]* is written for $family 5\.6 and this launch runs [^ ]* ($family 5\.5)")]"
-    [ "$rc" -ne 0 ] || fail "a judge launch on $family 5.5 is not refused"
-    case "$out" in *"is written for $family 5.6"*) ;; *) fail "the launch on $family 5.5 is not refused by the model check" ;; esac
-    out="$(arm "claude-$low-5-6")"; rc=$?
-    echo "launch on $family 5.6: rc=$rc"
-    [ "$rc" -eq 0 ] || fail "a judge launch on $family 5.6 does not start: $(printf '%s\n' "$out" | tail -n 3)"
-    case "$out" in *"would exec:"*) ;; *) fail "the launch on $family 5.6 shows no command" ;; esac
-done
 
 grep -q -F '"id": "judge-preface-opus56-other-agents"' "$repo/scripts/models/wording-sites.json" || fail "the judge preface's reading is not registered"
 

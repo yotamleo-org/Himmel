@@ -49,7 +49,12 @@ check "RED20a: the ledger records the collection as kept" \
   "$(jq -r 'select(.op=="kept" and .unit=="qmd-vault") | .reason' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl")" "index-never-changed"
 check "RED20a: default run keeps the stub byte-identical" "$(cat "$STUB20A")" "$(cat "$SUITE_TMP/red20a-stub-before")"
 check "RED20a: stub kept line printed" \
-  "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "1"
+  "$(printf '%s\n' "$out20a" | grep -cF "kept: $STUB20A — the qmd plugin stub himmel patched")" "1"
+rm -f "$STUB20A"
+out20a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc20a=$?
+check "RED20a: a missing recorded stub does not block purge" "$rc20a" "0"
+check "RED20a: no kept line for a missing recorded stub" \
+  "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 new_case red20b
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
@@ -140,8 +145,8 @@ check "RED21a: default run keeps the fork checkout stamp byte-identical" "$(cat 
 check "RED21a: default run keeps the global symlink pointed at the fork dir" \
   "$(readlink "$GLOBAL_DIR21A" 2>/dev/null)" "$CASE_QMD_FORK_DIR"
 check "RED21a: default run keeps the stub byte-identical" "$(cat "$STUB21A")" "$(cat "$SUITE_TMP/red21a-stub-before")"
-check "RED21a: stub kept line printed" \
-  "$(printf '%s\n' "$out21a" | grep -c 'qmd plugin stub himmel patched')" "1"
+check "RED21a: no line about a plugin file nothing records" \
+  "$(printf '%s\n' "$out21a" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 new_case red21b
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
@@ -165,8 +170,8 @@ check "RED21b: --purge-state still keeps the global symlink pointed at the fork 
 check "RED21b: --purge-state never calls qmd collection remove for an unrecorded collection" \
   "$(grep -c 'collection remove' "$CASE_DIR/qmd.log" 2>/dev/null || echo 0)" "0"
 check "RED21b: --purge-state still keeps the stub byte-identical" "$(cat "$STUB21B")" "$(cat "$SUITE_TMP/red21b-stub-before")"
-check "RED21b: stub kept line still printed under --purge-state" \
-  "$(printf '%s\n' "$out21b" | grep -c 'qmd plugin stub himmel patched')" "1"
+check "RED21b: no line about a plugin file nothing records under --purge-state" \
+  "$(printf '%s\n' "$out21b" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 echo "==== RED22 (slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
 new_case red22
@@ -189,8 +194,8 @@ check "RED22: --purge-state with no ledger never calls qmd collection remove" \
 check "RED22: --purge-state with no ledger keeps the stub byte-identical" "$(cat "$STUB22")" "$(cat "$SUITE_TMP/red22-stub-before")"
 check "RED22: no-ledger kept message printed" \
   "$(printf '%s\n' "$out22" | grep -c 'provenance cannot tell a himmel-created qmd')" "1"
-check "RED22: stub kept line printed" \
-  "$(printf '%s\n' "$out22" | grep -c 'qmd plugin stub himmel patched')" "1"
+check "RED22: no line about a plugin file nothing records" \
+  "$(printf '%s\n' "$out22" | grep -c 'qmd plugin stub himmel patched')" "0"
 
 echo "==== RED23 (slice3 chief ruling 1): a redirected/tampered fork-checkout stamp path is refused, never rm -rf'd ===="
 new_case red23
@@ -782,5 +787,37 @@ out37h=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-ho
 check "RED37h: uninstall exit status" "$rc37h" "0"
 check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
 unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37g3 rc37g3 out37i rc37i out37j rc37j out37h rc37h
+
+echo "==== RED38: a user's own qmd moved aside at install comes back under --purge-state, and only there ===="
+for mode38 in keep purge retry unmarked; do
+  new_case "red38$mode38"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  CASE_BUN_INSTALL="$CASE_DIR/bun"
+  GLOBAL38="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+  mkdir -p "$GLOBAL38.pre-fork-backup"
+  printf 'the users own\n' > "$GLOBAL38.pre-fork-backup/marker.txt"
+  ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL38"
+  ( prov_begin --writer install.sh -- seed-red38 >/dev/null
+    prov_record create symlink "$GLOBAL38" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+  [ "$mode38" = unmarked ] || echo 'moved aside by himmel install' > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
+  [ "$mode38" != retry ] || rm -f "$GLOBAL38"
+  flag38="--purge-state"; [ "$mode38" != keep ] || flag38=""
+  run_uninstall --yes $flag38 --skip-tasks --skip-plugins --skip-hooks >/dev/null
+  if [ "$mode38" = unmarked ]; then
+    check "RED38: a folder the install did not mark stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
+    check "RED38: and nothing takes the global path" "$([ -e "$GLOBAL38" ] && echo there || echo gone)" "gone"
+  elif [ "$mode38" != keep ]; then
+    check "RED38: the user's qmd is back at the global path" "$(cat "$GLOBAL38/marker.txt" 2>/dev/null)" "the users own"
+    check "RED38: it is a folder again, not himmel's link" "$([ -L "$GLOBAL38" ] && echo link || echo folder)" "folder"
+    check "RED38: the marker install wrote is gone" "$([ -e "$GLOBAL38/.himmel-moved-aside" ] && echo yes || echo no)" "no"
+    check "RED38: nothing is left under the backup name" "$([ -e "$GLOBAL38.pre-fork-backup" ] && echo yes || echo no)" "no"
+  else
+    check "RED38: without --purge-state the copy stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
+    check "RED38: without --purge-state the link stays" "$(readlink "$GLOBAL38")" "$CASE_QMD_FORK_DIR"
+  fi
+done
+unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL
 
 uninstall_prov_finish

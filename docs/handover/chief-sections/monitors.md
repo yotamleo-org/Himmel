@@ -1,6 +1,6 @@
 # Chief section — monitors in full
 
-Read on demand from the chief doc's `## On demand` (a monitor other than the waiter). `<kit>` is the kit path in step 7; `<state dir>` is the bucket path and `<inbox>` the Telegram inbox path, both named in the doc. The first section moved here from the chief doc, verbatim.
+Read on demand from the chief doc's `## On demand` (a monitor). `<kit>` is the kit path in step 7; `<state dir>` is the bucket path and `<inbox>` the Telegram inbox path, both named in the doc. The first section moved here from the chief doc, verbatim.
 
 ## The five monitors
 
@@ -8,11 +8,11 @@ Five, and no more — every event wakes a full-context turn.
 
 | Monitor | Cadence | What it is |
 |---|---|---|
-| tick | 180 s, wakes on change | **Runs inside the step-10 waiter, not here.** `tick.sh` args: `--doc "<this file>" --token <your token> --workers "<state dir>/<leg1>.md <state dir>/<leg2>.md"` (absolute: a bare doc name resolves against the handover ROOT, `NOTFOUND`). One batched line; states and fields: `chief-sections/monitors.md` |
+| tick | by hand | `tick.sh` args: `--doc "<this file>" --token <your token> --workers "<state dir>/<leg1>.md <state dir>/<leg2>.md"` (absolute: a bare doc name resolves against the handover ROOT, `NOTFOUND`). One batched line; states and fields: `chief-sections/monitors.md` |
 | usage | 300 s | poll `usage-preflight.sh`, emit on a state-word change |
 | CI | 600 s | poll `gh run list -R <owner/repo> --limit 20 --json databaseId,status`, emit newly-completed runs |
 | notes repo | 300 s | the vault is the tick's `vault=`; only a second state repo needs a loop |
-| telegram | 1 s, event-driven | **Runs inside the step-10 waiter.** The waiter drains `<inbox>` with `inbox-follow.sh --once` and wakes you with `WAKE telegram` (step 11) |
+| telegram | as messages arrive | a `/chief` line arrives in your thread (step 11) |
 
 `scripts/context-fill.sh --percent` **fails inside a Monitor**: run it in Bash.
 A ticket filed on operator request gets label `operator-directed` and the
@@ -30,23 +30,18 @@ fields: `hb=ok|skip`, `procs=0`, `models=none`, `ceiling=ok`, `atq=0`,
 unknown/error values remain visible. Missing `tick=` still means UNKNOWN,
 never proof that a monitor is running. `--verbose` keeps the explicit labels.
 
-All fields read by `chief-wait.sh` or `board.mjs` retain their values and
-order, even at defaults: `workers`, `livestate`, `prs`, `tails`, `workerset`,
-`board`, `tracker`, `vault`, `cloud`, `orphans-wip`, `vmrun`, `denials`, `usage`,
+All fields read by `board.mjs` retain their values and order, even at
+defaults: `workers`, `livestate`, `prs`, `tails`, `workerset`, `board`,
+`tracker`, `vault`, `cloud`, `orphans-wip`, `vmrun`, `denials`, `usage`,
 `fleet`, `gql`, `capacity` and `unowned-prs`, plus the existing conditional
-`parked`, `closable` and `deadwin` alerts. In particular, `capacity=ok`,
-`unowned-prs=none` and non-stale `tracker=` must stay present to clear the
-waiter's persisted streaks. From an older tick.sh, `chief-wait.sh` also
-reads the old names of `workers`, `workerset` and `usage`, and `board.mjs` the
-old names of `workers` and `usage`.
+`parked`, `closable` and `deadwin` alerts. From an older tick.sh, `board.mjs`
+also reads the old names of `workers` and `usage`.
 
-`holds=<label>:<age>m[,...]` is conditional too, and `chief-wait.sh` reads it: a
+`holds=<label>:<age>m[,...]` is conditional too: a
 worker whose newest marker is `BLOCKED` (or a `FINDING` that awaits a ruling) and whose
 doc has sat untouched for `TICK_HOLD_MIN` minutes (default 20) is a ruling you may
 owe. A repeated `BLOCKED` bullet never moves `tails=`, so this is the one signal for
-it. The waiter keys on the names, so each worker entering the set wakes you once
-(`WAKE tick changed=holds`); the age growing, a worker leaving and the set emptying wake
-nothing. Absent when no worker holds.
+it. Absent when no worker holds.
 
 `hreg=<a>/<b>/<c>` is the holds register's own state and is conditional: absent at
 `0/0/0`, when this repo has no register directory, and from an older tick. `<a>` is live
@@ -54,34 +49,23 @@ workers whose doc names Writes files but whose key holds no row (a worker launch
 the barrier was off); `<b>` is stale rows (a brief or pr row whose key the Jira mirror
 reads Done, or a pr row whose PR is no longer in `prs=`); `<c>` is pending trust-path
 HOLD-ASKs (a deny from the last day on a trust, settings or CI-workflow path that no grant
-answers). The tick reads local files only: no `gh` or Jira call. `chief-wait.sh` keys on
-the whole value, so a moved count wakes you once (`WAKE tick changed=hreg`); `hreg=?` is a
-failed read and keeps the saved value. Act on it: `a` → `holds.py on --workers-from
+answers). The tick reads local files only: no `gh` or Jira call. `hreg=?` is a
+failed read. Act on it: `a` → `holds.py on --workers-from
 <fleet.json> --repo <repo>` seeds the rows (`holds.py on` runs the backfill itself); `b` →
-`holds.py gc --repo <repo>` drops them; `c` → an ask you can grant has already woken you as
-`WAKE hold-ask` (`waiter.md`), and an operator-only ask has already paged the operator.
+`holds.py gc --repo <repo>` drops them; `c` → `holds.py asks` lists each pending ask with its grant
+command.
 
 `vms=<vm>:<who>:<age>m[,...]` and `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` are
 conditional: they list the running test VMs that have an owner and those with none
 (`docs/setup/vms.md` "Leases and orphaned VMs"). Each is absent when empty. The tick reads a
 cache that `vm-lease.sh tick` refreshes detached every 120 s. `vmorphan=?` means the cache
 is over 10 minutes old, missing or unreadable; a host with no VirtualBox drops the field.
-`chief-wait.sh` keys `vmorphan=` on the VM names and reasons, so a VM entering it wakes you
-(`WAKE tick changed=vmorphan`), and so does `?` arriving. The age growing and `vms=` never
-wake you. A VM leaving the set can also wake you, because the waiter's enter-only filter
-covers `holds=` alone. Act on an orphan: find its owner, stop the VM, or hold it with
+Act on an orphan: find its owner, stop the VM, or hold it with
 `vm-lease.sh take <vm> --operator --ttl <min>`.
 
-A pending HOLD-ASK on a `ci-trust-paths.txt` path wakes you once as `WAKE hold-ask <key> wants
-<path> (held by <holder>). Grant: <command>` and pages nobody. One on settings or `.github/`
-reaches the operator on Telegram, through the same sender as `DENIAL-PAGE`: `HOLD-ASK <key> wants
-<path> (held by <holder>). Paste in a real terminal, not a Claude window, and type the path back:
-python3 -I <primary>/scripts/handover/chief-kit/holds.py grant --key <key> --repo <primary> <path>`,
-and once more as `hold-ask-stuck` if still ungranted after 30 minutes. An ask whose key has no live
-worker and no open PR does neither. The records are `<inbox>.wait.holdwoke` for a wake and
-`<inbox>.wait.holdasks` for a page (one `<key>\t<path>` line per ask, written before the wake or
-send); delete the line to wake or page again.
-You can stamp a trust path yourself with the same command plus `--chief-doc <your doc>`.
+You can stamp a pending HOLD-ASK on a trust path yourself with `holds.py grant --key <key>
+--repo <primary> <path> --chief-doc <your doc>`; one on settings or `.github/` is the
+operator's to grant in a real terminal.
 
 `workers=<label>:IDLE-HELD` means a held lock with no session transcript activity
 for `TICK_IDLE_MIN` minutes (default 45), without a running task/Monitor or an
@@ -90,10 +74,9 @@ unfinished foreground Bash/Agent call. Missing/unreadable activity evidence leav
 foreground suite stays `FRESH`. A pending Bash permission prompt also stays
 `FRESH`: the transcript cannot distinguish it from running foreground work.
 Check an idle worker for a tool lockout between calls; this is **not** a
-free/reclaimable lock. The existing `workers` wake key alerts
-once on transition (after its normal debounce), not as the idle age grows.
+free/reclaimable lock.
 
-`focus=<state>` and `sdrift=<n>:<sig8>` are conditional too, from the `focus-state` file `focus-refresh.sh` writes beside your doc (`tick.sh` header, `focus=`). `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the FOCUS page is not current: re-run `focus-refresh.sh --doc <this file>`; `focus-drift.txt` beside your doc lists the `sdrift=` rows. `chief-wait.sh` does not wake on the tick fields; it wakes on a FAILED refresh, or one DIRTY for 10 minutes, by its own `--status` read.
+`focus=<state>` and `sdrift=<n>:<sig8>` are conditional too, from the `focus-state` file `focus-refresh.sh` writes beside your doc (`tick.sh` header, `focus=`). `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the FOCUS page is not current: re-run `focus-refresh.sh --doc <this file>`; `focus-drift.txt` beside your doc lists the `sdrift=` rows.
 
 `wakerstate=<label>:rc3|rc4|capped[,...]` is conditional too: a held worker whose
 `bus-idle-waker` ended on rc 3 (konsole refuses sendText: the window predates
@@ -103,31 +86,28 @@ running but typed its wake 5 times (`--max-wakes`) for the same unread mail and 
 read it, so it types no more until a new message arrives. The worker is finished, stuck
 or cannot read: check its newest Results bullet, then send
 it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch it from its RESUME doc,
-or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
+or close it. Absent when no waker
 left a state file.
 
-`chief-kit/denied-launch-alert.sh` sends the operator ONE `DENIED-LAUNCH <worker>` Telegram per classifier-denied `headed-arm-worker.sh` launch (worker, tool and the local log path only; the denied command and reason stay on the host). Run it by hand after a launch that stalls; the waiter does not call it yet. A launch the launcher itself refuses or fails (exit non-zero) needs no monitor: `headed-arm-worker.sh` appends `LAUNCH-REFUSED <session> <reason>` to the launch log and to your chief inbox, which wakes the waiter; `chief-kit/launch-confirm.sh` reports a launch that started no session as `LAUNCH-UNCONFIRMED` the same way.
+A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
-Five, and no more — each filters to actionable changes. Tick and Telegram run
-inside the single step-10 waiter. Approved stream mode starts `chief-wait.sh
---stream` under Monitor (`timeout_ms: 1800000`); its bounded supervisor handles
-relaunch/replay and requests a restart before the cap. One-shot mode uses Bash
-`run_in_background`. Never add separate tick or Telegram Monitor loops.
+Five, and no more — each filters to actionable changes. The tick is run by
+hand. Never add separate tick or Telegram Monitor loops.
 
 | Monitor | Cadence | What it is |
 |---|---|---|
-| tick | 180 s, wakes on change | **Runs inside the step-10 waiter, not here** — the only unconditional check of the five, so its absence is the one that goes structurally unnoticed; the waiter's heartbeat (`<inbox>.wait`) is how you see it is live. The waiter passes its args to `tick.sh`: `--doc "<this file>" --token <your token> --workers "<bucket dir>/<leg1>.md <bucket dir>/<leg2>.md"` (or comma-separated — `--workers` accepts space- **and** comma-separated docs, both spellings produce identical output; use absolute paths, because a bare worker doc name resolves against the handover ROOT, not your bucket, and reads `NOTFOUND`) — one batched line: heartbeat, worker locks, worker processes, scheduled jobs, suite locks, open PRs, usage. Per-worker lock status is one of **`FRESH`** (held, heartbeat current), **`STALE`** (held, heartbeat aged), **`WRAPPED`** (lock released and the worker's last status bullet says `WRAPPED` — the normal end of a worker, nothing to reclaim), **`NOLIVE`** (no lock, no marker bullet, and older than `TICK_NOLIVE_MIN` minutes (default 10) — the worker never went LIVE; `ListAgents`, then `SendMessage` it the `queue-lock.sh acquire <its doc>` command, your chief's session name and its token), **`FORKED`** (its session transcript ends in a `continued-in` record — forked or backgrounded, likely without its preface; message it the same way, or relaunch), **`FREE`** (the literal token `tick.sh` emits when the lock is gone while the worker has *not* wrapped — a lost lock, reclaim it; its own comments call this state "MISSING" as a concept, but `FREE` is what actually appears in `workers=`), **`UNVERIFIED`** (a lock *named* for the worker doc exists but records a path that does not resolve here, so `queue-lock.sh` can neither attribute it nor rule it out — **not** free: find its owner before anything else, never reclaim on it), or **`NOTFOUND`** (the worker doc did not resolve — a warning about a typo'd/nonexistent path, *not* a dead lock; never mistake it for a released lock). The line also ends `workerset=<ok\|STALE:unarmed=…;unlisted=…\|unknown\|skip>` — see ACTION ZERO step 10: `STALE` means re-start the waiter, not worker trouble. It then ends `board=<ok\|STALE:<age>\|MISSING\|skip>` — whether `chief-board.html` still matches the state; anything but `ok` means re-run ACTION ZERO step 12. Next comes `tracker=<ok\|STALE:<age>\|MISSING\|skip>` — whether `roadmap-tracker.html` still matches the Jira mirror and the plan files (`skip` with no `tracker:` line or `tracker: none`); `STALE`/`MISSING` means refresh and re-render the tracker (step 12). Then `vault=<ok\|STALL:<age>,<n>\|PUSH-LAG:<age>\|skip\|unknown>` — the notes vault's commit health: `STALL` = the vault's auto-commit is stuck (the waiter wakes you; reproduce with `git -C <vault> hook run pre-commit`, usually a gitleaks false positive in a staged file), `PUSH-LAG` = commits unpushed past `TICK_VAULT_PUSHLAG_MIN`. The line also carries `orphans-wip=<0\|n:KEY,KEY\|n\|?\|skip>` — In Progress / In Review tickets with no worker and no open PR (keys named up to 5, a bare count above that, `?` when the open-PR read failed): a non-zero value wakes the waiter; run `next-dispatchable.sh --workers-from <fleet manifest>` (its RESUME rows come first and pass the file-collision check; the bare `--resume-only` read the tick uses knows no manifest and skips collisions) and dispatch each as a RESUME worker, or park it. A trailing `slotage=<worker>:<range>:<n>suites:<age>m[,…]` (just before `tmp=`, absent unless a live holder kept a shared suite slot past `HIMMEL_SUITE_SLOT_CAP`, default 1200 s) names a starving suite holder; it never wakes the waiter — rule it as you would a worker's own report. A trailing `tmp=<pct>` (just before `spare=`) is how full `/tmp` is, from a read-only `df`; `tmp=<pct>!` at 80 % or more (`TICK_TMP_WARN`). It never wakes the waiter and the tick never reaps: when it shows `!`, run `tmp-reap.sh` or clear stale suite dirs yourself (doctor C48 warns at 80 %, above 50 % on a RAM disk) |
+| tick | by hand | the only unconditional check of the five, so its absence is the one that goes structurally unnoticed. `tick.sh` args: `--doc "<this file>" --token <your token> --workers "<bucket dir>/<leg1>.md <bucket dir>/<leg2>.md"` (or comma-separated — `--workers` accepts space- **and** comma-separated docs, both spellings produce identical output; use absolute paths, because a bare worker doc name resolves against the handover ROOT, not your bucket, and reads `NOTFOUND`) — one batched line: heartbeat, worker locks, worker processes, scheduled jobs, suite locks, open PRs, usage. Per-worker lock status is one of **`FRESH`** (held, heartbeat current), **`STALE`** (held, heartbeat aged), **`WRAPPED`** (lock released and the worker's last status bullet says `WRAPPED` — the normal end of a worker, nothing to reclaim), **`NOLIVE`** (no lock, no marker bullet, and older than `TICK_NOLIVE_MIN` minutes (default 10) — the worker never went LIVE; `ListAgents`, then `SendMessage` it the `queue-lock.sh acquire <its doc>` command, your chief's session name and its token), **`FORKED`** (its session transcript ends in a `continued-in` record — forked or backgrounded, likely without its preface; message it the same way, or relaunch), **`FREE`** (the literal token `tick.sh` emits when the lock is gone while the worker has *not* wrapped — a lost lock, reclaim it; its own comments call this state "MISSING" as a concept, but `FREE` is what actually appears in `workers=`), **`UNVERIFIED`** (a lock *named* for the worker doc exists but records a path that does not resolve here, so `queue-lock.sh` can neither attribute it nor rule it out — **not** free: find its owner before anything else, never reclaim on it), or **`NOTFOUND`** (the worker doc did not resolve — a warning about a typo'd/nonexistent path, *not* a dead lock; never mistake it for a released lock). The line also ends `workerset=<ok\|STALE:unarmed=…;unlisted=…\|unknown\|skip>` — see ACTION ZERO step 10: `STALE` means the manifest is out of date, not worker trouble. It then ends `board=<ok\|STALE:<age>\|MISSING\|skip>` — whether `chief-board.html` still matches the state; anything but `ok` means re-run ACTION ZERO step 12. Next comes `tracker=<ok\|STALE:<age>\|MISSING\|skip>` — whether `roadmap-tracker.html` still matches the Jira mirror and the plan files (`skip` with no `tracker:` line or `tracker: none`); `STALE`/`MISSING` means refresh and re-render the tracker (step 12). Then `vault=<ok\|STALL:<age>,<n>\|PUSH-LAG:<age>\|skip\|unknown>` — the notes vault's commit health: `STALL` = the vault's auto-commit is stuck (reproduce with `git -C <vault> hook run pre-commit`, usually a gitleaks false positive in a staged file), `PUSH-LAG` = commits unpushed past `TICK_VAULT_PUSHLAG_MIN`. The line also carries `orphans-wip=<0\|n:KEY,KEY\|n\|?\|skip>` — In Progress / In Review tickets with no worker and no open PR (keys named up to 5, a bare count above that, `?` when the open-PR read failed): on a non-zero value run `next-dispatchable.sh --workers-from <fleet manifest>` (its RESUME rows come first and pass the file-collision check; the bare `--resume-only` read the tick uses knows no manifest and skips collisions) and dispatch each as a RESUME worker, or park it. A trailing `slotage=<worker>:<range>:<n>suites:<age>m[,…]` (just before `tmp=`, absent unless a live holder kept a shared suite slot past `HIMMEL_SUITE_SLOT_CAP`, default 1200 s) names a starving suite holder; rule it as you would a worker's own report. A trailing `tmp=<pct>` (just before `spare=`) is how full `/tmp` is, from a read-only `df`; `tmp=<pct>!` at 80 % or more (`TICK_TMP_WARN`). The tick never reaps: when it shows `!`, run `tmp-reap.sh` or clear stale suite dirs yourself (doctor C48 warns at 80 %, above 50 % on a RAM disk) |
 | usage | 300 s | poll `usage-preflight.sh`, emit only when the state word changes (headroom → park → weekly-ceiling) |
 | CI | 600 s | poll `gh run list -R <owner/repo> --limit 20 --json databaseId,status`, emit only newly-completed runs; a red main run is triaged by `chief-sections/main-red.md` before any cause is named |
 | notes repo | 300 s | the notes vault is already covered by the tick's `vault=` field (no loop to start); only a *second* repo for handover state needs this: emit only on STALL (dirty files older than the commit cadence) or PUSH-LAG |
-| telegram | 1 s poll, event-driven | **Runs inside the step-10 waiter.** Operator messages sent from Telegram as `/chief <your session name> <text>`, the inbox being `<inbox>`. The waiter drains it each second with `inbox-follow.sh --once` and wakes you with `WAKE telegram` plus the line(s). The persisted read cursor (`<inbox>.cursor`, a byte offset) means a line appended while no waiter ran is delivered on the next start, and delivered lines are not replayed (at-least-once: a waiter killed mid-emit can repeat one line). The file must exist before the bridge will write to it (step 11). See step 11 for the authority these lines carry and how to reply. A Stop hook stops the turn once when a Telegram line got no `reply` (`stop-chief-telegram-reply.sh`) |
+| telegram | as messages arrive | Operator messages sent from Telegram as `/chief <your session name> <text>` arrive in your thread. See step 11 for the authority these lines carry and how to reply. A Stop hook stops the turn once when a Telegram line got no `reply` (`stop-chief-telegram-reply.sh`) |
 
 The three polling monitors are plain Bash loops over already-versioned inputs;
 write them in the session scratchpad, not in the repo. The context-fill probe
 (`scripts/context-fill.sh --percent`) **fails inside a Monitor** — run it in an
 ordinary Bash call.
 
-**Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints one `budget ... verdict=OK|HANDOVER` line (the turn and cache-read thresholds, their env names, the exit codes and the `fill=` readout, which never changes the verdict, are in its header). Hand over at `HANDOVER`. The waiter reads it first in every tick pass and raises `WAKE handover-budget` ahead of any other wake, repeating it while the verdict holds (`chief-wait.sh` header), so a wake absorbed mid-turn is not lost. An `OK` without `fill=` leaves that repeat marker alone (the header's "clears on OK" means an `OK` that carries `fill=`), and the TICK line's `fill=` field shows the budget's measured fill. Run it by hand in an ordinary Bash call.
+**Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints one `budget ... verdict=OK|HANDOVER` line (the turn and cache-read thresholds, their env names, the exit codes and the `fill=` readout, which never changes the verdict, are in its header). Hand over at `HANDOVER`. The TICK line's `fill=` field shows the budget's measured fill. Run it by hand in an ordinary Bash call.
 
 **Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints one `worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` line from the worker's own transcript (exit codes, the 2000/4700 defaults of operator decision 470 and the `WORKER_COST_SOFT_K`/`WORKER_COST_HARD_K` overrides are in its header). A worker at `SOFT` sends the
 chief a `FINDING` quoting the line; at `HARD` it `WRAP`s with a resume brief. On the chief
@@ -135,7 +115,7 @@ side, `tick.sh --burn` suffixes a worker's `burn=` token with `!SOFT` or `!HARD`
 (`burn=N77:32.3k/100.0k!SOFT`); a plain tick is unchanged. Treat `!HARD` like any wrap
 request: ask the worker to hand off.
 
-**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes and `--notify` in its header). The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) and the waiter wakes once per new `conflict` or `no-ci` token; `ci-slow` and `idle` never wake: run the command for the detail.
+**Stuck PRs.** The tick's `prs=` field does not say why a PR is stuck. Run `<kit>/pr-stall.sh --manifest <fleet manifest>` by hand for one `STALL <pr> <class> <worker> <detail>` line per stuck PR (classes and `--notify` in its header). The tick carries `stall=<pr>:<class>,...` (`tick.sh` header) run the command for the detail.
 
 **Stuck tickets.** The tick's `orphans-wip=` field counts In Progress / In Review
 tickets nobody holds. To see every stuck In Progress / In Review / IN CI ticket with
@@ -145,7 +125,7 @@ its header). Give each one a disposition:
 A RESUME row that shares a file with a worker, an open PR or another listed row is information,
 never a hold (`next-dispatchable.sh` header, "Overlaps"). The tick also re-reads the Live-state
 `pool-disposition:` lines: `pool-stale=<n>:<KEY>,...` and `residual-unversioned=<n>:<KEY>,...` are
-defined in the `tick.sh` header, and the waiter wakes once per newly stale key. The release ledger is
+defined in the `tick.sh` header. The release ledger is
 the record of a release ruling; the ruling comment the tick reads is only a mirror copy.
 
 **Label what the operator asks for.** A ticket you file because the operator
@@ -170,8 +150,8 @@ where GitHub itself queues the rest), hold new dispatches until the count drops 
 and find the burst; the ACTION line fires once, the status line is what keeps the hold.
 It never holds a dispatch or a rerun on a run count,
 however large, or on `startup_failure` runs; an old reading that a run count was OVER is
-not a reason to wait. The waiter's wake key does not carry `ciguard`.
+not a reason to wait.
 
-**Version mismatch.** Each tick runs `<kit>/version-status-audit.sh` once and carries `vmismatch=<n|?>` on the TICK line (`tick.sh` header; the RESET classes are in the audit's header). The waiter wakes while `vmismatch` is positive and on any change of the count (not on `0` or `?`). On a wake, run the audit by hand and reset each RESET row to To Do with a reason comment.
+**Version mismatch.** Each tick runs `<kit>/version-status-audit.sh` once and carries `vmismatch=<n|?>` on the TICK line (`tick.sh` header; the RESET classes are in the audit's header). While `vmismatch` is positive, run the audit by hand and reset each RESET row to To Do with a reason comment.
 
 **24-hour trust run samplers.** During the 24-hour trust run the chief runs four read-only samplers from `<kit>/`: `trust-owner-sample.sh`, `trust-slot-sample.sh [--since ISO]`, `trust-refusal-sample.sh [--since ISO]` and `trust-reach-sample.sh [--since ISO]`. None writes Jira, a status, a version, a launch, a ledger or a doc; each prints JSON lines on stdout (row fields in its header), and a source it cannot read prints `UNKNOWN <what>` and exits 3 (never an empty list).

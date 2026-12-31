@@ -45,7 +45,6 @@ echo "== RED: a doc literal the CLI refuses =="
 run_case "retired tick flag" 1 docs/a.md 'run `bash scripts/handover/chief-kit/tick.sh --legs "a b"` first' # old-term-ok: the retired flag
 run_case "unknown board flag in a fence" 1 docs/a.md 'node scripts/handover/chief-kit/board.mjs --doc d.md --nope x'
 run_case "retired board flag --out in a fence" 1 docs/a.md 'node scripts/handover/chief-kit/board.mjs --doc d.md --out b.html'
-run_case "refused launcher flag" 1 docs/a.md 'headed-arm-worker.sh --console me' # old-term-ok: the refused flag
 run_case "flag on a backslash-continued line" 1 docs/a.md $'bash scripts/handover/chief-kit/tick.sh --doc d \\\n    --nope x'
 case "$LAST_OUT" in *docs/a.md:1:*--nope*) pass "continued finding is reported at the first line" ;; *) fail "continued finding line: $LAST_OUT" ;; esac
 run_case "flag in a SKILL.md" 1 marketplace/plugins/x/skills/y/SKILL.md 'run chief.sh --nope'
@@ -62,7 +61,7 @@ run_case "continued invocation with only accepted flags" 0 docs/a.md $'bash scri
 run_case "another executable sharing the name prefix" 0 docs/a.md 'tick.sh-wrapper --nope'
 run_case "a closing backtick ends the gen-briefs invocation" 0 docs/a.md 'run `gen-briefs` and read the --nope notes'
 run_case "another tool named like a suffix" 0 docs/a.md 'bash test-tick.sh --nope'
-run_case "old-term-ok marker skips the line" 0 docs/a.md 'headed-arm-worker.sh --console me <!-- old-term-ok: shows the refusal -->'
+run_case "old-term-ok marker skips the line" 0 docs/a.md 'tick.sh --nope x <!-- old-term-ok: shows the refusal -->'
 run_case "history dirs are not scanned" 0 docs/migration/old.md 'tick.sh --nope x'
 run_case "non-doc paths are not scanned" 0 scripts/x.sh 'tick.sh --nope x'
 

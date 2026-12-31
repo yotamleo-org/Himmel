@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # test-dev-graph.sh — check-dev-graph.sh fails when the development graph no longer matches the code it names.
-# selector: names chief.sh chief-wait.sh tick.sh next-dispatchable.sh gen-briefs.py
+# selector: names chief.sh tick.sh next-dispatchable.sh gen-briefs.py
 # selector: names headed-arm-worker.sh running-a-chief.md rulings.md merges-and-fork-prs.md worker-preface.md check-commit-msg.sh
 # selector: names .pre-commit-config.yaml check-cr-before-push.sh pr-check.md
 # selector: names panel-first-pass.sh review-round.sh glossary.md grant-round.sh
 # selector: names check-cr-marker-on-pr-create.sh check-ci.sh ready-check.sh judge-ladder.sh
 # selector: names write-verdict.sh verdict-go.sh go.sh merge-on-green.sh
-# selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh worker-event.sh
-# selector: names residual-lines.sh wrap-merged.sh close-wrapped-worker.sh succession-tracker.sh
+# selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh
+# selector: names residual-lines.sh wrap-merged.sh succession-tracker.sh
 # selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh chief-budget.sh
+# selector: names chief-template.md successor-start.md wrapping.md
 # Platform guard: bash 3.2+, jq, awk, grep.
 set -u
 
@@ -334,7 +335,7 @@ missing=$(jq -r '[.nodes[].id, .edges[].id] as $ids
   | map(select(IN($ids[]) | not)) | join(" ")' "$ROOT/docs/guide/dev-graph/graph.json" 2>&1)
 if [ -z "$missing" ]; then ok "ship loop: ticket, CodeRabbit, review gate, CI release and close are on the graph"; else bad "ship loop: missing from the graph: $missing"; fi
 
-for b in chief.sh chief-wait.sh tick.sh merge-on-green.sh go.sh check-ci.sh ready-check.sh; do
+for b in chief.sh tick.sh merge-on-green.sh go.sh check-ci.sh ready-check.sh; do
   if grep -qF "$b" "$SELF"; then :; else bad "suite does not name $b"; fi
 done
 

@@ -128,9 +128,6 @@ its own tree: a fleet prune keeps a tree another prune holds, --only waits up to
 30 s for it. A host with neither lock tool nor perl takes no lock. A lock tool
 that exits with anything but 0 or 1 warns once, and the run goes on without one.
 
-Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
-every branch name first, prunes and fetches once, then creates them in parallel.
-
 This command never forces past a refusal. If it refuses, leave the worktree in place
 and check the reason with its owner.'
 

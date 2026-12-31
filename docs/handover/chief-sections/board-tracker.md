@@ -4,8 +4,9 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
 
 12. **The chief board is not a chief duty.** No chief turn renders it, and no wake or housekeeping row
     asks for it. `board.mjs` writes only `<chief doc stem>.board.json` (schema `himmel.board/1`) beside
-    the chief doc, from code: the waiter's sample tick (`TICK_BOARD_RENDER=1`) starts it detached when
-    the tick's `board=` field reads `MISSING` or `STALE:<age>`, at most once per 120 s and one at a time.
+    the chief doc, from code: `verdict-go.sh` and `wrap-merged.sh` render it, and a tick run with
+    `TICK_BOARD_RENDER=1` starts it detached when its `board=` field reads `MISSING` or `STALE:<age>`,
+    at most once per 120 s and one at a time.
     `board=` stays a tick field for you to read; it never wakes you. The operator reads the board on the
     Chief board page of `himmelctl ui` (the config UI Fleet page). `board.mjs` refuses the old
     page and view options with exit 2: there is no HTML page and no archive page.
@@ -31,7 +32,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
       --tracker-html <f>` fails when either differs from the tick's.
     - `queue`: the ranked queue, which is not the chief doc's `queue:` line. It is
       `next-dispatchable.sh --queue`'s numbering of every open ticket of the earliest
-      unreleased version, in the order the waiter dispatches from, as the tick's pool
+      unreleased version, in dispatch order, as the tick's pool
       snapshot holds it (tick.sh `--emit-fp` prints the lines after `board-fp=`):
       `{version, total, doc, pline, state, reason, incoming_total, incoming}`. `incoming`
       lists at most 50 tickets no worker or open PR holds, each `{n, key, priority, title}`
@@ -125,7 +126,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
 
     **Which version the page shows.** `focus-version:` and the `release: <R>` line pick it: `auto`, or no `focus-version:` line beside a `release:` line, follows the current version of the declared release; a pinned version stays until you change the line; `none` turns the page off (`focus-refresh.sh` header). When the release cannot be read the refresh prints `focus=FAILED:release`, warns on stderr and keeps the published page; it never falls back to a stale version. `chief.sh next` carries the line forward.
 
-    **Automatic refresh.** When the version rule above resolves to a page, `wrap-merged.sh` runs `bash "<kit>/focus-refresh.sh" --doc <chief doc>` after every merge and prints `focus=ok|busy|WARN:<warn>|FAILED:<stage>|skip`, never failing the wrap (stages, WARN states and `focus-state` in the `focus-refresh.sh` header). `focus-refresh.sh --doc <doc> --status` prints the same state (`chief-wait.sh` wakes on `FAILED` or `DIRTY` for 10 min or more). The page stays local, as above. Each card also shows its worker (owner, PR, state). `status-drift.sh` is the report-only drift check (last line `sdrift=<n>:<sig8>`; its header lists the rows, `VERSION-DRIFT` included, which the wrap prints as `drift:`). `ticket-hold.sh <KEY> --reason <r> --owner <o>` (or `--release`) sets and clears the `held` label; its `--release --cloud-session <session_id>` form frees a ticket a cloud session holds only when that session will never end on its own (it writes one `cloud-takeover` row, makes no Jira call, and nothing calls it automatically).
+    **Automatic refresh.** When the version rule above resolves to a page, `wrap-merged.sh` runs `bash "<kit>/focus-refresh.sh" --doc <chief doc>` after every merge and prints `focus=ok|busy|WARN:<warn>|FAILED:<stage>|skip`, never failing the wrap (stages, WARN states and `focus-state` in the `focus-refresh.sh` header). `focus-refresh.sh --doc <doc> --status` prints the same state (the tick line's `focus=` shows it). The page stays local, as above. Each card also shows its worker (owner, PR, state). `status-drift.sh` is the report-only drift check (last line `sdrift=<n>:<sig8>`; its header lists the rows, `VERSION-DRIFT` included, which the wrap prints as `drift:`). `ticket-hold.sh <KEY> --reason <r> --owner <o>` (or `--release`) sets and clears the `held` label; its `--release --cloud-session <session_id>` form frees a ticket a cloud session holds only when that session will never end on its own (it writes one `cloud-takeover` row, makes no Jira call, and nothing calls it automatically).
 
     The chief workflow publishes no split focus, Done or future pages (`tracker.py`
     still accepts `--out-done` and `--out-future`); drop any `tracker-done:` or

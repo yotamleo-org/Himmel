@@ -2,7 +2,7 @@
 # verify: fix
 # mutate: scripts/config-ui/board.ts::else if (r?.op !== "correct") damaged++;
 # tools: bun
-# evidence: the Status page's ledger reader, run under Bun (https://bun.com), and the ask drift check both count a line without a text id or ref as damaged
+# evidence: the Status page's ledger reader, run under Bun (https://bun.com), counts a line without a text id or ref as damaged
 # not-shown: the owe.sh part, which stays on the ticket, and the look of the page in a real browser (https://bun.sh)
 set -u
 
@@ -29,9 +29,4 @@ echo "$seen"
 [ "$seen" = "add: damaged 1
 close: damaged 1" ] || fail "a line without its id or ref is dropped without a word"
 
-printf '%s\n' '# chief' >"$w/doc.md"
-out="$(bash scripts/handover/chief-kit/waiting-ask-drift.sh --doc "$w/doc.md" --bucket "$w/add" 2>"$w/err")"
-rc=$?
-echo "ask drift over a row without an id: exit $rc"
-{ [ "$rc" -eq 2 ] && [ -z "$out" ]; } || fail "a ledger line without a text id is read as sound"
 echo "EVIDENCE-CLAIM holds"

@@ -1,5 +1,3 @@
-"""Build the hook payload, or validate it in a private directory before publication."""
-
 import hashlib
 import json
 import os

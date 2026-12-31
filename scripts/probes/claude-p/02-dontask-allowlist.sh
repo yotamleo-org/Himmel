@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # Probe 2: --permission-mode dontAsk + --allowedTools.
-# Run A: allowlist covers Write -> verify artifact file exists.
-# Run B: allowlist does NOT cover Write -> verify artifact absent AND
-# permission_denials populated in the JSON envelope. Verify by ARTIFACT
-# (file presence/absence), never by rc.
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

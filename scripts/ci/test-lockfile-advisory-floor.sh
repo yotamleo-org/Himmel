@@ -2,17 +2,6 @@
 # Test that shipped lockfiles resolve a package at or above the release that fixes an
 # advisory: postcss-selector-parser in the docs site (GHSA-rj75-hqrm-r3gf) and zod under
 # the MCP server and AG-UI client lockfiles (SNYK-JS-ZOD-20510278, CVE-2023-54404).
-#
-# The fixtures under test-lockfile-advisory-floor-fixtures/ are the verbatim pre-fix
-# entries of the real lockfiles (site/package-lock.json as of b5e4ac4a2; the zod ones as
-# of b158d60a1), so each floor check is proven against what the real lockfile held, not
-# a hand-written look-alike.
-#
-# Usage: bash scripts/ci/test-lockfile-advisory-floor.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

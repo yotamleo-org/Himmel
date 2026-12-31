@@ -77,7 +77,7 @@ contains "R7 the token is printed for WRAP" "$OUT" "release-token: \`host-pid42\
 contains "R7 HEAD is printed" "$OUT" "HEAD $head"
 contains "R7 the verdict is printed" "$OUT" "usage-preflight PROCEED"
 # shellcheck disable=SC2016
-check "R7b the close-wrapped-worker release-token pattern matches" \
+check "R7b the wrap release-token pattern matches" \
   "$(logged bullet | grep -c -E 'release-token[: \t]+`?[A-Za-z0-9_.-]+-pid[0-9]+`?')" "1"
 # shellcheck disable=SC2016
 check "R7b the scorecard live shape (backticked token, effort=, model=)" \

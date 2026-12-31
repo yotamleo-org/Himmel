@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check(), as in test-relay-bind.sh; backticks are literal brief text
+# shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check(); backticks are literal brief text
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

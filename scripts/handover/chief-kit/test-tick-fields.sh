@@ -1184,23 +1184,6 @@ ar_tick "$W/ar-jump" "$W/ar-state-jump2" > /dev/null
 same 'a tick with the jump wake active writes nothing under the release records' "$(cksum "$W/ar-jump/v9.9.9/"* | tr -d '\n')" "$ar_before"
 same 'no jira create path reads the arrivals wake, so a filing is never refused or slowed by it' "$(git -C "$HERE" grep -l -e 'arrivals-jump' -e 'tick-arrivals' -- ../../jira/src ../../jira/package.json | wc -l | tr -d ' ')" '0'
 
-IFS= read -r q_loop <<'LOOP'
-for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
-LOOP
-# shellcheck disable=SC2016  # the text searched for is the loop's own, not an expansion
-q_have="$(grep -F -e 'for f in $(awk' "$HERE/chief-wait.sh" | sed -E 's/^[[:space:]]+//')"
-q_key_line=""
-if [ "$q_have" = "$q_loop" ]; then
-    # shellcheck disable=SC2016  # $4 is awk's field, not an expansion
-    q_prog="$(printf '%s' "$q_loop" | awk -F"'" '{ print $4 }')"
-    q_key_line=" $(awk -F'\t' "$q_prog" "$HERE/wake-rules.tsv" | tr '\n' ' ')"
-fi
-[ -n "$q_key_line" ] && pass "chief-wait's key field list is found" || fail "chief-wait's key field list moved"
-for q_field in workers livestate prs tails acts vmrun; do
-    contains "chief-wait's key field list holds $q_field" "$q_key_line" " $q_field "
-done
-not_contains "chief-wait's key field list gains no quota" "$q_key_line" 'quota'
-
 fr_build="$W/fr-build.py"
 cat > "$fr_build" <<'PY'
 import json, socket, sys
@@ -1337,7 +1320,6 @@ un_partial="$(un_tick)"
 contains '11376 control: the newer drift file is the stale feed' "$un_partial" ' stale=partial:0:'
 contains '11376 a partial drift with no keys reads unowned=?, never a made-up key' "$un_partial" ' unowned=?'
 not_contains '11376 and names no key from the summary itself' "$un_partial" 'unowned=1:'
-grep -q "^unowned	whole-retain-unknown	change	0	key	" "$HERE/wake-rules.tsv" && pass "11376 unowned is in the waiter's action key" || fail "11376 unowned is not in the waiter's action key"
 
 wo_doc="${KP}-10572-N5801-wrapped-open-2026-11-26-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$wo_doc.md"
@@ -1458,7 +1440,6 @@ same 'zero stalled tracks reads close-tracks=0' "$(ct_f "$ct_out_0" close-tracks
 same 'a doc with no ledger reads overdue-proofs=0' "$(ct_f "$ct_out_0" overdue-proofs)" 0
 ct_help="$(bash "$SUT" --help 2>&1)"
 same 'the header names close-tracks= and overdue-proofs=' "$(printf '%s\n' "$ct_help" | grep -c -E '^close-tracks=<n> and overdue-proofs=<n> follow open=')" 1
-same 'neither new field is in the waiter action key' "$(grep -c -E '^(close-tracks|overdue-proofs)	' "$HERE/wake-rules.tsv")" 0
 fi
 
 if [ "$fails" -eq 0 ]; then

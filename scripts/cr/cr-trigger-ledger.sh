@@ -1,31 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/cr-trigger-ledger.sh — the per-head CI-RELEASE ledger.
-#
-# NOT the CodeRabbit trigger ledger. scripts/lib/coderabbit-trigger-ledger.sh
-# records the
-# `@coderabbitai review` comments a worker posts; this file records the heads
-# whose `ci:go` label scripts/lib/cr-first-release.sh released, with the
-# reviewer verdicts that justified it. Same words, two ledgers.
-#
-# Usage:
-#   cr-trigger-ledger.sh append                 one JSON line on stdin
-#   cr-trigger-ledger.sh has <pr> <head>        rc 0 = a line exists, 1 = none
-#   cr-trigger-ledger.sh list                   one summary line per release
-#   cr-trigger-ledger.sh alert-once <key> [<text>]
-#                                               rc 0 = first time (text printed),
-#                                               rc 1 = already raised
-#   cr-trigger-ledger.sh alert-clear <slug>     forget every `<slug>|...` key
-#
-# A ledger line: {pr, head, ts, reviewers:[{slug, mode, state, verdict,
-# findings, latency_s, cost_usd}], cheap_settled_at}. cost_usd is null: the
-# critic ledger carries no cost field. cheap_settled_at is null when the cheap
-# run had not settled at release.
-#
-# Paths (env, default under the git common dir so every worktree shares them):
-#   CR_FIRST_LEDGER   <common>/cr-first-release-ledger.jsonl
-#   CR_FIRST_ALERTS   <common>/cr-first-release-alerts   (one key per line)
-#
-# bash 3.2-safe.
+# cr-trigger-ledger.sh: the per-head CI-release ledger (not the CodeRabbit trigger ledger).
 # git-env-ok: read-only rev-parse of the caller's own repo, no GIT_* value is written or trusted
 set -u
 # shellcheck source=../lib/flock.sh
@@ -106,6 +80,36 @@ case "$cmd" in
             _crl_clear "$f" "$1"
         fi
         ;;
+    -h|--help)
+cat <<'EOF'
+The per-head CI-release ledger.
+
+NOT the CodeRabbit trigger ledger: scripts/lib/coderabbit-trigger-ledger.sh records the
+`@coderabbitai review` comments a worker posts; this file records the heads
+whose `ci:go` label scripts/lib/cr-first-release.sh released, with the
+reviewer verdicts that justified it. Same words, two ledgers.
+
+Usage:
+  cr-trigger-ledger.sh append                 one JSON line on stdin
+  cr-trigger-ledger.sh has <pr> <head>        rc 0 = a line exists, 1 = none
+  cr-trigger-ledger.sh list                   one summary line per release
+  cr-trigger-ledger.sh alert-once <key> [<text>]
+                                              rc 0 = first time (text printed),
+                                              rc 1 = already raised
+  cr-trigger-ledger.sh alert-clear <slug>     forget every `<slug>|...` key
+
+A ledger line: {pr, head, ts, reviewers:[{slug, mode, state, verdict,
+findings, latency_s, cost_usd}], cheap_settled_at}. cost_usd is null: the
+critic ledger carries no cost field. cheap_settled_at is null when the cheap
+run had not settled at release.
+
+Paths (env, default under the git common dir so every worktree shares them):
+  CR_FIRST_LEDGER   <common>/cr-first-release-ledger.jsonl
+  CR_FIRST_ALERTS   <common>/cr-first-release-alerts   (one key per line)
+
+bash 3.2-safe.
+EOF
+      exit 0 ;;
     *)
         echo "usage: cr-trigger-ledger.sh append|has|list|alert-once|alert-clear" >&2
         exit 2

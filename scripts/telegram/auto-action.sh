@@ -17,7 +17,7 @@ fi
 
 case "$OP" in
     arm-resume|merge-public|launch-bypass-worker|cr-grant-delta) ;;
-    station-status|revert-main|repin-hooks|launch-worker|cr-reset|close-wrapped|relaunch-chief|restart-bridge|allow-rule)
+    station-status|revert-main|repin-hooks|launch-worker|cr-reset|relaunch-chief|restart-bridge|allow-rule)
         TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" bash "$SCRIPT_DIR/break-glass.sh" "$OP" "$ARG" "$TIME"
         exit $?
         ;;

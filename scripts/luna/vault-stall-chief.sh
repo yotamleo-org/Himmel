@@ -5,7 +5,8 @@
 #   vault-stall-chief.sh <message...>
 #
 # A vault stall (cadence:vault-stall) and a stall repair (cadence:vault-stall-repair)
-# go to the live T3 chief. No T3 route, an unconfirmed T3 send, a test-guard refusal
+# go to the live T3 chief, or to the registered T3 chief if no live one is known.
+# An unconfirmed T3 send, no chief, a failed send, a test-guard refusal
 # or any other kind (HIMMEL_ALERT_KIND, default cadence:vault-stall) hands the same
 # message to vault-stall-alert.sh, whose exit codes (0/1/2/77) and once-per-finding
 # record apply. A chief-delivered line records no finding. An empty message exits 2.
@@ -28,11 +29,11 @@ tell_chief() {
     local t3_rc=3
     case "${HIMMEL_ALERT_KIND:-cadence:vault-stall}" in cadence:vault-stall | cadence:vault-stall-repair) ;; *) return 1 ;; esac
     # shellcheck source=../lib/merge-block-alert.sh
-    if . "$_here/../lib/merge-block-alert.sh"; then
-        t3_rc=0
-        chief_alert_t3 "$msg" || t3_rc=$?
-    fi
-    [ "$t3_rc" -eq 0 ]
+    . "$_here/../lib/merge-block-alert.sh" || return 1
+    t3_rc=0
+    chief_alert_t3 "$msg" || t3_rc=$?
+    case "$t3_rc" in 0) return 0 ;; 1) return 1 ;; esac
+    chief_alert_registered "$msg"
 }
 
 if tell_chief; then

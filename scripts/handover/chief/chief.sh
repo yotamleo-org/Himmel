@@ -19,20 +19,17 @@
 # CHIEF_FILL_PERCENT, CHIEF_TEMPLATE_DIR, CHIEF_WORK_DIR (default:
 # $XDG_RUNTIME_DIR/himmel-chief when set and owned by this uid, else
 # ${TMPDIR:-/tmp}/himmel-chief-<uid>; an override is validated the same as
-# the default — see below), CHIEF_HEADED_ARM, ACTION_ZERO_SCRIPT (the
+# the default — see below), ACTION_ZERO_SCRIPT (the
 # action-zero.sh that `next` pre-computes into the successor doc),
-# ACTION_ZERO_SECS (its bound, default 300),
-# CHIEF_ARM_FOREGROUND (test seam: run the arm in the foreground instead of
-# detaching it).
+# ACTION_ZERO_SECS (its bound, default 300).
 # Each CHIEF_* env seam above, and CHIEF_CONTEXT, still reads
 # its old name, CONSOLE_*.
 # Flag seams: --name (both commands; on next it selects which chief
-# succession to continue) --arm --dry-run --model --bucket --prefix --project
-# --deadline-min --doc
+# succession to continue) --dry-run --model --bucket --prefix --project
+# --doc
 # --project (both commands; plugin /chief from any repo -- points at a repo
 # that is NOT this himmel checkout, e.g. run from ~/Websites: bucket/prefix
-# derive from it instead of himmel's own repo basename/JIRA_PROJECT_KEY, and
-# an --arm session opens there, not in himmel)
+# derive from it instead of himmel's own repo basename/JIRA_PROJECT_KEY)
 # --date (next only; overrides the day used for the SUCCESSOR's own name --
 # letting a 23:5x chief pre-mint tomorrow's A without
 # waiting for midnight; passing --date always starts that day's succession at A,
@@ -49,7 +46,7 @@
 # owned by this user, is group/other-writable, or could not be created; 4 `wrap` refused: this session has a live in-process
 # subagent, or live-subagents.sh could not prove it has none; 5 `wrap` refused:
 # this session has a live non-harness process (wrap-subtree-check.sh WITHHELD),
-# other than its own chief-wait.sh waiter, or that check could not run;
+# or that check could not run;
 # 6 `next` refused: a Results bullet quotes an operator ruling (verbatim) that
 # the decisions: line does not hold; 7 `next` refused: the outgoing doc has no
 # real `## Current direction` block; 10 `next` refused: a launch still writes to the
@@ -59,8 +56,8 @@
 # worker has no SILENT-ACTED bullet after its SILENT-ACT bullet in the outgoing doc; 18 `--project` refused: the project folder would not load the
 # himmel guard hooks (UNGUARDED_LAUNCH_OK=1 in the launching shell starts it with one WARN).
 #
-# Platform guard: POSIX bash 3.2+; --arm launches through
-# konsole via headed-arm.sh (Linux/KDE), or the konsole-macos.sh shim on macOS.
+# Platform guard: POSIX bash 3.2+. chief.sh starts no session itself: the
+# chief starts in T3, or by hand with the printed launch line.
 set -Eeuo pipefail
 CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
 trap 'CHIEF_LAST_ERR="line $LINENO (exit $?): $BASH_COMMAND"' ERR
@@ -104,13 +101,13 @@ ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 usage() {
     cat <<'USAGE'
-usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
+usage: chief.sh new  [--name <slug>] [--dry-run] [--model <m>]
                        [--bucket <b>] [--prefix <P>] [--project <dir>]
-                       [--deadline-min <n>] [--context <1m|standard>]
+                       [--context <1m|standard>]
        chief.sh next [--doc <path>] [--date <YYYY-MM-DD>] [--name <slug>]
-                       [--arm] [--dry-run] [--model <m>] [--bucket <b>]
-                       [--prefix <P>] [--project <dir>] [--deadline-min <n>]
-                       [--context <1m|standard>] [--no-relay-on-live]
+                       [--dry-run] [--model <m>] [--bucket <b>]
+                       [--prefix <P>] [--project <dir>]
+                       [--context <1m|standard>]
                        [--reason <text>]
        chief.sh wrap <chief-doc> <release-token> [<text>]
        chief.sh overflow --doc <chief-doc>
@@ -135,14 +132,6 @@ never refuses a hand-over.
 Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to the standard context.
 
-next leaves a marker beside the outgoing console's inbox; its chief-wait.sh waiter
-then wakes the outgoing console ONCE, when the successor holds its queue lock, with
-relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
-relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
---relay-on-live is the default and stays accepted.
-next --arm fires the successor's start signal itself: a detached watcher touches it
-once the HANDOFF holds no `<...>` placeholder, or CHIEF_SIGNAL_GRACE_SEC (default
-300) seconds after next, whichever comes first. A hand touch only fires it sooner.
 next appends the outgoing shift's load row to the bucket's load record
 (chief-kit/chief-load-row.sh); --reason (next only) is the handover reason it records.
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
@@ -270,114 +259,16 @@ console_metadata() {
     bun "$repo/scripts/telegram/chief-route.ts" register "$1" "$bucket" "${project_dir:-$repo}" >/dev/null 2>&1 || true
 }
 
-do_arm() {
-    local session="$1" doc="$2" fill_signal="$3" log="$4" handoff="${5:-}" arm
-    mkdir -p "$(dirname "$log")"
-    arm="${CHIEF_HEADED_ARM:-$HERE/../headed-arm.sh}"
-    local -a leg_env_names=()
-    local leg_env_name
-    for leg_env_name in $(chief_context_worker_env_unset_names); do
-        leg_env_names+=("$leg_env_name")
-    done
-    unset "${leg_env_names[@]}"
-    local bus_var
-    for bus_var in $(compgen -v HIMMEL_BUS_); do unset "$bus_var"; done
-    export HIMMEL_BUS_NAME="$session"
-    if [ "$CONTEXT_GIVEN" -eq 1 ]; then
-        export CHIEF_CONTEXT="$CHIEF_CONTEXT_RESOLVED_MODE"
-    fi
-    [ -z "$handoff" ] || fire_signal_when_ready "$handoff" "$fill_signal" "$SIGNAL_GRACE_SEC"
-    if [ "${CHIEF_ARM_FOREGROUND:-0}" = "1" ]; then
-        bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model"
-    elif command -v setsid >/dev/null 2>&1; then
-        setsid nohup bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model" >/dev/null 2>&1 &  # t13b-ok: one detached arm, bounded by its deadline epoch
-    else
-        nohup bash "$arm" --role chief "$session" "$doc" "$fill_signal" "$deadline_epoch" "$log" "$model" >/dev/null 2>&1 &  # t13b-ok: one detached arm, bounded by its deadline epoch
-    fi
-    echo "armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
-    echo "arm-log: $log"
-}
-
-fire_signal_when_ready() {
-    # shellcheck disable=SC2016
-    local w='h=$1 s=$2 end=$(( $(date +%s) + 10#$3 ))
-while [ ! -e "$s" ] && [ "$(date +%s)" -lt "$end" ] && { grep -q "\`<[^\`]*>\`" "$h" 2>/dev/null; [ "$?" -ne 1 ]; }; do sleep 2; done
-[ -e "$s" ] || : > "$s"'
-    if command -v setsid >/dev/null 2>&1; then
-        setsid nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
-    else
-        nohup bash -c "$w" signal-fire "$1" "$2" "$3" </dev/null >/dev/null 2>&1 &  # t13b-ok: one detached watcher, bounded by its grace
-    fi
-    echo "signal-fire: $2 once the HANDOFF is filled, at the latest in ${3}s"
-}
-
 wrap_subtree_gate() {
-    local sub src=0 plan kills blocks pid subs sp cmd now
+    local sub src=0
     sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
     [ "$src" -ne 0 ] || return 0
+    printf '%s\n' "$sub" >&2
     if [ "$src" -ne 1 ]; then
-        printf '%s\n' "$sub" >&2
         err "wrap refused: cannot prove this session has no live processes (above) - run it from the console's own session"
         exit 5
     fi
-    plan=$(printf '%s\n' "$sub" | awk '
-        /^  pid=/ { n++; for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[1] == "pid") p = kv[2]; if (kv[1] == "ppid") q = kv[2] }
-                    pid[n] = p; par[n] = q; row[n] = $0 }
-        function wrapper(r) { return r ~ /cmd=[^ ]*(bash|zsh|sh) -c (source|\.) [^ ]*shell-snapshots\/snapshot-/ }
-        END {
-            for (a = 1; a <= n; a++) if (row[a] ~ /cmd=([^ ]*\/)?(bash|sh|zsh) ([^ ]*\/)?chief-wait\.sh( |$)/) { ex[pid[a]] = 1; w[pid[a]] = 1 }
-            for (pass = 0; pass < 8; pass++) for (a = 1; a <= n; a++) {
-                if (par[a] in ex) ex[pid[a]] = 1
-                if (wrapper(row[a])) {
-                    kids = 0; bad = 0
-                    for (b = 1; b <= n; b++) if (par[b] == pid[a]) { kids++; if (!(pid[b] in ex)) bad++ }
-                    if (kids > 0 && !bad) ex[pid[a]] = 1
-                }
-            }
-            for (a = 1; a <= n; a++) if (pid[a] in w) dep[pid[a]] = 0
-            for (pass = 0; pass < 8; pass++) for (a = 1; a <= n; a++) if ((par[a] in dep) && !(pid[a] in dep)) dep[pid[a]] = dep[par[a]] + 1
-            for (a = 1; a <= n; a++) { if (pid[a] in w) print "KILL " pid[a]; else if (pid[a] in dep) { c = row[a]; sub(/^.*cmd=/, "", c); print "SUB " dep[pid[a]] " " pid[a] " " c } else if (!(pid[a] in ex)) print "BLOCK " row[a] }
-        }')
-    blocks=$(printf '%s\n' "$plan" | sed -n 's/^BLOCK //p')
-    kills=$(printf '%s\n' "$plan" | sed -n 's/^KILL //p')
-    subs=$(printf '%s\n' "$plan" | sed -n 's/^SUB //p' | sort -rn)
-    if [ -n "$blocks" ] || [ -z "$kills" ]; then
-        printf '%s\n' "$sub" >&2
-        err "wrap refused: this session has live non-harness processes (above) - stop them or let them finish, then re-run"
-        exit 5
-    fi
-    for pid in $kills; do
-        if { ps -ww -o args= -p "$pid" 2>/dev/null || ps -o args= -p "$pid" 2>/dev/null; } | grep -Eq '^([^ ]*/)?(bash|sh|zsh) ([^ ]*/)?chief-wait\.sh( |$)'; then
-            while read -r _ sp cmd; do
-                now=$(ps -ww -o args= -p "$sp" 2>/dev/null || ps -o args= -p "$sp" 2>/dev/null) || now=""
-                [ -n "$now" ] || continue
-                case "$now" in "$cmd"*) [ -n "$cmd" ] || { err "wrap refused: descendant $sp of the chief-wait waiter has no recorded command - waiter left running, re-run"; exit 5; } ;; *)
-                    err "wrap refused: descendant $sp of the chief-wait waiter changed since the check (now: $now) - waiter left running, re-run"
-                    exit 5 ;;
-                esac
-                kill -TERM "$sp" 2>/dev/null || true
-                for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$sp" 2>/dev/null || break; sleep 0.2; done
-                if kill -0 "$sp" 2>/dev/null; then
-                    kill -KILL "$sp" 2>/dev/null || true
-                    sleep 0.2
-                fi
-                if kill -0 "$sp" 2>/dev/null; then
-                    err "wrap refused: descendant $sp of the chief-wait waiter survived TERM and KILL - waiter left running, re-run once it exits"
-                    exit 5
-                fi
-            done <<EOS
-$subs
-EOS
-            kill -TERM "$pid" 2>/dev/null || true
-        fi
-    done
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        src=0; sub=$(bash "${WRAP_SUBTREE_CHECK_BIN:-$HERE/../wrap-subtree-check.sh}" 2>&1) || src=$?
-        [ "$src" -ne 0 ] || return 0
-        sleep 0.5
-    done
-    printf '%s\n' "$sub" >&2
-    err "wrap refused: processes are still alive after stopping the chief-wait waiter (above) - re-run once they exit"
+    err "wrap refused: this session has live non-harness processes (above) - stop them or let them finish, then re-run"
     exit 5
 }
 
@@ -569,8 +460,6 @@ esac
 
 NAME="chief"
 NAME_GIVEN=0
-ARM=0
-RELAY_ON_LIVE=1
 DRY_RUN=0
 MODEL=""
 CONTEXT=""
@@ -578,7 +467,6 @@ CONTEXT_GIVEN=0
 BUCKET=""
 PREFIX=""
 PROJECT_ARG=""
-DEADLINE_MIN=480
 DOC_ARG=""
 DATE_ARG=""
 REASON=""
@@ -609,13 +497,6 @@ while [ "$#" -gt 0 ]; do
             [ "$CMD" = next ] || { err "--reason is only valid for 'next'"; usage >&2; exit 1; }
             [ "$#" -ge 2 ] || { usage >&2; exit 1; }
             REASON="$2"; shift 2 ;;
-        --arm) ARM=1; shift ;;
-        --relay-on-live)
-            [ "$CMD" = next ] || { err "--relay-on-live is only valid for 'next'"; usage >&2; exit 1; }
-            RELAY_ON_LIVE=1; shift ;;
-        --no-relay-on-live)
-            [ "$CMD" = next ] || { err "--no-relay-on-live is only valid for 'next'"; usage >&2; exit 1; }
-            RELAY_ON_LIVE=0; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --model) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; MODEL="$2"; shift 2 ;;
         --model=*) MODEL="${1#--model=}"; shift ;;
@@ -634,8 +515,6 @@ while [ "$#" -gt 0 ]; do
         --prefix=*) PREFIX="${1#--prefix=}"; shift ;;
         --project) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; PROJECT_ARG="$2"; shift 2 ;;
         --project=*) PROJECT_ARG="${1#--project=}"; shift ;;
-        --deadline-min) [ "$#" -ge 2 ] || { usage >&2; exit 1; }; DEADLINE_MIN="$2"; shift 2 ;;
-        --deadline-min=*) DEADLINE_MIN="${1#--deadline-min=}"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) err "unknown arg: $1"; usage >&2; exit 1 ;;
     esac
@@ -645,14 +524,6 @@ done
 # shellcheck source=../../lib/subagent-caps.sh
 . "$HERE/../../lib/subagent-caps.sh"
 CHIEF_LAUNCH_ENV="env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR ${SUBAGENT_CAPS_ENV[*]} CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
-
-case "$DEADLINE_MIN" in
-    ''|*[!0-9]*) err "--deadline-min must be a positive integer, got '$DEADLINE_MIN'"; exit 1 ;;
-esac
-SIGNAL_GRACE_SEC="${CHIEF_SIGNAL_GRACE_SEC:-300}"
-case "$SIGNAL_GRACE_SEC" in
-    ''|*[!0-9]*) err "CHIEF_SIGNAL_GRACE_SEC must be a whole number of seconds, got '$SIGNAL_GRACE_SEC'"; exit 1 ;;
-esac
 
 if ! root="$(handover_root)"; then
     err "set HANDOVER_DIR or run /handover-setup."
@@ -757,7 +628,7 @@ if [ -n "$project_dir" ]; then
         if [ "${UNGUARDED_LAUNCH_OK:-}" = "1" ]; then
             echo "WARN unguarded launch of $_lg_name in $_lg_phys ($_lg_reason; UNGUARDED_LAUNCH_OK=1)" >&2
         else
-            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
             exit 18
         fi
     fi
@@ -922,9 +793,7 @@ if [ "$CHIEF_CONTEXT_RESOLVED_MODE" = 1m ] && ! chief_context_model_is_fable "$l
     && chief_context_model_takes_1m_suffix "$launch_model"; then
     launch_model="${launch_model}[1m]"
 fi
-_floor_dry=1
-{ [ "$ARM" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; } && _floor_dry=0
-claude_floor_gate chief.sh "$_floor_dry" "${HEADED_ARM_CLAUDE_CLI:-claude}" || exit 2
+claude_floor_gate chief.sh 1 claude || exit 2
 
 launch_cmd() {
     local console_settings
@@ -946,19 +815,7 @@ launch_cmd() {
         "$claude_cmd"
 }
 
-_console_sha256_8() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        printf '%s' "$1" | sha256sum | cut -d' ' -f1 | cut -c1-8
-    elif command -v shasum >/dev/null 2>&1; then
-        printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1 | cut -c1-8
-    else
-        err "no sha256 hasher available (need sha256sum or shasum) to derive the per-chain work-dir digest"
-        exit 2
-    fi
-}
 
-root_canon="$(_arm_realpath "$root")"
-root_digest="$(_console_sha256_8 "$root_canon")"
 
 _console_group_or_world_writable() {
     local mode
@@ -1084,8 +941,6 @@ console_workdir_ensure() {
 }
 console_workdir_ensure "$workdir"
 
-chain_dir="$workdir/${slug}-${bucket}-${root_digest}"
-deadline_epoch=$(( $(date +%s) + 10#$DEADLINE_MIN * 60 ))
 template_dir="${CHIEF_TEMPLATE_DIR:-$repo/docs/handover}"
 console_template="$template_dir/chief-template.md"
 handoff_template="$template_dir/chief-handoff-template.md"
@@ -1116,8 +971,6 @@ cmd_new() {
         letter="$(find_free_letter)" || { err "all letters A-Z, AA-ZZ (past ZZ) are taken for today's '$name' console in $state_dir"; exit 1; }
         local doc="$state_dir/${prefix}-nextleg-${date}${letter}-${name}.md"
         local session="${prefix}-nextleg-${date}${letter}-${name}"
-        local fill_signal="$chain_dir/sig-$session"
-        local log="$chain_dir/launch-$session.log"
         echo "would-doc: $doc"
         echo "would-session: $session"
         echo "would-kit: $kit"
@@ -1126,10 +979,6 @@ cmd_new() {
         fi
         launch_line=$(launch_cmd "$session" "$doc") || exit $?
         echo "would-launch: $launch_line"
-        if [ "$ARM" -eq 1 ]; then
-            echo "would-armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
-            echo "would-arm-log: $log"
-        fi
         return 0
     fi
 
@@ -1154,8 +1003,6 @@ cmd_new() {
     [ "$claimed" -eq 1 ] || { err "all letters A-Z, AA-ZZ (past ZZ) are taken for today's '$name' console in $state_dir"; exit 1; }
     local session="${prefix}-nextleg-${date}${letter}-${name}"
     local inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${session}.md"
-    local fill_signal="$chain_dir/sig-$session"
-    local log="$chain_dir/launch-$session.log"
 
     local launch_rc=0
     launch_line=$(launch_cmd "$session" "$doc") || launch_rc=$?
@@ -1183,7 +1030,7 @@ cmd_new() {
 
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "${doc%.md}.fleet.json" \
-        FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add" \
+        FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add <manifest> <worker doc> --lane <lane>" \
         AZ_FLAGS "--acquire --render-workers --summary \"${doc%.md}.action-zero.txt\"" \
         LETTER "$letter" \
         PREDECESSOR "none — first console of the chain" \
@@ -1196,7 +1043,6 @@ cmd_new() {
         PREFIX "$prefix" \
         BUCKET "$bucket" \
         KIT "$kit" \
-        FILL_SIGNAL "$fill_signal" \
         FILL_PERCENT "$fill_percent" \
         RELEASE_TOKEN "$release_token" \
         BOARD_URL "none yet — render it locally at ACTION ZERO step 12" \
@@ -1214,10 +1060,6 @@ $(declared_release_line)" \
     printf '%s\n' "$lock_out"
 
     echo "launch: $launch_line"
-
-    if [ "$ARM" -eq 1 ]; then
-        do_arm "$session" "$doc" "$fill_signal" "$log"
-    fi
 }
 
 resolve_predecessor() {
@@ -2104,14 +1946,6 @@ launches_in_flight() {
     if [ -f "$m" ]; then
         jq -r "$JQ_W"'W[]? | objects | select((.attempt | type) == "object" and .attempt.phase == "pending") | "attempt pending: \(.label // "-") \(.doc // "")"' "$m" || return 2
     fi
-    # swallow-ok: no ps listing names no launcher; the pending-attempt rows above still count
-    ps -eo pid=,args= 2>/dev/null | awk -v m="$m" -v b="${m##*/}" '
-        index($0, "headed-arm-worker.sh") {
-            for (i = 2; i < NF; i++) if ($i == "--fleet") {
-                f = $(i + 1); gsub(/["\047]/, "", f); n = f; sub(/.*\//, "", n)
-                if (f == m || n == b) { print "launcher pid " $1 ": --fleet " f; break }
-            }
-        }' || true
 }
 
 wait_launches_settled() {
@@ -2939,8 +2773,6 @@ cmd_next() {
         successor_doc_ref="$doc"
     fi
     predecessor_digest_ref="${predecessor_handoff_ref%-HANDOFF.md}-DIGEST.md"
-    local fill_signal="$chain_dir/sig-$session"
-    local log="$chain_dir/launch-$session.log"
 
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "would-doc: $doc"
@@ -2955,15 +2787,10 @@ cmd_next() {
         fi
         launch_line=$(launch_cmd "$session" "$doc") || exit $?
         echo "would-launch: $launch_line"
-        if [ "$ARM" -eq 1 ]; then
-            echo "would-armed: name=$session doc=$doc signal=$fill_signal deadline=$deadline_epoch log=$log"
-            echo "would-arm-log: $log"
-        fi
         return 0
     fi
 
     local pred_inbox="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${predecessor_stem}.md"
-    [ "$RELAY_ON_LIVE" -eq 1 ] || rm -f "$pred_inbox.relay-on-live"
     wait_launches_settled "$predecessor_dir/${predecessor_stem}.fleet.json" || exit 10
 
     mkdir -p "$state_dir"
@@ -2982,7 +2809,7 @@ cmd_next() {
     predecessor_manifest="$predecessor_dir/${predecessor_stem}.fleet.json"
     successor_manifest="${doc%.md}.fleet.json"
     staged_manifest="$successor_manifest.staged"
-    manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add"
+    manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add <manifest> <worker doc> --lane <lane>"
     if [ -f "$predecessor_manifest" ]; then
         local carried carried_at
         carried_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -3006,7 +2833,7 @@ cmd_next() {
             err "warning: could not record the predecessor's manifest in $successor_manifest; ACTION ZERO will not carry a launch that lands after this copy"
         fi
         repoint_resume_rows "$staged_manifest"
-        manifest_note="carried from the predecessor, already in place: start the waiter with --workers-from on it"
+        manifest_note="carried from the predecessor, already in place: read it with tick.sh --workers-from"
     fi
     local tracker_kept dir_short dir_rc
     tracker_kept="$(tracker_head "$predecessor_tracker")"
@@ -3076,7 +2903,6 @@ cmd_next() {
         PREFIX "$prefix" \
         BUCKET "$bucket" \
         KIT "$kit" \
-        FILL_SIGNAL "$fill_signal" \
         FILL_PERCENT "$fill_percent" \
         RELEASE_TOKEN "none yet — acquire your own at ACTION ZERO and record it here" \
         BOARD_URL "$predecessor_board" \
@@ -3304,19 +3130,6 @@ cmd_next() {
     echo "launch: $launch_line"
     if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
         echo "handover-mode: $pred_inbox.handover"
-        if [ "$RELAY_ON_LIVE" -eq 1 ]; then
-            if printf '%s\n%s\n' "$session" "$doc" > "$pred_inbox.relay-on-live.tmp" 2>/dev/null \
-                && mv -f "$pred_inbox.relay-on-live.tmp" "$pred_inbox.relay-on-live" 2>/dev/null; then
-                echo "relay-on-live: $pred_inbox.relay-on-live"
-            else
-                rm -f "$pred_inbox.relay-on-live"
-            fi
-        fi
-    fi
-
-    if [ "$ARM" -eq 1 ]; then
-        do_arm "$session" "$doc" "$fill_signal" "$log" "$predecessor_handoff"
-        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED naming any worker not relayed, then run chief.sh wrap and stop"
     fi
 }
 
