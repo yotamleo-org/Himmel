@@ -4,7 +4,7 @@
 # root, name up to three existing files with the same basename so the next call
 # uses the right path.
 #
-# Delivered by the himmel-ops PLUGIN lane only. Self-contained: sources nothing.
+# Delivered by the himmel-ops PLUGIN lane only.
 #
 # Decision order:
 #   1. Not a Bash failure, or no `No such file or directory` line in the error: print nothing.
@@ -20,6 +20,7 @@
 #
 # Bash 3.2-compatible.
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "suggest-missing-path.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 main() {
     command -v jq >/dev/null 2>&1 || return 0
     local input tool err cwd

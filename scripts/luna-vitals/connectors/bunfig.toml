@@ -1,0 +1,2 @@
+[test]
+preload = ["../../jira/vitest.setup.ts", "../../jira/bun-test-preload.ts"]

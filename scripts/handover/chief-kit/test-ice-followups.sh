@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # test-ice-followups.sh — Hermetic tests for ice-followups.sh over a fixture Jira
 # mirror (never the operator's own). Today is pinned with ICE_FOLLOWUPS_TODAY.
-#
 # PLATFORM GUARD: The chief kit is Linux-only.
 set -uo pipefail
 KP=HIMMEL LP=LUNA

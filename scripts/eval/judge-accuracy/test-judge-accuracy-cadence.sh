@@ -64,6 +64,17 @@ check "arm refuses a missing verdict dir" '[ "$rc" = 1 ]'
 bash "$CAD" arm --verdicts "$TMP/v" --day 9 --force >/dev/null 2>&1; rc=$?
 check "arm refuses a day outside 0-6" '[ "$rc" = 1 ]'
 check "status shows it armed" 'bash "$CAD" status | grep -q "^ARMED .*HIMMEL-JudgeAccuracy"'
+cp "$CR/tab" "$CR/tab.live"
+cp "$TMP/runner/judge-accuracy-cadence.sh" "$TMP/runner.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-JudgeAccuracy' "$CR/tab.live" | head -1)" >"$CR/tab"
+cp "$CR/tab" "$CR/tab.paused"
+check "status shows not armed for commented-out row" 'bash "$CAD" status | grep -q "^not armed .*HIMMEL-JudgeAccuracy"'
+bash "$CAD" arm --verdicts "$TMP/v" >/dev/null 2>&1; rc=$?
+check "arm without --force still refuses a commented-out row (rc 3) without modifying crontab" '[ "$rc" = 3 ] && cmp -s "$CR/tab" "$CR/tab.paused"'
+bash "$CAD" disarm >/dev/null 2>&1
+check "disarm removes a commented-out row and its runner" '[ -f "$CR/tab" ] && ! grep -q "# HIMMEL-JudgeAccuracy" "$CR/tab" && [ ! -e "$TMP/runner/judge-accuracy-cadence.sh" ]'
+cp "$CR/tab.live" "$CR/tab"
+cp "$TMP/runner.live" "$TMP/runner/judge-accuracy-cadence.sh"
 
 bash "$CAD" run --verdicts "$TMP/v" --mirror "$TMP/mirror" >"$TMP/run.out" 2>&1; rc=$?
 check "run: exit 0" '[ "$rc" = 0 ]'

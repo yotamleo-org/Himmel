@@ -69,7 +69,7 @@ is "a shell test that names its Python twin only in a comment does not cover it"
 is "nothing picked, no runner" 'picked=[] parts=[] go= '
 parts packaging/aur/test-pkgbuild.sh
 is "a suite that never runs on GitHub, alone: nothing to run, and green" 'picked=[] parts=[] go= '
-if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
+if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (needs docker' "$fx/err"; then pass "and the log names it with its reason"; else fail "the log does not name it: $(cat "$fx/err")"; fi
 parts packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait.sh scripts/ci/test-pick-tests.sh
 is "beside another test it is left out, like a daily one" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= '
 parts scripts/ci/test-that-is-nowhere.sh packaging/aur/test-pkgbuild.sh
@@ -106,11 +106,36 @@ while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$t
 if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
 if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
-verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} bash -e -c "$gate"; }
+verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} ARCH=${6:-skipped} PACKAGE=${7:-} bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"
     if verdict "$a" "$b" "$c" "$d" "$e"; then fail "the job tests is green with: $bad"; else pass "the job tests is red with: $bad"; fi
+done
+if verdict success skipped '[]' skipped '' success true; then pass "the job tests is green when the Arch package job is"; else fail "the job tests is red with a green Arch package job"; fi
+for arch in failure cancelled skipped; do
+    if verdict success skipped '[]' skipped '' "$arch" true; then fail "the job tests is green with a $arch Arch package job"; else pass "the job tests is red with a $arch Arch package job"; fi
+done
+case "$(job arch-package)" in *'bash packaging/aur/test-pkgbuild.sh --runtime docker'*) pass "pr.yml has a job that runs the Arch package test" ;; *) fail "pr.yml has no job that runs the Arch package test" ;; esac
+if [ "$(job arch-package | sed -n 's/^    if: //p')" = "\${{ needs.pick.outputs.arch == 'true' }}" ]; then pass "the Arch package job runs only when the pick asks for it"; else fail "the Arch package job does not wait for the pick to ask for it"; fi
+mkdir -p "$fx/step/scripts/ci"
+awk '/^      - name: Choose the tests of the changed files$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$wf" | sed 's/^          //' > "$fx/pick-step"
+echo cat > "$fx/step/scripts/ci/pick-tests.sh"
+echo : > "$fx/step/scripts/ci/pick-parts.sh"
+commit() { git -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null commit -q "$@"; }
+arch() {
+    (
+        cd "$fx/step" && rm -rf .git && git init -q . && commit --allow-empty -m base &&
+            mkdir -p "$(dirname "$1")" && echo "$1" > "$1" && git add "$1" && commit -m change &&
+            : > "$fx/output" && RUNNER_TEMP=$fx GITHUB_OUTPUT=$fx/output bash -eo pipefail "$fx/pick-step" > /dev/null 2>&1
+    ) || { echo error; return; }
+    cat "$fx/output"
+}
+for path in packaging/aur/PKGBUILD 'packaging/aur/a "quoted" name' scripts/release/build-tarball.sh .github/workflows/pr.yml; do
+    got=$(arch "$path"); is "a change to $path starts the Arch package job" 'arch=true'
+done
+for path in docs/packaging/aur/note.md scripts/release/build-tarball.sh.md; do
+    got=$(arch "$path"); is "a change to $path does not" ''
 done
 
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

@@ -1,8 +1,4 @@
-// scripts/telegram/spawn-common.ts
-// Lane-neutral worker-spawn helpers: worktree teardown, transcript paths,
-// the RETASK/stash/bash-shape/outbox brief blocks, the permission-hardening
-// overlay, the window preflight, live meta writes, dispatch git state and the
-// startup-hang watchdog.
+// scripts/telegram/spawn-common.ts — lane-neutral worker-spawn helpers.
 import { existsSync, writeFileSync, readFileSync, readdirSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";

@@ -696,7 +696,7 @@ situation, and it exits 4. The update shows that as `incomplete`, not `failed`.
   needs `-y`, a terminal and no agent session on every path. `-y` at a terminal outside an
   agent session does not read the consent, so that command moves gate-policy keys too.
 
-The header of `scripts/setup/migrate-env.sh` is the full reference for every rule above,
+`bash scripts/setup/migrate-env.sh --help` is the full reference for every rule above,
 including the entry and quoting rules and the keyring-comparison rules of the backup scrub.
 
 #### The .env split: what moves, what stays, and a mismatch

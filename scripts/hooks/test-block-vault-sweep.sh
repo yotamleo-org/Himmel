@@ -222,8 +222,8 @@ git -C "$TMP/mainsalus" -c user.name=t -c user.email=t@t.test -c commit.gpgsign=
 git -C "$TMP/mainsalus" worktree add -q "$TMP/wtree" 2>/dev/null
 salus_row "a worktree whose git common dir names salus: silent, nothing logged" v35 "$TMP/wtree"
 VPROJ="$TMP/marked/sub" salus_row "CLAUDE_PROJECT_DIR in a salus tree while the cwd is elsewhere: silent, nothing logged" v36
-mkdir -p "$TMP/stub1" "$TMP/stub2" "$TMP/stub3"
-for d in stub1 stub2 stub3; do cp "$VHOOK" "$TMP/$d/block-vault-sweep.sh"; done
+mkdir -p "$TMP/stub1/lib" "$TMP/stub2/lib" "$TMP/stub3/lib"
+for d in stub1 stub2 stub3; do cp "$VHOOK" "$TMP/$d/block-vault-sweep.sh"; cp "$ROOT/scripts/hooks/lib/hook-jq.sh" "$TMP/$d/lib/"; done
 printf '#!/bin/sh\nexit 0\n' >"$TMP/stub1/block-agent-native-egress.sh"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/stub3/block-agent-native-egress.sh"
 VHOOK_ALT="$TMP/stub1/block-vault-sweep.sh" salus_row "an oracle that always allows fails the canary: silent, nothing logged" v37
@@ -290,8 +290,9 @@ vcall "../vesc" Bash "$S"
 if [ "$rc" = 2 ] && [ ! -e "$TMP/vesc.denied" ] && [ -e "$TMP/vstate/___vesc.denied" ]; then pass "a session id with path characters is sanitised into the state dir"; else fail "session id sanitiser (rc=$rc)"; fi
 vcall "" Bash "$S"
 if [ "$rc" = 0 ] && ! logged ""; then pass "an empty session id allows and logs nothing"; else fail "empty session id (rc=$rc)"; fi
-mkdir -p "$TMP/stub4"
+mkdir -p "$TMP/stub4/lib"
 cp "$VHOOK" "$TMP/stub4/block-vault-sweep.sh"
+cp "$ROOT/scripts/hooks/lib/hook-jq.sh" "$TMP/stub4/lib/"
 # shellcheck disable=SC2016  # the stub's own $(cat) and $in, written literally
 printf '#!/bin/sh\nin=$(cat)\ncase "$in" in *"\\"command\\":\\"higgsfield salus\\""*) exit 2 ;; esac\nexit 1\n' >"$TMP/stub4/block-agent-native-egress.sh"
 VHOOK_ALT="$TMP/stub4/block-vault-sweep.sh" salus_row "an oracle that passes the canary and crashes on the real question: silent, nothing logged" v55

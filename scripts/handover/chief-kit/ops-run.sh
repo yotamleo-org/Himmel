@@ -1,37 +1,50 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/ops-run.sh - run ONE mechanical chief-kit script
-# for the chief and hand back ONE verdict line. The ops lane (the relay role,
-# docs/internals/chief-ops-lane.md) runs this instead of the chief running
-# the script in the foreground (blocks every worker message) or the background
-# (three full-context turns per launch).
-#
-# Usage: ops-run.sh <script> [args...]
-#
-# Output (stdout, exactly one line):
-#   OPS <script> rc=<n> <PASS|FAIL|ESCALATE|TIMEOUT> out=<file> :: <fact>
-#   OPS <script> rc=2 REFUSED <reason>
-# <fact> is ONLY a fixed verdict phrase the script's last line starts with
-# (READY-CHECK PASS|FAIL, COVERAGE-LINT PASS|FAIL, HANDLED, ESCALATE, CLOSABLE,
-# WITHHELD); everything after the phrase is dropped. Any other last line may
-# carry PR or worker text, which must never ride a relay line, so the fact is
-# `see out file`. The full output is in <file>. rc: the script's own; 124 on
-# timeout; 2 refused/usage.
-#
-# What it never runs: go.sh, verdict-go.sh, write-verdict.sh, inbox-send.sh,
-# relay-batch.sh, anything that mints, rotates, quotes or adopts a token, writes
-# a GO or rules. `action-zero.sh --acquire` is refused: a lock the ops session
-# took would belong to the ops session, not the chief. The script name is a
-# basename on the allowlist below; a path, `..` or an unlisted name is REFUSED
-# before anything runs.
-#
-# Seams (tests): OPS_KIT_DIR (script dir), OPS_OUT_DIR (full-output dir),
-# OPS_TIMEOUT (seconds, default 300).
+# scripts/handover/chief-kit/ops-run.sh — run one allowlisted chief-kit script and return one verdict line.
 # Platform guard: Linux bash 3.2+ (timeout from coreutils; node for board.mjs).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KIT="${OPS_KIT_DIR:-$HERE}"
 OUT_DIR="${OPS_OUT_DIR:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/himmel-ops-$(id -u)}"
+
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        -h|--help)
+            cat <<'EOF'
+ops-run.sh — run one allowlisted chief-kit script and print one verdict line.
+
+Usage:
+  ops-run.sh <script> [args...]
+  ops-run.sh -h | --help
+
+Allowlisted scripts (basename only; paths and unlisted names are refused):
+  ready-check.sh, close-wrapped-worker.sh, worker-event.sh, wrap-merged.sh,
+  action-zero.sh (--acquire is refused), next-dispatchable.sh, board.mjs,
+  check-ci.sh
+
+Output (one line on stdout):
+  OPS <script> rc=<n> <PASS|FAIL|ESCALATE|TIMEOUT> out=<file> :: <fact>
+  OPS <script> rc=2 REFUSED <reason>
+
+Full command output is written to <file>. <fact> is the leading verdict phrase
+on the last non-blank output line (READY-CHECK PASS|FAIL, COVERAGE-LINT
+PASS|FAIL, HANDLED, ESCALATE, CLOSABLE, WITHHELD), or "see out file".
+
+Environment:
+  OPS_OUT_DIR   Directory for output files (private to you, not a symlink; default:
+                XDG_RUNTIME_DIR or the system temp folder, subdir himmel-ops-<uid>)
+  OPS_TIMEOUT   Timeout in seconds (default: 300)
+
+Exit codes:
+  0        child script passed
+  2        usage, help, or refused (unlisted script, missing file, bad out dir)
+  10       child script returned ESCALATE
+  124,137  timed out
+  other    child script's own exit code (FAIL; can be 2 as well)
+EOF
+            exit 2 ;;
+    esac
+fi
 
 [ "$#" -ge 1 ] || { echo "usage: ops-run.sh <script> [args...]" >&2; exit 2; }
 name="$1"; shift

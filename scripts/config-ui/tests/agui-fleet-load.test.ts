@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { readFleet } from "../agui/fleet.ts";
 import { startServer } from "../server";
 import secretsManifest from "../../himmelctl/lib/secrets-manifest.json";
-import { stubKeyring } from "./keyring-stub";
 
 const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
@@ -50,24 +49,29 @@ test("running chiefs get their lock read in parallel, although only two transcri
   expect(t.peak()).toBeGreaterThan(2);
 });
 
-const FLEET_BUDGET_MS = 3000;
-test("a first poll of a tree with slow independent steps is under the stated budget: the steps overlap", async () => {
-  const t = tree(32, "0.8");
+test("the first fleet poll overlaps the orphan list and archived lock checks", async () => {
+  const t = tree(32, "0");
   const orphans = join(t.dir, "orphan-loops.sh");
-  writeFileSync(orphans, "#!/bin/sh\nsleep 1\n");
+  writeFileSync(orphans, `#!/bin/sh
+touch "$HOME/listing"
+until test -f "$HOME/checking"; do sleep 0.01; done
+touch "$HOME/overlap"
+`);
+  writeFileSync(join(t.dir, "handover", "queue-lock.sh"), `#!/bin/sh
+touch "$HOME/checking"
+until test -f "$HOME/listing"; do sleep 0.01; done
+echo free
+`);
   chmodSync(orphans, 0o755);
-  const k = stubKeyring(t.dir);
-  const slowSecretTool = "#!/bin/sh\nsleep 0.01\nexit 1\n";
-  writeFileSync(join(t.dir, "kbin", "secret-tool"), slowSecretTool);
   const blank = Object.fromEntries([...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => [s.name, ""]));
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetScript: t.script, env: { ...blank, ...k.env, HIMMEL_SECRETS_KEYRING: "", HOME: t.dir, CONFIG_UI_ORPHAN_LOOPS: orphans, CONFIG_UI_IDLE_MS: "60000" } });
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetScript: t.script, env: { ...blank, PATH: process.env.PATH, HIMMEL_SECRETS_KEYRING: "off", HOME: t.dir, CONFIG_UI_ORPHAN_LOOPS: orphans, CONFIG_UI_IDLE_MS: "60000" } });
   cleanups.push(() => s.stop());
-  const t0 = performance.now();
   const r = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } });
-  const ms = performance.now() - t0;
   expect(r.status).toBe(200);
-  expect(((await r.json()) as { sessions: unknown[] }).sessions.length).toBe(32);
-  expect(ms).toBeLessThan(FLEET_BUDGET_MS);
+  const { sessions } = await r.json() as { sessions: { lock: string }[] };
+  expect(sessions).toHaveLength(32);
+  expect(sessions.every((row) => row.lock === "released")).toBe(true);
+  expect(await Bun.file(join(t.dir, "overlap")).exists()).toBe(true);
 }, 60_000);
 
 test("requests that arrive while a fleet read is running share it: one census run", async () => {
