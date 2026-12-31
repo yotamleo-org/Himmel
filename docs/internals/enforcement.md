@@ -7439,7 +7439,8 @@ worktree drift or a not-yet-merged hook edit does not.
 **A helper that a hook starts is checked like a file it sources.** The launcher
 follows a `.sh`, `.js`, `.mjs`, `.cjs` or `.py` file, or `test-run-guard`, that
 a hook or one of its libs names by a literal path behind its own folder, also
-through a folder variable, when the session record pins that file. A `.sh` file
+through a folder variable in the usual spellings, when the session record pins
+that file. A `.sh` file
 in a pinned folder is followed without a pin too, and then has to be on the
 anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
 `started helper`.
