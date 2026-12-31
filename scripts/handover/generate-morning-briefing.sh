@@ -406,7 +406,7 @@ if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ] && [ "$open_ok" -e
         rb="${_ref#refs/remotes/origin/}"
         case "$rb" in HEAD|main|"$default_name") continue ;; esac
         [ "$_ts" -le "$stale_cutoff" ] || continue
-        printf '%s\n' "$open_branches" | grep -qixF -- "$rb" && continue
+        grep -qixF -- "$rb" <<<"$open_branches" && continue
         _pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$rb" '
             tolower($2) == tolower(b) { if ($1 == "OPEN") o = 1; else if ($1 == "MERGED" && !m) m = $3; else if ($1 == "CLOSED" && !c) c = $3 }
             END { if (o) print "OPEN"; else if (m) print "MERGED " m; else if (c) print "CLOSED " c; else print "none" }')

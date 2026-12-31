@@ -405,7 +405,7 @@ fi
 
 vers="$("${UPDATE[@]}" --versions 2>/dev/null)"; vrc=$?
 behind="$(printf '%s\n' "$vers" | awk '$2 == "behind" && $1 != "hermes" { print $1 }' | paste -sd, -)"
-if [ "$vrc" -gt 1 ] || ! printf '%s\n' "$vers" | grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) '; then
+if [ "$vrc" -gt 1 ] || ! grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) ' <<<"$vers"; then
     behind="${behind:+$behind,}unverified"
 fi
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
