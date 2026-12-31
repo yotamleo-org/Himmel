@@ -92,10 +92,10 @@ test("old_chief_kit_path_forwards", async () => {
   const top = tmp("critic-policy-fwd-");
   const d = join(top, "scripts/handover");
   put(join(d, "chief-kit/critic-policy.ts"), readFileSync(OLD_CLI));
-  put(join(d, "critic-policy.ts"), 'export async function main(a: string[]) { console.log("forwarded:" + a.join(" ")); return 7; }\n');
+  put(join(d, "critic-policy.ts"), 'export async function main(a: string[]) { console.log("forwarded:" + a.length + "|" + a.join("|")); return 7; }\n');
   for (const dir of ["telegram", "lanes"]) symlinkSync(join(import.meta.dir, "../..", dir), join(top, "scripts", dir));
-  const stub = spawnSync(BUN, [join(d, "chief-kit/critic-policy.ts"), "check", "x"], { encoding: "utf8" });
-  expect({ code: stub.status, out: stub.stdout }).toEqual({ code: 7, out: "forwarded:check x\n" });
+  const stub = spawnSync(BUN, [join(d, "chief-kit/critic-policy.ts"), "check", "x y"], { encoding: "utf8" });
+  expect({ code: stub.status, out: stub.stdout }).toEqual({ code: 7, out: "forwarded:2|check|x y\n" });
   const oldMod = await import("./critic-policy");
   const newMod = await policy();
   expect(oldMod.main).toBe(newMod.main);

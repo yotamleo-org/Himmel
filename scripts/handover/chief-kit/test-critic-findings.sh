@@ -538,12 +538,15 @@ t_old_paths_forward() {
   local d="$T/fwd-tree/scripts/handover"; mkdir -p "$d/chief-kit"
   ln -s "$REPO_ROOT/scripts/lib" "$T/fwd-tree/scripts/lib"; ln -s "$REPO_ROOT/scripts/telegram" "$T/fwd-tree/scripts/telegram"
   cp "$OLD_SEALSH" "$OLD_FINDINGS" "$d/chief-kit/"
-  printf '%s\n' 'echo "forwarded:$*"; exit 7' > "$d/critic-seal.sh"
-  printf '%s\n' 'import sys; print("forwarded:" + " ".join(sys.argv[1:])); sys.exit(7)' > "$d/critic-findings.py"
+  printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$d/critic-seal.sh"
+  printf '%s\n' 'import sys; print("forwarded:" + "|".join(sys.argv[1:]), end=""); sys.exit(7)' > "$d/critic-findings.py"
   OUT=$(bash "$d/chief-kit/critic-seal.sh" a 'b c' 2>&1); RC=$?
-  check "chief-kit/critic-seal.sh hands its arguments and exit to ../critic-seal.sh" test "$RC" = 7 -a "$OUT" = "forwarded:a b c"
-  OUT=$(python3 -I "$d/chief-kit/critic-findings.py" bundle --spec x 2>&1); RC=$?
-  check "chief-kit/critic-findings.py hands its arguments and exit to ../critic-findings.py" test "$RC" = 7 -a "$OUT" = "forwarded:bundle --spec x"
+  check "chief-kit/critic-seal.sh hands its arguments, each whole, and its exit to ../critic-seal.sh" test "$RC" = 7 -a "$OUT" = "forwarded:2|a|b c"
+  OUT=$(python3 -I "$d/chief-kit/critic-findings.py" bundle --spec 'x y' 2>&1); RC=$?
+  check "chief-kit/critic-findings.py hands its arguments, each whole, and its exit to ../critic-findings.py" test "$RC" = 7 -a "$OUT" = "forwarded:bundle|--spec|x y"
+  mv "$d/critic-findings.py" "$T/outside-findings.py"; ln -s "$T/outside-findings.py" "$d/critic-findings.py"
+  OUT=$(python3 -I "$d/chief-kit/critic-findings.py" bundle 2>&1); RC=$?
+  check "chief-kit/critic-findings.py refuses a ../critic-findings.py that links out of its folder" test "$RC" = 1 -a -n "$(grep -F 'is not a file beside chief-kit' <<<"$OUT")"
 }
 
 forged_notice() {
