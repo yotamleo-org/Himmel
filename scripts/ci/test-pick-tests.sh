@@ -72,6 +72,10 @@ if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass 
 if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
 ( cd "$repo" && bash "$pick" scripts/himmelctl/lib/standalone-bundle.js 2>"$fx/err" ) | cut -f 1 > "$fx/out"
 if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
+( cd "$repo" && bash "$pick" scripts/lib/afk-sudo-request 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
+( cd "$repo" && bash "$pick" marketplace/plugins/himmel-ops/hooks/peer-marker.mjs 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a change the hook library test reads: test-hook-jq-no-user-library.sh"; else fail "a change the hook library test reads: test-hook-jq-no-user-library.sh not picked"; fi
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
