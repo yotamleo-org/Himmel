@@ -1,7 +1,4 @@
-// fixture feeds + the server harness. The bundle order and titles
-// come from the real scripts/himmelctl/lib/feed-bundles.json, so the suite
-// checks the UI renders the CURRENT table order (a reorder there is followed,
-// not flagged); the rows are synthetic and deterministic.
+// fixture feeds + the server harness.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";

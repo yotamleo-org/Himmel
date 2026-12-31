@@ -35,6 +35,8 @@ bash scripts/handover/chief-kit/vm-runner.sh status
   writes the stop file and stops the units; a job already running is not
   re-queued but no new runner is minted.
 - `status` prints the variable, per-VM up/idle/busy state and the last error.
+- `ci-runner.sh` turns off the VirtualBox NAT setting that lets a guest reach the station's loopback through
+  the NAT host address, and serves no job while the guest can still reach it.
 - `tick.sh` carries `vmrun=<off | ok:<up>/<want>,busy=<n> | DEAD | STUCK | FAILING | DISAGREE:<up>/<want>,online=<n>>`.
   `DEAD` is variable on with no unit up; `STUCK` is a job running past its
   budget plus ten minutes; `FAILING` is a loop whose newest log line is an

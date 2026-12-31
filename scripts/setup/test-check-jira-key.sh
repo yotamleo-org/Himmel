@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/setup/check-jira-key.sh.
-#
-# Usage: bash scripts/setup/test-check-jira-key.sh
-#
-# Covers:
-#   1. optional + unset key -> rc=0, skip notice
-#   2. required + unset key -> rc=1, ERROR text pointing at .env + --with-jira
-#   3. optional + set key   -> rc=0, echoes key
-#   4. required + set key   -> rc=0, echoes key
-#   5. bad mode arg         -> rc=2, usage line
-#   6. no mode arg (default) -> rc=0, skip notice (optional is the default)
-#
-# Exit codes: 0 all passed, 1 at least one failed.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
