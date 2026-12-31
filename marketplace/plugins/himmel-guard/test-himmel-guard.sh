@@ -50,6 +50,18 @@ for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
 done
 if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
+cat > "$tmp/dg-lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+dg_lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/dg-lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$tmp/dg-lang-probe.sh" LANG_SEEN="$tmp/dg-lang-seen" DESTRUCTIVE_OK=1 \
+        bash "$GUARD/hooks/block-destructive-commands.sh" >/dev/null 2>&1 </dev/null || :
+    dg_lang_seen="$dg_lang_seen$(cat "$tmp/dg-lang-seen")|"
+done
+if [ "$dg_lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14303 himmel-guard block-destructive-commands starts with a language"; else bad "14303 himmel-guard block-destructive-commands starts with a language: want 'C|en_US.UTF-8|unset|', got '$dg_lang_seen'"; fi
+
 dg="$GUARD/hooks/block-destructive-commands.sh"
 dg_rc() {
     local c=$1 rc=0

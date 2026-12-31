@@ -2,6 +2,7 @@
 # Pre-push hook: verify npm package signatures via `npm audit signatures`.
 # Catches tampered tarballs and registry-substitution attacks that plain
 # `npm audit` does not detect.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 # shellcheck source=scripts/lib/git-clean.sh

@@ -31,6 +31,17 @@ is0() {
 }
 
 SANDBOX=$(mktemp -d)
+cat > "$SANDBOX/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$SANDBOX/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$SANDBOX/lang-probe.sh" LANG_SEEN="$SANDBOX/lang-seen" HIMMEL_WORKTREE_NUDGE=off CLAUDE_PROJECT_DIR="$SANDBOX" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$SANDBOX/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass "14303 inject-worktree-nudge starts with a language"; else fail "14303 inject-worktree-nudge starts with a language ($lang_seen)"; fi
 
 mkrepo() {
     mkdir -p "$1"

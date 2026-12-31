@@ -44,6 +44,7 @@
 # advisory convention in this repo: the tool already ran, so exit 2 informs
 # the model rather than blocking anything — see
 # scripts/hooks/check-hook-file-parse.sh.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"

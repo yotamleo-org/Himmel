@@ -14,6 +14,7 @@
 # from the recorder its session pinned, so `poison_dirs` is a copy of the reader's.
 #
 # Platform: bash 3.2+ and jq; Linux reads /proc, macOS reads ps.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 T0=$SECONDS
 SPAWN_DEADLINE_SECS=3
 ETIME_DEADLINE_SECS=2
