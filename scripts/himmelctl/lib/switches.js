@@ -170,7 +170,8 @@ function policyRows(root) {
   const { guards: set = {}, ...rest } = policy;
   const registry = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'guardrails', 'guards.json'), 'utf8')).guards;
   const rows = registry.filter((guard) => guard.tier === 'workflow').map((guard) => {
-    const mode = set[guard.id] ?? guard.defaultMode;
+    const stored = set[guard.id] ?? guard.defaultMode;
+    const mode = guard.allowedModes.includes(stored) ? stored : 'enforce';
     return listed(`guard:${guard.id}`, mode === 'enforce' ? 'on' : String(mode), `${config} policy.guards (configured value)`,
       mode === 'enforce' && !guard.allowedModes.includes('off') ? 'this check only enforces; there is nothing to switch' : `from your own terminal: himmelctl config set policy.guards.${guard.id} ${mode === 'off' || !guard.allowedModes.includes('off') ? guard.defaultMode : 'off'}`);
   });
