@@ -34,6 +34,40 @@ himmelops_removed=$(jq -r '[.[] | select(.id=="himmel-ops@himmel")] | length==0'
 check "RED3 uninstall: ledger-preexisted plugin kept, himmel-installed plugin removed" \
   "$context7_kept $himmelops_removed" "true true"
 
+echo "==== RED3b: user plugin with project enablement ===="
+for mode3b in shared local; do
+  new_case "red3b-$mode3b"
+  project3b="$CASE_DIR/cwd"
+  mkdir -p "$project3b/.claude"
+  shared3b="$project3b/.claude/settings.json"
+  local3b="$project3b/.claude/settings.local.json"
+  args3b=(--scope local)
+  if [ "$mode3b" = shared ]; then args3b=(--scope project --strip-user-enable); fi
+  ( prov_begin --writer install-plugins.sh --target "$project3b" -- "${args3b[@]}" >/dev/null
+    prov_record register marketplace "$local3b" --unit himmel --scope project --class code \
+      --writer install-plugins.sh --row marketplaces --field 'cli_scope="local"' --field preexisted=false >/dev/null
+    if [ "$mode3b" = local ]; then
+      prov_end ok >/dev/null
+      prov_begin --writer install-plugins.sh --target "$project3b" -- --scope project >/dev/null
+    fi
+    prov_record create json-key "$shared3b" --unit /enabledPlugins --pre-absent --post-json '{}' \
+      --scope project --class code --row project-settings --writer install-plugins.sh >/dev/null
+    prov_end ok >/dev/null )
+  printf '{"enabledPlugins":{"extra@himmel":true}}\n' > "$shared3b"
+  printf '[{"id":"extra@himmel","scope":"user"}]\n' > "$CASE_PLUGINS_JSON"
+  printf '[{"name":"himmel"}]\n' > "$CASE_MARKETPLACES_JSON"
+  out3b=$(run_uninstall --yes --keep-telegram-state --skip-tasks --skip-hooks)
+  rc3b=$?
+  if [ "$mode3b" = shared ]; then
+    check "RED3b shared: uninstall finishes" "$rc3b" 0
+    check "RED3b shared: plugin removal uses user scope" "$(grep -Fc 'claude plugin uninstall extra@himmel --scope user' <<< "$out3b")" 1
+    check "RED3b shared: marketplace removal uses local scope" "$(grep -Fc 'claude plugin marketplace remove himmel --scope local' <<< "$out3b")" 1
+  else
+    check "RED3b local: unrelated shared settings still halt uninstall" "$rc3b" 2
+  fi
+  check "RED3b $mode3b: project enablement survives" "$(jq -r '.enabledPlugins["extra@himmel"]' "$shared3b")" true
+done
+
 echo "==== RED3c: a project plugin recorded for another project ===="
 for where in other here again; do
   new_case "red3c-$where"
@@ -323,6 +357,51 @@ retained_ledger15=$([ -n "$RETAINED15" ] && [ -f "$RETAINED15/provenance.jsonl" 
 retained_backup15=$([ -n "$RETAINED15" ] && find "$RETAINED15/provenance-backups" -type f 2>/dev/null | grep -q . && echo yes || echo no)
 check "RED15 codex-6 (S2a): --purge-state --keep-backups retain-moves ledger+backups, no orphan at the old paths" \
   "$ledger_gone15|$backup_gone15|$retained_ledger15|$retained_backup15" "gone|gone|yes|yes"
+
+for _k43 in retain delete; do
+  new_case "red43-$_k43"
+  mkdir -p "$(prov_dir)/provenance-backups"
+  printf 'the user index\n' > "$CASE_DIR/real.sqlite"
+  _index43="$(prov_dir)/provenance-backups/index.sqlite"
+  ln -s "$CASE_DIR/real.sqlite" "$_index43"
+  ( prov_begin --writer adopt.sh -- "seed-red43" >/dev/null; prov_end ok >/dev/null )
+  _keep43=(); [ "$_k43" != retain ] || _keep43=(--keep-backups)
+  out43=$(INDEX_PATH="$_index43" run_uninstall --yes --purge-state ${_keep43[@]+"${_keep43[@]}"} --skip-tasks --skip-plugins --skip-hooks); rc43=$?
+  check "RED43 index reached through the provenance backups ($_k43): exit status" "$rc43" "0"
+  check "RED43 index reached through the provenance backups ($_k43): still there" \
+    "$([ -L "$_index43" ] && echo there || echo gone)" "there"
+  check "RED43 index reached through the provenance backups ($_k43): named as kept" \
+    "$(printf '%s\n' "$out43" | grep -c -F "kept: $(prov_dir)/provenance-backups (INDEX_PATH leads into it")" "1"
+done
+
+for _k43 in retain delete; do
+  new_case "red43-ledger-$_k43"
+  ( prov_begin --writer adopt.sh -- "seed-red43" >/dev/null; prov_end ok >/dev/null )
+  _index43="$(prov_ledger_path)"
+  _keep43=(); [ "$_k43" != retain ] || _keep43=(--keep-backups)
+  INDEX_PATH="$_index43" run_uninstall --yes --purge-state ${_keep43[@]+"${_keep43[@]}"} --skip-tasks --skip-plugins --skip-hooks >/dev/null
+  check "RED43 index at the ledger ($_k43): stays in place" "$([ -f "$_index43" ] && echo there || echo gone)" "there"
+done
+
+for _k43 in control index; do
+  new_case "red43-prune-$_k43"
+  mkdir -p "$CASE_DIR/cwd/scripts"
+  _d43="$CASE_DIR/cwd/scripts/red43.sh"
+  printf '#!/bin/sh\necho original\n' > "$_d43"
+  _s43=$(mktemp "$SUITE_TMP/SNAP43.XXXXXX") || exit 1; cp -p "$_d43" "$_s43"
+  printf '#!/bin/sh\necho installed\n' > "$_d43"
+  ( prov_begin --writer adopt.sh -- seed-red43 >/dev/null
+    prov_record replace file "$_d43" --scope project --class code --row adopter-scripts \
+      --writer adopt.sh --pre-file "$_s43" --backup --post-file "$_d43" >/dev/null
+    prov_end ok >/dev/null )
+  rm -f "$_s43"
+  _b43=$(find "$(prov_dir)/provenance-backups" -type f | head -n1)
+  _i43="$CASE_DIR/other.db"; _want43=gone
+  [ "$_k43" != index ] || { _i43="$_b43"; _want43=there; }
+  INDEX_PATH="$_i43" run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks >/dev/null
+  check "RED43 backup prune ($_k43): the backup" "$([ -f "$_b43" ] && echo there || echo gone)" "$_want43"
+done
+unset _k43 _keep43 _index43 _d43 _s43 _b43 _i43 _want43 out43 rc43
 
 echo "==== RED16 (R2-codex8): DRY preview never announces removing a unit the ledger pass already kept ===="
 new_case red16

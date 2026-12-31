@@ -32,7 +32,6 @@ scripts/install/test-observability-stack-manifest.sh
 scripts/lanes/test-worker-pr-open.sh
 scripts/lanes/tests/bench-dispatch-luna.test.mjs
 scripts/luna/test-backfill-sessions.sh
-scripts/luna/test-graphmap-cadence.sh
 scripts/luna/test-pipeline-cadence.sh
 scripts/luna/test-qmd-cadence.sh
 scripts/luna/test-qmd-reindex.sh

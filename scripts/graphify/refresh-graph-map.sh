@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# billed-opt-in: arming
+# billed-opt-in: HIMMEL_BILLED_OK
 # refresh-graph-map.sh — incremental graphify refresh + curated-MOC publish for
 # one corpus. The schedulable core behind the interval refresh that
 # bounds graph drift.
@@ -208,6 +208,10 @@ _nc_early_gate() {
     fi
   fi
 }
+if [ "$DO_EXTRACT" -eq 1 ] && [ "${HIMMEL_BILLED_OK:-}" != 1 ]; then
+  echo "refresh-graph-map: no schedule runs this any more, and it costs model usage: start it by hand with HIMMEL_BILLED_OK=1 (graphify-out left untouched)" >&2
+  exit 3
+fi
 if [[ $DO_EXTRACT == 1 ]]; then _nc_early_gate; fi
 
 GRAPHIFY_BACKEND="$BACKEND"

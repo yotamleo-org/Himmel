@@ -84,7 +84,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 **macOS scheduled claude runs need a token.** Cron cannot read the login Keychain, so a cadence run says "Not logged in". Run `claude setup-token`, then
 `mkdir -p ~/.himmel/secrets`, write the token to `~/.himmel/secrets/claude-oauth-token` and `chmod 600` it (himmel's read guard already fences that folder against agent reads). Re-arm each claude cadence
-with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
+with `arm --force` (`pipeline-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
 
 #### Put `~/.local/bin` on your `PATH` (macOS)
 
@@ -895,7 +895,7 @@ the required-environment table.
 
 With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question), the scope
-(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on, graph choices,
+(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
@@ -1924,12 +1924,12 @@ until you run `claude mcp remove graphify -s user` and then the command above.
 
 Claude Code is the only agent graphify needs (no codex/other-CLI prerequisite).
 
-**What a graph pass spends on this machine.** The himmel graph comes from us
-with each update (`bash scripts/himmel-update.sh`); you do not build it.
+**What a graph pass spends on this machine.** Nothing schedules
+one; it runs when you start it.
 Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine's Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.
 With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.
 `node scripts/himmelctl/lib/graph-choices.js check` prints this station's
-state; `bash scripts/himmel-doctor.sh --only C88` shows it too.
+state.
 
 Graph refresh stays lean-invoke (`graphify <corpus-copy> --update`), never
 a hook; extraction backends are governed by the egress matrix; see the

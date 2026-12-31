@@ -10,6 +10,7 @@
 # Rows run from this file, so this suite is itself the ancestor test signal. A row that needs a real
 # session runs under $CLAUDE_STUB, a shebang script whose process name is claude: the walk stops there.
 set -uo pipefail
+export HIMMEL_BILLED_OK=1
 
 [ "$(uname -s)" = Linux ] || { echo "SKIP - the guard does not run off Linux"; exit 0; }
 

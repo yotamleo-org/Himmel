@@ -279,7 +279,9 @@ export const reducers = {
   'merge.recorded'(tx, { id, body: b }) {
     const repo = parseRepo(b.repo);
     if (!repo) throw new StateDbError('bad-body', 'invalid merge repository');
-    const inserted = tx.run('INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(repo,number,ticket) DO NOTHING',
+    const inserted = tx.run(`INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(repo,number,ticket) DO UPDATE SET slice=excluded.slice, contract=excluded.contract, remaining=excluded.remaining, event_id=excluded.event_id
+      WHERE (SELECT source FROM events WHERE id=merges.event_id)='github' AND (SELECT source FROM events WHERE id=excluded.event_id)<>'github'`,
       [repo, b.number, b.ticket, b.slice ?? null, b.sha, b.contract, b.remaining ?? null, id]);
     if (!inserted.changes || !b.slice) return;
     tx.run(`INSERT INTO slices(ticket,slice,spec,state,repo,pr,event_id) VALUES (?,?,'merge-row','merged',?,?,?)

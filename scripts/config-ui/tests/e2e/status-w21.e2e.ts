@@ -20,7 +20,7 @@ async function open(page: Page) {
   h = await boot();
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
-    return route.fulfill({ json: part === "chain" ? null : part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model });
+    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model });
   });
   await page.goto(`${h.url}&page=status`);
 }
@@ -78,7 +78,7 @@ if (W21_MOCKUP && STATUS_LIVE_URL && W21_SHOTS) test("ten pictures show the desi
       for (const p of [design, live]) {
         await button(p, name === "Ticket" ? "Waves" : name).click();
         if (name === "Ticket") await p.locator(".nd .ndt, .w21-nd .w21-ndt").first().click();
-        if (name === "Workflow") await p.locator(".pele-node").first().waitFor();
+        if (name === "Workflow") await p.locator(".pele-node, .w21-ship").first().waitFor();
         await p.waitForTimeout(600);
         shots.push((await p.screenshot({ animations: "disabled" })).toString("base64"));
       }

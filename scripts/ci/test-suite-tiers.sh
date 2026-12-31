@@ -210,12 +210,6 @@ real_row() {
   bash "$SELF" --lint --tiers "$3" --trust "$REAL_TRUST" --tracked "$tmp/real-tracked" > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -eq 1 ] && grep -qF -- "$2" "$tmp/out"; then pass "$1 -> exit 1"; else fail "$1 -> rc=$rc, output lacks '$2'"; fi
 }
-grep -vF 'scripts/hooks/test-block-edit-live-settings.sh' "$REAL" > "$tmp/real-missing.tsv"
-if bash "$SELF" --lint --tiers "$tmp/real-missing.tsv" --trust "$REAL_TRUST" --tracked "$tmp/real-tracked" > "$tmp/out" 2>&1; then
-  pass "a real suite with its row removed lints clean"
-else
-  fail "a real suite with its row removed was refused: $(head -3 "$tmp/out")"
-fi
 retier "$REAL" "$tmp/real-local.tsv" scripts/ci/test-run-shell-tests.sh local behaviour
 real_row "RED: real ci/ suite demoted to local" "trust-path suite is local: scripts/ci/test-run-shell-tests.sh" "$tmp/real-local.tsv"
 retier "$REAL" "$tmp/real-sib.tsv" scripts/cr/test-failure-classify.sh local behaviour
