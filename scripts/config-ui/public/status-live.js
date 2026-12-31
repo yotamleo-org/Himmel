@@ -1,6 +1,7 @@
 // The Live view: one track for each piece of open work, in three bands. Waves and Workflow share the small helpers and the header here.
-import { READY, brief, byPlace, inView, says, weigh, whose, withItems } from "./status-items.js";
+import { READY, brief, byPlace, inView, partitionWork, says, weigh, whose, withItems } from "./status-items.js";
 import { filters, match } from "./status-breakdown.js";
+import { inPlace } from "./status-now.js";
 import { STOP, stageSum, stepCount, unreadMark } from "./status.js";
 import { droppedRows } from "./status-dropped.js";
 
@@ -265,13 +266,22 @@ export function deskMessages(model, now = Date.parse(model.generatedAt)) {
   return [make("b", "", "Waiting messages"), list];
 }
 
-export function live(given, ui, go) {
-  const model = withItems(given), { work } = given;
-  const root = make("div", "w21-live w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid");
-  root.append(...deskMessages(given), filters(given, ui, go, work), wrap);
-  wrap.append(grid);
-  const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done");
+export function liveData(given, ui) {
+  const model = withItems(given), { here, other } = partitionWork(given);
+  const stage = model.stages.find((s) => s.id === ui.zoom && s.id !== "done") ?? null;
   const all = kept(model, ui).filter((t) => !stage || stageOf(t) === stage.id), mine = all.filter((t) => match(t, ui));
+  const b = stage ? null : bands({ ...model, tickets: mine });
+  const list = stage ? mine : [...b.now, ...b.queue, ...b.next];
+  const place = inPlace(ui), q = (ui.q ?? "").trim().toLowerCase();
+  const otherRows = other.filter((r) => place(r) && (!ui.who || (ui.who === "none" ? !r.who : r.who === ui.who)) && (!q || `${r.key ?? ""} ${r.ref} ${r.text}`.toLowerCase().includes(q)));
+  return { model, here, stage, all, mine, bands: b, list, count: weigh(list), otherRows };
+}
+
+export function live(given, ui, go) {
+  const { model, here, stage, all, mine, bands: b } = liveData(given, ui), { work } = given;
+  const root = make("div", "w21-live w21-fv"), wrap = make("div", "w21-scroll"), grid = make("div", "w21-grid");
+  root.append(...deskMessages(given), filters(given, ui, go, here), wrap);
+  wrap.append(grid);
   const labels = new Map(model.stages.flatMap((s) => s.steps.map((x) => [x.id, x.label]))), label = (t) => labels.get(t.step) ?? t.step;
   let cols, colOf;
   if (stage) {
@@ -317,7 +327,6 @@ export function live(given, ui, go) {
     return root;
   }
 
-  const b = bands({ ...model, tickets: mine });
   band("now", "Being worked on now", ...nowLine(model, weigh(b.now)), b.now.sort(by));
   band("queue", "Waiting in a queue", fmt(weigh(b.queue)), `Started${work ? ", opened or waiting for something" : " or opened"}, and no session is on it now.`, b.queue.sort(by));
   band("next", "Next in line", fmt(weigh(b.next)), `Ready to start, ${work ? "in the order of work, then " : ""}by Jira priority, then the oldest first.`, b.next);

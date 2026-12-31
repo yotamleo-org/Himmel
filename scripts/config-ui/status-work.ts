@@ -32,7 +32,7 @@ function wakesOf(s: string) {
 }
 
 /** busy: tickets a running session names. prs: the open pull requests, null when they cannot be read. */
-export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null };
+export type Links = { busy: Set<string>; prs: { number: number; ticket: string | null; state?: string }[] | null; versionOf?: (key: string | null, prs: number[]) => string | null };
 const outsideCode = (s: string, fn: (part: string) => string) => s.split("`").map((part, i) => (i % 2 ? part : fn(part))).join("`");
 
 export function needsOf(rows: DbRow[], redact: (s: string) => string, plain: (s: string) => string): Ask[] {
@@ -53,10 +53,11 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
     const where = text(r.body.where), keys = where.match(new RegExp(KEY, "g")) ?? [], named = new Set(numbersIn(where));
     const prs = (links.prs ?? []).filter((p) => named.has(p.number) || (!!p.ticket && keys.includes(p.ticket))).map((p) => p.number);
+    const key = keys[0] ?? null;
     for (const n of prs) onRows.add(n);
     return {
       id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), wakes: say(r.body.wakes),
-      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key: keys[0] ?? null, ref: plain(text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id), named: [...named], ...wakesOf(say(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}),
+      place: Number(r.body.place) || 0, rank: Number(r.body.rank) || 0, busy: keys.some((k) => links.busy.has(k)), prs, key, version: links.versionOf ? links.versionOf(key, prs) : null, ref: plain(text(r.body.src).match(/^ledger:(.+)$/)?.[1] ?? r.id), named: [...named], ...wakesOf(say(r.body.wakes)), since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}),
     };
   };
   const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);

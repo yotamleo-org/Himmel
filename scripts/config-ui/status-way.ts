@@ -1,53 +1,110 @@
 // Which open pull request hangs and who has to act, and the record of one ticket or pull request in words. Pure.
 // It says only what the state database holds: a step counts for the head it was recorded on, and no other source fills a gap.
-import type { DbEvent, DbFacts, DbRecord, GoStep } from "./status-db";
-import type { Pr, RecordLine, Way, WayRow, WayStep } from "./status-types";
-import { GO_STEPS } from "../state/reducers.mjs";
-import { MERGER, furthest as furthestOf, standing as standingOf, wordsOf as words } from "../state/way-steps.mjs";
+import type { DbEvent, DbFacts, DbRecord, DbRow } from "./status-db";
+import type { GhPr } from "./status-github";
+import type { Pr, PullStep, RecordLine, Way, WayRow, WayStep } from "./status-types";
+import { AGENT, CHIEF, MERGER, wordsOf as words } from "../state/way-steps.mjs";
 
 type Act = [who: string, next: string];
 /** next = what follows the step; again = what it takes when the step was for an older head. A step without them is the merge itself. */
 type Step = { said: string; next?: Act; again?: Act };
 export const wordsOf = words as (step: string) => Step;
+export const PULL_STEPS: readonly PullStep[] = [
+  "Draft", "Checks running", "A check failed", "Clashes with main",
+  "Checks passed", "Queued to merge", "On hold", "Waiting for you", "Merged",
+];
+export type PullRow = {
+  repo: string; number: number; ticket: string | null; head: string;
+  step: PullStep | ""; since: string; waits_for: string; hold_reason: string;
+  checks: string; conflict: string; queued: string; merged_at: string;
+};
+export type PullStepInput = { row?: PullRow; gh?: GhPr; head: string; headSince?: string; mergedInGit?: boolean; plain?: (s: string) => string };
+export type PullStepResult =
+  | { step: "Merged"; merged: true; fromRow: boolean }
+  | { step: Exclude<PullStep, "Merged">; who: string; next: string; since: string; note?: string; fromRow: boolean };
+export type WayLive = { slug: string | null; github: Map<number, GhPr> | null; merged?: Set<number>; plain?: (s: string) => string };
+
 const upper = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
-const ORDER: string[] = GO_STEPS;
-const CHECK = "Check which commit is the present one";
-const NO_HEAD ="The present commit of this pull request is not recorded, so the step may have to be repeated";
+const PULL_SET = new Set<string>(PULL_STEPS);
+const WAITS_FOR: Record<string, string> = { agent: AGENT, chief: CHIEF, you: "you", "merge program": "the merge program" };
+const STEP_META: Record<Exclude<PullStep, "Merged">, Act> = {
+  Draft: [AGENT, "Mark ready for review"],
+  "Clashes with main": [AGENT, "Rebase on main and push"],
+  "A check failed": [AGENT, "Fix the failing checks and push"],
+  "Checks running": ["CI", "Wait for checks to finish"],
+  "Checks passed": [MERGER, "Queue or merge it"],
+  "Queued to merge": ["the merge program", "Wait for its turn to merge"],
+  "On hold": [CHIEF, "Lift the hold or decide next step"],
+  "Waiting for you": ["you", "Review and approve it"],
+};
 
-const standing = standingOf as (steps: GoStep[]) => GoStep[];
-const furthest = furthestOf as (steps: GoStep[]) => GoStep | undefined;
-const time = (s: { since: string }) => Date.parse(s.since);
-const later = (a: string, b: string | undefined) => (b && Date.parse(b) > Date.parse(a) ? b : a);
+const time = (s: { since: string }) => { const t = Date.parse(s.since); return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY; };
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const sameText = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-export function wayOf(db: DbFacts, prs: Pr[], titleOf: (key: string) => string | null): Way {
-  const groups = new Map<string, WayStep[]>(), none: WayRow[] = [], rows = new Map(db.prs.map((p) => [`${p.repo}#${p.number}`, p]));
-  const steps = (db.steps ?? []).filter((s) => ORDER.includes(s.step));
+export function pullRowsOf(rows: DbRow[]): Map<string, PullRow> {
+  const out = new Map<string, PullRow>();
+  for (const r of rows) {
+    if (r.type !== "pull") continue;
+    const b = r.body, repo = str(b.repo), number = Number(b.number), head = str(b.head);
+    if (!repo || !Number.isSafeInteger(number) || number < 1 || !head) continue;
+    const rawStep = str(b.step);
+    out.set(`${repo.toLowerCase()}#${number}@${head.toLowerCase()}`, {
+      repo, number, ticket: str(b.ticket) || null, head,
+      step: PULL_SET.has(rawStep) ? (rawStep as PullStep) : "",
+      since: str(b.since) || r.changed, waits_for: str(b.waits_for), hold_reason: str(b.hold_reason),
+      checks: str(b.checks), conflict: str(b.conflict), queued: str(b.queued), merged_at: str(b.merged_at),
+    });
+  }
+  return out;
+}
+
+export const pullRowFor = (map: Map<string, PullRow>, repo: string, number: number, head: string) =>
+  (head ? map.get(`${repo.toLowerCase()}#${number}@${head.toLowerCase()}`) : undefined);
+
+export function pullStepOf({ row, gh, head, headSince, mergedInGit, plain }: PullStepInput): PullStepResult | null {
+  const clean = plain ?? ((s: string) => s);
+  if (row && sameText(row.head, head)) {
+    if (row.step === "Merged" || row.merged_at) return { step: "Merged", merged: true, fromRow: true };
+    const step = row.step || (row.conflict === "yes" ? "Clashes with main" : row.checks === "failed" ? "A check failed" : row.checks === "running" ? "Checks running" : row.queued === "yes" ? "Queued to merge" : row.checks === "passed" ? "Checks passed" : "");
+    if (step) {
+      const [defaultWho, next] = STEP_META[step];
+      const who = WAITS_FOR[row.waits_for] ?? defaultWho;
+      const since = row.since || gh?.updatedAt || headSince || gh?.createdAt || "";
+      const reason = row.hold_reason ? clean(row.hold_reason) : "";
+      const note = reason || (row.queued === "yes" && step !== "Queued to merge" ? "Also queued to merge" : undefined);
+      return { step, who, next, since, ...(note ? { note } : {}), fromRow: true };
+    }
+  }
+  if (gh?.merged || mergedInGit) return { step: "Merged", merged: true, fromRow: false };
+  if (!gh) return null;
+  const fallback = gh.updatedAt || headSince || gh.createdAt || "";
+  if (gh.draft) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: fallback, fromRow: false };
+  if (gh.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: fallback, fromRow: false };
+  if (gh.ci === "red") return { step: "A check failed", who: STEP_META["A check failed"][0], next: STEP_META["A check failed"][1], since: gh.ciSince || fallback, fromRow: false };
+  if (gh.ci === "running") return { step: "Checks running", who: STEP_META["Checks running"][0], next: STEP_META["Checks running"][1], since: gh.ciSince || fallback, fromRow: false };
+  if (gh.ci === "green") return { step: "Checks passed", who: STEP_META["Checks passed"][0], next: STEP_META["Checks passed"][1], since: gh.ciSince || fallback, fromRow: false };
+  return null;
+}
+
+export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => string | null, live?: WayLive): Way {
+  const groups = new Map<string, WayStep[]>(), none: WayRow[] = [], rows = new Map((db?.prs ?? []).map((p) => [`${p.repo}#${p.number}`, p]));
+  const pullRows = pullRowsOf(db?.rows ?? []);
   const add = (who: string, step: WayStep) => groups.set(who, [...(groups.get(who) ?? []), step]);
   let landed = 0;
   for (const pr of prs) {
-    const ref = `${pr.repo}#${pr.number}`, { head, ticket: named } = rows.get(ref) ?? {};
-    const had = db.heads?.get(ref), twin = db.shared?.has(pr.number) || prs.some((p) => p.number === pr.number && p.repo !== pr.repo);
-    const own = [pr.ticket, named].filter(Boolean);
-    const mine = steps.filter((s) => {
-      const tied = s.head === head || had?.has(s.head), ours = own.includes(s.ticket), beforePr = s.number === 0;
-      return (beforePr || s.number === pr.number) && (beforePr || twin ? tied && (ours || !own.length) : tied || ours);
-    });
-    const going = mine.filter((s) => wordsOf(s.step).next), newest = going.at(-1), latest = mine.at(-1);
-    const ticket = pr.ticket ?? (latest && titleOf(latest.ticket) ? latest.ticket : null), row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };
-    const merge = mine.findLast((s) => !wordsOf(s.step).next && (!head || s.head === head));
-    if (merge && head) { landed++; continue; }
-    if (merge) {
-      add(MERGER, { ...row, next: CHECK, since: merge.at, said: wordsOf(merge.step).said, note: NO_HEAD });
+    const ref = `${pr.repo}#${pr.number}`, { head: dbHead } = rows.get(ref) ?? {};
+    const mineRepo = sameText(pr.repo, live?.slug), gh = mineRepo ? live?.github?.get(pr.number) : undefined;
+    const head = gh?.head || dbHead || "", pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
+    const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);
+    const row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };
+    const derived = pullStepOf({ row: pRow, gh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), plain: live?.plain });
+    if (derived && "merged" in derived) { landed++; continue; }
+    if (derived) {
+      add(derived.who, { ...row, said: derived.step, next: derived.next, since: derived.since, ...(derived.note ? { note: derived.note } : {}) });
       continue;
     }
-    if (!newest) { none.push(row); continue; }
-    const here = furthest(going.filter((s) => s.head === (head || newest.head))), last = here ?? furthest(going.filter((s) => s.head === newest.head))!;
-    const { said, next, again } = wordsOf(last.step), [who, act] = (here ? next : again)!;
-    const step: WayStep = {
-      ...row, next: head ? act : CHECK, since: here ? last.at : later(last.at, db.headSince?.get(ref)),
-      said: here ? said : `${said}, but for an older commit: this step has to be repeated`, ...(head ? {} : { note: NO_HEAD }),
-    };
-    add(who, step);
+    none.push(row);
   }
   const sorted = [...groups].map(([who, list]) => ({ who, rows: list.sort((a, b) => time(a) - time(b) || a.number - b.number) }));
   return { groups: sorted.sort((a, b) => time(a.rows[0]) - time(b.rows[0])), none, landed };

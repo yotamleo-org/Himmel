@@ -196,3 +196,13 @@ test("I6: the feed opens the database only through the read-only reader and carr
   expect(src).toContain("openReader");
   expect(src).not.toMatch(/openWriter|DatabaseSync|new Database|\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|PRAGMA)\b|writeFile|appendFile|unlink|rename/);
 });
+
+test("visibleRows includes pull rows alongside work rows and tolerates zero pull rows", () => {
+  expect(readDbFacts(seed().env).rows.filter((r) => r.type === "pull")).toEqual([]);
+  const withPull = seed({
+    events: [["row.open", "pull-12", { id: "pull-12", type: "pull", data: { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Queued to merge", since: "2026-12-21T11:00:00Z", waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "yes", merged_at: "" } }, "2026-12-21T11:00:00Z"]],
+  });
+  const pulls = readDbFacts(withPull.env).rows.filter((r) => r.type === "pull");
+  expect(pulls).toHaveLength(1);
+  expect(pulls[0].body).toMatchObject({ repo: "o/n", number: 12, head: HEAD, step: "Queued to merge", queued: "yes" });
+});

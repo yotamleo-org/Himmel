@@ -1145,3 +1145,173 @@ test("12972: the line about API credit that will lapse stands above every view",
     });
   }
 });
+
+test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {
+  const one = fixture.model.tickets.find((t) => t.key === "PROJ-7")!;
+  const manyTickets = Array.from({ length: 35 }, (_, i) => ({ ...one, key: `PROJ-${300 + i}`, title: `Item ${i}` }));
+  const row = (id: string, key: string | null, version: string, state: "running" | "waiting" | "open" = "running") => ({
+    id, text: `Work ${id}`, state, who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
+    prs: [], ref: id, named: [], after: [], tags: [], key, version, since: ago(1),
+  });
+  const work = {
+    ...WORK,
+    total: 4,
+    running: [row("r-here", "PROJ-300", "v0.9.1"), row("r-other-1", "PROJ-901", "v0.9.2")],
+    waiting: [row("w-other-2", "PROJ-902", "v0.9.2", "waiting")],
+    unstarted: [row("u-none", null, "none", "open")],
+    dropped: [],
+  };
+  const m = { ...fixture.model, tickets: manyTickets, work };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const sub = host.find((e) => e.className === "w21-sub")[0];
+      expect(sub.textContent).toContain("35 rows of open work in v0.9.1");
+      const bandSum = host.find((e) => e.className === "w21-band").reduce((n, b) => n + (Number(b.find((e) => e.className === "w21-n")[0]?.textContent) || 0), 0);
+      expect(bandSum).toBe(35);
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(30);
+      const moreBtn = host.find((e) => e.className === "w21-more w21-wide")[0];
+      expect(moreBtn.textContent).toBe("Show more · 5 left");
+      moreBtn.onclick!();
+      expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(35);
+      const otherBtn = host.tags("button").find((b) => b.textContent === "in other versions: 3")!;
+      expect(otherBtn).toBeDefined();
+      expect(host.find((e) => e.className.includes("w21-other-list"))).toHaveLength(0);
+      otherBtn.onclick!();
+      const panel = host.find((e) => e.className.includes("w21-other-list"))[0];
+      expect(panel.tags("li")).toHaveLength(3);
+      expect(panel.textContent).toContain("Work r-other-1");
+      expect(panel.textContent).toContain("Work w-other-2");
+      expect(panel.textContent).toContain("Work u-none");
+    } finally { unmount(); }
+  });
+});
+
+test("Live pull request list shows derived steps distinctly including On hold, Waiting for you and Merged", async () => {
+  const m = {
+    ...fixture.model,
+    openPullRequests: [
+      { repo: "example/repo", number: 201, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-2", scope: "here", pullStep: "On hold" },
+      { repo: "example/repo", number: 202, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-3", scope: "here", pullStep: "Waiting for you" },
+      { repo: "example/repo", number: 203, draft: false, step: "go/green", ci: "green", ticket: "PROJ-4", scope: "here", pullStep: "Merged" },
+      { repo: "example/repo", number: 204, draft: true, step: "review/open", ci: "none", ticket: "PROJ-5", scope: "here", pullStep: "Draft" },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      host.tags("button").find((b) => b.textContent.includes("open pull requests"))!.onclick!();
+      const items = host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li").map((li) => li.textContent);
+      expect(items[0]).toContain("On hold");
+      expect(items[1]).toContain("Waiting for you");
+      expect(items[0]).not.toEqual(items[1]);
+      expect(items[2]).toContain("Merged");
+      expect(items[2]).not.toContain("CI passed");
+      expect(items[3].split("Draft")).toHaveLength(2);
+    } finally { unmount(); }
+  });
+});
+
+test("without a work ledger, in other versions excludes backlog tickets and matches the rows that open", async () => {
+  const m = {
+    ...fixture.model,
+    work: null,
+    versions: [
+      { name: "v0.9.1", released: false, total: 13, done: 1 },
+      { name: "v0.9.2", released: false, total: 4, done: 0 },
+    ],
+    otherLive: [
+      { key: "PROJ-201", title: "Active in next version", version: "v0.9.2", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const otherBtn = host.tags("button").find((b) => b.className.includes("w21-other-versions"))!;
+      expect(otherBtn.textContent).toBe("in other versions: 1");
+      otherBtn.onclick!();
+      const panel = host.find((e) => e.className.includes("w21-other-list"))[0];
+      expect(panel.tags("li")).toHaveLength(1);
+      expect(panel.textContent).toContain("Active in next version");
+    } finally { unmount(); }
+  });
+});
+
+test("On hold row wins over draft in the Live pull request list, and in other versions applies type and stage zoom filters", async () => {
+  const m = {
+    ...fixture.model,
+    work: null,
+    openPullRequests: [
+      { repo: "example/repo", number: 301, draft: true, step: "checks/parked", ci: "none", ticket: "PROJ-2", scope: "here", pullStep: "On hold" },
+    ],
+    otherLive: [
+      { key: "PROJ-301", title: "Bug in CI", version: "v0.9.2", type: "Bug", step: "checks/running", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-302", title: "Story in CI", version: "v0.9.2", type: "Story", step: "checks/running", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-303", title: "Bug building", version: "v0.9.2", type: "Bug", step: "agent/building", prs: [], sessions: [], changed: ago(1) },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1&type=Bug", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      host.tags("button").find((b) => b.textContent.includes("open pull request"))!.onclick!();
+      const prRow = host.find((e) => e.attrs["aria-label"] === "Open pull requests")[0].tags("li")[0].textContent;
+      expect(prRow).toContain("On hold");
+      expect(prRow).not.toContain("Draft");
+      const otherBtn = host.tags("button").find((b) => b.className.includes("w21-other-versions"))!;
+      expect(otherBtn.textContent).toBe("in other versions: 2");
+      otherBtn.onclick!();
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].tags("li")).toHaveLength(2);
+      host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside In CI")!.onclick!();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      expect(host.find((e) => e.className.includes("w21-other-list"))[0].tags("li")).toHaveLength(1);
+    } finally { unmount(); }
+  });
+});
+
+test("work rows pointing only at a merged red PR stay visible without CI failure warnings", async () => {
+  const row = (id: string, key: string | null) => ({
+    id, text: `Work ${id}`, state: "running", who: "builder-1", next: "", waits: "", wakes: "", place: 1, rank: 1, busy: false,
+    prs: [50], ref: id, named: [50], after: [], tags: [], key, version: "v0.9.1", since: ago(1),
+  });
+  const m = {
+    ...fixture.model,
+    openPullRequests: [
+      { repo: "example/repo", number: 50, draft: false, step: "done/merged", ci: "red", ticket: "PROJ-7", scope: "here", pullStep: "Merged" },
+    ],
+    work: { ...WORK, total: 2, running: [row("bare-merged", null), row("linked-merged", "PROJ-7")], waiting: [], unstarted: [], dropped: [] },
+  };
+  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.marked("ticket", "bare-merged")).toHaveLength(1);
+      expect(host.marked("ticket", "PROJ-7")[0].textContent).not.toContain("Failing in CI");
+    } finally { unmount(); }
+  });
+});
+
+test("in other versions includes backlog and waiting in To do zoom and uses each ticket's own parent epic for group filter", async () => {
+  const m = {
+    ...fixture.model,
+    work: null,
+    otherLive: [
+      { key: "PROJ-401", title: "Under other epic", version: "v0.9.2", step: "todo/ready", area: "Calendar", parent: "PROJ-400", prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-402", title: "Direct in Calendar", version: "v0.9.2", step: "todo/ready", area: "Calendar", parent: null, prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-403", title: "Backlog in Calendar", version: "v0.9.2", step: "todo/backlog", area: "Calendar", parent: null, prs: [], sessions: [], changed: ago(1) },
+      { key: "PROJ-404", title: "Waiting in Calendar", version: "v0.9.2", step: "todo/waits", area: "Calendar", parent: null, prs: [], sessions: [], changed: ago(1) },
+    ],
+  };
+  await onPage("#/status?view=live&v=v0.9.1&group=area%3ACalendar", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside Not started")!.onclick!();
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 3");
+    } finally { unmount(); }
+  });
+});

@@ -46,9 +46,25 @@ export const READY = new Set(["todo/signed", "todo/ready", "todo/part", "todo/la
 
 const distinct = (list) => [...new Set(list)];
 const held = (r) => r.tags.length > 0 || (r.state === "waiting" && !r.wakes);
+const PR_ORDER = ["checks/unknown", "review/open", "review/conflict", "checks/running", "checks/failing", "checks/parked", "go/green", "go/signed", "go/queue"];
+const furthestPr = (prs) => prs.reduce((a, p) => (PR_ORDER.indexOf(p.step) > PR_ORDER.indexOf(a) ? p.step : a), prs[0].step ?? "review/open");
 const stepFor = (rows, prs, after) =>
-  prs.length ? "review/open" : rows.some((r) => r.state === "running") ? "agent/building" : after.size || rows.some(held) ? "todo/waits" : "todo/ready";
+  prs.length ? furthestPr(prs) : rows.some((r) => r.state === "running") ? "agent/building" : after.size || rows.some(held) ? "todo/waits" : "todo/ready";
 const noteOf = (rows) => rows.map((r) => [r.waits && `Waits for: ${r.waits}`, r.next && `Next: ${r.next}`].filter(Boolean).join(" · ")).filter(Boolean).join(" / ");
+
+export function partitionWork(model) {
+  const { work } = model;
+  if (!work) return { here: null, other: [] };
+  const ver = model.version?.name ?? null;
+  if (!ver) return { here: work, other: [] };
+  const fits = (r) => r.version == null || r.version === ver;
+  const keep = (rows) => rows.filter(fits);
+  const all = [...work.dropped, ...work.unstarted, ...work.running, ...work.waiting];
+  return {
+    here: { ...work, dropped: keep(work.dropped), unstarted: keep(work.unstarted), running: keep(work.running), waiting: keep(work.waiting) },
+    other: all.filter((r) => !fits(r)),
+  };
+}
 
 const made = new WeakMap();
 /**
@@ -56,10 +72,13 @@ const made = new WeakMap();
  * is an entry of its own. What an entry waits for and nobody has on the list is in outside.
  */
 export function withItems(model) {
-  const { work } = model;
+  const { here: work } = partitionWork(model);
   if (!work) return model;
   if (made.has(model)) return made.get(model);
   const { cards, missing } = cardsOf(work, model.tickets, model.outside), outside = { ...model.outside };
+  const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
+  const mergedNums = new Set((model.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));
+  const openByNum = new Map((model.openPullRequests ?? []).filter((p) => !isMergedPr(p)).map((p) => [p.number, p]));
   const repo = model.prBase?.split("/").slice(-2).join("/") ?? "", tickets = model.tickets.filter((t) => !isOpen(t));
   for (const c of cards.values()) {
     const { id, key, rows, ticket } = c, refs = new Set(rows.map((r) => r.ref));
@@ -67,8 +86,8 @@ export function withItems(model) {
       outside[id] ??= { title: key ?? `Pull request ${id}`, type: "", version: null, jira: "", done: false, unlisted: true };
       continue;
     }
-    const known = new Set((ticket?.prs ?? []).map((p) => p.number)), open = distinct(rows.flatMap((r) => r.prs)).filter((n) => !known.has(n));
-    const prs = [...(ticket?.prs ?? []), ...open.map((number) => ({ repo, number, draft: work.prState?.[number] === "draft", step: "review/open", ci: "unknown", ticket: key }))];
+    const known = new Set((ticket?.prs ?? []).map((p) => p.number)), open = distinct(rows.flatMap((r) => r.prs)).filter((n) => !known.has(n) && !mergedNums.has(n));
+    const prs = [...(ticket?.prs ?? []), ...open.map((number) => openByNum.get(number) ?? { repo, number, draft: work.prState?.[number] === "draft", step: "review/open", ci: "unknown", ticket: key })];
     const blockedBy = distinct([...(ticket?.blockedBy ?? []), ...c.after, ...missing.filter(([ref]) => refs.has(ref)).map(([, b]) => b)]);
     if (ticket) {
       tickets.push({ ...ticket, blockedBy, prs, ...(rows.length ? { rows, note: ticket.note || noteOf(rows) } : {}) });
