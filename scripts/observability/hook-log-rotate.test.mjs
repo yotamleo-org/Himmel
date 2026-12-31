@@ -35,8 +35,8 @@ function makeRunRow(day, seq, extra) {
   const outcome = seq % 3 === 0 ? 'deny' : 'allow';
   const hex = seq.toString(16).padStart(12, '0');
   return {
-    v: 1,
     ts: `${day}T12:${min}:${sec}.000Z`,
+    v: 1,
     host: 'test-host',
     origin: 'production',
     event: 'PreToolUse',
