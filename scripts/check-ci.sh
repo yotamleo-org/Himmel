@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2031  # pre-commit lints this with gh-quota.sh and gh-graphql-budget.sh in one run, and charges their subshell assignments (repo) to the uses here; each file alone is clean
 # check-ci.sh — token-free PR merge-gate watcher.
-# Exit: 0 green, 1 failed check, 2 cannot evaluate, 3 review, 5 rule blocks, 6 merge state blocks, 7 deadline or pending, 9 thread follow-up, 64 usage.
+#   0 — all checks green AND all review threads resolved
+#   1 — at least one check failed
+#   2 — cannot evaluate
+#   3 — checks green but the review state blocks the merge
+#   4 — retired — no longer emitted. 9 — (armed only) a resolved CodeRabbit thread has an unanswered follow-up
+#   5 — GitHub will BLOCK this merge: a required check never reported or cannot be read
+#   6 — every gate above passed but GitHub's own mergeStateStatus refuses the merge
+#   7 — only under CHECK_CI_DISTINCT_DEADLINE=1 or --no-wait: checks still pending
+#   64 — usage error
 set -uo pipefail
 
 
