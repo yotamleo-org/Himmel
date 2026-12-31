@@ -421,7 +421,7 @@ use 'bash scripts/x.sh' 'the page shows the merge'
 ask
 assert_eq "$rc" 0 "substance: another hash that opens no run ends nothing ($out)"
 
-for l in 'commit %s\ncommit %040d\n' '%s\n%040d\n'; do
+for l in 'commit %s\ncommit %040d\n' 'commit %.12s\ncommit %012d (main)\n' '%s\n%040d\n'; do
     # shellcheck disable=SC2059
     printf "run by hand\n${l}the page shows the merge\n" "$(h)" 0 > "$tmp/s.log"
     use 'bash scripts/x.sh' 'the page shows the merge'
@@ -446,13 +446,14 @@ assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($ou
 printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
 for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash -c 'cd /srv/x && pytest'" '(cd /srv/x && export A=b && node --test)' \
     'cd /srv/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /srv/x && time bash scripts/test-x.sh' 'cd /srv/x && bash scripts/test-x.sh; echo rc=$?' \
-    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "env A=b bash -c 'cd /srv/x && pytest'"; do
+    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "bash -c 'cd /srv/x && pytest' >tests.log 2>&1; echo rc=\$?" "env A=b bash -c 'cd /srv/x && pytest'"; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is a suite run"
     assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
 done
 for c in 'cd /srv/x && bash scripts/x.sh' "bash -c 'cd /srv/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /srv/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
+    "bash -c 'cd /srv/x && pytest' >tests.log && bash scripts/x.sh" "bash -c 'cd /srv/x && pytest' | tail -5; bash scripts/x.sh" \
     "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh"; do
     use "$c" 'printed the new line'
     ask
