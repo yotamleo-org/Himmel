@@ -231,6 +231,13 @@ describe('the session record a T3 start writes', () => {
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
   });
 
+  it('finds a codex record when a wrapper drops the session id and the config dir', () => {
+    const dir = marked('s-1', 'ACME-1\n');
+    const shell = bash(20, 1, ['CODEX_THREAD_ID=s-1', `HIMMEL_CONFIG_DIR=${dir}`]);
+    const root = fakeProc([init, shell, self(30, 20)]);
+    expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
   it('a record that cannot be read is marked with no keys and no config dir', () => {
     const dir = station({});
     mkdirSync(join(dir, 'state', 'live-test', 's-1'), { recursive: true });
