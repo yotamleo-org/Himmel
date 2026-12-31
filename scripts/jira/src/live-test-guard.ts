@@ -229,11 +229,15 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
       for (const m of marks) {
         values.push(m.own);
         if (!markConfigDir) markConfigDir = m.configDir;
-        else if (!ancestorMarked && markConfigDir !== m.configDir) failed = true;
+        else if (markConfigDir !== m.configDir) failed = true;
       }
     }
   }
-  if (!ancestorMarked && markConfigDir) configDir = markConfigDir;
+  if (ancestorMarked) {
+    if (markConfigDir && (!configDir || resolve(configDir) !== markConfigDir)) failed = true;
+  } else if (markConfigDir) {
+    configDir = markConfigDir;
+  }
   if (failed) return { set: true, ownKeys: [], configDir: null };
   if (values.length === 0) return { set: false, ownKeys: [], configDir: null };
   const sets = values.map((v) => parseOwnKeys(v) ?? []);

@@ -308,7 +308,7 @@ describe('the session record a T3 start writes', () => {
       .toEqual({ set: true, ownKeys: ['ACME-1'], configDir: launcherDir });
   });
 
-  it('keeps the claude ancestor env config dir when --mark runs alongside an inherited Codex record from another dir', () => {
+  it('refuses --mark and fails closed when a claude ancestor env config dir conflicts with an inherited Codex record', () => {
     const home = temp('live-test-home-');
     const codexDir = station({});
     const claudeDir = station({});
@@ -320,16 +320,10 @@ describe('the session record a T3 start writes', () => {
       pid: 30,
       env: { HOME: home, HIMMEL_CONFIG_DIR: codexDir, CODEX_THREAD_ID: 'codex-1' },
     });
-    markSession('own=ACME-1', {
-      procRoot: root,
-      pid: 30,
-      env: { HOME: home, HIMMEL_CONFIG_DIR: claudeDir, CODEX_THREAD_ID: 'codex-1', CLAUDE_CODE_SESSION_ID: 'claude-1' },
-    });
-    expect(liveTestContext({
-      procRoot: root,
-      pid: 30,
-      env: { HOME: home, HIMMEL_CONFIG_DIR: claudeDir, CODEX_THREAD_ID: 'codex-1', CLAUDE_CODE_SESSION_ID: 'claude-1' },
-    })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: claudeDir });
+    const env = { HOME: home, HIMMEL_CONFIG_DIR: claudeDir, CODEX_THREAD_ID: 'codex-1', CLAUDE_CODE_SESSION_ID: 'claude-1' };
+    expect(() => markSession('own=ACME-1', { procRoot: root, pid: 30, env })).toThrow(/no session id or config dir/);
+    expect(liveTestContext({ procRoot: root, pid: 30, env })).toEqual({ set: true, ownKeys: [], configDir: null });
+    expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-1'), 'utf8')).toThrow(/ENOENT/);
   });
 
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
