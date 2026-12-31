@@ -59,7 +59,7 @@
 # Platform guard: POSIX bash 3.2+. chief.sh starts no session itself: the
 # chief starts in T3, or by hand with the printed launch line.
 set -Eeuo pipefail
-CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""; RECOVER_COPIED_COMPS=""
+CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""
 trap 'CHIEF_LAST_ERR="line $LINENO (exit $?): $BASH_COMMAND"' ERR
 _chief_exit() {
     local rc=$? f
@@ -69,9 +69,6 @@ _chief_exit() {
         HANDOVER_DIR="${root:-}" bash "$repo/scripts/handover/queue-lock.sh" release "$RECOVER_LOCK_DOC" "$RECOVER_LOCK_TOKEN" >/dev/null 2>&1 || true
     fi
     for f in "${NEXT_STUB_DOC:-}" "${NEXT_STUB_STAGED:-}" "${RECOVER_MARKER:-}"; do [ -z "$f" ] || rm -f "$f"; done
-    if [ -n "${RECOVER_COPIED_COMPS:-}" ]; then
-        while IFS= read -r f; do [ -z "$f" ] || rm -f "$f"; done <<< "$RECOVER_COPIED_COMPS"
-    fi
 }
 trap _chief_exit EXIT
 
@@ -3306,6 +3303,35 @@ update_release_token_in_doc() {
     mv -f "$tmp" "$target"
 }
 
+copy_direction_companions() {
+    local src_dir="$1" dst_dir="$2" dir_block="$3"
+    local comp_rel comp_tmp created=""
+    while IFS= read -r comp_rel; do
+        [ -n "$comp_rel" ] || continue
+        if [ -f "$src_dir/$comp_rel" ] && [ -e "$dst_dir/$comp_rel" ] && ! cmp -s "$src_dir/$comp_rel" "$dst_dir/$comp_rel"; then
+            err "refusing cross-bucket recover: direction companion $dst_dir/$comp_rel already exists with different text than $src_dir/$comp_rel"
+            return 1
+        fi
+    done < <(printf '%s\n' "$dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+    while IFS= read -r comp_rel; do
+        [ -n "$comp_rel" ] || continue
+        if [ -f "$src_dir/$comp_rel" ] && [ ! -e "$dst_dir/$comp_rel" ]; then
+            mkdir -p "$(dirname "$dst_dir/$comp_rel")"
+            comp_tmp="$dst_dir/$comp_rel.tmp.$$"
+            if ! { cp "$src_dir/$comp_rel" "$comp_tmp" && mv -f "$comp_tmp" "$dst_dir/$comp_rel"; }; then
+                rm -f "$comp_tmp"
+                if [ -n "$created" ]; then
+                    local cf
+                    while IFS= read -r cf; do [ -z "$cf" ] || rm -f "$cf"; done <<< "$created"
+                fi
+                err "could not copy direction companion $src_dir/$comp_rel"
+                return 1
+            fi
+            created="${created}${created:+$'\n'}${dst_dir}/${comp_rel}"
+        fi
+    done < <(printf '%s\n' "$dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
+}
+
 recover_pred_lock_ok() {
     local target="$1" lock_rc=0 lock_out=""
     lock_out="$(HANDOVER_DIR="$root" bash "$repo/scripts/handover/queue-lock.sh" status "$target" 2>&1)" || lock_rc=$?
@@ -3424,7 +3450,7 @@ cmd_recover() {
     recover_pred_lock_ok "$pred_abs" || exit 1
 
     local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
-    if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${HIMMEL_BUS_DIR:-$HOME/.himmel/bus}/peers/${pred_stem}.json" ]; }; then
+    if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/${pred_stem}.json" ]; }; then
         if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
             err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
             exit 1
@@ -3608,36 +3634,18 @@ cmd_recover() {
         { print }' "$doc" > "$doc.seed" || { rm -f "$doc.seed"; err "could not seed the Live state into $doc"; exit 1; }
     mv "$doc.seed" "$doc"
 
-    if [ "$target_dir" != "$pred_dir" ]; then
-        local comp_rel comp_tmp
-        while IFS= read -r comp_rel; do
-            [ -n "$comp_rel" ] || continue
-            if [ -f "$pred_dir/$comp_rel" ]; then
-                mkdir -p "$(dirname "$target_dir/$comp_rel")"
-                comp_tmp="$target_dir/$comp_rel.tmp.$$"
-                cp "$pred_dir/$comp_rel" "$comp_tmp" || { rm -f "$comp_tmp"; err "could not copy direction companion $pred_dir/$comp_rel"; exit 1; }
-                if ! ln "$comp_tmp" "$target_dir/$comp_rel" 2>/dev/null; then
-                    rm -f "$comp_tmp"
-                    if ! cmp -s "$pred_dir/$comp_rel" "$target_dir/$comp_rel"; then
-                        err "refusing cross-bucket recover: direction companion $target_dir/$comp_rel already exists with different text than $pred_dir/$comp_rel"
-                        exit 1
-                    fi
-                else
-                    RECOVER_COPIED_COMPS="${RECOVER_COPIED_COMPS}${RECOVER_COPIED_COMPS:+$'\n'}${target_dir}/${comp_rel}"
-                    rm -f "$comp_tmp"
-                fi
-            fi
-        done < <(printf '%s\n' "$pred_dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
-    fi
-
     local pred_manifest="${pred_abs%.md}.fleet.json" next_manifest="${doc%.md}.fleet.json"
     if [ -f "$pred_manifest" ] && [ -r "$pred_manifest" ]; then
         cp "$pred_manifest" "$next_manifest" || { err "could not copy fleet manifest $pred_manifest to $next_manifest"; exit 1; }
     fi
 
+    if [ "$target_dir" != "$pred_dir" ]; then
+        with_lock "$target_dir/.direction-companions.lock" copy_direction_companions "$pred_dir" "$target_dir" "$pred_dir_block" || exit 1
+    fi
+
     printf '%s\n' "$doc" > "$pred_recovered"
     console_metadata "$inbox"
-    NEXT_STUB_DOC=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""; RECOVER_COPIED_COMPS=""
+    NEXT_STUB_DOC=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""
     echo "doc: $doc"
     echo "session: $session"
     echo "handover-dir: $target_dir"
