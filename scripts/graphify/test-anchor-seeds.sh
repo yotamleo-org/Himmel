@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-anchor-seeds.sh -- a query that names a file or identifier starts graphify from that node.
-# graphify seeds on the question's words, drops tokens of two letters or fewer (go.sh is "go" and
-# "sh") and favours one-word labels, so the named file never seeded. worker-graph.sh resolves the
-# names with anchor-seeds.py and merges a given-seed answer with graphify's own. Stub rows run
-# everywhere; the real-graphify row is skipped when graphify is not installed.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/worker-graph.sh"

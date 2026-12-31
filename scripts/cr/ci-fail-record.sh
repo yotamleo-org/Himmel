@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
-# scripts/cr/ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]
-# Append the CI failure ledger rows for a red at a PR head: one `fail` row per
-# impacted suite (`unselected` for any other) whose manifest `ran` line is nonzero in each named run, and a `round`
-# row for every earlier failed head of that PR. The run's shell shard manifests and
-# its JS suite manifests are downloaded apart, so a JS red in a run with no shell
-# artifact still gets its row. check-ci.sh calls it the moment a red is known (the
-# step every worker passes at final CI).
-#
-# Ledger: $READY_CHECK_FAIL_LEDGER, else ~/.himmel/state/suite-evidence/ci-failures.jsonl
-# (append-only, dir 700, file 600). Row shapes are scripts/cr/suite-fail-ledger.sh's.
-# Advisory: any unreadable read leaves its rows out; the exit code is always 0 once
-# the arguments parse (2 on a usage error), so a caller's verdict never moves.
-# The impacted list comes from impacted-suites.sh in this checkout (origin/main..<head>,
-# so <head> must be a local commit); CI_FAIL_RECORD_IMPACTED names a file of suites
-# to use instead (a test seam).
+# ci-fail-record.sh - append the CI failure ledger rows for a red at a pull request's head.
 set -uo pipefail
 usage() { echo "usage: ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]" >&2; exit 2; }
+help() {
+    cat <<'EOF'
+Usage: ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]
+
+Append the CI failure ledger rows for a red at a pull request's head: one row for
+each suite that failed in a named run, and one `round` row for each earlier
+failed head of that pull request that has none yet.
+
+<head> must be a commit in this checkout: the impacted suites are read from
+origin/main..<head>, and when they cannot be read no suite row is written.
+
+Ledger: $READY_CHECK_FAIL_LEDGER, else ~/.himmel/state/suite-evidence/ci-failures.jsonl
+
+Exit: 0 once the arguments parse, also when a read or a write fails; 2 usage error.
+EOF
+}
+case "${1:-}" in -h|--help) help; exit 0 ;; esac
 [ $# -ge 3 ] || usage
 nwo="$1"; pr="$2"; head="$3"; shift 3
 case "$nwo" in */*) ;; *) usage ;; esac

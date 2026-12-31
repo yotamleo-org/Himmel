@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/test-docs-check-workflow.sh -- static suite for Docs check
 # (.github/workflows/docs-check.yml), the workflow Pages calls before it
-# deploys and that also runs on its own schedule. Properties asserted over the
-# workflow text, comments stripped:
-#   1. name `Docs check`; triggers are exactly workflow_call, a daily schedule
-#      (cron 47 2 * * *) and workflow_dispatch; no inputs, branches, paths or
-#      tags, and never pull_request, pull_request_target or push;
-#   2. exactly one job with fail-fast false, whose name carries the matrix page,
-#      so the red-issue report names the page of a failed suite;
-#   3. the matrix is 24 rows of exactly name, path, page: unique, existing
-#      scripts/**/test-*.sh paths that the shell-unit sweep runs
-#      (SUITE_TIER_MODE=all run-shell-tests.sh --list, selection variables
-#      cleared), each name the path's basename, each page an existing docs file
-#      or "<n> pages";
-#   4. nothing can turn a red into a pass: no continue-on-error, no `if:` key,
-#      exactly one run line, `bash "$SUITE"`, no secrets word, no write
-#      permission, checkout with persist-credentials false and no ref;
-#   5. the sweep's environment: the container image default equals ci.yml's one
-#      default digest, with the sweep's options, locale and shell, and
-#      ci-image.yml's digest-bump instruction names this file as well as ci.yml.
-# Mutation controls prove each check can fail; no network. The nested suite
-# list is read once and, as a control, again with selection variables set.
-#
-# Usage: bash scripts/ci/test-docs-check-workflow.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# deploys and that also runs on its own schedule.
 # shellcheck disable=SC2016,SC2030,SC2031
 set -uo pipefail
 

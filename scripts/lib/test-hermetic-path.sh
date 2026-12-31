@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/test-hermetic-path.sh — unit tests for the shared hermetic-PATH
 # helpers.
-#
-# The library had NO direct test: every assertion about it was indirect, through
-# whichever suite happened to source it. That is how the same defect class shipped
-# three times in one week (node, bun,
-# uv/graphify) plus its inverse (an allowlist built from a
-# directory). These cases pin the CONTRACT itself, so the next regression is
-# caught here rather than in a downstream fixture's confusing red.
-#
 # Platform guard: POSIX bash 3.2+. Pure shell over a scratch dir.
-# The library under test is itself sourced only by shell suites; these cases
-# name their stub files through HERMETIC_EXE_SUFFIX, the same constant it uses.
-#
-# Usage: bash scripts/lib/test-hermetic-path.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

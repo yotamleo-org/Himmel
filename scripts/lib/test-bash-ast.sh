@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lib/test-bash-ast.sh — the command-position model (bash-ast.sh).
-#
-# Rows are this week's guard false positives and false negatives, read as
-# positions: a jq string is one argv word, a heredoc body is data, a cd right
-# of a pipe or behind || moves the cwd only where the shell really runs it.
-# Also: the inlined model matches scripts/hooks/lib/bash-ast.jq, and a missing
-# shfmt fails closed with a message naming it.
 # shellcheck disable=SC2016  # rows are literal commands for the model, never expanded here
 
 set -uo pipefail

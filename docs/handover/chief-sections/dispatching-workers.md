@@ -507,8 +507,8 @@ pasted into the brief. Detail:
   at `1m`; no committed profile declares it.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
-  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`; a build
-  or a critic runs on a
+  A Minerva spec or plan runs on `worker-impl` (`worker-docs` has no T3 entry), `antigravity_worker`
+  or plain `codex`; a build or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
