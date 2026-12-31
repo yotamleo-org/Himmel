@@ -382,6 +382,26 @@ rc=$?
 assert_rc "T25t no-sid default HEADED_ARM_LAUNCH_RECORD falls through to bus log rc=0" 0 "$rc"
 assert_contains "T25t uses bus log model when no-sid launch record says model=default" "--model claude-opus-5-5 " "$out"
 
+out=$(env HIMMEL_CONSOLE_LEG=1 WORKER_SESSION_LANE=claudex HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25u HOP_MODEL does not bypass non-native lane rc=2" 2 "$rc"
+assert_not_contains "T25u HOP_MODEL on non-native lane prints no command" "claude --settings" "$out"
+
+out=$(env HIMMEL_CONSOLE_LEG=1 HOP_MODEL=gpt-6.1-sol bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25u non-native HOP_MODEL refused rc=2" 2 "$rc"
+assert_not_contains "T25u non-native HOP_MODEL prints no command" "claude --settings" "$out"
+
+out=$(env HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCH_RECORD="$TMP/cache/launch-logs/reused-bus.log" CONTEXT_FILL_TRANSCRIPT="$TMP/claude-cfg/projects/proj1/$T25_SID8.jsonl" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25v no-sid CONTEXT_FILL_TRANSCRIPT beats stale non-native HEADED_ARM_LAUNCH_RECORD rc=0" 0 "$rc"
+assert_contains "T25v prints transcript model over stale no-sid launch record" "--model claude-sonnet-5-5 " "$out"
+
+out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md ANTHROPIC_MODEL="opus[1m]" CONTEXT_FILL_TRANSCRIPT="$TMP/claude-cfg/projects/proj1/$T25_SID9.jsonl" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25w ANTHROPIC_MODEL=opus[1m] with bare transcript id rc=0" 0 "$rc"
+assert_contains "T25w preserves [1m] suffix from ANTHROPIC_MODEL alias" '--model claude-opus-4-6\[1m\] ' "$out"
+
 printf 'claude\0--model\0opus[1m]\0' > "$TMP/t25q-cmdline"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5152 SESSION_NAME_CMDLINE_FILE="$TMP/t25q-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
