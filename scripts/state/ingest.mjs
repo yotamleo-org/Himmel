@@ -442,7 +442,6 @@ function settleTickets(run, repo, todo, save, list) {
   const started = Date.now();
   const jira = (...args) => {
     const r = run(process.execPath, [process.env.STATE_FEED_JIRA || path.join(HERE, '..', 'jira', 'dist', 'index.js'), ...args]);
-    // Exit 3 of a transition: the ticket moved, only its version is missing.
     if (r.status !== 0 && !(args[0] === 'transition' && r.status === 3)) throw Object.assign(new Error(r.why), { refused: r.status === 4 });
     return r.out;
   };
@@ -459,7 +458,6 @@ function settleTickets(run, repo, todo, save, list) {
         if ((done && !merge.closing) || issuetype.name === 'Epic' || labels.some((l) => l.startsWith('operator'))) { settled(ticket); continue; }
         if (!merge.completes) {
           const swept = run('bash', [process.env.STATE_FEED_TICKET_STATUS || path.join(HERE, '..', 'handover', 'chief-kit', 'worker-jira-status.sh'), ticket, '--event', 'sweep', '--repo', repo]);
-          // It ends with 0 on every failure and only says so.
           if (swept.status !== 0 || /^WARN /m.test(swept.err)) throw new Error(swept.why);
           settled(ticket);
           continue;
@@ -471,7 +469,6 @@ function settleTickets(run, repo, todo, save, list) {
         save();
       }
       const line = `Done with PR #${merge.number}.`;
-      // A first try whose answer was lost may have written the line.
       if (!merge.wrote || !jira('comments', ticket).includes(line)) {
         merge.wrote = true;
         save();
@@ -480,7 +477,6 @@ function settleTickets(run, repo, todo, save, list) {
       settled(ticket);
     } catch (e) {
       if (e.refused && !merge.closed) delete merge.closing;
-      // To the end of the list, so tickets Jira keeps refusing do not use up the time of the others.
       delete todo[ticket];
       todo[ticket] = merge;
       save();
@@ -509,7 +505,6 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     return { status: r.status, out: r.stdout, err: r.stderr, why: String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}` };
   };
   const project = process.env.WORKER_SESSION_JIRA_STATUS === '0' ? '' : process.env.JIRA_PROJECT_KEY;
-  // Before the merged ones: a pull request that merges between the two reads is then in both, not in neither.
   const openList = project && run(gh, ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '1000', '--json', 'title']);
   const r = run(gh, ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `merged:${range}`,
     '--limit', String(MERGED_LIMIT), '--json', 'number,title,body,mergeCommit,mergedAt']);
@@ -521,7 +516,6 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     fs.renameSync(`${cursorFile}.tmp`, cursorFile);
   };
   cursors[repo] = cursor;
-  // Only a merge after the first run with this field sets its ticket; older ones are history.
   cursor.settle_from ??= stamp(started);
   cursor.todo ??= {};
   const known = db.prepare('SELECT 1 x FROM merges WHERE repo=? AND number=?');
@@ -548,7 +542,6 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     ? { since: stamp(since), until: stamp(since + Math.max(1000, Math.floor(((until ?? started) - since) / 2))) }
     : { since: stamp(until ?? Math.max(since, started - 3600000)), until: undefined });
   save();
-  // Until the whole span is read newer merges may be missing, and one of them may leave a part of the ticket.
   if (project && !until && !cursor.until && Object.keys(cursor.todo).length) settleTickets(run, repo, cursor.todo, save, openList);
   return ids.length;
 }

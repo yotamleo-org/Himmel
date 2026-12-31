@@ -183,7 +183,6 @@ hb=$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$now" +%Y
 printf '{\n  "session": "s",\n  "heartbeat": "%s"\n}\nstatus: %s\n' "$hb" "$(cat "$FX/lock.status" 2>/dev/null || echo FRESH)"
 exit "$rc"
 EOS
-# The state database of this computer is never read: its merge list comes from a file.
 export REAL_NODE; REAL_NODE="$(command -v node)"
 cat >"$tmp/bin/node" <<'EOS'
 #!/usr/bin/env bash
