@@ -121,7 +121,7 @@ test('a held file (open PR or chief list) is an overlap, never BLOCKED: the reas
 });
 
 test('a held line may name its holder; a plain path line reads as the chief list', () => {
-  assert.deepEqual(parseHeld('a.sh\tleg 7\n\n b.sh \n'), [{ file: 'a.sh', why: 'leg 7' }, { file: 'b.sh', why: 'chief held list' }]);
+  assert.deepEqual(parseHeld('a.sh\tleg 7\n\n\tleg 8\n b.sh \n'), [{ file: 'a.sh', why: 'leg 7' }, { file: 'b.sh', why: 'chief held list' }]);
 });
 
 test('an overlap does not change the class: a hook path stays HOOK-BYPASS and says it overlaps', () => {

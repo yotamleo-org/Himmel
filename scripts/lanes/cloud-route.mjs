@@ -438,10 +438,10 @@ function keySearch(run) {
 }
 
 export function parseHeld(text) {
-  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  return text.split('\n').map((l) => {
     const [file, who] = l.split('\t');
     return { file: file.trim(), why: who?.trim() || 'chief held list' };
-  });
+  }).filter((h) => h.file);
 }
 
 function main(argv) {

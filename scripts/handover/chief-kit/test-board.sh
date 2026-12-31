@@ -316,7 +316,7 @@ cat > "$W/bin/tick-stub-stall" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "${TICK_DEADLINE_SEC:-unset}" > "$TICK_ARGV_LOG"
 if [ "${STALL_AFTER_POOL:-0}" = 1 ] && [ "${TICK_PROGRESS:-0}" = 1 ]; then
-    printf '%s\n' '# tick-part 50 pool workers=N1:FRESH tails=N1:LIVE' '# tick-part 90 usage pool=8/3/2/6'
+    printf '%s\n' '# tick-part 50 prs workers=N1:FRESH tails=N1:LIVE' '# tick-part 90 checks pool=8/3/2/6'
     printf '# queue-head\tunavailable\tpaused\n'
 fi
 exec sleep 30
