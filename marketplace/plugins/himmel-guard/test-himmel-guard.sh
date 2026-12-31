@@ -444,21 +444,21 @@ for pid in $([ ! -f "$naps" ] || echo "$(< "$naps")"); do kill -KILL "$pid" 2>/d
 
 # shellcheck disable=SC2016
 plugin_file='"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_/-]+\.sh"'
-only_dedupe() {
+only_plugin_files() {
     jq -e --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
         | all(.[]; .type == "command" and (.command | test($shape)))' "$1" >/dev/null
 }
-if only_dedupe "$GUARD/hooks/hooks.json"; then ok "hooks.json reaches the project only for the dedupe check"; else bad "hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check"; fi
+if only_plugin_files "$GUARD/hooks/hooks.json"; then ok "hooks.json starts only the plugin's own files"; else bad "hooks.json starts something outside the plugin"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; cat \"${CLAUDE_PROJECT_DIR}/x\""' "$GUARD/hooks/hooks.json" >"$tmp/second-reach.json"
-if ! grep -q 'CLAUDE_PROJECT_DIR}/x' "$tmp/second-reach.json"; then bad "second-reach fixture not written"; elif only_dedupe "$tmp/second-reach.json"; then bad "a second reach into CLAUDE_PROJECT_DIR is accepted"; else ok "a second reach into CLAUDE_PROJECT_DIR is refused"; fi
+if ! grep -q 'CLAUDE_PROJECT_DIR}/x' "$tmp/second-reach.json"; then bad "second-reach fixture not written"; elif only_plugin_files "$tmp/second-reach.json"; then bad "a second reach into CLAUDE_PROJECT_DIR is accepted"; else ok "a second reach into CLAUDE_PROJECT_DIR is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; cat .claude/settings.json"' "$GUARD/hooks/hooks.json" >"$tmp/relative-reach.json"
-if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_dedupe "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
+if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_plugin_files "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./scripts/check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/script-reach.json"
-if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_dedupe "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
+if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_plugin_files "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/cwd-reach.json"
-if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_dedupe "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
+if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_plugin_files "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "\nbash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/line-reach.json"
-if ! grep -qF '\nbash ./check.sh' "$tmp/line-reach.json"; then bad "line-reach fixture not written"; elif only_dedupe "$tmp/line-reach.json"; then bad "a second line in a hook command is accepted"; else ok "a second line in a hook command is refused"; fi
+if ! grep -qF '\nbash ./check.sh' "$tmp/line-reach.json"; then bad "line-reach fixture not written"; elif only_plugin_files "$tmp/line-reach.json"; then bad "a second line in a hook command is accepted"; else ok "a second line in a hook command is refused"; fi
 
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
@@ -476,7 +476,7 @@ root=$(cd "$(dirname "$hook")/.." && pwd)
 export CLAUDE_PLUGIN_ROOT="$root"
 
 cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$root/hooks/hooks.json")
-if only_dedupe "$root/hooks/hooks.json"; then ok "the installed hooks.json reaches the project only for the dedupe check"; else bad "the installed hooks.json reaches into the project beyond the dedupe check"; fi
+if only_plugin_files "$root/hooks/hooks.json"; then ok "the installed hooks.json starts only the plugin's own files"; else bad "the installed hooks.json starts something outside the plugin"; fi
 ver=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json")
 if [ -n "$ver" ]; then ok "own version $ver"; else bad "no own version"; fi
 
