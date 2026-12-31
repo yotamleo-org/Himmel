@@ -2133,7 +2133,8 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       await chiefSign('V-1,K-1', p);
       expect(lastSpecRow()).toMatchObject({ signer: 'chief' });
       const warn = errs.find((l) => l.startsWith('WARN spec copy not sent')) ?? '';
-      expect(warn).toContain('spec-cc.sh');
+      expect(warn).toContain('scripts/handover/spec-cc.sh');
+      expect(warn).not.toContain('chief-kit/spec-cc.sh');
       expect(warn).toContain(lastSpecRow().id);
       expect(warn.endsWith(" '-'")).toBe(true);
     });
@@ -2212,7 +2213,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
   });
 
   describe('the operator read-back gate before a chief signature', () => {
-    const rb = fileURLToPath(new URL('../../../handover/chief-kit/reply-readback.sh', import.meta.url));
+    const rb = fileURLToPath(new URL('../../../handover/reply-readback.sh', import.meta.url));
     const MIXED = '- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work';
     const inboxWithMark = () => {
       const inbox = join(root, 'chief-inbox.md');
