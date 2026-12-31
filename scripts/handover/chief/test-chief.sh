@@ -1677,7 +1677,7 @@ check "120 T4 a second move keeps both earlier buckets" "$( eval "$(sed -n '/^ca
 check "120 T4 a pointer written for this bucket gets no earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /new/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -c 'earlier:' )" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$docA120" "$(token_of "$out120")" >/dev/null 2>&1
 
-held_cols() { bash "$fixture_repo/scripts/handover/chief-kit/orphan-pr-check.sh" --held --doc "$1" | awk -F'\t' '{ print $1 "\t" $2 "\t" $3 "\t" $4 }'; }
+held_cols() { bash "$fixture_repo/scripts/handover/orphan-pr-check.sh" --held --doc "$1" | awk -F'\t' '{ print $1 "\t" $2 "\t" $3 "\t" $4 }'; }
 check "120 T6 the held segments of the successor read the same subject, trigger, resume and names as the predecessor's" "$(diff <(held_cols "$docA120") <(held_cols "$docB120") >/dev/null && echo same)" "same"
 check "120 T6 the three PR-owning held segments are on the successor's head" "$(held_cols "$docB120" | grep -cE '^(#4101|FIX-4102|4103)	')" "3"
 

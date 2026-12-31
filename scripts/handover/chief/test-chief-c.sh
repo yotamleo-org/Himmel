@@ -646,7 +646,7 @@ fi
 chmod 644 "$logf11266"
 HANDOVER_DIR="$root" bash "$QL" release "$Af11266" "$tokf11266" >/dev/null 2>&1
 
-fm10728="$fixture_repo/scripts/handover/chief-kit/fleet-manifest.sh"
+fm10728="$fixture_repo/scripts/handover/fleet-manifest.sh"
 cp "$fm10728" "$fm10728.real"
 cat > "$fm10728" <<'STUB'
 #!/usr/bin/env bash
@@ -678,8 +678,8 @@ B10728="$root/tester/mv10728dst/DEMO-nextleg-${today}B-chief.md"
 late10728="$W10877/DEMO-30-N30-late.md"
 printf '%s\n' '# worker' '## Results' > "$late10728"
 printf '#!/usr/bin/env bash\nbash "%s" add "%s" "%s" --lane native --pending >/dev/null 2>&1\nbash "%s" add "%s" "%s" --lane unknown --notice sent >/dev/null 2>&1\necho "== STUB action-zero"\n' \
-    "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" "${A10877%.md}.fleet.json" "$late10728" \
-    "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" "${A10877%.md}.fleet.json" "$W10877/DEMO-1-N1-worker.md" > "$tmp/az10728.sh"
+    "$REPO_REAL/scripts/handover/fleet-manifest.sh" "${A10877%.md}.fleet.json" "$late10728" \
+    "$REPO_REAL/scripts/handover/fleet-manifest.sh" "${A10877%.md}.fleet.json" "$W10877/DEMO-1-N1-worker.md" > "$tmp/az10728.sh"
 rc10728=0
 FM10728_P="${A10877%.md}.fleet.json" FM10728_S="${B10728%.md}.fleet.json" FM10728_LOG="$tmp/fm10728.log" \
     ACTION_ZERO_SCRIPT="$tmp/az10728.sh" chief next --bucket mv10728dst --doc "$A10877" >/dev/null 2>"$tmp/10728.err" || rc10728=$?
@@ -733,7 +733,7 @@ check "10728 a restore still puts the other rows back" "$(jq -r '[.workers[].lab
 rel10877
 mk10877 twice10728
 printf '#!/usr/bin/env bash\nbash "%s" remove "%s" N2 >/dev/null 2>&1\necho "== STUB action-zero"\n' \
-    "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" "${A10877%.md}.fleet.json" > "$tmp/az-twice10728.sh"
+    "$REPO_REAL/scripts/handover/fleet-manifest.sh" "${A10877%.md}.fleet.json" > "$tmp/az-twice10728.sh"
 ACTION_ZERO_SCRIPT="$tmp/az-twice10728.sh" chief next --bucket twice10728dst --doc "$A10877" >/dev/null 2>"$tmp/twice10728.err"
 check "10728 a row that left the outgoing manifest after it was staged is not published" "$(jq -r '[.workers[].label] | join(",")' "$root/tester/twice10728dst/DEMO-nextleg-${today}B-chief.fleet.json" 2>/dev/null)" "N1,N3,N4,N5"
 rel10877
@@ -750,7 +750,7 @@ fi
 exec bash "$0.real" "$@"
 STUB
 QL10728_ADD="${A10877%.md}.fleet.json" QL10728_DOC="$W10877/DEMO-8-N8-late-dead.md" QL10728_FLAG="$tmp/ql10728.flag" \
-    QL10728_FM="$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" \
+    QL10728_FM="$REPO_REAL/scripts/handover/fleet-manifest.sh" \
     chief next --bucket latedead10728dst --doc "$A10877" >/dev/null 2>"$tmp/latedead10728.err"
 mv "$ql10728.real" "$ql10728"
 check "10728 the late dead row was added while next ran (control)" "$([ -e "$tmp/ql10728.flag" ] && echo yes || echo no)" "yes"
@@ -762,7 +762,7 @@ sib10728="${res10728%-RESUME.md}.md"
 printf '# RESUME brief\n' > "$res10728"
 printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$sib10728"
 touch -t "$(hours_ago95 1)" "$res10728"
-bash "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" add "${A10877%.md}.fleet.json" "$res10728" --lane native --pending >/dev/null 2>&1
+bash "$REPO_REAL/scripts/handover/fleet-manifest.sh" add "${A10877%.md}.fleet.json" "$res10728" --lane native --pending >/dev/null 2>&1
 fk10728="$tmp/flock10728"; mkdir -p "$fk10728"
 path10728="$PATH:$REPO_REAL/scripts/lib/flock-fallback"
 printf '#!/bin/sh\n[ "$*" != "-x 9" ] || : > "%s"\nexec "%s" "$@"\n' "$tmp/second10728.sh.waiting" "$(PATH="$path10728" type -P flock)" > "$fk10728/flock"
@@ -1127,5 +1127,50 @@ OS_OUT="" OS_RC=0 os_run os11087d
 check "11087 a clean scan writes no Untracked section" "$(grep -c '^## Untracked' "$(ow_handoff os11087d)")" "0"
 OS_OUT="$os_a" OS_RC=0 os_run os11087e nomanifest
 check "11087 no manifest beside the doc: the scan is not run" "$(wc -c < "$OS_ARGS" | tr -d ' ')/$(grep -c '^## Untracked' "$(ow_handoff os11087e)")" "0/0"
+
+h14606="$fixture_repo/scripts/handover"
+log14606="$tmp/calls14606.log"
+mkdir -p "$tmp/kit14606"
+for f14606 in orphan-pr-check.sh branch-owners.py fleet-manifest.sh chief-load-row.sh; do
+    mv "$h14606/chief-kit/$f14606" "$tmp/kit14606/$f14606"
+done
+for f14606 in orphan-pr-check fleet-manifest chief-load-row; do
+    mv "$h14606/$f14606.sh" "$h14606/$f14606-real14606.sh"
+    # shellcheck disable=SC2016  # $1 and $@ belong to the wrapper
+    printf '#!/usr/bin/env bash\necho "%s $1" >> "%s"\nexec bash "%s" "$@"\n' "$f14606.sh" "$log14606" "$h14606/$f14606-real14606.sh" > "$h14606/$f14606.sh"
+done
+mv "$h14606/branch-owners.py" "$h14606/branch-owners-real14606.py"
+printf 'import os, runpy, sys\nwith open(%s, "a") as f:\n    f.write("branch-owners.py " + sys.argv[1] + "\\n")\nif os.environ.get("FAIL_BO14606"):\n    sys.exit(1)\nsys.argv[0] = %s\nrunpy.run_path(%s, run_name="__main__")\n' \
+    "'$log14606'" "'$h14606/branch-owners-real14606.py'" "'$h14606/branch-owners-real14606.py'" > "$h14606/branch-owners.py"
+: > "$log14606"
+mk10877 s14606
+awk '{ print } /^acked: / { print "pool-disposition: DEMO-12 hold waits on its blocker wake=done:DEMO-11" }' "$A10877" > "$A10877.new" && mv "$A10877.new" "$A10877"
+B14606="$root/tester/s14606dst/DEMO-nextleg-${today}B-chief.md"
+rc14606=0
+CHIEF_DUTY_SWEEP_PRS="$tmp/prs10877.json" CHIEF_OPEN_NOTES="$tmp/notes10877.sh" HANDOFF_FACTS_PRS="$tmp/prs10877.sh" \
+    chief next --bucket s14606dst --doc "$A10877" > "$tmp/s14606.out" 2> "$tmp/s14606.err" || rc14606=$?
+check "14606 next exits 0 with the four chief-kit forwarders gone" "$rc14606" "0"
+for want14606 in 'orphan-pr-check.sh --doc' 'orphan-pr-check.sh --stale-report' 'orphan-pr-check.sh --gone-held' \
+    'branch-owners.py report' 'fleet-manifest.sh remove' 'chief-load-row.sh --bucket'; do
+    check "14606 next runs scripts/handover/$want14606" "$(grep -cxF "$want14606" "$log14606" | awk '{ print ($1 > 0) ? "ran" : "not run" }')" "ran"
+done
+check "14606 next calls fleet-manifest.sh remove for both dead retirement and carried rows" \
+    "$(grep -cxF 'fleet-manifest.sh remove' "$log14606" | awk '{ print ($1 >= 2) ? "both" : $1 }')" "both"
+check "14606 no helper of the four is named unavailable or failed" \
+    "$(grep -cE 'orphan-pr check unavailable|Done keys could not be read|list of local branches could not be made|could not retire the dead row|could not remove the carried rows|could not append the shift' "$tmp/s14606.err")" "0"
+check "14606 the successor manifest holds the carried rows, the dead one retired" "$(jq -r '[.workers[].label] | join(",")' "${B14606%.md}.fleet.json" 2>/dev/null)" "N1,N2,N3,N4,N5"
+check "14606 the predecessor manifest is emptied of retired and carried rows" "$(jq -r '.workers | length' "${A10877%.md}.fleet.json" 2>/dev/null)" "0"
+check "14606 the load row is appended to the bucket's load record" "$(grep -c . "$root/tester/s14606dst/chief-load.jsonl" 2>/dev/null)" "1"
+rel10877
+mk10877 s14606bo
+rc14606bo=0
+FAIL_BO14606=1 CHIEF_DUTY_SWEEP_PRS="$tmp/prs10877.json" CHIEF_OPEN_NOTES="$tmp/notes10877.sh" HANDOFF_FACTS_PRS="$tmp/prs10877.sh" \
+    chief next --bucket s14606bodst --doc "$A10877" > "$tmp/s14606bo.out" 2> "$tmp/s14606bo.err" || rc14606bo=$?
+check "14606 branch-owners failure still hands over" "$rc14606bo" "0"
+check "14606 branch-owners failure retry hint points to scripts/handover/branch-owners.py" \
+    "$(grep -cE 'list of local branches could not be made: python3 .*/scripts/handover/(chief/\.\./)?branch-owners\.py report' "$tmp/s14606bo.err")" "1"
+check "14606 branch-owners failure retry hint does not name chief-kit" \
+    "$(grep -c 'chief-kit/branch-owners\.py' "$tmp/s14606bo.err")" "0"
+rel10877
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

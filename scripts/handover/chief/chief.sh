@@ -142,7 +142,7 @@ SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it, and (exit 13)
 while an open RESUME doc's ticket has no live worker, no open PR and no
 `pool-disposition: <KEY> ... wake=pr:<n>|done:<KEY>` line in the Live state.
 next writes the local branches with unshipped work and no running owner into the
-successor doc and the HANDOFF as a first task (chief-kit/branch-owners.py); that list
+successor doc and the HANDOFF as a first task (scripts/handover/branch-owners.py); that list
 never refuses a hand-over.
 
 Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
@@ -154,7 +154,7 @@ relay-batch.sh's SENDMESSAGE lines, so the outgoing console need not ask before
 relaying. It sends nothing itself. --no-relay-on-live (next only) leaves no marker;
 --relay-on-live is the default and stays accepted.
 next appends the outgoing shift's load row to the bucket's load record
-(chief-kit/chief-load-row.sh); --reason (next only) is the handover reason it records.
+(scripts/handover/chief-load-row.sh); --reason (next only) is the handover reason it records.
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
 --name on next selects which chief succession to continue; defaults to the name
 implied by --doc's own basename when --doc is given and --name is not,
@@ -1420,7 +1420,7 @@ orphan_gate_note=""
 check_no_orphan_pr() {
     local orphans rc=0
     orphan_gate_note=""
-    orphans="$(bash "$HERE/../chief-kit/orphan-pr-check.sh" --doc "$1" --repo "${project_dir:-$repo}")" || rc=$?  # swallow-ok: the rc is kept and only the check's exit 1 refuses
+    orphans="$(bash "$HERE/../orphan-pr-check.sh" --doc "$1" --repo "${project_dir:-$repo}")" || rc=$?  # swallow-ok: the rc is kept and only the check's exit 1 refuses
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         err "orphan-pr check unavailable (rc=$rc): handover not gated"
         orphan_gate_note="orphan-pr check unavailable (rc=$rc): this handover was not gated on unowned open PRs; run orphan-pr-check.sh"
@@ -1434,8 +1434,8 @@ check_no_orphan_pr() {
 
 branch_list_section() {
     local again
-    python3 "$kit/branch-owners.py" report --repo "${project_dir:-$repo}" --names "$1" && return 0
-    again="$(printf 'python3 %q report --repo %q --names %q' "$kit/branch-owners.py" "${project_dir:-$repo}" "$1")"
+    python3 "$HERE/../branch-owners.py" report --repo "${project_dir:-$repo}" --names "$1" && return 0
+    again="$(printf 'python3 %q report --repo %q --names %q' "$HERE/../branch-owners.py" "${project_dir:-$repo}" "$1")"
     err "warning: the list of local branches could not be made: $again"
     printf '## First task: give these branches an owner\n\nThe list could not be made. Run it again:\n\n    %s\n' "$again"
 }
@@ -2138,7 +2138,7 @@ retire_manifest_rows() {
     while IFS=$'\t' read -r label ldoc; do
         [ -n "$ldoc" ] || continue
         [ "$(worker_lock_state "$ldoc")" = free ] || continue
-        bash "$kit/fleet-manifest.sh" remove "$1" "$ldoc" >/dev/null 2>&1 || err "warning: could not retire the dead row $label ($ldoc) from $1"
+        bash "$HERE/../fleet-manifest.sh" remove "$1" "$ldoc" >/dev/null 2>&1 || err "warning: could not retire the dead row $label ($ldoc) from $1"
     done <<EOF
 $2
 EOF
@@ -2178,7 +2178,7 @@ EOF
             return 1
         fi
         repoint_resume_rows "$staged"
-        [ "${#gone[@]}" -eq 0 ] || bash "$kit/fleet-manifest.sh" remove "$pred" "${gone[@]}" >/dev/null \
+        [ "${#gone[@]}" -eq 0 ] || bash "$HERE/../fleet-manifest.sh" remove "$pred" "${gone[@]}" >/dev/null \
             || {
                 drop_listed_rows "$moved" "$pred" || err "warning: could not clear $moved of the rows $pred still lists"
                 if drop_listed_rows "$pend" "$pred" && jq -e '.workers == []' "$pend" >/dev/null; then rm -f "$pend"; fi
@@ -2594,7 +2594,7 @@ split_pool_lines() {
         } }')"
     if [ -n "$keys" ]; then
         if { echo '## Live state'; printf '%s\n' "$keys" | sed 's/.*/pool-disposition: & hold probe/'; } > "$probe" &&
-            done_keys="$(bash "$HERE/../chief-kit/orphan-pr-check.sh" --stale-report --doc "$probe")"; then
+            done_keys="$(bash "$HERE/../orphan-pr-check.sh" --stale-report --doc "$probe")"; then
             done_keys="$(printf '%s\n' "$done_keys" | awk -F'\t' '$1 == "DONE-POOL" { print $2 }' | tr '\n' ' ')"
         else
             done_keys=""; err "warning: the Done keys could not be read; no pool-disposition: line is dropped as Done"
@@ -2709,7 +2709,7 @@ seed_live_fields() {
         fi
     fi
     local gone
-    if [ -n "${4:-}" ] && gone="$(bash "$HERE/../chief-kit/orphan-pr-check.sh" --gone-held --doc "$4" --repo "${project_dir:-$repo}" 2>/dev/null)" && [ -n "$gone" ]; then  # swallow-ok: an unreadable PR list or doc drops nothing, the queue: line seeds as read
+    if [ -n "${4:-}" ] && gone="$(bash "$HERE/../orphan-pr-check.sh" --gone-held --doc "$4" --repo "${project_dir:-$repo}" 2>/dev/null)" && [ -n "$gone" ]; then  # swallow-ok: an unreadable PR list or doc drops nothing, the queue: line seeds as read
         queue="$(SL_gone="$gone" awk '
             BEGIN { n = split(ENVIRON["SL_gone"], g, "\n"); for (i = 1; i <= n; i++) drop[g[i]] = 1 }
             {
@@ -3261,7 +3261,7 @@ cmd_next() {
         load_window=400000
         [ "$load_size" != 200000 ] || load_window=200000
     fi
-    bash "$kit/chief-load-row.sh" --bucket "$state_dir" --shift "$predecessor_stem" --next-shift "$session" \
+    bash "$HERE/../chief-load-row.sh" --bucket "$state_dir" --shift "$predecessor_stem" --next-shift "$session" \
         --workers-end "$(printf '%s' "$LIVE_WORKER_ROWS" | grep -c .)" \
         --rulings "$(verbatim_rulings "$predecessor_doc" | grep -c .)" \
         --spans-unknown "$(grep -o ':NONCE-UNKNOWN:' "$doc" | grep -c .)" \
