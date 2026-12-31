@@ -2,71 +2,6 @@
 # billed-exempt: an operator one-shot wrapper; the billed call is refresh-graph-map.sh, which carries its own marker
 # graph-refresh.sh — operator-invoked ONE-SHOT graphify refresh for the luna
 # and/or himmel corpora.
-#
-# WHY: refresh-graph-map.sh is the fence-safe incremental refresh
-# runner for ONE corpus, and graphmap-cadence.sh arms a DAILY
-# scheduler that fires it per corpus. But an operator refreshing BOTH graphs on
-# demand (off the cadence, ad hoc) had to reconstruct the canonical per-corpus
-# argument sets by reading the cadence script — the title/slug/tag literals, the
-# luna-vs-himmel corpus-root asymmetry (luna extracts the VAULT, himmel extracts
-# the HIMMEL REPO, BOTH publish their curated MOC into the vault's 60-Maps/), and
-# the fixed claude-api backend. This wrapper is that missing one-shot: it encodes
-# the per-corpus argument sets ONCE (identical literals to the cadence's
-# bat_payload/cron_payload) and fires refresh-graph-map.sh per corpus serially.
-#
-# This is a LEAN-INVOKE operator command (a slash command the operator runs on
-# demand), NOT a hook and NOT a cadence. It owns NO safety itself — the runner
-# (refresh-graph-map.sh) owns the fence (scratchpad copy, never a live vault),
-# the per-out-dir promote lock, the freshness manifest,
-# and the host-path guard. This wrapper just resolves the vault,
-# builds the per-corpus argv, and fires.
-#
-# SERIAL, never concurrent: luna then himmel, mirroring the cadence's stagger
-# rationale. The two corpora use different out-dirs, so no shared lock serializes
-# them — a deliberate serial run here is the operator-side guard against two
-# back-to-back extractions piling onto the backend at once.
-#
-# TIMEOUT CALIBRATION lives in refresh-graph-map.sh: this wrapper does NOT set GRAPHIFY_API_TIMEOUT itself — it forwards the
-# caller's environment verbatim, so a sane default landed in the runner applies
-# without a competing override here.
-#
-# Usage:
-#   bash scripts/graphify/graph-refresh.sh [luna|himmel|both] [--vault <path>]
-#                                          [--dry-run] [--backend claude-api|claude-cli]
-#                                          [-h|--help]
-#
-# Args/flags:
-#   luna|himmel|both   Which corpus(corpora) to refresh. Default: both.
-#   --vault <path>     Luna vault root (default: $LUNA_VAULT_PATH if set, else
-#                      <user-profile>/Documents/luna). The vault's 60-Maps/ is
-#                      where BOTH curated MOCs are published; luna also extracts
-#                      the vault as its corpus.
-#   --dry-run          Print the exact refresh-graph-map.sh invocations (and the
-#                      cadence status probe plan) without running them.
-#   --backend <name>   claude-api (default) or claude-cli. claude-cli draws the
-#                      subscription and runs only when passed here.
-#   -h, --help         Show this help.
-#
-# Test seams (used by test-graph-refresh.sh):
-#   GRAPH_REFRESH_RUNNER          refresh-graph-map.sh path (default: this
-#                                 repo's scripts/graphify/refresh-graph-map.sh).
-#   GRAPH_REFRESH_CADENCE_SCRIPT  graphmap-cadence.sh path (default: this
-#                                 repo's scripts/luna/graphmap-cadence.sh),
-#                                 whose `status` output is appended after the
-#                                 refresh workers so cadence drift is visible.
-#
-# Exit codes:
-#   0  all selected corpora refreshed successfully
-#   1  usage error (unknown corpus / unknown flag)
-#   2  environment error (refresh-graph-map.sh not found, the API lane is off, or --vault is not a
-#      directory)
-#   3  one or more corpus refresh workers FAILED (runner exited non-zero, not a
-#      bank skip) -- investigate
-#   4  no failures, but one or more workers were SKIPPED (runner exited 3: the bank
-#      at/over threshold, or the station's graph role or choice; the SKIPPED line
-#      quotes the runner's reason) and nothing else failed -- benign, retry later
-#      (a skip is NOT success; it must never read as exit 0 "OK",
-#      the false-clean an unattended cadence cannot tell from a real refresh)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -323,6 +258,14 @@ Args/flags:
   --backend <name>   claude-api (default) or claude-cli. claude-cli draws the
                      subscription and runs only when passed here.
   -h, --help         Show this help.
+
+Exit:
+  0  every selected corpus was refreshed (or --dry-run)
+  1  usage error
+  2  environment error (no refresh-graph-map.sh, the API lane is off, or the
+     vault is missing or refused)
+  3  at least one corpus failed
+  4  none failed, but at least one was skipped; its SKIPPED line says why
 
 Test seams:
   GRAPH_REFRESH_RUNNER          refresh-graph-map.sh path

@@ -2,273 +2,7 @@
 # billed-opt-in: arming
 # graph-cadence.sh — the recurring refresh+publish worker for himmel's own
 # graphify graph.
-#
-# PLATFORM GUARD: plain POSIX bash, armed as a bare cron entry by
-# graphmap-cadence.sh (the ONLY arm point for this worker). It is invoked as
-# `bash graph-cadence.sh --corpus-root <path>`, and every script it shells
-# (ast-update.sh, graph-publish.sh, merge-on-green.sh) is bash too.
-#
-# WHY: graphify-out/graph.json is heavily used (139/143 sessions on the day
-# this was written) but nothing refreshed or published it on a schedule, so
-# it silently rotted -- the shipped graph sat 36 commits behind origin/main.
-# Because refreshing was lean-invoke only, the operator repeatedly regenerated
-# it by hand and committed it STRAIGHT TO MAIN with a bare, ticketless subject
-# (d05ef8ca "update graphify", 913073df ".", 378c21f9/310646da "graphify
-# update") -- bypassing the worktree/PR workflow every OTHER change in this
-# repo goes through. This script exists to remove the reason that happened:
-# a deterministic, unattended runner that measures staleness, refreshes,
-# publishes via a PR, and auto-merges it through the sanctioned chokepoint --
-# so there is never again a reason to reach for a bare commit on main.
-#
-# SEQUENCE (every worker's outcome is recorded; see EXIT/LEDGER below):
-#   1. git fetch origin (in the PRIMARY checkout -- safe: fetch only updates
-#      remote-tracking refs, never the working tree or the checked-out
-#      branch, so it cannot disturb a live agent session working there).
-#   2. Read built_at_commit out of the SHIPPED graph.json (origin/main's
-#      committed blob, via `git show`, not whatever happens to be on disk).
-#   3. Measure staleness as `git rev-list --count <built_at_commit>..origin/
-#      main` -- NOT `--merges`. himmel squash-merges every PR, so
-#      `--count --merges` always returns 0 (there are no merge commits to
-#      count) while the true distance is the real number (36, measured at
-#      write time) -- getting this wrong makes the cadence never fire.
-#   4. Below --threshold: action=skipped, ledger row, exit 0.
-#   4a. No tracked graph on origin/main (the steady state) and no --semantic:
-#      action=skipped, exit 0 right here -- no lock, no worktree, NO rebuild
-#      (the hourly HIMMEL-GraphMapAst-* ast-update.sh run is the
-#      one rebuild per cycle; a worktree rebuild here would feed nothing).
-#      Before that skip, a live graph in the primary graphify-out that is newer
-#      than the graph-data branch and carries a semantic layer is published to
-#      it with NO model call (action=published-channel): a paused semantic step
-#      cannot leave the branch behind a graph that is already built. The same
-#      publish runs after a --semantic step that was a benign skip.
-#   5. At/above threshold: run ast-update.sh (the free, AST-only structural
-#      refresh) against a DEDICATED worktree -- never the primary checkout.
-#   6. graph-publish.sh, invoked with cwd = that worktree, opens/refreshes
-#      the publish PR.
-#   7. merge-on-green.sh, same cwd, ARMAUTOMERGE=1, lands it. The machine-
-#      generated PR class (see graph-publish.sh's PR body) gets
-#      no CodeRabbit review -- this cadence must not wait for one; it doesn't.
-#   8. One ledger row (this script's own JSONL, see LEDGER below) plus the
-#      standard flow-run-ledger start/end pair every other cadence writes,
-#      so cadence-audit/staleness tooling is not blind to this worker. Under
-#      --semantic with GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api the row also carries batch_id,
-#      batch_state (submitted|pending|merged), batch_requests and batch_cost_usd,
-#      read from the `semantic-update: BATCH …` line; null on a run with no batch.
-#
-# WHY A DEDICATED WORKTREE, NOT THE PRIMARY CHECKOUT: graph-publish.sh runs
-# `git checkout -B chore/graph-publish-<corpus> ...` in whatever repo it is
-# invoked from, and ast-update.sh writes graphify-out/* (tracked files) into
-# whatever CORPUS_ROOT it is given. Firing either against the primary
-# checkout from cron would switch the branch of a repo live agent sessions
-# are working in and leave its tracked graphify-out/ dirty -- exactly the
-# temptation that produced the manual bare commits this ticket exists to
-# stop. So every mutating worker operates inside a PERSISTENT worktree (see
-# WORKTREE_DIR below), created on demand via `git worktree add` off the
-# primary -- a worktree has its own HEAD/index and never touches the
-# primary's checked-out branch or working tree, which is exactly the
-# isolation this needs (proven by test 6 in test-graph-cadence.sh: primary
-# branch + `git status --porcelain` are asserted byte-identical before/after
-# a full run). NOT /tmp: a cleanup sweep reaping a live worktree registration
-# out from under git's `.git/worktrees/<name>` bookkeeping leaves the primary
-# checkout's `git worktree list` pointing at a hole, which then has to be
-# `git worktree prune`d by hand. ~/.claude/graph-cadence/<corpus-slug> follows
-# the same persistent-runner-home convention every sibling cadence in this
-# repo already uses (graphmap-cadence.sh's ~/.claude/graphmap-cadence,
-# ggs-cadence.sh's ~/.claude/graphify-cadence).
-#
-# WORKTREE DIRNAME MUST MATCH THE CORPUS SLUG: graph-publish.sh derives its
-# PR branch name from `basename "$(git rev-parse --show-toplevel)")`, i.e.
-# whatever directory it happens to be invoked from -- it has no
-# --corpus-name flag. This script names the worktree
-# ~/.claude/graph-cadence/<corpus-slug> (corpus-slug = the sanitized basename
-# of CORPUS_ROOT, "himmel" today) FOR EXACTLY THIS REASON: so
-# graph-publish.sh's own `basename "$repo_root")` resolves to the SAME slug
-# this script predicts and passes to merge-on-green.sh as the PR selector.
-# Naming the worktree anything else (e.g. a generic "himmel-worktree") would
-# make graph-publish.sh open a PR against branch
-# "chore/graph-publish-himmel-worktree", which merge-on-green.sh (told to
-# look for "chore/graph-publish-himmel") would never find -- a silent no-op
-# merge every single run. See PUBLISH_BRANCH below.
-#
-# CRON ENVIRONMENT: cron gives no login shell -- no PATH
-# beyond a bare default, no HANDOVER_DIR, no tool dirs. Every external command
-# this script needs is resolved explicitly near the top (PATH self-heal +
-# `command -v` checks that fail LOUDLY, never silently), and HANDOVER_DIR
-# comes from the primary checkout's .env via scripts/lib/load-dotenv.sh, the
-# same source every other handover-writing script in this repo reads it from
-# -- never hardcoded. Verified by test-graph-cadence.sh running the wrapper
-# under `env -i`.
-#
-# NEVER A SILENT rc=0: every failure path sets ACTION=failed, writes both
-# ledger rows with the real error text, and exits non-zero. Rc's are captured
-# explicitly (this script does NOT `set -e`) so a later step can never mask
-# an earlier one's failure -- mirroring scripts/graphify/ggs-cadence.sh's
-# rc-preserving convention. One deliberate divergence from ggs-cadence.sh's
-# "run every worker regardless, OR every rc together": THIS pipeline's three
-# workers are not independent (graph-publish/merge-on-green have nothing to do
-# if ast-update produced nothing new), so a failing ast-update SHORT-CIRCUITS
-# the remaining workers rather than running them for no reason -- their rc's
-# would carry no information ast-update's failure doesn't already give, and
-# running graph-publish against a stale/failed refresh risks opening a PR
-# with no real content. This is a considered adaptation, not an oversight;
-# flagged in the ticket's implementation report as a decision a reviewer
-# might reasonably want revisited.
-#
-# ACTION CLASSIFICATION (ledger `action` field; PR-B panel r2 codex-6: this
-# block must stay in sync with step 8's actual rc classification -- it drifted
-# once already, see that step's own comment for the full rc table):
-#   skipped   -- below --threshold, OR the pipeline lock was held by a
-#                concurrent LIVE run (skip-not-wait; see step 5a), OR no
-#                tracked graph on origin/main and no --semantic (step 4a:
-#                nothing consumes a rebuild) -- nothing else ran either way.
-#   failed    -- a genuine error: a STALE pipeline lock (holder gone; never
-#                taken over, a human removes it -- step 5a), fetch, the
-#                built_at_commit read, rev-list,
-#                the worktree identity check, a sync (checkout/reset/clean)
-#                failure, ast-update.sh, a graph-publish.sh exit outside
-#                {0,5}, OR a merge-on-green.sh exit that is NOT a documented
-#                time-resolving deferral (step 8: anything other than rc 14
-#                or 15 -- e.g. a missing tool, an unwritable audit sink, a
-#                misconfigured base/privacy binding).
-#   refreshed -- ast-update.sh succeeded but graph-publish.sh found nothing
-#                new to publish (exit 5) -- the local rebuild produced
-#                byte-identical tracked output. Not a failure. ALSO this
-#                action under --semantic when origin/main no longer tracks
-#                graphify-out/graph.json at all (retired from the git tree):
-#                there is nothing to publish, the AST refresh runs because the
-#                semantic step builds on it (see step 5's own comment), and
-#                steps 6-7 (publish/merge) cleanly no-op right after it.
-#                Without --semantic that retired path never gets here: step 4a
-#                skips it.
-#   published -- graph-publish.sh opened/refreshed the PR (exit 0) but
-#                merge-on-green.sh did not land it this run, for a genuine,
-#                TIME-RESOLVING reason ONLY (rc 14: check-ci gate not green;
-#                rc 15: merge attempt failed/indeterminate, incl. a
-#                --match-head-commit head-moved abort -- see step 8 and
-#                merge-on-green.sh's own exit-code table). Not a failure;
-#                the next scheduled run (or an operator) picks it up from
-#                here. Any OTHER non-zero merge-on-green.sh rc is `failed`,
-#                not `published`.
-#   merged    -- the full pipeline landed: refreshed, published, merged.
-#   published-channel -- origin/main does not track the graph, and
-#                publish-graph-channel.sh pushed the graph to the graph-data
-#                branch, or found the branch tip already holding the same files
-#                and pushed nothing: either --semantic ran clean and promoted, or
-#                the live graph in the primary graphify-out was newer than the branch and
-#                carried a semantic layer (no model call; step 4a). A blocked or
-#                failed channel publish is `failed`; its error names the file
-#                and the rule, never the matched text. The row's graph_head,
-#                merges_behind and lag_s say how far behind origin/main the
-#                published graph was when it went out (null when its build
-#                commit is not in this checkout); graph-lag-report.py replays
-#                them.
-#
-# Usage:
-#   graph-cadence.sh [--threshold N] [--corpus-root <path>] [--flow-name <name>] [--semantic]
-#
-# --flow-name <name>: the flow-run ledger identity every row of this run is
-# emitted under. graphmap-cadence.sh OWNS that name (it registers the
-# observability entry under it) and hands it down in the armed runner, so the
-# registry entry and the ledger rows join by construction. Absent (a hand run),
-# the name is derived as graph-publish-<corpus-slug>. Characters outside
-# A-Za-z0-9._- are refused rc=2.
-#
-# --semantic (OFF by default): after the structural refresh, run
-# semantic-update.sh on the dedicated worktree with GRAPH_CADENCE_SEMANTIC_BACKEND
-# (default claude-cli: subscription, bank-gated; claude-api is an
-# explicit opt-in that needs the API lane; ollama is local, zero egress). Under it the per-run `git clean` keeps
-# graphify-out/, so the semantic manifest (the change gate) persists between
-# fires. A failure alerts through scripts/luna/cadence-alert.sh (worker
-# graph-semantic-<corpus-slug>) and fails the run (rc 3); a success clears
-# that worker's alert. semantic-update.sh rc 3 (bank at/over threshold) and rc 4
-# (promote lock held) are benign skips: no alert, run stays green, except that 3 claude-api fires in a row ending
-# over-cap (result word over-cap) raise one alert on worker graph-semantic-<corpus-slug>-over-cap, cleared by the next rc 0.
-# Without the flag nothing changes for an armed cadence.
-# After a successful semantic step (rc 0) the merged graph (graph.json,
-# semantic-manifest.json, semantic-runs.jsonl) is PROMOTED from the worktree's
-# graphify-out into the primary checkout's graphify-out -- the directory workers and
-# the session-start advisory read -- under the promote lock ast-update.sh takes
-# there, waited for (GRAPH_CADENCE_PROMOTE_LOCK_WAIT seconds, default 300; still
-# held at the deadline = benign skip, the next fire retries). It runs whether or
-# not origin/main tracks a graph, so the retired-path no-op never skips it.
-#
-# On the retired path (no tracked graph) every ledger write first runs _graph_watch,
-# which never changes the run's rc or row: it alerts on worker graph-data-<corpus-slug>
-# while the graph-data tip is older than GRAPH_CADENCE_DATA_MAX_AGE_DAYS and the live
-# graph is newer (graph-data-status.sh, the one definition himmel-doctor C70 shares), and
-# on worker graph-semantic-<corpus-slug>-held while the semantic shrink guard holds a file
-# in two merge runs in a row (semantic-merge.py held). Each alert clears when its condition
-# does.
-#
-# THRESHOLD DEFAULT = 15 commits behind. Justified against the measured
-# numbers: the shipped graph was 36 commits behind
-# origin/main when this was written, with the operator refreshing by hand at
-# irregular multi-day intervals. This cadence is armed at a 6-hour interval
-# (graphmap-cadence.sh's HIMMEL-GraphPublish-Himmel task), i.e.
-# up to 4 checks/day. A threshold of 3 (this repo's typical single-PR commit
-# count) would open a publish PR on ALMOST EVERY run -- constant PR churn for
-# a marginal freshness gain. 15 sits below half of today's measured 36-commit
-# gap: it fires immediately at today's staleness, and in steady state bounds
-# the graph's staleness to roughly "at most one busy day's worth of merged
-# PRs" rather than the current unbounded, hand-triggered-only gap, while
-# still going quiet on days with only a handful of merges (most of the 4
-# daily checks skip). This is a starting point, not a measured optimum --
-# retune with --threshold if the operator wants tighter or looser freshness.
-#
-# Environment (test seams — a real cadence run never sets any of these):
-#   GRAPH_CADENCE_HIMMEL_ROOT     override the resolved primary checkout root.
-#   GRAPH_CADENCE_WORKTREE_DIR    override the dedicated worktree path.
-#   GRAPH_CADENCE_AST_UPDATE      override the ast-update.sh path.
-#   GRAPH_CADENCE_GRAPH_PUBLISH   override the graph-publish.sh path.
-#   GRAPH_CADENCE_MERGE_ON_GREEN  override the merge-on-green.sh path.
-#   GRAPH_CADENCE_SEMANTIC_UPDATE override the semantic-update.sh path.
-#   GRAPH_CADENCE_ALERT           override the cadence-alert.sh path.
-#   GRAPH_CADENCE_PAUSE_MARKER    override the semantic pause marker the lag alert
-#                                 names (default
-#                                 ${GRAPHMAP_BAT_DIR:-~/.claude/graphmap-cadence}/semantic.paused;
-#                                 read only, never created or removed here).
-#   GRAPH_CADENCE_DATA_MAX_AGE_DAYS  age of the graph-data tip past which, with a
-#                                 newer live graph, the graph-data alert fires
-#                                 (default 2).
-#   GRAPH_CADENCE_SEMANTIC_BACKEND semantic backend, claude-cli (default), claude-api
-#                                 (opt-in; needs HIMMEL_API_LANE=on and
-#                                 HIMMEL_API_ACCOUNT, else rc=1) or ollama;
-#                                 `api` and `cli` are aliases; any other value
-#                                 refuses rc=1.
-#   GRAPH_CADENCE_LEDGER_ROOT     override the handover-root resolution
-#                                 entirely (bypasses handover_root_ensure AND
-#                                 the HANDOVER_DIR-unset refusal below).
-#   GRAPH_CADENCE_DOTENV_ROOT     override which dir's .env is read for
-#                                 HANDOVER_DIR. Honoured ONLY alongside
-#                                 GRAPH_CADENCE_HIMMEL_ROOT (never set in a
-#                                 real cadence run) -- lets a hermetic test
-#                                 assert the HANDOVER_DIR-unset refusal
-#                                 without depending on this checkout's own
-#                                 .env happening to be absent.
-#
-# HANDOVER_DIR is NOT a test seam -- it is the normal, required way this
-# script locates <handover-root>/.graph-cadence/ledger.jsonl (via
-# scripts/lib/load-dotenv.sh -> scripts/lib/handover-path.sh, same as every
-# other handover-writing script in this repo). If it is unset (cron's own
-# minimal environment is exactly where this bites) this
-# script refuses LOUDLY rather than let handover_root_ensure silently
-# `mkdir -p` himmel's own Mode A handovers/ stub and write the cadence
-# ledger straight into the git repo it publishes. The refusal still lands in
-# the runner's per-fire log AND a flow-run-ledger error row (both resolve
-# independently of HANDOVER_DIR) -- see the block itself for the full
-# rationale. Set it via /handover-setup, or docs/internals/handover-system.md.
-#
-# Exit codes:
-#   0  skipped (below threshold), refreshed, published, published-channel, or merged
-#   1  usage error
-#   2  environment unusable (HOME unresolvable, required tool missing,
-#      HANDOVER_DIR unset or unresolvable)
-#   3  a pipeline worker failed (action=failed in the ledger; see stderr)
-#   4  the run itself completed (or failed) but its OWN ledger.jsonl append
-#      failed (disk full, permissions, etc.) -- the run is UNRECORDED; see
-#      stderr. Distinct from every other code so an append failure can never
-#      be confused with a genuine pipeline failure or a usage/environment
-#      problem (PR-B panel r1, codex-6: the ledger IS the report).
+# PLATFORM GUARD: plain POSIX bash.
 set -uo pipefail
 
 command -v dirname >/dev/null 2>&1 && command -v date >/dev/null 2>&1 \
@@ -285,11 +19,11 @@ Refresh + publish himmel's graphify graph on a cadence: measures how many
 commits origin/main is ahead of the shipped graph.json's built_at_commit,
 and -- at/above --threshold -- runs ast-update.sh, graph-publish.sh, and
 merge-on-green.sh (ARMAUTOMERGE=1) against a DEDICATED worktree, never the
-primary checkout. See this script's header for the full design.
+primary checkout. The full design: docs/internals/graph-cadence.md.
 
 Optional:
   --threshold N       Commits-behind floor to trigger a refresh+publish.
-                       Default: 15 (see header for the measured trade-off).
+                       Default: 15 (the trade-off is on the same page).
   --corpus-root <path> MUST equal the resolved primary checkout (default:
                        that same value, so the flag is normally unnecessary).
                        NOT a real multi-corpus switch: fetch, staleness
@@ -305,6 +39,26 @@ Optional:
   --semantic          Also run the incremental semantic step (backend from
                        GRAPH_CADENCE_SEMANTIC_BACKEND, default claude-cli)
                        after the structural refresh. OFF by default.
+
+Environment:
+  HANDOVER_DIR         required: the ledger is written below it. Read from the
+                       primary checkout's configuration when it is not set.
+  GRAPH_CADENCE_SEMANTIC_BACKEND
+                       claude-cli (default), claude-api (needs HIMMEL_API_LANE=on
+                       and HIMMEL_API_ACCOUNT) or ollama.
+  GRAPH_CADENCE_PROMOTE_LOCK_WAIT
+                       seconds to wait for the promote lock (default 300).
+  GRAPH_CADENCE_DATA_MAX_AGE_DAYS
+                       age of the graph-data branch past which, with a newer
+                       live graph, an alert goes out (default 2).
+
+Exit:
+  0   skipped, refreshed, published, published-channel or merged
+  1   usage error, or a semantic backend that is not accepted or not ready
+  2   environment unusable (HOME, HANDOVER_DIR or a needed tool or script)
+  3   a step failed (action=failed in the ledger; the reason is on stderr)
+  4   the ledger row could not be written, so the run is unrecorded
+  77  refused by the test-run guard
 EOF
 }
 
@@ -410,7 +164,7 @@ if [ -z "${HOME:-}" ] && command -v dscl >/dev/null 2>&1; then
     HOME="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')"
 fi
 if [ -z "${HOME:-}" ] || [ ! -d "$HOME" ]; then
-    echo "ERR graph-cadence: HOME is unset/unresolvable and no passwd fallback was found -- refusing to guess a persistent worktree location (never /tmp; see header). Set HOME in the environment this fires under." >&2
+    echo "ERR graph-cadence: HOME is unset/unresolvable and no passwd fallback was found -- refusing to guess a persistent worktree location (never /tmp; see docs/internals/graph-cadence.md). Set HOME in the environment this fires under." >&2
     exit 2
 fi
 export HOME

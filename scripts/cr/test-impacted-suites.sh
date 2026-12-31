@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
-# Hermetic test for scripts/cr/impacted-suites.sh. Builds a
-# throwaway repo shaped like PR #2261: a changed script (uninstall-plugins.sh)
-# whose end-to-end suite (test-uninstall.sh) lives one directory UP and that
-# neither a directory sweep nor "the owning suites" prose would have reached.
-#
+# Hermetic test for scripts/cr/impacted-suites.sh.
 # Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
-#
-# Usage: bash scripts/cr/test-impacted-suites.sh [--part a|b]; a is the default, b also runs as test-impacted-suites-b.sh.
-# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
 impacted_part=a
 if [ "${1:-}" = --part ]; then
@@ -302,7 +295,6 @@ change scripts/eval/guard-corpus/diff
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-diff-var\.sh$'; then pass "extensionless diff: a variable-built \$HERE/diff reference stays listed"; else fail "\$HERE/diff suite under-listed: $out"; fi
 
-# --- 11c. a bare source / . / shellcheck source= of a single-word file ---
 if grepq "$out" '^scripts/test-diff-source\.sh$'; then pass "bare 'source diff' after a cd is listed"; else fail "source diff suite under-listed: $out"; fi
 if grepq "$out" '^scripts/test-diff-dot\.sh$'; then pass "bare '. \"diff\"' after a cd is listed"; else fail ". diff suite under-listed: $out"; fi
 if grepq "$out" '^scripts/test-diff-directive\.sh$'; then pass "'# shellcheck source=diff' is listed"; else fail "shellcheck source=diff suite under-listed: $out"; fi
