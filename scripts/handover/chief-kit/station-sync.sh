@@ -99,7 +99,6 @@ if [ -n "$HEAL" ]; then
         case "$comp" in
             plugins) step=marketplace ;;
             jira_cli|qmd_fork) step="$comp" ;;
-            bypass_daemon-*) step=bypass_daemon ;; # t13b-ok: maps the marker to himmel-update's own step; nothing is started here
             cgroup_watch-failed) step=cgroup_watch ;;
             *) continue ;;
         esac
@@ -116,17 +115,6 @@ if [ -n "$HEAL" ]; then
 fi
 echo "SYNC start=$(date -u +%FT%TZ) pr=${PR:-none}${HEAL:+ heal}"
 echo "BEHIND:pending" > "$STATE" 2>/dev/null
-
-bypass_step() {
-    local out rc
-    BYPASS_MARK=""
-    out="$("${UPDATE[@]}" --only bypass_daemon 2>&1)"; rc=$? # t13b-ok: asks himmel-update's own bypass step; the sync starts nothing itself
-    echo "STEP bypass_daemon rc=$rc" # t13b-ok: prints the step's result line; nothing is started here
-    printf '%s\n' "$out" | grep -E -m1 '^ +(restarted|inactive:|not-enabled:|failed:)'
-    if [ "$rc" -ne 0 ]; then BYPASS_MARK="bypass_daemon-failed" # t13b-ok: names the marker for a step that failed; nothing is started here
-    elif grep -qE '^ *inactive: ' <<< "$out"; then BYPASS_MARK="bypass_daemon-inactive" # t13b-ok: names the marker for a unit that is not running
-    fi
-}
 
 CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
 CUI_OWED="$HOME/.himmel/state/config-ui-restart-owed"
@@ -180,12 +168,11 @@ cui_check() {
 if [ -n "$HEAL" ]; then paths=""
 elif [ -n "$PR" ]; then
     paths="$(cui_query "$PR" 2>/dev/null)" \
-        || { bypass_step
-             "${UPDATE[@]}" --only cgroup_watch >/dev/null 2>&1; rc=$?
+        || { "${UPDATE[@]}" --only cgroup_watch >/dev/null 2>&1; rc=$?
              echo "STEP cgroup_watch rc=$rc"
-             [ "$rc" -eq 0 ] || BYPASS_MARK="${BYPASS_MARK:+$BYPASS_MARK,}cgroup_watch-failed"
+             [ "$rc" -eq 0 ] || WATCH_MARK="cgroup_watch-failed"
              if cui_owe "pr $PR"; then cui_why "merge-commit-not-known pr $PR"; else cui_waiting=1; cui_why "mark-not-written"; fi
-             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}${cui_waiting:+,config_ui-waiting}" > "$STATE" 2>/dev/null
+             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${WATCH_MARK:+,$WATCH_MARK}${owed_before:+,$owed_before}${cui_waiting:+,config_ui-waiting}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
 else paths="$(cat "$FILES")" || usage
@@ -194,7 +181,6 @@ fi
 want=""; bridge=""; cui=""; pr_base=""; pr_oid=""
 case "$paths" in "PR-MERGE "*) read -r _ pr_base pr_oid <<< "${paths%%$'\n'*}"; paths="${paths#*$'\n'}" ;; esac
 add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
-[ -n "$HEAL" ] || add bypass_daemon # t13b-ok: every non-heal sync asks the existing step; it restarts only a stale unit
 [ -n "$HEAL" ] || add cgroup_watch
 for step in $heal_want; do add "$step"; done
 while IFS= read -r p; do
@@ -203,7 +189,6 @@ while IFS= read -r p; do
         scripts/jira/*) add jira_cli ;;
         scripts/config-ui/*) cui=1 ;;
         scripts/lib/qmd-bin.sh) add qmd_fork ;;
-        scripts/lib/graphify-bin.sh) add graphify ;;
         templates/luna-second-brain/*) add luna_template ;;
     esac
     case "$p" in
@@ -279,16 +264,9 @@ local_template_diff() {
     '
 }
 
-refused=""; failed=""; heal_inactive=""
-for step in bypass_daemon cgroup_watch marketplace jira_cli config_ui qmd_fork graphify luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
+refused=""; failed=""
+for step in cgroup_watch marketplace jira_cli config_ui qmd_fork luna_template; do
     case " $want " in *" $step "*) ;; *) continue ;; esac
-    if [ "$step" = bypass_daemon ]; then # t13b-ok: this branch runs the existing step through bypass_step
-        bypass_step
-        if [ -n "$HEAL" ] && [ "$BYPASS_MARK" = bypass_daemon-inactive ]; then heal_inactive="$BYPASS_MARK" # t13b-ok: holds the marker for the state; nothing is started here
-        elif [ -n "$BYPASS_MARK" ]; then failed="${failed:+$failed,}$BYPASS_MARK"
-        fi
-        continue
-    fi
     if [ "$step" = luna_template ]; then
         diffs="$(local_template_diff)"
         if [ -n "$diffs" ]; then
@@ -405,13 +383,12 @@ fi
 
 vers="$("${UPDATE[@]}" --versions 2>/dev/null)"; vrc=$?
 behind="$(printf '%s\n' "$vers" | awk '$2 == "behind" && $1 != "hermes" { print $1 }' | paste -sd, -)"
-if [ "$vrc" -gt 1 ] || ! printf '%s\n' "$vers" | grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) '; then
+if [ "$vrc" -gt 1 ] || ! grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) ' < <(printf '%s\n' "$vers"); then
     behind="${behind:+$behind,}unverified"
 fi
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
 [ -z "$failed" ] || behind="${behind:+$behind,}$failed"
 [ -z "$cui_waiting" ] || behind="${behind:+$behind,}config_ui-waiting"
-[ -z "$heal_inactive" ] || behind="${behind:+$behind,}$heal_inactive"
 [ -z "$bridge_owed" ] || case ",$behind," in *",$bridge_owed,"*) ;; *) behind="${behind:+$behind,}$bridge_owed" ;; esac
 [ -z "$refused" ] || case ",$behind," in *",$refused,"*) ;; *) behind="${behind:+$behind,}$refused" ;; esac
 

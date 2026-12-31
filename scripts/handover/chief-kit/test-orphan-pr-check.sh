@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # test-orphan-pr-check.sh — Exercises orphan-pr-check.sh: every open PR must be owned by a
 # ticket whose worker record (<state dir>/workers/<KEY>.json) reads anything but wrapped or
-# none, or be named on the chief doc's `queue:` line; each orphan prints
-# `UNMAPPED <n> <branch>` and the exit is 1. The PR list comes from a fixture file
-# (ORPHAN_PR_CHECK_PRS, the shape of `gh pr list --json number,headRefName,isCrossRepository,author`);
-# the worker records from a scratch state dir (TICKET_STATUS_STATE_DIR). bash 3.2-safe.
-#
-# ORPHAN_PR_CHECK overrides the script under test (the RED control).
-#
-# Run: bash scripts/handover/chief-kit/test-orphan-pr-check.sh
+# none, or be named on the chief doc's `queue:` line.
 KP=HIMMEL
 KPL="$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')"
 export KPL

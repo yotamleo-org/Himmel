@@ -70,13 +70,10 @@ directly, in its terminal or from Telegram with `/chief <session> <text>`.
 
 ```bash
 /chief new           # writes the chief's document, takes its lock, prints the launch line
-/chief new --arm     # also schedules the launch for you
 /chief next          # hands the shift to a fresh chief
 ```
 
-Without `--arm`, paste the printed launch line, whole, into a terminal of its
-own. With `--arm` the line is printed for information only: do not paste it,
-or a second chief starts on the same document.
+Paste the printed launch line, whole, into a terminal of its own.
 
 ## Where the shift board is
 
@@ -151,7 +148,6 @@ decisions you cannot pre-write, or will outlive one context window.
 ```bash
 /chief new                        # writes the doc, takes the lock, prints the launch line
 /chief new --name night-chief     # a differently-named succession in the same bucket
-/chief new --arm                  # also schedules it headed, on a signal file + deadline
 /chief new --dry-run              # print what it would write, touch nothing
 ```
 
@@ -194,7 +190,7 @@ the lock at wrap requires it. The chief *adopts* this lock; it does not
 acquire a second one. (`new` takes the lock and then exits, so a chief that
 tried to acquire again would be refused by its own startup lock.)
 
-Without `--arm`, paste the printed `launch:` line **verbatim, including its `env -u …` prefix**. With `--arm`, `headed-arm.sh` launches the chief and the printed line is informational: pasting it as well starts a second chief on the same document. Why the prefix: the header of `scripts/handover/headed-arm.sh`.
+Paste the printed `launch:` line **verbatim, including its `env -u …` prefix**.
 
 The printed line is built by `launch_cmd` in `scripts/handover/chief/chief.sh` and is authoritative.
 
@@ -267,17 +263,9 @@ original text moved verbatim, and every standing rule in it still binds (standin
 
 ## Signing designs in parallel
 
-`bash scripts/handover/chief-kit/sign-launch.sh list` shows the READY-TO-SIGN designs that have no sign record, and
-`launch --chief <doc> --manifest <file>` starts up to four signer sessions for them (`--max` goes to 8, `--keys K,K`
-picks keys). Each key is checked by code first (sign-check, signer-check, the release from its fixVersion); a refusal prints
-`SKIP <KEY> <reason>`, an operator-signed spec prints `OPERATOR <KEY>`, and neither costs a session. A key whose worker
-documents hold different bullets prints `CONFLICT` and is never launched until one document is wrapped. While any worker
-document cannot be read, `launch` prints `UNREAD <doc>` and `SKIP <KEY> unread` for every candidate and launches nothing,
-because the unreadable document's keys, and so any conflict, cannot be known (`list` still judges the other documents). A key whose signer
-doc is still live prints `LIVE`; one that ended `BLOCKED` prints `BLOCKED-HELD` with the bullet's text until its files change
-or you pass `--retry <KEY>`; one that ended `WRAPPED` without a signature prints `WRAPPED-UNSIGNED` and stays with you.
-Each signer's row leaves the fleet manifest once its end state is reported. Run `launch` again on each signer's WRAPPED
-wake to fill the freed seat. What the signer fence does not hold is recorded in one ceilings row and its residual ticket.
+`bash scripts/handover/chief-kit/sign-launch.sh list` shows the READY-TO-SIGN designs that have no sign record. A key whose
+worker documents hold different bullets prints `CONFLICT`: wrap one document before you sign. Sign them yourself, or give
+one signing helper in a T3 thread one key each, from `docs/handover/signer-template.md`.
 
 ## Helper subagents
 
@@ -290,7 +278,7 @@ helper kind.
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
 | Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
-| Read-only audit or research with qmd, graphify, Jira read, web and the notes vault | `auditor` | `opus` | `medium` |
+| Read-only audit or research with qmd, Jira read, web and the notes vault | `auditor` | `opus` | `medium` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
 | Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |

@@ -1,35 +1,7 @@
 #!/usr/bin/env node
 // scripts/handover/chief-kit/drift-summary.mjs - sorts the saved focus-drift.txt into real drift,
 // known checker bug and transient, and reports whether the saved run is stale or unknown and which
-// mode the tracker is in. Read only: it never runs the drift pass and writes nothing.
-//
-// Usage: drift-summary.mjs --json [--drift <focus-drift.txt>] [--known <tsv>] [--mirror-dir <dir>]
-//                          [--now <epoch>] [--stale-after <seconds>]
-//   --drift       default $HIMMEL_FOCUS_DRIFT; a missing file reports file.exists=false
-//   --known       the known-checker-bugs TSV (env DRIFT_SUMMARY_KNOWN, else $HOME/.himmel/state/known-checker-bugs.tsv):
-//                 checker<TAB>class<TAB>key<TAB>edited-at, `#` lines skipped; class may be `unset`
-//   --mirror-dir  the Jira mirror holding <checker>.md (default $HOME/.himmel/state/jira-mirror/<project>)
-//   --stale-after seconds a saved run stays fresh (default 10800)
-//
-// A row is one `CLASS KEY detail | writer=… | fix=…` line of status-drift.sh; the last line is
-// `sdrift=<n>:<sig>` or `sdrift=unknown`. A row is KNOWN when the TSV pairs its key with its class
-// (or with `unset`, a pair that came in from Jira) AND the checker ticket's mirror status is not Done
-// (E23). It is TRANSIENT when it is an unpaired WORKER-COMMENT row (the comment lags a marker and
-// the next sweep heals it). It is WAITING when it is an AWAITING row ending in ` | wait=<who>` (a
-// release-manager ruling wait; a started ticket with no live owner is never waiting, whatever date it
-// carries, so its UNOWNED row is REAL): `waiting` holds it and `real` never does. It is EXEMPT when
-// its class is HELD-STALE (a worker's lock that is stale and not proven dead): `exempt` holds it
-// and `real` never does. An UNOWNED row
-// carrying the mark, an AWAITING row without it or with a malformed who is REAL. Every other row is
-// REAL and counts at once (K2): nothing waits for a second run. A checker ticket whose status
-// cannot be read keeps its rows REAL. `unowned` is the sorted unique keys of the REAL UNOWNED rows
-// (the STALE list focus-refresh.sh hands the tracker and the tick), with the keys of the REAL
-// CLOSE-OR-DISPATCH rows (that row replaces the key's UNOWNED row, so the key stays on the list);
-// `closeOrDispatch` is the sorted unique keys of those rows alone; `delivered` is the sorted unique keys of the REAL
-// DELIVERED rows, and `deliveredPartial` is true when the pass printed a `HEALTH - delivered:` row (the class was
-// skipped or did not check every candidate, so the list is not the whole set); `unknown` and `stale` say how
-// complete it is.
-//
+// mode the tracker is in.
 // Platform guard: Node only (shell-only harness).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -48,6 +20,30 @@ function usage() {
 }
 
 const opt = { json: false };
+if (['-h', '--help'].includes(process.argv[2])) {
+  process.stdout.write(`drift-summary.mjs - sort the saved drift report into real drift, known checker bugs and transient rows.
+
+usage: drift-summary.mjs --json [--drift FILE] [--known TSV] [--mirror-dir DIR] [--now EPOCH]
+                         [--stale-after SECONDS]
+
+It only reads the saved report; it starts no new pass. A row is
+  known      a known checker bug whose ticket is not Done
+  transient  an unpaired WORKER-COMMENT row, the next pass clears it
+  waiting    an AWAITING row that names whom it waits for
+  exempt     a HELD-STALE row
+  real       every other row, and it counts at once
+stale and unknown say how far the report can be trusted.
+
+  --known        checker, class, key and edit time, tab-separated; the class may be unset
+  --mirror-dir   the Jira mirror (default: the project's)
+  --stale-after  how old the saved report may be (default 10800)
+
+env:  HIMMEL_FOCUS_DRIFT   the default of --drift
+      DRIFT_SUMMARY_KNOWN  the default of --known (else ~/.himmel/state/known-checker-bugs.tsv)
+exit: 0; 2 usage
+`);
+  process.exit(0);
+}
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i += 1) {
   const a = argv[i];

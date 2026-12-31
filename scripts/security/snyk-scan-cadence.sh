@@ -15,6 +15,8 @@ RUNNER_DIR="${SNYKCAD_RUNNER_DIR:-${HOME:-}/.claude/snyk-scan-cadence}"
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || { echo "ERR snyk-scan-cadence: cannot source crontab-locked-rmw.sh" >&2; exit 2; }
 # shellcheck source=../lib/load-dotenv.sh
 . "$SCRIPT_DIR/../lib/load-dotenv.sh" || { echo "ERR snyk-scan-cadence: cannot source load-dotenv.sh" >&2; exit 2; }
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || { echo "ERR snyk-scan-cadence: cannot source cadence-cron.sh" >&2; exit 2; }
 
 resolve_primary() {
     local common
@@ -41,7 +43,7 @@ cmd_run() {
     cat "$out"
     case "$rc" in
         0) bash "$ALERT" clear snyk-scan; return 0 ;;
-        1) bash "$ALERT" fail snyk-scan high-findings "$out"; return 1 ;;
+        1) bash "$ALERT" fail snyk-scan high-findings "$out" "the scan found high or critical findings" "read the scan log and decide which one to fix"; return 1 ;;
         *) bash "$ALERT" fail snyk-scan "scan-rc-$rc" "$out"; return 1 ;;
     esac
 }
@@ -119,9 +121,11 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local last
+    local entries entry last
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     last="$(ls -1t "$STATE_DIR/last-run.log" 2>/dev/null)"
     [ -z "$last" ] || echo "  last run   $(date -r "$last" '+%Y-%m-%d %H:%M' 2>/dev/null)"

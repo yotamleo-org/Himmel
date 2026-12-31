@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-boat-run.sh — offline self-test for the boat.dev backend.
 # Promise: bytes returned from a boat sandbox are released only after the real scanner, the boat key shapes and the needle count all pass.
+# selector: names boat-api.sh boat-gates.sh boat-ledger.sh boat-model.sh fake-boat-api.mjs sshd-fixture.sh
 # shellcheck disable=SC2016
 set -uo pipefail
 umask 022
@@ -27,6 +28,8 @@ check() {
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$WORK/err"; }
 empty_out() { [ ! -s "$WORK/out" ]; }
+
+main_checks() {
 OR_KEY="sk-or-v1-$(printf %s {0..9} {a..z})"
 BOAT_KEY="boat_$(printf %s {0..9} {a..p})"
 TOKEN="job-token-4f2c9a7e1b"
@@ -290,38 +293,65 @@ check "closed: work on a running single run is refused" said "gate closed is not
 rm "$cr/closed"
 closed_run gate-check --run r1 --action model
 check "no closed file: the single run goes on" rc_is 0
+}
 
-if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+if [ "${0##*/}" = test-boat-run.sh ] && [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
+    main_checks
     mkdir -p "$WORK/noshare" && printf '#!/bin/sh\nexit 1\n' >"$WORK/noshare/unshare" && chmod +x "$WORK/noshare/unshare" || exit 1
-    BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+    GITHUB_ACTIONS=false BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
     check "skip-without-namespaces: the run without them passes" rc_is 0
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
-    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE 'missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
+    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE '^SKIP all — missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
+    if [ "$(uname -s)" = Linux ]; then
+        GITHUB_ACTIONS=true BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
+        check "GitHub Linux: missing namespaces fail the suite" rc_is 1
+        check "GitHub Linux: the missing prerequisite is named" grep -q 'FAIL.*missing: unprivileged user/network/mount namespace' "$WORK/probe.out"
+    fi
 fi
 
 names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
 missing=()
 unshare -rnm true >/dev/null 2>&1 || missing+=("unprivileged user/network/mount namespace")
 PATH="$PATH:/usr/sbin" command -v sshd >/dev/null || missing+=(sshd)
-for tool in python3 ssh-keygen; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+for tool in python3 ssh-keygen ssh ip mount timeout flock; do command -v "$tool" >/dev/null || missing+=("$tool"); done
 if [ "${#missing[@]}" -gt 0 ]; then
     why="$(printf '%s, ' "${missing[@]}")"
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(uname -s)" = Linux ]; then
+        echo "FAIL fixture self-checks and driver cases: missing: ${why%, }"
+        exit 1
+    fi
+    [ "$CASES" -gt 0 ] || { echo "SKIP all — missing: ${why%, }; not run: ${names//$'\n'/ }"; exit 0; }
     echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }; not run: ${names//$'\n'/ }"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
 fi
 
-echo "== fixture self-checks =="
-selfcase="$WORK/selfcheck"
-timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
-cat "$WORK/out"
-check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
-check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
+cases_for() {
+    local part=${1##*/}
+    case "$part" in
+        test-boat-run.sh) part=1 ;;
+        test-boat-run-?.sh) part=${part%.sh}; part=${part##*-} ;;
+        *) return 1 ;;
+    esac
+    awk -v part="$part" '1 + (NR - 1) % 6 == part' <<<"$names"
+}
+if [ "${0##*/}" = test-boat-run.sh ]; then
+    assigned="$(for suite in "$HERE"/test-boat-run*.sh; do cases_for "$suite"; done | sort)"
+    check "driver cases: each name belongs to exactly one test file" test "$assigned" = "$(sort -u <<<"$names")"
+
+    echo "== fixture self-checks =="
+    selfcase="$WORK/selfcheck"
+    timeout 90 bash "$HERE/fixtures/netns.sh" "$selfcase" bash "$HERE/fixtures/selfcheck.sh" "$selfcase" >"$WORK/out" 2>"$WORK/err"; rc=$?
+    cat "$WORK/out"
+    check "fixture self-checks: exit 0 under unshare -rnm" rc_is 0
+    check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")" -eq 11
+fi
 
 echo "== driver cases =="
+names="$(cases_for "$0")"
 JOBS="$(nproc)"
-[ "$JOBS" -le 8 ] || JOBS=8
+[ "$JOBS" -le 2 ] || JOBS=2
 check "driver cases: the list is not empty" test -n "$names"
 for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done

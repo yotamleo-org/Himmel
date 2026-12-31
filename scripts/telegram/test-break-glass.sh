@@ -27,7 +27,6 @@ assert_contains() {
 assert_not_contains() {
     case "$3" in *"$2"*) echo "FAIL $1 — unexpectedly contains: $2"; FAILED=$((FAILED + 1)) ;; *) echo "PASS $1" ;; esac
 }
-wait_for() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; }
 
 export HOME="$TMP/home"; mkdir -p "$HOME"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -108,6 +107,7 @@ EOF
 fi
 export GH_LOG="$TMP/gh.log" BREAK_GLASS_GH="$TMP/bin/gh" BREAK_GLASS_SYSTEMCTL="$TMP/bin/systemctl"
 export BREAK_GLASS_PRIMARY="$PRIMARY" BREAK_GLASS_MERGE_SLEEP=0 BREAK_GLASS_MERGE_TRIES=2
+unset BREAK_GLASS_USAGE_CMD
 export BREAK_GLASS_BANK_CMD="echo BANK-STUB"
 export LAUNCH_GUEST_COST_LEDGER="$TMP/no-vm-cost.jsonl"
 export OTHER_GUARD_OK=1 TELEGRAM_BOT_TOKEN=secret-token-fixture
@@ -130,7 +130,8 @@ assert_contains "S2 it reports load" "load " "$out"
 assert_contains "S3 it relays the bank preflight" "BANK-STUB" "$out"
 mkdir -p "$TMP/hd/.ledger"
 printf '{"ticket":"H-9","vm":"v","account":"decoy","seconds":1,"usd":1,"usd_source":"x","ts":"%sT00:00:01Z"}\n' "$(date -u +%Y-%m-%d)" > "$TMP/hd/.ledger/vm-cost.jsonl"
-out=$(HANDOVER_DIR="$TMP/hd" bg station-status - -)
+out=$(HANDOVER_DIR="$TMP/hd" BREAK_GLASS_USAGE_CMD="echo USAGE-STUB" bg station-status - -)
+assert_contains "station-status prefers BREAK_GLASS_USAGE_CMD" "USAGE-STUB" "$out"
 assert_not_contains "S3b station-status reads no ledger but the suite's fixture" "decoy" "$out"
 assert_contains "S4 it reports the primary branch and cleanliness" "primary main" "$out"
 assert_contains "S5 it reports the last tick age" "last tick:" "$out"
@@ -274,8 +275,8 @@ cat > "$FLEET" <<EOF
 EOF
 export BREAK_GLASS_FLEET="$FLEET" RECORD="$TMP/worker.rec" BREAK_GLASS_STATE="$TMP/bgstate"
 export BREAK_GLASS_THREAD_CMD="$TMP/bin/threadstub" BREAK_GLASS_SEND_CMD="$TMP/bin/sendstub" THREAD_LOG="$TMP/thread.log" SEND_REC="$TMP/send.rec"
-rm -f "$RECORD"; bg launch-worker N7 bypass >/dev/null
-assert_rc "L1 --hook-bypass is refused for a manifest worker (no recorded sha256)" 23 "$?"
+rm -f "$SEND_REC"; bg launch-worker N7 bypass >/dev/null
+assert_rc "L1 the retired bypass flag is bad input" 1 "$?"
 rm -f "$RECORD"; out=$(bg launch-worker N7 -); rc=$?
 assert_rc "L2 a manifest worker with a linked worktree is handed to the chief thread" 0 "$rc"
 rec="$(cat "$SEND_REC" 2>/dev/null)"
@@ -288,7 +289,7 @@ assert_contains "L7 and the model named in the doc" "claude-opus-5-5" "$rec"
 assert_contains "L7b the thread is looked up by the fleet's chief doc" "--doc ${FLEET%.fleet.json}.md" "$(cat "$THREAD_LOG")"
 assert_contains "L7c the answer says the chief was asked" "asked chief thread thr-fleet to launch N7" "$out"
 rm -f "$SEND_REC"; bg launch-worker N7 - >/dev/null
-assert_contains "L8 without --hook-bypass nothing is exported" "bypass=unset" "$(cat "$SEND_REC" 2>/dev/null)"
+assert_contains "L8 no bypass is exported" "bypass=unset" "$(cat "$SEND_REC" 2>/dev/null)"
 THREAD_NONE=1 bg launch-worker N7 - >/dev/null; assert_rc "L8b no registered chief thread refuses the launch" 23 "$?"
 assert_contains "L8d a settled chief thread is refused by the send" "flag=--refuse-settled" "$(cat "$SEND_REC" 2>/dev/null)"
 rm -f "$SEND_REC"; THREAD_PRIMARY_ONLY=1 bg launch-worker N7 - >/dev/null; assert_rc "L8e the primary chief is not asked in place of the fleet's chief" 23 "$?"
@@ -296,44 +297,10 @@ SEND_RC=6 bg launch-worker N7 - >/dev/null; assert_contains "L8f a settled threa
 SEND_RC=1 bg launch-worker N7 - >/dev/null; assert_rc "L8c a failed wake is refused, not reported as launched" 23 "$?"
 bg launch-worker N8 - >/dev/null; assert_rc "L9 a worker whose worktree is gone is refused" 23 "$?"
 bg launch-worker N9 - >/dev/null; assert_rc "L10 the primary (not a linked worktree) is refused" 23 "$?"
-bg launch-worker N5 bypass >/dev/null; assert_rc "L11 a label naming two workers is refused" 23 "$?"
-bg launch-worker N4 bypass >/dev/null; assert_rc "L12 an unknown label with no launcher is refused" 23 "$?"
-bg launch-worker 'N7;x' bypass >/dev/null; assert_rc "L13 a malformed label is bad input" 1 "$?"
-bg launch-worker N7 yes >/dev/null; assert_rc "L14 a bad bypass flag is bad input" 1 "$?"
-cat > "$BUCKET/launch-N6.sh" <<EOF
-#!/usr/bin/env bash
-RECORD="$TMP/launcher.rec" "$TMP/bin/record"
-EOF
-SIDECAR="${FLEET%.json}.launchers.sha256"
-bg launch-worker N6 bypass >/dev/null; assert_rc "L15 a launcher with no recorded sha256 is refused" 23 "$?"
-sha256sum "$BUCKET/launch-N6.sh" > "$SIDECAR"
-rm -f "$TMP/launcher.rec"; out=$(bg launch-worker N6 bypass); rc=$?
-assert_rc "L16 a launcher matching its recorded sha256 starts" 0 "$rc"
-wait_for "$TMP/launcher.rec"; rec="$(cat "$TMP/launcher.rec" 2>/dev/null)"
-assert_contains "L17 the launcher gets only the hook-integrity bypass" "bypass=1" "$rec"
-assert_contains "L18 and no other *_OK" "other=unset" "$rec"
-echo "# tampered" >> "$BUCKET/launch-N6.sh"
-bg launch-worker N6 bypass >/dev/null; assert_rc "L19 a launcher edited after the chief recorded it is refused" 23 "$?"
-MDIR="$TMP/manifests"; mkdir -p "$MDIR"; FLEET2="$MDIR/HIMMEL-nextleg-2026-10-09ZY-roadmap-console.fleet.json"
-echo '{"schema":1,"workers":[]}' > "$FLEET2"
-cat > "$BUCKET/launch-N2.sh" <<EOF
-#!/usr/bin/env bash
-RECORD="$TMP/launcher2.rec" "$TMP/bin/record"
-EOF
-sha256sum "$BUCKET/launch-N2.sh" > "${FLEET2%.json}.launchers.sha256"
-rm -f "$TMP/launcher2.rec"; BREAK_GLASS_FLEET="$FLEET2" bg launch-worker N2 bypass >/dev/null; rc=$?
-assert_rc "L20 a launcher in a bucket apart from the manifest starts from its sidecar path" 0 "$rc"
-wait_for "$TMP/launcher2.rec"
-[ -s "$TMP/launcher2.rec" ] && echo "PASS L21 and it ran" || { echo "FAIL L21 the bucket launcher never ran"; FAILED=$((FAILED + 1)); }
-mkdir -p "$BUCKET/launch"
-cat > "$BUCKET/launch/launch-N3.sh" <<EOF
-#!/usr/bin/env bash
-RECORD="$TMP/launcher3.rec" "$TMP/bin/record"
-EOF
-sha256sum "$BUCKET/launch/launch-N3.sh" > "${FLEET2%.json}.launchers.sha256"
-rm -f "$TMP/launcher3.rec"; BREAK_GLASS_FLEET="$FLEET2" bg launch-worker N3 bypass >/dev/null; rc=$?
-assert_rc "L20b a launcher recorded under launch/ passes the sha256 check" 0 "$rc"
-wait_for "$TMP/launcher3.rec"
+bg launch-worker N5 - >/dev/null; assert_rc "L11 a label naming two workers is refused" 23 "$?"
+rm -f "$SEND_REC"; bg launch-worker N4 - >/dev/null; assert_rc "L12 a label the manifest does not hold is refused" 23 "$?"
+assert_contains "L12b and the refusal says so" "N4 is not in" "$(cat "$TMP/err")"
+bg launch-worker 'N7;x' - >/dev/null; assert_rc "L13 a malformed label is bad input" 1 "$?"
 git init -q -b main "$TMP/foreign"; git -C "$TMP/foreign" commit -q --allow-empty -m f
 git -C "$TMP/foreign" worktree add -q "$TMP/fwt" -b feat/foreign
 mkleg N3 "$TMP/fwt"
@@ -375,7 +342,7 @@ BREAK_GLASS_FLEET="$BAD" bg close-wrapped N7 - >/dev/null
 assert_contains "C11 and a named close says so too" "cannot read" "$(cat "$TMP/err")"
 BREAK_GLASS_FLEET="$BAD" bg launch-worker N7 - >/dev/null
 assert_rc "C12 launch-worker on a malformed manifest is refused" 23 "$?"
-assert_contains "C13 without falling through to a launcher" "cannot read" "$(cat "$TMP/err")"
+assert_contains "C13 and the refusal names the cause" "cannot read" "$(cat "$TMP/err")"
 
 export BREAK_GLASS_CHIEF_CMD="$TMP/bin/chiefstub" RECORD="$TMP/chief.rec"
 out=$(bg relaunch-chief roadmap-chief -); rc=$?

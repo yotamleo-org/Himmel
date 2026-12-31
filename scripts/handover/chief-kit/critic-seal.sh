@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/critic-seal.sh - seal a saved critic return to the bytes the
 # critic read.
-#
-# Usage: critic-seal.sh <verdict-file> <file-the-critic-read> <sha256-the-critic-quoted>
-#
-# Inserts `CONTENT-SHA256 <sha> <path of the file, relative to the verdict file's folder>` directly
-# above the verdict line (the last non-blank line stays `SPEC|PLAN CLEAN` or `... FINDINGS <n>`; a page
-# critic return `<page>.critic-page-r<n>.md` ends `PAGE CLEAN` or `PAGE FINDINGS <n>` and adds no ledger row).
-# `chief-route.ts send-file` re-hashes the named file and refuses a spec or plan page whose bytes
-# changed after the critic read them. Refuses, and leaves the verdict file untouched, when:
-#   - the verdict file or the read file is missing, or the verdict file's last line is no verdict;
-#   - the verdict file holds a `<task-notification>` block lacking a `<tool-use-id>` or an `<output-file>`
-#     (a pasted completion notice, not the critic's return; the refusal names the cause);
-#   - the verdict file does not itself quote the sha (the critic's return is the proof of what it read);
-#   - the read file on disk no longer hashes to the quoted sha (it changed since the critic read it);
-#   - the verdict file already seals that same file. A critic that read several files (the spec and its
-#     rendered page) gets one seal per distinct file, so run the helper once per file read;
-#   - the return is a round past the five free rounds of its kind that nothing opens: neither a blocking
-#     finding (round six) nor a `round-critical` record (`chief-route.ts critic-round-check`), which also records a ledger row for the return once its
-#     specs root is seeded, and refuses when it cannot. A new critic name or a scope edit does not restart the count.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+critic-seal.sh - seal a saved critic return to the bytes the critic read.
+
+usage: critic-seal.sh <verdict-file> <file-the-critic-read> <sha256-the-critic-quoted>
+
+It adds a line CONTENT-SHA256 <sha> <path> above the verdict line. Run it once for each file the
+critic read. It refuses when
+  - a file is missing, or the last line is no verdict (SPEC, PLAN or PAGE, then CLEAN or FINDINGS <n>)
+  - the return is a pasted completion notice, or does not quote the sha itself
+  - the file has changed since the critic read it, or is sealed already
+  - the free review rounds are used up and nothing opens a further one
+
+exit: 0 sealed; 1 refused or a wrong call, the verdict file is unchanged
+HELP
+        exit 0 ;;
+esac
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 # shellcheck source=../../lib/prim.sh

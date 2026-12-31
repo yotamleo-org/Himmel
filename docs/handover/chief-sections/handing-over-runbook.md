@@ -7,7 +7,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 Chiefs hand over at **400 turns or 120 M cumulative cache-read** (`chief-budget.sh`), whichever comes first. Context fill never forces a hand-over: a session compacts at its provider's own summary point.
 
 ```bash
-/chief next --arm --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
+/chief next --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
 ```
 
 **Name your own document, bucket, prefix and model explicitly.** Without
@@ -21,21 +21,24 @@ on. The rendered chief doc carries the exact command with all four already
 filled in.
 
 `next` writes the successor stub (letter bumped, pointed at this chief and
-its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and launches the
-successor on a signal file. The letter rolls past Z in bijective base-26 (Z →
+its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and prints the
+successor's launch line. The letter rolls past Z in bijective base-26 (Z →
 AA → AB → … → ZZ, then refuses) instead of ever refusing at Z; pass `--date
 <YYYY-MM-DD>` to pre-mint tomorrow's first chief (`A`) immediately, near
 midnight, instead of waiting for the date to roll over. Fill in the HANDOFF
 (head, what is in flight worker by worker with nonces and lock tokens, rulings made,
-the held queue in launch order, what wrapped), then `touch` the signal path
-that `next --arm` printed and hand your live workers over by name.
+the held queue in launch order, what wrapped), then start the successor's T3
+thread and hand your live workers over by name.
 
 **Re-brief your live workers before you release**. Each
 worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
 you relay each worker to it from your own session, never by hand: `next` leaves every chief a `WAKE relay-on-live` unless it passed `--no-relay-on-live`; with no such wake, run `chief-kit/relay-batch.sh <this doc>
 --successor <it>` once. Either run removes the marker, so the waiter never runs the batch a
-second time. That run starts no model call. It sends each native worker one himmel-bus relay record naming
+second time. That run starts no model call. A session started today has no bus identity, so for a
+native worker expect the `SENDMESSAGE` line below. If your own session is older and still has one,
+a `BUS-RELAY <label> ok` does not reach a worker started today: write that worker the relay
+yourself, in its T3 thread or, without one, with SendMessage. With a bus identity the run sends each native worker one himmel-bus relay record naming
 the successor (the bus proves you sent it, so the record carries no token), and each claudex
 worker its inbox relay plus the bus record its `bus adopt` needs. A native record that
 fails, or a chief with no bus identity, prints a `SENDMESSAGE` line quoting the worker's
@@ -134,8 +137,9 @@ line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the succ
 (naming the workers you could not relay, and why: ACTION ZERO step 9), then run
 `chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
 the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
-successor sends a worker you named as not relayed the token-chain form itself, and the
-himmel-bus redirect delivers a late record to the live successor. A relay delivered is enough: a worker
+successor sends a worker you named as not relayed the token-chain form itself. No bus record
+reaches a successor started today: send a late message to its T3 thread or, without
+one, with SendMessage. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
 without waiting for the quote-backs; workers that did not quote back are named
 on the successor's informational `WAKE succession partial`.

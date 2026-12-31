@@ -1,6 +1,6 @@
 ---
 description: Himmel checkout; start or hand over a chief. Use when asked to run or hand over a chief session.
-argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
+argument-hint: new|next [--bucket <slug>] [--name <slug>] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
 ---
 
 Starts or hands over a chief (defined in
@@ -25,9 +25,6 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
   bumped, pointed at this chief and its HANDOFF) plus this chief's
   `-HANDOFF.md` skeleton. Run it on the turn or cache-read budget
   (`chief-budget.sh`), never for context fill.
-- `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
-  on a signal file plus a deadline; prints the arm log path. Launches with
-  1m context with `--autocompact auto` by default.
 - `--context 1m|standard` — on `new` or `next`, override the default and
   environment choice. `--context standard` (or `CHIEF_CONTEXT=standard`
   in the launching shell) opts down to the standard context. Both pass
@@ -36,12 +33,9 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
 - `--project <dir>` — a repo other than this himmel checkout: bucket/prefix
   derive from it instead of himmel's own repo basename/`JIRA_PROJECT_KEY`, and
   it is recorded in the chief doc as data; the chief itself still
-  opens in this himmel checkout, also under `--arm`. `--bucket`/`--prefix`
+  opens in this himmel checkout. `--bucket`/`--prefix`
   still override it.
 
 Record the printed `release-token: ` line — now backticked around the token
 itself, so trailing punctuation never trips the secret scanner — in the chief's first Results bullet verbatim:
 releasing the lock at wrap requires it.
-
-Linux/macOS only — `--arm` launches through konsole on Linux; on macOS it opens
-a terminal with `open -a` through the `konsole-macos.sh` shim and needs no Konsole.

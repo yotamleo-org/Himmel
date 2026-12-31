@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
-import { authHeader, baseUrl, projectKey, request } from '../client.js';
+import { authHeader, baseUrl, formatNetworkError, hostOf, projectKey, request } from '../client.js';
 import { refuseTestJiraPost } from '../live-test-guard.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
@@ -16,9 +16,8 @@ import { pinnedSha } from '../release/pinned.js';
 import { boundWriter, newestFixVersionEntry, type Getter } from '../release/version-writes.js';
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
-import { bucketGitleaks, goAnswer } from '../release/go-answer.js';
 import { bridgeWords } from '../release/bridge-words.js';
-import { verifyUpdate } from '../release/operator-words-spawn.js';
+import { bucketGitleaks, verifyUpdate } from '../release/operator-words-spawn.js';
 import { readBodyFile } from './body-file.js';
 import { defaultRoot } from './mirror.js';
 import { sectorField, sectorOf } from './sector.js';
@@ -407,18 +406,30 @@ export const REPAIR_READ_DEADLINE_MS = 5000;
 
 export function repairGetter(deadlineMs: number = REPAIR_READ_DEADLINE_MS): Getter {
   return async <T>(path: string): Promise<T> => {
+    const targetUrl = `${baseUrl()}/rest/api/3${path}`;
+    const auth = authHeader();
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(new Error(`read of ${path} timed out`)); }, deadlineMs);
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new Error(`cannot reach ${hostOf(targetUrl)}: read of ${path.split('?')[0]} timed out`));
+      }, deadlineMs);
     });
+    const read = async (): Promise<T> => {
+      let text: string;
+      try {
+        const res = await fetch(targetUrl, { method: 'GET', headers: { Authorization: auth, Accept: 'application/json' }, signal: abort.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        text = await res.text();
+      } catch (err) {
+        if (abort.signal.aborted || (err instanceof Error && /^HTTP \d{3}$/.test(err.message))) throw err;
+        throw new Error(formatNetworkError(targetUrl, err), { cause: err });
+      }
+      return JSON.parse(text) as T;
+    };
     try {
-      const res = await Promise.race([
-        fetch(`${baseUrl()}/rest/api/3${path}`, { method: 'GET', headers: { Authorization: authHeader(), Accept: 'application/json' }, signal: abort.signal }),
-        deadline,
-      ]);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return JSON.parse(await Promise.race([res.text(), deadline])) as T;
+      return await Promise.race([read(), deadline]);
     } finally {
       clearTimeout(timer);
     }
@@ -1022,31 +1033,6 @@ export function registerRelease(program: Command): void {
       const r = pinCheck(ctxFor(release));
       for (const l of r.lines) console.log(l);
       if (!r.ok) process.exitCode = 1;
-    });
-  operator.command('go-answer')
-    .description('Record the operator\'s Telegram answer to a go-code ask (the bypass service only; refused in any Claude session)')
-    .requiredOption('--request <file>', 'The <bucket>/bypass-queue/<name>.answer.pending request')
-    .requiredOption('--request-sha256 <sha>', 'The request\'s sha256, taken at the ask')
-    .option('--check', 'Check the request and the environment and print the ask line; writes nothing')
-    .option('--lookup', 'Print the record --update already backs (exit 3 with none); never writes')
-    .option('--update <id>', 'The Telegram update id of the operator\'s reply')
-    .option('--code <code>', 'The ask\'s go code')
-    .option('--asked <epoch>', 'When the ask was sent, in epoch seconds')
-    .option('--ttl <seconds>', 'How long the ask stays open')
-    .action((o: { request: string; requestSha256: string; check?: boolean; lookup?: boolean; update?: string; code?: string; asked?: string; ttl?: string }) => {
-      const num = (s?: string) => (s === undefined ? undefined : /^\d+$/.test(s) ? Number(s) : Number.NaN);
-      try {
-        const out = goAnswer({ ...o, update: num(o.update), asked: num(o.asked), ttl: num(o.ttl) }, {
-          env: process.env, now: () => new Date(), platform: process.platform, ctxFor, mirrorRoot: defaultRoot,
-          verify: (id) => verifyUpdate(id), gitleaks: (file) => bucketGitleaks(file, process.env),
-        });
-        if (out.mode === 'check') console.log(`ok key=${out.key} from=${out.from}\nask=${out.ask}`);
-        else if (out.mode === 'record') console.log(JSON.stringify(out.record));
-        else process.exitCode = 3;
-      } catch (e) {
-        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
-        process.exitCode = 2;
-      }
     });
   operator.command('bridge-words <release>')
     .description('Record the operator\'s Telegram line on each ticket the bridge filed (exit 3 on any refusal)')

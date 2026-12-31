@@ -10,6 +10,7 @@ import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";
 import type { GhPr } from "./status-github";
 import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
+import { alertsOf } from "./status-alerts";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
@@ -209,6 +210,9 @@ const localDay = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the state database", git: "the merged pull requests", t3: "the live sessions", workers: "the worker records", promises: "the promise files", owed: "what is owed", github: "GitHub" };
 
+const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
+const isRemainder = (labels: string[]) => labels.includes("remainder");
+const isResidual = (labels: string[]) => !isRemainder(labels) && labels.some((l) => RESIDUAL_LABEL.test(l));
 const PLACES: OrderPlace[] = ["front", "behind", "parked"];
 function linesOf(rows: DbRow[], plain: (s: string) => string = (s) => s) {
   const placed = rows.filter((r) => PLACES.includes(r.state as OrderPlace));
@@ -256,6 +260,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     .map(([number, g]) => ({ number, state: prWords(g), ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
   const links = { busy: new Set(sessions.keys()), prs: f.sources.github.state === "ok" ? [...prs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null };
   const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now, links);
+  const alerts = alertsOf(db?.rows ?? [], plain);
   for (const p of work?.audit?.pieces ?? []) {
     if (p.ticket && !known(p.ticket)) p.ticket = null;
     const i = p.ticket ? issues.get(p.ticket) : undefined;
@@ -384,6 +389,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     desks: (f.t3 ?? []).map(({ title, queue }) => ({ title, queue: f.sources.t3.state === "ok" ? queue ?? null : null })),
     order: order ?? null,
     work,
+    ...(alerts.length ? { alerts } : {}),
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,
     version: name === null ? null : { name, released: released(name) },
     versions: f.jira ? [...totals].map(([v, t]) => ({ name: v, released: released(v), total: t.total, done: t.done })) : [],
@@ -392,7 +398,9 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       ...(unreadStages.has(id) ? { unread: true as const } : {}),
       steps: steps.map(([s, live]) => ({ id: `${id}/${s}` as StepId, label: reading && `${id}/${s}` === "checks/unknown" ? "CI still being read" : LABELS[`${id}/${s}`], live, count: live && !unreadStages.has(id) && (n(`${id}/${s}`) || !blind[`${id}/${s}`]) ? n(`${id}/${s}`) : null })) })),
     counts: {
-      total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length, owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
+      total: all.length - dropped, done: n("done/merged"), dropped, open: tickets.length,
+      remainder: tickets.filter((t) => isRemainder(t.labels)).length, residual: tickets.filter((t) => isResidual(t.labels)).length,
+      owed: all.filter((t) => t.owed > 0 && t.step !== "done/dropped").length,
       openPrs: prs.filter((p) => p.ticket && shown.has(p.ticket)).length, ciUnknown: reading ? 0 : shownPrs.filter((p) => p.ci === "unknown").length,
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },

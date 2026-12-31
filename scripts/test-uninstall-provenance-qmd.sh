@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2034 # SC2016: the RED35 fixtures write literal shell text into scratch launchers; the CASE_QMD_* values are read by run_uninstall in the sourced fixture
 # test-uninstall-provenance-qmd.sh -- the RED20-RED37 cases (the qmd fork checkout and collection).
-# One of six files (test-uninstall-provenance.sh, -qmd, -qmd-ask, -qmd-again, -legacy, -tty-block) split from one 525 s
-# suite so no CI shard is bounded by it. The shared fixture is
-# scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
-# jq-only. Usage: bash scripts/test-uninstall-provenance-qmd.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

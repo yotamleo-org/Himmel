@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # test-wrap-subtree-check.sh — Hermetic tests for
 # wrap-subtree-check.sh, the wrap/halt gate that prints CLOSABLE only when the
-# session's own process subtree holds nothing but harness (MCP) processes. The
-# process table is a PATH `ps` stub over a fixture; nothing live is read and
-# nothing is signalled.
-#
+# session's own process subtree holds nothing but harness (MCP) processes.
 # PLATFORM GUARD: Linux procps ps and macOS BSD ps, both stubbed by fixtures.
 set -uo pipefail
 

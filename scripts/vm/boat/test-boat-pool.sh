@@ -2922,6 +2922,7 @@ second_service() {
 INSTA_HOME=${BASH_SOURCE[0]%/*}
 insta_may() {
     printf '%s\n' "$RUN_CHANGED" >>"$INSTA_HOME/seen"
+    printf '%s\n' "${GUARD_CHANGE-}" >"$INSTA_HOME/word"
     INSTA_NO="the ticket is on the list stay-on-boat"
     ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3" || return 1
     INSTA_NO="the change holds guard or trust files (a.txt)"
@@ -3635,6 +3636,58 @@ SH
     check "branch ignore file, finding in the history: reason" said "gitleaks hit"
     rm "$CASE/home/finding"
     scans_once
+    git -C "$WT" checkout -qf -B "feat/himmel-$ticket-word" "$head" && git -C "$WT" clean -qfd || exit 1
+    echo 98765 >"$CASE/policy/stay-on-boat"
+    rm -f "$CASE/policy/deny" "$CASE/home/hit"
+    cp "$F/free" "$F/usage"
+    places instabox
+    mkdir -p "$WT/scripts/hooks" && echo probe >"$WT/scripts/hooks/probe.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    for why in "" gap open; do
+        EXTRA_ENV="GUARD_CHANGE=$why" run --pool word -- true
+        check "unpublished guard file, word '$why': refused" rc_is 125
+        check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
+    done
+    git -C "$WT" reset -q --hard "$head"
+    echo probe >"$WT/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
+    check "an ordinary unpublished change still runs there" said "provider=instabox"
+    check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
+    git -C "$WT" reset -q --hard "$head"
+    mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1
+    : >"$CASE/public"
+    publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >>"$CASE/public"
+    mkdir "$WT/listed" && echo probe >"$WT/listed/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    run --pool word -- true
+    check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
+    for why in scripts/himmel/phase-entry.sh core/internal/guards/check.go .codex/run-hook.sh .gitleaks.toml lib/boat-fence.sh; do
+        git -C "$WT" reset -q --hard "$head"
+        mkdir -p "$(dirname "$WT/$why")" && echo probe >>"$WT/$why"
+        git -C "$WT" add -f "$why" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+        run --pool word -- true
+        check "unpublished $why: refused" said "unpublished change to guard or trust files"
+    done
+    git -C "$WT" reset -q --hard "$head"
+    cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1
+    jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
+    places instabox boat
+    fake '.nextStartDollars = 0 | .activeSandboxes = 0'
+    : >"$F/second"
+    run --pool only --boat-only -- true
+    check "boat only: Boat takes it" said "provider=boat"
+    check "boat only: the second service is not asked" test ! -s "$F/second"
+    fake '.nextStartDollars = 1'
+    run --pool only-none --boat-only -- true
+    check "boat only, no start: no result" rc_is 125
+    check "boat only, no start: said" said "admission refused: next-start-paid"
+    check "boat only, no start: the second service is not asked" test ! -s "$F/second"
+    places instabox
+    run --pool only-none --boat-only -- true
+    check "boat only, Boat left out of the list: refused" said "vm.places leaves Boat out"
 }
 
 one_answer() {
@@ -3870,7 +3923,7 @@ FAKE
     check "scan once: another scan program scans whole" whole
     echo '# another rule' >>"$WT/.gitleaks.toml"; commit rules
     listed
-    check "scan once: rules that are not on main yet are only content" only ./.gitleaks.toml
+    check "scan once: unpublished scan rules stay off the second service" said "unpublished change to guard or trust files"
     publish HEAD
     printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >"$CASE/public.main"
     grep -v "$(printf '\tHEAD')\$" "$CASE/public" >>"$CASE/public.main"

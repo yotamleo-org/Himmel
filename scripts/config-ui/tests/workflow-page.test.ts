@@ -19,7 +19,7 @@ const NAMES: [string, string][] = [
   ["c.wait", "Wait for the next event"], ["c.tick", "Read the fleet's state"], ["c.pick", "Pick the next tickets"],
   ["c.brief", "Write the brief and worktree"], ["c.arm", "Start a worker"], ["l.ticket", "Read the ticket"], ["o.ruling", "Your decision"],
   ["c.next", "Shift handoff to a new chief"], ["l.live", "Claim the work"], ["l.red", "Write a failing test"], ["l.commit", "Commit"],
-  ["g.prepush", "Checks on every push"], ["g.marker", "Check whether the push needs a review"], ["l.prcheck", "Automated review round"],
+  ["g.prepush", "Checks on every push"], ["g.marker", "Check whether the push needs a review"], ["l.prcheck", "Reader and judge"],
   ["g.cap", "Review round limit"], ["c.grant", "Chief grants one more round"], ["l.pr", "Open the pull request"],
   ["g.coderabbit", "CodeRabbit review"], ["g.reviewgate", "Required reviewers passed"], ["g.release", "Start the full CI run"],
   ["g.ci", "Wait for CI"], ["l.cired", "Fix a red CI run"], ["l.ready", "Report ready"], ["c.verify", "Check the pull request is ready"],
@@ -64,12 +64,12 @@ test("Workflow: 45 step cards in 7 phases, each model step once, numbered 1 to 4
   for (const c of cards) expect(c.panel).toBe(MODEL.nodes.find((n: { id: string }) => n.id === c.id).step.stage);
 });
 
-test("Workflow: every move in the model is one outcome line on its own step's card (58 plus the 24 moves)", async () => {
+test("Workflow: every move in the model is one outcome line on its own step's card (54 plus the 24 moves)", async () => {
   const { cards } = await parse(tab());
   const lines = cards.flatMap((c) => c.edges.map((e) => [c.id, e]));
-  expect(lines).toHaveLength(82);
+  expect(lines).toHaveLength(78);
   expect(MODEL.edges.filter((e: { id: string }) => e.id.startsWith("m."))).toHaveLength(24);
-  expect(new Set(lines.map(([, e]) => e)).size).toBe(82);
+  expect(new Set(lines.map(([, e]) => e)).size).toBe(78);
   for (const e of MODEL.edges) expect(lines).toContainEqual([e.from, e.id]);
 });
 
@@ -127,7 +127,7 @@ test("Workflow: each This version line shows its change's real state, and never 
     expect(got).toHaveLength(want.length);
     want.forEach((w, i) => { expect(got[i]).toContain(w.text); expect(got[i]).toContain(w.state); seen++; });
   }
-  expect(seen).toBe(19);
+  expect(seen).toBe(17);
   const handoff = cards.find((c) => c.id === "c.next")!;
   expect(handoff.num.trim()).toBe("18");
   expect(handoff.changes.join(" ")).toContain("pointers only");

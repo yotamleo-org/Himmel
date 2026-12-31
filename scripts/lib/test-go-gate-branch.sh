@@ -257,4 +257,4 @@ chmod +x "$tmp/noawk/awk"
 kept=$(PATH="$tmp/noawk:$PATH"; hash -r; _go_branch_candidates "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/near.md"$'\n'"$tmp/n2/q0/nearcrlf.md"$'\n'"$tmp/n2/q0/cut.md"$'\n' feat/a.b)
 [ "$kept" = "$tmp/n2/q0/crlf.md"$'\n'"$tmp/n2/q0/midcr.md"$'\n'"$tmp/n2/q0/cut.md" ]
 echo 'branch veto imported once and verified'
-[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || bash "$(dirname "$0")/js-tests-end.sh" -- node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"

@@ -1,36 +1,27 @@
 #!/usr/bin/env bash
 # trust-reach-sample.sh - the reach sampler of the 24-hour trust run (plan section 7 of the 24-hour trust run plan, sampler 4).
-# READ-ONLY: it prints one JSON row per item that reached the operator and writes nothing (no Jira, status,
-# version, launch, ledger or doc).
-#
-#   trust-reach-sample.sh [--bridge DIR] [--bucket DIR] [--since ISO] [--now ISO]
-#
-# Row: {ts, source, kind, class}, in time order, window [--since, --now) (--since defaults to one hour before --now).
-#   route.log   every escalate line of <bridge>/route.log with a destination (`<ts> <kind> escalate <dest> ...`; the
-#               chat id or `operator`): source route.log, its kind, its class from the table below. monitor, silent
-#               and every other line reports nothing.
-#   delivered   every `- [HH:MM[Z] ]DELIVERED <key> msg=<id> chat=<id>` receipt in a chief doc of the bucket
-#               (*chief*.md): an owed send (a --receipt-only send never reaches route.log, so the
-#               receipt is its proof). The receipt carries a clock time only: the date is the one in the doc's name,
-#               one day on each time the clock goes back from one bullet to the next; a time with no Z is the
-#               station's local time. Kind delivered, class UNCLASSIFIED (the receipt does not name what was asked).
-#               An owed send that also wrote route.log appears in both sources; the record joins them by hand.
-#   inbound.jsonl  the operator's own messages (<bridge>/inbound.jsonl and inbound.jsonl.1), TIME ONLY: the text,
-#               caption and sender are never carried. Kind operator-message, class operator-own: listed beside the
-#               reach rows, not one of them.
-# Class table (kind to class), the only classification there is; a kind not in it is UNCLASSIFIED:
-#   operator-step   the alert asks for a step only the operator can do: hold-ask-operator, hold-ask-stuck,
-#                   merge-blocked, token-in-output, config-audit, recover-failed, monitor-chat-down, bypass-ask
-# (confirm-the-cut, allow-live-spend and move-a-ticket-out have no kind of their own: they are chief questions, so
-# a chief-ask or chief-reply row is UNCLASSIFIED and the record sorts it by hand.)
-#
-# An unreadable source prints `UNKNOWN <what>` (route-log, inbound, bucket, chief-doc-date) and exits 3 with no
-# row, never a list that may have lost an item. Exit 2 usage.
-#
-# Defaults: --bridge ${BRIDGE_ROOT:-~/.claude/handover/bridge}; --bucket the handover bucket (handover_root, user_slug and the primary checkout name).
-#
 # PLATFORM GUARD: the chief kit is Linux-only. Needs python3.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+trust-reach-sample.sh - what reached the operator in a time window. It writes nothing.
+
+usage: trust-reach-sample.sh [--bridge DIR] [--bucket DIR] [--since ISO] [--now ISO]
+
+One JSON row for each item: ts, source, kind, class. No message text is read out.
+The sources are the escalations in route.log, the DELIVERED receipts in the chief docs and the
+operator's own messages. One item can stand in the first two: join them by hand. The class is
+operator-step (only the operator can do it), operator-own (their own message) or UNCLASSIFIED (sort
+it by hand).
+--since defaults to one hour before --now.
+
+env:  BRIDGE_ROOT  the bridge directory (default ~/.claude/handover/bridge)
+exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

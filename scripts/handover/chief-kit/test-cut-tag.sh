@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/test-cut-tag.sh - suite for cut-tag.sh
-# Hermetic: `gh` is stubbed via GH_BIN, `git` via a PATH
-# stub dir prepended ahead of the real git, both driven by env vars and both
-# logging every invocation to CALLS so a case can assert what was (and was
-# NOT) called - e.g. --dry-run must never call the ref-create endpoint.
-#
-# Cases:
-#   1.  usage: no args / 1 arg / bad version / bad sha / unknown flag /
-#       --version-override with no reason           -> rc 2, nothing called
-#   2.  sha not an ancestor of origin/main            -> rc 3
-#   3.  version already tagged on origin              -> rc 5
-#   4.  version out of sequence, no override           -> rc 6
-#   5.  version out of sequence WITH --version-override -> rc 0, reason echoed
-#   6.  no check-runs at all                          -> rc 4
-#   7.  a red check-run                               -> rc 4 (RED control)
-#   8.  combined status failure with any statuses      -> rc 4
-#   9.  --dry-run on an otherwise-clean sha            -> rc 0, ref-create NOT called
-#   10. clean sha, in-sequence version                -> rc 0, ref-create called once,
-#       then git fetch --tags
-#   11. gh repo view / origin remote mismatch          -> rc 1
-#   12. origin remote URL unresolvable (RED)           -> rc 1
-#   13. series ls-remote failure (RED)                 -> rc 1
-#   14. check-runs gh api failure (RED)                -> rc 4
-#   15. combined status gh api failure (RED)           -> rc 4
-#   16. option-shaped / empty --version-override reason (RED) -> rc 2, nothing called
-#
+# scripts/handover/chief-kit/test-cut-tag.sh - hermetic suite for cut-tag.sh
 # Platform guard: Linux/macOS bash 3.2+.
 set -uo pipefail
 

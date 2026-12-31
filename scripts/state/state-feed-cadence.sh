@@ -292,11 +292,44 @@ cmd_run_hourly() {
     return "$pile"
 }
 
+room() {
+    if [ "$2" = '?' ]; then echo "WARN state-feed: $1 could not be read, left as it was"
+    elif [ -n "$2" ]; then bash "$ROOT/scripts/luna/cadence-alert.sh" fail "$1" "$2" "$LOG" "$3" "$4"
+    else bash "$ROOT/scripts/luna/cadence-alert.sh" clear "$1"; fi
+}
+
+check_room() {
+    local dir used disk="" unread="" scratch memory units unit list="$STATE_DIR/failed-backups"
+    scratch="$(node -p 'require("os").tmpdir()')" || unread='?'
+    for dir in / "$HOME" ${scratch:+"$scratch"}; do
+        used="$(df -P "$dir" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')"
+        case "$used" in '' | *[!0-9]*) unread='?'; continue ;; esac
+        [ "$used" -lt "${STATE_FEED_DISK_LIMIT:-95}" ] || disk="${disk:+$disk, }$dir is $used % full"
+    done
+    memory="$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (!t || a == "") printf "?"; else if (a * 100 < 5 * t) printf "only %d %% of the memory is free", a * 100 / t }' "${STATE_FEED_MEMINFO:-/proc/meminfo}" 2>/dev/null)" || memory='?'
+    room disk-full "${disk:-$unread}" "new files cannot be written once it is full" "make room on it"
+    room memory-full "$memory" "programs are ended when none is left" "end what uses the most"
+    if ! units="$(systemctl --user list-units --failed --plain --no-legend '*backup*' 2>/dev/null)"; then
+        room backup-failed '?'
+        return 0
+    fi
+    units="$(printf '%s\n' "$units" | awk 'NF { print $1 }')"
+    mkdir -p "$STATE_DIR" 2>/dev/null
+    for unit in $units; do
+        printf 'FAIL %s: the backup job %s failed, there is no new copy since then\n  → systemctl --user status %s\n' "$(printf '%s' "$unit" | tr -c 'A-Za-z0-9_-' '_')" "$unit" "$unit"
+    done >"$list"
+    if [ -z "$units" ] || ! bash "$ROOT/scripts/luna/cadence-alert.sh" findings backup-failed "$list"; then
+        # shellcheck disable=SC2086 # unit names hold no space
+        room backup-failed "${units:+a backup job failed: $(printf '%s ' $units)}" "there is no new copy since then" "read its status with systemctl --user status, then start it again"
+    fi
+}
+
 cmd_run_checks() {
     [ "${1:-}" = --repo ] && [ $# -eq 2 ] || { echo "ERR state-feed: run-checks needs --repo DIR" >&2; return 1; }
     if [ "$2" -ef "$ROOT" ] && [ -f "$ROOT/scripts/audits/nightly.py" ]; then
         timeout -k 5 180 python3 "$ROOT/scripts/audits/nightly.py" --watch </dev/null || echo "WARN station audit delivery pending" >&2
     fi
+    check_room
     if ! bash "$CHECKS" run --repo "$2"; then
         alert_fail state-checks "the station checks failed (see the log)" "red main, stuck pull requests and forgotten machines go unreported" run-checks
         return 1

@@ -16,7 +16,7 @@ export class InputError extends Error {
 const invalid = (code, detail) => new InputError(2, code, detail);
 
 const FIELDS = ['calls', 'i', 'o', 'cr', 'c5', 'c1', 'nano', 'unp'];
-const RELEVANT = /"type":"(assistant|custom-title|ai-title)"|"subtype":"compact_boundary"|"isCompactSummary":true/;
+const RELEVANT = /"type":"assistant"|"subtype":"compact_boundary"|"isCompactSummary":true/;
 const TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z$/;
 const NANO_PER_MTOK_TOKEN = 1000;
 
@@ -48,8 +48,6 @@ function lastToolPhase(content) {
   const tools = content.filter((b) => b && b.type === 'tool_use');
   return tools.length ? toolPhase(tools.at(-1)) : null;
 }
-
-const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 
 export function dayFormatter(timezone) {
   try {
@@ -154,7 +152,7 @@ export function* chunkLines(path, length, base = 0) {
 }
 
 function freshState() {
-  return { schema: 2, off: 0, last: 'boot', agg: {}, seen: {}, meta: null, role: null, fp: null, tc_class: null, ac_class: null, refused: 0 };
+  return { schema: 2, off: 0, last: 'boot', agg: {}, seen: {}, meta: null, role: null, fp: null, refused: 0 };
 }
 
 export function loadState(path) {
@@ -205,10 +203,6 @@ export function applyChunk(state, { chunk, base = 0, start, end, meta, role, pri
       advance(message);
     } else if ((r.type === 'system' && r.subtype === 'compact_boundary') || r.isCompactSummary === true) {
       state.last = 'compaction';
-    } else if (r.type === 'custom-title' && typeof r.customTitle === 'string') {
-      state.tc_class = titleClass(r.customTitle);
-    } else if (r.type === 'ai-title' && typeof r.aiTitle === 'string') {
-      state.ac_class = titleClass(r.aiTitle);
     }
   }
   state.off = end;

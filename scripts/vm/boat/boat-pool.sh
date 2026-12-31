@@ -23,7 +23,7 @@ SELF="$HERE/boat-pool.sh"
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
-    --type small|default --environment <name> | --from <snapshot> --no-watch
+    --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     scan asks a run's secret scan about <dir>, the words and the commits, sends nothing, and exits 125 on a finding or when it could not look;
@@ -1141,6 +1141,18 @@ boat_allows() {
 
 may_send() { [ ! -e "$SCRATCH/refused" ] || return 1; [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
 
+instabox_guarded() {
+    local base changed has list
+    base=$(git -C "$repo" merge-base "$main" "$head") && changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) &&
+        has=$(git -C "$repo" ls-tree --full-tree --name-only "$main" -- scripts/ci/ci-trust-paths.txt) || return 0
+    if [ -n "$has" ]; then
+        list=$(git -C "$repo" show "$main:scripts/ci/ci-trust-paths.txt") && list=$(grep -vE '^[[:space:]]*(#|$)' <<<"$list") || return 0
+        grep -qE -f <(printf '%s\n' "$list") <<<"$changed"
+        [ "$?" = 1 ] || return 0
+    fi
+    grep -qiE '(gate|guard|fence|block-|hook)[^/]*(/|$)|^\.(claude|codex|agents|githooks)/|^(scripts/(hooks|trust|harnesses)|core)/|^scripts/himmel/(phase|go-phase)|(^|/)\.gitleaks\.toml$|(^|/)\.pre-commit[^/]*$' <<<"$changed"
+}
+
 instabox_policy() {
     local dir base changed list
     dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || { echo setting; return 1; }
@@ -1149,7 +1161,7 @@ instabox_policy() {
     base=$(git -C "$repo" merge-base "$main" "$head") &&
         changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || { echo diff; return 1; }
     [[ "$changed" != *'"'* ]] || { echo path; return 1; }
-    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" \
+    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" GUARD_CHANGE="${GUARD_CHANGE-}" \
         bash -s -- "$dir" "$repo" "$head" "$texts" <<'POLICY'
 set -uo pipefail
 . "$1/boat-fallback.sh" >/dev/null && [ "$INSTA_HOME" = "$1" ] || { echo helper; exit 1; }
@@ -1444,6 +1456,8 @@ instabox_eligible() {
     if ! published_head "$repo" "$head"; then
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
+        ! instabox_guarded ||
+            { log "instabox refused: unpublished change to guard or trust files"; return 1; }
         if [ -n "$WT" ]; then
             changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
                 { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
@@ -1510,6 +1524,7 @@ cmd_run() {
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
+    [ "$BOAT_ONLY" = 0 ] || [ "$PLACED" = 0 ] || { boat_listed; PLACES=boat; }
     if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
@@ -1771,6 +1786,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=default MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
+BOAT_ONLY=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -1782,6 +1798,7 @@ while [ "$#" -gt 0 ]; do
         --json) JSON=1; shift; continue ;;
         --watch) WATCH=1; shift; continue ;;
         --no-watch) NOWATCH=1; shift; continue ;;
+        --boat-only) BOAT_ONLY=1; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || die 2 "$USAGE"
     case "$1" in

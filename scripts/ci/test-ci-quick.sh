@@ -249,11 +249,11 @@ q8_check() {
 
   ids="$(printf '%s\n' "$qb" | awk '/^    steps:/ { s = 1; next } s && /^      - id: / { print $3; next } s && /^        id: / { print $2 }')"
   last=0; ord_bad=""
-  for r in claude-startup claude-startup__mock-turn claude-startup__consult claude-startup__hook-smoke claude-startup__live-turn claude-startup__raw claude-startup__raw-clean; do
+  for r in claude-startup claude-startup__mock-turn claude-startup__hook-smoke claude-startup__live-turn claude-startup__raw claude-startup__raw-clean; do
     i="$(idx_of "$r" "$ids")"
     if [ -z "$i" ] || [ "$i" -le "$last" ]; then ord_bad="$ord_bad $r"; else last="$i"; fi
   done
-  [ -z "$ord_bad" ] || echo "FAIL - Q8d: ci-quick does not run the five recorder steps, then claude-startup__raw, then claude-startup__raw-clean; out of place:$ord_bad"
+  [ -z "$ord_bad" ] || echo "FAIL - Q8d: ci-quick does not run the four recorder steps, then claude-startup__raw, then claude-startup__raw-clean; out of place:$ord_bad"
   sids="$(printf '%s\n' "$sb" | awk '/^    steps:/ { s = 1; next } s && /^      - / { if (n) print id; n = 1; id = "-"; if ($0 ~ /^      - id: /) id = $3 } s && /^        id: / { id = $2 } END { if (n) print id }' | paste -sd' ' -)"
   want="claude-startup__checkout claude-startup__raw-reset claude-startup__download claude-startup__verify claude-startup__manifest -"
   [ "$sids" = "$want" ] || echo "FAIL - Q8d: the claude-startup sentinel steps are '$sids', want exactly '$want'"
@@ -354,7 +354,7 @@ newm; mut "$m" ci-quick "$REC_SMOKE" "run: bash scripts/testing/test-mock-hook-s
 newm; mut "$m" ci-quick "$REC_SMOKE" "$RPFX scripts/testing/test-mock-hook-smoke.sh" && q8m "a1 (a recorder step outside the witness)" Q8a "$m"
 newm; mut_ins "$m" ci-quick "      - id: doc-invariants__dev" $'      - run: |\n          bash scripts/testing/test-x.sh' && q8m a2 Q8a "$m"
 newm; mut "$m" ci-quick "$REC_TURN" "$REC_TURN"$'\n'"        $REC_TURN" && q8m "a3 (a duplicated line)" Q8a "$m"
-newm; mut_del_step "$m" ci-quick claude-startup__consult && q8m "a3 (a deleted step)" Q8a "$m"
+newm; mut_del_step "$m" ci-quick claude-startup__hook-smoke && q8m "a3 (a deleted step)" Q8a "$m"
 awk '{ print } /^scripts\/testing\/test-mock-hook-live-turn\.sh/ { print "scripts/testing/test-sixth.sh  # extra" }' "$RST_F" > "$MT/rst-six.sh"
 q8m a4 Q8a "$CI_YML" "$FR_F" "$MT/rst-six.sh"
 sed -E 's|^( +)run: .* -- bash scripts/ci/claude-startup-row.sh scripts/testing/.*$|\1run: true|' "$CI_YML" > "$m"

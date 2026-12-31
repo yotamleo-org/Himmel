@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # test-gh-read.sh — scripts/lib/gh-read.sh routes READ-ONLY gh calls to the read-only
 # token (himmel_github_token_vm2) and nothing else.
-#   A  write-shaped calls never use the read token; the row fails on a broken router
-#   B  each named read path (helper, ready-check, check-ci, go.sh, tick) uses it
-#   C  token missing/invalid/refused -> main token + ONE warning; go.sh still passes
-#   D  the rate-budget lines show both tokens and flag LOW under 10 %
-# Hermetic: a stub gh on PATH logs the token and argv of every call; a fixture .env
-# root (GH_READ_ENV_ROOT) and a scratch HOME stand in for the real ones.
-#
 # PLATFORM GUARD: The chief kit is Linux-only.
 # selector: tree-scan
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time

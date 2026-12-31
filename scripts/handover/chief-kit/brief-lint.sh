@@ -739,7 +739,7 @@ if os.environ.get('HIMMEL_HOOK_INTEGRITY_BYPASS_OK') == '1':
     sys.exit(10)
 named = ', '.join('%s (run by %s%s)' % (r[0], r[1], ' +%d' % (len(r) - 2) if len(r) > 2 else '') for r in hits[:5])
 print('brief-lint: %s: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 ("hook": true in workers.json) only if the ticket edits these files the pinned guards run, else drop them from Writes: %s%s' % (doc, named, more), file=sys.stderr)
-print('fix: gen-briefs.py exports the bypass in the launcher of a "hook": true worker; for a hand launch, export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the shell that runs headed-arm-worker.sh. The bypass switches off the integrity pin and the worker write fence\'s pin-dir and anchor fences for the whole session', file=sys.stderr)
+print('fix: a "hook": true worker starts in T3 on the maintainer instance (docs/internals/enforcement.md); for a hand launch, export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the shell that starts the session. The bypass switches off the integrity pin and the worker write fence\'s pin-dir and anchor fences for the whole session', file=sys.stderr)
 sys.exit(3)
 PY
 

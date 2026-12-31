@@ -1,18 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check(); backtick spans are literal
-# scripts/handover/chief-kit/test-live-state.sh - suite for live-state.sh
+# scripts/handover/chief-kit/test-live-state.sh - suite for live-state.sh,
 # which renders a chief doc's `## Live state` `workers:` entries
-# from its fleet manifest + the held worker locks:
-#   1. a held manifest worker gets `<label>:<nonce>:<lock-token>:<pid>`, the lock
-#      token read from the lock, the nonce from --nonce (a new worker)
-#   2. a rerun with no flags keeps the chief-written nonce and pid
-#   3. a manifest worker that holds no lock is left out; a worker off the manifest drops
-#   4. a new worker with no --nonce is refused and the doc is untouched
-#   5. prose on the workers: line survives; other fields and sections are untouched
-#   6. --print writes nothing; the rendered line is what tick.sh's parser reads
-#   7. a chief doc with neither a `workers:` nor a `legs:` line is refused
-#
-# Hermetic: temp dir + its own HANDOVER_DIR. PLATFORM GUARD: Linux-only kit.
+# from its fleet manifest + the held worker locks
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

@@ -348,7 +348,7 @@ l3287=''"$KP"'-3287-N287-bucketed-2026-09-20-RESUME.md'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/bucket3287/$l3287"
 contains 'an absolute --workers path to a bucketed worker doc resolves, not NOTFOUND' "$(bash "$SUT" --workers "$W/handover/bucket3287/$l3287")" 'workers=N287:FREE'
 contains 'a bare --workers name of a bucketed worker doc reads NOTFOUND' "$(bash "$SUT" --workers "$l3287" 2>/dev/null)" 'workers=N287:NOTFOUND'
-next3287="$(grep -F '/chief next --arm' "$tpl3287")"
+next3287="$(grep -F '/chief next --doc' "$tpl3287")"
 contains "the /chief next line quotes --model" "$next3287" "--model '{{MODEL}}'"
 case "$next3287" in
     *'--model {{MODEL}}'*) fail 'the /chief next line must not carry an unquoted --model {{MODEL}}' ;;

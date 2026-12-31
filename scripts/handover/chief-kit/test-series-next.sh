@@ -350,7 +350,7 @@ gb_out="$( HIMMEL_FLAG_STACKED_SERIES=1 GEN_BRIEFS_WORKTREE_CMD="$tmp/wt-stub.sh
     TICKET_STATUS_STATE_DIR="$tmp/state-empty" GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_JIRA_CLI="$tmp/stub-jira/index.js" CG_STUB_SIGNED="$tmp/isigned" \
     LT_NONE="$HERE/../../jira/src/fixtures/live-test-none.json" python3 "$HERE/gen-briefs.py" "$tmp/iworkers.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 \
     --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$IB" --date 2026-10-08 --repo "$REPO" --handover-root "$tmp/handovers" \
-    --work-dir "$tmp/iwork" --deadline 1791475000 2>&1 )"; gb_rc=$?
+    2>&1 )"; gb_rc=$?
 [ "$gb_rc" = 0 ] || printf '%s\n' "$gb_out"
 check "9: real gen-briefs writes the series brief and ledger (rc 0)" "$gb_rc" 0
 IL="$IB/series/ACME-9301-N931.json"; ID="$IB/ACME-9301-N931-sr-a-2026-10-08.md"
