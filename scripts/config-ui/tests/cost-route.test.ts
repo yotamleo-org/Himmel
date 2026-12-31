@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PAGES, navLinks, parseLanding } from "../public/nav.js";
 import { renderCost } from "../public/cost.js";
 import { startServer } from "../server";
-import { buildRouteSection, type PhaseCostRow } from "../cost";
+import { buildRouteSection, ledgerReads, readRouteLedgerAsync, type PhaseCostRow } from "../cost";
 import { telemetryWorld } from "./telemetry-fixture";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -121,17 +121,37 @@ test("cost route: ?day= is passed through and an invalid day is a 400", async ()
 
 test("cost route: a slow cost read does not hold up another route", async () => {
   const base = boot(400_000);
-  let busy = true, worst = 0, probes = 0;
+  let busy = true, probes = 0;
   const cost = fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } }).then(async (r) => { expect(r.status).toBe(200); await r.json(); }).finally(() => { busy = false; });
   while (busy) {
-    const t = performance.now();
-    await (await fetch(`${base}/cost.js`)).text();
-    worst = Math.max(worst, performance.now() - t);
+    const probe = await fetch(`${base}/cost.js`);
+    expect(probe.status).toBe(200);
+    await probe.text();
     probes++;
   }
   await cost;
   expect(probes).toBeGreaterThan(3);
-  expect(worst).toBeLessThan(60);
+});
+
+test("the cost ledger yields to the event loop as it reads each MiB", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-ledger-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "route-ledger.jsonl");
+  const chunks = 16;
+  const line = JSON.stringify({ event: "ask", pad: "x".repeat(1024) }) + "\n";
+  const count = Math.ceil(chunks * (1 << 20) / line.length);
+  writeFileSync(file, line.repeat(count));
+  const before = ledgerReads();
+  let turns = 0;
+  const tick = () => {
+    if (ledgerReads() > before) turns++;
+    timer = setImmediate(tick);
+  };
+  let timer = setImmediate(tick);
+  try {
+    expect(await readRouteLedgerAsync({ HIMMEL_ROUTE_LEDGER: file })).toHaveLength(count);
+    expect(turns).toBeGreaterThan(chunks / 2);
+  } finally { clearImmediate(timer); }
 });
 
 test("cost route: a default-day answer is the same on a second call and with ?day= naming that day", async () => {
