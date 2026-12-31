@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/check-no-secrets.sh — assert no GitHub Actions secret interpolation
 # leaks into workflow files.
-# Exit: 0 — no secret interpolation found (or scan dir absent) 1 — at least one match found
+# Exit: 0 none found or no scan dir, 1 matches found.
 set -uo pipefail
 case "${1:-}" in
 -h|--help)

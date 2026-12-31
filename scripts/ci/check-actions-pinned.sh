@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/check-actions-pinned.sh — assert every non-local GitHub Action
 # `uses:` is pinned to a full 40-hex commit SHA.
-# Exit: 0 — every non-local `uses:` is SHA-pinned (or no scan path exists) 1 — at least one unpinned `uses:` found 2 — the scan itself failed (e.g. an unreadable file)
+# Exit: 0 all pinned or nothing to scan, 1 unpinned or refused line, 2 the scan failed.
 set -uo pipefail
 case "${1:-}" in
 -h|--help)

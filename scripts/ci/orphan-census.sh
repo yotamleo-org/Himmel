@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # orphan-census.sh — READ-ONLY census of orphaned himmel suite/probe processes.
-# Exit: 0 — census printed (whether or not orphans were found) 2 — usage error, no process listing, unwritable selection file, or a --reap refusal
+# Exit: 0 census printed, 2 usage, no process listing, unwritable selection file or a --reap refusal.
 set -uo pipefail
 
 MIN_AGE_MIN=10
