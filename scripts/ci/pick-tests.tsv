@@ -1,15 +1,12 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
 ^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
-^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
 ^scripts/ci/pick-tests\.tsv$	scripts/ci/test-pick-tests.sh
 ^scripts/ci/(check-pr-body-local|dev-contract)\.sh$	scripts/lib/test-dev-receipt.sh
 ^(scripts|marketplace|plugins|templates)/.*\.(sh|bash|mjs|js|ts|py)$	scripts/evidence/test-mutate-targets.sh scripts/docs/test-workflow-page-drift.sh	wide
-^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
 (^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
 ^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
-^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
 # a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
 ^marketplace/plugins/obsidian-triage/tools$	no-test-command
 ^scripts/(config-ui/(agui-web|tests/e2e)|hooks|hooks/license-scanner|lint/landmines)$|^site$	no-test-command
@@ -35,3 +32,4 @@
 ^scripts/telegram/	bun:scripts/telegram
 ^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
+^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py

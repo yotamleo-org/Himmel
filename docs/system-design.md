@@ -79,7 +79,7 @@ flowchart TD
 
     subgraph SESS["Claude sessions"]
         CH["Chief<br/>owns a shift: writes briefs, dispatches,<br/>verifies reports, writes the GO file<br/>scripts/handover/chief/chief.sh<br/>scripts/handover/chief-kit/"]
-        WK["Worker<br/>one ticket · one worktree · one brief · one PR<br/>scripts/handover/chief-kit/headed-arm-worker.sh"]
+        WK["Worker<br/>one ticket · one worktree · one brief · one PR<br/>started as a T3 thread"]
         JG["Judge<br/>clean session, one question, one verdict<br/>advisory: holds no GO and no nonce mint<br/>scripts/hooks/guard-judge-writes.sh"]
     end
 

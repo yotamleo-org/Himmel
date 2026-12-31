@@ -262,7 +262,7 @@ capability or second factor.
 
 **Break-glass ops.** For an operator away from the station:
 `/station-status`, `/revert-main <pr>`, `/repin-hooks`,
-`/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
+`/launch-worker <N-label>`, `/cr-reset <pr>`,
 `/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]` and
 `/restart-bridge` and `/allow-rule <id>`. Each is off until named individually in
 `TELEGRAM_AUTO_ACTIONS`. Every op except `/station-status` runs only after the
@@ -270,8 +270,7 @@ operator sends back a one-time `/confirm <code>`, in the same chat within 5
 minutes. Break-glass ops and their `/confirm` run only in the operator's
 private chat with the bot, never in a group.
 
-What each op does, `--admin` on `/revert-main`, `--hook-bypass` on
-`/launch-worker`, lockout recovery and the `/allow-rule` registry:
+What each op does, `--admin` on `/revert-main`, lockout recovery and the `/allow-rule` registry:
 [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops).
 
 After deploying an updated bridge, restart it **at the station** on Linux:
