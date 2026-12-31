@@ -61,7 +61,7 @@ function main() {
   }
   // The notice is told once a session, so a refused tool call, which runs no member,
   // must not use it up. A lifecycle event still runs the members that were not refused.
-  const ran = code === 0 || !['PreToolUse', 'PermissionRequest'].includes(hookInput.hook_event_name);
+  const ran = code === 0 || ['SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd'].includes(hookInput.hook_event_name);
   const notice = ran && unvouched ? integrity.takeUnvouchedNotice(sessionId, unvouched) : null;
   if (notice) process.stderr.write(`${notice}\n`);
   return code;
