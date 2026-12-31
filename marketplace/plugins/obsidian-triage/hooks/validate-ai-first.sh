@@ -2,6 +2,10 @@
 # =============================================================================
 # validate-ai-first.sh - Enforce the AI-first vault rule on Write/Edit
 # =============================================================================
+# Ported into obsidian-triage from eugeniughelbur/obsidian-second-brain
+# (hooks/validate-ai-first.sh, v0.18.1) when that plugin was removed from
+# himmel. The body below is unchanged from upstream.
+#
 # MIT License
 #
 # Copyright (c) 2026 Eugeniu Ghelbur
