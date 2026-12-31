@@ -326,6 +326,18 @@ describe('the session record a T3 start writes', () => {
     expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-1'), 'utf8')).toThrow(/ENOENT/);
   });
 
+  it('refuses --mark when two marked claude ancestors disagree on config dir', () => {
+    const home = temp('live-test-home-');
+    const outerDir = station({});
+    const innerDir = station({});
+    const outer = claude(10, 1, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${outerDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1']);
+    const inner = claude(20, 10, [`HOME=${home}`, `HIMMEL_CONFIG_DIR=${innerDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1', 'CLAUDE_CODE_SESSION_ID=claude-inner']);
+    const root = fakeProc([init, outer, inner, self(30, 20)]);
+    const env = { HOME: home, HIMMEL_CONFIG_DIR: innerDir, CLAUDE_CODE_SESSION_ID: 'claude-inner' };
+    expect(() => markSession('own=ACME-1', { procRoot: root, pid: 30, env })).toThrow(/marked claude ancestors disagree on config dir/);
+    expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-inner'), 'utf8')).toThrow(/ENOENT/);
+  });
+
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
     const url = 'https://station.atlassian.net';
     const dir = marked('s-1', 'ACME-1\n');

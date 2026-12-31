@@ -154,6 +154,23 @@ function ownSessionId(env: NodeJS.ProcessEnv, procRoot: string, pid: number): st
   return best;
 }
 
+function ancestorEnvDirsAgree(env: NodeJS.ProcessEnv, procRoot: string, pid: number, expected: string): boolean {
+  if (underTest(env)) return true;
+  let next = parentOf(procRoot, pid);
+  while (typeof next === 'number' && next > 0) {
+    const anc = next;
+    next = parentOf(procRoot, anc);
+    if (next === 'gone') break;
+    if (!isClaudeProc(procRoot, anc)) continue;
+    const theirs = environOf(procRoot, anc);
+    if (!theirs) return false;
+    if (!theirs.HIMMEL_JIRA_LIVE_TEST) continue;
+    const d = dirOf(theirs);
+    if (!d || resolve(d) !== expected) return false;
+  }
+  return next !== 'malformed';
+}
+
 /** Append this session's mark; every mark is intersected with the others, so a later one can only narrow. */
 export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; procRoot?: string; pid?: number } = {}): void {
   const own = value.startsWith('own=') ? value.slice(4) : '';
@@ -169,6 +186,9 @@ export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; proc
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
   }
   const markedDir = resolve(target);
+  if (!ancestorEnvDirsAgree(env, procRoot, pid, markedDir)) {
+    throw new Error('jira: live test mark refused: marked claude ancestors disagree on config dir, so nothing may be written. Report it and stop.');
+  }
   if (/[\r\n\t]/.test(markedDir)) {
     throw new Error('jira: live test mark refused: config dir holds a tab or newline, so nothing may be written. Report it and stop.');
   }
