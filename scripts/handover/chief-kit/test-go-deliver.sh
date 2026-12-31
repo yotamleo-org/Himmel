@@ -218,6 +218,7 @@ check "TP1c: a path no line names matches neither list" "$(tp33 "$TRUST33" zz/no
 S9="$GO_TMP/s9"; S9ROOT="$S9-root"; rm -rf "$S9"; mkdir -p "$S9/scripts/handover/chief-kit" "$S9/scripts/cr"
 git init -q "$S9"
 cp "$SCRIPT" "$S9/scripts/handover/chief-kit/go.sh"
+cp "$HERE/../reply-readback.sh" "$S9/scripts/handover/reply-readback.sh"
 cp "$HERE/reply-readback.sh" "$S9/scripts/handover/chief-kit/reply-readback.sh"
 cp -R "$HERE/../../lib" "$S9/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S9/scripts/cr/anchor-handoff.sh"
