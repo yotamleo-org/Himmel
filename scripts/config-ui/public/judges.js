@@ -215,12 +215,24 @@ function numbers(n, faults) {
   return `<div class="jn-deck">${splitBar(n)}<div class="jn-grid${f ? "" : " jn-3"}">${weeksChart(n.weeks)}${reasonsChart(n.reasons)}${modelsChart(n.models)}${f}</div></div>`;
 }
 
+function visibleLimit(list, limit, view) {
+  let end = limit;
+  const keep = (id) => {
+    if (!id) return;
+    const idx = list.findIndex((p) => p.id === id);
+    if (idx >= end) end = idx + 1;
+  };
+  if (view.open) for (const id of view.open) keep(id);
+  keep(view.focused);
+  return end;
+}
+
 function column(kind, label, list, limit, view, jiraBase) {
-  const shown = list.slice(0, limit);
+  const shown = list.slice(0, visibleLimit(list, limit, view));
   const rest = list.length - shown.length;
   const cls = kind === "yes" ? "ok" : "fail";
   const body = shown.length ? shown.map((p) => card(p, view, jiraBase)).join("") : `<p class="ro jp-empty">No ${label} answers.</p>`;
-  const more = rest > 0 ? `<button type="button" class="btn jp-more" data-jp-more="${kind}">Show more (${num(rest)} more)</button>` : "";
+  const more = rest > 0 ? `<button type="button" class="btn jp-more" data-jp-more="${kind}" data-jp-shown="${shown.length}">Show more (${num(rest)} more)</button>` : "";
   return `<section class="jp-col jp-col-${kind}" data-col="${kind}" aria-label="${label} answers">` +
     `<div class="jp-col-head"><h3><span class="pill ${cls}">${label}</span><span class="jp-col-count">${num(list.length)}</span></h3>` +
     (rest > 0 ? `<span class="ro">latest ${num(shown.length)} of ${num(list.length)}</span>` : "") + `</div>` +

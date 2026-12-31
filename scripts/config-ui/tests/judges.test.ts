@@ -176,15 +176,17 @@ test("splitBar and modelsChart clamp bar segments within the SVG viewport for 30
 });
 
 type MockReply = { status: number; etag?: string; json?: unknown; throwErr?: boolean };
-function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply, onPaper: (id: string) => MockReply) {
+function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply, onPaper: (id: string) => MockReply | Promise<MockReply>) {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8")
     .replace(/^import .*$/gm, "")
     .concat("\nglobalThis.__jLoad = loadJudges;\nglobalThis.__jPaper = loadPaper;\nglobalThis.__jView = judgesView;\nglobalThis.__jPaint = paint;\n");
-  type Node = { kind: string; id?: string; col?: string; open?: boolean; textContent: string; dataset: Record<string, string>; parentNode?: Node; article?: Node; matches(s: string): boolean; closest(s: string): Node | null; focus(): void };
+  type Node = { kind: string; id?: string; col?: string; open?: boolean; textContent: string; dataset: Record<string, string>; parentNode?: Node; article?: Node; matches(s: string): boolean; closest(s: string): Node | null; querySelector?(s: string): Node | null; focus(): void };
   let mainHtml = "";
+  let paints = 0;
   let statusEl: { textContent: string } | null = null;
   const cards = new Map<string, { article: Node; board?: Node; jira?: Node; details?: Node; summary?: Node; pre?: Node }>();
   const mores = new Map<string, Node>();
+  const listeners = new Map<string, ((e: unknown) => void)[]>();
   const unescHtml = (s: string) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const unescSel = (s: string) => s.replace(/\\(.)/g, "$1");
   let active: Node | null = null;
@@ -210,14 +212,21 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     },
     querySelectorAll: () => [],
     getElementById: () => dummy(),
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type: string, fn: (e: unknown) => void) {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    removeEventListener(type: string, fn: (e: unknown) => void) {
+      const list = listeners.get(type);
+      if (list) listeners.set(type, list.filter((x) => x !== fn));
+    },
   };
   const dummy = () => ({ textContent: "", innerHTML: "", hidden: false, focus() {}, setSelectionRange() {} });
   const mkNode = (opts: Partial<Node> & { kind: string; sel: string[] }): Node => {
     const node: Node = {
       kind: opts.kind, id: opts.id, col: opts.col, open: opts.open, textContent: opts.textContent ?? "",
-      dataset: opts.dataset ?? {}, parentNode: opts.parentNode, article: opts.article,
+      dataset: opts.dataset ?? {}, parentNode: opts.parentNode, article: opts.article, querySelector: opts.querySelector,
       matches: (s: string) => s.split(",").map((x) => x.trim()).some((p) => opts.sel.includes(p)),
       closest: (s: string) => (s === "details[data-paper]" ? (opts.parentNode ?? null) : s === "article[data-paper-id]" ? (opts.article ?? null) : null),
       focus() { active = node; },
@@ -228,10 +237,11 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     get innerHTML() { return mainHtml; },
     set innerHTML(v: string) {
       mainHtml = v;
+      paints++;
       active = null;
       cards.clear();
       mores.clear();
-      const sm = v.match(/<div class="jp-head"><h2>Judges<\/h2><span class="ro"[^>]*>([^<]*)<\/span>/);
+      const sm = v.match(/<span\b[^>]*\sdata-jp-status(?=[\s=>])[^>]*>([^<]*)<\/span>/);
       statusEl = sm ? { textContent: unescHtml(sm[1]) } : null;
       for (const m of v.matchAll(/<article class="card jp [^"]*" data-paper-id="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)) {
         const id = unescHtml(m[1]), body = m[2];
@@ -241,10 +251,11 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
         if (body.includes("data-jp-jira")) entry.jira = mkNode({ kind: "jira", id, article, sel: ["a[data-jp-jira]"] });
         const dm = body.match(/<details data-paper="([^"]+)"( open)?><summary>[^<]*<\/summary><pre class="jp-text">([\s\S]*?)<\/pre><\/details>/);
         if (dm) {
-          const details = mkNode({ kind: "details", id, open: Boolean(dm[2]), dataset: { paper: id }, sel: ["details[data-paper]"] });
+          const pre = mkNode({ kind: "pre", id, textContent: unescHtml(dm[3]), sel: ["pre"] });
+          const details = mkNode({ kind: "details", id, open: Boolean(dm[2]), dataset: { paper: id }, sel: ["details[data-paper]"], querySelector: (s) => (s === "pre" ? pre : null) });
           entry.details = details;
           entry.summary = mkNode({ kind: "summary", id, parentNode: details, article, sel: ["details[data-paper] > summary"] });
-          entry.pre = mkNode({ kind: "pre", id, textContent: unescHtml(dm[3]), sel: ["pre"] });
+          entry.pre = pre;
         }
         cards.set(id, entry);
       }
@@ -285,10 +296,10 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
       }
       if (url.startsWith("/api/judges/paper?id=")) {
         const id = decodeURIComponent(url.slice("/api/judges/paper?id=".length));
-        const rep = onPaper(id);
-        const p = rep.throwErr
-          ? Promise.reject(new Error("offline"))
-          : Promise.resolve({ ok: rep.status >= 200 && rep.status < 300, status: rep.status, json: async () => rep.json });
+        const p = Promise.resolve(onPaper(id)).then((rep) => {
+          if (rep.throwErr) throw new Error("offline");
+          return { ok: rep.status >= 200 && rep.status < 300, status: rep.status, json: async () => rep.json };
+        });
         paperPending.push(p.catch(() => {}));
         return p;
       }
@@ -305,10 +316,17 @@ function mountJudgesApp(onJudges: (headers: Record<string, string>) => MockReply
     loadPaper: (id: string) => (g.__jPaper as (id: string) => Promise<void>)(id),
     view: g.__jView as { err: boolean; open: Set<string>; texts: Map<string, string>; shown: { no: number; yes: number } },
     html: () => mainHtml,
+    paints: () => paints,
     status: () => statusEl?.textContent ?? null,
     card: (id: string) => cards.get(id),
     more: (col: string) => mores.get(col),
     active: () => active,
+    toggle: (id: string, open: boolean) => {
+      const d = cards.get(id)?.details;
+      if (!d) throw new Error(`missing details for ${id}`);
+      d.open = open;
+      for (const fn of listeners.get("toggle") ?? []) fn({ target: d });
+    },
     settlePapers: async () => {
       await Promise.all(paperPending.splice(0));
       for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -352,21 +370,88 @@ test("transient HTTP 200 reader error preserves the last good dashboard and 304 
   const app = mountJudgesApp((h) => { seenEtags.push(h["If-None-Match"]); return replies.shift()!; }, () => ({ status: 404 }));
   await app.loadJudges();
   expect(app.html()).toContain("demo #7");
+  expect(app.html()).toMatch(/<span\b[^>]*\sdata-jp-status(?=[\s=>])/);
   expect(app.status()).toBe("Auto-refreshes");
+  const paintsAfterLoad = app.paints();
   await app.loadJudges();
+  expect(app.paints()).toBe(paintsAfterLoad);
   expect(app.html()).toContain("demo #7");
   expect(app.html()).not.toContain("The papers could not be read");
   expect(app.status()).toBe("Last good read · retrying");
   await app.loadJudges();
+  expect(app.paints()).toBe(paintsAfterLoad);
   expect(seenEtags[2]).toBe('W/"good-1"');
   expect(app.status()).toBe("Auto-refreshes");
   expect(app.html()).toContain("demo #7");
   await app.loadJudges();
+  expect(app.paints()).toBe(paintsAfterLoad);
   expect(app.status()).toBe("Last good read · retrying");
   expect(app.html()).toContain("demo #7");
   await app.loadJudges();
+  expect(app.paints()).toBe(paintsAfterLoad);
   expect(app.status()).toBe("Auto-refreshes");
   expect(app.html()).toContain("demo #7");
+});
+
+test("closing a paper while its text fetch is pending does not cache stale text after a poll changes summary points", async () => {
+  const firstPaper = paper({ id: "p1", writtenAt: "2026-01-02T03:04:05Z", points: [{ kind: "why", text: "first reason", state: "open" }] });
+  const editedPaper = paper({ id: "p1", writtenAt: "2026-01-02T03:04:05Z", points: [{ kind: "why", text: "edited reason", state: "open" }] });
+  const replies: MockReply[] = [
+    { status: 200, etag: 'W/"v1"', json: { state: "ok", papers: [firstPaper], numbers, faults: null, jiraBase: "https://jira.example.test" } },
+    { status: 200, etag: 'W/"v2"', json: { state: "ok", papers: [editedPaper], numbers, faults: null, jiraBase: "https://jira.example.test" } },
+  ];
+  let resolveFirst!: (rep: MockReply) => void;
+  const firstPending = new Promise<MockReply>((resolve) => { resolveFirst = resolve; });
+  let paperCalls = 0;
+  const app = mountJudgesApp(() => replies.shift()!, () => {
+    paperCalls++;
+    if (paperCalls === 1) return firstPending;
+    return { status: 200, json: { text: "edited body" } };
+  });
+  await app.loadJudges();
+  app.toggle("p1", true);
+  expect(paperCalls).toBe(1);
+  app.toggle("p1", false);
+  expect(app.view.open.has("p1")).toBe(false);
+  await app.loadJudges();
+  expect(paperCalls).toBe(1);
+  resolveFirst({ status: 200, json: { text: "stale body" } });
+  await app.settlePapers();
+  expect(app.view.texts.has("p1")).toBe(false);
+  app.toggle("p1", true);
+  await app.settlePapers();
+  expect(paperCalls).toBe(2);
+  expect(app.view.texts.get("p1")).toBe("edited body");
+  expect(app.card("p1")?.pre?.textContent).toBe("edited body");
+});
+
+test("polling keeps an open or focused card visible when new verdicts push it past the column limit", async () => {
+  const baseNo = Array.from({ length: 6 }, (_, i) => paper({ id: `no-${i}`, pr: 100 + i, branch: `fix/acme-${100 + i}`, verdict: "NO-GO", writtenAt: `2026-01-0${i + 1}T10:00:00Z` }));
+  const baseYes = Array.from({ length: 6 }, (_, i) => paper({ id: `yes-${i}`, pr: 200 + i, branch: `fix/acme-${200 + i}`, verdict: "GO", cause: null, points: [], writtenAt: `2026-01-0${i + 1}T10:00:00Z` }));
+  let rev = 0;
+  const app = mountJudgesApp(() => {
+    rev++;
+    const extraNo = rev > 1 ? Array.from({ length: rev - 1 }, (_, i) => paper({ id: `live-no-${i}`, pr: 300 + i, branch: `fix/acme-${300 + i}`, verdict: "NO-GO", writtenAt: `2026-01-1${i + 1}T10:00:00Z` })) : [];
+    const extraYes = rev > 1 ? Array.from({ length: rev - 1 }, (_, i) => paper({ id: `live-yes-${i}`, pr: 400 + i, branch: `fix/acme-${400 + i}`, verdict: "GO", cause: null, points: [], writtenAt: `2026-01-1${i + 1}T10:00:00Z` })) : [];
+    return { status: 200, etag: `W/"r${rev}"`, json: { state: "ok", papers: [...extraNo, ...baseNo, ...extraYes, ...baseYes], numbers, faults: null, jiraBase: "https://jira.example.test" } };
+  }, () => ({ status: 200, json: { text: "body" } }));
+  await app.loadJudges();
+  expect(app.card("no-1")).toBeDefined();
+  expect(app.card("no-0")).toBeUndefined();
+  app.toggle("yes-1", true);
+  await app.settlePapers();
+  app.card("no-1")!.board!.focus();
+  await app.loadJudges();
+  expect(app.card("no-1")).toBeDefined();
+  expect(app.active()).toBe(app.card("no-1")?.board);
+  expect(app.card("yes-1")).toBeDefined();
+  expect(app.card("yes-1")?.details?.open).toBe(true);
+  app.card("no-1")!.summary!.focus();
+  await app.loadJudges();
+  expect(app.card("no-1")).toBeDefined();
+  expect(app.active()).toBe(app.card("no-1")?.summary);
+  expect(app.card("yes-1")).toBeDefined();
+  expect(app.card("yes-1")?.details?.open).toBe(true);
 });
 
 test("polling repaint preserves keyboard focus on paper summary, ticket links, and Show more button", async () => {

@@ -116,7 +116,7 @@ let soaksModel = null, soaksErr = false, soaksGen = 0;
 let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
 const JUDGES_REFRESH_MS = 10_000;
 const JUDGES_STEP = 10;
-const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 } };
+const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
@@ -319,9 +319,10 @@ function paint() {
   const focusP = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.dr") ? document.activeElement.dataset.phase : null;
   const focusD = document.activeElement && document.activeElement.closest && document.activeElement.closest(".drawer") ? { act: document.activeElement.dataset.act, cmd: document.activeElement.dataset.cmd } : null;
   const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
+  if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  $("#main").innerHTML = currentPage.render(feed);
+  try { $("#main").innerHTML = currentPage.render(feed); } finally { judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
   $("#nav").innerHTML = "";
@@ -741,6 +742,7 @@ async function loadSoaks() {
 const escSel = (v) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
 const paperSig = (p) => JSON.stringify(p);
 const judgesPaperGen = new Map();
+const bumpPaperGen = (id) => { judgesPaperGen.set(id, (judgesPaperGen.get(id) || 0) + 1); };
 function captureJudgesFocus() {
   const a = document.activeElement;
   if (!a || !a.matches) return null;
@@ -800,8 +802,11 @@ async function loadJudges() {
         judgesEtag = r.headers?.get?.("ETag") || "";
         judgesModel = m; judgesView.err = false;
         const nextSig = new Map((m.papers ?? []).map((p) => [p.id, paperSig(p)]));
-        for (const id of [...judgesView.texts.keys()]) {
-          if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) judgesView.texts.delete(id);
+        for (const id of new Set([...prevSig.keys(), ...judgesView.texts.keys(), ...judgesPaperGen.keys()])) {
+          if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) {
+            judgesView.texts.delete(id);
+            bumpPaperGen(id);
+          }
         }
         for (const id of judgesView.open) if (nextSig.has(id) && !judgesView.texts.has(id)) refetch.push(id);
         needPaint = true;
@@ -846,7 +851,7 @@ document.addEventListener("click", (e) => {
   if (more) {
     const col = more.dataset.jpMore;
     if (col === "no" || col === "yes") {
-      judgesView.shown[col] = (judgesView.shown[col] || 5) + JUDGES_STEP;
+      judgesView.shown[col] = Math.max(judgesView.shown[col] || 5, Number(more.dataset.jpShown) || 0) + JUDGES_STEP;
       paint();
     }
     return;
