@@ -881,6 +881,7 @@ remove_git_exclude() {
     f="$HOOKS_REPO_ROOT/.git/info/exclude"
     grep -qxF '# BEGIN HIMMEL:exclude' "$f" 2>/dev/null || grep_rc=$?
     if [ ! -e "$HOOKS_REPO_ROOT/.git" ] || [ "$grep_rc" -eq 1 ]; then return 0; fi
+    if [ -x "$HOOKS_REPO_ROOT/.git" ] && [ -d "$HOOKS_REPO_ROOT/.git" ] && [ ! -e "$f" ] && { [ ! -d "${f%/*}" ] || [ -x "${f%/*}" ]; }; then return 0; fi
     echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
     return 1
   fi
