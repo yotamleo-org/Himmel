@@ -94,7 +94,10 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   tracked anywhere is refused; findings and an unevaluated run block, while only a missing `node` or `bun` fails open,
   and only outside CI; a fresh worktree's first commit touching a JS/TS file
   or a trigger path needs a one-time `bun install` from the registry, which
-  the gate runs itself).
+  the gate runs itself; the gate starts oxlint in the background because bash
+  runs a trap only after a foreground child has ended, and its Node code sets
+  `process.exitCode` because `process.exit()` can drop output still on its way
+  to a pipe).
 - **Doctor check-ID + unchecked-mktemp gates (pre-commit):**
   doctor-check-ids (`check-doctor-check-ids.sh`, scoped to
   `scripts/himmel-doctor.sh` — every `check_cNN()` must be defined exactly
@@ -231,7 +234,7 @@ A contributor without hooks installed, or committing with `--no-verify`, skips
 every pre-commit gate. Ten gates had no CI copy; each is now either mirrored in
 CI or inherently local. `scripts/ci/lint-changed.sh` is the one list of the lints that look at
 the changed lines or files only. The `lint` job of a pull request (`pr.yml`)
-and the check before the upload both run it, so the two cannot hold different lists.
+runs it; the check before the upload does not.
 
 | Gate | CI copy |
 |---|---|
@@ -801,7 +804,11 @@ own hooks keep their entries.
   beside a key given twice, an `allow` with another event name, a byte order mark, a
   broken text or a field the plain form does not have), a failed
   look at whether the project is a himmel one, an error or a SIGTERM in the runner
-  itself, and any end but a silent exit 0 of a guard that must run.
+  itself, and any end but a silent exit 0 of a guard that must run (the peer desk check may
+  also answer a plain `allow`).
+- **Two entries of their own are judged the same way:** those of the agent-native egress
+  check and the peer desk check. Each has its own window under the entry's timeout, 12 s
+  and 7 s.
 - **An end without a verdict refuses.** For every way of starting the runner `run-node.sh`
   waits for node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends
   with 90 (allowed), 91 (a check ended with another code) or 92 (refused), and `run-node.sh`
@@ -1234,7 +1241,6 @@ resolved, unreadable marker) — a missed block is cheaper than bricking
 `gh pr create` on this hook's own bug. One deliberate exception:
 once a marker is present for the resolved branch, an unreadable HEAD fails
 CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
-Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.
 
 ### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search and reproduction witness
 
@@ -1386,7 +1392,7 @@ of two situations it is in, because they differ completely:
   chain stanza to the shared hook. `install-cr-gate.sh` never edits git config
   or a machine-wide hook on anyone's behalf.
 
-**Fork-to-upstream PRs remain gated.** `check-cr-marker-on-pr-create.sh` only advises when `gh pr create --repo` names a repo other than the resolved origin; the local source branch's marker still decides (pending blocks, none allows). Covered by `test-check-cr-marker-on-pr-create.sh` item 14.
+**Fork-to-upstream PRs remain gated.** `check-cr-marker-on-pr-create.sh` only advises when `gh pr create --repo` names a repo other than the resolved origin; the local source branch's marker still decides (pending blocks, none allows).
 
 Known limitations:
 - **The compound-`cd` shape** — `cd /foreign && gh pr create` in one Bash call
@@ -1743,7 +1749,6 @@ nested inside a `${…}` expansion (`${x:-$(cmd)}`): the flat scanner masks the 
 expansion, so that `$(…)` is masked too — a documented MISS (guidance forfeited on
 that shape), never a wrong block.
 Bypass: `JIRA_COMPOUND_WRITE_OK=1 claude` (launching shell).
-Spec: `scripts/hooks/test-block-jira-compound-write.sh` (100 checks).
 
 ### `block-tail-pipe-on-gates.sh` — exit-code-swallowing pipeline deny
 
@@ -1769,7 +1774,6 @@ redirect, the next segment being an `echo`/`printf`/`exit` that reads `$?` or
 `${PIPESTATUS[`, later gates joined by `&&`, `gate || exit 1`, and a gate used as
 an `if`/`while` condition. A gate inside a `bash -c`/`eval` payload is not
 covered yet.
-Spec: `scripts/hooks/test-block-tail-pipe-on-gates.sh`.
 
 ### `block-new-comment-edit.sh` — edit-time new-comment check
 
@@ -1797,8 +1801,7 @@ a note that a move is a delete first, or one MultiEdit. Policy and the move rule
 - Cost: a non-code path exits after one `--code-re` call (about 15 to 30 ms); a code path
   also runs the simulator and `--proposed` (about 70 to 120 ms on a loaded station).
 - Proof: each deny is a `members[]` entry with `outcome` `deny` in
-  `.claude/logs/hook-runs.jsonl`; tests are `test-block-new-comment-edit.sh`
-  (including the agreement rows against `--staged` and the chain rows through the real runner).
+  `.claude/logs/hook-runs.jsonl`.
 
 ### `block-edit-on-main.sh` — pre-edit guard
 
@@ -2524,8 +2527,7 @@ non-Write/Edit writer can still break the ceiling within a session and is
 caught at the next session start, not at the write. Silent when healthy, and it
 **fails open** — every error path exits 0, because it runs on every session
 start including chiefs and workers. Cost: one `git rev-parse` and one `awk` pass
-over at most the first 256 KiB of the index, plus one top-level `find`. Tests
-live in `test-guard-memory-capture.sh` (S/F/D/W/N cases).
+over at most the first 256 KiB of the index, plus one top-level `find`.
 
 **Topic-file cap.** A Write, Edit or MultiEdit that leaves a topic
 file (`*.md` other than `MEMORY.md`; `*.bak` stays exempt) over `MEMORY_TOPIC_MAX`
@@ -2818,8 +2820,7 @@ still a miss. Other verbs
 300 s, killing the whole process group), or the `mcp__qmd__query` tool. A
 must-run chain member in `run-hook-with-bash.js`: a starved run denies. Fails
 CLOSED on missing `jq` or malformed JSON. PowerShell is unguarded.
-Bypass: `QMD_UNBOUNDED_OK=1` (launching shell). Spec:
-`scripts/hooks/test-block-bare-qmd-query.sh`.
+Bypass: `QMD_UNBOUNDED_OK=1` (launching shell).
 
 Before a worker or preflight depends on qmd retrieval, run `bash scripts/lib/qmd-key-probe.sh`; its header states the exit codes (exit 1 = server started without `QMD_OPENAI_API_KEY`, restart it with the key) and the `QMD_MCP_URL` / `QMD_KEY_PROBE_TIMEOUT` defaults. Spec: `scripts/lib/test-qmd-key-probe.sh`.
 
@@ -2962,9 +2963,7 @@ It is a security fence and fails CLOSED: no `jq` on `PATH` denies every Bash cal
 (empty, `[]`, a string, not JSON) is denied (`cannot parse the hook input`). It
 reads stdin once with the `read` builtin, so a closed fd 0 ends at once. It is in
 `MUST_RUN_CHAIN_MEMBERS` (`run-hook-with-bash.js` and its plugin copy), so a
-chain whose budget an earlier member spent still runs it in its own window. In
-`test-escape-class-corpus.sh` it runs in the `deny-subagent` mode against every
-corpus shape.
+chain whose budget an earlier member spent still runs it in its own window.
 
 What it cannot see is the fence residual, tracked as one follow-up ticket of the core-bypass spec work: text built at run time (a
 variable, an alias, a function, an expansion, an `eval`, a script written then
@@ -2979,8 +2978,7 @@ from a subagent's Bash, or a direct import of an engine module such as
 `dist/release/operator-acts.js`. That one closes only when `operatorFence` can
 read the calling agent's id from the Bash tool's start-up environment, which
 Claude Code does not set today; the hook is then deleted. Bypass:
-`SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell). Spec:
-`scripts/hooks/test-block-subagent-release-operator.sh`.
+`SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell).
 
 It also denies a subagent `chief-target.sh pass-on`: only the main session of the
 primary chief hands its registration on. The same plain reads stay allowed.
@@ -3199,17 +3197,21 @@ CONTENT that is itself a script writing the lift, a script FILE that writes
 it without being handed its path, variable indirection that never spells the
 name, a bind mount, and interpreter tricks that never spell it. Judge J1855b
 bounds them where the lift is READ: `usage-preflight.sh`
-honours a lift only when it is owner- and mode-checked, well-formed, and
-read against a usage cache stamped with the login's account and a future
-seven_day `resets_at`; anything else is no lift. A one-window lift is also
-bound to the account it was set on and capped by that `resets_at`, so a
-forged one buys at most the rest of the current 7-day window. A standing
-lift ignores its `until` and follows an account switch when its `set_by`
-equals the current user (`set_by` is provenance, not a bound: the same uid
-can write it). So a forged standing lift spends to
-100 % on every account the station logs into, not one. The ceiling still
-holds: five_hour binds under an explicit `CADENCE_USAGE_MAX_PCT`, and either
-window at 100 % refuses, so no lift spends extra_usage. Remaining hook gaps:
+honours a lift only when it is owner- and mode-checked and well-formed. A
+one-window lift also needs a usage cache stamped with the login's account and a
+future seven_day `resets_at`; it is bound to the account it was set on and
+capped by that `resets_at`, so a forged one buys at most the rest of the
+current 7-day window. A standing lift whose `set_by` equals the current user is
+the user's opt-out: it ignores its `until`, holds on every account and needs no
+usage reading (`set_by` is provenance, not a bound: the same uid can write it).
+While it holds, the pre-check, the router and the lane status let a launch go on
+without a usable reading; `HIMMEL_FLEET_CAP`, the Fable starts cap (`spare_cap_6h`)
+and a lower `LANE_FUNDED_MAX_PCT` do not refuse, and `fleet-manifest.sh` accepts a
+target above the cap. A cap of 0 and a fleet's own target still refuse. So a forged standing lift spends to 100 % on
+every account the station logs into, not one. An explicit
+`CADENCE_USAGE_MAX_PCT` does not refuse either, and one output line says so. The
+ceiling that still holds: a last reading of the current account at 100 % refuses
+until its reset has passed, however old it is, so no lift spends extra_usage. Remaining hook gaps:
 an edited or planted copy of `scripts/lib/usage-lift.sh` inside a
 worktree is trusted as the repo's script; and a pure-glob source under a
 computed destination (`cp --parents * "$d"`).
@@ -3236,8 +3238,7 @@ edits a file whose text names `usage-lift.sh`, is refused too (use
 names the remedy — the operator runs `! bash scripts/lib/usage-lift.sh set ...`
 — and there is deliberately no env bypass. A must-run chain member in
 `run-hook-with-bash.js`. Fails CLOSED on missing `jq`, malformed JSON or a
-tokenizer error. Spec:
-`scripts/hooks/test-block-bank-lift-writes.sh`.
+tokenizer error.
 
 ### `guard-pr-check-literal.sh` — relative `scripts/cr/` gate spellings
 
@@ -3414,8 +3415,7 @@ instead of skipping it.
 It sources and execs nothing from the checkout under review. Its git calls ignore
 inherited `GIT_*` variables and switch off fsmonitor and replace refs
 (`--no-replace-objects`). Fails CLOSED. There is no bypass variable, because the
-canonical fence is always available and is the remedy. Spec:
-`scripts/hooks/test-guard-pr-check-literal.sh`.
+canonical fence is always available and is the remedy.
 
 ### `block-rogue-claude-schedule.sh` — raw scheduler-arm guard
 
@@ -3539,7 +3539,7 @@ deliberately case-varied paths/vars, a path assembled from
 shell variables, PowerShell-native `$env:` syntax, `sudo`/`xargs`/`find
 -exec` wrappers, and string reconstruction deeper than the bounded
 `eval`/`bash -c` recursion. Bypass: `ENV_PREFIX_GUARD_OK=1` (launching
-shell, session-sticky). Spec: `scripts/hooks/test-block-chokepoint-env-prefix.sh`.
+shell, session-sticky).
 
 **Text layer for detached and non-Linux launches.** The
 in-session seam guard (`scripts/lib/chokepoint-seam-guard.sh`)
@@ -3633,7 +3633,7 @@ never a trap the agent cannot leave. Override for an operator-directed stop:
 `T3CODE_UNWATCH_OK=1` (launching shell, session-sticky); the allow is printed to
 stderr only (no file ledger). Wired in
 `EXPECTED_SCRIPT_ORDER` (`wire-hook-bash.mjs`) and the `.claude/settings.json`
-PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call`. Spec: `scripts/hooks/test-block-t3code-unwatch-open-pr.sh`.
+PreToolUse stanza for matcher `mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call`.
 
 ### `guard-t3-thread-tools.sh` — T3 instances and chief titles stay operator choices
 
@@ -3780,7 +3780,7 @@ that the shell route's GO and trust-path gates would refuse. The Antigravity
 adapter scrubs every `*_OK` variable, so there nothing lifts a refusal. Wired in `EXPECTED_SCRIPT_ORDER`
 (`wire-hook-bash.mjs`) and the `.claude/settings.json` PreToolUse stanza for
 matcher `mcp__t3-code__.*`. On Codex it runs in the `.codex/hooks.json` `mcp__.*`
-chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct__`. Spec: `scripts/hooks/test-guard-t3-thread-tools.sh`.
+chain, which sends `mcp__t3_code__` and `mcp__t3_code_direct__`.
 
 **Maintainer threads.** `claudeAgent_maintainer-hooks` is the T3
 instance whose sessions may edit hook-pinned files. The guard keeps agents off
@@ -3975,7 +3975,6 @@ used it.
 Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
 records it with the reason `worktree-in-use`. When the check has a fault, the start
 goes on, one line on stderr says what failed and the ledger gets an `unchecked` row.
-Spec: `scripts/hooks/test-guard-t3-route.sh`.
 
 ### `require-quiet-run.sh` — bare test-suite bounce
 
@@ -4007,7 +4006,7 @@ body cannot forge a command position while a quoted suite PATH still bounces.
 Fails OPEN on anything this
 hook cannot evaluate (missing `jq`, unparseable JSON, non-Bash tool) — a
 workflow nudge, not a security fence. Bypass: `QUIET_RUN_BYPASS=1`
-(launching shell, session-sticky). Spec: `scripts/hooks/test-require-quiet-run.sh`.
+(launching shell, session-sticky).
 <!-- mem:24954dff2210 -->
 A wait shape that never ends is also refused: `until ! pgrep
 -f <pat>` / `while pgrep -f <pat>` whose `<pat>` occurs in the same command
@@ -4070,8 +4069,7 @@ file named through a variable, a tracked file or a loop with a non-empty body
 passes, and that remainder is a ceilings-ledger row whose structural fix is a
 CPU cap on the worker's scope. Fails
 OPEN on a missing `jq`, an unparseable payload or a non-Bash tool. Bypass:
-`BUSY_LOOP_BYPASS=1` (launching shell, session-sticky). Spec:
-`marketplace/plugins/himmel-ops/hooks/test-block-busy-loop.sh`.
+`BUSY_LOOP_BYPASS=1` (launching shell, session-sticky).
 
 ### `block-docker-privesc.sh` — root-equivalent container guard
 
@@ -4133,8 +4131,7 @@ as the other block-* hooks.
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`);
 live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
-Paired artifacts: `scripts/lib/branch-shipped.sh` (predicate),
-`scripts/hooks/test-block-merged-pr-commit.sh` (smoke suite).
+Paired artifact: `scripts/lib/branch-shipped.sh` (predicate).
 
 ### `block-unresolved-cr-merge.sh` — CodeRabbit merge-remark gate
 
@@ -4848,8 +4845,8 @@ delivery (`.codex/hooks.json` → `run-hook.{sh,cmd}` → `codex-hook-adapter.sh
 already failed closed on a missing guardrail script before this fix (its
 own precondition check), so it needed no change.
 
-Paired artifacts: `scripts/guardrails/test-lesson-write-fence.sh` (111
-checks), `scripts/hooks/test-block-lesson-enforcement-writes.sh` (9 checks).
+Paired artifact: `scripts/guardrails/test-lesson-write-fence.sh` (111
+checks).
 
 ### `guard-implementor-dispatch.sh` — lane-routing dispatcher guard (composed with the usage budget guard)
 
@@ -4903,8 +4900,7 @@ The guard refuses an eligible implementor-shaped dispatch outright; `IMPL_GUARD_
 fresh `IMPL_GUARD_CACHE_PATH` usage cache (default max age 300s) and a
 provably live `five_hour.resets_at` window — a missing/unparseable
 `resets_at` downgrades a HARD hit to the WARN notice, and an expired window
-allows outright. See the "bank-aware policy when no lane is available"
-section of `test-guard-implementor-dispatch.sh` for the full matrix.
+allows outright.
 
 **Audited bypass:** `IMPL_GUARD_OK=1` (deliberate carve-out) or
 `IMPL_GUARD_DISABLE=1` (kill switch), set in the LAUNCHING shell and
@@ -4932,8 +4928,6 @@ orchestrator-harness). A dispatch with no `cwd` is 0 rounds and allowed
 predicate itself (bun/script missing, unclean exit) fails **CLOSED** —
 `IMPL_GUARD_DISABLE=1` is the only bypass, there is no INVARIANT-shaped
 escape for this failure mode.
-
-Spec: `scripts/hooks/test-guard-implementor-dispatch.sh`.
 
 ### `guard-chief-dispatch.sh` — chief/worker dispatch fence
 
@@ -4992,8 +4986,6 @@ test seam).
 `Agent`, second entry alongside `guard-implementor-dispatch.sh`); live only
 after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
-Spec: `scripts/hooks/test-guard-chief-dispatch.sh`.
-
 ### `block-unexpanded-file-path.sh` — a file-tool path the tools would change
 
 A PreToolUse hook, FIRST on the `Edit|Write|MultiEdit|NotebookEdit` and `Read|Grep`
@@ -5018,7 +5010,7 @@ Every deny names its class, the remedy and the bypass. Bypass (single run, opera
 only, set in the launching shell): `UNEXPANDED_FILE_PATH_OK=1`, tier `floor`. It also
 reopens the raw-path gap of every file guard behind this one. The Antigravity adapter
 strips every `*_OK` switch today, so the switch does not reach the guard in that lane
-until that strip is removed. Suite: `scripts/hooks/test-block-unexpanded-file-path.sh`.
+until that strip is removed.
 
 ### `guard-judge-write-scope.sh` — judge-ro write fence
 
@@ -5042,7 +5034,7 @@ the Bash text guards, which read the body. The fence keys on the payload's
 It parses no shell text and fails closed for a judge payload (no `jq`: a payload naming
 `judge-ro` is denied). The deny names `bash <primary checkout>/scripts/judge-dir.sh <PR>`,
 then a Write of `<that dir>/evidence.md`. Bypass (single run, launching shell):
-`JUDGE_WRITE_SCOPE_OK=1`. Suite: `scripts/hooks/test-guard-judge-write-scope.sh`.
+`JUDGE_WRITE_SCOPE_OK=1`.
 
 ### `guard-chief-foreground.sh` — the chief runs long kit scripts in the background
 
@@ -5076,7 +5068,7 @@ unparseable payload.
 **Bypass:** `CHIEF_FG_OK=1` in the LAUNCHING shell, session-sticky.
 
 **Delivery:** himmel-ops plugin `hooks.json` (matcher `Bash`), the same lane as
-`guard-chief-dispatch.sh`. Spec: `scripts/hooks/test-guard-chief-foreground.sh`.
+`guard-chief-dispatch.sh`.
 
 ### `guard-chief-kill.sh` — a chief never ends a session it cannot see
 
@@ -5289,8 +5281,7 @@ hook file itself is not stopped by it (the worktree copy is registered).
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`); live
 only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session, AND the
-checkout workers branch from having pulled the merge. Spec:
-`scripts/hooks/test-block-worker-write-fence.sh`.
+checkout workers branch from having pulled the merge.
 
 > **Delivery vs. enablement.** PR #1992 found
 > this hook absent from `.claude/settings.json`, `.codex/hooks.json`, and
@@ -5303,7 +5294,7 @@ checkout workers branch from having pulled the merge. Spec:
 > is not the same as being enabled. Closed structurally, not by re-wiring:
 > `scripts/install/manifest.json`'s `himmel-ops-plugin` item probes the LIVE
 > enabled value (not mere key presence); `docs/setup/settings-template.json`
-> (the lean-plugin reconciler's own whitelist) already flags it `true`; and
+> (the list the lean-plugin reconciler reads) already flags it `true`; and
 > `install-plugins.sh`'s force-enable step — the mechanism `himmelctl
 > ensure`/`install` runs for that item — flips a drifted `false` back to
 > `true`, additive-only. Re-executing #1992's settings-chain steps was
@@ -5342,7 +5333,6 @@ to ask either.
 ### `guard-worker-wakeup.sh` — chief-spawned worker ScheduleWakeup deny
 
 `scripts/hooks/guard-worker-wakeup.sh` header states the rule, the fail-open and the bypass. Claude lane only: `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
-Suite: `scripts/hooks/test-guard-worker-wakeup.sh`.
 
 ### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
 
@@ -5389,8 +5379,7 @@ a refused send appends no record and no ack. No Bash-matcher entry runs the hook
   refusal text corrects it.
 
 Claude lane only: `SendMessage` and the himmel-bus MCP tool are Claude-session
-tools. Suites: `scripts/hooks/test-guard-worker-milestone-message.sh` and
-`marketplace/plugins/himmel-bus/tests/test-cli.sh`.
+tools. Suite: `marketplace/plugins/himmel-bus/tests/test-cli.sh`.
 
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
@@ -5450,10 +5439,7 @@ A cached plugin from the versions that wrote a row without a claim (0.4.143 to
 0.4.147) next to the new shim can write two rows for one deny until it updates.
 `WEBFETCH_WALLED_LOG=/dev/null` turns the row off; callers that only probe the
 guard (`scripts/cloud/parity-probe.sh`) set it. No reader of this log exists in
-the tree. The URL is not logged, since it can carry a token. Suites:
-`scripts/hooks/test-redirect-webfetch-walled-hosts-plugin.sh`
-(runs the installed `hooks.json` command in a non-himmel fixture repo) and
-`scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the project-lane shim).
+the tree. The URL is not logged, since it can carry a token.
 
 
 ### `guard-worker-context-handoff.sh` — chief-spawned worker restore gate
@@ -5476,7 +5462,6 @@ pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
 only on a transcript it cannot open or no `jq`. Bypass:
 `WORKER_RESTORE_GATE_OK=1` in the launching shell. Reference:
 `docs/internals/worker-context-guard.md`, "The restore after a compaction".
-Suite: `scripts/hooks/test-guard-worker-context-handoff.sh`.
 
 ### `guard-agent-model.sh` — Fable model-override deny on Agent
 
@@ -5512,7 +5497,6 @@ per-dispatch hook seam is known (they run inside the one `Workflow` tool call).
 Claude lane only — `.codex/hooks.json` has no PreToolUse `Agent`
 matcher, so there is no twin.
 A `judge` or `judge-ro` dispatch whose description reads as a spec or plan critic round or a closure check (it says `critic`, `closure check(s)`, `closure round(s)`, `closure critic(s)`, `closure r<n>`, `spec closure` or `plan closure`, and does not say `judge`) is denied on any model, a missing one included, and steered to `general-purpose` on `sonnet` at high effort with an `EFFORT:` line (operator decision 1606; in the 7 days to 2026-11-28, 680 such runs on Opus cost 1,013 USD, 52 % of judge-agent spend). A description that says `judge`, such as the generator's `Judge <qid> on <KEY>`, is exempt from the description test (the prompt test below still applies). Its prompt counts as well, whatever the description says: a line that starts, in its first column, with a minerva charter's first sentence (`Red-team this design spec.`, `Red-team this implementation plan.`) or with the closure pack's `CLOSURE-CHECK <KEY> <kind> r<n> <sha12>` marker line makes the dispatch a critic; a quoted diff line (`+` or context-space prefix) or a mid-line mention does not. The description terms are word-bounded, so `critical` and `closure checklist` do not match. The bypass is a usable `ESCALATION: <reason>` line, echoed on stderr.
-Suite: `scripts/hooks/test-guard-agent-model.sh`.
 
 ### `guard-subagent-model.sh` — an Agent dispatch must name a model
 
@@ -5542,7 +5526,6 @@ agent with no Agent tool (`edit-runner`, `Explore`) passes. Bypass for both:
 unparseable or empty stdin, a non-`Agent` tool, a non-object `tool_input` or a
 wrong-typed `model` / `subagent_type`. Not covered: a `Workflow` script's
 `agent()` dispatches (same seam gap as above).
-Suite: `scripts/hooks/test-guard-subagent-model.sh`.
 
 ### `guard-retask-channel.sh` — a subagent call carries a RETASK block with a fresh nonce
 
@@ -5567,7 +5550,6 @@ block: the block check still runs and only the reuse check is skipped. Bypass:
 `RETASK_GUARD_OK=1` in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
 Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
 `brief-lint.sh` and the skill templates.
-Suite: `scripts/hooks/test-guard-retask-channel.sh`.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook
 
@@ -5646,7 +5628,7 @@ the path it looked for, and the tool call it let through. An inert guard
 that reports nothing is indistinguishable from a working one, which is how
 this class went unnoticed in the inert PHI guard and the forgeable pin file as well.
 
-The regression property in `test-block-backend-tier.sh` §4 is **verdict
+The regression property is **verdict
 equality across checkouts**, not any single verdict: a throwaway repo plus a
 linked worktree, a `.gitignore`d relative CLI path standing in for `dist/`,
 and the hook copied in so both checkouts run the real script. Those cases
@@ -5832,7 +5814,6 @@ allows. **FAIL-OPEN** (unlike the block-* hooks): it only ever exits 0 with
 either the injection envelope or empty stdout, so it never blocks a Skill call
 on its own error (a PreToolUse exit 2 would block the tool). Kill switch:
 `MINERVA_HOOK_DISABLE=1` in the launching shell (bypass convention as above).
-Paired smoke test: `marketplace/plugins/himmel-ops/hooks/test-inject-minerva-critic.sh`.
 
 ## Claude SessionStart Hooks
 
@@ -5962,7 +5943,7 @@ owned by this user and writable by nobody else — its contents go verbatim into
 the session context, so anything else reads as no cache at all and the hook
 probes inline instead.
 
-Guard exit codes are listed in the header of `scripts/luna/qmd-staleness.sh`. A bad
+Guard exit codes: `bash scripts/luna/qmd-staleness.sh --help`. A bad
 `QMD_STALENESS_MAX_AGE_HOURS` or `QMD_STALENESS_REQUIRE_COLLECTIONS` surfaces
 as a loud MISCONFIGURED banner (rc 1) rather than a check that silently stops
 running. Suites: `scripts/luna/test-qmd-staleness.sh` (guard) and
@@ -6068,8 +6049,6 @@ against the rewritten baseline. The message names the PRIMARY path, the
 specific new dirty path(s), and what to do (the write belonged in a
 worktree; check whether a dispatched worker was handed an absolute primary
 path).
-
-Spec: `scripts/hooks/test-detect-dirty-primary.sh`.
 
 ### `detect-token-in-output.sh` — GitHub or Google token in a tool call or result
 
@@ -6310,6 +6289,9 @@ payload's `last_assistant_message` holds `Needs you:` it pipes the payload to
 `stop-queue.mjs enqueue --key chief-ask-mirror-<16 hex of the reply's sha256> -- bash
 scripts/handover/chief-kit/ask-mirror.sh`, adding `HANDOVER_DIR`, `BRIDGE_ROOT` and
 `TELEGRAM_ACCESS_PATH` to the env names the entry carries (paths, not credentials). The
+wired entry leaves early when no terminal chief holds a queue lock, but never in a T3 thread,
+which has no lock. On Antigravity the adapter reads the reply from the transcript and runs the
+same hook. The
 digest is in the key because the queue keys a waiting entry by (name, session) and a
 newer enqueue replaces it: a plain key would drop a first ask when a second ask-bearing
 reply is queued behind it. `ask-mirror.sh` keeps the chief gate, the parse and the
@@ -6406,8 +6388,7 @@ plain fence toggle and single-line `key: value` lines, so a wrapped value is
 truncated to its first line (G11 then reports LOSS, it does not hide it);
 `lock` and `go-file` are recorded for forensics but not compared, because the
 shipped bullet carries neither; and nothing writes `last-tick.txt` yet, so the
-`--- tick` tail is normally absent. Specs:
-`scripts/hooks/test-chief-precompact-snapshot.sh`,
+`--- tick` tail is normally absent. Spec:
 `scripts/handover/chief-kit/test-compacted-check.sh`.
 
 ## Claude SessionEnd Hooks
@@ -6653,9 +6634,15 @@ without marker collision.
 **Kill switches:** `AUTO_ARM_DISABLE=1` (shared) or `AUTO_ARM_SUBAGENT_DISABLE=1`
 (hook-only). Both must be set in the LAUNCHING shell.
 
-Spec: `scripts/hooks/test-auto-arm-on-subagent-cap.sh` (paired smoke suite).
-
 **Wiring:** `matcher: "Agent"` PostToolUse stanza in `.claude/settings.json`.
+
+### Command guards judge what `rtk` runs
+
+A guard sees the text the agent typed, before the rewrite of `rtk hook claude`. The guards for deleting,
+for reading secrets, for infrastructure, for graph-tool egress and for `git stash` call `guard_drop_rtk`
+(`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
+and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
+program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
 
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
@@ -7635,10 +7622,9 @@ see) is denied outright instead, regardless of what it would decode to.
 Class (i) is a plain, **unanchored** substring scan, not command-position
 matching — same non-anchored philosophy as the pin-dir class's
 own `pin_text_hit`, and a deliberately broader net than the rest of this
-file's command-position arms. Accepted consequence, test-pinned: a commit
+file's command-position arms. Accepted consequence: a commit
 message that merely *mentions* one of these phrases in prose now also
-denies (`scripts/hooks/test-block-worker-write-fence.sh`'s "class (i)
-accepted overmatch" rows) — the same fail-closed direction as every other
+denies — the same fail-closed direction as every other
 "Accepted OVER-blocks" row this file's header documents.
 
 **Declared residual — OPEN.** This is cheap coverage, not closure, and it is
@@ -7712,10 +7698,7 @@ git fetch origin                            # rc=0 BY DESIGN, and must stay so
 The second is the implicit-refspec form class (ii) must never deny, so the
 first was the *entire* defence. Class (i) is therefore not a redundant
 "cheap coverage" layer on this path — class (ii) is uncloseable against it
-alone. The dependency is pinned mechanically, not just in prose: the
-`class (i) precondition for the destination gate` rows in
-`test-block-worker-write-fence.sh` assert both chains deny, and go red under
-a class-(i)-only revert **while every class-(ii) case stays green**.
+alone.
 
 **ANSI-C (`$'...'`) treatment for class (i).** The residual above is unchanged
 — escape bodies are still not decoded, because a wrong decode risks a false

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as bus from "./bus";
 import { chiefDeliveriesIdle, recordAsk, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, sendWaiting, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
+import { scratchEnv } from "./e2e/scratch";
 import { hasT3Program, liveChiefPath, readLiveChief, projectPath, refreshLiveChief, repliesUnread, T3_THREAD_ID, type T3Cli } from "./live-chief";
 
 const OLD = "11111111-1111-4111-8111-111111111111";
@@ -504,6 +505,15 @@ describe("routing follows the live chief", () => {
     expect(out.map((o) => o.text)).toEqual(["⚠️ no live chief — nothing was sent."]);
     expect(sent[0].text).toContain("answers=1");
     expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).not.toContain('"answered"');
+  });
+
+  test("a plain yes answers the numbered question that was asked last", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    await recordAsk(r, 7, "Needs you 12: sign the notes?");
+    const { sent, send } = sender();
+    await route(r, cli, send, plain("yes"), { ts: Math.floor(Date.now() / 1000) + 1 });
+    expect(sent[0].text).toContain("answers=1");
   });
 
   test("a reply bound to a thread id survives a rename, and a reply to an ended thread goes to the live chief with the quote", async () => {
@@ -1699,4 +1709,41 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     });
     expect(got).toEqual(["one", "two"]);
   });
+});
+
+describe.if(process.platform !== "win32")("an alert from a script", () => {
+  const row = (threadId: string, settled = false) => ({ ...thread(threadId, { settled }), status: "idle", latestRunId: "run:1", projectId: "e2e-project" });
+  async function alert(threads: object[], o: { checkout?: string; retired?: string[]; seconds?: number; sendDelayMs?: number; listDelayMs?: number } = {}) {
+    const dir = root();
+    const env = scratchEnv(dir, "1:e2e-fake-token");
+    const checkout = o.checkout ?? env.T3_SEND_PROJECT!;
+    const file = liveChiefPath(join(dir, "bridge"));
+    const pointer = JSON.stringify({ checkout, project: checkout.split("/").at(-1)!.toLowerCase(), thread: OLD, name: "old", since: "2026-12-01T00:00:00Z" });
+    writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads, sendDelayMs: o.sendDelayMs, listDelayMs: o.listDelayMs }));
+    writeFileSync(file, pointer);
+    if (o.retired) writeFileSync(join(dir, "bridge", "consoles", "retired-chiefs.json"), JSON.stringify(o.retired));
+    const p = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "live-chief.ts"), "alert", String(o.seconds ?? 30), "k"], { cwd: dir, env, stdin: Buffer.from("an alert"), stdout: "ignore", stderr: "ignore" });
+    const rc = await p.exited;
+    if (o.listDelayMs) await Bun.sleep(o.listDelayMs);
+    const log = join(dir, "calls.jsonl");
+    const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+    return { rc, calls, sent: calls.filter((c) => c.verb === "send").map((c) => c.id), kept: existsSync(file) && readFileSync(file, "utf8") === pointer, left: readdirSync(join(dir, "tmp")) };
+  }
+
+  const cases: [string, Parameters<typeof alert>, object][] = [
+    ["after a hand-over it reaches the new chief", [[row(OLD), row(NEW)], { retired: [OLD] }], { rc: 0, sent: [NEW] }],
+    ["a settled chief is passed over for the one that runs", [[row(OLD, true), row(NEW)]], { rc: 0, sent: [NEW] }],
+    ["with no other chief nothing is sent and the caller takes its old path", [[row(OLD, true)]], { rc: 3, sent: [] }],
+    ["the pointer of another checkout is neither used nor replaced", [[row(OLD), row(NEW)], { checkout: "/x/other" }], { rc: 3, calls: [], kept: true }],
+    ["when T3 names the new chief too late, the delivery is unknown and no T3 program is left running", [[row(OLD), row(NEW)], { retired: [OLD], seconds: 11, listDelayMs: 6_000 }], { rc: 1, calls: [] }],
+    ["when no time is left to ask T3 for the new chief, the delivery is unknown", [[row(OLD), row(NEW)], { retired: [OLD], seconds: 7 }], { rc: 1, calls: [] }],
+    ["a slow send ends by itself before the kill, so it is checked and cleaned up", [[row(OLD)], { seconds: 14, sendDelayMs: 30_000 }], { rc: 1, left: [] }],
+  ];
+  for (const [name, args, expected] of cases) {
+    describe(name, () => {
+      let seen: Awaited<ReturnType<typeof alert>>;
+      beforeAll(async () => { seen = await alert(...args); }, 40_000);
+      test("ends as expected", () => { expect(seen).toMatchObject(expected); });
+    });
+  }
 });

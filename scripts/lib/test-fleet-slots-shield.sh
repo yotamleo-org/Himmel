@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-fleet-slots-shield.sh. The arm-resume test suites source
-# scripts/lib/fleet-slots-shield.sh so a suite run never reserves a slot in the
-# PRODUCTION fleet dir (${XDG_RUNTIME_DIR}/himmel-fleet-<uid>) that the live
-# fleet's FLEET_CAP counts. This suite is the RED control for that guard: the
-# shield must PASS when the slots dir is inside the suite's TMP and must FAIL
-# when it resolves to the default production path (or anywhere else outside
-# TMP) — a guard that cannot fail proves nothing.
+# test-fleet-slots-shield.sh — the shield fails when a suite would reserve a slot in the live fleet dir.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PASS=0; FAIL=0

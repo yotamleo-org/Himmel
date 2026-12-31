@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # End-to-end verification of handover-v2 against the current state.
-#
-# Usage: bash marketplace/plugins/handover/scripts/test-skill-e2e.sh
-#
-# Exit codes:
-#   0 — all checks pass
-#   1 — at least one check failed
 set -uo pipefail
 SLUG="hbtest$$"
 

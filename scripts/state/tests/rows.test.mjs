@@ -397,7 +397,7 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
     'scripts/config-ui/server.ts', 'scripts/config-ui/status-db.ts', 'scripts/config-ui/status-reader.ts',
     'scripts/cr/pr-check-context.sh', 'scripts/lanes/worker-pr-open.sh', 'scripts/state/lines.mjs', 'scripts/telegram/operator-digest.ts',
     'scripts/handover/chief-kit/chief-target.sh', 'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
-    'scripts/handover/chief-kit/gen-judge-brief.py', 'scripts/handover/chief-kit/row.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
+    'scripts/handover/chief-kit/gen-judge-brief.py', 'scripts/handover/chief-kit/row.sh', 'scripts/handover/chief-kit/status-drift.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
     'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
     'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs', 'scripts/state/merge-waits.mjs', 'scripts/state/model/check.mjs',
     'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
@@ -512,6 +512,19 @@ test('L4 lines export and rebuild with zero differences', () => {
   const out = s.ok('rebuild', ledger);
   assert.match(out, /rows: 2 rows, 0 differences/);
   assert.match(out, /zero differences/);
+});
+
+test('the heading takes no question verb, no other field and no secret', () => {
+  const s = sandbox(), who = { actor: 'a', role: 'chief' };
+  s.rowOk('heading', { ...who, data: { text: 'Phones first', why: 'asked' } });
+  const before = s.events();
+  assert.equal(s.row('claim', { ...who, id: 'heading' }).status, 1);
+  assert.equal(s.row('answer', { ...who, id: 'heading', data: { answer: 'x' } }).status, 1);
+  assert.equal(s.row('open', { ...who, type: 'heading', data: { text: 'x' } }).status, 1);
+  assert.equal(s.row('heading', { ...who, data: { text: 'x' } }).status, 1);
+  assert.equal(s.row('heading', { ...who, data: { text: 'x', why: 'w', place: 'front' } }).status, 1);
+  assert.equal(s.row('heading', { ...who, data: { text: `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`, why: 'w' } }).status, 1);
+  assert.equal(s.events(), before);
 });
 
 test('L6 a move whose following read fails says it is saved', () => {

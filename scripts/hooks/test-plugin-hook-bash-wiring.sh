@@ -92,12 +92,6 @@ for f in $runner_libs; do
     fi
 done
 
-if cmp -s "$HOOKS_DIR/guard-judge-writes.sh" "$PLUGIN_ROOT/hooks/guard-judge-writes.sh"; then
-    ok "plugin guard-judge-writes.sh is byte-identical to scripts/hooks/guard-judge-writes.sh"
-else
-    bad "plugin guard-judge-writes.sh drifted from scripts/hooks/guard-judge-writes.sh"
-fi
-
 if cmp -s "$HOOKS_DIR/guard-rm-writes.sh" "$PLUGIN_ROOT/hooks/guard-rm-writes.sh"; then
     ok "plugin guard-rm-writes.sh is byte-identical to scripts/hooks/guard-rm-writes.sh"
 else

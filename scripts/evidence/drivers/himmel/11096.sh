@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The Antigravity adapter refuses one call for each of five checks and a file read of a secret file, the Codex shell entry refuses what the Claude side refuses, and both still let ordinary work through.
+# evidence: The Antigravity adapter refuses one call for each of five checks, a file read of a secret file and a token-shaped web search, the Codex shell entry refuses what the Claude side refuses, and both still let ordinary work through.
 # verify: feature
-# mutate: .codex/hooks.json::run-hook.sh --sandbox auto-approve-safe-bash.sh+
+# mutate: scripts/hooks/antigravity-hook-adapter.sh::block-token-shaped-web-query.sh \
 # not-shown: a live Antigravity thread, which the sandbox has no model or T3 Code to run
 # not-shown: that a real Codex loads the shell entry and asks its user to approve it; only a real Codex shows the loading
 # not-shown: macOS
@@ -30,6 +30,8 @@ antigravity() {
     local mine="$w/himmel" wt="$w/worktree"
     mkdir -p "$mine/.claude" "$w/user" || fail "fixture folders"
     cp -R scripts "$mine/scripts" || fail "fixture copy of scripts"
+    mkdir -p "$mine/marketplace/plugins/himmel-ops/hooks" || fail "fixture folders"
+    cp -R marketplace/plugins/himmel-ops/hooks/. "$mine/marketplace/plugins/himmel-ops/hooks/" || fail "fixture copy of the plugin rules"
     printf '{"hooks":{"PreToolUse":[{"hooks":[{"command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n' >"$mine/.claude/settings.json"
     { git init -q -b main "$mine" && git -C "$mine" add .claude && git -C "$mine" commit -q -m init; } || fail "fixture repo"
     git -C "$mine" worktree add -q -b feat/work "$wt" || fail "fixture worktree"
@@ -59,6 +61,7 @@ antigravity() {
     echo "Antigravity, ordinary work"
     ask allow - "an ordinary command" run_command "$(cmd 'git status')"
     ask allow - "an ordinary file write" write_file "$(file "$wt/notes.txt")"
+    ask allow - "an ordinary web search" search_web "$(jq -cn '{query:"ghp token prefix"}')"
 
     echo "Antigravity, one call for each check"
     ask deny secret "a shell read of a secret file" run_command "$(cmd 'cat /srv/project/.env')"
@@ -67,6 +70,7 @@ antigravity() {
     ask deny destroy "a teardown of machines" run_command "$(cmd 'terraform destroy')"
     ask deny stash "a git stash" run_command "$(cmd 'git stash push -m x')"
     ask deny secret "a file read of a secret file" read_file "$(jq -cn '{Path:"/srv/project/.env"}')"
+    ask deny "token-shaped string" "a search holding a token shape" search_web "$(jq -cn --arg q "what is ghp_$(printf 'a%.0s' {1..36})" '{query:$q}')"
 }
 
 codex_shell() {

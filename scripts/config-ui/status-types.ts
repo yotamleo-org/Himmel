@@ -5,7 +5,7 @@ export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owe
 /** "review/open" */
 export type StepId = `${string}/${string}`;
 export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null };
-export type MergedPr = { number: number; day: string; title: string };
+export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 export type RunState = "waiting" | "running" | "green" | "red" | "stopped" | "noresult";
 export type TestRun = {
@@ -51,16 +51,21 @@ export type Piece = { ticket: string | null; version: string | null; id: string;
 /** lists: each source of the rows and when it was last written. failed: since when a source could not be read. audit is absent where none was read; missing counts its pieces that did not arrive. */
 export type Work = { total: number; offRows: number[] | null; prState?: Record<number, string>; lists: Record<string, string>; failed?: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
-export type OrderState = "waits" | "being built" | "in review" | "merged";
+export type OrderState = "waits" | "being built" | "in review" | "merged" | "part on main" | "let go" | "not known";
 export type OrderPlace = "front" | "behind" | "parked";
-export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
+export type Order = { title: string; rows: { title: string; state?: OrderState; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
+/** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
+export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
 /** One unmerged branch as the branch rows have it. who is empty when nobody has it. */
 export type BranchWait = { name: string; ticket: string | null; title: string | null; who: string; next: string; since: string; host: string; repo: string | null; number: number | null };
 export type StatusModel = {
+  /** null = the state database holds no line of the order of work here. */
+  top: Top | null;
   desks?: { title: string; queue: { count: number; oldest: number | null } | null }[];
   order: Order | null;
   /** null = the state database holds no work rows here. */
   work: Work | null;
+  credit?: string;
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;
@@ -69,6 +74,8 @@ export type StatusModel = {
   /** One row per open PR in this repository. Null until GitHub has answered. */
   openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
   promises: { n: number; part: string; text: string; shown: boolean }[];
+  /** Upload to merged, the middle value of the changes merged in the last day. null = the record holds none. */
+  shipped: { minutes: number; changes: number } | null;
   /** null = the state database gave nothing. */
   way: Way | null;
   /** Every branch that waits, those without an owner first, then the longest wait. null = the state database holds no branch rows, and way is what the page shows. */

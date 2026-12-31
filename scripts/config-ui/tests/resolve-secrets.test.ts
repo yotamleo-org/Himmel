@@ -27,7 +27,7 @@ function boot(now?: () => number, extra: Record<string, string> = {}, setup?: (d
   dir = mkdtempSync(join(tmpdir(), "cfgui-rs-"));
   const home = join(dir, "home"), cad = join(dir, "cad"), state = join(dir, "state"), argv = join(dir, "argv"), root = join(dir, "root");
   for (const d of [home, state, root]) mkdirSync(d, { recursive: true });
-  for (const c of ["scripts/luna/graphmap-cadence.sh"]) { mkdirSync(join(cad, c, ".."), { recursive: true }); copyFileSync(join(import.meta.dir, "stub-cadence.sh"), join(cad, c)); }
+  for (const c of ["scripts/luna/qmd-cadence.sh"]) { mkdirSync(join(cad, c, ".."), { recursive: true }); copyFileSync(join(import.meta.dir, "stub-cadence.sh"), join(cad, c)); }
   writeFileSync(argv, "");
   const k = stubKeyring(dir);
   const h = hangable(k);
@@ -37,11 +37,11 @@ function boot(now?: () => number, extra: Record<string, string> = {}, setup?: (d
   stops.push(() => s.stop());
   const get = (path: string) => fetch(`http://127.0.0.1:${s.port}${path}`, { headers: { "X-Himmel-Token": TOKEN } });
   const preview = () => fetch(`http://127.0.0.1:${s.port}/api/preview`, {
-    method: "POST", body: JSON.stringify({ action: "cadence.arm", target: "graphmap" }),
+    method: "POST", body: JSON.stringify({ action: "cadence.arm", target: "qmd" }),
     headers: { "X-Himmel-Token": TOKEN, Origin: `http://127.0.0.1:${s.port}`, "Content-Type": "application/json" },
   });
   const run = (previewId: string) => fetch(`http://127.0.0.1:${s.port}/api/run`, {
-    method: "POST", body: JSON.stringify({ previewId, action: "cadence.arm", target: "graphmap", consent: "graphmap" }),
+    method: "POST", body: JSON.stringify({ previewId, action: "cadence.arm", target: "qmd", consent: "qmd" }),
     headers: { "X-Himmel-Token": TOKEN, Origin: `http://127.0.0.1:${s.port}`, "Content-Type": "application/json" },
   });
   const post = (path: string, body: unknown = {}) => fetch(`http://127.0.0.1:${s.port}${path}`, {
@@ -93,20 +93,137 @@ test("an .env that is there but cannot be read gives no answer", async () => {
   expect((await b.preview()).status).toBe(503);
 });
 
-test("a timed-out read does not shrink the list: a value masked once stays masked", async () => {
+test("a timed-out read refuses the page and does not shrink the list: a value masked once stays masked", async () => {
   let t = Date.now();
-  const b = boot(() => t);
+  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "1000" });
   b.k.put("FIRECRAWL_API_KEY", SECRET);
   const ok = await (await b.preview()).text();
-  expect(ok).toContain("plan: graphmap-cadence");
+  expect(ok).toContain("plan: qmd-cadence");
   expect(ok).not.toContain(SECRET);
   b.h.hang();
   t += 6_000;
   const t0 = Date.now();
-  const pt = await (await b.preview()).text();
+  const refused = await b.preview();
   expect(Date.now() - t0).toBeLessThan(5_000);
-  expect(pt).toContain("plan: graphmap-cadence");
-  expect(pt).not.toContain(SECRET);
+  expect(refused.status).toBe(503);
+  expect(await refused.text()).toContain("could not be read again");
+  b.h.release();
+  writeFileSync(b.k.store, "");
+  t += 6_000;
+  await masked(await b.preview());
+});
+
+for (const path of ["/api/projects", "/api/feed"]) {
+  test(`${path}: a page read during a failed re-read is refused, so a newly listed value is never shown`, async () => {
+    let t = Date.now();
+    const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "1000" });
+    expect((await b.get(path)).status).toBeLessThan(500);
+    writeFileSync(join(dir, "root", ".env"), "FIRECRAWL_API_KEY=made-up-new-value\n");
+    b.h.hang();
+    t += 6_000;
+    const refused = await b.get(path);
+    expect(refused.status).toBe(503);
+    expect(await refused.text()).not.toContain("made-up-new-value");
+  });
+}
+
+test("a page read during a slow re-read waits for it and masks a newly listed value", async () => {
+  let t = Date.now();
+  const b = boot(() => t);
+  expect(await (await b.preview()).text()).toContain(SECRET);
+  b.k.put("FIRECRAWL_API_KEY", SECRET);
+  b.h.slow("2");
+  t += 6_000;
+  await masked(await b.preview());
+});
+
+const WORDED = "made-up-listed-value";
+for (const [where, place] of [
+  ["the .env", (b: ReturnType<typeof boot>) => { writeFileSync(join(dir, "root", ".env"), `BITBUCKET_EMAIL=${WORDED}\n`); }],
+  ["the keyring", (b: ReturnType<typeof boot>) => { b.k.put("BITBUCKET_EMAIL", WORDED); }],
+  ["the Telegram bridge's .env", () => { mkdirSync(join(dir, "home", ".claude", "channels", "telegram"), { recursive: true }); writeFileSync(join(dir, "home", ".claude", "channels", "telegram", ".env"), `TELEGRAM_BOT_TOKEN=${WORDED}\n`); }],
+  ["the MCP secret folder", () => { mkdirSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true }); writeFileSync(join(dir, "home", ".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"), `${WORDED}\n`); }],
+  ["himmel.conf", () => { mkdirSync(join(dir, "home", ".himmel"), { recursive: true }); writeFileSync(join(dir, "home", ".himmel", "himmel.conf"), `TELEGRAM_CHAT_ID=${WORDED}\n`); }],
+] as const) {
+  test(`a listed secret is masked whatever its name or store: ${where}`, async () => {
+    let t = Date.now();
+    const b = boot(() => t, { STUB_LEAK: WORDED, BITBUCKET_EMAIL: "" });
+    expect(await (await b.preview()).text()).toContain(WORDED);
+    place(b);
+    t += 6_000;
+    const text = await (await b.preview()).text();
+    expect(text).toContain("‹redacted›");
+    expect(text).not.toContain(WORDED);
+  });
+}
+
+test("a listed secret held only in the environment is masked whatever its name", async () => {
+  const b = boot(undefined, { STUB_LEAK: WORDED, ubuntu_vm_pass: WORDED });
+  const text = await (await b.preview()).text();
+  expect(text).toContain("‹redacted›");
+  expect(text).not.toContain(WORDED);
+});
+
+for (const [where, path] of [
+  ["the Telegram bridge's .env", [".claude", "channels", "telegram", ".env"]],
+  ["a key in the MCP secret folder", [".config", "himmel", "mcp-secrets", "made-up", "BITBUCKET_EMAIL"]],
+  ["himmel.conf", [".himmel", "himmel.conf"]],
+] as const) {
+  test(`${where} that cannot be read gives no answer`, async () => {
+    if (process.getuid?.() === 0) return;
+    const b = boot(undefined, {}, (d) => {
+      mkdirSync(join(d, "home", ...path.slice(0, -1)), { recursive: true });
+      writeFileSync(join(d, "home", ...path), "made-up\n", { mode: 0o000 });
+      return {};
+    });
+    const res = await b.get("/api/projects");
+    expect(res.status).toBe(503);
+    expect(await res.text()).toContain("the secrets read failed");
+  });
+}
+
+test("an export line keeps the Status page's Jira link address from the first answer on", async () => {
+  const address = "https://made-up.example.test";
+  const b = boot(undefined, { JIRA_BASE_URL: address }, (d) => {
+    writeFileSync(join(d, "root", ".env"), `export JIRA_BASE_URL=${address}\n`);
+    return {};
+  });
+  const res = await b.get("/api/status");
+  expect(res.status).toBe(200);
+  expect((await res.json() as { jiraBase: string }).jiraBase).toBe(address);
+});
+
+test("the Status page keeps its Jira link address from the first answer on", async () => {
+  const address = "https://made-up.example.test";
+  const b = boot(undefined, { JIRA_BASE_URL: address });
+  const res = await b.get("/api/status");
+  expect(res.status).toBe(200);
+  expect((await res.json() as { jiraBase: string }).jiraBase).toBe(address);
+});
+
+test("an MCP secret folder keeps the Status page's Jira link address from the first answer on", async () => {
+  const address = "https://made-up.example.test";
+  const b = boot(undefined, { JIRA_BASE_URL: address }, (d) => {
+    mkdirSync(join(d, "home", ".config", "himmel", "mcp-secrets", "made-up"), { recursive: true });
+    writeFileSync(join(d, "home", ".config", "himmel", "mcp-secrets", "made-up", "JIRA_BASE_URL"), `${address}\n`);
+    return {};
+  });
+  const res = await b.get("/api/status");
+  expect(res.status).toBe(200);
+  expect((await res.json() as { jiraBase: string }).jiraBase).toBe(address);
+});
+
+test("the Setup page keeps a Telegram group id readable from the first answer on", async () => {
+  const id = "-1001234567890";
+  const b = boot(undefined, { TELEGRAM_CHAT_ID: id }, (d) => {
+    mkdirSync(join(d, "home", ".himmel"), { recursive: true });
+    writeFileSync(join(d, "home", ".himmel", "config.json"), JSON.stringify({ telegram: { chats: { "needs-you": { id: Number(id), state: "reply" } } } }));
+    return {};
+  });
+  const res = await b.get("/api/setup");
+  expect(res.status).toBe(200);
+  const state = await res.json() as { telegram: { groups: { group: string; id: string }[] } };
+  expect(state.telegram.groups.find((g) => g.group === "needs-you")?.id).toBe(id);
 });
 
 test("a value stored while the list is reused is masked from the next response after the list expires", async () => {
@@ -116,22 +233,24 @@ test("a value stored while the list is reused is masked from the next response a
   b.k.put("FIRECRAWL_API_KEY", SECRET);
   t += 6_000;
   const pt = await (await b.preview()).text();
-  expect(pt).toContain("plan: graphmap-cadence");
+  expect(pt).toContain("plan: qmd-cadence");
   expect(pt).not.toContain(SECRET);
 });
 
 test("a value stored while a slow read is in flight is masked from the next response", async () => {
   let t = Date.now();
-  const b = boot(() => t, { HIMMEL_SECRETS_TIMEOUT_MS: "2000" });
+  const b = boot(() => t);
   const { previewId } = await (await b.preview()).json() as { previewId: string };
-  b.h.hang();
+  b.h.slow("1");
   t += 6_000;
-  expect((await b.preview()).status).toBe(200);
+  const early = b.preview();
+  await until(() => !existsSync(`${b.k.store}.slow`));
   writeFileSync(join(dir, "root", ".env"), `FIRECRAWL_API_KEY=${SECRET}\n`);
+  expect((await early).status).toBe(200);
   const ran = await b.run(previewId);
   expect(ran.status).toBe(200);
   const rt = await ran.text();
-  expect(rt).toContain("graphmap-cadence");
+  expect(rt).toContain("qmd-cadence");
   expect(rt).not.toContain(SECRET);
 });
 
@@ -143,18 +262,19 @@ test("a value stored in the keyring is masked in the response of the run that st
   const ran = await b.run(previewId);
   expect(ran.status).toBe(200);
   const rt = await ran.text();
-  expect(rt).toContain("graphmap-cadence");
+  expect(rt).toContain("qmd-cadence");
   expect(rt).not.toContain(SECRET);
 });
 
-test("a hung keyring read ends at the resolver timeout, so a run that waits for a fresh list still answers", async () => {
+test("a hung keyring read ends at the resolver timeout, so a run that waits for a fresh list is refused in time", async () => {
   const b = boot(undefined, { HIMMEL_SECRETS_TIMEOUT_MS: "1000" });
   const { previewId } = await (await b.preview()).json() as { previewId: string };
   b.h.hang();
   const t0 = Date.now();
   const ran = await b.run(previewId);
-  expect(ran.status).toBe(200);
-  expect(Date.now() - t0).toBeLessThan(5_000);
+  expect(ran.status).toBe(503);
+  expect(await ran.text()).toContain("the request may have gone through");
+  expect(Date.now() - t0).toBeLessThan(8_000);
 });
 
 test("HIMMEL_SECRETS_TIMEOUT_MS is taken only as a positive integer up to 2147483647; else the 10 s timeout", async () => {
@@ -273,7 +393,7 @@ test("after a locked store, a later read that fails still says the store was not
   writeFileSync(`${b.k.store}.broken`, "");
   t += 6_000;
   const failed = await b.get("/api/projects");
-  expect(failed.status).toBe(200);
+  expect(failed.status).toBe(503);
   expect(failed.headers.get("x-himmel-key-store")).toBe("unread");
 });
 
@@ -435,11 +555,11 @@ storing("a run that fails after it started still invalidates the list: a value i
     expect(ran.status).toBe(500);
   } finally { chmodSync(stateDir(dir), 0o755); rmSync(join(stateDir(dir), "write.lock"), { force: true }); }
   const next = await (await b.preview()).text();
-  expect(next).toContain("plan: graphmap-cadence");
+  expect(next).toContain("plan: qmd-cadence");
   expect(next).not.toContain(SECRET);
 }, !enforcesModes);
 
-const CAD_SCRIPT = join("cad", "scripts", "luna", "graphmap-cadence.sh");
+const CAD_SCRIPT = join("cad", "scripts", "luna", "qmd-cadence.sh");
 const GATED_CHILD = ['#!/usr/bin/env bash', '[ "${2:-}" = "--dry-run" ] && exit 0', 'touch "$GATE.started"', 'while [ ! -e "$GATE.open" ]; do sleep 0.05; done', 'exit 0', ''].join("\n");
 const leakyFeed = () => ({ CONFIG_UI_HIMMELCTL: script("feed-leak.js", `if (process.argv[2] !== "report" || process.argv.includes("--items")) require(${JSON.stringify(join(import.meta.dir, "stub-recorder.js"))});\nelse process.stdout.write(JSON.stringify({ schema: "himmel-config-feed/1", rows: [{ id: "x", title: "t " + process.env.STUB_LEAK }], seq: 1 }) + "\\n");\n`) });
 const BRIEF_WORKER = `${KP}-5968-N2368-agui-fleet-board-2026-10-16`;
@@ -496,21 +616,25 @@ test("an answer to a caller who is not signed in says nothing about the key stor
 storing("a slow older read does not undo what a newer read said about the key store", async () => {
   let t = Date.now();
   const b = boot(() => t);
+  script(CAD_SCRIPT, GATED_CHILD);
   const { previewId } = await (await b.preview()).json() as { previewId: string };
+  const ran = b.run(previewId);
+  await until(() => existsSync(`${b.gate}.started`));
   t += 6_000;
   const left = `${b.k.store}.left`;
   for (const tool of ["secret-tool", "security"].filter((n) => existsSync(join(dir, "kbin", n)))) {
     const bin = join(dir, "kbin", tool);
     renameSync(bin, `${bin}.now`);
-    writeFileSync(bin, `#!/usr/bin/env bash\ncase "$1" in lookup|find-generic-password) n="$(cat "$KSTUB_STORE.left" 2>/dev/null)"; if [ "\${n:-0}" -gt 0 ]; then echo "$((n - 1))" >"$KSTUB_STORE.left"; sleep 2; fi ;; esac\nexec "$(dirname "$0")/${tool}.now" "$@"\n`);
+    writeFileSync(bin, `#!/usr/bin/env bash\ncase "$1" in lookup|find-generic-password) n="$(cat "$KSTUB_STORE.left" 2>/dev/null)"; if [ "\${n:-0}" -gt 0 ]; then echo "$((n - 1))" >"$KSTUB_STORE.left"; sleep 5; fi ;; esac\nexec "$(dirname "$0")/${tool}.now" "$@"\n`);
     chmodSync(bin, 0o755);
   }
-  writeFileSync(left, "3");
-  expect((await b.get("/api/projects")).status).toBe(200);
-  await until(() => readFileSync(left, "utf8").trim() !== "3");
+  writeFileSync(left, "1");
+  const older = b.get("/api/projects");
+  await until(() => readFileSync(left, "utf8").trim() === "0");
   writeFileSync(`${b.k.store}.locked`, "");
-  expect((await b.run(previewId)).status).toBe(200);
-  await sleep(8_000);
+  writeFileSync(`${b.gate}.open`, "");
+  expect((await ran).status).toBe(200);
+  expect((await older).status).toBe(200);
   expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("unread");
 });
 

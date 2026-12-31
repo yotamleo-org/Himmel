@@ -29,6 +29,7 @@ for pair in \
     scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
     scripts/hooks/lib/guard-unwrap.sh:fences/hooks/lib/guard-unwrap.sh \
     scripts/hooks/lib/shell-tokenize.sh:fences/hooks/lib/shell-tokenize.sh \
+    scripts/hooks/lib/shell-tokenize.sh:lib/shell-tokenize.sh \
     scripts/lib/bash-ast.sh:fences/lib/bash-ast.sh \
     scripts/lib/timeout-bin.sh:fences/lib/timeout-bin.sh \
     scripts/lib/himmel-scope.sh:lib/himmel-scope.sh; do
@@ -36,6 +37,18 @@ for pair in \
     [ "${pair%%:*}" != scripts/hooks/block-docker-privesc.sh ] || edit='s/^set -euo pipefail$/set -uo pipefail/'
     if [ -s "$GUARD/hooks/${pair#*:}" ] && cmp -s <(code_of "$REPO/${pair%%:*}" | sed "$edit") <(code_of "$GUARD/hooks/${pair#*:}"); then ok "same code: ${pair#*:}"; else bad "copy drifted from ${pair%%:*}"; fi
 done
+
+cat > "$tmp/lang-probe.sh" <<'PROBE'
+{ printenv LANG || echo unset; } >"$LANG_SEEN"
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/lang-seen" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/lang-probe.sh" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
 dg="$GUARD/hooks/block-destructive-commands.sh"
 dg_rc() {
@@ -107,6 +120,8 @@ printf 'readonly GREP_OPTIONS=x\n' > "$tmp/ro-env"
 jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV="$tmp/ro-env" bash "$dg" >/dev/null 2>"$tmp/dg.err" || rc=$?
 grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
 want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
+
+if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
 
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"

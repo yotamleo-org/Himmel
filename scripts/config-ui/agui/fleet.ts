@@ -1,23 +1,4 @@
 // fleet.ts — every live session on one page, for GET /api/agui/fleet.
-//
-// The census is fleet.sh's (claude_sessions + each session's worker doc and its worker_tail_status); this joins each
-// census pid to the harness's ~/.claude/sessions/<pid>.json (its sessionId and busy/idle status), finds the
-// session's journal with sse.ts's resolveJournals, and folds the journal and its subagent transcripts through the
-// same mapper and reducer the per-run page uses, so a row's subagents and failures are the counts that page shows.
-// A session whose journal has not been written for RECENT_MS is not live and is left out; one with no journal
-// yet is listed bare. Read-only: nothing here writes.
-//
-// a row also carries its place in the agent graph (graphOf: the parent chief its own handover doc
-// names, and a chief's predecessor) with its in-process subagents, and its token usage (usageOf: the journal's
-// API usage records, per call, priced with the worker-burn weights and filled against its --autocompact ceiling).
-//
-// cloud sessions join as rows of role "cloud" (fleet-cloud.ts: the chief bucket's cloud-route.jsonl
-// plus one cached GitHub read), each under the chief its brief names, with its local shepherd worker under it.
-//
-// a row carries its lane and how it was found (laneOf: the launch record, never the model string), the
-// backend model, a cost row and an
-// eval row (the per-lane quality measure); the fleet carries the one codex bank reading they were priced against.
-//
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -1052,7 +1033,7 @@ const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release tok
 const roleOf = (name: string, doc: string): FleetRow["role"] =>
   /-(console|chief)$/.test(name) ? "console" : /(^|-)consult(-|$)/i.test(name) ? "consult" : /(^|-)judge(-|$)|(^|-)J\d+(-|$)/i.test(name) ? "judge" : doc ? "worker" : "interactive";
 
-export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "luna-fb"];
+export const CADENCE_IDS = ["pipeline", "qmd", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "state-pulse", "himmel-update", "luna-fb"];
 const CADENCE_NAME = new RegExp("^(" + CADENCE_IDS.join("|") + ")(?:-cadence|-[a-z]+)?$");
 export function cadenceOf(name: string, argv: string[]): string | null {
   const id = CADENCE_NAME.exec(name)?.[1];

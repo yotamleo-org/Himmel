@@ -50,8 +50,8 @@ after this one are the full map.
 |---|---|---|---|---|---|
 | Plugin profile, `lean` or `full` | user · `enabledPlugins` in `~/.claude/settings.json`, set with `/profile lean` or `/profile full` | next Claude session | `/profile list` | `/profile lean` | `scripts/machine-setup/plugin-profile.sh` |
 | One on-demand plugin | user · `~/.claude/settings.json`, set with `/profile enable <spec>` | next Claude session | `/profile list` shows it enabled | `/profile disable <spec>` | `scripts/machine-setup/plugin-profile.sh` |
-| Keep or drop one plugin across every reconcile | user · `enabledPlugins` in `~/.claude/settings.local.json` | next reconcile, then the next session | `bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run` disables nothing you listed `true` | delete the entry | `scripts/machine-setup/reconcile-enabled-plugins.sh` |
-| Enforce the lean floor on every update | machine · `export HIMMEL_RECONCILE_PLUGINS=1` in your shell startup file (`~/.bashrc` or `~/.zshrc`) | next `/himmel-ops:himmel-update` | the update's plugin-set reconcile step disables off-floor plugins instead of warning | remove the export | `scripts/himmel-update.sh` |
+| Keep or drop one plugin across every reconcile | user · `enabledPlugins` in `~/.claude/settings.local.json` | next reconcile, then the next session | `bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run` disables nothing you listed `true`; the entry is applied only when the install record can be used | delete the entry | `scripts/machine-setup/reconcile-enabled-plugins.sh` |
+| Enforce the lean floor on every update | machine · `export HIMMEL_RECONCILE_PLUGINS=1` in your shell startup file (`~/.bashrc` or `~/.zshrc`) | next `/himmel-ops:himmel-update` | the update's plugin-set reconcile step switches the plugins himmel installed back to the floor instead of previewing; plugins you installed are left alone unless `settings.local.json` lists them | remove the export | `scripts/himmel-update.sh` |
 
 ### Review by a second model
 
@@ -806,7 +806,7 @@ sites are changed here.
 | VM SDK clone (`vmsdk.py <vm> clone`) | `himmel_github_token_vm`, else `himmel_github_token_vm2` (first present wins) |
 | Read-only `gh` calls (every read under `scripts/handover/` whose answer does not depend on the caller, as F0 in `test-gh-read.sh` fences it, plus check-ci and the review rounds; the dispatcher, ticket-status, `merge-rows-effective.py` and the chief waiter's CI and PR watch reads are among them) | `himmel_github_token_vm2` then `himmel_github_token_vm` (read-only tokens, loaded per call by `scripts/lib/gh-read.sh`; quota.tsv names them `read` and `read2`). GitHub counts per account: a token of another account than the main token's goes first, the one with more left in the read's bucket before the other; a token on the main token's account, or of an unknown account, comes after them. While the main token's own account is unknown, the read tokens are asked in turn, also by a scan. The account of each token is asked once and kept in `accounts.tsv` beside quota.tsv, under a fingerprint of the token. A REST-core read skips a token whose `core` row is under `GHQ_SCAN_FLOOR` with its reset still ahead, a GraphQL read one whose `graphql` row is at 0, and a refused read passes to the next token. Main is the last resort, and neither main nor a read token of its account is asked while main's own `core` row is under the floor: the read exits 75 with a `QUOTA-PAUSE github core token=main` line and calls nothing. With no read token configured a read still goes to main. Scans (the dispatcher, the tick scans, the chief waiter's PR watch) do not fall back to main on a rate-limited read token: they set `GH_READ_NO_MAIN_FALLBACK=1` per call (decision 783 Q4). Such a scan exits 75 with a `QUOTA-PAUSE` line and calls nothing when every token it may use is set aside, for GraphQL as for REST. A read marked `gh-main-ok:` (its answer depends on the caller's permissions) stays on the main token |
 | Google Health pull cadence | `GOOGLE_HEALTH_REFRESH_TOKEN` |
-| Chat-note enrichment / graphmap provider selection | Only the selected provider's named key (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ZAI_API_KEY`, or `ANTHROPIC_API_KEY` for chat-note enrichment) |
+| Chat-note enrichment / graph pass provider selection | Only the selected provider's named key (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ZAI_API_KEY`, or `ANTHROPIC_API_KEY` for chat-note enrichment) |
 | Fetch-health probe lookup | `BITBUCKET_EMAIL`, `BITBUCKET_API_TOKEN`, `FIRECRAWL_API_KEY`, `FIRECRAWL_BASE_URL`, `HIMMEL_FETCH_HEALTH_STATE`, `HIMMEL_FIRECRAWL_LEDGER`, `HIMMEL_IG_PROBE_CACHE`, `HIMMEL_IG_PROBE_TTL_S`, `IG_SCRAPLING_PYTHON`, `X_SCRAPLING_PYTHON`, `YT_SCRAPLING_PYTHON`, and the explicit `FETCH_HEALTH_REDDIT_URL`, `FETCH_HEALTH_FXTWITTER_URL`, `FETCH_HEALTH_INSTAGRAM_EMBED_URL`, `FETCH_HEALTH_INSTAGRAM_MEDIA_URL`, `FETCH_HEALTH_X_MEDIA_URL`, `FETCH_HEALTH_YOUTUBE_URL`, `FETCH_HEALTH_JINA_URL` overrides; file-derived config is not passed wholesale to children |
 | himmelctl privileged installer | `HIMMELCTL_SUDO_PASSWORD` (stdin only, never exported) |
 
@@ -1248,12 +1248,13 @@ and `qmd` (from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the
 is what disables its MCP server, so none of these need a separate profile
 representation.
 
-An on-demand plugin you enable is reset to disabled by the next opt-in
-reconcile (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`;
-`scripts/machine-setup/reconcile-enabled-plugins.sh` writes the template's map
-verbatim) — the escape hatch for "on permanently, on this machine" is a
+An on-demand plugin that still counts as himmel's and that you enable is reset to disabled by
+the next opt-in reconcile (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via
+`/himmel-ops:himmel-update`); a plugin you installed yourself is left alone unless `settings.local.json`
+lists it. The escape hatch for "on permanently, on this machine" is a
 `true` entry in `~/.claude/settings.local.json` as himmel reconciliation input.
-The next opt-in reconcile copies that value into `settings.json`; Claude Code
+The next opt-in reconcile copies that value into `settings.json` when the
+install record can be used; Claude Code
 does not read the user sibling as a runtime settings layer. The one exception is
 `scripts/luna/pipeline-cadence.sh`, which force-enables `obsidian-triage@himmel`
 per run via its own `--settings` fragment rather than touching

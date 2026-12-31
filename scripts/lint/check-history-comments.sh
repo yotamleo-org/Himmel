@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
 # check-history-comments.sh — refuse NEW ticket keys in tracked text, and NEW history comments and release numbers in code.
-# Agents copy the lines they read, so a ticket-citing or review-round line spreads; the
-# rule is in docs/internals/code-comments.md. Only ADDED lines are judged, so the
-# existing lines never trip it.
-#
-# One classifier (ticket-refs.awk) and one rule list (ticket-ref-allow.tsv) sit beside
-# this script and decide every line; the key pattern lives only in the list's `key` row.
-#   an added line carrying a key, in any text file, is refused unless a rule row covers
-#   it; in a test file a key is data except on a comment line and in four citation shapes
-#   an added ceiling marker (the word and a colon), in any text file outside a whole-file row, is refused: the
-#   ceiling it records belongs in the ceilings ledger (scripts/ledger/ceiling-add.sh)
-# Binary files (index blob `-text`) are skipped; the diff keeps --text so a .gitattributes
-# `-diff` entry cannot hide an added text line. history-ok and ticket-ok markers do not exist.
-#
-# Usage:
-#   check-history-comments.sh --staged                       # git diff --cached (pre-commit)
-#   check-history-comments.sh --range <base> [--tip <ref>]   # git diff <base> <tip>, tip defaults to HEAD (CI)
-#   check-history-comments.sh --diff <file>                  # a unified diff on disk (tests)
-#   add --count-comments to print one integer, the added comment lines in code files
-# Exit: 0 clean · 1 findings (path:line: <reason>: <text>) · 2 cannot evaluate (fail-closed):
-# the classifier or the rule list is missing or unreadable, or git/awk failed
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-history-comments.sh - refuses new ticket keys in tracked text, and new
+history comments and release numbers in code. Only added lines are judged.
+
+Usage:
+  check-history-comments.sh --staged                      the index against HEAD (during a
+                                                          merge: only lines no parent has)
+  check-history-comments.sh --range <base> [--tip <ref>]  <base> against <ref> (default HEAD)
+  check-history-comments.sh --diff <file>                 a unified diff on disk
+Options:
+  --count-comments  print only the number of added comment lines in code files
+Exit: 0 clean, or the count was printed; 1 findings (path:line: reason: text);
+      2 usage error or cannot evaluate.
+A key that a program reads needs a row in scripts/lint/ticket-ref-allow.tsv.
+EOF
+        exit 0 ;;
+esac
 
 usage() { echo "usage: check-history-comments.sh --staged | --range <base> [--tip <ref>] | --diff <file> [--count-comments]" >&2; exit 2; }
 [ $# -ge 1 ] || usage

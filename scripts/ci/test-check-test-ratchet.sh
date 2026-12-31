@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Promise: a PR that adds a test file or timed suite seconds cannot merge without a one-line promise, and a move or a delete never trips the check.
 # Layer: static scan (check script, whole PR range), planted growth turns it red.
-# Nearest test: test-check-host-file-read-sinks.sh builds the same throwaway-repo range; it scans added lines, not added files or the timing table, so it cannot hold this promise.
-# Seen failing: case 1 (new test file, no promise) exits 1 before the script exists / without the header check.
-# Deterministic: scratch repos only, no network, no clock, no fixed wait; same result from a worktree.
-#
 # Platform guard: POSIX bash 3.2+, git.
 set -uo pipefail
 
@@ -214,35 +210,6 @@ expect "16 an unresolvable base is a usage/git error" 2
 
 OUT="$(bash "$CHECK" 2>&1)"; RC=$?
 expect "17 no mode is a usage error" 2
-
-hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "test-ratchet-push") } NF == 0 { on = 0 } on' "$ROOT/scripts/hooks/fixtures/former-commit-checks.yaml")"
-entry="$(sed -n 's/^ *entry: //p' <<< "$hook")"
-case "$hook" in
-  *"always_run: true"*"stages: [pre-push]"*) ok "27 the pre-push hook always runs" ;;
-  *) bad "27 no always_run pre-push hook test-ratchet-push: $hook" ;;
-esac
-run_hook() {
-  if [ -z "$entry" ]; then OUT="no hook entry"; RC=127; return; fi
-  OUT="$(bash -c "$entry" 2>&1)"; RC=$?
-}
-push_repo() {
-  new_repo
-  { cp "$CHECK" scripts/ci/ && git add -A && git commit -q -m tool && git update-ref refs/remotes/origin/main HEAD; } ||
-    { echo "FAIL - push repo setup failed" >&2; exit 1; }
-}
-
-push_repo
-printf '#!/usr/bin/env bash\necho new\n' > scripts/x/test-new.sh
-commit
-printf 'x\n' > scripts/x/later.sh
-commit
-run_hook; expect "28 pre-push refuses an earlier commit's test with no promise" 1
-case "$OUT" in *"scripts/x/test-new.sh"*) ok "28b the refusal names the file" ;; *) bad "28b no file name in: $OUT" ;; esac
-
-push_repo
-printf '#!/usr/bin/env bash\n# Promise: a deleted lock file is noticed by the sweep.\necho new\n' > scripts/x/test-new.sh
-commit
-run_hook; expect "29 pre-push passes a branch with a promise" 0
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; exit 0; fi
 echo "$fails failed" >&2

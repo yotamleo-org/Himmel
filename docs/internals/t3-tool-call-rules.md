@@ -179,8 +179,7 @@ live T3 tools, or when the three missing names appear anywhere else in the docs 
 
 ## The steer hook
 
-`marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane, suite
-`test-steer-t3-tool-calls.sh` beside it) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
+`marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
 plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string. Any other form
 passes, since only these are known to fail. The deny names the right call: wait for the subagent's result message, or
 start the command with `run_in_background` and pass its id.

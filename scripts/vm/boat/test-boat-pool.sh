@@ -21,7 +21,16 @@ POOL_SH="$HERE/boat-pool.sh"
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
 trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/tmp"
+mkdir -p "$WORK/tmp" "$WORK/bin"
+cat >"$WORK/bin/gitleaks" <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+    stdin) ! grep -q planted-finding ;;
+    dir) cd "${!#}" && ! grep -rq planted-finding . ;;
+esac
+FAKE
+chmod +x "$WORK/bin/gitleaks"
+PATH="$WORK/bin:$PATH"
 
 FAILED=0
 CASES=0
@@ -956,6 +965,14 @@ PATH="$CASE/tools" run -- true
 check "wake without GNU timeout: the command runs" rc_is 0
 check "wake without GNU timeout: the resume reached Boat" calls_are resume 1
 check "wake without GNU timeout: the machine is kept" state_is '.sandboxes[0].id' bx_fake1
+
+new_case hung-cli
+mkdir "$CASE/tools"
+printf '#!/bin/sh\n[ "$1" != --foreground ] || shift\necho "$3" >>"%s"\nshift 3\nexec "$@"\n' "$CASE/limits.log" >"$CASE/tools/timeout" && chmod +x "$CASE/tools/timeout"
+PATH="$CASE/tools:$PATH" run --timeout 77 -- true
+check "hung CLI: the command runs" rc_is 0
+check "hung CLI: the remote command also has a limit on this computer" grep -qx 137 "$CASE/limits.log"
+check "hung CLI: every other call has one too" grep -qx 600 "$CASE/limits.log"
 
 new_case wake-lost
 pool acquire --billed
@@ -2993,23 +3010,21 @@ POLICY
     jq 'del(.cost.extraStartsUSD)' "$F/free" >"$F/usage"
     run -- true
     check "no paid start listed yet: runs" said "provider=instabox"
-    paid='.cost.starts.extraStarts = "pay" | .cost.starts.windows[1].used = 8'
-    jq "$paid | .cost.starts.nextStartUSD = 1" "$F/free" >"$F/usage"
-    run -- true
-    check "a paid start the money covers: runs" said "provider=instabox"
-    jq "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 6 | .cost.overageUSD = 2" "$F/free" >"$F/usage"
-    run -- true
-    check "paid starts with the allowance used up: runs" said "provider=instabox"
-    jq "$paid | .cost.starts.nextStartUSD = 7" "$F/free" >"$F/usage"
-    run -- true
-    check "a paid start the money does not cover: refused" rc_is 125
-    for why in '.cost.starts.windows[1].max = 8' '.cost.starts.extraMonthUSD = 8' '.cost.costUSD = 7 | .cost.creditsUSD = 3' \
-        '.cost.starts.extraDayCapUSD = 5 | .cost.starts.extraDayUSD = 4.5' '.cost.starts.extraDayCapUSD = 5'; do
-        jq "$paid | .cost.starts.nextStartUSD = 1 | $why" "$F/free" >"$F/usage"
+    pay='.cost.starts.extraStarts = "pay"'
+    paid="$pay | .cost.starts.windows[1].used = 8"
+    for why in "$paid" "$pay | .cost.starts.windows[0] |= (.used = 3 | .included = 3)" \
+        "$pay | .cost.starts.windows[2].used = 8" "$pay | .cost.starts.nextStartUSD = 1"; do
+        jq "$why" "$F/free" >"$F/usage"
         run -- true
-        check "a paid start is refused: $why" rc_is 125
+        check "a start that would be bought is refused: $why" rc_is 125
+        check "a start that would be bought: reason" said "no free machine or included start"
     done
-    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$paid | .cost.starts.nextStartUSD = 1 | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
+    for why in "$pay" "$pay | .cost.costUSD = 6 | .cost.overageUSD = 2"; do
+        jq "$why" "$F/free" >"$F/usage"
+        run -- true
+        check "extra starts on, an included start is free: $why" said "provider=instabox"
+    done
+    for why in '.cost.costUSD = 10 | .cost.creditsUSD = 4' "$pay | .cost.costUSD = 10 | .cost.creditsUSD = 4"; do
         jq "$why" "$F/free" >"$F/usage"
         run -- true
         check "used credit is counted once: $why" said "provider=instabox"
@@ -3095,7 +3110,8 @@ POLICY
     (cd "$WT" && payload -- bash keeper.sh && exit "$rc")
     rc=$?
     check "wrong pack: refused" rc_is 125
-    check "wrong pack: reason" said "payload verification"
+    check "wrong pack: reason" said "start refused"
+    check "wrong pack: it is the first answer" not_said "instabox refused"
     echo dirty >>"$WT/a.txt"
     run -- true
     check "uncommitted tree" said "clean"
@@ -3143,6 +3159,7 @@ POLICY
     printf '%s\n^%s\n' "$commit" "$head" | git -C "$WT" pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
     printf '%s=%s\n' head "$unpublished" base "$head" tree "$tree" commit "$commit" >"$CASE/payload/meta"
     printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' \
+        'if [ "$1" = git ] && [ -f "$HOME/unread" ]; then echo "1:00PM ERR [git] fatal: Invalid revision range" >&2; fi' \
         'if [ "$1" = dir ] && [ -f "${!#}/a.txt" ]; then cat "${!#}/a.txt" >"$HOME/scanned"; [ ! -f "$HOME/hit" ]; fi' >"$CASE/bin/gitleaks"
     fake '.activeSandboxes = 0 | .nextStartDollars = 1'
     (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
@@ -3151,13 +3168,12 @@ POLICY
     check "unpublished upload: exact commit" said "commit=$unpublished exit=0"
     check "unpublished upload: shared policy saw the changed file" grep -qx a.txt "$CASE/policy/seen"
     check "unpublished upload: scan sees the new tree" grep -qx new "$CASE/home/scanned"
-    for why in barred missing guard scan internal; do
+    for why in barred missing guard internal; do
         case "$why" in
             barred) echo "$ticket" >"$CASE/policy/stay-on-boat" ;;
             missing) rm "$CASE/policy/stay-on-boat" ;;
             guard) echo 98765 >"$CASE/policy/stay-on-boat"; touch "$CASE/policy/deny" ;;
-            scan) rm "$CASE/policy/deny"; rm -r "$CASE/pool/scans"; touch "$CASE/home/hit" ;;
-            internal) rm "$CASE/home/hit"; git -C "$WT" branch INTERNAL-work ;;
+            internal) rm "$CASE/policy/deny"; git -C "$WT" branch INTERNAL-work ;;
         esac
         (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
         rc=$?
@@ -3170,6 +3186,19 @@ POLICY
         esac
     done
     git -C "$WT" branch -d INTERNAL-work
+    rm -r "$CASE/pool/scans"
+    touch "$CASE/home/hit"
+    (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "unpublished upload: a finding ends the start" rc_is 125
+    check "unpublished upload: a finding: reason" said "start refused: gitleaks hit"
+    rm "$CASE/home/hit"
+    touch "$CASE/home/unread"
+    (cd "$WT" && payload --pool upload -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "unpublished upload: commits that could not be read end the start" rc_is 125
+    check "unpublished upload: commits that could not be read: reason" said "start refused: gitleaks hit or scan failed"
+    rm "$CASE/home/unread"
     check "unpublished upload: only one eligible start" test "$(grep -c '^create ' "$F/second")" = 7
     fake '.nextStartDollars = 0'
     jq '.machines = 3' "$F/free" >"$F/usage"
@@ -3223,6 +3252,31 @@ POLICY
     check "InstaBox first and full: Boat takes it" said "provider=boat machine=bx_fake"
     cp "$F/free" "$F/usage"
     : >"$F/second"
+    : >"$F/calls.log"
+    rm -r "$CASE/pool/scans"
+    touch "$CASE/home/hit"
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "InstaBox first, a finding: refused" rc_is 125
+    check "InstaBox first, a finding: reason" said "start refused: gitleaks hit"
+    check "InstaBox first, a finding: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+    check "InstaBox first, a finding: no Boat call" no_calls
+    rm "$CASE/home/hit"
+    cp "$CASE/payload/tree.pack" "$CASE/whole.pack"
+    echo changed >>"$CASE/payload/tree.pack"
+    for why in first only; do
+        if [ "$why" = first ]; then places instabox boat; else places instabox; fi
+        (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+        rc=$?
+        check "InstaBox $why, wrong pack: refused" rc_is 125
+        check "InstaBox $why, wrong pack: reason" said "start refused: gitleaks hit or scan failed"
+        check "InstaBox $why, wrong pack: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+        check "InstaBox $why, wrong pack: no Boat call" no_calls
+        check "InstaBox $why, wrong pack: it is the first answer" not_said "instabox refused"
+    done
+    mv "$CASE/whole.pack" "$CASE/payload/tree.pack"
+    places instabox boat
+    : >"$F/second"
     : >"$CASE/payload/models.tar"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
@@ -3230,12 +3284,12 @@ POLICY
     check "a Boat-only file in the payload: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
     check "a Boat-only file in the payload: Boat takes it" said "provider=boat machine=bx_fake"
     rm "$CASE/payload/models.tar"
-    mv "$CASE/payload/meta" "$CASE/meta.away"
+    mkdir "$CASE/away" && mv "$CASE/payload/meta" "$CASE/payload/tree.pack" "$CASE/away/"
     (cd "$WT" && payload --pool first -- true && exit "$rc")
     rc=$?
     check "a payload that names no commit: Boat takes it" said "provider=boat machine=bx_fake"
     check "a payload that names no commit: InstaBox says nothing" not_said "instabox refused"
-    mv "$CASE/meta.away" "$CASE/payload/meta"
+    mv "$CASE/away/meta" "$CASE/away/tree.pack" "$CASE/payload/"
     : >"$F/second"
     : >"$F/calls.log"
 
@@ -3251,7 +3305,8 @@ POLICY
     echo changed >>"$CASE/payload/tree.pack"
     (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
-    check "a payload that is not the head it names: no commit is named" said "commit=unknown"
+    check "a payload whose pack is not the commit it names: refused" rc_is 125
+    check "a payload whose pack is not the commit it names: reason" said "start refused"
     cp "$CASE/tree.kept" "$CASE/payload/tree.pack"
 
     boat_never() {
@@ -3577,9 +3632,173 @@ SH
     (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
     rc=$?
     check "branch ignore file, finding in the history: refused" rc_is 125
-    check "branch ignore file, finding in the history: reason" said "payload verification or gitleaks failed"
+    check "branch ignore file, finding in the history: reason" said "gitleaks hit"
     rm "$CASE/home/finding"
     scans_once
+}
+
+one_answer() {
+    local why base tree commit list packed
+    refused_early() {
+        check "one answer: $1: refused" rc_is 125
+        check "one answer: $1: reason" said "start refused: gitleaks hit or scan failed"
+        check "one answer: $1: no machine" not_called "new|push"
+    }
+    for why in committed changed untracked linked word; do
+        new_case "answer-$why"
+        case "$why" in
+            committed) echo planted-finding >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam planted ;;
+            changed) echo planted-finding >>"$WT/b.txt" ;;
+            untracked) echo planted-finding >"$WT/new.txt" ;;
+            linked) mkdir "$WT/planted-finding" && echo ok >"$WT/planted-finding/file" && ln -s planted-finding/file "$WT/link" ;;
+        esac
+        if [ "$why" = word ]; then run -- echo planted-finding; else run -- true; fi
+        refused_early "$why"
+    done
+    new_case answer-fanout
+    echo planted-finding >"$WT/new.txt"
+    echo scripts/t/test-ok.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    refused_early "fanout"
+    new_case answer-fanout-word
+    echo 'exit 0' >"$WT/scripts/t/planted-finding.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm named || exit 1
+    echo scripts/t/planted-finding.sh >"$CASE/suites"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    refused_early "a suite's name"
+    new_case answer-fanout-late
+    for why in 1 2 3; do echo 'exit 0' >"$WT/scripts/t/s$why.sh"; echo "scripts/t/s$why.sh"; done >"$CASE/suites"
+    printf '%s\n' '#!/usr/bin/env bash' "echo planted-finding >'$WT/late.txt'" >"$F/on-new" && chmod +x "$F/on-new"
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites"
+    check "one answer: fanout, a late finding: refused" rc_is 125
+    check "one answer: fanout, a late finding: one line" test "$(grep -c 'start refused' "$CASE/err")" = 1
+    check "one answer: fanout, a late finding: nothing sent" not_pushed 'late[.]txt'
+    check "one answer: fanout, a late finding: no suite passes" test "$(grep -c '^\[PASS\]' "$CASE/out")" = 0
+    payload_case answer-payload
+    echo planted-finding >"$CASE/payload/two.txt"
+    payload -- true
+    refused_early "payload"
+    asked() { (cd "$WT" && pool scan --payload "$CASE/payload" "$@" && exit "$rc"); rc=$?; }
+    asked -- true
+    refused_early "scan, a finding in the folder"
+    echo fine >"$CASE/payload/two.txt"
+    asked -- true
+    check "one answer: scan, nothing to object to" rc_is 0
+    check "one answer: scan, nothing to object to: no machine" not_called "new|push"
+    asked -- echo planted-finding
+    refused_early "scan, a finding in the words"
+    base=$(git -C "$WT" rev-parse HEAD)
+    echo more >>"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam more || exit 1
+    commit=$(git -C "$WT" rev-parse HEAD)
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != git ] || { echo "$*" >"$HOME/range"; [ ! -e "$HOME/finding" ]; }' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, clean commits" rc_is 0
+    check "one answer: scan reads the named commits" grep -q -- "--log-opts=$base..$commit " "$CASE/home/range"
+    touch "$CASE/home/finding"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    refused_early "scan, a finding in the commits"
+    rm "$CASE/home/finding"
+    printf 'planted-finding\0' >"$WT/c.bin" && git -C "$WT" add c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm binary &&
+        git -C "$WT" rm -q c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm back || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -rq planted-finding .' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits without the binary file" rc_is 0
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a binary file that a later commit takes back"
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || ! grep -q planted-finding' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits with clean texts" rc_is 0
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m planted-finding || exit 1
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a commit message"
+    (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true && exit "$rc")
+    rc=$?
+    check "one answer: only scan takes commits" rc_is 2
+    payload_case answer-archive
+    mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$CASE/payload/files.tar" in.txt
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" payload -- true
+    refused_early "archive"
+    new_case answer-committed-archive
+    mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$WT/files.tar" in.txt
+    git -C "$WT" add files.tar && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm archive || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[[ "$1" != dir || " $* " != *" --max-archive-depth "* || ! -f files.tar ]] || ! tar -xOf files.tar | grep -q planted-finding' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" run -- true
+    refused_early "a committed archive"
+    payload_case answer-ignore-names
+    echo planted-finding >"$CASE/payload/.ignorelist" && : >"$CASE/payload/.gitleaksignore"
+    payload -- true
+    refused_early "a file beside an ignore list"
+    for why in same other copied extra tail link; do
+        payload_case "answer-pack-$why"
+        base=$(git -C "$WT" rev-parse HEAD)
+        [ "$why" != copied ] || { mkdir "$WT/new" && cp "$WT/a.txt" "$WT/new/copy.txt" && git -C "$WT" add new; } || exit 1
+        [ "$why" != link ] || { mkdir "$WT/sub" && link=$(git -C "$WT" -c user.name=t -c user.email=t@localhost commit-tree 'HEAD^{tree}' -m strange </dev/null) &&
+            git -C "$WT" update-index --add --cacheinfo "160000,$link,sub"; } || exit 1
+        seq 2000 >"$WT/b.txt" && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qam numbers || exit 1
+        tree=$(git -C "$WT" rev-parse 'HEAD^{tree}')
+        commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
+            GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
+            git -C "$WT" commit-tree "$tree" -p "$base" -m offbox </dev/null) || exit 1
+        printf '%s=%s\n' head "$(git -C "$WT" rev-parse HEAD)" base "$base" tree "$tree" commit "$commit" >"$CASE/payload/meta"
+        list=$(git -C "$WT" rev-list --objects "$commit" "^$base")
+        [ "$why" != link ] || list+=$'\n'$link
+        [ "$why" != extra ] || list+=$'\n'$(echo extra | git -C "$WT" hash-object -w --stdin)
+        packed=(-c pack.compression=9); [ "$why" = same ] || packed=(-c pack.compression=0)
+        if [ "$why" = copied ]; then
+            printf '%s\n^%s\n' "$commit" "$base" | git -C "$WT" -c pack.useSparse=true pack-objects --revs --thin --stdout -q >"$CASE/payload/tree.pack" || exit 1
+        else
+            git -C "$WT" "${packed[@]}" pack-objects --no-reuse-object --stdout -q <<<"$list" >"$CASE/payload/tree.pack" || exit 1
+        fi
+        [ "$why" != tail ] || python3 -I -c 'import hashlib, sys
+data = open(sys.argv[1], "rb").read() + b"strange"
+open(sys.argv[1], "wb").write(data + hashlib.sha1(data).digest())' "$CASE/payload/tree.pack" || exit 1
+        (cd "$WT" && payload -- true && exit "$rc")
+        rc=$?
+        case "$why" in
+            extra | tail | link) refused_early "a pack ($why)" ;;
+            *) check "one answer: a pack ($why) runs" rc_is 0 ;;
+        esac
+    done
+    for why in error missing skipped unread; do
+        new_case "answer-$why"
+        printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || exit 126' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+        case "$why" in
+            missing) printf '%s\n' '#!/usr/bin/env bash' 'exit 127' >"$CASE/bin/gitleaks" ;;
+            skipped) printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || echo "1:00PM WRN skipping file: permission denied path=x" >&2' >"$CASE/bin/gitleaks" ;;
+            unread) printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || echo "1:00PM ERR error=\"stderr is not empty\"" >&2' >"$CASE/bin/gitleaks" ;;
+        esac
+        PATH="$CASE/bin:$PATH" run -- true
+        refused_early "scan $why"
+    done
+    new_case answer-late
+    printf '%s\n' '#!/usr/bin/env bash' "echo planted-finding >'$WT/late.txt'" >"$F/on-new" && chmod +x "$F/on-new"
+    run -- true
+    check "one answer: a file that changed after the first look: refused" rc_is 125
+    check "one answer: a file that changed after the first look: reason" said "start refused"
+    check "one answer: a file that changed after the first look: not sent" not_pushed 'late[.]txt'
+    new_case answer-clean
+    echo planted-finding >"$WT/kept.log"
+    echo fine >"$WT/new.txt"
+    run -- cat new.txt
+    check "one answer: clean files run" rc_is 0
+    check "one answer: a file that is not sent does not count" not_pushed 'kept[.]log'
+    echo finer >"$WT/new.txt"
+    run -- cat new.txt
+    check "one answer: a second start with a change runs" printed finer
+    echo planted-finding >"$WT/new.txt"
+    run -- cat new.txt
+    check "one answer: a finding ends a start on a warm machine" rc_is 125
+    check "one answer: a finding ends a start on a warm machine: nothing runs" test ! -s "$CASE/out"
+    new_case answer-late-link
+    run -- true
+    echo fine >"$WT/new.txt"
+    echo fine >"$WT/planted-finding"
+    printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in stdin) ! grep -q planted-finding ;;' "dir) ln -sfn planted-finding '$WT/link' ;; esac" >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" run -- true
+    check "one answer: a link that changed after the first look: refused" rc_is 125
+    check "one answer: a link that changed after the first look: reason" said "start refused"
+    check "one answer: a link that changed after the first look: its list is not sent" not_pushed ' keep$'
 }
 
 scans_once() {
@@ -3703,6 +3922,7 @@ if [ -z "$groups" ]; then
     warm_rows
 elif [ "$groups" = compat ]; then
     second_service
+    one_answer
 elif command -v flock >/dev/null 2>&1; then
     for group in $groups; do
         ("paid100_$group"; echo END) >"$WORK/$group.rows" 2>&1 &

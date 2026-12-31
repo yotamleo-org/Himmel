@@ -46,6 +46,9 @@ build_tree() {
     suite unlisted 'exit 0'
     suite skip 'echo "SKIP x"'
     suite red 'exit 7'
+    suite flake '[ -e flake.log ] || { : >flake.log; exit 1; }'
+    suite slow 'sleep 20'
+    suite unending 'sleep 300'
     suite dark 'exit 0'
     suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
@@ -377,7 +380,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    *) read -r nap rc said <<<"$does"; sleep "$nap"; echo "$me-pool: $said" >&2; exit "$rc" ;;
+    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
@@ -1042,8 +1045,24 @@ filter="del(.jobs[] | select(.kind == \"commands\"))"'
     check "limit-cut: a suite that did not start" says ok2 cut - "not finished before the limit"
     check "limit-cut: a file that was cut" says good.test.mjs cut - "not finished before the limit"
     check "limit-cut: a job that did not start" says commands cut - "not finished before the limit"
+    jobs_are ok ok2 dark slow flake skip
+    answer_here 'cut=true
+body() { [ "$1" = shell ] || return 0; echo "[PASS] scripts/t/test-ok.sh (1s)"; echo "[FAIL] scripts/t/test-ok2.sh (rc=1, 3s)"; echo "[FAIL] scripts/t/test-dark.sh (rc=137, 2s)"; printf "a line cut in the mid\nOFFBOX-OVER %s\n" "$nonce"; echo "[FAIL] scripts/t/test-slow.sh (rc=137, 9s)"; }
+manifest() { echo "ran 0 scripts/t/test-ok.sh"; echo "ran 1 scripts/t/test-ok2.sh"; echo "ran 137 scripts/t/test-dark.sh"; echo "ran 4 scripts/t/test-flake.sh"; echo "ran 137 scripts/t/test-slow.sh"; }
+last() { :; }'
+    check "limit-cut: in a log cut in the middle the finished suite passes" says ok pass 0
+    check "limit-cut: there a suite that failed before the cut is red" says ok2 red 1
+    check "limit-cut: there a suite ended by the limit itself has no result" says slow cut - "not finished before the limit"
+    check "limit-cut: there a suite killed before the limit is red" says dark red 137
+    check "limit-cut: there a failure that only the list names is red" says flake red 4
+    check "limit-cut: there a suite without a line has no result" says skip cut - "not finished before the limit"
+    answer_here 'cut=true
+first() { printf "OFFBOX-LOG %s %s %s %s\n" 9999 "$head" "$1" "$2"; }
+last() { :; }'
+    check "limit-cut: a cut log of another run gives no pass" says ok cut - "not finished before the limit"
 }
 case_order() {
+    local order
     stand_in_pools 'BOAT_RUN_SECS=""' 'BOAT_RUN_SECS="3000"'
     jobs_are ok good.test.mjs fast commands
     ask google
@@ -1060,6 +1079,19 @@ case_order() {
     ask google --google-hostkey "$HOSTKEY"
     check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "order: the host key of the call goes on" grep -qF -- " --google-hostkey $HOSTKEY " <(tail -n 1 "$STUB/google.calls")
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\ngoogle-pool: a later line' >"$STUB/google.does"
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\nboat-pool: a later line' >"$STUB/boat.does"
+    for order in google boat-google; do
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask "$order"
+        check "order: $order: a no of the scan is the answer" nothing 75 "start refused: gitleaks hit or scan failed"
+        check "order: $order: a no of the scan ends the check" test "$(cat "$STUB/google.calls" "$STUB/boat.calls" | wc -l | tr -d ' ')" = 1
+    done
+    : >"$STUB/boat.calls"
+    LIST=(ok)
+    offbox
+    check "order: one list of suites: a no of the scan is the answer" refused "start refused: gitleaks hit or scan failed"
+    rm "$STUB/google.does" "$STUB/boat.does"
 }
 only_google() {
     check "$1: Google's result counts" ran_at google
@@ -1537,6 +1569,7 @@ real_places() {
     : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+    program "$CASE/home/.local/bin/gitleaks" '[ "$1" != stdin ] || cat >/dev/null'
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
 home='"'$CASE'"'/machines/${where#*@}
 echo "$*" >>'"'$CASE'"'/ssh.log
@@ -2057,6 +2090,12 @@ case_guest_limit() {
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
     check "guest-limit: the machine is clean" clean_machine "$M1"
+    jobs_are ok red unending
+    ask google
+    check "guest-limit: a cut set of suites: the machine marks where the kill began" grep -q '^OFFBOX-OVER ' "$OUT/logs/batch.log"
+    check "guest-limit: a cut set of suites: the finished one passes" says ok pass 0
+    check "guest-limit: a cut set of suites: the failed one is red" says red red 7
+    check "guest-limit: a cut set of suites: the unfinished one has no result" says unending cut - "not finished before the limit"
 }
 refusal() {
     local label=$1 said=$2

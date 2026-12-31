@@ -1,30 +1,5 @@
 #!/usr/bin/env bash
 # Tests for scripts/afk/self-heal.sh.
-#
-# Covers:
-#   classify
-#     1.  done row passes through unchanged (no dispatch spec).
-#     2.  substantive failure → triage row with DECISION, no dispatch spec.
-#     3.  lint (shellcheck) failure → dispatch spec, HELD out of rows.
-#     4.  encoding (BOM) failure → dispatch spec, class=encoding.
-#     5.  mixed lint + substantive (AssertionError) → substantive (fail-safe).
-#     6.  pre-commit "shellcheck....Failed" (lint + "Failed") → lint (mechanical).
-#     7.  non-done with empty/missing logfile → triage "no failure detail".
-#     8.  diff-range failure → dispatch spec, class=diff-range.
-#     9.  bad input: invalid status / too few fields / empty → exit 1.
-#    10.  no --dispatch-out but mechanical failures → warn on stderr.
-#   reconcile
-#    11.  fixed=done → green `done` row.
-#    12.  fixed=still-failing → blocker row ("still failing").
-#    13.  branch dispatched but absent from --fixed → "did not return" blocker.
-#    14.  empty plan → final == rows-in passthrough.
-#    15.  --fixed file absent entirely → all dispatched branches escalate.
-#   integration (EPIC-DONE swarm sim)
-#    16.  3-ticket fanout (done + auto-fixable lint + substantive) → classify →
-#         reconcile (lint fixed green) → morning-report.sh: lint ticket DONE,
-#         substantive ticket a DECISION, all three present, no run stopped.
-#   usage
-#    17.  missing subcommand / unknown subcommand / missing required args → exit 1.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

@@ -1,9 +1,6 @@
 // scripts/where-are-we/tests/symlink-entry.test.mjs — each CLI must
 // run main() when invoked through a symlinked directory (macOS /var → /private/var,
-// any symlinked dir on Linux). A raw `import.meta.url === pathToFileURL(argv[1])`
-// guard is false there, so main() never runs: empty output, rc 0. Every case
-// triggers a usage error, so "main ran" is observable as rc 1 + a stderr message
-// (rc 0 alone is exactly the bug).
+// any symlinked dir on Linux).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

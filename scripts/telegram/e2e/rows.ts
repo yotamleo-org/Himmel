@@ -17,7 +17,7 @@ export const BUILT: Record<Slice, () => boolean> = {
   C: () => source("scripts/telegram/telegram-api.ts").includes("setMessageReaction"),
   D: () => /chief-route[^\n]*\back\b|\back\|/.test(source("scripts/hooks/stop-chief-telegram-reply.sh")),
   E: () => source("scripts/handover/chief-kit/ask-mirror.sh").includes("live-chief"),
-  F: () => source("scripts/t3/chief-send.sh") !== "",
+  F: () => source("scripts/lib/merge-block-alert.sh").includes("chief_alert_t3"),
   G: () => !source("scripts/telegram/chief-route.ts").includes("t3-register <name>"),
   none: () => false,
 };

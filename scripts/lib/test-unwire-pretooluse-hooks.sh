@@ -202,5 +202,20 @@ for how in chain sessionend statusline; do
   check "$how: a symlinked target is left unchanged" "$(cat "$d/real.json")" "$real_before"
 done
 
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+for how in chain sessionend sessionstart; do
+  d="$td/mode-$how"; mkdir -p "$d"
+  case "$how" in
+    chain)        mkc "$d/s.json"; run=(bash "$unwire" "$d/s.json" 0 --chain) ;;
+    sessionend)   printf '%s' '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash /h/scripts/hooks/end-session-wiki.sh"}]}]}}' > "$d/s.json"; run=(bash "$unwire" --sessionend "$d/s.json") ;;
+    sessionstart) mk "$d/s.json"; run=(bash "$unwire" --sessionstart "$d/s.json") ;;
+  esac
+  chmod 640 "$d/s.json"; before="$(cat "$d/s.json")"
+  "${run[@]}" >/dev/null 2>&1
+  check "$how: the unwrite changed the file" "$([ "$(cat "$d/s.json")" != "$before" ] && echo yes || echo no)" "yes"
+  check "$how: the unwrite keeps the settings file mode" "$(mode_of "$d/s.json")" "640"
+  check "$how: no temp file is left beside the settings" "$(find "$d" -maxdepth 1 -name '.settings-write.*' | wc -l | tr -d ' ')" "0"
+done
+
 rm -rf "$td"
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

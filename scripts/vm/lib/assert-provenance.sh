@@ -263,11 +263,11 @@ if [ "$PROFILE" = all ]; then
     done
     CB="$D/crontab-B.txt"
     missing=""
-    for fam in Pipeline Qmd GraphMap; do
+    for fam in Pipeline Qmd; do
         [ -f "$CB" ] && grep -q "# HIMMEL-$fam" "$CB" || missing="$missing $fam"
     done
     if [ -z "$missing" ]; then
-        check precondition precondition PASS cadence-crontab-armed-at-B "a HIMMEL-{Pipeline,Qmd,GraphMap}* line is armed after install"
+        check precondition precondition PASS cadence-crontab-armed-at-B "a HIMMEL-{Pipeline,Qmd}* line is armed after install"
     else
         check precondition precondition FAIL cadence-crontab-armed-at-B "no armed line for:$missing (crontab-B.txt $([ -f "$CB" ] && echo "read" || echo absent)): cadence-crontab-removed cannot observe a leftover"
     fi
@@ -435,7 +435,7 @@ else
     : >"$D/ledger-paths.txt"
     : >"$D/ledger-trees.txt"
 fi
-run_state="^$H/(\\.himmel/state/config-audit/(backups|locks)(/|\$)|\\.local/state/himmel(/bus)?\$|proj/\\.git/himmel-install-pending\$|\\.claude/himmel/state\\.json\$)"
+run_state="^$H/(\\.himmel/state/config-audit/(backups|locks)(/|\$)|\\.local/state/himmel(/bus)?\$|proj/\\.git/himmel-install-pending\$|proj/\\.git/info/exclude\$|\\.claude/himmel/state\\.json\$)"
 unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | grep -vE "$run_state" | awk -v h="$H/" 'FILENAME == ARGV[1] { if ($0 != "") { p[$0] = 1; x = $0; while (sub(/\/[^\/]*$/, "", x) && x != "" && x "/" != h) a[x] = 1 } next }
     FILENAME == ARGV[2] { if ($0 != "") t[$0] = 1; next }
     { hit = ($0 in p) || ($0 in a) || ($0 in t); x = $0; while (!hit) { sub(/\/[^\/]*$/, "", x); if (x == "" || x "/" == h) break; if (x in t) hit = 1 } if (!hit) print }' "$D/ledger-paths.txt" "$D/ledger-trees.txt" - )

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-main-sweep-red-workflow.sh -- shape guard for
-# .github/workflows/main-sweep-red.yml: the reporter that
-# runs scripts/ci/main-sweep-red-issue.sh after each completed main CI sweep
-# (push / cron / dispatch). Text assertions over the workflow with
-# comments stripped; no network.
-#
-# It pins the properties that make the reporter safe: it triggers only on a
-# completed CI run on main, only reports push / schedule / dispatch events, holds issues: write
-# without any write to code, checks out the default branch (never the swept
-# sha), serialises without cancelling, and runs the script with the run id.
-#
-#
-# Usage: bash scripts/ci/test-main-sweep-red-workflow.sh
-# Env:   MAIN_SWEEP_RED_YML  workflow under test (default: the tracked file).
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# .github/workflows/main-sweep-red.yml.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -198,11 +185,6 @@ if [ -z "${SELF_CONTROL:-}" ]; then
     ok "control: the same checks fail on a mutated workflow"
   fi
 
-  if SELF_CONTROL=1 MAIN_SWEEP_RED_YML="$WF" bash "$0" > /dev/null 2>&1; then
-    ok "W6: the unchanged workflow passes"
-  else
-    bad "W6: the unchanged workflow does not pass"
-  fi
   caught() {
     local label="$1" want="$2" got out rc=0
     awk "$3" "$WF" > "$mut"

@@ -15,7 +15,7 @@ import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { constants, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
+import { appendIfExists, appendOutboxLine, atomicWrite, chatSession, defaultRoot, sessionDir } from "./bus";
 import { askLiveChief, hasT3Program, markRetired, projectPath, readRetired, readLiveChief, refreshLiveChief, repliesUnread, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { defaultAccessPath, isAllowed, isGroupAllowed, loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
@@ -169,7 +169,7 @@ export const foldLine = (text: string): string => text.trim().replace(/\r?\n/g, 
 
 const hhmm = (d = new Date()) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
 
-const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/m;
+const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you(?: \d+)?:/m;
 const asksFile = (root: string) => join(root, "consoles", "asks.ndjson");
 type AskRow = { ask: string; id: number; chat: number; group?: number; console?: string; at: string; quote: string };
 const askQuote = (text: string): string => text.split("\n", 1)[0].trim().slice(0, 200);
@@ -3521,7 +3521,7 @@ export async function queueFileRouted(root: string, chat: number, path: string, 
 }
 
 export type MsgClass = "escalate" | "monitor" | "silent";
-type ClassRow = { kind: string; class: MsgClass; group?: string; cap?: number | "none"; copy?: false; "ref-word"?: string };
+type ClassRow = { kind: string; class: MsgClass; group?: string; cap?: number | "none"; "ref-word"?: string };
 type ClassTable = { cap: number; rows: ClassRow[] };
 const KIND_RE = /^[a-z0-9][a-zA-Z0-9:._-]{0,95}$/;
 const FAMILY_RE = /^cadence:[a-z0-9]+-[a-z0-9]+-/;
@@ -3556,14 +3556,6 @@ export function kindChat(kind: string | undefined, chatId: number, text: string,
   if (!group) return stay("n/a");
   const to = groupChat(deps.routes.chats[group], deps.access, group);
   return to.chat === null ? stay(to.state) : { chat: to.chat, group, state: "ok" };
-}
-
-export async function copyToAlerts(root: string, kind: string | undefined, chatId: number, text: string, deps: { table: ClassTable | null; access: Access | null }, guardText = text): Promise<boolean> {
-  const row = resolveKind(deps.table, kind);
-  if (!row || row.class !== "escalate" || row.copy === false || row.group === "go-grants" || row.group === "sign-in" || kind === "chief-reply" || kind === "monitor-chat-down") return false;
-  if (chatId !== operatorChatId(deps.access) || /salus/i.test(guardText)) return false;
-  try { await spoolMonitor(root, text, kind); return true; }
-  catch (e) { console.error(`[chief-route] the copy to the alerts chat was not queued: ${e instanceof Error ? e.message : e}`); return false; }
 }
 
 const TELEGRAM_PART_LIMIT = 3000;
@@ -3772,14 +3764,12 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     if (parts.length > 1) capState = "split";
     if (!owed) {
       let to: ReturnType<typeof kindChat> = { chat: chatId, group: null, state: "n/a" };
-      let access: Access | null = null;
-      try { access = await loadAccess(); to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access, routes: readRoutes() }); }
+      try { to = kindChat(kind, chatId, `${text}\n${sent}`, { table, access: await loadAccess(), routes: readRoutes() }); }
       catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); }
       if (to.group) { groupDest = `group:${to.group}`; askGroup = to.chat; }
       else if (to.state === "invalid") groupDest = `operator-fallback:${resolveKind(table, kind)?.group}`;
       const fallback = to.group ? { chat: chatId, group: to.group, console: o.consoleName } : undefined;
       for (const [i, part] of parts.entries()) await replyViaOutbox(root, to.chat, part, o.consoleName, firstUnder(i, to.chat, chatId, o.replyTo), undefined, undefined, undefined, true, fallback, kind);
-      if (access) await copyToAlerts(root, kind, chatId, sent, { table, access }, `${text}\n${sent}`);
     }
     queued = parts.length;
     if ((kind === "chief-reply" || kind === "chief-ask") && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName, askGroup);
@@ -3900,7 +3890,7 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
         await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
         await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
       }
-      const file = join(root, "sessions", chat < 0 ? `group_${chat}` : "__chat__", "outbox.jsonl");
+      const file = join(sessionDir(root, await chatSession(root, chat)), "outbox.jsonl");
       const queued = (await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; })).split("\n")
         .map(line => { try { return JSON.parse(line); } catch { return null; } });
       let snapshot: Promise<Map<string, OwedReceipt>> | undefined;

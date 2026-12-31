@@ -1,50 +1,8 @@
 #!/usr/bin/env bash
-# billed-opt-in: arming
+# billed-opt-in: HIMMEL_BILLED_OK
 # refresh-graph-map.sh — incremental graphify refresh + curated-MOC publish for
-# one corpus. The schedulable core behind the interval refresh that
-# bounds graph drift.
-#
-# WHY: graphify graphs are point-in-time snapshots that drift as the corpus
-# changes. A full sync is ~$2 (measured 2026-07-09); `graphify --update` is
-# INCREMENTAL (only changed files re-extracted) so a frequent (e.g. daily) run
-# is cheap. This wraps the fence-safe refresh so a scheduler (or an operator)
-# can call it per corpus.
-#
-# FENCE SAFETY: extraction never runs on a live vault — we operate on a
-# scratchpad COPY carrying a `.graphify-corpus` marker (same discipline as the
-# harvest tools + the egress matrix). The derived graph.json, full
-# GRAPH_REPORT.md, and semantic cache artifacts land in the corpus's repo-local
-# `graphify-out/` (the "latest in repo" substrate); only the curated MOC is
-# published to the vault's
-# 60-Maps/ (the tracked artifact that "moves" on update).
-#
-# Usage:
-#   refresh-graph-map.sh --name luna --corpus-root <path> --backend deepseek \
-#       --maps-dir <luna>/60-Maps --title "Graphify Luna Map" --slug graphify-luna-map \
-#       [--corpus-tag luna] [--scratch <dir>] [--no-update]
-#
-#   refresh-graph-map.sh --name luna --corpus-root <path> --maps-dir <luna>/60-Maps \
-#       --title "Graphify Luna Map" --slug graphify-luna-map \
-#       --promote-only <scratch-workdir> [--publish] [--force] [--allow-unverified-corpus]
-#
-# --promote-only recovers an ORPHANED, finished extraction (a
-# scratch workdir `graphify-refresh-<name>-*` holding graphify-out/, or a
-# `graphify-refresh-<name>-*.quarantine` holding graph.json directly) without
-# re-paying for it: validate -> extraction lock -> promote lock -> harden ->
-# host-path leak scan -> promote + manifest stamp. No corpus copy, no
-# extraction. The MOC is published ONLY with --publish. The workdir is never
-# deleted or quarantined; success prints "promoted; safe to remove <dir>".
-#
-# Exit: 0 ok; 1 usage/IO; 2 fence/graphify failure; 3 extraction skipped, not a
-# failure, graphify-out was left untouched (the bank is at/over threshold, or the
-# station's graph role or choice sends no semantic pass here; the stderr line says
-# which); 4 chunk cap reached; 5 hollow chunk failure (give-up or no-progress fallback).
-# Exits 4/5 keep finished chunks cached without promoting a partial graph.
-#
-# Freshness guard: this script REBUILDS the graph. To CHECK whether an existing
-# graphify-out/ is still fresh (and not orphaned from its corpus) before querying
-# it, run check-graph-freshness.sh --out <graphify-out> [--max-age-days N]
-# (companion script, same dir).
+# one corpus.
+# Exit: 0 ok, 1 usage or file error, 2 refused or graphify failed, 3 no extraction, 4 chunk cap reached, 5 empty chunks.
 set -euo pipefail
 _nc_fallback=0 _nc_pass=0 _nc_ok=0 _nc_verdict="" _nc_helper=""
 
@@ -63,6 +21,53 @@ CORPUS_ID="" MAPS_ID="" MAPS_PARENT_ID=""
 PROMOTE_ONLY="" PUBLISH=0 FORCE=0 ALLOW_UNVERIFIED=0 DO_EXTRACT=1
 PROMOTE_ONLY_DIR="" PROMOTE_ONLY_SHAPE=""
 usage() { echo "usage: refresh-graph-map.sh --name N --corpus-root P --maps-dir D --title T --slug S [--backend B] [--corpus-tag T] [--corpus-class C] [--corpus-id DEV:INODE] [--maps-id DEV:INODE] [--maps-parent-id DEV:INODE] [--out-root DIR] [--merge-into-live] [--scratch DIR] [--no-update] [--promote-only WORKDIR [--publish] [--force] [--allow-unverified-corpus]]" >&2; exit 1; }
+help() {
+  cat <<'EOF'
+Usage:
+  refresh-graph-map.sh --name N --corpus-root P --maps-dir D --title T --slug S [options]
+  refresh-graph-map.sh --name N --corpus-root P --maps-dir D --title T --slug S
+      --promote-only WORKDIR [--publish] [--force] [--allow-unverified-corpus]
+
+Refresh the graphify graph of one corpus and publish its map note to
+<maps-dir>/<slug>.md. The extraction runs on a scratch copy, never on the corpus
+itself. It costs model usage, so it needs HIMMEL_BILLED_OK=1.
+
+Options:
+  --backend B          graphify backend (default claude-api)
+  --corpus-class C     class for the egress check (default luna-personal)
+  --corpus-tag T       corpus tag written into the map note
+  --out-root DIR       put graphify-out below DIR, outside the corpus (default:
+                       $GRAPHIFY_OUT_ROOT, else the corpus itself)
+  --merge-into-live    merge the extraction into the live graph
+  --scratch DIR        parent of the scratch copy (default $TMPDIR, else the
+                       system temp folder)
+  --no-update          no extraction: publish the map note from the existing report
+  --promote-only WORKDIR
+                       promote a finished extraction that was left in its scratch
+                       workdir, without paying for it again; WORKDIR is never
+                       removed
+  --publish            with --promote-only: publish the map note too
+  --force              with --promote-only: promote although the live graph is newer
+  --allow-unverified-corpus
+                       with --promote-only: accept a workdir without corpus markers
+  --corpus-id, --maps-id, --maps-parent-id DEV:INODE
+                       refuse when the folder is no longer the one checked before
+
+Environment:
+  GRAPHIFY_MAX_CONCURRENCY     parallel model calls (default 6; 1 for a local ollama)
+  GRAPHIFY_MAX_CHUNKS_PER_RUN  chunk cap of one run; 0 means no cap
+  GRAPHIFY_BACKUP_KEEP         dated backup folders to keep (default 3; 0 keeps all)
+
+Exit:
+  0   ok
+  1   usage or file error
+  2   refused (egress check, lock, unsafe path) or graphify failed
+  3   no extraction, graphify-out untouched; the reason is on stderr
+  4   chunk cap reached; finished chunks are cached, the next run goes on
+  5   chunks kept coming back empty; finished chunks are cached, nothing promoted
+  77  refused by the test-run guard
+EOF
+}
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="${2:-}"; shift 2 ;;
@@ -87,6 +92,7 @@ while [ $# -gt 0 ]; do
     --publish) PUBLISH=1; shift ;;
     --force) FORCE=1; shift ;;
     --allow-unverified-corpus) ALLOW_UNVERIFIED=1; shift ;;
+    -h|--help) help; exit 0 ;;
     *) echo "refresh-graph-map: unknown flag: $1" >&2; usage ;;
   esac
 done
@@ -208,6 +214,10 @@ _nc_early_gate() {
     fi
   fi
 }
+if [ "$DO_EXTRACT" -eq 1 ] && [ "${HIMMEL_BILLED_OK:-}" != 1 ]; then
+  echo "refresh-graph-map: no schedule runs this any more, and it costs model usage: start it by hand with HIMMEL_BILLED_OK=1 (graphify-out left untouched)" >&2
+  exit 3
+fi
 if [[ $DO_EXTRACT == 1 ]]; then _nc_early_gate; fi
 
 GRAPHIFY_BACKEND="$BACKEND"

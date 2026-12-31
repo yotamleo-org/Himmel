@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import * as D from './db.mjs';
+import { openReadOnly } from './open-readonly.mjs';
 
 const { StateDbError } = D;
 const SCHEMA = 4;
@@ -116,6 +118,67 @@ export function addPaper(db, file) {
   });
 }
 
+const FLOOR = 'judge_threads_floor';
+const CURSOR = 'judge_threads_read';
+const SAID_NONE = /^\W*none\b(?!\s+of\b)|^\W*no findings\.|^\W*(?:blocking )?findings:\W*none\b|^\W*verdict:[^\n]{0,20}\bnone\b/i;
+
+const SAID_YES = /^\W*(?:GO|SOUND)\b|^[^\n]{0,60}[:)]\W*GO\b|^[^\n]{0,60}[)`]:\W*[Nn]one\b(?![^\n]*\bmissing\b)/;
+const saidNone = (text) => {
+  const start = text.replace(/^\[harness:[^\]]*\]\s*/, '').slice(0, 400);
+  return !/^\W*NO[- ]?GO\b/i.test(start) && (SAID_NONE.test(start) || SAID_YES.test(start));
+};
+
+function answersOf(items, settled) {
+  const out = [];
+  let last = null;
+  for (const item of items) {
+    if (item.type === 'assistant_message') { if (item.text) last = item; continue; }
+    if (last) out.push(last);
+    last = null;
+  }
+  if (last && settled) out.push(last);
+  return out;
+}
+
+function threadRows(t3, thread, floor) {
+  const meta = JSON.parse(thread.payload_json);
+  if (meta.lineage?.relationshipToParent !== 'subagent') return [];
+  const items = t3.prepare(`SELECT type, updated_at AS at, json_extract(payload_json, '$.text') AS text FROM orchestration_v2_projection_turn_items
+    WHERE thread_id=? AND type IN ('user_message', 'assistant_message') ORDER BY ordinal`).all(thread.thread_id);
+  const asked = items.find((i) => i.type === 'user_message')?.text ?? '';
+  const ticket = (thread.title.match(TICKET) ?? asked.match(TICKET))?.[0] ?? null;
+  const ours = Boolean(ticket?.startsWith('HIMMEL-'));
+  const pr = thread.title.match(/(?:\bPR|\bpull request|#|^judge:?)\s*#?([0-9]{4,6})\b/i)?.[1];
+  return answersOf(items, meta.settledOverride === 'settled' || (meta.settledOverride !== 'unsettled' && Boolean(meta.settledAt))).map((a, n) => ({
+    path: `t3:${thread.thread_id}#${n + 1}`, qid: thread.thread_id, name: `round-${n + 1}`, stamp: '',
+    pr: ours && pr ? Number(pr) : null, repo: ours ? 'himmel' : null, branch: ticket, head: null,
+    verdict: saidNone(a.text) ? 'GO' : 'NO-GO', model: meta.modelSelection?.model ?? null, written_at: a.at, cause: null, points: '[]',
+  })).filter((r) => r.written_at > floor);
+}
+
+export function importThreads(db, file) {
+  if (!fs.existsSync(file)) return { written: 0 };
+  const meta = (key) => db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value;
+  const floor = meta(FLOOR) ?? db.prepare("SELECT max(written_at) AS at FROM verdicts WHERE path NOT LIKE 't3:%'").get().at ?? '';
+  const since = meta(CURSOR) ?? floor;
+  const t3 = openReadOnly(DatabaseSync, file);
+  let threads, rows;
+  try {
+    t3.exec('PRAGMA busy_timeout=2000');
+    threads = t3.prepare("SELECT thread_id, updated_at, title, payload_json FROM orchestration_v2_projection_threads WHERE updated_at > ? AND title LIKE 'judge%'").all(since);
+    rows = threads.flatMap((t) => threadRows(t3, t, floor));
+  } finally { t3.close(); }
+  if (!threads.length) return { written: 0 };
+  D.cacheWrite(db, () => {
+    const put = upsert(db);
+    for (const row of rows) put.run(...valuesOf(row));
+    const keep = db.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    keep.run(FLOOR, floor);
+    keep.run(CURSOR, threads.reduce((at, t) => (t.updated_at > at ? t.updated_at : at), since));
+  });
+  return { written: rows.length };
+}
+
 export function papersOfHead(db, head) {
   const newest = db.prepare('SELECT max(written_at) AS at FROM verdicts WHERE pr=? AND path >= ? AND path < ?');
   const folder = (file) => path.dirname(path.dirname(file));
@@ -129,12 +192,12 @@ export function papersOfHead(db, head) {
 const LIST_LIMIT = 100;
 
 export function latestByPr(db, limit = LIST_LIMIT) {
-  const newest = db.prepare(`SELECT * FROM verdicts WHERE pr IS NOT NULL AND verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
+  const newest = db.prepare(`SELECT * FROM verdicts WHERE (pr IS NOT NULL OR (path LIKE 't3:%' AND repo IS NOT NULL)) AND verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
     ORDER BY written_at DESC, name LIKE 'import-%', path`);
   const out = new Map();
   for (const r of newest.iterate()) {
-    const repo = path.basename(path.dirname(path.dirname(path.dirname(r.path))));
-    const key = `${repo}#${r.pr}`;
+    const repo = r.path.startsWith('t3:') ? r.repo : path.basename(path.dirname(path.dirname(path.dirname(r.path))));
+    const key = `${repo}#${r.pr ?? r.branch}`;
     if (out.has(key)) continue;
     const points = JSON.parse(r.points).map((p) => ({ ...p, state: p.kind === 'leftover' && TICKET.test(p.text) ? 'filed' : 'open' }));
     out.set(key, { id: r.path, repo, pr: r.pr, branch: r.branch, verdict: r.verdict, cause: r.cause, model: r.model, writtenAt: r.written_at, points });
@@ -143,31 +206,76 @@ export function latestByPr(db, limit = LIST_LIMIT) {
   return [...out.values()];
 }
 
+const MODEL = /claude-(opus|sonnet|haiku|fable)(-[0-9]+)+|gpt-[0-9.]+(-[a-z]+)?|gemini-[0-9]+(-[a-z]+)?/;
+const WEEKS = 12;
+
+const mondayOf = (at) => {
+  const d = new Date(at ?? '');
+  if (Number.isNaN(d.getTime())) return null;
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+
+export function numbersOf(db) {
+  const rows = db.prepare(`SELECT verdict, head, written_at, model, cause FROM verdicts AS p WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
+    AND coalesce(model,'') NOT IN ('auto-go','chief-delta-noop') AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
+    AND NOT (name LIKE 'import-pr%' AND EXISTS (SELECT 1 FROM verdicts AS o WHERE o.head=p.head AND o.verdict=p.verdict AND o.written_at=p.written_at AND o.path<>p.path
+      AND substr(o.path, 1, length(o.path) - length(o.qid) - length(o.name) - 4)=substr(p.path, 1, length(p.path) - length(p.qid) - length(p.name) - 4)
+      AND ((o.qid=p.qid AND p.name='import-pr' || p.pr || '-' || o.name)
+        OR (p.qid='lane-pr' || p.pr AND p.name='import-pr' || p.pr || '-' || o.qid || CASE o.name WHEN 'lane' THEN '' ELSE '-' || o.name END))))`).all();
+  const lastYes = new Map();
+  for (const r of rows) if (r.verdict === 'GO' && r.written_at > (lastYes.get(r.head) ?? '')) lastYes.set(r.head, r.written_at);
+  const total = { go: 0, nogo: 0 };
+  const weeks = new Map(), reasons = new Map(), models = new Map();
+  const bucket = (map, key, start) => map.get(key) ?? map.set(key, start).get(key);
+  for (const r of rows) {
+    const side = r.verdict === 'GO' ? 'go' : 'nogo';
+    total[side]++;
+    const from = mondayOf(r.written_at);
+    if (from) bucket(weeks, from, { from, go: 0, nogo: 0 })[side]++;
+    const model = r.model?.match(MODEL)?.[0] ?? (!r.model || r.model === 'unknown' ? null : 'other');
+    bucket(models, model, { model, go: 0, nogo: 0 })[side]++;
+    if (side === 'go') continue;
+    const reason = bucket(reasons, r.cause, { cause: r.cause, nogo: 0, flipped: 0 });
+    reason.nogo++;
+    if (r.head && lastYes.get(r.head) > r.written_at) reason.flipped++;
+  }
+  return {
+    ...total,
+    weeks: [...weeks.values()].sort((a, b) => b.from.localeCompare(a.from)).slice(0, WEEKS),
+    reasons: [...reasons.values()].sort((a, b) => b.nogo - a.nogo || String(a.cause).localeCompare(String(b.cause))),
+    models: [...models.values()].sort((a, b) => b.go + b.nogo - a.go - a.nogo || String(a.model).localeCompare(String(b.model))),
+  };
+}
+
 export function paperText(db, file) {
   if (!db.prepare('SELECT 1 x FROM verdicts WHERE path=?').get(file) || !stillThere(file)) throw new StateDbError('missing', 'no such paper');
   return fs.readFileSync(file, 'utf8');
 }
 
 function main([op, arg, ...extra]) {
-  const known = op === 'list' ? !arg : ['import', 'add', 'head', 'text'].includes(op) && arg;
-  if (!known || extra.length) throw new StateDbError('usage', 'verdicts.mjs import <verdicts-dir> | add <paper.md> | head <sha> | list | text <paper.md>');
+  const whole = op === 'list' || op === 'numbers';
+  const known = whole ? !arg : ['import', 'add', 'head', 'text', 'threads'].includes(op) && arg;
+  if (!known || extra.length) throw new StateDbError('usage', 'verdicts.mjs import <verdicts-dir> | add <paper.md> | head <sha> | list | numbers | text <paper.md> | threads <t3-db>');
+  const optional = op === 'add' || op === 'threads';
   let R;
   try { R = D.resolveRoot(); } catch (e) {
-    if (op === 'add') return 0;
+    if (optional) return 0;
     throw e;
   }
   const none = () => {
-    if (op === 'add') return 0;
-    if (op === 'list') { process.stdout.write('null\n'); return 0; }
+    if (optional) return 0;
+    if (whole) { process.stdout.write('null\n'); return 0; }
     throw new StateDbError('missing', 'no database with the paper table here; run himmel-state migrate from the primary checkout');
   };
   if (!fs.existsSync(R.dbPath)) return none();
-  const db = op === 'import' || op === 'add' ? D.openWriter(R.dbPath) : D.openReader(R.dbPath);
+  const db = op === 'import' || optional ? D.openWriter(R.dbPath) : D.openReader(R.dbPath);
   try {
     if (!ready(db)) return none();
     if (op === 'add') addPaper(db, arg);
+    else if (op === 'threads') process.stdout.write(`${JSON.stringify(importThreads(db, arg))}\n`);
     else if (op === 'text') process.stdout.write(paperText(db, arg));
-    else if (op === 'list') process.stdout.write(`${JSON.stringify(latestByPr(db))}\n`);
+    else if (whole) process.stdout.write(`${JSON.stringify(op === 'list' ? latestByPr(db) : numbersOf(db))}\n`);
     else process.stdout.write(`${JSON.stringify(op === 'head' ? papersOfHead(db, arg) : importPapers(db, arg))}\n`);
     return 0;
   } finally { db.close(); }

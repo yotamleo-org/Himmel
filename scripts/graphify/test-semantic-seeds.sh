@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-semantic-seeds.sh -- a plain-language query that names no file starts graphify from the
-# files whose content matches its meaning. graphify seeds on the question's words against node
-# labels, so "how does a chief hand work to a worker" started from one-word labels and the file that
-# answers it (the glossary) was missing. worker-graph.sh adds semantic-seeds.py's files as --seed
-# after any anchor seeds. Stub graphify; every row runs everywhere.
+# test-semantic-seeds.sh -- a query that names no file starts graphify from the files whose content matches its meaning.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/worker-graph.sh"
