@@ -41,6 +41,11 @@ walk_narrow() {
     | grep -oE '\$\{?(SCRIPT_DIR|REPO_ROOT|_PROV_LIB_DIR|_PROVREAD_LIB_DIR|_QMDBIN_LIB_DIR)\}?/[A-Za-z0-9_./-]+' || true
 }
 
+walk_beside() {
+  { grep -ohE '(\.|source) "(\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)|\$\{?(settings_write|prim)_lib_dir\}?)/[A-Za-z0-9_.-]+' "$repo_root/$1" 2>/dev/null || true; } \
+    | sed -E "s#^.*/#\\\$REPO_ROOT/$(dirname "$1")/#"
+}
+
 loop_line=$(grep -n '^[[:space:]]*for helper in ' "$entry" | head -1 || true)
 [ -n "$loop_line" ] || fail "no 'for helper in …' loop found in $entry -- did it move or get reworded?"
 helper_names=$(printf '%s\n' "$loop_line" | sed -E 's/^[0-9]+:[[:space:]]*for helper in ([^;]+);.*/\1/')
@@ -79,7 +84,7 @@ while [ "${#queue[@]}" -gt 0 ]; do
       case "$seen_file" in *" $child "*) continue ;; esac
       reached+=("$child")
       next+=("$child")
-    done < <(walk_narrow "$fpath" | sort -u)
+    done < <({ walk_narrow "$fpath"; walk_beside "$rel"; } | sort -u)
   done
   queue=(${next[@]+"${next[@]}"})
 done
@@ -92,6 +97,11 @@ reached=("${deduped[@]}")
 bundle_files=$(awk '/const BUNDLE_FILES_POSIX = \[/{f=1;next} f && /\]/{f=0} f' "$bundle_js" \
   | grep -oE "'[^']+'" | tr -d "'")
 [ -n "$bundle_files" ] || fail "could not parse BUNDLE_FILES_POSIX out of $bundle_js"
+
+case " ${reached[*]} " in
+  *" scripts/lib/settings-write.sh "*) : ;;
+  *) fail "closure walk no longer reaches scripts/lib/settings-write.sh, which the unwire helpers source -- walk_beside likely stale" ;;
+esac
 
 missing=()
 for rel in "${reached[@]}"; do

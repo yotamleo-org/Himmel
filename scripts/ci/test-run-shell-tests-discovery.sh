@@ -1,51 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-discovery.sh — the run-shell-tests.sh cases
-# about the SCAN ROOT and the environment the run measured, rather than about
-# the suites themselves.
-#
-#   18. SKIP_LIST scan-root invariance: a directory-qualified
-#       entry skips its suite identically under a full scan, a scoped scan of
-#       its own directory, a trailing-slash spelling of that root and --list --
-#       byte-identical [SKIP] lines -- with controls proving the skip stays
-#       selective, matches on a "/" boundary rather than a substring, does not
-#       reach a same-basename suite in another directory, holds under a
-#       SYMLINKED scan root (where `find` drops the "scripts/" component), and
-#       matches a '*' table entry literally rather than as a glob (probed
-#       through SUITE_TIER, which really uses the shared predicate), does the
-#       same for a caller-supplied --skip-extra entry, and keeps --skip-extra
-#       SCAN-ROOT-relative rather than suffix-matched. 18j does the same
-#       collision check for SUITE_REQUIRE_TOOL; Case 12c (in
-#       test-run-shell-tests.sh) covers SUITE_CONDITIONAL. 18h/18l also hold
-#       the sibling discovery bug on that same symlinked root:
-#       pre-fix, `find` never descends into a symlinked scan root at all, so
-#       discovery returns EMPTY and the runner exits 1; 18h asserts exit 0 and
-#       that the suite under the link EXECUTED, 18l asserts --list plans them identically through
-#       the link path as through the physical root. 18m is a no-regression
-#       PIN rather than a red-first case: it proves the fix's `-H`
-#       (dereference the scan-root ARGUMENT only) never widened into `-L`
-#       (follow every symlink `find` walks past), by planting a symlink one
-#       level below a physical, non-linked scan root and asserting the suite
-#       behind it is NOT discovered, alongside a real sibling suite that IS.
-#       18m-R is that pin's RED control: it runs the same
-#       fixture against a scratch `-L` mutant of the runner through the
-#       RED-control contract, so the `-H` vs `-L` distinction 18m claims is
-#       EXECUTED, not just asserted in prose.
-#   21. A run that measured its own ENVIRONMENT, not the tests:
-#       a scan root deleted or replaced mid-run aborts, and a run whose
-#       failures are overwhelmingly rc=127 reports CONTAMINATED rather than
-#       posting a fabricated tally.
-#
-# These two are cheap (~4s together); they are their own file for SIZE, not
-# for speed — they were 941 lines of the pre-split file. The rest of the
-# family is test-run-shell-tests.sh (the core cases), -timing.sh (16, 20) and
-# the three -rotation*.sh suites; shared fixtures are in
-# run-shell-tests-fixture.sh.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-discovery.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-discovery.sh: run-shell-tests.sh cases on the scan root and the measured environment.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

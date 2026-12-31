@@ -838,7 +838,7 @@ printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Pr
 rc=0; out50f="$(env -u UNGUARDED_LAUNCH_OK HANDOVER_REGISTRY="$reg50" bash "$SCRIPT" --dry-run --no-profile PROJ-9026-N3-fold "$fdoc50" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "guard_worker_folded_worktree_checked: exit 18" "$rc" "18"
 contains "guard_worker_folded_worktree_checked: the folded worktree is the folder judged" "$out50f" "$wt50 does not load the himmel guard hooks"
-contains "guard_worker_folded_worktree_checked: the refusal reason is the check's" "$out50f" "does not load the himmel guard hooks (user guard layer incomplete (run himmelctl ensure))."
+contains "guard_worker_folded_worktree_checked: the refusal reason is the check's" "$out50f" "does not load the himmel guard hooks (not a given scope: "
 
 d50o="$tmp/c50o"; mk_launch_stubs "$d50o" "PROJ-9026-N3-optout"
 rc=0; out50o="$(UNGUARDED_LAUNCH_OK=1 some_doc="$doc50" RUN_WORKER_ARGS=--no-profile run_worker "$d50o" "$scratch50" "PROJ-9026-N3-optout" "claude-sonnet-5" 2>&1 >/dev/null)" || rc=$?
