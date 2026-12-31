@@ -17,8 +17,10 @@ Rules:
      inventory outside a code fence, or that has a '## Fact ownership' section,
      needs a table there with an owner column and at least one data row. Every
      row names an owner. Column 2 of each row cites existing repo-relative
-     paths in backticks, or reads 'none (grep: `<pattern>`)'.
-  2. Every spec has '## Invariants': 'none', or lines that open with I<n>.
+     paths in backticks, or reads 'none (grep: `<pattern>`)'. A flag or a word
+     in backticks without '/', '.' or a glob character is not looked up.
+  2. Every spec has '## Invariants': 'none', or lines that open with I<n>;
+     an indented line may continue one.
   3. Every I<n> stands in the plan on a line that names its test ('test-',
      '.test.' or 'Test:'). The plan is a file of its own.
 --spec-only skips rule 3.

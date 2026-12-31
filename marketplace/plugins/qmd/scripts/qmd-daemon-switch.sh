@@ -23,6 +23,8 @@ Exit codes:
   2    wrong argument
 
 Environment:
+  XDG_CACHE_HOME         the daemon pid is read from qmd/mcp.pid in it (default
+                         ~/.cache)
   QMD_DAEMON_OFF_FLAG    the flag file (default ~/.himmel/state/qmd-daemon.off)
   QMD_DAEMON_DISABLED=1  keeps the daemon off; 'on' then removes the flag and
                          exits 0, but starts nothing
