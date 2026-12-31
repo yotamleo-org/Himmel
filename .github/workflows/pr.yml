@@ -427,7 +427,7 @@ jobs:
   tests:
     name: tests
     needs: [pick, part]
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
     timeout-minutes: 5

@@ -60,10 +60,11 @@ TEXT
 absent=""
 while IFS= read -r text; do case "$part" in *"$text"*) ;; *) absent="$absent [$text]" ;; esac; done < "$fx/wanted"
 if [ -z "$absent" ]; then pass "pr.yml runs every part"; else fail "pr.yml does not run the parts, it lacks:$absent"; fi
+if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass "the job tests always runs: GitHub takes a skipped check for a passed one"; else fail "the job tests can be skipped, and GitHub takes that for passed"; fi
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]'; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
-for bad in 'failure skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]'; do
+for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]'; do
     read -r a b c <<< "$bad"
     if verdict "$a" "$b" "$c"; then fail "the job tests is green with: $bad"; else pass "the job tests is red with: $bad"; fi
 done
