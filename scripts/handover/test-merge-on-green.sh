@@ -70,7 +70,6 @@ mog_build_fixture() {
     cp "$SCRIPT_DIR/../setup/dedupe-plugin-installs.sh" "$tmp/scripts/setup/dedupe-plugin-installs.sh" || return 1
     cp "$SCRIPT_DIR/chief-kit/append-results.sh" "$tmp/scripts/handover/chief-kit/append-results.sh" || return 1
     cp "$SCRIPT_DIR/chief-kit/owe.sh" "$tmp/scripts/handover/chief-kit/owe.sh" || return 1
-    cp "$SCRIPT_DIR/owed-events.py" "$tmp/scripts/handover/owed-events.py" || return 1
     cp "$SCRIPT_DIR/chief-kit/owed-events.py" "$tmp/scripts/handover/chief-kit/owed-events.py" || return 1
     cp "$SCRIPT_DIR/../lib/pr_remainder.py" "$tmp/scripts/lib/pr_remainder.py" || return 1
     case "${MOG_BO_REPORT:-real}" in
@@ -101,7 +100,7 @@ mog_build_fixture() {
     cp "${TS_LIB_SRC:-$SCRIPT_DIR/../lib/ticket-status.sh}" "$tmp/scripts/lib/ticket-status.sh" || return 1
     cp "$SCRIPT_DIR/../lib/load-dotenv.sh" "$tmp/scripts/lib/load-dotenv.sh" || return 1
     cp "$SCRIPT_DIR/../lib/required-checks.sh" "$SCRIPT_DIR/../lib/prim.sh" "$SCRIPT_DIR/../lib/flock.sh" "$SCRIPT_DIR/../lib/status-marker.sh" "$SCRIPT_DIR/../lib/merge-rows-effective.py" "$tmp/scripts/lib/" || return 1
-    cp -R "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
+    cp -r "$SCRIPT_DIR/../lib/flock-fallback" "$tmp/scripts/lib/" || return 1
     # shellcheck disable=SC2016 # $* must reach the stub FILE unexpanded
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/funnel.log"\n' "$tmp" > "$tmp/scripts/handover/chief-kit/worker-jira-status.sh"
     cat > "$tmp/scripts/cr/cr-thread-recorder.sh" <<'STUB'
@@ -902,11 +901,11 @@ assert_clear_not_invoked() {
 }
 merge_line() { grep -E '^pr merge( |$)' "$LAST_GH_LOG" 2>/dev/null; }
 assert_merge_has() {
-    if grep -qF -- "$2" < <(merge_line); then pass
+    if merge_line | grep -qF -- "$2"; then pass
     else fail "$1 (pr merge invocation lacks '$2'; got: $(merge_line 2>/dev/null || echo '<no pr merge call>'))"; fi
 }
 assert_merge_lacks() {
-    if grep -qF -- "$2" < <(merge_line); then fail "$1 (pr merge invocation unexpectedly has '$2'; got: $(merge_line))"
+    if merge_line | grep -qF -- "$2"; then fail "$1 (pr merge invocation unexpectedly has '$2'; got: $(merge_line))"
     else pass; fi
 }
 STATE_REQUERY_REGEX='^pr view [0-9]+ --repo [^ ]+ --json state(,headRefOid,baseRefName)?( |$)'
@@ -2761,7 +2760,7 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ] && [ "${HIMMEL_6079_SELF:-0}" != "1" ]; t
     cp "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig"
     _cd_out="$(HIMMEL_CONSOLE_DOC="$_cd_dir/sentinel.md" HIMMEL_CONSOLE_NAME="live-chief" HIMMEL_6079_SELF=1 bash "$SCRIPT_DIR/test-merge-on-green.sh" 2>&1)"; _cd_rc=$?
     if [ "$_cd_rc" -eq 0 ] && cmp -s "$_cd_dir/sentinel.md" "$_cd_dir/sentinel.orig" \
-        && grep -qF 'chief-doc-partial=unset' <<< "$_cd_out"; then
+        && printf '%s\n' "$_cd_out" | grep -qF 'chief-doc-partial=unset'; then
         pass; echo "  chief-doc hermetic (sentinel byte-identical after a bare merge)"
     else
         fail "bare merge touched the caller's HIMMEL_CONSOLE_DOC (rc=$_cd_rc): $(cat "$_cd_dir/sentinel.md")"

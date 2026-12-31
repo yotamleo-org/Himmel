@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: T3 thread-list ignores background tasks of a stopped session, and owed-events keeps an acknowledged staged notice away for 7 days
-# mutate: scripts/handover/owed-events.py::and now - closed_epoch.get(r['id'], r.get('epoch', 0)) < 7 * 86400
+# mutate: scripts/handover/chief-kit/owed-events.py::and now - closed_epoch.get(r['id'], r.get('epoch', 0)) < 7 * 86400
 # not-shown: the live T3 Code server and Jira (scratch databases and a stand-in), the repairs of lost-runs, station-checks and pipeline-cadence (shown by their test rows), and any host other than Linux
 set -u
 
@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 for req in \
     scripts/t3/thread-list.sh \
-    scripts/handover/owed-events.py; do
+    scripts/handover/chief-kit/owed-events.py; do
     [ -f "$req" ] || fail "missing $req"
 done
 

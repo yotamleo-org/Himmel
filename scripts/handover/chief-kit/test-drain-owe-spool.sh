@@ -3,9 +3,10 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DRAIN="$HERE/../drain-owe-spool.sh"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+DRAIN="$REPO_ROOT/scripts/handover/drain-owe-spool.sh"
 OLD_DRAIN="$HERE/drain-owe-spool.sh"
-OWED="$HERE/../owed-events.py"
+OWED="$HERE/owed-events.py"
 W="$(mktemp -d "${TMPDIR:?}/drain-spool.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
@@ -86,6 +87,15 @@ out="$(bash "$OLD_DRAIN" --bucket "$OLD_BUCKET" --chief chief-old --spool "$W/ol
 check "10 live drain through old chief-kit path (rc)" "$rc" 0
 check "10 live drain through old chief-kit path (out)" "$out" '{"spool_bad": []}'
 check "10 old chief-kit path delivers row to owed.jsonl" "$(bash "$HERE/owe.sh" list --all --json --bucket "$OLD_BUCKET" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" 1
+
+sib_d="$W/sib/scripts/handover"; mkdir -p "$sib_d/chief-kit"
+cp "$DRAIN" "$sib_d/drain-owe-spool.sh"
+printf 'import sys; print("sibling:" + "|".join(sys.argv[1:])); sys.exit(9)\n' > "$sib_d/owed-events.py"
+printf 'import sys; print("old-kit"); sys.exit(8)\n' > "$sib_d/chief-kit/owed-events.py"
+printf '{}\n' > "$W/sib-spool.jsonl"
+out="$(bash "$sib_d/drain-owe-spool.sh" --bucket "$BUCKET" --chief chief-s --spool "$W/sib-spool.jsonl" --project ACME --handover-root "$ROOT" 2>&1)"; rc=$?
+check "11 prefers sibling owed-events.py when moved (rc)" "$rc" 9
+check "11 prefers sibling owed-events.py when moved (out)" "${out%%|*}" "sibling:drain"
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"
