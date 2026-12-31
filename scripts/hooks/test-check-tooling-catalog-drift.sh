@@ -116,3 +116,26 @@ echo 'ok - a CRLF checkout attribute does not false-reject a staged LF chart'
 echo stale >> docs/assets/safety-layers.svg
 git add docs/assets/safety-layers.svg
 reject 'python3 scripts/docs/render-readme-charts.py'
+git reset -q
+
+mkdir -p scripts/demo
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/demo/job.sh
+printf '{"cadences":[{"id":"demo","label":"demo","script":"scripts/demo/job.sh","description":"daily demo","requires":"none","recommended":false}]}\n' > scripts/himmelctl/lib/cadence-registry.json
+printf '# Cadences\n\n<!-- BEGIN GENERATED cadence-table -->\n<!-- END GENERATED cadence-table -->\n' > docs/cadences.md
+bash scripts/docs/gen-cadence-table.sh >/dev/null
+git add scripts/demo/job.sh scripts/himmelctl/lib/cadence-registry.json docs/cadences.md
+bash "$hook"
+echo 'ok - matching staged cadence table passes'
+git -c user.email=test@example.com -c user.name=test commit -qm cadence
+printf '# Cadences\n\n<!-- BEGIN GENERATED cadence-table -->\nstale\n<!-- END GENERATED cadence-table -->\n' > docs/cadences.md
+git add docs/cadences.md
+reject 'bash scripts/docs/gen-cadence-table.sh'
+git reset -q
+
+printf 'null\n' > scripts/himmelctl/lib/cadence-registry.json
+git add scripts/himmelctl/lib/cadence-registry.json
+git -c user.email=test@example.com -c user.name=test commit -qm null-cadence
+echo other > other-file
+git add other-file
+bash "$hook"
+echo 'ok - null registry json does not crash unrelated staged check'

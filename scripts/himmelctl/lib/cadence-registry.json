@@ -57,7 +57,7 @@
       "id": "rollup",
       "label": "weekly roll-up",
       "script": "scripts/eval/rollup-cadence.sh",
-      "description": "weekly (Monday 06:00) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no usage",
+      "description": "weekly (Monday 06:00 local) velocity, cost and health roll-up that the Fleet Trends tab and the Health page read — git and local scripts only, no claude session, no usage",
       "doc_note": "Runs `weekly-rollup.py write --versions 2` from the primary checkout; its first run back-fills 12 weeks. Also accepts `run` and `arm --day 0-6 --time HH:MM`; Configure shows it as a switch, and Trends says whether it is off or on and not run yet",
       "requires": "none",
       "recommended": false

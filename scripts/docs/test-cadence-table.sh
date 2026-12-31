@@ -138,5 +138,50 @@ else
     bad "6 duplicate id" "rc=$rc: $err"
 fi
 
+f_omit=$(fixture omit)
+bash "$GEN" --root "$f_omit" >/dev/null 2>&1
+python3 -I - "$f_omit/docs/cadences.md" <<'PY'
+import sys
+p = sys.argv[1]
+lines = [l for l in open(p, encoding="utf-8") if "| `demo` |" not in l]
+open(p, "w", encoding="utf-8").write("".join(lines))
+PY
+err=$(bash "$GEN" --check --root "$f_omit" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [[ "$err" == *"is stale"* ]]; then
+    ok "7 omitting a registry row from a marked table fails --check"
+else
+    bad "7 omitted row" "rc=$rc: $err"
+fi
+
+f_sym=$(fixture sym)
+bash "$GEN" --root "$f_sym" >/dev/null 2>&1
+cp "$f_sym/docs/cadences.md" "$f_sym/outside.md"
+rm "$f_sym/docs/cadences.md"
+ln -s "$f_sym/outside.md" "$f_sym/docs/cadences.md"
+err=$(bash "$GEN" --check --root "$f_sym" 2>&1)
+rc=$?
+if [ "$rc" -eq 1 ] && [[ "$err" == *"symlink"* ]]; then
+    ok "8 symlinked docs/cadences.md fails --check"
+else
+    bad "8 symlink check" "rc=$rc: $err"
+fi
+
+f_crlf=$(fixture crlf)
+python3 -I - "$f_crlf/docs/cadences.md" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8", newline="").read().replace("\r\n", "\n").replace("\n", "\r\n")
+open(p, "w", encoding="utf-8", newline="").write(s)
+PY
+bash "$GEN" --root "$f_crlf" >/dev/null 2>&1
+rc=$?
+has_crlf=$(python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); print("yes" if b"\r\n" in d and b"\n" not in d.replace(b"\r\n",b"") else "no")' "$f_crlf/docs/cadences.md")
+if [ "$rc" -eq 0 ] && [ "$has_crlf" = yes ] && bash "$GEN" --check --root "$f_crlf" >/dev/null 2>&1; then
+    ok "9 CRLF page preserves CRLF outside and inside markers"
+else
+    bad "9 CRLF preserve" "rc=$rc has_crlf=$has_crlf"
+fi
+
 echo "passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

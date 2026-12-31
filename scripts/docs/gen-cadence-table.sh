@@ -126,8 +126,11 @@ for idx, row in enumerate(rows):
     lines.append(f"| `{cell(cid)}` | `{cell(script)}` | {cell(when)} | {cell(summary)} |")
 
 target = os.path.join(root, PAGE)
+if os.path.islink(target):
+    print(f"gen-cadence-table: {PAGE} is a symlink; refusing to use it", file=sys.stderr)
+    sys.exit(1)
 try:
-    with open(target, encoding="utf-8") as fh:
+    with open(target, encoding="utf-8", newline="") as fh:
         committed = fh.read()
 except OSError:
     print(f"gen-cadence-table: missing {PAGE}", file=sys.stderr)
@@ -145,9 +148,10 @@ if problems:
         print(f"gen-cadence-table: {p}", file=sys.stderr)
     sys.exit(1)
 
+nl = "\r\n" if "\r\n" in committed else "\n"
 head, rest = committed.split(BEGIN, 1)
 _, tail = rest.split(END, 1)
-page = head + BEGIN + "\n" + "\n".join(lines) + "\n" + END + tail
+page = head + BEGIN + nl + nl.join(lines) + nl + END + tail
 
 if mode == "check":
     if committed != page:
@@ -155,13 +159,9 @@ if mode == "check":
         sys.exit(1)
     sys.exit(0)
 
-if os.path.islink(target):
-    print(f"gen-cadence-table: {PAGE} is a symlink; refusing to write through it", file=sys.stderr)
-    sys.exit(1)
-
 fd, tmp = tempfile.mkstemp(prefix=".cadence-table.", dir=os.path.dirname(target))
 try:
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
         fh.write(page)
     os.chmod(tmp, os.stat(target).st_mode & 0o7777)
     os.replace(tmp, target)
