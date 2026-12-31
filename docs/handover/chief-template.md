@@ -16,9 +16,9 @@
 
    `/chief new`, `/chief start`, and `/chief recover` acquire the lock and print
    this token: adopt it and record it in your first `## Results` bullet; never
-   start a second chief on a page whose lock is held. `/chief next` never
-   acquires: when the block reads `none yet` and the lock is `free`, acquire
-   your own lock before acting. Check with
+   start a second chief on a page whose lock is held.
+   `/chief next` never acquires: when the block reads `none yet` and the lock is
+   `free`, acquire your own lock before acting. Check with
    `HANDOVER_DIR="{{HANDOVER_ROOT}}" bash "{{REPO}}/scripts/handover/queue-lock.sh" status "<this file>"`.
 2. **Read `## Live state` and `## Current direction` below** before dispatching
    new work so open work and running workers are never duplicated.
@@ -49,7 +49,7 @@ After compaction, re-read `## Live state` and `## Current direction` on this
 page and append a `COMPACTED <HH:MM>` bullet under `## Results`.
 
 Carry open work and running workers into the next handover page:
-`bash "{{REPO}}/scripts/handover/chief/chief.sh" recover --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md"`
+`bash "{{REPO}}/scripts/handover/chief/chief.sh" recover --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --model '{{MODEL}}'`
 
 Release the queue lock when wrapping:
 `HANDOVER_DIR="{{HANDOVER_ROOT}}" bash "{{REPO}}/scripts/handover/queue-lock.sh" release "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token>`
