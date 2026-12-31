@@ -3211,12 +3211,14 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   assert.match(chainCeilingProblems({ adapter }).join('\n'), /adapter names --entry-timeout-s/);
 });
 
+const PROGRAM_SESSION = '00000000-0000-4000-8000-000000000001';
+
 const CALL_PAYLOAD = (extra = {}) =>
   JSON.stringify({
     hook_event_name: 'PreToolUse',
     tool_name: 'Read',
     tool_use_id: 'toolu_01IDENTITYA',
-    session_id: 'sess-identity',
+    session_id: PROGRAM_SESSION,
     tool_input: { file_path: '/tmp/example.txt' },
     ...extra,
   });
@@ -3318,7 +3320,7 @@ test('the run log holds one row per invocation and shares the invocation id with
     assert.equal(row.invocation, skipRows[0].invocation);
     assert.equal(row.callId, 'toolu_01IDENTITYA');
     assert.equal(row.tool, 'Read');
-    assert.equal(row.session, 'sess-identity');
+    assert.equal(row.session, PROGRAM_SESSION);
     assert.equal(row.event, 'PreToolUse');
     assert.equal(row.origin, 'test');
     assert.equal(row.exit, 0);
@@ -3559,6 +3561,65 @@ test('run rows never land in the project log from a test-shaped call', () => {
       assert.equal(rows.length, 1, 'a call with an id and no override is a production run');
       assert.equal(rows[0].origin, 'production');
       assert.equal(rows[0].callId, 'toolu_01IDENTITYA');
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+});
+
+const withoutLogOverrides = (project) => {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: project };
+  delete env.RUN_HOOK_CHAIN_SKIP_LOG;
+  delete env.RUN_HOOK_CHAIN_RUN_LOG;
+  return env;
+};
+
+test('a made-up session id is a test run even without the test variables', () => {
+  withChain((dir) => {
+    const project = makeTmpDir('hook-bash-origin-project-');
+    try {
+      for (const session_id of ['h9-grok-1', 'ev-1', PROGRAM_SESSION, `agent-${PROGRAM_SESSION}`]) {
+        spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
+          { encoding: 'utf8', input: CALL_PAYLOAD({ session_id }), env: withoutLogOverrides(project) });
+      }
+      const rows = jsonlRows(join(project, '.claude', 'logs', 'hook-runs.jsonl'));
+      assert.deepEqual(rows.map((r) => r.origin), ['test', 'test', 'production', 'production']);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+});
+
+test('a run in a linked worktree logs into the primary checkout, so removing the worktree keeps the record', () => {
+  withChain((dir) => {
+    const root = makeTmpDir('hook-bash-worktree-log-');
+    try {
+      const primary = join(root, 'primary');
+      const linked = join(root, 'linked');
+      mkdirSync(join(primary, '.git', 'worktrees', 'linked'), { recursive: true });
+      mkdirSync(linked);
+      writeFileSync(join(linked, '.git'), `gitdir: ${join(primary, '.git', 'worktrees', 'linked')}\n`);
+      spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'allow.sh')],
+        { encoding: 'utf8', input: CALL_PAYLOAD(), env: withoutLogOverrides(linked) });
+      rmSync(linked, { recursive: true, force: true });
+      assert.equal(jsonlRows(join(primary, '.claude', 'logs', 'hook-runs.jsonl')).length, 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test('a skip with neither a session nor a call id leaves the project skip log alone', () => {
+  withChain((dir) => {
+    const project = makeTmpDir('hook-bash-skip-log-project-');
+    try {
+      const skipLog = join(project, '.claude', 'logs', 'hook-chain-skips.jsonl');
+      const run = (input) => spawnSync(process.execPath, [LAUNCHER, '--chain', join(dir, 'hang.sh')],
+        { encoding: 'utf8', input, env: { ...withoutLogOverrides(project), RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' } });
+      run(PAYLOAD);
+      assert.equal(existsSync(skipLog), false, 'a fixture payload writes no skip row');
+      run(CALL_PAYLOAD());
+      assert.equal(jsonlRows(skipLog).length, 1, 'a real call still writes its skip row');
     } finally {
       rmSync(project, { recursive: true, force: true });
     }

@@ -500,13 +500,26 @@ function hostSlow(ctx, st) {
   }
 }
 
+function chainLogDir() {
+  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  let home = projectDir;
+  try {
+    const link = /^gitdir: (.+?)\r?\n?$/.exec(fs.readFileSync(path.join(projectDir, '.git'), 'utf8'));
+    const primary = link && /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(path.resolve(projectDir, link[1]));
+    if (primary && fs.statSync(primary[1]).isDirectory()) home = primary[1];
+  } catch (_e) {
+    home = projectDir;
+  }
+  return path.join(home, '.claude', 'logs');
+}
+
 function skipLogPath() {
   if (process.env.RUN_HOOK_CHAIN_SKIP_LOG) return process.env.RUN_HOOK_CHAIN_SKIP_LOG;
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  return path.join(projectDir, '.claude', 'logs', 'hook-chain-skips.jsonl');
+  return path.join(chainLogDir(), 'hook-chain-skips.jsonl');
 }
 
 function logChainSkip(row) {
+  if (!process.env.RUN_HOOK_CHAIN_SKIP_LOG && !row.sessionId && !row.callId) return;
   try {
     const file = skipLogPath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -567,8 +580,12 @@ function newInvocationId() {
   return crypto.randomBytes(6).toString('hex');
 }
 
-function chainOrigin() {
-  return process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG ? 'test' : 'production';
+const PROGRAM_SESSION_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function chainOrigin(hookInput) {
+  if (process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG) return 'test';
+  const session = hookInput && hookInput.session_id;
+  return typeof session === 'string' && session && !PROGRAM_SESSION_SHAPE.test(session) ? 'test' : 'production';
 }
 
 function bashParseFailure(script, stderr) {
@@ -585,7 +602,7 @@ function recordHookFault(input, script, result) {
   if (!timedOut && result.status === 2 && !bashParseFailure(script, result.stderr)) return;
   if (!timedOut && result.error && !isRecoverableEpipe(result)) return;
   const { event, callId } = callIdentity(input);
-  if (event !== 'PreToolUse' || !callId || chainOrigin() !== 'production') return;
+  if (event !== 'PreToolUse' || !callId || chainOrigin(input) !== 'production') return;
   try {
     const file = process.env.HIMMEL_AGENT_FAULTS_FILE || path.join(os.homedir(), '.himmel', 'state', 'agent-faults.jsonl');
     const name = path.basename(script);
@@ -606,7 +623,7 @@ function recordHookFault(input, script, result) {
 
 function rowIdentity(hookInput, invocation, occurrence) {
   const { callId, tool, event } = callIdentity(hookInput);
-  return { callId, tool, event, invocation, occurrence, origin: chainOrigin() };
+  return { callId, tool, event, invocation, occurrence, origin: chainOrigin(hookInput) };
 }
 
 // eslint-disable-next-line no-control-regex
@@ -636,8 +653,7 @@ function denyLine(message) {
 
 function runLogPath() {
   if (process.env.RUN_HOOK_CHAIN_RUN_LOG) return process.env.RUN_HOOK_CHAIN_RUN_LOG;
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  return path.join(projectDir, '.claude', 'logs', 'hook-runs.jsonl');
+  return path.join(chainLogDir(), 'hook-runs.jsonl');
 }
 
 function shouldLogRun(callId) {
@@ -655,7 +671,7 @@ function logChainRun(ctx, st, code) {
     const row = {
       ts: new Date(ctx.startedAt).toISOString(),
       v: 1,
-      origin: chainOrigin(),
+      origin: chainOrigin(ctx.hookInput),
       event,
       session: ctx.sessionId,
       callId,
