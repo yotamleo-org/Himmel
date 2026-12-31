@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Unit test for scripts/hooks/block-write-into-main-checkout.sh — an adopted
-# primary's worker worktree: a chief may run `git -C <adopted primary> worktree add -b <new> <primary>/.claude/worktrees/<leaf> [<sha>]`
-# when the primary is a registered himmel adapter (origin nwo in
-# scripts/guardrails/himmel-adapters.json AND realpath in the handover registry).
+# primary's worker worktree: a chief may run `git -C <adopted primary> worktree add -b <new> <primary>/.claude/worktrees/<leaf> [<sha>]`.
 # Every other write aimed at that primary, and the same shape aimed at an
 # unregistered repo, a non-adapter repo, or himmel's own primary, stays refused.
 # Platform guard: any POSIX bash 3.2+ (same as the guard). A sibling of
@@ -69,10 +67,9 @@ ln -s "$FIX/adopter-link/src" "$FIX/adopter-link/.claude/worktrees"
 AD="$FIX/adopter"; UN="$FIX/adopter-unreg"; NA="$FIX/notadapter"; LK="$FIX/adopter-link"
 SHA="$(git -C "$AD" rev-parse HEAD)"
 
-REG="$FIX/registry.json"
-printf '{"repos":{"voice":{"path":"%s"},"na":{"path":"%s"},"lk":{"path":"%s"},"himmel":{"path":"%s"}}}\n' \
-    "$AD" "$NA" "$LK" "$HARNESS" > "$REG"
-export HANDOVER_REGISTRY="$REG"
+mkdir -p "$HOME/.claude/himmel"
+printf '{"schemaVersion":1,"harness":"claude","targets":{},"given":{"%s":{},"%s":{},"%s":{},"%s":{}}}\n' \
+    "$AD" "$NA" "$LK" "$HARNESS" > "$HOME/.claude/himmel/state.json"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -111,21 +108,21 @@ _row() {
 
 W="$AD/.claude/worktrees"
 
-echo "== a chief creates a worker worktree in a registered adopted primary =="
+echo "== a chief creates a worker worktree in a listed adopted primary =="
 _row "1 add -b <new> <primary>/.claude/worktrees/<leaf> <sha> (ALLOW)"       allow "git -C $AD worktree add -b feat/x-1 $W/feat+x-1 $SHA"
 _row "1b same, no commit-ish (ALLOW)"                                         allow "git -C $AD worktree add -b feat/x-2 $W/feat+x-2"
 _row "1c same, -q (ALLOW)"                                                    allow "git -C $AD worktree add -q -b feat/x-3 $W/feat+x-3 HEAD"
 _row "1d same, chief cwd is another primary (ALLOW)"                          allow "git -C $AD worktree add -b feat/x-4 $W/feat+x-4 HEAD" "$FIX/primary"
 _row "1e same, cwd /tmp (ALLOW)"                                              allow "git -C $AD worktree add -b feat/x-5 $W/feat+x-5 HEAD" /tmp
 
-echo "== refusals: the repo is not a registered adapter =="
-_row "2a adapter origin but not in the registry"                              block "git -C $UN worktree add -b feat/x $UN/.claude/worktrees/feat+x HEAD"
-_row "2b registered but origin not in himmel-adapters.json"                   block "git -C $NA worktree add -b feat/x $NA/.claude/worktrees/feat+x HEAD"
+echo "== refusals: the repo is not a listed adapter =="
+_row "2a adapter origin but not in the list"                              block "git -C $UN worktree add -b feat/x $UN/.claude/worktrees/feat+x HEAD"
+_row "2b listed but origin not in himmel-adapters.json"                   block "git -C $NA worktree add -b feat/x $NA/.claude/worktrees/feat+x HEAD"
 _row "2c a plain primary"                                                     block "git -C $FIX/primary worktree add -b feat/x $FIX/primary/.claude/worktrees/feat+x HEAD"
 rc=0; bash "$HOOKS/../handover/chief-kit/adopted-primary.sh" "$HARNESS" >/dev/null 2>&1 || rc=$?
-if [ "$rc" = 1 ]; then ok "2d helper: himmel's own primary, registered, is not an adopted primary"; else bad "2d helper: himmel's own primary matched (rc=$rc)"; fi
+if [ "$rc" = 1 ]; then ok "2d helper: himmel's own primary, listed, is not an adopted primary"; else bad "2d helper: himmel's own primary matched (rc=$rc)"; fi
 rc=0; bash "$HOOKS/../handover/chief-kit/adopted-primary.sh" "$AD" >/dev/null 2>&1 || rc=$?
-if [ "$rc" = 0 ]; then ok "2e helper: the registered adapter primary matches"; else bad "2e helper: the registered adapter primary did not match (rc=$rc)"; fi
+if [ "$rc" = 0 ]; then ok "2e helper: the listed adapter primary matches"; else bad "2e helper: the listed adapter primary did not match (rc=$rc)"; fi
 
 echo "== refusals: the target =="
 _row "3a target outside .claude/worktrees (in the primary)"                   block "git -C $AD worktree add -b feat/x $AD/feat+x HEAD"

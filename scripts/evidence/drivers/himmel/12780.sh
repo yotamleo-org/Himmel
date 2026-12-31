@@ -4,6 +4,7 @@
 # mutate: scripts/api-lane/readonly-tools.mjs::lines.push(offset === 1 && limit === undefined ? blob : blob.split('\n').slice(offset - 1, end).join('\n'));
 # not-shown: Live requests to https://ai.google.dev/ or https://api.openai.com/, continuation tokens, billing, vault checks and verdict signing.
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 
 work=$(mktemp -d "${TMPDIR:?}/judge.XXXXXX") || exit 2 # prim-ok: isolated recorder scratch repository
 trap 'rm -rf "$work"' EXIT

@@ -3427,6 +3427,7 @@ qmd_marked_checkout() {
   elif guarded run rm -f -- "$link"; then
     echo "  removed: $link (qmd global symlink)"
     prov_read_outcome removed "$lu" "ours"
+    qmd_put_back_own "$link"
   else
     echo "  WARN: could not remove $link" >&2
     fail_step "qmd-fork ledger remove: $link"
@@ -3622,6 +3623,31 @@ qmd_stop_server() {
   done
 }
 
+qmd_put_back_own() {
+  local path="$1" aside="" d n best=-1
+  [ ! -e "$path" ] || [ "$DRY_RUN" -eq 1 ] || return 0
+  for d in "$path".pre-fork-backup "$path".pre-fork-backup.[0-9]*; do
+    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] || continue
+    [ "$(cat -- "$d/.himmel-moved-aside" 2>/dev/null)" = 'moved aside by himmel install' ] || continue
+    n="${d#"$path".pre-fork-backup}"
+    n="${n#.}"
+    case "$n" in *[!0-9]*) continue ;; esac
+    [ "$((10#${n:-0}))" -gt "$best" ] || continue
+    best=$((10#${n:-0}))
+    aside="$d"
+  done
+  [ -n "$aside" ] || return 0
+  ! keep_for_index "$aside" || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would restore: $path (from $aside)"
+  elif guarded run mv -- "$aside" "$path" && guarded run rm -f -- "$path/.himmel-moved-aside"; then
+    echo "  restored: $path (your own qmd, moved aside at install)"
+  else
+    echo "  WARN: could not put your own qmd back; look at $aside and $path" >&2
+    fail_step "qmd-fork ledger restore: $path"
+  fi
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3639,6 +3665,7 @@ qmd_unwire_global_symlink() {
   if [ ! -L "$path" ]; then
     echo "  kept: $path (already-absent)"
     prov_read_outcome kept "$u" "already-absent"
+    qmd_put_back_own "$path"
     return 0
   fi
   cur_target="$(readlink -- "$path" 2>/dev/null || true)"
@@ -3671,6 +3698,7 @@ qmd_unwire_global_symlink() {
   if guarded run rm -f -- "$path"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $path (qmd global symlink)"
     prov_read_outcome removed "$u" "ours"
+    qmd_put_back_own "$path"
   else
     echo "  WARN: could not remove $path" >&2
     fail_step "qmd-fork ledger remove: $path"

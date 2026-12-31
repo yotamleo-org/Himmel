@@ -6630,6 +6630,14 @@ without marker collision.
 
 **Wiring:** `matcher: "Agent"` PostToolUse stanza in `.claude/settings.json`.
 
+### Command guards judge what `rtk` runs
+
+A guard sees the text the agent typed, before the rewrite of `rtk hook claude`. The guards for deleting,
+for reading secrets, for infrastructure, for graph-tool egress and for `git stash` call `guard_drop_rtk`
+(`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
+and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
+program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
+
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
 Not an enforcement hook — a fail-OPEN wrapper around the user-level

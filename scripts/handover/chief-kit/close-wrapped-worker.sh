@@ -135,7 +135,7 @@
 #      (wrap-subtree-check.sh reported WITHHELD, or could not prove CLOSABLE)
 #   7  refused - the matched session still has a live in-process subagent (an
 #      Agent-tool child, e.g. a chief's judge call), or live-subagents.sh
-#      could not prove it has none; an unprobed transcript version is exit 11
+#      could not prove it has none
 #   8  refused - the doc names a session-scratchpad clone (/tmp/claude-<uid>/
 #      <project>/<session>/scratchpad/<clone>) holding commits on no remote
 #      (that clone dies with the session), or the check could not run: the doc
@@ -147,8 +147,7 @@
 #   9  refused - proof handoff could not be persisted; no TERM or retirement
 #  10  refused (--finished) - the doc names no PR, the PR is not MERGED or cannot be read, no named
 #      worktree exists, or a named worktree is dirty or not at the PR's head
-#  11  refused - the transcript version needs a live probe; chief-wait wakes
-#      once with the named cause instead of silently retrying exit 7. Or (the proof backstop, a
+#  11  refused - (the proof backstop, a
 #      worker doc with a READY bullet whose PR merged; --check only reads) an owed proof of the worker's merged PR is not settled: the repo of the doc cannot
 #      be resolved, gh cannot be read, or an owed row or PR-body line can be neither woken nor
 #      rebuilt; its message opens `owed proof state not settled` and names the id or line
@@ -1018,12 +1017,8 @@ subagents_out=$(bash "$LIVE_SUBAGENTS" --session "$digest_sid" --projects "$PROJ
 subagents_rc=$?
 if [ "$subagents_rc" -ne 0 ]; then
     echo "$subagents_out"
-    unprobed_version=$(printf '%s\n' "$subagents_out" | sed -n 's/^live-subagents-unprobed-version=//p')
     if [ "$subagents_rc" -eq 1 ]; then
         echo "close-wrapped-worker: refusing to signal pid $matched - session $digest_sid has live subagents (above); retry once they finish" >&2
-    elif [ "$subagents_rc" -eq 2 ] && [ -n "$unprobed_version" ]; then
-        echo "close-wrapped-worker: refusing to signal pid $matched - unprobed-version=$unprobed_version; a live transcript probe is required before retrying" >&2
-        exit 11
     else
         echo "close-wrapped-worker: refusing to signal pid $matched - cannot prove session '$digest_sid' has no live subagents (above); retry shortly" >&2
     fi

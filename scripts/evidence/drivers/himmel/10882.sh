@@ -4,6 +4,7 @@
 # mutate: scripts/handover/chief-kit/chief-wait.sh::grep -vxF -f <(printf
 # not-shown: the real tick, the real next-dispatchable pool read and a live fleet; the tick, the dispatcher and the bank verdict are stubs, and the tick line's dispatchable= field is covered by the parked tick suite (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 src="$PWD/scripts/handover/chief-kit"
 [ -f "$src/chief-wait.sh" ] || { echo "setup: chief-wait.sh is absent"; exit 2; }

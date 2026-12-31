@@ -5,6 +5,7 @@
 # tools: bun
 # not-shown: a live Jira, the real release ledger, and the operator cases, which door.test.ts and rm-run.test.ts hold; every ticket is a synthetic fixture (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -1,45 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
-# scripts/ci/test-run-shell-tests-flake.sh — the run-shell-tests.sh cases for
-# the one-shot flake retry and the FLAKE ledger.
-#
-# A suite that fails is re-run ONCE, alone. Passing on the retry makes it a
-# FLAKE: not PASS, not FAIL, a visible summary line, one jsonl row in the ledger
-# (SUITE_FLAKE_LEDGER), and a loud "file a ticket" line when the same suite has
-# already flaked inside SUITE_FLAKE_WINDOW_DAYS. A `# no-retry` suite header
-# opts a suite out. Failing twice is FAIL; a retry never turns a real failure
-# green.
-#
-#   F1  fail-then-pass                  -> FLAKE, ledger row, rc 0
-#   F2  fail-then-fail                  -> FAIL, ran exactly twice, no ledger row
-#   F3  `# no-retry` suite              -> never retried (ran once), FAIL
-#   F4  second flake inside the window  -> the ticket line
-#   F5  an old prior flake              -> no ticket line
-#   F6  a flake beside a real failure   -> rc 1 (the flake does not mask FAIL)
-#   F7  a suite killed at its cap       -> retried once, TIMED OUT counted once
-#   F8  a retry of a no-retry suite that would have passed stays FAIL
-#   F9  a leading-zero SUITE_FLAKE_WINDOW_DAYS reads as decimal
-#   F10 a flake is a ::warning and a step-summary section on CI
-#   F11 a retry that only prints SKIP and exits 0 stays FAIL
-#   F12 an unwritable ledger WARNs, verdict unchanged
-#   F13 a prior flake of the same suite name from another repo, or an old row
-#       with no repo id, never raises the ticket line
-#   F14 a suite that fails both attempts keeps BOTH logs under FAIL_LOG_DIR
-#   F15 a repo id override with a backslash or quote is reduced to a safe
-#       charset and still matches its own rows
-#   F16 one repo is one id across URL spellings and worktrees; a relative or
-#       local-path origin stays case-exact and keeps its .git, a default port
-#       drops; an absolute local origin is lexically normalised; a file://
-#       path is percent-decoded, its scheme is case-insensitive, and
-#       file://host/... drops the host like git; a decoded or literal
-#       trailing newline and %00 each keep their own ids
-#   F17 with no override, the row's repo is the shared lib's id for the
-#       runner's own checkout
-#   F18 a runner that cannot read the id lib writes no ledger row, names the
-#       lib and prints no unbound-variable line
-#   F19 neither caller defines the id functions itself
-#
-# Usage: bash scripts/ci/test-run-shell-tests-flake.sh
+# test-run-shell-tests-flake.sh: run-shell-tests.sh cases for the one flake retry and the FLAKE ledger.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

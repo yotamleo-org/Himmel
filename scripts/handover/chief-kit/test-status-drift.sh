@@ -183,7 +183,13 @@ hb=$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$now" +%Y
 printf '{\n  "session": "s",\n  "heartbeat": "%s"\n}\nstatus: %s\n' "$hb" "$(cat "$FX/lock.status" 2>/dev/null || echo FRESH)"
 exit "$rc"
 EOS
-chmod +x "$tmp/jira-stub.sh" "$tmp/bin/gh" "$tmp/lock-stub.sh"
+export REAL_NODE; REAL_NODE="$(command -v node)"
+cat >"$tmp/bin/node" <<'EOS'
+#!/usr/bin/env bash
+case "$*" in *"himmel-state.mjs merges") cat "$FX/db-merges" 2>/dev/null; exit 0 ;; esac
+exec "$REAL_NODE" "$@"
+EOS
+chmod +x "$tmp/jira-stub.sh" "$tmp/bin/gh" "$tmp/bin/node" "$tmp/lock-stub.sh"
 export WORKER_SESSION_JIRA_CLI="$tmp/jira-stub.sh"
 export TICKET_STATUS_QUEUE_LOCK="$tmp/lock-stub.sh"
 export PATH="$tmp/bin:$PATH"
@@ -773,6 +779,19 @@ check "3b: a Done ticket is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
 reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"; logrow merge "$K" moved 77 no
 drift
 check "3b: a PR with a merge row is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
+reset "To Do"; mergedpr "[{\"number\":77,\"title\":\"fix: [$K] shipped by the service\"}]"; printf '%s\t77\t-\n' "$K" > "$FX/db-merges"
+drift
+check "3b: a merge that the state database holds is not MERGED-NO-ROW" "$(dcount MERGED-NO-ROW)" 0
+printf '%s\t77\tcloses\n' "$K" > "$FX/db-merges"
+drift
+contains "3b: one that should have closed its ticket is, while the ticket is open" "$(drows MERGED-NO-ROW)" "MERGED-NO-ROW $K PR #77"
+printf 'operator-directed\n' > "$FX/labels.$K"
+drift
+check "3b: and not while an operator label keeps the ticket open" "$(dcount MERGED-NO-ROW)" 0
+rm "$FX/labels.$K"
+pr 78 "fix: [$K] second" 0000000000000000000000000000000000000078
+drift
+check "3b: and not while another PR of the ticket is open" "$(dcount MERGED-NO-ROW)" 0
 reset "To Do"; mergedpr "[{\"number\":78,\"title\":\"fix: [$KP-90019] y follows [$K]\"},{\"number\":79,\"title\":\"chore: no key\"}]"
 drift
 check "3b: only the first [KEY] of a merged title counts (a later key gets no row)" "$(drows MERGED-NO-ROW | grep -c "MERGED-NO-ROW $K ")" 0
