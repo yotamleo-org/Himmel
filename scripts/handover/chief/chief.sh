@@ -3296,7 +3296,9 @@ update_release_token_in_doc() {
             next
         }
         state == 0 && !replaced && /[Rr]elease token( is)?:/ { state = 1; print; next }
+        state == 1 && /^[[:space:]]*$/ { print; next }
         state == 1 && /^[[:space:]]*```/ { state = 2; print; next }
+        state == 1 { state = 0 }
         state == 2 && /^[[:space:]]*```/ { state = 0; print; next }
         state == 2 {
             match($0, /^[[:space:]]*/)
@@ -3308,7 +3310,7 @@ update_release_token_in_doc() {
         state == 3 && /^[[:space:]]*```/ { state = 0; print; next }
         state == 3 { next }
         { print }
-        END { if (!replaced) exit 2 }
+        END { if (!replaced || state != 0) exit 2 }
     ' "$target" > "$tmp" ) || arc=$?
     if [ "$arc" -ne 0 ]; then
         rm -f "$tmp"

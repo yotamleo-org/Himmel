@@ -172,12 +172,23 @@ check "4f start updates old template 'Its release token is:' block" "$rc_leg:$(g
 HANDOVER_DIR="$root" bash "$QL" release "$doc_legacy" "$tok_leg" >/dev/null 2>&1
 
 doc_notok="$root/tester/demo/DEMO-nextleg-${today}Y-chief.md"
-printf '# Y — CHIEF — successor to none\n\nNo token block here.\n' > "$doc_notok"
+cat > "$doc_notok" <<'EOF'
+# Y — CHIEF — successor to none
+
+1. **One chief per page (queue lock).** Release token:
+
+   Missing fence here; unrelated fenced block follows later.
+
+   ```text
+   keep-this-unrelated-block
+   ```
+EOF
 rc_notok=0
 out_notok="$(chief start "$doc_notok" 2>&1)" || rc_notok=$?
-check "4g start fails closed when handover page has no release token block" "$([ "$rc_notok" -ne 0 ] && echo failed || echo ok)" "failed"
-check "4g missing token block releases the acquired queue lock" "$(HANDOVER_DIR="$root" bash "$QL" status "$doc_notok" >/dev/null 2>&1; echo $?)" "0"
-check "4g missing token block reports token record error" "$(printf '%s\n' "$out_notok" | grep -c 'could not record release token')" "1"
+check "4g start fails closed when release token label has no adjacent fenced block" "$([ "$rc_notok" -ne 0 ] && echo failed || echo ok)" "failed"
+check "4g missing adjacent token block releases the acquired queue lock" "$(HANDOVER_DIR="$root" bash "$QL" status "$doc_notok" >/dev/null 2>&1; echo $?)" "0"
+check "4g missing adjacent token block leaves unrelated fenced block intact" "$(grep -cF 'keep-this-unrelated-block' "$doc_notok")" "1"
+check "4g missing adjacent token block reports token record error" "$(printf '%s\n' "$out_notok" | grep -c 'could not record release token')" "1"
 
 foreign="$tmp/outside-app"
 mkdir -p "$foreign"
