@@ -1957,9 +1957,11 @@ cat > "$DF/vanish.cjs" <<'V'
 const fs = require('node:fs');
 const { syncBuiltinESMExports } = require('node:module');
 const open = fs.openSync;
+const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+const target = real(process.env.VANISH);
 let seen = 0;
 fs.openSync = (path, ...rest) => {
-  if (String(path) === process.env.VANISH && ++seen === Number(process.env.VANISH_AT)) fs.rmSync(path);
+  if (target && real(String(path)) === target && ++seen === Number(process.env.VANISH_AT)) fs.rmSync(path);
   return open(path, ...rest);
 };
 syncBuiltinESMExports();
