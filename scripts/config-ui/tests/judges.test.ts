@@ -50,10 +50,11 @@ test("the numbers are plain counts, say what they do not compare, and show the h
   expect(renderJudges({ state: "ok", papers: [], numbers: null }, view())).toContain("The numbers could not be read just now.");
 });
 
+const TK = "HIMMEL-";
 test("an answer read from a judge session shows no paper and no points", () => {
-  const paper = { id: "t3:thread:made-up#1", repo: "himmel", pr: null, branch: "HIMMEL-77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-01-02T03:04:05Z", points: [] };
+  const paper = { id: "t3:thread:made-up#1", repo: "himmel", pr: null, branch: TK + "77", verdict: "NO-GO", cause: null, model: "made-up-model", writtenAt: "2026-01-02T03:04:05Z", points: [] };
   const html = renderJudges({ state: "ok", papers: [paper], numbers: null, faults: null }, view());
-  expect(html).toContain("HIMMEL-77");
+  expect(html).toContain(TK + "77");
   expect(html).toContain("the text is not copied here");
   expect(html).not.toContain("Read the whole paper");
   expect(html).not.toContain("#null");

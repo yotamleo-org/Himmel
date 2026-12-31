@@ -168,6 +168,8 @@ test('the numbers count each judge answer once, by week, reason and model', (t) 
   });
 });
 
+const TK = 'HIMMEL-';
+
 function sessions(file) {
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT);
@@ -189,26 +191,26 @@ test('each answer of a judge session is one row without its text, and only new s
   f.ok('verdicts.mjs', 'import', f.store);
   const file = path.join(f.scratch, 't3.sqlite');
   const s = sessions(file);
-  s.session('one', 'Judge the made-up change', [['user', 6, 'Judge HIMMEL-77, made-up order'], ['assistant', 7, 'looking'], ['assistant', 8, 'Two findings, made-up secret words.'], ['user', 9, 'repaired'], ['assistant', 10, '**None.**']]);
-  s.session('two', 'judge 9060', [['user', 11, 'ticket HIMMEL-78'], ['assistant', 12, '**GO**\n\nBlocking findings: none.']]);
-  s.session('early', 'Judge an old one', [['user', 1, 'HIMMEL-1'], ['assistant', 2, 'none']]);
-  s.session('open', 'Judge a running one', [['user', 13, 'HIMMEL-79'], ['assistant', 14, 'reading']], { settled: false, updated: 20 });
-  s.session('marked', 'Judge a marked one', [['user', 13, 'HIMMEL-82'], ['assistant', 14, 'none']], { settled: false, override: 'settled', updated: 21 });
-  s.session('reopened', 'Judge a reopened one', [['user', 13, 'HIMMEL-83'], ['assistant', 14, 'reading again']], { override: 'unsettled', updated: 21 });
-  s.session('other', 'Judge a launched thread', [['user', 13, 'HIMMEL-80'], ['assistant', 14, 'none']], { relation: 'root' });
-  s.session('desk', 'the judges desk', [['user', 13, 'HIMMEL-81'], ['assistant', 14, 'none']]);
+  s.session('one', 'Judge the made-up change', [['user', 6, `Judge ${TK}77, made-up order`], ['assistant', 7, 'looking'], ['assistant', 8, 'Two findings, made-up secret words.'], ['user', 9, 'repaired'], ['assistant', 10, '**None.**']]);
+  s.session('two', 'judge 9060', [['user', 11, `ticket ${TK}78`], ['assistant', 12, '**GO**\n\nBlocking findings: none.']]);
+  s.session('early', 'Judge an old one', [['user', 1, TK + '1'], ['assistant', 2, 'none']]);
+  s.session('open', 'Judge a running one', [['user', 13, TK + '79'], ['assistant', 14, 'reading']], { settled: false, updated: 20 });
+  s.session('marked', 'Judge a marked one', [['user', 13, TK + '82'], ['assistant', 14, 'none']], { settled: false, override: 'settled', updated: 21 });
+  s.session('reopened', 'Judge a reopened one', [['user', 13, TK + '83'], ['assistant', 14, 'reading again']], { override: 'unsettled', updated: 21 });
+  s.session('other', 'Judge a launched thread', [['user', 13, TK + '80'], ['assistant', 14, 'none']], { relation: 'root' });
+  s.session('desk', 'the judges desk', [['user', 13, TK + '81'], ['assistant', 14, 'none']]);
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 4 });
   const rows = () => f.q("SELECT path, pr, repo, branch, head, verdict, model, points FROM verdicts WHERE path LIKE 't3:%' ORDER BY written_at");
   const row = (at, pr, branch, verdict) => ({ path: `t3:${at}`, pr, repo: 'himmel', branch, head: null, verdict, model: 'claude-opus-5-6', points: '[]' });
-  assert.deepEqual(rows(), [row('one#1', null, 'HIMMEL-77', 'NO-GO'), row('one#2', null, 'HIMMEL-77', 'GO'), row('two#1', 9060, 'HIMMEL-78', 'GO'), row('marked#1', null, 'HIMMEL-82', 'GO')]);
+  assert.deepEqual(rows(), [row('one#1', null, TK + '77', 'NO-GO'), row('one#2', null, TK + '77', 'GO'), row('two#1', 9060, TK + '78', 'GO'), row('marked#1', null, TK + '82', 'GO')]);
   assert.doesNotMatch(JSON.stringify(f.q('SELECT * FROM verdicts')), /secret words/);
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 0 });
-  s.session('open', 'Judge a running one', [['user', 13, 'HIMMEL-79'], ['assistant', 40, 'One finding.']], { updated: 41 });
+  s.session('open', 'Judge a running one', [['user', 13, TK + '79'], ['assistant', 40, 'One finding.']], { updated: 41 });
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 1 });
   s.close();
   assert.equal(rows().length, 5);
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'list')).filter((p) => p.id.startsWith('t3:')).map((p) => [p.pr, p.branch, p.verdict]),
-    [[null, 'HIMMEL-79', 'NO-GO'], [null, 'HIMMEL-82', 'GO'], [9060, 'HIMMEL-78', 'GO'], [null, 'HIMMEL-77', 'GO']]);
+    [[null, TK + '79', 'NO-GO'], [null, TK + '82', 'GO'], [9060, TK + '78', 'GO'], [null, TK + '77', 'GO']]);
   const n = JSON.parse(f.ok('verdicts.mjs', 'numbers'));
   assert.deepEqual([n.go, n.nogo], [3, 3]);
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'head', HEAD)).map((p) => p.path.startsWith('t3:')), [false]);
@@ -221,7 +223,7 @@ test('a judge says yes in more than one way', (t) => {
   const s = sessions(file);
   const answers = ['**GO** for exactly abc.', 'SOUND\n\nNothing blocks.', '**1) #12 (`abc`): none**\n\nThe lines are in.',
     '**NO-GO**\n\nOne finding.', '**#12 (`abc`): none in the change; its green run is missing.**', 'None of the two is repaired.', '**NO-GO**\n\nBlocking findings: none. The proof is missing.', 'One finding. Other findings: none.', 'Verdict: GO for abc.', '**(a) GO for abc.** Findings: none.', '**#12 (`abc`): none**, subject to the run.', '**Label: NO-GO** for abc.', '**#12 at `abc`: none.**'];
-  s.session('one', 'judge made-up', answers.flatMap((text, n) => [['user', 2 * n, 'HIMMEL-77'], ['assistant', 2 * n + 1, text]]));
+  s.session('one', 'judge made-up', answers.flatMap((text, n) => [['user', 2 * n, TK + '77'], ['assistant', 2 * n + 1, text]]));
   s.close();
   f.ok('verdicts.mjs', 'threads', file);
   assert.deepEqual(f.q('SELECT verdict FROM verdicts ORDER BY written_at').map((r) => r.verdict), ['GO', 'GO', 'GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'NO-GO', 'GO', 'GO', 'GO', 'NO-GO', 'GO']);
