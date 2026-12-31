@@ -548,7 +548,7 @@ both the same way: `ListAgents`, then `SendMessage` the worker its lock command
 (`queue-lock.sh acquire <its doc>`), your chief name and its RETASK
 token; if it is gone, relaunch it.
 `tick.sh --workers-from <manifest>` reads the same absolute docs
-from a fleet manifest that `chief-kit/fleet-manifest.sh add|remove` keeps
+from a fleet manifest that `scripts/handover/fleet-manifest.sh add|remove` keeps
 (an add needs `--lane <lane>`, the lane the worker runs on),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
 Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc

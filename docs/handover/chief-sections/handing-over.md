@@ -22,7 +22,7 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    The station pulse makes the list once a day. When it is missing or over 26 hours old, the section says so and
    a new one is started. A source that could not be read is named with its last good reading and the command that
    reads it again; the last good list stays. By hand (about 3 minutes):
-   `python3 scripts/handover/chief-kit/branch-owners.py collect --repo <checkout>`, then `report` with the same `--repo`.
+   `python3 scripts/handover/branch-owners.py collect --repo <checkout>`, then `report` with the same `--repo`.
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
    head, rulings made today, what wrapped. **The HANDOFF wins over this file's
    Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.

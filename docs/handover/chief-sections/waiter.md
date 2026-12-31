@@ -460,7 +460,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     **Or start from a fleet manifest and skip the re-starts**:
     keep the worker set in `<this file's stem>.fleet.json` next to this doc and
     start the waiter with `--workers-from "<that file>"` in place of `--workers`.
-    On each dispatch run `bash "<kit>/fleet-manifest.sh" add "<manifest>"
+    On each dispatch run `bash "scripts/handover/fleet-manifest.sh" add "<manifest>"
     "<absolute worker doc>" --lane <lane>` (`--lane` is required: the lane
     the worker was launched on, the same value as `headed-arm-worker.sh --lane`:
     native, claudex, openrouter or deepseek; `relay-batch.sh` relays only native
