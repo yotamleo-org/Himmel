@@ -3406,7 +3406,7 @@ test('a lifecycle skip row carries origin and invocation but no call identity', 
   });
 });
 
-const APP_TOKEN = 'gh' + 's_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(8)).join('.');
+const APP_TOKEN = 'gh' + 's_HIMMELFIXTURE_1234567_' + ['Qz7x', 'Kd-9', 'Vb_3', 'Wm5t'].map((part) => part.repeat(8)).join('.');
 const DENY_LINE_CASES = [
   {
     name: 'a long GitHub App installation token',

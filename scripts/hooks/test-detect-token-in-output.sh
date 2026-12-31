@@ -341,9 +341,8 @@ if command -v timeout >/dev/null 2>&1; then
 fi
 no_pre_over="ghp""_${pat_body:0:43}"
 late_pre=$(mk_tok "ghp""_" "xHIMMELFIXTURE$(rep Z 16)")
-other_kind=$(mk_tok "gho""_" "HIMMELFIXTURE$(rep Z 17)")
 n=0
-for real in "$no_pre_over" "$late_pre" "$other_kind" "$fx_over $TOK_GHP" "$fx_sum$TOK_GHP"; do
+for real in "$no_pre_over" "$late_pre" "$fx_over $TOK_GHP" "$fx_sum$TOK_GHP"; do
     n=$((n + 1)); before=$(sent_count)
     run_hook "$(j_write "s16-$n" "export T=$real")"
     case "$real" in *"$TOK_GHP") want=$(masked "$TOK_GHP") ;; *) want='TOKEN-IN-OUTPUT LIVE' ;; esac
@@ -454,6 +453,32 @@ if [ "$rc" = 0 ] && grep -q 'TOKEN-IN-OUTPUT LIVE: a GitHub token' "$TMP/out" &&
     && shows_only_mask "$TMP/out" "$TOK_APP" && shows_only_mask "$TMP/sent.log" "$TOK_APP" && [ "$(sent_count)" = "$((before + 1))" ]; then
     pass "a long ghs_ token without a checksum pages as LIVE with its prefix and last four only"
 else fail "long ghs_ token (rc=$rc, count=$(sent_count), before=$before): $(head -c 300 "$TMP/out")"; fi
+mark=HIMMELFIXTURE
+marked=("ghs""_${mark}_$app_body" "github""_pat_$mark${pat_body:0:69}" "AIza""Sy$mark${pat_body:0:20}" "ya29"".$mark${pat_body:0:40}")
+for pre in gho ghu ghs ghr; do marked+=("$(mk_tok "${pre}_" "$mark${pat_body:0:17}")"); done
+n=0
+for fx in "${marked[@]}"; do
+    n=$((n + 1)); before=$(sent_count)
+    run_hook "$(j_post Bash "s52-$n" "T=$fx")"
+    if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && no_value "$TMP/out" "$fx" && [ "$(sent_count)" = "$before" ]; then
+        pass "marked fixture $n: PLACEHOLDER, not paged"
+    else fail "marked fixture $n (rc=$rc, count=$(sent_count), before=$before)"; fi
+    for real in "$TOK_GHP" "$TOK_APP"; do
+        before=$(sent_count)
+        run_hook "$(j_post Bash "s53-$n-${#real}" "T=$fx$real")"
+        if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$real")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then
+            pass "a real token (${#real} characters) glued to marked fixture $n still pages"
+        else fail "marked fixture $n hid a real token of ${#real} characters (count=$(sent_count), before=$before)"; fi
+    done
+done
+if command -v timeout >/dev/null 2>&1; then
+    many=""
+    for ((i = 0; i < 40; i++)); do many="$many""AIza""Sy$mark""ya29"".$mark"; done
+    j_post Bash s54 "T=$many" | timeout 20 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ]; then pass "many marks in one text: the scan still ends"; else fail "many marks in one text (rc=$rc)"; fi
+fi
 before=$(sent_count)
 run_hook "$(j_post Bash s50 "APP_VALUE=ghs""_$(rep a 520)")"
 if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" && [ "$(sent_count)" = "$before" ]; then

@@ -179,7 +179,7 @@ echo "clone https://deploy:hunter9pass@git.example.com/repo.git"
 echo "aws AKIAIOSFODNN7EXAMPLE"
 echo "Authorization: Basic dXNlcjpwYXNzd29yZA=="
 long=$(printf "%060d" 0 | tr 0 k)
-echo "app gh""s_1234567_${long}-${long}.tailmark66 end"
+echo "app gh""s_HIMMELFIXTURE_1234567_${long}-${long}.tailmark66 end"
 echo "the ghs_ prefix is kept"
 id=123456789; sep=:; kind=gl; head=ey
 echo "bot ${id}${sep}AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawx"

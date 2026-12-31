@@ -8,9 +8,17 @@ tok_re='(ghs_[0-9A-Za-z_.-]{100,}|gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-
 [[ $input =~ $tok_re ]] || exit 0
 
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+after_mark() {
+    local p
+    for p in ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ AIzaSy ya29.; do
+        tail="${1#"$p"HIMMELFIXTURE}"
+        [ "$tail" = "$1" ] || return 0
+    done
+    return 1
+}
 is_live_token() {
-    local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0
-    [ "${t#ghp_HIMMELFIXTURE}" = "$t" ] || return 1
+    local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0 tail
+    ! after_mark "$t" || return 1
     case "$t" in
         github_pat_*) body="${t#github_pat_}" ;;
         AIzaSy*) body="${t#AIzaSy}" ;;
@@ -69,8 +77,7 @@ while [[ $rest =~ $scan_re ]]; do
             rest="${t:0:6}$split $rest"; continue
         fi
     fi
-    tail="${m#ghp_HIMMELFIXTURE}"
-    [ "$tail" = "$m" ] || rest="$tail$rest"
+    case "$t" in AIzaSy*) ;; *) if after_mark "$t"; then rest="$tail$rest"; fi ;; esac
     long=0
     case "$rest" in [0-9A-Za-z]*) long=1 ;; esac
     if [[ $rest =~ ^(gh[opusr]_|github_pat_) ]]; then long=0; fi
