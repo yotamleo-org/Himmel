@@ -1,164 +1,5 @@
 #!/usr/bin/env bash
 # scripts/guardrails/leak-classes.sh — commit-time + CI leak-class gate
-#
-# WHY: propagate-public.sh's scan_sensitive() only ran at propagation time,
-# the moment a private branch was carved out for the public mirror. Development
-# now happens on the public repo directly, so a leak has to be caught
-# BEFORE it lands — at commit time (pre-commit, --staged) and again on the
-# whole tree in public CI (--tree, a backstop for anything that slipped past
-# pre-commit: a --no-verify commit, a merge, a stale clone). This script is
-# the ONE implementation both callers share.
-#
-# Platform guard: both callers (the pre-commit hook and the public CI job)
-# invoke this as `bash scripts/guardrails/leak-classes.sh`; POSIX bash 3.2+.
-#
-# Classes, each ANCHORED so a documentation-range value stays usable
-# (mirrors the existing gitleaks convention of anchored regexes to avoid
-# false positives on fixture/example data):
-#   home-path            /home/<name>/, /Users/<name>/, C:\Users\<name>\,
-#                         C:/Users/<name>/, /c/Users/<name>/ — flagged only
-#                         when <name> is not a known placeholder (see
-#                         ALLOW_HOME_NAMES below), is longer than one
-#                         character, and does not start with '.' (a dotdir
-#                         segment, e.g. /home/.himmel/, is never a username).
-#                         <name> may contain an embedded space (a real
-#                         Windows profile name, e.g. "Jane Smith") but never
-#                         a leading/trailing one; the match still stops at
-#                         the next '/' or '\', so a space only ever extends
-#                         within the same path segment. The name-char class is
-#                         negated ([^/\space]-style, not an ASCII whitelist),
-#                         so a non-ASCII username like
-#                         /home/élodie/ is matched too. # leak-allow: home-path doc example
-#                         Only '/', '\' and whitespace end a segment/word.
-#   mac-address           six hex pairs joined by a SINGLE consistent
-#                         separator (all ':' or all '-' — never mixed). The
-#                         mixed-separator form used to false-positive on
-#                         timestamp ranges like "19:20:28-19:35:52"
-#                         (scripts/ci/run-shell-tests.sh); requiring one
-#                         consistent separator throughout fixes that at the
-#                         anchor instead of allowlisting the file. RFC 7042
-#                         doc MACs (00:00:5E:00:53:xx) and the all-zero /
-#                         broadcast (ff:ff:ff:ff:ff:ff) forms are allowed.
-#   private-lan-ip         RFC 1918 (10/8, 172.16/12, 192.168/16), word-
-#                         anchored. RFC 5737 doc ranges (192.0.2.0/24,
-#                         198.51.100.0/24, 203.0.113.0/24) and 127.0.0.0/8
-#                         never match this pattern in the first place (none
-#                         of them starts with 10., 172.16-31., or 192.168.),
-#                         so no runtime exception is needed for them — noted
-#                         here so a future reader doesn't go looking for one.
-#   hostname               reads the LIVE, gitignored $HIMMEL_LEAK_DENYLIST
-#                         (default ~/.claude/himmel-leak-denylist.txt) as a
-#                         plain-text, one-token-per-line, exact-substring
-#                         denylist — the same format seed-leak-denylist.sh
-#                         writes. Station-local by construction: when the
-#                         denylist file is absent this class is SKIPPED (not
-#                         an error) and the script says so on stdout.
-#   telegram-bot-token     [0-9]{8,10}:[A-Za-z0-9_-]{35}, copied verbatim
-#                         from scan_sensitive() in propagate-public.sh (that
-#                         file is being retired — copying
-#                         the regex text, not sourcing it).
-#   app-connector          connector, plugin and file-scoped MCP server IDs.
-# Same-line allow convention (mirrors gitleaks:allow): a trailing
-#   # leak-allow: <class> <reason>          (shell/python/yaml/etc.)
-#   // leak-allow: <class> <reason>          (js/ts)
-#   <!-- leak-allow: <class> <reason> -->    (markdown/html)
-# exempts THAT LINE for THAT CLASS only — the marker text itself is matched
-# regardless of comment-prefix style, so any of the three works anywhere.
-#
-# ALLOW_HOME_NAMES: the handover's base
-# list (you, user, <user>, $USER, ${USER}, me, example, <you>, %USERNAME%,
-# $env:USERNAME) -- adopter, operator, runner, vagrant, ubuntu and documents
-# were confirmed unused against the tracked tree and removed from it --
-# plus <me>, <name>, %s — placeholder/format-specifier spellings the same
-# docs and printf-built fixtures use for the identical "a name goes here"
-# meaning — extended with every placeholder name a repo-wide `/home/<name>/` /
-# `/Users/<name>/` survey actually found in tracked test fixtures (confirmed
-# NOT the real operator identity — a separate grep for the live station's
-# actual $HOME basename came back clean):
-#   Human-shaped names (alice, bob, diane, jose, claude, jane, john, ada,
-#   somebody, yotamleo, jarrod) are deliberately NOT enumerated: a real
-#   adopter whose actual username matches one is common enough that a global
-#   exemption would be a genuine false-negative risk. Fixture files that
-#   need such a name carry their own same-line `leak-allow: home-path
-#   <reason>` marker instead (a `// ` comment in JS/TS sources).
-#   leaktestuser, leaker, testop, testuser, test, osboxes, nulleak, name,
-#   yourname, wineonlyuser, shouldnotleak, realop, quarantoken, priorleak,
-#   posixuser, profileonlyuser, unixonlyuser, fakeuser, myvault, op, ops,
-#   otheruser, fakeop
-#                        - synthetic names purpose-built by existing test
-#                         suites to exercise leak-detection code paths
-#                         (several literally spell out what they test, e.g.
-#                         "shouldnotleak", "leaktestuser") — allowlisting
-#                         them does not weaken this scanner since none is a
-#                         real identity, and reads as intended once you see
-#                         the name.
-#   runneradmin          - the generic account name GitHub Actions' own
-#                         windows-latest runner uses, named in a Windows
-#                         8.3-short-name-aliasing comment (fixture-repo.ts).
-#   fake-sensitive-scriptpath-marker
-#                        - a deliberately fake profile-capture test value
-#                         (test-capture-operator-profile.sh) whose own name
-#                         states it is not a real path segment.
-#   ...                  - a literal ellipsis used in docs as an elided
-#                         placeholder (docs/setup/new-machine.md).
-#   parity, mismatched, plainhome, whoever, msysuser, fixture, runner, other,
-#   current-user
-#                        - added for the first real --tree run
-#                         against this tree's content (the public
-#                         CI job): fixture/placeholder names in
-#                         ledger-path-parity.test.ts, test-resolve-user-home.sh,
-#                         test-pipeline-cadence.sh,
-#                         flow-run-ledger.test.ts, test-propagate-public.sh's
-#                         RED-control fail-message strings, and doc-comment
-#                         examples (environment-gotchas.md, test-leak-classes.sh,
-#                         install-engine.js, fixture-repo.ts's "RUNNER~1"
-#                         Windows 8.3-short-name reference). None resolves to
-#                         this station's real identity.
-# A name exactly one character long, or starting with '.', is excluded
-# structurally (see above) rather than enumerated — bash 3.2-safe, no
-# associative arrays.
-# Two narrower refinements to the home-path heuristic:
-#   dotted usernames    the name class is `<seg>(\.<seg>)*`, where <seg> is
-#                        the existing name-char class -- a '.' joins the
-#                        capture ONLY when followed by another name
-#                        character, so a real corporate first.last shape
-#                        (/home/user.smith/) is captured whole instead of # leak-allow: home-path doc example
-#                        stopping at the first dot (which used to let the
-#                        leading segment alone satisfy the allowlist and
-#                        hide the rest of the identity). A '.' NOT followed
-#                        by another name character still ends the capture,
-#                        so the regex-wildcard false-positive class #664
-#                        fixed stays fixed: /home/.*/, /home/user.*/ and
-#                        /home/user./ all still stop before the dot.
-#   ellipsis skip        narrowed to fire only when the captured name itself
-#                        looks like a Windows 8.3 short name (ends "~<digits>",
-#                        the RUNNER~1 shape) -- any other name immediately
-#                        followed by a doc-style "..."/"…" is reported like
-#                        any other leak, so a genuine leaked path truncated in
-#                        tool output is no longer silently dropped. The
-#                        documented "<prefix>/<name>/..." doc-elision shape
-#                        (e.g. C:/Users/example/...) stays clean the same way
-#                        any other allowlisted name does -- home_name_allowed
-#                        suppresses it independent of the ellipsis check.
-#
-# Skips: binary files (grep -I), graphify-out/, and any path prefix listed in
-# .leak-classes-ignore at the repo root (absent/empty by default — an escape
-# hatch for paths a PARALLEL worker is mid-removal on, not the design). --staged
-# reads that file's STAGED content (git index), not the working tree, so an
-# unstaged local edit can never suppress a leak in the commit being made.
-# --tree reads it off disk, matching what --tree itself scans.
-#
-# Path-name scanning: the path-capable detectors above also run
-# against a file's PATH itself, via scan_path() (reports at line 0, so a
-# finding reads "<file>:0 <class> ..." and a reader knows the name is what
-# triggered it, not content) — a leak-shaped hostname, home path, MAC, LAN IP
-# or bot token embedded in a filename used to pass both --staged and --tree
-# untouched, since the tracked path was only ever used for skip_path()
-# exemption checks. --staged calls it once per NEWLY ADDED file (a modified
-# file's path already existed in the tree, so --tree already covers it);
-# --tree calls it once per tracked path. A same-line `leak-allow:` marker has
-# no line to live on for a path hit, so .leak-classes-ignore is the only way
-# to exempt one.
 set -euo pipefail
 
 usage() {
@@ -338,8 +179,6 @@ fi
 
 line_allows() {
     local content="$1" class="$2"
-    # Boundary after $class (end-of-line or whitespace) so "leak-allow:
-    # start with the same prefix (e.g. a typo'd "leak-allow: home-pathology"
     local re="leak-allow:[[:space:]]*${class}([[:space:]]|\$)"
     [[ "$content" =~ $re ]]
 }
@@ -392,10 +231,6 @@ redact_spans() {
 check_home_path() {
     local content="$1" remaining="$1" whole name
     # shellcheck disable=SC2016 # single-quoted on purpose: this is a regex
-    # real Windows profile path like "C:\Users\Jane Smith\Documents" is still caught. # leak-allow: home-path doc example
-    # "C:\\Users\\Jane Smith\\Documents" is still caught (a literal double # leak-allow: home-path doc example
-    # backslash in the file, not a single one). # leak-allow: home-path doc example
-    # "http://home/..." -- "home" as an ordinary hostname label, not a
     local re='(^file://|^|[^A-Za-z0-9_.$/\\-]file://|[^A-Za-z0-9_.$/\\-])(/home/|/Users/|/mnt/[A-Za-z]/[Uu][Ss][Ee][Rr][Ss]/|/[A-Za-z]/[Uu][Ss][Ee][Rr][Ss]/|/[A-Za-z]:/[Uu][Ss][Ee][Rr][Ss]/|[A-Za-z]:/[Uu][Ss][Ee][Rr][Ss]/|[A-Za-z]:\\\\[Uu][Ss][Ee][Rr][Ss]\\\\|[A-Za-z]:\\[Uu][Ss][Ee][Rr][Ss]\\)(([^]/\\[:space:]`"'\'',;:)(.*+?{}|^$[]+( [^]/\\[:space:]`"'\'',;:)(.*+?{}|^$[]+)*)([/\\]|\\\\)|([^]/\\[:space:]`"'\'',;:)(.*+?{}|^$[]+(\.[^]/\\[:space:]`"'\'',;:)(.*+?{}|^$[]+)*)($|[]/\\[:space:]`"'\'',;:)(.*+?{}|^$[]))'
     MATCHES=()
     while [[ "$remaining" =~ $re ]]; do

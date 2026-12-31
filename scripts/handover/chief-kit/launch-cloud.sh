@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # launch-cloud.sh — The chief's cloud launch: one `claude --cloud`
-# session in its own konsole window. `claude --cloud` creates the session,
-# prints its URL and exits; script(1) keeps a TTY and captures that output.
-#
-# Usage: bash scripts/handover/chief-kit/launch-cloud.sh <ticket-number>
-#   e.g. 4757 -> reads <bucket>/cloud-brief-HIMMEL-<n>.md, appends one
-#   tab-separated row to <bucket>/cloud-sessions.tsv.
-#
-# <bucket> is <handover_root>/<user_slug>/<repo-dir-name>; HIMMEL_BUCKET_DIR
-# overrides it (test seam). HIMMEL_CONSOLE_RUNDIR overrides the run dir
-# (default: the per-uid himmel-chief dir chief.sh uses).
-# CLOUD_LAUNCH_POLLS / CLOUD_LAUNCH_SLEEP bound the wait for the session line
-# (default 20 x 3s).
-#
-# Exit: 0 launched and recorded; 1 no session line appeared; 2 usage, missing
-# brief or unresolvable bucket. bash 3.2-safe.
+# session in its own konsole window.
+# Exit: 0 launched and recorded; 1 no session line appeared; 2 usage, missing brief or unresolvable bucket
 set -eu
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+launch-cloud.sh: start one claude --cloud session in its own konsole window.
+Usage: launch-cloud.sh <ticket-number>
+It reads <bucket>/cloud-brief-HIMMEL-<n>.md and appends a row to <bucket>/cloud-sessions.tsv.
+Env: HIMMEL_BUCKET_DIR, HIMMEL_CONSOLE_RUNDIR, CLOUD_LAUNCH_POLLS and CLOUD_LAUNCH_SLEEP (default 20 x 3s).
+Exit: 0 launched and recorded, 1 no session line appeared, 2 usage, missing brief or unresolvable bucket.
+EOF
+  exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 

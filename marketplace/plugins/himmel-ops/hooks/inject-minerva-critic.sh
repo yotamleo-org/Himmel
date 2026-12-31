@@ -1,36 +1,5 @@
 #!/usr/bin/env bash
 # inject-minerva-critic.sh — PreToolUse(Skill) hook.
-#
-# Closes the no-/minerva bypass: when lean-skills:brainstorming,
-# lean-skills:writing-plans, or grilling (one front door for
-# grill/stress-test/brainstorm — vendored as lean-skills:grilling as of
-# formerly mattpocock-skills:grilling) is invoked by ANY path
-# (auto-trigger, direct /skill, or a sub-skill handoff) WITHOUT /minerva, inject a
-# scoped directive so the model still runs the matching minerva adversarial
-# critic loop (himmel-ops:minerva). This is ADVISORY context, not a permission
-# change — it cannot widen what any hook allows.
-#
-# Spike findings:
-#   Q1 matcher:"Skill" is valid for PreToolUse.                        (docs)
-#   Q2 the invoked skill name is at tool_input.skill.   (session-transcript)
-#   Q3 PreToolUse additionalContext reaches the model — "wrapped in a
-#      system reminder, inserted next to the tool result, read on the next
-#      model request".                                                  (docs)
-#   Q4 a plugin hooks/hooks.json fires the same as repo settings.json.  (docs)
-# => shipped via the himmel-ops plugin hooks.json for system-wide reach.
-#
-# Context injector → FAIL-OPEN: never block a Skill call on our own error.
-# (PreToolUse exit code 2 would BLOCK the tool; we only ever exit 0 with
-# either an injection envelope or empty stdout.)
-#
-# Kill switch: MINERVA_HOOK_DISABLE=1 (set in the launching shell) disables it.
-#
-# Hook contract (PreToolUse): reads the tool-call JSON on stdin; exit 0 with a
-# {"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":...}}
-# envelope on stdout to inject context, or exit 0 with empty stdout for no-op.
-#
-# Wiring: marketplace/plugins/himmel-ops/hooks/hooks.json (PreToolUse,
-# matcher "Skill"). bash 3.2-safe.
 
 set -uo pipefail
 trap 'exit 0' ERR

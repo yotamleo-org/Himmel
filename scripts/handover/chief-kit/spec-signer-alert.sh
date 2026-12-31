@@ -1,22 +1,18 @@
 #!/usr/bin/env bash
 # usage: spec-signer-alert.sh <record|signature> <scope> <signer> <decision> <words-file> [<note>]
-#
-# A record line tells the operator who now signs the specs of <scope> (keys, or
-# "the station default"); <note> carries a mark's bypass note and the rows it
-# voids. A signature line tells him his own signature was recorded for <scope>;
-# <note> names the keys the chief signed in the same row.
-#
-# <words-file> holds only the operator's words, so no shell quoting touches
-# them. They go whole: the router splits a long line into parts. The line leads
-# with the words.
-#
-# Exit 0 only on a send. 1: no operator chat id, an unreadable words file or a
-# failing sender. 77: the sender refused the send (_MBA_REFUSED=1, a test
-# fixture or a test on the station). 2: bad arguments.
-#
-# A send means the line is queued in the bridge outbox, not that the phone
-# received it.
+# Exit: 0 queued, 1 no chat id, unreadable words or failing sender, 2 bad arguments, 77 the sender refused.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+spec-signer-alert.sh: tell the operator who now signs a spec, or that their signature was recorded.
+Usage: spec-signer-alert.sh <record|signature> <scope> <signer> <decision> <words-file> [<note>]
+<words-file> holds only the operator's words; they are sent whole.
+Exit: 0 queued in the bridge outbox (not proof the phone got it); 1 no operator chat id,
+unreadable file or failing sender; 2 bad arguments; 77 the sender refused (test guard).
+EOF
+  exit 2 ;;
+esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 export LC_ALL=C.UTF-8

@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
-# suggest-missing-path.sh — PostToolUseFailure hook (matcher "Bash"): when a Bash call
-# fails with `No such file or directory` on a path inside the repo or the handover
-# root, name up to three existing files with the same basename so the next call
-# uses the right path.
-#
-# Delivered by the himmel-ops PLUGIN lane only. Self-contained: sources nothing.
-#
-# Decision order:
-#   1. Not a Bash failure, or no `No such file or directory` line in the error: print nothing.
-#   2. For each such line (first three), take the failed path. A relative path is
-#      resolved against the payload's cwd; a path outside the repo top-level and
-#      outside $HANDOVER_DIR gets no hint; a path that exists gets no hint.
-#   3. Repo: `git ls-files` entries whose last component equals the basename.
-#      Handover root: `find` bounded to depth 6, skipping .git. First three each.
-#   4. No match: print nothing.
-#
-# Fail direction: open. It is advisory (PostToolUseFailure cannot deny): any error
-# it cannot read prints nothing and exits 0. Bypass: none needed.
-#
-# Bash 3.2-compatible.
+# suggest-missing-path.sh — PostToolUseFailure hook (matcher "Bash"): names existing files with a missing path's basename.
 
 main() {
     command -v jq >/dev/null 2>&1 || return 0

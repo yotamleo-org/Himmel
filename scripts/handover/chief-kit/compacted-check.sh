@@ -1,30 +1,18 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/compacted-check.sh - G11: prove a
-# chief's post-compaction COMPACTED bullet matches the snapshot the
-# PreCompact hook (scripts/hooks/chief-precompact-snapshot.sh) took at the
-# moment of compaction.
-#
-# Usage: compacted-check.sh <chief-doc> <snap-dir>
-#
-# Exit codes:
-#   0  `G11 ok`           the doc's last COMPACTED bullet matches the newest snap
-#   1  `G11 LOSS <field>` one line per field that differs (or `G11 LOSS bullet`
-#                         when the doc has no COMPACTED bullet at all)
-#   2  `no snapshot` / `snapshot corrupt`   preservation is UNVERIFIED, which
-#                         the gate treats as a loss (plan Task 11 Step 3)
-#   64 usage
-#
-# The bullet format is the one docs/handover/chief-template.md ships under
-# `## Compact instructions`:
-#   - COMPACTED <HH:MM> — legs: <..>, queue: <..>, last GO: <..>[, acked: <..>]
-# Compared fields: workers, queue, last-go always; acked only when the bullet
-# carries the trailer. Values are compared as exact strings after stripping
-# backticks (the template mandates one backtick span per token, and anything
-# comparing them strips backticks first).
-#
-#
+# compacted-check.sh - G11: prove a chief's COMPACTED bullet matches the pre-compaction snapshot.
 # Platform guard: POSIX bash 3.2+, sha256sum or shasum.
+# Exit: 0 match, 1 loss, 2 no or corrupt snapshot (treat as a loss), 64 usage.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+compacted-check.sh: check a chief doc's last COMPACTED bullet against the newest pre-compaction snapshot.
+Usage: compacted-check.sh <chief-doc> <snap-dir>
+Exit: 0 match; 1 a field differs or there is no bullet; 2 no or corrupt snapshot
+(preservation unverified, treat as a loss); 64 usage.
+EOF
+  exit 2 ;;
+esac
 
 if [ "$#" -ne 2 ]; then
     echo "usage: compacted-check.sh <chief-doc> <snap-dir>" >&2

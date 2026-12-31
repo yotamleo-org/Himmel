@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# the chief event waiter launch (ACTION ZERO step 10 in chief-template.md)
-# spells the kit by its RELATIVE path, run from the primary checkout root; the
-# tracked allow list must carry a valid Bash(...) rule that matches it, widens
-# to no other script, and every allow entry must load (no bare-wildcard tool
-# name).
-#
-# The matcher below mirrors Claude Code's Bash rule matching: a `:*` rule is a
-# prefix match on the command word boundary, otherwise each `*` becomes `.*`,
-# every other regex metacharacter is escaped, a lone trailing ` *` makes the
-# arguments optional, and the whole command must match. The harness refuses a
-# command containing a $VAR expansion before it reads the allow list, so a rule
-# or a command containing `$` never counts as a match here.
-#
-# Usage: bash scripts/guardrails/test-settings-waiter-allow.sh
+# The tracked allow list must pre-approve the chief event waiter launch and nothing wider.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -1,16 +1,6 @@
 #!/usr/bin/env node
 // test-egress-matrix.mjs — invariant checks for scripts/guardrails/egress-matrix.json
 // Run: node scripts/guardrails/test-egress-matrix.mjs
-//
-// evaluate() below is also the REFERENCE semantics for consumers
-// first-match-wins over `rules`, '*' wildcards, then `default`;
-// `conditional` is allow-only-under-condition; `pending-operator` IS a deny.
-// Consumers MUST treat `conditional` as deny unless they positively verify
-// the rule's prose `condition` — "anything not deny" is NOT allow.
-// An unrecognized verdict string normalizes to deny (fail-closed).
-// `allow+log` collapses to effective "allow" but rule.verdict retains
-// "allow+log": consumers MUST honor its ledger obligation (a JSONL line per
-// run — see semantics.verdicts in the JSON), not just the allow.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";

@@ -1,97 +1,28 @@
 #!/usr/bin/env bash
 # scripts/cr/write-verdicts.sh — classifier-sanctioned writer for the
 # /pr-check runbook's branch-scoped verdict scratch files.
-#
-# WHY: the runbook's structural-persistence contract
-# has the orchestrating session persist adjudication VERDICT lines to
-# <git-common-dir>/cr-prior-blocking/<branch> (step 3.2 phase A) and
-# <git-common-dir>/cr-aggregate-verdicts/<branch> (step 4), so step 4's
-# exclusion rule and orphan-check DERIVE their blocking
-# counts from a file instead of trusting the session's own prose. In
-# auto-mode the classifier denies the inline `cat > ... <<EOF` heredoc write
-# shape those fences used, so the structural signal silently degraded to
-# fail-open (nothing written, both fences read "0 blockers"). This helper is
-# the sanctioned single-purpose write path for that contract — the same role
-# scripts/cr/ledger-append.sh plays for the CR critic ledger.
-#
-# Usage:
-#   bash scripts/cr/write-verdicts.sh <prior-blocking|aggregate|sweep> [--branch <branch>] [--from-file <path>]
-#   bash scripts/cr/write-verdicts.sh batch [--branch <branch>] [--from-file <path>] [--check]
-#     The input is the same lines under @prior-blocking, @aggregate and @sweep
-#     header lines. Each section is written as its single call writes it, in
-#     file order, after every section passed the check; --check validates
-#     without writing.
-#   Verdict lines come from STDIN by default, or from --from-file <path> when
-#   given (the guard's regex-matched inline heredoc/`<`
-#   redirect shapes were cut after repeated real bypasses — see
-#   scripts/hooks/guard-pr-check-literal.sh's header. --from-file replaces
-#   them: the caller writes the verdict lines to a file with a real editing
-#   tool first, then runs ONE simple literal command naming it. The guard
-#   accepts the path only as a single literal token with no shell
-#   metacharacters; this script separately refuses a symlinked, missing,
-#   unreadable or empty --from-file path (fails closed) before reading it —
-#   the same "sanctioned arbitrary-file-READ primitive" concern raised
-#   against an unrestricted `--file` is narrowed by the
-#   guard-side literal-path restriction plus the exact-grammar check below,
-#   which refuses the whole write on the first line that is not a valid
-#   verdict, same as the STDIN path always has.
-#   --branch defaults to `git branch --show-current`.
-#
-# Every non-blank input line must match EXACTLY ONE of:
-#   VERDICT [<id>] = agreed|disproved|conflict|unaddressed
-#   VERDICT [<id>] = deferred -> <TICKET>
-# (id: non-empty, no ']'; TICKET: the same shape ledger-append.sh's
-# valid_ticket() requires, e.g. ABC-1294 — a bare `deferred`
-# with no ticket is untracked and indistinguishable from a free pass around
-# conservation, so it is REJECTED like any other malformed line, not silently
-# accepted as a 5th bare verdict). ANY other non-blank line refuses the WHOLE
-# write (rc=2) — nothing is written, so a malformed line can never land a
-# partial/corrupt file the runbook's awk parsers then misread. The refusal
-# reports only the LINE NUMBER and the expected grammar, NEVER the offending
-# line's content (echoing it back would disclose
-# whatever the caller piped in — secrets included — to this script's stderr).
-# Zero verdict lines is a VALID input (the runbook's own fail-open
-# "no candidates" state) and writes an empty file, rc=0.
-#
-# A bare `disproved` line carries no evidence, and that is by
-# design - these scratch files feed orphan-check.sh's counts and never reach the
-# CR ledger. The evidentiary bar for `disproved` is enforced where the verdict
-# enters the ledger, in scripts/cr/ledger-append.sh, so this grammar stays
-# unchanged: a shell/platform MEASUREMENT must name the binary and version on
-# every path (`amend`, `finding`, `finding --batch-file`); the stricter CLAIM
-# check (a finding whose text names a shell needs evidence naming it) runs on
-# `amend` only, the one path /pr-check step 4.5 writes a generic reason through.
-#
-# TRUNCATE-then-write only, matching the heredocs it replaces (both runbook
-# fences REPLACE the file's contents every run) — no append mode; YAGNI, the
-# runbook never needs one.
-#
-# `sweep` mode records the CLASS SWEEP of an agreed finding, to
-# <git-common-dir>/cr-class-sweeps/<branch>. It APPENDS, unlike the two
-# verdict modes: step 0 truncates those every run, and the round that clears
-# the marker is never the round that agreed the finding, so a truncated record
-# would be gone by the time clear-review-marker.sh gate 4d reads it. Every
-# non-blank line must match EXACTLY ONE of:
-#   SWEEP [<id>@<head>] class=<text> :: sites=<site>, <site>[, ...]
-#   SWEEP [<id>@<head>] class=<text> :: single-site search=<command>
-# (id: no ']' or '@'; head: 7-64 lowercase hex, the head the finding was
-# raised at). A multi-site record names every site checked, so it needs two or
-# more; a one-site claim must carry the search that backs it. Same whole-write
-# refusal as the verdict modes, and a VERDICT line is refused here as a SWEEP
-# line is refused there.
-#
-# Exit codes:
-#   0  wrote the target file (verdict lines, or empty)
-#   2  usage error / malformed verdict line / unresolvable or unsafe branch — NOTHING written
-#   3  not inside a git repo (cannot resolve --git-common-dir)
-#
-# Allow rule: permission-rule prefix matching is LITERAL. The himmel lane runs
-# the cwd-relative literal, which the shipped `gateAllow` rule
-# `Bash(bash scripts/cr/write-verdicts.sh:*)` matches; no extra operator rule
-# is needed.
+# Exit: 0 written, 2 usage, invalid line or unsafe branch (nothing written), 3 not inside a git repository.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+write-verdicts.sh: write the branch's /pr-check verdict files under the git common dir.
+Usage: write-verdicts.sh prior-blocking|aggregate|sweep [--branch <branch>] [--from-file <path>]
+       write-verdicts.sh batch [--branch <branch>] [--from-file <path>] [--check]
+Lines come from stdin or --from-file. prior-blocking and aggregate replace the file,
+sweep appends. batch takes @prior-blocking, @aggregate and @sweep sections; --check
+validates and writes nothing. --branch defaults to the current branch.
+Verdict lines:  VERDICT [<id>] = agreed|disproved|conflict|unaddressed
+                VERDICT [<id>] = deferred -> <TICKET>
+Sweep lines:    SWEEP [<id>@<head>] class=<text> :: sites=<site>, <site>[, ...]
+                SWEEP [<id>@<head>] class=<text> :: single-site search=<command>
+One invalid line refuses the whole write; only its line number is reported.
+Exit: 0 written, 2 usage, invalid line or unsafe branch (nothing written), 3 not in a git repository.
+EOF
+  exit 2 ;;
+esac
 
 mode="${1:-}"; shift || true
 case "$mode" in

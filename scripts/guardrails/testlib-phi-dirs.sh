@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Sourced; it sets no shell option.
-#
-#   phi_dirs_cases                      print the case ids
-#   phi_dirs_expect <id> <column>       print one cell of the table
-#   phi_dirs_build <id> <fixture home>  build the state; refuses the real HOME
-#   phi_dirs_enter <id> <fixture home>  in a SUBSHELL: set HOME and the override,
-#                                       cd to the row's working directory (C22
-#                                       locks it)
-#   phi_dirs_restore <fixture home>     put modes back so rm -rf can clean up
-#
-# Under the fixture HOME, R is phi-root-fixture and the "other root" is
-# phi-other-root.
 
 case "${BASH_SOURCE[0]}" in
     */*) PHI_DIRS_TSV="${BASH_SOURCE[0]%/*}/phi-dir-cases.tsv" ;;

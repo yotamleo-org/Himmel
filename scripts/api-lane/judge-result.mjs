@@ -1,9 +1,4 @@
 // Reads a judge call's result and builds the bounded artifact the parent gets.
-//   parse <raw-result.json> <requested-head> <evidence-out>
-//     prints one JSON line: {status, reason, verdict, verdict_head, cost_usd, cause?}; status VERDICT means the
-//     first line is a verdict naming the requested head and the evidence behind it is in <evidence-out>.
-//   artifact <out.json> [key=value ...] [--excerpt <file>]
-//     writes the artifact (mode 600): every field bounded, the excerpt cut to EXCERPT_MAX bytes.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const EXCERPT_MAX = 8192;

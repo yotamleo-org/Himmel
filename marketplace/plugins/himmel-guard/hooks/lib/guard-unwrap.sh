@@ -1,45 +1,6 @@
 # shellcheck shell=bash
 # guard-unwrap.sh — re-scan the forms a must-run guard's text matcher cannot
-# see. Sourced by block-read-secrets, block-git-stash,
-# block-destructive-commands, block-tail-pipe-on-gates and require-quiet-run.
-#
-# Each of those hooks matches the command TEXT. The shell runs a different
-# text whenever it removes quotes (`g'i't stash`), drops a wrapper
-# (`env X=1 timeout 5 git stash`), joins a backslash-newline, or runs a string
-# as a new command (`bash -c '…'`, `sh -ec`, `zsh -c` at any depth, `eval`,
-# `env -S`). Teaching every matcher every spelling is the arms race this lib
-# ends: guard_unwrap tokenizes the command once with the canonical
-# shell-tokenize.sh, derives the text the shell would run, and feeds it back
-# through the SAME hook as a fresh call. The hook's own scan of the original
-# still runs, so a variant can only add a deny, never remove one.
-#
-# One child call per nesting level: the child's command is the rendered form
-# (quotes removed, wrappers stripped) when there is one, else the `-c`/`eval`
-# bodies joined by newlines. The child unwraps again, so depth N costs N runs.
-# Past GU_MAX_DEPTH levels, or past GU_MAX_VARIANTS bodies in one command, the
-# call DENIES: a form this lib will not read counts as a denied one.
-#
-# A command the tokenizer does not model (an unterminated quote, `;;`, more
-# than 8 KiB) is retried with every `${…}` expansion replaced by a bare name,
-# then with every heredoc body dropped. If it still fails, the call DENIES
-# when its text (heredoc bodies dropped) shows a nested shell `-c`, an
-# `eval`, or a quoted/escaped command word, and otherwise falls back to the
-# hook's own scan alone.
-#
-#
-# Exports to the caller after guard_unwrap returns 0:
-#   GU_CWD_UNKNOWN  1 when this command (cd, pushd, popd, env -C, sudo -D) or
-#                   an enclosing one moved the cwd, so a glob in it does not
-#                   expand against the hook's cwd
-#   GU_TOKENIZED       1 when the tokenizer read the command (ST_* hold it)
-#   GU_FLATTENED    1 when the tokenizer read a rewrite of the command, not the
-#                   command: every `${…}` replaced by `${GU}`, or heredoc bodies
-#                   dropped. ST_* then hold the rewrite's words, which leave out
-#                   what those expansions held
-#   GU_SW[s]        the non-redirect word indices of segment s, space-joined
-#   GU_CORE[s]      the position in GU_SW[s] of segment s's command word,
-#                   after wrappers, assignments and keywords
-#   GU_LOOKUP[s]    1 when segment s is `command -v/-V` (lookup only)
+# see.
 
 _gu_dir=${BASH_SOURCE[0]%/*}
 [ "$_gu_dir" != "${BASH_SOURCE[0]}" ] || _gu_dir=.

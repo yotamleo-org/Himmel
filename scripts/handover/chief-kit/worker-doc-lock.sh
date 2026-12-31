@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
-# worker-doc-lock.sh - Sourced, never run. One lock shared by every
-# script that writes a handover doc, so a rewrite never drops a concurrent
-# append:
-#   append-results.sh   adds a bullet at the end of the Results section (an insert, or >> at EOF)
-#   headed-arm-worker.sh   rewrites the front matter (session_ids:)
-#   inbox-send.sh --doc rewrites the doc's "## Chief Rulings" section
-#   live-state.sh       rewrites a chief doc's `legs:` line
-# A rewrite reads the doc, writes a temp file and mv's it over the doc. An
-# append that lands after the read and before the mv is lost with the old
-# inode, unless the appender waits for the same lock as the rewriter.
-#
-# The lock is `flock -x` on fd 9, held on a file keyed by the doc's canonical
-# path in ${TMPDIR:-/tmp}/himmel-inbox-doc-$UID - the directory inbox-send.sh
-# has used, so it stays one lock, and nothing lands beside
-# the doc in the handover repo (a `<doc>.lock` sidecar would show as untracked
-# in the vault). The Edit tool and other hand edits take no lock; a rewriter
-# keeps its own re-check for those.
-#
-#
-# Platform guard: bash 3.2+. flock is util-linux; where it is absent (macOS)
-# doc_lock returns 3 and the caller writes unlocked, exactly as before
-# locking existed.
-
-# doc_lock <doc> <caller-name>: open fd 9 on <doc>'s lock file and take an
-# exclusive flock, waiting for any other writer. rc 0 locked (release with
-# doc_unlock before exec'ing or running anything long); rc 3 flock, realpath or
-# sha256sum is not installed, nothing locked; rc 1 the lock could not be taken (reason on
-# stderr, prefixed with <caller-name>), nothing locked.
+# worker-doc-lock.sh - Sourced, never run.
+# Platform guard: bash 3.2+; without flock nothing is locked.
 # shellcheck source=../../lib/flock.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/flock.sh" || return 1
 doc_lock() {

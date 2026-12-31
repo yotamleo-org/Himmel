@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/test-size-override.sh - suite for size-override.sh:
-# the SIZE-ESCALATE ledger, the chief-only signed size-override record and the pending read.
-#   1. note writes one SIZE-ESCALATE row per call; pending reports only the rows after --since.
-#   2. record: refused from a worker or relay (3) and without a reason (2); a chief record lets check pass.
-#   3. an unsigned, forged, edited or non-console row, or one for another file count, is no override.
-#
-# Linux-only kit (PLATFORM GUARD). Run: bash scripts/handover/chief-kit/test-size-override.sh
+# scripts/handover/chief-kit/test-size-override.sh - suite for size-override.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${SIZE_OVERRIDE:-$HERE/size-override.sh}"

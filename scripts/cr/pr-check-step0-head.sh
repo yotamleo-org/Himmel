@@ -1,16 +1,7 @@
 # shellcheck shell=bash
-# scripts/cr/pr-check-step0-head.sh - the step 0 head record, sourced, no CLI. Bash 3.2 safe.
+# scripts/cr/pr-check-step0-head.sh - the step 0 head record, sourced, no CLI.
 # sourced-lib: sourced by pr-check-context.sh and panel-first-pass.sh only
 # git-env-ok: inherits the caller's GIT_*: pr-check-context.sh has scrubbed it, and panel-first-pass.sh's record lookup must answer about the same repository as its live HEAD and critic-panel's pin
-#   step0_toplevel           prints `git rev-parse --show-toplevel`; rc 1 outside a work tree
-#   step0_abs_common_dir     prints the cwd's absolute git common dir; rc 1 outside a repository
-#   step0_head_path <b>      prints the record path; rc 1 on an empty branch or outside a repository
-#   step0_head_write <b> <h> writes the record (temp file, then mv); rc 1 on any failure, no stdout
-#   step0_head_read <b>      rc 0: prints <branch>\t<head>\t<toplevel>; rc 1: nothing at the path;
-#                            rc 2: prints the path to remove (the record, or cr-step0-head itself
-#                            when that is a symlink or not a directory)
-#   step0_head_clear <b>     removes the record; rc 1 prints what is still there (the record, or
-#                            cr-step0-head itself); does nothing for an empty branch
 
 step0_toplevel() {
     git rev-parse --show-toplevel 2>/dev/null

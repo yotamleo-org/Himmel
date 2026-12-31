@@ -2,18 +2,6 @@
 # scripts/handover/chief-kit/session-pid.sh - sourced library: the one pid proof
 # and the one session-id reader of the handover kit.
 # Platform guard: bash 3.2+; the start time comes from proc_start (scripts/lib/proc-query.sh).
-#
-#   pid_proven_by_id <pid> <newline-separated ids> <config dir> [<sessions dir>]
-#       rc 0 when sessions/<pid>.json under the config dir names one of the ids and its
-#       recorded procStart equals the pid's /proc start time (a recycled pid fails the
-#       second half); rc 1 otherwise. The optional fourth argument replaces
-#       <config dir>/sessions as the directory holding <pid>.json.
-#   doc_session_ids <doc>
-#       the ids of the doc's `session_ids:` front-matter line, one per line. Only a
-#       well-formed UUID (8-4-4-4-12 hex, lower- or uppercase) is kept; a malformed
-#       id is dropped, never returned. rc 1 when the doc is unreadable or has no
-#       front matter, else 0 (no ids is an empty output, rc 0).
-
 # shellcheck source=scripts/lib/proc-query.sh
 . "${BASH_SOURCE[0]%/*}/../../lib/proc-query.sh" || return 1
 

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# bucket-gitleaks.sh — Worker-side pre-check of a handover-bucket file
-# BEFORE it is written/committed: the luna vault's pre-commit runs gitleaks, and
-# a generic-api-key false positive on prose stalls the vault's auto-commit for
-# every session until someone notices. Usage:
-#   bash scripts/handover/chief-kit/bucket-gitleaks.sh [--config <toml>] <file>
-# Prints ONE line: `GITLEAKS ok` (exit 0) or `GITLEAKS FINDING <rule>[,<rule>]`
-# (exit 1; the rule ids only, never the matched text). Exit 2 = usage / file
-# missing / gitleaks absent or unusable (the line says why). Config: --config,
-# else the vault's .gitleaks.toml (vault-status.sh --path), else the vault
-# template's (templates/luna-second-brain/.gitleaks.toml), else gitleaks' defaults.
-# On a FINDING reword the prose (break the key=value shape) and re-run.
-# bash 3.2-safe (the chief kit is Linux-only).
+# bucket-gitleaks.sh — gitleaks pre-check of a handover-bucket file before it is written or committed.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+bucket-gitleaks.sh: run gitleaks on a handover-bucket file before it is written or committed.
+Usage: bucket-gitleaks.sh [--config <toml>] <file>
+Prints one line, "GITLEAKS ok" or "GITLEAKS FINDING <rule>[,<rule>]" (never the matched text).
+Config: --config, else the vault's .gitleaks.toml, else the vault template's, else gitleaks' defaults.
+Exit: 0 clean, 1 findings, 2 usage, missing file or unusable gitleaks.
+EOF
+  exit 2 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cfg=""
 if [ "${1:-}" = "--config" ]; then cfg="${2:-}"; shift 2 2>/dev/null || shift; fi

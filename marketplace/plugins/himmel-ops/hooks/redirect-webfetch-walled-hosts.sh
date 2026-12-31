@@ -1,47 +1,5 @@
 #!/usr/bin/env bash
-# redirect-webfetch-walled-hosts.sh — PreToolUse hook (matcher "WebFetch"):
-# denies WebFetch on a login-walled host (x.com, instagram.com, ...), where
-# WebFetch gets HTTP 402 and a session would otherwise ask the operator for a
-# paste. Second drift on prose -> structural (root CLAUDE.md "Adding a rule").
-#
-# Delivered by the himmel-ops PLUGIN lane so it fires in every repo, not only a
-# himmel checkout. This file is the only copy of the rule;
-# scripts/hooks/redirect-webfetch-walled-hosts.sh in the himmel checkout is a
-# shim that points WALLED_TOOLING_DIR at scripts/web and runs this file.
-#
-# Two modes, by whether the himmel fetcher is reachable:
-#  - himmel: scripts/web/fetch-url.sh and walled-hosts.conf exist under
-#    WALLED_TOOLING_DIR (default: the checkout of the user-scope "himmel"
-#    marketplace, installLocation in <config>/plugins/known_marketplaces.json,
-#    minus its last path part). The host list is the one line of that conf and
-#    the deny names the paste-ready, quoted `bash <fetcher> '<url>'`. An
-#    installed plugin sits in the plugin cache, not the checkout, so the checkout
-#    is found from that record. Files under the PROJECT ($CLAUDE_PROJECT_DIR) never
-#    pick the mode or the host list: a guard a project file can reroute or empty
-#    is a hole. An empty
-#    conf line keeps the embedded list.
-#  - adopter: no such files. The host list is the embedded WALLED_HOSTS below
-#    (kept equal to the conf line by this plugin's suite) and the deny names no
-#    himmel script, only the bypass.
-#
-# Each deny appends one JSONL row (ts, session_id, decision, host) to
-# WEBFETCH_WALLED_LOG (default ~/.claude/webfetch-walled/denials.jsonl),
-# best-effort; the URL is never logged (it can carry a token). Setting
-# WEBFETCH_WALLED_LOG=/dev/null turns the row off. With HOME unset the log is
-# ${TMPDIR:-/tmp}/himmel-webfetch-walled-<uid>/denials.jsonl instead of nowhere.
-# The himmel shim runs this same file, so a session with the plugin disabled or
-# cached at an older version still logs its deny; when both lanes fire, the first
-# to claim the deny's tool_use_id (a file under <log dir>/.claims) writes the one row.
-#
-# Workflow convenience, not a security fence (scripts/hooks/CLAUDE.md
-# "Fail-open vs fail-closed"): fails OPEN on anything it cannot parse (missing
-# jq, malformed input, a non-string or control-char URL). No network.
-#
-# Bypass: HIMMEL_WEBFETCH_WALLED_OK=1 in the LAUNCHING shell (session-sticky; a
-# per-call prefix does not reach this hook process).
-#
-# Hook I/O: JSON on stdin. exit 0 = allow, exit 2 = deny (stderr plus a
-# structured hookSpecificOutput.permissionDecision on stdout). bash 3.2-safe.
+# redirect-webfetch-walled-hosts.sh — PreToolUse hook (matcher "WebFetch")
 set -uo pipefail
 
 [ "${HIMMEL_WEBFETCH_WALLED_OK:-0}" = "1" ] && exit 0

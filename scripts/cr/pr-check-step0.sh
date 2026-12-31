@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/pr-check-step0.sh - /pr-check step 0 as a no-arg
-# script, so the runbook's step-0 fence collapses to one bare literal
-# (`bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"`) instead of the inline
-# `if himmel_repo=$(printenv HIMMEL_REPO | grep .); then ... fi` compound -
-# the single highest-rate classifier-denial shape: the
-# permission matcher splits a compound on its shell separators and matches
-# each simple command independently, so no exact-literal allow rule for the
-# whole `if...fi` string ever fires, and workers fell through to the classifier.
-#
-# This script IS the fence's logic, moved inside a file the guard trusts by
-# its anchor-prefixed invocation alone (guard-pr-check-literal.sh's
-# himmel_anchor_prefix exemption) - never by adding
-# this script to TARGETS, since the invoking word is always
-# "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh": HIMMEL_REPO is anchor-
-# controlled, never branch-controlled, so the guard skips checking it at all.
+# scripts/cr/pr-check-step0.sh - /pr-check step 0 as one no-argument script, so the runbook runs one bare literal.
 set -uo pipefail
 
 if himmel_repo=$(printenv HIMMEL_REPO | grep .); then

@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # run a non-API child with every API-lane credential removed.
-# Usage: strip-env.sh -- <cmd> [args...]
-# Anything that is not the API launcher (subagents, tools, hooks it spawns) must
-# not inherit the API key or the lane selectors, or it would bill the API org.
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+strip-env.sh: run a command with every API-lane credential and lane selector removed.
+Usage: strip-env.sh -- <cmd> [args...]
+Exit: the command's own status; 2 usage.
+EOF
+  exit 0 ;;
+esac
 [ "${1:-}" = "--" ] && shift
 [ "$#" -gt 0 ] || { echo "usage: strip-env.sh -- <cmd> [args...]" >&2; exit 2; }
 org=()

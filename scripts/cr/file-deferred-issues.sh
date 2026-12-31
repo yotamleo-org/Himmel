@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 # Accepts panel Suggestions and path[:line] findings tagged NIT, LOW, SUGGESTION, IMPROVEMENT or DEFERRED.
-# The default requires a final ledger verdict for each finding. --import records missing findings.
 # Exit codes:
 #     0 — completed
 #     1 — usage / input error
-#     2 — required tool missing or environment unusable, the tracker setting is
-#         invalid (e.g. TRACKER=jira without JIRA_PROJECT_KEY) or the forge
-#         could not be detected
+#     2 — required tool missing or environment unusable, tracker setting invalid or forge not detected
 #     3 — --import could not write a ledger row
 #     4 — at least one finding has no ledger row with a final verdict
 set -euo pipefail

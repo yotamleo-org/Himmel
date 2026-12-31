@@ -1,36 +1,22 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/chain-plan-core.sh: the flag-free merge planner.
-# chain-plan.sh is its flag-checking wrapper. merge-forward-check.sh --chain-s2 execs --evidence here, never the
-# wrapper, so no flag value can change a gate verdict. This file reads no flag (check-flags.sh enforces it: it is on
-# ci-trust-paths.txt).
-#
-#   chain-plan-core.sh --graph <file> [--ready <pr>,<pr>...]              the plan: ORDER, HOLD, MERGE-FORWARD lines
-#   chain-plan-core.sh --evidence --graph <file> [--ready <pr>,<pr>...]   only the MERGE-FORWARD lines
-#   chain-plan-core.sh --go-check <pr> --graph <file>                     the pre-GO check (below)
-#
-# The plan lines, as chain-plan.sh documents them:
-#   ORDER <pr> <pr> ...                      every node, in merge order
-#   HOLD <pr> for <pr> (<kind> <det>)        an H1 or H2 successor waits for its predecessor
-#   MERGE-FORWARD <pr> after <pr> (S2 <det>) the later node of an S2 pair merges main forward once, after the last
-#                                            of its S2 predecessors
-# Order: one Kahn pass over the hard edges, taking at each step the available node that sorts first (the mergeable
-# one; if several are, or none, the one with more H1/H2 dependants; then the lower PR number). S2 edges take their
-# direction from that one order, so they cannot close a cycle the hard edges do not.
-# --flag-state on|off is chain-plan.sh's alone: it prints the wrapper's header (on) or its one notice line (off).
-# --pred-check <pr> (go.sh): the live predecessor read for each [KEY] of the PR title; 0 clear, 1 REFUSE-PAIR lines.
-#
-# --go-check REFUSEs (exit 1, one `REFUSE <reason>` line) when the graph's jira_links is not ok (missing =
-# unknown), the graph's head for <pr> is not the PR's live head (gh pr view), <pr> or an S1 peer is not open, the
-# graph's generated_at is missing or more than 30 minutes old, <pr>'s ticket has a hard predecessor (a live `links`
-# read, either direction of the link, "X blocks <key>") whose live status is not done or cannot be read, or
-# chain-push-check.sh --pr <pr> --peer <m> exits non-zero or prints no `HEADS <pr>=<head>` line for any S1 peer m
-# (exit 3 = unknown = REFUSE; a missing HEADS line is unknown too). On a pass it prints `GO-CHECK OK <pr> head=<sha> graph=sha256:<hash of the graph file> at=<UTC>`.
-# Environment: CHAIN_PLAN_JIRA_CMD (the jira CLI: `<cmd> links KEY`, `<cmd> get KEY`; default node <primary
-# checkout>/scripts/jira/dist/index.js), CHAIN_PLAN_PUSH_CHECK (default chain-push-check.sh beside this file).
-#
-# Exit: 0 plan, evidence, GO-CHECK or PRED-CHECK OK  1 cycle among the hard edges, or REFUSE  2 usage or bad graph
 # Platform guard: bash, jq, awk; --go-check also gh, git, date and sha256sum or shasum.
+# Exit: 0 plan, evidence, GO-CHECK or PRED-CHECK OK  1 cycle among the hard edges, or REFUSE  2 usage or bad graph
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+chain-plan-core.sh: the merge planner behind chain-plan.sh.
+Usage: chain-plan-core.sh --graph <file> [--ready <pr>,<pr>...]              ORDER, HOLD and MERGE-FORWARD lines
+       chain-plan-core.sh --evidence --graph <file> [--ready <pr>,<pr>...]   only the MERGE-FORWARD lines
+       chain-plan-core.sh --go-check <pr> --graph <file>                     the check before a GO
+       chain-plan-core.sh --pred-check <pr>                                  live read of the PR's predecessors
+--go-check refuses on anything it cannot read, and on a graph older than 30 minutes.
+Env: CHAIN_PLAN_JIRA_CMD (jira CLI), CHAIN_PLAN_PUSH_CHECK (push check script).
+Exit: 0 ok, 1 cycle among the hard edges or REFUSE, 2 usage or bad graph.
+EOF
+  exit 2 ;;
+esac
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 GH_READ_BIN="$SCRIPT_DIR/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh

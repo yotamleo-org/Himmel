@@ -1,17 +1,5 @@
 // One record per shift: what Claude, codex and API money or budget a window [since, until)
-// used, from five sources. Every field carries its own source mark and unit and is never
-// added into another (a bank percentage, tokens and dollars are different units). A source
-// that cannot be read reads "not available", never zero.
-//
-// Usage: node shift-spend.mjs --since <iso Z> --until <iso Z> [--codex-sessions <dir>]
-//          [--cadence-ledger <file>] [--api-launches <file>] [--openrouter-key-file <file>] [--live]
-// The API lane dollars come from our own launch records (launches.jsonl), not the Admin API cost report:
-// an individual Console org has no Admin key, so that report answers http-403. The record carries no output-token
-// count, so the dollars are the launcher's settled cost_usd (the CLI prices the call's own usage locally at the
-// published per-model price, cache_read at x0.1), not a re-pricing here. Without --live and without a response
-// file the OpenRouter field reads "not available" and nothing is fetched. --live reads OPENROUTER_API_KEY; a key
-// is used only as a request header and never printed; a missing key marks the column unavailable(no key).
-//
+// used, from five sources.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -248,4 +236,14 @@ async function main(argv, env) {
   console.log(JSON.stringify(record, null, 2));
 }
 const isEntry = () => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { return false; } };
+if (process.argv[1] && isEntry() && (process.argv[2] === '-h' || process.argv[2] === '--help')) {
+  process.stdout.write(`shift-spend.mjs: what Claude, codex and API budget a time window used, as one JSON record.
+Usage: node shift-spend.mjs --since <iso Z> --until <iso Z> [--codex-sessions <dir>] [--cadence-ledger <file>]
+         [--api-launches <file>] [--openrouter-key-file <file>] [--live]
+The units differ and are never added together; an unreadable source reads "not available", never zero.
+--live asks OpenRouter with OPENROUTER_API_KEY; without it nothing is fetched.
+Exit: 0 record printed, 2 usage.
+`);
+  process.exit(2);
+}
 if (process.argv[1] && isEntry()) await main(process.argv.slice(2), process.env);

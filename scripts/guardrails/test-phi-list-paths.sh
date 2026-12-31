@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # The bash, CommonJS and Python PHI list resolvers against one table,
-# phi-dir-cases.tsv. Every row runs under a fixture HOME built by
-# testlib-phi-dirs.sh, so the station's real lists are never read.
-# PHI_LIST_PATHS_CJS / PHI_LIST_PATHS_PY only choose the module file, so a
-# mutated scratch copy can be proven to fail.
-#
-# Usage: bash scripts/guardrails/test-phi-list-paths.sh
+# phi-dir-cases.tsv.
 set -uo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"

@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/worker-jira-status.sh - the ONE writer of a
-# ticket's Jira status and of its worker record. An event says only "look
-# again": the status written is derived from the ticket's present ship-flow
-# state (scripts/lib/ticket-status.sh, rules D0-D7), never from the event, so a
-# late or duplicate event re-derives the same answer and a re-push after IN CI
-# moves the ticket back.
-#
-# Usage: worker-jira-status.sh <TICKET> --event <e> [--pr <n> --head <sha>] [--repo <owner/repo>] [--doc <path>] [--resume-brief <path>]
-#        worker-jira-status.sh <TICKET> --event phase-label --phase <p>
-#        worker-jira-status.sh <TICKET> --event phase-label --after <event> --rule <R> [--doc <path>] [--pr <n>]
-#        worker-jira-status.sh <TICKET> <target-status> [--allow-back]
-#   --repo names the repository whose PRs and checks the derive reads (GH_REPO);
-#   without it gh reads the current checkout's.
-#   The second form is the legacy call: the target is a hint logged as
-#   event=legacy:<target>, never written.
-#   --event phase-label writes the ticket's one phase:* label and nothing else (no derive, no status, no
-#   record): the chief's form takes --phase, the wrapper's own second child takes --after and --rule.
-#   Exactly one of those forms; either flag with any other event exits 2.
-#
-# Under a per-key flock it derives, re-reads Jira and the open-PR heads (a
-# change re-derives once; a second change defers), transitions, reads the
-# status back, updates the worker record and appends one outcome row to
-# status-events.jsonl (moved | noop | skip | deferred | miss | disabled).
-# A move of an In Progress ticket to To Do by rule D5c or D6n (its owner wrapped with work left)
-# also prints `worker-jira-status: SLIPPED <KEY> In Progress with no live worker (<rule>) → To Do`.
-# A wrapped worker's key stays put while another worker doc in the bucket that names it holds its queue
-# lock, recorded or not; the noop row carries sibling=<doc> and the run prints `HELD <KEY> <status>: <doc> holds a live lock`.
-#
-# Best-effort by design: every failure prints a WARN on stderr and exits 0, so
-# a Jira or GitHub problem never blocks a worker; the whole run is bounded by
-# TICKET_STATUS_BUDGET seconds (default 20), and a run cut off logs
-# miss stage=timeout.
-#
-# The phase label: after the status child has exited, the wrapper runs a second child,
-# --event phase-label --after <event> --rule <R>, in the budget the first left. It reads the ticket's
-# phase:* labels and, on a change, swaps them with one `edit --phase`. Its rows are event=phase-label
-# result=phase-set|phase-miss only (a cut-off one is phase-miss stage=timeout), never a status-shaped
-# row, so a slow phase write cannot read as a status miss. This script is the one caller of that edit.
-#
-# Env: WORKER_SESSION_JIRA_STATUS=0 opts out (a disabled row); HIMMEL_RELEASE_MANAGER=1 skips (a skip rule=RM row). TICKET_STATUS_LOCK_WAIT
-# (default 10) bounds the flock wait; TICKET_STATUS_PHASE_MIN (default 3) is the seconds the phase child
-# needs left, else one phase-miss stage=budget row. The rest is read by the lib.
-#
+# ticket's Jira status and of its worker record.
 # Platform guard: POSIX bash 3.2+ (shell-only harness).
 set -u
 
@@ -51,6 +10,22 @@ usage() {
     echo "       worker-jira-status.sh <TICKET> <target-status> [--allow-back]" >&2
     exit 2
 }
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+worker-jira-status.sh: the one writer of a ticket's Jira status and of its worker record.
+Usage: worker-jira-status.sh <TICKET> --event <e> [--pr <n> --head <sha>] [--repo <owner/repo>] [--doc <path>] [--resume-brief <path>]
+       worker-jira-status.sh <TICKET> --event phase-label --phase <p>
+       worker-jira-status.sh <TICKET> --event phase-label --after <event> --rule <R> [--doc <path>] [--pr <n>]
+       worker-jira-status.sh <TICKET> <target-status> [--allow-back]   (legacy: the target is only logged)
+The status is derived from the ticket's present state, never taken from the event.
+Env: WORKER_SESSION_JIRA_STATUS=0 opts out, HIMMEL_RELEASE_MANAGER=1 skips,
+TICKET_STATUS_BUDGET (seconds, default 20), TICKET_STATUS_LOCK_WAIT (default 10),
+TICKET_STATUS_PHASE_MIN (default 3).
+Exit: best effort, 0 on any Jira or GitHub failure (a WARN says why); 2 usage.
+EOF
+  exit 2 ;;
+esac
 [ "$#" -ge 2 ] || usage
 KEY="$1"
 shift
