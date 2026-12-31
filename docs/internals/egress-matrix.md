@@ -343,7 +343,7 @@ or `false` denies all 15 cells):
   `egress-matrix-eval.mjs` CLI do not read the settings file and keep returning
   `conditional` for the 15 cells, so existing readers (`graphify-fence.sh`,
   `lanes/route.mjs`, `qmd-jina-gate.mjs`,
-  `peer-bridge/egress.ts`, `luna-mcp`, `claude-lane.sh`) stay closed.
+  `luna-mcp`, `claude-lane.sh`) stay closed.
   `evaluateOnStation(matrix, corpus, provider, purpose, home?)` defaults `home`
   to the account's user-database home (`os.userInfo().homedir`), with **no**
   `HOME` or `HIMMEL_CONFIG_DIR` environment override. The grant holds only when
