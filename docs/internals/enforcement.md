@@ -2982,7 +2982,7 @@ because the hook cannot tell whether it is a `pass-on`.
 
 ### `chief-target.sh pass-on` — the chief hands its registration on
 
-`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+`bash scripts/handover/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
 puts the new chief's entry in as primary and takes the outgoing chief's own entry
 out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
 proven by its T3 thread, and not with a setting that would choose T3's record or
