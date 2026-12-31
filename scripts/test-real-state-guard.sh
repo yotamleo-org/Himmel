@@ -699,18 +699,24 @@ if [ -e "$TMP/m9-failed" ]; then fail "M9 a refused cadence alert wrote the send
 has "M9 it says the send was refused" "$TMP/m9.out" "refused"
 eq "M9 and the cadence alert sent nothing" "$(calls bun)" 0
 
-echo "== cadence inbox doors"
+echo "== cadence chief message doors"
+printf '{"thread":"thread-chiefc"}\n' >"$BR/consoles/chiefc.t3.json"
+printf '{"thread":"thread-chiefs"}\n' >"$BR/consoles/chiefs.t3.json"
+cat >"$TMP/t3-send-rec" <<'EOF'
+#!/usr/bin/env bash
+{ printf '%s ' "$*"; cat; echo; } >>"$CHIEF_SENT"
+EOF
 CH="$root/scripts/eval/cache-health-cadence.sh"
-CH_INBOX="$BR/consoles/chiefc.md"
-: >"$CH_INBOX"
-ch_env() { env CACHE_HEALTH_CHIEF=chiefc CACHE_HEALTH_REPO="$TMP" CACHE_HEALTH_TELEGRAM_CMD="$BIN/qmd" BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
+CH_SENT="$TMP/ch-sent"
+: >"$CH_SENT"
+ch_env() { env CACHE_HEALTH_CHIEF=chiefc CHIEF_SENT="$CH_SENT" MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send-rec" CACHE_HEALTH_TELEGRAM_CMD="$BIN/qmd" BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
 ch_env bash "$CH" notify "from a test"
-eq "C1 a test's cache-health notice appends nothing to a real bridge inbox" "$(wc -c <"$CH_INBOX" | tr -d ' ')" 0
+eq "C1 a test's cache-health notice sends nothing to a real chief" "$(wc -c <"$CH_SENT" | tr -d ' ')" 0
 ch_env "$CLAUDE_STUB" bash "$CH" notify "from a session"
-has "C2 a real tick's cache-health notice appends" "$CH_INBOX" "[cache-health] from a session"
+has "C2 a real tick's cache-health notice reaches the chief's thread" "$CH_SENT" "thread-chiefc - [cache-health] from a session"
 SC="$root/scripts/cleanup/steering-cull-cadence.sh"
-SC_INBOX="$BR/consoles/chiefs.md"
-: >"$SC_INBOX"
+SC_SENT="$TMP/sc-sent"
+: >"$SC_SENT"
 mkdir -p "$TMP/sc-repo"
 printf 'rule\n' >"$TMP/sc-repo/CLAUDE.md"
 cat >"$TMP/sc-claude" <<'EOF'
@@ -720,11 +726,11 @@ EOF
 printf '#!/usr/bin/env bash\necho PROCEED\n' >"$TMP/sc-pre"
 chmod +x "$TMP/sc-claude" "$TMP/sc-pre"
 sc_env() { env STEERING_CULL_CLAUDE="$TMP/sc-claude" STEERING_CULL_PREFLIGHT_CMD="$TMP/sc-pre" STEERING_CULL_BACKEND=claude-cli \
-  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
+  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 CHIEF_SENT="$SC_SENT" MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send-rec" BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
 sc_env bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-eq "C3 a test's steering-cull proposal appends nothing to a real bridge inbox" "$(wc -c <"$SC_INBOX" | tr -d ' ')" 0
+eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <"$SC_SENT" | tr -d ' ')" 0
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-has "C4 a real tick's steering-cull proposal appends" "$SC_INBOX" "[steering-cull] proposal"
+has "C4 a real tick's steering-cull proposal reaches the chief's thread" "$SC_SENT" "thread-chiefs - [steering-cull] proposal"
 
 echo "== doc mirror door"
 DOC="$FAKE_REAL/handovers/doc-d1.md"

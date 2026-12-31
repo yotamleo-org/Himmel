@@ -58,6 +58,7 @@ printf '%s\n--\n' "$1" >> "$STUB_DIR/sent"
 exit "$(cat "$STUB_DIR/send.rc" 2>/dev/null || echo 0)"
 SH
 chmod +x "$SEND"; export STUB_DIR="$W"
+unset HIMMEL_CONSOLE_NAME
 run() { python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" "$@" >"$W/run.out" 2>&1; }
 sends() { grep -c '^--$' "$W/sent" 2>/dev/null || echo 0; }
 
@@ -272,18 +273,17 @@ run --dry-run
 has "dry run prints the would-send" "DRY notify:" "$W/run.out"
 [ ! -e "$W/sent" ] && [ ! -e "$STATE/metrics.json" ] && pass "dry run sends and writes nothing" || fail "dry run had side effects"
 
-P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna"
+P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/cache-health-cadence.sh" "$DIR/cache-health.py" "$P/scripts/eval/"
 cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
+cp "$DIR/../lib/merge-block-alert.sh" "$DIR/../lib/test-run-guard" "$P/scripts/lib/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
-BR="$W/bridge"; mkdir -p "$BR/consoles"; : > "$BR/consoles/live-chief.md"
-printf '#!/bin/sh\nexit 0\n' > "$W/sweep.sh"; chmod +x "$W/sweep.sh"
-cat > "$W/sweep.sh" <<'SH'
+BR="$W/bridge"; mkdir -p "$BR/consoles"
+printf '{"thread":"thread-live-chief"}\n' > "$BR/consoles/live-chief.t3.json"
+cat > "$W/t3-send.sh" <<'SH'
 #!/bin/sh
-echo "slug=u__r__old-chief x age=900s status=OK"
-echo "slug=u__r__live-chief x age=10s status=OK"
-echo "slug=u__r__some-worker x age=5s status=OK"
+{ printf '%s ' "$*"; cat; echo; } >> "$STUB_DIR/chief-sent"
 SH
 cat > "$W/tg.sh" <<'SH'
 #!/bin/sh
@@ -291,16 +291,15 @@ printf '%s\n' "$1" >> "$STUB_DIR/tg"
 printf '%s\n' "${HIMMEL_ALERT_KIND-unset}" > "$STUB_DIR/tg.kind"
 SH
 chmod +x "$W/tg.sh"
-export BRIDGE_ROOT="$BR" CACHE_HEALTH_SWEEP_CMD="$W/sweep.sh" CACHE_HEALTH_TELEGRAM_CMD="$W/tg.sh"
+export BRIDGE_ROOT="$BR" MERGE_BLOCK_ALERT_T3_SEND="$W/t3-send.sh" CACHE_HEALTH_TELEGRAM_CMD="$W/tg.sh"
 export CACHE_HEALTH_STATE_DIR="$W/cstate" CACHE_HEALTH_ROOT="$R" CACHE_HEALTH_NOW="$NOW"
 export CADENCE_ALERT_FILE="$W/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$W/alert-sent" CADENCE_ALERT_SEND_CMD="$W/send.sh"
 bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cad.out" 2>&1
 check "cadence run exits 0" 0 $?
 has "Telegram got the alert" "cache-health ALERT" "$W/tg"
 check "the Telegram alert is sent under its own kind, cache-health" "cache-health" "$(cat "$W/tg.kind" 2>/dev/null)"
-has "newest live chief inbox got the alert line" "[cache-health] cache-health ALERT" "$BR/consoles/live-chief.md"
-[ ! -e "$BR/consoles/old-chief.md" ] && pass "inbox is never created for another chief" || fail "created a stray inbox"
-check "inbox got one line" 1 "$(( $(wc -l < "$BR/consoles/live-chief.md") ))"
+has "the registered chief's thread got the alert line" "thread-live-chief - [cache-health] cache-health ALERT" "$W/chief-sent"
+check "the chief got one message" 1 "$(( $(wc -l < "$W/chief-sent") ))"
 rm -f "$W/tg"
 CACHE_HEALTH_ROOT="$W/no-such-root" bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" --dry-run >"$W/cadd.out" 2>&1
 check "dry run with a failing check still exits non-zero" 2 $?
@@ -318,9 +317,9 @@ if [ "$(uname -s)" = Linux ]; then
     chmod +x "$W/stub-bin/bun"
     printf '{"allowFrom":["4242"]}\n' > "$W/access.json"
     env -u CACHE_HEALTH_TELEGRAM_CMD -u MERGE_BLOCK_ALERT_CMD -u HIMMEL_TEST_FIXTURE PATH="$W/stub-bin:$PATH" HIMMEL_REAL_STATE_ASSUME_STATION=1 \
-        HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$W/stub-bin" TELEGRAM_ACCESS_PATH="$W/access.json" CACHE_HEALTH_CHIEF=no-inbox-chief \
+        HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$W/stub-bin" TELEGRAM_ACCESS_PATH="$W/access.json" BRIDGE_ROOT="$W/no-bridge" \
         bash "$CAD" notify "from a test" >"$W/refused.out" 2>&1
-    check "a refused Telegram send with no inbox is not delivered" 1 $?
+    check "a refused Telegram send with no registered chief is not delivered" 1 $?
     has "it says refused" "refused by the test guard" "$W/refused.out"
     hasnt "it does not say the send failed" "Telegram send failed" "$W/refused.out"
     [ ! -e "$W/bun.log" ] && pass "a refused send never runs bun" || fail "a refused send ran bun"

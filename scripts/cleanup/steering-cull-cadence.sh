@@ -25,22 +25,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-live_chief() {
-    local line slug age st best="" best_age=-1
-    while IFS= read -r line; do
-        case "$line" in slug=*) ;; *) continue ;; esac
-        slug="${line#slug=}"; slug="${slug%% *}"
-        age="${line#*age=}"; age="${age%%s *}"
-        st="${line##*status=}"
-        case "$slug" in *-console|*-chief) ;; *) continue ;; esac
-        case "$st" in OK|'IDLE-HELD?') ;; *) continue ;; esac
-        [[ "$age" =~ ^[0-9]+$ ]] || continue
-        if [ "$best_age" -lt 0 ] || [ "$age" -lt "$best_age" ]; then best="${slug##*__}"; best_age="$age"; fi
-    done < <(if [ -n "${STEERING_CULL_SWEEP_CMD:-}" ]; then "$STEERING_CULL_SWEEP_CMD" 2>/dev/null
-             else bash "$1/scripts/handover/queue-lock.sh" status --sweep 2>/dev/null; fi)
-    printf '%s' "$best"
-}
-
 abs_dir() { (cd "$1" 2>/dev/null && pwd); }
 
 json_field() {
@@ -53,7 +37,7 @@ json_field() {
 
 cmd_run() {
     local repo="" pdir="" chief="" claude pf out rc result err iserr date doc route_out routed routed_model routed_effort effort_args=()
-    local files="" f mem low=0 esc=0 cut path risk line inbox root backend prompt
+    local files="" f mem low=0 esc=0 cut path risk line backend prompt
     while [ $# -gt 0 ]; do
         case "$1" in
             --repo|--proposal-dir|--chief)
@@ -151,23 +135,13 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
         printf '%s\n' "$result"
     } > "$doc" || return 2
 
-    [ -n "$chief" ] || chief="$(live_chief "$repo")"
-    if [ -z "$chief" ]; then
-        bash "$ALERT" fail steering-cull no-chief "$doc"
-        return 1
-    fi
-    root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
-    inbox="$root/consoles/$chief.md"
-    guard_rc=0
-    bash "$SCRIPT_DIR/../lib/test-run-guard" check steering-cull-inbox "$inbox" || guard_rc=$?
-    if [ "$guard_rc" = 77 ]; then
-        return 1
-    fi
-    if [ -f "$inbox" ] && printf -- '- %s [steering-cull] proposal %s: %s low, %s escalated\n' "$(date +%H:%M)" "$doc" "$low" "$esc" >> "$inbox"; then
+    # shellcheck source=../lib/merge-block-alert.sh
+    if ( . "$SCRIPT_DIR/../lib/merge-block-alert.sh" && HIMMEL_CONSOLE_NAME="${chief:-${HIMMEL_CONSOLE_NAME:-}}" \
+        chief_alert_registered "[steering-cull] proposal $doc: $low low, $esc escalated" ); then
         bash "$ALERT" clear steering-cull
         return 0
     fi
-    bash "$ALERT" fail steering-cull no-inbox "$doc"
+    bash "$ALERT" fail steering-cull no-chief "$doc"
     return 1
 }
 

@@ -26,8 +26,8 @@ nothing wrong).
 
 One message per run carries every NEW crossing (max 5 lines shown). A key that
 stays crossed sends nothing. State is committed only for delivered messages, so
-a failed send retries on the next run. Delivery is Telegram plus the live
-chief's bridge inbox; either channel counts as delivered.
+a failed send retries on the next run. Delivery is Telegram plus the
+registered chief's T3 thread; either channel counts as delivered.
 
 ## `~/.himmel/state/cache-health/` files
 
