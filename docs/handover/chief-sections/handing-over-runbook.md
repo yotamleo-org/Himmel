@@ -186,9 +186,14 @@ A session whose record does not start at its own startup, or whose checkout no
 longer wires the hook, falls back to the transcript reader. That covers a
 session started before the hooks were wired, a session outside a himmel
 checkout, and one whose worktree moved to a branch without the hook. The reader
-answers only on the Claude Code versions it was probed on and otherwise says
-unknown, and unknown refuses the wrap. Such a session on a newer Claude Code is
-closed by hand by the operator, once `/tasks` in it shows nothing running.
+decides from the session's own files, whatever the Claude Code version. Every
+helper the session started needs its entry under `subagents/`, and a helper is
+finished when its completion is newer than its own last line. A start that ended
+in an error needs no entry, nor does one copied from the session this one
+continues; a workflow needs its completion notice. A missing entry, an
+unreadable file or an unknown form makes the answer unknown, and unknown refuses
+the wrap. The operator closes such a session by hand, once `/tasks` in it shows
+nothing running.
 
 A record line that cannot be read makes the answer unknown. Move the record
 aside, and the session is read as having none.

@@ -158,18 +158,9 @@ fi
 [ -n "$top" ] || refuse "not a git work tree"
 primary="$(primary_checkout_root "$dir" 2>/dev/null)" || primary=""
 [ -n "$primary" ] || refuse "not a git work tree"
-_reg_rc=0
-bash "$anchor/scripts/handover/register-state.sh" --check --repo-path "$primary" >/dev/null 2>&1 || _reg_rc=$?
-case "$_reg_rc" in
-  0) ;;
-  2) refuse "handover registry unreadable" ;;
-  *) refuse "repo not registered" ;;
-esac
 is_state_repo "$primary" && refuse "single-writer state repo"
 
-status="$(HIMMEL_REPO="$anchor" CLAUDE_USER_SETTINGS="$(claude_config_dir)/settings.json" \
-  node "$anchor/scripts/hooks/guardrail-block.mjs" status --json 2>/dev/null)" || status=""
-complete="$(printf '%s' "$status" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).complete===true))}catch(e){process.stdout.write("false")}})' 2>/dev/null)"
-[ "$complete" = "true" ] || refuse "user guard layer incomplete (run himmelctl ensure)"
-echo "guarded: user-layer $dir"
+reason="$(CLAUDE_CONFIG_DIR="$(claude_config_dir)" node "$HERE/launch-guard-p.mjs" "$anchor" "$dir/.claude/settings.json" --adopted "$dir" 2>&1 >/dev/null)" \
+  || refuse "${reason:-launch-guard-p failed}"
+echo "guarded: project $dir"
 exit 0

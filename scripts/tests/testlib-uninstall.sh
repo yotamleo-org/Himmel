@@ -80,7 +80,7 @@ fail() { echo "FAIL $*"; FAILED=$((FAILED + 1)); }
 # shellcheck disable=SC1091
 . "$(dirname "$CLI")/lib/hermetic-path.sh"
 for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
-          basename dirname readlink mktemp uname date id find xargs jq node; do
+          basename dirname readlink mktemp stat uname date id find xargs jq node; do
     link_hermetic_tool "$_t" "$HBIN"
 done
 for _excluded in claude pre-commit bun crontab schtasks systemctl; do
@@ -154,7 +154,7 @@ esac
 U_REPO="$U_HOME/u-repo"
 mkdir -p "$U_REPO/.git/hooks" "$U_REPO/scripts/machine-setup" "$U_REPO/scripts/lib" "$U_REPO/docs/setup"
 cp "$(dirname "$CLI")/machine-setup/uninstall-plugins.sh" "$U_REPO/scripts/machine-setup/"
-for helper in unwire-statusline unwire-himmel-repo unwire-luna-vault unwire-handover-dir unwire-pretooluse-hooks wire-pretooluse-hooks provenance canon-path claude-config-dir; do
+for helper in unwire-statusline unwire-himmel-repo unwire-luna-vault unwire-handover-dir unwire-pretooluse-hooks wire-pretooluse-hooks provenance canon-path claude-config-dir settings-write; do
     cp "$(dirname "$CLI")/lib/$helper.sh" "$U_REPO/scripts/lib/"
 done
 cp "$(dirname "$CLI")/../docs/setup/settings-template.json" "$U_REPO/docs/setup/"

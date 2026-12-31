@@ -52,13 +52,11 @@ flowchart TD
             HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(off until you turn it on)"]
             H2 ~~~ HG
         end
-        H3["scripts/hooks/guardrail-block.mjs<br/>installs 3 of them into USER scope (~/.claude/settings.json):<br/>auto-approve-safe-bash · block-edit-on-main · block-read-secrets<br/>so they still fire outside a himmel checkout"]
         H4["passive taps — record, never block<br/>scripts/trust/shadow-ledger.mjs<br/>scripts/observability/session-run-hook.ts"]
         TC --> H1
         TC --> PLUG
         TC --> H4
         PLUG ~~~ H4
-        H3 -.->|"installs into user scope"| H1
     end
 
     subgraph S2["2 · git commit"]
