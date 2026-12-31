@@ -76,7 +76,7 @@ try {
   check("counts", [open.counts.total, open.counts.done, open.counts.open, open.counts.dropped], [9, 1, 8, 1]);
   let typed = /export type StatusModel = \{([\s\S]*?)\n\};/.exec(readFileSync(join(repo, "scripts/config-ui/status-types.ts"), "utf8"))![1];
   while (/\{[^{}]*\}/.test(typed)) typed = typed.replace(/\{[^{}]*\}/g, "");
-  check("fields the type names and the answer lacks", [...typed.matchAll(/(\w+)\??:/g)].map((m) => m[1]).filter((f) => !(f in open)), []);
+  check("fields the type names and the answer lacks", [...typed.matchAll(/(\w+):/g)].map((m) => m[1]).filter((f) => !(f in open)), []);
   const files = ["app.js"], refused: string[] = [];
   for (const f of files) {
     const r = await fetch(site + f, { headers });

@@ -62,8 +62,6 @@ _PUBKEY_RE = re.compile(
 
 
 def _env_path():
-    """Path to the PRIMARY checkout's .env (mirrors scripts/lib/vmsdk.py's
-    worktree-safe resolution — a worktree has no .env of its own)."""
     here = Path(__file__).resolve().parent
     try:
         r = subprocess.run(
@@ -111,9 +109,6 @@ def _read_password_file(path):
 
 
 def _require_nonblank_password(plaintext, source_desc):
-    """Refuse an empty/whitespace-only plaintext — hashing it would
-    provision the NOPASSWD-sudo user with a blank console password.
-    Exits 2 (a distinct, specific error) on a blank value."""
     if plaintext is None or plaintext.strip() == "":
         print(f"make-cloudinit-seed: {source_desc} is empty — refusing to "
               "provision a blank console password", file=sys.stderr)
@@ -122,11 +117,6 @@ def _require_nonblank_password(plaintext, source_desc):
 
 
 def _require_no_embedded_newlines(plaintext, source_desc):
-    """A password with an embedded newline hashes differently through the
-    openssl -stdin fallback (which only sees its first line) than through
-    stdlib crypt (which hashes the whole string) — never an intended
-    console password. Checked after the one trailing-newline strip, so
-    only an INTERNAL newline trips this. Exits 2."""
     if "\n" in plaintext or "\r" in plaintext:
         print(f"make-cloudinit-seed: {source_desc} contains an embedded "
               "newline — refusing (a console password must be one line)",
@@ -136,10 +126,6 @@ def _require_no_embedded_newlines(plaintext, source_desc):
 
 
 def _validate_pubkey(pubkey_text, path):
-    """Take the first non-empty line and require it to look like a real
-    OpenSSH public key. An empty or malformed --pubkey would otherwise
-    silently ship a guest nobody can reach via the default key-only path.
-    Exits 2 (naming the path) on failure."""
     first_line = ""
     for line in pubkey_text.splitlines():
         if line.strip():
@@ -154,12 +140,6 @@ def _validate_pubkey(pubkey_text, path):
 
 
 def _scrubbed_env():
-    """A copy of os.environ with anything credential-shaped removed —
-    password/secret/token, and the *_API_KEY / *_CREDENTIAL / *_AUTH shapes
-    a primary .env also carries. subprocess.run() inherits the full process
-    environment by default — including ubuntu_vm_pass once the .env loader
-    has put it there — so the openssl fallback below must not see any of it,
-    even though the plaintext is only ever passed via stdin."""
     denylist = ("pass", "secret", "token", "key", "credential", "auth")
     return {
         k: v for k, v in os.environ.items()
@@ -168,7 +148,6 @@ def _scrubbed_env():
 
 
 def _hash_password(password):
-    """Derive a sha512-crypt hash for a plain password. Never prints it."""
     try:
         import crypt
     except ImportError:
@@ -194,9 +173,6 @@ def _hash_password(password):
 
 
 def _validate_password_hash(h):
-    """Reject anything that isn't a plain crypt(3) hash shape before it gets
-    embedded in the seed — whitespace or quote characters would otherwise
-    need to survive raw interpolation. Exits 2 (not 1) on a bad shape."""
     if not _PASSWORD_HASH_RE.match(h) or '"' in h or "'" in h:
         print("make-cloudinit-seed: --password-hash does not look like a crypt(3) "
               "hash (expected \"$<id>$...\" with no whitespace or quotes)",
@@ -235,9 +211,6 @@ def build_user_data(user, password_hash, pubkey, hostname, instance_id,
                      redact=False, allow_password_ssh=False):
     passwd_field = "***REDACTED***" if redact else password_hash
     pq_kex_content = textwrap.indent(PQ_KEX_SCRIPT, "      ")
-    # user/hostname/pubkey/passwd are operator- or file-supplied scalars; run
-    # them through json.dumps (a JSON string is a valid YAML double-quoted
-    # scalar) so a stray colon/quote/newline can't restructure the document.
     return f"""#cloud-config
 hostname: {json.dumps(hostname)}
 manage_etc_hosts: true
@@ -270,16 +243,6 @@ def build_meta_data(hostname, instance_id):
 
 
 def _open_private(path):
-    """Create/truncate path and guarantee it ends up mode 0600, whether it
-    was just created or already existed with looser permissions. The
-    os.open() mode argument only applies at creation time — it has no
-    effect on a pre-existing file — so an unconditional fchmod is required
-    to actually cover that case. Returns the open fd; caller closes it.
-    On native Windows Python (no os.fchmod), falls back to a path-based
-    chmod, since POSIX mode bits there are advisory anyway (NTFS ACLs
-    govern). A pre-existing symlink at the path is refused (O_NOFOLLOW ->
-    OSError ELOOP) rather than followed, so the mode guard can never be
-    redirected at another file."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(str(path), flags, 0o600)
     if hasattr(os, "fchmod"):

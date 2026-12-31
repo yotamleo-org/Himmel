@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for bump-codex-sessionend-timeout.sh.
-# A temp CLAUDE_CONFIG_DIR holds fixture openai-codex plugin hooks.json files.
-# Asserts: the SessionEnd lifecycle-hook timeout is raised, other hooks and
-# keys are untouched, --dry-run mutates nothing, a rerun is idempotent, an
-# already-larger timeout is kept, a malformed file is skipped, and a missing
-# cache exits 0.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -756,12 +756,16 @@ function collectHookCommands(hooksArray) {
   return commands;
 }
 
+function runsHimmelHook(command, name) {
+  return command.replaceAll('\\', '/').includes(`scripts/hooks/${name}.sh`);
+}
+
 function projectLayerOwnsTrio(item, ctx) {
   try {
     const projectFile = path.join(ctx.repoRoot, item.probe.file);
     const data = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
     const commands = collectHookCommands(getDotPath(data, item.probe.key));
-    return PRETOOLUSE_MARKERS.every((m) => commands.some((c) => c.indexOf(m) !== -1)) ? projectFile : null;
+    return PRETOOLUSE_MARKERS.every((m) => commands.some((c) => runsHimmelHook(c, m))) ? projectFile : null;
   } catch (_e) {
     return null;
   }
@@ -782,7 +786,7 @@ function probeSettingsHooks(item, ctx) {
     return (e.code === 'ENOENT' && ownedByProject(`no ${filePath}`)) || { actual: 'absent', detail: `cannot read/parse ${filePath}` };
   }
   const commands = collectHookCommands(getDotPath(data, item.probe.key));
-  const found = PRETOOLUSE_MARKERS.filter((m) => commands.some((c) => c.indexOf(m) !== -1));
+  const found = PRETOOLUSE_MARKERS.filter((m) => commands.some((c) => runsHimmelHook(c, m)));
   if (found.length === PRETOOLUSE_MARKERS.length) {
     const allow = getDotPath(data, 'permissions.allow');
     const n = Array.isArray(allow) ? allow.length : 0;
@@ -792,6 +796,9 @@ function probeSettingsHooks(item, ctx) {
     return { actual: 'present', detail: `${filePath}; ${allowNote}` };
   }
   if (found.length === 0) {
+    if (ctx.ignoreProjectLayer && commands.some((c) => runsHimmelHook(c, 'block-edit-on-main'))) {
+      return { actual: 'degraded', detail: `block-edit-on-main remains in ${filePath}` };
+    }
     return ownedByProject(`no markers in ${filePath}`) || { actual: 'absent', detail: `no himmel PreToolUse markers found in ${filePath}` };
   }
   const missing = PRETOOLUSE_MARKERS.filter((m) => found.indexOf(m) === -1);

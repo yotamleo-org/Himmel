@@ -55,7 +55,7 @@ export type OrderState = "waits" | "being built" | "in review" | "merged" | "par
 export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 /** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
-export type Top = { heading: string | null; front: { title: string; note?: string }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
+export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
