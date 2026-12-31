@@ -494,7 +494,6 @@
       "override_env": "TICKET_STATUS_STATE_DIR",
       "writer": "scripts/lib/ticket-status.sh",
       "readers": [
-        "scripts/config-ui/phase-stats.ts",
         "scripts/handover/chief-kit/chain-state.mjs",
         "scripts/handover/chief-kit/chief-wait.sh",
         "scripts/handover/chief-kit/gen-briefs.py",

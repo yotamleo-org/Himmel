@@ -3,7 +3,6 @@ import { renderInventory, renderTriage, renderHeader, renderProbe, reviewGateDra
 import { renderHealth, verdict, parseView, projectVerdict, chiefLiveFor } from "/health.js";
 import { renderToolHealth, toolHealthLoader, toolHealthHref } from "/tool-health.js";
 import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, searchWithPins, togglePin } from "/roadmap.js";
-import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
 import { renderJudges } from "/judges.js";
@@ -107,8 +106,6 @@ const noTracker = () => `<div class="nodata">No tracker the UI can read is confi
 const trackerPage = (draw) => () => (sources && sources.length === 0 ? noTracker() : draw());
 let shift = null, shiftGen = 0, shiftAt = 0;
 const shiftUi = { id: null, all: false };
-let wfModel = null, wfStats = null, wfGen = 0, wfAt = 0, wfScrolled = null;
-const wfUi = { tab: "workflow", phase: null, step: null, walk: null, at: 0 };
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
@@ -124,7 +121,6 @@ const PAGES = [
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
   { id: "board", label: "Board", needsFeed: false, render: trackerPage(() => renderBoard(roadmap, roadmapUi, boardExtras)), afterPaint: () => { whyFocus(null); loadDriftOrigins(); return placeRows(); }, onVisit: () => { if (!(sources && !sources.length)) { if (!roadmap) loadRoadmap(); if (!boardExtras) loadBoard(); if (roadmapUi.tab === "nv" && !roadmapUi.nv) loadNoVersion(); } } },
-  { id: "workflow", label: "Workflow", needsFeed: false, render: () => renderWorkflow(wfModel, wfUi, wfStats), onVisit: () => { if (!wfModel || wfModel.error || !wfStats || wfStats.error || Date.now() - wfAt > 60_000) loadWorkflow(); }, afterPaint: () => wfScroll() },
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
@@ -140,17 +136,16 @@ const OLD_ROUTES = { setup: "secrets", configure: null };
 const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
-  if (/^#s-/.test(location.hash) || (!location.hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
-    const u = parseWorkflowRoute(location.hash, location.search);
-    const q = u.step ? "step=" + encodeURIComponent(u.step) : u.phase ? "phase=" + u.phase : "";
-    history.replaceState(null, "", location.pathname + "#/workflow" + (q ? "?" + q : ""));
-  }
   let hash = location.hash;
   const alias = /^#\/(roadmap|kanban)(?:\/([^/?#]+))?/.exec(hash);
   if (alias) {
     let v = alias[1] === "kanban" ? "all" : null;
     if (alias[2]) { try { v = decodeURIComponent(alias[2]); } catch (_) { v = alias[2]; } }
     hash = "#/board" + (v ? "?v=" + encodeURIComponent(v) : "");
+    history.replaceState(null, "", location.pathname + location.search + hash);
+  }
+  if (/^#\/workflow(?![\w-])|^#s-/.test(hash) || (!hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
+    hash = "#/status?view=workflow";
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
@@ -183,7 +178,6 @@ function route() {
   const asked_day = new URLSearchParams(m[3] || "").get("day");
   reportUi.day = currentPage.id === "report" && /^\d{4}-\d{2}-\d{2}$/.test(asked_day || "") ? asked_day : null;
   if (currentPage.id === "shift" && m[2]) { try { shiftUi.id = decodeURIComponent(m[2]); } catch (_) { shiftUi.id = m[2]; } }
-  if (currentPage.id === "workflow") Object.assign(wfUi, parseWorkflowRoute(location.hash, ""));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
   loadFleet();
@@ -687,20 +681,6 @@ async function loadShift() {
   renderPages();
   if (currentPage.id === "shift") paint();
 }
-async function loadWorkflow() {
-  const gen = ++wfGen;
-  wfAt = Date.now();
-  const get = async (path, headers) => {
-    const r = await fetch(path, { headers, cache: "no-store" });
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    return r.json();
-  };
-  const [m, s] = await Promise.allSettled([wfModel && !wfModel.error ? wfModel : get("/dev-graph/graph.json", {}), get("/api/phase-stats", { "X-Himmel-Token": token })]);
-  if (gen !== wfGen) return;
-  wfModel = m.status === "fulfilled" ? m.value : { error: m.reason instanceof Error ? m.reason.message : "server unreachable" };
-  wfStats = s.status === "fulfilled" ? s.value : { error: s.reason instanceof Error ? s.reason.message : "server unreachable" };
-  if (currentPage.id === "workflow") paint();
-}
 async function loadAgentSetup() {
   const gen = ++agentSetupGen;
   try {
@@ -888,11 +868,6 @@ function costMount() {
   };
   main.addEventListener("click", onClick);
   return () => main.removeEventListener("click", onClick);
-}
-function wfScroll() {
-  const el = document.querySelector(".wf-step.wf-hl") || (wfUi.phase && document.getElementById("pp-" + wfUi.phase));
-  if (el && wfModel && !wfModel.error && wfScrolled !== location.hash) { wfScrolled = location.hash; el.scrollIntoView({ block: "center" }); }
-  if (!el) wfScrolled = null;
 }
 async function loadReport() {
   const gen = ++reportGen;

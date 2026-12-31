@@ -240,11 +240,6 @@ himmel's Jira account when the author's address equals `JIRA_EMAIL`. A person on
 which the page's wording says. A lane card with a known-checker-bug row carries the tag naming the checker ticket. The Team
 mode switch sits on Configure → Tracker (`tracker.teamMode`); Tidy up shows the mode read-only and links there.
 
-The Workflow page (`#/workflow`) draws the development graph: it mounts the docs page's own `dev-graph.js` on its
-`graph.json`, which the server hands out read-only under `/dev-graph/` (not token-gated, like `/agui/`; the files
-are `docs/guide/dev-graph/`'s `.json`, `.js` and `.css` only). A walkthrough step rides the fragment beside the
-route, `#/workflow&w=<id>&s=<n>`.
-
 - **Projects.** The Board covers every Jira project that has a mirror on this machine, wherever config-ui
   is launched (the himmel checkout or an adopter repo). **The enumeration source is the mirror root,
   `~/.himmel/state/jira-mirror/`: each directory there named by a project key (`HIMMEL/`, `SALUS/`, ...) is a project, with
@@ -486,13 +481,13 @@ A finished row links its PR to this checkout's GitHub origin
 rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
 has three areas, and its second row lists the pages of the open one: **Status**
 (Status, Board), **Configuration** (Configure, Agent setup) and **Telemetry**
-(Shift, Morning report, Fleet, plus Run on a run page, Tool health, Workflow,
-Cost, Health). Shift, Morning report and Fleet are the Chief pages; Tool health,
-Workflow and Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answers, for each
+(Shift, Morning report, Fleet, plus Run on a run page, Tool health,
+Cost, Health). Shift, Morning report and Fleet are the Chief pages; Tool health and
+Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answers, for each
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
-usage store, Workflow status events or CR round markers; with
+usage store; with
 `HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
 An entry shows only when present, so an adopter machine sees no Chief or
 Maintainer page; the page you are on stays on the
@@ -695,14 +690,6 @@ imports, so its suite runs in CI without an install.
   autoplay, no `animate` call, no running animation), no horizontal scroll at
   390 px, dark `--bg`, and the error banner for an unknown id or an unjoined
   step. A spec must be named `*.e2e.ts` to be picked up.
-- Workflow page e2e (`dev-graph-ui.e2e.ts`, journey J-DG2, same suite): the rail
-  shows Workflow, the page loads `/dev-graph/graph.json` and draws every node,
-  W1 steps to its last step with `#/workflow&w=&s=` riding the fragment, a deep
-  link restores a step, leaving and coming back does not stack a second graph,
-  and the page runs under the server's CSP with zero violations (a planted
-  inline style proves the detector fires). `/dev-graph/` serves only the
-  `.json`/`.js`/`.css` files of `docs/guide/dev-graph/`: traversal, a path
-  outside the directory, the directory itself and a POST are refused.
 - Fleet page e2e (`fleet-console.e2e.ts`, same opt-in suite, needs `agui-web/dist`): the fleet landing loads with no
   console error and no `securitypolicyviolation` at 1280 and 390 px, light and dark, under the server's
   `default-src 'self'`. `agui-web/src/zod-jitless.ts` is imported first so zod skips its `new Function` probe, which the

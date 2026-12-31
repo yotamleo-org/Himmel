@@ -28,7 +28,6 @@ import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
-import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
@@ -99,7 +98,6 @@ const STATIC: Record<string, [string, string]> = {
   "/tool-health.js": ["tool-health.js", "application/javascript; charset=utf-8"],
   "/agent-setup.js": ["agent-setup.js", "application/javascript; charset=utf-8"],
   "/roadmap.js": ["roadmap.js", "application/javascript; charset=utf-8"],
-  "/workflow.js": ["workflow.js", "application/javascript; charset=utf-8"],
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/judges.js": ["judges.js", "application/javascript; charset=utf-8"],
@@ -264,26 +262,6 @@ function aguiFile(dist: string, path: string, web = AGUI_WEB): Response {
     }
   } catch { }
   return new Response("not found", { status: 404 });
-}
-
-const DEV_GRAPH_DIR = join(CHECKOUT, "docs/guide/dev-graph");
-const DEV_GRAPH_TYPES: Record<string, string> = {
-  ".json": "application/json", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-};
-function devGraphFile(dir: string, path: string): Response {
-  const gone = () => new Response("not found", { status: 404 });
-  let root: string, rel: string, real: string;
-  try {
-    root = realpathSync(dir);
-    rel = decodeURIComponent(path.slice("/dev-graph/".length));
-    real = realpathSync(join(root, rel));
-  } catch { return gone(); }
-  const type = DEV_GRAPH_TYPES[extname(real)];
-  if (!rel || !real.startsWith(root + sep) || !type) return gone();
-  try {
-    if (statSync(real).isFile()) return new Response(readFileSync(real), { headers: { "content-type": type, "cache-control": "no-store" } });
-  } catch { }
-  return gone();
 }
 
 type Env = Record<string, string | undefined>;
@@ -1231,15 +1209,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         return json(redactOut(await readRollupWithJob(env, join(env.HIMMEL_REPORT_CADENCE_ROOT ?? root, "scripts", "eval", "rollup-cadence.sh"))));
       }
-      if (path === "/api/phase-stats") {
-        if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(redactOut(readPhaseStats(env, common ? join(common, "cr-review-rounds") : "", now())));
-      }
       if (path === "/api/layers") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const common = gitCommonDir(root);
-        return json(layersOf(env, common ? join(common, "cr-review-rounds") : ""));
+        return json(layersOf(env));
       }
       if (path === "/api/soaks") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1381,7 +1353,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });
     if (req.method === "GET" && path.startsWith("/agui/")) return aguiFile(opts.aguiDist ?? AGUI_DIST, path, opts.aguiWeb ?? AGUI_WEB);
-    if (req.method === "GET" && path.startsWith("/dev-graph/")) return devGraphFile(DEV_GRAPH_DIR, path);
     if (req.method === "GET" && path === "/ui-names.json") return new Response(readFileSync(UI_NAMES_PATH), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
     const file = STATIC[path];
     if (req.method === "GET" && file) return new Response(readFileSync(join(publicRoot, file[0])), { headers: { "content-type": file[1], "cache-control": "no-store" } });

@@ -4,14 +4,14 @@
 // left unstyled) fails here. A colour passes when it is a token value, or a mix of two token values (color-mix).
 // RED control: E2E_BREAK=colour plants one off-token colour on each page, and the suite must fail.
 import { test, expect, type Page } from "@playwright/test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
 
 type RGB = [number, number, number];
 const TOKENS: RGB[] = [...readFileSync(join(__dirname, "../../public/tokens.css"), "utf8").matchAll(/#([0-9a-f]{6})\b/gi)]
   .map((m) => [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) as RGB);
-const PAGES = ["shift", "health", "toolhealth", "config", "board", "workflow"];
+const PAGES = ["shift", "health", "toolhealth", "config", "board"];
 const HEAD = "#main h1, #h-configure";
 const shot = async (page: Page, name: string) => { const d = process.env.E2E_SHOTS; if (d) { mkdirSync(d, { recursive: true }); await page.screenshot({ path: join(d, `${name}.png`), fullPage: true, animations: "disabled" }); } };
 const plant = (page: Page) => page.evaluate(() => document.body.style.setProperty("background-color", "#ff00aa"));
@@ -72,20 +72,12 @@ async function offTokens(page: Page) {
   }).map(([w, p, v]) => `${w} ${p}: ${v}`);
 }
 
-function seedRun(h: Harness) {
-  const day = 86_400_000, today = Math.floor(Date.now() / day) * day;
-  mkdirSync(join(h.home, ".himmel", "state"), { recursive: true });
-  writeFileSync(join(h.home, ".himmel", "state", "status-events.jsonl"), [0, 1, 2].flatMap((i) => [["live", 0], ["pr-open", 20 + i * 100], ["ci-start", 225], ["merge", 300], ["wrapped", 310]]
-    .map(([event, min]) => JSON.stringify({ ts: new Date(today - (i + 1) * day + 8 * 3600_000 + Number(min) * 60_000).toISOString(), event, key: `HIMMEL-${i + 1}`, pr: String(i + 1) }))).join("\n") + "\n");
-}
-
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
 for (const scheme of ["light", "dark"] as const) {
   test(`every config-ui page paints only token colours (${scheme})`, async ({ browser }) => {
     h = await boot();
-    seedRun(h);
     const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width: 1280, height: 900 } });
     if (scheme === "light") await ctx.addInitScript(() => { localStorage.setItem("himmel-theme", "light"); });
     const page = await ctx.newPage();
@@ -108,28 +100,24 @@ for (const scheme of ["light", "dark"] as const) {
       if (process.env.E2E_BREAK === "colour") await plant(page);
       for (const o of await offTokens(page)) bad.push(`${id}: ${o}`);
     }
-    await page.evaluate(() => { location.hash = "#/workflow/eval"; });
-    await page.locator("nav.wf-tabs a[aria-current='page'][href$='#/workflow/eval']").waitFor();
-    await page.locator("svg.wf-trend").first().waitFor();
-    expect(await page.locator("rect.wf-bar").count(), "bar chart rects on the Eval tab").toBeGreaterThan(0);
-    expect(await page.locator("rect.wf-bar.wf-hi").count(), "slow-tail bars on the Eval tab").toBeGreaterThan(0);
-    if (process.env.E2E_BREAK === "colour") await page.evaluate(() => (document.querySelector("rect.wf-bar") as SVGElement).style.setProperty("fill", "#ff00aa"));
-    for (const o of await offTokens(page)) bad.push(`workflow/eval: ${o}`);
     await ctx.close();
-    if (process.env.E2E_BREAK === "colour") expect(bad, "the Eval tab scan reported the planted bar fill").toContain("workflow/eval: rect.wf-bar fill: rgb(255, 0, 170)");
     expect(bad, "colours outside tokens.css").toEqual([]);
   });
 }
 
 test("a colour planted on a chart bar is reported", async ({ page }) => {
   h = await boot();
-  seedRun(h);
-  await page.goto(`${h.url}&page=workflow`);
-  await show(page, "workflow");
-  await page.evaluate(() => { location.hash = "#/workflow/eval"; });
-  await page.locator("rect.wf-bar.wf-hi").first().waitFor();
-  await page.evaluate(() => (document.querySelector("rect.wf-bar") as SVGElement).style.setProperty("fill", "#ff00aa"));
-  expect((await offTokens(page)).some((o) => o.startsWith("rect.wf-bar fill: rgb(255, 0, 170)"))).toBe(true);
+  await page.route("**/api/tool-health*", (r) => r.fulfill({ json: {
+    state: "ok", first_day: "2026-10-27", last_day: "2026-10-28", totalCalls: 10,
+    daily: [{ day: "2026-10-28", calls: 10, failures: 3, copied: 0 }],
+    tools: [{ tool: "Bash", calls: 10, failures: 3, errors: 1, denials: 2, known: 2, recovered: 1, copied: 0 }],
+    hooks: [], filters: { teams: [], lanes: [], profiles: [] }, selected: { days: 7 },
+  } }));
+  await page.goto(`${h.url}&page=toolhealth`);
+  await show(page, "toolhealth");
+  await page.locator("rect.fb").first().waitFor();
+  await page.evaluate(() => (document.querySelector("rect.fb") as SVGElement).style.setProperty("fill", "#ff00aa"));
+  expect((await offTokens(page)).some((o) => o.startsWith("rect.fb fill: rgb(255, 0, 170)"))).toBe(true);
 });
 
 test("a colour planted outside tokens.css is reported", async ({ page }) => {
