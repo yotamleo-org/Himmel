@@ -172,6 +172,15 @@ With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
 | `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
 | `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
 
+Before anything is sent, gitleaks looks at it, whichever service is used: the
+commit, changed and new files, the files of an upload check, files inside a `.tar`
+and the words of the command. The rules are those of the default branch as you last
+fetched it (InstaBox: as it is on GitHub now), or those of
+the Himmel checkout when the folder has no default branch. A finding ends the start with exit
+code 125, and so does a scan that cannot run. A commit that was scanned clean is not
+scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
+marker still counts.
+
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits; without them Boat's limits are the only ones. A
 `run` or `fanout` that gets no new start takes a warm machine, and waits up to an
@@ -232,9 +241,7 @@ the suite runner. Use only a helper you trust to run locally. It and its
 directory and list must be yours, no link and not writable by others.
 Without that helper or either list, nothing goes to InstaBox.
 
-An unpublished head can go if the shared policy clears the change and the
-entire commit tree passes gitleaks. The scan does not use the branch's
-`.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
+An unpublished head can go if the shared policy clears the change. From a
 clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
