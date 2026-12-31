@@ -48,26 +48,6 @@ const post = (port: number, body: unknown) => fetch(url(port, "/api/report-setti
 
 const GOOD = { report_day: "utc", shift_idle_min: "90", shift_cuts: ["07:30", "19:30"], shift_min_run_h: "3" };
 
-test("the Shift page route names its next cut from the saved cut times, not the defaults", async () => {
-  seed();
-  const at = new Date(Date.now() - 2 * 60_000), p2 = (n: number) => String(n).padStart(2, "0");
-  const name = `HIMMEL-nextleg-${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}A-roadmap-chief`;
-  const docDir = join(handover, "yotamleo", "himmel"), docPath = join(docDir, `${name}.md`);
-  mkdirSync(docDir, { recursive: true });
-  writeFileSync(docPath, `# X — CHIEF (x)\n\n## Results\n- ${p2(at.getHours())}:${p2(at.getMinutes())} LIVE — up\n`);
-  writeFileSync(join(docDir, `${name}.board.json`), JSON.stringify({ workers: [], needs_you: [] }));
-  const lock = join(handover, ".locks", "queue", `yotamleo__himmel__${name}.lock`);
-  mkdirSync(lock, { recursive: true });
-  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: docPath, heartbeat: new Date().toISOString() }));
-  const gh = join(dir, "gh.sh");
-  writeFileSync(gh, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
-  const port = boot({ SHIFTS_FILE: join(dir, "shifts.jsonl"), GH_CMD: gh });
-  expect((await post(port, GOOD)).status).toBe(200);
-  const v = await (await get(port, "/api/shift")).json();
-  expect(v.state).toBe("open");
-  expect(["07:30", "19:30"]).toContain(v.shift.nextCut.slice(11, 16));
-});
-
 test("the four settings read their defaults, then save and read back, keeping every other section", async () => {
   seed();
   const port = boot();
@@ -191,7 +171,7 @@ test("the parser reads the generator's dialect: bar, degraded notes, sections, t
 });
 
 const LIST = { days: ["2026-10-28", "2026-10-27"], newest: "2026-10-28", ageHours: 5, today: "2026-10-28", soFar: { day: "2026-10-28", shifts: [] } };
-const ui = { day: null, shiftHref: "#/shift" };
+const ui = { day: null };
 
 test("a report draws the day selector, the window bar, five tiles, the open PRs apart and a degraded banner", () => {
   const html = renderReport(LIST, parseReport(GEN, "2026-10-27"), ui);

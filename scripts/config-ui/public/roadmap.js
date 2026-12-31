@@ -374,7 +374,7 @@ function asideHtml(ch, rows, fresh, d, nv, owed) {
   const wait = chainOk(ch) || rows.length ? `${nTickets(rows.length)} ${rows.length === 1 ? "waits" : "wait"} for you, any version` : "waits for you: not read";
   const unread = nvOk(nv) ? 0 : d.noVersionCount || 0;
   const owedNote = unreadOwed(owed);
-  return `<div class="aside"><a href="#/shift">${wait} Shift →</a>${unread ? `<a href="${boardHref({ tab: "nv" })}">${nTickets(unread)} with no version not read yet →</a>` : ""}`
+  return `<div class="aside"><a href="#/status?view=needs">${wait} Needs you →</a>${unread ? `<a href="${boardHref({ tab: "nv" })}">${nTickets(unread)} with no version not read yet →</a>` : ""}`
     + `${owedNote.length ? `<span class="ro">(${esc(owedNote.join("; "))})</span>` : ""}<a href="#/report">Morning report →</a><button class="btn" data-act="refresh-roadmap" aria-label="refresh: read the board again">↻ refresh</button>${fresh ? `<span class="ro rd" title="${esc(fresh)}">${esc(fresh)}</span>` : ""}</div>`;
 }
 

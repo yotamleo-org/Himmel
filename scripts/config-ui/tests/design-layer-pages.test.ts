@@ -3,23 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseReport } from "../reports";
 import { renderReport } from "../public/report.js";
-import { renderShift } from "../public/shift.js";
 import { renderHealth } from "../public/health.js";
 import { renderConfigure } from "../public/setup.js";
 import { renderToolHealth } from "../public/tool-health.js";
 
 const PUBLIC = join(import.meta.dir, "../public");
 const read = (f: string) => readFileSync(join(PUBLIC, f), "utf8");
-
-const shiftView = {
-  shift: { id: "2026-10-27T20:00+01:00", name: "night", opened: "2026-10-27T20:00+01:00", closed: null, zone: "+01:00", minutes: 545, nextCut: "2026-10-28T08:00+01:00", why: null },
-  pager: { prev: "2026-10-27T08:00+01:00", next: null },
-  chiefs: [{ name: "IH", bucket: "himmel", span: { start: "2026-10-28T04:26+01:00", end: null, approx: false }, prs: [4144] }],
-  gap: [], carried: [], mergedUnread: false,
-  waiting: [{ kind: "GO", ticket: "ACME-7591", title: "t", detail: "", pr: 4144, chief: "IH", since: "2026-10-28T04:27+01:00" }],
-  running: [{ stage: "building", ticket: "ACME-7962", title: "t", pr: null }],
-  shipped: [{ number: 4133, title: "t", mergedAt: "2026-10-28T04:41+01:00", chief: "IH" }],
-};
 
 test("the main-column grid carries the mockup body size, and the group panel is a shared component", () => {
   const css = read("app.css");
@@ -29,17 +18,6 @@ test("the main-column grid carries the mockup body size, and the group panel is 
   expect(css).toMatch(/(^|\n|,)\.pg>section[,{][^}]*margin:0/);
   expect(css).toMatch(/(^|\n)\.p\{[^}]*border-left:4px solid var\(--gc/);
   expect(css).not.toMatch(/\.sh-tile[\s{,.]/);
-});
-
-test("Shift draws its KPI tiles as the shared group tile and its sections as group panels", () => {
-  const html = renderShift(shiftView, {});
-  expect(html.startsWith('<div class="pg">')).toBe(true);
-  expect(html).not.toContain("sh-tile");
-  for (const g of ["g-wait", "g-run", "g-ship"]) expect(html).toMatch(new RegExp(`<div class="tile ${g}"><span class="ic"[^>]*>[^<]+</span><span class="tname">[^<]+</span><span class="num">\\d+</span>`));
-  for (const [id, g] of [["sh-chiefs", "g-chief"], ["sh-waiting", "g-wait"], ["sh-running", "g-run"], ["sh-shipped", "g-ship"]]) {
-    expect(html).toMatch(new RegExp(`<section id="${id}" class="p ${g}[^"]*"`));
-  }
-  expect(html).not.toMatch(/<section[^>]*class="box/);
 });
 
 test("Health's project view: strip and tiles straight in the grid, the open tile as a group panel, no boxed sections", () => {
@@ -65,52 +43,6 @@ test("Configure and Tool health render their main column on the .pg grid", () =>
   }
 });
 
-test("Shift draws the chief chain as the mockup v3 chart: a segment per chief with its PR count, gaps between, the rest of the shift ahead", () => {
-  const view = {
-    ...shiftView,
-    shift: { ...shiftView.shift, opened: "2026-10-27T20:00+01:00", nextCut: "2026-10-28T08:00+01:00" },
-    chiefs: [
-      { name: "HY", bucket: "himmel", span: { start: "2026-10-27T20:00+01:00", end: "2026-10-27T21:25+01:00", approx: false }, prs: [1, 2] },
-      { name: "IA", bucket: "himmel", span: { start: "2026-10-27T21:32+01:00", end: "2026-10-27T22:20+01:00", approx: true }, prs: [3] },
-      { name: "IH", bucket: "himmel", span: { start: "2026-10-28T04:26+01:00", end: null, approx: false }, prs: [4144] },
-    ],
-  };
-  const html = renderShift(view, {});
-  const chiefs = html.slice(html.indexOf('id="sh-chiefs"'), html.indexOf('id="sh-waiting"'));
-  expect(chiefs).toMatch(/<div class="chain" role="img" aria-label="[^"]*HY[^"]*">/);
-  expect(chiefs).toMatch(/aria-label="[^"]*approximately IA[^"]*hand-over gap 22:20 to 04:26[^"]*left until the 08:00 cut"/);
-  expect(chiefs).toMatch(/<td class="cseg"[^>]*colspan="\d+"[^>]*>HY<small>2<\/small><\/td>/);
-  expect(chiefs).toMatch(/<td class="cseg"[^>]*>≈?IA<small>1<\/small><\/td>/);
-  expect(chiefs).toMatch(/<td class="cseg now"[^>]*>IH<small>1<\/small><\/td>/);
-  expect(chiefs).toMatch(/<td class="cseg gap"[^>]*colspan="\d+"[^>]*><\/td>/);
-  expect(chiefs).toMatch(/<td class="cseg fut"[^>]*>to the 08:00 cut<\/td>/);
-  expect(chiefs).toMatch(/<div class="chain-axis"><span>20:00<\/span>/);
-  expect(chiefs).not.toContain('<table class="data"');
-  expect(chiefs).not.toContain("style=");
-});
-
-test("Shift chain: time already passed since the last chief ended is a gap, only the rest of an open shift is ahead", () => {
-  const view = {
-    ...shiftView,
-    shift: { ...shiftView.shift, opened: "2026-10-27T20:00+01:00", nextCut: "2026-10-28T08:00+01:00", minutes: 360 },
-    chiefs: [{ name: "HY", bucket: "himmel", span: { start: "2026-10-27T20:00+01:00", end: "2026-10-27T21:00+01:00", approx: false }, prs: [] }],
-  };
-  const html = renderShift(view, { now: Date.parse("2026-10-29T12:00+01:00") });
-  expect(html).toMatch(/<td class="cseg gap" colspan="42"><\/td><td class="cseg fut" colspan="50">to the 08:00 cut<\/td>/);
-});
-
-test("Shift chain: a hand-over gap shorter than half a percent of the shift is still drawn", () => {
-  const view = {
-    ...shiftView,
-    shift: { ...shiftView.shift, opened: "2026-10-27T20:00+01:00", nextCut: "2026-10-28T08:00+01:00", minutes: 200 },
-    chiefs: [
-      { name: "HY", bucket: "himmel", span: { start: "2026-10-27T20:00+01:00", end: "2026-10-27T21:00+01:00", approx: false }, prs: [] },
-      { name: "IA", bucket: "himmel", span: { start: "2026-10-27T21:03+01:00", end: "2026-10-27T23:20+01:00", approx: false }, prs: [] },
-    ],
-  };
-  expect(renderShift(view, {})).toMatch(/title="hand-over gap 21:00–21:03"/);
-});
-
 const GEN71 = [
   "# 🌅 Morning Report", "", "> The tiles, Completed and Chiefs cover Tue 27 Oct 00:00 to Wed 28 Oct 00:00. Spend per shift covers each shift over its own [opened, closed).", "",
   "## ✅ What shipped", "", "**3** PRs merged to main · **5** commits", "",
@@ -126,7 +58,7 @@ const GEN71 = [
   "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | ACME-1 | x |", "",
 ].join("\n");
 const LIST71 = { days: ["2026-10-27"], newest: "2026-10-27", ageHours: 5, today: "2026-10-28", soFar: { day: "2026-10-28", shifts: [] } };
-const page71 = () => renderReport(LIST71, parseReport(GEN71, "2026-10-27"), { day: "2026-10-27", shiftHref: "#/shift" });
+const page71 = () => renderReport(LIST71, parseReport(GEN71, "2026-10-27"), { day: "2026-10-27" });
 
 test("the TL;DR is a strip right under the tiles, not a boxed group panel", () => {
   const html = page71();
@@ -152,7 +84,7 @@ test("Spend per shift opens with the shift timeline and the chief chart, each se
 
 test("a chief of the previous evening is drawn at its own clock time, not on the day", () => {
   const gen = GEN71.replace("| HK | 09:00 to open", "| YE | 21:00 to 23:00 | 1 | night 2026-10-26T20:00+01:00 |\n| HK | 09:00 to open");
-  const html = renderReport(LIST71, parseReport(gen, "2026-10-27"), { day: "2026-10-27", shiftHref: "#/shift" });
+  const html = renderReport(LIST71, parseReport(gen, "2026-10-27"), { day: "2026-10-27" });
   const spend = html.slice(html.indexOf("Spend per shift</h2>"));
   expect(spend).toContain('<tr><td class="cseg gap" colspan="12"></td><td class="cseg" colspan="24" title="YE: 21:00 to 23:00">YE</td>');
 });
@@ -175,7 +107,7 @@ const REAL71 = [
   "| day 2026-11-04T08:00+01:00 | 11-04 08:00 to 11-04 20:00 | 16 | 19 | 41% (cadence ledger) | 0 tokens (codex rollouts) | not available | not available | not available |", "",
   "## TL;DR", "", "**27** in-flight · **81** stale branches", "",
 ].join("\n");
-const realPage = (gen = REAL71, day = "2026-11-05") => renderReport({ days: [day], newest: day, ageHours: 5, today: "2026-11-06", soFar: { day: "2026-11-06", shifts: [] } }, parseReport(gen, day), { day, shiftHref: "#/shift" });
+const realPage = (gen = REAL71, day = "2026-11-05") => renderReport({ days: [day], newest: day, ageHours: 5, today: "2026-11-06", soFar: { day: "2026-11-06", shifts: [] } }, parseReport(gen, day), { day });
 const real71 = (gen = REAL71, day = "2026-11-05") => { const html = realPage(gen, day); return html.slice(html.indexOf("Spend per shift</h2>")); };
 const PK = "HIMMEL-nextleg-2026-11-03PK-roadmap-chief";
 

@@ -346,22 +346,9 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 }
 .picker select{font:var(--fs-sm) var(--font-ui);text-transform:none;letter-spacing:0;color:var(--ink);background:var(--surface);border:1px solid var(--rule-strong);border-radius:6px;padding:6px 8px;min-width:0;width:100%}
 @media (max-width:900px){.minis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* the Shift page (shift.js, mockup v3): the shift line, then the shared group tiles and group panels */
+/* shared group panel colours and chief chain (used by Morning report) */
 .g-wait{--gc:var(--beta)}.g-run{--gc:var(--accent)}.g-ship{--gc:var(--ship)}.g-carry{--gc:var(--road)}.g-chief{--gc:var(--camp)}
-.sh-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px var(--s3)}
-.sh-head .sh-title{font:600 var(--fs-md) var(--font-ui);margin:0}
-.sh-head .sub{margin:2px 0 0;font-size:var(--fs-sm);color:var(--muted)}
-.sh-pager{display:flex;gap:var(--s2);align-items:center;font:11px var(--font-mono);color:var(--muted)}
-.sh-list{list-style:none;margin:0;padding:0;display:grid}
-.sh-list li{padding:var(--s2) 0;border-top:1px solid var(--rule);font-size:var(--fs-sm)}.sh-list li:first-child{border-top:0}
 @media (max-width:520px){.tiles.three{grid-template-columns:minmax(0,1fr)}}
-/* the shift-open pill, pager and updated line sit together; Running and Shipped are two columns (stacked on a phone); a shipped row is the title with PR and merge time under it */
-.sh-side{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
-.sh-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:var(--s3);align-items:start}
-@media (max-width:900px){.sh-cols{grid-template-columns:minmax(0,1fr)}}
-.sh-list li.sh-ship{display:grid;gap:2px}
-.sh-ship .sh-sub{display:flex;flex-wrap:wrap;gap:2px var(--s2)}
-/* the chief chain (mockup v3): a fixed-layout table row, each segment's colspan its share of the shift (no inline style under the CSP) */
 .chain{height:30px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--surface-2)}
 .chain table{width:100%;height:100%;table-layout:fixed;border-collapse:collapse}
 .cseg{padding:0;text-align:center;vertical-align:middle;font:700 10.5px/1 var(--font-mono);color:var(--camp);background:var(--camp-soft);border-right:1px solid var(--surface);overflow:hidden;white-space:nowrap}
@@ -371,7 +358,6 @@ details.bundle>summary{cursor:pointer;padding:6px 0}
 .cseg.fut{background:repeating-linear-gradient(135deg,var(--surface-2) 0 6px,var(--surface) 6px 12px);color:var(--muted);font-weight:500}
 .cseg small{display:block;font-weight:500;margin-top:2px}
 .chain-axis{display:flex;justify-content:space-between;font:10.5px var(--font-mono);color:var(--muted);margin-top:2px}
-.sh-badge{margin-left:var(--s1);font:700 10.5px var(--font-mono);padding:0 6px;border-radius:999px;background:var(--beta-soft);color:var(--beta)}
 /* the Morning report page (report.js): the day selector, the window bar and the report tables */
 .rp-days{display:flex;flex-wrap:wrap;gap:var(--s1);align-items:center}
 .rp-days .chip{text-decoration:none}
@@ -407,7 +393,6 @@ table.wide{min-width:760px}
 .thchart{width:100%;max-width:480px;height:auto;display:block}.thchart .fb{fill:var(--crit)}.thchart .dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}
 .thchart .line{fill:none;stroke:var(--accent);stroke-width:2.5}.thchart .gap{fill:var(--dim);font:11px var(--font-mono)}
 .thchart .grid{stroke:var(--rule)}.thchart .ax,.thchart .dl{fill:var(--muted);font:11px var(--font-mono)}.thchart .dl[data-dense]{font-size:8px}
-.thchart .shiftband{fill:var(--beta-soft)}
 .th-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
 .th-cols .data th{white-space:nowrap}.th-cols .data td{overflow-wrap:break-word}
 .th-grp th{text-align:left;color:var(--dim);font:600 11px var(--font-mono);text-transform:uppercase;letter-spacing:.06em}
