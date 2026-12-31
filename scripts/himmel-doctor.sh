@@ -1086,7 +1086,7 @@ _c24_extract_script_paths() {
     done
 }
 _c24_line_paths() {
-    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" p in_q=0 dq sq prev="" before="" in_env=0 in_if=0
+    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q=0 dq sq prev="" before="" in_env=0 in_if=0
     _c24_found_paths=""
     _c24_last_gates=""
     for w in "$@"; do
@@ -1096,6 +1096,7 @@ _c24_line_paths() {
             if [ "$(( (${#dq} + ${#sq}) % 2 ))" -eq 1 ]; then
                 in_q=0
                 case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+                case "$w" in *';'|*'|') gate_line="" ;; esac
             fi
             continue
         fi
@@ -1106,14 +1107,14 @@ _c24_line_paths() {
                     in_test=0; saw_x=0; neg_test=0; continue ;;
                 '];'|']];')
                     in_test=0; saw_x=0; neg_test=0; in_cmd=1
-                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
                     cand_gate=""; continue ;;
                 ']&&'|']]&&')
                     in_test=0; saw_x=0; neg_test=0; in_cmd=1
                     [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
                     cand_gate=""; continue ;;
                 ']||'|']]||')
-                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; continue ;;
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
                 '!')
                     neg_test=1; continue ;;
                 -x|-f|-e|-r)
@@ -1123,10 +1124,10 @@ _c24_line_paths() {
                     [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
                     cand_gate=""; continue ;;
                 '||')
-                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; continue ;;
+                    in_test=0; saw_x=0; neg_test=0; in_cmd=1; cand_gate=""; gate_line=""; continue ;;
                 ';')
                     in_test=0; saw_x=0; neg_test=0; in_cmd=1
-                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
+                    [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
                     cand_gate=""; continue ;;
             esac
             if [ "$saw_x" -eq 1 ]; then
@@ -1142,14 +1143,17 @@ _c24_line_paths() {
                 [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
                 cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
             '||'|'|')
-                cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
-            ';'|'then')
-                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && gate_line="${gate_line}${cand_gate}"
-                cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            ';')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'then')
+                [ "$in_if" -eq 1 ] && [ -n "$cand_gate" ] && if_gates="${if_gates}${cand_gate}"
+                cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
             'if'|'elif')
-                in_if=1; cand_gate=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
-            'else'|'fi')
-                in_if=0; cand_gate=""; gate_line=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+                in_if=1; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
+            'else'|'fi'|'fi;')
+                in_if=0; cand_gate=""; gate_line=""; if_gates=""; in_cmd=1; skip_echo=0; in_env=0; continue ;;
             '{'|'}'|'('|')'|'do'|'done'|'!')
                 in_cmd=1; skip_echo=0; in_env=0; continue ;;
         esac
@@ -1189,24 +1193,27 @@ _c24_line_paths() {
         fi
         if [ "$skip_echo" -eq 1 ]; then
             case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+            case "$w" in *';'|*'|') gate_line="" ;; esac
             continue
         fi
         case "$before" in
             --qmd-js) ;;
             --*)
                 case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+                case "$w" in *';'|*'|') gate_line="" ;; esac
                 continue ;;
         esac
         while IFS= read -r p; do
             [ -n "$p" ] || continue
-            case $'\n'"${gate_line}${_c24_block_gates:-}" in
+            case $'\n'"${gate_line}${if_gates}${_c24_block_gates:-}" in
                 *$'\n'"$p"$'\n'*) continue ;;
             esac
             _c24_found_paths="${_c24_found_paths}${p}"$'\n'
         done < <(_c24_extract_script_paths "$w")
         case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
+        case "$w" in *';'|*'|') gate_line="" ;; esac
     done
-    _c24_last_gates="$gate_line"
+    _c24_last_gates="$if_gates"
 }
 _c24_dead_cron_paths() {
     local cron line task cmd words w p runner via_shell rline rwords _c24_found_paths _c24_last_gates _c24_block_gates
@@ -2770,8 +2777,8 @@ check_c40_qmd_vec() {
     local pending
     pending="$(printf '%s' "$instr" | sed -n 's/.*Note: \([0-9][0-9]*\) documents need embedding.*/\1/p' | head -1)"
     if [ -n "$pending" ]; then
-        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-600}"
-        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=600
+        local floor="${HIMMEL_DOCTOR_QMD_PENDING_WARN:-400}"
+        [[ "$floor" =~ ^[1-9][0-9]*$ ]] || floor=400
         if [ "$((10#$pending))" -ge "$floor" ]; then
             emit WARN C40-qmd-vec "$pending docs not embedded, invisible to vec search" "bash scripts/luna/qmd-reindex.sh   # update + embed + cleanup"
         else

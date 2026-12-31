@@ -1778,13 +1778,13 @@ c24_runner_case 'a missing script behind a multi-line if [ -x ... ] gate is igno
     '  @T@/missing/gated2.sh' \
     'fi'
 # shellcheck disable=SC2016
-c24_runner_case 'a missing script after [ -x ... ] || still fails' fail '@T@/missing/or-gated.sh' \
+c24_runner_case 'control: a missing script after [ -x ... ] || still fails' fail '@T@/missing/or-gated.sh' \
     '[ -x @T@/missing/or-gated.sh ] || @T@/missing/or-gated.sh'
 # shellcheck disable=SC2016
-c24_runner_case 'a missing script after [ ! -x ... ] && still fails' fail '@T@/missing/neg-gated.sh' \
+c24_runner_case 'control: a missing script after [ ! -x ... ] && still fails' fail '@T@/missing/neg-gated.sh' \
     '[ ! -x @T@/missing/neg-gated.sh ] && @T@/missing/neg-gated.sh'
 # shellcheck disable=SC2016
-c24_runner_case 'a missing script in the else branch of if [ -x ... ] still fails' fail '@T@/missing/else-gated.sh' \
+c24_runner_case 'control: a missing script in the else branch of if [ -x ... ] still fails' fail '@T@/missing/else-gated.sh' \
     'if [ -x @T@/missing/else-gated.sh ]; then' \
     '  true' \
     'else' \
@@ -1793,6 +1793,12 @@ c24_runner_case 'a missing script in the else branch of if [ -x ... ] still fail
 # shellcheck disable=SC2016
 c24_runner_case 'a missing script after glued ]&& still fails' fail '@T@/missing/glued.sh' \
     '[ -x @T@/scripts/lib/usage-preflight.sh ]&& @T@/missing/glued.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'an unconditional second call after a semicolon is not suppressed by an earlier [ -x ... ] && gate' fail '@T@/missing/semi.sh' \
+    '[ -x @T@/missing/semi.sh ] && @T@/missing/semi.sh; @T@/missing/semi.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'an OR fallback after a gated command is not suppressed by the earlier [ -x ... ] && gate' fail '@T@/missing/or-after.sh' \
+    '[ -x @T@/missing/or-after.sh ] && @T@/missing/or-after.sh || @T@/missing/or-after.sh'
 
 echo "== C24: gated path is skipped while ungated sibling fails =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 gated sibling: mktemp -d failed"; exit 1; }
