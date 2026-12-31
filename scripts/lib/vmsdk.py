@@ -368,25 +368,29 @@ _CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for a clone of ubuntu_new (<vm.pool.prefix><n> or himmel-bvl-<n>), else None.
+    """Registry-shaped spec for a clone of its source VM (<vm.pool.prefix><n> or himmel-bvl-<n>), else None.
 
     The pool clones come from scripts/vm/after-report.sh and
     himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
     a loopback NAT rule to guest port 22 on an allocated port, so the port is
-    read back from the registered VM; user and password come from the
-    ubuntu_new entry.
+    read back from the registered VM; user and password come from the source
+    VM's entry. The pool clones vm.pool.source; the loop clones
+    HIMMEL_VM_AR_SOURCE_VM (default ubuntu_new).
     """
     pool = _pool_config()
     m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
-    if "ubuntu_new" not in reg:
-        return None
+    source = "ubuntu_new"
     if m:
         kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
+        source = pool["source"]
     else:
         m = _BVL_CLONE.fullmatch(name)
         kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
         if not m:
             return None
+        source = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or source
+    if source not in reg:
+        return None
     if not clone_max.isdigit() or int(clone_max) < 1:
         raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
     if int(m.group(1)) > int(clone_max):
@@ -400,7 +404,7 @@ def _ar_clone_spec(name, reg):
     if not ports:
         raise VMError(f"{name} has no loopback NAT rule to guest port 22; "
                       f"re-run {_CLONE_CREATOR[kind]} to create it")
-    spec = {k: v for k, v in reg["ubuntu_new"].items() if k != "ssh_port"}
+    spec = {k: v for k, v in reg[source].items() if k != "ssh_port"}
     spec["ssh_port"] = ports[0]
     return spec
 

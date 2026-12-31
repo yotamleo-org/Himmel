@@ -320,7 +320,7 @@ function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: 
   }
   writeFileSync(join(dir, "prs.json"), JSON.stringify(opts.prs ?? []));
   const gh = join(dir, "gh.sh");
-  writeFileSync(gh, opts.ghFails ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\necho x >> " + join(dir, "gh-calls") + "\ncat " + join(dir, "prs.json") + "\n", { mode: 0o755 });
+  writeFileSync(gh, opts.ghFails ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\necho \"$1 $2 $3 $4\" >> " + join(dir, "gh-calls") + "\ncat " + join(dir, "prs.json") + "\n", { mode: 0o755 });
   const serverOpts = { onIdle: () => {}, port: 0, token: TOKEN, boardScript: opts.boardScript, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh, ...(opts.cp ? { CP_STATE_DIR: opts.cp } : {}) } };
   const s = startServer(serverOpts);
   cleanups.push(() => s.stop());
@@ -347,7 +347,7 @@ test("GET /api/shift: a chief holding a lock opens a shift and the PRs gh lists 
 
 test("GET /api/shift reads an already open shift's merged PRs once per request", async () => {
   const { s, dir } = boot({ chief: true, prs: [] });
-  const calls = () => readFileSync(join(dir, "gh-calls"), "utf8").trim().split("\n").length;
+  const calls = () => readFileSync(join(dir, "gh-calls"), "utf8").split("\n").filter((l) => l === "pr list --state merged").length;
   await (await getShift(s.port)).json();
   const before = calls();
   await (await getShift(s.port)).json();

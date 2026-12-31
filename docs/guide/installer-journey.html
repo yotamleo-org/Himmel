@@ -516,7 +516,8 @@
     { id: 'security-audit', req: 'none', d: 'weekly read-only diff of existing GitHub, Snyk, Arnica and CodeRabbit findings' },
     { id: 'doctor', req: 'none', d: 'daily himmel-doctor run from the primary checkout' },
     { id: 'rollup', req: 'none', d: 'weekly (Monday 06:00) velocity, cost and health roll-up for the Fleet Trends tab and the Health page' },
-    { id: 'vault-stall', req: 'vault', vm: true, d: 'every 15 min: detect a stalled vault auto-commit' }
+    { id: 'vault-stall', req: 'vault', vm: true, d: 'every 15 min: detect a stalled vault auto-commit' },
+    { id: 'himmel-update', req: 'none', d: 'hourly: rebuild the built parts after your checkout has moved; pulls nothing' }
   ];
   // bin.js hideCadenceIds: starter offers only the doctor among the 'none' rows
   function offered() {

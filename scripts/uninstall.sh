@@ -3261,6 +3261,7 @@ else
   remove_if_empty "${_tlog%/*}"
   _stamps="$(m_path "$_ix_stamps")"
   for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
+  for _ext in "${_stamps%/*}"/external-refresh*; do [[ ${_ext##*/} =~ ^external-refresh(-[0-9]+)?\.tsv(\.[0-9]+)?$ ]] || continue; remove_own_file "$_ext"; done
   remove_if_empty "$(m_path "$_ix_calocks")"
   _reap="$(m_path "$_ix_reap")"
   _htmp="$(m_path "$_ix_htmp")"

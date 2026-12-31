@@ -303,7 +303,7 @@ record never taints them.
 | `guard:block-graphify-egress.sh` | has | has | has |
 | `guard:block-infra-destroy.sh` | has | has | has |
 | `guard:block-read-secrets.sh` | has | has | has |
-| `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-token-shaped-web-query.sh to the search_web chain, which today runs only peer-taint-gate.sh, and to the read_url_content arm once it lands |
+| `guard:block-token-shaped-web-query.sh` | has | structural: no WebSearch or WebFetch tool call to match: Codex reads the web through hosted web_search only | has: on search_web; the read_url_content arm takes it when that arm lands |
 | `guard:mcp-policy.sh` | has | has | has |
 | `guard:peer-taint-gate.sh` | has | has | has |
 | `guard:phase-entry.sh` | has | gap-ticketed: .codex/hooks.json: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: not a guard of its own but the entry in front of the shell chain that asks the himmel program; this lane has no entry and runs its chain as scripts |

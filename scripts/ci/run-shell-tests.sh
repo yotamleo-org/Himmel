@@ -3475,11 +3475,14 @@ _lane_free() {
   done
 }
 _lanes_drain() {
-  local _i
-  for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    while _lane_running "${lane_pid[_i]}"; do _lane_wait_any; done
-    _lane_reap "$_i"
+  local _i _open=1
+  while [ "$_open" -eq 1 ]; do
+    _open=0
+    for (( _i = 0; _i < suite_jobs; _i++ )); do
+      [ -n "${lane_pid[_i]:-}" ] || continue
+      if _lane_running "${lane_pid[_i]}"; then _open=1; else _lane_reap "$_i"; fi
+    done
+    [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
 _lanes_stop() {
