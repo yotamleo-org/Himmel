@@ -225,6 +225,7 @@ case "$(printf '%s' "$out" | grep -c '^</system-reminder>$')" in 1) pass "T24b .
 has "T24c ...the path is withheld, the nudge still fires" "$out" "path withheld"
 SPC="$SANDBOX/sp ace repo"
 mkrepo "$SPC" main
+SPC="$(cd "$SPC" && pwd -P)"
 has "T24d a launched checkout path with a space is shown single-quoted" "$(run 1 "$SPC")" "'$SPC'"
 CDHOOK="$SANDBOX/cdhook"
 mkdir -p "$CDHOOK/scripts/hooks" "$CDHOOK/scripts/setup"
