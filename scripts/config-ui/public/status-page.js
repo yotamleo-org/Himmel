@@ -135,9 +135,10 @@ export function statusPage(page) {
     return (s) => (cols.some((c) => c.id === s.id) ? weigh(rows.filter((t) => stageOf(t.step) === s.id)) : 0);
   }
   function followUpCounts(c) {
+    if (ui.view !== "breakdown") return [];
     const out = [];
-    if (c.remainder) out.push(make("span", "w21-unfinished", `${fmt(c.remainder)} unfinished work`));
-    if (c.residual) out.push(make("span", "w21-extras", many(c.residual, "review extra")));
+    if (c.remainder) out.push(make("span", "w21-unfinished", `${fmt(c.remainder)} with leftover work`));
+    if (c.residual) out.push(make("span", "w21-extras", `${fmt(c.residual)} found in review`));
     return out;
   }
   function countLine(m, seen) {

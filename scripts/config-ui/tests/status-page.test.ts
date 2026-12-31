@@ -1085,7 +1085,7 @@ test("14220: the order of work holds the open dropped pieces, under their line o
   expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
 });
 
-test("the status header counts unfinished work apart from review extras, unfiltered and filtered", async () => {
+test("the status header counts unfinished work apart from review extras in Breakdown only, unfiltered and filtered", async () => {
   const base = fixture.model.tickets[0];
   const makeT = (key: string, labels: string[], priority = "High") => ({ ...base, key, labels, priority, step: "todo/ready" });
   const tickets = [makeT("PROJ-1", ["remainder"], "High"), makeT("PROJ-2", ["remainder", "residual"], "Low"), makeT("PROJ-3", ["residual"], "High"), makeT("PROJ-4", ["cr-residual"], "Low"), makeT("PROJ-5", [], "High")];
@@ -1098,8 +1098,8 @@ test("the status header counts unfinished work apart from review extras, unfilte
       await status.load();
       const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
       expect(sub).toContain("5 open tickets");
-      expect(sub).toContain("2 unfinished work");
-      expect(sub).toContain("2 review extras");
+      expect(sub).toContain("2 with leftover work");
+      expect(sub).toContain("2 found in review");
     } finally {
       unmount();
     }
@@ -1110,11 +1110,23 @@ test("the status header counts unfinished work apart from review extras, unfilte
       await status.load();
       const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
       expect(sub).toContain("3 open");
-      expect(sub).toContain("1 unfinished work");
-      expect(sub).toContain("1 review extra");
-      expect(sub).not.toContain("review extras");
+      expect(sub).toContain("1 with leftover work");
+      expect(sub).toContain("1 found in review");
     } finally {
       unmount();
     }
   });
+  for (const view of ["live", "waves"]) {
+    await onPage(`#/status?view=${view}`, route, async (host) => {
+      const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+      try {
+        await status.load();
+        const sub = host.find((e) => e.className === "w21-sub")[0].textContent;
+        expect(sub).not.toContain("with leftover work");
+        expect(sub).not.toContain("found in review");
+      } finally {
+        unmount();
+      }
+    });
+  }
 });
