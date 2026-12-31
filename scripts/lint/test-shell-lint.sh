@@ -574,9 +574,20 @@ cat "/proc/$pid/stat"
 env /usr/bin/bash "$f"
 bash -c '/usr/bin/bash "$1"' _ "$f"
 BASH_BIN="/usr/bin/bash"
+touch -d '2 days ago' "$f" || touch -t 202001010000 "$f"; touch -d '1 day ago' "$g"
+touch -r "$ref" -d '+1 hour' "$f"
+touch '-d' 'yesterday' "$f"
+seq '-s' ',' 1 5
+realpath '-m' "$f"
+cat "${PROC_ROOT:-/proc/self}/stat"
+timeout -- 5s /usr/bin/bash "$f"
+touch \
+  -d '2 days ago' "$f"
+sed -E \
+  's/\bfoo\b/bar/' "$f"
 EOF
 OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
-for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22; do
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 32; do
     assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
 done
 GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
@@ -588,16 +599,23 @@ echo "touch -d '2 days ago' seq -s , sed 's/\bfoo\b/bar/' realpath -m /proc/memi
 printf '%s\n' "touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash"
 touch -t 202001010000 "$f"
 touch -d '2 days ago' "$f" 2>/dev/null || touch -t 202001010000 "$f"
+touch -d '2 days ago' "$f" 2>/dev/null || /usr/bin/touch -t 202001010000 "$f"
 seq -w 1 5
 sed -E 's/[[:<:]]foo[[:>:]]/bar/' "$f"
 sed 's/\[\[:<:\]\]/\\b/g' "$f"
 sed 's/a/b/' "$f" | grep -E '\bfoo\b'
+sed -n '/x/p' 'file\b'
 realpath -q "$f"
 cat /process/status
 cat "$d/proc/1/stat"
 cat "$d"/proc/1/stat
 /bin/bash "$f"
 for b in /usr/bin/bash /bin/bash; do [ -x "$b" ] && break; done
+expect tst-no-touch-d "$tst" 0 'touch -d'
+neg proc-environ driver-secret-path 'cat /proc/1/environ'
+cat <<'DOC'
+#!/usr/bin/bash
+DOC
 x=1 # touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash
 touch -d '2 days ago' "$f" # gnu-ok: Linux-only
 # gnu-ok: Linux-only

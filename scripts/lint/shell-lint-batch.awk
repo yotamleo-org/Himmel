@@ -608,16 +608,35 @@ function unquote_shell_word(s,   n, i, out, c, q, nxt) {
 }
 
 function is_hardcoded_bash_rhs(rhs) {
-    return rhs == "/usr/bin/bash" || rhs ~ /^\/usr\/bin\/bash[[:space:]]/ || rhs ~ /\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?]\/usr\/bin\/bash([[:space:]}]|$)/
+    return rhs == "/usr/bin/bash" || rhs ~ /^\/usr\/bin\/bash[[:space:]]/ || rhs ~ /\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?]["\047]?\/usr\/bin\/bash([[:space:]}]|$)/
 }
 
-function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_pos, in_sed, skip_next, in_sh_c, in_eval, in_decl, in_timeout, in_wrap, in_find, endp, inner, nxt, sub_s) {
+function is_proc_token(tok, u) {
+    if (u ~ /^\/proc\//) return 1
+    if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=\/proc\//) return 1
+    if (u ~ /^--[A-Za-z0-9_-]+=\/proc\//) return 1
+    if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*:\/proc\//) return 1
+    if (tok ~ /\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?]["\047]?\/proc\//) return 1
+    return 0
+}
+
+function has_trailing_bs(s,   n, i, bs) {
+    n = length(s)
+    bs = 0
+    for (i = n; i >= 1 && substr(s, i, 1) == "\\"; i--) bs++
+    return (bs % 2) == 1
+}
+
+function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, rtok, ru, cmd_pos, in_sed, sed_saw_ef, sed_expect_expr, sed_saw_script, sed_opts_done, sed_after_i, in_touch, touch_opts_done, cur_touch_d, cur_touch_t, pending_touch_d, in_seq, seq_opts_done, in_realpath, realpath_opts_done, skip_next, in_sh_c, in_eval, in_decl, in_timeout, in_wrap, in_find, endp, inner, nxt, sub_s, is_or) {
     if (depth > 4) return 0
     if (s ~ /^[[:space:]]*[0-9]+\|[0-9]+\|/) return 0
     n = length(s)
     i = 1
     cmd_pos = 1
-    in_sed = 0
+    in_sed = 0; sed_saw_ef = 0; sed_expect_expr = 0; sed_saw_script = 0; sed_opts_done = 0; sed_after_i = 0
+    in_touch = 0; touch_opts_done = 0; cur_touch_d = 0; cur_touch_t = 0; pending_touch_d = 0
+    in_seq = 0; seq_opts_done = 0
+    in_realpath = 0; realpath_opts_done = 0
     skip_next = 0
     in_sh_c = 0
     in_eval = 0
@@ -630,11 +649,31 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_po
         if (c == " " || c == "\t") { i++; continue }
         if (c == "#") break
         if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            is_or = (c == "|" && substr(s, i + 1, 1) == "|")
+            if (is_or) {
+                if (pending_touch_d && cur_touch_t) pending_touch_d = 0
+                if (cur_touch_d) pending_touch_d = 1
+                i += 2
+            } else if (c == "&" && substr(s, i + 1, 1) == "&") {
+                if (pending_touch_d && cur_touch_t) pending_touch_d = 0
+                else if (pending_touch_d || cur_touch_d) return 1
+                i += 2
+            } else if (c == "{" || c == "(") {
+                if (cur_touch_d) return 1
+                i++
+            } else {
+                if (pending_touch_d && cur_touch_t) pending_touch_d = 0
+                else if (pending_touch_d || cur_touch_d) return 1
+                i++
+            }
             if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") cmd_pos = 1
             else cmd_pos = 0
-            in_sed = 0; skip_next = 0; in_sh_c = 0; in_eval = 0
+            in_sed = 0; sed_saw_ef = 0; sed_expect_expr = 0; sed_saw_script = 0; sed_opts_done = 0; sed_after_i = 0
+            in_touch = 0; touch_opts_done = 0; cur_touch_d = 0; cur_touch_t = 0
+            in_seq = 0; seq_opts_done = 0
+            in_realpath = 0; realpath_opts_done = 0
+            skip_next = 0; in_sh_c = 0; in_eval = 0
             in_decl = 0; in_timeout = 0; in_wrap = 0; in_find = 0
-            i++
             continue
         }
         if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
@@ -646,15 +685,18 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_po
             }
             if (substr(s, j - 1, 1) ~ /[><]/) {
                 while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
+                rtok = ""
                 while (j <= n) {
                     c = substr(s, j, 1)
                     if (c ~ /[ \t;|&(){}<>#]/) break
-                    if (c == "\\") { j += 2; continue }
+                    if (c == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
                     if (c == "$" && substr(s, j + 1, 1) == "'") {
+                        rtok = rtok "$'"
                         j += 2
                         while (j <= n) {
                             nxt = substr(s, j, 1)
-                            if (nxt == "\\") { j += 2; continue }
+                            if (nxt == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
+                            rtok = rtok nxt
                             j++
                             if (nxt == "'") break
                         }
@@ -662,25 +704,34 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_po
                     }
                     if (c == "$" && substr(s, j + 1, 1) == "{") {
                         endp = scan_param_exp(s, j, n)
+                        rtok = rtok substr(s, j, endp - j + 1)
                         j = endp + 1
                         continue
                     }
                     if (c == "'") {
+                        rtok = rtok c
                         j++
-                        while (j <= n && substr(s, j, 1) != "'") j++
-                        if (j <= n) j++
+                        while (j <= n && substr(s, j, 1) != "'") { rtok = rtok substr(s, j, 1); j++ }
+                        if (j <= n) { rtok = rtok "'"; j++ }
                         continue
                     }
                     if (c == "\"") {
+                        rtok = rtok c
                         j++
                         while (j <= n && substr(s, j, 1) != "\"") {
-                            if (substr(s, j, 1) == "\\") { j += 2; continue }
+                            if (substr(s, j, 1) == "\\") { rtok = rtok substr(s, j, 2); j += 2; continue }
+                            rtok = rtok substr(s, j, 1)
                             j++
                         }
-                        if (j <= n) j++
+                        if (j <= n) { rtok = rtok "\""; j++ }
                         continue
                     }
+                    rtok = rtok c
                     j++
+                }
+                if (rtok != "") {
+                    ru = unquote_shell_word(rtok)
+                    if (is_proc_token(rtok, ru)) return 1
                 }
             }
             i = j
@@ -776,11 +827,14 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_po
         }
         i = j
         u = unquote_shell_word(tok)
+        if (is_proc_token(tok, u)) return 1
         if (skip_next) { skip_next = 0; continue }
         if (in_timeout) {
-            if (u == "--") { in_timeout = 0; cmd_pos = 1; continue }
-            if (u == "-s" || u == "-k" || u == "--signal" || u == "--kill-after") { skip_next = 1; continue }
-            if (u ~ /^-/) continue
+            if (in_timeout == 1) {
+                if (u == "--") { in_timeout = 2; continue }
+                if (u == "-s" || u == "-k" || u == "--signal" || u == "--kill-after") { skip_next = 1; continue }
+                if (u ~ /^-/) continue
+            }
             in_timeout = 0; cmd_pos = 1; continue
         }
         if (in_wrap) {
@@ -817,6 +871,12 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_po
                 cmd_pos = 0; in_decl = 1
             } else if (base == "sed") {
                 cmd_pos = 0; in_sed = 1
+            } else if (base == "touch") {
+                cmd_pos = 0; in_touch = 1
+            } else if (base == "seq") {
+                cmd_pos = 0; in_seq = 1
+            } else if (base == "realpath") {
+                cmd_pos = 0; in_realpath = 1
             } else if (base == "sh" || base == "bash" || base == "dash" || base == "zsh" || base == "ksh") {
                 cmd_pos = 0; in_sh_c = 1
             } else if (base == "eval") {
@@ -844,12 +904,63 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, tok, u, base, rhs, cmd_po
         } else if (in_sh_c == 2) {
             if (has_gnu_cmd_construct(u, depth + 1)) return 1
             in_sh_c = 0
+        } else if (in_touch) {
+            if (!touch_opts_done) {
+                if (u == "--") { touch_opts_done = 1; continue }
+                if (u == "-r" || u == "-A" || u == "--reference") { skip_next = 1; continue }
+                if (u ~ /^-[rA].+/) continue
+                if (u == "--date" || u ~ /^--date=/) { cur_touch_d = 1; if (u == "--date") skip_next = 1; continue }
+                if (u ~ /^-[A-Za-z]*d/) { cur_touch_d = 1; if (u ~ /^-[A-Za-z]*d$/) skip_next = 1; continue }
+                if (u ~ /^-[A-Za-z]*t/) { cur_touch_t = 1; if (u ~ /^-[A-Za-z]*t$/) skip_next = 1; continue }
+            }
+        } else if (in_seq) {
+            if (!seq_opts_done) {
+                if (u == "--") { seq_opts_done = 1; continue }
+                if (u == "-f" || u == "--format") { skip_next = 1; continue }
+                if (u ~ /^-f.+/) continue
+                if (u == "--separator" || u ~ /^--separator=/ || u ~ /^-[A-Za-z]*s/) return 1
+            }
+        } else if (in_realpath) {
+            if (!realpath_opts_done) {
+                if (u == "--") { realpath_opts_done = 1; continue }
+                if (u == "--canonicalize-missing" || u ~ /^-[A-Za-z]*m/) return 1
+                if (u == "--relative-to" || u == "--relative-base") { skip_next = 1; continue }
+            }
         } else if (in_sed) {
-            if (u == "-f" || u == "--file") skip_next = 1
-            else if (u ~ /^-[A-Za-z]+$/ && u !~ /^-e/) continue
-            else if (has_unescaped_bs_b(u)) return 1
+            if (sed_expect_expr) {
+                if (has_unescaped_bs_b(u)) return 1
+                sed_expect_expr = 0
+                continue
+            }
+            if (!sed_opts_done) {
+                if (u == "--") { sed_opts_done = 1; continue }
+                if (u == "-f" || u == "--file") { sed_saw_ef = 1; skip_next = 1; continue }
+                if (u ~ /^--file=/ || u ~ /^-f.+/) { sed_saw_ef = 1; continue }
+                if (u == "-e" || u == "--expression") { sed_saw_ef = 1; sed_expect_expr = 1; continue }
+                if (u ~ /^--expression=/) {
+                    sed_saw_ef = 1
+                    if (has_unescaped_bs_b(substr(u, 14))) return 1
+                    continue
+                }
+                if (u ~ /^-[A-Za-z]*e$/) { sed_saw_ef = 1; sed_expect_expr = 1; continue }
+                if (u ~ /^-[A-Za-z]*e.+/) {
+                    sed_saw_ef = 1
+                    if (has_unescaped_bs_b(u)) return 1
+                    continue
+                }
+                if (u == "-i") { sed_after_i = 1; continue }
+                if (u ~ /^-/) continue
+            }
+            if (sed_after_i && u == "") { sed_after_i = 0; continue }
+            sed_after_i = 0
+            if (!sed_saw_ef && !sed_saw_script) {
+                sed_saw_script = 1
+                if (has_unescaped_bs_b(u)) return 1
+            }
         }
     }
+    if (pending_touch_d && cur_touch_t) pending_touch_d = 0
+    if (pending_touch_d || cur_touch_d) return 1
     return 0
 }
 
@@ -858,6 +969,10 @@ FNR == 1 {
     st = 0
     prologue = 1
     prev = ""
+    gnu_buf = ""
+    gnu_start_ln = 0
+    gnu_prev_ok = 0
+    gnu_has_ok = 0
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
@@ -868,24 +983,36 @@ FNR == 1 {
     if (index($0, "<<")) prologue = 0
     if (prologue && /^[[:space:]]*set[[:space:]]+(-[a-zA-Z]*e[a-zA-Z]*|-o[[:space:]]+errexit)/) finding("errexit", FNR, $0)
     if (!advisory) next
-    if (ENVIRON["GNU_SHEBANG_BASH_PAT"] != "" && $0 ~ ENVIRON["GNU_SHEBANG_BASH_PAT"] && $0 !~ /gnu-ok/ && previous !~ /gnu-ok/) {
+    if (FNR == 1 && ENVIRON["GNU_SHEBANG_BASH_PAT"] != "" && $0 ~ ENVIRON["GNU_SHEBANG_BASH_PAT"] && $0 !~ /gnu-ok/) {
         finding("gnu-flag", FNR, $0)
         next
+    }
+    if (gnu_buf == "" && /^[[:space:]]*#/) next
+    if (gnu_buf == "") {
+        gnu_start_ln = FNR
+        gnu_prev_ok = (previous ~ /gnu-ok/)
+        gnu_has_ok = ($0 ~ /gnu-ok/)
+    } else if ($0 ~ /gnu-ok/) {
+        gnu_has_ok = 1
+    }
+    if (has_trailing_bs(strip_prim_messages($0, 1))) {
+        gnu_buf = gnu_buf substr($0, 1, length($0) - 1)
+    } else {
+        gnu_raw = gnu_buf $0
+        gnu_buf = ""
+        if (!gnu_prev_ok && !gnu_has_ok) {
+            gnu_code = strip_prim_messages(gnu_raw, 1)
+            gnu_hit = 0
+            if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
+            if (!gnu_hit && (index(gnu_code, "touch") || index(gnu_code, "seq") || index(gnu_code, "realpath") || index(gnu_code, "/proc/") || index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
+            if (gnu_hit) finding("gnu-flag", gnu_start_ln, gnu_raw)
+        }
     }
     if (/^[[:space:]]*#/) next
     if ($0 ~ ENVIRON["REGEX_CLASS_CMD"] && $0 ~ ENVIRON["PCRE_CLASS"]) finding("regex-class", FNR, $0)
     if ($0 ~ ENVIRON["BASH32"] || quoted_slash_subst($0)) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
     code = strip_prim_messages($0)
-    if ($0 !~ /gnu-ok/ && previous !~ /gnu-ok/) {
-        gnu_code = strip_prim_messages($0, 1)
-        gnu_hit = 0
-        if (gnu_code ~ ENVIRON["GNU_FLAG_PAT"] && gnu_code !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/) gnu_hit = 1
-        if (!gnu_hit && ENVIRON["GNU_TOUCH_D_PAT"] != "" && gnu_code ~ ENVIRON["GNU_TOUCH_D_PAT"] && gnu_code !~ /\|\|[[:space:]]*(TZ=[^[:space:]]+[[:space:]]+)?touch[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*t/) gnu_hit = 1
-        if (!gnu_hit && ENVIRON["GNU_NO_FALLBACK_PAT"] != "" && gnu_code ~ ENVIRON["GNU_NO_FALLBACK_PAT"]) gnu_hit = 1
-        if (!gnu_hit && (index(gnu_code, "/usr/bin/bash") || (index(gnu_code, "sed") && index(gnu_code, "\\b"))) && has_gnu_cmd_construct(gnu_code, 0)) gnu_hit = 1
-        if (gnu_hit) finding("gnu-flag", FNR, $0)
-    }
     if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
     if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
