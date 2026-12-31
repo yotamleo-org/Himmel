@@ -291,6 +291,14 @@ function cmdImport([, op, file, flag, ...extra]) {
   return incomplete ? 1 : 0;
 }
 
+/** One line per recorded merge: ticket, number, and `closes` when the feed itself has to close the ticket. */
+function cmdMerges() {
+  const { db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  for (const m of db.prepare("SELECT m.ticket, m.number, m.contract='yes' AND e.source='github' closes FROM merges m JOIN events e ON e.id=m.event_id").all()) out(`${m.ticket}\t${m.number}\t${m.closes ? 'closes' : '-'}`);
+  return 0;
+}
+
 const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line|heading <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
@@ -541,6 +549,7 @@ export function main(argv) {
     case 'row': return cmdRow(pos);
     case 'slice': return cmdSlice(pos);
     case 'import': return cmdImport(pos);
+    case 'merges': return cmdMerges();
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
@@ -562,7 +571,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step version-count row alert slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step version-count row alert slice import merges verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 
