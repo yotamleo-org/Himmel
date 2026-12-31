@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: The himmel-guard plugin suite refuses a hooks.json that reaches into the project folder a second time, beyond the one dedupe check.
+# evidence: The himmel-guard plugin suite refuses a hooks.json that reaches into the project folder.
 # verify: fix
-# mutate: marketplace/plugins/himmel-guard/test-himmel-guard.sh::if only_dedupe "$GUARD/hooks/hooks.json"
+# mutate: marketplace/plugins/himmel-guard/test-himmel-guard.sh::if only_plugin_files "$GUARD/hooks/hooks.json"
 # not-shown: the install rows of the suite, which need the claude CLI (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -17,7 +17,7 @@ cp "$w/second.json" "$hooks" || { echo "setup: copy failed"; exit 2; }
 
 out="$(bash "$w/marketplace/plugins/himmel-guard/test-himmel-guard.sh" 2>&1)"; rc=$?
 echo "suite exit $rc"
-printf '%s\n' "$out" | grep -E 'CLAUDE_PROJECT_DIR|project script reach'
-printf '%s\n' "$out" | grep -q '^FAIL: hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check' || fail "the suite accepts a second reach into the project folder"
-[ "$rc" -ne 0 ] || fail "the suite ended green on a second reach"
+printf '%s\n' "$out" | grep -E 'CLAUDE_PROJECT_DIR|outside the plugin'
+printf '%s\n' "$out" | grep -q '^FAIL: hooks.json starts something outside the plugin' || fail "the suite accepts a reach into the project folder"
+[ "$rc" -ne 0 ] || fail "the suite ended green on a reach into the project folder"
 echo "EVIDENCE-CLAIM holds"

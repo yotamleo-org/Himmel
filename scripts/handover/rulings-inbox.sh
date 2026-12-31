@@ -36,19 +36,19 @@ not_handed_in() {
 one_line() { case "$1" in *$'\n'*|*$'\r'*) return 1 ;; *[![:space:]]*) return 0 ;; esac; return 1; }
 
 default_bucket() (
-    # shellcheck source=../../lib/load-dotenv.sh
-    . "$HERE/../../lib/load-dotenv.sh" || exit 1
-    # shellcheck source=../../lib/user-slug.sh
-    . "$HERE/../../lib/user-slug.sh" || exit 1
-    # shellcheck source=../../lib/git-clean.sh
-    . "$HERE/../../lib/git-clean.sh" || exit 1
-    # shellcheck source=../../lib/handover-path.sh
-    . "$HERE/../../lib/handover-path.sh" || exit 1
+    # shellcheck source=../lib/load-dotenv.sh
+    . "$HERE/../lib/load-dotenv.sh" || exit 1
+    # shellcheck source=../lib/user-slug.sh
+    . "$HERE/../lib/user-slug.sh" || exit 1
+    # shellcheck source=../lib/git-clean.sh
+    . "$HERE/../lib/git-clean.sh" || exit 1
+    # shellcheck source=../lib/handover-path.sh
+    . "$HERE/../lib/handover-path.sh" || exit 1
     git_env_scrub
     if common="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then  # swallow-ok: outside a git checkout the script's own tree is the primary, as in chief.sh
         cd "$(dirname "$common")" || exit 1
     else
-        cd "$HERE/../../.." || exit 1
+        cd "$HERE/../.." || exit 1
     fi
     primary="$(pwd)"
     load_dotenv --root "$primary" HANDOVER_DIR USER_SLUG || exit 1

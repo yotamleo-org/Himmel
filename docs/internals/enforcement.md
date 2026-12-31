@@ -2700,10 +2700,10 @@ function body), and to a `find`/`fd` exec flag (`-exec`, `-execdir`, `-ok`,
 Routine git/gh/mv/cp, non-recursive `rm`, `curl` without a remote-exec pipe,
 and normal `git status`/`commit`/`push` are all allowed.
 
-Deliberately NOT a general shell parser: quoted-payload wrappers (`bash -c
-"rm -rf /"`, `su -c`, `env -S`) and the wrappers that `guard_cmdpos_grammar`
-does not model (`setsid`, `stdbuf`, `flock`, …) are an
-accepted residual gap — this
+Deliberately NOT a general shell parser: quoted payloads, wrappers and commands
+started by another program are read by the shared step
+([below](#command-guards-judge-what-another-program-starts)), and what that step
+does not list is an accepted residual gap — this
 hook plus the auto-mode classifier are the outer defense layers, not an
 arms race against every wrapper permutation. Fails CLOSED on missing `jq`
 or malformed/truncated JSON (a security floor, not a convenience hook — the
@@ -4270,7 +4270,9 @@ set (`-s -m -r -d --squash --merge --rebase --delete-branch
 --disable-auto`; `--auto` (the pin binds at enable time, a later push changes the head) and `--admin` (merges past required checks) deny, `-R`/`--repo <v>`, `--match-head-commit <v>`, at most one
 selector); grouped short flags (`-dt`), attached `-Rrepo`, `-b/-t/-F/-A`, unknown
 flags and a second positional deny, because gh's pflag reads those differently
-from the hook (`-dt 5` is `-d -t 5`). A custom subject/body
+from the hook (`-dt 5` is `-d -t 5`). `--disable-auto` with nothing beside it but
+a selector and `-R`/`--repo <v>` takes an armed merge back and merges nothing, so
+it passes before the gates; beside a merging flag it is gated like a merge. A custom subject/body
 goes through `scripts/handover/merge-on-green.sh`. Quoted mentions of `gh pr
 merge` (e.g. `echo "gh pr merge"`) are over-denied by design. That one rule replaces the
 earlier cd/pushd, prefix (`env`/`command`/`builtin`/`exec`/`NAME=value`) and
@@ -5414,8 +5416,8 @@ the plugin source with its log row on, so a himmel session whose plugin lane doe
 not fire (plugin disabled, or cached at a version without the hook) still logs the
 deny. When both lanes fire on one deny they claim it by its `tool_use_id`, and the
 first to claim it writes the row. The shim sources the plugin
-file instead of running it with `bash <file>`, because the launcher verifies a
-sourced file against the integrity pins and does not follow a `bash <file>` exec.
+file instead of running it with `bash <file>`; the launcher verifies both against
+the integrity pins.
 `marketplace/plugins/himmel-ops/hooks` is a pinned dir (`PIN_DIRS` in both
 `hook-integrity.js` copies and the loop in `record-hook-integrity.sh`), so an
 edited plugin source is denied at the launcher, whether the plugin file or the
@@ -6640,6 +6642,31 @@ for reading secrets, for infrastructure, for graph-tool egress and for `git stas
 and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
 program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
 
+### Command guards judge what another program starts
+
+`guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
+table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
+`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh` (only its options `ProxyCommand` and `LocalCommand`),
+`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone, so for
+`require-quiet-run.sh` a suite started through `git bisect run` or `git rebase -x` needs the quiet run too. A new
+program is a new row in the table, in both copies, never a rule in one guard.
+
+Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,
+`podman`). Only what stands in the command line as a plain command is read. Program text in a language of its
+own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
+are not in the table are not read. The table does not know every option of the programs in it.
+
+Five live guards judge command text without this step:
+
+- `block-graphify-egress.sh` reads the command with the shared command model (`scripts/lib/bash-ast.sh`); where the
+  model says that a program runs its arguments, the word `graphify` among them counts. A program the model does not
+  know as such a starter, and a command handed to such a starter as one quoted text, are not read.
+- `block-git-stash.sh`, in the Codex list, uses the same model, so a program it does not know is not read there either.
+- `block-docker-privesc.sh` uses the same model and, for such a program, reads on from the word `docker` or
+  `podman`; its text scan looks for that word at any place in each part of the command.
+- `peer-taint-gate.sh` looks for the folders of the peer bridge anywhere in the command, whoever starts it.
+- `block-agent-native-egress.sh` looks for `higgsfield` anywhere in the tool input, so who starts it does not matter.
+
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
 Not an enforcement hook — a fail-OPEN wrapper around the user-level
@@ -7431,6 +7458,15 @@ on-disk bytes differ from HEAD, but that blob is not the one that would be
 found by walking `anchor_ref`'s history — still denies. That is the intended
 degrade: only a change that genuinely reached the trusted branch re-pins;
 worktree drift or a not-yet-merged hook edit does not.
+
+**A helper that a hook starts is checked like a file it sources.** The launcher
+follows a `.sh`, `.js`, `.mjs`, `.cjs` or `.py` file, or `test-run-guard`, that
+a hook or one of its libs names by a literal path behind its own folder, also
+through a folder variable, when the session record pins that file. Not every
+spelling of such a path is followed. A `.sh` file
+in a pinned folder is followed without a pin too, and then has to be on the
+anchor line. Suite: `scripts/hooks/run-hook-with-bash.test.mjs`, rows
+`started helper`.
 
 **Re-running the recorder adds a pin only for a file that is on main.** The
 recovery path that re-runs `record-hook-integrity.sh` for a session that
