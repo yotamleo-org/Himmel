@@ -22,14 +22,16 @@ Routing:
   MERGED / WRAPPED  -> wrap-merged.sh (--doc, --fleet, worker doc, optional --pr).
     A WRAPPED line that mentions deferred, follow-up or residual with no ticket
     key or "no-ticket: <reason>" escalates (unfiled-residual) before wrapping.
-    A WRAPPED worker with no PR in its doc (or from a series "from" doc, or
+    A WRAPPED worker with no PR in its doc or a sibling doc (or from a series "from" doc, or
     whose PR wrap-merged finds still OPEN) closes via close-wrapped-worker.sh.
     A WRAPPED message naming a proof handoff is checked via proof-validate.py.
   READY <pr> <head> -> when auto_go is on, runs auto-go.sh live and records an
     AUTO-GO, AUTO-GO-REFUSED, or STALE-READY bullet in the chief doc; when off,
-    launches auto-go.sh --dry-run detached and escalates marker-READY.
-  HALTED -> escalates halted-closable when the doc ends on a terminal tail with
-    a free queue lock, else marker-HALTED (or HANDLED noop if already closed).
+    launches auto-go.sh --dry-run detached (only when the message names the
+    worker's N label) and escalates marker-READY.
+  HALTED -> escalates halted-closable when the doc ends on a terminal tail
+    (WRAPPED, or another one with a free queue lock), else marker-HALTED (or
+    HANDLED noop if already closed).
   Other markers escalate (marker-<X>).
 
 When stacked_series is on, series-ledger.py routes "from" WRAPPED events to
@@ -44,6 +46,10 @@ Output:
   HANDLED <kind> <label>[ ...]   (rc 0)
   ESCALATE <reason>              (rc 10)
   GO-WRITTEN / SENDMESSAGE lines (rc 11: GO written, bus send failed)
+
+Environment:
+  LE_STEP_BOUND  Seconds for wrap and close together (default 200). Keep it below
+                 the waiter's 240-second limit, so the verdict is still printed.
 
 Exit codes:
   0   handled

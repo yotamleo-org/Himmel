@@ -32,7 +32,9 @@ Usage:
 Options:
   --dry-run        Print the plan (what would flip) without writing.
   --scope SCOPE    Resolve the default settings file: user (~/.claude,
-                   default) or project (./.claude/settings.json). There is no
+                   default) or project (./.claude/settings.json). Only the user
+                   file is ever changed: for a project the script reports
+                   the plugin set and leaves it alone. There is no
                    `local` scope: settings.local.json is the protected override
                    input and is refused as a target.
   --settings PATH  Target settings file directly (overrides --scope).

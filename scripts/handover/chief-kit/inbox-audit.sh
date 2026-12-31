@@ -33,7 +33,9 @@ Output:
 Exit codes:
   0  every non-blank line matched
   1  one or more lines unmatched
-  2  usage, help, missing or unreadable path, or sha256sum/grep failure
+  2  usage, help, missing or unreadable inbox, missing folder, or
+     sha256sum/grep failure
+An unreadable ledger file is skipped without a word; its lines count as unmatched.
 EOF
             exit 2 ;;
     esac

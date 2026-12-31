@@ -189,14 +189,14 @@ Actions:
   arm      Write a wrapper runner baking in PATH and HANDOVER_DIR, clear any
            disarm marker, and install the daily crontab entry.
   status   Show crontab arm state, latest runner log line, and newest report.
-  disarm   Remove the crontab entry and runner, and write .operator-disarmed so
+  disarm   Remove the crontab entry with its runner, if armed, and write .operator-disarmed so
            "arm --auto" will not re-arm it.
 
 Options:
   --time HH:MM   Daily run time in 24-hour local time for arm (default: 07:10)
   --force        Replace an existing crontab entry (arm)
   --dry-run      Print planned changes without writing (arm, disarm)
-  --auto         Quiet no-op if already armed or operator-disarmed (arm)
+  --auto         Change nothing if already armed or operator-disarmed (arm)
   -h, --help     Show this help and exit
 
 Environment:

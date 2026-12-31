@@ -31,7 +31,7 @@ on the last non-blank output line (READY-CHECK PASS|FAIL, COVERAGE-LINT
 PASS|FAIL, HANDLED, ESCALATE, CLOSABLE, WITHHELD), or "see out file".
 
 Environment:
-  OPS_OUT_DIR   Directory for output files (mode 700, not a symlink; default:
+  OPS_OUT_DIR   Directory for output files (private to you, not a symlink; default:
                 XDG_RUNTIME_DIR or the system temp folder, subdir himmel-ops-<uid>)
   OPS_TIMEOUT   Timeout in seconds (default: 300)
 
@@ -40,7 +40,7 @@ Exit codes:
   2        usage, help, or refused (unlisted script, missing file, bad out dir)
   10       child script returned ESCALATE
   124,137  timed out
-  other    child script's own exit code (FAIL)
+  other    child script's own exit code (FAIL; can be 2 as well)
 EOF
             exit 2 ;;
     esac

@@ -219,8 +219,9 @@ Usage:
 
 Writes or updates <lane-id>'s probe.kind to "always" (force-on) or "never"
 (force-off) in the machine-local overlay file, leaving other lanes untouched.
-When setting "always" and profileAllowlist is present for the lane's scope (or
-the lane is profile-managed), adds <lane-id> to profileAllowlist. Refuses to
+When setting "always" and the file already has a profileAllowlist that covers
+the lane (by its scope, or because the lane is profile-managed), adds <lane-id>
+to it. Refuses to
 write to the shared scripts/lanes/lanes.json registry.
 
 Options:

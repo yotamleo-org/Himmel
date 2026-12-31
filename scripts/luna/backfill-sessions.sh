@@ -172,6 +172,7 @@ Scope flags (default = current project):
 
 Filter flags:
   --include-orphaned     Also import sessions whose cwd no longer exists on disk
+                         (--only and --exclude do not apply to these)
   --only <glob>          Only process projects matching glob (repo path)
   --exclude <glob>       Exclude projects matching glob (repo path)
 
@@ -199,8 +200,8 @@ Recrystallize mode:
                          husks. LLM-only (no claude -> skip; a mechanical
                          re-render does not crystallize). Idempotent; honours
                          --dry-run and the vault flags.
-  --limit <N>            Cap real crystallizations per run (token-cost guard;
-                         0 = unbounded). --dry-run reports the FULL count so you
+  --limit <N>            Cap successful crystallizations per run (0 = unbounded).
+                         Failed crystallizer calls also cost tokens but do not count. --dry-run reports the FULL count so you
                          can size batches. Remaining notes recover on a later run.
                          RUN --recrystallize --dry-run FIRST to see the scale —
                          it is one real `claude` run per note.
@@ -223,7 +224,8 @@ Time box:
                          On expiry the counts are saved beside --state-file, a
                          "backfill: partial" line is printed and the run exits 3; the
                          same command resumes ("resumed after N") and skips counted sessions.
-                         Ignored by --dry-run, --reheal, --recrystallize, --hermes-finalize.
+                         No effect with --dry-run, --reheal, --recrystallize, --hermes-finalize
+                         (a bad value still exits 2).
 Exit codes: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).
 EOF
             exit 0

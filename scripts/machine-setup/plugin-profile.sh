@@ -53,8 +53,8 @@ Exit codes:
      recorded, or a single disable <spec> refused by the floor
 
 Bulk vs single: `lean`/`full` attempt every target and report any failure as 1;
-a single `disable <spec>` is refused before any attempt and reports 2. Floor
-plugins (handover@himmel, himmel-ops@himmel, qmd@himmel) are never disabled.
+a single `disable <spec>` of a floor plugin is refused before any attempt and
+reports 2. Floor plugins (handover@himmel, himmel-ops@himmel, qmd@himmel) are never disabled.
 
 Post-write verification: after each `claude plugin enable|disable` the script
 re-reads `claude plugin list` (and project settings when targeting local scope)
