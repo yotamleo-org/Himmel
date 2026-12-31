@@ -8,6 +8,7 @@
 ^scripts/.*\.sh$	scripts/station-ops/test-bypass-launchd.sh	wide
 (^|/)test-[^/]*\.sh$	scripts/lib/test-worktree-inuse.sh	wide
 ^packaging/aur/test-pkgbuild\.sh$	scripts/release/test-tarball-vs-clone.sh
+^marketplace/plugins/obsidian-triage/tools/requirements-[^/]*\.txt$	marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 ^scripts/station-ops/bypass-flag-tiers\.tsv$	scripts/station-ops/test-bypass-launchd.sh
 # a package without tests that npm test or bun test can run; config-ui-e2e.yml runs the browser tests
 ^marketplace/plugins/obsidian-triage/tools$	no-test-command

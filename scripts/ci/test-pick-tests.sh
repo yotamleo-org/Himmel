@@ -152,4 +152,9 @@ for module in core controlplane; do
     fi
 done
 
+( cd "$repo" && bash "$pick" marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh "$fx/out"; then pass "a locked Python list: test-requirements-resolve.sh"; else fail "a locked Python list: test-requirements-resolve.sh not picked"; fi
+( cd "$repo" && bash "$pick" marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh "$fx/out"; then pass "a locked Python list: test-requirements-resolve.sh"; else fail "a locked Python list: test-requirements-resolve.sh not picked"; fi
+
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }
