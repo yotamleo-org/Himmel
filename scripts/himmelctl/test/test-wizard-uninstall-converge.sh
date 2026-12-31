@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test-wizard-uninstall-converge.sh: hermetic tests for the manifest-driven uninstall advisory and completeness check.
+# suite-sandbox: git-overlay
 
 set -euo pipefail
 
