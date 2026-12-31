@@ -78,17 +78,6 @@ free/reclaimable lock.
 
 `focus=<state>` and `sdrift=<n>:<sig8>` are conditional too, from the `focus-state` file `focus-refresh.sh` writes beside your doc (`tick.sh` header, `focus=`). `focus=FAILED:<stage>` or `focus=DIRTY:<age>` means the FOCUS page is not current: re-run `focus-refresh.sh --doc <this file>`; `focus-drift.txt` beside your doc lists the `sdrift=` rows.
 
-`wakerstate=<label>:rc3|rc4|capped[,...]` is conditional too: a held worker whose
-`bus-idle-waker` ended on rc 3 (konsole refuses sendText: the window predates
-`EnableSecuritySensitiveDBusAPI`, relaunch it) or rc 4 (the session is not the
-named claude). Its mail wakes nothing. `capped` is different: the waker is still
-running but typed its wake 5 times (`--max-wakes`) for the same unread mail and nobody
-read it, so it types no more until a new message arrives. The worker is finished, stuck
-or cannot read: check its newest Results bullet, then send
-it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch it from its RESUME doc,
-or close it. Absent when no waker
-left a state file.
-
 A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
 Five, and no more — each filters to actionable changes. The tick is run by

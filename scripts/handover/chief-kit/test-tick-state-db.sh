@@ -67,7 +67,9 @@ s/^<pr> ..., then close the window); chief-wait.sh wakes `WAKE pr-watch <pr>` wh
 /^    \[ -z "\$busedge_tail" \] || printf 'bus edges: /d
 /^    compact_field inbox "\$inbox_summary"$/d
 s/|acts=none|inbox=none|tick=UNKNOWN|/|acts=none|tick=UNKNOWN|/
-s/\$holdout_tail\$busedge_tail\$wakerstate_tail/$holdout_tail$wakerstate_tail/
+/^wakerstate_tail=""$/,/^fi$/d
+/^    \[ -z "\$wakerstate_tail" \] || printf 'bus wakers: /d
+s/\$holdout_tail\$busedge_tail\$wakerstate_tail/$holdout_tail/
 SED
     { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT" | sed -f "$BASE_SUT.gone"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
 fi

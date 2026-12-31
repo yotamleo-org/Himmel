@@ -441,6 +441,44 @@ printf '{"mcpServers":{"himmel-bus":{"command":"my-own-server"}}}\n' > "$mcp"
 run_clear --apply
 assert_has "a server of the same name that is the user's stays" "my-own-server" "$(cat "$mcp")"
 
+echo "T11 only a command Himmel wrote itself is changed"
+new_world t11
+CS="$H/.claude/settings.json"
+mkdir -p "$H/.claude"
+# shellcheck disable=SC2016
+node -e '
+const fs = require("fs");
+const dir = "$CLAUDE_PROJECT_DIR/scripts/";
+const form = (args) => `if [ -f "${dir}lib/run-node.sh" ]; then command -p sh "${dir}lib/run-node.sh" "${dir}hooks/run-hook-with-bash.js"${args}; else node "${dir}hooks/run-hook-with-bash.js"${args}; fi`;
+const hook = (n) => ` "${dir}hooks/${n}.sh"`;
+const groups = (...commands) => [{ hooks: commands.map((command) => ({ type: "command", command })) }];
+const [settings, codexHooks] = process.argv.slice(1);
+fs.writeFileSync(settings, JSON.stringify({ hooks: {
+    PostToolUse: groups(form(hook("bus-deliver-hook")), "bash scripts/hooks/claudex-inbox-hook.sh", "node /opt/h/scripts/hooks/run-hook-with-bash.js /opt/h/scripts/hooks/bus-deliver-hook.sh"),
+    SessionStart: groups(form(" --chain --lifecycle" + hook("check-update-available") + hook("claudex-inbox-sessionstart") + hook("inject-initiative"))),
+    Stop: groups("bash /me/scripts/hooks/bus-deliver-hook.sh && ./my-backup", "echo \"/x/scripts/hooks/bus-deliver-hook.sh\"", "my-tool \"a b\" \"/x/scripts/hooks/bus-deliver-hook.sh\" \"/x/scripts/hooks/mine.sh\""),
+} }, null, 2) + "\n");
+fs.writeFileSync(codexHooks, JSON.stringify({ hooks: { PostToolUse: groups("bash scripts/hooks/bus-deliver-hook.sh") } }));
+' "$CS" "$CH/hooks.json"
+cat > "$CH/config.toml" <<TOML
+[mcp_servers.himmel-bus]
+# args = ["--prefix", "/old/marketplace/plugins/himmel-bus"]
+command = "my-own-server"
+TOML
+mine="$(jq_node "$CS" 'JSON.stringify(j.hooks.Stop)')"
+run_clear --apply --without-codex
+assert_eq "own forms: apply exits 0" 0 "$RC"
+assert_eq "the if form, the direct call and the unquoted runner are gone" "undefined" "$(jq_node "$CS" 'typeof j.hooks.PostToolUse')"
+chain="$(jq_node "$CS" 'j.hooks.SessionStart[0].hooks[0].command')"
+assert_lacks "both halves of the chain lost the removed script" "claudex-inbox" "$chain"
+assert_eq "both halves of the chain keep the living scripts" "2" "$(printf '%s' "$chain" | grep -o 'check-update-available.sh" "[$]CLAUDE_PROJECT_DIR/scripts/hooks/inject-initiative.sh"' | wc -l | tr -d ' ')"
+assert_eq "the user's own commands stay letter for letter" "$mine" "$(jq_node "$CS" 'JSON.stringify(j.hooks.Stop)')"
+assert_has "the user is told about them" "kept, may be yours: a Stop hook" "$OUT"
+assert_has "without-codex leaves the Codex hooks alone" "bus-deliver-hook.sh" "$(cat "$CH/hooks.json")"
+run_clear --apply
+assert_eq "with Codex its hook goes" "undefined" "$(jq_node "$CH/hooks.json" 'typeof j.hooks.PostToolUse')"
+assert_has "a comment does not make the user's server Himmel's" "my-own-server" "$(cat "$CH/config.toml")"
+
 echo ""
 if [ "$fails" -eq 0 ]; then echo "PASS: all clear-retired-harness-entries tests"; exit 0; fi
 echo "FAILED: $fails assertion(s)" >&2

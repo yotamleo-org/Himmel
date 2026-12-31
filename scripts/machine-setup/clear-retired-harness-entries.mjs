@@ -4,16 +4,18 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const USAGE = "usage: clear-retired-harness-entries.sh [--apply] [--root <checkout>]\n";
+const USAGE = "usage: clear-retired-harness-entries.sh [--apply] [--without-codex] [--root <checkout>]\n";
 const BACKSTOP_KEY = "himmel-antigravity-backstop";
 
 let apply = false;
+let withCodex = true;
 let root = process.env.HIMMEL_CLEAR_RETIRED_ROOT || "";
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--apply") apply = true;
     else if (a === "--dry-run") apply = false;
+    else if (a === "--without-codex") withCodex = false;
     else if (a === "--root") root = argv[++i] || "";
     else if (a === "-h" || a === "--help") {
         process.stdout.write(USAGE);
@@ -39,9 +41,32 @@ const BUS = "himmel-bus";
 const BUS_PLUGIN = "himmel-bus@himmel";
 const BUS_DIR = /[\\/]marketplace[\\/]plugins[\\/]himmel-bus$/;
 const GONE_HOOK = "(?:bus-deliver-hook|bus-deliver-sessionstart|claudex-inbox-hook|claudex-inbox-sessionstart)[.]sh";
-const GONE_PATH = new RegExp("[\\\\/]scripts[\\\\/]hooks[\\\\/]" + GONE_HOOK);
-const HOOK_PATH = /[\\/]scripts[\\/]hooks[\\/][A-Za-z0-9_-]+[.]sh/g;
-const GONE_ARGUMENT = new RegExp(' *\\\\"(?:[^"\\\\]|\\\\(?!"))*?/scripts/hooks/' + GONE_HOOK + '\\\\"', "g");
+const HOOKS_DIR = "(?:[^\"'`\\s;&|<>]*[\\\\/])?scripts[\\\\/]hooks[\\\\/]";
+const GONE_SCRIPT = new RegExp("(?:^|[\\\\/\\s\"'=])" + GONE_HOOK + "(?![A-Za-z0-9._-])");
+const quoted = (body) => `(?:"${body}"|'${body}'|${body})`;
+const GONE_WORD = new RegExp("^" + quoted(HOOKS_DIR + GONE_HOOK) + "$");
+const HOOK_WORDS = "((?: +" + quoted(HOOKS_DIR + "[A-Za-z0-9._-]+[.]sh") + ")+)";
+const RUNNER = quoted(HOOKS_DIR + "run-hook-with-bash[.]js") + "(?: --chain(?: --lifecycle| --entry-timeout-s=[1-9][0-9]*)?)?";
+const RUN_NODE = quoted("(?:[^\"'`\\s;&|<>]*[\\\\/])?scripts[\\\\/]lib[\\\\/]run-node[.]sh");
+const SHIPPED_FORMS = [
+    new RegExp("^(?:(?:exec )?bash )?" + HOOK_WORDS.replace(" +", " *") + "$"),
+    new RegExp("^node " + RUNNER + HOOK_WORDS + "$"),
+    new RegExp(`^if \\[ -f ${RUN_NODE} \\]; then (?:command -p sh|sh|[.]) ${RUN_NODE} ${RUNNER}${HOOK_WORDS}; else node ${RUNNER}${HOOK_WORDS}; fi$`),
+];
+
+function withoutGoneScripts(command) {
+    for (const form of SHIPPED_FORMS) {
+        const m = form.exec(command);
+        if (!m) continue;
+        const lists = m.slice(1).map((words) => words.trim().split(/ +/));
+        if (lists.some((words) => words.join(" ") !== lists[0].join(" "))) return null;
+        const living = lists[0].filter((word) => !GONE_WORD.test(word));
+        if (living.length === 0) return "";
+        if (form === SHIPPED_FORMS[0]) return null;
+        return command.split(m[1]).join(" " + living.join(" "));
+    }
+    return null;
+}
 
 function isWindowsPath(text) {
     return WIN_DRIVE.test(text) || WIN_UNC.test(text) || WSL_MOUNT.test(text);
@@ -247,7 +272,7 @@ function planConfigToml(file) {
     const sections = tomlSections(lines);
     const drop = [];
     const busServer = sections.some((s) => s.header && s.header.parts.join("\n") === "mcp_servers\n" + BUS
-        && /[\\/]marketplace[\\/]+plugins[\\/]+himmel-bus["']/.test(lines.slice(s.start + 1, s.end).join("\n")));
+        && lines.slice(s.start + 1, s.end).some((line) => !/^\s*#/.test(line) && /^[^#]*[\\/]marketplace[\\/]+plugins[\\/]+himmel-bus["']/.test(line)));
     for (const s of sections) {
         if (!s.header || s.header.array) continue;
         const p = s.header.parts;
@@ -319,7 +344,7 @@ function prune(node, items, event, removed) {
     return node;
 }
 
-function omitEntriesKeepingSource(text, data, removed) {
+function omitEntriesKeepingSource(text, data, removed, replaced = new Map()) {
     const tokens = [...text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:"]+/g)];
     let i = 0;
     function visit(value) {
@@ -336,7 +361,8 @@ function omitEntriesKeepingSource(text, data, removed) {
             }
             const prefix = text.slice(start, tokens[i].index);
             const child = value[key];
-            const raw = visit(child);
+            const visited = visit(child);
+            const raw = key === "command" && replaced.has(value) ? JSON.stringify(replaced.get(value)) : visited;
             const separator = tokens[i];
             if (!removed.has(child)) entries.push(prefix + raw + text.slice(tokens[i - 1].index + tokens[i - 1][0].length, separator.index));
             if (separator[0] !== ",") break;
@@ -415,30 +441,29 @@ function planRemovedParts(file, scopeRoot) {
         if (args.some((a) => typeof a === "string" && BUS_DIR.test(a))) drop(data.mcpServers, BUS, "MCP server " + BUS);
         else notes.push("kept, may be yours: MCP server " + BUS + " in " + file);
     }
-    let rewrite = false;
+    const replaced = new Map();
     for (const [event, groups] of Object.entries(isObject(data.hooks) ? data.hooks : {})) {
         if (!Array.isArray(groups)) continue;
         for (const group of groups) {
             if (!Array.isArray(group?.hooks)) continue;
             for (const hook of group.hooks) {
-                if (typeof hook?.command !== "string" || !GONE_PATH.test(hook.command)) continue;
-                const others = (hook.command.match(HOOK_PATH) || []).filter((p) => !GONE_PATH.test(p));
-                if (others.length === 0) {
+                if (typeof hook?.command !== "string" || !GONE_SCRIPT.test(hook.command)) continue;
+                const left = withoutGoneScripts(hook.command);
+                if (left === null) {
+                    notes.push(`kept, may be yours: a ${event} hook in ${file} names a removed script, edit it by hand`);
+                } else if (left === "") {
                     removed.add(hook);
                     items.push({ what: `${event} hook of a removed script`, cls: "retired" });
-                } else rewrite = true;
+                } else {
+                    replaced.set(hook, left);
+                    items.push({ what: `removed script in a ${event} hook chain`, cls: "retired" });
+                }
             }
             if (group.hooks.length && group.hooks.every((h) => removed.has(h))) removed.add(group);
         }
         if (groups.length && groups.every((g) => removed.has(g))) removed.add(groups);
     }
-    let next = items.length ? omitEntriesKeepingSource(text, data, removed) : text;
-    if (rewrite) {
-        const cut = next.replace(GONE_ARGUMENT, "");
-        if (cut !== next) items.push({ what: "removed script arguments of a hook chain", cls: "retired" });
-        next = cut;
-        if (GONE_PATH.test(next)) notes.push(`a hook line in ${file} still names a removed script, edit it by hand`);
-    }
+    const next = items.length ? omitEntriesKeepingSource(text, data, removed, replaced) : text;
     if (items.length === 0) return;
     JSON.parse(next);
     changes.push({ file, was: text, items, next });
@@ -557,8 +582,11 @@ function planLeftovers(repo) {
     changes.push({ file: repo, items, run: () => removers.forEach((fn) => fn()) });
 }
 
-planConfigToml(path.join(codexHome, "config.toml"));
-nameKeptRules(path.join(codexHome, "rules", "default.rules"));
+if (withCodex) {
+    planConfigToml(path.join(codexHome, "config.toml"));
+    nameKeptRules(path.join(codexHome, "rules", "default.rules"));
+    planRemovedParts(path.join(codexHome, "hooks.json"), codexHome);
+}
 
 const providers = path.join(t3Home, "userdata", "providers", "antigravity");
 const providersStat = lstatOrNull(providers);
@@ -574,7 +602,6 @@ if (!symlinkInChain(providers, t3Home) && providersStat && providersStat.isDirec
 }
 planHooksJson(path.join(home, ".gemini", "config", "hooks.json"), home);
 planRemovedParts(path.join(home, ".gemini", "config", "mcp_config.json"), home);
-planRemovedParts(path.join(codexHome, "hooks.json"), codexHome);
 planRemovedParts(process.env.CLAUDE_USER_SETTINGS || path.join(claudeHome, "settings.json"), claudeHome);
 planRemovedParts(path.join(process.env.CLAUDE_CONFIG_DIR || home, ".claude.json"), process.env.CLAUDE_CONFIG_DIR || home);
 planLeftovers(root);

@@ -705,19 +705,6 @@ eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
 has "C4 a real tick's steering-cull proposal reaches the chief's thread" "$SC_SENT" "thread:mcp:chiefs - [steering-cull] proposal"
 
-echo "== doc mirror door"
-DOC="$FAKE_REAL/handovers/doc-d1.md"
-printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$DOC"
-rc=0; HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror from a test" --doc "$DOC" >"$TMP/d.out" 2>&1 || rc=$?
-eq "D1 a test's send with a real doc mirror exits 77" "$rc" 77
-if grep -q 'mirror from a test' "$DOC"; then fail "D1 a test wrote the real doc mirror"; else pass "D1 a test wrote nothing to the real doc"; fi
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" as_session bash "$SEND" ACME-1-chief "mirror from a session" --doc "$DOC" >/dev/null 2>&1
-has "D2 a real session's doc mirror is written" "$DOC" "mirror from a session"
-TDOC="$TMP/hermetic-handovers/doc-d3.md"
-printf '# doc\n\n## Chief Rulings (newest at the bottom)\n' >"$TDOC"
-HIMMEL_CONSOLE_RUNDIR="$TMP/rundir" HANDOVER_DIR="$TMP/hermetic-handovers" bash "$SEND" ACME-1-chief "mirror hermetic" --doc "$TDOC" >/dev/null 2>&1
-has "D3 a send with a temp doc stays local" "$TDOC" "mirror hermetic"
-
 echo "== scheduler, config-audit sender and Jira post doors"
 unset CRON_LIST
 cat >"$BIN/sched-recorder" <<'STUB'

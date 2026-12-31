@@ -218,6 +218,12 @@ check "park 15: the stop notice arrives on its stdin" "$(grep -c "HOLD on $K by 
 check "park 15: the session sender is not used" "$(cat "$FX/park.log" 2>/dev/null)" ""
 
 reset
+held_worker LIVE live 11
+t3thread th-9001 running
+hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
+check "park 30: a named thread wins over a session of the worker's name" "$rc:$(cat "$FX/t3.log"):$(cat "$FX/park.log" 2>/dev/null)" "0:th-9001 -:"
+
+reset
 worker $K "" none
 t3thread th-9001 running
 hold $K --reason r --owner op --thread th-9001; rc=$?

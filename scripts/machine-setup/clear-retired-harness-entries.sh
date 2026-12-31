@@ -6,8 +6,8 @@ DEFAULT_ROOT="${HIMMEL_CLEAR_RETIRED_ROOT:-$(cd "$HERE/../.." && pwd -P)}"
 
 case "${1:-}" in
     -h|--help)
-        printf 'usage: clear-retired-harness-entries.sh [--apply] [--root <checkout>]\n'
-        printf 'Lists the retired-tool entries in the Codex and Antigravity settings and the checkout. Changes nothing without --apply.\n'
+        printf 'usage: clear-retired-harness-entries.sh [--apply] [--without-codex] [--root <checkout>]\n'
+        printf 'Lists the retired-tool entries in the Codex and Antigravity settings and the checkout. Changes nothing without --apply. --without-codex leaves the Codex settings as they are.\n'
         exit 0
         ;;
 esac

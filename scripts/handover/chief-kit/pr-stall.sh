@@ -63,13 +63,13 @@ numbers="$(printf '%s' "$list" | jq -r '.[].number' 2>/dev/null)" || unknown
 
 worker_for() {
     [ -n "$manifest" ] && [ -r "$manifest" ] || return 0
-    local doc label rows
+    local doc label thread rows
     # swallow-ok: an unreadable manifest leaves the PR unmapped (worker -), never mapped wrongly
-    rows="$(jq -r "$JQ_W"'W[]? | [.doc, (.label // "-")] | @tsv' "$manifest" 2>/dev/null)"
-    while IFS="$TAB" read -r doc label; do
+    rows="$(jq -r "$JQ_W"'W[]? | [.doc, (.label // "-"), (.t3_thread // "" | if . == "pending" then "" else . end)] | @tsv' "$manifest" 2>/dev/null)"
+    while IFS="$TAB" read -r doc label thread; do
         [ -r "$doc" ] || continue
         if grep -oE '[A-Za-z0-9._/+-]+' "$doc" 2>/dev/null | grep -qxF -- "$2" || grep -Eq -- "(PR |pull/)#?$1([^0-9]|$)" "$doc" 2>/dev/null; then
-            printf '%s\t%s\n' "$label" "$(worker_identity "$doc" | cut -f2 | cut -d, -f1)"
+            printf '%s\t%s\n' "$label" "${thread:-$(worker_identity "$doc" | cut -f2 | cut -d, -f1)}"
             return 0
         fi
     done <<EOF

@@ -4044,20 +4044,6 @@ check_c59_codex_quota_cache() {
     fi
 }
 
-check_c68_konsole_dbus() {
-    local rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/konsolerc"
-    if ! command -v "${DOCTOR_KONSOLE:-konsole}" >/dev/null 2>&1; then
-        emit INFO C68-konsole-dbus "konsole not installed — bus-idle-waker's sendText wake is not used here"
-        return
-    fi
-    if [ -f "$rc" ] && awk '/^\[/ { in_win = ($0 == "[KonsoleWindow]") } in_win && /^EnableSecuritySensitiveDBusAPI[ \t]*=/ { on = ($0 ~ /=[ \t]*true[ \t]*$/) } END { exit !on }' "$rc" 2>/dev/null; then
-        emit OK C68-konsole-dbus "konsolerc sets EnableSecuritySensitiveDBusAPI=true ($rc)"
-        return
-    fi
-    emit WARN C68-konsole-dbus "$rc lacks EnableSecuritySensitiveDBusAPI=true under [KonsoleWindow] — konsole refuses sendText, so bus-idle-waker cannot wake an idle chief (rc 3)" \
-        "add 'EnableSecuritySensitiveDBusAPI=true' under [KonsoleWindow] in $rc, then restart konsole"
-}
-
 check_c71_verdict_scratch() {
     local dir="${HIMMEL_DOCTOR_VERDICT_CACHE:-${HOME:-}/.cache/himmel/verdicts}"
     local limit_kb="${HIMMEL_DOCTOR_VERDICT_CACHE_KB:-5242880}" kb
@@ -6107,7 +6093,6 @@ run_check C62 check_c62_oxlint_runner
 run_check C63 check_c63_claude_cli
 run_check C64 check_c64_vm_runner
 run_check C65 check_c65_git_gates
-run_check C68 check_c68_konsole_dbus
 run_check C69 check_c69_qmd_cli_key
 run_heavy C71 check_c71_verdict_scratch C71-verdict-scratch
 run_check C72 check_c72_design_mcp_auth

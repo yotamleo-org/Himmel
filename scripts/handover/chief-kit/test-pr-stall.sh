@@ -43,12 +43,12 @@ esac
 STUB
 chmod +x "$WORK/bin/gh"
 
-cat > "$WORK/inbox-send" <<'STUB'
+cat > "$WORK/t3-send" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
 printf '%s %s\n' "$1" "$(cat)" >> "$STUB_SENT_LOG"
 STUB
-chmod +x "$WORK/inbox-send"
+chmod +x "$WORK/t3-send"
 
 mkdir -p "$WORK/docs"
 DOC="$WORK/docs/ACME-5969-N2362-succession-wake-once-2026-10-16.md"
@@ -59,7 +59,7 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N2362"}]}\n' "$DOC" > "$MAN"
 export PATH="$WORK/bin:$PATH"
 export STUB_FIX="$FIX" STUB_SENT_LOG="$WORK/sent.log"
 export PR_STALL_NOW="2026-10-17T01:10:00Z"
-export PR_STALL_SEND="$WORK/inbox-send"
+export PR_STALL_SEND="$WORK/t3-send"
 export XDG_RUNTIME_DIR="$WORK/run"
 mkdir -p "$XDG_RUNTIME_DIR"
 export HIMMEL_QUOTA_DIR="$WORK/quota"
@@ -105,6 +105,12 @@ run --notify > /dev/null
 run --notify > /dev/null
 check "--notify twice sends once (2887 only; 9003 has no worker)" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
 has "notify targets the worker and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
+
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N2362","t3_thread":"th-77"}]}\n' "$DOC" > "$WORK/fleet-t3.json"
+bash "$PS" --repo o/r --manifest "$WORK/fleet-t3.json" --notify > /dev/null 2>&1
+has "notify goes to the thread the fleet list names" '^th-77 .*merge' "$(cat "$WORK/sent.log")"
 
 mkdir -p "$WORK/noflock"
 for cmd in bash cat cut date dirname grep jq mkdir rm rmdir sed sleep stat; do

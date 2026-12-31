@@ -456,11 +456,12 @@ clear_retired_harness_entries() {
     echo ""
     echo "==> retired harness entries"
     if [ "$mode" = "apply" ]; then
+        local only=()
         if codex_must_wait; then
             codex_waits
-            return 0
+            only=(--without-codex)
         fi
-        bash "$script" --apply || echo "    warn: clearing retired entries failed (non-fatal) — run bash scripts/machine-setup/clear-retired-harness-entries.sh --apply yourself." >&2
+        bash "$script" --apply ${only[@]+"${only[@]}"} || echo "    warn: clearing retired entries failed (non-fatal) — run bash scripts/machine-setup/clear-retired-harness-entries.sh --apply yourself." >&2
     else
         bash "$script" || echo "    warn: listing retired entries failed (non-fatal)." >&2
     fi

@@ -963,11 +963,6 @@ export async function routeToConsole(
     await say(`⚠️ nothing reads the inbox file of chief "${name}" (no waiter is armed on it) — nothing was sent.`);
     return;
   }
-  if (named && !read) {
-    if (cli) return toLive(route.thread ? text : `${name} ${text}`.trim());
-    await say(`⚠️ nothing reads the inbox file of chief "${name}" (no waiter is armed on it) — nothing was sent.`);
-    return;
-  }
   if (!named) {
     if (route.thread && cli) return toLive(text);
     if (route.thread) { await say(`⚠️ no chief "${name}" has an armed inbox — nothing was sent.`); return; }

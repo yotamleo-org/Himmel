@@ -22,7 +22,7 @@
 # quoting its token by T3 thread message (t3-send.sh). The chief doc is --doc, else
 # <root>/<user>/<bucket>/$HIMMEL_BUS_NAME.md; its manifest is <doc minus .md>.fleet.json; the
 # worker is the last manifest row whose doc's newest READY or MERGED bullet names the PR; only
-# a native or t3 worker is sent to (a t3 row's t3_thread, else the live session's name); the token is the chief doc's Live state span when usable, else
+# a native worker is sent to; the token is the chief doc's Live state span when usable, else
 # the brief's RETASK line. Before the path, stdout carries one line:
 #   SENT <pr> <head8> to <label> thread=<threadId>
 #   NOT-SENT <pr> <head8> reason=<no-library|no-chief-doc|no-manifest|no-manifest-worker|
@@ -1252,7 +1252,7 @@ _go_deliver() {
     [ -f "$manifest" ] && [ -r "$manifest" ] || { echo "NOT-SENT $PR $h8 reason=no-manifest"; return 0; }
     row=$(gd_pr_worker "$manifest" "$PR") || { echo "NOT-SENT $PR $h8 reason=no-manifest-worker"; return 0; }
     IFS=$'\t' read -r label wdoc lane <<< "$row"
-    [ "$lane" = native ] || [ "$lane" = t3 ] || { echo "NOT-SENT $PR $h8 reason=lane-$lane"; return 0; }
+    [ "$lane" = native ] || { echo "NOT-SENT $PR $h8 reason=lane-$lane"; return 0; }
     tok=$(gd_worker_token "$cdoc" "$label" "$wdoc" "$ROOT") || { echo "NOT-SENT $PR $h8 reason=no-token $label"; return 0; }
     msg=$(gd_message "$PR" "$SHA" "$DEST" "$ANCHOR" "${CONTRACT:--}" - "$tok")
     census=$(gd_census "${GO_DELIVER_CENSUS:-}")
