@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Test-honesty ratchet gate: pinned oxlint plus @interfere/landmines over the
-# test surface (scripts/lint/honesty-surface.mjs), against the per-file allow
-# maps in scripts/lint/landmines/.oxlintrc.json.
+# check-test-honesty.sh — pinned oxlint plus @interfere/landmines over the JavaScript and TypeScript tests.
+# Exit: 0 clean or skipped, 1 findings or not evaluated, 2 usage.
 set -uo pipefail
 
 case "${1:-}" in
@@ -17,8 +16,10 @@ Usage: check-test-honesty.sh [--files PATH...] | --seed | --triggers
   --seed           print the counts the tree has now; the config is not written
   --triggers       print the regex of the paths whose change needs a full run
 Environment:
-  OXLINT_FAIL_CLOSED=1  a missing node or bun is exit 1; without it the check is
-                        skipped with a warning and exit 0
+  OXLINT_FAIL_CLOSED=1  a missing node is exit 1, and so is a missing bun when the
+                        lint package is not installed or out of date; without it
+                        the check is skipped with a warning and exit 0
+--triggers without node is always exit 1.
 Exit: 0 clean, nothing to judge or skipped; 1 findings, or the run could not be
       evaluated; 2 usage error.
 EOF

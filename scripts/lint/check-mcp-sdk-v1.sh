@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-# check-mcp-sdk-v1.sh — refuse NEW dependencies on, or imports of, the v1
-# monolith `@modelcontextprotocol/sdk`.
+# check-mcp-sdk-v1.sh — refuse the v1 package `@modelcontextprotocol/sdk`.
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 
 set -uo pipefail
 

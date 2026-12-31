@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 # check-new-comments.sh — refuse a NEW code comment outside the keep list.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
@@ -11,7 +12,8 @@ check-new-comments.sh - refuses a new code comment outside the keep list. The
 rule is in docs/internals/code-comments.md.
 
 Usage:
-  check-new-comments.sh --staged                      the index against HEAD
+  check-new-comments.sh --staged                      the index against HEAD (during a merge:
+                                                      only files that differ from every parent)
   check-new-comments.sh --range <base> [--tip <ref>]  <base> against <ref> (default HEAD)
   check-new-comments.sh --proposed <path> <file>      judge <file> as the new content of <path>
   check-new-comments.sh --write-baseline              rewrite scripts/lint/comment-baseline.tsv

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard: any POSIX bash 3.2+.
-# check-operator-voice.sh — no operator-bound template or prompt produces or asks for
-# a time estimate (docs/internals/operator-voice.md, rule 8).
+# check-operator-voice.sh — no text for the operator holds a time estimate (docs/internals/operator-voice.md).
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 

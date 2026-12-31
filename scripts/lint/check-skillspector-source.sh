@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-# check-skillspector-source.sh — refuse any tracked line that points at the
-# PyPI "skillspector" name.
+# check-skillspector-source.sh — refuse a tracked line that points at the PyPI "skillspector" name.
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 
 set -uo pipefail
 

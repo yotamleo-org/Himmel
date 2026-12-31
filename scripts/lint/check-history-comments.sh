@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 # check-history-comments.sh — refuse NEW ticket keys in tracked text, and NEW history comments and release numbers in code.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
@@ -11,7 +12,8 @@ check-history-comments.sh - refuses new ticket keys in tracked text, and new
 history comments and release numbers in code. Only added lines are judged.
 
 Usage:
-  check-history-comments.sh --staged                      the index against HEAD
+  check-history-comments.sh --staged                      the index against HEAD (during a
+                                                          merge: only lines no parent has)
   check-history-comments.sh --range <base> [--tip <ref>]  <base> against <ref> (default HEAD)
   check-history-comments.sh --diff <file>                 a unified diff on disk
 Options:

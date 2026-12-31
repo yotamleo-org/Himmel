@@ -74,6 +74,11 @@ echo 'Run `scripts/tool.sh --alpha`.' > docs/a.md
 git add -A
 out=$(bash "$lint" --advisory 2>&1); rc=$?
 if [ "$rc" = 0 ] && [[ "$out" == *"advisory"*"--beta"* ]]; then ok "8 --advisory lists undocumented --beta"; else bad "8 advisory (rc=$rc: $out)"; fi
+printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in -h|--help)' "  cat <<'EOF'" 'Usage: helped.sh --epsilon --zeta' 'EOF' '  exit 0 ;; esac' 'echo --eta' > scripts/helped.sh
+echo 'Run `scripts/helped.sh --epsilon`.' >> docs/a.md
+git add -A
+out=$(bash "$lint" --advisory 2>&1); rc=$?
+if [ "$rc" = 0 ] && [[ "$out" == *"scripts/helped.sh --zeta"* && "$out" != *"--epsilon"* && "$out" != *"--eta"* ]]; then ok "8b --advisory reads the help text"; else bad "8b advisory help (rc=$rc: $out)"; fi
 
 mkdir -p scripts
 printf '#!/usr/bin/env bash\necho no flags here\n' > scripts/bare.sh

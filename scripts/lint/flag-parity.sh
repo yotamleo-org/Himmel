@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # flag-parity.sh — docs name a --flag the script they cite does not have.
+# Exit: 0 clean, 1 drift, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
@@ -18,8 +19,8 @@ flag-parity.sh — docs name a --flag the script they cite does not have.
 For every tracked *.sh named in the docs, briefs and templates, takes the
 `--flag` tokens written AFTER the script name on the same line and checks that
 the script's source carries that exact token (usage header, case arm, or parser).
-A doc flag the script lacks is a FAIL. A flag a script's usage header declares
-that no doc mentions next to it is reported as advisory (--advisory), never a fail.
+A doc flag the script lacks is a FAIL. A flag a script's usage header or help
+text declares that no doc mentions next to it is reported as advisory (--advisory), never a fail.
 
 Usage:
   bash scripts/lint/flag-parity.sh                    # whole tree
@@ -27,7 +28,7 @@ Usage:
   bash scripts/lint/flag-parity.sh --changed A..B     # only findings touching a file changed in the range
   bash scripts/lint/flag-parity.sh --baseline FILE    # accept the (doc, script, flag) rows in FILE
   bash scripts/lint/flag-parity.sh --baseline FILE --write-baseline   # (re)write FILE from the findings
-  bash scripts/lint/flag-parity.sh --advisory         # also list undocumented usage-header flags
+  bash scripts/lint/flag-parity.sh --advisory         # also list undocumented usage flags
   bash scripts/lint/flag-parity.sh --help
 
 Scope: docs/**/*.md, .claude/commands/*.md, marketplace/plugins/*/skills/**/SKILL.md
@@ -187,8 +188,9 @@ fi
 if [ "$advisory" = 1 ]; then
   awk -v flist="$tmp/cited" '
     BEGIN { while ((getline p < flist) > 0) ARGV[ARGC++] = p; close(flist) }
-    FNR == 1 { inhdr = 1 }
-    inhdr && /^#/ {
+    FNR == 1 { inhdr = 1; helpat = -9; helpend = "" }
+    helpend != "" && $0 == helpend { helpend = ""; next }
+    (inhdr && /^#/) || helpend != "" {
       line = $0
       while (match(line, /--[A-Za-z][A-Za-z0-9-]*/)) {
         f = substr(line, RSTART, RLENGTH); sub(/-+$/, "", f)
@@ -198,6 +200,8 @@ if [ "$advisory" = 1 ]; then
       next
     }
     inhdr && FNR > 1 && !/^#/ { inhdr = 0 }
+    /^[ \t]*(usage|help)\(\)|--help(\|-h)?\)/ { helpat = FNR }
+    FNR - helpat <= 1 && /cat .*<</ { helpend = $0; sub(/.*<<-?/, "", helpend); gsub(/[^A-Za-z_]/, "", helpend) }
   ' > "$tmp/declared.raw" || { echo "flag-parity: cannot read a cited script; refusing to report clean" >&2; exit 2; }
   sort -u "$tmp/declared.raw" > "$tmp/declared"
   cut -f2,3 "$tmp/mentions" | sort -u > "$tmp/documented"

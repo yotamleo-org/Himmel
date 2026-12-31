@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # hook-parse-check.sh — the two shell-quoting checks that matter for a live hook file.
+# Exit: 0 clean, 1 findings, 2 no file was given.
 
 set -uo pipefail
 

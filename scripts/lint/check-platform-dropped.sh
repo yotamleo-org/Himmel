@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+; git and python3.
 # Only added non-test lines are judged; removals and unchanged code never fail.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 set -uo pipefail
 
 case "${1:-}" in
     -h|--help)
         cat <<'EOF'
 check-platform-dropped.sh - refuses an added line that names a dropped platform,
-under scripts/ and marketplace/plugins/himmel-ops/. Tests and Markdown files are
-not judged.
+under scripts/ and marketplace/plugins/himmel-ops/, and every added line of a file
+whose extension is ps1 or exe. Tests and Markdown files are not judged.
 
 Usage:
   check-platform-dropped.sh --range <base>  <base> against HEAD

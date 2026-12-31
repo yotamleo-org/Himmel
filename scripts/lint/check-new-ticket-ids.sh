@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 # check-new-ticket-ids.sh — refuse a change that ADDS a tracker ticket key to a tracked file.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 

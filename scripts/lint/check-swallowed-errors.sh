@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+ / Git Bash on Windows.
 # check-swallowed-errors.sh — refuse NEW swallowed errors in gate and hook scripts.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
@@ -16,7 +17,7 @@ Usage: check-swallowed-errors.sh [--root DIR] [--baseline FILE] [--write-baselin
   --write-baseline  write the counts of the tree to the baseline
 Shapes:
   cmdsub-devnull   2>/dev/null inside $(...) on one line
-  true-after-read  "|| true" or "|| :" on a line that reads
+  true-after-read  "|| true" or "|| :" after any $(...) or a read on the line
   default-zero     "|| echo 0" or "|| echo []", also with printf
 "swallow-ok: <reason>" on the line, or on the comment line above, exempts it.
 Exit: 0 clean, or the baseline was written; 1 new findings (path:line: shape: text);

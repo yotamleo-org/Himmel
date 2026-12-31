@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2089,SC2090
 # shell-lint.sh — Pre-emptive advisory shell lint.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 

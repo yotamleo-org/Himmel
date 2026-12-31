@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # skill-lint.sh — in-tree SKILL.md frontmatter hygiene gate.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 

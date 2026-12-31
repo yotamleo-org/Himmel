@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-suite-tiers.sh — lint for scripts/ci/suite-tiers.tsv.
+# Exit: 0 all passed, 1 a failed case or a lint violation, 2 usage or an awk error.
 set -uo pipefail
 
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"

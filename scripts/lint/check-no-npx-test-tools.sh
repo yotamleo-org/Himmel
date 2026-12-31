@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 # check-no-npx-test-tools.sh — refuse an added line that runs vitest or tsc through npx.
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
 
