@@ -1,7 +1,4 @@
-// Open-Meteo response adapter (M2). Mirrors the M1 GFZ adapter pattern: a pure
-// parser over the API's `hourly` arrays → per-day aggregates, so the fetcher and
-// the offline proximity index both join on calendar dates. No PHI, no location
-// here — this only reshapes a fetched public-dataset response.
+// Open-Meteo response adapter (M2).
 
 export type DailyAgg = { date: string; mean: number; min: number; max: number };
 

@@ -100,7 +100,7 @@ function bootRun(x: Record<string, unknown> = {}) {
   dirs.push(dir);
   const [home, cad, state] = ["home", "cad", "state"].map((d) => { mkdirSync(join(dir, d), { recursive: true }); return join(dir, d); });
   mkdirSync(join(cad, "scripts/luna"), { recursive: true });
-  copyFileSync(join(import.meta.dir, "stub-cadence.sh"), join(cad, "scripts/luna/graphmap-cadence.sh"));
+  copyFileSync(join(import.meta.dir, "stub-cadence.sh"), join(cad, "scripts/luna/qmd-cadence.sh"));
   const repo = join(dir, "repo");
   mkdirSync(repo);
   const argv = join(dir, "argv");
@@ -110,13 +110,13 @@ function bootRun(x: Record<string, unknown> = {}) {
   stops.push(() => s.stop());
   const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${s.port}${path}`, { method: "POST", body: JSON.stringify(body),
     headers: { ...H, Origin: `http://127.0.0.1:${s.port}`, "Content-Type": "application/json" } });
-  const ARM = { action: "cadence.arm", target: "graphmap" };
+  const ARM = { action: "cadence.arm", target: "qmd" };
   const act = async () => {
     const pv = await (await post("/api/preview", ARM)).json();
-    const r = await post("/api/run", { previewId: pv.previewId, ...ARM, consent: "graphmap" });
+    const r = await post("/api/run", { previewId: pv.previewId, ...ARM, consent: "qmd" });
     expect(r.status).toBe(200);
   };
-  const actedAt = () => readFileSync(argv, "utf8").split("\n").filter(Boolean).indexOf("graphmap-cadence.sh arm") + 1;
+  const actedAt = () => readFileSync(argv, "utf8").split("\n").filter(Boolean).indexOf("qmd-cadence.sh arm") + 1;
   return { port: s.port, act, actedAt, sleepFile: join(state, "feed-sleep") };
 }
 

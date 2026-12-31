@@ -7,8 +7,9 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
-import { ageWords, listCounts, nowView, nowWords, plainTitle, writtenLine } from "../public/status-now.js";
+import { ageWords, listCounts, nowView, nowWords, orderChanged, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
@@ -34,7 +35,7 @@ const realDocument = page.document;
 beforeEach(() => { page.document = { createElement: (tag: string) => new El(tag) }; });
 afterEach(() => { page.document = realDocument; });
 
-const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null, chainNotes: null };
+const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null };
 type Patch = Record<string, unknown>;
 const draw = (ui: Patch, m: object = model) => {
   const went: Patch[] = [], go = (p: Patch) => { went.push(p); };
@@ -72,7 +73,7 @@ test("a hollow step is a dash in Breakdown and on the ticket page", () => {
   const real = el.marked("step", "go/green")[0];
   expect(real.textContent).toBe("0CI passed");
   const built = (count: number | null) => {
-    const stages = model.stages.map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "built/limit" ? { ...x, live: true, count } : x)) }));
+    const stages = model.stages.map((s) => ({ ...s, steps: s.steps.map((x) => (x.id === "built/prepush" ? { ...x, live: true, count } : x)) }));
     return draw({}, { ...model, stages }).el.marked("stage", "built").find((e) => e.className === "w21-sh")!.tags("b")[0].textContent;
   };
   expect([built(0), built(null)]).toEqual(["0", "–"]);
@@ -195,12 +196,11 @@ test("Status retries after two seconds across a remount", async () => {
 
 test("a remount with a pending read cancels its retry and still asks for what the view needs", async () => {
   const pending = { ...fixture.model, owed: { state: "ok", reading: ["github"] } };
-  await onPage("#/status?view=workflow&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
+  await onPage("#/status?view=breakdown&v=v0.9.1", async () => Response.json(pending, { headers: { ETag: "e1" } }), async (_, serve) => {
     const world = globalThis as unknown as { fetch: (url: string, init?: unknown) => Promise<Response> };
     const through = world.fetch;
     let chains = 0;
     world.fetch = (url, init) => {
-      if (url === "/api/step-times") return Promise.resolve(new Response("", { status: 500 }));
       return url === "/chain-w21.json" ? (chains++, Promise.resolve(new Response("", { status: 500 }))) : through(url, init);
     };
     const status = statusPage({ token: "t", onNeeds: () => {} });
@@ -518,6 +518,55 @@ test("rows that were left out give no all-clear for every piece of work", () => 
   expect(nowWords(withWork({ dropped: [], lost: 2 }), NOW).stuck).toBe("Nothing on this page is stuck. It is not known who has the 2 pieces of work that could not be taken in.");
 });
 
+const TOP = { heading: "Phones for everybody", front: [{ title: "Import events", note: "Two of three work." }, { title: "Draw the month" }], moved: ["Dark colours"], parked: ["Team calendar"], changed: { at: ago(1), why: "phones first" } };
+const drawTop = (top: object = {}, asks: object[] = [], x: object = {}, work: object = {}) => {
+  const went: Patch[] = [], el = nowView({ ...withWork(work, asks), top: { ...TOP, ...top }, ...x }, { all: "" }, (p: Patch) => went.push(p), NOW) as unknown as El;
+  return { el, went, part: (id: string) => el.marked("top", id)[0] };
+};
+
+test("without the history of the order the block says that what moved back is not known", () => {
+  expect(drawTop({ moved: null }).part("moved").textContent).toBe("Moved back in the last two daysNot known: a file owns the order of work, so what moved is not recorded here.");
+});
+
+test("the order of work opens the first view in words, in place of the three answers", () => {
+  const { el, went, part } = drawTop({}, [{ id: "a", text: "Swap the account", now: true }, { id: "b", text: "Read it", now: false }]);
+  expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
+  expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
+  expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
+  expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
+  expect(part("you").dataset.waits).toBe("1");
+  expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
+  expect(part("parked").textContent).toBe("ParkedTeam calendar");
+  part("you").tags("button")[0].onclick!();
+  expect(went).toEqual([{ view: "needs" }]);
+});
+
+test("an order with nothing in front, moved or parked says so, and nothing is marked for you", () => {
+  const { part } = drawTop({ front: [], moved: [], parked: [] });
+  expect([part("front").textContent, part("moved").textContent, part("parked")]).toEqual(["In front nowNothing is in front.", "Moved back in the last two daysNothing.", undefined]);
+  expect([part("you").textContent, part("you").dataset.waits]).toEqual(["Needs youNothing waits for you right now.", undefined]);
+});
+
+test("the top of the first view never reads as good news when something was not read, left out or is old", () => {
+  const unread = drawTop({}, [], { owed: { state: "failed" } }).part("you").textContent;
+  expect(unread).toBe("Needs youThis list could not be read.");
+  const lost = drawTop({}, [], { sources: { ...withWork({}).sources, db: { state: "error", stale: false } } }, { lost: 2 }).el.textContent;
+  expect(lost).toStartWith("The order of work could not be read again just now, so this is how it was before.2 pieces of work of the list could not be taken in and are not on this page.");
+  expect(drawTop({}, [], {}, { lists: { ...WORK.lists, needs: ago(216) } }).part("you").textContent).toContain("It is old, so this may not be true any more.");
+  expect(drawTop().part("you").textContent).not.toContain("last written");
+});
+
+test("text from outside is text in the top of the first view", () => {
+  const { el } = drawTop({ front: [{ title: HOSTILE, note: HOSTILE }], moved: [HOSTILE], parked: [HOSTILE] }, [{ id: "a", text: HOSTILE, now: true }]);
+  expect([el.marked("top", "front")[0].tags("p")[0].textContent, el.tags("img")]).toEqual([HOSTILE, []]);
+});
+
+test("the last change of the order has its time, its day when that is not today, and its reason", () => {
+  const at = new Date(2026, 0, 15, 14, 5), later = new Date(2026, 0, 15, 20).getTime(), next = new Date(2026, 0, 16, 9).getTime();
+  expect(orderChanged({ at: at.toISOString(), why: "phones first" }, later)).toBe("The order last changed at 14:05: “phones first”.");
+  expect(orderChanged({ at: at.toISOString(), why: "phones first" }, next)).toBe("The order last changed on 15 January at 14:05: “phones first”.");
+});
+
 test("each block has its count, its rows and the time its source was written, and an old source is called old", () => {
   const text = (work: object) => {
     const el = nowView(withWork(work), { all: "" }, () => {}, NOW) as unknown as El;
@@ -606,6 +655,62 @@ test("the page opens on Now where there is work to show, and on Breakdown where 
       }
     });
   }
+});
+
+test("a view cleared from the address while a read lands is not put back, and view=now without work is corrected", async () => {
+  const at = () => (globalThis as any).location;
+  const writes = () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    return written;
+  };
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs", async () => { await held; return Response.json({ ...fixture.model, work: WORK }); }, async (host) => {
+    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      at().hash = "#/status";
+      release();
+      await loading;
+      expect(host.textContent).toContain("Where things stand");
+      expect(written.at(-1)).toContain("view=now");
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status", async () => Response.json({ ...fixture.model, work: null }), async (host) => {
+    const written = writes(), status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      at().hash = "#/status?view=now";
+      written.length = 0;
+      await status.load();
+      expect(host.textContent).toContain("Outside the promises");
+      expect(written.at(-1)).toContain("view=breakdown");
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("a version cleared from the address while a read lands is not written back", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await onPage("#/status?view=needs&v=v1.9.2", async () => { await held; return Response.json(fixture.model); }, async () => {
+    const written: string[] = [];
+    (globalThis as any).history.replaceState = (_s: unknown, _t: string, to: string) => { written.push(to); };
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      const loading = status.load();
+      (globalThis as any).location.hash = "#/status?view=needs";
+      release();
+      await loading;
+      expect(written).toEqual([]);
+    } finally {
+      unmount();
+    }
+  });
 });
 
 test("the browser test drives every view the page offers", () => {
@@ -938,4 +1043,44 @@ test("the rows that make our own work faster get no place headings", () => {
 test("the person filter narrows the row total too", () => {
   const work = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] }).work;
   expect(listCounts(work, { who: "ann" }).total).toBe(1);
+});
+
+test("14220: the order of work holds the open dropped pieces, under their line or after the last one", async () => {
+  const piece = (id: string, ticket: string | null, state: string, version: string | null = "none") => ({ id, ticket, version, audit: "2026-01-01-made-up", key: id, text: `Piece ${id}`, worth: 3, state, who: "", waits: "", next: "", note: "" });
+  const pieces = [piece("on", "PROJ-1", "nobody"), piece("also", "PROJ-1", "waits"), piece("off", null, "waits"), { ...piece("twin", null, "nobody"), text: "Piece off" }, piece("far", null, "nobody", "v9.9.9"), piece("unplaced", "PROJ-9", "nobody"), piece("done", null, "main"), piece("gone", null, "letgo")];
+  const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }, { title: "Second", keys: ["PROJ-1"] }] };
+  const m = { ...fixture.model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
+  await onPage("#/status?view=breakdown", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toContain("Dropped work on no line");
+      expect(box.textContent.split("Dropped: Piece on (nobody on it)")).toHaveLength(2);
+      expect(box.textContent).toContain("Dropped: Piece also (waits)");
+      expect(box.textContent).not.toContain("Piece far");
+      expect(box.textContent).not.toContain("Piece unplaced");
+      expect(box.textContent).toContain("Piece done");
+      expect(host.textContent.split("Piece off")).toHaveLength(3);
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status?view=breakdown&q=piece", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.textContent).toContain("Dropped: Piece on (nobody on it)");
+      expect(box.textContent).not.toContain("Dropped work on no line");
+      expect(host.textContent).toContain("Piece off");
+    } finally {
+      unmount();
+    }
+  });
+  const beside = (listed: boolean) => (droppedRows(m, { all: "" }, () => {}, listed) as unknown as El[]).map((e) => e.textContent).join("");
+  expect(beside(false)).toContain("Piece off");
+  expect(beside(true)).not.toContain("Piece off");
+  expect(beside(true)).toContain("Piece gone");
+  expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
 });

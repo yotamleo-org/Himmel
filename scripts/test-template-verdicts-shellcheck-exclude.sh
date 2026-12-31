@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# the luna template's shellcheck pre-commit hook must exclude
-# handovers/**/verdicts/ (a chief judge's probe/cases scripts, evidence its
-# verdict rests on — not shipped code) the same way it already excludes
-# handovers/**/specs/(chief-kit-*|reports/*-artifacts)/, while a normal
-# scripts/*.sh path is still linted. An earlier change adds handovers/**/logs/.
-#
-# Extracts the shellcheck hook's `exclude` regex FROM the template's own
-# .pre-commit-config.yaml (never hand-copied) and runs it through
-# pre-commit's OWN filter_by_include_exclude() (pre_commit.commands.run), so
-# this exercises pre-commit's real re.search() matching semantics rather than
-# a hand-rolled regex engine.
-#
-# Skips (SKIP verdict, never a silent pass) if python3, PyYAML, or the
-# pre_commit package are not importable.
-#
-# Usage: bash scripts/test-template-verdicts-shellcheck-exclude.sh
+# The luna template's shellcheck hook must exclude handover verdicts and probe scripts.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

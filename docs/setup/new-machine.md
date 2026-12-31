@@ -58,7 +58,8 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 |---|---|
 | `realpath -m` (coreutils) | Default on most distros. |
 | `shellcheck`, `gitleaks` | `sudo apt-get install -y shellcheck gitleaks`. Both are real apt packages on Ubuntu — the tarball is only needed on distros that do not package gitleaks. Used by pre-commit. |
-| `shfmt` | `sudo apt-get install -y shfmt` (or `brew install shfmt`, `pacman -S shfmt`). `block-git-stash` and `block-graphify-egress` parse a command with `shfmt`; with it missing they deny any command that names a stash, ref-plumbing or graphify verb, with a message naming shfmt. CI pins 3.15.0. |
+| `shfmt` | `sudo apt-get install -y shfmt` (macOS `brew install shfmt`, Arch `sudo pacman -S shfmt`). Needed: `setup.sh` stops without it, and the Bash guards that parse commands with it deny what they cannot read without it, among them a command that names a stash, ref-plumbing or graphify verb. CI pins 3.15.0. |
+| `timeout` or `gtimeout` (coreutils) | Default on most Linux distros (`sudo apt-get install -y coreutils`, Arch `sudo pacman -S coreutils`); macOS `brew install coreutils`. Either name is enough. Needed: `setup.sh` stops without one, and commands are read without a time limit. |
 | `gh` | `sudo apt-get install -y gh` on Ubuntu >= 24.04 / Debian >= 13 — `gh` is a real apt package there. `himmelctl deps ensure` / `setup.sh`'s `[0/9]` preflight asks whichever package manager is present (apt-get/dnf/brew) whether it has a candidate for `gh`, and installs it automatically when the answer is yes — not just on apt. When the selected manager has no candidate, the manual routes are the fallback: GitHub's official apt repo (https://cli.github.com/packages) or the release tarball (https://github.com/cli/cli/releases). |
 | `uv` (or `pipx` for pre-commit only) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (recommended). PEP 668 blocks system pip. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify (status row `graphify skipped uv missing`) and it never installs. |
 | `npm` | **Not bundled.** Debian/Ubuntu's `nodejs` package ships without npm, so a box with a working `node` can still fail the install preflight (`ERROR: missing required tools: npm`). `sudo apt-get install -y npm`, or install Node + npm together from [NodeSource](https://github.com/nodesource/distributions). **And apt's npm is too old to push with** — 9.2.0's bundled registry key expired 2025-01-29, so the pre-push `npm audit signatures` gate refuses every push with `EEXPIREDSIGNATUREKEY`. Follow up with `sudo npm install -g npm@11` (npm 12 requires node ^22.22.2; apt ships 22.22.1). |
@@ -77,14 +78,14 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | `at` daemon | Not used. himmel schedules runs with `crontab`, which ships with macOS. There is nothing to enable. See [the scheduler section](#4c-scheduler-backend). |
 | `realpath -m` (optional) | Macos has no `realpath -m`; the scripts that use it (`auto-commit.sh`, `block-edit-on-main.sh`, `check-hookspath.sh`) already include a `python3 -c "from pathlib import Path; print(Path(p).resolve(strict=False))"` fallback. Pure-GNU operators: `brew install coreutils && export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"` exposes `grealpath` as plain `realpath`. |
 | `uv` (or `pipx` for pre-commit only) | `brew install uv`. `pipx` can install pre-commit, but **graphify is uv-managed** — without `uv`, `himmel-update` skips graphify. |
-| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Without `gtimeout`, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
+| `coreutils` (for `gtimeout`) | `brew install coreutils` — macOS has no GNU `timeout`. Needed: `setup.sh` stops without it. Without `gtimeout`, commands are read without a time limit, `scripts/graphify/refresh-graph-map.sh` runs graph extraction with its run deadline DISABLED (unbounded) and skips the bounded pre-pull auto-commit/fetch. Homebrew installs it as `gtimeout`; no PATH change is needed. |
 | `bun` | Run `brew install bun`. The install needs it for qmd search (`--with-qmd`); without bun that search is skipped and the install says so. |
 | PyYAML | `brief-lint` refuses every brief with `bypass=no-pyyaml` when the first `python3` on `PATH` cannot `import yaml`; macOS's own python and Homebrew's ship without it, and Homebrew's refuses a plain `pip install` (externally managed). Run `python3 -m pip install --user --break-system-packages pyyaml`, or install it into a venv whose `bin` leads your `PATH`. |
 | Stale claude marker guard | Add `[ -f "<himmel>/scripts/lib/clear-stale-claude-marker.sh" ] && . "<himmel>/scripts/lib/clear-stale-claude-marker.sh"` to `~/.zshrc` (and to `~/.bashrc` if you use bash; bash does not read `~/.zshrc`), replacing `<himmel>` with your himmel checkout path (keep the quotes; the path may contain spaces). `open -a` hands the caller's whole environment to an app it starts, so an app first opened from a claude Bash tool (iTerm, Raycast, Obsidian) keeps `CLAUDE_CODE_CHILD_SESSION=1` for life and every claude started from it saves no transcript ("Transcript saving is off — inherited CLAUDE_CODE_CHILD_SESSION marker"). The guard drops the marker when the claude that set it is not an ancestor of the shell. To clean an app that already carries it, quit it and reopen it from the Dock. |
 
 **macOS scheduled claude runs need a token.** Cron cannot read the login Keychain, so a cadence run says "Not logged in". Run `claude setup-token`, then
 `mkdir -p ~/.himmel/secrets`, write the token to `~/.himmel/secrets/claude-oauth-token` and `chmod 600` it (himmel's read guard already fences that folder against agent reads). Re-arm each claude cadence
-with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
+with `arm --force` (`pipeline-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
 
 #### Put `~/.local/bin` on your `PATH` (macOS)
 
@@ -895,7 +896,7 @@ the required-environment table.
 
 With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question), the scope
-(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on, graph choices,
+(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
@@ -1201,26 +1202,10 @@ the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` ha
 on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) can live at the **user** scope (protects every repo you
-work in) or the **project** scope only (a new install is project scope). himmel ships them project-level, so if
-you also wire them at the user scope they would fire twice inside himmel: a
-doubled bash spawn per tool call. `setup-hooks.sh --guardrail-mode` manages the
-himmel-owned user-level block so exactly one layer is active. Your user settings
-are wired only on a computer that already has himmel for every project; on a new
-computer do not run the `global` mode:
-
-```bash
-cd ~/himmel
-# global, the default: protect all your repos. Inside himmel the user-level copies
-# run through guardrail-skip-in-himmel.js, one cheap node spawn, no double bash.
-# add --yes to skip the prompt
-bash scripts/setup-hooks.sh --guardrail-mode global
-# project: drop the user-level block, so himmel only is protected by a single native spawn.
-bash scripts/setup-hooks.sh --guardrail-mode project
-```
-
-A bare `bash scripts/setup-hooks.sh`, run from `~/himmel`, installs the git hooks and only *prints* the
-current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
+`block-read-secrets`) are wired per project. himmel carries them in its own
+project settings; adopting another project at project scope wires them there
+(`himmelctl projects` lists the given projects). A bare
+`bash scripts/setup-hooks.sh` installs the git hooks.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
 [§1 Required `.env` values](#required-env-values-per-variable-walkthrough), or
@@ -1924,12 +1909,12 @@ until you run `claude mcp remove graphify -s user` and then the command above.
 
 Claude Code is the only agent graphify needs (no codex/other-CLI prerequisite).
 
-**What a graph pass spends on this machine.** The himmel graph comes from us
-with each update (`bash scripts/himmel-update.sh`); you do not build it.
+**What a graph pass spends on this machine.** Nothing schedules
+one; it runs when you start it.
 Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine's Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.
 With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.
 `node scripts/himmelctl/lib/graph-choices.js check` prints this station's
-state; `bash scripts/himmel-doctor.sh --only C88` shows it too.
+state.
 
 Graph refresh stays lean-invoke (`graphify <corpus-copy> --update`), never
 a hook; extraction backends are governed by the egress matrix; see the

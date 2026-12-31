@@ -1,7 +1,7 @@
 {
   "entries": {
     "1": {
-      "label": "Armed cadences beyond the pipeline family (graphmap, qmd, drift-fix, ggs)",
+      "label": "Armed cadences beyond the pipeline family (qmd, drift-fix, ggs)",
       "state": "covered by the wizard",
       "paths": ["delta.cadences.taskDetail"]
     },

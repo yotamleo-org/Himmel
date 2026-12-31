@@ -26,6 +26,7 @@ allow_full="$work/allow-full.txt"
 cat > "$allow_full" <<'NAMES'
 check-user-slug.sh
 preflight-adopter.sh
+claude-version.sh
 user-scope-install.sh
 setup.sh
 adopt.sh
@@ -41,9 +42,6 @@ ensure-workspace-trust.sh
 release-check.sh
 vm-mode.sh
 register-state.sh
-graph-choices-cadence.sh
-cadence-alert.sh
-api-credit-state.mjs
 bypass-service.sh
 station-env.sh
 wire-pretooluse-hooks.sh

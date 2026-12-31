@@ -33,5 +33,5 @@ console.log(`ticket with a target that does not exist: "${line("PROJ-2")}"`);
 process.exit(line("PROJ-1") === "Proof runs in: microvm · no model call" && line("PROJ-2") === "" ? 0 : 1);
 EOF
 
-HOME="$w/h" JIRA_SECTOR_FIELD=" " SCENE_ROOT="$tree" SCENE_DIR="$w/mirror" bun "$w/scene.mjs" || fail "the ticket page shows a proof target the ticket does not set"
+NODE_ENV=test HOME="$w/h" JIRA_SECTOR_FIELD=" " SCENE_ROOT="$tree" SCENE_DIR="$w/mirror" bun "$w/scene.mjs" || fail "the ticket page shows a proof target the ticket does not set"
 echo "EVIDENCE-CLAIM holds"

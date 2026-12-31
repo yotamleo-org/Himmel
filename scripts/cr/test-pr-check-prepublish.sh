@@ -32,6 +32,10 @@ while [ "$#" -gt 0 ]; do case "$1" in --out) out=$2 ;; --jobs-file) jobs=$2 ;; e
 case "$work" in
     nomachine) echo 'OFFBOX none: no machine' >&2; exit 75 ;;
     busy) exec sleep 300 ;;
+    silent)
+        trap '' TERM
+        echo 'boat-pool: started fake (slot s1)' >&2
+        exec /bin/sleep 300 ;;
 esac
 echo 'boat-pool: reused fake (1 start)' >&2
 mkdir -p "$out/logs"
@@ -51,10 +55,10 @@ export HIMMEL_REPO="$t/himmel"
 check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 
 mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
-    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ &&
+    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-* &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
     cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t200\n' >> scripts/ci/suite-durations.tsv &&
-    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
+    printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
     cat > scripts/ci/run-shell-tests.sh <<'FAKE' &&
 #!/usr/bin/env bash
 [ "$*" = "--list ." ] && [ "$SUITE_TIER_MODE" = impacted ] && [ -n "$SUITE_CHANGED_SINCE" ] && [ "$SUITE_IMPACTED_FROM_BASE" = "$SUITE_CHANGED_SINCE" ] || exit 2
@@ -94,17 +98,20 @@ make nocopynorun
 make othercopy
 make text "" "no model here"
 make nomachine
+make silent
+mkdir "$t/quick" && printf '#!/bin/sh\nexec /bin/sleep 0.01\n' > "$t/quick/sleep" && chmod +x "$t/quick/sleep" || exit 2
 make long
-echo 'echo 2' >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
+echo 'echo 2' | tee -a scripts/vm/boat/boat-run.sh >> scripts/x/bar.sh && git commit -qam "fix(x): $id the other count" -m "$model" || exit 2
 runs="long clean secret private lint red hang dirty nocopy nocopynorun othercopy nomachine"
 [ "$#" != 0 ] || { make busy; runs="$runs busy"; }
 for w in $runs; do run "$w" & done
 run text "$t/badtitle" "$t/badbody" &
+if [ "$#" = 0 ]; then PATH="$t/quick:$PATH" run silent & fi
 wait
 
 [ -e "$t/clean/.git/cr-pending/fix/count" ]; say $? "a green check leaves an old mark that a review is owed"
 ended clean 0 && told clean GREEN && told clean '1 green on a rented machine'; say $? "a clean change passes" clean
-ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
+ended long 0 && told long '1 green on a rented machine' && told long 'scripts/x/test-bar.sh (long)' && told long 'scripts/vm/boat/test-boat-run.sh (long)' && told long 'SOME TESTS NOT RUN' && ! told long GREEN; say $? "a long test that is left out is said in the last line" long
 ended secret 1 && told secret 'FAIL secret-scan'; say $? "a change with a made-up secret is refused" secret
 ended private 1 && told private 'FAIL leak-scan'; say $? "a change with a private folder name is refused" private
 ended lint 1 && told lint 'FAIL lint' && told lint 'foo.sh:2: a finding' && told lint 'foo.sh:3: another' && [ ! -e "$t/lint.asked" ]; say $? "a finding of GitHub's lint job is refused, all of them at once, before a machine is asked" lint
@@ -118,6 +125,7 @@ ended othercopy 1 && told othercopy 'scripts/x/test-foo.sh is red (exit 1)'; say
 ended text 1 && told text 'the title is not' && told text 'User summary' && told text 'the body shows no proof' && told text 'FAIL model-line' && [ ! -e "$t/text.asked" ]
 say $? "everything missing in the text is named at once, before a machine is asked" text
 ended nomachine 0 && told nomachine 'GitHub runs them on the pull request' && told nomachine 'UPLOAD ALLOWED, TESTS NOT RUN' && ! told nomachine GREEN; say $? "without a machine the tests go to GitHub" nomachine
+[ "$#" != 0 ] || { ended silent 0 && told silent 'the rented machine gave no answer within ten minutes' && told silent 'TESTS NOT RUN'; say $? "a machine that never answers does not hold the upload" silent; }
 [ "$#" != 0 ] || { ended busy 0 && told busy 'no machine was free within a minute' && told busy 'TESTS NOT RUN'; say $? "the check waits a minute at most for a machine" busy; }
 
 push() { cd "$t/$1" && printf 'refs/heads/fix/count %s refs/heads/fix/count %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 |

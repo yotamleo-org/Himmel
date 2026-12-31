@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# Tests for cr/cr-pending-audit.sh. Each case builds a REAL temp
-# git repo (the audit resolves everything from <git-common-dir>, mirroring
-# clear-review-marker.sh's no-env-seam posture) and writes markers + ledger at the
-# fixed paths under the temp repo's own .git.
+# test-cr-pending-audit.sh: suite for cr-pending-audit.sh; real temp git repos.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
