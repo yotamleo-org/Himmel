@@ -66,12 +66,12 @@ export function partitionWork(model) {
   };
 }
 
-export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums, allOpenPrs = null) {
+export function otherWorkEntry(model, r, otherByKey, openByNum, mergedNums, allOpenPrs = null, doneKeys = null) {
   const t = r.key ? otherByKey.get(r.key) : undefined;
   const open = distinct(r.prs ?? []).filter((n) => !mergedNums.has(n));
   const prs = open.map((number) => openByNum.get(number) ?? { step: "review/open" });
   const after = new Set((r.after ?? []).flatMap((a) => {
-    if ("key" in a) return model.outside?.[a.key]?.done ? [] : [a.key];
+    if ("key" in a) return doneKeys?.has(a.key) || model.outside?.[a.key]?.done ? [] : [a.key];
     if ("pr" in a) return (allOpenPrs && !allOpenPrs.has(a.pr)) || mergedNums.has(a.pr) ? [] : [`#${a.pr}`];
     return [a.ref];
   }));
@@ -94,7 +94,7 @@ export function withItems(model) {
   const { here: work, other } = partitionWork(model);
   if (!work) return model;
   if (made.has(model)) return made.get(model);
-  const allOpenPrs = work.offRows && new Set([...work.offRows, ...[...work.dropped, ...work.unstarted, ...work.running, ...work.waiting, ...other].flatMap((r) => r.prs)]);
+  const allOpenPrs = work.offRows && new Set([...work.offRows, ...[...work.dropped, ...work.unstarted, ...work.running, ...work.waiting, ...(work.faster ?? []), ...other].flatMap((r) => r.prs)]);
   const { cards, missing } = cardsOf(work, model.tickets, model.outside, allOpenPrs), outside = { ...model.outside };
   const isMergedPr = (p) => p.pullStep === "Merged" || p.step === "done/merged";
   const mergedNums = new Set((model.openPullRequests ?? []).filter(isMergedPr).map((p) => p.number));

@@ -194,7 +194,9 @@ test("an active queue hold overrides Checks passed without a pull row, unless a 
   expect(row(el, 12)).not.toContain("Checks passed");
   expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
   const failing = page(facts(events, undefined, { github: null, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
+  expect(row(failing, 12)).toContain("A check failed");
   expect(row(failing, 12)).not.toContain("On hold");
+  expect(groups(failing).map(([label]) => label)).toContain("The agent has to act: 1");
   expect(groups(failing).map(([label]) => label)).not.toContain("The chief has to act: 1");
 });
 

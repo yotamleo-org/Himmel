@@ -1314,7 +1314,7 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
     ],
     work: {
       ...WORK,
-      total: 6,
+      total: 8,
       running: [
         row("r1", "PROJ-501", "v0.9.1"),
         row("r2", "PROJ-501", "v0.9.1"),
@@ -1323,18 +1323,24 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
         row("o2", "PROJ-602", "v0.9.2", "running"),
       ],
       waiting: [],
-      unstarted: [row("o3", null, "v0.9.2", "open", [], [{ pr: 999 }])],
+      unstarted: [
+        row("o3", null, "none", "open", [], [{ pr: 999 }]),
+        row("o4", null, "none", "open", [], [{ pr: 777 }]),
+        row("o5", null, "none", "open", [], [{ key: "PROJ-13" }]),
+      ],
+      faster: [row("f1", null, "v0.9.1", "running", [777])],
       dropped: [],
       offRows: [],
     },
   };
-  await onPage("#/status?view=live&v=v0.9.1", async () => Response.json(m), async (host) => {
+  const route = async (u: string) => Response.json(u.includes("part=closed") ? { tag: m.closedTag, tickets: fixture.closed.tickets } : m);
+  await onPage("#/status?view=live&v=v0.9.1", route, async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
     try {
       await status.load();
       expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(2);
       expect(host.find((e) => e.className === "w21-live-count")[0].textContent).toBe("2 tracks · 3 rows of open work in v0.9.1");
-      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 3");
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 5");
       host.tags("button").find((b) => b.attrs["aria-label"] === "Look inside In CI")!.onclick!();
       expect(host.find((e) => e.className === "w21-rowg")).toHaveLength(1);
       expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
@@ -1343,20 +1349,23 @@ test("Live header matches rendered tracks when one ticket groups multiple rows, 
       expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).not.toContain("Work o2");
     } finally { unmount(); }
   });
-  await onPage("#/status?view=live&v=v0.9.1&type=Bug&hide=agent&promise=1", async () => Response.json(m), async (host) => {
+  await onPage("#/status?view=live&v=v0.9.1&type=Bug&hide=agent&promise=1", route, async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
     try {
       await status.load();
       expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
     } finally { unmount(); }
   });
-  await onPage("#/status?view=live&v=v0.9.1&step=todo/ready", async () => Response.json(m), async (host) => {
+  await onPage("#/status?view=live&v=v0.9.1&step=todo/ready", route, async (host) => {
     const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
     try {
       await status.load();
-      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 1");
+      expect(host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.textContent).toBe("in other versions: 2");
       host.tags("button").find((b) => b.className.includes("w21-other-versions"))!.onclick!();
-      expect(host.find((e) => e.className.includes("w21-other-list"))[0].textContent).toContain("Work o3");
+      const panel = host.find((e) => e.className.includes("w21-other-list"))[0].textContent;
+      expect(panel).toContain("Work o3");
+      expect(panel).toContain("Work o5");
+      expect(panel).not.toContain("Work o4");
     } finally { unmount(); }
   });
 });
