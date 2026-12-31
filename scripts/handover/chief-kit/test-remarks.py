@@ -162,7 +162,9 @@ class Remarks(unittest.TestCase):
         records, _ = self.other_titles(LAUNCHED)
         (records / LAUNCHED).write_text("/made-up/state.md\n")
         self.say("a", "made-up remark")
-        for name, folder, mode in (("not listed", records, 0), ("listed only", records, 0o400), ("not reached", records.parent, 0)):
+        self.say("x", "typed into the thread on record", thread=LAUNCHED, at="2030-01-02T11:00:00Z")
+        closed = (("not listed", records, 0), ("listed only", records, 0o400), ("not reached", records.parent, 0))
+        for name, folder, mode in closed if os.geteuid() else ():
             with self.subTest(name):
                 bucket = self.work / name
                 bucket.mkdir()
