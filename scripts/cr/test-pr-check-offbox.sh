@@ -1075,7 +1075,10 @@ case_order() {
     check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
-    GUARD_CHANGE=open ask boat-google
+    local -a seams=(${SEAMS[@]+"${SEAMS[@]}"})
+    SEAMS=(${seams[@]+"${seams[@]}"} GUARD_CHANGE=open)
+    ask boat-google
+    SEAMS=(${seams[@]+"${seams[@]}"})
     check "order: the caller's word reaches Boat's pool" grep -qx GUARD_CHANGE=open "$STUB/boat.env"
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
     ask google --google-hostkey "$HOSTKEY"
