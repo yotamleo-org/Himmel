@@ -58,6 +58,22 @@ describe('jira live-test --json', () => {
     expect(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`)).toBe(fixture('live-test-marked-none.json'));
   });
 
+  it('--mark records the session, so --require passes, and a later mark never widens it', async () => {
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-1');
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+    expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1')).own_keys).toEqual(['ACME-1']);
+    expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
+    expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1,ACME-2')).own_keys).toEqual(['ACME-1']);
+    expect(readFileSync(join(dir, 'state', 'live-test', 's-1'), 'utf8')).toBe('ACME-1\nACME-1,ACME-2\n');
+  });
+
+  it('--mark refuses with no session id, or a value that is no key list, and records nothing', async () => {
+    await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('CODEX_THREAD_ID', 's-2');
+    await expect(verb(STATION, '--mark', 'ACME-1')).rejects.toThrow(/is not own=/);
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+  });
+
   it('--require refuses an unmarked session and passes a marked one', async () => {
     await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
     vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'none');

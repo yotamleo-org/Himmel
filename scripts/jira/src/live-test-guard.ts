@@ -1,6 +1,6 @@
 // live-test-guard.ts — the live-test guard; imports env-file.ts only, never client.ts, so client.ts can call it without a cycle.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readlinkSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,9 +113,22 @@ function sessionMarks(ids: Iterable<string>, dir: string): string[] | null {
   return marks;
 }
 
+/** Append this session's mark; every mark is intersected with the others, so a later one can only narrow. */
+export function markSession(value: string, env: NodeJS.ProcessEnv = process.env): void {
+  const own = value.startsWith('own=') ? value.slice(4) : '';
+  if (parseOwnKeys(own) === null) throw new Error(`jira: live test mark refused: ${value} is not own=<KEY>[,<KEY>] or own=none.`);
+  const ids = sessionIds(env);
+  const dir = dirOf(env);
+  if (ids.length === 0 || !dir) {
+    throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
+  }
+  mkdirSync(join(dir, 'state', 'live-test'), { recursive: true });
+  for (const id of ids) appendFileSync(join(dir, 'state', 'live-test', id), `${own}\n`);
+}
+
 /**
  * Is this process a live test? The marker is the union of the own env, the session's record
- * (scripts/hooks/mark-live-test.sh; session ids from every ancestor, config dirs from claude ancestors and those with a session id) and every claude ancestor's exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
+ * (`jira live-test --mark`; session ids from every ancestor, config dirs from claude ancestors and those with a session id) and every claude ancestor's exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
  * value adds the empty set). The config dir is the outermost marked ancestor's, else the own env's.
  * A malformed or unreadable status or an unreadable claude environ is marked with no keys and no config dir; a
  * vanished ancestor ends the walk. Under the vitest harness (underTest(env)) the walk is skipped.

@@ -251,9 +251,8 @@ Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never
 forwards guardrail stdout to Codex's stdout — an allow, a warn-only message, or empty
 output is captured and re-emitted only on the adapter's OWN stderr, and
-execution proceeds. The adapter exits 0 and never propagates the guardrail's own
-exit code, with one exception: an exit 2 on `UserPromptSubmit` is passed on, so
-the prompt is refused. An explicit stdout `permissionDecision:"deny"` reaches Codex
+execution proceeds. The adapter always exits 0: the guardrail's own exit code is
+never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
 as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
 or a permission request. A guardrail that refuses and prints nothing gets a
 fixed reason with its name ("X refused this call and gave no reason. …"); for
@@ -285,8 +284,8 @@ These hooks deliver their `<system-reminder>` on **stdout at exit 0** (not exit
 2), so the adapter wraps such a hook's output into the SAME
 `hookSpecificOutput.additionalContext` JSON channel. The wrap is **gated on the
 event** (`hook_event_name ∈ {SessionStart, UserPromptSubmit}`), NOT on the exit
-code: it captures the combined output and exits 0, except that an exit 2 on
-`UserPromptSubmit` refuses the prompt. It never touches the
+code: it captures the combined output and always exits 0 (there is no deny
+path for these no-permission-gate events). It never touches the
 PreToolUse/PostToolUse path, which does NOT pass a guardrail's stdout through
 either: Codex rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope outright, so an allow from `auto-approve-safe-bash` (or the

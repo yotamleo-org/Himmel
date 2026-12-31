@@ -419,17 +419,17 @@ Spec: `scripts/hooks/test-check-main-ref-transaction.sh`.
 
 See [`docs/luna/pr-lane-guard.md`](../luna/pr-lane-guard.md) for the consumer setup; `.pre-commit-hooks.yaml` exports `pr-lane-isolation` and `worktree-isolation` (bypass with `SKIP=<hook-id>`).
 
-## Prompt-stage Hooks
+## Prompt-stage Hooks (wired in NEITHER lane)
 
 Covers both prompt-stage events: `UserPromptSubmit` (fires on submit, sees the
 raw typed text) and `UserPromptExpansion` (fires when a slash command expands,
-can block the expansion, and matches on `command_name`).
+can block the expansion, and matches on `command_name`). **Neither event is
+wired in either lane today** — the one script written against either ships
+unwired, deliberately, because `.claude/settings.json` is operator-only.
 
-**`UserPromptSubmit` runs `mark-live-test.sh` in both lanes**
-(`.claude/settings.json` and `.codex/hooks.json`): a brief's `Live test: jira`
-line, in the prompt or in a `.md` file the first prompt names, records the
-session for the Jira live-test guard. It refuses the prompt (exit 2) when that
-record cannot be written. `improve-on-submit.sh` was deleted after it was dropped
+**Neither `.claude/settings.json` nor `.codex/hooks.json` has a
+`UserPromptSubmit` key** — no hook fires on prompt submit in either lane.
+`improve-on-submit.sh` was deleted after it was dropped
 from the Claude settings as a no-op (#899) and the Codex hook-set prune dropped the
 leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
 Codex prompt to reach a guaranteed `exit 0`. (`inject-initiative.sh` is a real
@@ -446,8 +446,9 @@ carries `command_args` as a first-class field, so the hook reads the argument
 the harness already split out rather than parsing raw prompt text.
 
 **CLAUDE LANE ONLY.** `UserPromptExpansion` is a Claude Code harness event.
-the Codex lane has `UserPromptSubmit` but **no `UserPromptExpansion` event**,
-so this hook has nothing to attach to there and `/pr-check <path>` stays
+`.codex/hooks.json` supports only `PreToolUse`, `PostToolUse`, `SessionStart`,
+`SessionEnd` and `Stop` — there is **no prompt-stage event in the Codex lane at
+all**, so this hook has nothing to attach to there and `/pr-check <path>` stays
 silently ignored under Codex even after the Claude side is wired. The Codex
 twin says so in its own words rather than inheriting the Claude runbook's
 "refused" wording. Closing that half needs a Codex-side event that does not
