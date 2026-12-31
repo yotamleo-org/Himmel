@@ -701,8 +701,10 @@ legs_summary=""
 %%
 tick_part prs "workers=$legs_summary tails=$tails_summary"
 tick_deadline_off
+pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
 ==
 tick_deadline_off
+pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
 %%
 tick_part pool "prs=$prs"
 pool_free=""
@@ -829,6 +831,7 @@ if want_row TK8; then
         same 'TK8 hunk 1 inserts one line after base line 25 (24 plus the shellcheck directive line)' "${first%% +*}" '@@ -25,0'
         same "TK8 hunk 2 starts after the base file's last line" "${second%% +*}" "@@ -$base_last,0"
         same 'TK8 the witness line is spec D5 byte for byte' "$(grep -c -F -x '+{ read -r himmel_state_mono0 _ </proc/uptime; } 2>/dev/null || himmel_state_mono0=' <<<"$d")" 1
+        same 'TK8 no part marker is left over' "$(grep -c '^+tick_part ' <<<"$d")" 0
         same 'TK8 no base line is removed' "$(grep -c '^-[^-]' <<<"$d")" 0
         same 'TK8-insert every line of an inserted slack hunk names a slack variable or a locator' "$(diff -U0 "$BASE_SUT" "$SUT" | awk '/^@@/ { flush(); next } /^\+\+\+/ { next } /^\+/ { if ($0 ~ /tick_slack|FLEET_LAUNCH_/) slack = 1; else other = 1 } function flush() { if (slack && other) n++; slack = 0; other = 0 } END { flush(); print n + 0 }')" 0
         sed 's/capacity="UNDERFILLED:\$((10#\$fleet_cap - 10#\$fleet_live))"/capacity="UNDERFILLED:$((10#$fleet_cap - 10#$fleet_live + 0))"/' "$SUT" > "$SCR/tk8-mut-removed.sh"
@@ -873,6 +876,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 another edit on a part marker is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part.sh" | grep -c '^@@')" 3
         awk '/^tick_part usage$/ { next } { print } /^tick_part checks / { print "tick_part usage" }' "$SUT" > "$SCR/tk8-mut-part-moved.sh"
         same 'TK8 a part marker moved to another place is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part-moved.sh" | grep -c '^@@')" 3
+        awk '/^tick_part observe$/ { next } /^tick_rc=\$\?$/ { print "tick_part observe" } { print }' "$SUT" > "$SCR/tk8-mut-part-end.sh"
+        same 'TK8 a part marker moved inside the end of the file is left over' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part-end.sh" | grep -c '^+tick_part ')" 1
         sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
         same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
         sed '/^ *ready_line=/s/READY/LIVE/' "$SUT" > "$SCR/tk8-mut-scan.sh"
