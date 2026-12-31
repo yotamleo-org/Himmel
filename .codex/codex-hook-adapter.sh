@@ -83,6 +83,7 @@ check_pins() {
   dir="${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}"
   [ -n "$session" ] || return 0
   [ -e "$dir/$session.json" ] || [ -e "$dir/$session.recorder" ] || return 0
+  [ "${#scripts[@]}" -gt 0 ] || return 0
   out="$(node "$proj/.codex/verify-hooks.js" "${scripts[@]}" 2>&1 <<< "$input")"
   rc=$?
   scripts=()
@@ -216,6 +217,13 @@ nl='
 session=""
 read_payload
 check_pins
+# The recorder goes first and the rest is checked against what it just pinned.
+if [ "$ev" = SessionStart ] && [ "${scripts[0]:+${scripts[0]##*/}}" = record-hook-integrity.sh ]; then
+  [ -z "$pin_refusal" ] || printf '%s\n' "$pin_refusal" >&2
+  printf '%s' "$input" | bash "${scripts[0]}" >/dev/null 2>&1
+  scripts=("${scripts[@]:1}")
+  check_pins
+fi
 if [ -n "$pin_refusal" ]; then
   case "$ev" in
     PreToolUse|PermissionRequest) emit_deny "$pin_refusal" "$ev" ;;

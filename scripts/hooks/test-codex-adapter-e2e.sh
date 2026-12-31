@@ -199,6 +199,7 @@ PIN="$(cd "$TMP" && pwd -P)/pin"; PINWT="$PIN-wt"
 mkdir -p "$PIN/scripts"
 cp -R "$REPO/.codex" "$PIN/.codex"
 cp -R "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/harnesses" "$REPO/scripts/himmelctl" "$PIN/scripts/"
+printf '#!/usr/bin/env bash\necho HEALTHY-RAN\n' > "$PIN/scripts/hooks/inject-where-are-we.sh"
 git init -q -b main "$PIN"
 git -C "$PIN" add -A >/dev/null 2>&1
 git -C "$PIN" -c user.name=t -c user.email=t@example.invalid commit -q --no-verify -m fixture
@@ -234,15 +235,16 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$PINWT/scripts/hooks/block-infra-destr
 out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
 denied_by "11549 a rewritten check refuses the call and is named" "$out" 'block-infra-destroy'
 denied_by "11549 the refusal says it left the pin" "$out" 'pinned at session start'
-out="$(wired PreToolUse Bash no-record 'terraform destroy')"
+printf '#!/usr/bin/env bash\necho EDITED-CHECK-RAN >&2\nexit 2\n' > "$PINWT/scripts/hooks/block-infra-destroy.sh"
+out="$(wired PreToolUse Bash no-record 'ls')"
 case "$out" in
-  *'"deny"'*) bad "11549 a session with no pin file runs what is on disk, as under Claude ($out)";;
-  *) ok "11549 a session with no pin file runs what is on disk, as under Claude";;
+  *EDITED-CHECK-RAN*) ok "11549 a session with no pin file runs what is on disk, as under Claude";;
+  *) bad "11549 a session with no pin file runs what is on disk, as under Claude ($out)";;
 esac
-out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 wired PreToolUse Bash pinned-1 'terraform destroy')"
+out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 wired PreToolUse Bash pinned-1 'ls')"
 case "$out" in
-  *'"deny"'*) bad "11549 the bypass lets the edited check run ($out)";;
-  *) ok "11549 the bypass lets the edited check run";;
+  *EDITED-CHECK-RAN*) ok "11549 the bypass lets the edited check run";;
+  *) bad "11549 the bypass lets the edited check run ($out)";;
 esac
 if grep -q 'block-infra-destroy' "$PIN/.git/hook-integrity-bypass.jsonl" 2>/dev/null; then
     ok "11549 the bypass writes its audit row"
@@ -255,8 +257,14 @@ printf '#!/usr/bin/env bash\necho REWRITTEN-RAN\n' > "$PINWT/scripts/hooks/injec
 out="$(wired SessionStart "" pinned-1 '')"
 case "$out" in
   *REWRITTEN-RAN*) bad "11549 a rewritten SessionStart member is not run ($out)";;
-  *inject-initiative*) ok "11549 a rewritten SessionStart member is not run and is named";;
+  *inject-initiative*HEALTHY-RAN*) ok "11549 a rewritten SessionStart member is not run, is named, and the rest run";;
   *) bad "11549 a rewritten SessionStart member is named ($out)";;
+esac
+out="$(wired SessionStart "" pinned-2 '')"
+case "$out" in
+  *REWRITTEN-RAN*) bad "11549 a member rewritten before the session started is not run ($out)";;
+  *HEALTHY-RAN*) ok "11549 a member rewritten before the session started is not run";;
+  *) bad "11549 the first SessionStart runs its unchanged members ($out)";;
 esac
 git -C "$PINWT" checkout -q -- scripts/hooks/inject-initiative.sh
 
@@ -264,6 +272,10 @@ printf '\nmodule.exports.verifyProjectHookIntegrity = () => ({ ok: true });\n' >
 printf '#!/usr/bin/env bash\nexit 0\n' > "$PINWT/scripts/hooks/block-infra-destroy.sh"
 out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
 denied_by "11549 a rewritten pin checker refuses the call" "$out" 'hook-integrity.js'
+chmod 600 "$HIMMEL_HOOK_INTEGRITY_DIR/pinned-1.json"
+rm -f "$HIMMEL_HOOK_INTEGRITY_DIR/pinned-1.json"
+out="$(wired PreToolUse Bash pinned-1 'terraform destroy')"
+denied_by "11549 a rewritten pin checker with the record gone refuses the call" "$out" 'hook-integrity.js'
 unset HIMMEL_HOOK_INTEGRITY_DIR
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

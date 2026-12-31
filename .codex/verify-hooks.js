@@ -9,13 +9,6 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
 const LIB = 'scripts/hooks/hook-integrity.js';
-const REPAIR_REFUSE_ENV = [
-  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
-  'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX',
-  'GIT_IMPLICIT_WORK_TREE', 'GIT_GRAFT_FILE', 'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE',
-  'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
-  'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_EXEC_PATH',
-];
 
 const project = process.env.CLAUDE_PROJECT_DIR;
 const hookInput = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -32,7 +25,12 @@ function libVouched() {
   try {
     record = JSON.parse(fs.readFileSync(path.join(dir, `${sessionId}.json`), 'utf8'));
   } catch (_e) {
-    return true;
+    // A record that is gone although the recorder finished vouches for nothing.
+    try {
+      return fs.readFileSync(path.join(dir, `${sessionId}.recorder`), 'utf8').trim() !== 'done';
+    } catch (_e2) {
+      return true;
+    }
   }
   if (!record.git_dir || !record.anchor_ref) return true;
   const bytes = fs.readFileSync(libFile);
@@ -44,7 +42,7 @@ function libVouched() {
 
 function main() {
   if (!libVouched()) {
-    process.stderr.write(`himmel hook-integrity: ${LIB} is on no commit of the default branch, so no check can be vouched for. Restore it, or restart with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 set in the launching shell.\n`);
+    process.stderr.write(`himmel hook-integrity: ${LIB} cannot be vouched for (it is on no commit of the default branch, or the session's pin record is gone), so no check was run. Restore it or start a new session.\n`);
     return 2;
   }
   const integrity = require(libFile);
@@ -54,10 +52,10 @@ function main() {
     const verdict = integrity.verifyProjectHookIntegrity(member, sessionId, cache);
     if (verdict.ok) {
       process.stdout.write(`pinned-ok ${member}\n`);
-    } else if (integrity.repairSkip(member, verdict, hookInput, sessionId, REPAIR_REFUSE_ENV)) {
-      process.stderr.write(`himmel hook-integrity: REPAIR ${integrity.repairCommand(hookInput)} — ${path.basename(member)} drifted from its pin and was not run for this call\n`);
+      const notice = verdict.unvouched ? integrity.takeUnvouchedNotice(sessionId, member) : null;
+      if (notice) process.stderr.write(`${notice}\n`);
     } else {
-      integrity.denyIntegrityMismatch(member, verdict.relPath, verdict.reason, sessionId, hookInput, REPAIR_REFUSE_ENV);
+      integrity.denyIntegrityMismatch(member, verdict.relPath, verdict.reason, sessionId, hookInput);
       code = 2;
     }
   }
