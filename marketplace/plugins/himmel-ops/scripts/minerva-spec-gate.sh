@@ -18,8 +18,8 @@ The spec must carry:
   - a section '## Definition of done' with content
 It must also pass the sign-shape check of a himmel checkout. A 'plan:' line in
 the front matter of the spec hands that plan to the check too, so the plan can
-cause a refusal. If the check cannot run, a NOTE says so and nothing is refused
-for it.
+cause a refusal. If the plan is not found or the check cannot run, a NOTE says so
+and nothing is refused for it.
 
 With --readiness it also checks the inputs the manifest names and prints one
 JSON receipt on stdout.
@@ -30,7 +30,8 @@ Exit codes:
                        2 wrong flags, or a manifest or other input that is
                          malformed; also a manifest that cannot be read
                        3 an input the manifest names is stale, missing or
-                         incomplete, or the spec itself was refused
+                         incomplete, a ruling is open, a judge is not available,
+                         or the spec itself was refused
 
 Environment:
   HIMMEL_REPO  absolute path of the himmel checkout to use (default: the one

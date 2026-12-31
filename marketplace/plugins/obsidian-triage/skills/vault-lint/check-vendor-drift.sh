@@ -11,8 +11,8 @@ Usage:
   check-vendor-drift.sh            report drift on stderr, exit 0
   check-vendor-drift.sh --strict   exit 1 on drift
 
-If the upstream plugin is not installed on this computer, the check is skipped
-with exit 0, also with --strict. Needs python. If python is missing or a JSON
+If the upstream plugin is not installed on this computer, or a file to compare is
+missing, the check is skipped with exit 0, also with --strict. Needs python. If python is missing or a JSON
 file it reads is malformed, the check stops with an error code, also without
 --strict.
 EOF
