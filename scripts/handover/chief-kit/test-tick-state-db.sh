@@ -701,10 +701,10 @@ legs_summary=""
 %%
 tick_part prs "workers=$legs_summary tails=$tails_summary"
 tick_deadline_off
-pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
+pr_refused="$(mktemp "${TICK_TMPDIR:-
 ==
 tick_deadline_off
-pr_refused="$(mktemp "${TICK_TMPDIR:-${TMPDIR:-/tmp}}/tick-refused.XXXXXX" 2>/dev/null)" || pr_refused=""  # swallow-ok: no file means no named reason, prs=? still prints
+pr_refused="$(mktemp "${TICK_TMPDIR:-
 %%
 tick_part pool "prs=$prs"
 pool_free=""
@@ -718,9 +718,9 @@ board_fp=""
 board_fp=""
 %%
 tick_part usage
-bank_cache="${TICK_BANK_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
+bank_cache="${TICK_BANK_CACHE_FILE:-
 ==
-bank_cache="${TICK_BANK_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
+bank_cache="${TICK_BANK_CACHE_FILE:-
 %%
 tick_part fleet "usage=$bank"
 fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
@@ -753,7 +753,7 @@ PART
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
 for block in open(sys.argv[2], encoding="utf-8").read().split("%%\n")[:-1]:
-    new, old = block.split("==\n")
+    new, old = (part.rstrip("\n") for part in block.split("==\n"))
     text = text.replace("\n" + new, "\n" + old, 1)
 sys.stdout.write(text)
 ' "$1" "$SCR/tk8-part"
