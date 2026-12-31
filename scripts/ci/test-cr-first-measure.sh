@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/ci/cr-first-measure.sh.
-# The bundle fixture is two real merged PRs (#3222, #3215) as the script's own
-# --dump wrote them from the live API; the expected counts below were read off
-# the raw API by hand, not from the script.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

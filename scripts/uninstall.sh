@@ -292,6 +292,7 @@ _ix_jobs=$(m_index scheduled-jobs) || exit 2
 _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
 _ix_hbak=$(m_index git-hook-backups) || exit 2
+_ix_gexcl=$(m_index git-exclude) || exit 2
 _ix_mkt=$(m_index marketplaces) || exit 2
 _ix_ucm=$(m_index user-claude-md) || exit 2
 _ix_uam=$(m_index user-agents-md) || exit 2
@@ -895,6 +896,63 @@ remove_native_gate_hooks() {
     done
   fi
   return "$rc"
+}
+
+GEXCL_REMOVED=""
+warn_opened_by_git_exclude() {
+  local p w pre open=""
+  [ -n "$GEXCL_REMOVED" ] || return 0
+  while IFS= read -r w; do
+    pre="$w/"
+    [ ! "$w" -ef "$HOOKS_REPO_ROOT" ] || pre=""
+    while IFS= read -r p; do open="$open $pre$p"; done < <(git -C "$w" ls-files --others --exclude-standard -- ':(glob)**/.env' .claude/settings.local.json 2>/dev/null)
+  done < <(git -C "$HOOKS_REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p')
+  [ -z "$open" ] || echo "  WARNING: git no longer ignores:$open -- do not commit these" >&2
+}
+
+remove_git_exclude() {
+  local common f tmp grep_rc=0
+  if ! command -v git >/dev/null 2>&1; then
+    f="$HOOKS_REPO_ROOT/.git/info/exclude"
+    grep -qxF '# BEGIN HIMMEL:exclude' "$f" 2>/dev/null || grep_rc=$?
+    if [ ! -e "$HOOKS_REPO_ROOT/.git" ] || [ "$grep_rc" -eq 1 ]; then return 0; fi
+    if [ "$grep_rc" -ne 0 ]; then
+      echo "  WARNING: git not found and $f could not be read -- check it for himmel's lines" >&2
+      return 0
+    fi
+    echo "  ERROR: git not found -- himmel's lines may still be in the repository's info/exclude" >&2
+    return 1
+  fi
+  common="$(git -C "$HOOKS_REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)" || return 0
+  case "$common" in /*|[A-Za-z]:[/\\]*) ;; *) common="$HOOKS_REPO_ROOT/$common" ;; esac
+  f="$common/info/exclude"
+  [ -e "$f" ] || return 0
+  grep -qxF -e '# BEGIN HIMMEL:exclude' -e '# END HIMMEL:exclude' "$f" || grep_rc=$?
+  [ "$grep_rc" -ne 1 ] || return 0
+  if [ "$grep_rc" -ne 0 ]; then
+    echo "  ERROR: could not read $f -- himmel's lines may still be in it" >&2
+    return 1
+  fi
+  if [ -L "$f" ] || ! awk '$0 == "# BEGIN HIMMEL:exclude" { if (open) bad = 1; open = 1 } $0 == "# END HIMMEL:exclude" { if (!open) bad = 1; open = 0 } END { exit (open || bad) }' "$f"; then
+    echo "  ERROR: $f is a link or its HIMMEL:exclude lines do not pair up -- remove himmel's lines by hand" >&2
+    return 1
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would remove himmel's lines from $f"
+    return 0
+  fi
+  rh_helper_ok "git exclude" "$f" || return 1
+  tmp="$(mktemp "$f.himmel-uninstall.XXXXXX")" || return 1
+  if cp -p -- "$f" "$tmp" \
+    && awk '$0 == "# BEGIN HIMMEL:exclude" { skip = 1 } !skip { print } $0 == "# END HIMMEL:exclude" { skip = 0 }' "$f" > "$tmp" \
+    && guarded mv -f -- "$tmp" "$f"; then
+    echo "  removed himmel's lines from $f"
+    GEXCL_REMOVED=1
+    return 0
+  fi
+  guarded run rm -f -- "$tmp"
+  echo "  ERROR: could not remove himmel's lines from $f" >&2
+  return 1
 }
 
 restore_hook_backups() {
@@ -2368,6 +2426,9 @@ else
       fail_step "[5/8] git hooks: could not restore your displaced hook(s) (<hook>.himmel-backup left in place)"
     fi
   fi
+  if [ "$HALTED" -eq 0 ] && class_removes "$_ix_gexcl" && ! remove_git_exclude; then
+    fail_step "[5/8] git hooks: himmel's lines are still in .git/info/exclude"
+  fi
 fi
 echo ""
 
@@ -3427,6 +3488,7 @@ qmd_marked_checkout() {
   elif guarded run rm -f -- "$link"; then
     echo "  removed: $link (qmd global symlink)"
     prov_read_outcome removed "$lu" "ours"
+    qmd_put_back_own "$link"
   else
     echo "  WARN: could not remove $link" >&2
     fail_step "qmd-fork ledger remove: $link"
@@ -3622,6 +3684,31 @@ qmd_stop_server() {
   done
 }
 
+qmd_put_back_own() {
+  local path="$1" aside="" d n best=-1
+  [ ! -e "$path" ] || [ "$DRY_RUN" -eq 1 ] || return 0
+  for d in "$path".pre-fork-backup "$path".pre-fork-backup.[0-9]*; do
+    [ -f "$d/.himmel-moved-aside" ] && [ ! -L "$d/.himmel-moved-aside" ] && [ ! -L "$d" ] || continue
+    [ "$(cat -- "$d/.himmel-moved-aside" 2>/dev/null)" = 'moved aside by himmel install' ] || continue
+    n="${d#"$path".pre-fork-backup}"
+    n="${n#.}"
+    case "$n" in *[!0-9]*) continue ;; esac
+    [ "$((10#${n:-0}))" -gt "$best" ] || continue
+    best=$((10#${n:-0}))
+    aside="$d"
+  done
+  [ -n "$aside" ] || return 0
+  ! keep_for_index "$aside" || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "DRY: would restore: $path (from $aside)"
+  elif guarded run mv -- "$aside" "$path" && guarded run rm -f -- "$path/.himmel-moved-aside"; then
+    echo "  restored: $path (your own qmd, moved aside at install)"
+  else
+    echo "  WARN: could not put your own qmd back; look at $aside and $path" >&2
+    fail_step "qmd-fork ledger restore: $path"
+  fi
+}
+
 qmd_unwire_global_symlink() {
   local u="$1" path ours cur_target cur_sha post_sha
   path=$(printf '%s' "$u" | jq -r '.path // empty')
@@ -3639,6 +3726,7 @@ qmd_unwire_global_symlink() {
   if [ ! -L "$path" ]; then
     echo "  kept: $path (already-absent)"
     prov_read_outcome kept "$u" "already-absent"
+    qmd_put_back_own "$path"
     return 0
   fi
   cur_target="$(readlink -- "$path" 2>/dev/null || true)"
@@ -3671,6 +3759,7 @@ qmd_unwire_global_symlink() {
   if guarded run rm -f -- "$path"; then
     [ "$DRY_RUN" -eq 0 ] && echo "  removed: $path (qmd global symlink)"
     prov_read_outcome removed "$u" "ours"
+    qmd_put_back_own "$path"
   else
     echo "  WARN: could not remove $path" >&2
     fail_step "qmd-fork ledger remove: $path"
@@ -3909,6 +3998,8 @@ EOF
     fi
   fi
 fi
+
+warn_opened_by_git_exclude
 
 if [ "${#STEPS_INCOMPLETE[@]}" -gt 0 ]; then
   {

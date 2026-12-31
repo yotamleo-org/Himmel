@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Fixture-gated acceptance test for existing-subject fuzzy-match + densify
-# Before synthesize creates a stub, an alias-scan of existing
-# 30-Resources/{Concepts,Tech} + 60-Maps/*-MOC must densify a matching subject
-# instead of creating a duplicate.
-#
-# Contract (handover HARD GUARDRAIL #3): given fixture F + an existing C-MOC,
-# the run densifies C-MOC (evidence appended) and creates 0 new pages for C;
-# a genuinely-new concept still stubs. Synonyms matched via declared `aliases:`.
+# An existing subject that matches by name or alias is densified; no duplicate stub is created for it.
 
 set -u -o pipefail
 

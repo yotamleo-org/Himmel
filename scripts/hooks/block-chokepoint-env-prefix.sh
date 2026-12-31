@@ -224,6 +224,7 @@
 #
 # bash 3.2-compatible (no ${var,,}, no mapfile, no associative arrays;
 # plain indexed arrays only). ASCII only.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 warn() { echo "block-chokepoint-env-prefix: $*" >&2; }

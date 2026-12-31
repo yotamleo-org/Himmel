@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Unit tests for scripts/luna/qmd-embed-model.sh.
-#
-# Hermetic: a scratch HOME, a FAKE qmd, stubbed nvidia-smi and pgrep, and tiny
-# synthetic sqlite fixtures that carry only what the script reads
-# (content_vectors.model and the vectors_vec CREATE text). Needs sqlite3.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

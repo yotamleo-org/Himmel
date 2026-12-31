@@ -1,32 +1,25 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
-# check-mcp-sdk-v1.sh — refuse NEW dependencies on, or imports of, the v1
-# monolith `@modelcontextprotocol/sdk`.
-# Every first-party MCP server is on the split v2 packages
-# (`@modelcontextprotocol/server` 2.3.1); this gate keeps it that way.
-#
-# Scans tracked files only (`git ls-files` semantics via `git grep`):
-#   - package.json            : the v1 package named as a dependency key
-#   - npm / bun / yarn / pnpm lockfiles : any v1 entry, direct OR transitive
-#   - source (.ts .tsx .js .jsx .mjs .cjs .mts .cts) : import / require /
-#     dynamic import of the v1 specifier. A mere mention (a test asserting
-#     its absence, prose) is not a hit. The scan is line-based and does not
-#     parse comments: commented-out import syntax is refused too (fail-closed;
-#     delete the dead line).
-#
-# Vendored third-party bundles (any `*/.obsidian/plugins/*`) are compiled
-# upstream output: the source/manifest rules do not apply, but a bundle that
-# embeds the v1 monolith (`node_modules/@modelcontextprotocol/sdk` marker) is
-# refused, and a bundle embedding the v2 packages is reported as a NOTE with
-# its exact SDK version UNKNOWN — never presented as compliant. Externally
-# configured servers (npx, hosted, .mcp.json) are not scanned at all; the
-# closing NOTE says so. Re-vendor upstream, do not edit a bundle.
-#
-# Usage: check-mcp-sdk-v1.sh [repo-root]   (default: this checkout)
-# Exit: 0 clean (NOTEs may print) · 1 findings (path:line:match) · 2 cannot evaluate
+# check-mcp-sdk-v1.sh — refuse the v1 package `@modelcontextprotocol/sdk`.
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-mcp-sdk-v1.sh - refuses the v1 package @modelcontextprotocol/sdk in the
+tracked manifests, lockfiles and JavaScript or TypeScript imports of a checkout.
+
+Usage: check-mcp-sdk-v1.sh [repo-root]   (default: this checkout)
+
+A bundle under .obsidian/plugins/ is judged only on whether it embeds the v1
+package. An import in a commented-out line counts too: delete the line.
+Exit: 0 clean (NOTE lines may print); 1 findings (path:line:match);
+      2 cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 ROOT="${1:-$(cd "$SELF_DIR/../.." && pwd)}"

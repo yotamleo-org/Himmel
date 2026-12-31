@@ -6,6 +6,7 @@
 # not-shown: a live Cursor install and a real installed-versions record, which has no writer yet (https://cursor.com/docs)
 # billed-exempt: hermetic Check 25 driver; prints critic prompts without sending them and reads descriptor data and a scratch record, with no network and no model call
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

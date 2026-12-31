@@ -50,7 +50,7 @@ export WORKER_SESSION_DIGEST_STATE_DIR="$W/never-digest-state" CLOSE_WRAPPED_WOR
 export WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
 mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
-LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$HERE/live-subagents.sh")"
+LSA_KMAX=2.1.341
 fails=0
 now_ms() { local n; n=$(date +%s%N 2>/dev/null); case "$n" in ''|*[!0-9]*) python3 -c 'import time; print(int(time.time()*1000))' ;; *) echo $((n / 1000000)) ;; esac; } # gnu-ok: %N probed, python3 fallback
 iso_hm() { date -d "$1" +%H:%M 2>/dev/null || { local e; e=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s) && date -r "$e" +%H:%M; }; } # gnu-ok: GNU -d, BSD -j -f/-r fallback
@@ -473,6 +473,21 @@ mk9607 "" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
 check "9607 legacy doc: bullets written at the end of the file under an empty Results are refused -> rc 4" "$rc" "4"
+same_status() {
+    reset_calls
+    rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+    check "9640 $1: the closer's rc" "$rc" "$3"
+    [ "$3" = 0 ] || contains "9640 $1: the closer reads $2" "$out" "'$2', not WRAPPED"
+    check "9640 $1: the tick's reader reads $2" "$(bash -c '. "$1"; worker_tail_status "$2"' _ "$HERE/../../lib/worker-tail-status.sh" "$DOC")" "$2"
+}
+mk9607 "- 10:00 BLOCKED - need a ruling" "- wait for the WRAPPED bullet before closing"
+same_status "RESUME-shaped doc with BLOCKED" BLOCKED 4
+mk9607 $'- 09:00 LIVE - go\n```\noutput\n- 10:00 BLOCKED - need a ruling' "- a trap"
+same_status "BLOCKED after an unclosed fence" BLOCKED 4
+mk9607 $'- 09:00 LIVE - go\n```\noutput\n- 10:00 WRAPPED - done' "- a trap"
+same_status "WRAPPED after an unclosed fence" WRAPPED 0
+mk9607 $'- 09:00 WRAPPED - first wrap\n```\n## Summary\n```\n- 10:00 BLOCKED - need a ruling' "- a trap"
+same_status "BLOCKED after a heading inside a closed fence" BLOCKED 4
 mk9607 "- 09:00 LIVE - resumed" "- 10:00 WRAPPED - done"
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
@@ -1621,7 +1636,7 @@ LSA_SID="11111111-2222-3333-4444-555555555555"
 LSA_PROJ="$W/lsa-projects"
 LSA_SUB="$LSA_PROJ/-fake/$LSA_SID/subagents"
 mkdir -p "$LSA_SUB" "$W/sessions"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s","message":{"content":"go"}}\n' "$LSA_KMAX" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 printf '{"agentType":"console-judge","description":"Judge j2212a","toolUseId":"toolu_J","requestShape":"background"}\n' > "$LSA_SUB/agent-aj1.meta.json"
 printf '{"type":"assistant","timestamp":"2026-10-09T00:01:00.000Z"}\n' > "$LSA_SUB/agent-aj1.jsonl"
 printf '{"pid":230,"sessionId":"%s"}\n' "$LSA_SID" > "$W/sessions/230.json"
@@ -1672,10 +1687,6 @@ rc=0; out=$(lsa_run "$DOC" 2>&1) || rc=$?
 check "subagents: worker child finished -> rc 0" "$rc" "0"
 exact_count "subagents: worker child finished -> TERM sent" "$(cat "$CALLS")" "kill -TERM 240" "1"
 
-UNPROBED_BUCKET="$W/unprobed"
-UNPROBED_FLEET="$UNPROBED_BUCKET/chief.fleet.json"
-mkdir -p "$UNPROBED_BUCKET"
-jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$UNPROBED_FLEET"
 synth_finished_child() {
     printf '{"type":"assistant","timestamp":"2000-01-01T00:05:02.658Z","version":"%s","message":{"content":[{"type":"tool_use","id":"toolu_SYN001","name":"Agent","input":{"run_in_background":"true"}}]}}\n' "$1" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
     printf '{"agentType":"brief-drafter","isBuiltIn":false,"description":"<text>","toolUseId":"toolu_SYN001","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-5","finished":true}\n' > "$LSA_SUB/agent-agentSYN001.meta.json"
@@ -1684,52 +1695,45 @@ synth_finished_child() {
 {"type":"queue-operation","operation":"enqueue","timestamp":"2000-01-01T00:06:53.521Z","content":"<task-notification>\n<task-id>agentSYN001</task-id>\n<tool-use-id>toolu_SYN001</tool-use-id>\n<output-file>T</output-file>\n<status>completed</status>\n<summary>T</summary>\n<note>T</note>\n<result>T</result>\n<usage><subagent_tokens>84469</subagent_tokens><tool_uses>17</tool_uses><duration_ms>109694</duration_ms></usage>\n</task-notification>"}
 EOF
 }
-PROBED_FLEET="$UNPROBED_BUCKET/probed.fleet.json"
-jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$PROBED_FLEET"
+mkdir -p "$W/versions"
+VERSION_FLEET="$W/versions/chief.fleet.json"
+jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$VERSION_FLEET"
 rm -f "$LSA_SUB/agent-aj1.meta.json" "$LSA_SUB/agent-aj1.jsonl"
-for probed in 2.1.333 2.1.341; do
-    synth_finished_child "$probed"
+for version in 2.1.341 2.1.999 4.0.0; do
+    synth_finished_child "$version"
     mkdoc "- 10:00 WRAPPED - done"
     reset_calls
-    rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
-    check "probed $probed: a worker whose child finished closes -> rc 0" "$rc" "0"
-    exact_count "probed $probed: close sends TERM" "$(cat "$CALLS")" "kill -TERM 240" "1"
-    not_contains "probed $probed: no unprobed-version refusal" "$out" "unprobed-version"
+    rc=0; out=$(lsa_run --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+    check "version $version: a worker whose child finished closes -> rc 0" "$rc" "0"
+    exact_count "version $version: close sends TERM" "$(cat "$CALLS")" "kill -TERM 240" "1"
 done
-synth_finished_child 2.1.341
+synth_finished_child 2.1.999
 head -n 1 "$LSA_PROJ/-fake/$LSA_SID.jsonl" > "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut"
 mv "$LSA_PROJ/-fake/$LSA_SID.jsonl.cut" "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 mkdoc "- 10:00 WRAPPED - done"
 reset_calls
-rc=0; out=$(lsa_run --fleet "$PROBED_FLEET" "$DOC" 2>&1) || rc=$?
-check "probed 2.1.341: a worker whose child is still running is refused -> rc 7" "$rc" "7"
-contains "probed 2.1.341: the refusal names the running child" "$out" "LIVE-SUBAGENT agentSYN001 brief-drafter"
-not_contains "probed 2.1.341: a running child is never signalled" "$(cat "$CALLS")" "kill"
+rc=0; out=$(lsa_run --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+check "version 2.1.999: a worker whose child is still running is refused -> rc 7" "$rc" "7"
+contains "version 2.1.999: the refusal names the running child" "$out" "LIVE-SUBAGENT agentSYN001 brief-drafter"
+not_contains "version 2.1.999: a running child is never signalled" "$(cat "$CALLS")" "kill"
 
-for unprobed in 2.1.999 3.0.0; do
-    synth_finished_child "$unprobed"
-    reset_calls
-    rc=0; out=$(lsa_run --check --fleet "$UNPROBED_FLEET" "$DOC" 2>&1) || rc=$?
-    check "unprobed $unprobed --check reports the non-retryable refusal" "$rc" "11"
-    not_contains "unprobed $unprobed --check never signals" "$(cat "$CALLS")" "kill"
-    for attempt in first repeat; do
-        rc=0; out=$(lsa_run --fleet "$UNPROBED_FLEET" "$DOC" 2>"$W/unprobed.err") || rc=$?
-        check "unprobed $unprobed $attempt close reports the non-retryable refusal" "$rc" "11"
-        contains "unprobed $unprobed $attempt first stderr line names the cause for the waiter" "$(head -n 1 "$W/unprobed.err")" "unprobed-version=$unprobed"
-        contains "unprobed $unprobed $attempt first stderr line names the required action" "$(head -n 1 "$W/unprobed.err")" "live transcript probe"
-    done
-    check "unprobed $unprobed close preserves the worker's fleet entry" "$(jq '.workers | length' "$UNPROBED_FLEET")" "1"
-    not_contains "unprobed $unprobed closes never signal" "$(cat "$CALLS")" "kill"
-    check "unprobed $unprobed closes queue no close record" "$(rec_json)" ""
-done
-check "unprobed close writes no owed ledger" "$([ -e "$UNPROBED_BUCKET/owed.jsonl" ] && echo present || echo absent)" "absent"
+synth_finished_child 2.1.999
+rm "$LSA_SUB/agent-agentSYN001.meta.json" "$LSA_SUB/agent-agentSYN001.jsonl"
+reset_calls
+rc=0; out=$(lsa_run --check --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+check "missing entry: --check cannot decide -> rc 7" "$rc" "7"
+not_contains "missing entry: --check never says SAFE-TO-CLOSE" "$out" "SAFE-TO-CLOSE"
+rc=0; out=$(lsa_run --fleet "$VERSION_FLEET" "$DOC" 2>&1) || rc=$?
+check "missing entry: the close cannot decide -> rc 7" "$rc" "7"
+contains "missing entry: the refusal names the call" "$out" "the Agent call toolu_SYN001"
+not_contains "missing entry: nothing is signalled" "$(cat "$CALLS")" "kill"
 
 rm -f "$W/sessions/230.json" "$W/sessions/240.json"
 
 CX_HOME="$W/cx-home"; CX_CFG="$CX_HOME/.claude-codex"
 CX_SID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 mkdir -p "$CX_CFG/sessions" "$CX_CFG/projects/-fake/$CX_SID/subagents" "$CX_HOME/.claude"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s","message":{"content":"go"}}\n' "$LSA_KMAX" > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
 printf '{"pid":240,"sessionId":"%s"}\n' "$CX_SID" > "$CX_CFG/sessions/240.json"
 printf 'HOME=%s\0CLAUDE_CONFIG_DIR=%s\0' "$CX_HOME" "$CX_CFG" > "$W/proc/240/environ"
 mkdoc "- 10:00 WRAPPED - done"

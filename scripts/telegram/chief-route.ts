@@ -15,7 +15,7 @@ import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { constants, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
+import { appendIfExists, appendOutboxLine, atomicWrite, chatSession, defaultRoot, sessionDir } from "./bus";
 import { askLiveChief, hasT3Program, markRetired, projectPath, readRetired, readLiveChief, refreshLiveChief, repliesUnread, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { defaultAccessPath, isAllowed, isGroupAllowed, loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
@@ -169,7 +169,7 @@ export const foldLine = (text: string): string => text.trim().replace(/\r?\n/g, 
 
 const hhmm = (d = new Date()) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
 
-const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/m;
+const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you(?: \d+)?:/m;
 const asksFile = (root: string) => join(root, "consoles", "asks.ndjson");
 type AskRow = { ask: string; id: number; chat: number; group?: number; console?: string; at: string; quote: string };
 const askQuote = (text: string): string => text.split("\n", 1)[0].trim().slice(0, 200);
@@ -3890,7 +3890,7 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
         await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
         await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
       }
-      const file = join(root, "sessions", chat < 0 ? `group_${chat}` : "__chat__", "outbox.jsonl");
+      const file = join(sessionDir(root, await chatSession(root, chat)), "outbox.jsonl");
       const queued = (await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; })).split("\n")
         .map(line => { try { return JSON.parse(line); } catch { return null; } });
       let snapshot: Promise<Map<string, OwedReceipt>> | undefined;
