@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
+# test-e2e-symmetry-isolation.sh: test-e2e-symmetry.sh must stay inside its own fixtures.
+# It never runs that suite against the real HOME, only against a scratch one.
 # shellcheck disable=SC2015
-# test-e2e-symmetry-isolation.sh --: scripts/test-e2e-symmetry.sh must
-# stay inside its own fixtures. That suite drives the REAL uninstall.sh through a
-# WET [6/8]; after that step also removes the user-scope files install
-# writes beside settings.json (~/.claude/CLAUDE.md block, ~/.codex/AGENTS.md
-# block, the claude-hud config). Those manifest rows carry no override env var --
-# they resolve {HOME} -- so a suite that only redirects HIMMEL_USER_SETTINGS
-# deleted the operator's live hud config on every run, green in CI (no such file
-# on a runner) and destructive only on a wired workstation.
-#
-# This suite stands in for that workstation: a scratch HOME holding a
-# himmel-wired CLAUDE.md, AGENTS.md and hud config, the e2e suite run with that
-# HOME, and each file asserted byte-identical afterwards. The e2e suite is NEVER
-# run against the real HOME here -- the scratch HOME is the only one it sees.
-#
-# Usage: bash scripts/test-e2e-symmetry-isolation.sh
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"

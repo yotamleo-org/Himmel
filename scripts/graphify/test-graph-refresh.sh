@@ -1,34 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/graphify/graph-refresh.sh.
-#
-# graph-refresh.sh is a thin wrapper that resolves the vault + fires
-# refresh-graph-map.sh per corpus serially, then appends `graphmap-cadence.sh
-# status`. Strategy (hermetic — mirrors test-graphmap-cadence.sh): stub the
-# runner via the GRAPH_REFRESH_RUNNER env seam (a fake that logs its argv,
-# appended so invocation ORDER is preserved, and can fail a named corpus via
-# FAIL_REFRESH) and the cadence via GRAPH_REFRESH_CADENCE_SCRIPT (a fake whose
-# `status` prints a known stub line). The wrapper forwards the caller's env, so
-# RUNNER_LOG + FAIL_REFRESH reach the fake. Runs on EVERY platform (the wrapper
-# is platform-agnostic; it delegates the OS-scheduler status to the stubbed
-# cadence).
-#
-# Covers:
-#   1. arg parsing — invalid corpus / unknown flag -> rc=1.
-#   2. missing-vault -> rc=2.
-#   3. default_vault unit — honors LUNA_VAULT_PATH verbatim, else
-#      $HOME/Documents/luna (mirrors the cadence resolution exactly).
-#   4. --dry-run both -> rc=0, runner NOT invoked, plan shows both corpora +
-#      the cadence-status plan, makes no calls.
-#   5. serial both -> runner invoked luna THEN himmel (order), with the
-#      canonical per-corpus arg sets (luna corpus-root = vault, himmel
-#      corpus-root = the repo, both maps-dir = vault/60-Maps, fixed
-#      claude-cli backend, identical title/slug/tag literals); the
-#      /graph-publish NEXT hint appears; cadence status is appended.
-#   6. luna-only -> exactly one invocation, no himmel, no /graph-publish hint.
-#   7. himmel-only -> exactly one invocation, /graph-publish hint appears.
-#   8. vault override -> luna corpus-root + maps-dir reflect --vault.
-#   9. failure propagation -> FAIL_REFRESH=himmel: luna OK + himmel FAIL,
-#      both workers still ran (serial continues), rc=3.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

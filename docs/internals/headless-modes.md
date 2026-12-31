@@ -17,7 +17,7 @@ and are not restated here.
 |---|---|---|
 | One-shot scripted call, output parsed as JSON, a cron/pipeline step, a CI-adjacent check | `claude -p` | Exits when the turn budget or the prompt is exhausted; nothing is left running to confirm, track or clean up later. |
 | A long-lived worker that needs cross-session `SendMessage`, survives operator idle time, or must show up in `claude agents --json` / the fleet UI | `claude --bg` | `-p` has no inbox and no idle-survival story — it is a single invocation, not a session. |
-| Anything that genuinely needs a live TTY (an interactive prompt, a chief an operator is watching) | headed (konsole) | A session launched without a TTY exits at the first idle cross-session message ([`headed-arm-worker.sh` docstring](../../scripts/handover/chief-kit/headed-arm-worker.sh) — see the `--headless` comment block); headed is the only shape where that isn't a problem because a human is attached. |
+| Anything that genuinely needs a live TTY (an interactive prompt, a chief an operator is watching) | headed (konsole) | A session launched without a TTY exits at the first idle cross-session message; headed is the only shape where that isn't a problem because a human is attached. |
 
 ## `claude -p`
 

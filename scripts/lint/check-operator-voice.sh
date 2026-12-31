@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
 # Platform guard: any POSIX bash 3.2+.
-#
-# check-operator-voice.sh — no operator-bound template or prompt produces or asks for
-# a time estimate (docs/internals/operator-voice.md, rule 8). A time estimate is a
-# future duration or arrival: "in about 15 min", "about 2 min", "ETA", "will take",
-# "shortly", "in a moment", "in an hour", "done by tonight", "ready by 6 pm". A measured
-# past duration ("took 50 min", "took an hour") is a fact and passes, and so does a
-# deadline the system enforces ("expires in 6 h", decision 1238). A line naming "time estimate" states the rule and is skipped.
-# It also fails on a literal "Your action: none" (outside quotes in a .md file; rule 9, decision 1256): the
-# operator's inbox is listed item by item, never declared empty.
-#
-# Usage:
-#   check-operator-voice.sh [--ticket] [<file>...]
-#     --ticket   each file is a ticket draft: only its plain top line (the first line
-#                that is not blank and not a heading) is scanned; the agent sections
-#                keep their full detail (decision 1235).
-#     no files   the operator-bound set: the chief reply style, the voice-line section,
-#                the ticket standard and the Telegram reply kinds (whole files), and the
-#                Telegram bridge sources (only lines that send: reply(, notifyChat(,
-#                replyViaOutbox(, sendMessage(). A doc that tells agents how long a
-#                system step takes is not a message and is not scanned.
-# Exit: 0 clean · 1 findings (file:line: text) · 2 cannot evaluate (fail-closed)
+# check-operator-voice.sh — no text for the operator holds a time estimate (docs/internals/operator-voice.md).
+# Exit: 0 clean, 1 findings, 2 usage or cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-operator-voice.sh - refuses a time estimate ("about 2 min", "ETA",
+"shortly") and an empty operator inbox in text written for the operator. The rules
+are in docs/internals/operator-voice.md.
+
+Usage: check-operator-voice.sh [--ticket] [<file>...]
+  --ticket  each file is a ticket draft: judge only its first line that is not
+            blank and not a heading
+  no files  the chief reply style, the voice-line section, the ticket standard and
+            the Telegram reply kinds and bridge sources
+In a .ts file only the calls that send a message are judged. A line that holds
+the words "time estimate" itself is skipped.
+Exit: 0 clean; 1 findings (file:line: text); 2 usage error or cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"

@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-job-timeouts.sh -- every job in .github/workflows/ci.yml
 # carries an explicit job-level `timeout-minutes:`.
-#
-# Without one a job inherits GitHub's 360-minute default, so a hung job holds a
-# runner slot for six hours. Note timeout-minutes counts from job START: Actions
-# cannot cap QUEUED time. Pure text assertion (job keys are the 2-space-indented
-# keys under `jobs:`, the timeout is a 4-space-indented key of the same job; a
-# step-level timeout does not count). No network, no PyYAML.
-#
-# Usage: bash scripts/ci/test-ci-job-timeouts.sh
-# Exit codes: 0 -- all jobs have a timeout; 1 -- at least one lacks one.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

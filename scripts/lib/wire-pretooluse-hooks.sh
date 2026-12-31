@@ -125,10 +125,12 @@ repair_pretooluse_matchers() {
     echo "DRY: repair PreToolUse matchers -> $settings"
     return 0
   fi
-  printf '%s\n' "$out" > "$settings.repair.tmp" && mv "$settings.repair.tmp" "$settings" || return 1
+  printf '%s\n' "$out" | atomic_settings_write "$settings" || return 1
   echo "  repaired PreToolUse matchers -> $settings"
 }
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
@@ -205,6 +207,7 @@ _wire_pretooluse_specs() {
     echo "$dry_msg"
     return
   fi
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   [[ -f "$settings" ]] && base=$(cat "$settings")
@@ -214,7 +217,7 @@ _wire_pretooluse_specs() {
   fi
   [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ] && base="{}"
   if printf '%s' "$base" | jq --argjson specs "$specs" "$WIRE_PRETOOLUSE_MERGE_JQ" \
-    > "$settings.wirehooks.tmp" && mv "$settings.wirehooks.tmp" "$settings"; then
+    | atomic_settings_write "$settings"; then
     local rows
     # shellcheck disable=SC2016  # a jq program: $pre/$specs/$spec/$st/$old are jq bindings
     rows=$(jq -c --argjson pre "$base" --argjson specs "$specs" '
@@ -247,6 +250,7 @@ wire_sessionstart_hook() {
     echo "DRY: merge SessionStart hook $basename into $settings (prefix: $prefix)"
     return
   fi
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   [[ -f "$settings" ]] && base=$(cat "$settings")
@@ -271,7 +275,7 @@ wire_sessionstart_hook() {
       then .hooks.SessionStart += [{"hooks":[{"type":"command","command":$cmd}]}]
       else .hooks.SessionStart[$idx].hooks += [{"type":"command","command":$cmd}]
       end
-  ' > "$settings.wirehooks.tmp" && mv "$settings.wirehooks.tmp" "$settings"; then
+  ' | atomic_settings_write "$settings"; then
     local rows
     # shellcheck disable=SC2016  # a jq program: $pre/$pfx/$hook/$cmd/$old/$new are jq bindings
     rows=$(jq -c --argjson pre "$base" --arg pfx "$pfx" --arg hook "$basename" \
@@ -306,6 +310,7 @@ wire_sessionend_hook() {
   fi
   se_pat="$( . "$(dirname "${BASH_SOURCE[0]}")/unwire-pretooluse-hooks.sh" >/dev/null 2>&1; printf '%s' "${_UNWIRE_SE_PAT:-}" )"
   [ -n "$se_pat" ] || { echo "wire-pretooluse-hooks: no SessionEnd pattern from unwire-pretooluse-hooks.sh" >&2; return 1; }
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   [[ -f "$settings" ]] && base=$(cat "$settings") # read-sink-ok: the caller-named settings.json under the operator-selected target, merged in place
@@ -330,11 +335,10 @@ wire_sessionend_hook() {
       )) as $acc
     | .hooks.SessionEnd = (if $acc.seen then $acc.out
         else ($acc.out + [{"hooks":[{"type":"command","command":$cmd,"shell":"bash","timeout":30}]}]) end)
-  ' > "$settings.wirehooks.tmp" && mv "$settings.wirehooks.tmp" "$settings"; then
+  ' | atomic_settings_write "$settings"; then
     _wire_hooks_record_container "$settings" "$base" \
       || echo "wire-pretooluse-hooks: warning: provenance record failed (the SessionEnd hook is wired; uninstall will keep the hooks object)" >&2
   else
-    rm -f "$settings.wirehooks.tmp"
     return 1
   fi
   echo "  wired SessionEnd end-session-wiki.sh -> $settings"

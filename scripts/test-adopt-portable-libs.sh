@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # test-adopt-portable-libs.sh -- every library a portable hook sources is itself
 # in adopt.sh's PORTABLE_FILES.
-#
-# A project-scope install copies PORTABLE_FILES into the target and nothing
-# else. A hook that sources a lib outside that list fails closed in the
-# installed tree (block-read-secrets: "cannot load .../lib/guard-unwrap.sh").
-# The AUR container test (packaging/aur/test-pkgbuild.sh) only sees this inside
-# a container; this check reads the hooks and the list, so it runs anywhere.
-#
-# Libs are found as `../lib/X.sh` / `../guardrails/X.sh` (relative to the hook)
-# and `lib/X.sh` under the hook's own dir (the `${BASH_SOURCE[0]%/*}/lib/X.sh`
-# shape), in non-comment lines. OPTIONAL libs are sourced inside an `if`/`||`
-# that tolerates absence, so they need not ship.
-#
-# Env: ADOPT_SH overrides the adopt.sh read (the RED control points it at a copy
-# with the lib removed).
-
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work and saved_path
 set -uo pipefail
 

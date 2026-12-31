@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # the backticks in the needles below are literal characters, not command substitutions
 # test-minerva-brainstorming-anchors.sh — minerva Stage 1b drives
-# the vendored lean-skills brainstorming skill and halts it at named steps. Each
-# step minerva relies on is written in its SKILL.md as
-#   brainstorming step "<text>"
-# and every such <text> must still exist in the vendored brainstorming/SKILL.md.
-# A superpowers re-vendor that drops or renames a step (v7 dropped "Spec
-# Self-Review" for a builder check) turns this RED until minerva is updated, so
-# the critic loop never anchors on a checkpoint that no longer happens.
+# the vendored lean-skills brainstorming skill and halts it at named steps.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 skill="$here/../skills/minerva/SKILL.md"

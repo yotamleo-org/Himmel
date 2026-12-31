@@ -1,10 +1,4 @@
-// board.ts — the chief board for the Fleet page: GET /api/agui/board (the himmel.board/1 JSON from board.mjs --json)
-// and GET /api/agui/brief (a worker doc, so a brief link stays inside the UI). Read-only: this module only reads
-// files, and a doc is found by NAME under the handover root, never by a path from the request.
-//
-// The chief writes the board JSON beside its doc (board.mjs, <doc>.board.json); readBoardFile serves that file, re-read
-// whenever its mtime moves, so a change reaches the next poll. A chief with no such file has no board: the routes say so
-// and run nothing (the board reads gh, Jira and transcripts: only the chief's own render pays for that).
+// board.ts — the chief board for the Fleet page
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { readSections } from "../../handover/chief-kit/board-section.mjs";

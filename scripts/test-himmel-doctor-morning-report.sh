@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
+# test-himmel-doctor-morning-report.sh: doctor C86 on the age of the newest morning report.
 # shellcheck disable=SC2015  # A && B || C is the pass/fail idiom
-# test-himmel-doctor-morning-report.sh — doctor C86-morning-report:
-# WARN when the newest morning-report-YYYY-MM-DD.md under the handover root is over 36 h old,
-# OK when fresh, INFO when there is no root or a never-armed machine has no report.
-# Every fixture lives under a temp dir; the real HOME, crontab and handover root are never read.
-# Run: bash scripts/test-himmel-doctor-morning-report.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"

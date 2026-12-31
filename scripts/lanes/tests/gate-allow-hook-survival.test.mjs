@@ -1,18 +1,5 @@
 // scripts/lanes/tests/gate-allow-hook-survival.test.mjs
-// settings-allow.test.mjs's `ruleMatches` is an
-// explicit MODEL of Claude Code's own permission-list matcher (see its header
-// comment), not of scripts/hooks/guard-pr-check-literal.sh,
-// which is the ACTUAL structural fence that stops a rider/compound command
-// from riding the ledger-append.sh / clear-review-marker.sh gateAllow `:*`
-// wildcard tail (the model itself says as much — it deliberately excludes
-// `:*` rules from its rider assertions, since the model "lets a `:*` tail
-// absorb anything"). Two prior gate/hook PRs this shift shipped a rule backed
-// only by that kind of model and failed adversarial review because the real
-// hook chain was never exercised. This file spawns the REAL hook binary
-// (read-only subprocess — never edited or copied here) with real PreToolUse
-// JSON payloads and asserts its actual exit code/stderr, so the safety
-// argument in plugin-profiles.json's `_comment_gateAllow` is checked against
-// the hook's current bytes, not a description of them.
+// Spawns the real guard-pr-check-literal.sh hook; settings-allow.test.mjs only models the permission matcher.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

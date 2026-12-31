@@ -28,6 +28,7 @@ for r in b b a a; do
     } > "$w/codex/rollout-2026-06-20T06-00-00-ev-codex-$n.jsonl"
 done
 printf '0\n' > "$w/clock"
+jq -cn --arg a "$w/vault-a" --arg b "$w/vault-b" '{vaults:{a:$a,b:$b}}' > "$w/vaults.json"
 cat > "$w/step-clock" <<EOF
 #!/usr/bin/env bash
 now="\$(cat "$w/clock")"
@@ -39,7 +40,7 @@ chmod 755 "$w/step-clock"
 run_in_repo() {
     out="$(cd "$w/repo-$1" && BACKFILL_NOW_CMD="$w/step-clock" \
         bash "$backfill" --source codex --codex-sessions-dir "$w/codex" --state-file "$w/state.json" \
-        --vault-registry /dev/null --time-box "$2" 2>&1)"
+        --vault-registry "$w/vaults.json" --time-box "$2" 2>&1)"
     rc=$?
     printf '%s\n' "$out" | grep -E '^backfill: (resumed|partial|complete)' | sed 's/ (re-run.*//'
     echo "   exit $rc, notes: first repository $(notes a), second repository $(notes b)"

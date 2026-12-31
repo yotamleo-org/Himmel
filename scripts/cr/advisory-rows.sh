@@ -1,24 +1,22 @@
 #!/usr/bin/env bash
-# advisory-rows.sh — enumerate advisory critic rows for the minerva panel lanes.
-#
-# Prefer FREE rows (a cost-free cross-model second opinion); if the registry has
-# NO free rows, fall back to PAID rows rather than an empty panel (an empty
-# advisory panel silently degrades minerva to claude-only, losing
-# the whole point of the cross-model lane; the paid spend is worth it when free
-# is unavailable). The Claude critic remains the GATE; this panel stays advisory.
-#
-# Prints "slug<TAB>model" per selected row (nothing when the registry is empty
-# or unreadable — the caller treats an empty enumeration as a no-op panel).
-# Arg 1: path to a critics registry JSON (default: the sibling critics.json).
-#
-# Deliberately reads the UNIVERSAL critics.json, not the operator's local overlay
-# — the advisory panel must be adopter-neutral and reproducible, independent of
-# one account's exhausted-quota drops or per-account model swaps. That asymmetry
-# from the CR panel (which is the operator's own gate and honors their overlay)
-# is intentional. Bash 3.2 safe.
+# advisory-rows.sh: prints the advisory critic rows (slug, model) for the minerva panel lanes.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-}" in
+  -h|--help)
+cat <<'EOF'
+Usage: advisory-rows.sh [<critics.json>]
+
+Prints "slug<TAB>model" per selected row: the free rows, or the paid rows when the
+registry has no free one. Nothing when the registry is empty or unreadable; the caller
+treats that as a no-op panel. The Claude critic stays the gate, this panel is advisory.
+
+The default is the critics.json beside this script, not the operator's local overlay:
+the advisory panel is adopter-neutral and reproducible.
+EOF
+    exit 0 ;;
+esac
 REG="${1:-$SCRIPT_DIR/critics.json}"
 
 REG="$REG" node -e '

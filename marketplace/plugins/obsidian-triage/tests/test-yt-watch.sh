@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the on-demand cookieless YouTube watch:
-# tools/yt-watch.py - transcript + metadata JSON, and with --visual a yt-dlp
-# download at <=720p plus ffmpeg scene frames. Hermetic: NO network; yt-dlp and
-# ffmpeg are stubs on a sealed PATH that log their argv. The -vsync rejection
-# text in the stub is copied from the real ffmpeg n9.0.2 on the Linux station.
+# Hermetic tests for yt-watch.py: transcript and metadata JSON, and scene frames with --visual.
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

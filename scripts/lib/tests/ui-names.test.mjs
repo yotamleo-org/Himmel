@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_GLOSSARY_PATH, loadGlossary, validateGlossary, uiStepName, uiWordName, formatDisplayLabel,
@@ -146,4 +146,20 @@ test('dump flushes its whole output to a slow pipe reader', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('only the single canonical glossary exists and carries stage and step labels', () => {
+  assert.equal(existsSync(join(dirname(DEFAULT_GLOSSARY_PATH), '../config-ui/public/ui-names.json')), false);
+  const g = loadGlossary();
+  assert.equal(g.stageLabels.todo, 'Not started');
+  assert.equal(g.stepLabels['todo/ready'], 'Ready to start');
+});
+
+test('validateGlossary rejects malformed stageLabels or stepLabels', () => {
+  const ok = { steps: [], words: [] };
+  assert.doesNotThrow(() => validateGlossary({ ...ok, stageLabels: { todo: 'Not started' }, stepLabels: { 'todo/ready': 'Ready to start' } }));
+  assert.throws(() => validateGlossary({ ...ok, stageLabels: [] }), /"stageLabels"/);
+  assert.throws(() => validateGlossary({ ...ok, stepLabels: 'x' }), /"stepLabels"/);
+  assert.throws(() => validateGlossary({ ...ok, stageLabels: { todo: '' } }), /stageLabels\.todo/);
+  assert.throws(() => validateGlossary({ ...ok, stepLabels: { 'todo/ready': 42 } }), /stepLabels/);
 });

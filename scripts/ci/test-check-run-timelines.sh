@@ -1,21 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci/test-check-run-timelines.sh -- recorded GitHub check-run timelines
 # through the merge consumers.
-#
-# scripts/ci/check-run-timelines/testdata/<incident>/ holds the REAL gh api responses for
-# the head of one incident PR (check-runs?filter=all and ?filter=latest, the
-# combined status, trimmed to the fields the consumers read, every row as
-# GitHub returned it) and pr.json: the head, plus the mergeStateStatus the
-# incident ticket records (its `source` field quotes the ticket). ONE gh stub
-# serves those files to the real consumers; the verdict of each is asserted
-# against the recorded mergeStateStatus: a consumer is green exactly when
-# GitHub said CLEAN. A workflow-text pin cannot model event semantics (a
-# cancelled run, a re-run, an Expected check); a recorded timeline can.
-#
-# Usage: bash scripts/ci/test-check-run-timelines.sh [--check-ci SCRIPT]
-#   --check-ci SCRIPT   run the check-ci.sh consumer from SCRIPT (a parent
-#                       commit's copy: the RED control for the 3473 incident).
-# Exit: 0 all cases passed; 1 at least one failed.
+# Exit: 0 all cases passed; 1 at least one failed; 64 unknown option.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -233,7 +219,6 @@ fi
 
 LINT="$ROOT/scripts/ci/lint-required-check-cancel.sh"
 RULES="$CORPUS/rules-main.json"
-# The two recorded workflows are from the time when this check was required.
 printf 'codeowner-review-gate\n' > "$TMP/required-then"
 if python3 -I -c 'import yaml' 2>/dev/null; then
     lint_out=$(bash "$LINT" --required "$TMP/required-then" "$CORPUS/lint/3588-pr1226-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?

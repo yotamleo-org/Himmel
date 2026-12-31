@@ -1,43 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lanes/worker-pr-open.sh
-#
-# WHY. A worker's inline `gh pr create --title … --body "<markdown>"` was
-# intermittently denied with `Stage 2 classifier error`, and an
-# immediate retry escalated to `[Out-of-Place Publication]`. The operator's
-# read: the classifier reacts to the PR body TEXT carried inline in the Bash
-# command a worker types (multi-paragraph markdown, `diff --stat` blocks,
-# `worker-burn:` lines, quoted denial strings), not to the act of publishing.
-#
-# The fix: title and body come from FILES, never argv, so the Bash command a
-# worker runs is always the same short fixed literal — two file paths — no
-# matter what the PR says. The body only ever reaches `gh` as an argv element
-# of a CHILD process this script execs (via the forge seam below); it never
-# appears in the command the classifier reads.
-#
-# Usage: worker-pr-open.sh <title-file> <body-file> [--base <branch>] [--humanized-body <file>] [--pr-park] [--notify-ready] [--chief-thread <id>]
-#
-# Idempotent: finds an open PR for the current branch (forge_pr_find_open)
-# and updates its body instead of opening a second one.
-#
-# Refuses (exit 1): on `main`, when the branch has no upstream, on an empty
-# body file, when opening, on a core change with neither a signed spec nor a bypass (scripts/lib/core-spec-gate.sh), on a body whose first heading is not a passing `## User summary`
-# (scripts/lib/pr_user_summary.py, open and update alike), when updating, in a repo whose opens need a certificate, with a body that
-# scripts/ci/check-pr-body-local.sh refuses, or when opening (not updating) a PR before /pr-check finished: a cr-pending marker still held, or no `avail ... ok` ledger row at that head (a
-# repo listed in scripts/guardrails/himmel-adapters.json needs no ledger row, only
-# the marker hold: its CI, the chief's judge and the signed GO stand in).
-# No retry logic — a classifier denial of THIS invocation is
-# the stuck-playbook Stage 2 / Out-of-Place rows' territory, not this
-# script's.
-#
-# Also on every run, open or update: the real diff is measured, the body carries one `pr-size:` line, SIZE-WARN goes to
-# stderr past the soft band, and past the hard or CodeRabbit band the chief gets one `real` SIZE-ESCALATE row. No count
-# refuses; only a diff that cannot be measured refuses an open. The thresholds live in scripts/ci/pr-size-bands.tsv.
-#
-# Success: exactly one line, `PR <number> <url> <head-sha>`.
-# Failure: the forge/gh error verbatim on stderr, non-zero exit.
-#
-# Platform guard: POSIX bash plus git and gh/bb (all already required by
-# scripts/lib/forge.sh).
+# worker-pr-open.sh - open or update the branch's PR, with title and body read from files.
+# Platform guard: POSIX bash plus git and gh/bb.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -356,7 +319,7 @@ holds_narrow_check() {
 holds_set_body_line() {
     body=$(printf '%s\n' "$body" | OW="$OW_LINE" awk '/^outside-writes:/ { if (!done) { print ENVIRON["OW"]; done = 1 } next } { print } END { if (!done) print ENVIRON["OW"] }')
 }
-holds_narrow_apply() { # <PR number>: the PR's files become the worker's rows; it never fails the PR
+holds_narrow_apply() {
     local pr="$1" key="${HIMMEL_HOLD_KEY:-}" doc="${HIMMEL_HOLD_DOC:-}" repo
     if [ -z "$key" ] || [ -z "$doc" ] || ! command -v python3 >/dev/null 2>&1 || [ ! -r "$holds_py" ]; then return 0; fi
     repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0 # swallow-ok: no repo identity means no rows, and narrowing never fails a PR
@@ -516,9 +479,6 @@ if [ -z "$existing_pr" ]; then
         echo "ERR worker-pr-open: refused — a sync of a registered fork is never a PR (see above)" >&2
         exit 1
     fi
-    # A PR on a registered adopter repo (origin nwo in himmel-adapters.json, read from this
-    # harness's primary checkout) has no CR ledger here: the repo's CI, the chief's judge and
-    # the signed GO stand in for the record. The pending-marker hold above still applies.
     # shellcheck disable=SC1091
     . "$HERE/../lib/pr-head-reviewed.sh"
     use_raw_body=0
@@ -545,10 +505,6 @@ if [ -z "$existing_pr" ]; then
     holds_narrow_check
     holds_set_body_line
     # Capture stdout (the PR URL) and stderr (diagnostics, plus the
-    # CodeRabbit-trigger confirmation) into SEPARATE streams —
-    # merging them with `2>&1` let a stderr line race the URL for "first
-    # line" on some hosts/gh versions. On failure, diagnostics come from the
-    # captured stderr file; on success it is discarded.
     pr_origin_at_reviewed_head "$toplevel" "$branch" "$head_sha" || exit 1
     create_err=$(mktemp "${TMPDIR:-/tmp}/worker-pr-open-create-err.XXXXXX") || { echo "ERR worker-pr-open: mktemp failed" >&2; exit 1; }
     if ! out=$(forge_pr_create "$title" "$body" "$BASE" "$branch" 2>"$create_err"); then

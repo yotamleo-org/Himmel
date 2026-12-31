@@ -41,7 +41,7 @@ EOF
 cat > "$SUITE/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  --input-type=module*) cat "$S/runs-said" ;;
+  --input-type=module*) printf '%s' "$DC_T" > "$S/ticket-seen"; cat "$S/runs-said" ;;
   *qa-model-replay.mjs*) if [ -f "$S/slow-chart" ]; then sleep 30 & echo "$$ $!" > "$S/pids"; wait; fi; cat "$S/replay" ;;
   *" comments "*) cat "$S/comments" 2>/dev/null; [ ! -f "$S/comments-fail" ] ;;
   *" get "*) [ ! -f "$S/slow-get" ] || sleep 30; cat "$S/ticket" ;;
@@ -95,6 +95,14 @@ has "missing line warns" "$OUT" 'Caller: WARN the ticket says it runs'
 has "timer not enabled warns" "$OUT" "WARN x.timer is not enabled"
 : > "$S/timer"; rm "$S/comments" "$S/posts"; run
 has "an unread timer state is not a warning" "$OUT" "x.timer check not done: unreadable"
+
+reset
+printf 'ABC-1: a ticket\n\n## Agent detail\n\n**Runs:** a \\_nightly\\_ timer\n\n**Called by:**\n\n```sh\nx.timer\n```\n' > "$S/ticket"
+echo there > "$S/runs-said"
+echo enabled > "$S/timer"
+run
+has "a bold Runs label of the markdown body is read" "$OUT" '3. Caller: the "Runs:" line is answered'
+has "the check gets labels without marks and a fenced value right below" "$(cat "$S/ticket-seen")" $'Runs: a _nightly_ timer\nCalled by:\nx.timer'
 
 reset; : > "$S/slow-chart"
 DONE_CHECK_LIMIT=3 run

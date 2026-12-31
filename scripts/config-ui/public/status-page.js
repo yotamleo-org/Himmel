@@ -46,10 +46,11 @@ function remember(host) {
     if (e.scrollLeft || e.scrollTop) boxes.push([cls, n, e.scrollLeft, e.scrollTop]);
   }
   const text = el?.matches("input") ? [el.selectionStart, el.selectionEnd] : null;
-  return { boxes, x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
+  return { boxes, nextOpen: !!host.querySelector(".w21-next[open]"), x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
 }
 function recall(host, was, moved) {
   if (!moved) {
+    if (was.nextOpen) host.querySelector(".w21-next")?.setAttribute("open", "");
     for (const [cls, n, left, top] of was.boxes) {
       const e = [...host.querySelectorAll("*")].filter((x) => (x.getAttribute("class") ?? "") === cls)[n];
       if (e) { e.scrollLeft = left; e.scrollTop = top; }
@@ -246,7 +247,8 @@ export function statusPage(page) {
     unfloat();
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
-    host.replaceChildren(...(shownModel ? content(shownModel) : waiting()));
+    const lapse = shownModel?.credit ? [make("p", "w21-credit w21-warn", shownModel.credit)] : [];
+    host.replaceChildren(...lapse, ...(shownModel ? content(shownModel) : waiting()));
     keepStream(has(ui.t) && !host.querySelector(".w21-subpage") ? ui.t : "", host);
     const h1 = host.querySelector("h1");
     if (h1) h1.tabIndex = -1;
