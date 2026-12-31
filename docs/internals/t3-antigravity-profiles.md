@@ -50,7 +50,7 @@ Optional registry fields per profile:
 |---|---|---|---|---|
 | `design` | `antigravity_design` | workspace | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`, `higgsfield-prompting`, `cook` (Leonxlnx/cook, MIT, pinned `b23cac6fd943`, root-skill shape unproven); `banner-design`, `brand`, `slides`, `ui-styling` of `ui-ux-pro-max` and `higgsfield-marketplace-cards` are dropped to stay at 22 ; `archify` is in `excludePlugins` of `design` and `creative`: both sit at the 22-skill cap, so it stays Claude-only (`design-diagram`, `creative`) until an operator swaps a skill out |
 | `creative` | `antigravity_creative` | workspace | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides, cook; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting`, `higgsfield-prompting` |
-| `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied), plus local `gemini-prompting`; the `himmel-bus` MCP server |
+| `chief` | `antigravity_chief` | Himmel-always | the workflow chief (Neon) on Gemini | `handover`, `pr-check`, `stuck-playbook`, `qmd`, `ticket-standard`, `effort-assess`, `minerva`, `release-manager` (the skill; the role stays denied), plus local `gemini-prompting` |
 | `worker` | `antigravity_worker` | Himmel-always | builds, Minerva specs and plans, critics | 16 `skillAllow` names, among them `minerva`, `effort-assess`, `ticket-standard`, `grilling`, `brainstorming`, `writing-plans`, plus local `gemini-prompting` |
 
 Each profile also carries a `purpose` string (and `uiProfile: true` on `design` and `creative`), printed by
@@ -171,9 +171,7 @@ role; `chief-relay` and the other denied roles still are.
   the source thread's instance; fork in the T3 UI. A selection that names only the Antigravity driver or a
   Gemini model, with no instance id, is refused from any Antigravity thread, and on `t3_thread_configure`
   from every caller.
-- **Messaging.** In the chief thread, `bus agy-chief <name>` registers the chief and binds its agy pid
-  (`marketplace/plugins/himmel-bus/README.md`). A T3 restart gives the chief a new pid, so the new thread runs
-  `bus agy-chief <new> --predecessor <old>`.
+- **Messaging.** The chief writes to its workers as T3 thread messages; its thread has no message bus server.
 
 ## What it writes
 
