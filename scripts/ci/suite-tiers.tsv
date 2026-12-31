@@ -414,6 +414,7 @@ scripts/handover/chief-kit/test-cut-tag.sh	local	behaviour suite, 0 catches in t
 scripts/handover/chief-kit/test-delta-class.sh	pr	trust-path
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, new generator-driven reader agreement
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
+scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path

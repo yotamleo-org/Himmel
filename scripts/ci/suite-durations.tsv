@@ -482,6 +482,7 @@ scripts/handover/chief-kit/test-chief-wait.sh	296
 scripts/handover/chief-kit/test-cut-tag.sh	3
 scripts/handover/chief-kit/test-delta-class.sh	6
 scripts/handover/chief-kit/test-fleet-manifest.sh	17
+scripts/handover/chief-kit/test-fleet.sh	18
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	54
 scripts/handover/chief-kit/test-gen-briefs.sh	606
 scripts/handover/chief-kit/test-gen-judge-brief.sh	65

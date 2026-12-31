@@ -21,7 +21,6 @@ scripts/handover/test-resume-slot.sh	4
 scripts/handover/chief-kit/test-ready-check-f.sh	253
 scripts/handover/chief-kit/test-ready-check-g.sh	319
 scripts/handover/chief-kit/test-ready-check-proof-wiring.sh	86
-scripts/handover/chief-kit/test-fleet.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker.sh	188
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
