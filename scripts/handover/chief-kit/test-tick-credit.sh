@@ -17,15 +17,24 @@ now="$(date +%s)"
 DAY=86400
 export HIMMEL_API_CREDIT_CONFIG="$W/credit-config.json" HIMMEL_API_CREDIT_SNAPSHOT="$W/credit-snapshot.json"
 acct() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","cap_usd":"50.00","reset_at":"2099-01-01T00:00:00Z"}' "$1" "$1"; }
-reading() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","grant_usd":"50.00","remaining_usd":"%s","starts_at":%s,"expires_at":%s,"observed_at":%s}' "$1" "$1" "$2" "$((now - 21 * DAY))" "$((now + 9 * DAY))" "$now"; }
-{ printf '{"version":1,"ledger_path":"%s/credit-ledger.json","accounts":{' "$W"; acct A; printf ','; acct B; printf '}}\n'; } > "$HIMMEL_API_CREDIT_CONFIG"
-{ printf '{"version":1,"accounts":{'; reading A 0; printf ','; reading B 20.00; printf '}}\n'; } > "$HIMMEL_API_CREDIT_SNAPSHOT"
+reading() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","grant_usd":"50.00","remaining_usd":"%s","starts_at":%s,"expires_at":%s,"observed_at":%s}' "$1" "$1" "$2" "$((now - 21 * DAY))" "$((now + ${3:-9} * DAY))" "$now"; }
+{ printf '{"version":1,"ledger_path":"%s/credit-ledger.json","accounts":{' "$W"; acct A; printf ','; acct B; printf ','; acct C; printf ','; acct D; printf '}}\n'; } > "$HIMMEL_API_CREDIT_CONFIG"
+{ printf '{"version":1,"accounts":{'; reading A 0; printf ','; reading B 20.00; printf ','; reading C 40.00 5; printf ','; reading D 30.00; printf '}}\n'; } > "$HIMMEL_API_CREDIT_SNAPSHOT"
+alert() { printf 'cadence:api-credit|api-credit: prepaid API credit lapses unused on %s. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page. Log: the Status page\n' "$(node -e 'console.log(new Date(process.argv[1] * 1000).toISOString().slice(0, 10))' "$((now + $1 * DAY))")"; }
 
 mkdir -p "$REPO/scripts/luna"
 cp "$HERE/../../luna/cadence-alert.sh" "$REPO/scripts/luna/"
 printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$HIMMEL_ALERT_KIND" "$1" >>"%s/sent"\n' "$W" >"$W/send"
 chmod +x "$W/send"
 export CADENCE_ALERT_SEND_CMD="$W/send" CADENCE_ALERT_DEDUPE_DIR="$W/alert-sent" CADENCE_ALERT_SEND_FAILED_MARK="$W/send-failed"
+
+TICK_FAST=1 bash "$SUT" >/dev/null 2>&1
+if [ -s "$W/sent" ]; then fail "tick: the board's fast tick sent an alert"; else pass "tick: the board's fast tick sends nothing"; fi
+mkdir -p "$HOME/.himmel/state"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh"
+( himmel_flock 9; bash "$SUT" >/dev/null 2>&1 9>&- ) 9>>"$HOME/.himmel/state/api-credit-alert.lock"
+if [ -s "$W/sent" ]; then fail 'tick: a tick sent an alert while another one held the send'; else pass 'tick: a second tick skips the send while one holds it'; fi
 
 for mode in compact verbose; do
     if [ "$mode" = verbose ]; then out="$(bash "$SUT" --verbose 2>/dev/null)"; else out="$(bash "$SUT" 2>/dev/null)"; fi
@@ -34,8 +43,7 @@ for mode in compact verbose; do
 done
 
 sent="$(cat "$W/sent" 2>/dev/null)"
-if grep -Eq '^cadence:api-credit\|api-credit: prepaid API credit lapses unused on [0-9]{4}-[0-9]{2}-[0-9]{2}\.' <<<"$sent" && [ "$(grep -c . <<<"$sent")" = 1 ]; then pass 'tick: two ticks send one alert'; else fail "tick: not exactly one alert in '$sent'"; fi
-if grep -Eq 'usd|\$|20\.00|50\.00|account [AB]' <<<"$sent"; then fail "tick: the alert names an amount or an account: '$sent'"; else pass 'tick: the alert names no amount and no account'; fi
+if [ "$sent" = "$(alert 5; alert 9)" ]; then pass 'tick: two ticks send one alert for each expiry date, with no amount and no account'; else fail "tick: expected one alert per date, got '$sent'"; fi
 
 printf 'not json\n' > "$HIMMEL_API_CREDIT_SNAPSHOT"
 out="$(bash "$SUT" 2>/dev/null)"

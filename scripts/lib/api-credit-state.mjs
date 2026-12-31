@@ -874,10 +874,11 @@ export function creditDue(summary) {
     .sort((a, b) => a.expires_on.localeCompare(b.expires_on));
 }
 export function creditLine(summary) {
-  const unread = summary.verdict !== 'PROCEED' || summary.accounts.some((r) => r.state === 'invalid-reading');
-  const due = creditDue(summary).map((r) => `account ${r.account} loses about $${Math.round(Number(r.projected_unused_usd))} on ${
+  const unread = summary.verdict !== 'PROCEED' || summary.accounts.some((r) => r.state === 'invalid-reading' || r.state === 'no-reading');
+  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  const due = creditDue(summary).map((r) => `account ${r.account} loses about $${Math.max(1, Math.round(Number(r.projected_unused_usd)))} on ${
     new Date(`${r.expires_on}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
-  } (in ${r.days_left} ${r.days_left === 1 ? 'day' : 'days'})`);
+  } (in ${days(r.days_left)}${r.reading_age_days === undefined ? '' : `, by a reading ${days(Math.max(1, r.reading_age_days))} old`})`);
   if (due.length) return `API credit will lapse unused: ${due.join('; ')}.${unread ? ' Some credit could not be read.' : ''}`;
   return unread ? 'API credit could not be read, so it is not known whether any is about to lapse.' : null;
 }
