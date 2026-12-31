@@ -18,7 +18,7 @@
 #   ## 📄 Docs drift     — mapped sources changed without their docs
 #   ## Suggested order    — heuristic ordering (--llm enriches)
 #
-# billed-opt-in: arming
+# billed-opt-in: HIMMEL_BILLED_OK
 #
 # Output path via the single-root resolver:
 #   - Mode B (HANDOVER_DIR set) → $HANDOVER_DIR/morning-report-$(date +%F).md
@@ -92,7 +92,7 @@ Optional:
   --backlog-limit N        Accepted and ignored (the Backlog section was removed).
   --llm                    Enrich TL;DR + Suggested order via a bounded
                            `claude` turn (default OFF). Also enabled by
-                           MORNING_REPORT_LLM=1.
+                           MORNING_REPORT_LLM=1. Requires HIMMEL_BILLED_OK=1.
   --llm-model MODEL        Model for --llm. Default `sonnet`.
   --dry-run                Print the report to stdout; touch no files.
 
@@ -753,6 +753,7 @@ fi
 tldr_final="$tldr_default"
 order_final="$order_default"
 llm_status=""
+report_rc=0
 
 extract_block() {
     printf '%s\n' "$1" | sed -n "/<<<$2_BEGIN>>>/,/<<<$2_END>>>/p" | sed '1d;$d'
@@ -760,6 +761,13 @@ extract_block() {
 
 if [ "$LLM" -eq 1 ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
     echo "NOTE: skipping --llm under Codex (no nested claude fork); using deterministic heuristics" >&2
+    LLM=0
+fi
+
+if [ "$LLM" -eq 1 ] && [ "${HIMMEL_BILLED_OK:-}" != 1 ]; then
+    echo "WARNING: --llm requires HIMMEL_BILLED_OK=1. Writing the plain report." >&2
+    llm_status="unarmed"
+    report_rc=2
     LLM=0
 fi
 
@@ -956,6 +964,7 @@ EOF
     case "$llm_status" in
         (ok)         printf -- '- This report: one bounded %s turn (--llm)\n\n' "$LLM_MODEL" ;;
         (failed)     printf -- '- This report: one %s turn (--llm) failed; heuristic used\n\n' "$LLM_MODEL" ;;
+        (unarmed)    printf -- '- This report: no Claude turn (no billing opt-in)\n\n' ;;
         (skipped)    printf -- '- This report: no Claude turn (usage check did not approve the call)\n\n' ;;
         (unresolved) printf -- '- This report: no Claude turn (--llm plugin profile did not resolve)\n\n' ;;
         (*)          printf -- '- This report: no Claude usage (default run)\n\n' ;;
@@ -1138,11 +1147,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY briefing: would write to $OUT_FILE"
     echo "DRY briefing: body:"
     printf '%s\n' "$briefing"
-    exit 0
+    exit "$report_rc"
 fi
 
 mkdir -p "$(dirname "$OUT_FILE")"
 printf '%s\n' "$briefing" > "$OUT_FILE"
 [ -n "$ledger_new" ] && printf '%s' "$ledger_new" >>"$ledger"
 echo "briefing: wrote $OUT_FILE ($pr_count PRs, $commit_count commits, ${#ticket_keys[@]} ticket keys)"
-exit 0
+exit "$report_rc"
