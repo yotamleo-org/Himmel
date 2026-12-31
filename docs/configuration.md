@@ -120,7 +120,6 @@ These are read by a hook, so they must be set in the shell that **launches**
 |---|---|---|---|---|---|
 | A deliberate one-off edit on the default branch | session · `EDIT_ON_MAIN_OK=1 claude` | that session | an edit on `main` proceeds | quit and relaunch without it | `scripts/hooks/block-edit-on-main.sh` |
 | The update-available nudge and the Codex hook approval check at session start | session · `UPDATE_CHECK_DISABLE=1 claude` | that session | no update line and no Codex approval line at session start | launch without it | `scripts/hooks/check-update-available.sh` |
-| Skip writing the review-owed marker for one push | one push · `SKIP_CR=1 git push` (a git gate, so a per-command prefix works) | that push | no review-owed marker is written | push without it | `scripts/hooks/check-cr-before-push.sh` |
 
 Every off switch, by layer: [§5](#5-off-switches).
 
@@ -169,10 +168,9 @@ layers:
   `artifact-leakage`, `leak-classes`), and run secret/leak/security scans,
   changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks,
   and affected test suites on every pull request.
-- **Claude Code hooks** (`.claude/settings.json` → `scripts/hooks/`) gate what
-  a live session can do at the tool-call layer: no edits on `main`, no secret
-  reads, no PR creation while a review is owed, no merging over unresolved
-  review threads.
+- **Claude Code hooks** (`.claude/settings.json` and plugin hooks → `scripts/hooks/`) gate what
+  a live session can do at the tool-call layer: no secret reads, no destructive
+  commands, no token leaks or data egress, and bounded MCP calls.
 - **Sanctioned scripts** own the dangerous transitions: auto-merge
   (`scripts/handover/merge-on-green.sh`), human-authorized merge
   (`scripts/merge-public-on-green.sh` — human-authorized only, via Telegram).
@@ -197,12 +195,10 @@ cutover) — there is no propagation tail.
 flowchart TD
     T["Jira ticket<br/>(scripts/jira CLI)"] --> W["/worktree type/slug<br/>isolated branch + worktree"]
     W --> B["build with Claude<br/>(optionally delegated to lanes)"]
-    B --> C["git commit<br/>gate: commit-msg format"]
-    C --> P["git push<br/>gates: attestation trailers, npm audit,<br/>no-push-to-main — writes the CR marker"]
-    P --> R["/pr-check<br/>multi-agent review loop"]
+    B --> C["git commit<br/>pre-commit: gitleaks, shellcheck,<br/>artifact-leakage, leak-classes"]
+    C --> R["/pr-check or reader + judge<br/>cross-model review"]
     R -->|findings| B
-    R -->|clean| CM["CR marker cleared"]
-    CM --> PR["gh pr create<br/>gate: blocked while marker exists"]
+    R -->|clean| PR["git push & gh pr create<br/>PR CI: scans, lint-changed, catalogs, tests"]
     PR --> M{"merge gate<br/>block-unresolved-cr-merge:<br/>CI green + threads resolved<br/>(session-level; branch protection also applies, see §3.3)"}
     M -->|"operator: gh pr merge"| MAIN["main<br/>(origin — the public repo)"]
     M -->|"operator: /mergepub pr sha12 via Telegram<br/>(never agent-run — merge-public-on-green.sh refuses inside a session)"| MAIN
@@ -217,8 +213,8 @@ Step-by-step, with the enforcing file:
 | Edit | any Edit/Write | `scripts/hooks/block-edit-on-main.sh` — must be in a worktree, never `main` |
 | Commit | `git commit` | pre-commit hooks in `.pre-commit-config.yaml`: `gitleaks`, `shellcheck`, `artifact-leakage`, `leak-classes` |
 | Push / PR CI | `git push` / pull request | `.github/workflows/pr.yml`: secret/leak/security scans (gitleaks, lockfiles, npm audit/licenses/signatures), changed-file lints (`scripts/ci/lint-changed.sh`), generated catalog checks, and affected test suites |
-| Review | `/pr-check` | multi-agent panel (`.claude/commands/pr-check.md`); a clean result clears the marker |
-| Open PR | `gh pr create` | `scripts/hooks/check-cr-marker-on-pr-create.sh` blocks while the marker exists |
+| Review | `/pr-check` or reader + judge | cross-model review before opening the PR (`AGENTS.md`, `.claude/commands/pr-check.md`) |
+| Open PR | `gh pr create` | `.github/workflows/pr.yml` checks and branch protection on `main` |
 | Merge | `gh pr merge`, or Telegram `/mergepub <pr> <sha12>` (`merge-public-on-green.sh`); armed auto-merge (`merge-on-green.sh`, `ARMAUTOMERGE=1`) admits a confirmed-private repo, or the ONE configured public origin under live-verified branch protection — `enforce_admins` enabled and required status checks present | `scripts/hooks/block-unresolved-cr-merge.sh` — CI green + zero unresolved review threads. Branch protection is also active on `main` (required status checks, `enforce_admins`, and the `protect-main` ruleset: squash-only, review threads resolved, no force-push, no deletion; it requires no approving review, and code-owner review of outside PRs comes from the required `codeowner-review-gate` check); this hook is one gate among several, not the whole gate |
 | Handover | `/handover` | state written to your handover store (`docs/internals/handover-system.md`) |
 
@@ -404,7 +400,6 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-memory-capture` | writes to the auto-memory store breaking its form rules | auth-gated | `MEMORY_CAPTURE_OK=1`; `MEMORY_TOPIC_MODE` (default `deny`) picks the topic-cap outcome, `warn` = an advisory instead of the deny |
 | `block-docker-privesc` *(plugin)* | privileged/secret-mounting docker runs | auth-gated | `DOCKER_PRIVESC_OK=1` |
 | `block-merged-pr-commit` *(plugin)* | `git commit` onto a branch whose PR already merged | auth-gated (hygiene) | `MERGED_PR_COMMIT_OK=1` |
-| `check-cr-marker-on-pr-create` | `gh pr create` while a review-owed marker exists | auth-gated | clean `/pr-check` (clears the marker) |
 | `guard-outside-issue-create` | an outside `gh issue create` or `gh api … /issues` POST with no fresh matching search | auth-gated | `OUTSIDE_ISSUE_SEARCH_OK=1` |
 | `block-unresolved-cr-merge` *(plugin)* | `gh pr merge` — two sub-gates: the reviewer set (each `critics.json` row by its mode, see [Reviewer modes](#reviewer-modes)), and CI not green | auth-gated | `CR_MERGE_GATE_OK=1` / `CI_MERGE_GATE_OK=1` (independent); `"review": "no_code_review"` (or `CR_PROFILE=none`) skips the reviewer sub-gate with a NOTE |
 | `guard-implementor-dispatch` *(plugin)* | expensive implementor-shaped `Agent` dispatches while the Claude subscription usage budget is hot (lane-steering off by default via `.policy.workflowGuards.implementor_lane_steering`) | auth-gated cost guard (fail-open; quota cap always on at ≥80% of the 5-hour window or ≥85% of the weekly window, warns at ≥65% / ≥70%) | `IMPL_GUARD_DISABLE=1` / `IMPL_GUARD_OK=1`; `.policy.workflowGuards.implementor_lane_steering` |
@@ -670,7 +665,7 @@ groups describe **how each key reaches code**, which is the #1 trap:
 |---|---|---|
 | TOOL-LOADED | a himmel CLI reads `.env` directly (via `scripts/lib/load-dotenv.sh`) — no export needed | `JIRA_*`, `BITBUCKET_*` |
 | PROCESS-ENV | scripts read the **live environment**; a value only in `.env` is invisible unless the key is one of the explicitly bridged exceptions listed in the file's header. The bridged behaviour keys (e.g. `HANDOVER_DIR`, `USER_SLUG`, `CR_PROFILE`, the `HIMMEL_INITIATIVE` family) now belong in `himmel.conf`, which the same loader reads before `.env` | `LUNA_VAULT_PATH`, `AFK_*` |
-| SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The **git-gate** skips listed in the same section (`SKIP_CR`, `PLATFORMS_TESTED_OK`, …) run in your own shell, so a per-command prefix (`SKIP_CR=1 git push`) works and is the preferred, one-push scope | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
+| SESSION-ONLY | per-launch bypasses/opt-ins, inventoried in the file. For **Claude Code hook** bypasses, set in the shell that **launches** `claude` — a per-call prefix never reaches those hooks. The local pre-commit hooks in [§3.1](#31-git-and-pull-request-gates) run in your own shell (`git commit --no-verify` skips them for one commit) | `EDIT_ON_MAIN_OK`, `READ_SECRETS_OK` |
 | EXTERNAL-TOOLS | the key lives in the tool's *own* `.env` (hermes: `~/.hermes/.env`, or `$HERMES_HOME/.env`; Telegram bridge: `~/.claude/channels/telegram/.env`) — setting it in the repo `.env` does nothing | `TELEGRAM_BOT_TOKEN` (bridge copy), hermes provider keys |
 
 The loader (`scripts/lib/load-dotenv.sh`) resolves the **primary checkout's**
@@ -1174,7 +1169,7 @@ subagents. External lanes appear only when configured — see the
 [lanes table in §4.1](#41-env--the-file-based-config) for the enabling keys,
 [hermes-runbook.md](hermes-runbook.md) for the hermes CR-critic and main tiers.
 The delegation *policy* (which tier gets what work) is prose in
-[CLAUDE.md](../CLAUDE.md); a pre-commit guard (`scripts/lanes/check.mjs`)
+[CLAUDE.md](../CLAUDE.md); a check (`scripts/lanes/check.mjs`)
 keeps the volatile lane inventory out of that file.
 
 ### 4.5 Telegram bridge
