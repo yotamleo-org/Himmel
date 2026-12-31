@@ -384,7 +384,7 @@ while IFS= read -r br; do
     [ -z "$br" ] && continue
     [ "$br" = "main" ] && continue
     [ "$br" = "$cur_branch" ] && continue
-    merged_pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$br" 'tolower($2)==tolower(b) && $1=="MERGED"{print $3; exit}')
+    merged_pr=$(awk -F'\t' -v b="$br" 'tolower($2)==tolower(b) && $1=="MERGED"{print $3; exit}' <<<"$pr_map")
     if [ -n "$merged_pr" ]; then
         stale_rows="$stale_rows| \`$br\` | worktree | PR #$merged_pr MERGED | prune |"$'\n'
     fi
@@ -406,7 +406,7 @@ if [ "$briefing_forge" = "github" ] && [ "$pr_map_ok" -eq 1 ] && [ "$open_ok" -e
         rb="${_ref#refs/remotes/origin/}"
         case "$rb" in HEAD|main|"$default_name") continue ;; esac
         [ "$_ts" -le "$stale_cutoff" ] || continue
-        grep -qixF -- "$rb" < <(printf '%s\n' "$open_branches") && continue
+        grep -qixF -- "$rb" <<<"$open_branches" && continue
         _pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$rb" '
             tolower($2) == tolower(b) { if ($1 == "OPEN") o = 1; else if ($1 == "MERGED" && !m) m = $3; else if ($1 == "CLOSED" && !c) c = $3 }
             END { if (o) print "OPEN"; else if (m) print "MERGED " m; else if (c) print "CLOSED " c; else print "none" }')
@@ -724,7 +724,7 @@ else if (o.unread.length) console.log("UNREAD\t" + o.unread.join(", "));
 if (o.state === "ok") for (const i of o.items) if (i.actor === "operator") console.log(["ITEM", i.key || "", i.title, i.act].map((s) => String(s).replace(/[\t\n]/g, " ")).join("\t"));' "$owed_reader" 2>/dev/null) \
         || owed_tsv=$'UNREAD\tthe owed reader did not run'
     needs_lines=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="ITEM"{ printf "Needs you: %s%s (action: %s)\n", ($2 != "" ? $2 " " : ""), $3, $4 }')
-    owed_unread=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="UNREAD"{ print $2; exit }')
+    owed_unread=$(awk -F'\t' '$1=="UNREAD"{ print $2; exit }' <<<"$owed_tsv")
 fi
 
 owed_line=""
@@ -971,7 +971,7 @@ EOF
     else
         printf -- '- Release progress: not available (the generator reads no release input)\n'
     fi
-    printf -- '- Next step: %s\n\n' "$(printf '%s\n' "$order_final" | awk 'NF && !/^_What you owe could not be read/{print; exit}')"
+    printf -- '- Next step: %s\n\n' "$(awk 'NF && !/^_What you owe could not be read/{print; exit}' <<<"$order_final")"
     printf '## 👥 Chiefs\n\n'
     if [ "$shifts_n" -gt 0 ]; then
         printf '| Chief | Span | PRs merged | Shift |\n|---|---|---|---|\n%s\n\n' "$chiefs_rows"
@@ -1043,11 +1043,11 @@ EOF
     if [ -n "$wip_keys" ]; then
         while IFS= read -r key; do
             [ -z "$key" ] && continue
-            title=$(printf '%s\n' "$inprogress_raw" | awk -F'\t' -v k="$key" '$1==k{print $4; exit}')
+            title=$(awk -F'\t' -v k="$key" '$1==k{print $4; exit}' <<<"$inprogress_raw")
             key_lc=$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')
             br=$(printf '%s\n' "$wt_branches" | tr '[:upper:]' '[:lower:]' | grep -F "$key_lc" | head -1 || true)
             if [ -n "$br" ]; then
-                pr=$(printf '%s\n' "$pr_map" | awk -F'\t' -v b="$br" 'tolower($2)==b && $1=="OPEN"{print $3; exit}')
+                pr=$(awk -F'\t' -v b="$br" 'tolower($2)==b && $1=="OPEN"{print $3; exit}' <<<"$pr_map")
                 annotated_branches="$annotated_branches$br"$'\n'
                 if [ -n "$pr" ]; then
                     printf -- '- **%s** — %s — worktree %s, PR #%s\n' "$key" "$title" "$br" "$pr"

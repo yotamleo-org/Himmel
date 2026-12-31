@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/test-ci-nightly-only-os.sh -- the full run of ci.yml is ubuntu only,
 # runs every suite, and no failure in it is swallowed or loses its logs.
-#
-# Pure text + evaluated-expression assertions over the workflow file (comments
-# stripped, so a comment cannot satisfy a policy check). No network, no PyYAML.
-#
-# Usage: bash scripts/ci/test-ci-nightly-only-os.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
