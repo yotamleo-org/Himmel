@@ -56,7 +56,7 @@ export HIMMEL_REPO="$t/himmel"
 check=$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh
 
 mkdir "$t/seed" && cd "$t/seed" && git init -q && mkdir -p scripts/ci scripts/cr scripts/handover/chief-kit scripts/x &&
-    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ &&
+    cp -R "$root/scripts/guardrails" "$root/scripts/lib" scripts/ && rm -rf scripts/lib/__pycache__ scripts/lib/test-worktree-inuse.sh &&
     cp "$root/scripts/handover/chief-kit/bucket-gitleaks.sh" scripts/handover/chief-kit/ &&
     cp "$root/scripts/ci/suite-durations.tsv" scripts/ci/ && printf 'scripts/x/test-bar.sh\t200\n' >> scripts/ci/suite-durations.tsv &&
     printf '#!/usr/bin/env bash\necho 1\n' | tee scripts/x/bar.sh > scripts/x/test-bar.sh && mkdir -p scripts/vm/boat && cp scripts/x/bar.sh scripts/vm/boat/boat-run.sh && cp scripts/x/bar.sh scripts/vm/boat/test-boat-run.sh && cp "$root/.gitleaks.toml" "$root/.leak-classes-ignore" . &&
