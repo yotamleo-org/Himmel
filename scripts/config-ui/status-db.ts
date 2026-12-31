@@ -27,6 +27,7 @@ export type DbFacts = {
   /** When the present head of an open pull request was first seen, by owner/name#12. */
   headSince?: Map<string, string>;
   headSeen?: Map<string, string>;
+  verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; qid?: string | null; name?: string | null; role?: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
   record?: DbRecord;
 };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
@@ -93,6 +94,28 @@ function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): 
   return { about, events, cut: rows.length > RECORD_LIMIT };
 }
 
+function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'verdicts'").all().length) return [];
+  return db.prepare(`SELECT path, repo, pr, branch, head, qid, name, verdict, cause, written_at FROM verdicts
+    WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
+      AND coalesce(model, '') NOT IN ('auto-go', 'chief-delta-noop')
+      AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
+      AND (pr IS NOT NULL OR (head IS NOT NULL AND head <> '') OR (branch IS NOT NULL AND branch <> ''))
+      AND NOT (pr IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'open')
+        AND EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'merged'
+          AND (verdicts.repo IS NULL OR lower(p.repo) = lower(verdicts.repo) OR lower(p.repo) LIKE '%/' || lower(verdicts.repo))))
+      AND NOT (pr IS NULL AND (head IS NULL OR head = '') AND branch IS NOT NULL
+        AND EXISTS (SELECT 1 FROM tickets t WHERE t.key = verdicts.branch AND t.state = 'wrapped')
+        AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.branch = verdicts.branch AND p.gh_state = 'open'))
+    ORDER BY written_at DESC, path DESC`).all()
+    .map((v) => ({
+      repo: v.repo ?? null, pr: v.pr ?? null, branch: v.branch ?? null, head: v.head ?? null,
+      qid: v.qid ?? null, name: v.name ?? null,
+      role: String(v.path ?? "").startsWith("t3:") ? "judge" : null,
+      verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null,
+    }));
+}
+
 const seenAt = (seen: string, obsLo: unknown) =>
   typeof obsLo === "number" && Number.isFinite(obsLo) && !(Date.parse(seen) >= obsLo) ? new Date(obsLo).toISOString() : seen;
 
@@ -122,6 +145,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
       headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
       headSeen: new Map(seenRows.map((e) => [e.subject, seenAt(e.seen, e.obs_lo)])),
+      verdicts: openVerdicts(db),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {

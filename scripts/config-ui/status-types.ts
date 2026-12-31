@@ -5,7 +5,11 @@ export type SrcId = "jira" | "db" | "git" | "t3" | "workers" | "promises" | "owe
 /** "review/open" */
 export type StepId = `${string}/${string}`;
 export type PullStep = "Draft" | "Checks running" | "A check failed" | "Clashes with main" | "Checks passed" | "Queued to merge" | "On hold" | "Waiting for you" | "Merged";
-export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null; since?: string; pullStep?: PullStep; who?: string };
+export type Pr = { repo: string; number: number; draft: boolean; step: StepId; ci: "green" | "running" | "red" | "none" | "unknown"; note?: string; ticket: string | null; since?: string; pullStep?: PullStep; who?: string; awaitingApproval?: true; autoMerge?: true };
+export type ReviewFinding = { pr: number | null; repo: string; ticket: string | null; cause: string | null };
+export type MainCiRun = { id: number; workflow: string; status: string; conclusion?: string | null; at: string | null };
+export type RedMainItem = { id: string; runId: number | null; workflow: string; commit: string; checks: string[] };
+export type MainCi = { running: MainCiRun[]; red: RedMainItem[]; last?: MainCiRun };
 export type MergedPr = { number: number; day: string; title: string; at?: number };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 export type RunState = "waiting" | "running" | "green" | "red" | "stopped" | "noresult";
@@ -77,6 +81,8 @@ export type StatusModel = {
   counts: { total: number; done: number; dropped: number; open: number; remainder: number; residual: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   /** One row per open PR in this repository. Null until GitHub has answered. */
   openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
+  reviewFindings?: ReviewFinding[] | null;
+  mainCi?: MainCi | null;
   otherLive?: OtherLive[];
   promises: { n: number; part: string; text: string; shown: boolean }[];
   /** Upload to merged, the middle value of the changes merged in the last day. null = the record holds none. */

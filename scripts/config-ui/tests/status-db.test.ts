@@ -6,10 +6,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
+import { buildStatus } from "../status-model";
 import { createStatusReader } from "../status-reader";
+import type { Src, SrcId } from "../status-types";
 import { openReader, openWriter, transact } from "../../state/db.mjs";
 // @ts-ignore the fixture is plain ESM
-import { addEvents, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+import { addEvents, addVerdictPapers, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -190,6 +192,70 @@ test("a failed ingest does not make the data fresh, and only an open row is aske
   expect(of("prs")).toContain("gh_state = 'open'");
   expect(of("ticket_holds")).toContain("released_event IS NULL");
   expect(of("slices")).toContain("state = 'open'");
+});
+
+test("readDbFacts returns active verdicts for GitHub PRs not yet in the local prs table and buildStatus matches them per reviewer role", () => {
+  const dir = scratch();
+  const s = seedStatusDb(dir);
+  const head99 = "c".repeat(40);
+  const head100 = "d".repeat(40);
+  const papers = join(dir, "papers");
+  const writePaper = (qid: string, name: string, lines: string[]) => {
+    const qdir = join(papers, qid);
+    mkdirSync(qdir, { recursive: true });
+    const file = join(qdir, `${name}.md`);
+    writeFileSync(file, lines.join("\n") + "\n");
+    return file;
+  };
+  const p99Reader = writePaper("r99", "reader", [
+    "# VERDICT r99 - reader", "", "written-at: 2026-12-21T10:00:00Z", "",
+    "## Verdict", "", `**NO-GO** for head \`${head99}\`.`, "",
+    "pr: 99", "repo: o/himmel", "branch: feat/proj-99", "nogo-cause: missing guard",
+  ]);
+  const p99Judge = writePaper("j99", "judge", [
+    "# VERDICT j99 - judge", "", "written-at: 2026-12-21T11:00:00Z", "",
+    "## Verdict", "", `**GO** for head \`${head99}\`.`, "",
+    "pr: 99", "repo: o/himmel", "branch: feat/proj-99",
+  ]);
+  const p100Reader = writePaper("r100", "reader", [
+    "# VERDICT r100 - reader", "", "written-at: 2026-12-21T11:00:00Z", "",
+    "## Verdict", "", `**NO-GO** for head \`${head100}\`.`, "",
+    "repo: o/himmel", "branch: feat/proj-100", "nogo-cause: missing test",
+  ]);
+  addVerdictPapers(dir, [p99Reader, p99Judge, p100Reader]);
+  const t3File = join(dir, "t3-verdicts.sqlite");
+  execFileSync("node", ["-e", `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT, ordinal INTEGER, type TEXT, updated_at TEXT, payload_json TEXT)");
+    const put = (id, title, at, text) => {
+      db.prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?)").run(id, title, at, JSON.stringify({ lineage: { relationshipToParent: "subagent" }, settledAt: at, modelSelection: { model: "gpt-6.3-astra" } }));
+      db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,0,'user_message',?,?)").run(id, at, JSON.stringify({ text: "Judge PROJ-1010" }));
+      db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,1,'assistant_message',?,?)").run(id, at, JSON.stringify({ text }));
+    };
+    put("mcp:launch:1111aaaa", "judge 1010", "2026-12-21T11:10:00Z", "NO-GO: one defect");
+    put("mcp:launch:2222bbbb", "judge 1010", "2026-12-21T11:20:00Z", "GO\\n\\nBlocking findings: none.");
+    db.close();
+  `, t3File]);
+  execFileSync("node", [join(import.meta.dir, "../../state/verdicts.mjs"), "threads", t3File], { env: { PATH: process.env.PATH, ...s.env } });
+  const dbFacts = readDbFacts(s.env);
+  expect(dbFacts.prs.some((p) => p.number === 99 || p.number === 100 || p.number === 1010)).toBe(false);
+  expect(dbFacts.verdicts?.length).toBe(5);
+
+  const sources = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
+  const github = new Map([
+    [99, { ci: "green" as const, conflict: false, branch: "feat/proj-99", title: "feat: [PROJ-99] unrecorded PR", bot: false, draft: false, head: head99 }],
+    [100, { ci: "running" as const, conflict: false, branch: "feat/proj-100", title: "feat: [PROJ-100] branch only verdict", bot: false, draft: false, head: head100 }],
+    [1010, { ci: "green" as const, conflict: false, branch: "PROJ-1010", title: "feat: [PROJ-1010] re-judged in fresh thread", bot: false, draft: false, head: "e".repeat(40) }],
+  ]);
+  const m = buildStatus({
+    jira: null, db: dbFacts, git: new Map(), t3: [], workers: {}, promises: null, owed: [],
+    github, sources, slug: "o/himmel",
+  }, null, Date.parse("2026-12-21T12:00:00Z")).model;
+  expect(m.reviewFindings).toEqual([
+    { pr: 99, repo: "o/himmel", ticket: null, cause: "missing guard" },
+    { pr: 100, repo: "o/himmel", ticket: null, cause: "missing test" },
+  ]);
 });
 
 test("I6: the feed opens the database only through the read-only reader and carries no write statement", () => {

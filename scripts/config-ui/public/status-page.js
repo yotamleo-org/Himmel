@@ -287,7 +287,7 @@ export function statusPage(page) {
       if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
       return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub: m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : [], tail: [ages] }), now];
     }
-    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m)];
+    if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m, seen, go)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
       const line = writtenLine(m.work, "ledger", Date.now());
       ages.append(make("span", line.className.includes("w21-warn") ? "w21-warn" : "", line.textContent));

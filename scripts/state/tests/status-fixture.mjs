@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openWriter, migrate, transact, acquireLease, writeHeading, writeLine } from '../db.mjs';
+import { addPaper } from '../verdicts.mjs';
 import { apply, changes, ledgerRows, needRows, orderRows, wanted } from '../import-work.mjs';
 
 const ev = (kind, subject, body, ts) => ({ ts, kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'status-fixture', pid: 1, host: 'h', body });
@@ -18,10 +19,11 @@ export function dirs(scratch) {
 }
 
 const ghPr = (number, headRefName, title, x = {}) => ({ number, headRefName, title, author: { login: 'human', is_bot: false }, mergeable: 'MERGEABLE', statusCheckRollup: [], ...x });
-export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')]) {
-  const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json');
+export function seedGithub(scratch, prs = [ghPr(12, 'proj-2-review', 'feat: [PROJ-2] count'), ghPr(13, 'proj-3-draft', 'feat: [PROJ-3] repeat'), ghPr(14, 'stray-branch-no-ticket', 'docs: a stray line'), ghPr(15, 'proj-8-work', 'feat: [PROJ-8] sync')], runs = []) {
+  const gh = path.join(scratch, 'gh-stub'), rows = path.join(scratch, 'gh-prs.json'), runRows = path.join(scratch, 'gh-runs.json');
   fs.writeFileSync(rows, JSON.stringify(prs));
-  fs.writeFileSync(gh, `#!/bin/sh\ncat '${rows}'\n`, { mode: 0o755 });
+  fs.writeFileSync(runRows, JSON.stringify(runs));
+  fs.writeFileSync(gh, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${rows}'; fi\n`, { mode: 0o755 });
   return gh;
 }
 export { ghPr };
@@ -152,6 +154,11 @@ export function addTicket(scratch, key, now = new Date()) {
   const db = openWriter(dirs(scratch).dbPath);
   transact(db, (tx) => tx.append(ev('ticket.record', key, rec(key, 'live'), now.toISOString())), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
+}
+
+export function addVerdictPapers(scratch, files) {
+  const db = openWriter(dirs(scratch).dbPath);
+  try { for (const file of files) addPaper(db, file); } finally { db.close(); }
 }
 
 export const issue = (n, title, x = {}) => {
