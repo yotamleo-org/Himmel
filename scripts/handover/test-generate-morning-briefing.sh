@@ -116,11 +116,28 @@ exit 0
 FAKE
 chmod +x "$FAKE_JIRA"
 
+export REPORT_TRACE="$TMP_ROOT/report.trace"
+mkdir -p "$TMP_ROOT/report-bin"
+export REPORT_BASH="$BASH"
+cat > "$TMP_ROOT/report-bin/bash" <<'STUB'
+#!/bin/sh
+case "$1" in
+    */lib/usage-preflight.sh)
+        echo preflight >> "$REPORT_TRACE"
+        echo "${REPORT_VERDICT:-PROCEED}"
+        exit "${REPORT_GATE_RC:-0}" ;;
+esac
+exec "$REPORT_BASH" "$@"
+STUB
+chmod +x "$TMP_ROOT/report-bin/bash"
+export PATH="$TMP_ROOT/report-bin:$PATH"
+
 FAKE_CLAUDE="$TMP_ROOT/claude-fake.sh"
 cat >"$FAKE_CLAUDE" <<'FAKE'
 #!/usr/bin/env bash
 # Emits sentinel blocks (with surrounding chrome) regardless of prompt; exit 0.
-cat <<'OUT'
+printf 'claude %s\n' "$*" >> "$REPORT_TRACE"
+jq -Rs '{result: ., is_error: false}' <<'OUT'
 some preamble chrome
 <<<TLDR_BEGIN>>>
 LLM TL;DR line one
@@ -141,7 +158,8 @@ chmod +x "$FAKE_CLAUDE"
 FAKE_CLAUDE_PARTIAL="$TMP_ROOT/claude-partial.sh"
 cat >"$FAKE_CLAUDE_PARTIAL" <<'FAKE'
 #!/usr/bin/env bash
-cat <<'OUT'
+printf 'claude %s\n' "$*" >> "$REPORT_TRACE"
+jq -Rs '{result: ., is_error: false}' <<'OUT'
 <<<TLDR_BEGIN>>>
 ONLY TLDR FROM LLM
 <<<TLDR_END>>>
@@ -153,7 +171,8 @@ chmod +x "$FAKE_CLAUDE_PARTIAL"
 FAKE_CLAUDE_BLANK="$TMP_ROOT/claude-blank-order.sh"
 cat >"$FAKE_CLAUDE_BLANK" <<'FAKE'
 #!/usr/bin/env bash
-cat <<'OUT'
+printf 'claude %s\n' "$*" >> "$REPORT_TRACE"
+jq -Rs '{result: ., is_error: false}' <<'OUT'
 <<<ORDER_BEGIN>>>
 
 1. FIRST NONBLANK STEP
@@ -401,6 +420,7 @@ assert_absent "10947: a chief signature in the ledger is not the operator's" "ch
 
 echo "TEST: --llm splices multi-line enriched blocks"
 OUT_LLM="$TMP_ROOT/llm.md"
+: > "$REPORT_TRACE"
 out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_LLM" --llm )
 file=$(cat "$OUT_LLM")
@@ -408,6 +428,19 @@ assert_contains "llm tldr spliced"   "LLM TL;DR line one"  "$file"
 assert_contains "llm tldr multiline" "LLM TL;DR line two"  "$file"
 assert_contains "llm order spliced"  "LLM-suggested first" "$file"
 assert_absent   "llm backlog block is not spliced" "theme A" "$file"
+
+if [ "$(head -1 "$REPORT_TRACE")" = preflight ]; then pass "usage checked first"; else fail "missing preflight before claude"; fi
+assert_contains "noninteractive mode" "--permission-mode dontAsk" "$(cat "$REPORT_TRACE")"
+assert_contains "JSON output" "--output-format json" "$(cat "$REPORT_TRACE")"
+for verdict in SKIPPED-BANK PROCEED; do
+    : > "$REPORT_TRACE"
+    gate_rc=0
+    if [ "$verdict" = PROCEED ]; then gate_rc=1; fi
+    out=$(REPORT_GATE_RC="$gate_rc" REPORT_VERDICT="$verdict" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$OUT_LLM" --llm)
+    if [ "$(cat "$REPORT_TRACE")" = preflight ]; then pass "refused before claude"; else fail "ran claude after refusal"; fi
+    assert_contains "refusal leaves the plain report" "Advance 1 In-Progress ticket(s)." "$(cat "$OUT_LLM")"
+    assert_contains "refusal is visible" "usage check" "$(cat "$OUT_LLM")"
+done
 
 echo "TEST: --llm fails open to heuristic when claude errors"
 OUT_LLF="$TMP_ROOT/llmfail.md"

@@ -786,8 +786,13 @@ ${inprogress_raw}"
     if ! llm_settings=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lanes/profile-settings.sh" bare); then
         llm_status="unresolved"
         echo "WARNING: --llm plugin profile 'bare' did not resolve; using heuristic" >&2
+    elif ! verdict=$(bash "$SCRIPT_DIR/../lib/usage-preflight.sh" </dev/null) || [ "$verdict" != PROCEED ]; then
+        llm_status="skipped"
+        echo "WARNING: skipping --llm because the usage check did not approve the call" >&2
     # launch-guard-ok: unattended text summary (stdin /dev/null, output captured)
-    elif llm_out=$($CLAUDE_CMD --settings "$llm_settings" --model "$LLM_MODEL" "$llm_prompt" </dev/null 2>/dev/null); then
+    elif llm_out=$("$CLAUDE_CMD" -p --settings "$llm_settings" --model "$LLM_MODEL" --permission-mode dontAsk --tools "" \
+        --max-turns 1 --output-format json "$llm_prompt" </dev/null 2>/dev/null |
+        jq -ers 'select(length == 1) | .[0] | select(.is_error != true) | .result | strings' 2>/dev/null); then
         llm_status="ok"
         t=$(extract_block "$llm_out" TLDR);    if [ -n "$t" ]; then tldr_final="$t"; else echo "WARNING: --llm TLDR block empty; using heuristic" >&2; fi
         o=$(extract_block "$llm_out" ORDER);   if [ -n "$o" ]; then order_final=$(if [ -n "$owed_block" ]; then printf '%s\n' "$owed_block"; fi; printf '%s\n' "$o"); else echo "WARNING: --llm ORDER block empty; using heuristic" >&2; fi
@@ -955,6 +960,7 @@ EOF
     case "$llm_status" in
         (ok)         printf -- '- This report: one bounded %s turn (--llm)\n\n' "$LLM_MODEL" ;;
         (failed)     printf -- '- This report: one %s turn (--llm) failed; heuristic used\n\n' "$LLM_MODEL" ;;
+        (skipped)    printf -- '- This report: no Claude turn (usage check did not approve the call)\n\n' ;;
         (unresolved) printf -- '- This report: no Claude turn (--llm plugin profile did not resolve)\n\n' ;;
         (*)          printf -- '- This report: no Claude usage (default run)\n\n' ;;
     esac
