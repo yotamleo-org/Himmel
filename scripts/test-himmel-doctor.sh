@@ -1755,6 +1755,12 @@ c24_runner_case 'a missing script inside x=$(...)' fail '@T@/missing/sub.sh' \
 c24_runner_case 'a missing script inside quoted x="$(...)"' fail '@T@/missing/sub-quoted.sh' \
     'x="$(@T@/missing/sub-quoted.sh)"'
 # shellcheck disable=SC2016
+c24_runner_case 'a missing script with arguments inside quoted x="$(... --flag)"' fail '@T@/missing/sub-args.sh' \
+    'x="$(@T@/missing/sub-args.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script via bash inside quoted x="$(bash ... --flag)"' fail '@T@/missing/sub-bash.sh' \
+    'x="$(bash @T@/missing/sub-bash.sh --flag)"'
+# shellcheck disable=SC2016
 c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
     '@T@/missing/redir.sh>@T@/out.log'
 # shellcheck disable=SC2016

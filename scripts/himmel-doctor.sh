@@ -1086,11 +1086,17 @@ _c24_extract_script_paths() {
     done
 }
 _c24_line_paths() {
-    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q=0 dq sq prev="" before="" in_env=0 in_if=0
+    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q=0 in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
     _c24_found_paths=""
     _c24_last_gates=""
     for w in "$@"; do
         before="$prev"; prev="$w"
+        if [ "$in_qsub" -eq 1 ]; then
+            case "$w" in
+                *\)\"*) w="${w/\)\"/)}"; in_qsub=0 ;;
+                *\`\"*) w="${w/\`\"/\`}"; in_qsub=0 ;;
+            esac
+        fi
         if [ "$in_q" -eq 1 ]; then
             dq="${w//[^\"]/}"; sq="${w//[^\']/}"
             if [ "$(( (${#dq} + ${#sq}) % 2 ))" -eq 1 ]; then
@@ -1180,7 +1186,14 @@ _c24_line_paths() {
                     skip_echo=1; in_cmd=0; in_env=0; continue ;;
                 *=*)
                     case "$w" in
-                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\`*|[A-Za-z_]*=\"\`*) in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*) in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\"\`*)
+                            dq="${w//[^\"]/}"
+                            if [ $((${#dq} % 2)) -eq 1 ]; then
+                                w="${w/=\"/=}"
+                                in_qsub=1
+                            fi
+                            in_cmd=0; in_env=0 ;;
                         *) continue ;;
                     esac ;;
                 *) in_cmd=0; in_env=0 ;;
