@@ -1,7 +1,7 @@
 # MCP server and client inventory
 
 First-party MCP servers run on the split TypeScript SDK (`@modelcontextprotocol/server`,
-`@modelcontextprotocol/core`, `@modelcontextprotocol/node`) rather than the v1 monolith.
+plus `@modelcontextprotocol/client` in `himmel-bus`) rather than the v1 monolith.
 Where this page cites SDK 2.4.0, pins outside `scripts/jira` have moved to 2.6.0;
 what this page reports as read or measured reflects 2.4.0. Protocol revision and
 SDK major are independent; the revision each server negotiates today and the
@@ -177,10 +177,10 @@ input-required elicitation flow; external and hosted servers stay unverified.
 
 ## First-party v2 server conventions
 
-First-party TypeScript MCP servers use the split v2 packages
-(`@modelcontextprotocol/server`, `@modelcontextprotocol/core`,
-`@modelcontextprotocol/node`) with exact version pins and no `@modelcontextprotocol/sdk`
-v1 monolith imports. Existing low-level `Server` handlers (registering literal
+First-party TypeScript MCP servers pin `@modelcontextprotocol/server` directly
+(exact version pins; `himmel-bus` also pins `@modelcontextprotocol/client`) with
+no `@modelcontextprotocol/sdk` v1 monolith imports or extra direct SDK packages.
+Existing low-level `Server` handlers (registering literal
 `tools/list` and `tools/call` method names) preserve their JSON schemas, custom
 validation and unknown-tool error dispatch rather than switching to high-level
 `McpServer.registerTool`.

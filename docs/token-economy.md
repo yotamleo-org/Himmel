@@ -263,12 +263,14 @@ ticket IDs, wrapper plumbing, sub-flag enumerations) that a reader only needs
 
 ### `CLAUDE.md` lean-invoke
 
-`AGENTS.md` is the canonical root instruction file (`CLAUDE.md` includes `@AGENTS.md`). Earlier, Claude Code loaded `CLAUDE.md` directly while Codex and Hermes loaded a generated projection. Re-sorting every rule by layer
+`AGENTS.md` is the canonical root instruction file (`CLAUDE.md` contains `@AGENTS.md`). Earlier, Claude Code loaded `CLAUDE.md` directly while Codex and Hermes loaded a generated projection. Rules are sorted by layer
 (hook/gate → one line naming the enforcer; reference detail → `docs/internals/`;
 recovery → the stuck-playbook; general engineering defaults → a user-scope
-block installed once by `adopt.sh`/`himmel-update`) and enforcing a
-pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, limit held in `limits/soft.tsv`) keeps
-the always-loaded instruction set from re-accreting.
+block installed once by `adopt.sh`/`himmel-update`). The pre-commit hook
+`scripts/hooks/check-agents-md-fresh.sh` keeps `AGENTS.md` under 5,800 B (and
+`GEMINI.md` under 2,048 B), while `scripts/ci/check-claude-md-budget.sh`
+enforces the `claude-md.himmel-bytes` ceiling in `limits/soft.tsv` against
+`CLAUDE.md`.
 
 **Method.** Tracked bytes straight from the object store (`git show <rev>:<path> | wc -c`)
 for the rule files; the skill/command listing rows reuse the skill/command description figures
@@ -286,9 +288,11 @@ the two measurements add without double counting. Tokens in the table below are 
 | **Codex total** | | **24,633** | **16,378** | **−8,255 (−33.5%)** | **~6,160 → ~4,090** |
 | Hermes | `AGENTS.md` (generated, total) | 20,851 | 14,143 | −6,708 (−32.2%) | ~5,210 → ~3,540 |
 
-Of the 12,310 B file, **11,537 B is himmel content** (what the budget gate
-held ≤ 12,288 B at the time; the limit is now 6,144 B) and **773 B is the upstream-owned `## graphify` section**,
-excluded from the budget at the time. The `CLAUDE.md` lean-invoke share alone is the
+Of the 12,310 B file in that measurement, **11,537 B was himmel content** (the
+budget gate held ≤ 12,288 B at that time; today `check-agents-md-fresh.sh` caps
+`AGENTS.md` under 5,800 B and `limits/soft.tsv` holds the `claude-md.himmel-bytes`
+ceiling) and **773 B was the upstream-owned `## graphify` section**,
+excluded from the budget. The `CLAUDE.md` lean-invoke share alone is the
 `CLAUDE.md`/`AGENTS.md` rows: **−6,708 B on every session of every harness.**
 On the operator's own machine the working principles were paid *twice* before
 (user-scope `~/.claude/CLAUDE.md` and the project file both state them); now

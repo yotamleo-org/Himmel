@@ -66,8 +66,12 @@ fork's himmel branch plus the one `install` line, run once per clone.
 
 ## Fork inventory
 
-The fork registry (`scripts/guardrails/himmel-adapters.json`) lists the
-forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
+The authoritative list of every registered fork and its tier (`CORE`, `LIGHT`, or `PARK`) lives in
+`scripts/guardrails/himmel-adapters.json` (standard: `docs/internals/fork-adapters.md`). Always audit
+coverage from that registry; the table below summarizes representative upstream hook and lint setups
+(dormant and archived forks such as `claude-obsidian`, `claude-squad`, `claude-statusline`,
+`claude-video`, `graphify`, `obsidian-second-brain`, `obsidian-skills`, and `twitter-cli` need no
+active hook setup):
 
 | Fork | Default | Language | Own hooks | Own lint | CI |
 |---|---|---|---|---|---|
@@ -80,8 +84,6 @@ forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
 | caveman | main | Go | none | `.editorconfig` | yes |
 | codex | main | Rust | none | prettier | yes |
 | effective-html | main | HTML / none | none | none | none |
-
-Archived forks (`claude-statusline`, `claude-squad`) need no hooks.
 
 ## Adopting a fork
 
