@@ -3697,6 +3697,17 @@ one_answer() {
     touch "$CASE/home/finding"
     PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
     refused_early "scan, a finding in the commits"
+    rm "$CASE/home/finding"
+    printf 'planted-finding\0' >"$WT/c.bin" && git -C "$WT" add c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm binary &&
+        git -C "$WT" rm -q c.bin && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm back || exit 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -rq planted-finding .' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits without the binary file" rc_is 0
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a binary file that a later commit takes back"
+    (cd "$WT" && pool run --payload "$CASE/payload" --commits "$base..$commit" -- true)
+    rc=$?
+    check "one answer: only scan takes commits" rc_is 2
     payload_case answer-archive
     mkdir "$CASE/packed" && echo planted-finding >"$CASE/packed/in.txt" && tar -C "$CASE/packed" -cf "$CASE/payload/files.tar" in.txt
     printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != dir ] || ! grep -q planted-finding in.txt' >"$CASE/bin/gitleaks" && chmod +x "$CASE/bin/gitleaks"

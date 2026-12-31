@@ -1394,6 +1394,13 @@ scan_commits() {
     GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" scan_run git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$1" "$SCRATCH/scan.git"
 }
 
+scan_range() {
+    local head list
+    list=$(git rev-list "$1") || return 1
+    for head in $list; do instabox_scan_tree || return 1; done
+    scan_commits "$1"
+}
+
 instabox_payload() { scan_commits "$base..$head" && scan_rest "$SCRATCH/payload"; }
 
 instabox_eligible() {
@@ -1490,11 +1497,11 @@ offer_instabox() {
 }
 
 cmd_scan() {
-    local repo=. head="${COMMITS#*..}" SEND_TREE=""
+    local repo=. SEND_TREE=""
     [ -n "$PAYLOAD" ] || die 2 "$USAGE"
     setup
     stage_payload
-    { boat_scan "$@" && { [ -z "$COMMITS" ] || { instabox_scan_tree && scan_commits "$COMMITS"; }; }; } >/dev/null 2>&1 ||
+    { boat_scan "$@" && { [ -z "$COMMITS" ] || scan_range "$COMMITS"; }; } >/dev/null 2>&1 ||
         { scan_refused; exit 125; }
 }
 
@@ -1806,6 +1813,7 @@ done
 LONGEST=$((TIMEOUT + 2 * IDLE_TTL))
 CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"
+[ -z "$COMMITS" ] || [ "$verb" = scan ] || die 2 "$USAGE"
 case "$verb" in
     acquire) cmd_acquire ;;
     run) cmd_run "$@" ;;

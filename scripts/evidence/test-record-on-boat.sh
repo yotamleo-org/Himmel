@@ -30,7 +30,7 @@ for p in scripts/evidence/record-on-boat.sh scripts/evidence/compose.mjs; do
 done
 cat > "$FIX/scripts/vm/boat/boat-pool.sh" <<'SH'
 #!/usr/bin/env bash
-printf 'pool %s\n' "$*" >> "$SUITE/calls"
+printf 'pool %s\n' "${*//$'\n'/ }" >> "$SUITE/calls"
 case "$1" in
     acquire) echo bx_t1 ;;
     scan) exit "$(cat "$SUITE/scan")" ;;
