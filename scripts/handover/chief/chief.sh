@@ -730,16 +730,17 @@ if [ -n "$PROJECT_ARG" ]; then
         project_dir="$project_canon"
     fi
 fi
-if [ -n "$project_dir" ]; then
-    _lg_rc=0; _lg_reason="$(bash "$HERE/../../lib/launch-guard-check.sh" "$project_dir")" || _lg_rc=$?
+enforce_project_launch_guard() {
+    local pdir="$1" _lg_rc=0 _lg_reason="" _lg_name _lg_phys
+    _lg_reason="$(bash "$HERE/../../lib/launch-guard-check.sh" "$pdir")" || _lg_rc=$?
     if [ "$_lg_rc" -ne 0 ]; then
         case "$_lg_rc" in
             1) ;;
             2) _lg_reason="folder cannot be resolved" ;;
             *) _lg_reason="launch-guard-check failed (rc $_lg_rc)" ;;
         esac
-        _lg_name="$(basename "$project_dir")"
-        _lg_phys="$(cd -P -- "$project_dir" 2>/dev/null && pwd -P)" || _lg_phys="$project_dir"  # swallow-ok: an unresolvable folder is named raw in the message
+        _lg_name="$(basename "$pdir")"
+        _lg_phys="$(cd -P -- "$pdir" 2>/dev/null && pwd -P)" || _lg_phys="$pdir"  # swallow-ok: an unresolvable folder is named raw in the message
         if [ "${UNGUARDED_LAUNCH_OK:-}" = "1" ]; then
             echo "WARN unguarded launch of $_lg_name in $_lg_phys ($_lg_reason; UNGUARDED_LAUNCH_OK=1)" >&2
         else
@@ -747,6 +748,30 @@ if [ -n "$project_dir" ]; then
             exit 18
         fi
     fi
+}
+
+inherit_project_from_doc() {
+    local src_doc="$1" _p="" _bt _p_canon
+    [ -f "$src_doc" ] || return 0
+    _bt="$(printf '\140')"
+    _p="$(sed -n "s/.*The project this console is FOR is \*\*${_bt}\([^${_bt}]*\)${_bt}\*\*.*/\1/p" "$src_doc" | head -n1)"
+    case "$_p" in
+        ''|none*) return 0 ;;
+    esac
+    case "$_p" in
+        /*) [ -d "$_p" ] || { err "--project must be an existing directory, got '$_p'"; err "(recorded as the project in the predecessor doc $src_doc)"; exit 1; } ;;
+        *) err "--project must be an existing directory, got '$_p'"; err "(recorded as the project in the predecessor doc $src_doc)"; exit 1 ;;
+    esac
+    _p_canon="$(cd "$_p" && pwd -P)"
+    if [ "$_p_canon" != "$repo" ]; then
+        project_dir="$_p_canon"
+        enforce_project_launch_guard "$project_dir"
+        project_doc_value="$project_dir"
+    fi
+}
+
+if [ -n "$project_dir" ]; then
+    enforce_project_launch_guard "$project_dir"
 fi
 project_doc_value="none — this console runs in the himmel checkout itself"
 [ -n "$project_dir" ] && project_doc_value="$project_dir"
@@ -3270,7 +3295,7 @@ update_release_token_in_doc() {
             replaced = 1
             next
         }
-        state == 0 && !replaced && /Release token:/ { state = 1; print; next }
+        state == 0 && !replaced && /[Rr]elease token( is)?:/ { state = 1; print; next }
         state == 1 && /^[[:space:]]*```/ { state = 2; print; next }
         state == 2 && /^[[:space:]]*```/ { state = 0; print; next }
         state == 2 {
@@ -3287,7 +3312,6 @@ update_release_token_in_doc() {
     ' "$target" > "$tmp" ) || arc=$?
     if [ "$arc" -ne 0 ]; then
         rm -f "$tmp"
-        [ "$arc" -eq 2 ] && return 0
         return "$arc"
     fi
     chmod "$orig_mode" "$tmp" 2>/dev/null || true
@@ -3449,6 +3473,9 @@ cmd_recover() {
     pred_abs="$pred_dir/$pred_base"
     pred_stem="${pred_base%.md}"
     pred_recovered="${pred_abs}.recovered"
+    if [ "$PROJECT_GIVEN" -ne 1 ] && [ -z "$project_dir" ]; then
+        inherit_project_from_doc "$pred_abs"
+    fi
 
     if [ -e "$pred_recovered" ]; then
         err "refusing to recover $pred_abs — already recovered ($(head -n 1 "$pred_recovered" 2>/dev/null || echo recorded))"

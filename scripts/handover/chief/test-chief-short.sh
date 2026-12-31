@@ -39,7 +39,7 @@ for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
         *) ln -s "$_e" "$fixture_repo/docs/${_e##*/}" ;;
     esac
 done
-rm -rf "$fixture_repo/scripts/handover/chief-kit"
+rm -rf "$fixture_repo/scripts/handover/chief-kit" "$fixture_repo/scripts/cr"
 
 C="$fixture_repo/scripts/handover/chief/chief.sh"
 QL="$fixture_repo/scripts/handover/queue-lock.sh"
@@ -114,7 +114,10 @@ rc_rec_held=0
 out_rec_held="$(chief recover "$docA" 2>&1)" || rc_rec_held=$?
 check "4c recover refuses while predecessor queue lock is still held" "$([ "$rc_rec_held" -ne 0 ] && echo refused || echo allowed)" "refused"
 check "4c recover refusal names the held predecessor lock" "$(printf '%s\n' "$out_rec_held" | grep -c 'queue lock is still held')" "1"
-lock_owner_file="$(find "$root/.locks/queue" -name owner.json | head -n 1)"
+lock_owner_file=""
+for _of in "$root/.locks/queue"/*.lock/owner.json; do
+    [ -f "$_of" ] && { lock_owner_file="$_of"; break; }
+done
 cp "$lock_owner_file" "$tmp/owner-backup.json"
 jq '.host = "remote-host.invalid"' "$tmp/owner-backup.json" > "$lock_owner_file"
 rc_rec_stale=0
@@ -147,6 +150,34 @@ rmdir "${docA}.tok.tmp"
 check "4e start fails when release token cannot be written back to handover page" "$([ "$rc_ro" -ne 0 ] && echo failed || echo ok)" "failed"
 check "4e failed token write releases the acquired queue lock" "$(HANDOVER_DIR="$root" bash "$QL" status "$docA" >/dev/null 2>&1; echo $?)" "0"
 check "4e failed token write reports token record error" "$(printf '%s\n' "$out_ro" | grep -c 'could not record release token')" "1"
+
+doc_legacy="$root/tester/demo/DEMO-nextleg-${today}Z-chief.md"
+cat > "$doc_legacy" <<EOF
+# Z — CHIEF — successor to none
+
+> Handover root: **\`${root}\`**; bucket **\`demo\`** (at \`${root}/tester/demo\`); you ship from and always run in **\`${fixture_repo}\`**.
+
+## ACTION ZERO
+
+8. **The queue lock on THIS document.** Its release token is:
+
+   \`\`\`text
+   old-legacy-token
+   \`\`\`
+EOF
+rc_leg=0
+out_leg="$(chief start "$doc_legacy" 2>&1)" || rc_leg=$?
+tok_leg="$(token_of "$out_leg")"
+check "4f start updates old template 'Its release token is:' block" "$rc_leg:$(grep -cF "$tok_leg" "$doc_legacy"):$(grep -cF 'old-legacy-token' "$doc_legacy")" "0:1:0"
+HANDOVER_DIR="$root" bash "$QL" release "$doc_legacy" "$tok_leg" >/dev/null 2>&1
+
+doc_notok="$root/tester/demo/DEMO-nextleg-${today}Y-chief.md"
+printf '# Y — CHIEF — successor to none\n\nNo token block here.\n' > "$doc_notok"
+rc_notok=0
+out_notok="$(chief start "$doc_notok" 2>&1)" || rc_notok=$?
+check "4g start fails closed when handover page has no release token block" "$([ "$rc_notok" -ne 0 ] && echo failed || echo ok)" "failed"
+check "4g missing token block releases the acquired queue lock" "$(HANDOVER_DIR="$root" bash "$QL" status "$doc_notok" >/dev/null 2>&1; echo $?)" "0"
+check "4g missing token block reports token record error" "$(printf '%s\n' "$out_notok" | grep -c 'could not record release token')" "1"
 
 foreign="$tmp/outside-app"
 mkdir -p "$foreign"
@@ -313,6 +344,16 @@ out_other_nc="$(chief recover "$docCol2" --project "$other_proj" --dry-run 2>&1)
 rc_other_nc=$?
 check "7f recover with noncolliding --project without --bucket succeeds" "$rc_other_nc" "0"
 check "7f recover with noncolliding --project targets the new project's bucket dir" "$(printf '%s\n' "$out_other_nc" | grep -cFx "would-handover-dir: $root/tester/second-project")" "1"
+
+rc_imp_ung=0
+UNGUARDED_LAUNCH_OK=0 chief recover --bucket custom-app --prefix CUSTOMAPP --dry-run >/dev/null 2>&1 || rc_imp_ung=$?
+check "7g recover via --bucket/--prefix without explicit page inherits outside --project and enforces launch guard" "$rc_imp_ung" "18"
+out_imp_rec="$(chief recover --bucket custom-app --prefix CUSTOMAPP 2>&1)"
+rc_imp_rec=$?
+docCol3="$(printf '%s\n' "$out_imp_rec" | sed -n 's/^doc: //p')"
+tokCol3="$(token_of "$out_imp_rec")"
+check "7g recover via --bucket/--prefix without explicit page preserves outside --project in successor" "$rc_imp_rec:$(grep -cF "$foreign" "$docCol3")" "0:1"
+HANDOVER_DIR="$root" bash "$QL" release "$docCol3" "$tokCol3" >/dev/null 2>&1
 
 rc_miss=0
 out_miss="$(chief start "$tmp/no-such-page.md" 2>&1)" || rc_miss=$?

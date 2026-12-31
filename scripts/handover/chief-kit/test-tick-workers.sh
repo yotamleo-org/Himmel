@@ -318,7 +318,7 @@ not_contains 'a wrapped (FREE) worker with no session omits the zero procs count
 
 template_and_owner_rows() {
 tpl3287="$HERE/../../../docs/handover/chief-template.md"
-awk '/^## Live state$/ { keep = 1 } /^## (Recovery and compaction|Compact instructions)$/ { keep = 0 } keep' "$tpl3287" > "$W/handover/chief.md"
+awk '/^## Live state$/ { keep = 1 } /^## Compact instructions$/ { keep = 0 } keep' "$tpl3287" > "$W/handover/chief.md"
 contains 'the template Live state section was extracted' "$(cat "$W/handover/chief.md")" 'workers: '
 o3287="$(bash "$SUT" --workers '')"
 contains 'the chief template'"'"'s own legs: placeholder reads livestate=ok on a chief with no workers' "$o3287" 'livestate=ok '
