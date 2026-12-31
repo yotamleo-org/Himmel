@@ -155,7 +155,8 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
     const derived = pullStepOf({ row: pRow, gh: live, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: live ? live.draft : p.draft, workerCi: word, plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
-    const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : go ? "go/signed" : seen;
+    const isDraft = derived && !("merged" in derived) && derived.step === "Draft";
+    const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : isDraft ? "review/open" : held ? "checks/parked" : go ? "go/signed" : seen;
     const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
     const step: StepId = rowStep ?? baseStep;
     const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : p.draft;

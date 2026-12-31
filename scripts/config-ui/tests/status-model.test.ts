@@ -506,6 +506,14 @@ test("active queue holds put a green pull request On hold without a pull row, an
     { title: "Chief desk", queue: { count: 2, oldest: NOW - 60_000 } },
     { title: "Idle desk", queue: { count: 0, oldest: null } },
   ]);
+  const offlineDraft = build(world([{ k: 1 }], {
+    github: null,
+    db: db({ prs: [dbPr(7, "PROJ-1", { draft: true })], signed: [{ pr: 7, head: HEAD }] }),
+    workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "green" }] },
+    sources: { ...SOURCES, github: { state: "error", stale: false, reason: "offline" } },
+  })).model;
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-1")).toMatchObject({ step: "review/open" });
+  expect(offlineDraft.tickets.find((t) => t.key === "PROJ-1")!.prs[0]).toMatchObject({ step: "review/open", draft: true, pullStep: "Draft" });
 });
 
 test("unfinished work and review extras are counted apart on open tickets", () => {

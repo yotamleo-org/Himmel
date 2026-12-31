@@ -193,12 +193,13 @@ test("an active queue hold overrides Checks passed without a pull row, unless a 
   expect(row(el, 12)).toContain("On hold");
   expect(row(el, 12)).not.toContain("Checks passed");
   expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
-  const failing = page(facts(events, undefined, { github: null, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
+  const ghError = Object.fromEntries(IDS.map((id) => [id, { state: id === "github" ? "error" : "ok", stale: false, ...(id === "github" ? { reason: "offline" } : {}) }])) as Record<SrcId, Src>;
+  const failing = page(facts(events, undefined, { github: null, sources: ghError, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
   expect(row(failing, 12)).toContain("A check failed");
   expect(row(failing, 12)).not.toContain("On hold");
   expect(groups(failing).map(([label]) => label)).toContain("The assigned agent has to act: 1");
   expect(groups(failing).map(([label]) => label)).not.toContain("The chief has to act: 1");
-  const draftGreen = page(facts([["pr.seen", "o/n#13", { repo: "o/n", number: 13, branch: "proj-3-draft", author: "human", is_draft: 1, is_fork: 0, created_at: at(100), head: HEAD }, at(2)]], undefined, { github: null, workers: { "PROJ-3": [{ pr: 13, head: HEAD, ci: "green" }] } }));
+  const draftGreen = page(facts([["pr.seen", "o/n#13", { repo: "o/n", number: 13, branch: "proj-3-draft", author: "human", is_draft: 1, is_fork: 0, created_at: at(100), head: HEAD }, at(2)]], undefined, { github: null, sources: ghError, workers: { "PROJ-3": [{ pr: 13, head: HEAD, ci: "green" }] } }));
   expect(row(draftGreen, 13)).toContain("Draft");
   expect(row(draftGreen, 13)).not.toContain("Checks passed");
   expect(groups(draftGreen).map(([label]) => label)).toContain("The assigned agent has to act: 1");
