@@ -69,7 +69,6 @@ if grep -qxF "no test of its own: scripts/lib/$absent" "$fx/err"; then pass "the
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
 if grep -qxF $'scripts/ci/test-pick-tests.sh\tnames scripts/ci/run-shell-tests.sh' "$fx/out"; then pass "finds readers from a subfolder"; else fail "missed a reader from a subfolder"; fi
-if ( cd "$repo" && bash "$pick" scripts/jira/src/client.ts 2> /dev/null ) | grep -q '^scripts/handover/chief-kit/test-proof-transition\.py'; then pass "a Jira source change picks the tests that drive the built CLI"; else fail "a Jira source change leaves the CLI flow tests out"; fi
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
@@ -126,6 +125,23 @@ scripts/config-ui/public/app.js scripts/config-ui
 scripts/config-ui/agui-web/src/poll.ts scripts/config-ui
 scripts/telegram/run.ts scripts/telegram
 scripts/telegram/run-prompt.md scripts/telegram
+ROWS
+while read -r path want; do
+    if (cd "$repo" && bash "$pick" "$path" 2> /dev/null) | cut -f1 | grep -xF "$want" > /dev/null; then pass "$path starts $want"; else fail "$path does not start $want"; fi
+done << 'ROWS'
+.claude/settings.json scripts/guardrails/test-hook-probe.sh
+.claude/settings.json scripts/hermes/test-parity-measure.sh
+.claude/settings.json scripts/lint/test-list-enforced-rules.sh
+.claude/settings.json scripts/lib/test-self-heartbeat-settings.sh
+.claude/agents/auditor.md scripts/test-agent-web-tools.sh
+scripts/himmel/phase/live scripts/himmel/test-phase-twice.sh
+scripts/hooks/initiative-runbook.md scripts/hooks/test-inject-initiative.sh
+scripts/state/CLAUDE.md scripts/agents-md/test-pointers.sh
+scripts/lib/provenance-read.sh scripts/test-uninstall-provenance.sh
+scripts/evidence/drivers/himmel/14349.sh scripts/evidence/test-driver-key-store.sh
+scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
+scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
+scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
