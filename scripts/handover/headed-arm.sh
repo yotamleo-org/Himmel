@@ -305,13 +305,13 @@ case "$ROLE" in chief) _effort_flag="" ;; esac
 case "$_effort_flag" in '' | low | medium | high | xhigh | max) ;; *) _effort_flag="" ;; esac
 _effort_args=()
 [ -z "$_effort_flag" ] || _effort_args=(--effort "$_effort_flag")
-LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
 _chief_sid=""
 record_chief_start() {
     [ "$ROLE" = chief ] && [ "${LAUNCHER##*/}" = claude ] && [[ "$1" =~ ^[0-9a-f-]{36}$ ]] || return 0
     bash "$_chief_launch_record" "$NAME" chief native chief "$1" "$(chief_context_strip_1m_suffix "$MODEL")" >> "$LOG" 2>&1 ||
         echo "$(date +%F_%T) WARN could not record the chief session id" >> "$LOG"
 }
+LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
 if [ "$ROLE" = "chief" ]; then
     _chief_launch_record="$(cd "$(dirname "$0")" && pwd)/launch-record.sh"
     _chief_profile_settings=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" chief) || {
@@ -330,9 +330,12 @@ if [ "$ROLE" = "chief" ]; then
     _chief_profile_args=(--settings "$_chief_profile_settings" --append-system-prompt-file "$_chief_brief")
     [ -z "$_chief_profile_mcp" ] || _chief_profile_args+=(--mcp-config "$_chief_profile_mcp" --strict-mcp-config)
     if [ "$HEADLESS" != 1 ] && [ "${LAUNCHER##*/}" = claude ]; then
-        _chief_sid="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null)" || _chief_sid=""
-        _chief_sid="$(printf '%s' "$_chief_sid" | tr 'A-F' 'a-f')"
-        [ -z "$_chief_sid" ] || _chief_profile_args+=(--session-id "$_chief_sid")
+        if _chief_sid="$(node -p 'require("node:crypto").randomUUID()')"; then
+            _chief_profile_args+=(--session-id "$_chief_sid")
+        else
+            _chief_sid=""
+            echo "headed-arm: could not assign a chief session id. Usage may show an unknown role." >&2
+        fi
     fi
     LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")
     if [ "$HEADLESS" != "1" ] && [ "$RECORDER" != "1" ]; then
