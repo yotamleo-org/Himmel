@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: ask-mirror.sh < <Stop hook payload JSON>
 # Test seams: ASK_MIRROR_ROUTE replaces `bun <repo>/scripts/telegram/chief-route.ts`;
-# ASK_MIRROR_OWE replaces owe.sh. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
+# ASK_MIRROR_OWE replaces owe.sh; ASK_MIRROR_ADD replaces `bun <repo>/scripts/telegram/needs-you.ts add`. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
 set -u
 SECONDS=0
 
@@ -28,7 +28,9 @@ if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_D
 # shellcheck source=../../lib/timeout-bin.sh
 . "$REPO/scripts/lib/timeout-bin.sh"
 root="$(handover_root 2>/dev/null)" || exit 0  # swallow-ok: no handover root, no chief to mirror for
-[ -n "$root" ] && [ -d "$root/.locks/queue" ] || exit 0
+[ -n "$root" ] || exit 0
+own="${T3CODE_THREAD_ID:-}"
+[ -n "$own" ] || [ -d "$root/.locks/queue" ] || exit 0
 
 digest_of() {
     if command -v sha256sum >/dev/null 2>&1; then printf '%s' "$1" | sha256sum | cut -d' ' -f1
@@ -37,7 +39,7 @@ digest_of() {
 
 token_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-queue-lock"
 chief_doc=""
-for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
+[ -n "$own" ] || for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.lock; do
     [ -f "$lockdir/owner.json" ] || continue
     doc="$(jq -r '.handover // empty' "$lockdir/owner.json" 2>/dev/null)" || continue  # swallow-ok: an unreadable lock is not ours
     [ -n "$doc" ] || continue
@@ -49,8 +51,14 @@ for lockdir in "$root"/.locks/queue/*-console.lock "$root"/.locks/queue/*-chief.
     done
     [ -z "$chief_doc" ] || break
 done
-[ -n "$chief_doc" ] || exit 0
-chief="${chief_doc##*/}"; chief="${chief%.md}"
+if [ -n "$own" ]; then
+    thread_digest="$(digest_of "$own" | cut -c1-16)"
+    [ -n "$thread_digest" ] || { echo "ask-mirror: no sha256 tool, nothing posted" >&2; exit 0; }
+    chief="t3-$thread_digest"
+else
+    [ -n "$chief_doc" ] || exit 0
+    chief="${chief_doc##*/}"; chief="${chief%.md}"
+fi
 
 reply="$(printf '%s' "$payload" | jq -r '.last_assistant_message // empty' 2>/dev/null)"  # swallow-ok: no reply field falls back to the transcript
 if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
@@ -62,6 +70,40 @@ if [ -z "$reply" ] && [ -n "$transcript" ] && [ -r "$transcript" ]; then
 fi
 [ -n "$reply" ] || exit 0
 grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
+
+budget="${ASK_MIRROR_BUDGET_SEC:-80}"
+case "$budget" in ''|*[!0-9]*) budget=80 ;; esac
+budget=$((10#$budget))
+
+if [ -n "$own" ]; then
+    # shellcheck source=../../lib/git-clean.sh
+    . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub
+    common="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$REPO/.git"  # swallow-ok: no git, this checkout is the primary
+    primary="${common%/*}"
+    project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
+    pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"
+    jq -e --arg t "$own" 'index($t) != null' "${pointer%/*}/retired-chiefs.json" >/dev/null 2>&1 && exit 0  # swallow-ok: no list, or one that cannot be read, retires nobody
+    live_thread() { jq -r --arg p "$project" 'select(.project == $p) | .thread | strings' "$pointer" 2>/dev/null; }
+    current() { [ -f "$pointer" ] && [ -n "$(find "$pointer" -mmin -30)" ] && [ -n "$(live_thread)" ]; }
+    if ! { current && [ "$(live_thread)" = "$own" ]; }; then
+        refreshed=127
+        t=$((budget / 2)); [ "$t" -lt 1 ] && t=1
+        if [ -n "${ASK_MIRROR_REFRESH:-}" ]; then
+            ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_REFRESH" >/dev/null </dev/null
+            refreshed=$?
+        elif [ -f "$primary/scripts/telegram/live-chief.ts" ]; then
+            ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$primary/scripts/telegram/live-chief.ts" refresh >/dev/null </dev/null
+            refreshed=$?
+        fi
+        nobody="ask-mirror: no current live-chief pointer at $pointer, nothing posted"
+        if [ "$refreshed" -eq 0 ]; then
+            current || { echo "$nobody" >&2; exit 0; }
+            [ "$(live_thread)" = "$own" ] || exit 0
+        else
+            [ "$(live_thread)" = "$own" ] || { echo "$nobody" >&2; exit 0; }
+        fi
+    fi
+fi
 
 # shellcheck disable=SC2016
 blocks="$(printf '%s' "$reply" | python3 -c '
@@ -81,6 +123,8 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
+nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?: (?:new|else|more|further|now|right now|for now|today|from you|from me))*\s*(?:[.!,;:]|$)", re.I)
+wants = re.compile(r"\?|\b(?:you|your|please|but|except|until|unless|approve|sign|reply|run|decide|confirm|allow)\b", re.I)
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
 span = re.compile(r"^\s*`([^`]+)`\s*$")
@@ -120,7 +164,7 @@ while i < n:
     first_n = squeeze(first[cut:])
     first_p = num.group(1) + " " + first_n if num else first_n
     more, groups, cur = [], [], []
-    incont = False
+    incont = fenced = False
     i += 1
     while i < n and lines[i].strip() and not mark.match(lines[i]):
         if incont and re.match(r"^(?: {4}|\t)[ \t]*\S", lines[i]):
@@ -128,14 +172,13 @@ while i < n:
         elif lines[i].lstrip().startswith("```"):
             if cur:
                 groups.append("\n".join(cur)); cur = []
-            c, i = fence(i); groups.append(c); incont = False
+            c, i = fence(i); groups.append(c); incont = False; fenced = True
         elif bang.match(lines[i]) or span.match(lines[i]):
             cur.append(cmd(lines[i], False, False)); i += 1; incont = True
         else:
             more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
     last_bare = False
-    prose = False
     for _ in range(n + 1):
         k = j
         while k < n and not lines[k].strip():
@@ -147,16 +190,16 @@ while i < n:
         if l.lstrip().startswith("```") and not (cur and not last_bare and re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
             if cur:
                 groups.append("\n".join(cur)); cur = []
-            c, j = fence(k); groups.append(c); last_bare = False
+            c, j = fence(k); groups.append(c); last_bare = False; fenced = True
             continue
         c = cmd(l, bool(cur) and not last_bare, gap)
         if c is None:
-            if not prose and not cur and not groups:
-                k2 = k + 1
-                while k2 < n and not lines[k2].strip():
-                    k2 += 1
-                if k2 < n and (lines[k2].lstrip().startswith("```") or bang.match(lines[k2]) or span.match(lines[k2])):
-                    prose = True; more.append(squeeze(l)); j = k + 1
+            if not cur and not fenced:
+                skipped, k2 = 0, k
+                while k2 < n and not mark.match(lines[k2]) and not lines[k2].lstrip().startswith("```") and not (skipped == 1 and (bang.match(lines[k2]) or span.match(lines[k2]))):
+                    skipped += bool(lines[k2].strip()); k2 += 1
+                if k2 < n and not mark.match(lines[k2]):
+                    more += [squeeze(x) for x in lines[k:k2] if x.strip()]; j = k2
                     continue
             break
         if not (bang.match(l) or span.match(l) or re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
@@ -177,6 +220,9 @@ while i < n:
     groups = [re.sub(r"\A(?:[ \t]*\n)+", "", g).rstrip() for g in groups]
     groups = [g for g in groups if g]
     c = "\n".join(groups)
+    idle = nothing.match(nf)
+    if idle and not wants.search(nf[idle.end():]):
+        continue
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
                    "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msgs": [wrap(g) for g in groups]})
 for b in blocks:
@@ -189,19 +235,39 @@ sent="$state_dir/$chief.sent"
 posted_dir="$state_dir/$chief.posted"
 mkdir -p "$state_dir" 2>/dev/null || exit 0
 
-budget="${ASK_MIRROR_BUDGET_SEC:-80}"
-case "$budget" in ''|*[!0-9]*) budget=80 ;; esac
-budget=$((10#$budget))
-
 post() {
     local t=$((budget - SECONDS))
     [ "$t" -gt 90 ] && t=90
     [ "$t" -lt 1 ] && t=1
-    if [ -n "${ASK_MIRROR_ROUTE:-}" ]; then
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
+    if [ -n "$own" ]; then
+        set -- reply --chief "$own" --kind chief-ask operator "$2"
     else
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
+        set -- reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2"
     fi
+    if [ -n "${ASK_MIRROR_ROUTE:-}" ]; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" "$@" >/dev/null </dev/null
+    else
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" "$@" >/dev/null </dev/null
+    fi
+}
+
+put_on_list() {
+    [ -n "$own" ] || return 1
+    grep -qxF "list-$okey" "$sent" 2>/dev/null && return 0
+    local text t=$((budget - SECONDS))
+    [ "$t" -lt 1 ] && t=1
+    text="$(printf '%s' "${ask#*Needs you:}" | tr '\n\t' '  ')"
+    if [ -n "${ASK_MIRROR_ADD:-}" ]; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ADD" "$text" >/dev/null </dev/null || return 1
+    else
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" >/dev/null </dev/null || return 1
+    fi
+    printf 'list-%s\n' "$okey" >> "$sent"
+}
+
+post_ask() {
+    post "$okey" "$ask" || return 1
+    [ -z "$own" ] || printf 'list-%s\n' "$okey" >> "$sent"
 }
 
 post_codes() {
@@ -214,9 +280,21 @@ post_codes() {
     done
 }
 
+owed_bucket() {
+    [ -n "$own" ] || { printf '%s' "${chief_doc%/*}"; return; }
+    local slug
+    # shellcheck source=../../lib/user-slug.sh
+    . "$REPO/scripts/lib/user-slug.sh" && slug="$(cd "$primary" && user_slug)" || return 1
+    printf '%s/%s/%s' "$root" "$slug" "${primary##*/}"
+}
+
 owe() {
-    bash "$OWE_SH" add --bucket "${chief_doc%/*}" --chief "$chief" --kind step \
-        --text "$1: $line" --identity "$key" >/dev/null 2>&1 </dev/null \
+    local bucket about
+    about="$(jq -cn --arg a "$line" --arg d "$(date +%F)" --arg s "ask-mirror:$chief" \
+        '{actor:"operator",action:"next-step",next_action:$a,capability:"your-decision",due:$d,source_id:$s}')"
+    bucket="$(owed_bucket)" && [ -d "$bucket" ] || { echo "ask-mirror: no owed bucket, owed row not written for key $key" >&2; return; }
+    bash "$OWE_SH" add --bucket "$bucket" --chief "$chief" --kind step \
+        --text "$1: $line" --identity "$key" --metadata "$about" >/dev/null 2>&1 </dev/null \
         || echo "ask-mirror: owed row not written for key $key" >&2
 }
 
@@ -242,7 +320,7 @@ while IFS= read -r row; do
     elif mkdir -p "$posted_dir" 2>/dev/null; then
         printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
     fi
-    if post "$okey" "$ask" && post_codes; then
+    if { put_on_list || post_ask; } && post_codes; then
         printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
         export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0

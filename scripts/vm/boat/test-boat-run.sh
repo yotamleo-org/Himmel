@@ -27,8 +27,8 @@ check() {
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$WORK/err"; }
 empty_out() { [ ! -s "$WORK/out" ]; }
-OR_KEY="sk-""or-v1-0123456789abcdefghijklmnopqrstuvwxyz"
-BOAT_KEY="boat""_0123456789abcdefghijklmnop"
+OR_KEY="sk-or-v1-$(printf %s {0..9} {a..z})"
+BOAT_KEY="boat_$(printf %s {0..9} {a..p})"
 TOKEN="job-token-4f2c9a7e1b"
 
 scan() {
@@ -304,7 +304,6 @@ missing=()
 unshare -rnm true >/dev/null 2>&1 || missing+=("unprivileged user/network/mount namespace")
 PATH="$PATH:/usr/sbin" command -v sshd >/dev/null || missing+=(sshd)
 for tool in python3 ssh-keygen; do command -v "$tool" >/dev/null || missing+=("$tool"); done
-mkdir -p "$WORK/swap-a" "$WORK/swap-b" && mv -T --exchange "$WORK/swap-a" "$WORK/swap-b" 2>/dev/null || missing+=("mv --exchange")
 if [ "${#missing[@]}" -gt 0 ]; then
     why="$(printf '%s, ' "${missing[@]}")"
     echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }; not run: ${names//$'\n'/ }"

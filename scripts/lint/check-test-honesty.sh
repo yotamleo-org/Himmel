@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
-# Test-honesty ratchet gate: pinned oxlint plus @interfere/landmines over the
-# test surface (scripts/lint/honesty-surface.mjs), against the per-file allow
-# maps in scripts/lint/landmines/.oxlintrc.json.
-#
-# Usage: check-test-honesty.sh [--files PATH...] | --seed | --triggers
-#   exit 0  clean (the one line "test-honesty: clean (<n> files)"), or nothing to lint
-#   exit 1  a finding, a refusal, or a run the gate could not evaluate
-#   exit 2  usage error
-#   --seed      print the three allow maps for the whole surface, counted against
-#               a copy of the config with the maps emptied; never writes the
-#               tracked config
-#   --triggers  print the regex of paths whose change forces a full-surface run
-#
-# Only a missing `node`, or a missing `bun` when an install is needed, fails
-# open, and only outside CI: OXLINT_FAIL_CLOSED=1 turns both into exit 1. Every
-# other doubt (wrong node, bad config, failed install, version mismatch,
-# redirected plugin) is exit 1.
+# check-test-honesty.sh — pinned oxlint plus @interfere/landmines over the JavaScript and TypeScript tests.
+# Exit: 0 clean or skipped, 1 findings or not evaluated, 2 usage.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-test-honesty.sh - refuses a new fixed sleep, flake mask or unsignaled poll
+in the JavaScript and TypeScript tests. The accepted counts per file are in
+scripts/lint/landmines/.oxlintrc.json.
+
+Usage: check-test-honesty.sh [--files PATH...] | --seed | --triggers
+  no option        judge every test file
+  --files PATH...  judge only these paths
+  --seed           print the counts the tree has now; the config is not written
+  --triggers       print the regex of the paths whose change needs a full run
+Environment:
+  OXLINT_FAIL_CLOSED=1  a missing node is exit 1, and so is a missing bun when the
+                        lint package is not installed or out of date; without it
+                        the check is skipped with a warning and exit 0
+--triggers without node is always exit 1.
+Exit: 0 clean, nothing to judge or skipped; 1 findings, or the run could not be
+      evaluated; 2 usage error.
+EOF
+        exit 0 ;;
+esac
 
 NODE_RANGE='^22.18.0 || >=24.11.0'
 PKG_REL=scripts/lint/landmines
@@ -162,7 +170,6 @@ if [ "$marker_sha" != "$lock_sha" ]; then
     printf '%s\n' "$lock_sha" > "$marker" || refuse "cannot write $marker"
 fi
 
-# import.meta.resolve in an ESM -e script is anchored at the cwd: https://nodejs.org/api/esm.html#importmetaresolvespecifier
 read -r -d '' check_install_js <<'EOF'
 import fs from "node:fs";
 import path from "node:path";
@@ -267,7 +274,6 @@ fs.writeFileSync(process.argv[2], JSON.stringify(cfg, null, 2) + "\n");
 ' "$PKG_REL/.oxlintrc.json" "$seed_cfg" </dev/null || refuse "cannot write the seed config"
 fi
 
-# bash runs a trap only after the foreground child exits, so oxlint runs in the background: https://www.gnu.org/software/bash/manual/bash.html#Signals
 "$PKG_REL/node_modules/.bin/oxlint" -c "$config" --format json -- "${files[@]}" \
     >"$tmp_dir/oxlint.out" 2>"$tmp_dir/oxlint.err" </dev/null &
 child=$!
@@ -275,7 +281,6 @@ wait "$child"
 ox_rc=$?
 child=""
 
-# process.exit() can drop pending stdout writes to a pipe, so the exit code is set instead: https://nodejs.org/api/process.html#processexitcode
 read -r -d '' eval_js <<'EOF'
 const fs = require("node:fs");
 const [mode, rcArg, wantArg, file] = process.argv.slice(1);

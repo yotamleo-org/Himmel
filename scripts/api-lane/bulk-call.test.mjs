@@ -1,8 +1,4 @@
-// Bulk-call bridge fixtures. Dummy key and a stub claude only: no provider call, no real
-// credential. Breaks caught: a worker or relay launching the call on its own authority, a tool grant wider than
-// Read/Glob/Grep (or one that can spawn), a non-Haiku model or an over-ceiling budget, a site outside the asked
-// files kept, a tool denial hidden behind rc=0, a reply that is not the JSON object kept, a cancel that leaves
-// the call running, a refused launch that skips the alert or the subscription fallback.
+// Bulk-call bridge fixtures.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
@@ -243,7 +239,20 @@ test('a lane off by design sends no refused alert for the bulk kind', () => {
 test('a timed-out call is TIMEOUT and its reservation is settled in the ledger', () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');
-  const r = f.run([...f.args, '--timeout', '2'], { STUB_HOLD: f.p.hold, QMD_KILL_GRACE_SECS: '1' });
+  const bin = join(f.dir, 'bin');
+  mkdirSync(bin);
+  const sleep = spawnSync('bash', ['-c', 'type -P sleep'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(bin, 'sleep'), `#!/bin/bash
+if [ "$1" = 2 ]; then
+  for _ in {1..600}; do [ -s "$STUB_LOG" ] && break; "$REAL_SLEEP" 0.1; done
+fi
+exec "$REAL_SLEEP" "$@"
+`, { mode: 0o700 });
+  const r = f.run([...f.args, '--timeout', '2'], {
+    STUB_HOLD: f.p.hold, QMD_KILL_GRACE_SECS: '60',
+    PATH: `${bin}:${f.env.PATH}`, REAL_SLEEP: sleep,
+  });
+  assert.ok(f.called(), 'the limit ended before the call started');
   assert.equal(r.status, 3, r.stderr);
   assert.equal(r.art.status, 'TIMEOUT');
   const jobs = Object.values(f.ledger().accounts.A.jobs);

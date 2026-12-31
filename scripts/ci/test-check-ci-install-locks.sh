@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/ci/check-ci-install-locks.sh.
-#
-# The pre-fix fixtures under test-check-ci-install-locks-fixtures/ are the
-# verbatim install lines of the CI tree before the hash-pin change (ci.yml and
-# friends at 30f9d1237), so the lint is proven against what the real workflows held,
-# not against hand-written look-alikes. The mutation rows start from the live
-# tree and break one rule at a time.
-#
-# Usage: bash scripts/ci/test-check-ci-install-locks.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

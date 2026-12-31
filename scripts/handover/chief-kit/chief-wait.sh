@@ -241,7 +241,7 @@
 #   WAKE ready-mismatch <value>  the tick's ready-mismatch= carries ALERT: on entering ALERT and
 #                               when its flagged or NO-GO count rises (<inbox>.wait.readymismatch keeps
 #                               `<flagged> <nogo>`, removed when ALERT leaves). The tick line follows.
-#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL>
+#   WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED>
 #        disposition=<ok|open:<n>|STALLED> out=<file> [after-quota=<caller>]
 #   WAKE ready <pr> <head40> ready-check=STALLED out=<file> [after-quota=<caller>]
 #                               with --workers-from and the auto_go flag off
@@ -255,7 +255,7 @@
 #                               rate-limit refusal PAUSED) and `timeout -k 5 <CHIEF_WAIT_DISPOSITION_TIMEOUT,
 #                               default 90> cr-disposition.sh check <pr> <head> --trust-path
 #                               <ready-check's TRUST-PATH>` (read only; open:? = it could not
-#                               evaluate). coverage= is ready-check's item 7. At quota out the READY
+#                               evaluate). At quota out the READY
 #                               is not spent: a head with a rate-limit marker (see quota-back below)
 #                               runs no check; when every GraphQL route of quota.tsv reads 0 or refused
 #                               the waiter marks the head itself (caller=chief-wait) and runs none; when
@@ -614,11 +614,6 @@
 # CHIEF_WAIT_DUTY_TIMEOUT bounds one sweep in seconds (default 60);
 # CHIEF_WAIT_DUTY_AUTORUN=1 lets that sweep send its CI rerun (the waiter's own CHIEF_DUTY_AUTORUN is
 # not passed through).
-# CHIEF_WAIT_PROOF_LAUNCH_CMD names the proof launcher (unset: proof-launch.sh, or off beside a
-# CHIEF_WAIT_TICK replacement, as for CHIEF_WAIT_DUTY_CMD; empty: off) and
-# CHIEF_WAIT_PROOF_LAUNCH=0 turns it off: after a sweep, setsid nohup starts it detached when that sweep printed a
-# `DUTY proof-wake` line (at most one start in 5 minutes) and, with no such line, every 30 minutes. It takes
-# --bucket (the chief doc's directory), --doc and --workers-from. A proof-wake line never wakes the chief.
 # CHIEF_WAIT_INTERVAL tick interval in seconds (default 180);
 # CHIEF_WAIT_POLL_SEC inbox poll (default 1); CHIEF_WAIT_IDLE_PASSES (default 10) and
 # CHIEF_WAIT_IDLE_POLL_SEC (default 5 with inotifywait, else 1; never below the poll; a non-decimal value is the default; CHIEF_WAIT_INOTIFY=0 ignores inotifywait; a nap on it, outside the stream
@@ -782,12 +777,6 @@ duty_autorun=0
 duty_file="$inbox.wait.duty"; duty_state="$inbox.wait.duty-state"; duty_fail="$inbox.wait.duty-fail"
 duty_seen="$inbox.wait.duty-seen"
 duty_t=""
-proof_launch_default="$HERE/proof-launch.sh"
-[ -z "${CHIEF_WAIT_TICK:-}" ] || proof_launch_default=""
-proof_launch_cmd="${CHIEF_WAIT_PROOF_LAUNCH_CMD-$proof_launch_default}"
-proof_launch_on=1
-[ "${CHIEF_WAIT_PROOF_LAUNCH:-}" != 0 ] || proof_launch_on=0
-proof_launch_stamp="$inbox.wait.proof-launch"
 wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
 case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
 wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
@@ -1103,18 +1092,6 @@ duty_run() {
         case "$since" in ''|*[!0-9]*) since="$t" ;; esac
         printf '%s %s\n' "$rc" "$since" | atomic_write "$duty_fail"
     fi
-    return 0
-}
-proof_launch_step() {
-    [ "$proof_launch_on" = 1 ] && [ -n "$proof_launch_cmd" ] && [ -n "$console_doc" ] && [ -n "$legs_from" ] || return 0
-    local at last=0 floor=1800
-    at="$(date +%s)"
-    [ ! -f "$proof_launch_stamp" ] || last="$(stat -c %Y "$proof_launch_stamp" 2>/dev/null)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable stamp reads as never started
-    case "$last" in ''|*[!0-9]*) last=0 ;; esac
-    if [ -n "$duty_t" ] && grep -q '^DUTY proof-wake ' "$duty_file" 2>/dev/null; then floor=300; fi  # swallow-ok: no duty file means no proof-wake line
-    [ $((at - last)) -ge "$floor" ] || return 0
-    : > "$proof_launch_stamp" 2>/dev/null || return 0
-    setsid nohup bash "$proof_launch_cmd" --bucket "$(dirname "$console_doc")" --doc "$console_doc" --workers-from "$legs_from" </dev/null >/dev/null 2>&1 9>&- &  # t13b-ok: one-shot proof-launch detached from chief-wait
     return 0
 }
 # shellcheck disable=SC2016  # awk source, not shell
@@ -3456,7 +3433,7 @@ stall_clear() {
     [ "$(_ghq_field "$quota_blocked/$1.$2" reason)" != stall ] || rm -f "$quota_blocked/$1.$2"
 }
 ready_wake() {
-    local label ldoc bullet rb pr head rc_out rc trust ci disp drc cov rck dsp outf word aq rcd ci_t disp_t
+    local label ldoc bullet rb pr head rc_out rc trust ci disp drc rck dsp outf word aq rcd ci_t disp_t
     ready_fold=""
     [ -n "$legs_from" ] || return 1
     if auto_go_on; then
@@ -3496,7 +3473,6 @@ ready_wake() {
             return 0
         fi
         if [ "$rc" -eq 0 ]; then rck=PASS; else rck=FAIL; fi
-        if printf '%s\n' "$rc_out" | grep -q '^\[PASS\] 7\.'; then cov=PASS; else cov=FAIL; fi
         if printf '%s\n' "$rc_out" | grep -qx 'TRUST-PATH: yes'; then trust=yes; else trust=no; fi
         heartbeat sampling
         ci="$(ready_ci "$pr" "$head" "$ci_t")"
@@ -3520,7 +3496,7 @@ ready_wake() {
         printf '%s %s\n' "$pr" "$head" >> "$ready_woke_file"
         stall_clear "$pr" "$head"
         ready_hint_drop "$pr" "$head"
-        printf 'WAKE ready %s %s ready-check=%s ci=%s coverage=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$cov" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
+        printf 'WAKE ready %s %s ready-check=%s ci=%s disposition=%s out=%s%s\n' "$pr" "$head" "$rck" "$ci" "$dsp" "$outf" "${aq:+ after-quota=$aq}"
         return 0
     done <<EOF
 $(jq -r "$JQ_WR"'W[]? | [.label, .doc] | @tsv' "$legs_from")
@@ -4490,10 +4466,7 @@ if [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ]; then
 fi
 tick_line=""; tick_out=""; key=""; owed_notifications=""; owed_unknown=""; rm -f "$tick_flag"
 heartbeat sampling
-if [ ! -e "$inbox.announced" ] && command -v bun >/dev/null 2>&1; then
-    : >> "$inbox"
-    timeout -k 2 15 bun "$REPO/scripts/telegram/chief-route.ts" announce "$inbox" 9>&- >/dev/null 2>&1 || true  # gnu-ok: Linux-only kit
-fi
+: >> "$inbox"
 while :; do
     kill -0 "$CHIEF_WAIT_ROOT_PID" 2>/dev/null || { exit_reason='signal-TERM'; exit 143; }
     marker_carry_on=""
@@ -4607,7 +4580,6 @@ while :; do
         if quota_step; then exit_reason='wake-quota-back'; exit 0; fi
         if [ -n "$key" ]; then
             duty_run
-            proof_launch_step
             fail_streak=0
             fail_woke && save_key "${saved:-$key}"
             station_heal_step "$(field station "$tick_line")"

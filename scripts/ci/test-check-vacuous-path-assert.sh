@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: Git Bash on Windows / any POSIX bash 3.2+.
-#
 # Smoke test for scripts/ci/check-vacuous-path-assert.sh.
-#
-# RED-first note: before this detector existed, a deliberately naive first
-# cut ("flag every PATH= line followed anywhere later by an emptiness
-# assertion", no per-command-prefix exclusion, no marker, no subshell
-# exclusion) was run against cases B, C, E and G below and wrongly flagged
-# all four safe idioms — that false-positive spread is the RED this suite's
-# refinement fixes. The shipped detector narrows to exactly the ambient-scope
-# shape; this suite pins that narrowing.
-#
-# Usage: bash scripts/ci/test-check-vacuous-path-assert.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 GUARD="$(cd "$(dirname "$0")" && pwd)/check-vacuous-path-assert.sh"
@@ -76,7 +63,6 @@ FIXTURE
 bash "$GUARD" "$tmp/case-d.sh" >/dev/null; rc=$?
 if [ "$rc" -eq 0 ]; then pass "case-d -> exit 0"; else fail "case-d -> expected 0 got $rc"; fi
 
-# Case E: a same-line `# vacuous-path-ok:` marker suppresses the finding.
 echo "== Case E: marker suppresses the finding -> 0 findings =="
 cat > "$tmp/case-e.sh" <<'FIXTURE'
 #!/usr/bin/env bash

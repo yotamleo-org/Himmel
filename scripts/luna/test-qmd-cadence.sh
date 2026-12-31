@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/luna/qmd-cadence.sh.
-#
-# ONE daily cadence task is armed: HIMMEL-Qmd-Reindex (daily 05:00 ->
-# qmd-reindex.sh --qmd-bin <qmd>). Like the graphmap sibling — and unlike
-# pipeline-cadence — the runner fires a DETERMINISTIC script, NOT a claude
-# session, so there is no --settings fragment, no NUL stdin and no auto-approve
-# hook to assert; the suite asserts their ABSENCE instead.
-#
-# Strategy (hermetic — mirrors test-graphmap-cadence.sh): replace the scheduler
-# with a fake — crontab via the QMD_CADENCE_CRONTAB seam (a state-file crontab
-# supporting -l and - install); point QMD_CADENCE_BAT_DIR at a temp dir so the
-# runner (.sh) is inspectable; put a fake `bash` first on PATH so arm resolves
-# the stub, never the real interpreter. HOME/USERPROFILE point at the temp dir
-# so nothing touches the real user profile. The cron suite forces the POSIX
-# path with an OSTYPE override.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -232,6 +218,17 @@ assert_contains "installed entry is hourly (fixed minute, every hour)" "00 * * *
 assert_not_contains "installed entry is not the daily shape" "00 05 * * *" "$tab"
 assert_contains "installed entry still marker-tagged" "# HIMMEL-Qmd-Reindex" "$tab"
 run_cron disarm >/dev/null
+
+echo "TEST: a commented-out entry is not armed: arm goes through and arm and disarm keep the line"
+paused='#0 5 * * * /paused # HIMMEL-Qmd-Reindex'
+printf '%s\n' "$paused" >"$CSTATE/crontab"
+rc=0; out=$(run_cron arm 2>&1) || rc=$?
+assert_rc "arm over a commented-out entry -> rc 0" 0 "$rc"
+assert_contains "arm keeps the commented-out entry" "$paused" "$(cat "$CSTATE/crontab")"
+run_cron disarm >/dev/null
+assert_contains "disarm keeps the commented-out entry" "$paused" "$(cat "$CSTATE/crontab")"
+assert_not_contains "disarm removes the active entry" "00 05 * * *" "$(cat "$CSTATE/crontab")"
+rm -f "$CSTATE/crontab"
 
 echo "TEST: --every-hours 2 emits a 2-hourly entry whose hour list contains the anchor hour"
 out=$(run_cron arm --every-hours 2 --dry-run)

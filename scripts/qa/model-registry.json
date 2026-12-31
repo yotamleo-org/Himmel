@@ -229,14 +229,6 @@
             "blob": "83df2ad3bffde3544b18387fe04128b3aacc6a3e"
           },
           {
-            "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
-            "blob": "acfdc7bbba9f9fb2e47eba31be25f5ad138b6ff2"
-          },
-          {
-            "path": "scripts/handover/headed-arm.sh",
-            "blob": "df07cdfcaca8466b55ca95e4ddd61c5378c48cc0"
-          },
-          {
             "path": "scripts/hooks/stop-chief-idle-guard.sh",
             "blob": "50ff3baa02342cdfb7a40076a69109645b091958"
           }
@@ -254,98 +246,6 @@
           "cmd": [
             "bash",
             "scripts/lib/test-go-gate.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ci-lease",
-      "spec": "scripts/qa/models/CiLease.tla",
-      "config": "scripts/qa/models/CiLease.cfg",
-      "sha256": [
-        {
-          "path": "scripts/qa/models/CiLease.tla",
-          "sha256": "08d66918db604109c7b4243a49b8784c58b84895533a792add8ad56458c3c5d4"
-        },
-        {
-          "path": "scripts/qa/models/CiLease.cfg",
-          "sha256": "5409252b98253640f5f62cfde6baf6197588f7dd6a5cb9b8e69a5e3a66af7d9f"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-lapse.cfg",
-          "sha256": "fcc57cae00a7da9cb2a1d48b323628ea90ba61974ba708a48726557e77fd1eef"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-nofence-complete.cfg",
-          "sha256": "0b8ea7fab4f6ba8aac1cd8643464fb271e2d27d5f69e2a21c9f6a48c4c40f49c"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-nofence-dispatch.cfg",
-          "sha256": "680540017059196970ff9a6b14ec60a177f01070eedc95ed0e48930928b52332"
-        },
-        {
-          "path": "scripts/qa/models/CiLease-nativenoclaim.cfg",
-          "sha256": "ed72441a3b43fc60b647f9e6ba7d44f4e0d77330461fbb3c50cba10a23265a12"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-lapse.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nofence-complete.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nofence-dispatch.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nativenoclaim.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "01f832a5e09cbed34d09f0a30d0fa2e6e0d67118",
-        "blobs": [
-          {
-            "path": "scripts/ci-orchestrator/src/lease.ts",
-            "blob": "c5795fa38c50ac6e2f49301c4f229435a752a3e5"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/ledger.ts",
-            "blob": "8a94cf4b1cce8367d7472969914675da16f0f2d8"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/scheduler.ts",
-            "blob": "91aa2a548f9670d3eaa8d9cf1c666fb93e273bde"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/server.ts",
-            "blob": "e619b36df5b28db1859229f420d5298ca9782844"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/client.ts",
-            "blob": "5e5f67951a2ae1d7bc9a5fc1fae309c1834f823c"
-          }
-        ],
-        "note": "re-matched to the code at 01f832a5e09c"
-      },
-      "replay": [
-        {
-          "cwd": "scripts/ci-orchestrator",
-          "npm": true,
-          "cmd": [
-            "node_modules/.bin/vitest",
-            "run",
-            "tests/lease.test.ts",
-            "tests/ledger.test.ts",
-            "tests/scheduler.test.ts",
-            "tests/server.test.ts",
-            "tests/client.test.ts"
           ]
         }
       ]
@@ -830,190 +730,6 @@
       ]
     },
     {
-      "id": "launch-attempt",
-      "spec": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.tla",
-      "config": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.cfg",
-      "sha256": [
-        {
-          "path": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.tla",
-          "sha256": "5a392cd1a6e88a912bed3d1b2e0541355eb8bdb50ea584481280e9b22689acef"
-        },
-        {
-          "path": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.cfg",
-          "sha256": "5ed3d549553bac7a06c9169b1c703bb4080dec70564764715504b1caa69c90a2"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [],
-      "synced": {
-        "commit": "093b52d47058a03475d4e61e1144885a4c173f99",
-        "blobs": [
-          {
-            "path": "scripts/lib/fleet_runtime.py",
-            "blob": "2d5bd7215fd59239f1698e5fdb8e70a415d0045f"
-          },
-          {
-            "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
-            "blob": "2a58dda798d7efecbe74aae8be9686059e081e42"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-launch-confirm.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-headed-arm-worker-env.sh"
-          ]
-        }
-      ],
-      "flags": [
-        "-deadlock"
-      ]
-    },
-    {
-      "id": "state-db-ingest",
-      "spec": "scripts/qa/models/DbStateIngest.tla",
-      "config": "scripts/qa/models/DbStateIngest.cfg",
-      "sha256": [
-        {
-          "path": "scripts/qa/models/DbStateIngest.tla",
-          "sha256": "3686d7d394287ce405cb3f6bb027bdcd9456cb492574f27929f91152316b2c1d"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest.cfg",
-          "sha256": "09cf70836a3fb03fdf8d260dd6ad691da4698bd4e920368bf19d75da38e98c98"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest-noguard.cfg",
-          "sha256": "0be491aa1795d168923be438c08fab66caddfba9cb530a39c838308a8f3cda1e"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest-lo.cfg",
-          "sha256": "d050865f1e9ff67b758620ceaa761407a1cc414dd2f87d53133e44d1dfbf19af"
-        },
-        {
-          "path": "scripts/qa/models/DbStateIngest-ge.cfg",
-          "sha256": "ef0e7a50a9bd21997602693f2f2f02ad882559b15198fa39a6849fcf843dc9a5"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "scripts/qa/models/DbStateIngest.tla",
-          "config": "scripts/qa/models/DbStateIngest-noguard.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/DbStateIngest.tla",
-          "config": "scripts/qa/models/DbStateIngest-lo.cfg"
-        },
-        {
-          "spec": "scripts/qa/models/DbStateIngest.tla",
-          "config": "scripts/qa/models/DbStateIngest-ge.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "e873777a6bab9124d8386af5174184406c94d1fc",
-        "blobs": [
-          {
-            "path": "scripts/state/observe.sh",
-            "blob": "a02f9bbc6df45bca83986c64e22dcd42ae79f6c1"
-          },
-          {
-            "path": "scripts/state/ingest.mjs",
-            "blob": "d6ec4099a534a5309e31d4d9cf8963b16242a1bb"
-          },
-          {
-            "path": "scripts/state/db.mjs",
-            "blob": "d32a262fc1a7c36a7690f8076c1f80adb75dda48"
-          },
-          {
-            "path": "scripts/state/reducers.mjs",
-            "blob": "2a6054616683275c619fedfe31b5dfbb722b1e1d"
-          }
-        ],
-        "note": "re-read at e873777a6b: observe.sh changed one line in norm_path, same result on Linux, read window and spool untouched; ingest.mjs, db.mjs and reducers.mjs as matched before: a refused moved database is an abort or a re-read the window refuses as stale"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/state/test-state-ingest.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "state-db-ownership",
-      "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
-      "config": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A4-noraise-db.cfg",
-      "sha256": [
-        {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
-          "sha256": "4d9a6847adcf8d2fd48dd065457fc6a274a0a6000085cf9d2437a01c891cf152"
-        },
-        {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A4-noraise-db.cfg",
-          "sha256": "8f032ff3f5ebc4d3d38053970191b128fccf1b6e8d5ce8e5921ababd085768e7"
-        },
-        {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A3-shipped.cfg",
-          "sha256": "41b718cb72b68159cac9d6582133ab31e670406f1c58adaf2abd3ba01944635e"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
-          "config": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/A3-shipped.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "c24be77d7352ae3b9e550fbc9ab463e3e2696b97",
-        "blobs": [
-          {
-            "path": "scripts/state/reducers.mjs",
-            "blob": null
-          },
-          {
-            "path": "scripts/state/db.mjs",
-            "blob": null
-          },
-          {
-            "path": "scripts/lib/ticket-status.sh",
-            "blob": "c13f7c5b8a47da845b903eb1b0e5c63729386edb"
-          },
-          {
-            "path": "scripts/handover/chief-kit/worker-jira-status.sh",
-            "blob": "54b8e688645c89df109646594abd25dee847eb60"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/state/test-state-core.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/lib/test-ticket-status.sh"
-          ]
-        }
-      ]
-    },
-    {
       "id": "merge-and-go-gates",
       "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
       "config": "specs/models/merge-and-go-gates/design.cfg",
@@ -1403,125 +1119,6 @@
       "replay": []
     },
     {
-      "id": "bypass-dispatch-checkout",
-      "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-      "config": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-          "sha256": "4bb74b496e54edf21d9407d587f309ee55b7e904c30c4a60b80b37db857c2005"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.cfg",
-          "sha256": "f85e16165cc62af7a1d818de76ce9a39939daf08aea41c96e03d3050b1c8480f"
-        },
-        {
-          "path": "specs/designs/*-10717-model-controls/red-I1-no-check.cfg",
-          "sha256": "ba7b2c163d1ade801844a410fc48182124e7736bfb0f05baa1dd093c65b99826"
-        },
-        {
-          "path": "specs/designs/*-10717-model-controls/red-I2-no-check-after-go.cfg",
-          "sha256": "a3c72426faf673759a8ae22ffafe82e1b805f26a80040c02474e3a7a3d843c1b"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-          "config": "specs/designs/*-10717-model-controls/red-I1-no-check.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-          "config": "specs/designs/*-10717-model-controls/red-I2-no-check-after-go.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "8e63c8e13c5a806366480606397ea2ebfbc8af15",
-        "blobs": [
-          {
-            "path": "scripts/station-ops/bypass-launchd.sh",
-            "blob": "93da371fb330d8fdcc91269cc7aa146ad28618f7"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/station-ops/test-bypass-launchd.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "worker-start-signal",
-      "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
-      "config": "specs/designs/HIMMEL_10718_start_signal.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10718_start_signal.tla",
-          "sha256": "62c0324d701e15cbd5c97e811147f4805b4fb6005770d1118fcf6300a0c8b702"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10718_start_signal.cfg",
-          "sha256": "9d059571ece5864117203461076d93e51b1ced76bcb076a35a756ced2d21bf80"
-        },
-        {
-          "path": "specs/designs/*-10718-model-controls/red-R1-main.cfg",
-          "sha256": "943c1f57f09004a4a9474cd9c42c130832e88b82b9852aee733131b7922d46f3"
-        },
-        {
-          "path": "specs/designs/*-10718-model-controls/red-R2-ignorefail.cfg",
-          "sha256": "ad60f618b91eeba3e25d2bf1b648c0b76fc4859b34b2147b8f122cdee0c89bfa"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
-          "config": "specs/designs/*-10718-model-controls/red-R1-main.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
-          "config": "specs/designs/*-10718-model-controls/red-R2-ignorefail.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "692ea64ca7c8347da3552300fc7fde7a0531ba61",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
-            "blob": "69127deb99e8e13266380c89be4bf8600d7a9aea"
-          },
-          {
-            "path": "scripts/handover/headed-arm.sh",
-            "blob": "182e1b450edf0bd22c38236b77f370b60575ccfe"
-          },
-          {
-            "path": "scripts/handover/chief-kit/launch-confirm.sh",
-            "blob": "c8ef476ed2b9cd268bb60bc607f15db044079105"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-launch-confirm.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-headed-arm-worker-env.sh"
-          ]
-        }
-      ]
-    },
-    {
       "id": "fleet-fill",
       "spec": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.tla",
       "config": "specs/designs/*-11041-fleet-fill.statechart/FleetFillRun.cfg",
@@ -1708,15 +1305,15 @@
   "not_registered": [
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
-      "reason": "design-time model, superseded by scripts/qa/models/DbStateIngest.tla"
+      "reason": "design-time model, superseded by scripts/state/model/DbStateIngest.tla"
     },
     {
       "spec": "model-check/pr-4144-*.d7hw6U/inputs/*.tla",
       "reason": "earlier draft of queue-lock-lifecycle"
     },
     {
-      "spec": "model-check/protocol-ci-lease-*.4acelxsu/inputs/*.tla",
-      "reason": "earlier run of ci-lease"
+      "spec": "model-check/protocol-ci-lease-*/inputs/*.tla",
+      "reason": "the package it modelled was removed"
     },
     {
       "spec": "model-check/protocol-driver-smoke-*/inputs/*.tla",
@@ -1748,7 +1345,7 @@
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateOwnership.tla",
-      "reason": "does not evaluate under TLC 1.7.4; state-db-ownership is the fixed model"
+      "reason": "does not evaluate under TLC 1.7.4"
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/model-tlc/*.tla",
@@ -1756,11 +1353,15 @@
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateIngest.tla",
-      "reason": "copy of state-db-ingest"
+      "reason": "copy of the design-time model"
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnership.tla",
       "reason": "copy of the unfixed ownership model"
+    },
+    {
+      "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/DbStateOwnershipFixed.tla",
+      "reason": "describes a plan of 1 November; scripts/state/model/WorkList.tla describes the code"
     },
     {
       "spec": "specs/audits/*-8503-statechart-2026-11-01/final-pass/models/HarnessAdapter.tla",
@@ -1793,22 +1394,6 @@
     {
       "spec": "specs/models/ticket-ownership/chart/TicketOwnership.tla",
       "reason": "chart copy of ticket-ownership"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.4acelxsu/inputs/Model.tla",
-      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.tla",
-      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.tla",
-      "reason": "a variant of the same pre-fix model; CiLease.tla covers it"
-    },
-    {
-      "spec": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
-      "reason": "its planted control; replaced by CiLease.tla"
     },
     {
       "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",

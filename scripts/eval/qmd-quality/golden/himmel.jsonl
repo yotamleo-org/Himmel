@@ -63,7 +63,6 @@
 {"id":"h067","query":"why does a re-tasking message need a nonce","lex":"RETASK nonce threat model","collections":["himmel"],"expect":["himmel/docs/internals/retask-channel.md"]}
 {"id":"h068","query":"why is the ops lane the relay and what moves there","lex":"chief ops lane relay","collections":["himmel"],"expect":["himmel/docs/internals/chief-ops-lane.md"]}
 {"id":"h069","query":"what fields does a chief handoff state carry","lex":"handoff state rulings in flight","collections":["himmel"],"expect":["himmel/docs/handover/chief-handoff-template.md","himmel/docs/handover/chief-template.md"]}
-{"id":"h070","query":"what a lane canary brief asks the lane to do","lex":"lane canary","collections":["himmel"],"expect":["himmel/docs/handover/lane-canary-brief-template.md"]}
 {"id":"h071","query":"a bash command is stopped by a permission prompt, what now","lex":"Symptom permission prompt Bash","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h072","query":"merge-on-green exits 22 with a main-red gate message","lex":"merge-on-green exit 22 main-red","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
 {"id":"h073","query":"wrap-subtree-check prints WITHHELD although all tasks are stopped","lex":"wrap-subtree-check WITHHELD","collections":["himmel"],"expect":["himmel/docs/internals/stuck-playbook.md"]}
@@ -177,7 +176,6 @@
 {"id":"h186","query":"what is the himmel-bus delivery guarantee and where does its state live","lex":"himmel-bus delivery guarantees state","collections":["himmel"],"expect":["himmel/docs/himmel-bus.md"]}
 {"id":"h187","query":"can an agent-to-agent message carry authority","lex":"A2A authority decision record","collections":["himmel"],"expect":["himmel/docs/internals/himmel-bus-a2a.md"]}
 {"id":"h188","query":"which himmelctl verbs exist and what does ensure do","lex":"himmelctl ensure verbs","collections":["himmel"],"expect":["himmel/docs/himmelctl.md"]}
-{"id":"h189","query":"how does the CI orchestrator pick a lane for a job","lex":"CI orchestrator routing order lanes","collections":["himmel"],"expect":["himmel/docs/internals/ci-orchestrator.md"]}
 {"id":"h190","query":"which tool versions are pinned in the prebuilt CI image","lex":"CI image prebuilt tooling pinning","collections":["himmel"],"expect":["himmel/docs/internals/ci-image.md"]}
 {"id":"h191","query":"when may a ticket be moved to Done","lex":"live-proof test Done","collections":["himmel"],"expect":["himmel/docs/internals/live-proof-test.md"]}
 {"id":"h192","query":"what data may be sent to which remote provider","lex":"egress matrix corpus provider","collections":["himmel"],"expect":["himmel/docs/internals/egress-matrix.md"]}

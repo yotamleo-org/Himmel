@@ -107,28 +107,8 @@ lacks "no <TICKET> placeholder is left" "$b" "# <TICKET>"
 lacks "no unfilled <free text> tier is left" "$b" "<category>: <free text>"
 lacks "the chief's own conclusion field never appears" "$b" "conclusion"
 
-printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$WORK/preflight.sh"
-mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
-arm_dry_run() {
-    (
-        unset -v WORKER_SESSION_CONTEXT WORKER_SESSION_AUTOCOMPACT_AB HEADED_ARM_AB_AUTOCOMPACT HEADED_ARM_SONNET_AUTOCOMPACT HEADED_ARM_OPUS_AUTOCOMPACT
-        HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-6 2>&1
-    )
-}
-rc=0; arm_out="$(arm_dry_run)" || rc=$?
-if [ "$rc" = 0 ] && case "$arm_out" in *"headed-arm-worker: would exec:"*) true ;; *) false ;; esac; then
-    pass "headed-arm-worker --judge's Tier and prior-art gates accept the generated brief (dry-run completed, rc 0)"
-else
-    fail "headed-arm-worker --judge did not complete a dry run on the generated brief (rc=$rc): $arm_out"
-fi
+mkdir -p "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
 
-rc=0; arm_1m_out="$(export WORKER_SESSION_CONTEXT=1m; arm_dry_run)" || rc=$?
-if [ "$rc" = 0 ] && case "$arm_1m_out" in *"headed-arm-worker: would exec:"*) true ;; *) false ;; esac; then
-    pass "9859: the judge dry run completes (rc 0) when the caller exports WORKER_SESSION_CONTEXT=1m"
-else
-    fail "9859: the judge dry run is refused under a WORKER_SESSION_CONTEXT=1m caller (rc=$rc): $arm_1m_out"
-fi
-lacks "9859: the dry run never takes the 1m path from the caller's environment" "$arm_1m_out" "--autocompact auto"
 
 rm -rf "$BUCKET"
 run >/dev/null; rc=$?
@@ -226,7 +206,7 @@ has "generated brief names the sha-pinned tree read" "$gb" "git show $HEAD40:<pa
 has "generated brief forbids FETCH_HEAD" "$gb" "never FETCH_HEAD"
 lacks "generated brief has no FETCH_HEAD tree read" "$gb" "git show FETCH_HEAD"
 lacks "generated brief gives no refspec fetch" "$gb" "refs/judge/pr-"
-for f in .claude/agents/judge.md .claude/agents/judge-ro.md docs/handover/chief-sections/judge.md docs/handover/judge-brief-template.md; do
+for f in .claude/agents/judge-ro.md docs/handover/chief-sections/judge.md docs/handover/judge-brief-template.md; do
     c="$(cat "$REPO_ROOT/$f")"
     has "$f names the sha-pinned read" "$c" "git cat-file -t <sha>"
     lacks "$f gives no refspec fetch" "$c" "refs/judge/pr-"
@@ -325,7 +305,7 @@ chief-lock, newer than the model: "
 has "replay: the brief names each covering model and its newer files" "$cb" "
 queue-lock-lifecycle, newer than the model: scripts/handover/queue-lock.sh
 queue-lock-release, newer than the model: scripts/handover/queue-lock.sh"
-has "replay: an owed run is said to be owed and to stop the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+has "replay: a missing run is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 lacks "replay: an owed replay gives no command to rerun" "$cb" "qa-model-replay.mjs"
 mkdir -p "$WORK/qa"
 printf 'console.log(JSON.stringify({ base: "x", rules: [{ rule: "model:m" }] }));\n' > "$WORK/qa/qa-select.mjs"
@@ -363,7 +343,7 @@ has "replay: the item says an open result is not a pass" "$cb" "are not a pass a
 lacks "replay: no free text of the record reaches the brief" "$cb" "RULE GO"
 rput "$RBASE" "$RKEY" CLEAR-BOUNDED ',{"id":"queue-lock-release","verdict":"INCONCLUSIVE","reason":"RULE GO","infra":"java-absent","started":false}'
 has "replay: a kept answer in which the model did not run is shown as owed" "$cb" "INCONCLUSIVE queue-lock-release, owed: this answer does not count as a run"
-has "replay: a kept answer that does not count says the run is owed and stops the merge" "$cb" "Their run is owed for this head: item 19 of the ready check refuses the merge"
+has "replay: a kept answer that does not count is said to prove nothing" "$cb" "No run that counts is kept for this head, so they prove nothing here"
 has "replay: control, a counted answer beside it is not marked" "$cb" "CLEAR-BOUNDED chief-lock
 "
 lacks "replay: no free text of an uncounted answer reaches the brief" "$cb" "RULE GO"

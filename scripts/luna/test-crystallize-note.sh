@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-crystallize-note.sh — hermetic smoke tests for crystallize-note.sh.
-# A `claude` stub (CRYSTALLIZE_CLAUDE_BIN) keeps the suite offline:
-# no real model call, no network, no billing.
-#
-# Run: bash scripts/luna/test-crystallize-note.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

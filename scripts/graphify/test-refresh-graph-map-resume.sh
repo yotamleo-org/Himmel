@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# test-refresh-graph-map-resume.sh — refresh-graph-map.sh must finish an
-# unseeded corpus ACROSS runs: cap the chunks per run, keep every finished
-# chunk's cache when a run stops early (without promoting a partial graph),
-# resume from that cache, and bound the retry of a hollow chunk.
-# Hermetic: stubs graphify (GRAPHIFY_MAP_BIN, no model call), no network, no
-# real vault. Run: bash scripts/graphify/test-refresh-graph-map-resume.sh
+# test-refresh-graph-map-resume.sh — refresh-graph-map.sh finishes an unseeded corpus across capped runs.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 # shellcheck disable=SC2016  # the heredoc report fixture is literal on purpose (no expansion wanted)
 set -u
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 . "$HERE/../lib/portable-timeout.sh"
@@ -24,6 +20,7 @@ HERMETIC_HOME="$WS/hermetic-home"; mkdir -p "$HERMETIC_HOME/.claude"
 printf 'test-subscription-auth\n' > "$HERMETIC_HOME/.claude/.credentials.json"
 printf '{}\n' > "$HERMETIC_HOME/.claude/settings.json"
 export HOME="$HERMETIC_HOME"
+export HIMMEL_ROUTE_LEDGER="$WS/route-ledger.jsonl"
 mkdir -p "$HERMETIC_HOME/.himmel"
 printf '{"graphify":{"semantic_api_ok":true}}\n' > "$HERMETIC_HOME/.himmel/config.json"
 unset HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_LUNA_CONFIG_PATH

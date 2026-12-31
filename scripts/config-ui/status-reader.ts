@@ -1,10 +1,11 @@
 // Joins the eight sources of the Status page: seven on this machine, and GitHub. Each source keeps its last good read, so one that fails never blanks another.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { mayExist } from "../state/open-readonly.mjs";
-import { t3Nodes, t3StoreFile } from "./agui/fleet";
+import { t3Nodes, t3StoreFile, t3TicketRuns } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { pointerThere } from "../state/chief-order.mjs";
@@ -13,31 +14,30 @@ import { readDbFacts, readTicketRuns } from "./status-db";
 import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
-import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
+import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
 import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
+import { readWaits } from "./status-waits";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
-type ChainNotes = { keys?: Record<string, string>; changes?: Record<string, string[]> };
 /** env is the server's own; senv adds the settings files to it. */
 export type ReaderOpts = { env: Env; senv: () => Env; repo: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
-  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>; chainNotes(): unknown;
+  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>;
 };
 
 const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000, ORDER_MS = 30_000, KEEP_MS = 60_000;
 const stampOf = (paths: (string | false | null | undefined)[]) => paths.map((p) => { try { const s = p ? statSync(p, { throwIfNoEntry: false }) : undefined; return s ? [s.mtimeMs, s.size].join(":") : "-"; } catch { return "?"; } }).join("|");
 const turn = () => new Promise<void>((r) => setImmediate(r));
-const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const PRIORITY = join(import.meta.dir, "../handover/chief-kit/priority.sh");
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** What is owed. null rows = there is no ledger on this machine; the questions found outside it can still be there. null questions = they could not be read, or are still being read (outsideReading). */
-type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean; outsideReading?: boolean };
+type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean; outsideReading?: boolean; specsRead?: boolean };
 type GitRead = { of: Facts["git"] & {}; recent: MergedPr[] };
-type Questions = { items: OwedItem[]; missing: string[] };
+type Questions = { items: OwedItem[]; missing: string[]; specs: boolean };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
@@ -198,20 +198,28 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
   }
   let orderFile: string | undefined;
-  function readDb(): Got<Facts["db"] & {}> {
+  function readDb(about?: string): Got<Facts["db"] & {}> {
     try {
       orderFile = undefined;
-      const facts = readDbFacts(o.env, (file) => { orderFile = file; });
+      const facts = readDbFacts(o.env, (file) => { orderFile = file; }, about);
       return { value: facts, at: facts.lastIngest, ...(facts.enabled ? {} : { state: "disabled" as const, reason: "the state database is switched off, so this is the last recorded data" }) };
     } catch (e) {
       if ((e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message))) return { value: null, reason: "there is no state database on this machine yet" };
       throw e;
     }
   }
+  const t3Opts = () => ({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } });
+  function agentsOf(f: Facts, key: string): TicketMore["agents"] {
+    if (!f.t3) return undefined;
+    const sessions = ticketSessions(f, key);
+    let t: ReturnType<typeof t3TicketRuns>;
+    try { t = t3TicketRuns(t3Opts(), key, sessions.map((s) => s.threadId)); } catch { t = null; }
+    return { running: sessions.map((s) => ({ ...s, run: t?.runs.get(s.threadId) ?? null })), since: t?.since ?? null, ...(t ? {} : { unread: true as const }) };
+  }
   function readT3(): Got<Facts["t3"] & {}> {
     const store = t3StoreFile(o.env);
     if (!store || !mayExist(store)) return { value: null, reason: "there is no T3 session store on this machine" };
-    const nodes = t3Nodes({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } }, o.redact);
+    const nodes = t3Nodes(t3Opts(), o.redact);
     if (!nodes) throw new Error("the T3 session store cannot be read");
     return { value: nodes };
   }
@@ -227,8 +235,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
       if (err) return fail(err);
       try {
-        const { items, missing } = JSON.parse(out) as Questions;
-        done({ value: { missing, items: items.map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) } });
+        const { items, missing, specs } = JSON.parse(out) as Questions;
+        done({ value: { missing, specs, items: items.map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) } });
       } catch (e) { fail(e); }
     });
   }), unshare);
@@ -246,13 +254,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       } catch { done({ value: { title: "The order of work", rows: [], unread: true } }); }
     });
   }), unshare);
-  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing" | "outsideReading">> {
+  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing" | "outsideReading" | "specsRead">> {
     try {
       const got = await readQuestions();
-      if (got.state === "reading") return { questions: null, outsideMissing: false, outsideReading: true };
-      const { items, missing } = got.value!;
-      return { questions: items, outsideMissing: missing.length > 0 };
-    } catch { return { questions: null, outsideMissing: true }; }
+      if (got.state === "reading") return { questions: null, outsideMissing: false, outsideReading: true, specsRead: false };
+      const { items, missing, specs } = got.value!;
+      return { questions: items, outsideMissing: missing.length > 0, specsRead: specs };
+    } catch { return { questions: null, outsideMissing: true, specsRead: false }; }
   }
   async function readOwed(env: Env): Promise<Got<OwedRead>> {
     const bucket = bucketWith(env, "owed.jsonl");
@@ -263,8 +271,13 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { rows, damaged } = readLedger(bucket);
     if (damaged) throw new Error(`${damaged} ${damaged === 1 ? "line" : "lines"} of the owed ledger cannot be read`);
     return { at: statSync(join(bucket, "owed.jsonl")).mtime.toISOString(), value: { ...await readOutside(), rows: rows.map((r) => ({
-      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: noPaths(o.redact(r.next_action)) } : {}),
+      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...shownStep(r.next_action),
     })) } };
+  }
+  function shownStep(step: unknown) {
+    if (typeof step !== "string") return { mark: undefined };
+    const safe = o.redact(step), shown = noPaths(safe);
+    return { next_action: shown, mark: shown === safe ? undefined : createHash("sha256").update(safe).digest("hex").slice(0, 16) };
   }
   function readPromised(env: Env, version: string): Got<Facts["promises"] & {}> {
     const name = `specs/versions/${version}-promise.tsv`, bucket = /^[\w.-]+$/.test(version) ? bucketWith(env, name) : null;
@@ -272,11 +285,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return read ? { value: { of: read.of, list: read.list.map((p) => ({ ...p, part: o.redact(p.part), text: o.redact(p.text) })) } } : { value: null, reason: "this version has no promise file on this machine" };
   }
 
-  async function facts(asked?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
+  async function facts(asked?: string, about?: string): Promise<{ f: Facts; version: string | null; reading: boolean }> {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
-    let d = await db.read(readDb);
+    let d = await db.read(() => readDb(about));
     const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
     if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
     const lined = unavailable || d?.rows.some((r) => r.type === "line");
@@ -287,13 +300,14 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     await turn();
     const w = await workers.read(() => readWorkers(env));
     await turn();
+    const waits = await reuse("waits", async () => readWaits(env));
     const version = j ? asked ?? j.current ?? NO_VERSION : null;
     let promised = promises.get(version ?? "");
     if (!promised) promised = new Source<Facts["promises"] & {}>(null, o);
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, github: h, planned: planned(), order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -303,13 +317,6 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       return null;
     }
   };
-  const chainNotes = (): ChainNotes | null => {
-    const bucket = bucketWith(settings().env, PRIVATE_CHAIN);
-    return bucket ? JSON.parse(readFileSync(join(bucket, PRIVATE_CHAIN), "utf8")) : null;
-  };
-  const planned = (): string[] => reuse("planned", () => {
-    try { const n = chainNotes(); return [...new Set([...Object.values(n?.keys ?? {}), ...Object.values(n?.changes ?? {}).flat()])]; } catch { return []; }
-  });
   function stamps(): string {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
@@ -334,10 +341,15 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => {
-      const more = ticketMore((await facts()).f, key);
-      return more && { ...more, runs: runsOf(key) };
+      const { f } = await facts(undefined, key), more = ticketMore(f, key);
+      for (const l of more?.record?.lines ?? []) { l.what = plain(l.what); l.who &&= plain(l.who); }
+      return more && { ...more, runs: runsOf(key), agents: agentsOf(f, key) };
     },
-    needs: async () => { const { asks, notReady, notes, owed } = (await build()).model; return { asks, notReady, notes, owed }; },
-    chainNotes,
+    needs: async () => {
+      const { asks, notReady, notes, owed, work } = (await build()).model;
+      if (!work?.lists.needs || !owed.reading?.includes("questions")) return { asks, notReady, notes, owed };
+      const { reading, ...rest } = owed, kept = reading.filter((p) => p !== "questions");
+      return { asks, notReady, notes, owed: kept.length ? { ...rest, reading: kept } : rest };
+    },
   };
 }

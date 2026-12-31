@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { gitEnv } from "../src/land/build.js";
@@ -52,6 +52,16 @@ export async function makeVault(t: TestContext, notes: Record<string, string> = 
     },
     read: (path) => readFile(join(root, path), "utf8"),
   };
+}
+
+/** A PATH whose git may write no file over 32 KiB while it merges, as on a full disk. */
+export async function fullDiskPath(v: Vault): Promise<string> {
+  const bin = join(v.base, "full-disk");
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  await mkdir(bin);
+  await writeFile(join(bin, "git"), `#!/bin/sh\n[ "$1" != merge ] || ulimit -f 64\nexec '${real}' "$@"\n`);
+  await chmod(join(bin, "git"), 0o755);
+  return `${bin}:${process.env["PATH"] as string}`;
 }
 
 export const scanOf = (v: Vault) => createSecretScan(join(v.root, ".gitleaks.toml"));

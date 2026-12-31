@@ -15,9 +15,8 @@ Words follow the [glossary](glossary.md): the **chief** is the session that
 runs a shift, and each **worker** owns one ticket, one worktree and one pull
 request. Many identifiers still carry the older names. The chief's command, script and directories are already
 `/chief`, `chief.sh` and `chief-kit/`, but its markers say `console`
-(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG` (exported by
-`headed-arm-worker.sh`). A box shows the new word first and the identifier as it
-is today.
+(`HIMMEL_CONSOLE_*`), and a worker's is still `HIMMEL_CONSOLE_LEG`. A box shows the new word first and
+the identifier as it is today.
 
 These are the structural views. Four **behavioural** chains already have
 diagrams in [`configuration.md`](configuration.md) and are not repeated here:
@@ -53,13 +52,11 @@ flowchart TD
             HG["marketplace/plugins/himmel-guard/hooks/hooks.json<br/>block-destructive-commands for adopter projects<br/>(off until you turn it on)"]
             H2 ~~~ HG
         end
-        H3["scripts/hooks/guardrail-block.mjs<br/>installs 3 of them into USER scope (~/.claude/settings.json):<br/>auto-approve-safe-bash · block-edit-on-main · block-read-secrets<br/>so they still fire outside a himmel checkout"]
         H4["passive taps — record, never block<br/>scripts/trust/shadow-ledger.mjs<br/>scripts/observability/session-run-hook.ts"]
         TC --> H1
         TC --> PLUG
         TC --> H4
         PLUG ~~~ H4
-        H3 -.->|"installs into user scope"| H1
     end
 
     subgraph S2["2 · git commit"]
@@ -187,7 +184,7 @@ workers that must run in order, because each needs the one before it to merge.
 flowchart TD
     OP["operator"] --> CON["the chief<br/>runs the shift; holds no worktree<br/>(scripts/handover/chief/chief.sh,<br/>scripts/handover/chief-kit/)"]
 
-    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(launched by scripts/handover/chief-kit/headed-arm-worker.sh)"]
+    CON -->|"SendMessage / ListAgents"| P1["worker<br/>one ticket · one worktree · one PR<br/>(started as a T3 thread)"]
     CON -->|"SendMessage / ListAgents"| P2["worker<br/>one ticket · one worktree · one PR"]
     CON -.->|"a parallel wave: started together,<br/>shared files shown, capped by HIMMEL_FLEET_CAP"| P2
 
@@ -314,7 +311,7 @@ flowchart TD
 
     ALERT --> TG["contact point: a webhook to<br/>scripts/observability/grafana-cadence-hook.ts →<br/>scripts/luna/cadence-alert.sh → Telegram"]
 
-    EXP -.-> M["metric families, for example:<br/>flow_run_in_flight · flow_run_outcome_total · flow_run_stalled_current<br/>session_active_total · session_dead_total · subagent_active_total<br/>himmel_tool_calls_total · himmel_tool_denials_total · himmel_tool_errors_total<br/>hook_chain_budget_events_recent · lane_quota_used_pct<br/>himmel_eval_metric_value · graphify_shipped_graph_age_seconds<br/>quiet_run_orphan_count · luna_git_unpushed_commits"]
+    EXP -.-> M["metric families, for example:<br/>flow_run_in_flight · flow_run_outcome_total · flow_run_stalled_current<br/>session_active_total · session_dead_total · subagent_active_total<br/>himmel_tool_calls_total · himmel_tool_denials_total · himmel_tool_errors_total<br/>hook_chain_budget_events_recent · lane_quota_used_pct<br/>himmel_eval_metric_value<br/>quiet_run_orphan_count · luna_git_unpushed_commits"]
 ```
 
 **The record that never gets written is the important one.** `SessionEnd` is a

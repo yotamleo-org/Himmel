@@ -29,6 +29,7 @@ for pair in \
     scripts/hooks/lib/hook-jq.sh:fences/hooks/lib/hook-jq.sh \
     scripts/hooks/lib/guard-unwrap.sh:fences/hooks/lib/guard-unwrap.sh \
     scripts/hooks/lib/shell-tokenize.sh:fences/hooks/lib/shell-tokenize.sh \
+    scripts/hooks/lib/shell-tokenize.sh:lib/shell-tokenize.sh \
     scripts/lib/bash-ast.sh:fences/lib/bash-ast.sh \
     scripts/lib/timeout-bin.sh:fences/lib/timeout-bin.sh \
     scripts/lib/himmel-scope.sh:lib/himmel-scope.sh; do
@@ -36,6 +37,18 @@ for pair in \
     [ "${pair%%:*}" != scripts/hooks/block-docker-privesc.sh ] || edit='s/^set -euo pipefail$/set -uo pipefail/'
     if [ -s "$GUARD/hooks/${pair#*:}" ] && cmp -s <(code_of "$REPO/${pair%%:*}" | sed "$edit") <(code_of "$GUARD/hooks/${pair#*:}"); then ok "same code: ${pair#*:}"; else bad "copy drifted from ${pair%%:*}"; fi
 done
+
+cat > "$tmp/lang-probe.sh" <<'PROBE'
+{ printenv LANG || echo unset; } >"$LANG_SEEN"
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$tmp/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} LANG_SEEN="$tmp/lang-seen" \
+        bash "$GUARD/hooks/translate-tool-call.sh" "$tmp/lang-probe.sh" >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$tmp/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then ok "14008 every check starts with a language"; else bad "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
 
 dg="$GUARD/hooks/block-destructive-commands.sh"
 dg_rc() {
@@ -108,6 +121,8 @@ jq -nc '{tool_name:"Bash",tool_input:{command:"ls | xargs rm"}}' | env BASH_ENV=
 grep -qF 'cannot be cleared' "$tmp/dg.err" || rc="$rc for another reason"
 want 2 "$rc" "13189 a GREP_OPTIONS that cannot be cleared refuses"
 
+if cmp -s <(code_of "$REPO/scripts/hooks/lib/guard-unwrap.sh") <(code_of "$GUARD/hooks/lib/guard-unwrap.sh" | grep -v 'export LC_'); then ok "same code: lib/guard-unwrap.sh"; else bad "lib/guard-unwrap.sh drifted from scripts/hooks/lib/guard-unwrap.sh"; fi
+
 like="$tmp/himmel-like"
 foreign="$tmp/foreign"
 mkdir -p "$like/.claude" "$like/scripts" "$foreign" "$tmp/profile-home"
@@ -137,16 +152,13 @@ runs() {
 }
 
 bash_payload() { jq -nc --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}'; }
-spin="while :; do"
-spin="$spin :; done"
 token="ghp_$(printf 'a1%.0s' {1..18})"
-FENCES="block-destructive-commands block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query"
+FENCES="block-destructive-commands block-docker-privesc block-infra-destroy block-token-shaped-web-query"
 payload_for() {
     case "$1" in
         block-destructive-commands) bash_payload "rm -rf /tmp/himmel-guard-fixture" ;;
         block-docker-privesc) bash_payload "docker run --privileged alpine true" ;;
         block-infra-destroy) bash_payload "terraform destroy" ;;
-        block-busy-loop) bash_payload "$spin" ;;
         block-token-shaped-web-query) jq -nc --arg q "$token" '{hook_event_name:"PreToolUse",tool_name:"WebSearch",tool_input:{query:$q}}' ;;
     esac
 }
@@ -173,8 +185,8 @@ for f in block-docker-privesc block-infra-destroy; do
     want 1 "$(runs "$adopted" Bash "$(payload_for "$f")" "$f" "$guard_spec" "$ops_spec")" "adopted repo without a project copy: $f still runs once"
 done
 
-jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-busy-loop.sh)"]}}' > "$adopted/.claude/settings.json"
-for f in block-busy-loop block-token-shaped-web-query; do
+jq -n '{hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-docker-privesc.sh)"]}}' > "$adopted/.claude/settings.json"
+for f in block-docker-privesc block-token-shaped-web-query; do
     want 1 "$(runs "$adopted" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$guard_spec")" "adopted repo without himmel-ops enabled, hook name only in permissions: guard still runs $f"
 done
 
@@ -187,16 +199,16 @@ jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
 cp "$registry" "$registry.user"
 jq -n --arg p "$foreign" '{plugins:{"himmel-ops@himmel":[{scope:"project",projectPath:$p}]}}' > "$registry"
-want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
+want 2 "$(runs "$like" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
 cp "$registry.user" "$registry"
 mv "$registry" "$registry.off"
-want 2 "$(runs "$like" Bash "$(payload_for block-busy-loop)" block-busy-loop "$guard_spec" "$ops_spec")" "himmel-ops enabled but not installed: guard does not stand down"
+want 2 "$(runs "$like" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec" "$ops_spec")" "himmel-ops enabled but not installed: guard does not stand down"
 mv "$registry.off" "$registry"
 
 cp -R "$GUARD" "$tmp/mutant"
 sed 's/himmel | adopted)/no-such-scope)/' "$GUARD/hooks/translate-tool-call.sh" > "$tmp/mutant/hooks/translate-tool-call.sh"
 if cmp -s "$GUARD/hooks/translate-tool-call.sh" "$tmp/mutant/hooks/translate-tool-call.sh"; then bad "mutant: nothing was mutated"; fi
-for f in block-docker-privesc block-infra-destroy block-busy-loop block-token-shaped-web-query; do
+for f in block-docker-privesc block-infra-destroy block-token-shaped-web-query; do
     want 2 "$(runs "$like" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$tmp/mutant/hooks/hooks.json:$tmp/mutant" "$ops_spec")" "mutant: without the skip $f runs twice"
 done
 

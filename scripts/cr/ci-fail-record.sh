@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# scripts/cr/ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]
-# Append the CI failure ledger rows for a red at a PR head: one `fail` row per
-# impacted suite (`unselected` for any other) whose manifest `ran` line is nonzero in each named run, and a `round`
-# row for every earlier failed head of that PR. The run's shell shard manifests and
-# its JS suite manifests are downloaded apart, so a JS red in a run with no shell
-# artifact still gets its row. check-ci.sh calls it the moment a red is known (the
-# step every worker passes at final CI); ready-check's item 19 writes the same rows,
-# keyed alike, for a shell suite only, so a row is never doubled; a JS row comes only
-# from this script.
-#
-# Ledger: $READY_CHECK_FAIL_LEDGER, else ~/.himmel/state/suite-evidence/ci-failures.jsonl
-# (append-only, dir 700, file 600). Row shapes are scripts/cr/suite-fail-ledger.sh's.
-# Advisory: any unreadable read leaves its rows out; the exit code is always 0 once
-# the arguments parse (2 on a usage error), so a caller's verdict never moves.
-# The impacted list comes from impacted-suites.sh in this checkout (origin/main..<head>,
-# so <head> must be a local commit); CI_FAIL_RECORD_IMPACTED names a file of suites
-# to use instead (a test seam).
+# ci-fail-record.sh - append the CI failure ledger rows for a red at a pull request's head.
 set -uo pipefail
 usage() { echo "usage: ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]" >&2; exit 2; }
+help() {
+    cat <<'EOF'
+Usage: ci-fail-record.sh <owner/repo> <pr> <head> [<run id>...]
+
+Append the CI failure ledger rows for a red at a pull request's head: one row for
+each suite that failed in a named run, and one `round` row for each earlier
+failed head of that pull request that has none yet.
+
+<head> must be a commit in this checkout: the impacted suites are read from
+origin/main..<head>, and when they cannot be read no suite row is written.
+
+Ledger: $READY_CHECK_FAIL_LEDGER, else ~/.himmel/state/suite-evidence/ci-failures.jsonl
+
+Exit: 0 once the arguments parse, also when a read or a write fails; 2 usage error.
+EOF
+}
+case "${1:-}" in -h|--help) help; exit 0 ;; esac
 [ $# -ge 3 ] || usage
 nwo="$1"; pr="$2"; head="$3"; shift 3
 case "$nwo" in */*) ;; *) usage ;; esac
@@ -62,12 +63,14 @@ if [ $# -gt 0 ]; then
     [ "$selected" = 1 ] || : > "$d/imp"
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
     : > "$d/ran" && : > "$d/add" || exit 0
+    has_final_receipt=0
     if [ -n "$common" ]; then
         {
-            awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" 2>/dev/null  # swallow-ok: advisory
-            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
-            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h && NF >= 2 {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
         } >> "$d/ran"
+        [ ! -s "$d/ran" ] || has_final_receipt=1
+        awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
     fi
     git show "$head:scripts/ci/final-check-scans.txt" > "$d/list" 2>/dev/null || cp "$here/../ci/final-check-scans.txt" "$d/list" 2>/dev/null || : > "$d/list"  # swallow-ok: advisory; an empty list names the suite
     for run in "$@"; do
@@ -93,8 +96,10 @@ if [ $# -gt 0 ]; then
             fi
             secs=$(awk -v s="$s" '{for (i = 1; i < NF - 1; i++) if ($i == "[FAIL]" && $(i + 1) == s) {v = $NF; sub(/s\)$/, "", v); if (v ~ /^[0-9]+$/ && v + 0 >= m) {m = v + 0; f = 1}}} END {if (f) print m; else print "null"}' "$d/log") || secs=null
             left=null
-            if [ -s "$d/ran" ]; then
-                if grep -Fxq -- "$s" "$d/ran"; then left=false; else left=true; fi
+            if grep -Fxq -- "$s" "$d/ran"; then
+                left=false
+            elif [ "$has_final_receipt" = 1 ]; then
+                left=true
             fi
             case "$s" in
                 *.sh)

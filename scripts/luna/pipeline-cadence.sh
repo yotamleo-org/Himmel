@@ -1,92 +1,7 @@
 #!/usr/bin/env bash
 # pipeline-cadence.sh — arm/status/disarm the recurring clip-pipeline
 # cadence.
-#
-# The luna vault's runbooks table gives only loose guidance
-# (/synthesize-clips = "after a clip batch", vault-lint = "after
-# big ingests") — but nothing was scheduled; every run was operator-
-# remembered. The pipeline is idempotent at every stage by design
-# (markers: harvested_at, processed, synthesis dedup window, _done/
-# move) — exactly the cron-safe shape. This script registers the four
-# recurring jobs with the OS scheduler, following the
-# scripts/handover/arm-resume.sh precedent:
-#
-#   HIMMEL-Pipeline-FetchHealth daily  (default 03:30, after the harvest, no LLM)
-#       python fetch-health.py
-#   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: routed)
-#       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
-#   HIMMEL-Pipeline-Synthesize  daily   (default 03:05, model: routed)
-#       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
-#   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
-#       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
-#
-# Three more steps make no model call and run inside those runners, each bounded
-# by a per-run limit and each printing exactly one `[nightly-...]` line to the log:
-#   [nightly-feeds]    harvest runner, before the worker: feed-clip.mjs --cap N
-#   [nightly-promote]  synthesize runner, after the worker: synthesize-stubs.mjs
-#                      --apply --limit N (converging clips -> subject pages)
-#   [nightly-actions]  synthesize runner, after the promotion: apply-clip-actions.mjs
-#                      --apply --limit N (the daily note's fold/archive actions)
-# A step that fails prints `failed rc=N: <last line>` and a step whose tool is
-# not in the plugin prints `skipped: tool not installed`; neither changes the
-# runner's rc or stops the next step. The two writers also run on a night the
-# worker is skipped, and hold the vault's git index lock while they write so a
-# git-based sync cannot commit a half-applied state (a lock someone else holds
-# is waited for up to 120 s, then both steps skip with `vault sync busy`). Their ledgers are the tools' own
-# (.synthesize-stubs.ledger.jsonl, .apply-clip-actions.ledger.jsonl): --revert undoes a run.
-#
-# Defaults:
-# harvest+triage+ig-media-enrich daily at 02:00 (cheap, idempotent,
-# keeps the Clippings/ inbox flowing and drains pending Instagram media
-# across nights); synthesize+archive DAILY at 03:05 (off the vault sweep's */10 minute) — synthesis is now
-# cheap enough to run nightly once pinned to a cheap model, so cross-clip
-# themes surface without a week's lag (archive only graduates clips
-# synthesis has wikilinked, so it follows synth in the SAME session);
-# health WEEKLY on Sunday at 04:00 (the finding count barely moves week to
-# week; --health-day daily runs it every night); machine assumed awake. Every worker
-# launches with an explicit --model from route.mjs (draft for harvest/synth,
-# extract for health) so the cadence never inherits the operator's saved
-# default (the scarcest tier) — the cheap pins are what make the higher
-# frequencies affordable. All overridable via flags.
-#
-# The armed command is interactive-claude shaped — `claude "<prompt>"`
-# with stdin redirected from /dev/null (the bounded-run primitive: the session
-# runs the full turn, then exits clean). NOT headless (`-p`/`--print`)
-# (billing rule: headless invocations bill to a separate
-# Agent SDK credit bucket from 2026-06-15; interactive stays on Max
-# quota). Each task fires a runner .sh that
-# cd's into the luna vault so the obsidian-triage skills operate on the
-# right tree.
-#
-# macOS/Linux use crontab entries,
-# following the arm-resume.sh crontab-fallback precedent: each entry
-# fires a persistent runner .sh (log
-# rotation + fire stamp + cd into the vault + bounded claude run) and
-# carries a trailing `# HIMMEL-Pipeline-*` marker so dedup/status/
-# disarm can find it (cron hands the whole line to /bin/sh, which reads
-# the marker as a shell comment at fire time — same trick as
-# arm-resume's crontab entry).
-#
-# Usage:
-#   bash scripts/luna/pipeline-cadence.sh arm [--fetch-health-time HH:MM]
-#       [--harvest-time HH:MM] [--ig-limit N] [--synth-time HH:MM]
-#       [--health-time HH:MM] [--harvest-model M] [--synth-model M]
-#       [--health-model M] [--feed-cap N] [--promote-limit N]
-#       [--actions-limit N] [--x-media-limit N] [--vault PATH] [--force] [--dry-run]
-#   bash scripts/luna/pipeline-cadence.sh status
-#   bash scripts/luna/pipeline-cadence.sh disarm
-#
-# Test seams (used by test-pipeline-cadence.sh):
-#   PIPELINE_CRONTAB   — command invoked instead of `crontab`
-#   PIPELINE_BAT_DIR   — where the persistent runners (.sh) live
-#   PIPELINE_TRIAGE_TOOLS_DIR — the obsidian-triage tools dir the nightly steps call
-#
-# Exit codes (mirrors arm-resume.sh):
-#   0  done (armed / status printed / disarmed / dry-run)
-#   1  usage / input error
-#   2  env unusable (no crontab; unsupported platform; query tool errored)
-#   3  dedup block — HIMMEL-Pipeline-* task(s) already armed; use --force
-#   4  scheduler invocation failed (crontab rewrite)
+# Exit: 0 ok, 1 usage, 2 environment unusable, 3 already armed, 4 crontab not written.
 set -euo pipefail
 
 TASK_PREFIX="HIMMEL-Pipeline-"
@@ -124,6 +39,8 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/cadence-format.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/crontab-locked-rmw.sh" || exit 4
 
 # shellcheck source=../lib/flow-run-ledger.sh
 # shellcheck disable=SC1091
@@ -147,6 +64,9 @@ HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
 HARVEST_MODEL="@route"
 SYNTH_MODEL="@route"
 HEALTH_MODEL="@route"
+HARVEST_EFFORT=""
+SYNTH_EFFORT=""
+HEALTH_EFFORT=""
 
 RETRY_MAX_ATTEMPTS=3
 RETRY_BACKOFF_1=60
@@ -204,9 +124,9 @@ Flags (arm only, except --dry-run):
                          demoted from daily by the 2026-08-23 cadence
                          audit; the finding count barely moves week to
                          week and nobody reads a nightly report)
-  --harvest-model <m>    claude --model for the harvest worker (default: route.mjs, kind draft)
-  --synth-model <m>      claude --model for the synthesize worker (default: route.mjs, kind draft)
-  --health-model <m>     claude --model for the health worker (default: route.mjs, kind extract)
+  --harvest-model <m>    claude --model for the harvest worker (default: route.mjs, kind pipeline-harvest)
+  --synth-model <m>      claude --model for the synthesize worker (default: route.mjs, kind pipeline-synthesize)
+  --health-model <m>     claude --model for the health worker (default: route.mjs, kind pipeline-health)
   --feed-cap <N>         New clips per feed per night, pulled before the harvest
                          (default 2)
   --x-media-limit <N>    Nightly /x-media-enrich --limit N (default 40)
@@ -219,6 +139,19 @@ Flags (arm only, except --dry-run):
   --force                Replace existing HIMMEL-Pipeline-* tasks
   --dry-run              Print what would happen, touch nothing
                          (honored by arm AND disarm)
+
+Steps without a model run inside the harvest and synthesize tasks and print one
+`[nightly-...]` line each to the run log; a step that fails or is not installed
+stops nothing. nightly-promote and nightly-actions hold the vault's git index lock
+while they write, so a vault sync cannot commit half of a change. Undo their work
+with --revert <ledger> of synthesize-stubs.mjs and apply-clip-actions.mjs.
+
+Exit:
+  0  armed, disarmed, status printed or --dry-run
+  1  usage or input error
+  2  environment unusable (crontab, claude or python missing or unreadable)
+  3  already armed; use --force
+  4  the crontab could not be written
 EOF
 }
 
@@ -448,17 +381,20 @@ validate_model_name() {
     esac
 }
 
-route_model() {
-    local out model
-    if ! out="$(node "${PIPELINE_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind "$1" --no-lanes)" \
-        || ! model="$(printf '%s' "$out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' model)"; then
+route_worker() {
+    local out routed
+    local -a record=(--record)
+    [ "$DRY_RUN" -eq 0 ] || record=()
+    if ! out="$(node "${PIPELINE_ROUTE_MJS:-$HIMMEL_ROOT/scripts/lanes/route.mjs}" ask --kind "$1" --no-lanes ${record[@]+"${record[@]}"})" \
+        || ! routed="$(printf '%s' "$out" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")),m=r[process.argv[1]];if(!m)process.exit(1);process.stdout.write([m,r.effort_sent].filter(Boolean).join(" "))' model)"; then
         echo "ERR pipeline-cadence: route.mjs gave no model for kind $1; nothing armed" >&2
         return 1
     fi
-    printf '%s\n' "$model"
+    printf '%s\n' "$routed"
 }
 
 validate_arm_inputs() {
+    local routed
     if ! [[ "$FETCH_HEALTH_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
         echo "ERR pipeline-cadence: --fetch-health-time must be HH:MM (24h), got: $FETCH_HEALTH_TIME" >&2
         exit 1
@@ -498,9 +434,9 @@ validate_arm_inputs() {
         echo "ERR pipeline-cadence: --health-time must be HH:MM (24h), got: $HEALTH_TIME" >&2
         exit 1
     fi
-    [ "$HARVEST_MODEL" != "@route" ] || HARVEST_MODEL="$(route_model draft)" || exit 1
-    [ "$SYNTH_MODEL" != "@route" ] || SYNTH_MODEL="$(route_model draft)" || exit 1
-    [ "$HEALTH_MODEL" != "@route" ] || HEALTH_MODEL="$(route_model extract)" || exit 1
+    [ "$HARVEST_MODEL" != "@route" ] || { routed="$(route_worker pipeline-harvest)" && read -r HARVEST_MODEL HARVEST_EFFORT <<< "$routed"; } || exit 1
+    [ "$SYNTH_MODEL" != "@route" ] || { routed="$(route_worker pipeline-synthesize)" && read -r SYNTH_MODEL SYNTH_EFFORT <<< "$routed"; } || exit 1
+    [ "$HEALTH_MODEL" != "@route" ] || { routed="$(route_worker pipeline-health)" && read -r HEALTH_MODEL HEALTH_EFFORT <<< "$routed"; } || exit 1
     validate_model_name "--harvest-model" "$HARVEST_MODEL" || exit 1
     validate_model_name "--synth-model"  "$SYNTH_MODEL"  || exit 1
     validate_model_name "--health-model" "$HEALTH_MODEL" || exit 1
@@ -553,7 +489,7 @@ cron_read() {
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t pipeline-cadence.err.XXXXXX)
-    if ! "$CRONTAB_BIN" - < "$tab_file" 2>"$err_file"; then
+    if ! crontab_write "$CRONTAB_BIN" < "$tab_file" 2>"$err_file"; then
         echo "ERR pipeline-cadence: crontab install failed:" >&2
         cat "$err_file" >&2
         rm -f "$err_file"
@@ -660,7 +596,7 @@ emit_day_note_refresh() {
 
 # shellcheck disable=SC2016  # single-quoted $log/$(date)/_rc are emitted literally for the runner's own /bin/sh to expand at fire time
 emit_runner() {
-    local name="$1" q_vault="$2" q_claude="$3" q_prompt="$4" q_log="$5" q_settings="$6" q_path="${7:-}" q_model="${8:-}" flow="${9:-}" q_flow_lib="${10:-}" q_bank_lib="${11:-}" q_gate_lib="${12:-}" q_alert_lib="${13:-}" q_timeline="${14:-}"
+    local name="$1" q_vault="$2" q_claude="$3" q_prompt="$4" q_log="$5" q_settings="$6" q_path="${7:-}" q_model="${8:-}" flow="${9:-}" q_flow_lib="${10:-}" q_bank_lib="${11:-}" q_gate_lib="${12:-}" q_alert_lib="${13:-}" q_timeline="${14:-}" effort="${15:-}"
     local q_task q_flow
     q_task=$(printf '%q' "$name")
     q_flow=$(printf '%q' "$flow")
@@ -734,7 +670,7 @@ emit_runner() {
     printf '        _flow_run_id=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _flow_run_id=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
     local q_caps=""
     [ -z "${SUBAGENT_CAPS_ENV[0]:-}" ] || q_caps="env ${SUBAGENT_CAPS_ENV[*]} "
-    printf '        _rc=0; %s%s --model %s --permission-mode %s --settings %s %s < /dev/null || _rc=$?\n' "$q_caps" "$q_claude" "$q_model" "$CADENCE_PERMISSION_MODE" "$q_settings" "$q_prompt"
+    printf '        _rc=0; %s%s --model %s%s --permission-mode %s --settings %s %s < /dev/null || _rc=$?\n' "$q_caps" "$q_claude" "$q_model" "${effort:+ --effort $(printf '%q' "$effort")}" "$CADENCE_PERMISSION_MODE" "$q_settings" "$q_prompt"
     printf '        _flow_outcome=$(%s --classify "$_rc" "$log" "" %s 2>/dev/null) || _flow_outcome=\n' "$q_flow_lib" "$WORKER_SESSION_DONE_MARKER"
     printf '        if [ "$_flow_outcome" = "" ]; then if [ "$_rc" = 0 ]; then _flow_outcome=parked; else _flow_outcome=error; fi; fi\n'
     printf '        test "$_flow_run_id" != "" && %s --append-end %s "$_flow_run_id" "" "$_rc" "$_flow_outcome" "" "attempt=$_attempt/%s" >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow" "$RETRY_MAX_ATTEMPTS"
@@ -962,11 +898,11 @@ cmd_arm() {
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_FETCH_HEALTH:"
         emit_fetch_health_runner "$q_python" "$q_fetch_script" "$q_log_fetch_health" "$q_runner_path" "$q_env_file" "$q_flow_lib" "$q_alert_lib" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_HARVEST:"
-        emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" | sed 's/^/    /'
+        emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" "$HARVEST_EFFORT" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_SYNTH:"
-        emit_runner "$TASK_SYNTH" "$q_vault" "$q_claude" "$q_synth_prompt" "$q_log_synth" "$q_settings" "$q_runner_path" "$q_synth_model" "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" | sed 's/^/    /'
+        emit_runner "$TASK_SYNTH" "$q_vault" "$q_claude" "$q_synth_prompt" "$q_log_synth" "$q_settings" "$q_runner_path" "$q_synth_model" "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" "$SYNTH_EFFORT" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would write $CRON_RUNNER_HEALTH:"
-        emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model" "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" | sed 's/^/    /'
+        emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model" "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "" "$HEALTH_EFFORT" | sed 's/^/    /'
         echo "DRY pipeline-cadence: would add crontab entries:"
         echo "    $entry_fetch_health"
         echo "    $entry_harvest"
@@ -981,9 +917,9 @@ cmd_arm() {
     local tmp_settings="$SETTINGS_FRAGMENT.tmp.$$"
     emit_settings_fragment "$AUTO_APPROVE_HOOK" > "$tmp_settings"
     emit_fetch_health_runner "$q_python" "$q_fetch_script" "$q_log_fetch_health" "$q_runner_path" "$q_env_file" "$q_flow_lib" "$q_alert_lib" > "$tmp_fetch_health"
-    emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" > "$tmp_harvest"
-    emit_runner "$TASK_SYNTH"  "$q_vault" "$q_claude" "$q_synth_prompt"  "$q_log_synth"  "$q_settings" "$q_runner_path" "$q_synth_model"   "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" > "$tmp_synth"
-    emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model"  "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" > "$tmp_health"
+    emit_runner "$TASK_HARVEST" "$q_vault" "$q_claude" "$q_harvest_prompt" "$q_log_harvest" "$q_settings" "$q_runner_path" "$q_harvest_model" "pipeline-harvest" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "$q_timeline" "$HARVEST_EFFORT" > "$tmp_harvest"
+    emit_runner "$TASK_SYNTH"  "$q_vault" "$q_claude" "$q_synth_prompt"  "$q_log_synth"  "$q_settings" "$q_runner_path" "$q_synth_model"   "pipeline-synthesize" "$q_flow_lib" "$q_bank_lib" "$q_gate_lib" "$q_alert_lib" "$q_timeline" "$SYNTH_EFFORT" > "$tmp_synth"
+    emit_runner "$TASK_HEALTH" "$q_vault" "$q_claude" "$q_health_prompt" "$q_log_health" "$q_settings" "$q_runner_path" "$q_health_model"  "pipeline-health" "$q_flow_lib" "$q_bank_lib" "" "$q_alert_lib" "" "$HEALTH_EFFORT" > "$tmp_health"
     chmod +x "$tmp_fetch_health" "$tmp_harvest" "$tmp_synth" "$tmp_health"
 
     local newtab

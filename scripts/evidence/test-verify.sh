@@ -100,7 +100,7 @@ TITLEF="$SUITE/title"
 NAMES="$SUITE/names"
 HEAD="" BASE="$C0" TITLE="fix: [TEST-1] thing"
 proof() { printf '## Proof\n%s\n' "$1" > "$MIRROR/TEST-1.md"; mkdir -p "$HOME/.himmel/state/jira-mirror/TEST"; cp "$MIRROR/TEST-1.md" "$HOME/.himmel/state/jira-mirror/TEST/TEST-1.md"; }
-proof "Evidence: before-after"
+proof "Run the driver."
 
 drv() {
     local cls="$1" mut="${2:-}"
@@ -257,12 +257,12 @@ printf '\n' >> scripts/evidence/verify.py
 vrun --profile collect
 check "receipt-miss-verify-blob: a changed verify.py blob runs every side" "$(calls)" "4"
 cp "$SUITE/verify.keep" scripts/evidence/verify.py
-proof "Evidence: before-after
+proof "Run the driver.
 Different words"
 : > "$STUB_LOG"
 vrun --profile collect
 check "receipt-miss-decision-input: a changed Proof runs the sides again" "$(side_called after1)" "1"
-proof "Evidence: before-after"
+proof "Run the driver."
 rm -f "$R"/.git/evidence/receipts/*.json
 : > "$STUB_LOG"
 vrun --profile collect
@@ -410,7 +410,7 @@ check "before-cache-bad-mac: a tampered entry is not reused" "$(side_called befo
 
 echo "--- refusal words"
 fix_pr "" fix "scripts/x/run.sh:1"
-for w in side-read driver-secret-path driver-header nul-byte text-shape provider-key secret-in-raw-output header-invalid mutate-invalid no-claim flow-missing exit-mismatch driver-missing output-cap control-sequence too-many-frames; do
+for w in side-read driver-secret-path driver-header nul-byte text-shape provider-key secret-in-raw-output header-invalid mutate-invalid no-claim flow-missing exit-mismatch driver-missing output-cap control-sequence too-many-frames mutant-crashed; do
     clear_stub
     side before "{\"refuse\": \"$w\"}"
     vrun --profile rehearsal
@@ -484,11 +484,6 @@ fix_pr "" fix "scripts/x/run.sh:1"
 OUT="$(python3 -I "$R/scripts/evidence/verify.py" --decide --head "$HEAD" --base "$BASE" --keys TEST-1 --anchor "$R" --proof-dir "$MIRROR" 2>&1)"; RC=$?
 check "decide-required: one decision line" "$OUT" "decision TEST-1 required required"
 check "decide-required: exits 0" "$RC" "0"
-proof "Evidence: none (class: host-tool; paths: scripts/x/) — needs a host service"
-OUT="$(python3 -I "$R/scripts/evidence/verify.py" --decide --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --anchor "$R" --proof-dir "$MIRROR" 2>&1)"; RC=$?
-has "decide-opt-out: reads opt-out" "$OUT" "decision TEST-1 opt-out evidence: not required (opt-out:"
-check "decide-opt-out: exits 0" "$RC" "0"
-proof "Evidence: before-after"
 OUT="$(python3 -I "$R/scripts/evidence/verify.py" --decide --head "$HEAD" --base "$BASE" --keys "TEST-1 TEST-2" --anchor "$R" --proof-dir "$MIRROR" 2>&1)"; RC=$?
 has "decide-unreadable-mirror-exit-3: the key with no mirror is unreadable" "$OUT" "decision TEST-2 unreadable mirror-unreadable"
 has "decide-unreadable-mirror-exit-3: the readable key is still decided" "$OUT" "decision TEST-1 required"
@@ -526,14 +521,6 @@ check "ready-missing-mirror-multi-key: the driver key is judged" "$(printf '%s\n
 check "ready-missing-mirror-multi-key: a driverless secondary key is not required" "$(printf '%s\n' "$OUT" | awk '$2=="TEST-2" {print $3}')" "not-required"
 check "ready-missing-mirror-multi-key: exits 0" "$RC" "0"
 TITLE="fix: [TEST-1] thing"
-fix_pr "" fix "scripts/x/run.sh:1"
-vrun --profile prepublish
-proof "Evidence: none (class: host-tool; paths: scripts/x/) — needs a host service"
-clear_stub
-vrun --profile prepublish
-has "opt-out-no-receipt: an opt-out key is not-required with no receipt" "$OUT" "evidence TEST-1 not-required - evidence: not required (opt-out:"
-check "opt-out-no-receipt: and exits 0" "$RC" "0"
-proof "Evidence: before-after"
 
 echo "--- trace on Darwin"
 clear_stub
@@ -802,7 +789,7 @@ if command -v gitleaks >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && 
     e1 good hello '[ "$out" = hello ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
     if [[ $FINAL == "evidence TEST-1 pass "* && $REC == "before=0:"* && $REC == *" after=0:"* && $BRC -eq 0 ]]; then pass "E1 one refactor driver passes the final check, the recording and the build"; else bad "E1 good (final=$FINAL; rec=$REC; build=$BRC $(printf '%s' "$BUILD" | tail -n 3 | tr '\n' '|'); err=$(tail -n 3 "$SUITE/e1.err" | tr '\n' '|'))"; fi
     e1 fake hallo '[ "$out" = hallo ] || { echo "EVIDENCE-CLAIM fails: greeting"; exit 1; }'
-    if [[ $FINAL == "evidence TEST-1 fail "* && $REC == "before=1:EVIDENCE-REFUSED claim-mismatch"* ]]; then pass "E1 a behaviour change whose check fails on Before passes neither"; else bad "E1 fake (final=$FINAL; rec=$REC)"; fi
+    if [[ $FINAL == "evidence TEST-1 fail "* && $REC == "before=1:record: claim line read: EVIDENCE-CLAIM fails: greeting"* ]]; then pass "E1 a behaviour change whose check fails on Before passes neither"; else bad "E1 fake (final=$FINAL; rec=$REC)"; fi
     cd "$R" || exit 1
 else
     echo "SKIP E1: sandbox, gitleaks or ffmpeg missing"

@@ -28,7 +28,7 @@ No model is called. The same paths always give the same answer, with the rule, t
 | Q2 | Rerun the model and replay it on real code | A source path in `model-registry.json` |
 | Q3 | Run the proof in a real session, daemon or VM before the go | `qa-triggers.json` and `scripts/verify/live-targets.json` |
 
-A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 17 of 21, and the manifest marks the four it misses.
+A change can need several levels. `level` is the highest and `levels` lists them all. The selector misses some bugs: on the frozen benchmark it reaches 13 of 21, and the manifest marks the eight it misses.
 
 ## The verdict contract
 
@@ -109,13 +109,13 @@ The result stays in the repository's common git folder as `qa-replay/<head>.json
 
 Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
 
-`scripts/qa/model-registry.json` holds the checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+`scripts/qa/model-registry.json` holds the checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. The two of the state database are not in this registry: they live beside their code, in [`scripts/state/model/`](../../scripts/state/model/README.md), and no merge waits for them. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:
 
 - **Many models are behind the code.** Such a model, even one that holds, gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
 - **Some checks have a known witness** (`expect: witness` in the registry). They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
-- **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
+- **Two have no planted control** (`fleet-fill`, `workflow-guards`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
 
 ### Registering a model
 

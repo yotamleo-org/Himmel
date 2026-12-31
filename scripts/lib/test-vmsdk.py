@@ -6,6 +6,7 @@ Hermetic tests mock `vbox` and the SSH client, so they run on any box. The
 failed) when ubuntu_new is not up on 127.0.0.1:2222.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -799,12 +800,14 @@ class TestCloneToken(unittest.TestCase):
 
 
 class TestAfterReportClones(unittest.TestCase):
-    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from ubuntu_new."""
+    """himmel-ar-<n> resolve from the registered VM's NAT rule; user/pass come from the source VM."""
 
     SHOWVMINFO_AR2 = 'name="himmel-ar-2"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -822,6 +825,52 @@ class TestAfterReportClones(unittest.TestCase):
         self.assertEqual(vm.os, "ubuntu")
         self.assertEqual(vm.user, "himmel")
         self.assertEqual(vm.password, "pw")
+
+    def _source_registry(self, source):
+        reg = json.loads(vmsdk._REGISTRY.read_text())
+        reg["customsrc"] = {"os": "ubuntu", "ssh_port": 2299,
+                            "user_env": "custom_vm_user", "pass_env": "custom_vm_pass"}
+        env = {"HIMMEL_VM_AR_SOURCE_VM": source, "custom_vm_user": "builder", "custom_vm_pass": "pw2"}
+        for p in (mock.patch.object(vmsdk, "_load_registry", return_value=reg),
+                  mock.patch.dict(os.environ, env, clear=False)):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_its_source_vm(self):
+        self._source_registry("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+
+    def _pool_source_config(self, source):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        cfg = Path(tmp.name) / "config.json"
+        cfg.write_text(json.dumps({"vm": {"pool": {"source": source}}}))
+        p = mock.patch.dict(os.environ, {"HIMMEL_VM_MODE_CONFIG": str(cfg)}, clear=False)
+        p.start(); self.addCleanup(p.stop)
+
+    def test_ar_clone_takes_the_account_of_the_configured_pool_source(self):
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        vm = self._ar()
+        self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2233))
+        os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "ubuntu_new"
+        self.assertEqual(self._ar().user, "himmel")
+
+    def test_bvl_clone_takes_the_environment_source_not_the_pool_source(self):
+        info = 'name="himmel-bvl-1"\nForwarding(0)="ssh,tcp,127.0.0.1,2244,,22"\n'
+        self._source_registry("")
+        self._pool_source_config("customsrc")
+        with mock.patch.dict(os.environ, {"HIMMEL_VM_BVL_MAX": "2"}, clear=False), \
+             mock.patch.object(vmsdk.vbox, "_info", return_value=info):
+            self.assertEqual(vmsdk.VM("himmel-bvl-1").user, "himmel")
+            os.environ["HIMMEL_VM_AR_SOURCE_VM"] = "customsrc"
+            vm = vmsdk.VM("himmel-bvl-1")
+            self.assertEqual((vm.user, vm.password, vm.port), ("builder", "pw2", 2244))
+
+    def test_ar_clone_of_an_unregistered_source_vm_is_unknown(self):
+        self._source_registry("nosuchvm")
+        with self.assertRaises(vmsdk.VMError) as cm:
+            self._ar()
+        self.assertIn("unknown VM", str(cm.exception))
 
     def test_ar_clone_beyond_max_is_unknown(self):
         with self.assertRaises(vmsdk.VMError):
@@ -847,7 +896,9 @@ class TestBuilderLoopClones(unittest.TestCase):
     """himmel-bvl-<n> resolve like himmel-ar-<n>, each name with its own maximum."""
 
     def setUp(self):
-        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw",
+                                            "HIMMEL_VM_AR_SOURCE_VM": "",
+                                            "HIMMEL_VM_MODE_CONFIG": "/nonexistent/config.json"}, clear=False)
         envp.start(); self.addCleanup(envp.stop)
         dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
         dp.start(); self.addCleanup(dp.stop)
@@ -1016,6 +1067,8 @@ class TestProvisionE2E(unittest.TestCase):
             self.assertNotIn("\\", str(a))
         self.assertEqual(sr.call_args.kwargs.get("cwd"),
                          str(Path(vmsdk.__file__).resolve().parents[2]))
+        self.assertEqual(sr.call_args.kwargs["env"]["HIMMEL_VM_E2E_VM"], vm.name)
+        self.assertEqual(sr.call_args.kwargs["stdin"], subprocess.DEVNULL)
 
     def test_run_e2e_windows_not_implemented(self):
         vm = self._windows()
@@ -2703,6 +2756,70 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.VM, "guest_exec", return_value=(7, "")):
             rc = vmsdk.main(["ubuntu_new", "exec", "--", "false"])
         self.assertEqual(rc, 7)
+
+    def test_cli_exec_passes_binary_stdin_to_guest_exec(self):
+        stream = io.BytesIO(b"archive\x00\n")
+        with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
+             mock.patch.object(vmsdk.sys, "stdin", mock.Mock(buffer=stream)), \
+             mock.patch.object(vmsdk.VM, "guest_exec", return_value=(0, "")) as guest_exec:
+            self.assertEqual(vmsdk.main(["ubuntu_new", "exec", "--stdin", "--", "cat"]), 0)
+            self.assertEqual(vmsdk.main(["ubuntu_new", "exec", "--sudo", "--stdin", "--", "cat"]), 2)
+        guest_exec.assert_called_once_with("cat", stdin=stream)
+
+    def test_guest_exec_only_reads_stdin_for_the_named_running_vm(self):
+        vm = self._vm(port=2235)
+        data = b"archive\x00\n"
+        with mock.patch.object(vm, "_assert_test_vm") as assert_vm, \
+             mock.patch.object(vm, "_live_test_cmd", side_effect=lambda command: command), \
+             mock.patch.object(vm, "run", return_value=(0, "")) as run:
+            with mock.patch.dict(os.environ, {"HIMMEL_VM_E2E_VM": "another-vm"}):
+                stream = io.BytesIO(data)
+                with self.assertRaises(vmsdk.VMError):
+                    vm.guest_exec("cat", stdin=stream)
+                self.assertEqual(stream.tell(), 0)
+                assert_vm.assert_not_called()
+            with mock.patch.dict(os.environ, {"HIMMEL_VM_E2E_VM": vm.name}):
+                assert_vm.side_effect = vmsdk.VMError("not running")
+                with self.assertRaisesRegex(vmsdk.VMError, "not running"):
+                    vm.guest_exec("cat", stdin=stream)
+                self.assertEqual(stream.tell(), 0)
+                run.assert_not_called()
+                assert_vm.side_effect = None
+                self.assertEqual(vm.guest_exec("cat", stdin=stream), (0, ""))
+        run.assert_called_once_with("cat", sudo=False, timeout=300, stdin=data)
+        row = json.loads(self.log.read_text().splitlines()[-1])
+        self.assertEqual(row["stdin_bytes"], len(data))
+        self.assertEqual(row["stdin_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertNotIn("archive", self.log.read_text())
+
+    def test_run_drains_output_while_sending_binary_stdin(self):
+        vm = self._vm(port=2235)
+        received, eof = threading.Event(), threading.Event()
+        client = mock.Mock()
+        channel = mock.Mock()
+        channel.recv_exit_status.return_value = 0
+        client.exec_command.return_value = (None, mock.Mock(channel=channel), None)
+
+        def send(data):
+            self.assertTrue(received.wait(2))
+
+        def receive(size):
+            if not received.is_set():
+                self.assertTrue(channel.set_combine_stderr.called)
+                received.set()
+                return b"warning\n"
+            self.assertTrue(eof.wait(2))
+            return b""
+
+        channel.sendall.side_effect = send
+        channel.recv.side_effect = receive
+        channel.shutdown_write.side_effect = eof.set
+        channel.close.side_effect = EOFError
+        with mock.patch.object(vm, "ssh", return_value=client), \
+             mock.patch.object(vmsdk, "_live_test_value", return_value=None):
+            self.assertEqual(vm.run("cat", stdin=b"input\x00\n"), (0, "warning\n"))
+        channel.sendall.assert_called_once_with(b"input\x00\n")
+        channel.close.assert_called_once_with()
 
     def test_cli_exec_cut_off_after_silence_on_both_streams_keeps_the_output_and_says_so(self):
         class _Silent:

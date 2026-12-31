@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# test-plan-index.sh — Hermetic tests for plan-index.sh: a lookup by
-# ticket key returns its version/theme/goal, no change = no rebuild, a change =
-# rebuild, the source plan dir is never written, a failing/missing qmd fails the
-# refresh and leaves the fingerprint unadvanced. Fixture plan dir + stub qmd +
-# temp out dir in a scratch tempdir; never the real qmd, plan dir or ~/.himmel/state.
-#
-# PLATFORM GUARD: the roadmap tooling is operator-side
-# (the chief kit it pairs with is Linux-only); this suite needs bash + python3.
+# test-plan-index.sh — hermetic tests for plan-index.sh.
+# PLATFORM GUARD: the roadmap tooling is operator-side (Linux).
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 set -uo pipefail
 
@@ -169,8 +163,8 @@ r="$(grun --refresh 2>&1)"; contains "generator changed: refresh rebuilds" "$r" 
 mkdir "$out/.lock"; echo seven >> "$mir/ACME-111.md"
 r="$(run --refresh 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "held lock: refresh non-zero" || fail "refresh ran under a held lock"
-rmdir "$out/.lock"
-r="$(run --refresh 2>&1)"; contains "released lock: refresh proceeds" "$r" "rebuilt"
+touch -t 202001010000 "$out/.lock"
+r="$(run --refresh 2>&1)"; contains "a lock left by a killed run: refresh proceeds" "$r" "rebuilt"
 [ ! -e "$out/.lock" ] && pass "lock released after refresh" || fail "lock left behind"
 
 if [ "$fails" = 0 ]; then echo "all passed"; exit 0; fi

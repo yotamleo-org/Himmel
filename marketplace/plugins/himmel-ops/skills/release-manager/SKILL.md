@@ -36,8 +36,25 @@ description: Rule version intake, reversion, discharge; status, burn-down, READY
 > A key never leaves a version it holds: only rules Ch to W move it nearer
 > current, and anything else keeps it where it is (`door:stays:<W>`). Rules R and
 > O are not clamped. A REVERSION toward current moves only when rules Ch to W
-> place the key in that version or nearer current; any other REVERSION keeps the
-> key. Only the operator moves a key out. A DISCHARGE is
+> place the key in that version or nearer current. When Jira already shows the
+> ticket in current alone, a REVERSION into current is recorded as that move, with
+> no version write (`door:already:<v>`), unless the operator's record or ruling
+> names another place. A ruling of the operator that itself placed the ticket there
+> closes the request with its number, but only when no other ruling and no frozen
+> baseline holds the ticket in the old version, and between two later versions only
+> when it made that very move. While the ticket stands in the old version
+> alone, any other REVERSION keeps the key and closes with the reason. A ticket
+> moved elsewhere keeps its REVERSION open: each run prints `HELD` with where the
+> ticket is. The way out is `jira release withdraw` and a new request from where the
+> ticket is now; `--chief-reason` works only on that new request. It places the
+> ticket when Jira shows no version besides the two the request names, also when it
+> shows neither of them. A request into a version that is not current still stays
+> open while Jira shows that version alone, unless a standing operator ruling
+> already placed the ticket there and none holds it in the old version (between
+> two later versions that ruling must have made this very move); then the run
+> closes it and cites that ruling. `--chief-reason` does not work while an
+> operator ruling stands on either version; then only a newer operator record moves the ticket. Only the operator
+> moves a key out. A DISCHARGE is
 > accepted for a resolved ticket. A ruling made on the operator's authority
 > stands until a newer operator record (`door:operator-standing:<R-id>`).
 
@@ -119,7 +136,7 @@ The chief writes the request and sends `REQ <id>`. Then:
    under that record, and any newer operator word on the key, in any version,
    keeps the restore refused. A key whose current ruling is an RM ruling is
    moved as an ordinary RM move.
-   A placement operator decision applies in the same command: `release operator decision` (and `release request --decision --words` for an INTAKE or REVERSION) files the request and runs the ruling, so the chief files nothing after it. Exit 2 with `UNAPPLIED <O-id> <key> <reason>` means the O-record stands and the key is not confirmed in Jira; `release drift` lists it. Read the reason and follow the printed `hint:`: for a held lease, a Jira error or an unreadable Jira, fix the cause and run `jira release decision-apply <R> <O-id>` (also for a go-answer row); for `moved`, `displaced` or a version outside the release, record a new decision instead.
+   A placement operator decision applies in the same command: `release operator decision` (and `release request --decision --words` for an INTAKE or REVERSION) files the request and runs the ruling, so the chief files nothing after it. Exit 2 with `UNAPPLIED <O-id> <key> <reason>` means the O-record stands and the key is not confirmed in Jira; `release drift` lists it. Read the reason and follow the printed `hint:`: for a held lease, a Jira error or an unreadable Jira, fix the cause and run `jira release decision-apply <R> <O-id>`; for `moved`, `displaced` or a version outside the release, record a new decision instead.
 3. `release apply <R> <R-id>` — writes Jira, reads it back, records `applied`,
    posts the receipt comment, records `receipted`, and prints the RULING line.
    Re-run it after any failure: it is idempotent and never posts twice.

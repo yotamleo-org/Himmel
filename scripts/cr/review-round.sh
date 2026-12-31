@@ -119,7 +119,7 @@
 # the next start settles them. When ps cannot confirm the caller, start does not split
 # and runs unbounded, with one stderr line saying so.
 # start --branch with --head and --base-sha also sizes the PR (added plus deleted lines since the merge-base with --base-sha, test and fixture paths left out) and keeps its round-1 size in <branch>.size0.
-# A later start at 1.5x that size and 100 lines more exits 8 (SCOPE-GROWTH BREAKER), writing only a loop-stop row; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized. A start exits 10 (REPEAT-STOP) when one file or known class was flagged Critical or Important at 3 reviewed heads, lifted per head by judge-go. A start --branch that would run a panel also exits 8, nothing counted, while real-use.py refuses the branch's review-packet.md at the head (a `real-use:` line): the builder's to answer, not the chief's.
+# A later start at 1.5x that size and 100 lines more exits 8 (SCOPE-GROWTH BREAKER), writing only a loop-stop row; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized. A start exits 10 (REPEAT-STOP) when one file or known class was flagged Critical or Important at 3 reviewed heads, lifted per head by judge-go. A start --branch that would run a panel also exits 8, nothing counted, while real-use.py refuses the branch's review note at the head (a `real-use:` line): the builder's to answer, not the chief's.
 # The chief lifts the breaker for one head with chief-kit/grant-round.sh --rebaseline (a signed judge GO), and the next start at that head re-arms .size0.
 # cr-reset.sh moves .size0 aside with the rest of the loop state, and abort restores it from the snapshot.
 # Bash 3.2-safe.
@@ -143,7 +143,7 @@ writer_session_line_ok() {
 }
 
 usage() {
-    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; past the cap a head with no outside answer can be started again as a free round only; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads; exits 8 on a real-use: line while review-packet.md names no real use at the head)" >&2
+    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; past the cap a head with no outside answer can be started again as a free round only; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads; exits 8 on a real-use: line while the review note names no real use at the head)" >&2
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
     echo "       review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (a writing run exits 4 unless the review head, default --head, has a usable critic row and no open Critical or Important; --check: the same per-finding verdict, read only, nothing written)" >&2
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; after a REPEAT-STOP it needs a repeat-ruling: (simplify|cut|defer) <why> line, at any round; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
@@ -3870,7 +3870,7 @@ if [ "$explicit_defer" -eq 1 ]; then
     own_keys="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | grep "^$own_proj-" | sed -n '1p')" || own_keys=""
     own_keys="$own_keys"$'\n'"$(printf '%s\n' "$branch" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | tr '[:lower:]' '[:upper:]')"
     if printf '%s\n' "$own_keys" | grep -E "^$own_proj-0*$own_num\$" >/dev/null; then
-        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); ready-check item 7 refuses a coverage line that defers to it. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
+        echo "review-round: --defer-to $defer_to is the PR's own ticket (read from its title or the branch name); a ticket cannot be deferred to itself. When only polish is left, rerun with neither --defer-to nor CR_DEFER_TO set, which records it with no ticket; a finding that needs a ticket gets a plain follow-up ticket; marker remains pending, nothing amended" >&2
         exit 6
     fi
 fi

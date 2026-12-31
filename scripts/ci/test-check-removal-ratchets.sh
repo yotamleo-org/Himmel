@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-check-removal-ratchets.sh — suite for check-removal-ratchets.sh.
-#
-# Lints the real tree, then runs each fixture row against a throwaway git repo
-# holding a one-shot helper, a suite-tiers file, a pre-commit config and a
-# workflow.
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

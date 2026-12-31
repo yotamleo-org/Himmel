@@ -100,9 +100,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
   A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
-  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
-  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
-  it. `queue-lock` and `succession-tracker` still report without a replay.
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. Neither the
+  check before the upload nor the ready check asks for that run. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
@@ -255,8 +254,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
-- **No judge without a real use**: `gen-judge-brief.py` refuses a head whose packet (`review-packet.md` in the root
-  of the branch's worktree, or the file the spec's `packet` key names) names no real use at that head, or no run line
+- **No judge without a real use**: `gen-judge-brief.py` refuses a head whose packet (`~/himmel_tmp/review-packets/<branch>.md`,
+  or the file the spec's `packet` key names) names no real use at that head, or no run line
   for a changed test. Rules: `scripts/cr/real-use.py`. A run that shows only test suites is not a real use. A branch
   cut before the rule reached main is not held to it.
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
@@ -353,10 +352,5 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - **The chief still records** `fix-here`, and a follow-up for an Important off a trust
     path, with `bash scripts/handover/chief-kit/cr-disposition.sh record <pr> <head> <fid>@<finding head> fix-here|follow-up:<KEY> --source chief [--attest ci-green --attest no-data-loss --attest no-weakened-guard]`
     (a follow-up needs all three attests or it is refused).
-  - **Coverage only:** when `ready-check.sh` item 7 refuses a deferral's key because its
-    carry rule does not reach it (an earlier-head finding with a finding row at a later
-    head), record a `--source chief` follow-up row with the three attests. Item 7 reads it
-    for the key. It is coverage, not the disposition: it never clears a Critical or a
-    trust-path Important by itself, and it does not block a judge's ruling.
   A `WAKE ready … disposition=open:<n>` already ran that same check at the
   READY head (`ok` = it passes): open findings need their disposition before GO.

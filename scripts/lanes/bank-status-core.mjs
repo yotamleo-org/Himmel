@@ -1,14 +1,13 @@
 // Pure formatting/parsing helpers for scripts/lanes/usage-status.ts and /lanes.
-
-// The remedy every fail-closed codex reason names: the ONLY way
-// to refresh the codex bank reading is to run the bounded probe — bank-status
-// itself never spawns it.
 export const CODEX_USAGE_PROBE_REMEDY = 'run: bun scripts/lanes/codex-usage-probe.ts';
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** @param {unknown} v */
 export function parseResetsAtMs(v) {
@@ -84,6 +83,39 @@ export function claudeCacheReadings(parsed, nowMs, env = process.env) {
     readings.unshift({ window: '5h', usedPct: 0 });
   }
   return { readings, omitReason: readings.length ? null : 'no live window in statusline cache' };
+}
+
+const USAGE_LIFT = fileURLToPath(new URL('../lib/usage-lift.sh', import.meta.url));
+
+function launcherBash() {
+  try { return createRequire(import.meta.url)('../hooks/run-hook-with-bash.js').resolveBash(); } catch { return null; }
+}
+
+/**
+ * The Claude lanes' state while the user's standing opt-out holds, else null: 'spent' only when the
+ * last reading of the current account is at 100 percent and its reset is not known to have passed.
+ * It reads the same file as the launch pre-check.
+ * @param {Record<string, string | undefined>} env @param {number} nowMs
+ * @returns {'spent' | 'funded' | null}
+ */
+export function claudeOptOutState(env, nowMs) {
+  const bash = launcherBash();
+  if (!bash || spawnSync(bash, [USAGE_LIFT, 'opted-out'], { env, stdio: 'ignore', timeout: 5000 }).status !== 0) return null;
+  let cache;
+  try { cache = JSON.parse(readFileSync(env.CADENCE_USAGE_CACHE || defaultClaudeCachePath(env), 'utf8')); } catch { return 'funded'; }
+  const account = currentAccountHash(env);
+  if (!account || cache?.account !== account) return 'funded';
+  const usedUp = [cache.five_hour, cache.seven_day].some((win) => {
+    const resetsMs = parseResetsAtMs(win?.resets_at);
+    const used = win?.utilization;
+    return (typeof used === 'number' || typeof used === 'string') && Number(used) >= 100 && (resetsMs === null || resetsMs > nowMs);
+  });
+  return usedUp ? 'spent' : 'funded';
+}
+
+/** @param {number} limit @returns {string} the line to print while the opt-out holds, or '' */
+export function optOutWinsLine(limit) {
+  return limit === 100 ? '' : `the user's usage opt-out wins over LANE_FUNDED_MAX_PCT=${limit} for Claude — only 100% of the current account refuses\n`;
 }
 
 export function codexWindowLabel(minutes) {

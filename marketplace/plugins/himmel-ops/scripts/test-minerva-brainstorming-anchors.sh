@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # the backticks in the needles below are literal characters, not command substitutions
 # test-minerva-brainstorming-anchors.sh — minerva Stage 1b drives
-# the vendored lean-skills brainstorming skill and halts it at named steps. Each
-# step minerva relies on is written in its SKILL.md as
-#   brainstorming step "<text>"
-# and every such <text> must still exist in the vendored brainstorming/SKILL.md.
-# A superpowers re-vendor that drops or renames a step (v7 dropped "Spec
-# Self-Review" for a builder check) turns this RED until minerva is updated, so
-# the critic loop never anchors on a checkpoint that no longer happens.
+# the vendored lean-skills brainstorming skill and halts it at named steps.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 skill="$here/../skills/minerva/SKILL.md"
@@ -103,7 +97,10 @@ want "grilling has the answer format" "$gflat" '➡️ <your recommended answer>
 want "grilling recomputes the frontier" "$gflat" 'Recompute the frontier and ask the next round.'
 want "grilling defers a dependent question" "$gflat" 'belongs to a _later_ round'
 want "grilling never asks for a fact it can look up" "$gflat" "don't ask the user for anything you could look up yourself"
-want "grilling does not block on a lookup" "$gflat" 'ask the rest of the frontier now'
+case "$gflat" in
+  *'ask the rest of the frontier now'*) echo "FAIL - grilling asks on while a fact lookup is open"; fails=$((fails+1)) ;;
+  *) echo "ok - grilling waits for its fact lookups" ;;
+esac
 want "grilling leaves the decisions to the user" "$gflat" 'put each to them and wait'
 
 if [ "$fails" -ne 0 ]; then echo "$fails FAILED"; exit 1; fi

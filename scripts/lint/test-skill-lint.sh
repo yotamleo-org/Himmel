@@ -1,43 +1,5 @@
 #!/usr/bin/env bash
 # test-skill-lint.sh — Tests for scripts/lint/skill-lint.sh.
-#
-# Usage: bash scripts/lint/test-skill-lint.sh
-#
-# Cases (RED-first: each fixture is built to violate exactly one rule and
-# asserted to fail with that rule's tag before any fix would be applied):
-#   1. no-frontmatter  : a SKILL.md with no --- block → [no-frontmatter], exit 1
-#   2. no-name         : frontmatter with description but no name: → [no-name]
-#   3. no-description  : frontmatter with name but no description: → [no-description]
-#   4. name-mismatch   : name: differs from the parent directory name
-#   5. dup-name        : two files under different dirs share the same name:
-#   6. clean fixture   : a well-formed SKILL.md → exit 0
-#   7. --staged mode   : lints only staged in-scope SKILL.md paths
-#   8. --help          : exits 0 and prints usage
-#   9. real tree       : the repo's actual in-scope SKILL.md corpus is clean
-#  10. --staged/index  : --staged lints the INDEX content, not the working tree
-#      (a) bad staged frontmatter + a clean unstaged edit on disk -> flagged
-#      (b) clean staged frontmatter + a bad unstaged edit on disk -> not flagged
-#  11. no-description  : a comment-only description (`# TODO`) counts as empty
-#  12. description cut : real text followed by a trailing `# comment` is not
-#                        [no-description] but is [desc-truncated]
-#  13. name-mismatch   : a quoted name: with trailing whitespace still matches
-#  14. description ok  : a quoted value holding ` # ` (`" # TODO"`) is not a comment
-#      (b) an empty quoted value plus a trailing comment is still empty
-#  15. tab in path     : a path containing a TAB is linted by its real path
-#  Y1-Y10 description parse check ([desc-truncated], [desc-yaml-error],
-#      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
-#  C1-C6 [ref-no-contents]: a reference file over 100 lines with no contents
-#      heading in its first 30 lines gets the advisory; allowlisted ones do not.
-#  P1-P9 [mo-no-codex-policy]: a folder under .agents/skills is manual-only
-#      when its own SKILL.md carries disable-model-invocation: true (P6: a copy
-#      shared under another name, unslop as unslop-prose) or an in-scope
-#      SKILL.md of its name does; it fails without its agents/openai.yaml and
-#      passes with it; a skill without the switch, or with no shared copy, is
-#      not flagged; the real tree is clean. P7: a policy file that allows
-#      implicit invocation fails; P8: a one-file lint still reads the mirror;
-#      P9: the setting must be a direct child of policy:.
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
 set -uo pipefail
 

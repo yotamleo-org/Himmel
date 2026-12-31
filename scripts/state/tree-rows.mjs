@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import { parseRepo } from './reducers.mjs';
 import * as L from './ledger.mjs';
+import { AGENT, JUDGE, furthest, wordsOf } from './way-steps.mjs';
 
 const { StateDbError } = D;
 const TYPES = ['branch', 'worktree'];
@@ -80,6 +81,30 @@ export function readGit(repo, ssh = null) {
   return { machine, common, slug: parseRepo(origin), branches, worktrees, merged: new Set(merged.split('\n')) };
 }
 
+const GIT_REDIRECTS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
+
+export function readSquashed(repo, open = new Set()) {
+  const env = Object.assign({ GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10' }, process.env, { GIT_TERMINAL_PROMPT: '0' });
+  for (const k of GIT_REDIRECTS) delete env[k];
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { env, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 60000 });
+  const tip = git('rev-parse', '-q', '--verify', 'refs/remotes/origin/main');
+  const base = tip.status === 0 ? tip.stdout.trim() : 'refs/heads/main';
+  const log = git('log', '--format=%s', base);
+  const remote = git('ls-remote', 'origin', 'refs/heads/main', 'refs/pull/*/head');
+  if (log.status !== 0 || remote.status !== 0) return null;
+  const numbers = new Set(log.stdout.split('\n').map((l) => l.match(/ \(#([0-9]+)\)$/)?.[1]).filter(Boolean));
+  const theirs = remote.stdout.match(/^([0-9a-f]+)\trefs\/heads\/main$/m)?.[1];
+  const behind = theirs !== undefined && git('merge-base', '--is-ancestor', theirs, base).status !== 0;
+  const landed = new Set(), wait = new Set();
+  for (const l of remote.stdout.split('\n')) {
+    const m = l.match(/^([0-9a-f]+)\trefs\/pull\/([0-9]+)\/head$/);
+    if (!m) continue;
+    const into = numbers.has(m[2]) && !open.has(m[2]) ? landed : numbers.has(m[2]) || behind ? wait : null;
+    into?.add(m[1]).add(`#${m[2]}`);
+  }
+  return { landed, wait };
+}
+
 const ticketOf = (name, key) => {
   const m = name.match(new RegExp(`(?:^|[^a-z0-9])${key}-([0-9]+)`, 'i'));
   return m ? `${key}-${m[1]}` : '';
@@ -96,7 +121,7 @@ export function readSeed(file) {
   }));
 }
 
-export function diff({ host, git, rows, main, prs, seed, key }) {
+export function diff({ host, git, rows, main, prs, seed, key, blind = false, wait = new Set() }) {
   const changes = [];
   const repo = git.common;
   const ofRepo = (list) => (list ?? []).filter((p) => p.repo.toLowerCase() === git.slug);
@@ -110,6 +135,8 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
   };
   const close = (cur, data) => changes.push({ kind: 'row.close', type: cur.type, id: cur.id, prev: cur.event_id, state: 'gone', data });
 
+  const isShutAt = (r, head) => r.body.head === head || r.body.merged === head;
+  const shut = rows.filter((r) => r.state === 'gone' && r.body.by === 'merge' && r.body.host === host && r.body.repo === repo);
   const branchRows = live('branch', 'name');
   for (const [name, { head, at }] of git.branches) {
     const cur = branchRows.get(name);
@@ -118,6 +145,7 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
     const landed = onIt(head) || ofRepo(prs.merged.get(name)).some((p) => p.head === head);
     const fresh = landed ? 'merged' : pr ? 'pr' : null;
     if (!cur) {
+      if (shut.some((r) => r.type === 'branch' && r.body.name === name && isShutAt(r, head))) continue;
       const s = seed?.get(name);
       const sorted = s && head.startsWith(s.head) ? s : {};
       open('branch', fresh ?? sorted.state ?? 'underway', {
@@ -145,7 +173,9 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    const landed = onIt(cur.body.head) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
+    const seen = [cur.body.head, `#${cur.body.pr}`];
+    const landed = seen.some(onIt) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
+    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue;
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
@@ -155,6 +185,9 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
     const state = t.locked === undefined ? 'present' : 'locked';
     const want = { branch: t.branch, head: t.head, locked: t.locked ?? '', prunable: t.prunable };
     if (t.made_by) Object.assign(want, { made_by: t.made_by, made: t.made });
+    const done = !cur && shut.some((r) => r.type === 'worktree' && r.body.path === dir && r.body.branch === t.branch
+      && isShutAt(r, git.branches.get(t.branch)?.head) && (r.body.made ?? '') === (t.made_by ? t.made : ''));
+    if (done) continue;
     if (!cur) open('worktree', state, { host, machine, repo, path: dir, ...want });
     else set(cur, state, differing(cur.body, want));
   }
@@ -214,29 +247,89 @@ function write(R, changes, seen, scan) {
   } finally { db.close(); }
 }
 
-export function sync({ repo, ssh, sshRepo, seed = null, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
+export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = process.env.JIRA_PROJECT_KEY || 'HIMMEL', scan = L.leakCheck }) {
   if (ssh === os.hostname()) throw new StateDbError('bad-call', '--ssh names this computer; its rows would be written twice');
   const R = D.resolveRoot();
   const state = readState(R);
+  if (kept && !state.rows.some((r) => r.type === 'branch')) return { events: 0, failed: [], leftOut: [] };
   if (seed && state.rows.some((r) => r.type === 'branch')) throw new StateDbError('row-conflict', 'there are branch rows already; fill runs once');
   const sources = [{ host: os.hostname(), repo, seed }];
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
   const changes = [], failed = [];
-  let main = new Set();
-  for (const s of sources) {
-    let git;
-    try { git = readGit(s.repo, s.ssh); } catch (e) { failed.push(e.message); continue; }
+  let main = new Set(), blind = true, wait = new Set();
+  const reads = sources.flatMap((s) => {
+    try { return [{ s, git: readGit(s.repo, s.ssh) }]; } catch (e) { failed.push(e.message); return []; }
+  });
+  for (const { s, git } of reads) {
     if (s.ssh && git.machine === os.hostname()) { failed.push(`${s.host} is this computer; its rows would be written twice`); continue; }
     if (state.rows.some((r) => r.body.host === s.host && r.state !== 'gone' && r.body.repo !== git.common)) { failed.push(`the rows of ${s.host} are of another checkout than the one read`); continue; }
     if (state.rows.some((r) => r.state !== 'gone' && r.body.host !== s.host && r.body.machine === git.machine && r.body.repo === git.common)) {
       failed.push(`the checkout read as ${s.host} has its rows under another name`); continue;
     }
-    if (!s.ssh) main = git.merged;
-    changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key }));
+    if (!s.ssh) {
+      const open = new Set([...state.prs.open.values()].flat().filter((p) => p.repo.toLowerCase() === git.slug).map((p) => String(p.number)));
+      const squashed = git.slug ? readSquashed(s.repo, open) : { landed: [], wait: new Set() };
+      blind = !squashed;
+      if (!squashed) process.stderr.write('tree-rows: the pull request heads were not read; a squash merge without a record stays open this pass\n');
+      else wait = squashed.wait;
+      for (const head of squashed?.landed ?? []) git.merged.add(head);
+      main = git.merged;
+    }
+    changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key, blind, wait }));
   }
   const skipped = leftOut(R, changes, scan);
   const events = write(R, changes.filter((c) => !skipped.includes(c)), newest(state.rows), scan);
   return { events, failed, leftOut: skipped.map((c) => `${c.type} at ${(c.data.head ?? '').slice(0, 12) || c.id || 'no head'}`) };
+}
+
+export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck }) {
+  if (!branch || !/^[0-9a-f]{40}$/.test(head ?? '')) throw new StateDbError('bad-call', 'merged needs --branch and --head (40 characters)');
+  const R = D.resolveRoot();
+  if (!fs.existsSync(R.dbPath)) return 0;
+  const { rows } = readState(R, false);
+  const env = { ...process.env };
+  for (const k of GIT_REDIRECTS) delete env[k];
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { env, encoding: 'utf8', timeout: 30000 });
+  const dir = git('rev-parse', '--git-common-dir');
+  if (dir.status !== 0) throw new StateDbError('read-failed', `${repo} is not a git checkout`);
+  const common = fs.realpathSync(path.resolve(repo, dir.stdout.trim()));
+  const ref = git('rev-parse', '-q', '--verify', `refs/heads/${branch}`);
+  if (ref.status !== 0 && ref.status !== 1) throw new StateDbError('read-failed', 'the branch was not read');
+  const tip = ref.status === 0 ? ref.stdout.trim() : null;
+  const inside = (at) => {
+    if (at === head) return true;
+    const r = git('merge-base', '--is-ancestor', at, head);
+    if (r.status !== 0 && r.status !== 1) throw new StateDbError('read-failed', 'the merged head is not in this checkout');
+    return r.status === 0;
+  };
+  const list = git('worktree', 'list', '--porcelain', '-z');
+  if (list.status !== 0) throw new StateDbError('read-failed', 'the work trees were not read');
+  const holds = new Map(list.stdout.split('\0\0').filter(Boolean).map((block) => {
+    const lines = block.split('\0').filter(Boolean);
+    const at = (k) => lines.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? '';
+    return [at('worktree'), at('branch').replace(/^refs\/heads\//, '')];
+  }));
+  const mine = (r) => r.body.host === os.hostname();
+  const ours = rows.some((r) => mine(r) && r.body.repo === common);
+  const shut = rows.filter((r) => r.type === 'branch' && r.state !== 'gone' && r.body.name === branch
+    && (mine(r) ? r.body.repo === common && inside(tip ?? r.body.head) : ours && r.body.head === head));
+  const changes = rows.filter((r) => r.state !== 'gone' && shut.some((b) => r === b
+    || (r.type === 'worktree' && r.body.host === b.body.host && r.body.repo === b.body.repo
+      && ((mine(r) ? holds.get(r.body.path) : undefined) ?? r.body.branch) === branch)))
+    .map((r) => ({
+      kind: 'row.close', type: r.type, id: r.id, prev: r.event_id, state: 'gone',
+      data: filled({ end: 'merged', by: 'merge', head: mine(r) ? tip ?? head : head, merged: head, ...(r.type === 'branch' ? { pr } : { branch }) }),
+    }));
+  return write(R, changes, newest(rows), scan);
+}
+
+export function closeListed(repo, prs) {
+  const named = new Set(readState(D.resolveRoot(), false).rows.filter((r) => r.type === 'branch' && r.state !== 'gone').map((r) => r.body.name));
+  for (const p of prs) {
+    if (p?.isCrossRepository !== false || !named.has(p.headRefName)) continue;
+    try { closeMerged({ repo, branch: p.headRefName, head: p.headRefOid, pr: String(p.number) }); }
+    catch (e) { process.stderr.write(`tree-rows: the rows of pull request ${p.number} were not closed: ${e.message}\n`); }
+  }
 }
 
 export function list({ type = null, states = null, host = null, ownerless = false } = {}) {
@@ -245,8 +338,45 @@ export function list({ type = null, states = null, host = null, ownerless = fals
     && (host === null || r.body.host === host) && (!ownerless || (r.type === 'branch' && ['underway', 'built'].includes(r.state) && !r.body.holder)));
 }
 
+const UNRECORDED = { built: [JUDGE, 'Review it'], approved: [AGENT, 'Upload it'] };
+
+export function waiting() {
+  const R = D.resolveRoot();
+  const rows = readState(R, false).rows.filter((r) => r.type === 'branch' && ['underway', 'built', 'approved', 'pr'].includes(r.state));
+  const steps = new Map();
+  const db = D.openReader(R.dbPath);
+  try {
+    for (const e of db.prepare("SELECT id, subject, ts, body FROM events WHERE kind='pr.go_step' ORDER BY id").all()) {
+      const b = JSON.parse(e.body);
+      steps.set(b.number, [...(steps.get(b.number) ?? []), { id: e.id, ticket: e.subject, step: b.step, head: b.head_sha, at: e.ts }]);
+    }
+  } finally { db.close(); }
+  const due = (r) => {
+    const pr = Number(r.body.pr || 0), open = r.state === 'pr' || pr > 0;
+    const mine = (s) => !r.body.ticket || s.ticket === r.body.ticket;
+    const own = pr ? steps.get(pr) ?? [] : [];
+    const landed = !pr && [...steps].some(([n, list]) => n && list.some((s) => mine(s) && s.head === r.body.head && !wordsOf(s.step).next));
+    const early = (steps.get(0) ?? []).filter(mine);
+    const here = [...early, ...own].filter((s) => s.head === r.body.head).sort((a, b) => a.id - b.id);
+    if (landed || here.some((s) => !wordsOf(s.step).next)) return null;
+    const last = furthest(here);
+    if (last) return [...wordsOf(last.step).next, last.at];
+    const older = own.filter((s) => wordsOf(s.step).next).at(-1);
+    if (older) return [...wordsOf(furthest(own.filter((s) => s.head === older.head && wordsOf(s.step).next)).step).again, Date.parse(older.at) > Date.parse(r.body.at) ? older.at : r.body.at];
+    return [...((!open && UNRECORDED[r.state]) || [AGENT, 'not known']), r.body.at];
+  };
+  return rows.flatMap((r) => {
+    const next = due(r);
+    if (!next) return [];
+    const [desk, wait, since] = next;
+    return [{ wait, who: desk === AGENT ? r.body.holder ?? '' : desk, since: since ?? '', name: r.body.name, ticket: r.body.ticket ?? '', head: r.body.head, host: r.body.host }];
+  }).sort((a, b) => Number(a.who !== '') - Number(b.who !== '') || Date.parse(a.since) - Date.parse(b.since));
+}
+
 const USAGE = [
-  'tree-rows sync [--repo DIR] [--ssh HOST [--ssh-repo DIR]]   one pass, writes only differences',
+  'tree-rows sync [--repo DIR] [--ssh HOST [--ssh-repo DIR]] [--kept]   one pass, writes only differences; --kept does nothing before the first fill',
+  'tree-rows merged --branch NAME --head SHA [--pr N] [--repo DIR]   close the rows of a branch merged at SHA',
+  'tree-rows waits [--json]   every unmerged branch: what it waits for, who, since when; ownerless first, then oldest',
   'tree-rows fill SEED [same options]   the first pass; SEED lines: name, head, state, why, proof, waits, pr (tab separated)',
   'tree-rows list [--type branch|worktree] [--state a,b] [--host H] [--ownerless] [--json]',
   '--ssh-repo is relative to the home folder there; the default is the place of --repo under the home folder here',
@@ -255,8 +385,8 @@ const USAGE = [
 export function main(argv) {
   const [verb, ...rest] = argv;
   const flags = {}, pos = [];
-  const valued = verb === 'list' ? ['type', 'state', 'host'] : ['repo', 'ssh', 'ssh-repo'];
-  const bare = verb === 'list' ? ['ownerless', 'json'] : [];
+  const valued = verb === 'list' ? ['type', 'state', 'host'] : verb === 'waits' ? [] : verb === 'merged' ? ['repo', 'branch', 'head', 'pr'] : ['repo', 'ssh', 'ssh-repo'];
+  const bare = verb === 'list' ? ['ownerless', 'json'] : verb === 'waits' ? ['json'] : verb === 'sync' ? ['kept'] : [];
   for (let i = 0; i < rest.length; i++) {
     const name = rest[i].startsWith('--') ? rest[i].slice(2) : null;
     if (name === null) pos.push(rest[i]);
@@ -264,7 +394,18 @@ export function main(argv) {
     else if (valued.includes(name) && rest[i + 1] !== undefined) flags[name] = rest[++i];
     else throw new StateDbError('usage', USAGE);
   }
-  if (!['sync', 'fill', 'list'].includes(verb) || pos.length !== (verb === 'fill' ? 1 : 0) || (flags.type && !TYPES.includes(flags.type))) throw new StateDbError('usage', USAGE);
+  if (!['sync', 'fill', 'list', 'waits', 'merged'].includes(verb) || pos.length !== (verb === 'fill' ? 1 : 0) || (flags.type && !TYPES.includes(flags.type))) throw new StateDbError('usage', USAGE);
+  if (verb === 'merged') {
+    const n = closeMerged({ repo: path.resolve(flags.repo ?? '.'), branch: flags.branch, head: flags.head, pr: flags.pr });
+    process.stdout.write(`tree-rows: ${n} rows closed\n`);
+    return 0;
+  }
+  if (verb === 'waits') {
+    const due = waiting();
+    if (flags.json) process.stdout.write(`${JSON.stringify(due)}\n`);
+    else for (const w of due) process.stdout.write(`${[w.wait, w.who || 'NOBODY', w.since, w.name, w.ticket, w.head.slice(0, 12), w.host].map((v) => v.replace(/[\t\r\n]/g, ' ')).join('\t')}\n`);
+    return 0;
+  }
   if (verb === 'list') {
     const rows = list({ type: flags.type ?? (flags.ownerless ? 'branch' : null), states: flags.state?.split(','), host: flags.host, ownerless: flags.ownerless });
     if (flags.json) process.stdout.write(`${JSON.stringify(rows)}\n`);
@@ -272,7 +413,7 @@ export function main(argv) {
     return 0;
   }
   const t0 = performance.now();
-  const r = sync({ repo: path.resolve(flags.repo ?? '.'), ssh: flags.ssh, sshRepo: flags['ssh-repo'], seed: verb === 'fill' ? readSeed(pos[0]) : null });
+  const r = sync({ repo: path.resolve(flags.repo ?? '.'), ssh: flags.ssh, sshRepo: flags['ssh-repo'], seed: verb === 'fill' ? readSeed(pos[0]) : null, kept: flags.kept === true });
   for (const line of r.failed) process.stderr.write(`tree-rows: ${line}; its rows stay\n`);
   for (const line of r.leftOut) process.stderr.write(`tree-rows: left out, the secret scan flags it: ${line}\n`);
   process.stdout.write(`tree-rows: ${r.events} events in ${Math.round(performance.now() - t0)} ms\n`);

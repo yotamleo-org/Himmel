@@ -9,15 +9,23 @@ HOP="$(cd "$(dirname "$0")" && pwd)/hop.sh"
 [ -x "$HOP" ] || chmod +x "$HOP"
 
 unset HOP_PROFILE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_LEG
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CMD GH_CMD
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"
-chmod +x "$TMP/bin/claude"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/gh"
+chmod +x "$TMP/bin/claude" "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 SLUG="dpz$$"
 mkdir -p "$TMP/handovers/$SLUG"
+export HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/home/.himmel" HANDOVER_DIR="$TMP/handovers" USER_SLUG="$SLUG" GIT_ALLOW_PROTOCOL=none
+setup_root() {
+    git init -q "$TMP/handovers" || return 1
+    git -C "$TMP/handovers" -c user.name=t -c user.email=t@t.invalid commit -q --allow-empty -m fixture || return 1
+    git -C "$TMP/handovers" branch "handover/$SLUG-fixture"
+}
+setup_root || { echo "FAIL setup: the fixture handover root"; exit 1; }
 
 assert_rc() {
     local label="$1" expected="$2" actual="$3"
@@ -160,6 +168,7 @@ assert_contains "T18 snapshot under own-checkout's HANDOVER_DIR, not the foreign
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "banner" 2>&1)
 assert_contains "T19 live default run says nothing was scheduled" "Nothing was scheduled" "$out"
 assert_contains "T19 live default run prints the operator command" "claude --settings '" "$out"
+assert_contains "T19 live run sweeps the fixture root, never a configured one" "handover/$SLUG-fixture" "$out"
 
 printf '# real handover\n' > "$TMP/real-handover.md"
 snap_before=$(find "$TMP/handovers/$SLUG" -name 'context-hop-*.md' | wc -l)

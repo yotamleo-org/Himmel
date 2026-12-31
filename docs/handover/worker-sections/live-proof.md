@@ -19,8 +19,8 @@ Every proof row your merge owns ends in one of three ways, and `WRAPPED` is refu
   `bash <kit>/owe.sh rewake --bucket <dir> --id <oN> --wake <kind> --reason "<why it cannot run now>" --since-sha <merge sha> --since-ts <merge time>`.
   The kind is one of `date:YYYY-MM-DD`, `merged:<KEY>` (that ticket's commit lands on main), `merges:<n>` (n more PRs merge),
   `run:<workflow file>` (that workflow completes on main) or `load:<n>` (the 1-minute load average reaches n). The wake expires 14 days
-  after the first one, the reason is required, and `--since-ts` is the PR's `mergedAt`. When the event happens, the launcher
-  (`proof-launch.sh`, started by the chief's waiter) launches a read-only proof worker for the row on its own; the chief does nothing. A wake
+  after the first one, the reason is required, and `--since-ts` is the PR's `mergedAt`. When the event happens, the chief
+  starts a read-only proof worker for the row in T3. A wake
   of kind `now` is no pass. A wake is not a place to park a proof that can run now.
 - **Staged.** The row's own text names an outside actor's step: a test VM, a Mac run or station, or an operator
   step (`proof_staging.py`). The chief gets a notice for it; nothing else to do.
@@ -32,7 +32,7 @@ chief. An `owed →` phrase in your bullet must name the row id (`owed → proof
 
 ## End-to-end journeys, before the PR
 
-A PR's Proof names its journeys on their own lines, with ids from `scripts/verify/e2e-proofs.tsv`:
+A PR's Proof names its VM journeys, and browser journeys if you like, on their own lines, with ids from `scripts/verify/e2e-proofs.tsv`:
 
 ```
 E2E: browser <id>[, <id>…]
@@ -43,10 +43,10 @@ A POC is valid only at ticket time: the PR still owes the end-to-end run.
 
 A PR changing a runtime file under `scripts/config-ui/`, once `scripts/verify/e2e-active` turns `browser` on:
 
-1. Name every registered browser journey whose coverage matches a changed path. For a path no journey covers, add a new row in the same PR.
+1. Every registered browser journey whose coverage matches a changed path is required; the check finds them itself, so naming them is optional. For a path no journey covers, add a new row in the same PR.
 2. On a `feat` title, register at least one new journey: a distinct test in the required set.
-3. The latest `config-ui e2e` run at the exact head is green, and each named test passed in one attempt.
-4. Check 25 takes a driver, or `Evidence: none (class: browser-tui; paths: scripts/config-ui/) — browser proof is the registered journeys`, scoped to config UI only.
+3. The latest `config-ui e2e` run at the exact head is green, and each required test passed in one attempt.
+4. The journeys are the proof of a config UI change: name them under `## Proof` in the pull request text.
 5. Every remaining runtime path goes to Check 26.
 6. Only a generated dependency-only PR may lack a ticket key.
 

@@ -1,34 +1,8 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-ledger-drift.sh — scripts/ci/ledger-drift.sh: packs the suite
-# seconds measured in recent green main shell-unit runs with a duration ledger
-# and flags the ledger when the slowest shard passes 1.3x the floor.
-#
-# The fixture runs under scripts/ci/fixtures/ledger-drift/ are copied from the
-# real `gh run view --log` output of green main ci.yml runs 39886837066,
-# 39918454994 and 39927689757 (shell-unit-shard 1..8, every suite that took
-# >= 10s, minus the three whose names hold the word the ws5 T13(b) shipped-source
-# scan reads as a service). stale-ledger.tsv is the committed scripts/ci/suite-durations.tsv as
-# it stood before its 2026-10-02 refresh (git show 011d8fe2d^); the
-# matching-ledger.tsv is the mean of the three runs.
-#
-#   LD1  a stale ledger  -> exit 1, DRIFT, the ratio printed above 1.3
-#   LD2  a matching ledger -> exit 0, OK, the ratio printed at or below 1.3
-#   LD3  --threshold moves the verdict on the same data (RED control for LD2)
-#   LD4  a log dir with no [PASS] lines, or a missing ledger -> exit 2
-#   LD5  lines from other jobs in a log are not counted
-#   LD5d a [FLAKE] line counts like a [PASS] line
-#   LD5q a [QUARANTINE] line counts like a [PASS] line
-#   LD6  the workflow runs it on a schedule, never on pull_request or push
-#   LD8  --no-row lists suites missing a tier or duration row, a no-row suite at tier pr
-#   LD8b --no-row with an unreadable tier file -> exit 2, no count
-#   LD9  the cadence run prints the list and keeps its verdict
-#   LD10 the command in the ledger's header adds a suite with no row
-#
+# seconds measured in recent green main shell-unit runs with a duration ledger.
 # Platform guard: bash-only; Linux CI is the caller.
-#
-# Usage: bash scripts/ci/test-ledger-drift.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
@@ -38,7 +12,6 @@ set -uo pipefail
 SRC_ROOT="$(cd "$RST_FIXTURE_DIR/../.." && pwd)"
 LD="$SRC_ROOT/scripts/ci/ledger-drift.sh"
 FX="$RST_FIXTURE_DIR/fixtures/ledger-drift"
-WF="$SRC_ROOT/.github/workflows/ledger-drift.yml"
 
 if [ ! -f "$LD" ]; then
   fail "missing scripts/ci/ledger-drift.sh"
@@ -151,33 +124,6 @@ if [ "$rc_q1" -eq 0 ] && grepq "$out_q1" -F 'suites=1 shards=1 slowest=499s'; th
   pass "LD5q: a lone [QUARANTINE] line is measured at its 499 s"
 else
   fail "LD5q: expected suites=1 shards=1 slowest=499s from a lone [QUARANTINE] line with rc 0; rc=$rc_q1 got: $out_q1"
-fi
-
-echo "== LD6: the workflow is scheduled and never runs on a PR or a push =="
-wf_ok() {
-  local body
-  body=$(grep -vE '^[[:space:]]*#' "$1" | sed 's/[[:space:]]#.*$//') || return 1
-  grep -qE '^[[:space:]]*schedule:' <<< "$body" && grep -qE '^[[:space:]]*workflow_dispatch:' <<< "$body" \
-    && ! grep -qE '^[[:space:]]*(pull_request|pull_request_target|push):' <<< "$body" \
-    && awk 'held { if ($0 !~ /^[[:space:]]*rc=\$\?[[:space:]]*$/) exit 1; kept = 1; held = 0; next }
-      kept && /(^|[;&|({[:space:]])rc=/ { kept = 0; exit }
-      /^[[:space:]]*bash scripts\/ci\/ledger-drift\.sh > ledger-drift-report\.txt 2>&1[[:space:]]*$/ { held = 1 }
-      END { exit !kept }' <<< "$body" \
-    && grep -qE '^[[:space:]]*exit "[$]rc"[[:space:]]*$' <<< "$body"
-}
-mkdir -p "$SUITE_LOCK_SANDBOX/wf" || fail "LD6: cannot create the workflow mutant dir"
-awk '/^  schedule:/ { print "    pull_request:" } { print }' "$WF" > "$SUITE_LOCK_SANDBOX/wf/pr-indented.yml" || fail "LD6: cannot write the pr-indented mutant"
-sed 's/bash scripts\/ci\/ledger-drift\.sh/true # bash scripts\/ci\/ledger-drift.sh/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/path-in-comment.yml" || fail "LD6: cannot write the path-in-comment mutant"
-sed 's/exit "[$]rc"/exit 0/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/exit-zero.yml" || fail "LD6: cannot write the exit-zero mutant"
-sed 's/exit "[$]rc"/& || true/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/or-true.yml" || fail "LD6: cannot write the or-true mutant"
-sed 's/ledger-drift-report\.txt 2>&1$/& || true/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/swallowed.yml" || fail "LD6: cannot write the swallowed mutant"
-awk '/exit "[$]rc"/ { print "          rc=0" } { print }' "$WF" > "$SUITE_LOCK_SANDBOX/wf/overwritten.yml" || fail "LD6: cannot write the overwritten mutant"
-if [ -f "$WF" ] && wf_ok "$WF" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/pr-indented.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/path-in-comment.yml" \
-   && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/exit-zero.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/or-true.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/swallowed.yml" \
-   && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/overwritten.yml"; then
-  pass "LD6: ledger-drift.yml has schedule + workflow_dispatch, no pull_request/push, runs ledger-drift.sh and exits with its code; all six mutants rejected"
-else
-  fail "LD6: .github/workflows/ledger-drift.yml missing, not schedule/dispatch-only, does not run ledger-drift.sh or exit with its code, or a mutant (indented pull_request, path only in a comment, exit 0, || true after the exit or after the run, rc set again) passed"
 fi
 
 echo "== LD7: no ledger row is above 900s, 75% of the 1200s cap the longest suites get (1350s for test-review-panel.sh, 75% of its 1800s cap) =="

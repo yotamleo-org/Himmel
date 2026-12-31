@@ -46,12 +46,10 @@ build_tree() {
     suite unlisted 'exit 0'
     suite skip 'echo "SKIP x"'
     suite red 'exit 7'
-    suite skipred 'echo "SKIP x"; exit 7'
     suite flake '[ -e flake.log ] || { : >flake.log; exit 1; }'
-    suite nap 'timeout 1 sleep 5'
     suite slow 'sleep 20'
+    suite unending 'sleep 300'
     suite dark 'exit 0'
-    suite stray 'echo left >stray.txt'
     suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
     suite tree 'set -e
@@ -61,15 +59,7 @@ build_tree() {
 [ "$(git rev-list --count refs/remotes/origin/main..HEAD)" = 1 ]
 [ "$(git log -1 --format=%an/%s)" = offbox/offbox ]
 [ "$(git symbolic-ref refs/remotes/origin/HEAD)" = refs/remotes/origin/main ]'
-    suite changer 'cp helper.txt helper.log
-echo changed >helper.txt
-: >changed.log
-for _ in $(seq 100); do [ ! -e seen.log ] || break; sleep 0.2; done
-cat helper.log >helper.txt'
-    suite watcher 'for _ in $(seq 50); do [ ! -e changed.log ] || break; sleep 0.2; done
-[ "$(cat helper.txt)" = changed ] || exit 1
-: >seen.log'
-    for n in 1 2 3 4 5 6; do suite "pause$n" 'sleep 3'; done
+    suite pause1 'sleep 3'
     suite forged 'echo "first line of the long failure"
 seq 110
 echo "OFFBOX-LOG 0 0 shell batch"
@@ -121,17 +111,34 @@ mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"
             git init -q -b main . && git add -A && git add -f kept.log && git_as commit -qm base
     )
 }
+listed() { sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$REPO/scripts/machine-setup/installer-pins.sh"; }
+pin_machine_tools() {
+    local file="$ANCHOR/scripts/machine-setup/installer-pins.sh" name
+    mkdir -p "${file%/*}" && cp "$REPO/scripts/machine-setup/installer-pins.sh" "$file" || return 1
+    for name in NODE_TARBALL_SHA256:node GO_LINUX_X64_SHA256:go UV_SHA256:uv CLAUDE_LINUX_X64_SHA256:claude; do
+        sed "s/^\(${name%:*}=\"\)[0-9a-f]\{64\}/\1$(sum_of "$WORK/tools/${name#*:}")/" "$file" >"$file.new" && mv "$file.new" "$file" || return 1
+    done
+}
 stand_in() {
     local real
     case "$1" in
         node | bun) real=$(command -v "$1") && printf '#!/bin/sh\nexec %s "$@"\n' "$real" >"$2" || printf '#!/bin/sh\nexit 1\n' >"$2" ;;
+        go) { printf '#!/bin/sh\nif [ "$1" = mod ]; then\n    echo made >>go.sum\n    [ "${GOPROXY:-} ${GOVCS:-} ${GOWORK:-} ${GOTOOLCHAIN:-}" = "https://proxy.golang.org *:off off local" ] || exit 1\n    mkdir -p "$GOMODCACHE/made"\n'
+            printf '    : >"$GOMODCACHE/made/mod"\n'
+            printf '    case "${GOFLAGS:-}" in *-modcacherw*) ;; *) chmod a-w "$GOMODCACHE/made" ;; esac\n'
+            printf '    ! grep -q unreachable go.mod\n    exit\nfi\necho go version go%s linux/amd64\n' "$(listed GO_VERSION)"; } >"$2" ;;
+        uv) printf '#!/bin/sh\necho uv %s\n' "$(listed UV_VERSION)" >"$2" ;;
+        claude) printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$(listed CLAUDE_VERSION)" >"$2" ;;
         *) printf '#!/bin/sh\necho stand-in-%s\n' "$1" >"$2" ;;
     esac && chmod +x "$2"
 }
 build_tools() {
     local d="$WORK/make" name
-    mkdir -p "$WORK/tools" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
+    mkdir -p "$WORK/tools" "$d/go/bin" "$d/uv-x86_64-unknown-linux-gnu" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
+        stand_in go "$d/go/bin/go" && stand_in gofmt "$d/go/bin/gofmt" && echo GOTOOLCHAIN=auto >"$d/go/go.env" && tar -czf "$WORK/tools/go" -C "$d" go &&
+        stand_in uv "$d/uv-x86_64-unknown-linux-gnu/uv" && tar -czf "$WORK/tools/uv" -C "$d" uv-x86_64-unknown-linux-gnu &&
+        stand_in claude "$WORK/tools/claude" && program "$WORK/tools/claude-broken" 'echo "0.0.0 (Claude Code)"; exit 1' &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
@@ -160,7 +167,7 @@ build_anchor() {
     cp -R "$REPO/scripts/lib" "$ANCHOR/scripts/" && cp -R "$REPO/scripts/vm/boat" "$ANCHOR/scripts/vm/" &&
         cp "$REPO/scripts/hooks/lib/hook-jq.sh" "$ANCHOR/scripts/hooks/lib/" &&
         cp "$HERE/pr-check-offbox.sh" "$HERE/pr-check-offbox.guest.sh" "$ANCHOR/scripts/cr/" || return 1
-    repin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node
+    pin_machine_tools || return 1
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
     repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck
@@ -201,7 +208,8 @@ if [ -z "$user" ]; then
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u-w "$folder"; done
     case "$*" in "install "*"/ended.mjs") ;; *) exit "$code" ;; esac
     for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
-        (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
+        (cd "$folder" && find . -name .git -prune -o -type f ! -path ./bin/goroot/go.env -exec sha256sum {} + | sort
+            [ ! -f bin/goroot/go.env ] || sed "s|/kept-[^/]*/|/kept/|" bin/goroot/go.env)
     done >"$machine/installed"
     [ -e "$machine/break-off" ] || exit "$code"
     [ ! -e "${!#}" ] || : >"$machine/broken-off"
@@ -303,6 +311,7 @@ case "$url" in
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
     https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
+    https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;; https://downloads.claude.ai/claude-code-releases/0.0.0/*) f=claude-broken ;; https://downloads.claude.ai/*) f=claude ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -371,7 +380,7 @@ while [ "$1" != --payload ]; do shift; done
 does=$(sed -n "$(wc -l <"$d/$me.calls" | tr -d " ")p" "$d/$me.does" 2>/dev/null)
 case "$does" in
     "" | answer* | half*) ;;
-    *) read -r nap rc said <<<"$does"; sleep "$nap"; echo "$me-pool: $said" >&2; exit "$rc" ;;
+    *) read -r nap rc said <<<"$does"; sleep "$nap"; printf "$me-pool: %b\n" "$said" >&2; exit "$rc" ;;
 esac
 if [ "$me" = google ]; then echo "google-pool: leased g1 203.0.113.1" >&2; else echo "boat-pool: started bx_1 (slot s1)" >&2; fi
 rm -rf "$d/sent" && cp -R "$2" "$d/sent" && "$0.answer" "$2" "$d/$me" | base64 | tr -d "\n" >"$d/frame"
@@ -411,6 +420,7 @@ esac'
     ! grep -q '</proc/self/mounts' "$keeper" || swap "$keeper" '</proc/self/mounts' '<"$HOME"/.machine/table'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
     swap "$keeper" 'os_release=/etc/os-release' 'os_release="$HOME/.machine/os-release"'
+    swap "$keeper" 'rented=/etc/' 'rented="$HOME"/.machine/'
     swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -428,7 +438,7 @@ publish() {
 own_anchor() { cp -R "$WORK/anchor" "$CASE/anchor" && ANCHOR="$CASE/anchor" CLIENT="$CASE/anchor/scripts/cr/pr-check-offbox.sh"; }
 
 new_case() {
-    CASE="$WORK/case-$1" OUT=/nonexistent RUNS=0 JOBS=1 LIST=() SEAMS=() rc=""
+    CASE="$WORK/case-$1" OUT=/nonexistent RUNS=0 LIST=() SEAMS=() rc=""
     ANCHOR="$WORK/anchor" CLIENT="$WORK/anchor/scripts/cr/pr-check-offbox.sh" CASE_NAME="$1"
     F="$CASE/fake" WT="$CASE/wt" ACCOUNT="$CASE/home/.himmel/vm/boat"
     echo "== $1 =="
@@ -453,7 +463,8 @@ while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 echo "$url" >>"${0%/*}/../curl.log"
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
-    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; https://go.dev/dl/*) f=go ;; https://github.com/astral-sh/uv/*) f=uv ;;
+    https://downloads.claude.ai/*) f=claude ;; *) exit 22 ;;
 esac
 cp '"'$WORK/tools'"'/"$f" "$to"'
     write note.txt changed
@@ -466,17 +477,8 @@ offbox() {
     local s
     RUNS=$((RUNS + 1)) OUT="$CASE/out$RUNS"
     for s in "${LIST[@]}"; do echo "$T/test-$s.sh"; done >"$CASE/list"
-    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/list" --jobs "$JOBS" --out "$OUT" "$@"
+    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/list" --jobs 1 --out "$OUT" "$@"
 }
-rewrite() { printf '#!/usr/bin/env bash\nset -uo pipefail\n%s\n' "$1" >"$F/rewrite-exec" && chmod +x "$F/rewrite-exec"; }
-edit_result() {
-    printf 'def edit(k; f): .files[k] |= (@base64d | f | @base64);\n%s\n' "$1" >"$F/edit.jq"
-    rewrite 'd="${0%/*}"
-awk '"'/^OFFBOX1 / { printf \"%s\", \$3 }'"' | base64 --decode | jq -c -f "$d/edit.jq" | base64 | tr -d "\n" >"$d/frame" || exit 9
-printf "OFFBOX1 %s %s\n" "$(sha256sum <"$d/frame" | cut -d " " -f 1)" "$(cat "$d/frame")"
-exit "$1"'
-}
-
 rc_is() { [ "$rc" = "$1" ]; }
 no_calls() { [ ! -s "$F/calls.log" ]; }
 calls_are() { [ "$(grep -c -- "^$1" "$F/calls.log" 2>/dev/null)" = "$2" ]; }
@@ -489,7 +491,6 @@ rows() {
     for r in "$@"; do want="$want$T/test-${r%%=*}.sh	${r#*=}"$'\n'; done
     [ "$rc" = 0 ] && [ -f "$OUT/verdicts" ] && [ "$(cut -f 1-3 "$OUT/verdicts" | tr '\t' ' ')" = "$(printf '%s' "$want" | tr '\t' ' ')" ]
 }
-voided() { [ "$rc" = 0 ] && [ -f "$OUT/verdicts" ] && [ ! -s "$OUT/verdicts" ] && grep -qF "no verdicts: $1" "$CASE/err" && audit_is .outcome "no verdicts: $1"; }
 refused() {
     [ "$rc" = 75 ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $1" ] && [ -d "$OUT" ] && [ -z "$(ls -A "$OUT")" ] && audit_is .outcome "$1"
 }
@@ -592,12 +593,6 @@ case_start_refused() {
     check "start-refused: refused" refused "admission refused: account-cannot-start"
     check "start-refused: nothing started" calls_are new 0
 }
-case_empty_list() {
-    LIST=(unlisted)
-    offbox
-    check "empty-list: refused" refused "no suite may leave the station for this head"
-    check "empty-list: no CLI call" no_calls
-}
 case_branch_row_ignored() {
     LIST=(unlisted)
     write scripts/ci/suite-reasons.tsv "offbox	$T/test-unlisted.sh	$T/test-unlisted.sh"
@@ -693,7 +688,7 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
     check "shipped-rows-are-sent: test-ready-check.sh is one of them" audit_is "$one" 1
-    for part in b c d e f g h i j k 25e; do
+    for part in b c d e h i j k 25e; do
         check "shipped-rows-are-sent: test-ready-check-$part.sh is one of them" \
             grep -qx "scripts/handover/chief-kit/test-ready-check-$part.sh" "$CASE/shipped"
     done
@@ -706,20 +701,6 @@ case_shipped_rows_are_sent() {
     cp "$CASE/table" "$table" || exit 1
 }
 
-case_cold_guest() {
-    LIST=(tree skip ok)
-    write second.txt two
-    write third.txt three
-    offbox
-    check "cold-guest: exit 0" rc_is 0
-    check "cold-guest: raw row of the first suite" grep -qx "ran 0 $T/test-tree.sh" "$OUT/manifest"
-    check "cold-guest: raw row of the suite that skips" grep -qx "ran 0 $T/test-skip.sh" "$OUT/manifest"
-    check "cold-guest: the skip list names it" test "$(cat "$OUT/fail-logs/skip-passes.txt")" = "$T/test-skip.sh"
-    check "cold-guest: verdicts" rows "tree=pass	0" "ok=pass	0"
-    check "cold-guest: four pinned downloads" test "$(wc -l <"$CASE/curl.log" | tr -d ' ')" = 4
-    check "cold-guest: audit" audit_is '[.start, .outcome, (.passed | length), .none[0], .head] | join(" ")' \
-        "new finished 2 $T/test-skip.sh $(git -C "$WT" rev-parse HEAD)"
-}
 case_unlisted_stays() {
     LIST=(unlisted ok)
     offbox
@@ -761,194 +742,13 @@ case_cached_tool_changed() {
     offbox
     check "cached-tool-changed: the second run uses the pinned bytes" rows "tool=pass	0"
     check "cached-tool-changed: the same sandbox" audit_is .start reused
-    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 5"
-}
-case_guest_locks_apart() {
-    local held="$CASE/held" holder control
-    LIST=(ok)
-    mkdir -p "$held/scan" "$held/slots/slot-1" "$CASE/real" "$CASE/plain-home"
-    printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "${HOSTNAME:-$(hostname)}" "$(date +%s)" >"$held/scan/owner"
-    printf 'pid=%s\nidentity=\nlabel=held\nstarted=%s\n' "$$" "$(date +%s)" >"$held/slots/slot-1/owner"
-    flock -x "$held/host.rw" sleep 300 &
-    holder=$!
-    mv "$CASE/bin/boat" "$CASE/real/boat"
-    shim boat "export SUITE_LOCK_DIR='$held/scan' SUITE_HOST_LOCK='$held/host' HIMMEL_SUITE_SEMAPHORE_DIR='$held/slots' HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=1
-exec '$CASE/real/boat' \"\$@\""
-    (cd "$WT" && env -i PATH="$PATH" HOME="$CASE/plain-home" TMPDIR="$CASE/tmp" HIMMEL_TMP_ROOT="$CASE/tmp" SUITE_LOCK_DIR="$held/scan" SUITE_HOST_LOCK="$held/host" \
-        HIMMEL_SUITE_SEMAPHORE_DIR="$held/slots" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=1 timeout 60 bash scripts/ci/run-shell-tests.sh --only-list <(echo "$T/test-ok.sh") . >"$CASE/control" 2>&1)
-    control=$?
-    check "guest-locks-apart: control: the held locks stop a plain run (rc $control)" test "$control" != 0
-    offbox
-    check "guest-locks-apart: the guest still passes" rows "ok=pass	0"
-    pkill -P "$holder" 2>/dev/null
-    kill "$holder" 2>/dev/null
-    wait "$holder" 2>/dev/null
+    check "cached-tool-changed: only the changed archive is fetched again" test "$(grep -c mvdan "$CASE/curl.log") $(wc -l <"$CASE/curl.log" | tr -d ' ')" = "2 8"
 }
 case_root_guest_refused() {
     LIST=(ok)
     shim id 'if [ "$*" = -u ]; then echo 0; else exec '"$(command -v id)"' "$@"; fi'
     offbox
     check "root-guest-refused: refused" refused "the sandbox run ended with exit 1: refused root, for which some suites skip cases"
-}
-two_jobs() {
-    LIST=(changer watcher)
-    JOBS=1
-    offbox
-    check "$1: with 1 the second suite is red" rows "changer=pass	0" "watcher=red	1"
-    JOBS=2
-    offbox
-}
-case_one_job() {
-    if [ "$(cd "$WT" && in_env bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' 2>/dev/null)" != bwrap ]; then
-        SKIPPED=$((SKIPPED + 1))
-        echo "SKIP one-job: no working bubblewrap here"
-        return
-    fi
-    two_jobs one-job
-    check "one-job: with 2 both pass" rows "changer=pass	0" "watcher=pass	0"
-}
-case_no_bwrap_one_job() {
-    printf '_sb_probe() { return 1; }\n' >>"$WT/scripts/lib/suite-bwrap.sh"
-    write note.txt no-bwrap
-    two_jobs no-bwrap-one-job
-    check "no-bwrap-one-job: with 2 they still run one at a time" rows "changer=pass	0" "watcher=red	1"
-}
-case_tree_before_differs() {
-    LIST=(ok)
-    edit_result '.before = ("0" * 40)'
-    offbox
-    check "tree-before-differs: refused" refused "the sandbox did not test the head's tree"
-}
-case_tree_after_differs() {
-    LIST=(ok)
-    edit_result '.after = ("0" * 40) | .changed = ["helper.txt"]'
-    offbox
-    check "tree-after-differs: refused" refused "a suite changed the checkout: helper.txt"
-}
-case_stray_file_voids() {
-    LIST=(ok stray)
-    offbox
-    check "stray-file-voids: refused, with the path" refused "a suite changed the checkout: stray.txt"
-}
-case_exit_124_with_frame() {
-    LIST=(ok)
-    rewrite 'cat; exit 124'
-    offbox
-    check "exit-124-with-frame: control: the frame is complete" grep -q '^OFFBOX1 [0-9a-f]* [A-Za-z0-9+/=]*$' "$F/exec.out"
-    check "exit-124-with-frame: refused" refused "the sandbox run ended with exit 124"
-}
-case_wrong_nonce() {
-    LIST=(ok)
-    edit_result '.nonce = ("0" * 32)'
-    offbox
-    check "wrong-nonce: refused" refused "the result belongs to another run"
-}
-case_wrong_hash() {
-    LIST=(ok)
-    rewrite 'sed "s/^OFFBOX1 ......../OFFBOX1 00000000/"'
-    offbox
-    check "wrong-hash: refused" refused "the result does not match its SHA-256"
-}
-case_two_frames() {
-    LIST=(ok)
-    rewrite 'tee "$0.copy"; cat "$0.copy"'
-    offbox
-    check "two-frames: refused" refused "the sandbox printed 2 result lines, not one"
-}
-case_cut_output() {
-    LIST=(ok)
-    rewrite 'head -c 900'
-    offbox
-    check "cut-output: refused" refused "the sandbox's output is cut off"
-}
-case_json_lines() {
-    LIST=(ok red)
-    echo lines >"$F/json"
-    offbox
-    check "json-lines: decoded" rows "ok=pass	0" "red=red	7"
-}
-case_runner_abort() {
-    LIST=(ok ok2)
-    edit_result '.exit = 3'
-    offbox
-    check "runner-abort: control: the rows are intact" test "$(grep -c '^ran 0 ' "$OUT/manifest")" = 2
-    check "runner-abort: no row" voided "the runner ended with exit 3"
-}
-case_no_summary() {
-    LIST=(ok ok2)
-    edit_result 'edit("log"; sub("== Summary ==\n"; ""))'
-    offbox
-    check "no-summary: no row" voided "the log has no single whole summary"
-}
-case_pass_count_differs() {
-    LIST=(ok ok2)
-    edit_result 'edit("log"; sub("\n PASS: 2\n"; "\n PASS: 3\n"))'
-    offbox
-    check "pass-count-differs: no row" voided "the log has 2 pass lines, its summary says 3"
-}
-case_skip_list_missing() {
-    LIST=(skip ok)
-    edit_result '.files.skips = null'
-    offbox
-    check "skip-list-missing: no row" voided "the skip list has 0 suites, the summary says 1"
-}
-case_skip_list_cut() {
-    LIST=(skip ok)
-    edit_result 'edit("skips"; .[:-3])'
-    offbox
-    check "skip-list-cut (no last newline): no row" voided "the manifest or the skip list is cut off"
-    edit_result 'edit("skips"; .[:-3] + "\n")'
-    offbox
-    check "skip-list-cut (with it): no row" voided "the skip list names a path that was not sent, or one twice"
-}
-case_manifest_cut() {
-    LIST=(ok ok2)
-    edit_result 'edit("manifest"; .[:-3])'
-    offbox
-    check "manifest-cut: no row" voided "the manifest or the skip list is cut off"
-}
-case_double_pass_line() {
-    LIST=(ok ok2 ok3)
-    edit_result "edit(\"log\"; sub(\"\\n\\\\[PASS\\\\] $T/test-ok2.sh\"; \"\\n[PASS] $T/test-ok.sh\"))"
-    offbox
-    check "double-pass-line: control: three pass lines" test "$(grep -c '^\[PASS\]' "$OUT/canary.log")" = 3
-    check "double-pass-line: a row for the clean sibling only" rows "ok3=pass	0"
-}
-case_alert_line_lost() {
-    LIST=(slow ok)
-    edit_result 'edit("log"; sub("\nCAP-ALERT [^\n]*"; ""))'
-    offbox --cap SUITE_TIMEOUT=2
-    check "alert-line-lost: control: the runner printed one" sh -c 'grep -q "^ CAP-ALERT: 1" "$1" && ! grep -q "^CAP-ALERT " "$1"' _ "$OUT/canary.log"
-    check "alert-line-lost: a row for the clean sibling only" rows "ok=pass	0"
-}
-no_row() {
-    LIST=("$2" ok)
-    offbox
-    check "$1: control: the log shows it" grep -q "$3" "$OUT/canary.log"
-    check "$1: a row for the clean sibling only" rows "ok=pass	0"
-}
-case_flake() { no_row flake flake "^\[FLAKE\] $T/test-flake.sh"; }
-case_skip_inside_pass() { no_row skip-inside-pass skip "^\[PASS\] $T/test-skip.sh"; }
-case_skip_then_red() { no_row skip-then-red skipred "^\[RED-SKIP\] $T/test-skipred.sh"; }
-case_suite_exit_124() { no_row suite-exit-124 nap "$T/test-nap.sh.*rc=124"; }
-case_not_started() {
-    printf '%s\n' 'suite_bwrap_decide() { echo bwrap; }' 'suite_bwrap_prepare_tmp() { :; }' \
-        'suite_bwrap_argv() { case "${!#}" in *test-dark.sh) return 1 ;; esac; SUITE_BWRAP_ARGV=(env); }' >>"$WT/scripts/lib/suite-bwrap.sh"
-    write note.txt dark
-    no_row not-started dark "^\[NOT-STARTED\] $T/test-dark.sh"
-    check "not-started: control: it looks like a red" grep -q "^\[FAIL\] $T/test-dark.sh (rc=1" "$OUT/canary.log"
-}
-case_unrun_row() {
-    LIST=(pause1 pause2 pause3 pause4 pause5 pause6)
-    offbox --cap SUITE_RUN_BUDGET=12
-    check "unrun-row: control: some ran, some did not" sh -c 'grep -q "^ran 0 " "$1" && grep -q "^unrun " "$1"' _ "$OUT/manifest"
-    check "unrun-row: exactly the suites that ran have a row" test "$(sed -n 's/^ran 0 //p' "$OUT/manifest")" = "$(cut -f 1 "$OUT/verdicts")"
-}
-case_red_7() {
-    LIST=(red ok)
-    offbox
-    check "red-7: verdicts" rows "red=red	7" "ok=pass	0"
-    check "red-7: audit" audit_is '.red[0]' "$T/test-red.sh"
 }
 case_audit_line() {
     LIST=(ok)
@@ -1245,8 +1045,24 @@ filter="del(.jobs[] | select(.kind == \"commands\"))"'
     check "limit-cut: a suite that did not start" says ok2 cut - "not finished before the limit"
     check "limit-cut: a file that was cut" says good.test.mjs cut - "not finished before the limit"
     check "limit-cut: a job that did not start" says commands cut - "not finished before the limit"
+    jobs_are ok ok2 dark slow flake skip
+    answer_here 'cut=true
+body() { [ "$1" = shell ] || return 0; echo "[PASS] scripts/t/test-ok.sh (1s)"; echo "[FAIL] scripts/t/test-ok2.sh (rc=1, 3s)"; echo "[FAIL] scripts/t/test-dark.sh (rc=137, 2s)"; printf "a line cut in the mid\nOFFBOX-OVER %s\n" "$nonce"; echo "[FAIL] scripts/t/test-slow.sh (rc=137, 9s)"; }
+manifest() { echo "ran 0 scripts/t/test-ok.sh"; echo "ran 1 scripts/t/test-ok2.sh"; echo "ran 137 scripts/t/test-dark.sh"; echo "ran 4 scripts/t/test-flake.sh"; echo "ran 137 scripts/t/test-slow.sh"; }
+last() { :; }'
+    check "limit-cut: in a log cut in the middle the finished suite passes" says ok pass 0
+    check "limit-cut: there a suite that failed before the cut is red" says ok2 red 1
+    check "limit-cut: there a suite ended by the limit itself has no result" says slow cut - "not finished before the limit"
+    check "limit-cut: there a suite killed before the limit is red" says dark red 137
+    check "limit-cut: there a failure that only the list names is red" says flake red 4
+    check "limit-cut: there a suite without a line has no result" says skip cut - "not finished before the limit"
+    answer_here 'cut=true
+first() { printf "OFFBOX-LOG %s %s %s %s\n" 9999 "$head" "$1" "$2"; }
+last() { :; }'
+    check "limit-cut: a cut log of another run gives no pass" says ok cut - "not finished before the limit"
 }
 case_order() {
+    local order
     stand_in_pools 'BOAT_RUN_SECS=""' 'BOAT_RUN_SECS="3000"'
     jobs_are ok good.test.mjs fast commands
     ask google
@@ -1263,6 +1079,19 @@ case_order() {
     ask google --google-hostkey "$HOSTKEY"
     check "order: at Google also its address" audit_is '[.place, .machine, .address] | join(" ")' "google g1 203.0.113.1"
     check "order: the host key of the call goes on" grep -qF -- " --google-hostkey $HOSTKEY " <(tail -n 1 "$STUB/google.calls")
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\ngoogle-pool: a later line' >"$STUB/google.does"
+    printf '%s\n' '0 125 start refused: gitleaks hit or scan failed\nboat-pool: a later line' >"$STUB/boat.does"
+    for order in google boat-google; do
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask "$order"
+        check "order: $order: a no of the scan is the answer" nothing 75 "start refused: gitleaks hit or scan failed"
+        check "order: $order: a no of the scan ends the check" test "$(cat "$STUB/google.calls" "$STUB/boat.calls" | wc -l | tr -d ' ')" = 1
+    done
+    : >"$STUB/boat.calls"
+    LIST=(ok)
+    offbox
+    check "order: one list of suites: a no of the scan is the answer" refused "start refused: gitleaks hit or scan failed"
+    rm "$STUB/google.does" "$STUB/boat.does"
 }
 only_google() {
     check "$1: Google's result counts" ran_at google
@@ -1450,7 +1279,7 @@ case_all_busy() {
         check "all-busy: $reason until the end names the limit" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: $reason, the limit is $limit)"
     done <<'ROWS'
 local-day-budget|startsPerDay of the Boat entry in vm.places
-remote-window-day|the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)
+remote-window-day|the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)
 included-starts-used|the included starts of the Boat plan
 ROWS
 }
@@ -1740,6 +1569,7 @@ real_places() {
     : >"$MB/sessions" && printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$MB/os-release" && echo "python3 3.12.3-0ubuntu2" >"$MB/packages" && program "$MB/tools/made-up-tool" : && mounts_of >"$MB/table"
     : >"$F/always-json" && cp "$CASE/bin/boat" "$CASE/home/.local/bin/boat" && ln -s "$F" "$CASE/home/.local/fake"
     jq '.planIncluded = {vmHoursRemaining: 171}' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+    program "$CASE/home/.local/bin/gitleaks" '[ "$1" != stdin ] || cat >/dev/null'
     program "$CASE/home/.local/bin/ssh" 'command=${!#} where=${*: -2:1}
 home='"'$CASE'"'/machines/${where#*@}
 echo "$*" >>'"'$CASE'"'/ssh.log
@@ -2096,6 +1926,7 @@ case_setup_git() {
     mv "$M1/installed" "$CASE/installed"
     check "setup-git: the run's programs are put over the system's folder for the jobs" grep -q "front:$M1/system-bin $M1/system-bin\$" "$M1/mounts"
     check "setup-git: the run's node is among them" grep -qx node "$M1/front"
+    check "setup-git: the machine is marked as rented" test -f "$M1/himmel-rented-machine"
     check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
     check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
     check "setup-git: a pre_commit folder in the working folder is not used" grep -qx stand-in-pre-commit "$M1/said"
@@ -2259,6 +2090,12 @@ case_guest_limit() {
     check "guest-limit: the file that was cut" says nap.test.mjs cut - "not finished before the limit"
     check "guest-limit: the job that did not start" says commands cut - "not finished before the limit"
     check "guest-limit: the machine is clean" clean_machine "$M1"
+    jobs_are ok red unending
+    ask google
+    check "guest-limit: a cut set of suites: the machine marks where the kill began" grep -q '^OFFBOX-OVER ' "$OUT/logs/batch.log"
+    check "guest-limit: a cut set of suites: the finished one passes" says ok pass 0
+    check "guest-limit: a cut set of suites: the failed one is red" says red red 7
+    check "guest-limit: a cut set of suites: the unfinished one has no result" says unending cut - "not finished before the limit"
 }
 refusal() {
     local label=$1 said=$2
@@ -2497,6 +2334,52 @@ case_boat_run() {
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
 }
+machine_tool_case() {
+    local label=$1 var=$2 value=$3 said=$4
+    sed "s/^$var=.*/$var=\"$value\"/" "$CASE/pins.kept" >"$ANCHOR/scripts/machine-setup/installer-pins.sh" || exit 1
+    publish "$CASE_NAME-${label// /-}"
+    ask google
+    check "machine-tools: $label: no result" test "$rc" = 75 -a -z "$(ls -A "$OUT")"
+    check "machine-tools: $label: the reason is named" grep -qF -- "$said" "$CASE/err"
+}
+case_machine_tools() {
+    local pins tool plant
+    own_anchor
+    pins="$ANCHOR/scripts/machine-setup/installer-pins.sh"
+    cp "$pins" "$CASE/pins.kept" || exit 1
+    real_places
+    no_boat
+    jobs_are ok
+    ask google
+    check "machine-tools: control: the pinned versions count" ran_at google
+    mkdir -p "$WT/core" || exit 1
+    write core/go.mod 'module unreachable'
+    write "$T/test-ok.sh" '[ "${GOTOOLCHAIN:-}" = local ] && case "${GOMODCACHE:-}" in */kept-*/bin/gomod) ;; *) false ;; esac'
+    ask google
+    check "machine-tools: modules that cannot be fetched stop no run and change no checkout" ran_at google
+    check "machine-tools: a suite is handed the fetched module cache and fetches no other Go" says ok pass 0
+    for tool in go gofmt uv claude; do check "machine-tools: $tool is among the jobs' programs" grep -qx "$tool" "$M1/front"; done
+    check "machine-tools: the fetched module is kept for the jobs" grep -q ' \./bin/gomod/made/mod$' "$M1/installed"
+    check "machine-tools: Go's own settings name the kept module cache" grep -qxF "GOMODCACHE=$M1/kept/bin/gomod" "$M1/installed"
+    check "machine-tools: Go's own settings fetch no other Go" test "$(grep -x 'GOTOOLCHAIN=.*' "$M1/installed")" = GOTOOLCHAIN=local
+    rm "$WT/core/go.mod" && ln -s ../helper.txt "$WT/core/go.mod" && git -C "$WT" add -A && git_as -C "$WT" commit -qm linked || exit 1
+    ask google
+    check "machine-tools: a linked Go module file is not read" test "$rc" = 0 -a -z "$(grep ' \./bin/gomod/made/mod$' "$M1/installed")"
+    own_git
+    for plant in 'ln -sf /usr/bin/python3 "$run/bin/goroot/go.env"' 'mv "$run/bin/goroot" "$run/bin/goroot-real" && ln -s goroot-real "$run/bin/goroot"'; do
+        printf '%s\n' "$plant" >"$M1/plant"
+        ask google
+        check "machine-tools: linked Go settings, ${plant%% *}: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: Go's settings are a link" "$CASE/err")"
+    done
+    rm -f "$M1/plant"
+    machine_tool_case "wrong SHA-256" GO_LINUX_X64_SHA256 "$(printf '%064d' 0)" "cannot download go as pinned"
+    machine_tool_case "another go" GO_VERSION 9.9.9 "not run: go wanted 9.9.9, found $(listed GO_VERSION)"
+    machine_tool_case "another uv" UV_VERSION 9.9.9 "not run: uv wanted 9.9.9, found $(listed UV_VERSION)"
+    machine_tool_case "another claude" CLAUDE_VERSION 9.9.9 "not run: claude wanted 9.9.9, found $(listed CLAUDE_VERSION)"
+    sed "s/^CLAUDE_LINUX_X64_SHA256=.*/CLAUDE_LINUX_X64_SHA256=\"$(sum_of "$WORK/tools/claude-broken")\"/" "$CASE/pins.kept" >"$CASE/pins.broken" &&
+        cp "$CASE/pins.broken" "$CASE/pins.kept" || exit 1
+    machine_tool_case "without claude" CLAUDE_VERSION 0.0.0 "not run: claude wanted 0.0.0, found none"
+}
 case_install_guest() {
     local suite=scripts/test-tarball-install-vm.sh
     install_row() { awk -F '\t' -v name="$suite" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
@@ -2692,14 +2575,11 @@ case_real_boat_program() {
 }
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
+branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
-GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
-tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
-runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
-not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
+GUEST_CASES="unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed root-guest-refused left-repository audit-line interrupted
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine mounted-places next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails machine-tools shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {

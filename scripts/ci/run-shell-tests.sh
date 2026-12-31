@@ -293,7 +293,7 @@ _suite_timeout_for() {
   case "${1#./}" in
     scripts/ci/test-run-shell-tests.sh|*/scripts/ci/test-run-shell-tests.sh)
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-fi-k].sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
       printf '2700' ;;
     scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
       printf '1200' ;;
@@ -303,6 +303,10 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
       printf '1200' ;;
+    scripts/handover/chief-kit/test-go.sh|*/scripts/handover/chief-kit/test-go.sh)
+      printf '1200' ;;
+    scripts/handover/test-merge-on-green.sh|*/scripts/handover/test-merge-on-green.sh)
+      printf '1200' ;;
     scripts/eval/review-panel/test-review-panel.sh|*/scripts/eval/review-panel/test-review-panel.sh)
       printf '1800' ;;
     scripts/eval/guard-corpus/test-guard-corpus.sh|*/scripts/eval/guard-corpus/test-guard-corpus.sh)
@@ -311,7 +315,7 @@ _suite_timeout_for() {
       printf '1200' ;;
     scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       printf '1200' ;;
-    scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance.sh)
+    scripts/test-uninstall-provenance.sh|scripts/test-uninstall-provenance-qmd-ask.sh|*/scripts/test-uninstall-provenance.sh|*/scripts/test-uninstall-provenance-qmd-ask.sh)
       printf '1200' ;;
     scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       printf '1200' ;;
@@ -343,14 +347,8 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/hooks/test-check-security-reviewed.sh|*/scripts/hooks/test-check-security-reviewed.sh)
-      printf '1500' ;;
     scripts/graphify/test-refresh-graph-map.sh|*/scripts/graphify/test-refresh-graph-map.sh)
       printf '550' ;;
-    scripts/hooks/test-guard-implementor-dispatch.sh|*/scripts/hooks/test-guard-implementor-dispatch.sh)
-      printf '700' ;;
-    scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
-      printf '2400' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -422,7 +420,6 @@ packaging/aur/test-pkgbuild.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
-scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
@@ -441,7 +438,6 @@ scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
-scripts/handover/chief-kit/test-denied-launch-alert.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -451,7 +447,6 @@ scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
 scripts/handover/chief-kit/test-parked-on-prompt.sh
-scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
 scripts/handover/chief-kit/test-chief-wait-pool.sh
 scripts/handover/chief-kit/test-chief-wait-pool-b.sh
@@ -582,8 +577,6 @@ scripts/handover/chief-kit/test-worker-doc-lock.sh  flock  # prim-ok: capability
 scripts/hooks/test-check-hook-lib-suites.sh  node
 scripts/hooks/test-check-hook-file-parse.sh  jq
 scripts/hooks/test-crlf-boundary.sh  jq
-scripts/hooks/test-trigger-cr-on-pr-create.sh  jq
-scripts/hooks/test-trigger-cr-on-push.sh  jq
 scripts/lib/test-merge-block-alert.sh  jq
 scripts/observability/test-tool-call-census.sh  jq
 "
@@ -1821,6 +1814,7 @@ if [ -n "$impacted_from_base" ]; then
 ${pr_cap_set}
 "
 fi
+[ "${GITHUB_EVENT_NAME:-}" != pull_request ] || pr_cap_set="$pr_cap_set$only_list_nl"
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -3244,7 +3238,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac
@@ -3471,11 +3465,14 @@ _lane_free() {
   done
 }
 _lanes_drain() {
-  local _i
-  for (( _i = 0; _i < suite_jobs; _i++ )); do
-    [ -n "${lane_pid[_i]:-}" ] || continue
-    while _lane_running "${lane_pid[_i]}"; do _lane_wait_any; done
-    _lane_reap "$_i"
+  local _i _open=1
+  while [ "$_open" -eq 1 ]; do
+    _open=0
+    for (( _i = 0; _i < suite_jobs; _i++ )); do
+      [ -n "${lane_pid[_i]:-}" ] || continue
+      if _lane_running "${lane_pid[_i]}"; then _open=1; else _lane_reap "$_i"; fi
+    done
+    [ "$_open" -eq 0 ] || _lane_wait_any
   done
 }
 _lanes_stop() {

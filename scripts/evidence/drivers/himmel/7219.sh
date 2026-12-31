@@ -50,7 +50,9 @@ EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/ok"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\ncase "$3" in rev-parse) echo aaa ;; esac\n' > "$w/git-stub"
-chmod +x "$w/jira" "$w/ok" "$w/git-stub"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$w/drift"
+chmod +x "$w/jira" "$w/ok" "$w/git-stub" "$w/drift"
+export PULSE_DRIFT="$w/drift"
 echo v-old > "$copy.versions.tsv"
 HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$repo" PULSE_STATE_DIR="$w/pulse" PULSE_ALERT="$w/ok" PULSE_GIT="$w/git-stub" \
     PULSE_SYNC="$w/ok" PULSE_OWED="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" PULSE_JIRA="$w/jira" \

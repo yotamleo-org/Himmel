@@ -69,6 +69,9 @@ function buildEntry(item, ctx, diagnosticState) {
       const resolverPath = path.join(scriptsDir, 'lib', 'qmd-bin.sh');
       const himmelPath = ctx.repoRoot;
       const lunaPath = ctx.vaultPath || '';
+      if (item.id === 'qmd-binary' && ctx.profile === 'core') {
+        return { cmd: 'bash', args: ['-c', '. "$1" && { command -v bun >/dev/null || { . "$2/scripts/lib/bun-install.sh" && install_pinned_bun "$2"; }; } && qmd_install && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
+      }
       if (item.id === 'qmd-himmel-collection') {
         return { cmd: 'bash', args: ['-c', '. "$1" && has_qmd && qmd_register_collection "$2" himmel', 'himmel-qmd', resolverPath, himmelPath] };
       }
@@ -413,8 +416,8 @@ const STRIP_JS = [
   '  for (let i = chain.length - 1; i > 0 && Object.keys(chain[i]).length === 0; i--) delete chain[i - 1][segs[i - 1]];',
   '}',
   'if (changed) {',
-  "  const tmp = file + '.unwire.' + process.pid;",
-  "  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + String.fromCharCode(10), { mode: st.mode });",
+  "  const tmp = file + '.unwire.' + require('crypto').randomBytes(6).toString('hex');",
+  "  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + String.fromCharCode(10), { flag: 'wx', mode: st.mode });",
   '  fs.chmodSync(tmp, st.mode);',
   '  fs.renameSync(tmp, file);',
   "  console.log('  stripped himmel keys -> ' + file);",

@@ -1,8 +1,4 @@
-// a fixture fleet — three live sessions (a chief, a worker with a running subagent and one failure, an
-// idle interactive session) and one wrapped worker — laid out exactly where the real fleet census reads it: a stub
-// pgrep and a fake /proc (claude-sessions.sh's own CLAUDE_SESSIONS_PGREP / CLAUDE_SESSIONS_PROC seams), the
-// harness's ~/.claude/sessions/<pid>.json, the session journals under ~/.claude/projects, and worker docs under
-// HANDOVER_DIR. Shared by the route suite (agui-fleet.test.ts) and the page e2e (e2e/agui.e2e.ts).
+// A fixture fleet of three live sessions and one wrapped worker, laid out where the real fleet census reads it.
 import { appendFileSync, chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 

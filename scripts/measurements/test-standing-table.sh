@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Promise: the standing test-history table keeps every red CI event across collects, sorts each by what happened next, lists later fix PRs near a cut test, and lists suites that went red on a worker's machine.
 # Layer: single-script behaviour through the real CLI (scripts/measurements/standing-table.py) on recorded CI history; no stand-ins for the script itself.
-# Nearest: scripts/ci/test-suite-ledger.sh covers writing the local ledger rows; it does not read them back as pre-push reds, and nothing else reads CI history.
-# Seen failing: one rule broken at a time in standing-table.py, each turned a case red: the stickiness guard (S3), the failed-suites parser (S1, S2, S3, S6), the named-file match, the fix-title match and the after-the-cut date test (all S7).
-# Deterministic: no fixed wait, no network, no wall clock (--now and fixed timestamps), scratch dirs under the himmel temp root, same result from a worktree or the main checkout.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -328,88 +325,6 @@ if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$(n_out "$TMP/state-late" scripts/f
   ok "S10: a pending red whose head passes on a later day becomes a rerun"
 else
   bad "S10: later-day rerun rc=$rc rc2=$rc2" "$out"
-fi
-
-WF="$ROOT/.github/workflows/standing-table-nightly.yml"
-if [ -f "$WF" ] && grep -q '^  schedule:' "$WF" && grep -q '^  workflow_dispatch:' "$WF" && grep -q 'since_days' "$WF"; then
-  ok "S9: the nightly workflow has a schedule and a workflow_dispatch with since_days"
-else
-  bad "S9: schedule/workflow_dispatch/since_days missing in $WF"
-fi
-if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-no-secrets.sh" "$WF" >/dev/null 2>&1 && ! grep -q 'secrets\.' "$WF"; then
-  ok "S9: the nightly workflow interpolates no secret"
-else
-  bad "S9: secret use in the nightly workflow"
-fi
-if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-actions-pinned.sh" "$WF" >/dev/null 2>&1 \
-  && [ "$(grep -c 'uses: .*@[0-9a-f]\{40\}' "$WF")" -ge 2 ]; then
-  ok "S9: every action in the nightly workflow is pinned to a 40-hex SHA"
-else
-  bad "S9: unpinned or missing actions in the nightly workflow"
-fi
-if grep -qx 'standing-table-nightly' "$ROOT/scripts/ci/workflow-red-list.txt" && [ -r "$ROOT/.github/workflows/ci.yml" ] \
-  && ! grep -q 'standing-table' "$ROOT/.github/workflows/ci.yml"; then
-  ok "S9: the nightly workflow is on the red list and not in ci.yml"
-else
-  bad "S9: standing-table-nightly is missing from workflow-red-list.txt, or standing-table appears in ci.yml"
-fi
-if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standing-table.py table' "$WF" \
-  && grep -q 'upload-artifact@' "$WF" && ! grep -qE 'git (commit|push)' "$WF"; then
-  ok "S9: the nightly workflow runs collect then table, uploads an artifact and commits nothing"
-else
-  bad "S9: collect/table/upload missing, or the workflow commits"
-fi
-s9_rc=0
-s9_out=$(python3 - "$WF" <<'PY'
-import json, re, subprocess, sys, yaml
-
-def emit(good, msg):
-    print(("ok " if good else "bad ") + msg)
-
-wf = yaml.safe_load(open(sys.argv[1]))
-job = wf["jobs"]["standing-table"]
-steps = job["steps"]
-want = {"actions": "read", "contents": "read"}
-norm = lambda d: {str(k): str(v) for k, v in (d or {}).items()}
-perms_ok = norm(wf.get("permissions")) == want and ("permissions" not in job or norm(job["permissions"]) == want)
-emit(perms_ok, "S9: the effective permissions, top-level and job-level, are exactly actions: read and contents: read")
-checkout = next(x for x in steps if str(x.get("uses", "")).startswith("actions/checkout@"))
-emit(checkout.get("with", {}).get("persist-credentials") is False, "S9: the checkout step sets persist-credentials: false as an active setting")
-lookup = next(x for x in steps if "actions/artifacts" in str(x.get("run", "")))
-run = "\n".join(l for l in lookup["run"].splitlines() if not l.lstrip().startswith("#"))
-needles = ["gh api --paginate --slurp", '.workflow_run.head_branch == "main"',
-           ".workflow_run.head_repository_id == .workflow_run.repository_id",
-           ".workflow_run.repository_id != null", ".expired == false", "sort_by(.created_at) | last"]
-emit(all(n in run for n in needles) and lookup.get("shell") == "bash",
-     "S9: the executed lookup paginates and keeps the main, same-repo, unexpired, created_at-last filter under pipefail")
-m = re.search(r"jq -r '([^']*)'", run)
-def art(i, ts, branch="main", head=1, repo=1, expired=False):
-    return {"expired": expired, "created_at": ts,
-            "workflow_run": {"id": i, "head_branch": branch, "head_repository_id": head, "repository_id": repo}}
-pages = [{"artifacts": [art(1, "2026-01-01T00:00:00Z"), art(2, "2026-01-09T00:00:00Z", branch="feat"),
-                        art(3, "2026-01-08T00:00:00Z", head=2), art(4, "2026-01-07T00:00:00Z", expired=True)]},
-         {"artifacts": [art(5, "2026-01-05T00:00:00Z"), art(6, "2026-01-06T00:00:00Z", head=None, repo=None),
-                        art(7, "2026-01-03T00:00:00Z")]}]
-got = None
-if m:
-    try:
-        r = subprocess.run(["jq", "-r", m.group(1)], input=json.dumps(pages), capture_output=True, text=True)
-        got = r.stdout.strip() if r.returncode == 0 else None
-        if r.returncode != 0:
-            print("jq exited %d: %s" % (r.returncode, r.stderr.strip()), file=sys.stderr)
-    except OSError as e:
-        got = None
-        print("jq could not run: %s" % e, file=sys.stderr)
-emit(got == "5", "S9: the lookup picks the newest eligible artifact across pages and skips feature, fork, expired and null-repo ones")
-upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact@"))
-emit(upload.get("with", {}).get("overwrite") in (True, "true"), "S9: the upload step sets overwrite: true as an active setting")
-PY
-) || s9_rc=$?
-while read -r l; do
-  case "$l" in ok\ *) ok "${l#ok }" ;; *) bad "${l#bad }" ;; esac
-done <<< "$s9_out"
-if [ "$s9_rc" -ne 0 ] || [ "$(printf '%s\n' "$s9_out" | grep -c '^\(ok\|bad\) ')" -ne 5 ]; then
-  bad "S9: the structured workflow checks did not all run (rc=$s9_rc; python3 with yaml and jq are required)"
 fi
 
 STUB="$TMP/stub"

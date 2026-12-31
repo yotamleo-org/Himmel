@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 # test-graph-prune-deleted.sh — a graph update prunes the nodes of deleted and renamed files, and
-# the promote shrink guard separates that prune from a lost chunk. Hermetic: stubs graphify, makes
-# no model call, indexes a throwaway git repo of a few files. The graph shapes come from the live
-# himmel graphify-out/graph.json (fixtures/prune-deleted-graph.json: the nodes, edges and `_origin`
-# values of a handover section file that a rename moved to its current directory, and of
-# scripts/telegram/poller.ts).
-# Run: bash scripts/graphify/test-graph-prune-deleted.sh
+# the promote shrink guard separates that prune from a lost chunk.
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom
 set -u
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AST="$HERE/ast-update.sh"
 REFRESH="$HERE/refresh-graph-map.sh"
@@ -24,6 +20,7 @@ HERMETIC_HOME="$WS/home"; mkdir -p "$HERMETIC_HOME/.claude"
 printf 'test-subscription-auth\n' > "$HERMETIC_HOME/.claude/.credentials.json"
 printf '{}\n' > "$HERMETIC_HOME/.claude/settings.json"
 export HOME="$HERMETIC_HOME"
+export HIMMEL_ROUTE_LEDGER="$WS/route-ledger.jsonl"
 mkdir -p "$HERMETIC_HOME/.himmel"
 printf '{"graphify":{"semantic_api_ok":true}}\n' > "$HERMETIC_HOME/.himmel/config.json"
 unset HIMMEL_CONFIG_DIR HIMMEL_CONFIG_AUDIT_DIR HIMMEL_LUNA_CONFIG_PATH

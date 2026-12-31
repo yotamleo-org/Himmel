@@ -49,7 +49,7 @@ fi
 case "$place" in boat) service=Boat banner=BOAT ;; instabox) service=InstaBox banner=INSTABOX ;; *) usage ;; esac
 for t in gh "$place" jq git node; do command -v "$t" >/dev/null 2>&1 || refuse "tool-missing $t"; done
 [ ! -e "$out" ] || [ -z "$(ls -A "$out" 2>/dev/null)" ] || refuse "unsafe-out-dir"
-mkdir -p "$out/stage" || refuse "scratch-unavailable"
+mkdir -p "$out" && mkdir "$out/stage" || refuse "scratch-unavailable"
 
 view="$(gh pr view "$pr" --repo "$slug" --json number,url,state,isCrossRepository,baseRefOid,headRefOid,mergeCommit,title,headRefName)" || refuse "pr-metadata-unavailable"
 jq -e '{number, url, state, isCrossRepository, baseRefOid, headRefOid, mergeCommit, title}' <<<"$view" >"$out/stage/pr.json" || refuse "pr-metadata-unavailable"
@@ -85,6 +85,7 @@ script="$(node "$HERE/compose.mjs" boat-command "${record[@]}" --script)" && com
 size="$(printf '%s' "$command_text" | wc -c)"
 [ "$size" -le "$LIMIT" ] || refuse "command-too-long $size"
 
+scan=(--pool record-scan --payload "$out/stage")
 if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null; then
     common="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" &&
         git clone -q --bare --shared "$common" "$out/bundle.git" &&
@@ -92,7 +93,9 @@ if ! git -C "$ROOT" merge-base --is-ancestor "$main" "$default_pin" 2>/dev/null;
         git -C "$out/bundle.git" bundle create -q "$out/stage/pin.bundle" refs/himmel-record/pin --not "$upstream" ||
         refuse "scratch-unavailable"
     rm -rf "$out/bundle.git"
+    scan+=(--commits "$upstream..$main")
 fi
+why="$(cd "$ROOT" && bash scripts/vm/boat/boat-pool.sh scan "${scan[@]}" -- "$command_text" 2>&1 </dev/null)" || refuse "scan-refused ${why##*$'\n'}"
 
 pool="ev-${number:0:12}"
 if [ "$place" = boat ]; then
@@ -227,8 +230,12 @@ run_on "$setup" </dev/null >"$out/setup.json" 2>"$out/setup.err" && [ "$(jq -r .
 jq -r '.stdout // empty' "$out/setup.json" 2>/dev/null | grep '^go version ' >&2
 
 run_on "$script" </dev/null >"$out/exec.json" 2>"$out/exec.err" || say "the recording command did not end well; asking $service"
-reason="$(jq -r '.stderr // empty' "$out/exec.json" 2>/dev/null | sed -n 's/^EVIDENCE-REFUSED \(tool-[a-z-]* [a-z0-9]*\)$/\1/p' | sed -n 1p)"
-[ -z "$reason" ] || refuse "$reason"
+said="$(jq -r 'select(.exitCode != 0) | .stderr // empty' "$out/exec.json" 2>/dev/null | tr -d '\000-\010\013-\037\177')"
+reason="$(sed -n 's/^EVIDENCE-REFUSED \([a-z].*\)$/\1/p' <<<"$said" | sed -n 1p)"
+if [ -n "$reason" ]; then
+    grep '^record: claim line read: ' <<<"$said" >&2
+    refuse "$reason"
+fi
 
 info </dev/null >"$out/info.json" || refuse "boat-unproven no-sandbox-record"
 history </dev/null >"$out/history.json" || refuse "boat-unproven no-command-record"

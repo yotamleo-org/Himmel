@@ -1,10 +1,6 @@
-// Pure-code inbound router for the telegram bridge v2.
-// Classifies a raw message string into control | dispatch | followup | chat.
-// No side effects, no I/O, table-driven matching only.
-//
-// SECURITY: ticket keys must validate ^[A-Z][A-Z0-9]+-[0-9]+$. A bad key in
-// "work on <X>" / "stop <X>" falls through to chat (never dispatch/control),
-// so attacker-controlled text can never reach a ticket path.
+// Telegram inbound router: classifies a raw message as control, dispatch, followup or chat.
+// Pure code, no I/O. SECURITY: "work on <X>" and "stop <X>" act only on a key matching KEY;
+// anything else is chat, so attacker-controlled text never reaches a ticket path.
 const KEY = /^[A-Z][A-Z0-9]+-[0-9]+$/;
 export const isTicketKey = (s: string): boolean => KEY.test(s);
 
@@ -20,8 +16,7 @@ export type Route =
   | { kind: "auto"; op: "station-status" | "revert-main" | "repin-hooks" | "launch-worker" | "cr-reset" | "close-wrapped" | "relaunch-chief" | "restart-bridge" | "allow-rule" | "confirm"; arg: string; time: string }
   | { kind: "console"; name: string; text: string }
   | { kind: "consoles" }
-  | { kind: "fleet"; verb: "status" | "workers" | "go?" | "push" | "halt"; worker?: string }
-  | { kind: "fleet-malformed" }
+  | { kind: "removed"; verb: string }
   | { kind: "approve"; pr: number; prefix: string }
   | { kind: "lockdown" }
   | { kind: "chat"; text: string };
@@ -45,16 +40,8 @@ export function classify(raw: string, botUsername?: string | null): Route {
   const fvAddressed = !fv || !fv[2] || (botUsername ? fv[2].toLowerCase() === botUsername.toLowerCase() : fvVerb === "halt" || fvVerb === "lockdown");
   if (fv && fvAddressed) {
     const verb = fvVerb;
-    const rest = t.slice(fv[0].length);
-    if (rest === "") {
-      if (verb === "lockdown") return { kind: "lockdown" };
-      if (verb === "fleet") return { kind: "fleet", verb: "status" };
-      if (verb === "workers" || verb === "legs") return { kind: "fleet", verb: "workers" };
-      if (verb === "halt") return { kind: "fleet", verb: "halt" };
-    }
-    const label = rest.match(/^ ([A-Za-z0-9_.-]{1,64})$/);
-    if (label && !label[1].includes("..") && (verb === "go" || verb === "push" || verb === "halt")) return { kind: "fleet", verb: verb === "go" ? "go?" : verb, worker: label[1] };
-    if (verb !== "lockdown") return { kind: "fleet-malformed" };
+    if (verb !== "lockdown") return { kind: "removed", verb: `/${verb}` };
+    if (t.slice(fv[0].length) === "") return { kind: "lockdown" };
   }
   if (t === "status" || t === "sessions") return { kind: "control", verb: t as "status" | "sessions" };
   const stop = t.match(/^stop\s+(\S+)$/i);
@@ -72,8 +59,8 @@ export function classify(raw: string, botUsername?: string | null): Route {
   if (/^\/(?:station-status|repin-hooks|restart-bridge)$/.test(t)) return { kind: "auto", op: t.slice(1) as "station-status", arg: "-", time: "-" };
   const pr = t.match(/^\/(revert-main|cr-reset)\s+#?(\d{1,6})$/);
   if (pr) return { kind: "auto", op: pr[1] as "revert-main" | "cr-reset", arg: pr[2], time: "-" };
-  const worker = t.match(/^\/launch-(?:worker|leg)\s+(N\d+[a-z]*)(\s+--hook-bypass)?$/);
-  if (worker) return { kind: "auto", op: "launch-worker", arg: worker[1], time: worker[2] ? "bypass" : "-" };
+  const worker = t.match(/^\/launch-(?:worker|leg)\s+(N\d+[a-z]*)$/);
+  if (worker) return { kind: "auto", op: "launch-worker", arg: worker[1], time: "-" };
   const closeW = t.match(/^\/close-wrapped(?:\s+(N\d+[a-z]*))?$/);
   if (closeW) return { kind: "auto", op: "close-wrapped", arg: closeW[1] ?? "-", time: "-" };
   const relaunch = t.match(/^\/relaunch-(?:chief|console)(?:\s+([a-z0-9][a-z0-9-]{0,63}))?$/);

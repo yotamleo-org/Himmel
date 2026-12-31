@@ -1092,7 +1092,7 @@ lock_hold "$(mkdoc PROJ-9625-case.md)"
 run hp claim --key PROJ-9626 --label asker --doc "$(mkdoc PROJ-9626-case.md)" --repo "$R10" scripts/check-ci.sh
 same "9186 a claim on a held trust path is refused (the deny the ask is read from)" "$RC" 1
 OUT=$(printf '%s\n%s\n' "$L1" "$L2" | env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" summary --repo "$R10" --live-docs - --open-prs '#4702' 2>/dev/null)
-same "9186 summary: one live worker with no rows, one stale row, one pending trust-path ask" "$OUT" "1/1/1"
+same "9186 summary: one live worker with no rows, one stale row, no ask from an asker that is gone" "$OUT" "1/1/0"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 KIT_P="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; KIT_P="${KIT_P%/.git}"
 same "9186 asks names the key, the path, the full paste-ready grant command located from the running kit, and the kind (R3.3)" "$OUT" "$(printf 'PROJ-9626\tscripts/check-ci.sh\tPROJ-9625\tpython3 -I %s/scripts/handover/chief-kit/holds.py grant --key PROJ-9626 --repo %s scripts/check-ci.sh\thold-ask-chief' "$KIT_P" "$R10")"
@@ -1104,10 +1104,13 @@ run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R11"
 same "R3.3 an ask on a CI workflow prints hold-ask-operator as field 5" "$(printf '%s' "$OUT" | cut -f5)" hold-ask-operator
 same "R3.3 ... in a five-field line" "$(printf '%s' "$OUT" | awk -F'\t' '{print NF}')" 5
 OUT=$(printf '%s\n' "$L1" | env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" summary --repo "$R10" --live-docs - --open-prs none 2>/dev/null)
-same "9186 summary: with no open PR the pr row is stale too (2), no other count moves" "$OUT" "1/2/1"
+same "9186 summary: with no open PR the pr row is stale too (2), no other count moves" "$OUT" "1/2/0"
 D9626="$(mkdoc PROJ-9626-case.md)"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
 same "10632 an ask whose asker has no lock and no row on an open PR is dropped" "$RC:$OUT" "0:"
+asks_count() { env HOLDS_MIRROR="$W/mirror9186" "$@" python3 -I "$SUT" summary --repo "$R10" --open-prs "${OPEN:-#4702}" 2>/dev/null | cut -d/ -f3; }
+same "the summary does not count the ask of a gone asker" "$(asks_count)" 0
+same "the summary counts it when the sweep faults" "$(asks_count HOLDS_QUEUE_LOCK="$W/bin/ql-rc1")" 1
 printf 'PROJ-9626\tlab\n' > "$(rowf scripts/s9626b.sh "$R10")"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
 same "10632 an unparseable row of the asker's key keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
@@ -1125,6 +1128,7 @@ same "10632 an unread open-PR list (?) keeps the ask" "$RC:$(printf '%s' "$OUT" 
 run env HOLDS_QUEUE_LOCK="$W/bin/ql-rc1" HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
 same "10632 a queue-lock sweep that fails keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
 lock_hold "$D9626"
+same "the summary counts the ask of a live asker with no open PR" "$(OPEN=none asks_count)" 1
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
 same "10632 a live worker (its lock held) keeps the ask with no open PR" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
 rm -f "$(rowf scripts/s9626.sh "$R10")"
@@ -1287,7 +1291,7 @@ run python3 -I "$W/trust-PROJ-9623/scripts/handover/chief-kit/holds.py" grant --
 same "8725 an invalid list: a grant still refuses" "$RC" 2
 same "8725 an invalid list: a grant writes nothing" "$(find "$(slugdir "$R9")" -name '*.grant.PROJ-9623' | wc -l | tr -d ' ')" 0
 
-CFG="$HERE/../../../.pre-commit-config.yaml"
+CFG="$HERE/../../hooks/fixtures/former-commit-checks.yaml"
 cat > "$W/entry.py" <<'PY'
 import re, sys
 lines = open(sys.argv[1], encoding='utf-8').read().split('\n')

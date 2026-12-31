@@ -1,67 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # Tests for scripts/check-ci.sh.
-#
-# Hermetic: `gh` is a PATH stub whose behavior is driven by GH_STUB_MODE +
-# counter files; CHECK_CI_POLL_INTERVAL=0 removes the grace-window sleeps,
-# CHECK_CI_SETTLE=0 disables the settle round unless a case opts in, and the
-# escalation wait defaults to 0 so ordinary bounded-loop cases never sleep.
-# Never talks to GitHub.
-#
-# no case may consume real wall clock waiting on a simulated poll —
-# CHECK_CI_SLEEP_CMD=: neutralizes check-ci.sh's three sleeps — and no case may
-# run unbounded: each is wrapped in `timeout` (CHECK_CI_CASE_TIMEOUT, default
-# 600s), so a stuck case FAILS with its number instead of hanging the suite.
-#
-# Cases:
-#   1.  no PR for branch                     → rc 2, stderr echoes gh error
-#   2.  "no checks reported" twice, then registered + watch green,
-#       0 unresolved threads                 → rc 0
-#   3.  checks registered, watch red         → rc 1, FAILED + fast-red hint
-#   4.  checks never register, --grace 0     → rc 2, "no checks registered"
-#   5.  unknown option                       → rc 64, usage, verdict line
-#   5b. --help                               → rc 0, usage, no verdict line
-#   5c. `--pr <n>` (the real-world mistake)  → rc 64 + verdict; a genuine
-#       cannot-evaluate (case 1/4) still rc 2 — the false-positive control
-#   (1/2/3/11 additionally assert exactly one exact-match
-#   "check-ci: verdict exit=N" line)
-#   6.  --grace non-numeric                  → rc 64
-#   7.  two positional selectors             → rc 64
-#   8.  selector is passed through to gh as an exact token
-#   9.  settle round catches a late red (green watch 1, red watch 2) → rc 1
-#   10. settle round green twice             → rc 0, exactly 2 watch calls
-#   11. checks green, 2 unresolved threads   → rc 3
-#   12. checks green, thread query fails     → rc 2 (fail-closed gate)
-#   13. non-numeric CHECK_CI_POLL_INTERVAL   → warns, falls back, still runs
-#   14. --settle non-numeric                 → rc 64
-#   15. --threads-only + unresolved threads  → rc 3, and NO gh pr checks calls
-#   16. unresolved thread on page TWO        → rc 3 (pagination)
-#   17. probe gh error (auth/network)        → rc 2, never a fake red
-#   18. PR head moves during the run         → rc 2 (verdict bound to head SHA)
-#   19. CHANGES_REQUESTED review             → rc 3
-#   20. gh error mid-watch (auth/network)    → rc 2, never a fake red (CR follow-up)
-#   21. malformed hasNextPage (not true/false) → rc 2 (CR follow-up)
-#   22. hasNextPage true with empty/null cursor → rc 2 (CR follow-up)
-#   23. cursor repeats with hasNextPage=true → rc 2 on query two, no infinite loop (CR follow-up)
-#   24. non-adjacent A→B→A cursor cycle      → rc 2 via the 50-page cap (codex follow-up)
-#   25. watch exits non-1 with empty stderr  → rc 2, only gh rc 1 is a red check (CR follow-up)
-#   26. watch rc 1 but zero checks in the fail bucket → rc 2 (structured red confirm, codex)
-#   39. a posted prior-head outside-diff finding still blocks (operator
-#       ruling 2026-09-21: best effort covers ABSENCE only, not a posted
-#       finding) → rc 3; dispositioned at the governing prior head → rc 0
-#   39e-39h. TWO prior heads carry findings: every prior head
-#       governs; the newer one never masks the older → rc 3 until each is
-#       dispositioned at the head that raised it, then rc 0
-#   43. zero head reviews, no prior finding → rc 0 (PR #1321 benign shape)
-#   89. "Review completed" + a PR-wide review present → rc 0 (no false block)
-#
-#   retired --escalate, review_freshness_gate's stale-anchor
-#   escalation, the review-object-absent panel-carry gate (exit 4), and the
-#   PR-wide-review-freshness gate — CodeRabbit's status/review state is
-#   advisory-only now (thread + body-findings gates still certify the merge).
-#   The former cases 44-52, 77-93 and 3152-a/b/c/d all exercised that removed
-#   machinery and are gone, not renumbered; see cases 27-34f, 3360d, 3360e,
-#   39, 39b, 39c below for their replacements.
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
@@ -101,6 +40,8 @@ MUTANT="$STUBDIR/mutant/scripts/check-ci.mutant.sh"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
+if [ "$*" = "api -i user" ] && [ "${GH_TOKEN:-}" = ghp_CHECKCILOSTTOKEN ]; then exit 1; fi
+if [ "$*" = "api -i user" ] && [ -n "${GH_STUB_ACCOUNTS:-}" ]; then printf '\n{"id":%s}\n' "$([ "${GH_TOKEN:-}" = ghp_CHECKCIREADTOKEN ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci.sh — checks behavior via GH_STUB_MODE, probe/watch/
 # api/review/comment counters via GH_STUB_COUNT / GH_STUB_WATCH / GH_STUB_API /
 # GH_STUB_STATUSES / GH_STUB_REVIEWS / GH_STUB_FRESHNESS_READS /
@@ -1258,12 +1199,12 @@ run never-register --grace 0
 assert_rc 2 "4b older-head rc 2"
 assert_err_has "older head oldoldol" "4b names the older head the newest run is on"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy with the diagnosed repository"
-assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no ci.yml run exists"
+assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no run of the checks exists"
 
 RUNS_OVERRIDE='json:{"workflow_runs":[]}'
 run never-register --grace 0
 assert_rc 2 "4c no-run rc 2"
-assert_err_has "no ci.yml run exists for PR 42" "4c names the missing run"
+assert_err_has "no run of the checks exists for PR 42" "4c names the missing run"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy with the diagnosed repository"
 assert_err_lacks "4c is not also reported as an older head" "contradictory diagnosis" -iF -- "older head"
 
@@ -2853,6 +2794,22 @@ run cr-completed --grace 30
 _s9_off
 assert_rc 0 "S9-1b working read token: the run ends green"
 check_eq "S9-1b working read token: the --watch logs tok=read" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && echo yes || echo no)"
+mkdir -p "$STUBDIR/ghr-two"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCIOWNTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+rm -rf "$STUBDIR/quota"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token on the main account: the run ends green"
+check_eq "first read token on the main account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCILOSTTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token of unknown account: the run ends green"
+check_eq "first read token of unknown account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
 _s9_main_watch_ok() { if [ "$(tok_count '^main pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^read pr checks .*--watch')" -eq 0 ]; then echo yes; else echo no; fi; }
 for _s9_rl in 0 not-a-number; do
     _s9_on; export GH_STUB_RL_REMAINING="$_s9_rl"
@@ -3558,5 +3515,5 @@ rm -rf "$STUBDIR/quota"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
+if [ "$COUNT" -ne 373 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 373"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

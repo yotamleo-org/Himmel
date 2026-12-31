@@ -320,7 +320,7 @@ function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: 
   }
   writeFileSync(join(dir, "prs.json"), JSON.stringify(opts.prs ?? []));
   const gh = join(dir, "gh.sh");
-  writeFileSync(gh, opts.ghFails ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\necho x >> " + join(dir, "gh-calls") + "\ncat " + join(dir, "prs.json") + "\n", { mode: 0o755 });
+  writeFileSync(gh, opts.ghFails ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\necho \"$1 $2 $3 $4\" >> " + join(dir, "gh-calls") + "\ncat " + join(dir, "prs.json") + "\n", { mode: 0o755 });
   const serverOpts = { onIdle: () => {}, port: 0, token: TOKEN, boardScript: opts.boardScript, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh, ...(opts.cp ? { CP_STATE_DIR: opts.cp } : {}) } };
   const s = startServer(serverOpts);
   cleanups.push(() => s.stop());
@@ -347,7 +347,7 @@ test("GET /api/shift: a chief holding a lock opens a shift and the PRs gh lists 
 
 test("GET /api/shift reads an already open shift's merged PRs once per request", async () => {
   const { s, dir } = boot({ chief: true, prs: [] });
-  const calls = () => readFileSync(join(dir, "gh-calls"), "utf8").trim().split("\n").length;
+  const calls = () => readFileSync(join(dir, "gh-calls"), "utf8").split("\n").filter((l) => l === "pr list --state merged").length;
   await (await getShift(s.port)).json();
   const before = calls();
   await (await getShift(s.port)).json();
@@ -1166,6 +1166,29 @@ test("13210 H3: a board row with no PR URL takes it from the T3 agent of the sam
 test("13210 H8: asks folded into one ticket row keep the earliest known age", () => {
   const ask = (title: string, since?: number) => ({ actor: "operator" as const, source: "owed ledger" as const, key: `${KP}-6`, title, ctx: "", act: "", since });
   expect(rowsOf([], [ask("a"), ask("b", 2000), ask("c", 1000)]).waiting[0].since).toBe(new Date(1_000_000).toISOString());
+});
+
+test("9361: a chief span with no end mark says so, one that only outlived the shift does not", () => {
+  const spans: Span[] = [
+    { name: "running", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: null, approx: false },
+    { name: "outlived", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: T("2026-12-09T21:00+01:00"), approx: false },
+    { name: "marked", bucket: "himmel", start: T("2026-12-09T09:00+01:00"), end: T("2026-12-09T11:00+01:00"), approx: false },
+  ];
+  const c = chiefsOf(spans, [], T("2026-12-09T08:00+01:00"), T("2026-12-09T20:00+01:00"), T("2026-12-10T08:00+01:00"), OFF);
+  expect(c.chiefs.map((x) => [x.name, x.span.open ?? false])).toEqual([["running", true], ["outlived", false], ["marked", false]]);
+});
+
+test("the last progress stamp limits credit but only a dated end mark closes the report span", () => {
+  const spans = chiefSpans([
+    { name: "A-chief-2026-10-27", bucket: "himmel", text: doc("x", ["- 09:00 LIVE", "- 11:00 progress"]) },
+    { name: "B-chief-2026-10-27", bucket: "himmel", text: doc("x", ["- 10:00 LIVE", "- 12:00 WRAPPED"]) },
+  ], OFF, new Set());
+  const close = T("2026-10-27T20:00+01:00");
+  const { chiefs } = chiefsOf(spans, [], T("2026-10-27T08:00+01:00"), close, close, OFF);
+  expect(chiefs.map(({ span }) => [span.end, span.open ?? false])).toEqual([
+    ["2026-10-27T11:00+01:00", true],
+    ["2026-10-27T12:00+01:00", false],
+  ]);
 });
 
 const CUT_ID = "2026-10-27T08:00+01:00";

@@ -1,9 +1,5 @@
 // The Board page's two reads beside GET /api/roadmap, and the one run that replaces the saved drift file (refreshDrift, below): the saved status-drift summary (drift-summary.mjs) and the
-// chain read (chain-state.mjs). The reads are READ ONLY: each is a chief-kit script that prints JSON and writes nothing, run with an explicit
-// argument list and a small environment, and never started unless its input is found: named in the environment
-// (HIMMEL_FOCUS_DRIFT, TRACKER_HANDOVERS_DIR, HIMMEL_CHAIN_REGISTRY) or, on a real launch, the newest file of that name under
-// <HANDOVER_DIR>/<slug>/himmel/. A test therefore reaches only the paths it sets: with none of these nothing is spawned and
-// the page shows both as absent, with the reason, never as a count.
+// chain read (chain-state.mjs).
 import { execFile, execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -368,7 +364,7 @@ function unclosedItems(doc: string, env: Env): OwedItem[] {
   }
   return items;
 }
-export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown; next_action?: unknown; capability?: unknown; answers?: unknown; was: string[] };
+export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown; next_action?: unknown; capability?: unknown; answers?: unknown; mark?: string; was: string[] };
 type CloseRow = { superseded_by?: unknown; key?: unknown };
 export function readLedger(bucket: string): { rows: LedgerRow[]; damaged: number } {
   let text: string;

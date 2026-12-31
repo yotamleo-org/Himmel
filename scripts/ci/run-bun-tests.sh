@@ -81,6 +81,7 @@ done
 [ "$junit" -eq 0 ] && [ -z "$outfile" ] || { [ "$junit" -eq 1 ] && [ -n "$outfile" ]; } || eligible=0
 if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
   : > "$logs/sizes"
+  : > "$logs/split"
   if find "$dir" \( -name node_modules -o -name '.?*' \) -prune -o -type f \( -name '*.test.*' -o -name '*_test.*' -o -name '*.spec.*' -o -name '*_spec.*' \) -print > "$logs/found"; then
   while IFS= read -r f; do
     case "${f##*.}" in ts|tsx|js|jsx|mjs|cjs|mts|cts) ;; *) continue ;; esac
@@ -90,17 +91,30 @@ if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
       case "$f" in $pat) skip=1 ;; esac
     done
     [ "$skip" -eq 0 ] || continue
-    printf '%s %s\n' "$(($(wc -c < "$f")))" "$f" >> "$logs/sizes"
+    parts=$(sed -n 's/^const RUN_PARTS = \([2-8]\);$/\1/p' "$f" | head -n 1)
+    if [ -n "$parts" ]; then
+      printf '%s %s\n' "$parts" "$f" >> "$logs/split"
+    else
+      printf '%s %s\n' "$(($(wc -c < "$f")))" "$f" >> "$logs/sizes"
+    fi
   done < "$logs/found"
   fi
   nfiles=$(wc -l < "$logs/sizes")
-  if [ "$nfiles" -ge 2 ]; then
+  if [ "$nfiles" -ge 2 ] || [ -s "$logs/split" ]; then
     nb=$jobs
     [ "$nb" -le "$nfiles" ] || nb=$nfiles
     sort -k1,1nr -k2 "$logs/sizes" | awk -v n="$nb" -v d="$logs" '
       { sz = $1; sub(/^[0-9]+ /, ""); best = 1
         for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
         load[best] += sz + 1; print (substr($0, 1, 1) == "/" ? "" : "./") $0 > (d "/files." best) }'
+    while read -r parts f; do
+      case "$f" in /*) ;; *) f="./$f" ;; esac
+      for p in $(seq 1 "$parts"); do
+        nb=$((nb + 1))
+        printf '%s\n' "$f" > "$logs/files.$nb"
+        printf '%s/%s\n' "$p" "$parts" > "$logs/part.$nb"
+      done
+    done < "$logs/split"
   fi
 fi
 if [ "$nb" -eq 1 ]; then
@@ -124,6 +138,8 @@ run_bucket() {
   [ "$lim" -le "$limit" ] || lim=$limit
   [ "$lim" -ge 1 ] || lim=1
   export BUN_TEST_TRACE="$logs/$i.$a.file"
+  export BUN_TEST_PART=1/1
+  [ ! -s "$logs/part.$i" ] || BUN_TEST_PART=$(<"$logs/part.$i")
   rm -f "$logs/$i.xml"
   while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
@@ -151,10 +167,14 @@ run_bucket() {
   return "$rc"
 }
 run_round() {
-  local a="$1" i
+  local a="$1" i k n=$jobs
   shift
-  for i in "$@"; do
-    ( run_bucket "$i" "$a"; echo $? > "$logs/$i.$a.rc" ) &
+  local round=("$@")
+  [ "$n" -le "$#" ] || n=$#
+  for ((k = 0; k < n; k++)); do
+    ( for ((i = k; i < ${#round[@]}; i += n)); do
+        ( run_bucket "${round[i]}" "$a"; echo $? > "$logs/${round[i]}.$a.rc" )
+      done ) &
   done
   wait
   if [ "$nb" -gt 1 ]; then

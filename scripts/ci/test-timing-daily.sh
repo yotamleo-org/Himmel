@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# scripts/ci/test-timing-daily.sh -- scripts/ci/timing-daily.sh runs the daily-tier suites,
-# reads CAP-ALERT lines and names the cap rows it would change.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-# Usage: bash scripts/ci/test-timing-daily.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 # shellcheck disable=SC2016 # fixtures are literal shell text
+# test-timing-daily.sh: suite for timing-daily.sh, the daily-tier timing run.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh
@@ -152,6 +147,13 @@ if [ -f "$wf" ] && grep -qxF 'timing-daily' "$RST_FIXTURE_DIR/workflow-red-list.
   pass "TD7: timing-daily.yml runs timing-daily.sh and is tracked by workflow-red (list and trigger)"
 else
   fail "TD7: timing-daily.yml missing, or not in workflow-red-list.txt / workflow-red.yml, or not calling timing-daily.sh"
+fi
+
+if grep -qF 'SUITE_MANIFEST: daily-suite-manifest/manifest-daily.txt' "$wf" \
+    && grep -qF 'name: daily-suite-manifest' "$wf" && grep -qF 'path: daily-suite-manifest/' "$wf"; then
+  pass "TD8: the daily job keeps the list of the suites it ran"
+else
+  fail "TD8: timing-daily.yml keeps no suite list (SUITE_MANIFEST and its upload)"
 fi
 
 rst_tally

@@ -4,7 +4,7 @@
 # entry: the check scripts/claude-codex runs (its own lists and claude-glm's), and the salus cell of scripts/guardrails/egress-matrix.json. The same
 # test runs on the directory and on the primary checkout of its repo (a linked worktree can sit outside a marked primary). Anything that cannot be
 # read or run fails closed (marked): a list that exists but is unreadable, a git that fails on a directory holding .git, any exception.
-# CLI: python3 salus_marked.py salus <dir> [<dir> ...] | adapter <dir> | primary <dir>   exit 0 = yes (salus: any dir marked), 10 = no;
+# CLI: python3 salus_marked.py salus <dir> [<dir> ...] | primary <dir>   exit 0 = yes (salus: any dir marked), 10 = no;
 # any other code is a crash and the caller refuses. primary prints the checkout root on stdout when the answer is yes.
 # CLI: python3 salus_marked.py lists   prints every list file _lists() reads, one absolute path per line, exit 0.
 # git-env-ok: _primary drops every GIT_* name from the environment it hands git
@@ -116,7 +116,7 @@ def salus_marked(path):
 
 
 def is_adapter(repo):
-    return os.path.exists(os.path.join(repo, '.git')) and not os.path.exists(os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'headed-arm-worker.sh'))
+    return os.path.exists(os.path.join(repo, '.git')) and not os.path.exists(os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'gen-briefs.py'))
 
 
 def primary_root(path):
@@ -144,11 +144,9 @@ if __name__ == '__main__':
         sys.exit(0)
     if mode == 'salus' and len(sys.argv) >= 3:
         sys.exit(YES if any(salus_marked(d) for d in sys.argv[2:]) else NO)
-    if len(sys.argv) != 3 or mode not in ('adapter', 'primary'):
+    if len(sys.argv) != 3 or mode != 'primary':
         sys.exit(2)
-    if sys.argv[1] == 'primary':
-        root = primary_root(sys.argv[2])
-        if root is not None:
-            print(root)
-        sys.exit(YES if root is not None else NO)
-    sys.exit(YES if is_adapter(sys.argv[2]) else NO)
+    root = primary_root(sys.argv[2])
+    if root is not None:
+        print(root)
+    sys.exit(YES if root is not None else NO)

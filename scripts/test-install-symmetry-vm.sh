@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
 # test-install-symmetry-vm.sh -- host-driven VM validation for the install/
-# uninstall symmetry initiative. Copies THIS worktree to an
-# Ubuntu VM over ssh and runs the hermetic bash suites + the real out-of-repo
-# auto-approve check (SC2) on real Linux.
-#
-# EXITS 0 iff SC1/SC2/SC3/SC5/SC6/SC7 all pass on the VM. Tools that setup should
-# provide but the VM lacks are emitted to stderr as `GAP:` lines; a GAP fails the
-# run only when the missing tool is in setup's hard-required set (that is the R6
-# bug the initiative guards against), else it warns.
-#
-# Usage:
-#   bash scripts/test-install-symmetry-vm.sh [user@host] [port] [identity]
-#   defaults: vm.mode's VM (scripts/lib/vm-mode.sh) -- localhost 2222
-#   $HOME/.ssh/id_ed25519 unless ~/.himmel/config.json sets vm.mode remote;
-#   vm.mode none exits 3 (SKIP) before any ssh
-#
-# Exit codes: 0 = all assertions passed; 1 = an assertion failed; 3 = the VM was
-# unreachable (key auth), or vm.mode=none (SKIP) -- not a code failure, re-run when
-# the VM is provisioned.
+# uninstall symmetry initiative.
+# Exit: 0 all passed, 1 an assertion failed, 3 VM unreachable or vm.mode none.
 set -uo pipefail
 
 # shellcheck source=lib/vm-mode.sh
@@ -26,17 +10,27 @@ vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 
 HOSTSPEC="${1:-$VM_MODE_HOST}"
 PORT="${2:-$VM_MODE_PORT}"
 IDENT="${3:-$VM_MODE_IDENT}"
-SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="/tmp/himmel-symmetry-vm"
 
-# shellcheck disable=SC2086,SC2029
-ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
+if [ -n "${HIMMEL_VM_E2E_VM:-}" ]; then
+  ssh_vm() { bash "$REPO/scripts/vm/guest-exec.sh" "$HIMMEL_VM_E2E_VM" --stdin --timeout 1800 -- "$@"; }
+  RSYNC_E=""
+else
+  SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
+  # shellcheck disable=SC2086,SC2029
+  ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
+  RSYNC_E="ssh $SSH_OPTS"
+fi
 
 echo "==> VM validation: $HOSTSPEC:$PORT (worktree: $REPO)"
 
 if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
-  vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
+  if [ -n "${HIMMEL_VM_E2E_VM:-}" ]; then
+    printf '==> Guest %s unavailable: %s\n' "$HIMMEL_VM_E2E_VM" "$PROBE_ERR" >&2
+  else
+    vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
+  fi
   exit 3
 fi
 
@@ -56,7 +50,7 @@ STAGE_PATHS=(scripts
 # shellcheck source=vm/lib/vm-clone.sh
 . "$REPO/scripts/vm/lib/vm-clone.sh" \
   || { echo "==> REFUSING: cannot load scripts/vm/lib/vm-clone.sh; nothing was copied" >&2; exit 1; }
-vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "ssh $SSH_OPTS" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
+vm_stage_tree "$REPO" "$REMOTE_DIR" ssh_vm "$RSYNC_E" "$HOSTSPEC" "${STAGE_PATHS[@]}" || exit 1
 
 ssh_vm "REMOTE_DIR=$REMOTE_DIR bash -s" <<'REMOTE'
 set -uo pipefail

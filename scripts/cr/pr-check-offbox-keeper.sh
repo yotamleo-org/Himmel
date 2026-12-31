@@ -216,6 +216,9 @@ test_home=$(getent passwd "$user" | cut -d: -f6)
 ! sudo -n -u "$user" sudo -n true </dev/null >/dev/null 2>&1 || unfit "the user of this run has sudo"
 ! sudo -n -u "$user" test -w /var/run/docker.sock </dev/null || unfit "the user of this run may use docker"
 
+rented=/etc/himmel-rented-machine
+sudo -n install -m 644 /dev/null "$rented" </dev/null || die "cannot mark the machine as rented"
+
 run="$test_home/himmel-offbox/run"
 co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"
@@ -223,7 +226,7 @@ plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.U
 system_bin=/usr/local/bin
 enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" "$(command -v sudo)" -n -H -u "$user")
 as_test() {
-    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
+    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" GOMODCACHE="$kept/bin/gomod" GOTOOLCHAIN=local USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }
@@ -375,14 +378,17 @@ if ! cmp -s "$own/sources" "$own/copy"; then
     die "the folder of the programs is refused: its copy differs from the source at ${differs%%$'\t'*}"
 fi
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
+[ ! -L "$kept/bin" ] && [ ! -L "$kept/bin/goroot" ] && [ ! -L "$kept/bin/goroot/go.env" ] || die "the folder of the programs is refused: Go's settings are a link"
+sed "s|^GOMODCACHE=.*|GOMODCACHE=$kept/bin/gomod|" "$kept/bin/goroot/go.env" >"$own/go.env" && sudo -n install -m 644 "$own/go.env" "$kept/bin/goroot/go.env" ||
+    die "cannot point Go at the kept module cache"
 sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
 sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot put the programs on the system path"
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
-    at awk base64 bash bison bun bwrap column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks gzip hexdump install ip jq killall less \
-    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip \
+    at awk base64 bash bison bun bwrap claude column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks go gofmt gzip hexdump install ip jq killall less \
+    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
 if [ "$place" = boat ] && awk -F '\t' -v suite="$guest_suite" '$2 == suite {found = 1} END {exit !found}' "$own/js"; then
@@ -403,6 +409,9 @@ git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full
 (
     exec </dev/null >/dev/null 2>&1
     sleep "$((limit > SECONDS ? limit - SECONDS : 0))" && : >"$own/over"
+    for log in "$own"/logs/*.log; do
+        [ ! -f "$log" ] || [ -e "${log%.log}.job" ] || printf '\nOFFBOX-OVER %s\n' "$nonce" >>"$log"
+    done
     while :; do
         sudo -n pkill -KILL -u "$uid"
         sleep 1

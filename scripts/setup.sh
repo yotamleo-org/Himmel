@@ -54,10 +54,13 @@ setup_shell_rc() {
 echo "==> himmel setup"
 echo ""
 
+_have_tool() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_have "$1" )
+_install_cmd() ( . "$SETUP_DIR/setup/ensure-tools.sh"; _ensure_install_cmd "$1" )
+
 echo "[0/9] Verifying foundational tools on PATH..."
 _missing=()
-for _tool in bash git node npm bun python3 jq gh mktemp; do
-  if ! command -v "$_tool" >/dev/null 2>&1; then
+for _tool in bash git node npm bun python3 jq gh mktemp shfmt timeout; do
+  if ! _have_tool "$_tool"; then
     _missing+=("$_tool")
   fi
 done
@@ -72,7 +75,7 @@ if [ "${#_missing[@]}" -gt 0 ]; then
   fi
   _still=()
   for _tool in "${_missing[@]}"; do
-    command -v "$_tool" >/dev/null 2>&1 || _still+=("$_tool")
+    _have_tool "$_tool" || _still+=("$_tool")
   done
   _missing=("${_still[@]}")
 fi
@@ -89,15 +92,17 @@ if [ "${#_missing[@]}" -gt 0 ]; then
   echo "  Install hints (see docs/setup/new-machine.md for full per-platform table):" >&2
   for _tool in "${_missing[@]}"; do
     case "$_tool" in
-      bash)    echo "    bash      — brew install bash (macOS) | already-default (Linux/GitBash)" >&2 ;;
-      git)     echo "    git       — https://git-scm.com (includes Git Bash on Windows)" >&2 ;;
+      bash)    echo "    bash      — brew install bash (macOS) | install bash with your Linux package manager" >&2 ;;
+      git)     echo "    git       — brew install git (macOS) | install git with your Linux package manager" >&2 ;;
       node)    echo "    node      — https://nodejs.org (need v18+; nvm or fnm also works)" >&2 ;;
       npm)     echo "    npm       — bundled with node 18+; if missing, reinstall node" >&2 ;;
       bun)     echo "    bun       — https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2 ;;
       python3) echo "    python3   — 3.10+; system python on most distros, brew install python on macOS" >&2 ;;
-      jq)      echo "    jq        — apt install jq | brew install jq | choco install jq" >&2 ;;
+      jq)      echo "    jq        — brew install jq (macOS) | install jq with your Linux package manager" >&2 ;;
       gh)      echo "    gh        — https://cli.github.com (GitHub CLI v2.x)" >&2 ;;
       mktemp)  echo "    mktemp    — usually bundled with coreutils; reinstall coreutils" >&2 ;;
+      shfmt)   echo "    shfmt     — $(_install_cmd shfmt)" >&2 ;;
+      timeout) echo "    timeout   — $(_install_cmd timeout) (timeout or gtimeout is enough)" >&2 ;;
     esac
   done
   exit 1
@@ -362,7 +367,7 @@ echo "  - Ensure ~/.local/bin is on PATH (uv, jira, pre-commit land there)."
 echo "    If 'jira'/'pre-commit' is not found in a fresh shell, add to $(setup_shell_rc):"
 echo "        export PATH=\"\$HOME/.local/bin:\$PATH\""
 echo "  - pre-commit run --all-files   # all hooks green"
-echo "  - qmd status                   # qmd index registered (Windows: scripts/lib/qmd-bin.sh)"
+echo "  - qmd status                   # qmd index registered"
 if [ "$WITH_JIRA" = "1" ] || [ -n "${JIRA_PROJECT_KEY:-}" ]; then
   echo "  - Edit .env (set JIRA_API_TOKEN), then: jira list"
 else

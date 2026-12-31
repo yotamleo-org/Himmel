@@ -421,7 +421,6 @@ HEADED_ARM_LEG_OPENROUTER_BIN|HEADED_ARM_WORKER_OPENROUTER_BIN|identifier|old-to
 HEADED_ARM_LEG_PREFACE|HEADED_ARM_WORKER_PREFACE|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_PREFLIGHT|HEADED_ARM_WORKER_PREFLIGHT|env|value|W|X
 HEADED_ARM_LEG_PROFILES|HEADED_ARM_WORKER_PROFILES|env|value|W|X
-HEADED_ARM_LEG_REPO_MAP|HEADED_ARM_WORKER_REPO_MAP|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_SHIM|HEADED_ARM_WORKER_SHIM|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_SYSTEMD_RUN|HEADED_ARM_WORKER_SYSTEMD_RUN|env|value|W|X
 HEADED_ARM_LEG_TARGET|HEADED_ARM_WORKER_TARGET|env|value|W|X
@@ -488,9 +487,6 @@ LEG_PROFILES|WORKER_SESSION_PROFILES|identifier|old-to-new|V4a|X
 LEG_PROFILE|WORKER_SESSION_PROFILE|env|value|W|X
 LEG_PROFILE_|WORKER_SESSION_PROFILE_|identifier|old-to-new|V4a|X
 LEG_RELEASE_TOKEN|WORKER_SESSION_RELEASE_TOKEN|identifier|old-to-new|V4a|X
-LEG_REPO_MAP_TIMEOUT|WORKER_SESSION_REPO_MAP_TIMEOUT|env|value|W|X
-LEG_REPO_MAP_TOKENS|WORKER_SESSION_REPO_MAP_TOKENS|env|value|W|X
-LEG_REPO_MAP|WORKER_SESSION_REPO_MAP|env|value|W|X
 LEG_REPO|WORKER_SESSION_REPO|env|value|W|X
 LEG_RESYNC|WORKER_SESSION_RESYNC|identifier|old-to-new|V4a|X
 LEG_RE|WORKER_SESSION_RE|identifier|old-to-new|V4a|X
@@ -588,10 +584,8 @@ reject_old_flag() {
   check "$script does not accept the old $old parser arm" no "$accepted"
 }
 reject_old_flag scripts/eval/cache-health-cadence.sh --console 64 run --console
-reject_old_flag scripts/eval/lane-quality/pilot-4869/pilot.sh --console 1 init --console
 reject_old_flag scripts/handover/chief-kit/board.mjs --legs 2 --doc "$FT/missing" --legs unused
 reject_old_flag scripts/handover/chief-kit/close-wrapped-worker.sh --console 2 --console
-reject_old_flag scripts/handover/chief-kit/headed-arm-worker.sh --console 2 --console
 reject_old_flag scripts/handover/chief-kit/worker-digest-step.sh --console 2 --console unused
 reject_old_flag scripts/handover/chief-kit/version-status-audit.sh --legs-from 2 --legs-from
 reject_old_flag scripts/handover/merge-on-green.sh --leg-doc 10 --leg-doc
@@ -663,26 +657,6 @@ check "action-zero accepts canonical --render-workers with valid doc/root" 0 "$r
 case "$out" in *"== LOCK (this document)"*free*) canonical=yes ;; *) canonical=no ;; esac
 check "action-zero canonical lock-only control reaches the real lock reader" yes "$canonical"
 check "action-zero parser probes leave the scratch doc unchanged" "$(printf '# chief\n\n## Live state\nlegs: none')" "$(<"$az_doc")"
-
-out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
-  --dry-run --no-profile --console test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" 2>&1)"
-rc=$?
-check "headed-arm rejects --console with a full launch argv" 2 "$rc"
-case "$out" in *"--console was renamed to --chief"*) refused=yes ;; *) refused=no ;; esac
-check "headed-arm diagnoses the removed flag before positional parsing" yes "$refused"
-case "$out" in *"would exec:"*) launched=yes ;; *) launched=no ;; esac
-check "headed-arm never forwards the removed flag as a session name" no "$launched"
-check "headed-arm refusal leaves the signal and log untouched" yes "$([ ! -e "$FT/signal" ] && [ ! -e "$FT/launch.log" ] && echo yes || echo no)"
-out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
-  --dry-run --no-profile --chief test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" claude-sonnet-5-5 2>&1)"
-rc=$?
-check "headed-arm still accepts --chief with a full launch argv" 0 "$rc"
-case "$out" in *" test-worker $FT/brief.md $FT/signal 4102444800 $FT/launch.log claude-sonnet-5-5 "*) aligned=yes ;; *) aligned=no ;; esac
-check "headed-arm canonical launch keeps positional arguments aligned" yes "$aligned"
-case "$out" in *"HIMMEL_CONSOLE_NAME=test-chief "*) routed=yes ;; *) routed=no ;; esac
-check "headed-arm canonical chief retains the bus wire identity" yes "$routed"
 
 if command -v bun >/dev/null 2>&1; then
   ops="$(env AUTO_ACTION_TS="$ROOT/scripts/telegram/auto-action.ts" bun -e '

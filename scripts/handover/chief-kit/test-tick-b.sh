@@ -566,9 +566,16 @@ STUB
     [ -f "$wrap4059" ] && pass 'the launch wrapper is its own script' || fail 'plan-index-launch.sh is missing'
     bash "$wrap4059" "$p4051_out" bash -c 'echo clobbered > "$1/.last-run"' _ "$p4051_out"
     [ -f "$wrap4059" ] && [ "$(cat "$p4051_out/.last-run")" = 77 ] && [ "$(wc -l < "$p4051_calls")" -eq "$n4051" ] && pass 'a held launch lock blocks a duplicate refresh' || fail 'duplicate refresh ran past .launch'
-    rmdir "$p4051_out/.launch"
+    touch -t 202001010000 "$p4051_out/.launch"
     bash "$wrap4059" "$p4051_out" bash -c 'exit 5'
     [ "$(cat "$p4051_out/.last-run" 2>/dev/null)" = 5 ] && [ ! -d "$p4051_out/.launch" ] && pass 'the wrapper records rc and releases .launch' || fail 'wrapper did not record rc / release .launch'
+    rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
+
+    mkdir "$p4051_out/.lock" "$p4051_out/.launch"; touch -t 202001010000 "$p4051_out/.lock" "$p4051_out/.launch"
+    contains 'locks left by a killed run: the tick starts a refresh' "$(TICK_PLAN_INDEX_MIN_SECS=0 t4051)" ' plan-index=REFRESHING'
+    wait4051
+    [ ! -d "$p4051_out/.lock" ] || fail 'the old lock is still there after the refresh'
+    not_contains 'and that refresh makes the index healthy' "$(t4051)" ' plan-index='
     rm -f "$p4051_out/.last-run" "$p4051_out/.last-fail"
 
     echo refused >> "$p4051_mir/${KP}-111.md"
@@ -674,6 +681,11 @@ rm -f "$W/handover/.locks/go/4568.$head4568"
 printf '%s\n' '# worker' "- 10:40 READY 4568 $head4568 GREEN" '- 10:41 LIVE — fixing a review finding' > "$d4568"
 touch -d '31 minutes ago' "$d4568"
 [ "$(tail4568)" = N568:LIVE ] && printf 'ok - an old LIVE tail is never marked stale\n' || { fails=$((fails+1)); printf 'FAIL - old LIVE went stale\n'; }
+printf '%s\n' '# worker' '## Results' "- 10:40 READY 4568 $head4568 GREEN" '## Notes' '- READY is what to write once it is green' > "$d4568"
+touch -d '31 minutes ago' "$d4568"
+contains 'a READY bullet in a later section does not hide a stale READY' "$(tail4568)" 'N568:READY!stale'
+printf '%s\n' '# worker' '## Results' "- 10:41 LIVE — holding at READY 4568 $head4568" '## Resume' '- a later step' > "$d4568"
+contains 'a later section does not hide a LIVE that holds at READY' "$(tail4568)" 'N568:READY'
 
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 d6292="$W/handover/${KP}-6292-N6292-acts-2026-10-19.md"

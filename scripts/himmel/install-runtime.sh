@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/himmel/install-runtime.sh - install the pinned himmel runtime by SHA-256; the active link is published last.
 # standalone-cli: operator — run by hand to install or repair the station runtime; sync-primary.sh runs it before it advances HEAD.
-# Usage: install-runtime.sh --pointer <file> [--archive <tgz> | --archive-dir <dir>] [--home <dir>]. Platform guard: POSIX bash 3.2+, Linux or macOS.
+# Usage: install-runtime.sh --pointer <file> [--archive <tgz> | --archive-dir <dir>] [--home <dir>]. Platform guard: POSIX bash 3.2+, Linux or macOS, python3.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -11,10 +11,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 die()   { echo "install-runtime: $*" >&2; exit 1; }
 usage() { echo "usage: install-runtime.sh --pointer <file> [--archive <tgz> | --archive-dir <dir>] [--home <dir>]" >&2; exit 2; }
 
-sha256_of() {
-    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
-    else shasum -a 256 "$1" | awk '{ print $1 }'; fi
-}
 host_triple() {
     local os arch
     case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) return 1 ;; esac
@@ -45,9 +41,13 @@ case "$version" in ''|*[!A-Za-z0-9._-]*) die "pointer has no usable version" ;; 
 case "$want" in *[!0-9a-f]*) die "pointer digest for $triple is not lowercase hex" ;; esac
 [ "${#want}" -eq 64 ] || die "pointer has no sha256 digest for $triple"
 
+manifest=$(ptr_get "manifest.$triple")
+case "$manifest" in *[!0-9a-f]*) die "invalid manifest digest for $triple" ;; esac
+[ "${#manifest}" -eq 64 ] || die "pointer has no manifest digest for $triple"
+
 mkdir -p "$home" || die "cannot create $home"
 home=$(cd -P "$home" && pwd) || die "cannot resolve $home"
-tmp="$(tmpdir)" || die "cannot create a scratch directory"
+tmp="$(TMPDIR="$home" tmpdir)" || die "cannot create a scratch directory"
 trap 'rm -rf "$tmp"' EXIT
 
 name="himmel-$version-$triple"
@@ -63,29 +63,14 @@ if [ -z "$archive" ]; then
 fi
 [ -f "$archive" ] || die "no archive at $archive"
 
-member="$name/himmel"
-listing=$(tar -tzf "$archive" 2>/dev/null) || die "cannot list $archive"
-grep -qxF -- "$member" <<<"$listing" || die "archive does not hold $member"
-mkdir -p "$tmp/x" || die "cannot create a scratch directory"
-tar -xzf "$archive" -C "$tmp/x" "$member" 2>/dev/null || die "cannot extract $member"
-bin="$tmp/x/$member"
-{ [ -f "$bin" ] && [ ! -L "$bin" ]; } || die "$member is not a regular file"
-got=$(sha256_of "$bin")
-[ "$got" = "$want" ] || die "digest mismatch for $triple: archive member $got, pointer $want; nothing installed"
-
 publish() {
-    local dest="$home/store/$want" prev
-    mkdir -p "$dest" "$home/provenance" || return 1
-    [ ! -d "$home/active" ] || return 1
-    if [ -L "$dest/himmel" ]; then rm -f "$dest/himmel" || return 1; fi
-    [ ! -d "$dest/himmel" ] || return 1
-    if [ -f "$dest/himmel" ] && [ ! -L "$dest/himmel" ] && [ "$(sha256_of "$dest/himmel")" = "$want" ]; then
-        chmod 755 "$dest/himmel" || return 1
-    else
-        cp "$bin" "$dest/himmel.new.$$" && chmod 755 "$dest/himmel.new.$$" && mv -f "$dest/himmel.new.$$" "$dest/himmel" || return 1
-    fi
-    printf 'sha256=%s\nversion=%s\ntriple=%s\narchive=%s\n' "$want" "$version" "$triple" "$name.tar.gz" \
-        | atomic_write "$home/provenance/$want" || return 1
+    local key dest prev
+    [ ! -d "$home/active" ] && [ ! -L "$home/store" ] && [ ! -L "$home/provenance" ] || return 1
+    mkdir -p "$home/store" "$home/provenance" "$tmp/stage" || return 1
+    key=$(python3 -I "$HERE/runtime-release.py" unpack "$tmp/stage" "$archive" "$name" "$want" "$manifest" "$home") || return 1
+    dest="$home/store/$key"
+    printf 'sha256=%s\nmanifest=%s\nversion=%s\ntriple=%s\narchive=%s\n' "$want" "$manifest" "$version" "$triple" "$name.tar.gz" \
+        | atomic_write "$home/provenance/$key" || return 1
     prev=$(readlink "$home/active" 2>/dev/null) || prev=""
     if [ -n "$prev" ] && [ "$prev" != "$dest/himmel" ]; then
         ln -s "$prev" "$home/.previous.$$" && mv -f "$home/.previous.$$" "$home/previous" || return 1

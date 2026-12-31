@@ -8,16 +8,16 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 ## CI on main, and why PRs never update-branch
 
-A PR runs `ci.yml` as a `pull_request` event, which can check out a merge ref rather than
-the PR head (the `plugin-version-bump` job pins the head sha explicitly for that reason),
-and some jobs run only for pull requests. Main runs `ci.yml` after a merge, on a sweep
-cron roughly every 7 h plus a nightly, with a different job set, and on
-`workflow_dispatch` for a run on a selected ref; the completed run's `headSha` names the
-exact commit it covered. At most one push run (first attempt) goes at a time and only the newest merge
-waits behind it, so a break on main surfaces within about two run lengths and can span
-several merges; the run prints that range and the main-red issue names it. A merge that
-was superseded while waiting has no run of its own. A red push run does not block a
+A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that
+`scripts/ci/pick-tests.sh` names for the changed files. The full run is `ci.yml`, on main only:
+`main-full.yml` starts it at every tenth merged commit, and once a night if main moved. By hand:
+`gh workflow run ci.yml --ref main`. The completed run's `headSha` names the exact commit it
+covered. One full run goes at a time and only the newest waits behind it, so a break on main can
+span ten merges and more; the run prints that range and the main-red issue names it. A merge
+below the tenth has no full run of its own. A red full run does not block a
 merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
+Every job in `ci.yml` sets `timeout-minutes`, but that clock starts only when the job runs, so
+nothing in the workflow bounds how long a job waits for a runner.
 
 Because main is verified separately, a PR does **not** have to contain the current tip of
 main before it merges. Strict ("require branches to be up to date") is **off** on both the
@@ -58,7 +58,7 @@ not a block. A red main never stops all merges: the chief triages it below and t
 comes as its own pull request.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
-because the push run for that merge may wait behind a busy one; a failed dispatch is a WARN
+because the next full run may be up to ten merges away; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
 
 First classify the red, then act:
@@ -228,9 +228,8 @@ median of 2.2 h. So do not merge main in speculatively "to be current".
 <!-- mem:a2054d2d92a1 -->
 ## main-linux and main-macos are separate states
 
-"Main red" means **`ci.yml` on main**, the Linux CI, and nothing else. The macOS cadence
-(`macos-cadence.yml`, its own twice-weekly workflow) is tracked as its own state. A
-macOS red never turns Linux CI red, never holds GOs and never makes "main green" false
+"Main red" means **`ci.yml` on main**, the Linux CI, and nothing else. macOS is
+checked on a Mac, as its own state. A macOS red never turns Linux CI red, never holds GOs and never makes "main green" false
 for a Linux PR.
 
 Report them side by side, never merged into one word:
@@ -246,29 +245,6 @@ main, has ended green.
 
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.
-
-## Shadow aggregate gates
-
-Two checks report beside the 19 required contexts and are not required yet.
-
-- `ci-gate` is the last job of `ci.yml`. It needs every required `ci.yml` job and
-  runs whatever they did. It is green when each required job succeeded and no
-  optional job (`plan`, `ci-quick`, the two sentinels, `plugin-version-bump`)
-  failed, was cancelled or is missing from its needs.
-- `pr-policy-gate` is the one job of `pr-policy.yml`: PR title lint, code-owner
-  review and the live-base plugin version bump, on every pull_request type and on
-  review events. No step is gated on the event, so a review-event run cannot report
-  green past a red pull_request run. Every checker runs from the base tip, never the
-  PR checkout, and the title is read live.
-
-`scripts/ci/test-ci-gate.sh` holds both: a `ci.yml` job that is neither gated by
-`ci-gate` nor excluded fails it, and so does a legacy required context that
-`ci-gate` or `pr-policy-gate` does not cover.
-
-Ruleset 17745842 still requires the legacy contexts, and the `fail-fast-*` twins and
-`ci-quick` sentinels stay until it changes. Operator step: after 20 pull requests
-where both gates agreed with every legacy context, require only `ci-gate` and
-`pr-policy-gate`. Neither gate arms auto-merge or replaces the exact-head GO.
 
 ## The line board
 

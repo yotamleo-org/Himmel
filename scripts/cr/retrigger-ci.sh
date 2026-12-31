@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# Closing and reopening fires a pull_request `reopened` event, which ci.yml runs on.
-#
-# Usage: retrigger-ci.sh <pr-number>
-# Exit:  0 re-triggered, or the head already has a run; 1 close/reopen failed; 2 cannot evaluate; 64 usage
+# retrigger-ci.sh: closes and reopens a PR so ci.yml runs on a head that has no run.
+# Exit: 0 re-triggered or nothing to do, 1 close or reopen failed, 2 cannot evaluate, 64 usage.
 set -uo pipefail
 
 case "${1:-}" in
+    -h|--help)
+cat <<'EOF'
+Usage: retrigger-ci.sh <pr-number>
+A head that already has a run is left alone, unless its newest run was cancelled.
+Exit:  0 for help, a successful retrigger or nothing to do, 1 if close or reopen failed,
+       2 if the run could not be evaluated, 64 for invalid arguments.
+
+Closing and reopening fires a pull_request `reopened` event, which ci.yml runs on.
+EOF
+      exit 0 ;;
     ''|*[!0-9]*) echo "usage: retrigger-ci.sh <pr-number>" >&2; exit 64 ;;
 esac
 pr=$1
@@ -30,7 +38,7 @@ if [ "$state" != OPEN ]; then
 fi
 
 row=$(gh api "repos/$repo/actions/runs" -X GET -f branch="$branch" -f event=pull_request -F per_page=100 \
-    --jq '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .head_sha == "'"$head"'")] | sort_by(.created_at) | last // empty | [.id, .status, (.conclusion // "")] | @tsv' 2>&1) || {
+    --jq '[.workflow_runs[] | select((.path | test("/(ci|pr)[.]yml$")) and .head_sha == "'"$head"'")] | sort_by(.created_at) | last // empty | [.id, .status, (.conclusion // "")] | @tsv' 2>&1) || {
     echo "retrigger-ci: cannot read the runs for PR $pr: $row" >&2; exit 2
 }
 if [ -n "$row" ]; then

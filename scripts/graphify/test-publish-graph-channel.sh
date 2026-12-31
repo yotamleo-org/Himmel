@@ -52,7 +52,7 @@ repos:
       - {id: template-version-push, name: template-version-push, language: system, entry: bash scripts/hooks/check-template-version.sh --pre-push, pass_filenames: false, always_run: true, stages: [pre-push]}
       - {id: security-reviewed, name: security-reviewed, language: system, entry: bash scripts/hooks/check-security-reviewed.sh, pass_filenames: false, always_run: true, stages: [pre-push]}
 YAML
-hook_block() { awk -v id="      - id: $1" '$0 == id { f = 1 } f && /^$/ { exit } f' "$REPO_ROOT/.pre-commit-config.yaml"; }
+hook_block() { awk -v id="      - id: $1" '$0 == id { f = 1 } f && /^$/ { exit } f' "$REPO_ROOT/scripts/hooks/fixtures/former-commit-checks.yaml"; }
 for id in no-tmp-literal comment-gates-push test-ratchet-push host-file-read-sinks-push; do
     block="$(hook_block "$id")"
     [ -n "$block" ] || { echo "FAIL: no $id entry in .pre-commit-config.yaml"; exit 1; }
@@ -196,9 +196,6 @@ GRAPH_CHANNEL_UNPACK_LIMIT=10 run_publish
 check_eq "a graph above the unpack limit is refused rc 2" 2 "$PUB_RC"
 check_has "the refusal names the unpack limit" "file=graph.json rule=unpack-limit" "$PUB_OUT"
 check_eq "a graph above the unpack limit leaves the published one" "$UNPACK_TIP" "$(tip)"
-PUB_CAP="$(sed -n 's/^UNPACK_LIMIT=.*:-\([0-9][0-9]*\)}"$/\1/p' "$PUBLISH")"
-UPD_CAP="$(sed -n 's/.*HIMMEL_UPDATE_GRAPH_MAX_BYTES:-\([0-9][0-9]*\)}.*/\1/p' "$(dirname "$PUBLISH")/../himmel-update.sh")"
-if [ -n "$UPD_CAP" ] && [ "$PUB_CAP" = "$UPD_CAP" ]; then ok "the publisher and the updater hold the same unpack limit"; else bad "unpack limits differ: publisher '$PUB_CAP', updater '$UPD_CAP'"; fi
 
 echo "the size limit and the warning, set low"
 SIZE_TIP="$(tip)"

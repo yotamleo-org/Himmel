@@ -37,12 +37,14 @@ bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title>
 
 It names everything that is red in one go:
 
-1. the text: the title with its ticket, the user summary, a `RED -> GREEN:` line for a
-   change of code, a `## Release note` block when a user can notice the change, and a `Co-Authored-By:` line with the model in a commit or the text;
+1. the text: the title with its ticket, the user summary, a filled `## Proof` part
+   for a change of code, a `## Release note` block when a user can notice the change, and a `Co-Authored-By:` line with the model in a commit or the text;
 2. the form of the commit messages;
-3. ShellCheck on the shell files you touched;
-4. the secret scan and the scan for private text, over the files, the messages, the title
+3. the secret scan and the scan for private text, over the files, the messages, the title
    and the text.
+
+ShellCheck and the lints of the changed lines are not run here: GitHub's `lint` job runs
+them on every pull request.
 
 Only when these are green it runs the tests of the touched piece on a rented machine.
 `scripts/ci/pick-tests.sh` chooses them. Without a free machine within a minute, and for a
@@ -72,7 +74,7 @@ after). It refuses a repo named Himmel, the anchor's own origin, or a public rep
 
 What it asserts, in order:
 
-1. `ready-check.sh` FAILs on check 4 (no CR ledger row yet).
+1. `ready-check.sh` notes that no reading is recorded for the head yet (note 4).
 2. A posted inline review finding plus a ledger row: FAILs on check 3 (open thread).
 3. After the thread is resolved and the repo's own status context settles:
    `ready-check.sh` PASSes.

@@ -661,12 +661,12 @@ prov_read_drop_empty_if_ours() {
         jq --arg k "$key" 'del(.[$k])' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
         return 0
     fi
-    backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
-    [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
     eff_sha=$(printf '%s' "$unit_row" | jq -r '.eff_pre.sha // empty')
-    if [ -n "$eff_sha" ] && [ "$(prov_sha_json null 2>/dev/null)" != "$eff_sha" ]; then
-        _provread_err "backup for /$key in $file does not match its recorded sha -- leaving it as found"
-        return 0
+    if [ -n "$eff_sha" ]; then
+        [ "$(prov_sha_json null 2>/dev/null)" = "$eff_sha" ] || return 0
+    else
+        backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
+        [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
     fi
     if [ "$dry" = 1 ]; then printf 'DRY: would restore /%s to null in %s\n' "$key" "$file"; return 0; fi
     jq --arg k "$key" '.[$k] = null' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
@@ -795,6 +795,17 @@ EOF
     return 0
 }
 
+_prov_read_owned_projects() {
+    jq -Rnr --arg u "$1" --arg s "$2" '
+        reduce (inputs | fromjson? | objects
+                | select(.op == "register" and .kind == "plugin" and .unit == $u
+                         and .cli_scope == $s and (.project_path // "") != "")) as $r
+            ({}; .[$r.project_path] = (.[$r.project_path] == true or ($r.preexisted | tostring) != "true"))
+        | if length == 0 then "plugin\t\($u)\t\($s)"
+          else to_entries[] | select(.value) | "plugin\t\($u)\t\($s)\t\(.key)" end
+    ' "$(prov_ledger_path)"
+}
+
 prov_read_owned() {
     local outfile="$1" units u v kind unit cli_scope
     : > "$outfile"
@@ -807,7 +818,10 @@ prov_read_owned() {
         kind=$(printf '%s' "$u" | jq -r '.kind')
         unit=$(printf '%s' "$u" | jq -r '.unit // ""')
         cli_scope=$(printf '%s' "$u" | jq -r '.fields.cli_scope // ""')
-        printf '%s\t%s\t%s\n' "$kind" "$unit" "$cli_scope" >> "$outfile"
+        case "$kind:$cli_scope" in
+            plugin:project | plugin:local) _prov_read_owned_projects "$unit" "$cli_scope" >> "$outfile" ;;
+            *) printf '%s\t%s\t%s\n' "$kind" "$unit" "$cli_scope" >> "$outfile" ;;
+        esac
     done <<EOF
 $units
 EOF

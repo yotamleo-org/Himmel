@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/api-lane/readonly-tools.mjs::for (const link of links) if (path === link || path.startsWith(link + '/')) deny('symlink denied');
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 # not-shown: Live requests to https://ai.google.dev/ or https://api.openai.com/, billing and signed verdicts.
 
 if [ ! -f scripts/api-lane/readonly-tools.mjs ]; then

@@ -102,6 +102,7 @@ pin_mismatch() {
 }
 
 NOT_RUN="scripts/cr/pr-check-prepublish.sh -> scripts/guardrails/leak-classes.sh x1
+scripts/cr/pr-check-prepublish.sh -> scripts/vm/boat/test-boat-run.sh x1
 scripts/cr/install-cr-gate.sh -> scripts/hooks/check-cr-before-push.sh x2
 scripts/cr/pr-check-outside.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/lib/wire-statusline.sh -> marketplace/plugins/claude-hud/dist/index.js x1
@@ -130,7 +131,7 @@ scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
-scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
+scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
@@ -323,6 +324,8 @@ done <<< "$DIST_PRIMARY"
 prepublish="$DIR/pr-check-prepublish.sh"
 check "$(grep -cF "bash \"\$main/scripts/guardrails/leak-classes.sh\"" "$prepublish") $(grep -cF "leak-classes.sh" "$prepublish")" "1 1" "prepublish runs the leak scan only from its copy of main"
 check "$(grep -cF "git archive \"\$base\" scripts/guardrails " "$prepublish") $(grep -cE "(^|[^[:alnum:]_])main=" "$prepublish")" "1 1" "prepublish fills that copy from the base alone"
+# shellcheck disable=SC2016
+check "$(grep -cF -- "-v long_when_rented=scripts/vm/boat/test-boat-run.sh " "$prepublish") $(grep -cF "test-boat-run.sh" "$prepublish") $(grep -cF '|| $1 == long_when_rented) &&' "$prepublish") $(grep -oF long_when_rented "$prepublish" | grep -c .)" "1 1 1 2" "prepublish only compares with the name of the rented machine's suite"
 offbox="$DIR/pr-check-offbox.sh"
 while read -r sites target; do
   # shellcheck disable=SC2016
@@ -331,7 +334,7 @@ done <<'EOF'
 3 scripts/vm/boat/boat-pool.sh
 2 scripts/vm/google/google-pool.sh
 1 scripts/vm/boat/lib/boat-fence.sh
-2 scripts/machine-setup/installer-pins.sh
+1 scripts/machine-setup/installer-pins.sh
 2 scripts/station-ops/gcp-worker.sh
 1 scripts/qa/qa-model-replay.mjs
 EOF

@@ -108,10 +108,10 @@ trap 'gh pr close "$PR" --repo "$REPO" --delete-branch >/dev/null 2>&1' EXIT
 HEAD_SHA=$(git rev-parse HEAD)
 echo "PR #$PR head $HEAD_SHA"
 
-step "no ledger row yet: ready-check must FAIL on check 4"
+step "no ledger row yet: ready-check must say so in note 4"
 ready "$PR" "$HEAD_SHA"; rc=$?
-case "$READY_OUT" in *"[FAIL] 4."*) ;; *) rc=99 ;; esac
-expect "ready-check without a ledger row" 1 $rc
+case "$READY_OUT" in *"NOTE 4. no reading recorded"*) rc=0 ;; *) rc=99 ;; esac
+expect "ready-check without a ledger row" 0 $rc
 
 step "post a review finding: it must block"
 rj=$(mktemp "${TMPDIR:-/tmp}/e2e-review.XXXXXX") || exit 1

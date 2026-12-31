@@ -418,6 +418,7 @@ $BOTH"
     outd g; rec after --no-media
     if refused "(g) a fake provider key gives secret-in-raw-output provider-key" 'secret-in-raw-output provider-key:' && [ "$RC" -eq 1 ] && no_out && no_run_dirs; then :; else bad "(g) leftovers (rc=$RC)"; fi
     if ! printf '%s' "$ROUT" | grep -qF -e 'a1B2c3D4e5F6g7H8i9J0k1L2' -e 'sk-proj-a1B2'; then pass "(u) the refusal output holds no byte of the key"; else bad "(u) key echoed"; fi
+    if ! grep -q 'claim line read' <<<"$ROUT"; then pass "14558 (u) the secrets scan refuses before any claim line is shown"; else bad "14558 (u) a line was shown"; fi
 
     set_driver 'printf "shpat_%s%s%s%s\n" 0a1b2c3d 0a1b2c3d 0a1b2c3d 0a1b2c3d'
     outd l; rec after --no-media
@@ -586,9 +587,11 @@ if refused "(ns) --no-sandbox without --test-gh is refused" no-sandbox-needs-tes
 set_driver 'echo "EVIDENCE-CLAIM holds"'
 outd m; rec before --no-sandbox --no-media
 refused "(m) a Before driver that holds gives claim-mismatch" claim-mismatch
+if grep -qx 'record: claim line read: EVIDENCE-CLAIM holds' <<<"$ROUT"; then pass "14558 (m) the refusal shows the claim line it read"; else bad "14558 (m) no claim line (got: $ROUT)"; fi
 set_driver 'echo "no claim here"; exit 1'
 outd n; rec before --no-sandbox --no-media
 refused "(n) exit 1 without a claim line gives claim-mismatch" claim-mismatch
+if grep -qx 'record: claim line read: no claim here' <<<"$ROUT"; then pass "14558 (n) without a claim the last line read is shown"; else bad "14558 (n) no line (got: $ROUT)"; fi
 
 set_driver 'echo "canary-raw-line"
 echo "EVIDENCE-CLAIM fails: x"; exit 1'
@@ -850,6 +853,9 @@ if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid mutate" ]; the
 printf '# verify: refactor\n# mutate: a.sh::x\n# mutate:\n' > "$SUITE/r8.sh"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid mutate" ]; then pass "R8 an empty mutate line is header-invalid"; else bad "R8 empty mutate (rc=$RC; got: $OUT)"; fi
+printf '# verify: refactor\n# mutate: a.sh::x\n# mutate-with: y\n# mutate: a.sh::x\n# mutate-with: z\n' > "$SUITE/r8.sh"
+OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid mutate" ]; then pass "c6 the same mutate target twice is header-invalid"; else bad "c6 repeated target (rc=$RC; got: $OUT)"; fi
 printf '# verify: refactor\tx\n# mutate: a.sh::x\n' > "$SUITE/r8.sh"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$SUITE/r8.sh" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; then pass "R8 class refactor followed by a tab and text is header-invalid"; else bad "R8 refactor with a tab (rc=$RC; got: $OUT)"; fi
@@ -1081,6 +1087,45 @@ case "$out" in *new*"a\nb"*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CL
     if [ ! -e "$SUITE/awklog/awk.log" ]; then vrefused "mutant: text on a symlink refuses before the resolver" mutate-invalid; else bad "mutant: text on a symlink refuses before the resolver (awk ran)"; fi
     mut t13 'mod.sh:2'; mut_ok "mutant: the line form of the same target still works"
 
+    seed
+    printf 'set -u\nnames=two\necho "$names"\n' > "$FIX/names.sh"
+    printf 'say() { echo two; }\n' > "$FIX/fn.sh"
+    printf '. ./fn.sh\nsay\n' > "$FIX/use.sh"
+    printf 'echo two\n' > "$FIX/plain.sh"
+    printf 'const names = "two";\nconsole.log(names);\n' > "$FIX/names.mjs"
+    set_driver '# mutate: names.sh::names=two
+# mutate-with: names=other
+out="$(bash names.sh 2>&1) $(bash use.sh 2>&1) $(bash plain.sh 2>&1) $(node names.mjs 2>&1)"; echo "$out"
+case "$out" in *two*two*two*two*) echo "EVIDENCE-CLAIM holds" ;; *) echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1 ;; esac'
+    mut c1 'names.sh:2'; vrefused "13674 an unset variable in the script is a crash, not a proof" 'mutant-crashed names.sh:2: .*unbound variable'
+    mut c2 'use.sh::. ./fn.sh'; vrefused "13674 a command that is no longer found is a crash" 'mutant-crashed use.sh:1: .*command not found'
+    mut c3 'names.mjs:1'; vrefused "13674 a name that is no longer defined is a crash" 'mutant-crashed names.mjs:1: ReferenceError'
+    mut c4 'plain.sh:1'; mut_ok "13674 a check that noticed the missing line is accepted"
+    mut c5 'names.sh::names=two'
+    if [ "$RC" -eq 0 ] && grep -qF 'EVIDENCE-MUTANT names.sh:2 replaced with: names=other' <<<"$ROUT" && grep -q 'other' "$OUTD/transcript.txt"; then pass "13674 the driver's replacement line is used and shown"; else bad "13674 replacement line (rc=$RC; got: $ROUT)"; fi
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+printf "\033[1;35mNameError\033[0m: \033[35mname x is not defined\033[0m\n"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c7 'plain.sh:1'; vrefused "13674 a crash printed in colour is still a crash" 'mutant-crashed plain.sh:1: NameError: name x is not defined'
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+bash -c "eval \"echo \\\"\"" 2>&1; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c9 'plain.sh:1'; vrefused "13674 an unfinished expression is a crash" 'mutant-crashed plain.sh:1: .*unexpected EOF'
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+bash "$PWD/gone.sh" 2>&1; printf "%s/x.sh: line 1: say: command not found\n" "$PWD"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c10 'plain.sh:1'; vrefused "13674 the refusal does not show the working folder" 'mutant-crashed plain.sh:1: <repo>/x.sh: line 1: say: command not found'
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+echo "x.sh: line 1: pid12345: command not found"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c11 'plain.sh:1'; vrefused "13674 the refusal hides what the recording hides" 'mutant-crashed plain.sh:1: .*\[pid\]'
+    set_driver '# verify: refactor
+# mutate: plain.sh:1
+# mutate: plain.sh::echo two
+out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c12 'plain.sh:1'; vrefused "13674 a number and a text that name one line are one target" 'header-invalid mutate'
+    printf '. ./fn.sh\nsay\n' > "$FIX/posix.sh"
+    set_driver 'out="$(dash posix.sh 2>&1)"; echo "$out"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c8 'posix.sh::. ./fn.sh'; vrefused "13674 a command dash no longer finds is a crash" 'mutant-crashed posix.sh:1: .*say: not found'
+
     shm=""
     for m in $(findmnt -rn -t tmpfs -o TARGET 2>/dev/null); do
         case "$m" in */shm) [ -w "$m" ] && shm="$m" ;; esac
@@ -1126,6 +1171,7 @@ echo "EVIDENCE-CLAIM holds"'
     if [ "$rb" -eq 0 ] && [ "$RC" -eq 0 ] && grep -qx 'lib.sh' "$OUTD/opened.txt" && grep -q '"mode": "verify"' "$OUTD/side.json" && grep -q '"opened_sha256": "[0-9a-f]\{64\}"' "$OUTD/side.json" && grep -q '"tools": \[\]' "$OUTD/side.json"; then pass "(R-v1) a verify pair matches, traces the sourced file and stamps mode verify"; else bad "(R-v1) rc=$rb/$RC $rbo $ROUT"; fi
     outd lv1b; vrec after fails
     if [ "$RC" -eq 1 ] && grep -q 'EVIDENCE-REFUSED claim-mismatch' <<<"$ROUT"; then pass "(R-v1) a differing claim is claim-mismatch, exit 1"; else bad "(R-v1) mismatch rc=$RC $ROUT"; fi
+    if grep -q '^record: claim line read: EVIDENCE-CLAIM ' <<<"$ROUT"; then pass "14558 (R-v1) a verify mismatch shows the claim line"; else bad "14558 (R-v1) no claim line: $ROUT"; fi
 
     primary="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")"
     printf 'canary-home\n' > "$SUITE/home-canary"

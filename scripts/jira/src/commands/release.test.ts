@@ -25,11 +25,6 @@ vi.mock('../release/engine.js', async (orig) => {
     operatorFence: ((c) => m.operatorFence(fenceTree.at ? { ...c, ...fenceTree.at } : c)) as typeof m.operatorFence,
   };
 });
-const goSeen = vi.hoisted(() => ({ out: null as unknown, args: null as unknown }));
-vi.mock('../release/go-answer.js', async (orig) => {
-  const m = await orig<typeof import('../release/go-answer.js')>();
-  return { ...m, goAnswer: ((a, d) => { goSeen.args = a; return (goSeen.out ?? m.goAnswer(a, d)) as ReturnType<typeof m.goAnswer>; }) as typeof m.goAnswer };
-});
 const repairSeen = vi.hoisted(() => ({ opts: null as { apply?: boolean; refuse?: unknown } | null }));
 vi.mock('../release/repair-run.js', async (orig) => {
   const m = await orig<typeof import('../release/repair-run.js')>();
@@ -39,6 +34,12 @@ vi.mock('../client.js', () => ({
   request: vi.fn(), projectKey: vi.fn(() => 'ACME'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
+// The proof itself is tested in release/chief-thread.test.ts; here a test may stand in for its answer.
+const chiefMock = vi.hoisted(() => ({ answer: undefined as { chief: boolean; thread: string; why: string } | undefined }));
+vi.mock('../release/chief-thread.js', async (orig) => {
+  const real = await orig<typeof import('../release/chief-thread.js')>();
+  return { ...real, chiefCall: () => chiefMock.answer ?? real.chiefCall() };
+});
 const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
 vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
@@ -113,63 +114,6 @@ function stubJiraHost(): void {
   vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'ledger.jsonl'));
 }
-
-describe('jira release operator go-answer wiring', () => {
-  const verb = () => {
-    const p = new Command();
-    registerRelease(p);
-    return ['release', 'operator', 'go-answer'].reduce((c, name) => c.commands.find((x) => x.name() === name) as Command, p);
-  };
-
-  it('C1: --help lists the eight flags, and an unknown flag exits non-zero', async () => {
-    const help = verb().helpInformation();
-    for (const flag of ['--update', '--code', '--asked', '--ttl', '--request', '--request-sha256', '--check', '--lookup']) {
-      expect(help).toMatch(new RegExp(`${flag}( |\\n|$)`));
-    }
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    await expect(run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--nope')).rejects.toThrow(/unknown option '--nope'/);
-  });
-
-  const lookup = () => run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--lookup', '--update', '900000200');
-
-  it.skipIf(process.platform !== 'linux')('a refusal exits 2 with its reason on stderr', async () => {
-    const said: string[] = [];
-    vi.spyOn(console, 'error').mockImplementation((s: string) => { said.push(s); });
-    vi.stubEnv('CLAUDECODE', '1');
-    try {
-      await lookup();
-      expect(process.exitCode).toBe(2);
-      expect(said).toEqual([expect.stringMatching(/agent session/)]);
-    } finally {
-      process.exitCode = 0;
-    }
-  });
-
-  it('prints the check as two lines and a record as one JSON line, exits 3 with none, and reads the numbers as digits only', async () => {
-    try {
-      goSeen.out = { mode: 'check', key: 'K-1', from: 'v1', ask: 'the ask' };
-      await run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--check', '--code', 'K7P2QX');
-      goSeen.out = { mode: 'record', record: { o: 'O-v1-0001', key: 'K-1', from: 'v1', words: 'a\nb' } };
-      await run('operator', 'go-answer', '--request', 'r', '--request-sha256', 's', '--update', '900000200', '--code', 'K7P2QX', '--asked', '1e3', '--ttl', '60');
-      expect(out).toEqual(['ok key=K-1 from=v1\nask=the ask', '{"o":"O-v1-0001","key":"K-1","from":"v1","words":"a\\nb"}']);
-      expect(goSeen.args).toMatchObject({ request: 'r', requestSha256: 's', update: 900000200, asked: Number.NaN, ttl: 60 });
-      expect(process.exitCode ?? 0).toBe(0);
-      goSeen.out = { mode: 'none' };
-      await lookup();
-      expect(process.exitCode).toBe(3);
-      expect(out).toHaveLength(2);
-    } finally {
-      goSeen.out = null;
-      process.exitCode = 0;
-    }
-  });
-
-  it('G17 (pin): the desk verb takes no --go flag', async () => {
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    await expect(run('operator', 'decision', 'v1', '--decision', '1', '--keys', 'K-1', '--op', 'remove', '--go', 'x'))
-      .rejects.toThrow(/unknown option '--go'/);
-  });
-});
 
 describe.skipIf(process.platform !== 'linux')('jira release from a test on the station', () => {
   beforeEach(() => {
@@ -1761,6 +1705,17 @@ describe('the door at the request entry point', () => {
     expect((row.evidence as { chief_placement: { ts: string } }).chief_placement.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
+  it('the registered chief thread files --chief-reason without the variable, and the row names the thread', async () => {
+    await declared();
+    chiefMock.answer = { chief: true, thread: 'T-chief', why: 'registered chief thread T-chief' };
+    try {
+      await ask(doorMirror({ key: 'K-2', priority: 'High' }), ...intake('K-2'), '--chief-reason', 'the release needs it');
+    } finally {
+      chiefMock.answer = undefined;
+    }
+    expect(requests()).toMatchObject([{ key: 'K-2', evidence: { chief_placement: { reason: 'the release needs it', thread: 'T-chief' } } }]);
+  });
+
   it('--chief-reason never places a key later than a version it holds, nor in the backlog while it holds one (P5)', async () => {
     await declared();
     vi.stubEnv('HIMMEL_CONSOLE', '1');
@@ -2049,24 +2004,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     }
     const sealedSign = (keys: string, p: string) =>
       run('operator', 'spec', 'R1', '--keys', keys, '--spec', p, '--verdict', `${p}.critic-spec-r1.md`, '--verdict', `${p}.critic-plan-r1.md`, '--decision', '387', '--verbatim-file', join(root, 'verbatim.txt'));
-    function ledgerSealed(): string {
-      const candidate = fileURLToPath(new URL('../../../../', import.meta.url));
-      const bun = execFileSync('which', ['bun'], { encoding: 'utf8' }).trim();
-      const key = 'ACME-9831';
-      const page = { path: `specs/designs/${key}-sliced.html`, text: '<!doctype html><title>spec</title>\n' };
-      const estimate = { path: 'specs/designs/estimate.json', text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' };
-      const request = {
-        scratchRoot: mkdtempSync(join(root, 'ledger-')), key, specStem: `${key}-sliced`,
-        specText: `---\ntickets: ${key}\n---\n# ${key} fixture\n\nEstimate record: estimate.json\n\n## Alternatives considered\n\n- None better.\n\n## Definition of done\n\n- Fixture verifies.\n\n## Invariants\n\nnone\n`,
-        planText: `---\ntickets: ${key}\n---\n# ${key} plan\n\n- Ticket: ${key}\n\n- Task 1: build the fixture.\n`,
-        returns: [
-          { kind: 'spec', round: 1, text: 'SPEC CLEAN\n', reads: ['spec', estimate, page] },
-          { kind: 'plan', round: 1, text: 'PLAN CLEAN\n', reads: ['spec', 'plan', estimate, page] },
-        ],
-      };
-      const built = JSON.parse(execFileSync(bun, [join(candidate, 'scripts/telegram/testlib-capped-fold.ts')], { input: JSON.stringify(request), encoding: 'utf8', timeout: 15000 })) as { spec: string };
-      return built.spec;
-    }
+    const listedKeys = () => readFileSync(join(bridge(), 'consoles', 'spec-day.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t')[2]);
     const lastSpecRow = () => rowsOf('spec').at(-1) as OperatorRow;
     beforeEach(() => { vi.stubEnv('BRIDGE_ROOT', bridge()); mkdirSync(bridge(), { recursive: true }); });
 
@@ -2112,26 +2050,22 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(sealedPage(lastSpecRow())).toBeNull();
     });
 
-    it('a chief signature: a sealed page queues one document_path line and the sender captures a text line saying where the page is; an edited page queues none and its text line names the spec; an operator signature queues no document (I16)', async () => {
-      await sealedSign('ACME-9831', ledgerSealed());
-      expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(1);
-      expect(sentLines()[0]).toContain('the page is in your direct chat');
-      const q = specFile('V-2-edited.md', 'V-2', 'work');
-      writeFileSync(sealed(q), '<!doctype html><title>edited</title>\n');
-      await sealedSign('V-2', q);
-      expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(2);
-      expect(sentLines()[1]).toContain(`spec ${q} sha256 `);
+    it('a chief signature lists the spec for the daily message and sends nothing; an operator signature lists nothing (I16)', async () => {
+      const p = specFile('V-1-sliced.md', 'V-1', 'work');
+      sealed(p);
+      await sealedSign('V-1', p);
+      expect(listedKeys()).toEqual(['V-1']);
+      expect(docLines()).toBe(0);
+      expect(sentLines()).toEqual([]);
       const o = specFile('K-1-own.md', null, 'work');
       await run(...signArgs('K-1', o), '--signer', 'operator', '--decision', '1202', '--words', OP_K1);
-      expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(3);
-      expect(sentLines()[2]).toContain('operator signature recorded');
+      expect(listedKeys()).toEqual(['V-1']);
+      expect(sentLines()).toHaveLength(1);
+      expect(sentLines()[0]).toContain('operator signature recorded');
     });
 
-    it('a chief signature with a failing sender and no page: the row is written, the WARN with the resend line is printed, and the command exits 0', async () => {
-      sender('exit 1');
+    it('a chief signature whose spec cannot be listed: the row is written, the WARN with the resend line is printed, and the command exits 0', async () => {
+      writeFileSync(join(bridge(), 'consoles'), '');
       const errs: string[] = [];
       vi.spyOn(console, 'error').mockImplementation((s: string) => { errs.push(s); });
       const p = specFile('V-1-sliced.md', 'V-1');
@@ -2143,8 +2077,11 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(warn.endsWith(" '-'")).toBe(true);
     });
 
-    it('runSpecCopy with timeoutMs 200, page -, HIMMEL_TEST_FIXTURE=1 and MERGE_BLOCK_ALERT_CMD set to a sender that sleeps 2 s returns non-zero (I8)', () => {
-      sender('sleep 2');
+    it('runSpecCopy with timeoutMs 200, page -, HIMMEL_TEST_FIXTURE=1 and a date command that sleeps 2 s returns non-zero (I8)', () => {
+      const bin = join(root, 'slow-bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'date'), '#!/usr/bin/env bash\nsleep 2\n', { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
       const t = Date.now();
       expect(runSpecCopy({ oid: 'O-R1-0001', keys: 'K-1', spec: '/x/spec.md', sha: 'a'.repeat(64), page: '-' }, 200)).not.toBe(0);
       expect(Date.now() - t).toBeLessThan(1800);

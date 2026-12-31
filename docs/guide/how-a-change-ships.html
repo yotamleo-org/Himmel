@@ -109,10 +109,8 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Starting a worker</h4>
           <ol class="chain">
-            <li class="ck" data-k="tier" data-src="scripts/handover/chief-kit/headed-arm-worker.sh:1403"><span class="cq">A top-tier worker (opus, fable) without a stated reason?</span><span class="cby">the worker start</span><span class="oc o-refuse">Refuse</span><span class="cnext">Back to the brief, which must say why.</span></li>
             <li class="ck" data-k="cap" data-src="scripts/lib/usage-preflight.sh:675"><span class="cq">Is the fleet at its size cap?</span><span class="cby">the usage check <span class="reach">in your project</span></span><span class="oc o-refuse">Wait</span><span class="cnext">The chief waits until a worker finishes.</span></li>
-            <li class="ck" data-k="usage" data-src="scripts/handover/chief-kit/headed-arm-worker.sh:2414"><span class="cq">Is this lane's usage bank used up? (the usage check says the budget is spent)</span><span class="cby">the worker start</span><span class="oc o-refuse">Refuse</span><span class="cnext">The launch is refused: park the ticket and retry later. A stale or unknown bank reading does not stop the launch.</span></li>
-            <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker starts in its own window, with a one-time token for later changes of plan.</span></li>
+            <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker starts in its own thread, with a one-time token for later changes of plan.</span></li>
           </ol>
           <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="cap">the fleet is full</button><button type="button" data-hit="ok">there is a free slot</button></p>
         </div>
@@ -237,7 +235,7 @@
           <h4 class="gsubh">Before READY</h4>
           <ol class="chain">
             <li class="ck" data-k="ci" data-src="scripts/check-ci.sh:95"><span class="cq">CI red, or threads open?</span><span class="cby">the CI reader <span class="reach">in your project</span></span><span class="oc o-refuse">Back to Build</span><span class="cnext">Same exits as Tests &amp; CI.</span></li>
-            <li class="ck" data-k="ready" data-src="scripts/handover/chief-kit/ready-check.sh:2860"><span class="cq">Does the chief's ready-check fail? (head, CI, threads, trailers, ticket coverage)</span><span class="cby">the readiness check <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-refuse">Refuse</span><span class="cnext">The worker fixes the one line that failed.</span></li>
+            <li class="ck" data-k="ready" data-src="scripts/handover/chief-kit/ready-check.sh:2984"><span class="cq">Does the chief's ready-check fail? (head, CI, threads, open findings, release note)</span><span class="cby">the readiness check <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-refuse">Refuse</span><span class="cnext">The worker fixes the one line that failed.</span></li>
             <li class="ck" data-k="trust" data-src="scripts/handover/chief-kit/go.sh:596"><span class="cq">Does the change touch a trust path (guards, gates, CI)?</span><span class="cby">the approval writer <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-ask">Ask a judge</span><span class="cnext">A separate judge session rules GO or NO-GO on that exact commit.</span></li>
             <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker reports READY and waits. Waiting for approval is the only wait a worker is allowed.</span></li>
           </ol>

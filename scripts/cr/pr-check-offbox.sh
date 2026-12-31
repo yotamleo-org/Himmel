@@ -118,6 +118,7 @@ mkdir "$out" || { rm -rf "$tmp"; die "--out must be a new directory"; }
 
 tree="" reason=interrupted refusal=75 pool_pid="" place="" machine="" address=""
 plain() { tr -cd '[:print:]' | cut -c1-600; }
+pool_said() { sed -n "s/^$1-pool: //p" "$tmp/stderr" | awk '/^(started|reused|leased) / { next } { last = $0 } /^start refused: / { exit } END { print last }' | plain; }
 audit() {
     local file="$common/offbox-runs.jsonl" lease line
     lease=$(sed -n 's/^boat-pool: \(started\|reused\) \([A-Za-z0-9_-]*\) .*/\1 \2/p' "$tmp/stderr" | tail -n 1)
@@ -218,14 +219,16 @@ file_of_run() {
     esac
 }
 judge_shell() {
-    local kind=$1 name=$2 prefix=$3 whole="" suite
+    local kind=$1 name=$2 prefix=$3 whole="" partial="" suite
     read_log "$kind" "$name"
-    if [ -n "$log_why" ]; then
+    if [ "$cut:$log_why" = "true:cut off" ] && [ "$(head -n 1 "$tmp/raw")" = "OFFBOX-LOG $(sent_value nonce) $(sent_value head) $kind $name" ]; then
+        partial=1
+    elif [ -n "$log_why" ]; then
         while IFS= read -r suite; do bad_log "$suite"; done <"$tmp/$kind"
         return
     fi
     : >"$to/${prefix}manifest" && : >"$to/${prefix}skip-passes.txt" && file_of_run "${prefix}manifest" "$to/${prefix}manifest" && file_of_run "${prefix}skips" "$to/${prefix}skip-passes.txt" || whole="the list of finished suites is not readable"
-    awk -v code="$log_rc" -v whole="$whole" '
+    awk -v code="$log_rc" -v whole="$whole" -v partial="${partial:+OFFBOX-OVER $(sent_value nonce)}" '
         function name(p) { sub(/ .*/, "", p); sub(/^\.\//, "", p); return p }
         FILENAME == ARGV[1] { order[++total] = $0; next }
         FILENAME == ARGV[2] { split($0, f, "\t"); if (f[1] == "skip") may[f[2]] = f[3]; next }
@@ -235,6 +238,7 @@ judge_shell() {
             else if ($1 == "skip" || $1 == "unrun" || $1 == "notfound") { rows[name($2)]++; state[name($2)] = $1 }
             next
         }
+        partial != "" && $0 == partial { exit }
         /^== Summary ==$/ { summaries++ }
         summaries && /^ PASS: [0-9]+$/ { counts++; want = $2 }
         summaries && /^ skipped=[0-9]+ / { skip_counts++; want_parts = substr($1, 9) }
@@ -255,10 +259,11 @@ judge_shell() {
             else if (tag == "QUARANTINE" || tag ~ /^CAP[ -]/) note[suite] = "the runner says " tag
         }
         END {
+            if (partial != "") code = 0
             if (whole == "" && code != 0 && code != 1) whole = "the runner ended with exit " code
-            if (whole == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
-            if (whole == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
-            if (whole == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
+            if (whole == "" && partial == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
+            if (whole == "" && partial == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
+            if (whole == "" && partial == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
             for (i = 1; i <= total; i++) if (fail[order[i]] || flake[order[i]] || order[i] in note || state[order[i]] == "unrun") told = 1
             if (whole == "" && code == 1 && got && !told) whole = "the runner ended with exit 1, and no suite line says why"
             for (i = 1; i <= total; i++) {
@@ -274,7 +279,8 @@ judge_shell() {
                 else if (skip[s] == 1 && state[s] == "skip" && s in may && said[s] == may[s]) { verdict = "skip"; number = 0; reason = may[s] }
                 else if (skip[s]) reason = "it was skipped there: " said[s]
                 else if (s in note) reason = note[s]
-                else if (state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
+                else if (partial != "" && s in ran && ran[s] != "0" && ran[s] != "137") number = ran[s]
+                else if (partial != "" || state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
                 else reason = "no line of the log names it"
                 printf "%s\t%s\t%s\t%s\t%s\n", s, verdict, number, seconds[s], reason
             }
@@ -440,7 +446,7 @@ done <"$tmp/to-send" || refuse "cannot check the files to send"
 [ -z "$path" ] || refuse "the list of files to send is cut off"
 
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
-for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
+for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin:/opt/homebrew/bin" LANG=C)
 copy_in_use() {
     local changed
     anchor=$(git -C "$HIMMEL_REPO" rev-parse --verify --quiet 'HEAD^{commit}') || refuse "the commit of the himmel copy in use cannot be read"
@@ -495,9 +501,12 @@ printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -
 
 pin() { sed -n "s/^ *$2=\"\{0,1\}\([A-Za-z0-9.]*\)\"\{0,1\}\$/\1/p" "$1" | awk 'NR == 1'; }
 pin_rows() {
-    local node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
-    node_v=$(pin "$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" NODE_VERSION)
-    node_sum=$(pin "$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" NODE_TARBALL_SHA256)
+    local pins="$HIMMEL_REPO/scripts/machine-setup/installer-pins.sh" go_v uv_v claude_v node_v node_sum bun_v bun_sum shfmt_v shfmt_sum check_v check_sums wheel=py2.py3-none-manylinux1_x86_64.manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_5_x86_64.whl
+    node_v=$(pin "$pins" NODE_VERSION)
+    node_sum=$(pin "$pins" NODE_TARBALL_SHA256)
+    go_v=$(pin "$pins" GO_VERSION)
+    uv_v=$(pin "$pins" UV_VERSION)
+    claude_v=$(pin "$pins" CLAUDE_VERSION)
     bun_v=$(pin "$HIMMEL_REPO/scripts/station-ops/gcp-worker.sh" BUN_VERSION)
     bun_sum=$(pin "$HIMMEL_REPO/scripts/station-ops/gcp-worker.sh" BUN_SHA256)
     shfmt_v=$(pin "$HIMMEL_REPO/.github/workflows/ci.yml" shfmt_ver)
@@ -508,10 +517,13 @@ pin_rows() {
         node "$node_v" "https://nodejs.org/dist/v$node_v/node-v$node_v-linux-x64.tar.xz" "$node_sum" \
         bun "$bun_v" "https://github.com/oven-sh/bun/releases/download/bun-v$bun_v/bun-linux-x64.zip" "$bun_sum" \
         shfmt "$shfmt_v" "https://github.com/mvdan/sh/releases/download/v$shfmt_v/shfmt_v${shfmt_v}_linux_amd64" "$shfmt_sum" \
-        shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums"
+        shellcheck "$check_v" "https://files.pythonhosted.org/packages/py2.py3/s/shellcheck-py/shellcheck_py-$check_v-$wheel" "$check_sums" \
+        go "$go_v" "https://go.dev/dl/go$go_v.linux-amd64.tar.gz" "$(pin "$pins" GO_LINUX_X64_SHA256)" \
+        uv "$uv_v" "https://github.com/astral-sh/uv/releases/download/$uv_v/uv-x86_64-unknown-linux-gnu.tar.gz" "$(pin "$pins" UV_SHA256)" \
+        'claude' "$claude_v" "https://downloads.claude.ai/claude-code-releases/$claude_v/linux-x64/claude" "$(pin "$pins" CLAUDE_LINUX_X64_SHA256)"
 }
 pin_rows >"$tmp/payload/pins" &&
-    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 4 ] || refuse "cannot read the tool pins"
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 7 ] || refuse "cannot read the tool pins"
 
 python_rows() {
     local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
@@ -584,7 +596,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=16
+    local kind name pins=19
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -604,7 +616,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=18
+            pins=21
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
@@ -666,13 +678,13 @@ ask() {
         wait "$pool_pid"
         rc=$?
         pool_pid=""
-        said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | grep -vE '^(started|reused|leased) ' | tail -n 1 | plain)
+        said=$(pool_said "$place")
         [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
         if [ "$SECONDS" -ge "$until" ]; then
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
             case "${BASH_REMATCH[1]}" in
                 local-day-budget) limit="startsPerDay of the Boat entry in vm.places" ;;
-                remote-window-day) limit="the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
+                remote-window-day) limit="the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
                 *) limit="the included starts of the Boat plan" ;;
             esac
             why="$said, the limit is $limit"
@@ -710,6 +722,7 @@ if [ "$mode" = all ]; then
         rc=0
         ask "$next" "$until_secs" || rc=$?
         [ "$rc" != 0 ] || break
+        [[ "$why" != "start refused: "* ]] || refuse "$why"
         [ "$rc" != 2 ] || refusal=76
         printf 'OFFBOX not run at %s: %s\n' "$next" "$why" >&2
         told="${told:+$told; }$next: $why" place="" machine="" address=""
@@ -739,7 +752,7 @@ pool_pid=""
 
 if [ "$rc" != 0 ]; then
     said=$(decode stderr | sed -n 's/^offbox-guest: //p' | tail -n 1)
-    case "$rc" in 2 | 125) said=$(sed -n 's/^boat-pool: //p' "$tmp/stderr" | grep -v '^started \|^reused ' | tail -n 1) ;; esac
+    case "$rc" in 2 | 125) said=$(pool_said boat) ;; esac
     case "$rc:$said" in
         *:) refuse "the sandbox run ended with exit $rc" ;;
         2:* | 125:*) refuse "$said" ;;

@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for install-himmel-codex.sh.
-# No real Codex install needed: a stub `codex` CLI simulates
-# `plugin marketplace list/add` and `plugin list/add`, driven by test-controlled
-# state files, and records every mutating call to a log. Asserts the installer is
-# idempotent (no re-add when already installed+enabled), registers the himmel
-# marketplace when absent, adds only the missing plugins and honours --dry-run.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -57,9 +52,14 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "add" ]; then
   if [ -n "${CODEX_STUB_REPO:-}" ]; then
     n="${3%@*}"
     v="$(jq -r .version "$CODEX_STUB_REPO/marketplace/plugins/$n/.claude-plugin/plugin.json")"
-    if [ -f "$S/stale-add" ]; then v=1.0.0; fi
+    if [ -f "$S/stale-add" ]; then
+      [ ! -d "$CODEX_HOME/plugins/cache/himmel/$n/$v" ] || exit 0
+      v=1.0.0
+    fi
     rm -rf "$CODEX_HOME/plugins/cache/himmel/$n"
+    if [ -f "$S/fail-add-once" ]; then rm -f "$S/fail-add-once"; exit 1; fi
     mkdir -p "$CODEX_HOME/plugins/cache/himmel/$n/$v"
+    cp -R "$CODEX_STUB_REPO/marketplace/plugins/$n/." "$CODEX_HOME/plugins/cache/himmel/$n/$v/"
     printf '%s\tinstalled, enabled\n' "${3:-}" >> "$S/plugins.txt"
   fi
   exit 0
@@ -132,6 +132,19 @@ mk_state() {
   rm -f "$TMP/codex-home/config.toml"
 }
 
+REPO_PLUGINS="$SCRIPT_DIR/../../marketplace/plugins"
+true_copies() {
+  local home="$1" p v; shift
+  local all
+  [ "$#" -gt 0 ] || { read -r -a all <<< "$DEFAULT_SET"; set -- "${all[@]}"; }
+  for p in "$@"; do
+    v="$(jq -r .version "$REPO_PLUGINS/$p/.claude-plugin/plugin.json")"
+    rm -rf "$home/plugins/cache/himmel/$p"
+    mkdir -p "$home/plugins/cache/himmel/$p/$v"
+    cp -R "$REPO_PLUGINS/$p/." "$home/plugins/cache/himmel/$p/$v/"
+  done
+}
+
 run() {
   local s="$1"; shift
   CODEX_BIN="$STUB" CODEX_STUB_STATE="$s" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" "$@"
@@ -154,6 +167,7 @@ S="$TMP/B"; mk_state "$S"
 printf 'openai-bundled\nhimmel\n' > "$S/marketplaces.txt"
 { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$S/plugins.txt"
 printf 'telegram-himmel@himmel\tinstalled, disabled\n' >> "$S/plugins.txt"
+true_copies "$TMP/codex-home"
 run "$S" >/dev/null
 assert_log_lacks "$S/calls.log" "marketplace add" "no re-register when himmel marketplace present"
 assert_log_lacks "$S/calls.log" "plugin add"      "re-provision leaves Telegram disabled"
@@ -165,6 +179,7 @@ printf 'himmel\n' > "$S/marketplaces.txt"
   printf 'handover@himmel\tinstalled, enabled\n';
   printf 'obsidian-triage@himmel\tinstalled, enabled\n';
   printf 'lean-skills@himmel\tinstalled, enabled\n'; } > "$S/plugins.txt"
+true_copies "$TMP/codex-home" handover obsidian-triage lean-skills
 run "$S" >/dev/null
 assert_count    "$S/calls.log" "plugin add" "1" "adds exactly the one missing plugin"
 assert_log_has  "$S/calls.log" "plugin add himmel-ops@himmel" "adds the not-installed himmel-ops"
@@ -239,6 +254,7 @@ unset QMD_MCP_URL
 S="$TMP/M1"; mk_state "$S"
 printf 'himmel\nqmd\n' > "$S/marketplaces.txt"
 { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; printf 'qmd@qmd\tinstalled, enabled\n'; } > "$S/plugins.txt"
+true_copies "$TMP/codex-home"
 run "$S" >/dev/null
 assert_log_has   "$S/calls.log" "plugin remove qmd@qmd"  "M1 removes the upstream qmd@qmd plugin"
 assert_log_has   "$S/calls.log" "marketplace remove qmd" "M1 removes the upstream qmd marketplace"
@@ -253,6 +269,7 @@ assert_log_lacks "$S/calls.log" "remove himmel" "M1 never touches the himmel mar
 S="$TMP/M2"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$S/plugins.txt"
+true_copies "$TMP/codex-home"
 run "$S" >/dev/null
 : > "$S/calls.log"; cp "$CFG" "$S/config.before"
 run "$S" >/dev/null
@@ -435,6 +452,7 @@ for case_plugins in without with; do
   printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
   { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done
     if [ "$case_plugins" = with ]; then printf 'claude-obsidian@%s\tinstalled, enabled\n' "$OBS"; fi; } > "$S/plugins.txt"
+  true_copies "$TMP/codex-home"
   out="$(QMD_HTTP_TOKEN=x run "$S")"
   dry="$(QMD_HTTP_TOKEN=x run "$S" --dry-run)"
   assert_log_lacks "$S/calls.log" "claude-obsidian" "N ($case_plugins plugin) no codex call names it"
@@ -446,6 +464,7 @@ FIX="$TMP/fixrepo"
 mkdir -p "$FIX/scripts/codex" "$FIX/scripts/lib" "$FIX/marketplace/.claude-plugin"
 cp "$SCRIPT_DIR/../lib/claude-version.sh" "$FIX/scripts/lib/claude-version.sh"
 cp "$SCRIPT_DIR/../lib/prim.sh" "$FIX/scripts/lib/prim.sh"
+cp "$SCRIPT_DIR/../lib/plugin-cache-drift.sh" "$FIX/scripts/lib/plugin-cache-drift.sh"
 cp "$SCRIPT_DIR/../lib/codex-qmd-signin.sh" "$FIX/scripts/lib/codex-qmd-signin.sh"
 mkdir -p "$FIX/marketplace/plugins/qmd/scripts"
 cp "$SCRIPT_DIR/../../marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" "$FIX/marketplace/plugins/qmd/scripts/"
@@ -455,6 +474,8 @@ printf '%s\n' '{"name":"himmel","plugins":[{"name":"himmel-ops","source":"./plug
 for p in himmel-ops handover obsidian-triage lean-skills; do
   mkdir -p "$FIX/marketplace/plugins/$p/.claude-plugin"
   printf '{"name":"%s","version":"2.0.0"}\n' "$p" > "$FIX/marketplace/plugins/$p/.claude-plugin/plugin.json"
+  mkdir -p "$FIX/marketplace/plugins/$p/hooks"
+  echo new > "$FIX/marketplace/plugins/$p/hooks/guard.sh"
 done
 frun() {
   local s="$1"; shift
@@ -466,7 +487,12 @@ fix_state() {
   { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$1/plugins.txt"
   printf 'qmd\t%s\n' "http://localhost:8181/mcp" > "$1/mcp.txt"
   rm -rf "$TMP/fix-codex-home"
-  for p in $DEFAULT_SET; do mkdir -p "$TMP/fix-codex-home/plugins/cache/himmel/$p/$2"; done
+  local p d
+  for p in $DEFAULT_SET; do
+    d="$TMP/fix-codex-home/plugins/cache/himmel/$p/$2"
+    mkdir -p "$d"
+    [ "$2" != 2.0.0 ] || cp -R "$FIX/marketplace/plugins/$p/." "$d/"
+  done
   printf '[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\nhttp_headers_helper = %s\n' \
     "'bash \"$FIX/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$TMP/fix-codex-home/config.toml"
 }
@@ -509,6 +535,7 @@ if [ "$rc" -ne 0 ] && grepq "$out" -F 'was not installed'; then pass "O7 says so
 S="$TMP/O2"; fix_state "$S" 2.0.0
 frun "$S" >/dev/null
 assert_log_lacks "$S/calls.log" "plugin remove" "O2 an up-to-date cache is left alone"
+assert_log_lacks "$S/calls.log" "plugin add" "O2 an up-to-date cache is not added again"
 S="$TMP/O3"; fix_state "$S" 1.0.0
 rm -rf "$TMP/fix-codex-home/plugins/cache/himmel/handover"; mkdir -p "$TMP/fix-codex-home/plugins/cache/himmel/handover/local"
 frun "$S" >/dev/null
@@ -528,6 +555,45 @@ elif grepq "$out" -F 'himmel-ops@himmel' && grepq "$out" -F '2.0.0'; then
 else
   fail "O5 stale re-add gave no recovery context: $out"
 fi
+
+echo "== scenario X: at an equal number the files are compared =="
+ops_copy="$ops_cache/2.0.0/hooks/guard.sh"
+S="$TMP/X1"; fix_state "$S" 2.0.0; echo old > "$ops_copy"
+out="$(frun "$S")"
+if [ "$(cat "$ops_copy")" = new ]; then pass "X1 a changed file at an equal number reaches Codex's copy"; else fail "X1 Codex's copy still holds the old file: $out"; fi
+assert_count "$S/calls.log" "plugin add" 1 "X1 adds only the plugin that differs"
+if grepq "$out" -F 'open Codex threads must be restarted'; then pass "X1 says what an open thread needs"; else fail "X1 says nothing about open threads: $out"; fi
+
+S="$TMP/X2"; fix_state "$S" 2.0.0
+frun "$S" >/dev/null
+assert_log_lacks "$S/calls.log" "plugin add" "X2 equal files add nothing"
+mkdir -p "$ops_cache/2.0.0/.codex-plugin/migrated-command-skills/c"
+: > "$ops_cache/2.0.0/.codex-plugin/migrated-command-skills/c/SKILL.md"
+frun "$S" >/dev/null
+assert_log_lacks "$S/calls.log" "plugin add" "X2 the skills Codex writes into its copy add nothing"
+echo old > "$ops_copy"
+out="$(frun "$S" --dry-run)"
+assert_log_lacks "$S/calls.log" "plugin" "X2 --dry-run changes nothing"
+if grepq "$out" -F 'WOULD REFRESH: himmel-ops@himmel'; then pass "X2 --dry-run says it"; else fail "X2 --dry-run did not say it: $out"; fi
+
+S="$TMP/X3"; fix_state "$S" 2.0.0; echo old > "$ops_copy"; touch "$S/stale-add"; rc=0
+out="$(frun "$S" 2>&1)" || rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'still differs'; then pass "X3 a copy that still differs ends with 1"; else fail "X3 rc=$rc: $out"; fi
+
+S="$TMP/X5"; fix_state "$S" 2.0.0; echo old > "$ops_copy"
+PGREP_RC=0 frun "$S" >/dev/null
+if [ "$(cat "$ops_copy")" = new ]; then pass "X5 at an equal number the old folder is not put back"; else fail "X5 the old file is there again"; fi
+S="$TMP/X5b"; fix_state "$S" 1.0.0; echo old > "$ops_cache/1.0.0/used-by-a-thread"
+PGREP_RC=0 frun "$S" >/dev/null
+if [ -f "$ops_cache/1.0.0/used-by-a-thread" ]; then pass "X5 at a lower number the old folder is put back"; else fail "X5 the lower folder is gone"; fi
+
+S="$TMP/X6"; fix_state "$S" 2.0.0; echo old > "$ops_copy"; touch "$S/fail-add-once"; rc=0
+frun "$S" >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 1 ]; then pass "X6 an add that broke off ends with 1"; else fail "X6 rc=$rc"; fi
+: > "$S/calls.log"
+frun "$S" >/dev/null
+assert_log_has "$S/calls.log" "plugin add himmel-ops@himmel" "X6 the next run adds it again"
+if [ "$(cat "$ops_copy" 2>/dev/null)" = new ]; then pass "X6 the copy is back"; else fail "X6 no copy after the second run"; fi
 
 echo "== scenario P: plugin entries the marketplace no longer lists are pruned =="
 S="$TMP/P1"; fix_state "$S" 2.0.0

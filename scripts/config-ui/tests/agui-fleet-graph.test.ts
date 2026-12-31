@@ -39,7 +39,6 @@ test("a cadence session is told by its cadence fragment or its unit name, an ope
   expect(cadenceOf("pid 7", frag)).toBe("cadence");
   expect(cadenceOf("luna-fb", ["claude"])).toBe("luna-fb");
   expect(cadenceOf("qmd-cadence", ["claude"])).toBe("qmd");
-  expect(cadenceOf("graphmap-himmel", ["claude"])).toBe("graphmap");
   expect(cadenceOf("scratch-session", ["claude"])).toBeNull();
   expect(cadenceOf("ACME-1-N1-x-2026-10-30", ["claude", "-n", "x"])).toBeNull();
   expect(cadenceOf("pid 8", ["claude", "--settings", "/home/u/non-cadence-settings.json"])).toBeNull();

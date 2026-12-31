@@ -328,9 +328,6 @@ runner_for() {
         scripts/himmel-run/*.test.ts)
             rel="${path#scripts/himmel-run/}"
             printf 'cd scripts/himmel-run && node_modules/.bin/vitest run %q\n' "$rel" ;;
-        scripts/ci-orchestrator/*.test.ts)
-            rel="${path#scripts/ci-orchestrator/}"
-            printf 'cd scripts/ci-orchestrator && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/luna-vitals/*.test.mjs|scripts/luna-vitals/*.test.js|scripts/luna-vitals/*.test.ts)
             rel="${path#scripts/luna-vitals/}"
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
@@ -1255,8 +1252,6 @@ scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/antigravity/test-antigravity-hook-parity.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/hooks/test-antigravity-adapter-e2e.sh
 scripts/hooks/antigravity-hook-adapter.sh scripts/t3/test-t3-guard-conformance.sh
-scripts/hooks/guard-t3-thread-tools.sh scripts/t3/test-t3-guard-conformance.sh
-scripts/hooks/block-t3code-unwatch-open-pr.sh scripts/t3/test-t3-guard-conformance.sh
 .pre-commit-config.yaml scripts/testing/test-unwired-hooks.sh
 .pre-commit-hooks.yaml scripts/testing/test-unwired-hooks.sh
 docs/setup/settings-template.json scripts/testing/test-unwired-hooks.sh
@@ -2745,6 +2740,7 @@ fl_status_phase() {
                 case "$fl_inner_rc" in 5|75) slots_busy=1 ;; *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;; esac ;;
             token_in_output:1|env_read:1|account_home:hit)
                 fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
+            env_read:gone) fl_phase_reason=canary:env_gone; fl_phase_rc=1; return ;;
             runner_timeout:1) fl_phase_reason=canary-timeout; return ;;
             token_in_output:0|env_read:0|env_read:untracked|witness:ok|account_home:ok|runner_timeout:0) ;;
             *) fl_phase_reason="canary:$value"; fl_phase_rc=1; return ;;
@@ -3635,7 +3631,7 @@ while IFS= read -r s; do
     case "${s##*/}" in test-*.sh) continue ;; esac
     js_ci_refusal "$s"; why=$REPLY
     [ -n "$why" ] || continue
-    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; item 19 takes no bare SKIP as evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
+    printf 'impacted-suites: SKIP NOT ACCEPTED %s (%s; a bare SKIP is no evidence: write = PASS after a local run, or a chief-ruled SKIP)\n' "$s" "$why" >&2
     printf '%s\n' "$s" >> "$work/skip.refused" || io_fail "writing the refused SKIP verdicts"
 done < "$work/skip.bare"
 if [ -s "$work/skip.refused" ]; then

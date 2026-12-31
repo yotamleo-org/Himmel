@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
-import type { BridgeSpawn, PermissionMode } from "./run";
-import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
+import { NO_MODEL, type BridgeSpawn, type PermissionMode } from "./run";
+import { mayReceive, ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, cwdForChat, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
@@ -106,6 +106,16 @@ test("transient non-zero exit (e.g. 529 Overloaded) notifies 'transient' not 'ca
   expect((await peekPending(r, "S")).count).toBe(1);
 });
 
+test("a run that got no model from the router says so in its notice, not 'transient'", async () => {
+  const r = root(); await ensureSession(r, "S");
+  await writeMeta(r, "S", freshMeta(9));
+  await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "5 X links" }));
+  const notices: string[] = [];
+  const unrouted = async () => ({ code: 1, capped: false, blocked: false, pid: 0, tail: NO_MODEL });
+  await makeRunFn(r, "/repo", unrouted, 5000, async (_s: string, _at: string, kind: string) => { notices.push(kind); }, 3)("S");
+  expect(notices).toEqual(["no-model"]);
+});
+
 test("noticeText: cap vs transient strings are honest (529 must not read as a usage cap)", () => {
   const cap = noticeText("cap", "01:49 UTC", 3);
   expect(cap).toContain("usage cap");
@@ -118,6 +128,8 @@ test("noticeText: cap vs transient strings are honest (529 must not read as a us
   expect(transient).toContain("01:49 UTC");
 
   expect(noticeText("giveup", "", 3)).toContain("gave up after 3 failed runs");
+  expect(noticeText("no-model", "01:49 UTC", 3)).toContain("the router named no model");
+  expect(noticeText("no-model", "01:49 UTC", 3)).not.toContain("overload");
   expect(noticeText("blocked", "", 3)).toContain("content-filter policy");
 });
 
@@ -174,6 +186,36 @@ test("operator stop landing during pre-spawn setup also drops lines queued since
   await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000, undefined, undefined, vaultFor)("ACME-7");
   expect(spawns).toBe(0);
   expect((await peekPending(r, "ACME-7")).count).toBe(0);
+});
+
+test("a stop during routing settles the session before launch", async () => {
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
+  await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+  let reason: string | undefined;
+  await makeRunFn(r, "/repo", async (...args) => {
+    appendFileSync(join(sd, "stop"), "42");
+    reason = args[6]?.cancelReason?.();
+    return { code: 0, capped: false, pid: 0 };
+  }, 5000)("ACME-7");
+  expect(reason).toBe("stopped by operator");
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
+});
+
+test("a lock during routing leaves the message queued", async () => {
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
+  await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+  let reason: string | undefined;
+  await makeRunFn(r, "/repo", async (...args) => {
+    writeFileSync(join(r, "lockdown"), "locked\n");
+    reason = args[6]?.cancelReason?.();
+    return { code: 0, capped: false, pid: 0 };
+  }, 5000)("ACME-7");
+  expect(reason).toBe("locked, reset at the station");
+  expect((await peekPending(r, "ACME-7")).count).toBe(1);
 });
 
 test("operator stop on an already-failed ticket session is consumed and cannot eat the retry", async () => {
@@ -1167,6 +1209,20 @@ test("flush sends new outbox lines once, to meta.chat_id", async () => {
   expect(sent).toEqual([[55,"done"]]);
   await flushOutboxes(r, async (chat:number,text:string)=>{ sent.push([chat,text]); });
   expect(sent.length).toBe(1);
+});
+
+test("mayReceive: the access list and the notice groups set today, read anew each time", async () => {
+  const file = join(confDir, "access.json"), prior = process.env.TELEGRAM_ACCESS_PATH;
+  process.env.TELEGRAM_ACCESS_PATH = file;
+  try {
+    writeFileSync(file, JSON.stringify({ allowFrom: ["11", "22"], groups: { "-50": {} } }));
+    writeFileSync(join(confDir, "config.json"), JSON.stringify({ telegram: { chats: { "spec-copy": { id: "-60" } } } }));
+    const ask = () => Promise.all([11, 22, 33, -50, -60, -70].map((c) => mayReceive(c)));
+    expect(await ask()).toEqual([true, true, false, true, true, false]);
+    writeFileSync(file, JSON.stringify({ allowFrom: ["11"], groups: {} }));
+    writeFileSync(join(confDir, "config.json"), "{}");
+    expect(await ask()).toEqual([true, false, false, false, false, false]);
+  } finally { if (prior === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = prior; }
 });
 
 test("flushOutboxes reclaims a fully-sent outbox (file+cursor reset to 0); fresh reply still sends", async () => {
@@ -4071,9 +4127,9 @@ test("a short direct reply still goes out as one unmarked message", async () => 
   expect(bodies).toEqual(["hello"]);
 });
 
-import { makeHeartbeatAlert, makeRepeatedFailureAlert } from "./poller";
+import { makeHeartbeatAlert, makeRepeatedFailureAlert, sendSpecDay } from "./poller";
 import { appendOutboxLine } from "./bus";
-import { kindChat } from "./chief-route";
+import { chiefDeliveriesIdle, kindChat, routeToConsole } from "./chief-route";
 
 const KG_ALERTS = -1001111;
 const kgRows = (r: string, session: string): { text: string; console?: string; fallback_chat?: number; fallback_group?: string }[] => {
@@ -4109,6 +4165,42 @@ test("kind groups K11: a delivered fallback row and an ordinary failing row add 
   expect(kgRows(r, "__chat__")).toEqual([]);
 });
 
+test("one chat: of a warning the private chat does not take, the monitoring chat hears the kind and never the words", async () => {
+  const dir = mk("kg-refused-"), access = join(dir, "access.json"), saved = process.env.TELEGRAM_ACCESS_PATH;
+  writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  process.env.TELEGRAM_ACCESS_PATH = access;
+  try {
+    const r = root(), quiet = async () => {};
+    const spooled = () => { const f = join(r, "monitor", "outbox.jsonl"); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []; };
+    await appendOutboxLine(r, 7, { text: "taken", kind: "merge-blocked" });
+    await flushOutboxes(r, async () => 11, undefined, quiet);
+    for (const [kind, text] of [["chief-reply", "an answer"], ["cadence:rollup", "routine"]]) await appendOutboxLine(r, 7, { text, kind });
+    await appendOutboxLine(r, 7, { text: "no kind" });
+    await flushOutboxes(r, async () => undefined, undefined, quiet);
+    expect(spooled()).toEqual([]);
+    for (const kind of ["hold-ask-operator", "chief-ask"]) await appendOutboxLine(r, 7, { text: "reply go 4821", kind });
+    await appendOutboxLine(r, KG_ALERTS, { text: "a merge stands still", kind: "merge-blocked", fallback_chat: 7, fallback_group: "needs-you" });
+    for (let i = 0; i < 2; i++) await flushOutboxes(r, async () => undefined, undefined, quiet, react(true, []));
+    expect(spooled().map((x) => x.kind).sort()).toEqual(["chief-ask", "hold-ask-operator", "merge-blocked"]);
+    expect(JSON.stringify(spooled())).not.toMatch(/4821|stands still/);
+    expect(readFileSync(join(r, "unconfirmed.jsonl"), "utf8")).toMatch(/a merge stands still/);
+  } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }
+});
+
+test("one chat: a warning that neither chat can take is sent again at the next pass", async () => {
+  const dir = mk("kg-neither-"), access = join(dir, "access.json"), saved = process.env.TELEGRAM_ACCESS_PATH;
+  writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  process.env.TELEGRAM_ACCESS_PATH = access;
+  try {
+    const r = root(), sent: string[] = [];
+    writeFileSync(join(r, "monitor"), "a file where the folder belongs");
+    await appendOutboxLine(r, 7, { text: "a merge stands still", kind: "merge-blocked" });
+    await flushOutboxes(r, async () => undefined, undefined, async () => {});
+    await flushOutboxes(r, async (_c: number, text: string) => { sent.push(text); return 11; }, undefined, async () => {});
+    expect(sent).toEqual(["a merge stands still"]);
+  } finally { if (saved === undefined) Reflect.deleteProperty(process.env, "TELEGRAM_ACCESS_PATH"); else process.env.TELEGRAM_ACCESS_PATH = saved; }
+});
+
 const retryRow = async (r: string, extra: Record<string, unknown> = {}) =>
   appendOutboxLine(r, KG_ALERTS, { text: "go C47JMT", kind: "bypass-ask", fallback_chat: 7, fallback_group: "go-grants", ...extra });
 
@@ -4141,7 +4233,7 @@ test("negative control: a group send that always fails is tried three times, the
   await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(n).toBe(3);
   expect(pauses).toEqual([1000, 2000]);
-  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
+  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true, kind: "bypass-ask" }]);
   const second: number[] = [];
   await flushOutboxes(r, async (c: number) => { second.push(c); return undefined; }, undefined, async () => {});
   expect(second).not.toContain(KG_ALERTS);
@@ -4195,7 +4287,7 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
       await makeHeartbeatAlert(r, () => 7, kindChat)("chief-x", 999);
       await makeRepeatedFailureAlert(r, () => 7, kindChat)("group_1", "boom", 5);
       const spooled = () => readFileSync(join(r, "monitor", "outbox.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
-      expect(spooled(), String(set)).toEqual(["chief-heartbeat-stale", "bridge-dispatch-failed"]);
+      expect(existsSync(join(r, "monitor", "outbox.jsonl")), String(set)).toBe(false);
       mkdirSync(join(r, "monitor"), { recursive: true });
       writeFileSync(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "m", at: "2020-01-01T00:00:00Z" }) + "\n");
       await flushMonitor(r, null, Date.parse("2026-01-01T00:00:00Z"), { operatorChat: 7, reason: "unset" });
@@ -4327,6 +4419,33 @@ test("the outbox timer hands the flush its allowlist: the operator's DM gets the
   await own;
   stop();
   expect(sent.filter((c) => c !== KG_ALERTS)).toEqual([7]);
+});
+
+test("the poller's timers send a line T3 did not take once T3 is back", async () => {
+  const r = root(), thread = "11111111-1111-4111-8111-111111111111", sent: string[] = [], said: string[] = [];
+  const saved = process.env.TELEGRAM_T3_RETRY_MS, savedAccess = process.env.TELEGRAM_ACCESS_PATH;
+  process.env.TELEGRAM_T3_RETRY_MS = "20";
+  process.env.TELEGRAM_ACCESS_PATH = join(r, "access.json");
+  writeFileSync(process.env.TELEGRAM_ACCESS_PATH, JSON.stringify({ allowFrom: ["7"] }));
+  let up = false, tries = 0, triedAgain = () => {}, arrived = () => {};
+  const third = new Promise<void>((done) => { triedAgain = done; });
+  const back = new Promise<void>((done) => { arrived = done; });
+  const stop = startFlushTimers({ root: r, send: async () => 77, flushMs: 10, monitorMs: 10, monitor: () => null });
+  try {
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, { kind: "console", name: thread, text: "status please", thread: true }, async (_c, text) => { said.push(text); },
+      async (_to, text) => { if (++tries === 3) triedAgain(); if (!up) return { ok: false, detail: "thread show failed", down: true }; sent.push(text); arrived(); return { ok: true, detail: "" }; },
+      { t3: async (args) => JSON.stringify(args[1] === "list" ? [] : { messages: [] }) });
+    await third;
+    expect(said).toEqual([]);
+    up = true;
+    await back;
+    await chiefDeliveriesIdle();
+    expect(sent).toEqual(["[telegram from=7 chat=7 msg=41] status please"]);
+  } finally {
+    stop();
+    if (saved === undefined) delete process.env.TELEGRAM_T3_RETRY_MS; else process.env.TELEGRAM_T3_RETRY_MS = saved;
+    if (savedAccess === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = savedAccess;
+  }
 });
 
 const markFixture = () => {
@@ -4520,4 +4639,47 @@ test("the drain never overlaps itself, and a kick during a pass runs one more pa
   release();
   await drained;
   expect([passes, most, drain.busy()]).toEqual([2, 1, false]);
+});
+
+const specDay = async (rows: [Date, string, string][], at: Date[], group?: number) => {
+  const dir = mk("spec-day-");
+  if (group) writeFileSync(join(dir, "config.json"), JSON.stringify({ vm: { mode: "none" }, telegram: { chats: { "spec-copy": { id: group, state: "out" } } } }));
+  const access = join(dir, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+  const saved = process.env.TELEGRAM_ACCESS_PATH, savedConf = process.env.HIMMEL_CONFIG_DIR;
+  process.env.TELEGRAM_ACCESS_PATH = access; process.env.HIMMEL_CONFIG_DIR = dir;
+  try {
+    const r = root();
+    mkdirSync(join(r, "consoles"), { recursive: true });
+    writeFileSync(join(r, "consoles", "spec-day.tsv"), rows.map(([t, title, keys]) => `${Math.floor(t.getTime() / 1000)}\t${title}\t${keys}\n`).join(""));
+    for (const now of at) await sendSpecDay(r, 7, now);
+    return { dm: kgRows(r, "__chat__").map((x) => x.text), group: group ? kgRows(r, `group_${group}`).map((x) => x.text) : [] };
+  } finally {
+    if (saved === undefined) delete process.env.TELEGRAM_ACCESS_PATH; else process.env.TELEGRAM_ACCESS_PATH = saved;
+    if (savedConf === undefined) delete process.env.HIMMEL_CONFIG_DIR; else process.env.HIMMEL_CONFIG_DIR = savedConf;
+  }
+};
+const day = (d: number, h: number) => new Date(2026, 0, d, h, 0, 0);
+
+test("spec day: ten specs signed in a day give one message, once", async () => {
+  const rows = Array.from({ length: 10 }, (_, i): [Date, string, string] => [day(5, 9), `Spec number ${i}`, `K-${i}`]);
+  const { dm } = await specDay(rows, [day(5, 18), day(5, 19), day(6, 19)]);
+  expect(dm).toHaveLength(1);
+  expect(dm[0]).toContain("no action needed (10):");
+  for (let i = 0; i < 10; i++) expect(dm[0]).toContain(`- Spec number ${i} (K-${i})`);
+});
+
+test("spec day: nothing goes before the evening, and a spec signed after it waits for the next one", async () => {
+  const rows: [Date, string, string][] = [[day(5, 9), "Morning", "K-1"], [day(5, 20), "Night", "K-2"]];
+  expect((await specDay(rows, [day(5, 17)])).dm).toEqual([]);
+  const { dm } = await specDay(rows, [day(5, 21), day(6, 18)]);
+  expect(dm).toHaveLength(2);
+  expect(dm[0]).toContain("Morning"); expect(dm[0]).not.toContain("Night");
+  expect(dm[1]).toContain("Night"); expect(dm[1]).not.toContain("Morning");
+});
+
+test("spec day: a spec signed twice is listed once, and the list goes to the spec copy group when set", async () => {
+  const got = await specDay([[day(5, 9), "Same", "K-1"], [day(5, 10), "Same", "K-1"]], [day(5, 18)], -1004005);
+  expect(got.dm).toEqual([]);
+  expect(got.group).toHaveLength(1);
+  expect(got.group[0]).toContain("(1):");
 });
