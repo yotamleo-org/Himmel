@@ -557,7 +557,8 @@ test('T32 the merge step closes the other computer row only at exactly the merge
   execFileSync('git', ['clone', '-q', s.repo, path.join(s.home, 'theirs')], { env: s.env });
   const head = s.git('rev-parse', 'main');
   s.pass('--ssh', 'far', '--ssh-repo', 'theirs');
-  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', 'f'.repeat(40)).stdout, /0 rows closed/);
+  const other = s.git('commit-tree', '-m', 'apart', s.git('rev-parse', 'main^{tree}'));
+  assert.match(s.tree('merged', '--repo', s.repo, '--branch', 'main', '--head', other).stdout, /0 rows closed/);
   const unrelated = path.join(s.root, 'unrelated');
   execFileSync('git', ['clone', '-q', s.repo, unrelated], { env: s.env });
   assert.match(s.tree('merged', '--repo', unrelated, '--branch', 'main', '--head', head).stdout, /: 0 rows closed/);
