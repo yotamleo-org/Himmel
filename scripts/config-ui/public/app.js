@@ -1133,7 +1133,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "reveal") {
     e.stopPropagation();
     const field = b.closest("form").querySelector(`input[data-secret="${b.dataset.reveal}"],input[data-account="${b.dataset.reveal}"]`);
-    field.type = field.type === "password" ? "text" : "password";
+    field.type = "password";
     const shown = field.type === "text";
     b.textContent = shown ? "hide" : "show";
     b.setAttribute("aria-pressed", String(shown));
