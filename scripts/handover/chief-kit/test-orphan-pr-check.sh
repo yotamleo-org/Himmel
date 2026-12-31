@@ -7,7 +7,8 @@ KPL="$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')"
 export KPL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OPC="${ORPHAN_PR_CHECK:-$HERE/../orphan-pr-check.sh}"
+REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
+OPC="${ORPHAN_PR_CHECK:-$REPO_ROOT/scripts/handover/orphan-pr-check.sh}"
 
 fails=0
 check() {
@@ -535,7 +536,7 @@ chmod +x "$WORK/pwdgh/gh"
 pwd_rc=0
 env -u ORPHAN_PR_CHECK_PRS -u ORPHAN_PR_CHECK_PRS_ALL PATH="$WORK/pwdgh:$PATH" OPC_PWD_LOG="$WORK/pwdgh/cwd" HIMMEL_QUOTA_DIR="$WORK/q-ok" \
     bash "$OPC" --doc "$DOC" >/dev/null 2>&1 || pwd_rc=$?
-check "moved orphan-pr-check.sh default --repo resolves to repo root" "0:$(cd "$HERE/../../.." && pwd)" "$pwd_rc:$(cat "$WORK/pwdgh/cwd" 2>/dev/null)"
+check "moved scripts/handover/orphan-pr-check.sh default --repo resolves to repo root" "0:$REPO_ROOT" "$pwd_rc:$(cat "$WORK/pwdgh/cwd" 2>/dev/null)"
 
 write_doc "#102 HELD wake=pr:4951 resume=$RESUME_DOC"
 prs "$(pr 102 "feat/${KPL}-222-beta")"
