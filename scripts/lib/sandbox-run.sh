@@ -272,14 +272,14 @@ for _ in 1 2 3 4 5 6; do
     exec 4>&2
     closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
         bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
-        --die-with-parent --new-session --cap-drop ALL --disable-userns \
-        --proc /proc --remount-ro /proc --dev /dev --remount-ro /dev \
-        --size 67108864 --tmpfs /tmp \
-        --size 67108864 --tmpfs /sandbox/home \
-        --tmpfs /run --remount-ro /run --symlink /run /var/run "${binds[@]}" "${runtime_masks[@]}" ${root_masks[@]+"${root_masks[@]}"} \
-        --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
-        --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
-        --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
+    --die-with-parent --new-session --cap-drop ALL --disable-userns \
+    --proc /proc --remount-ro /proc --dev /dev --remount-ro /dev \
+    --size 67108864 --tmpfs /tmp \
+    --size 67108864 --tmpfs /sandbox/home \
+    --tmpfs /run --remount-ro /run --symlink /run /var/run "${binds[@]}" "${runtime_masks[@]}" ${root_masks[@]+"${root_masks[@]}"} \
+    --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
+    --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
+    --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
     -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3 || exit 125; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
     rc=$?
     exec 4>&-
