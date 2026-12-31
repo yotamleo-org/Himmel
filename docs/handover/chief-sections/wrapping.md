@@ -5,7 +5,9 @@ Read on demand from the chief doc's `## On demand` (a WRAPPED worker).
 ## Wrapping a worker
 
 **Nothing wraps a worker by itself.** For each new `WRAPPED` or `MERGED` worker run the
-call below; run any other bounded script as `timeout 90` in the foreground.
+call below; run any other bounded script as `timeout 90` in the foreground. The gate scripts
+(`go.sh`, `ready-check.sh`, `ready-go.sh`) take no prefix, and `ready-check.sh` runs in
+the background.
 
 **Wrap a merged worker** with `bash scripts/handover/chief-kit/wrap-merged.sh --doc <chief
 doc> --fleet <manifest> <worker doc> [--pr <n>]` (PR state, close, pull, Results bullet,

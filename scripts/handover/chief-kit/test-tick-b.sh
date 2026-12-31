@@ -681,6 +681,11 @@ rm -f "$W/handover/.locks/go/4568.$head4568"
 printf '%s\n' '# worker' "- 10:40 READY 4568 $head4568 GREEN" '- 10:41 LIVE — fixing a review finding' > "$d4568"
 touch -d '31 minutes ago' "$d4568"
 [ "$(tail4568)" = N568:LIVE ] && printf 'ok - an old LIVE tail is never marked stale\n' || { fails=$((fails+1)); printf 'FAIL - old LIVE went stale\n'; }
+printf '%s\n' '# worker' '## Results' "- 10:40 READY 4568 $head4568 GREEN" '## Notes' '- READY is what to write once it is green' > "$d4568"
+touch -d '31 minutes ago' "$d4568"
+contains 'a READY bullet in a later section does not hide a stale READY' "$(tail4568)" 'N568:READY!stale'
+printf '%s\n' '# worker' '## Results' "- 10:41 LIVE — holding at READY 4568 $head4568" '## Resume' '- a later step' > "$d4568"
+contains 'a later section does not hide a LIVE that holds at READY' "$(tail4568)" 'N568:READY'
 
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 d6292="$W/handover/${KP}-6292-N6292-acts-2026-10-19.md"

@@ -51,6 +51,7 @@
 # scoped exactly as the launcher scopes it there: honoured, and audited, only
 # inside a linked worktree of the session's recorded repo (see
 # bypass_honoured below); the spawners also strip it from every worker child env.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 
 [ "${HIMMEL_WORKER:-0}" = "1" ] || [ "${HIMMEL_CONSOLE_LEG:-0}" = "t3" ] || exit 0

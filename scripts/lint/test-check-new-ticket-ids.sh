@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
 # test-check-new-ticket-ids.sh — tests for scripts/lint/check-new-ticket-ids.sh.
-#
-# Exit: 0 all passed, 1 any failed.
 
 set -uo pipefail
 

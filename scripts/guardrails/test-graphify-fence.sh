@@ -32,6 +32,18 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 WS="$(mktemp -d)"
 trap 'rm -rf "$WS"' EXIT
 
+cat > "$WS/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$WS/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$WS/lang-probe.sh" LANG_SEEN="$WS/lang-seen" \
+        "$BASH_BIN" "$FENCE" 'echo hi' >/dev/null 2>&1 </dev/null
+    lang_seen="$lang_seen$(cat "$WS/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass "14008 every check starts with a language"; else fail "14008 every check starts with a language: want 'C|en_US.UTF-8|unset|', got '$lang_seen'"; fi
+
 export HOME="$WS/home"; mkdir -p "$HOME/.claude"
 LUNA="$WS/luna";        mkdir -p "$LUNA/Clippings"
 SALUS="$WS/salusvault"; mkdir -p "$SALUS/notes"; : > "$SALUS/.salus"

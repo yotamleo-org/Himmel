@@ -691,8 +691,8 @@ lacks "11532-wrap-merged-exit-11: no pull" "$calls" "fetch origin"
 lacks "11532-wrap-merged-exit-11: no MERGED bullet" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 contains "11532-wrap-merged-exit-11: the board is still re-rendered" "$calls" "board --doc $CHIEF --changed"
 fixture
-WM_CLOSE_RC=11 WM_CLOSE_ERR="close-wrapped-worker: refusing to signal pid 5 - unprobed-version=9.9" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
-check "11532-wrap-merged-exit-11: an unprobed-version exit 11 passes through too" "$rc" 11
+WM_CLOSE_RC=11 WM_CLOSE_ERR="close-wrapped-worker: refusing to signal pid 5 - another cause" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "11532-wrap-merged-exit-11: an exit 11 for another cause passes through too" "$rc" 11
 lacks "11532-wrap-merged-exit-11: and is not called an owed proof" "$out" "an owed proof of this merge"
 
 check "28: no case wrote the default mirror's versions file" "$SENT_BEFORE" "$(cksum < "$SENT" 2>/dev/null)"

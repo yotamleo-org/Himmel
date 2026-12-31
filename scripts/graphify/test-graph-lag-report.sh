@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/graphify/graph-lag-report.py.
-#
-# Every scenario plants its own git repo and ledger under one temp dir and
-# passes both by path: the report never reads the live ledger, the live
-# graphify-out or the live vault, and never touches the network.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

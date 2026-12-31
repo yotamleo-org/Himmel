@@ -63,7 +63,7 @@
     "scripts/handover/queue-lock.sh": {
       "codes": {
         "11": { "class": "result", "meaning": "status: held, fresh" },
-        "12": { "class": "result", "meaning": "status: held, stale (eligible for takeover)" }
+        "12": { "class": "result", "meaning": "status: held, stale (heartbeat past the TTL)" }
       }
     },
     "scripts/cr/file-deferred-issues.sh": {

@@ -778,7 +778,7 @@ if [ -n "$project_dir" ]; then
         if [ "${UNGUARDED_LAUNCH_OK:-}" = "1" ]; then
             echo "WARN unguarded launch of $_lg_name in $_lg_phys ($_lg_reason; UNGUARDED_LAUNCH_OK=1)" >&2
         else
-            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+            echo "chief: refusing to launch $_lg_name: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
             exit 18
         fi
     fi
@@ -1213,7 +1213,7 @@ cmd_new() {
 
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "${doc%.md}.fleet.json" \
-        FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add" \
+        FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add <manifest> <worker doc> --lane <lane>" \
         AZ_FLAGS "--acquire --render-workers --summary \"${doc%.md}.action-zero.txt\"" \
         LETTER "$letter" \
         PREDECESSOR "none — first console of the chain" \
@@ -3012,7 +3012,7 @@ cmd_next() {
     predecessor_manifest="$predecessor_dir/${predecessor_stem}.fleet.json"
     successor_manifest="${doc%.md}.fleet.json"
     staged_manifest="$successor_manifest.staged"
-    manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add"
+    manifest_note="none carried (the predecessor had no manifest); create it with fleet-manifest.sh add <manifest> <worker doc> --lane <lane>"
     if [ -f "$predecessor_manifest" ]; then
         local carried carried_at
         carried_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

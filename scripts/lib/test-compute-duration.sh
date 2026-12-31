@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-compute-duration.sh -- GH#192. compute_duration() in
-# session-transcript.sh must work on macOS/BSD date, which has no `-d` flag. On a
-# GNU box the `-d` branch always wins, so the BSD fallback can't be exercised
-# naturally -- this is exactly why the bug shipped (GNU CI stayed green while every
-# macOS session silently skipped the end-session-wiki hook). So we shim `date` with
-# a BSD-like stub (rejects `-d`; on `-j -f` records the timestamp it received and
-# emits a fixed epoch) and assert: (a) the fallback fires, (b) its epoch flows into
-# the duration, (c) normalization strips fractional secs AND a trailing Z for BOTH
-# `...:SS.sssZ` and `...:SSZ` shapes (no double-Z). bash 3.2-safe.
-#
-# GNU-HOST TEST: runs on Linux CI + Windows Git Bash (GNU date), where the shim is
-# the only way to reach the BSD branch. NOT a macOS-native runner — the real-date
-# GNU case + the harness use GNU-only date; on real BSD the fallback is exercised
-# natively instead.
+# test-compute-duration.sh -- compute_duration() in
+# session-transcript.sh must work on macOS/BSD date, which has no `-d` flag.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
