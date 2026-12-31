@@ -17,6 +17,9 @@ from unittest import mock
 KP = 'ACME'
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+MOVED_VALIDATE = REPO / 'scripts/handover/proof-validate.py'
+OLD_VALIDATE = HERE / 'proof-validate.py'
 HANG_GUARD_SECS = 60
 # git-env-ok: GIT_CHILD_ENV drops the repository-redirecting GIT_* variables for the fixture git children
 GIT_SCRUB = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -45,7 +48,7 @@ class ProofRecord(unittest.TestCase):
         self.doc.write_text('# proof worker\n> **Live test:** none — proof leg\n' + frozen + '## Results\n- 10:00 WRAPPED — proof ' + keys + ' verdict=CLOSE evidence=' + str(self.evidence) + tail + '\n' + results_extra)
 
     def run_record(self, *args, ok=True, env=None):
-        r = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc), '--mirror', str(self.mirror), *args], capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=HANG_GUARD_SECS)
+        r = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--doc', str(self.doc), '--mirror', str(self.mirror), *args], capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=HANG_GUARD_SECS)
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
         return r
@@ -54,7 +57,7 @@ class ProofRecord(unittest.TestCase):
         return [json.loads(x) for x in (self.b / 'owed.jsonl').read_text().splitlines()]
 
     def module(self):
-        spec = importlib.util.spec_from_file_location('proof_validate', HERE / 'proof-validate.py')
+        spec = importlib.util.spec_from_file_location('proof_validate', MOVED_VALIDATE)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -200,7 +203,7 @@ class ProofRecord(unittest.TestCase):
         self.run_record()
         message = self.doc.read_text().splitlines()[-1] + ' N42'
         self.doc.unlink()
-        result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--label', 'N42', '--mirror', str(self.mirror), '--message-stdin'], input=message, text=True, capture_output=True)
+        result = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--label', 'N42', '--mirror', str(self.mirror), '--message-stdin'], input=message, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.rows()), 1)
 
@@ -220,7 +223,7 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual((first['owed_refs'], first['scoped_rows']), ([one], [one]))
         message = self.doc.read_text().splitlines()[-1] + ' N42'
         self.doc.unlink()
-        replay = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--label', 'N42', '--mirror', str(self.mirror), '--message-stdin'],
+        replay = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--label', 'N42', '--mirror', str(self.mirror), '--message-stdin'],
                                 input=message, text=True, capture_output=True)
         self.assertEqual(replay.returncode, 0, replay.stderr)
         self.assertEqual(len(self.validations()), 1, 'the replay keeps the original binding, so it is the same validation')
@@ -520,12 +523,12 @@ class ProofRecord(unittest.TestCase):
 
     def test_message_requires_a_real_wrapped_proof_key_tail(self):
         self.doc.write_text('# ordinary worker\n## Results\n- 10:00 WRAPPED implementation done\n')
-        result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc),
+        result = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--doc', str(self.doc),
                                  '--mirror', str(self.mirror), '--message-stdin'],
                                 input='Discussed WRAPPED proof ' + KP + '-9848 as an example.', capture_output=True, text=True, timeout=HANG_GUARD_SECS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.b / 'owed.jsonl').exists())
-        result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc),
+        result = subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--doc', str(self.doc),
                                  '--mirror', str(self.mirror), '--message-stdin'],
                                 input='N42 ' + KP + '-9848 WRAPPED — proof ' + KP + '-9848 verdict=KEEP evidence=' + str(self.evidence), capture_output=True, text=True, timeout=HANG_GUARD_SECS)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -580,7 +583,7 @@ class FailedProofKeep(unittest.TestCase):
         decision.write_text(json.dumps({'identity': row['identity'], 'verdict': 'KEEP', 'rationale': 'the proof must run again',
             'next': {'actor': actor, 'due': '2026-12-20', 'text': 'run the proof again', 'capability': 'proof run', 'wake': 'a fix landed'}}))
         data = {'key': KP + '-9848', 'description': self.requirements + '\n', 'status': status, 'category': 'done' if status == 'Done' else 'new'}
-        return subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--check', row['id'], '--decision', str(decision), '--current-stdin'],
+        return subprocess.run(['python3', str(MOVED_VALIDATE), '--bucket', str(self.b), '--check', row['id'], '--decision', str(decision), '--current-stdin'],
                               input=json.dumps(data), text=True, capture_output=True, timeout=HANG_GUARD_SECS, env={**os.environ, **self.env})
 
     def test_keep_proof_after_substantive_fail_without_a_new_commit_is_refused(self):
@@ -611,6 +614,80 @@ class FailedProofKeep(unittest.TestCase):
             with self.subTest(evidence=evidence[-60:]):
                 result = self.keep(evidence, 'proof')
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class ProofValidateMoveAndForwarder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.t = Path(self.tmp.name)
+
+    def _scratch_pair(self, target_body):
+        handover = self.t / 'scripts' / 'handover'
+        kit = handover / 'chief-kit'
+        kit.mkdir(parents=True, exist_ok=True)
+        moved = handover / 'proof-validate.py'
+        old = kit / 'proof-validate.py'
+        old.write_bytes(OLD_VALIDATE.read_bytes())
+        if target_body is not None:
+            moved.write_text(target_body, encoding='utf-8')
+        return handover, kit, moved, old
+
+    def test_moved_live_remainder_without_home_returns_empty(self):
+        spec = importlib.util.spec_from_file_location('proof_validate_moved', MOVED_VALIDATE)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        env = {k: v for k, v in os.environ.items() if k not in ('HOME', 'TICKET_STATUS_STATE_DIR')}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(mod.live_remainder(KP + '-9848'), ([], []))
+
+    def test_old_path_forwards_cli_args_exit_code_and_symlinked_kit(self):
+        standin = 'import json, sys\nprint(json.dumps(sys.argv[1:]))\nsys.exit(42)\n'
+        handover, kit, _, old = self._scratch_pair(standin)
+        r = subprocess.run(['python3', str(old), '--bucket', 'b1', '--label', 'N9'], capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 42, r.stderr)
+        self.assertEqual(json.loads(r.stdout), ['--bucket', 'b1', '--label', 'N9'])
+        link_kit = self.t / 'link-kit'
+        link_kit.symlink_to(kit)
+        r2 = subprocess.run(['python3', str(link_kit / 'proof-validate.py'), '--dry-run'], capture_output=True, text=True, timeout=15)
+        self.assertEqual(r2.returncode, 42, r2.stderr)
+        self.assertEqual(json.loads(r2.stdout), ['--dry-run'])
+
+    def test_old_path_forwards_import_and_preserves_globals_for_patching(self):
+        standin = 'SENTINEL = "moved-target"\ndef leaf(): return "orig"\ndef caller(): return leaf()\n'
+        _, _, moved, old = self._scratch_pair(standin)
+        spec = importlib.util.spec_from_file_location('pv_fwd_test', old)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.SENTINEL, 'moved-target')
+        self.assertEqual(os.path.realpath(mod.__file__), os.path.realpath(moved))
+        with mock.patch.object(mod, 'leaf', return_value='patched'):
+            self.assertEqual(mod.caller(), 'patched')
+        real_spec = importlib.util.spec_from_file_location('pv_real_old', OLD_VALIDATE)
+        real_mod = importlib.util.module_from_spec(real_spec)
+        real_spec.loader.exec_module(real_mod)
+        self.assertEqual(os.path.realpath(real_mod.__file__), os.path.realpath(MOVED_VALIDATE))
+        self.assertTrue(callable(real_mod.requirements) and callable(real_mod.live_remainder))
+
+    def test_old_path_refuses_missing_or_symlink_escaped_target(self):
+        _, _, moved, old = self._scratch_pair(None)
+        r_miss = subprocess.run(['python3', str(old)], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(r_miss.returncode, 0)
+        self.assertIn('not a file beside chief-kit', r_miss.stderr)
+        spec = importlib.util.spec_from_file_location('pv_missing', old)
+        mod = importlib.util.module_from_spec(spec)
+        with self.assertRaises(FileNotFoundError):
+            spec.loader.exec_module(mod)
+        outside = self.t / 'escape.py'
+        outside.write_text('raise AssertionError("escaped")\n', encoding='utf-8')
+        moved.symlink_to(outside)
+        r_esc = subprocess.run(['python3', str(old)], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(r_esc.returncode, 0)
+        self.assertIn('not a file beside chief-kit', r_esc.stderr)
+        spec2 = importlib.util.spec_from_file_location('pv_escaped', old)
+        mod2 = importlib.util.module_from_spec(spec2)
+        with self.assertRaises(FileNotFoundError):
+            spec2.loader.exec_module(mod2)
 
 
 if __name__ == '__main__':
