@@ -889,9 +889,9 @@ over_run() {
     _or_br="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
     rm -rf "$tmp/sent24"; mkdir -p "$tmp/sent24"
     for _or_c in "${_or_br:-unknown}" unknown another; do
-        : > "$tmp/sent24/$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH="$_or_c" _cra_worker | tr '/' '_').row"
+        : > "$tmp/sent24/$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH="$_or_c" _cra_worker | tr '/' '_').told"
     done
-    _or_other="$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH=another _cra_worker | tr '/' '_').row"
+    _or_other="$(. "$HERE/critic-alert.sh"; CR_TARGET_BRANCH=another _cra_worker | tr '/' '_').told"
     floor_run "$@" CADENCE_ALERT_FILE="$tmp/alerts24.log" CADENCE_ALERT_DEDUPE_DIR="$tmp/sent24"
     _or_left="$(find "$tmp/sent24" -type f | wc -l | tr -d ' ')"
     [ -e "$tmp/sent24/$_or_other" ] || _or_left="closed another change's"
