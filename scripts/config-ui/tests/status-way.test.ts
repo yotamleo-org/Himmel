@@ -186,11 +186,15 @@ test("an active queue hold overrides Checks passed without a pull row, unless a 
     [12, { ci: "green", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
   ]);
   const events: Event[] = [
-    ["queue.doc", "hold.md", { doc: "hold.md", repo: "o/n", state: "active" }, at(2)],
-    ["queue.held", "hold.md", { doc: "hold.md", name: "12" }, at(1)],
+    ["queue.doc", "hold.md", { doc: "hold.md", repo: "o/n", state: "active" }, at(6)],
+    ["queue.held", "hold.md", { doc: "hold.md", name: "12" }, at(5)],
   ];
+  const heldModel = buildStatus(facts(events, undefined, { github }), null, NOW.getTime()).model;
+  expect(heldModel.tickets.find((t) => t.key === "PROJ-2")!.prs[0]).toMatchObject({ step: "checks/parked", pullStep: "On hold", since: at(5) });
+  expect(heldModel.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 12)).toMatchObject({ said: "On hold", since: at(5) });
   const el = page(facts(events, undefined, { github }));
   expect(row(el, 12)).toContain("On hold");
+  expect(row(el, 12)).toContain("5 hours ago");
   expect(row(el, 12)).not.toContain("Checks passed");
   expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
   const ghError = Object.fromEntries(IDS.map((id) => [id, { state: id === "github" ? "error" : "ok", stale: false, ...(id === "github" ? { reason: "offline" } : {}) }])) as Record<SrcId, Src>;

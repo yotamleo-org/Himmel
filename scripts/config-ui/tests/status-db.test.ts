@@ -134,7 +134,7 @@ test("a go counts only while no step but a recording follows it on a head, a hel
     ["pr.seen", "o/n#16", pr("o/n", 16, "proj-1-done")], ["pr.gone", "o/n#16", { repo: "o/n", number: 16 }],
   ]);
   const f = readDbFacts(s.env);
-  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77" }], [{ repo: "o/n", branch: "proj-1-done", number: 16, created: expect.any(String) }]]);
+  expect([f.signed, f.parked, f.gone]).toEqual([[{ pr: 12, head: HEAD }], [{ repo: "o/n", name: "77", since: expect.any(String) }], [{ repo: "o/n", branch: "proj-1-done", number: 16, created: expect.any(String) }]]);
 });
 
 test("a database that is switched off says so, and a missing one is an error the reader can name", () => {

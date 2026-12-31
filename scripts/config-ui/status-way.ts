@@ -18,7 +18,7 @@ export type PullRow = {
   step: PullStep | ""; since: string; waits_for: string; hold_reason: string;
   checks: string; conflict: string; queued: string; merged_at: string;
 };
-export type PullStepInput = { row?: PullRow; gh?: GhPr; ghFresh?: boolean; head: string; headSince?: string; mergedInGit?: boolean; held?: boolean; draft?: boolean; workerCi?: Pr["ci"]; plain?: (s: string) => string };
+export type PullStepInput = { row?: PullRow; gh?: GhPr; ghFresh?: boolean; head: string; headSince?: string; mergedInGit?: boolean; held?: boolean; heldSince?: string; draft?: boolean; workerCi?: Pr["ci"]; plain?: (s: string) => string };
 export type PullStepResult =
   | { step: "Merged"; merged: true; fromRow: boolean }
   | { step: Exclude<PullStep, "Merged">; who: string; next: string; since: string; note?: string; fromRow: boolean };
@@ -64,7 +64,30 @@ export const pullRowFor = (map: Map<string, PullRow>, repo: string, number: numb
 
 const ROW_ONLY_STEPS = new Set<PullStep>(["Queued to merge", "On hold", "Waiting for you"]);
 
-export function pullStepOf({ row, gh, ghFresh = true, head, headSince, mergedInGit, held, draft, workerCi, plain }: PullStepInput): PullStepResult | null {
+const earlier = (a: string, b: string) => { const ta = Date.parse(a), tb = Date.parse(b); return Number.isFinite(ta) && (!Number.isFinite(tb) || ta < tb); };
+
+export function parkedMap(parked: DbFacts["parked"] | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const h of parked ?? []) {
+    const k = `${h.repo}#${h.name}`.toLowerCase(), prev = out.get(k);
+    if (prev === undefined || (h.since && earlier(h.since, prev))) out.set(k, h.since ?? "");
+  }
+  return out;
+}
+
+export function holdMatch(parked: Map<string, string>, repo: string, names: (string | number | null | undefined)[]): { held: boolean; since?: string } {
+  let held = false, since = "";
+  for (const name of names) {
+    if (name == null || name === "") continue;
+    const hit = parked.get(`${repo}#${name}`.toLowerCase());
+    if (hit === undefined) continue;
+    held = true;
+    if (hit && earlier(hit, since)) since = hit;
+  }
+  return since ? { held, since } : { held };
+}
+
+export function pullStepOf({ row, gh, ghFresh = true, head, headSince, mergedInGit, held, heldSince, draft, workerCi, plain }: PullStepInput): PullStepResult | null {
   const clean = plain ?? ((s: string) => s);
   const sameHead = !!(row && sameText(row.head, head));
   const rowStep: PullStep | "" = sameHead
@@ -94,7 +117,7 @@ export function pullStepOf({ row, gh, ghFresh = true, head, headSince, mergedInG
   if (gh?.conflict) return { step: "Clashes with main", who: STEP_META["Clashes with main"][0], next: STEP_META["Clashes with main"][1], since: sinceFor("Clashes with main"), ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
   if (ci === "red") return { step: "A check failed", who: STEP_META["A check failed"][0], next: STEP_META["A check failed"][1], since: sinceFor("A check failed", gh?.ciSince), ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
   if (ci === "running") return { step: "Checks running", who: STEP_META["Checks running"][0], next: STEP_META["Checks running"][1], since: sinceFor("Checks running", gh?.ciSince), ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
-  if (held) return { step: "On hold", who: STEP_META["On hold"][0], next: STEP_META["On hold"][1], since: fallback, ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
+  if (held) return { step: "On hold", who: STEP_META["On hold"][0], next: STEP_META["On hold"][1], since: sinceFor("On hold", heldSince), ...(queuedNote ? { note: queuedNote } : {}), fromRow: false };
   if (gh?.draft || (draft && ci === "green")) return { step: "Draft", who: STEP_META.Draft[0], next: STEP_META.Draft[1], since: sinceFor("Draft"), fromRow: false };
   if (ci === "green") return { step: "Checks passed", who: STEP_META["Checks passed"][0], next: STEP_META["Checks passed"][1], since: sinceFor("Checks passed", gh?.ciSince), fromRow: false };
   return null;
@@ -115,7 +138,7 @@ export function resolveHead(ghFresh: boolean, dbHead: string | undefined, ghHead
 
 export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => string | null, live?: WayLive): Way {
   const groups = new Map<string, WayStep[]>(), none: WayRow[] = [], rows = new Map((db?.prs ?? []).map((p) => [`${p.repo}#${p.number}`, p]));
-  const pullRows = pullRowsOf(db?.rows ?? []), parked = new Set((db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
+  const pullRows = pullRowsOf(db?.rows ?? []), parked = parkedMap(db?.parked);
   const add = (who: string, step: WayStep) => groups.set(who, [...(groups.get(who) ?? []), step]);
   let landed = 0;
   const ghFresh = live?.ghFresh ?? true;
@@ -127,8 +150,9 @@ export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => s
     const pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
     const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);
     const row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };
-    const held = pr.ci !== "red" && pr.ci !== "running" && pr.step !== "review/conflict" && [pr.number, pr.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${pr.repo}#${name}`.toLowerCase()));
-    const derived = pullStepOf({ row: pRow, gh, ghFresh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, draft: gh ? gh.draft : pr.draft, workerCi: pr.ci, plain: live?.plain });
+    const hold = holdMatch(parked, pr.repo, [pr.number, pr.ticket, ticket]);
+    const held = pr.ci !== "red" && pr.ci !== "running" && pr.step !== "review/conflict" && hold.held;
+    const derived = pullStepOf({ row: pRow, gh, ghFresh, head, headSince: db?.headSince?.get(ref), mergedInGit: mineRepo && !!live?.merged?.has(pr.number), held, heldSince: hold.since, draft: gh ? gh.draft : pr.draft, workerCi: pr.ci, plain: live?.plain });
     if (derived && "merged" in derived) { landed++; continue; }
     if (derived) {
       add(derived.who, { ...row, said: derived.step, next: derived.next, since: derived.since, ...(derived.note ? { note: derived.note } : {}) });

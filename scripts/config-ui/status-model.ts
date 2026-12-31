@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
-import { pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
+import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
@@ -143,7 +143,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const id = `${p.pr}@${p.head}`, word = p.ci as keyof typeof stepOfRecord;
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
-  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = new Set((f.db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
+  const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = parkedMap(f.db?.parked);
   const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
@@ -164,9 +164,9 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
     const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : word === "none" ? "review/open" : "checks/unknown";
     const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(rawLive?.title ?? "")].find(known) ?? null;
-    const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
+    const hold = holdMatch(parked, p.repo, [p.number, p.ticket, ticket]), held = hold.held;
     const prDraft = live ? live.draft : p.dbDraft;
-    const derived = pullStepOf({ row: pRow, gh: live, ghFresh, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: prDraft, workerCi: word, plain });
+    const derived = pullStepOf({ row: pRow, gh: live, ghFresh, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), heldSince: hold.since, draft: prDraft, workerCi: word, plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
     const isDraft = derived && !("merged" in derived) && derived.step === "Draft";
     const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : isDraft ? "review/open" : go && !prDraft ? "go/signed" : seen;

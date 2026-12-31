@@ -22,7 +22,7 @@ export type DbFacts = {
   openSubtasks: Map<string, number>; partial: Set<string>;
   rows: DbRow[]; orderUnread?: boolean;
   signed: { pr: number; head: string }[];
-  parked: { repo: string; name: string }[];
+  parked: { repo: string; name: string; since?: string }[];
   gone: { repo: string; branch: string; number?: number; created?: string }[];
   /** When the present head of an open pull request was first seen, by owner/name#12. */
   headSince?: Map<string, string>;
@@ -116,7 +116,8 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       orderLog: movesOf(db),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
-      parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
+      parked: all("SELECT d.repo, h.name, e.ts AS since FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc LEFT JOIN events e ON e.id = h.event_id WHERE d.state = 'active' ORDER BY d.repo, h.name")
+        .map((h) => ({ repo: h.repo, name: h.name, ...(h.since ? { since: h.since } : {}) })),
       gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
       headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
       headSeen: new Map(seenRows.map((e) => [e.subject, seenAt(e.seen, e.obs_lo)])),
