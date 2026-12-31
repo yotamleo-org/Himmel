@@ -1186,13 +1186,16 @@ _c24_line_paths() {
                     skip_echo=1; in_cmd=0; in_env=0; continue ;;
                 *=*)
                     case "$w" in
-                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*) in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*)
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
+                            in_cmd=0; in_env=0 ;;
                         [A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\"\`*)
                             dq="${w//[^\"]/}"
                             if [ $((${#dq} % 2)) -eq 1 ]; then
                                 w="${w/=\"/=}"
                                 in_qsub=1
                             fi
+                            case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
                             in_cmd=0; in_env=0 ;;
                         *) continue ;;
                     esac ;;
@@ -1210,7 +1213,7 @@ _c24_line_paths() {
             continue
         fi
         case "$before" in
-            --qmd-js) ;;
+            --qmd-js|--) ;;
             --*)
                 case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
                 case "$w" in *';'|*'|') gate_line="" ;; esac
