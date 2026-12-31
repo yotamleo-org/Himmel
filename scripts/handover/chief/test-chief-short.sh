@@ -209,8 +209,8 @@ check "6 recover --dry-run does not create next page" "$([ ! -e "$docP_next_dry"
 check "6 recover --dry-run does not create work dir" "$([ ! -e "$tmp/dry-rec-work" ] && echo clean || echo created)" "clean"
 
 rc_rec_live=0
-out_rec_live="$(BUS_STUB_NAME="$(basename "$docP" .md)" BUS_STUB_STATE=live CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec_live=$?
-check "6b recover refuses when predecessor is still live on the bus" "$([ "$rc_rec_live" -ne 0 ] && echo refused || echo allowed)" "refused"
+out_rec_live="$(BUS_STUB_NAME="$(basename "$docP" .md)" BUS_STUB_STATE=live CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec_live=$?
+check "6b recover refuses when predecessor is still live on the bus even without bus profile opt-in" "$([ "$rc_rec_live" -ne 0 ] && echo refused || echo allowed)" "refused"
 check "6b bus-live refusal names bus session still live" "$(printf '%s\n' "$out_rec_live" | grep -c 'bus session .* is still live')" "1"
 
 rc_rec=0
@@ -253,6 +253,12 @@ rc_unb=0
 out_unb="$(BUS_STUB_NAME="$(basename "$docP2" .md)" BUS_STUB_STATE=unbound CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docP2" --dry-run 2>&1)" || rc_unb=$?
 check "7b start on unbound successor page succeeds" "$rc_unb" "0"
 check "7b start on unbound successor page preserves --predecessor on bus launch" "$(printf '%s\n' "$out_unb" | grep -c -- "--predecessor $(basename "$docP" .md)")" "1"
+
+docP2_fill="$tmp/OUTSIDEAPP-nextleg-${today}C-chief.md"
+sed '1s/$/ (fill signal 45 %)/' "$docP2" > "$docP2_fill"
+rc_unb_fill=0
+out_unb_fill="$(BUS_STUB_NAME="$(basename "$docP2_fill" .md)" BUS_STUB_STATE=unbound CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docP2_fill" --dry-run 2>&1)" || rc_unb_fill=$?
+check "7b start on older fill-signal successor heading preserves --predecessor" "$rc_unb_fill:$(printf '%s\n' "$out_unb_fill" | grep -c -- "--predecessor $(basename "$docP" .md)")" "0:1"
 
 mkdir -p "$(dirname "$docP2")/specs/decisions"
 printf '# Current direction, full text\nRuling 1 verbatim.\n' > "$(dirname "$docP2")/specs/decisions/chief-direction-2026-12-31.md"

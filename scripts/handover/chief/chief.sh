@@ -59,7 +59,7 @@
 # Platform guard: POSIX bash 3.2+. chief.sh starts no session itself: the
 # chief starts in T3, or by hand with the printed launch line.
 set -Eeuo pipefail
-CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""
+CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""; RECOVER_COPIED_COMPS=""
 trap 'CHIEF_LAST_ERR="line $LINENO (exit $?): $BASH_COMMAND"' ERR
 _chief_exit() {
     local rc=$? f
@@ -69,6 +69,9 @@ _chief_exit() {
         HANDOVER_DIR="${root:-}" bash "$repo/scripts/handover/queue-lock.sh" release "$RECOVER_LOCK_DOC" "$RECOVER_LOCK_TOKEN" >/dev/null 2>&1 || true
     fi
     for f in "${NEXT_STUB_DOC:-}" "${NEXT_STUB_STAGED:-}" "${RECOVER_MARKER:-}"; do [ -z "$f" ] || rm -f "$f"; done
+    if [ -n "${RECOVER_COPIED_COMPS:-}" ]; then
+        while IFS= read -r f; do [ -z "$f" ] || rm -f "$f"; done <<< "$RECOVER_COPIED_COMPS"
+    fi
 }
 trap _chief_exit EXIT
 
@@ -3337,7 +3340,7 @@ cmd_start() {
     fi
 
     local start_pred=""
-    start_pred="$(sed -n '1s/^# .*successor to \([^[:space:]]*\)\.md$/\1/p' "$doc_abs")"
+    start_pred="$(sed -n '1s/^# .*successor to \([^[:space:]]*\)\.md\([[:space:]].*\)\{0,1\}$/\1/p' "$doc_abs")"
     [ -z "$start_pred" ] || CHIEF_BUS_PREDECESSOR="$start_pred"
 
     local bus_opt=0 bus_cli bus_st
@@ -3420,11 +3423,9 @@ cmd_recover() {
     fi
     recover_pred_lock_ok "$pred_abs" || exit 1
 
-    local rec_bus_opt=0 rec_bus_cli rec_bus_st=""
-    console_bus_opted_in || rec_bus_opt=$?
-    if [ "$rec_bus_opt" -eq 0 ]; then
-        rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-        if [ -x "$rec_bus_cli" ] && rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
+    local rec_bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" rec_bus_st=""
+    if [ -x "$rec_bus_cli" ] && { [ -n "${CHIEF_BUS_CLI:-}" ] || [ -f "${HIMMEL_BUS_DIR:-$HOME/.himmel/bus}/peers/${pred_stem}.json" ]; }; then
+        if rec_bus_st="$("$rec_bus_cli" status "$pred_stem" 2>/dev/null)" && [ "$rec_bus_st" = "live" ]; then
             err "refusing to recover $pred_abs — bus session '$pred_stem' is still live; wait for it to exit or use 'chief.sh next'"
             exit 1
         fi
@@ -3622,6 +3623,7 @@ cmd_recover() {
                         exit 1
                     fi
                 else
+                    RECOVER_COPIED_COMPS="${RECOVER_COPIED_COMPS}${RECOVER_COPIED_COMPS:+$'\n'}${target_dir}/${comp_rel}"
                     rm -f "$comp_tmp"
                 fi
             fi
@@ -3635,7 +3637,7 @@ cmd_recover() {
 
     printf '%s\n' "$doc" > "$pred_recovered"
     console_metadata "$inbox"
-    NEXT_STUB_DOC=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""
+    NEXT_STUB_DOC=""; RECOVER_LOCK_DOC=""; RECOVER_LOCK_TOKEN=""; RECOVER_MARKER=""; RECOVER_COPIED_COMPS=""
     echo "doc: $doc"
     echo "session: $session"
     echo "handover-dir: $target_dir"
