@@ -195,7 +195,7 @@ contains "8: says no PR" "$out" "no PR"
 
 fixture
 cd "$W" || exit 1
-run --doc "$CHIEF" --fleet "$MANIFEST" "${WORKER##*/}"
+HANDOVER_DIR="$W" run --doc "$CHIEF" --fleet "$MANIFEST" "${WORKER##*/}"
 cd "$HERE" || exit 1
 check "10: relative worker path rc 0" "$rc" 0
 check "10: the absolute manifest entry is retired" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST")" ""
@@ -220,6 +220,7 @@ SP="$W/sp ace"
 mkdir -p "$SP/scripts/handover" "$SP/scripts/lib"
 cp -R "$HERE" "$SP/scripts/handover/chief-kit"
 cp -R "$HERE/../../lib/." "$SP/scripts/lib/"
+cp "$HERE/../queue-lock.sh" "$SP/scripts/handover/"
 printf 'import { appendFileSync } from "node:fs"\nappendFileSync(process.env.WM_CALLS, "board " + process.argv.slice(2).join(" ") + "\\n")\n' > "$SP/scripts/handover/chief-kit/board.mjs"
 rc=0; out="$(env -u WM_BOARD -u WM_JIRA bash "$SP/scripts/handover/chief-kit/wrap-merged.sh" --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER" 2>&1)" || rc=$?
 calls="$(cat "$WM_CALLS")"
@@ -742,7 +743,7 @@ bk_fixture() {
     printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:30 READY 777 %s GREEN\n%s\n- 10:00 WRAPPED - done\n' "$HEAD_OID" "$1" > "$BKDOC"
     bash "$HERE/fleet-manifest.sh" add "$MANIFEST" --lane native "$BKDOC" >/dev/null || { echo "FAIL: fixture manifest add" >&2; exit 1; }
 }
-bk_run() { OWE_JIRA_CLI="$W/bin/bk-jira" OWE_NOW_EPOCH=1796126400 PROOF_WAKE_NOW=1796126400 TICKET_STATUS_STATE_DIR="$W/state" PROOF_WAKE_GH="$W/bin/gh-nobody" run --doc "$CHIEF" --fleet "$MANIFEST" "$BKDOC"; }
+bk_run() { HANDOVER_DIR="$W/handover-root" OWE_JIRA_CLI="$W/bin/bk-jira" OWE_NOW_EPOCH=1796126400 PROOF_WAKE_NOW=1796126400 TICKET_STATUS_STATE_DIR="$W/state" PROOF_WAKE_GH="$W/bin/gh-nobody" run --doc "$CHIEF" --fleet "$MANIFEST" "$BKDOC"; }
 bk_fixture "resume_cwd: $W/primary"
 rid="$(owe_bk add --chief c --kind step --key "$KP-9101" --text "run the live proof" --metadata '{"actor":"proof","due":"2026-12-05","action":"next-step","source_pr":777}')"
 bk_run
