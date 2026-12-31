@@ -1,19 +1,5 @@
 #!/usr/bin/env node
-// flag-registry-lint.mjs (spec §5.1): every `*_OK` / `*_BYPASS`
-// environment flag a hook reads must have an entry in the display registry
-// scripts/himmelctl/lib/bypass-flags.json, and every entry must name a hook
-// file that exists. The config UI shows bypass flags display-only, so an
-// unregistered flag is a flag the UI silently cannot show.
-//
-// Scans every non-test file under scripts/hooks/ plus every scripts/lib/*.sh
-// those hooks source (one level). Test files (test-*, *.test.*, fixtures/) and
-// *.md are not hooks and are skipped; a flag that only a test mentions is not
-// a bypass.
-//
-// usage: flag-registry-lint.mjs [--root <repo>]   lint, exit 1 on a finding
-//        flag-registry-lint.mjs --seed [--root <repo>]
-//                                                  print a registry skeleton
-//                                                  (name + hooks[]) from the scan
+// Every `*_OK` / `*_BYPASS` flag a hook reads has an entry in bypass-flags.json, and every entry names a hook that exists.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +90,17 @@ export function lint(root) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const argv = process.argv.slice(2);
+  if (argv.includes('-h') || argv.includes('--help')) {
+    console.log(`Every *_OK or *_BYPASS flag a hook reads must have an entry in scripts/himmelctl/lib/bypass-flags.json,
+and every entry must name a hook file that exists. Also read: every shell file of scripts/lib that a hook
+sources, one level deep. Test files, fixtures and *.md under scripts/hooks/ are not read.
+
+Usage: flag-registry-lint.mjs [--root <repo>]          lint (default: the repo this script is in)
+       flag-registry-lint.mjs --seed [--root <repo>]   print a registry skeleton from the scan
+
+Exit: 0 ok, 1 a finding.`);
+    process.exit(0);
+  }
   const ri = argv.indexOf('--root');
   const root = ri !== -1 ? path.resolve(argv[ri + 1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   if (argv.includes('--seed')) {

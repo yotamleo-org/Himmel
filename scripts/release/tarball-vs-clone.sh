@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # tarball-vs-clone.sh -- the fresh-guest acceptance body (P4).
-# Installs himmel TWO ways from the SAME commit, each into its own HOME, then
-# asserts they CONVERGED (ADR Q3) -- not merely that both installs exited 0:
-#
-#   clone path    git clone <bundle>  ->  himmelctl install
-#   tarball path  the README's adopter steps, verbatim: sha256sum -c, tar -x,
-#                 himmelctl install
-#
-# and that the checksum step is real: a corrupted copy of the tarball must FAIL
-# `sha256sum -c`. Runs on a guest (scripts/test-tarball-install-vm.sh drives it)
-# and, against a stub himmelctl, hermetically (scripts/release/test-tarball-vs-clone.sh).
-#
 # USAGE:
 #   tarball-vs-clone.sh --work <dir> --tarball <himmel-V-linux.tar.gz> --bundle <git.bundle> [--prebuilt <relpath>]...
 #   --prebuilt: a path the extracted tarball must carry so an adopter never runs npm

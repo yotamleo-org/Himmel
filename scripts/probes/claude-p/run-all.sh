@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Runs the whole P0 probe batch in order. Bank snapshot first
-# (aborts everything on SKIPPED-BANK), then probes 1/1b/2/3/3b/3c/3d/4/5/7,
-# then a second bank snapshot + delta. Logs everything to tmp/run-all.log; each
-# probe's own artifacts land in tmp/ under its own prefix. This script does
-# not itself invoke claude in -p mode.
+# Runs the whole P0 probe batch in order.
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed headless claude calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

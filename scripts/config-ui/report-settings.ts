@@ -1,8 +1,6 @@
 // the config UI's read and write of the `reports` section of ~/.himmel/config.json: the four numbers that shape the
 // Morning report and the shifts it counts. report_day is the zone the report day is cut in (local midnight on the
-// station, or UTC); the other three are the shift cut rule (shift.ts's Opts). The generator reads report_day,
-// shift.ts's callers read the rest. Everything goes through luna-config.js: save() is atomic and keeps every other
-// section of the document as inspect() loaded it.
+// station, or UTC); the other three are the shift cut rule (shift.ts's Opts).
 import { inspect, save } from "../himmelctl/lib/luna-config.js";
 import { DEFAULTS, type Opts } from "./shift";
 
