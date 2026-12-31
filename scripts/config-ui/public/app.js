@@ -318,6 +318,7 @@ function paint() {
   const focusT = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.tile") ? document.activeElement.dataset.tile : null;
   const focusP = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.dr") ? document.activeElement.dataset.phase : null;
   const focusD = document.activeElement && document.activeElement.closest && document.activeElement.closest(".drawer") ? { act: document.activeElement.dataset.act, cmd: document.activeElement.dataset.cmd } : null;
+  const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
   $("#main").innerHTML = currentPage.render(feed);
@@ -336,6 +337,7 @@ function paint() {
   if (focusT !== null) { for (const t of document.querySelectorAll("button.tile")) if (t.dataset.tile === focusT) { t.focus(); break; } }
   if (focusP !== null) { for (const b of document.querySelectorAll("button.dr")) if (b.dataset.phase === focusP) { b.focus(); break; } }
   if (focusD) { const c =[...document.querySelectorAll(".drawer [data-act]")].find((x) => x.dataset.act === focusD.act && x.dataset.cmd === focusD.cmd); if (c) c.focus(); }
+  if (focusJ) restoreJudgesFocus(focusJ);
   if (keep !== null) { const q = $("#q"); q.focus(); q.setSelectionRange(keep, keep); }
 }
 
@@ -736,29 +738,86 @@ async function loadSoaks() {
   } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
   if (currentPage.id === "soaks") paint();
 }
+const escSel = (v) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
+const paperSig = (p) => JSON.stringify(p);
+const judgesPaperGen = new Map();
+function captureJudgesFocus() {
+  const a = document.activeElement;
+  if (!a || !a.matches) return null;
+  if (a.matches("details[data-paper] > summary")) {
+    const id = a.closest?.("details[data-paper]")?.dataset?.paper ?? a.parentNode?.dataset?.paper;
+    return id ? { kind: "summary", id } : null;
+  }
+  if (a.matches("a[data-jp-board], a[data-jp-jira]")) {
+    const id = a.closest?.("article[data-paper-id]")?.dataset?.paperId;
+    const attr = a.matches("a[data-jp-board]") ? "data-jp-board" : "data-jp-jira";
+    return id ? { kind: "link", id, attr } : null;
+  }
+  if (a.matches("button[data-jp-more]")) {
+    const col = a.dataset?.jpMore;
+    return col ? { kind: "more", col } : null;
+  }
+  return null;
+}
+function restoreJudgesFocus(f) {
+  const sel = f.kind === "summary"
+    ? `details[data-paper="${escSel(f.id)}"] > summary`
+    : f.kind === "link"
+      ? `article[data-paper-id="${escSel(f.id)}"] a[${f.attr}]`
+      : `button[data-jp-more="${escSel(f.col)}"]`;
+  document.querySelector(sel)?.focus?.({ preventScroll: true });
+}
+function syncJudgesStatus() {
+  if (currentPage.id !== "judges") return;
+  const status = document.querySelector("[data-jp-status]");
+  if (status) status.textContent = judgesView.err ? "Last good read · retrying" : "Auto-refreshes";
+  else paint();
+}
 async function loadJudges() {
   const gen = ++judgesGen;
   judgesReading = true;
+  let needPaint = false, needStatus = false;
+  const refetch = [];
   try {
     const headers = { "X-Himmel-Token": token };
     if (judgesModel && judgesEtag) headers["If-None-Match"] = judgesEtag;
     const r = await fetch("/api/judges", { headers, cache: "no-store" });
     if (gen !== judgesGen) return;
-    if (r.status === 304) { judgesView.err = false; return; }
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    const m = await r.json();
-    if (gen !== judgesGen) return;
-    const prevAt = new Map((judgesModel?.papers ?? []).map((p) => [p.id, p.writtenAt]));
-    judgesEtag = r.headers.get("ETag") || "";
-    judgesModel = m; judgesView.err = false;
-    const nextAt = new Map((m.papers ?? []).map((p) => [p.id, p.writtenAt]));
-    for (const id of [...judgesView.texts.keys()]) {
-      if (!nextAt.has(id) || nextAt.get(id) !== prevAt.get(id)) judgesView.texts.delete(id);
+    if (r.status === 304) {
+      if (judgesView.err) { judgesView.err = false; needStatus = true; }
+      const ids = new Set((judgesModel?.papers ?? []).map((p) => p.id));
+      for (const id of judgesView.open) if (ids.has(id) && !judgesView.texts.has(id)) refetch.push(id);
+    } else {
+      if (!r.ok) throw new Error(`the server answered ${r.status}`);
+      const m = await r.json();
+      if (gen !== judgesGen) return;
+      if (m.state === "error") {
+        judgesView.err = true;
+        if (judgesModel?.state === "ok") { needStatus = true; }
+        else { judgesEtag = ""; judgesModel = m; needPaint = true; }
+      } else {
+        const prevSig = new Map((judgesModel?.papers ?? []).map((p) => [p.id, paperSig(p)]));
+        judgesEtag = r.headers?.get?.("ETag") || "";
+        judgesModel = m; judgesView.err = false;
+        const nextSig = new Map((m.papers ?? []).map((p) => [p.id, paperSig(p)]));
+        for (const id of [...judgesView.texts.keys()]) {
+          if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) judgesView.texts.delete(id);
+        }
+        for (const id of judgesView.open) if (nextSig.has(id) && !judgesView.texts.has(id)) refetch.push(id);
+        needPaint = true;
+      }
     }
-    for (const id of judgesView.open) if (!judgesView.texts.has(id)) void loadPaper(id);
-  } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
-  finally { if (gen === judgesGen) judgesReading = false; }
-  if (currentPage.id === "judges") paint();
+  } catch (_) {
+    if (gen !== judgesGen) return;
+    judgesView.err = true;
+    if (judgesModel?.state === "ok") needStatus = true;
+    else needPaint = true;
+  } finally {
+    if (gen === judgesGen) judgesReading = false;
+  }
+  if (needPaint && currentPage.id === "judges") paint();
+  else if (needStatus) syncJudgesStatus();
+  for (const id of refetch) void loadPaper(id);
 }
 function judgesMount() {
   const tick = () => { if (document.visibilityState === "visible" && currentPage.id === "judges" && !judgesReading) void loadJudges(); };
@@ -770,13 +829,16 @@ function judgesMount() {
   };
 }
 async function loadPaper(id) {
+  const gen = (judgesPaperGen.get(id) || 0) + 1;
+  judgesPaperGen.set(id, gen);
   let text = null;
   try {
     const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     if (r.ok) text = (await r.json()).text;
   } catch (_) {}
+  if (judgesPaperGen.get(id) !== gen) return;
   if (text !== null) judgesView.texts.set(id, text);
-  const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
+  const pre = document.querySelector(`details[data-paper="${escSel(id)}"][open] pre`);
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("click", (e) => {

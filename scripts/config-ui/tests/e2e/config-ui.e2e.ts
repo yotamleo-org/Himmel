@@ -552,9 +552,15 @@ test("the Judges page refreshes by itself and keeps taps across repaints", async
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
   await expect(noCol.locator("article.jp").first().locator("pre")).toContainText("the whole paper");
+  const opened = page.locator('details[data-paper="made-up-1"]');
+  await opened.locator("summary").focus();
+  await expect(opened.locator("summary")).toBeFocused();
   await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/judges" && r.status() === 304, { timeout: 20_000 });
   const added = { id: "made-up-new", repo: "demo", pr: 499, branch: "fix/acme-499-live", verdict: "NO-GO", cause: "defect", model: "made-up-large-model", writtenAt: "2026-10-02T09:00:00Z", points: [{ kind: "why", text: "freshly arrived answer", state: "open" }] };
   writeFileSync(dataFile, JSON.stringify([added, ...PAPERS]));
   await expect(noCol.locator("article.jp").first()).toContainText("demo #499", { timeout: 20_000 });
   await expect(noCol.locator("article.jp").first()).toContainText("freshly arrived answer");
+  await expect(opened).toHaveAttribute("open", "");
+  await expect(opened.locator("pre")).toContainText("the whole paper");
+  await expect(opened.locator("summary")).toBeFocused();
 });

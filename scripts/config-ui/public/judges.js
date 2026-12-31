@@ -19,6 +19,7 @@ const SHORT_CAUSE = {
 const LABEL = { why: "Why", repair: "Repair", owed: "Still owed", place: "Where", leftover: "Left over" };
 const UNNAMED = "not recorded";
 const UPPER_TICKET = /\b(?!(?:UTF|SHA|ISO|RFC|CVE|MD|AES)-)[A-Z]{2,}-[0-9]+\b/;
+const KNOWN_TICKET = /(?:^|[^a-z0-9])(himmel-[0-9]+)(?=$|[^a-z0-9])/i;
 const BRANCH_TICKET = /(?:^|\/)(?!(?:pr|utf|sha|iso|rfc|cve|md|aes|round|step|part|slice|feat|fix|chore|docs|test|ci|build|refactor|perf|revert)-)([a-z][a-z0-9]{1,11}-[0-9]+)(?=$|[^a-z0-9])/i;
 
 export const headline = (p) => (p.verdict === "GO" ? "The judge said yes." : `The judge said no${CAUSE[p.cause] ? `: ${CAUSE[p.cause]}` : ""}.`);
@@ -28,6 +29,8 @@ export function ticketOf(p) {
   const branch = typeof p.branch === "string" ? p.branch : "";
   const upper = branch.match(UPPER_TICKET);
   if (upper) return upper[0];
+  const known = branch.match(KNOWN_TICKET);
+  if (known) return known[1].toUpperCase();
   const lower = branch.match(BRANCH_TICKET);
   return lower ? lower[1].toUpperCase() : null;
 }
@@ -60,7 +63,7 @@ function card(p, view, jiraBase) {
   const title = p.pr ? `${p.repo} #${p.pr}` : (ticket || p.branch || p.repo || "answer");
   const showBranch = p.branch && p.branch !== title;
   const meta = [showBranch ? p.branch : null, p.model].filter(Boolean).map(esc).join(" · ");
-  return `<article class="card jp ${isYes ? "jp-yes" : "jp-no"}" data-pr="${esc(p.pr ?? "")}" data-verdict="${isYes ? "yes" : "no"}">` +
+  return `<article class="card jp ${isYes ? "jp-yes" : "jp-no"}" data-paper-id="${esc(p.id)}" data-pr="${esc(p.pr ?? "")}" data-verdict="${isYes ? "yes" : "no"}">` +
     `<div class="jp-card-head"><h3><span class="pill ${isYes ? "ok" : "fail"}">${isYes ? "Yes" : "No"}</span><span>${esc(title)}</span></h3>` +
     (p.writtenAt ? `<time class="ro jp-time" datetime="${esc(p.writtenAt)}">${esc(day(p.writtenAt))}</time>` : "") + `</div>` +
     linksHtml(ticket, jiraBase) +
@@ -72,14 +75,23 @@ function card(p, view, jiraBase) {
     `<pre class="jp-text">${esc(open ? text ?? "loading…" : "")}</pre></details></article>`);
 }
 
+function splitWidths(a, b, span, gap, min) {
+  const total = a + b;
+  if (!total || span <= 0) return [0, 0, 0];
+  if (!b) return [span, 0, 0];
+  if (!a) return [0, span, 0];
+  const g = Math.min(gap, Math.max(0, span - 2));
+  const avail = round(span - g);
+  const floor = Math.min(min, Math.floor(avail * 5) / 10);
+  const first = Math.min(round(avail - floor), Math.max(floor, round((avail * a) / total)));
+  return [first, round(avail - first), g];
+}
+
 function splitBar(n) {
   const total = n.go + n.nogo;
   const flipped = n.reasons.reduce((sum, r) => sum + r.flipped, 0);
   const W = 400;
-  const gap = n.nogo > 0 && n.go > 0 ? 3 : 0;
-  const avail = W - gap;
-  const noW = total ? (n.nogo > 0 ? Math.max(6, round((avail * n.nogo) / total)) : 0) : 0;
-  const yesW = total ? (n.go > 0 ? Math.max(6, round(avail - noW)) : 0) : 0;
+  const [noW, yesW, gap] = splitWidths(n.nogo, n.go, W, 3, 6);
   const label = `${num(n.nogo)} no (${share(n.nogo, total)}), ${num(n.go)} yes (${share(n.go, total)}) in ${num(total)} answers`;
   return `<div class="card jn-summary">` +
     `<div class="jn-kpi-row">` +
@@ -163,10 +175,7 @@ function modelsChart(models) {
     const label = m.model || UNNAMED;
     const total = m.go + m.nogo;
     const span = total ? Math.max(6, round((total / max) * W)) : 0;
-    const gap = m.nogo > 0 && m.go > 0 ? 2 : 0;
-    const avail = Math.max(0, span - gap);
-    const noW = total && m.nogo ? Math.max(3, round((avail * m.nogo) / total)) : 0;
-    const yesW = total && m.go ? Math.max(3, round(avail - noW)) : 0;
+    const [noW, yesW, gap] = splitWidths(m.nogo, m.go, span, 2, 3);
     const meta = `${num(m.nogo)} no · ${num(m.go)} yes · ${share(m.nogo, total)}`;
     return `<div class="jn-row"><div class="jn-row-head"><span class="jn-row-label">${esc(label)}</span><span class="jn-row-num">${esc(meta)}</span></div>` +
       `<svg class="jn-hbar" viewBox="0 0 ${W} 10" preserveAspectRatio="none" role="img" aria-label="${esc(`${label}: ${meta}`)}">` +
@@ -219,7 +228,7 @@ function column(kind, label, list, limit, view, jiraBase) {
 }
 
 export function renderJudges(model, view) {
-  const head = `<section class="jp-page"><div class="jp-head"><h2>Judges</h2><span class="ro">${view.err ? "Last good read · retrying" : "Auto-refreshes"}</span></div>`;
+  const head = `<section class="jp-page"><div class="jp-head"><h2>Judges</h2><span class="ro" data-jp-status>${view.err ? "Last good read · retrying" : "Auto-refreshes"}</span></div>`;
   if (!model) return `${head}<p class="sub">${view.err ? "The papers could not be read just now." : "loading…"}</p></section>`;
   if (model.state === "absent") return `${head}<p class="sub">The database has no paper table yet.</p></section>`;
   if (model.state === "error") return `${head}<p class="sub">The papers could not be read: ${esc(model.reason)}.</p></section>`;
