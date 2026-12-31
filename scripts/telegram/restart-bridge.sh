@@ -44,6 +44,15 @@ Exit codes:
   2  unknown argument
   3  refused under HIMMEL_TEST_FIXTURE=1 (unset BRIDGE_ROOT or real git checkout)
   4  refused: another launcher's handoff is in flight (nothing swept or launched)
+
+Launch handoff:
+  The lock is released before the new supervisor shows up in `ps`, so start and
+  run also write <bridgeRoot>/supervisor.launching with its pid and the time.
+  While that marker is active, another start is refused with exit 4. It stops
+  counting once the pid is gone, the supervisor is visible, or it is 30 seconds
+  old. A marker whose age cannot be computed counts as inactive: a duplicate
+  bridge shows up as a 409 from Telegram and can be repaired, a marker that
+  never ages out would block the bridge for good.
 EOF
 }
 
@@ -375,7 +384,7 @@ write_launch_marker() {
 
 _launch_marker_age_unbound_warn() {
   local marker="$1" reason="$2"
-  echo "[restart-bridge] WARNING: the launch marker ($marker) has an unboundable age ($reason) — treating it as INACTIVE rather than leaving it active indefinitely: handoff protection for the launch that wrote it is disabled, so a concurrent start could now launch a duplicate bridge during that (unmeasurable) window. See the header's LAUNCH HANDOFF section for why an unboundable age retires the marker rather than extending it." >&2
+  echo "[restart-bridge] WARNING: the launch marker ($marker) has an unboundable age ($reason) — treating it as INACTIVE rather than leaving it active indefinitely: handoff protection for the launch that wrote it is disabled, so a concurrent start could now launch a duplicate bridge during that (unmeasurable) window. See 'Launch handoff' in --help for why an unboundable age retires the marker rather than extending it." >&2
 }
 
 launch_marker_active() {
@@ -458,7 +467,7 @@ acquire_lock() {
     # prim-ok: the lock is held on fd 200 for the rest of the process (start/stop span many commands); with_lock releases when its one command returns
     himmel_flock 200
   else
-    echo "[restart-bridge] WARNING: 'flock' not found on this host — cannot serialize concurrent start/stop (documented Stage-1 limitation, see this script's header). Proceeding WITHOUT the lock." >&2
+    echo "[restart-bridge] WARNING: 'flock' not found on this host — cannot serialize concurrent start/stop (documented Stage-1 limitation, see --help). Proceeding WITHOUT the lock." >&2
   fi
   ACQUIRED_LOCK="$lock"
 }
