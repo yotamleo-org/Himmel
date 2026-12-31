@@ -292,4 +292,29 @@ PROBE
         || fails=$((fails + 1))
 fi
 
+mk_uname() { printf '#!/bin/sh\necho %s\n' "$2" > "$1/bin/uname"; chmod +x "$1/bin/uname"; }
+mk_true() { printf '#!/bin/sh\nexit 0\n' > "$1/bin/$2"; chmod +x "$1/bin/$2"; }
+mk_brew() {
+    printf '#!/bin/sh\necho "brew $*" >> "%s/calls"\n' "$1" > "$1/bin/brew"
+    chmod +x "$1/bin/brew"
+}
+
+fx="$td/t1"; mk_fixture "$fx"; mk_uname "$fx" Darwin; mk_brew "$fx"; mk_true "$fx" true; mk_true "$fx" gtimeout
+out=$( PATH="$fx/bin" ensure_tools timeout 2>&1 )
+check "T1 only gtimeout: nothing to say"    "$out" ""
+check "T1 only gtimeout: nothing installed" "$(count_calls "$fx" '^brew install')" "0"
+
+fx="$td/t2"; mk_fixture "$fx"; mk_uname "$fx" Darwin; mk_brew "$fx"
+out=$( PATH="$fx/bin" ensure_tools timeout shfmt 2>&1 )
+check "T2 timeout comes from coreutils" "$(count_calls "$fx" '^brew install coreutils$')" "1"
+check "T2 shfmt from shfmt"             "$(count_calls "$fx" '^brew install shfmt$')" "1"
+
+fx="$td/t3"; mk_fixture "$fx"; mk_uname "$fx" Linux
+out=$( PATH="$fx/bin" ensure_tools shfmt 2>&1 )
+check "T3 no manager: names the Linux command" "$(has 'sudo apt-get install -y shfmt (Arch: sudo pacman -S shfmt)' "$out")" "yes"
+
+fx="$td/t4"; mk_fixture "$fx"; mk_uname "$fx" Darwin
+out=$( PATH="$fx/bin" ensure_tools timeout 2>&1 )
+check "T4 no manager on a Mac: names the command" "$(has 'brew install coreutils' "$out")" "yes"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

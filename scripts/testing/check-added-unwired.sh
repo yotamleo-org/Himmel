@@ -47,6 +47,7 @@
 #          main; the status-A files of that diff. No resolvable base or no added file: exit 0, nothing to judge.)
 # Exit: 0 clean, 1 unwired file(s), 2 usage / unreadable ref / no test row beside the script.
 # Platform guard: POSIX bash 3.2+, no mapfile.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 if [ "${1:-}" = "--branch-diff" ] && [ "$#" -eq 1 ]; then

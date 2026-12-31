@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # a bare YouTube watch link (Telegram-clipped, skeleton body) must
 # get its metadata + transcript from the cookieless Scrapling path DURING the
-# harvest batch, not be left as a thin-body partial. The clip below is the shape
-# of the operator's evidence clip (UzMNBN6xLLA) before harvest. The scrapling
-# python is a stub that records its argv and prints canned helper JSON.
+# harvest batch, not be left as a thin-body partial.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$here/../tools/harvest-clip-body-batch.py"

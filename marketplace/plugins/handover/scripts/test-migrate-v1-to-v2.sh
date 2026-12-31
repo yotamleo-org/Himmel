@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Smoke test for migrate-v1-to-v2.sh.
-#
-# Usage: bash marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
 set -uo pipefail
 SLUG="hbtest$$"
 
