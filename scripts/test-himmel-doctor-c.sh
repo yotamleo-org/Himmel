@@ -208,11 +208,23 @@ rm -rf "$c54_t"
 
 c48_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c48.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c48_t/home" "$c48_t/claude"
-# shellcheck disable=SC2016 # the stub expands C48_PCT at ITS run time
-printf '#!/usr/bin/env bash\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted on\\ntmpfs 100 %%s 20 %%s%%%% /tmp\\n" "${C48_PCT:-0}" "${C48_PCT:-0}"\n' > "$c48_t/df"
+cat > "$c48_t/df" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+    -P) echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+        echo "tmpfs 100 $C48_PCT 20 $C48_PCT% /tmp" ;;
+    -i) case "$C48_INODES" in
+            bsd) echo "Filesystem 512-blocks Used Available Capacity iused ifree %iused Mounted on"
+                 echo "disk 100 5 95 5% 91 9 91% /" ;;
+            absent) exit 1 ;;
+            *) echo "Filesystem Inodes IUsed IFree IUse% Mounted on"
+               echo "tmpfs 100 $C48_INODES 20 $C48_INODES% /tmp" ;;
+        esac ;;
+esac
+EOF
 chmod +x "$c48_t/df"
 c48_run() {
-PATH="$FAKEBIN:$PATH" C48_PCT="$1" HIMMEL_DOCTOR_TMP_DF="$c48_t/df" HIMMEL_DOCTOR_TMP_STAT="$c48_t/no-such-stat" \
+PATH="$FAKEBIN:$PATH" C48_PCT="$1" C48_INODES="${2:-0}" HIMMEL_DOCTOR_TMP_DF="$c48_t/df" HIMMEL_DOCTOR_TMP_STAT="$c48_t/no-such-stat" \
 CLAUDE_DIR="$c48_t/claude" HOME="$c48_t/home" bash "$DOC" --only C48 --no-color 2>&1
 }
 echo "== C48: /tmp at 80 % or more -> WARN naming scripts/tmp-reap.sh =="
@@ -225,11 +237,27 @@ else
 fi
 done
 echo "== C48: /tmp below 80 % -> OK, no WARN =="
-out="$(c48_run 79)"
+out="$(c48_run 79 79)"
 if grepq "$out" 'OK   C48-tmp-usage' && ! grepq "$out" 'WARN C48'; then
     pass "C48 79% -> OK"
 else
     fail "C48 79% -> $(printf '%s' "$out" | grep -A1 C48)"
+fi
+for c48_case in 80 bsd; do
+    c48_want=80
+    [ "$c48_case" != bsd ] || c48_want=91
+    out="$(c48_run 5 "$c48_case")"
+    if grepq "$out" "WARN C48-tmp-usage" && grepq "$out" -F "$c48_want% of inodes" && grepq "$out" -F 'scripts/tmp-reap.sh'; then
+        pass "C48 warns at $c48_want% inode use with space left"
+    else
+        fail "C48 inode use $c48_case -> $out"
+    fi
+done
+out="$(c48_run 93 absent)"
+if grepq "$out" "WARN C48-tmp-usage" && grepq "$out" -F '93% full'; then
+    pass "C48 still checks space when inode counts are unavailable"
+else
+    fail "C48 without inode counts -> $out"
 fi
 out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TMP_DF="$c48_t/no-such-df" CLAUDE_DIR="$c48_t/claude" HOME="$c48_t/home" bash "$DOC" --only C48 --no-color 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'Summary:' && ! grepq "$out" 'C48-tmp-usage'; then

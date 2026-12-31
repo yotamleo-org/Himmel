@@ -30,8 +30,17 @@ row "a TS temp root with no rmSync fails" 1 "$W/leak.test.ts"
 row "a TS temp root removed by rmSync passes" 0 "$W/clean.test.ts"
 row "an unassigned TS temp dir fails" 1 "$W/inline.test.ts"
 row "a leak beside a clean file still fails" 1 "$W/clean.test.ts" "$W/leak.test.ts"
-: >"$W/test-shell.sh"
-row "a shell suite cannot be evaluated" 2 "$W/test-shell.sh"
+printf '%s\n' "root = mkdtempSync(" "  join(tmpdir(), 'x-'));" >"$W/split.test.ts"
+row "a split TS temp root with no cleanup fails" 1 "$W/split.test.ts"
+printf '%s\n' "beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'x-')); });" "it('one', () => { rmSync(root, {}); });" "it('two', () => {});" >"$W/once.test.ts"
+row "one test cannot clean up a shared fixture for its siblings" 1 "$W/once.test.ts"
+cat >"$W/test-shell.sh" <<'EOF'
+root="$(mktemp -d)"
+trap 'rm -rf "$other"' EXIT
+EOF
+row "a shell root without a matching exit trap fails" 1 "$W/test-shell.sh"
+sed 's/other/root/' "$W/test-shell.sh" >"$W/test-clean.sh"
+row "a shell root with its own exit trap passes" 0 "$W/test-clean.sh"
 row "a missing file cannot be evaluated" 2 "$W/nope.test.ts"
 
 cd "$repo" || exit 2

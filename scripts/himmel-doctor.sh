@@ -3951,7 +3951,7 @@ check_c58_mcp_sdk_v1() {
 }
 
 check_c48_tmp_usage() {
-    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct type over=80 limit="(warn at 80%)"
+    local df_bin="${HIMMEL_DOCTOR_TMP_DF:-df}" stat_bin="${HIMMEL_DOCTOR_TMP_STAT:-stat}" pct inodes type over=80 limit="(warn at 80%)"
     command -v "$df_bin" >/dev/null 2>&1 || return 0
     pct="$("$df_bin" -P /tmp 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
     case "$pct" in ''|*[!0-9]*) return 0 ;; esac
@@ -3959,7 +3959,14 @@ check_c48_tmp_usage() {
     case "$type" in
         tmpfs|ramfs) over=51 limit="(warn above 50%); it is a RAM disk ($type), so these files use memory" ;;
     esac
-    if [ "$((10#$pct))" -ge "$over" ]; then
+    inodes="$(LC_ALL=C "$df_bin" -i /tmp 2>/dev/null | awk '
+        NR == 1 { for (i = 1; i <= NF; i++) if ($i == "IUse%" || $i == "%iused") col = i }
+        NR == 2 && col && $col ~ /^[0-9]+%$/ { sub(/%$/, "", $col); print $col }
+    ')" || inodes=""
+    if [ -n "$inodes" ]; then
+        limit="$limit, $inodes% of inodes used (warn at 80%)"
+    fi
+    if [ "$((10#$pct))" -ge "$over" ] || { [ -n "$inodes" ] && [ "$((10#$inodes))" -ge 80 ]; }; then
         emit WARN C48-tmp-usage "/tmp is ${pct}% full $limit" "run: bash $REPO_ROOT/scripts/tmp-reap.sh (dry-run lists what it would archive and reap), then re-run it with --apply"
     else
         emit OK C48-tmp-usage "/tmp is ${pct}% full $limit"
