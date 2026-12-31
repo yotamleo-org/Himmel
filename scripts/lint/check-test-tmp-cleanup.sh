@@ -49,7 +49,9 @@ awk '
         sub(/[[:space:]]+#.*/, "", rest)
         while (match(rest, /(^|[;&])[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?((\047[^\047]*\047|"([^"\\]|\\.)*"|[^;&|"\047[:space:]]+)[[:space:]]+)?[[:alnum:]_[:space:]]+/)) {
             action = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
-            sub(/^[;&]?[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?/, "", action)
+            sub(/^[;&]?[[:space:]]*trap[[:space:]]+/, "", action)
+            if (action ~ /^-[pPl]+([[:space:]]|$)/) continue
+            sub(/^--[[:space:]]+/, "", action)
             sub(/[[:space:]]+$/, "", action)
             signals = action; bodyword = ""
             if (match(action, /^["\047].*["\047]/)) {

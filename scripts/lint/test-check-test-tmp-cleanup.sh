@@ -85,6 +85,8 @@ echo "trap exit INT TERM" >>"$W/test-reset.sh"
 row "an interrupt trap leaves the exit trap intact" 0 "$W/test-reset.sh"
 { cat "$W/test-reset.sh"; echo "trap exit-handler INT"; } >"$W/test-handler.sh"
 row "a hyphenated interrupt handler leaves the exit trap intact" 0 "$W/test-handler.sh"
+echo "trap -p EXIT" >>"$W/test-handler.sh"
+row "printing an exit trap does not replace it" 0 "$W/test-handler.sh"
 for override in "cleanup EXIT" "exit INT EXIT" ": EXIT" "0 INT" "2 0" "./cleanup.sh EXIT" "cleanup-tmp EXIT" "\$cleanup EXIT"; do
     { cat "$W/test-reset.sh"; echo "trap $override"; } >"$W/test-override.sh"
     row "trap $override replaces the exit cleanup" 1 "$W/test-override.sh"
