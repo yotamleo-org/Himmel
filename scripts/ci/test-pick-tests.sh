@@ -174,7 +174,7 @@ echo deps >> "$CALLS"
 STUB
 mkdir -p "$fx/scripts/lib"
 cat > "$fx/scripts/lib/js-tests-end.sh" << 'STUB'
-echo "ends $*" >> "$CALLS"
+echo "ends <$1> ${*:2}" >> "$CALLS"
 STUB
 echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
 cp "$here"/{pick-parts.sh,other-durations.tsv} "$fx/scripts/ci/"
@@ -185,7 +185,7 @@ starts() {
     printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
     if run_part && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
-starts "a .mjs test written for bun starts with bun, the others with node" 'ends -- bun test ./b.test.mjs|ends -- bun test ./c.test.mjs|ends -- node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
+starts "a .mjs test written for bun starts with bun, the others with node" 'ends <--> bun test ./b.test.mjs|ends <--> bun test ./c.test.mjs|ends <--> node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
 echo "folder $1 $2" >> "$CALLS"
 STUB
