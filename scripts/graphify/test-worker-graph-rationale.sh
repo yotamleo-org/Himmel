@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-worker-graph-rationale.sh -- worker-graph.sh asks graphify for the stored `rationale` text of a
 # semantic node (--rationale: a WHY suffix on the NODE line for query, a Rationale line for
-# explain) and ranks why/how answers by it. Stub rows run everywhere; the five-question table
-# runs the real graphify against scripts/graphify/fixtures/rationale-graph.json and is skipped
-# when the installed graphify does not take --rationale.
+# explain) and ranks why/how answers by it.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/worker-graph.sh"

@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lib/test-claude-version.sh - suite for scripts/lib/claude-version.sh and
 # chief_context_model_takes_1m_suffix.
-#
-# Fixtures: `claude --version` prints `2.1.296 (Claude Code)` on the station that
-# wrote this (copied from the real binary, not hand-written); the stub claude
-# below reproduces that shape with a version swapped in.
 # shellcheck disable=SC2015,SC2016  # `A && ok || fail` is the suite's check idiom; the stub body is a literal
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

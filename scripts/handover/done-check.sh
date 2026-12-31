@@ -51,6 +51,7 @@ caller_line() {
         printf 'Caller: check not done: unreadable'
         return 0
     fi
+    ticket="$(printf '%s\n' "$ticket" | sed -E -e "/^[[:space:]]*(\`{3,}[^\`]*)?\$/d" -e 's/^#{1,6} //' -e "s/[*\`\\\\]//g")"
     if ! printf '%s\n' "$ticket" | grep -iE '^[[:space:]]*(([-*]|[0-9]+\.)[[:space:]]+)?Runs:[[:space:]]*[^[:space:]]' | grep -qivE 'Runs:[[:space:]]*(no|none|nothing|n/a)[[:space:].]*$'; then
         printf 'Caller: the ticket has no "Runs:" line, so it claims no caller'
     elif [ ! -f "$gate" ]; then

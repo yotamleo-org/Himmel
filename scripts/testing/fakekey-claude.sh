@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
+# fakekey-claude.sh — credential-free headless claude runner for startup-only tests; source it.
 # launch-profile-ok-file: startup tests run claude under a fake key with no model turn; a role profile would change the config under test
-# fakekey-claude.sh — credential-free headless claude runner for startup-only tests
-# Source it, then call:
-# (http://127.0.0.1:9), FAKEKEY_NONESSENTIAL (1 sets
-
 FAKEKEY_KEY="sk-ant-fake-000000000000"
 
 fakekey_loopback_url() {
   case "$1" in
-    *@*) return 1 ;; # userinfo (http://localhost:9@evil): the real host is after the @
+    *@*) return 1 ;;
   esac
   case "$1" in
     http://127.0.0.1 | http://127.0.0.1[:/]* | https://127.0.0.1 | https://127.0.0.1[:/]*) return 0 ;;
