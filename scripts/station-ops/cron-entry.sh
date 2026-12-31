@@ -1,6 +1,7 @@
 #!/bin/bash
 # cron-entry v1: set or remove ONE line tagged "# HIMMEL-<tag>" in the operator's crontab.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
@@ -12,7 +13,6 @@ Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=cron-entry ... result
 EOF
   exit 0 ;;
 esac
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 WANT_UID=0
 if [ "$(id -u)" != 0 ]; then

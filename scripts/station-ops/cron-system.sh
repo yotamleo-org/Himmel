@@ -1,6 +1,7 @@
 #!/bin/bash
 # cron-system v1: set or remove /etc/cron.d/himmel-<tag>, a system cron job.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
@@ -14,7 +15,6 @@ Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=cron-system ... resul
 EOF
   exit 0 ;;
 esac
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 WANT_UID=0
 if [ "$(id -u)" != 0 ]; then ROOT=${HIMMEL_OPS_ROOT:-}; WANT_UID=$(id -u); fi

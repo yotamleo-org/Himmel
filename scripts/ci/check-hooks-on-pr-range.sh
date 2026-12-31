@@ -8,8 +8,8 @@ case "${1:-}" in
   cat <<'EOF'
 check-hooks-on-pr-range.sh: re-run a pre-push gate over a PR's range in CI.
 Usage: check-hooks-on-pr-range.sh --attest <platforms|security> [--base <sha>]
-       check-hooks-on-pr-range.sh [--base <sha>] -- <hook> [args...]    (<hook>: a path under scripts/hooks/)
---attest: some non-merge commit of the range must carry that trailer; a bot PR author is exempt.
+       check-hooks-on-pr-range.sh [--base <sha>] -- <hook> [args...]    (<hook>: scripts/hooks/check-*.sh)
+--attest: some non-merge commit of the range must carry that trailer; Dependabot as the PR author is exempt.
 Hook mode runs the unchanged hook in a throw-away clone that looks like a feature branch, with gh failing.
 With no base it passes, except on a pull_request event, where an unresolved or empty range or a
 shallow checkout is exit 2.

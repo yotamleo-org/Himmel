@@ -11,9 +11,9 @@ Usage: plan-shards.sh <n> [<scan root>] [-- <runner args>]    (root defaults .)
 Prints shards=[..], absent_shards=.. and shard_total=.. lines. When the listing or the ledger cannot
 be read it plans all <n> and probes each shard.
 Variables: SUITE_DURATIONS (ledger file).
-Exit: 0 plan printed, 2 usage or no scratch directory.
+Exit: 0 plan printed, 2 usage (this text too) or no scratch directory.
 EOF
-  exit 0 ;;
+  exit 2 ;;
 esac
 
 TARGET_S=90

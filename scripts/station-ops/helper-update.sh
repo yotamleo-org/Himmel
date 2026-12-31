@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs the afk-sudo helper tree from one commit; runs as root after an approval.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
@@ -13,7 +14,6 @@ Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=helper-update ... res
 EOF
   exit 0 ;;
 esac
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 if [ "$(id -u)" != 0 ]; then
     ROOT=${HIMMEL_OPS_ROOT:-}

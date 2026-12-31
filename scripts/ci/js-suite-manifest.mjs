@@ -239,8 +239,8 @@ if (process.argv[2] === '-h' || process.argv[2] === '--help') {
   console.log([
     'js-suite-manifest.mjs: turn each JS test runner\'s report into `ran <rc> <path>` or `skip <path>` lines.',
     'Usage: js-suite-manifest.mjs --out <file> --report <node|bun|vitest> <report-file> <cwd> [--report ...]',
-    'A path resolves against its report\'s <cwd> and is kept only when git tracks it. A missing or cut report',
-    'adds `partial`.',
+    'A path resolves against its report\'s <cwd>. A built file counts as the source its map names. Only paths git',
+    'tracks are kept. A missing or cut report adds `partial`.',
     'Exit: 0 once the arguments parse (a writer fault only means fewer lines), otherwise 2.',
   ].join('\n'));
   process.exitCode = 0;

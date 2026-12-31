@@ -1,6 +1,7 @@
 #!/bin/bash
 # Starts or stops the Docker units for the current boot.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
@@ -12,7 +13,6 @@ Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=docker ... result=...
 EOF
   exit 0 ;;
 esac
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 if [ "$(id -u)" != 0 ]; then
     [ -z "${HIMMEL_OPS_BIN:-}" ] || PATH="$HIMMEL_OPS_BIN:$PATH"
 fi

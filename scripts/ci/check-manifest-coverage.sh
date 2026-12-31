@@ -5,12 +5,13 @@ set -uo pipefail
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
-check-manifest-coverage.sh: Dependabot watches every dependency manifest, and each watched directory
-has a release-age buffer of at least 3 days.
+check-manifest-coverage.sh: Dependabot watches every dependency manifest, and each watched bun, npm or
+pip directory has a release-age buffer of at least 3 days.
 Usage: check-manifest-coverage.sh [repo-root]    (default: this checkout)
 Buffers: bunfig.toml minimumReleaseAge (bun), .npmrc min-release-age (npm), uv.toml exclude-newer (pip).
 Every dependabot updates entry sets labels: []. Exempt prefixes are listed in the script.
-Exit: 0 covered and buffered, 1 violations (ERROR lines), 2 no .github/dependabot.yml under the root.
+Exit: 0 covered and buffered, 1 violations (ERROR lines), 2 no .github/dependabot.yml under the root
+or its files cannot be listed.
 EOF
   exit 2 ;;
 esac

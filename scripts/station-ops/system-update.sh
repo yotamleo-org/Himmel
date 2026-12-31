@@ -1,20 +1,20 @@
 #!/bin/bash
 # system-update v1: upgrade every installed package.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
 system-update.sh: upgrade every installed package (pacman -Syu, or apt-get update and upgrade).
 Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
-Usage: system-update.sh [--check] --id ID --operator-user U
---check lists what the last package index sync would upgrade and syncs nothing. A changed run says
-reboot_recommended=yes|no. A held package lock fails the run; nothing is forced.
+Usage: system-update.sh [--check] --id ID [--operator-user U]    (U is not used)
+--check syncs nothing and says how many packages the last index sync would upgrade. It and a changed
+run say reboot_recommended=yes|no. A held package lock fails the run; nothing is forced.
 The full log is /var/log/himmel/ops/<id>.log.
 Exit: 0 ok, 1 failed. The last line is op=system-update ... result=...
 EOF
   exit 0 ;;
 esac
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 if [ "$(id -u)" != 0 ]; then
     ROOT=${HIMMEL_OPS_ROOT:-}

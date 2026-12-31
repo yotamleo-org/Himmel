@@ -1,6 +1,7 @@
 #!/bin/bash
 # chief-restart v2: send the operator's registered T3 chief thread a message to reload its handover doc.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
@@ -13,7 +14,6 @@ Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=chief-restart ... res
 EOF
   exit 0 ;;
 esac
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 id=- check=0 user='' session='' chief='' doc='' repo=''
 say() {

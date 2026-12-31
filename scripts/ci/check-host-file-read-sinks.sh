@@ -8,7 +8,7 @@ case "${1:-}" in
   cat <<'EOF'
 check-host-file-read-sinks.sh: flag newly added shell lines that read a file named by argv or the
 environment with no allowlist near them.
-Usage: check-host-file-read-sinks.sh --range [--merge-ref] <base>
+Usage: check-host-file-read-sinks.sh --range <base> | --range --merge-ref
 Only added lines of *.sh and *.bash count. --merge-ref: the range is HEAD^1..HEAD.
 A line passes with an allowlist check within 3 lines, or `# read-sink-ok: <why>` on it or above it.
 Exit: 0 clean, 1 findings (file:line), 2 usage or git error.

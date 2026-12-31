@@ -5,7 +5,7 @@ set -uo pipefail
 case "${1:-}" in
 -h|--help)
   cat <<'EOF'
-check-commit-range.sh: run the commit message gate over every commit of <base>..HEAD.
+check-commit-range.sh: run the commit message gate over every commit of <base>..HEAD, merges left out.
 Usage: check-commit-range.sh [--merge-ref] [<base-ref-or-sha>]
 --merge-ref: when HEAD is a merge commit, the base is HEAD^1.
 Base otherwise: the argument, else $COMMIT_RANGE_BASE, else the merge base with origin/main or master.

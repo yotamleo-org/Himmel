@@ -9,7 +9,8 @@ Usage: recover.sh    (no arguments)
 It acts only when root armed a marker for this user, once per arming: check and start the services,
 check the Telegram bridge, message the T3 chief registered with the marker's doc, send one status.
 Variables: HIMMEL_RECOVER_SERVICES (default telegram-bridge.service).
-Exit: 0 done or nothing to do, 1 the marker is unreadable or a step failed (the status still goes out).
+Exit: 0 done or nothing to do; 1 the marker, the state folder or the lock cannot be used (no status goes
+out), or a step failed (the status is still tried). A status that cannot be sent is only said on stderr.
 EOF
   exit 0 ;;
 esac

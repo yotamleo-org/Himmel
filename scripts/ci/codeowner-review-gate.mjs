@@ -268,7 +268,8 @@ if (isMain(import.meta.url)) {
     console.log([
     'codeowner-review-gate.mjs: the decision behind the required `codeowner-review-gate` check.',
     'Passes when the PR author has write or higher on the repo and is not a bot, or when every code owner of',
-    'the changed paths has an APPROVED latest review on the current head. Anything unreadable fails.',
+    'the changed paths approved the current head: the latest review counts, one that only comments does not.',
+    'Anything unreadable fails.',
     'Usage: --repo owner/name --pr-number N --base-sha SHA    (live; CODEOWNERS is read at the base, never the head)',
     '       --pr-file F --permission-file F --reviews-file F --files-file F --codeowners-file F    (offline)',
     'Exit: 0 PASS, 1 FAIL, 2 ERROR (usage, unreadable input or API failure).',

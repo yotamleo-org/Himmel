@@ -10,8 +10,8 @@ lint-required-check-cancel.sh: a workflow that provides a required check must no
 another that nothing re-triggers.
 Usage: lint-required-check-cancel.sh --required FILE WORKFLOW.yml...
 FILE: the rules/branches response, or a text file with one required context per line.
-Flags cancel-in-progress that can be true (except on pull_request only) and a concurrency group shared
-by several events without github.event_name.
+Flags cancel-in-progress unless it is false or exactly github.event_name == 'pull_request', and a
+concurrency group shared by several events that names neither github.event_name nor github.run_id.
 Exit: 0 clean, 1 findings (path: kind: detail), 2 usage, unreadable input or PyYAML missing.
 EOF
   exit 2 ;;
