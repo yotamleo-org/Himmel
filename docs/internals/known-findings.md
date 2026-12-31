@@ -107,8 +107,8 @@ values the gates depend on are written out:
   without a better answer.
 - `review_info: true` keeps the section that shows that this file, not the web
   settings, drove the review.
-- `auto_review` off: a review on every push would use up the shared rate limit. One
-  review is asked for when the pull request opens (see `enforcement.md`).
+- `auto_review` off: a review on every push would use up the shared rate limit. When
+  and for which pull requests a review is asked for stands in `enforcement.md`.
 - `finishing_touches` off: each one pushes a bot commit or opens a stacked pull
   request, and a moved head discards the review.
 - `chat.allow_non_org_members: false`: on a public repo anyone could otherwise
