@@ -91,7 +91,7 @@ written to the audit log (results: `confirm-issued`, `confirm-refused`,
 Command syntax and per-op behavior live in [`router.ts`](router.ts) and the
 header of [`break-glass.sh`](break-glass.sh) (`/station-status`,
 `/revert-main <pr>`, `/repin-hooks`,
-`/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
+`/launch-worker <N-label>`, `/cr-reset <pr>`,
 `/close-wrapped [<N-label>]`, `/relaunch-chief [<name>]`, `/restart-bridge`,
 `/allow-rule <id>`). Always pass the registered chief name (`chief` or ending in
 `-chief`) to `/relaunch-chief <name>`: omitting `<name>` looks up `console`
@@ -109,11 +109,8 @@ reporting `already reverted ..., sync failed` if sync fails — if the receipt
 could not be saved, the command tells you not to run `/revert-main` again and
 to use `/repin-hooks`).
 
-**`--hook-bypass` narrowly reverses the earlier bypass retirement for workers.** `/launch-worker` with
-`--hook-bypass` exports only `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1`. Every other
-`*_OK` variable, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWN_POLLER` is scrubbed from
-every child. It cannot name a path: only a label that resolves to a
-sha256-recorded launcher (a manifest worker is refused with it). `/relaunch-chief` takes no bypass, and
+Every `*_OK` variable, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWN_POLLER` is scrubbed
+from what `/launch-worker` and `/relaunch-chief` start. Neither takes a bypass, and
 `/launch-bypass-worker` stays retired.
 
 **Lockout recovery** (a merged hook change locks every tool, as #2202 did):
@@ -402,7 +399,6 @@ that `run.ts` builds from the descriptor at spawn:
   one command runs outside the sandbox, with one allow rule and no env prefix:
   `node <primary>/scripts/jira/dist/index.js create …`, the only way the
   release folder is written. Every other `jira` verb stays sandboxed.
-  `headed-arm-worker.sh` is not excluded.
 
 Every root is realpathed at spawn and a symlinked root refuses the spawn.
 `scripts/telegram/smoke-bridge-sandbox.sh` (billed, `HIMMEL_BILLED_OK=1`) is the

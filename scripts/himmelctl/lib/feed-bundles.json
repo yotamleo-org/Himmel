@@ -63,7 +63,7 @@
     {
       "id": "bypass",
       "title": "Bypass flags",
-      "rows": ["flag:*", "doctor:C103-bypass-launcher"]
+      "rows": ["flag:*"]
     },
     {
       "id": "lanes",
