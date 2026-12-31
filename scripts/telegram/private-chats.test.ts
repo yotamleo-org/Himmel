@@ -1,8 +1,8 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendLine, sessionDir } from "./bus";
+import { appendLine, appendOutboxLine, openChat, sessionDir } from "./bus";
 import { flushOutboxes, handleInbound, replyViaOutbox } from "./poller";
 
 const made: string[] = [];
@@ -44,4 +44,40 @@ test("a notice for a group that may no longer receive goes to the private chat n
   await replyViaOutbox(r, -50, "a warning", undefined, undefined, undefined, undefined, undefined, undefined, { chat: 11, group: "errors" });
   for (let i = 0; i < 2; i++) await flushOutboxes(r, async (chat, text) => { sent.push([chat, text]); return sent.length; }, undefined, async () => {}, react);
   expect(sent).toEqual([[11, "(the errors group did not take this) a warning"]]);
+});
+
+test("two private chats that write first at the same time never share a session", async () => {
+  for (let i = 0; i < 40; i++) {
+    const r = root(), chats = [11, 22, 33];
+    const opened = await Promise.all(chats.map((c) => openChat(r, c)));
+    expect(new Set(opened.map((o) => o.session)).size).toBe(3);
+    expect(opened.map((o) => o.meta.chat_id)).toEqual(chats);
+  }
+});
+
+test("a line about a ticket another private chat started is not passed on, and its writer is told", async () => {
+  const r = root(), ran: string[] = [], notes: [number, string][] = [];
+  const run = async (s: string) => { ran.push(s); };
+  const say = (chat: number, text: string, id: number) => handleInbound(r, { from: chat, chat_id: chat, text, update_id: id }, run, undefined, undefined, () => true, async (c, t) => { notes.push([c, t]); });
+  await say(11, "work on ABC-1", 1);
+  await say(22, "ABC-1: how far is it", 2);
+  expect(ran).toEqual(["ABC-1"]);
+  expect(notes.map(([c]) => c)).toEqual([22]);
+  expect(notes[0]![1]).toContain("ABC-1 was started in another chat");
+  await say(11, "ABC-1: how far is it", 3);
+  expect(ran).toEqual(["ABC-1", "ABC-1"]);
+});
+
+test("a numbered message does not go to a private chat that was taken off the list since the start", async () => {
+  const hex = "e".repeat(64), r = root(), sent: number[] = [], list = new Set([-50]);
+  const react = { allowed: () => true, mayReceive: async (c: number) => list.has(c), send: async () => true };
+  await appendOutboxLine(r, -50, { text: "ask", console: "chief-x", request_id: `${hex}-0`, request_hash: hex, fallback_chat: 11, fallback_group: "errors" });
+  const outbox = join(sessionDir(r, "group_-50"), "outbox.jsonl"), again = () => writeFileSync(`${outbox}.retry-${hex}-0`, JSON.stringify({ attempts: 2, next: 0 }));
+  const flush = () => flushOutboxes(r, async (chat) => { sent.push(chat); return chat === 11 ? 77 : undefined; }, undefined, async () => {}, react);
+  again(); await flush();
+  expect(sent).toEqual([-50]);
+  list.add(11);
+  again(); await flush();
+  expect(sent).toEqual([-50, -50, 11]);
+  expect(existsSync(`${outbox}.retry-${hex}-0`)).toBe(false);
 });

@@ -149,10 +149,12 @@ export async function openChat(root: string, chat_id: number): Promise<{ session
   const meta: Meta = { chat_id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null };
   let session = await chatSession(root, chat_id);
   await ensureSession(root, session);
-  if (session === FIRST_PRIVATE && !await readMeta(root, session)) {
-    const dir = sessionDir(root, session), own = join(dir, `meta.json.${randomUUID()}.tmp`);
-    await atomicWrite(own, JSON.stringify(meta));
-    try { await link(own, join(dir, "meta.json")); } catch (e: any) { if (e?.code !== "EEXIST") throw e; } finally { await unlink(own); }
+  if (session === FIRST_PRIVATE) {
+    if (!await readMeta(root, session)) {
+      const dir = sessionDir(root, session), own = join(dir, `meta.json.${randomUUID()}.tmp`);
+      await atomicWrite(own, JSON.stringify(meta));
+      try { await link(own, join(dir, "meta.json")); } catch (e: any) { if (e?.code !== "EEXIST") throw e; } finally { await unlink(own); }
+    }
     session = await chatSession(root, chat_id);
     await ensureSession(root, session);
   }

@@ -465,6 +465,14 @@ async function handleMemberTicketRoute(root: string, msg: DeliveredMsg, route: E
   await appendInboxOnce(join(sessionDir(root, route.ticket), "inbox.jsonl"), join(root, "handled-update.hw"), route.text, msg, false);
 }
 
+async function startedInOtherPrivateChat(root: string, msg: DeliveredMsg, ticket: string, notifyChat?: NotifyChatFn): Promise<boolean> {
+  const home = (await readMeta(root, ticket))?.chat_id;
+  if (home === undefined || home < 0 || msg.chat_id < 0 || home === msg.chat_id) return false;
+  try { await notifyChat?.(msg.chat_id, `${ticket} was started in another chat and is answered there, so this was not passed on`); }
+  catch (e) { logRedacted(`[poller] the note about ${ticket} could not be delivered for chat ${redactChatId(msg.chat_id)}: ${e}`); }
+  return true;
+}
+
 export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, triage: TriageFn = (text, sessionLabel, fromOperator) => classifyForSpawn(text, { sessionLabel, fromOperator }), isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate): Promise<void> {
   if (await takenBeforeRouting(root, auto, msg, consoleRoute)) return;
   const fromOperator = isOperator(msg.from, msg.chat_id, msg.sender_chat);
@@ -515,6 +523,7 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
         return ((_: never) => { throw new Error(`unhandled triage verdict: ${String(_)}`); })(floored);
     }
   }
+  if ("ticket" in route && await startedInOtherPrivateChat(root, msg, route.ticket, notifyChat)) return;
   if ("ticket" in route && !fromOperator) { await handleMemberTicketRoute(root, msg, route, notifyChat); return; }
   let meta: Meta | null;
   if (session === ownSession) ({ session, meta } = await openChat(root, msg.chat_id));
@@ -881,9 +890,10 @@ async function dropOldMarkers(root: string, s: string, start: number): Promise<s
 }
 
 async function sendIfAllowed(out: { fallback_chat?: unknown } | null, chat: number, toChat: SendFn, react?: ReactDeps): Promise<SendFn | null> {
-  if (!out || !react?.mayReceive || await react.mayReceive(chat)) return toChat;
-  if (typeof out.fallback_chat !== "number" || !react.allowed(out.fallback_chat)) return null;
-  return async (to, ...rest) => to === chat ? undefined : toChat(to, ...rest);
+  if (!out || !react?.mayReceive) return toChat;
+  const may = react.mayReceive, dm = out.fallback_chat;
+  if (!await may(chat) && !(typeof dm === "number" && react.allowed(dm) && await may(dm))) return null;
+  return async (to, ...rest) => await may(to) ? toChat(to, ...rest) : undefined;
 }
 
 export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {
