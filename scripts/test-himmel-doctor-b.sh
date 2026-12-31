@@ -1337,14 +1337,19 @@ printf '%s %s\n' "${HIMMEL_ALERT_KIND:-}" "$1" >> "$C40_SENT"
 SEND
     chmod +x "$c40_t/send"; : > "$c40_t/sent"
     mkdir -p "$c40_t/qmdbin" "$c40_t/noqmd"; printf '#!/usr/bin/env bash\nexit 0\n' > "$c40_t/qmdbin/qmd"; chmod +x "$c40_t/qmdbin/qmd"
-    local d c40_cmd c40_src src_path="${1:-$PATH}"
+    local d c40_cmd c40_src c40_dir src_path="${1:-$PATH}"
     for c40_cmd in bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node claude codex; do
         c40_src="$(PATH="$src_path" command -v "$c40_cmd" 2>/dev/null)" || continue
+        case "$c40_src" in
+            /*) ;;
+            */*) c40_dir="$(cd "${c40_src%/*}" 2>/dev/null && pwd -P)" || continue; c40_src="$c40_dir/${c40_src##*/}" ;;
+            *) continue ;;
+        esac
         ln -sf "$c40_src" "$c40_t/noqmd/$c40_cmd" 2>/dev/null || { cp "$c40_src" "$c40_t/noqmd/$c40_cmd" && chmod +x "$c40_t/noqmd/$c40_cmd"; }
     done
     c40_nq_path="$c40_t/noqmd"
     IFS=: read -ra c40_path_dirs <<< "$src_path"
-    for d in "${c40_path_dirs[@]}"; do [ -x "$d/qmd" ] || c40_nq_path="$c40_nq_path:$d"; done
+    for d in "${c40_path_dirs[@]}"; do [ -x "${d:-.}/qmd" ] || c40_nq_path="$c40_nq_path:$d"; done
 }
 c40_status() {
     jq -n --argjson d "$1" --arg a "$2" --arg t "$3" '{items:[{id:"qmd-daemon",desired:$d,actual:$a,detail:$t}]}' > "$c40_t/status.json"
@@ -1425,6 +1430,32 @@ if grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F 'qmd is optional' && ! gre
     pass "C40 colocated qmd/bash/tr -> scrubbed PATH keeps bash and tr, omits qmd"
 else
     fail "C40 colocated qmd/bash/tr -> $(printf '%s' "$out" | head -4)"
+fi
+
+echo "== C40: a relative PATH folder with qmd, bash and tr links absolute targets into noqmd =="
+c40_coloc="$FAKEROOT/c40-relcoloc"; mkdir -p "$c40_coloc" || { fail "C40 relcoloc: mkdir failed"; exit 1; }
+for c40_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c40_coloc/$c40_stub"; chmod +x "$c40_coloc/$c40_stub"; done
+for c40_c in bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln; do
+    c40_s="$(command -v "$c40_c" 2>/dev/null)" || continue
+    ln -sf "$c40_s" "$c40_coloc/$c40_c" 2>/dev/null || { cp "$c40_s" "$c40_coloc/$c40_c" && chmod +x "$c40_coloc/$c40_c"; }
+done
+c40_pwd="$PWD"
+cd "$FAKEROOT" || { fail "C40 relcoloc: cd FAKEROOT failed"; exit 1; }
+c40_setup "c40-relcoloc"
+cd "$c40_pwd" || { fail "C40 relcoloc: cd back failed"; exit 1; }
+if PATH="$c40_nq_path" command -v qmd >/dev/null 2>&1; then fail "C40 relative colocated qmd: qmd leaked onto c40_nq_path"; fi
+c40_probe_fixture down no
+out="$(env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
+    PATH="$FAKEBIN:$c40_nq_path" C40_MODE=down C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
+    C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="$c40_t/no-such-qmd" \
+    CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --only c40 --no-color 2>&1)"
+c40_ok_links=0
+[ -x "$c40_t/noqmd/bash" ] && [ -x "$c40_t/noqmd/tr" ] && c40_ok_links=1
+rm -rf "$c40_t" "$c40_coloc"
+if [ "$c40_ok_links" -eq 1 ] && grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F 'qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+    pass "C40 relative PATH entry -> noqmd targets stay executable from any directory"
+else
+    fail "C40 relative PATH entry -> links=$c40_ok_links $(printf '%s' "$out" | head -4)"
 fi
 
 echo "== C40: served vec probe -> OK, probe bounded and really vec (RED) =="

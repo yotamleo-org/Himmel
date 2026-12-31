@@ -1695,19 +1695,24 @@ c89_reset; printf 'models:\n  rerank: "openai:cohere/rerank-4-fast"\n' > "$c89_t
 out="$(c89_run)"
 if grepq "$out" 'OK   C89-qmd-rerank' && grepq "$out" -F 'remote reranker' && ! grepq "$out" 'WARN C89'; then pass "C89 quoted remote reranker -> OK"; else fail "C89 quoted remote reranker -> $(printf '%s' "$out" | head -4)"; fi
 c89_scrub_path() {
-    local src_path="$1" c89_cmd c89_src c89_d c89_ifs c89_f=0
+    local src_path="$1" c89_cmd c89_src c89_dir c89_d c89_ifs c89_f=0
     rm -rf "${c89_t:?}/stubbin"
     mkdir -p "$c89_t/bun/install/global/node_modules/@tobilu/qmd/dist/cli" "$c89_t/stubbin"
     : > "$c89_t/bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
     printf '#!/bin/sh\nexit 0\n' > "$c89_t/stubbin/bun"; chmod +x "$c89_t/stubbin/bun"
     for c89_cmd in bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node claude codex; do
         c89_src="$(PATH="$src_path" command -v "$c89_cmd" 2>/dev/null)" || continue
+        case "$c89_src" in
+            /*) ;;
+            */*) c89_dir="$(cd "${c89_src%/*}" 2>/dev/null && pwd -P)" || continue; c89_src="$c89_dir/${c89_src##*/}" ;;
+            *) continue ;;
+        esac
         ln -sf "$c89_src" "$c89_t/stubbin/$c89_cmd" 2>/dev/null || { cp "$c89_src" "$c89_t/stubbin/$c89_cmd" && chmod +x "$c89_t/stubbin/$c89_cmd"; }
     done
     case "$-" in *f*) c89_f=1 ;; esac
     set -f
     c89_path="$c89_t/stubbin"; c89_ifs="$IFS"; IFS=:
-    for c89_d in $src_path; do [ -e "$c89_d/qmd" ] || [ -L "$c89_d/qmd" ] || c89_path="$c89_path:$c89_d"; done
+    for c89_d in $src_path; do [ -e "${c89_d:-.}/qmd" ] || [ -L "${c89_d:-.}/qmd" ] || c89_path="$c89_path:$c89_d"; done
     IFS="$c89_ifs"
     [ "$c89_f" -eq 1 ] || set +f
 }
@@ -1728,6 +1733,21 @@ c89_scrub_path "$c89_t/coloc"
 if PATH="$c89_path" command -v qmd >/dev/null 2>&1; then fail "C89 colocated qmd: qmd leaked onto scrubbed PATH"; fi
 out="$(env -u QMD_RERANK -u QMD_RERANK_MODEL -u QMD_DAEMON_DISABLED -u HIMMEL_DOCTOR_QMD_BIN HOME="$c89_t/home" BUN_INSTALL="$c89_t/bun" PATH="$c89_path" QMD_CONFIG_DIR="$c89_t/cfg" HIMMEL_DOCTOR_QMD_MODELS_DIR="$c89_t/models" QMD_DAEMON_OFF_FLAG="$c89_t/no-such-flag" QMD_RERANK=OFF bash "$DOC" --only c89 --no-color 2>&1)"
 if grepq "$out" 'WARN C89-qmd-rerank' && ! grepq "$out" -F 'not installed'; then pass "C89 colocated qmd/bash/tr -> checked, WARN"; else fail "C89 colocated qmd/bash/tr -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C89: a relative PATH folder with qmd, bash and tr links absolute targets into stubbin =="
+c89_reset; c89_gguf
+mkdir -p "$c89_t/relcoloc"
+for c89_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c89_t/relcoloc/$c89_stub"; chmod +x "$c89_t/relcoloc/$c89_stub"; done
+for c89_c in bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node; do
+    c89_s="$(command -v "$c89_c" 2>/dev/null)" || continue
+    ln -sf "$c89_s" "$c89_t/relcoloc/$c89_c" 2>/dev/null || { cp "$c89_s" "$c89_t/relcoloc/$c89_c" && chmod +x "$c89_t/relcoloc/$c89_c"; }
+done
+c89_pwd="$PWD"
+cd "$c89_t" || { fail "C89 relcoloc: cd failed"; exit 1; }
+c89_scrub_path "relcoloc"
+cd "$c89_pwd" || { fail "C89 relcoloc: cd back failed"; exit 1; }
+if PATH="$c89_path" command -v qmd >/dev/null 2>&1; then fail "C89 relative colocated qmd: qmd leaked onto scrubbed PATH"; fi
+out="$(env -u QMD_RERANK -u QMD_RERANK_MODEL -u QMD_DAEMON_DISABLED -u HIMMEL_DOCTOR_QMD_BIN HOME="$c89_t/home" BUN_INSTALL="$c89_t/bun" PATH="$c89_path" QMD_CONFIG_DIR="$c89_t/cfg" HIMMEL_DOCTOR_QMD_MODELS_DIR="$c89_t/models" QMD_DAEMON_OFF_FLAG="$c89_t/no-such-flag" QMD_RERANK=OFF bash "$DOC" --only c89 --no-color 2>&1)"
+if [ -x "$c89_t/stubbin/bash" ] && [ -x "$c89_t/stubbin/tr" ] && grepq "$out" 'WARN C89-qmd-rerank' && ! grepq "$out" -F 'not installed'; then pass "C89 relative PATH entry -> checked, WARN"; else fail "C89 relative PATH entry -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C89: QMD_RERANK=0 and QMD_RERANK=FALSE also warn =="
 c89_reset; c89_gguf
 out="$(c89_run QMD_RERANK=0)"; out2="$(c89_run QMD_RERANK=FALSE)"
