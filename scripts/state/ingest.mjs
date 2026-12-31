@@ -549,55 +549,29 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   return ids.length;
 }
 
+const PULL_SLICES = 16;
+const PULL_SLICE_MS = DAY / PULL_SLICES;
+const PULL_OPEN_FIELDS = 'totalCount pageInfo{hasNextPage}nodes{number title isDraft headRefOid mergeable commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}';
 const PULL_QUERY = [
-  'query($owner:String!,$name:String!,$mergedQuery:String!){',
+  `query($owner:String!,$name:String!,${Array.from({ length: PULL_SLICES }, (_, i) => `$m${i}:String!`).join(',')}){`,
   'repository(owner:$owner,name:$name){',
-  'open:pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){',
-  'pageInfo{hasNextPage}',
-  'nodes{number title isDraft headRefOid mergeable ',
-  'commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){',
-  'pageInfo{hasNextPage}',
-  'nodes{__typename ',
-  '... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ',
-  '... on StatusContext{context state createdAt}',
-  '}}}}}}}',
+  `open:pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){${PULL_OPEN_FIELDS}}`,
+  `openOld:pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:ASC}){${PULL_OPEN_FIELDS}}`,
+  'recentMerged:pullRequests(states:MERGED,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title headRefOid mergedAt}}',
+  'recentClosed:pullRequests(states:CLOSED,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number}}',
   '}',
-  'merged:search(query:$mergedQuery,type:ISSUE,first:100){',
-  'pageInfo{hasNextPage}',
-  'nodes{... on PullRequest{number title headRefOid mergedAt}}',
-  '}}',
+  Array.from({ length: PULL_SLICES }, (_, i) => `m${i}:search(query:$m${i},type:ISSUE,first:100){pageInfo{hasNextPage}nodes{... on PullRequest{number title headRefOid mergedAt}}}`).join(''),
+  '}',
 ].join('');
 
-const PULL_FAILED = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'CANCELLED', 'STALE']);
-const PULL_PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
+const PULL_ROLLUP = { SUCCESS: 'passed', FAILURE: 'failed', ERROR: 'failed', PENDING: 'running', EXPECTED: 'running' };
 const PULL_MERGEABLE = new Set(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']);
 const PULL_FIELDS = ['repo', 'number', 'ticket', 'head', 'step', 'since', 'waits_for', 'hold_reason', 'checks', 'conflict', 'queued', 'merged_at'];
 
-function checksOf(nodes) {
-  const newest = new Map();
-  for (const c of nodes) {
-    if (!c || typeof c !== 'object') continue;
-    const workflow = c.checkSuite?.workflowRun?.workflow?.name ?? c.workflowName ?? '';
-    const label = c.name ?? c.context ?? '';
-    const id = `${workflow}/${label}`;
-    const raw = c.state ?? (c.status === 'COMPLETED' ? c.conclusion : '');
-    const word = String(raw || 'PENDING').toUpperCase();
-    const done = PULL_FAILED.has(word) || PULL_PASSED.has(word);
-    const at = done ? String(c.startedAt ?? c.createdAt ?? '') : '9';
-    const old = newest.get(id);
-    if (!old || at >= old.at) newest.set(id, { at, word });
-  }
-  const words = [...newest.values()].map((x) => x.word);
-  if (!words.length) return 'none';
-  if (words.some((w) => PULL_FAILED.has(w))) return 'failed';
-  if (words.every((w) => PULL_PASSED.has(w))) return 'passed';
-  return 'running';
-}
-
-function pullTicket(title) {
-  const head = [...titleTickets(title)][0];
-  if (head) return head;
-  return String(title ?? '').match(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/)?.[1]?.toUpperCase() ?? '';
+function pullTickets(title) {
+  const head = [...titleTickets(title)];
+  if (head.length) return head;
+  return [...new Set(Array.from(String(title ?? '').matchAll(/\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\]/g), (m) => m[1].toUpperCase()))];
 }
 
 function isQueuedHead(queueDir, number, head) {
@@ -612,76 +586,124 @@ function isQueuedHead(queueDir, number, head) {
   } catch { return false; } finally { fs.closeSync(fd); }
 }
 
+function parseOpenNode(p) {
+  if (!p || typeof p !== 'object') return null;
+  const number = p.number;
+  const head = typeof p.headRefOid === 'string' ? p.headRefOid.toLowerCase() : '';
+  if (!Number.isSafeInteger(number) || number < 1) return null;
+  if (!/^[0-9a-f]{40}$/.test(head)) return null;
+  if (typeof p.title !== 'string' || typeof p.isDraft !== 'boolean') return null;
+  if (!PULL_MERGEABLE.has(p.mergeable)) return null;
+  if (!p.commits || !Array.isArray(p.commits.nodes) || p.commits.nodes.length !== 1) return null;
+  const commit = p.commits.nodes[0]?.commit;
+  if (!commit || typeof commit !== 'object') return null;
+  if (commit.oid !== undefined && String(commit.oid).toLowerCase() !== head) return null;
+  const rollup = commit.statusCheckRollup;
+  let checks;
+  if (rollup === null) {
+    checks = 'none';
+  } else if (rollup && typeof rollup === 'object' && Object.hasOwn(PULL_ROLLUP, rollup.state)) {
+    checks = PULL_ROLLUP[rollup.state];
+  } else {
+    return null;
+  }
+  return { number, title: p.title, isDraft: p.isDraft, head, mergeable: p.mergeable, checks };
+}
+
+function parseMergedNode(p) {
+  if (!p || typeof p !== 'object') return null;
+  const number = p.number;
+  const head = typeof p.headRefOid === 'string' ? p.headRefOid.toLowerCase() : '';
+  const mergedAt = typeof p.mergedAt === 'string' && ISO_RE.test(p.mergedAt) ? p.mergedAt : '';
+  const mergedMs = mergedAt ? Date.parse(mergedAt) : NaN;
+  if (!Number.isSafeInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(head) || typeof p.title !== 'string' || !Number.isFinite(mergedMs)) return null;
+  return { number, title: p.title, head, mergedAt, mergedMs };
+}
+
 function parsePullAnswer(raw, cutoffMs) {
   let resp;
   try { resp = JSON.parse(raw); } catch { return null; }
   if (!resp || typeof resp !== 'object' || Array.isArray(resp)) return null;
   if (Array.isArray(resp.errors) && resp.errors.length > 0) return null;
-  const openConn = resp.data?.repository?.open;
-  const mergedConn = resp.data?.merged;
-  if (!openConn || typeof openConn !== 'object' || !Array.isArray(openConn.nodes) || openConn.pageInfo?.hasNextPage !== false) return null;
-  if (!mergedConn || typeof mergedConn !== 'object' || !Array.isArray(mergedConn.nodes) || mergedConn.pageInfo?.hasNextPage !== false) return null;
-  const open = [];
-  const seenOpen = new Set();
-  for (const p of openConn.nodes) {
-    if (!p || typeof p !== 'object') return null;
-    const number = p.number;
-    const head = typeof p.headRefOid === 'string' ? p.headRefOid.toLowerCase() : '';
-    if (!Number.isSafeInteger(number) || number < 1 || seenOpen.has(number)) return null;
-    if (!/^[0-9a-f]{40}$/.test(head)) return null;
-    if (typeof p.title !== 'string' || typeof p.isDraft !== 'boolean') return null;
-    if (!PULL_MERGEABLE.has(p.mergeable)) return null;
-    if (!p.commits || !Array.isArray(p.commits.nodes) || p.commits.nodes.length !== 1) return null;
-    const commit = p.commits.nodes[0]?.commit;
-    if (!commit || typeof commit !== 'object') return null;
-    if (commit.oid !== undefined && String(commit.oid).toLowerCase() !== head) return null;
-    const rollup = commit.statusCheckRollup;
-    let contexts = [];
-    if (rollup !== null && rollup !== undefined) {
-      if (typeof rollup !== 'object' || !rollup.contexts || !Array.isArray(rollup.contexts.nodes) || rollup.contexts.pageInfo?.hasNextPage !== false) return null;
-      contexts = rollup.contexts.nodes;
+  const repoObj = resp.data?.repository;
+  const openConn = repoObj?.open;
+  const openOldConn = repoObj?.openOld;
+  const recentMergedConn = repoObj?.recentMerged;
+  const recentClosedConn = repoObj?.recentClosed;
+  if (!openConn || typeof openConn !== 'object' || !Array.isArray(openConn.nodes) || typeof openConn.pageInfo?.hasNextPage !== 'boolean') return null;
+  if (!openOldConn || typeof openOldConn !== 'object' || !Array.isArray(openOldConn.nodes)) return null;
+  if (!recentMergedConn || typeof recentMergedConn !== 'object' || !Array.isArray(recentMergedConn.nodes)) return null;
+  if (!recentClosedConn || typeof recentClosedConn !== 'object' || !Array.isArray(recentClosedConn.nodes)) return null;
+  const openMap = new Map();
+  for (const list of [openConn.nodes, openOldConn.nodes]) {
+    const seen = new Set();
+    for (const rawNode of list) {
+      const node = parseOpenNode(rawNode);
+      if (!node || seen.has(node.number)) return null;
+      seen.add(node.number);
+      if (!openMap.has(node.number)) openMap.set(node.number, node);
     }
-    seenOpen.add(number);
-    open.push({
-      number,
-      title: p.title,
-      isDraft: p.isDraft,
-      head,
-      conflict: p.mergeable === 'CONFLICTING' ? 'yes' : 'no',
-      checks: checksOf(contexts),
-    });
   }
-  const merged = [];
-  const seenMerged = new Set();
-  for (const p of mergedConn.nodes) {
-    if (!p || typeof p !== 'object') return null;
-    const number = p.number;
-    const head = typeof p.headRefOid === 'string' ? p.headRefOid.toLowerCase() : '';
-    const mergedAt = typeof p.mergedAt === 'string' && ISO_RE.test(p.mergedAt) ? p.mergedAt : '';
-    const mergedMs = mergedAt ? Date.parse(mergedAt) : NaN;
-    if (!Number.isSafeInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(head) || typeof p.title !== 'string' || !Number.isFinite(mergedMs)) return null;
-    if (seenMerged.has(number)) continue;
-    seenMerged.add(number);
-    if (mergedMs < cutoffMs) continue;
-    merged.push({ number, title: p.title, head, mergedAt });
+  if (openConn.pageInfo.hasNextPage) {
+    if (!Number.isSafeInteger(openConn.totalCount) || openConn.totalCount > 200 || openMap.size < openConn.totalCount) return null;
   }
-  return { open, merged };
+  const mergedMap = new Map();
+  const mergedOlder = new Set();
+  const addMerged = (rawNode) => {
+    const node = parseMergedNode(rawNode);
+    if (!node) return false;
+    if (node.mergedMs < cutoffMs) mergedOlder.add(node.number);
+    else if (!mergedMap.has(node.number)) mergedMap.set(node.number, node);
+    return true;
+  };
+  for (const rawNode of recentMergedConn.nodes) if (!addMerged(rawNode)) return null;
+  for (let i = 0; i < PULL_SLICES; i++) {
+    const slice = resp.data?.[`m${i}`];
+    if (!slice || typeof slice !== 'object' || !Array.isArray(slice.nodes) || slice.pageInfo?.hasNextPage !== false) return null;
+    for (const rawNode of slice.nodes) if (!addMerged(rawNode)) return null;
+  }
+  const recentClosed = new Set();
+  for (const rawNode of recentClosedConn.nodes) {
+    if (!rawNode || typeof rawNode !== 'object' || !Number.isSafeInteger(rawNode.number) || rawNode.number < 1) return null;
+    recentClosed.add(rawNode.number);
+  }
+  return { open: [...openMap.values()], merged: [...mergedMap.values()], mergedOlder, recentClosed };
 }
 
-function holdForPull(number, ticket, ticketHolds, queueHolds) {
-  if (ticket && ticketHolds.has(ticket)) return ticketHolds.get(ticket);
-  if (queueHolds.has(String(number)) || (ticket && queueHolds.has(ticket))) return { operator: false, reason: '' };
+function holdForPull(number, tickets, ticketHolds, queueHolds) {
+  let other = null;
+  for (const ticket of tickets) {
+    const h = ticketHolds.get(ticket);
+    if (!h) continue;
+    if (h.operator) return h;
+    if (!other) other = h;
+  }
+  if (other) return other;
+  if (queueHolds.has(String(number)) || tickets.some((t) => queueHolds.has(t))) return { operator: false, reason: '' };
   return null;
 }
 
-function pullStep(pr, queued, hold) {
+function pullStep(pr, conflict, queued, hold) {
   if (pr.isDraft) return ['Draft', 'agent', ''];
   if (hold) return hold.operator ? ['Waiting for you', 'you', hold.reason] : ['On hold', 'chief', hold.reason];
-  if (pr.conflict === 'yes') return ['Clashes with main', 'agent', ''];
+  if (conflict === 'yes') return ['Clashes with main', 'agent', ''];
   if (pr.checks === 'failed') return ['A check failed', 'agent', ''];
   if (queued === 'yes') return ['Queued to merge', 'merge program', ''];
   if (pr.checks === 'passed') return ['Checks passed', 'chief', ''];
   return ['Checks running', 'agent', ''];
+}
+
+function leftOutPulls(R, changes, scan) {
+  if (!changes.length) return [];
+  try {
+    scan(R, changes.map((c) => `${JSON.stringify({ data: c.data })}\n`).join(''));
+    return [];
+  } catch (e) {
+    if (e.code !== 'secret-found') throw e;
+    if (changes.length === 1) return changes;
+    const half = changes.length >> 1;
+    return [...leftOutPulls(R, changes.slice(0, half), scan), ...leftOutPulls(R, changes.slice(half), scan)];
+  }
 }
 
 export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, env = process.env } = {}) {
@@ -697,17 +719,18 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
   if (!parseRepo(repo)) throw new StateDbError('bad-call', 'no GitHub repository for ' + repoDir);
   const [owner, name] = repo.split('/');
   const ts = now();
-  const cutoffMs = Date.parse(ts) - DAY;
-  const cutoffIso = new Date(cutoffMs).toISOString().replace(/\.\d+Z$/, 'Z');
-  const mergedQuery = `repo:${owner}/${name} is:pr is:merged merged:>=${cutoffIso}`;
+  const nowMs = Date.parse(ts);
+  const cutoffMs = nowMs - DAY;
+  const stamp = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const args = ['api', 'graphql', '-f', `query=${PULL_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+  for (let i = 0; i < PULL_SLICES; i++) {
+    const from = stamp(cutoffMs + i * PULL_SLICE_MS);
+    const to = stamp(cutoffMs + (i + 1) * PULL_SLICE_MS);
+    const range = i === PULL_SLICES - 1 ? `>=${from}` : `${from}..${to}`;
+    args.push('-f', `m${i}=repo:${owner}/${name} is:pr is:merged merged:${range}`);
+  }
   const gh = env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
-  const r = spawnSync(gh, [
-    'api', 'graphql',
-    '-f', `query=${PULL_QUERY}`,
-    '-f', `owner=${owner}`,
-    '-f', `name=${name}`,
-    '-f', `mergedQuery=${mergedQuery}`,
-  ], { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 16 * KB * KB, env: { ...env, GH_READ_NO_MAIN_FALLBACK: '1' } });
+  const r = spawnSync(gh, args, { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 16 * KB * KB, env: { ...env, GH_READ_NO_MAIN_FALLBACK: '1' } });
   const why = String(r.stderr || r.error?.message || '').trim().split('\n').pop() || `exit ${r.status}`;
   if (r.status !== 0) throw new StateDbError('bad-call', 'GitHub gave no pull request status: ' + why);
   const parsed = parsePullAnswer(r.stdout, cutoffMs);
@@ -724,6 +747,7 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
       tx.all("SELECT h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' AND lower(d.repo) = ?", [repo])
         .map((h) => String(h.name).toUpperCase()),
     );
+    const dbMerged = new Set(tx.all('SELECT number FROM merges WHERE repo = ?', [repo]).map((row) => row.number));
     const have = new Map(
       tx.all("SELECT id, state, body, event_id FROM rows WHERE type = 'pull' AND state IN ('open', 'merged') AND json_extract(body, '$.repo') = ? ORDER BY event_id", [repo])
         .map((row) => {
@@ -738,7 +762,8 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
     for (const [number, entry] of [...wanted].sort((a, b) => a[0] - b[0])) {
       const cur = have.get(number);
       const p = entry.pr;
-      const ticket = pullTicket(p.title);
+      const tickets = pullTickets(p.title);
+      const ticket = tickets[0] ?? '';
       let state;
       let rawData;
       if (entry.kind === 'merged') {
@@ -750,13 +775,20 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
         };
       } else {
         state = 'open';
+        const conflict = p.mergeable === 'CONFLICTING'
+          ? 'yes'
+          : p.mergeable === 'MERGEABLE'
+            ? 'no'
+            : cur && cur.body.head === p.head
+              ? cur.body.conflict
+              : 'no';
         const queued = isQueuedHead(queueDir, number, p.head) ? 'yes' : 'no';
-        const hold = holdForPull(number, ticket, ticketHolds, queueHolds);
-        const [step, waitsFor, holdReason] = pullStep(p, queued, hold);
+        const hold = holdForPull(number, tickets, ticketHolds, queueHolds);
+        const [step, waitsFor, holdReason] = pullStep(p, conflict, queued, hold);
         const since = cur && cur.body.step === step && cur.body.head === p.head ? cur.body.since : ts;
         rawData = {
           repo, number, ticket, head: p.head, step, since,
-          waits_for: waitsFor, hold_reason: holdReason, checks: p.checks, conflict: p.conflict, queued, merged_at: '',
+          waits_for: waitsFor, hold_reason: holdReason, checks: p.checks, conflict, queued, merged_at: '',
         };
       }
       const data = clean(rawData, 'data', 'row');
@@ -765,10 +797,17 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
     }
     for (const [number, cur] of [...have].sort((a, b) => a[0] - b[0])) {
       if (wanted.has(number)) continue;
-      changes.push({ kind: 'row.close', cur, state: cur.state === 'open' ? 'closed' : 'gone' });
+      if (cur.state === 'merged') {
+        const mergedMs = Date.parse(cur.body.merged_at);
+        if (Number.isFinite(mergedMs) && mergedMs >= cutoffMs) continue;
+        changes.push({ kind: 'row.close', cur, state: 'gone' });
+        continue;
+      }
+      const wasMerged = !parsed.recentClosed.has(number) && (parsed.mergedOlder.has(number) || dbMerged.has(number));
+      changes.push({ kind: 'row.close', cur, state: wasMerged ? 'gone' : 'closed' });
     }
     if (!changes.length) return;
-    appendScannedRows(R, tx, changes, (c, next) => {
+    const pullEvent = (c, next) => {
       const id = c.cur?.id ?? `p-${next}`;
       const body = c.kind === 'row.open'
         ? { id, type: 'pull', state: c.state, data: c.data }
@@ -777,8 +816,19 @@ export function importGithubPulls(db, repoDir, { root = null, scan = leakCheck, 
           : { id, prev: c.cur.event_id, state: c.state, data: c.data };
       const source_key = rowKey(c.kind === 'row.open' ? { id, prev: 0, state: 'open' } : body);
       return [{ ts, kind: c.kind, subject: id, actor: 'himmel-state', actor_role: 'cron', trust: 'exec', source: 'row', source_key, body }];
-    }, scan);
-    written = changes.length;
+    };
+    let kept = changes;
+    try {
+      appendScannedRows(R, tx, kept, pullEvent, scan);
+    } catch (e) {
+      if (e.code !== 'secret-found') throw e;
+      const skipped = leftOutPulls(R, changes, scan);
+      for (const c of skipped) process.stderr.write(`pull-rows: left out PR #${c.data?.number ?? c.cur?.body?.number ?? '?'}: flagged by the secret scan\n`);
+      kept = changes.filter((c) => !skipped.includes(c));
+      if (!kept.length) return;
+      appendScannedRows(R, tx, kept, pullEvent, scan);
+    }
+    written = kept.length;
   }, { rows: true });
   return written;
 }

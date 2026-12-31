@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
 
 const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GH_READ = path.resolve(STATE, '..', 'lib', 'gh-read.sh');
 const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
 fs.mkdirSync(BASE, { recursive: true, mode: 0o700 });
 
@@ -21,17 +23,18 @@ const H7 = '7'.repeat(40);
 const H8 = '8'.repeat(40);
 const H9 = '9'.repeat(40);
 const H10 = 'a'.repeat(40);
+const H11 = 'b'.repeat(40);
 const T0 = '2026-12-30T12:00:00.000Z';
 const T1 = '2026-12-30T12:05:00.000Z';
 const T2 = '2026-12-30T12:10:00.000Z';
+const SLICES = 16;
 
 function openPr(number, title, head, extra = {}) {
   const {
     isDraft = false,
     mergeable = 'MERGEABLE',
-    contexts = [{ __typename: 'CheckRun', name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-30T11:50:00Z' }],
+    rollupState = 'SUCCESS',
     commitOid = head,
-    contextsHasNext = false,
   } = extra;
   return {
     number,
@@ -44,9 +47,7 @@ function openPr(number, title, head, extra = {}) {
         {
           commit: {
             oid: commitOid,
-            statusCheckRollup: contexts === null ? null : {
-              contexts: { pageInfo: { hasNextPage: contextsHasNext }, nodes: contexts },
-            },
+            statusCheckRollup: rollupState === null ? null : { state: rollupState },
           },
         },
       ],
@@ -59,15 +60,75 @@ function mergedPr(number, title, head, mergedAt) {
 }
 
 function answerBody(open, merged = [], extra = {}) {
+  const openOld = extra.openOld ?? [...open].reverse();
+  const slices = {};
+  for (let i = 0; i < SLICES; i++) {
+    slices[`m${i}`] = {
+      pageInfo: { hasNextPage: extra.sliceHasNext === i },
+      nodes: extra.bySlice ? (extra.bySlice[i] ?? []) : (i === 0 ? merged : []),
+    };
+  }
   return {
     data: {
       repository: {
-        open: { pageInfo: { hasNextPage: extra.openHasNext ?? false }, nodes: open },
+        open: {
+          totalCount: extra.openTotal ?? open.length,
+          pageInfo: { hasNextPage: extra.openHasNext ?? false },
+          nodes: open,
+        },
+        openOld: {
+          totalCount: extra.openTotal ?? openOld.length,
+          pageInfo: { hasNextPage: extra.openHasNext ?? false },
+          nodes: openOld,
+        },
+        recentMerged: { nodes: extra.recentMerged ?? [] },
+        recentClosed: { nodes: (extra.recentClosed ?? []).map((number) => ({ number })) },
       },
-      merged: { pageInfo: { hasNextPage: extra.mergedHasNext ?? false }, nodes: merged },
+      ...slices,
     },
     ...(extra.errors ? { errors: extra.errors } : {}),
   };
+}
+
+function validateGraphqlArgs(argv) {
+  if (argv[0] !== 'api' || argv[1] !== 'graphql') throw new Error('expected api graphql');
+  const fields = new Map();
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] !== '-f' || i + 1 >= argv.length) throw new Error(`unexpected arg ${argv[i]}`);
+    const pair = argv[++i];
+    const eq = pair.indexOf('=');
+    if (eq < 1) throw new Error(`bad -f ${pair}`);
+    fields.set(pair.slice(0, eq), pair.slice(eq + 1));
+  }
+  const query = fields.get('query') ?? '';
+  if (!query || /mutation/i.test(query)) throw new Error('missing or mutating query');
+  const header = query.match(/^query\(([^)]+)\)\{/);
+  if (!header) throw new Error('missing query header');
+  for (const decl of header[1].split(',')) {
+    const m = decl.trim().match(/^\$([A-Za-z0-9_]+):String!$/);
+    if (!m || !fields.has(m[1])) throw new Error(`undeclared or missing var ${decl}`);
+  }
+  let depth = 0;
+  let repoStart = -1;
+  let repoEnd = -1;
+  let searchStart = -1;
+  for (let i = 0; i < query.length; i++) {
+    if (query.startsWith('repository(', i) && depth === 1 && repoStart < 0) repoStart = i;
+    if (query.startsWith('m0:search(', i) && searchStart < 0) {
+      if (depth !== 1) throw new Error(`m0:search at depth ${depth}, expected 1`);
+      searchStart = i;
+    }
+    if (query[i] === '{') depth++;
+    else if (query[i] === '}') {
+      depth--;
+      if (depth < 0) throw new Error('unbalanced }');
+      if (repoStart >= 0 && repoEnd < 0 && depth === 1) repoEnd = i;
+    }
+  }
+  if (depth !== 0) throw new Error(`unclosed braces: ${depth}`);
+  if (repoStart < 0 || repoEnd < 0 || searchStart < 0 || repoEnd > searchStart) {
+    throw new Error('repository block must close before m0:search');
+  }
 }
 
 function fixture(t) {
@@ -81,11 +142,18 @@ function fixture(t) {
   fs.mkdirSync(root, { mode: 0o700 });
   fs.mkdirSync(repoDir, { mode: 0o700 });
   fs.mkdirSync(queueDir, { mode: 0o700 });
-  const calls = path.join(scratch, 'calls');
+  const calls = path.join(scratch, 'calls.jsonl');
   const bodyFile = path.join(scratch, 'answer.json');
   const rcFile = path.join(scratch, 'rc');
   const gh = path.join(scratch, 'gh');
-  fs.writeFileSync(gh, `#!/usr/bin/env bash\necho "$*" >>'${calls}'\ncat '${bodyFile}'\nexit "$(cat '${rcFile}')"\n`, { mode: 0o755 });
+  fs.writeFileSync(gh, `#!/usr/bin/env node
+const fs = require('node:fs');
+const argv = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(argv) + '\\n');
+(${validateGraphqlArgs.toString()})(argv);
+process.stdout.write(fs.readFileSync(${JSON.stringify(bodyFile)}, 'utf8'));
+process.exit(Number(fs.readFileSync(${JSON.stringify(rcFile)}, 'utf8').trim()));
+`, { mode: 0o755 });
   const env = {
     PATH: process.env.PATH,
     HOME: home,
@@ -116,7 +184,7 @@ function fixture(t) {
     fs.writeFileSync(rcFile, String(code));
   };
   const sync = () => cli('import', 'github-pulls', repoDir);
-  const asked = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean) : []);
+  const asked = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const seedEvents = (list) => {
     const db = D.openWriter(dbPath);
     try {
@@ -135,7 +203,7 @@ function fixture(t) {
   return { env, cli, ok, q, pullRows, eventsCount, answer, sync, asked, seedEvents, replay, queueDir, repoDir, dbPath };
 }
 
-test('writes all nine step values in one GitHub call and keeps holds, queue, ticket and replay exact', (t) => {
+test('writes all nine step values in one read-only GitHub call and keeps holds, queue, multi-ticket and replay exact', (t) => {
   const f = fixture(t);
   f.env.HIMMEL_MERGE_QUEUE_DIR = f.queueDir;
   fs.writeFileSync(path.join(f.queueDir, '6'), `${H6}\n`);
@@ -161,22 +229,16 @@ test('writes all nine step values in one GitHub call and keeps holds, queue, tic
 
   f.answer(answerBody(
     [
-      openPr(1, 'feat(state): [ACME-1] draft pr', H1, { isDraft: true, contexts: [] }),
-      openPr(2, 'fix(state): [ACME-2] running checks', H2, {
-        contexts: [
-          { __typename: 'CheckRun', name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE', startedAt: '2026-12-30T11:00:00Z' },
-          { __typename: 'CheckRun', name: 'unit', status: 'IN_PROGRESS', conclusion: null, startedAt: '2026-12-30T11:55:00Z' },
-        ],
-      }),
-      openPr(3, 'fix(state): [ACME-3] failed check', H3, {
-        contexts: [{ __typename: 'CheckRun', name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE', startedAt: '2026-12-30T11:55:00Z' }],
-      }),
+      openPr(1, 'feat(state): [ACME-1] draft pr', H1, { isDraft: true, rollupState: null }),
+      openPr(2, 'fix(state): [ACME-2] running checks', H2, { rollupState: 'PENDING' }),
+      openPr(3, 'fix(state): [ACME-3] failed check', H3, { rollupState: 'FAILURE' }),
       openPr(4, 'fix(state): [ACME-4] clashes with main', H4, { mergeable: 'CONFLICTING' }),
       openPr(5, 'feat(state): [ACME-5] green checks', H5),
       openPr(6, 'feat(state): [ACME-6] queued to merge', H6),
       openPr(7, 'feat(state): [ACME-7] chief hold', H7),
       openPr(8, 'feat(state): [ACME-8] operator hold', H8),
-      openPr(10, 'chore: no ticket queue hold', H10, { contexts: null }),
+      openPr(10, 'chore: no ticket queue hold', H10, { rollupState: null }),
+      openPr(11, 'feat(state): [ACME-11] [ACME-8] second ticket held', H11),
     ],
     [
       mergedPr(9, 'feat(state): [ACME-9] merged today', H9, '2026-12-30T10:00:00Z'),
@@ -186,10 +248,14 @@ test('writes all nine step values in one GitHub call and keeps holds, queue, tic
 
   const r = f.sync();
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(f.asked().length, 1);
+  const calls = f.asked();
+  assert.equal(calls.length, 1);
+
+  const allowCheck = spawnSync('bash', ['-c', `. ${JSON.stringify(GH_READ)} && _ghr_is_read "$@"`, '--', ...calls[0]], { encoding: 'utf8' });
+  assert.equal(allowCheck.status, 0, allowCheck.stderr);
 
   const byNum = new Map(f.pullRows().map((row) => [row.body.number, row]));
-  assert.deepEqual([...byNum.keys()].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual([...byNum.keys()].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
   assert.deepEqual(byNum.get(1).body, {
     repo: 'acme/primary', number: 1, ticket: 'ACME-1', head: H1, step: 'Draft', since: T0,
@@ -232,16 +298,105 @@ test('writes all nine step values in one GitHub call and keeps holds, queue, tic
     repo: 'acme/primary', number: 10, ticket: '', head: H10, step: 'On hold', since: T0,
     waits_for: 'chief', hold_reason: '', checks: 'none', conflict: 'no', queued: 'no', merged_at: '',
   });
+  assert.deepEqual(byNum.get(11).body, {
+    repo: 'acme/primary', number: 11, ticket: 'ACME-11', head: H11, step: 'Waiting for you', since: T0,
+    waits_for: 'you', hold_reason: 'needs your decision', checks: 'passed', conflict: 'no', queued: 'no', merged_at: '',
+  });
 
   f.replay();
 });
 
-test('unchanged pull request writes no event, new head resets since, and closed unmerged PR is closed', (t) => {
+test('mergeable UNKNOWN keeps conflict and since on same head, writes nothing, and clears on new head', (t) => {
   const f = fixture(t);
   f.answer(answerBody([
-    openPr(11, 'feat: [ACME-11] stays same', H1),
-    openPr(12, 'feat: [ACME-12] gets new head', H2),
-    openPr(13, 'feat: [ACME-13] will close', H3),
+    openPr(15, 'feat: [ACME-15] clashing', H1, { mergeable: 'CONFLICTING' }),
+    openPr(16, 'feat: [ACME-16] clean', H2, { mergeable: 'MERGEABLE' }),
+  ]));
+  assert.equal(f.sync().status, 0);
+  const count1 = f.eventsCount();
+
+  f.env.HIMMEL_STATE_NOW = T1;
+  f.answer(answerBody([
+    openPr(15, 'feat: [ACME-15] clashing', H1, { mergeable: 'UNKNOWN' }),
+    openPr(16, 'feat: [ACME-16] clean', H2, { mergeable: 'UNKNOWN' }),
+  ]));
+  assert.equal(f.sync().status, 0);
+  assert.equal(f.eventsCount(), count1);
+  let rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
+  assert.equal(rows.get(15).body.conflict, 'yes');
+  assert.equal(rows.get(15).body.step, 'Clashes with main');
+  assert.equal(rows.get(15).body.since, T0);
+  assert.equal(rows.get(16).body.conflict, 'no');
+  assert.equal(rows.get(16).body.step, 'Checks passed');
+
+  f.env.HIMMEL_STATE_NOW = T2;
+  f.answer(answerBody([
+    openPr(15, 'feat: [ACME-15] clashing', H3, { mergeable: 'UNKNOWN' }),
+    openPr(16, 'feat: [ACME-16] clean', H2, { mergeable: 'MERGEABLE' }),
+  ]));
+  assert.equal(f.sync().status, 0);
+  rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
+  assert.equal(rows.get(15).body.head, H3);
+  assert.equal(rows.get(15).body.conflict, 'no');
+  assert.equal(rows.get(15).body.step, 'Checks passed');
+  assert.equal(rows.get(15).body.since, T2);
+});
+
+test('handles over 100 merges across slices, recentMerged without search lag, and distinguishes closed vs aged-out merge', (t) => {
+  const f = fixture(t);
+  const bySlice = {};
+  for (let s = 0; s < 4; s++) {
+    bySlice[s] = Array.from({ length: 30 }, (_, j) => {
+      const n = 200 + s * 30 + j;
+      return mergedPr(n, `feat: [ACME-${n}] slice ${s}`, H9, '2026-12-30T10:00:00Z');
+    });
+  }
+  f.answer(answerBody(
+    [
+      openPr(12, 'feat: [ACME-12] merges next', H1),
+      openPr(13, 'feat: [ACME-13] closes unmerged', H2),
+      openPr(14, 'feat: [ACME-14] merged before outage', H3),
+    ],
+    [],
+    { bySlice },
+  ));
+  assert.equal(f.sync().status, 0);
+  assert.equal(f.pullRows().filter((r) => r.state === 'merged').length, 120);
+
+  f.seedEvents([
+    {
+      kind: 'merge.recorded', subject: 'ACME-14', actor: 'himmel-state', actor_role: 'ingest', trust: 'claim', source: 'github',
+      body: { repo: 'acme/primary', number: 14, ticket: 'ACME-14', sha: H3, contract: 'yes' },
+    },
+  ]);
+
+  f.env.HIMMEL_STATE_NOW = T1;
+  f.answer(answerBody(
+    [],
+    [],
+    {
+      bySlice,
+      recentMerged: [mergedPr(12, 'feat: [ACME-12] merges next', H1, T1)],
+      recentClosed: [13],
+    },
+  ));
+  assert.equal(f.sync().status, 0);
+  const rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
+  assert.equal(rows.get(12).state, 'merged');
+  assert.equal(rows.get(12).body.step, 'Merged');
+  assert.equal(rows.get(13).state, 'closed');
+  assert.equal(rows.get(14).state, 'gone');
+  assert.equal(f.pullRows().filter((r) => r.body.number === 12).length, 1);
+  f.replay();
+});
+
+test('unchanged pull request writes no event, new head resets since, and unset HIMMEL_MERGE_QUEUE_DIR is no', (t) => {
+  const f = fixture(t);
+  delete f.env.HIMMEL_MERGE_QUEUE_DIR;
+  fs.writeFileSync(path.join(f.queueDir, '20'), H1);
+  f.answer(answerBody([
+    openPr(20, 'feat: [ACME-20] stays same', H1),
+    openPr(21, 'feat: [ACME-21] gets new head', H2),
   ]));
   assert.equal(f.sync().status, 0);
   const countAfterFirst = f.eventsCount();
@@ -252,27 +407,15 @@ test('unchanged pull request writes no event, new head resets since, and closed 
 
   f.env.HIMMEL_STATE_NOW = T2;
   f.answer(answerBody([
-    openPr(11, 'feat: [ACME-11] stays same', H1),
-    openPr(12, 'feat: [ACME-12] gets new head', H4),
+    openPr(20, 'feat: [ACME-20] stays same', H1),
+    openPr(21, 'feat: [ACME-21] gets new head', H4),
   ]));
   assert.equal(f.sync().status, 0);
   const rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
-  assert.equal(rows.get(11).body.since, T0);
-  assert.equal(rows.get(12).body.head, H4);
-  assert.equal(rows.get(12).body.since, T2);
-  assert.equal(rows.get(13).state, 'closed');
-  f.replay();
-});
-
-test('unset HIMMEL_MERGE_QUEUE_DIR always sets queued to no', (t) => {
-  const f = fixture(t);
-  delete f.env.HIMMEL_MERGE_QUEUE_DIR;
-  fs.writeFileSync(path.join(f.queueDir, '20'), H1);
-  f.answer(answerBody([openPr(20, 'feat: [ACME-20] green', H1)]));
-  assert.equal(f.sync().status, 0);
-  const [row] = f.pullRows();
-  assert.equal(row.body.queued, 'no');
-  assert.equal(row.body.step, 'Checks passed');
+  assert.equal(rows.get(20).body.queued, 'no');
+  assert.equal(rows.get(20).body.since, T0);
+  assert.equal(rows.get(21).body.head, H4);
+  assert.equal(rows.get(21).body.since, T2);
 });
 
 test('failed or partial GitHub answers write nothing and keep existing rows intact', (t) => {
@@ -286,11 +429,11 @@ test('failed or partial GitHub answers write nothing and keep existing rows inta
     ['non-zero exit', answerBody([]), 1],
     ['invalid json', '{not-json', 0],
     ['graphql errors', answerBody([], [], { errors: [{ message: 'rate limited' }] }), 0],
-    ['truncated open page', answerBody([], [], { openHasNext: true }), 0],
-    ['truncated merged page', answerBody([], [], { mergedHasNext: true }), 0],
-    ['truncated checks', answerBody([openPr(30, 'feat: [ACME-30] open', H1, { contextsHasNext: true })]), 0],
+    ['open over 200', answerBody([openPr(30, 'feat: [ACME-30] open', H1)], [], { openHasNext: true, openTotal: 201 }), 0],
+    ['truncated merged slice', answerBody([], [], { sliceHasNext: 5 }), 0],
+    ['unknown rollup state', answerBody([openPr(30, 'feat: [ACME-30] open', H1, { rollupState: 'BOGUS' })]), 0],
     ['mismatched commit oid', answerBody([openPr(30, 'feat: [ACME-30] open', H1, { commitOid: H2 })]), 0],
-    ['missing repository', { data: { merged: { pageInfo: { hasNextPage: false }, nodes: [] } } }, 0],
+    ['missing repository', { data: {} }, 0],
   ];
 
   for (const [label, payload, code] of badAnswers) {
@@ -302,28 +445,33 @@ test('failed or partial GitHub answers write nothing and keep existing rows inta
   }
 });
 
-test('general row commands cannot open or modify pull rows', (t) => {
+test('a secret-flagged hold reason skips only that pull request and never prints the secret', (t) => {
   const f = fixture(t);
-  f.answer(answerBody([openPr(40, 'feat: [ACME-40] open', H1)]));
-  assert.equal(f.sync().status, 0);
-  const [row] = f.pullRows();
-  const beforeCount = f.eventsCount();
-
-  const openRes = f.cli('row', 'open', JSON.stringify({ type: 'pull', actor: 'agent-1', role: 'worker', data: { text: 'fake' } }));
-  assert.notEqual(openRes.status, 0);
-  const claimRes = f.cli('row', 'claim', JSON.stringify({ id: row.id, actor: 'agent-1', role: 'worker' }));
-  assert.notEqual(claimRes.status, 0);
-  const answerRes = f.cli('row', 'answer', JSON.stringify({ id: row.id, actor: 'chief-1', role: 'chief', data: { answer: 'no' } }));
-  assert.notEqual(answerRes.status, 0);
-  assert.equal(f.eventsCount(), beforeCount);
+  const secret = 'ghp_' + crypto.randomBytes(18).toString('hex');
+  f.seedEvents([
+    {
+      kind: 'ticket.held', subject: 'ACME-60', actor: 'chief', actor_role: 'ingest', trust: 'claim', source: 'status-log',
+      body: { ticket: 'ACME-60', kind: 'gate', reason: `token ${secret}`, owner: 'chief', set_at: T0, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
+    },
+  ]);
+  f.answer(answerBody([
+    openPr(60, 'feat: [ACME-60] bad hold', H1),
+    openPr(61, 'feat: [ACME-61] clean pr', H2),
+  ]));
+  const r = f.sync();
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.ok(!(r.stdout + r.stderr).includes(secret));
+  assert.match(r.stderr, /left out PR #60/);
+  assert.deepEqual(f.pullRows().map((row) => row.body.number), [61]);
+  f.replay();
 });
 
-test('open PR merges, ages out past a day, released holds clear, and StatusContext checks work', (t) => {
+test('general row commands cannot open or modify pull rows, and released holds and retired docs clear', (t) => {
   const f = fixture(t);
   f.seedEvents([
     {
-      kind: 'ticket.held', subject: 'ACME-50', actor: 'operator', actor_role: 'ingest', trust: 'claim', source: 'status-log',
-      body: { ticket: 'ACME-50', kind: 'operator', reason: 'check this', owner: 'operator', set_at: T0, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
+      kind: 'ticket.held', subject: 'ACME-40', actor: 'operator', actor_role: 'ingest', trust: 'claim', source: 'status-log',
+      body: { ticket: 'ACME-40', kind: 'operator', reason: 'check this', owner: 'operator', set_at: T0, review_by: '2027-01-05T00:00:00Z', review_synthetic: 0 },
     },
     {
       kind: 'queue.doc', subject: 'queue:old.md', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'tick',
@@ -331,54 +479,52 @@ test('open PR merges, ages out past a day, released holds clear, and StatusConte
     },
     {
       kind: 'queue.held', subject: 'queue:old.md', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'tick',
-      body: { doc: 'old.md', name: '51' },
+      body: { doc: 'old.md', name: '41' },
     },
     {
       kind: 'queue.doc', subject: 'queue:old.md', actor: 'himmel-state', actor_role: 'ingest', trust: 'exec', source: 'tick',
       body: { doc: 'old.md', repo: 'acme/primary', state: 'retired' },
     },
   ]);
-
   f.answer(answerBody([
-    openPr(50, 'feat: [ACME-50] held then released', H1, {
-      contexts: [{ __typename: 'StatusContext', context: 'ci/build', state: 'SUCCESS', createdAt: '2026-12-30T11:50:00Z' }],
-    }),
-    openPr(51, 'feat: [ACME-51] retired queue doc ignored', H2, {
-      contexts: [{ __typename: 'StatusContext', context: 'ci/build', state: 'PENDING', createdAt: '2026-12-30T11:50:00Z' }],
-    }),
+    openPr(40, 'feat: [ACME-40] held', H1),
+    openPr(41, 'feat: [ACME-41] retired doc', H2, { rollupState: 'EXPECTED' }),
   ]));
   assert.equal(f.sync().status, 0);
   let rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
-  assert.equal(rows.get(50).body.step, 'Waiting for you');
-  assert.equal(rows.get(51).body.step, 'Checks running');
-  assert.equal(rows.get(51).body.checks, 'running');
+  assert.equal(rows.get(40).body.step, 'Waiting for you');
+  assert.equal(rows.get(41).body.step, 'Checks running');
+
+  const beforeCount = f.eventsCount();
+  assert.notEqual(f.cli('row', 'open', JSON.stringify({ type: 'pull', actor: 'agent-1', role: 'worker', data: { text: 'fake' } })).status, 0);
+  assert.notEqual(f.cli('row', 'claim', JSON.stringify({ id: rows.get(40).id, actor: 'agent-1', role: 'worker' })).status, 0);
+  assert.notEqual(f.cli('row', 'answer', JSON.stringify({ id: rows.get(40).id, actor: 'chief-1', role: 'chief', data: { answer: 'no' } })).status, 0);
+  assert.equal(f.eventsCount(), beforeCount);
 
   f.seedEvents([
     {
-      kind: 'ticket.hold-released', subject: 'ACME-50', actor: 'operator', actor_role: 'ingest', trust: 'claim', source: 'status-log',
-      body: { ticket: 'ACME-50', reason: 'done' },
+      kind: 'ticket.hold-released', subject: 'ACME-40', actor: 'operator', actor_role: 'ingest', trust: 'claim', source: 'status-log',
+      body: { ticket: 'ACME-40', reason: 'done' },
     },
   ]);
   f.env.HIMMEL_STATE_NOW = T1;
   assert.equal(f.sync().status, 0);
   rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
-  assert.equal(rows.get(50).body.step, 'Checks passed');
-  assert.equal(rows.get(50).body.hold_reason, '');
-  assert.equal(rows.get(50).body.since, T1);
+  assert.equal(rows.get(40).body.step, 'Checks passed');
+  assert.equal(rows.get(40).body.hold_reason, '');
+  assert.equal(rows.get(40).body.since, T1);
 
   f.env.HIMMEL_STATE_NOW = T2;
-  f.answer(answerBody([], [mergedPr(50, 'feat: [ACME-50] held then released', H1, T2)]));
+  f.answer(answerBody([], [mergedPr(40, 'feat: [ACME-40] held', H1, T2)], { recentClosed: [41] }));
   assert.equal(f.sync().status, 0);
   rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
-  assert.equal(rows.get(50).state, 'merged');
-  assert.equal(rows.get(50).body.step, 'Merged');
-  assert.equal(rows.get(50).body.merged_at, T2);
-  assert.equal(rows.get(51).state, 'closed');
+  assert.equal(rows.get(40).state, 'merged');
+  assert.equal(rows.get(41).state, 'closed');
 
   f.env.HIMMEL_STATE_NOW = '2027-01-01T12:10:00.000Z';
   f.answer(answerBody([], []));
   assert.equal(f.sync().status, 0);
   rows = new Map(f.pullRows().map((r) => [r.body.number, r]));
-  assert.equal(rows.get(50).state, 'gone');
+  assert.equal(rows.get(40).state, 'gone');
   f.replay();
 });
