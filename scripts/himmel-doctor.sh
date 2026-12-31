@@ -1086,21 +1086,23 @@ _c24_extract_script_paths() {
     done
 }
 _c24_after_unquoted_sep() {
-    local s="$1" i=0 n=${#1} q="" ch=""
+    local s="$1" i=0 n=${#1} q="${2:-}" ch=""
     _c24_sep=""
     _c24_tail=""
+    _c24_q="$q"
     while [ "$i" -lt "$n" ]; do
         ch="${s:$i:1}"
         if [ -z "$q" ]; then
             if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
             if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; i=$((i + 1)); continue; fi
             case "$ch" in
-                ';'|'|'|'&'|')'|'}')
+                ';'|'|'|'&'|')')
                     _c24_sep="$ch"
                     _c24_tail="${s:$((i + 1))}"
                     while :; do
                         case "$_c24_tail" in ';'*|'|'*|'&'*) _c24_tail="${_c24_tail:1}" ;; *) break ;; esac
                     done
+                    _c24_q=""
                     return 0 ;;
             esac
         elif [ "$ch" = "$q" ]; then
@@ -1110,11 +1112,12 @@ _c24_after_unquoted_sep() {
         fi
         i=$((i + 1))
     done
+    _c24_q="$q"
     return 1
 }
 
 _c24_line_paths() {
-    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q=0 in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
+    local w raw in_cmd=1 skip_echo=0 in_test=0 saw_x=0 neg_test=0 cand_gate="" gate_line="" if_gates="" p in_q="" in_qsub=0 dq sq prev="" before="" in_env=0 in_if=0
     _c24_found_paths=""
     _c24_last_gates=""
     for w in "$@"; do
@@ -1125,14 +1128,16 @@ _c24_line_paths() {
                 *\`\"*) w="${w/\`\"/\`}"; in_qsub=0 ;;
             esac
         fi
-        if [ "$in_q" -eq 1 ]; then
-            dq="${w//[^\"]/}"; sq="${w//[^\']/}"
-            if [ "$(( (${#dq} + ${#sq}) % 2 ))" -eq 1 ]; then
-                in_q=0
-                case "$w" in *';'|*'|'|*'&'|*')'|*'}') in_cmd=1; skip_echo=0; in_env=0 ;; esac
-                case "$w" in *';'|*'|') gate_line="" ;; esac
+        if [ -n "$in_q" ]; then
+            if _c24_after_unquoted_sep "$w" "$in_q"; then
+                in_q=""; in_cmd=1; skip_echo=0; in_env=0; before=""
+                case "$_c24_sep" in ';'|'|') gate_line="" ;; esac
+                w="$_c24_tail"
+                [ -n "$w" ] || continue
+            else
+                in_q="$_c24_q"
+                continue
             fi
-            continue
         fi
         case "$w" in '#'*) break ;; esac
         if [ "$in_test" -eq 1 ]; then
@@ -1233,8 +1238,11 @@ _c24_line_paths() {
             esac
         fi
         dq="${w//[^\"]/}"; sq="${w//[^\']/}"
-        if [ "$(( (${#dq} + ${#sq}) % 2 ))" -eq 1 ]; then
-            in_q=1
+        if [ $((${#dq} % 2)) -eq 1 ]; then
+            in_q='"'
+            continue
+        elif [ $((${#sq} % 2)) -eq 1 ]; then
+            in_q="'"
             continue
         fi
         if [ "$skip_echo" -eq 1 ]; then

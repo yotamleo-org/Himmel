@@ -1782,6 +1782,12 @@ c24_runner_case 'an escaped semicolon inside echo does not split a command in x=
 c24_runner_case 'a missing script after echo --flag ;... inside x="$(...)" fails' fail '@T@/missing/sub-flagsemi.sh' \
     'x="$(echo --flag ;@T@/missing/sub-flagsemi.sh)"'
 # shellcheck disable=SC2016
+c24_runner_case 'a missing script after a multi-word quoted echo arg and ; inside x="$(echo '\''hello world'\'';...)" fails' fail '@T@/missing/sub-qspace.sh' \
+    "x=\"\$(echo 'hello world';@T@/missing/sub-qspace.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'a literal } inside an echo argument does not split a command in x="$(echo hello}...)"' ok '' \
+    'x="$(echo hello}@T@/missing/sub-brace.sh)"'
+# shellcheck disable=SC2016
 c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
     '@T@/missing/redir.sh>@T@/out.log'
 # shellcheck disable=SC2016
