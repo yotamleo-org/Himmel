@@ -219,12 +219,6 @@ while IFS= read -r -d '' kind && IFS= read -r -d '' input; do
     esac
 done < "$mask_list"
 root_specials="$scratch_root/root-specials"
-find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
-while IFS= read -r -d '' special; do
-    if [ -e "$special" ] || [ -L "$special" ]; then
-        runtime_masks+=(--ro-bind /dev/null "$special")
-    fi
-done < "$root_specials"
 for input in "${inputs[@]}"; do
     if [ "$input" != "$ROOT" ]; then
         first_special "$input" || exit 125
@@ -262,25 +256,36 @@ end_stuck_setup() {
     : > "$setup_marker.expired"
     kill -KILL "${tree[@]}" 2>/dev/null
 }
-setup_marker="$scratch_root/setup-marker"
-end_stuck_setup </dev/null >/dev/null 2>&1 &
-watch_pid=$!
-exec 4>&2
-closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
-    bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
-    --die-with-parent --new-session --cap-drop ALL --disable-userns \
-    --proc /proc --remount-ro /proc --dev /dev --remount-ro /dev \
-    --size 67108864 --tmpfs /tmp \
-    --size 67108864 --tmpfs /sandbox/home \
-    --tmpfs /run --remount-ro /run --symlink /run /var/run "${binds[@]}" "${runtime_masks[@]}" \
-    --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
-    --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
-    --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
+for _ in 1 2 3 4 5 6; do
+    rm -f "$scratch_root/setup-marker"*
+    find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
+    root_masks=()
+    while IFS= read -r -d '' special; do
+        if [ -e "$special" ] || [ -L "$special" ]; then
+            root_masks+=(--ro-bind /dev/null "$special")
+        fi
+    done < "$root_specials"
+    setup_marker="$scratch_root/setup-marker"
+    end_stuck_setup </dev/null >/dev/null 2>&1 &
+    watch_pid=$!
+    exec 4>&2
+    closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
+        bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
+        --die-with-parent --new-session --cap-drop ALL --disable-userns \
+        --proc /proc --remount-ro /proc --dev /dev --remount-ro /dev \
+        --size 67108864 --tmpfs /tmp \
+        --size 67108864 --tmpfs /sandbox/home \
+        --tmpfs /run --remount-ro /run --symlink /run /var/run "${binds[@]}" "${runtime_masks[@]}" ${root_masks[@]+"${root_masks[@]}"} \
+        --clearenv --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 \
+        --setenv HOME /sandbox/home --setenv TMPDIR /tmp \
+        --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
     -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- /bin/sh -c 'printf . >&3; exec 3>&-; exec "$@"' sh "$@" 2>/dev/null
-rc=$?
-exec 4>&-
-: > "$setup_marker.done"
-wait "$watch_pid" 2>/dev/null
+    rc=$?
+    exec 4>&-
+    : > "$setup_marker.done"
+    wait "$watch_pid" 2>/dev/null
+    { [ "$rc" -eq 1 ] && [ "${#root_masks[@]}" -gt 0 ] && [ ! -s "$setup_marker" ] && [ ! -e "$setup_marker.expired" ]; } || break
+done
 if [ -e "$setup_marker.expired" ]; then
     printf 'sandbox-run: the sandbox was not set up within %ss; refusing execution\n' "$setup_secs" >&2
     rc=125
