@@ -1249,7 +1249,7 @@ _c24_line_paths() {
                             case "$w" in *\$\(|*\`) in_cmd=1; in_env=0; continue ;; esac
                             case "$w" in *\$\(echo|*\$\(/bin/echo|*\$\(/usr/bin/echo|*\`echo|*\`/bin/echo|*\`/usr/bin/echo) skip_echo=1 ;; esac
                             in_cmd=0; in_env=0 ;;
-                        *) continue ;;
+                        *) _c24_unclosed_quote "$w"; [ -z "$_c24_q" ] || in_q="$_c24_q"; continue ;;
                     esac ;;
                 *) in_cmd=0; in_env=0 ;;
             esac
