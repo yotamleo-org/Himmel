@@ -41,6 +41,47 @@ EOF
 row "a shell root without a matching exit trap fails" 1 "$W/test-shell.sh"
 sed 's/other/root/' "$W/test-shell.sh" >"$W/test-clean.sh"
 row "a shell root with its own exit trap passes" 0 "$W/test-clean.sh"
+for prefix in "env" "command" "TMPDIR=." "env TMPDIR=."; do
+    sed "s/mktemp/$prefix mktemp/" "$W/test-shell.sh" >"$W/test-prefix.sh"
+    row "$prefix mktemp needs cleanup" 1 "$W/test-prefix.sh"
+    sed "s/mktemp/$prefix mktemp/" "$W/test-clean.sh" >"$W/test-prefix.sh"
+    row "$prefix mktemp with cleanup passes" 0 "$W/test-prefix.sh"
+done
+cat >"$W/test-ticks.sh" <<'EOF'
+root=`mktemp -d "$TMPDIR/root.XXXXXX"`
+EOF
+row "backtick allocation without cleanup fails" 1 "$W/test-ticks.sh"
+tail -n 1 "$W/test-clean.sh" >>"$W/test-ticks.sh"
+row "backtick allocation with cleanup passes" 0 "$W/test-ticks.sh"
+echo "mktemp -d root.XXXXXX" >"$W/test-bare.sh"
+row "a bare directory allocation leaks" 1 "$W/test-bare.sh"
+cat >"$W/example" <<'EOF'
+cat <<'EXAMPLE'
+trap 'rm -rf "$root"' EXIT
+EXAMPLE
+EOF
+cat "$W/test-shell.sh" "$W/example" >"$W/test-doc.sh"
+row "a trap in a heredoc cannot clean up the script" 1 "$W/test-doc.sh"
+cat "$W/test-clean.sh" >"$W/test-doc.sh"
+cat >>"$W/test-doc.sh" <<'EOF'
+cat <<EXAMPLE
+trap - EXIT
+mktemp -d example.XXXXXX
+EXAMPLE
+EOF
+row "a heredoc cannot clear a trap or run a bare command" 0 "$W/test-doc.sh"
+cat >"$W/test-expansion.sh" <<'EOF'
+cat <<EXAMPLE
+$(mktemp -d "$TMPDIR/root.XXXXXX")
+EXAMPLE
+EOF
+row "an unquoted heredoc expands command substitutions" 1 "$W/test-expansion.sh"
+sed "s/<<EXAMPLE/<<'EXAMPLE'/" "$W/test-expansion.sh" >"$W/test-literal.sh"
+row "a quoted heredoc keeps command substitutions literal" 0 "$W/test-literal.sh"
+for reset in "false || trap - EXIT" "if true; then trap - EXIT; fi" "for i in 1; do trap - EXIT; done"; do
+    { cat "$W/test-clean.sh"; echo "$reset"; } >"$W/test-inline.sh"
+    row "inline reset clears cleanup in $reset" 1 "$W/test-inline.sh"
+done
 cat >"$W/test-args.sh" <<'EOF'
 a="$(mktemp -d "$TMPDIR/first.XXXXXX")"; b="$(mktemp -d "$TMPDIR/other.XXXXXX")"
 trap 'rm -rf "$a" "$b"' EXIT
@@ -68,8 +109,14 @@ describe("right", () => {
 });
 EOF
 row "cleanup in a sibling group cannot cover the shared root" 1 "$W/blocks.test.ts"
+for modifier in skip only 'each([[1]])'; do
+    sed "s/^describe(\"right\"/describe.$modifier(\"right\"/" "$W/blocks.test.ts" >"$W/sibling.test.ts"
+    row "a describe.$modifier sibling cannot cover the shared root" 1 "$W/sibling.test.ts"
+done
 sed 's/afterEach(() => reset());/afterEach(() => rmSync(root, { recursive: true }));/' "$W/blocks.test.ts" >"$W/group.test.ts"
 row "cleanup in the same group covers the shared root" 0 "$W/group.test.ts"
+sed 's/^describe("left"/describe.each([[1]])("left"/' "$W/group.test.ts" >"$W/each.test.ts"
+row "cleanup in the same parameterized group passes" 0 "$W/each.test.ts"
 cat >"$W/test-suffix.sh" <<'EOF'
 sub="$(mktemp -d "$TMPDIR/root.XXXXXX")/child"
 trap 'rm -rf "$sub"' EXIT

@@ -40,16 +40,32 @@ awk '
     }
     FNR == 1 {
         finish(); file = FILENAME; n = 0; shell = file ~ /[.]sh$/
-        body = trapbody = pending = prev = ""; setup = closing = depth = 0
+        body = trapbody = pending = prev = delimiter = ""; setup = closing = depth = eachCall = 0
         group = ++serial; for (key in parent) delete parent[key]
+        for (key in table) delete table[key]
+    }
+    shell && delimiter != "" {
+        lineText = $0
+        if (stripTabs) sub(/^\t+/, "", lineText)
+        if (lineText == delimiter) { delimiter = ""; next }
+        if (!expand) next
     }
     /^[[:space:]]*(\/\/|#)/ { next }
     shell {
-        rest = $0
-        sub(/[[:space:]]+#.*/, "", rest)
-        while (match(rest, /(^|[;&])[[:space:]]*trap[[:space:]]+(--[[:space:]]+)?((\047[^\047]*\047|"([^"\\]|\\.)*"|[^;&|"\047[:space:]]+)[[:space:]]+)?[[:alnum:]_[:space:]]+/)) {
+        inDoc = delimiter != ""
+        code = $0
+        if (!inDoc) sub(/[[:space:]]+#.*/, "", code)
+        if (!inDoc && match(code, /(^|[^<])<<-?[[:space:]]*[\047"\\]?[[:alnum:]_]+[\047"]?([[:space:]]|$)/)) {
+            delimiter = substr(code, RSTART, RLENGTH)
+            stripTabs = delimiter ~ /<<-/
+            sub(/^.?<<-?[[:space:]]*/, "", delimiter)
+            sub(/[[:space:]]+$/, "", delimiter)
+            expand = !gsub(/[\047"\\]/, "", delimiter)
+        }
+        rest = inDoc ? "" : code
+        while (match(rest, /(^|[;&|])[[:space:]]*((then|else|do)[[:space:]]+)?trap[[:space:]]+(--[[:space:]]+)?((\047[^\047]*\047|"([^"\\]|\\.)*"|[^;&|"\047[:space:]]+)[[:space:]]+)?[[:alnum:]_[:space:]]+/)) {
             action = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
-            sub(/^[;&]?[[:space:]]*trap[[:space:]]+/, "", action)
+            sub(/^[;&|]?[[:space:]]*((then|else|do)[[:space:]]+)?trap[[:space:]]+/, "", action)
             if (action ~ /^-[pPl]+([[:space:]]|$)/) continue
             sub(/^--[[:space:]]+/, "", action)
             sub(/[[:space:]]+$/, "", action)
@@ -61,13 +77,15 @@ awk '
             if (signals !~ /(^|[[:space:]])(EXIT|exit|0)([[:space:]]|$)/) continue
             early = action ~ /^"/; registered = FNR; trapbody = bodyword
         }
-        rest = $0
-        while (match(rest, /[$]\(mktemp[[:space:]][^)]*\)/)) {
+        rest = code
+        while (match(rest, /(^|[;&|]|[$]\(|\140)[[:space:]]*((command|env|--|[[:alpha:]_][[:alnum:]_]*=("[^"]*"|\047[^\047]*\047|[^[:space:]]+))[[:space:]]+)*mktemp[[:space:]]+[^);&|\140]*/)) {
             call = substr(rest, RSTART, RLENGTH); lhs = substr(rest, 1, RSTART - 1)
             rest = substr(rest, RSTART + RLENGTH)
-            if (call !~ /[[:space:]](-[A-Za-z]*d[A-Za-z]*|--directory)([[:space:]]|\))/) continue
+            substitution = call ~ /^([$]\(|\140)/
+            if (inDoc && (!substitution || lhs ~ /\\$/)) continue
+            if (call !~ /[[:space:]](-[A-Za-z]*d[A-Za-z]*|--directory)([[:space:]]|$)/) continue
             n++; line[n] = FNR; text[n] = $0; var[n] = ""
-            if (rest ~ /^"?([[:space:];&|]|$)/ && match(lhs, /(^|[[:space:];&])[A-Za-z_][A-Za-z0-9_]*="?$/)) {
+            if (substitution && !inDoc && rest ~ /^[)\140]"?([[:space:];&|]|$)/ && match(lhs, /(^|[[:space:];&])[A-Za-z_][A-Za-z0-9_]*="?$/)) {
                 v = substr(lhs, RSTART); sub(/^[[:space:];&]/, "", v); sub(/=.*/, "", v); var[n] = v
             }
         }
@@ -81,14 +99,17 @@ awk '
         gsub(/(^|[;{}[:space:]])(const|let|var)[[:space:]]+/, ";", code)
         gsub(/[[:space:]]/, "", code)
         rest = code
-        while (match(rest, /(describe|beforeEach|afterEach)?\(|\)/)) {
+        while (match(rest, /(describe([.](skip|only|each))*|beforeEach|afterEach)?\(|\)/)) {
             t = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
             if (t == ")") {
+                if (depth in table) { eachCall = 1; delete table[depth] }
                 if (depth in parent) { group = parent[depth]; delete parent[depth] }
                 depth--
             } else {
                 depth++
-                if (t == "describe(") { parent[depth] = group; outer[++serial] = group; group = serial }
+                if (t ~ /[.]each\($/) table[depth] = 1
+                else if (eachCall || t ~ /^describe/) { parent[depth] = group; outer[++serial] = group; group = serial }
+                eachCall = 0
                 if (t == "beforeEach(") { setup = depth; source = group }
                 if (t == "afterEach(") { closing = depth; target = group }
             }
