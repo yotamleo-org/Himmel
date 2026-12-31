@@ -71,7 +71,7 @@ record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin
 compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <dir>/boat.json [--mutant <dir>/mutant]
 ```
 
-Before the script rents a machine, it asks `boat-pool.sh scan`, the secret scan of every other rented run, about the folder it sends, the command and, with `--pin-ref`, the commits that are not on `main`. A finding, or a scan that could not run, ends the recording as `scan-refused`, and nothing is sent.
+Before the script rents a machine, it asks `boat-pool.sh scan`, the secret scan of every other rented run, about the folder it sends, the command and, for a recording with a pin, the commits that are not on `main`. A finding, or a scan that could not run, ends the recording as `scan-refused`, and nothing is sent.
 
 The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
 
