@@ -103,7 +103,7 @@ const validSessionId = (id: string | undefined): id is string =>
   !!id && id.length <= 240 && !id.includes('..') && SESSION_ID.test(id);
 
 const sessionIds = (env: NodeJS.ProcessEnv): string[] =>
-  [env.T3_THREAD_ID, env.CODEX_THREAD_ID, env.CLAUDE_CODE_SESSION_ID].filter(validSessionId);
+  [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID, env.T3_THREAD_ID].filter(validSessionId);
 
 type SessionMark = { own: string; configDir: string };
 
@@ -126,7 +126,7 @@ function sessionMarks(ids: Iterable<string>, dir: string): SessionMark[] | null 
 }
 
 function ownSessionId(env: NodeJS.ProcessEnv, procRoot: string, pid: number): string | null {
-  const ids = [...new Set(sessionIds(env))];
+  const ids = [...new Set(sessionIds(env).reverse())];
   if (ids.length <= 1 || underTest(env)) return ids[0] ?? null;
   const farthest = new Map(ids.map((id) => [id, 0]));
   let step = 0;
