@@ -201,7 +201,7 @@ rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
 : > "$WORK/sent.log"
 printf '{' > "$WORK/broken.json"
 for m in none broken; do
-    err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x 2>&1 >/dev/null)"
+    err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x)"
     check "an owner list that cannot be read ($m) tells the chief nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
     has "and says so ($m)" 'cannot read the manifest' "$err"
 done
