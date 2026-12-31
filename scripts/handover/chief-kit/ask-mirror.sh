@@ -82,6 +82,7 @@ if [ -n "$own" ]; then
     primary="${common%/*}"
     project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
     pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"
+    jq -e --arg t "$own" 'index($t) != null' "${pointer%/*}/retired-chiefs.json" >/dev/null 2>&1 && exit 0  # swallow-ok: no list, or one that cannot be read, retires nobody
     live_thread() { jq -r --arg p "$project" 'select(.project == $p) | .thread | strings' "$pointer" 2>/dev/null; }
     current() { [ -f "$pointer" ] && [ -n "$(find "$pointer" -mmin -30)" ] && [ -n "$(live_thread)" ]; }
     if ! { current && [ "$(live_thread)" = "$own" ]; }; then
@@ -122,7 +123,8 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
-nothing = re.compile(r"Needs you:\s*(?:nothing|none)\b", re.I)
+nothing = re.compile(r"Needs you:\s*(?:nothing|none)\b[^?]*$", re.I)
+bare_nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?: (?:from you|right now|now))?[\s.!]*$", re.I)
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
 span = re.compile(r"^\s*`([^`]+)`\s*$")
@@ -218,7 +220,7 @@ while i < n:
     groups = [re.sub(r"\A(?:[ \t]*\n)+", "", g).rstrip() for g in groups]
     groups = [g for g in groups if g]
     c = "\n".join(groups)
-    if nothing.match(first_n) and not c:
+    if bare_nothing.match(first_n) or nothing.match(nf) and not c:
         continue
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
                    "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msgs": [wrap(g) for g in groups]})
@@ -260,6 +262,11 @@ put_on_list() {
         ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" >/dev/null </dev/null || return 1
     fi
     printf 'list-%s\n' "$okey" >> "$sent"
+}
+
+post_ask() {
+    post "$okey" "$ask" || return 1
+    [ -z "$own" ] || printf 'list-%s\n' "$okey" >> "$sent"
 }
 
 post_codes() {
@@ -312,7 +319,7 @@ while IFS= read -r row; do
     elif mkdir -p "$posted_dir" 2>/dev/null; then
         printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
     fi
-    if { put_on_list || post "$okey" "$ask"; } && post_codes; then
+    if { put_on_list || post_ask; } && post_codes; then
         printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
         export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0

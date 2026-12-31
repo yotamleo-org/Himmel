@@ -44,6 +44,7 @@ printf '%s\n' "${out#|}" | sed -E 's/\|ask-[0-9a-f]{16}/|ask-K/' >> "$ASK_MIRROR
 printf '%s\n' "$5" >> "$ASK_MIRROR_TEST_IDS"
 printf '%s\n' "${CHIEF_ROUTE_RECEIPT_WAIT_SEC:-unset}" >> "$ASK_MIRROR_TEST_WAIT"
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
+[ "${ASK_MIRROR_TEST_FAIL_CODE:-0}" = 1 ] && [ "$(wc -l < "$ASK_MIRROR_TEST_CALLS" | tr -d ' ')" -eq 2 ] && { echo "stub: the command failed" >&2; exit 1; }
 [ "${ASK_MIRROR_TEST_FAIL:-0}" = 1 ] && { echo "stub: send failed" >&2; exit 1; }
 [ "${ASK_MIRROR_TEST_FAIL_FIRST:-0}" = 1 ] && [ "$(wc -l < "$ASK_MIRROR_TEST_CALLS" | tr -d ' ')" -eq 1 ] && { echo "stub: first send failed" >&2; exit 1; }
 printf '%s\n' "${T3CODE_THREAD_ID:-unset}" >> "$ASK_MIRROR_TEST_THREAD"
@@ -340,6 +341,10 @@ run chief-sid $'Needs you: R30 no command of its own.\n\nFirst line.\n\nSecond l
 check "R30 prose with no command before the next ask stays out" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R30 no command of its own.'
 run chief-sid $'All merged.\n\nNeeds you: nothing.'
 check "R30 a reply that needs nothing posts nothing" "$(ncalls)" "0"
+run chief-sid $'Needs you: nothing.\n\nThe log:\n\n```\nall green\n```'
+check "R30 a log below a reply that needs nothing is no ask" "$(ncalls)" "0"
+run chief-sid 'Needs you: Nothing further from me. Can you approve the restart?'
+check "R30 a question that begins with nothing is an ask" "$(ncalls)" "1"
 
 export BRIDGE_ROOT="$TMP/bridge" USER_SLUG=fix
 mkdir -p "$BRIDGE_ROOT/consoles"
@@ -442,6 +447,15 @@ ASK_MIRROR_TEST_FAIL=1 t3run "$LIVE" $'Needs you: T7 retry.\n\n```\n! bash /home
 t3run "$LIVE" $'Needs you: T7 retry.\n\n```\n! bash /home/u/t7b.sh\n```'
 check "T7 a command that is sent again leaves one point" "$(grep -c 'T7 retry' "$ADDS")" "1"
 check "T7 the command went out the second time" "$(ncalls)" "1"
+ADD_UP="$ASK_MIRROR_ADD"; export ASK_MIRROR_ADD=false
+ASK_MIRROR_TEST_FAIL_CODE=1 t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! bash /home/u/t7c.sh\n```'
+export ASK_MIRROR_ADD="$ADD_UP"
+t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! bash /home/u/t7c.sh\n```'
+check "T7 a question that went out without the list is not sent again" "$(ncalls) $(grep -c 'T7 list down' "$ADDS")" "1 0"
+printf '["%s"]' "$LIVE" > "${POINTER%/*}/retired-chiefs.json"
+t3run "$LIVE" 'Needs you: T7 retired.'
+check "T7 a chief that handed over posts nothing" "$(ncalls) $(grep -c 'T7 retired' "$ADDS")" "0 0"
+rm -f "${POINTER%/*}/retired-chiefs.json"
 run chief-sid 'Needs you: T7 terminal chief.'
 check "T7 a terminal chief posts as before" "$(ncalls) $(grep -c 'terminal chief' "$ADDS")" "1 0"
 
