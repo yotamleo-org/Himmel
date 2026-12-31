@@ -1878,11 +1878,11 @@ def _sound_held(clip: str) -> bool:
 
 def _has_crawled_transcript(text: str) -> bool:
     norm = text.replace("\r\n", "\n")
-    m = re.search(r"(?m)^## Crawled content\b", norm)
+    m = re.search(r"(?m)^## Crawled content[ \t]*$", norm)
     if not m:
         return False
     rest = norm[m.end():]
-    nxt = re.search(r"(?m)^## (?!Crawled content)", rest)
+    nxt = re.search(r"(?m)^## ", rest)
     section = rest[:nxt.start()] if nxt else rest
     return re.search(r"(?m)^### Transcript[ \t]*$", section) is not None
 

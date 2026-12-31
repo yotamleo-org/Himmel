@@ -419,7 +419,7 @@ assert "hold: without the file the held clip is written" ok "$a"
 assert "hold: without the file no audio-stream probe runs" ok "$a"
 : > "$hold"
 VH3="$tmp/vault-hold3"; make_x_vault "$VH3" 6603 "$VIDEO_MEDIA"
-printf '\n## Notes\n### Transcript\n### Transcript notes\nplaceholder\n' >> "$VH3/Clippings/clip.md"
+printf '\n## Crawled content notes\n### Transcript\n### Transcript notes\nplaceholder\n' >> "$VH3/Clippings/clip.md"
 full3="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$VH3/Clippings/clip.md" | tr -d '\r')"
 rm -f "$tmp/hold4.snap"
 X_TEST_WHISPER_FAIL=1 X_TEST_HOLD_PATH="$hold" X_TEST_HOLD_SNAP="$tmp/hold4.snap" run_tool "$VH3" >"$tmp/hold4.out" 2>&1
