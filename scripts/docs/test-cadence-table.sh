@@ -3,7 +3,6 @@
 # selector: tree-scan
 # shellcheck disable=SC2016
 # Usage: bash scripts/docs/test-cadence-table.sh
-# Exit: 0 all checks passed, 1 at least one failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

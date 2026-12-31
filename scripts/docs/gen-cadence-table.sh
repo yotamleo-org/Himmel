@@ -2,7 +2,6 @@
 # selector: tree-scan
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
 # Usage: bash scripts/docs/gen-cadence-table.sh [--check] [--root <dir>] [--help]
-# Exit: 0 clean or wrote, 1 stale or invalid input, 2 usage or missing dependency.
 set -uo pipefail
 
 usage() {
