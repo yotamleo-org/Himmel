@@ -157,7 +157,7 @@ if (dbPath && existsSync(dbPath)) {
     out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     try {
-      const uriPath = realpathSync(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23");
+      const uriPath = realpathSync(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23").replace(/\n/g, "%0A");
       out = execFileSync("sqlite3", ["-init", "/dev/null", `file://${uriPath}?mode=rw`, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     } catch {
       out = undefined;

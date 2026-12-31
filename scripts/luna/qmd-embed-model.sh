@@ -180,11 +180,8 @@ need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH
 index_models() {
     maintenance_clear "$1" || return $?
     local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
-    local real_path
-    real_path="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1")" || return 4
-    local uri_path="${real_path//%/%25}"
-    uri_path="${uri_path//\?/%3F}"
-    uri_path="${uri_path//\#/%23}"
+    local uri_path
+    uri_path="$(python3 -I -c 'import os,sys; p=os.path.realpath(sys.argv[1]); print(p.replace("%","%25").replace("?","%3F").replace("#","%23").replace("\n","%0A"))' "$1")" || return 4
     if [ "${2:-}" = reembed ] || [ "${2:-}" = rw ]; then
         sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql"
     else
@@ -194,11 +191,7 @@ index_models() {
             [ -z "$out" ] || printf '%s\n' "$out"
             return 0
         fi
-        if [ -f "$real_path" ]; then
-            sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql" 2>/dev/null
-            return $?
-        fi
-        return "$rc"
+        sqlite3 -init /dev/null "file://$uri_path?mode=rw" "$sql" 2>/dev/null
     fi
 }
 index_dims() {
@@ -473,12 +466,7 @@ cmd_swap() {
     [ "$(cd "$(dirname "$copy")" && pwd -P)" = "$(cd "$(dirname "$live")" && pwd -P)" ] \
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
     maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
-    [ ! -s "$copy-wal" ] || die 2 "$copy-wal is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     need_sqlite
-    models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
-    n="$(printf '%s\n' "$models" | grep -c . || true)"
-    [ "$n" -eq 1 ] || die 2 "the copy must hold vectors from exactly one model (found $n)"
-    uri="$models"
     swap_lock_acquire
     if daemon_running; then
         die 2 "a qmd process (mcp daemon, update or embed) is running; it holds the live index open. Stop it first (qmd mcp stop, any MCP client, and wait out a scheduled reindex), then re-run swap"
@@ -486,6 +474,10 @@ cmd_swap() {
     for s in "$live-wal" "$copy-wal"; do
         [ ! -s "$s" ] || die 2 "$s is not empty: a process still has that database open, or it was not closed cleanly. Run 'qmd status' once to checkpoint it, then retry"
     done
+    models="$(index_models "$copy" rw)" || die 4 "cannot read $copy"
+    n="$(printf '%s\n' "$models" | grep -c . || true)"
+    [ "$n" -eq 1 ] || die 2 "the copy must hold vectors from exactly one model (found $n)"
+    uri="$models"
 
     ts="$(date +%Y%m%d-%H%M%S)"
     backup="$live.pre-swap-$ts"

@@ -462,13 +462,24 @@ assert_rc "swap refuses a copy with a non-empty WAL before probing it read-write
 assert_contains "pending copy WAL refusal names the WAL file" "$copy_wal-wal is not empty" "$out"
 rm -f "$copy_wal" "$copy_wal-wal" "$copy_wal-shm"
 
+copy_salus="$H/.cache/qmd/index.reembed-salus.sqlite"
+make_index "$copy_salus" 768 "$GEMMA" "$GEMMA"
+sqlite3 "$copy_salus" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('salus',1);"
+sqlite3 "$copy_salus" 'PRAGMA journal_mode=WAL;' >/dev/null
+sqlite3 "$copy_salus" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy_salus-wal" "$copy_salus-shm"
+printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$QWEN" >"$(CFG)"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy_salus" 2>&1) || rc=$?
+assert_rc "swap egress gate refuses a DB-only salus collection in a cleanly closed WAL copy" 2 "$rc"
+rm -f "$copy_salus" "$copy_salus-wal" "$copy_salus-shm"
+
 copy_rel="$H/.cache/qmd/index.reembed-gemma.sqlite"
 make_index "$copy_rel" 768 "$GEMMA" "$GEMMA"
 sqlite3 "$copy_rel" "CREATE TABLE documents(collection TEXT, active INTEGER); INSERT INTO documents VALUES('luna',1);"
 sqlite3 "$copy_rel" 'PRAGMA journal_mode=WAL;' >/dev/null
 sqlite3 "$copy_rel" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
 rm -f "$copy_rel-wal" "$copy_rel-shm"
-printf 'collections:\n  luna:\n    path: /x\nmodels:\n  embed: %s\n  rerank: openai:jina-reranker-v2-base-multilingual\n  openai_base_url: https://api.jina.ai/v1\n' "$QWEN" >"$(CFG)"
 rc=0; out=$(cd "$H/.cache/qmd" && run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
     bash "$SCRIPT" swap --copy "$(basename "$copy_rel")" 2>&1) || rc=$?
 assert_rc "swap succeeds with a relative --copy path and remote egress gate on a cleanly closed WAL copy" 0 "$rc"
