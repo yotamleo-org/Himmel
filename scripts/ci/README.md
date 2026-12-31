@@ -39,6 +39,11 @@ when the list is long (`pick-parts.sh`). The scans read the changed files only (
 when a scan's own rules change, and in every full run on main. The package checks run when a lock file or
 a `package.json` changes; a new weakness in an unchanged package shows in the full run on main.
 
+The picker starts changed tests, nearby tests named for a changed file, package and Go tests,
+and the checks listed in `pick-tests.tsv`. It also starts tests that mention a changed or deleted
+file by its path from the repository root. A file name alone counts only in the same folder
+or its `test/` or `tests/` folder. This local rule also applies to files at the root.
+
 `ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
 if main moved, one run at a time; its summary lists the merges it covers.
 By hand: `gh workflow run ci.yml --ref main`.

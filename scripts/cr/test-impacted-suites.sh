@@ -2839,6 +2839,7 @@ case "$scenario" in
     slots75) exit 75 ;;
     slots75-token) cat "$HOME/.env"; exit 75 ;;
     slots75-read) touch -a "$HOME/.env"; exit 75 ;;
+    slots75-gone) rm -f "$HOME/.env"; exit 75 ;;
     slots75-acct) mkdir -p "$LIVE_WITNESS_ACCOUNT_HOME/.himmel"; exit 75 ;;
     token) cat "$HOME/.env" ;;
     read) touch -a "$HOME/.env" ;;
@@ -3039,7 +3040,7 @@ flr_case slots5; flr_run
 flr_header status invalid 'FL3r runner rc 5 without a witness line is a refused busy record'
 flr_header reason slots-busy 'FL3r runner rc 5 reason is slots-busy'
 flr_header P1_runner_rc 5 'FL3r runner rc 5'
-for scenario in slots75-token:token_in_output slots75-read:env_read; do
+for scenario in slots75-token:token_in_output slots75-read:env_read slots75-gone:env_gone; do
     flr_case "${scenario%%:*}"; flr_run
     flr_header status invalid "FL3r ${scenario%%:*} keeps the canary failure"
     fl_expect "FL3r ${scenario%%:*} labels the canary" "^FAST-LOCAL RECORD invalid canary:${scenario##*:}\$"
