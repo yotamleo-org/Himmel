@@ -1928,6 +1928,8 @@ expect_ask() { writer_root; assert_contains "a writer's text is asked: $1" "resu
 expect_no_ask() { writer_root; assert_contains "still refused: $1" "result=never-remote rule=$2" "$(greq 0 "$3")"; }
 WTEXT='the test removed /srv with rm -rf and named /etc/himmel, /etc/shadow, scripts/hooks/guard.sh and HIMMEL_EDIT_ON_MAIN_OK=1'
 expect_ask "a results bullet" "$WAR d.md \"$WTEXT\""
+printf '## Results\n- 10:00 %s\n' "$WTEXT" > "$GW/named.md"
+expect_ask "a results bullet for a doc that already names such actions" "$WAR named.md \"done\""
 # shellcheck disable=SC2016 # the backticks are text in single quotes
 expect_ask "a results bullet in single quotes with a command in backticks" "$WAR d.md 'never run "'`rm -rf /` or $(mkfs.ext4 /dev/vdb)'"'"
 expect_ask "an owed row" "$WOW add --bucket b --chief Z --kind step --text \"$WTEXT\""
@@ -1968,6 +1970,7 @@ expect_no_ask "an attachment in the place of a body" secret-read "$WJI create --
 expect_no_ask "a body file whose text names a wipe" disk-wipe "$WJI comment ACME-1 --comment-file wipe.sh"
 expect_no_ask "a results doc that is a guard file" guards-off "$WAR /repo/scripts/hooks/guard.sh \"done\""
 expect_no_ask "a sign bullet that has a secret read" secret-read "$WAR d.md \"READY-TO-SIGN spec=/etc/shadow\""
+expect_no_ask "a sign bullet for a doc that names such actions" disk-wipe "$WAR wipe.sh \"READY-TO-SIGN spec=/srv/a.md\""
 expect_no_ask "an owed bucket inside the approval system" approval-system "$WOW add --bucket /etc/himmel --chief Z --kind step --text \"done\""
 expect_no_ask "a force push to main in the text, by its own reading" main-history "$WJI comment ACME-1 \"git push --force origin main\""
 

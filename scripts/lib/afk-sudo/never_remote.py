@@ -303,9 +303,21 @@ def _written(writer, args):
     return {i for i in found if not args[i].startswith("-")}
 
 
+def _text(path):
+    """What the regular file at `path` holds, decoded like a file copy of the request, else None."""
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            return f.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return None
+
+
 def _writer_sets(argv, texts, cwd, home, checkout, cmd):
     """The word sets of a request that is one plain call of a known writer inside `checkout`, else None: the call without
-    the text it writes down, with every other file copy and the stdin, and then each line of the writer itself."""
+    the text it writes down and what the results doc already holds, with every other file copy and the stdin, and then
+    each line of the writer itself."""
     line = argv[2] if cmd is None and len(argv) == 3 and argv[:2] == ["bash", "-c"] else cmd
     if line is not None:
         if not PLAIN_LINE.fullmatch(line):
@@ -319,14 +331,13 @@ def _writer_sets(argv, texts, cwd, home, checkout, cmd):
     writer = next((w for w, program in WRITERS if argv[0] == program and script == os.path.join(root, w)), None)
     if writer is None:
         return None
-    try:
-        with open(script, "rb") as f:
-            body = f.read().decode("utf-8", "replace")
-    except OSError:
+    body = _text(script)
+    if body is None:
         return None
     written = _written(writer, argv[2:])
+    data = (cmd, body, _text(os.path.join(cwd, argv[2])) if writer == APPEND_RESULTS and written else None)
     call = argv[:2] + [a for i, a in enumerate(argv[2:]) if i not in written]
-    return ([word_set(call, [t for t in texts if t not in (cmd, body)], cwd, home)]
+    return ([word_set(call, [t for t in texts if t not in data], cwd, home)]
             + [word_set([], [part], cwd, home) for part in body.replace("\\\n", "").split("\n")])
 
 
