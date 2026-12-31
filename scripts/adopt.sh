@@ -678,57 +678,62 @@ repair_matchers() {
   repair_pretooluse_matchers "$local_f" "$specs" "$DRY_RUN"
 }
 
-ensure_worktrees_ignored() {
+warn_unignored() {
+  local line probe
+  local -a open=()
+  [[ -e "$TARGET/.git" && $DRY_RUN -eq 0 ]] || return 0
+  [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  for line in "$@"; do
+    probe="${line#/}"
+    [[ "$probe" != */ ]] || probe="${probe}x"
+    if git -C "$TARGET" ls-files --error-unmatch -- "$probe" >/dev/null 2>&1 \
+      || ! git -C "$TARGET" check-ignore -q --no-index -- "$probe"; then
+      open+=("$line")
+    fi
+  done
+  [[ ${#open[@]} -gt 0 ]] || return 0
+  echo "  WARNING: still not ignored: ${open[*]} -- git already tracks it, a rule in this project's .gitignore takes it back, or the line could not be written; do not commit these" >&2
+}
+
+write_git_exclude() {
   [[ -e "$TARGET/.git" ]] || return 0
   [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && return 0
+  local common f line
   local -a missing=()
-  if ! { [[ -f "$TARGET/.gitignore" ]] && grep -qx -e '/\{0,1\}\.claude/worktrees/\{0,1\}' "$TARGET/.gitignore"; }; then
-    missing+=(".claude/worktrees/")
-  fi
-  if ! { [[ -f "$TARGET/.gitignore" ]] && grep -qx -e '/\{0,1\}\.env' "$TARGET/.gitignore"; }; then
-    missing+=(".env")
-  fi
-  if ! { [[ -f "$TARGET/.gitignore" ]] && grep -qx -e '/\{0,1\}\.claude/settings\.local\.json' "$TARGET/.gitignore"; }; then
-    missing+=(".claude/settings.local.json")
-  fi
-  [[ ${#missing[@]} -gt 0 ]] || return 0
-  if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: append ${missing[*]} to $TARGET/.gitignore"
+  if ! common=$(git_common_dir "$TARGET"); then
+    echo "  WARNING: no Git folder found for $TARGET -- add these to its exclude file yourself: $*" >&2
     return 0
   fi
-  local before="" op=create
-  local -a pre=(--pre-absent)
-  if [[ -f "$TARGET/.gitignore" ]]; then
-    before="$(mktemp "${TMPDIR:-/tmp}/adopt-ignore.XXXXXX")" || return 1
-    cp -p "$TARGET/.gitignore" "$before" || { rm -f "$before"; return 1; }
-    op=replace
-    pre=(--pre-file "$before" --backup)
+  f="$common/info/exclude"
+  for line in "$@"; do
+    if ! { [[ -f "$f" ]] && grep -qxF -- "$line" "$f"; }; then missing+=("$line"); fi
+  done
+  [[ ${#missing[@]} -gt 0 ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: add ${missing[*]} to $f"
+    return 0
   fi
-  if [[ -s "$TARGET/.gitignore" && -n "$(tail -c1 "$TARGET/.gitignore")" ]]; then
-    echo >> "$TARGET/.gitignore"
+  if [[ -L "$f" ]]; then
+    echo "  WARNING: $f is a link, so it is left as it is -- add these yourself: ${missing[*]}" >&2
+    return 0
   fi
-  printf '%s\n' "${missing[@]}" >> "$TARGET/.gitignore"
-  if ! prov_record "$op" file "$TARGET/.gitignore" --scope project --class code --row adopter-scripts \
-      --writer adopt.sh "${pre[@]}" --post-file "$TARGET/.gitignore"; then
-    if [[ -n "$before" ]]; then
-      if ! cp -p "$before" "$TARGET/.gitignore"; then
-        echo "ERROR: .gitignore restore failed; original retained at $before" >&2
-        return 1
-      fi
-    else
-      rm -f "$TARGET/.gitignore"
-    fi
-    rm -f "$before"
-    return 1
-  fi
-  rm -f "$before"
-  echo "  .gitignore: added ${missing[*]}"
+  mkdir -p "$common/info" || return 1
+  if [[ -s "$f" && -n "$(tail -c1 "$f")" ]]; then echo >> "$f" || return 1; fi
+  printf '%s\n' '# BEGIN HIMMEL:exclude' "${missing[@]}" '# END HIMMEL:exclude' >> "$f" || return 1
+  echo "  $f: added ${missing[*]}"
+}
+
+ensure_git_exclude() {
+  local rc=0
+  write_git_exclude "$@" || rc=1
+  warn_unignored "$@"
+  return "$rc"
 }
 
 PRE_EDITED=0
 shared_file_hashes() {
   local f
-  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; do
+  for f in .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; do
     [[ -f "$TARGET/$f" ]] && git -C "$TARGET" hash-object -- "$f"
   done
   return 0
@@ -736,15 +741,27 @@ shared_file_hashes() {
 install_marker() {
   echo "$(git -C "$TARGET" rev-parse --absolute-git-dir)/himmel-install-pending"
 }
+USER_EDITED=""
+mark_install_pending() {
+  [[ $DRY_RUN -eq 0 && $PRE_EDITED -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  shared_file_hashes > "$(install_marker)"
+}
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  [[ "$(git -C "$TARGET" status --porcelain -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt | wc -l)" -gt 0 ]] || return 0
+  USER_EDITED="$(git -C "$TARGET" status --porcelain --untracked-files=all -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude | cut -c4- | tr '\n' ' ')"
+  [[ -n "$USER_EDITED" ]] || return 0
   local marker; marker="$(install_marker)"
   if [[ -f "$marker" && "$(shared_file_hashes)" == "$(cat "$marker")" ]] \
-     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt; then
+     && git -C "$TARGET" diff --cached --quiet -- .gitignore .claude/settings.json scripts/ci/ci-trust-paths.txt .worktreeinclude; then
     return 0
   fi
   PRE_EDITED=1
+  [[ -f "$marker" ]] || return 0
+  local f users=""
+  for f in $USER_EDITED; do
+    grep -qxF -- "$(git -C "$TARGET" hash-object -- "$f" 2>/dev/null)" "$marker" || users+="$f "
+  done
+  USER_EDITED="${users:-$USER_EDITED}"
 }
 
 commit_install() {
@@ -758,12 +775,12 @@ commit_install() {
     return 0
   fi
   if [[ $PRE_EDITED -eq 1 ]]; then
-    echo "  .gitignore or .claude/settings.json already had uncommitted edits, so the install is not auto-committed (it would sweep them in)."
+    echo "  these files already had uncommitted edits, so the install is not auto-committed (it would sweep them in): $USER_EDITED"
     echo "  Commit your edits first, then re-run: bash $(printf '%q' "$HIMMEL_ROOT/scripts/adopt.sh") --scope project --target $(printf '%q' "$TARGET") --commit-install"
     return 0
   fi
   local -a paths=()
-  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .gitignore .worktreeinclude scripts/ci/ci-trust-paths.txt; do
+  for f in "${PORTABLE_FILES[@]}" .claude/settings.json .worktreeinclude scripts/ci/ci-trust-paths.txt; do
     [[ -e "$TARGET/$f" ]] && paths+=("$f")
   done
   grep -qF "$CLAUDE_ONLY_CRITICS_MARKER" "$TARGET/scripts/cr/critics.local.json" 2>/dev/null \
@@ -1692,6 +1709,8 @@ do_core() {
   require_tools
   if [[ "$SCOPE" == "project" ]]; then
     snapshot_user_edits
+    trap '[[ $? -eq 0 ]] || mark_install_pending' EXIT
+    ensure_git_exclude .claude/settings.local.json .claude/worktrees/ .env || exit 1
     copy_portable
     seed_merge_trust_paths
     seed_claude_only_critics
@@ -1743,7 +1762,6 @@ do_core() {
   write_standalone_bundle_core
   if [[ $FILL_ENV -eq 1 ]]; then fill_env_core; fi
   if [[ "$SCOPE" == "project" ]]; then
-    ensure_worktrees_ignored
     ensure_worktreeinclude
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2

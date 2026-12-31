@@ -14,6 +14,7 @@
 # invocation shape pre-commit actually uses (confirmed against the installed
 # pre-commit 4.6.0 source; not Windows-specific). No bypass env var or
 # .single-writer marker is involved — this script never read either.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -uo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

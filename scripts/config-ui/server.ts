@@ -34,7 +34,7 @@ import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { readFaults, readJudgePaper, readJudges, spawnJudges } from "./judges";
 import { t3File } from "./t3-tool-health";
-import { creditExpiry } from "../lib/api-credit-state.mjs";
+import { creditExpiry, creditLine } from "../lib/api-credit-state.mjs";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
 import { toolHealthRunner } from "./tool-health-runner";
@@ -984,7 +984,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const model = await status.read(version), { generatedAt, ...rest } = model;
       const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
       const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
-      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
+      const credit = creditLine(creditExpiry(env));
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources, ...(credit ? { credit } : {}) })), base = jiraBase();
       const shown = model.version?.name ?? url.search, content = weakEtag(new URL(url.pathname, url), steady + base);
       let last = changed.get(shown);
       if (last?.content !== content) last = remember(changed, shown, { content, at: generatedAt });
