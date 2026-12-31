@@ -124,18 +124,18 @@ check "arm with a relative --doc exits 1" '[ "$rc" = 1 ]'
 
 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/run0.out" 2>&1; rc=$?
 check "run looks for threads that stand still and names the active chief" 'grep -q -- "^--wake --report $TMP/state/waiting-threads.json --chief-thread chief-1$" "$TMP/lost.calls"'
-: >"$TMP/lost.calls"
-STUB_LOST_RC=3 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/lost1.out" 2>&1; lost_rc=$?
-check "a failed look is a warning and not a failed run" '[ "$lost_rc" = "$rc" ] && grep -q "WARN state-feed: the look for threads" "$TMP/lost1.out"'
-: >"$TMP/lost.calls"
-T3_SEND_DB="$TMP/no-t3" HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
-check "a machine without T3 does not look" '[ ! -s "$TMP/lost.calls" ]'
 check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] && grep -q "^pr list --limit 200 --json " "$TMP/gh.args"'
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
 check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+: >"$TMP/lost.calls"
+STUB_LOST_RC=3 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/lost1.out" 2>&1; lost_rc=$?
+check "a failed look is a warning and not a failed run" '[ "$lost_rc" = "$rc" ] && grep -q "WARN state-feed: the look for threads" "$TMP/lost1.out"'
+: >"$TMP/lost.calls"
+T3_SEND_DB="$TMP/no-t3" HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
+check "a machine without T3 does not look" '[ ! -s "$TMP/lost.calls" ]'
 STATE_FEED_WORK_DIR="$TMP/bucket/specs/status/" bash "$CAD" run --repo "$TMP" >"$TMP/slash.out" 2>&1
 check "a trailing slash still sends the bucket to the digest" 'grep -Fxq "digest $TMP/bucket" "$TMP/slash.out"'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
