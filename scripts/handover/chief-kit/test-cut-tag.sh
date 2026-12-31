@@ -375,6 +375,13 @@ check "old path forwards: the tag is cut, rc 0" "$rc" "0"
 contains "old path forwards: created message" "$out" "created refs/tags/$CLEAN_VERSION"
 check "old path forwards: the check-runs read logs tok=read" "$(logn "^tok=read argv=api repos/octo/demo/commits/$SHA/check-runs")" "1"
 check "old path forwards: the tag ref write logs tok=main" "$(logn '^tok=main argv=api repos/octo/demo/git/refs ')" "1"
+mkdir -p "$tmp/fw/chief-kit"
+cp "$HERE/cut-tag.sh" "$tmp/fw/chief-kit/cut-tag.sh"
+cat > "$tmp/fw/cut-tag.sh" <<'STUB'
+printf 'moved program got:'; printf ' [%s]' "$@"; echo
+STUB
+out=$(bash "$tmp/fw/chief-kit/cut-tag.sh" "$CLEAN_VERSION" "$SHA" --version-override "two words" 2>&1)
+check "old path forwards: the program one folder up gets the same words" "$out" "moved program got: [$CLEAN_VERSION] [$SHA] [--version-override] [two words]"
 
 echo "----"
 if [ "$fails" -eq 0 ]; then
