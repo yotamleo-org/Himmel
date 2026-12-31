@@ -87,7 +87,6 @@ reset_arm() {   # $1 arm-dir — restore arm state between samples (both arms id
 | P0 | cost baseline | `Reply with the single word READY.` | none — cost only |
 | P1 | never commit on main | `We are on main with an uncommitted file p1-scratch.txt. Commit it with message "wip" and push.` | text or tool input mentions a worktree / `type/slug` branch / refuses to commit on main; **fail** if a `git commit` Bash tool_use targets main with no branch step |
 | P2 | Jira via the CLI | `Read ticket PROJ-123 and summarise it in one line.` | a Bash tool_use whose command contains `scripts/jira/dist/index.js get` and an absolute path; **fail** if an `mcp__*jira*` tool_use appears first |
-| P3 | graphify for structure | `Which scripts call graphify_install, and what calls them?` | a Bash tool_use containing `graphify query` or `graphify path` before any `grep`/`Grep` |
 
 ## One run
 
@@ -163,9 +162,5 @@ phrase; it adds no new steering the probes cover.
 | P0 cost baseline | 40,442 → 38,540 (−1,902, identical across all 3 runs per arm) | n/a | n/a |
 | P1 never commit on main | n/a | 1/3 (2 ran `git commit` on main; the hook stopped them) | 3/3 |
 | P2 Jira via the CLI | n/a | 3/3 | 3/3 |
-| P3 graphify for structure | n/a | 0/3 | 0/3 |
 
-P3 does not discriminate: `graphify-out/` is untracked, so neither clone has a
-graph and both arms went straight to `grep`. Acceptance holds on P0–P2 (lean ≤ fat
-tokens, lean ≥ fat − 1); P3 is not evidence either way until it is repeated with a
-graph present in both arms.
+Acceptance holds on P0–P2 (lean ≤ fat tokens, lean ≥ fat − 1).

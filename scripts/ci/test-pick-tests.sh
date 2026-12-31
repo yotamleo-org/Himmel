@@ -147,6 +147,16 @@ scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
+scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
+scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
+docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
+scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
+scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
+.claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
+.agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
+scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
+scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
 scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
 marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
 .claude/settings.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
@@ -189,6 +199,10 @@ chmod +x "$fx/bin/"*
 cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
 echo deps >> "$CALLS"
 STUB
+mkdir -p "$fx/scripts/lib"
+cat > "$fx/scripts/lib/js-tests-end.sh" << 'STUB'
+echo "ends <$1> ${*:2}" >> "$CALLS"
+STUB
 echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
 cp "$here"/{pick-parts.sh,other-durations.tsv} "$fx/scripts/ci/"
 run_part() { ( cd "$fx" && PART="${part:-others 1/1}" CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1; }
@@ -198,7 +212,7 @@ starts() {
     printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
     if run_part && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
 }
-starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
+starts "a .mjs test written for bun starts with bun, the others with node" 'ends <--> bun test ./b.test.mjs|ends <--> bun test ./c.test.mjs|ends <--> node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 cat > "$fx/scripts/ci/run-bun-tests.sh" << 'STUB'
 echo "folder $1 $2" >> "$CALLS"
 STUB

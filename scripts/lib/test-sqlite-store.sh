@@ -10,8 +10,8 @@ trap 'rm -rf -- "$root"' EXIT
 mkdir "$root/tmp" || exit 1
 export TMPDIR="$root/tmp" SQLITE_TMPDIR="$root/tmp"
 rc=0
-node --test tests/sqlite-store.test.mjs || rc=1
+bash js-tests-end.sh -- node --test tests/sqlite-store.test.mjs || rc=1
 if command -v bun >/dev/null 2>&1; then
-  bun test ./tests/sqlite-store.test.mjs || rc=1
+  bash js-tests-end.sh -- bun test ./tests/sqlite-store.test.mjs || rc=1
 fi
 exit "$rc"

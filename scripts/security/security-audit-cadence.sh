@@ -7,6 +7,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TASK_NAME=HIMMEL-SecurityAudit
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 CRONTAB_BIN="${SECURITY_AUDIT_CRONTAB:-crontab}"
 RUNNER_DIR="${SECURITY_AUDIT_RUNNER_DIR:-$HOME/.claude/security-audit-cadence}"
 
@@ -444,7 +446,7 @@ cmd_status() {
         [ -n "$line" ] || continue
         [ "$count" -ne 0 ] || entry="$line"
         count=$((count + 1))
-    done <<< "$(cron_entry)"
+    done <<< "$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
     if [ "$count" -gt 0 ]; then
         read -r minute hour dom month dow rest <<< "$entry"
         [ "$count" -le 1 ] || duplicate=" [DUPLICATE: $count cron entries]"

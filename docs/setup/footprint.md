@@ -105,7 +105,7 @@ let setup save your commit rules and other answers.
 | The qmd refresh job's runner scripts | `~/.claude/qmd-cadence/` | user | himmel | Removed | `cadence-qmd-dir` |
 | The graph-map job's runner scripts | `~/.claude/graphmap-cadence/` | user | himmel | Removed | `cadence-graphmap-dir` |
 | The daily graph job's runner script and its log | `~/.claude/graph-choices-cadence/` | user | himmel | Removed | `cadence-graph-choices-dir` |
-| The graphs the daily graph job builds for the repos you chose | `~/.local/share/himmel/graphify/choices/` | user | himmel | Removed; a re-run rebuilds them | `graph-choices-graphs` |
+| The graphs the daily graph job builds for the repos you chose | `~/.local/share/himmel/graphify/choices/` | user | himmel | Removed; himmel no longer builds them, so copy them first if you want to keep them | `graph-choices-graphs` |
 | The list of jobs a health check expects to see run | `~/.himmel/observability.json` | user | himmel | Removed | `observability-registry` |
 | Antigravity skill copies | `~/.himmel/cache/agy-skills/` | user | himmel | Removed | `agy-skills-cache` |
 | himmel's own cache files | `~/.himmel/cache/` | user | himmel | Removed; the folder stays while anything else is in it | `himmel-cache` |

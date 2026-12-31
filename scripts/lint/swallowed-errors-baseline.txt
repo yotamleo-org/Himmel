@@ -195,7 +195,6 @@ scripts/hooks/block-worker-write-fence.sh	cmdsub-devnull	12
 scripts/hooks/block-worker-write-fence.sh	true-after-read	5
 scripts/hooks/block-write-into-main-checkout.sh	cmdsub-devnull	19
 scripts/hooks/block-write-into-main-checkout.sh	true-after-read	3
-scripts/hooks/bus-deliver-hook.sh	cmdsub-devnull	2
 scripts/hooks/cadence-approve-engines.sh	cmdsub-devnull	11
 scripts/hooks/cadence-approve-engines.sh	true-after-read	4
 scripts/hooks/cadence-deny-background.sh	cmdsub-devnull	2

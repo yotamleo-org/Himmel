@@ -6,6 +6,7 @@ import * as D from './db.mjs';
 import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, importGithubMerges, SLICE_RE, versionCountDue, recordVersionCount, importVersionCounts } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
+import { alert } from './alerts.mjs';
 
 const { StateDbError, now, seam } = D;
 const SYS = { actor: 'himmel-state', actor_role: 'system', trust: 'system', source: 'cli' };
@@ -331,6 +332,20 @@ function cmdRow([, op, json, ...rest]) {
   return 0;
 }
 
+/** The alerts of the cadences, a row per cause. Exit 3: no rows are kept here, so the caller tells it its own way. */
+function cmdAlert(args) {
+  const { R, db } = open(false);
+  const off = (why) => { err(`no alert row is kept here: ${why}`); return 3; };
+  if (!db) return 3;
+  try {
+    for (const line of alert(R, db, args, { log: process.env.CADENCE_ALERT_HISTORY, sent: process.env.CADENCE_ALERT_HISTORY_SENT })) out(line);
+    return 0;
+  } catch (e) {
+    if (['disabled', 'migration-pending', 'rows-not-ready', 'scan-unavailable'].includes(e.code)) return off(e.message);
+    throw e;
+  }
+}
+
 const VC_USAGE = 'version-count list <version> | due | record <version> <came_in> <done> <open> | import <version> <trend-file>';
 function cmdVersionCount([, op, ...args]) {
   const [version, ...rest] = args;
@@ -527,6 +542,7 @@ function cmdHealth(pos) {
 }
 
 export function main(argv) {
+  if (argv[0] === 'alert') return cmdAlert(argv.slice(1));
   const { pos, flags } = parseArgs(argv);
   switch (pos[0]) {
     case 'migrate': return cmdMigrate(pos);
@@ -555,7 +571,7 @@ export function main(argv) {
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step version-count row slice import merges verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step version-count row alert slice import merges verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 

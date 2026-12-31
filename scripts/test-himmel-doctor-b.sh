@@ -1268,6 +1268,19 @@ else
 fi
 rm -rf "$c79_t"
 
+c40_link_tools() {
+    local dst="$1" sp="$2" cmd src dir
+    shift 2
+    for cmd in "$@"; do
+        src="$(PATH="$sp" command -v "$cmd" 2>/dev/null)" || continue
+        case "$src" in
+            /*) ;;
+            */*) dir="$(CDPATH="" cd -- "${src%/*}" >/dev/null 2>&1 && pwd -P)" || continue; src="$dir/${src##*/}" ;;
+            *) continue ;;
+        esac
+        ln -sf "$src" "$dst/$cmd" 2>/dev/null || { cp "$src" "$dst/$cmd" && chmod +x "$dst/$cmd"; }
+    done
+}
 c40_setup() {
     c40_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c40.XXXXXX")" || { fail "C40 setup: mktemp -d failed"; exit 1; }
     cat > "$c40_t/curl" <<'STUB'
@@ -1336,11 +1349,12 @@ STUB
 printf '%s %s\n' "${HIMMEL_ALERT_KIND:-}" "$1" >> "$C40_SENT"
 SEND
     chmod +x "$c40_t/send"; : > "$c40_t/sent"
-    mkdir -p "$c40_t/qmdbin"; printf '#!/usr/bin/env bash\nexit 0\n' > "$c40_t/qmdbin/qmd"; chmod +x "$c40_t/qmdbin/qmd"
-    c40_nq_path=""
-    local d
-    IFS=: read -ra c40_path_dirs <<< "$PATH"
-    for d in "${c40_path_dirs[@]}"; do [ -x "$d/qmd" ] || c40_nq_path="${c40_nq_path:+$c40_nq_path:}$d"; done
+    mkdir -p "$c40_t/qmdbin" "$c40_t/noqmd"; printf '#!/usr/bin/env bash\nexit 0\n' > "$c40_t/qmdbin/qmd"; chmod +x "$c40_t/qmdbin/qmd"
+    local d src_path="${1:-$PATH}"
+    c40_link_tools "$c40_t/noqmd" "$src_path" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node claude codex
+    c40_nq_path="$c40_t/noqmd"
+    IFS=: read -ra c40_path_dirs <<< "$src_path"
+    for d in "${c40_path_dirs[@]}"; do [ -x "${d:-.}/qmd" ] || c40_nq_path="$c40_nq_path:$d"; done
 }
 c40_status() {
     jq -n --argjson d "$1" --arg a "$2" --arg t "$3" '{items:[{id:"qmd-daemon",desired:$d,actual:$a,detail:$t}]}' > "$c40_t/status.json"
@@ -1394,13 +1408,75 @@ c40_precond() {
 echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe =="
 c40_setup
 mkdir -p "$c40_t/home/.himmel/state"; : > "$c40_t/home/.himmel/state/qmd-daemon.off"
+mkdir -p "$c40_t/home/.himmel/state/cadence-alert-sent"; : > "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told"
 out="$(c40_run down)"
-if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ]; then
-    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ] && [ ! -e "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told" ]; then
+    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called, an open outage alert is over"
 else
     fail "C40 opt-out flag -> $(printf '%s' "$out" | grep C40) log=$(tr '\n' ' ' < "$c40_t/log")"
 fi
 rm -rf "$c40_t"
+
+echo "== C49 C56 C69 C83: while the notes search is switched off, its index and its key are not judged (RED) =="
+qoff_t="$(mktemp -d -t himmel-doctor-qoff.XXXXXX)" || { fail "notes search off: mktemp -d failed"; exit 1; }
+mkdir -p "$qoff_t/home/.himmel/state" "$qoff_t/home/.config/qmd"
+printf 'models:\n  embed: openai:https://openrouter.ai/api/v1\n' > "$qoff_t/home/.config/qmd/index.yml"
+printf 'rc=5\nremaining=370\nts=2026-01-01T00:00:00Z\n' > "$qoff_t/reindex-state"
+qoff_run() { env -u XDG_CONFIG_HOME -u QMD_CONFIG_DIR -u QMD_OPENAI_API_KEY HOME="$qoff_t/home" HIMMEL_DOCTOR_QMD_REINDEX_STATE="$qoff_t/reindex-state" HIMMEL_DOCTOR_QMD_CURL=false bash "$DOC" --only "$1" --no-color 2>&1; }
+qoff_on="$(qoff_run C69; qoff_run C83)"
+: > "$qoff_t/home/.himmel/state/qmd-daemon.off"
+qoff_out="$(for c in C49 C56 C69 C83; do qoff_run "$c"; done)"
+if grepq "$qoff_on" 'FAIL C69-qmd-cli-key' && [ "$(grep -c '^INFO C[0-9]*-qmd-.*switched off on purpose' <<< "$qoff_out")" = 4 ] && ! grepq "$qoff_out" '^(FAIL|WARN)'; then
+    pass "a switched-off notes search is not judged"
+else
+    fail "a switched-off notes search is not judged (on: $qoff_on / off: $qoff_out)"
+fi
+rm -rf "$qoff_t"
+
+echo "== C40: qmd sharing its PATH folder with bash and tr keeps bash and tr when qmd is scrubbed =="
+c40_coloc="$FAKEROOT/c40-coloc"; mkdir -p "$c40_coloc" || { fail "C40 coloc: mkdir failed"; exit 1; }
+for c40_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c40_coloc/$c40_stub"; chmod +x "$c40_coloc/$c40_stub"; done
+c40_link_tools "$c40_coloc" "$PATH" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln
+c40_setup "$c40_coloc"
+if PATH="$c40_nq_path" command -v qmd >/dev/null 2>&1; then fail "C40 colocated qmd: qmd leaked onto c40_nq_path"; fi
+c40_probe_fixture down no
+out="$(env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
+    PATH="$FAKEBIN:$c40_nq_path" C40_MODE=down C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
+    C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="$c40_t/no-such-qmd" \
+    CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --only c40 --no-color 2>&1)"
+rm -rf "$c40_t" "$c40_coloc"
+if grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F 'qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+    pass "C40 colocated qmd/bash/tr -> scrubbed PATH keeps bash and tr, omits qmd"
+else
+    fail "C40 colocated qmd/bash/tr -> $(printf '%s' "$out" | head -4)"
+fi
+
+echo "== C40: a relative PATH folder with qmd, bash and tr links absolute targets into noqmd =="
+c40_relsrc="$FAKEROOT/c40-relsrc"; c40_coloc="$FAKEROOT/c40-relcoloc"
+mkdir -p "$c40_relsrc" "$c40_coloc" || { fail "C40 relcoloc: mkdir failed"; exit 1; }
+c40_link_tools "$c40_relsrc" "$PATH" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln
+for c40_stub in qmd claude codex; do printf '#!/bin/sh\nexit 0\n' > "$c40_coloc/$c40_stub"; chmod +x "$c40_coloc/$c40_stub"; done
+c40_pwd="$PWD"
+CDPATH="" cd -- "$FAKEROOT" >/dev/null 2>&1 || { fail "C40 relcoloc: cd FAKEROOT failed"; exit 1; }
+export CDPATH=".:$FAKEROOT"
+c40_link_tools "$c40_coloc" "c40-relsrc" bash sh env tr grep sed cat dirname basename mktemp date uname wc head tail sort cut awk cp rm mv chmod mkdir jq git node ln
+c40_setup "c40-relcoloc"
+unset CDPATH
+CDPATH="" cd -- "$c40_pwd" >/dev/null 2>&1 || { fail "C40 relcoloc: cd back failed"; exit 1; }
+if PATH="$c40_nq_path" command -v qmd >/dev/null 2>&1; then fail "C40 relative colocated qmd: qmd leaked onto c40_nq_path"; fi
+c40_probe_fixture down no
+out="$(env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE \
+    PATH="$FAKEBIN:$c40_nq_path" C40_MODE=down C40_LOG="$c40_t/log" HIMMEL_DOCTOR_QMD_CURL="$c40_t/curl" DOCTOR_STATUS_JSON="$c40_t/status.json" \
+    C40_SENT="$c40_t/sent" CADENCE_ALERT_SEND_CMD="$c40_t/send" HIMMEL_DOCTOR_QMD_BIN="$c40_t/no-such-qmd" \
+    CLAUDE_DIR="$c40_t/claude" HOME="$c40_t/home" bash "$DOC" --only c40 --no-color 2>&1)"
+c40_ok_links=0
+[ -x "$c40_coloc/bash" ] && [ -x "$c40_t/noqmd/bash" ] && [ -x "$c40_t/noqmd/tr" ] && c40_ok_links=1
+rm -rf "$c40_t" "$c40_coloc" "$c40_relsrc"
+if [ "$c40_ok_links" -eq 1 ] && grepq "$out" 'INFO C40-qmd-vec' && grepq "$out" -F 'qmd is optional' && ! grepq "$out" 'WARN C40-qmd-vec'; then
+    pass "C40 relative PATH entry -> noqmd targets stay executable from any directory"
+else
+    fail "C40 relative PATH entry -> links=$c40_ok_links $(printf '%s' "$out" | head -4)"
+fi
 
 echo "== C40: served vec probe -> OK, probe bounded and really vec (RED) =="
 c40_setup
@@ -1632,27 +1708,33 @@ if ! c40_precond stale; then fail "C40 backlog: precondition — stub did not an
 else
     out="$(C40_PENDING=462 c40_run stale)"
     if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '462 docs not embedded, invisible to vec search' && grepq "$out" -F 'qmd-reindex.sh'; then
-        pass "C40 backlog 462 -> WARN naming count and the fix"
+        pass "C40 backlog 462 (above floor 400) -> WARN naming count and the fix"
     else
         fail "C40 backlog 462 -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=50 c40_run stale)"
-    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '50 docs not embedded'; then
-        pass "C40 backlog at the floor (50) -> WARN"
+    out="$(C40_PENDING=400 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '400 docs not embedded'; then
+        pass "C40 backlog at the floor (400) -> WARN"
     else
         fail "C40 backlog at floor -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=49 c40_run stale)"
+    out="$(C40_PENDING=399 c40_run stale)"
     if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
-        pass "C40 backlog just under the floor (49) -> INFO only"
+        pass "C40 backlog just under the floor (399) -> INFO only"
     else
-        fail "C40 backlog 49 -> $(printf '%s' "$out" | grep -A1 C40)"
+        fail "C40 backlog 399 -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
     out="$(C40_PENDING=462 HIMMEL_DOCTOR_QMD_PENDING_WARN=1000 c40_run stale)"
     if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
-        pass "C40 HIMMEL_DOCTOR_QMD_PENDING_WARN raises the floor"
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN raises the floor"
     else
-        fail "C40 floor override -> $(printf '%s' "$out" | grep -A1 C40)"
+        fail "C40 floor override raise -> $(printf '%s' "$out" | grep -A1 C40)"
+    fi
+    out="$(C40_PENDING=300 HIMMEL_DOCTOR_QMD_PENDING_WARN=200 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '300 docs not embedded'; then
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN lowers the floor below 400"
+    else
+        fail "C40 floor override lower -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
 fi
 rm -rf "$c40_t"

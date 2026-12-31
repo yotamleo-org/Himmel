@@ -51,6 +51,7 @@ chmod +x "$W/jira"
 cat > "$W/alert" <<'EOF'
 #!/usr/bin/env bash
 echo "alert $*" >> "$PULSE_CALLS"
+echo "$1 ${CADENCE_ALERT_EACH:-0}" >> "$PULSE_CALLS.each"
 [ -z "${ALERT_RC:-}" ] || exit "$ALERT_RC"
 EOF
 cat > "$W/git" <<'EOF'
@@ -357,6 +358,10 @@ lacks "8 no systemctl enable was attempted" "$(cat "$PULSE_CALLS")" "enable"
 bash "$SCRIPT" arm >/dev/null 2>&1
 check "8 arming twice still leaves one line" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 1
 contains "8 status names cron as the mode" "$(bash "$SCRIPT" status)" "mode       cron"
+cp "$CRON_FILE" "$W/cron.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-StatePulse' "$W/cron.live" | head -1)" > "$CRON_FILE"
+check "8b commented-out cron line reads not armed" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
+cp "$W/cron.live" "$CRON_FILE"
 bash "$SCRIPT" disarm >/dev/null 2>&1
 check "8 disarm removes the line" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 0
 contains "8 and keeps the unrelated one" "$(cat "$CRON_FILE")" "/usr/bin/other-job"
@@ -482,6 +487,7 @@ check "24 control: with no heal record a clean run writes none" "$([ -e "$H/stat
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/ft" "$W/units"; mkdir -p "$W/ft/scripts/observability" "$W/ft/scripts/station-ops/units" "$W/units"
 cp "$SCRIPT" "$W/ft/scripts/observability/station-state-pulse.sh"
+ln -s "$REPO_ROOT/scripts/cadence-cron.sh" "$W/ft/scripts/cadence-cron.sh"
 for d in lib luna; do ln -s "$REPO_ROOT/scripts/$d" "$W/ft/scripts/$d"; done
 cp "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service" "$W/ft/scripts/station-ops/units/"
 ln -s "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.timer" "$W/ft/scripts/station-ops/units/himmel-station-pulse.timer"
@@ -796,6 +802,7 @@ contains "33 a wrong ticket is named in the result, also with no chief doc" "$(c
 contains "33 with its owner" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "owner: ticket list owner"
 contains "33 and the age of the Jira copy" "$(cat "$D/ticket_drift.txt" 2>/dev/null)" "Jira copy: 5 h old"
 contains "33 the message names tickets and owner" "$(grep 'alert fail ticket_drift' "$PULSE_CALLS")" "ACME-7 NOBODY, ACME-8 DONE-WITH-OPEN-PR ticket list owner"
+check "33 and asks to be told every day" "$(grep '^fail ' "$PULSE_CALLS.each" | tail -n 1)" "fail 1"
 check "33 a finding is not a failed pulse" "$rc" 0
 DRIFT_RC=1 DRIFT_OUT="$WRONG" again
 lacks "33 the finding is sent once a day" "$calls" "alert fail"

@@ -651,7 +651,7 @@
     {
       "id": "review",
       "label": "Second-model review",
-      "sub": "Claude + OpenAI GPT",
+      "sub": "Reader and judge",
       "reach": {
         "kind": "clone",
         "text": "from your himmel clone"
@@ -662,36 +662,36 @@
         210,
         52
       ],
-      "what": "The automated review has a second model family review the diff: OpenAI GPT through the Codex CLI, with Claude over the API when that lane is on. A project installed without the Codex CLI reviews with Claude alone, and its merge gate asks for that Claude review instead of a Codex one. A finding you agree with sends the change back to the worktree; a pull request cannot open until the review has run, except in a starter install, which does not add that check.",
+      "what": "A reader checks the diff. Once the reader has no findings, a judge checks the request and proof. Both are read-only and use a different model family from the author when available. The report says when only one family is available.",
       "loop": [
-        "Review round",
-        "Findings",
-        "Agree: fix and push",
-        "Next round, three at most",
-        "Clean: the review is marked done"
+        "Read the diff",
+        "Repair findings",
+        "Rerun affected checks",
+        "Check the request and proof",
+        "Report both answers for the same commit"
       ],
       "chains": [
         {
-          "title": "Each review round",
+          "title": "Branch review",
           "rows": [
             {
               "k": "find",
-              "q": "A blocking finding that you agree with?",
-              "by": "the automated review",
+              "q": "Did either reviewer find a problem?",
+              "by": "the reader or judge",
               "outcome": {
                 "kind": "refuse",
                 "text": "Back to Build"
               },
-              "next": "Fix it, push again, and a new review round starts.",
+              "next": "Fix it, commit the change, rerun the affected checks and return to the reader.",
               "source": {
                 "file": ".claude/commands/pr-check.md",
-                "line": 32,
-                "text": "= agreed|disproved|conflict|unaddressed|deferred"
+                "line": 17,
+                "text": "After any edit, commit and return to the reader"
               }
             },
             {
               "k": "cap",
-              "q": "Three full rounds used already?",
+              "q": "Legacy panel only. Three full rounds used already?",
               "by": "the review round",
               "outcome": {
                 "kind": "ask",
@@ -706,17 +706,17 @@
             },
             {
               "k": "clean",
-              "q": "Clean",
-              "by": "the review-done marker",
+              "q": "Both reviewers report no findings on the same commit?",
+              "by": "the reader and judge",
               "outcome": {
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "The review-owed marker is cleared.",
+              "next": "Report the reviewed commit and both answers.",
               "source": {
-                "file": "scripts/cr/clear-review-marker.sh",
-                "line": 2025,
-                "text": "CR clean — marker cleared for $branch"
+                "file": ".claude/commands/pr-check.md",
+                "line": 19,
+                "text": "Give the repository, branch, reviewed SHA, both models and their answers."
               },
               "end": true
             }

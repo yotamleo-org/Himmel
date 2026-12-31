@@ -147,7 +147,7 @@ python3 scripts/eval/retrieval-eval/retrieval-eval.py exposure --days 14
   `--index-state` that is not the state the served index was built as; a graph that resolves
   into a checkout's `graphify-out`. A refusal writes no ledger row.
 - **Graph arms** read the graph built at the first commit (`--index-state s`) or the second (`l`)
-  of the pair, through `WORKER_GRAPH_OUT` (`worker-graph.sh` reads that directory instead of the
+  of the pair, through `WORKER_GRAPH_OUT` (the arm reads that directory instead of the
   primary's). One process per pair for the graph bank: each run is one ledger row, and
   `stale-report` pools the run directories it finds under `DIR`.
 - **`stale-report`** prints one row per arm, contrast (`L-S`, `C-L`) and stratum, the Added
@@ -232,7 +232,7 @@ the route output is never in the prompt. Adding a tool changes the tool block, w
 the front of the cache prefix, so each arm keeps its own prefix cache; within an arm
 the prefix is written once and read by every later call.
 
-These arms take the question sample whole (`--pool 75 --n 75` is all 74 questions; the
+These arms take the question sample whole (`--pool 71 --n 71` is all 70 questions; the
 `split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
@@ -270,7 +270,7 @@ The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 HIMMEL_BILLED_OK=1 HIMMEL_OPENROUTER_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
   --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
-  --pool 75 --n 75 --max-usd 32
+  --pool 71 --n 71 --max-usd 32
 ```
 
 ## Supported answers: the three-arm pilot (retrieval-eval/pilot)
