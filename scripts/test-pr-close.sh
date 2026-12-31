@@ -21,6 +21,7 @@ case "$*" in
     "api graphql"*pullRequests\(states*) [ ! -e "$STUB_DIR/fail" ] || exit 1; cat "$STUB_DIR/closed.json" ;;
     "api graphql"*refPrefix*) cat "$STUB_DIR/refs.json" ;;
     "pr view"*) echo "${STUB_PR_STATE:-OPEN}" ;;
+    "pr comment"*) exit 0 ;;
     "pr close"*) exit 0 ;;
     *) exit 1 ;;
 esac
@@ -39,12 +40,14 @@ out="$(STUB_PR_STATE=CLOSED bash "$SCRIPT" close 7 --reason 'already closed' 2>&
 lacks "an already closed pull request does not call pr close" "$(calls)" "pr close"
 : > "$tmp/calls"
 bash "$SCRIPT" close 7 --reason 'made-up reason' >/dev/null 2>&1; check "close with a reason" "$?" 0
-has "the reason goes with the close" "$(calls)" "pr close 7 --comment Closed without a merge: made-up reason"
+has "the reason is posted before closing" "$(calls)" "pr comment 7 --body Closed without a merge: made-up reason
+pr close 7"
 : > "$tmp/calls"
 bash "$SCRIPT" close 7 --replaced-by 9 >/dev/null 2>&1; check "close with a successor" "$?" 0
-has "the successor goes with the close" "$(calls)" "pr close 7 --comment Closed without a merge: replaced by #9"
+has "the successor is posted before closing" "$(calls)" "pr comment 7 --body Closed without a merge: replaced by #9
+pr close 7"
 
-repo="$tmp/repo"
+repo="$tmp/repo:colon"
 g() { git -C "$repo" -c user.name=Made -c user.email=made@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 git init -q -b main "$repo"
 echo one > "$repo/a"; g add a; g commit -qm one
@@ -60,7 +63,7 @@ g update-ref refs/remotes/origin/main "$base"
 pr() { printf '{"number":%s,"title":"t%s","headRefName":"h%s","closedAt":"2026-03-02T12:00:00Z","timelineItems":{"nodes":[%s]},"comments":{"nodes":[%s]}}' "$1" "$1" "$1" "${3:-}" "$2"; }
 reopen() { printf '{"createdAt":"%s"}' "$1"; }
 say() { printf '{"body":"%s","createdAt":"%s","author":{"__typename":"%s","login":"%s"}}' "$1" "$2" "$3" "${4:-made}"; }
-printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
+printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(pr 11 '')" \
     "$(pr 12 "$(say 'Closed without a merge: made up' 2026-03-02T12:00:00Z User)")" \
     "$(pr 13 "$(say 'bot words' 2026-03-02T12:00:00Z Bot)")" \
@@ -74,7 +77,8 @@ printf '{"data":{"repository":{"pullRequests":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s,
     "$(pr 21 "$(say 'OK, I will not notify you again' 2026-03-02T12:00:04Z Bot dependabot)")" \
     "$(pr 22 "$(say 'Closed without a merge: first close' 2026-03-02T11:52:00Z User)" "$(reopen 2026-03-02T11:55:00Z)")" \
     "$(pr 23 "$(say 'Superseded by #9' 2026-03-02T10:30:00Z User)" "$(reopen 2026-03-02T11:55:00Z)")" \
-    "$(pr 24 "$(say 'Closed without a merge: second close' 2026-03-02T12:00:00Z User)" "$(reopen 2026-03-02T11:55:00Z)")" > "$tmp/closed.json"
+    "$(pr 24 "$(say 'Closed without a merge: second close' 2026-03-02T12:00:00Z User)" "$(reopen 2026-03-02T11:55:00Z)")" \
+    "$(pr 25 "$(say 'Closed without a merge: same second' 2026-03-02T11:55:00Z User)" "$(reopen 2026-03-02T11:55:00Z)")" > "$tmp/closed.json"
 ref() { printf '{"name":"%s","target":{"oid":"%s","committedDate":"2026-03-01T00:00:00Z","author":{"name":"Made"}},"open":{"totalCount":%s},"associatedPullRequests":{"nodes":[%s]}}' "$1" "$2" "${4:-0}" "$3"; }
 printf '{"data":{"repository":{"defaultBranchRef":{"name":"main"},"refs":{"nodes":[%s,%s,%s,%s,%s,%s,%s,%s]}}}}\n' \
     "$(ref main "$base" '')" \
@@ -111,6 +115,7 @@ has "a reason from before a reopening does not count" "$out" "| #18 |"
 has "a close within ten minutes after a reopen still counts as silent" "$out" "| #22 |"
 has "an old superseded comment from before a reopen does not cover a later silent close" "$out" "| #23 |"
 lacks "a reason posted after a reopen counts" "$out" "| #24 |"
+has "a reason sharing the reopen timestamp does not hide a later silent close" "$out" "| #25 |"
 lacks "main is not left over" "$out" "| main |"
 
 : > "$tmp/fail"

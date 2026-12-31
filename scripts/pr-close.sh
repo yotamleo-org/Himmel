@@ -34,7 +34,8 @@ close_pr() {
         echo "pr-close: #$pr is $state, not OPEN; refusing to close" >&2
         exit 1
     fi
-    "${PR_CLOSE_GH:-gh}" pr close "$pr" --comment "$marker$why"
+    "${PR_CLOSE_GH:-gh}" pr comment "$pr" --body "$marker$why" || exit 1
+    "${PR_CLOSE_GH:-gh}" pr close "$pr"
 }
 
 # shellcheck disable=SC2016
@@ -47,13 +48,12 @@ query() {
 }
 
 _pr_close_obj=""
-_pr_close_common_obj=""
 
 on_main() {
     local oid="$1" merged tree files
     git cat-file -e "$oid^{commit}" 2>/dev/null || { echo "unknown, commit not fetched"; return; }
     if git merge-base --is-ancestor "$oid" origin/main; then echo "yes, in main's history"; return; fi
-    merged="$(GIT_OBJECT_DIRECTORY="$_pr_close_obj" GIT_ALTERNATE_OBJECT_DIRECTORIES="$_pr_close_common_obj" git merge-tree --write-tree origin/main "$oid" 2>/dev/null)"
+    merged="$(GIT_OBJECT_DIRECTORY="$_pr_close_obj" git merge-tree --write-tree origin/main "$oid" 2>/dev/null)"
     case "$?" in
         0) ;;
         1) echo "unknown, conflicts with main"; return ;;
@@ -61,17 +61,19 @@ on_main() {
     esac
     tree="$(git rev-parse 'origin/main^{tree}')"
     if [ "$merged" = "$tree" ]; then echo "yes, merging changes nothing"; return; fi
-    files="$(GIT_OBJECT_DIRECTORY="$_pr_close_obj" GIT_ALTERNATE_OBJECT_DIRECTORIES="$_pr_close_common_obj" git diff --name-only "$tree" "$merged" | wc -l | tr -d ' ')"
+    files="$(GIT_OBJECT_DIRECTORY="$_pr_close_obj" git diff --name-only "$tree" "$merged" | wc -l | tr -d ' ')"
     echo "no, $files file(s) differ"
 }
 
 list() {
-    local closed refs silent branches name state author when oid rows="" common_dir
+    local closed refs silent branches name state author when oid rows="" common_dir common_obj
     git rev-parse --verify -q origin/main >/dev/null || { echo "pr-close: no origin/main here" >&2; exit 1; }
     common_dir="$(git rev-parse --git-common-dir 2>/dev/null)" || { echo "pr-close: cannot find git common dir" >&2; exit 1; }
-    _pr_close_common_obj="$(cd "$common_dir" && pwd -P)/objects" || { echo "pr-close: cannot resolve objects dir" >&2; exit 1; }
+    common_obj="$(cd "$common_dir" && pwd -P)/objects" || { echo "pr-close: cannot resolve objects dir" >&2; exit 1; }
     _pr_close_obj="$(mktemp -d "${TMPDIR:-/tmp}/pr-close-obj.XXXXXX")" || { echo "pr-close: cannot create temp object dir" >&2; exit 1; }
     trap 'rm -rf "${_pr_close_obj:-}"' EXIT
+    mkdir -p "$_pr_close_obj/info" || { echo "pr-close: cannot configure temp object dir" >&2; exit 1; }
+    printf '%s\n' "$common_obj" > "$_pr_close_obj/info/alternates" || { echo "pr-close: cannot configure temp object dir" >&2; exit 1; }
     closed="$(query "$closed_query")" || { echo "pr-close: closed pull requests not read" >&2; exit 1; }
     refs="$(query "$refs_query")" || { echo "pr-close: branches not read" >&2; exit 1; }
     silent="$(printf '%s' "$closed" | jq -r --arg marker "$marker" '
@@ -81,7 +83,7 @@ list() {
         | (([.timelineItems.nodes[]? | .createdAt | strings | fromdateiso8601 | select(. <= $at)] | max) // 0) as $reopen
         | select([.comments.nodes[]
             | (.createdAt | fromdateiso8601) as $said
-            | select($said >= $reopen and ((.body | test("^Superseded by #[0-9]"))
+            | select(($reopen == 0 or $said > $reopen) and ((.body | test("^Superseded by #[0-9]"))
                 or ($said >= $at - 600 and ((.body | startswith($marker))
                     or ((.author.__typename // "") != "Bot" and $said <= $at + 600)
                     or (.author.login == "dependabot" and $said <= $at)))))] == [])
