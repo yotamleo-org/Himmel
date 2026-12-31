@@ -21,7 +21,7 @@ printf 'cat >/dev/null\necho "denied-by-fixture" >&2\nexit 2\n' > "$T/scripts/ho
 printf 'cat >/dev/null\nexit 7\n' > "$T/scripts/hooks/odd.sh"
 unset RUN_HOOK_CHAIN_RUN_LOG RUN_HOOK_CHAIN_SKIP_LOG
 LOG="$T/.claude/logs/hook-runs.jsonl"
-PRE='{"hook_event_name":"PreToolUse","session_id":"sess-1","tool_use_id":"call_abc123","tool_name":"Bash","tool_input":{"command":"echo hi"}}'
+PRE='{"hook_event_name":"PreToolUse","session_id":"00000000-0000-4000-8000-000000000001","tool_use_id":"call_abc123","tool_name":"Bash","tool_input":{"command":"echo hi"}}'
 
 run() { printf '%s' "${STDIN:-$PRE}" | env -u RUN_HOOK_CHAIN_RUN_LOG -u RUN_HOOK_CHAIN_SKIP_LOG bash "$T/.codex/run-hook.sh" --sandbox "$1" 2>/dev/null; }
 rows() { [ -f "$LOG" ] && wc -l < "$LOG" | tr -d ' ' || echo 0; }
@@ -31,7 +31,7 @@ check() {
 }
 
 SHAPE='.v == 1 and .origin == "production" and .harness == "codex" and .event == "PreToolUse"
-  and .session == "sess-1" and .callId == "call_abc123" and .tool == "Bash"
+  and .session == "00000000-0000-4000-8000-000000000001" and .callId == "call_abc123" and .tool == "Bash"
   and (.invocation | test("^[0-9a-f]{12}$")) and (.elapsed | type == "number")
   and (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}\\.[0-9]{3}Z$"))
   and (.host | type == "object") and (.members | type == "array")'
@@ -202,6 +202,22 @@ count_helpers "skipped log" "$PRE" 1 0
 count_helpers "absent call id" '{"hook_event_name":"PreToolUse"}' "" 0
 count_helpers "invalid call id" '{"tool_use_id":"call_1\n"}' "" 0
 count_helpers "after the call" '{"hook_event_name":"PostToolUse","tool_use_id":"post"}' "" 0
+
+STDIN="${PRE/00000000-0000-4000-8000-000000000001/sess-1}" run allow.sh >/dev/null
+check "a made-up session id is a test row without the test variables" '.origin == "test"'
+STDIN="${PRE/call_abc123/c1}" run allow.sh >/dev/null
+check "a made-up call id is a test row" '.origin == "test"'
+STDIN="${PRE/00000000-0000-4000-8000-000000000001/20261231_010203_ab12cd}" run allow.sh >/dev/null
+check "a Hermes session id stays a production row" '.origin == "production"'
+
+mkdir -p "$T/.git/worktrees/linked" "$T/linked/.codex" "$T/linked/scripts/hooks" || exit 1
+printf 'gitdir: %s\n' "$T/.git/worktrees/linked" > "$T/linked/.git"
+: > "$T/scripts/hooks/run-hook-with-bash.js"
+cp "$T/.codex/run-hook.sh" "$T/.codex/codex-hook-adapter.sh" "$T/linked/.codex/" || exit 1
+cp "$T/scripts/hooks/allow.sh" "$T/linked/scripts/hooks/" || exit 1
+before="$(rows)"
+printf '%s' "$PRE" | bash "$T/linked/.codex/run-hook.sh" --sandbox allow.sh >/dev/null 2>&1
+is "$(rows)" "$((before + 1))" "a run in a linked worktree logs into the primary checkout"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
