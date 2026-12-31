@@ -4,12 +4,14 @@ import { fileURLToPath } from "node:url";
 
 type Env = Record<string, string | undefined>;
 type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
-/** ci "none" = GitHub was read and the pull request has no checks. */
 export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; awaitingApproval?: true; autoMerge?: true };
 export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
+export type GhMainCiRun = { id: number; workflow: string; status: string; conclusion: string | null; at: string | null; headSha: string; event: string };
+export type GhMainCiRead = { runs: GhMainCiRun[] } | { absent: string };
 
 const FIELDS = "number,headRefName,headRefOid,title,isDraft,author,mergeable,statusCheckRollup,reviewDecision,autoMergeRequest";
-const LIMIT = 200, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
+const RUN_FIELDS = "databaseId,status,conclusion,createdAt,headSha,event";
+const LIMIT = 200, RUN_LIMIT = 20, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
 const GH_READ = fileURLToPath(new URL("../lib/gh-read.sh", import.meta.url));
 const RED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE"]), GREEN = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 const APPROVAL_CHECK = /(?:^|\/)codeowner-review-gate$/;
@@ -32,11 +34,12 @@ function latestChecks(checks: Check[]): [string, string][] {
 }
 
 export function awaitingApprovalOf(checks: Check[], ci: GhPr["ci"], reviewDecision?: string | null): boolean {
-  if (ci === "green" && reviewDecision === "REVIEW_REQUIRED") return true;
+  if (reviewDecision !== "REVIEW_REQUIRED") return false;
+  if (ci === "green") return true;
   if (ci !== "red") return false;
   const newest = latestChecks(checks);
   const red = newest.filter(([, word]) => RED.has(word));
-  if (!red.length || !red.every(([id]) => APPROVAL_CHECK.test(id))) return false;
+  if (!red.length || !red.every(([id, word]) => APPROVAL_CHECK.test(id) && word === "FAILURE")) return false;
   return newest.filter(([id]) => !APPROVAL_CHECK.test(id)).every(([, word]) => GREEN.has(word));
 }
 
@@ -58,6 +61,41 @@ function pageOf(text: string) {
 
 export function parsePrs(text: string): Map<number, GhPr> {
   return pageOf(text).prs;
+}
+
+export function parseMainCiRuns(text: string): GhMainCiRun[] {
+  const rows = JSON.parse(text) as { databaseId?: number; status?: string; conclusion?: string | null; createdAt?: string; headSha?: string; event?: string }[];
+  if (!Array.isArray(rows) || rows.some((r) => !Number.isSafeInteger(r.databaseId) || (r.databaseId ?? 0) < 1)) throw new Error("Missing workflow run id");
+  return rows
+    .filter((r) => r.event !== "pull_request" && r.event !== "pull_request_target")
+    .map((r) => ({
+      id: r.databaseId!,
+      workflow: "ci.yml",
+      status: String(r.status ?? "").toLowerCase(),
+      conclusion: r.conclusion ? String(r.conclusion).toLowerCase() : null,
+      at: r.createdAt || null,
+      headSha: String(r.headSha ?? ""),
+      event: String(r.event ?? ""),
+    }))
+    .sort((a, b) => b.id - a.id);
+}
+
+export function readMainCiRuns(env: Env, slug: string | null): Promise<GhMainCiRead> {
+  if (!slug) return Promise.resolve({ absent: "this checkout has no GitHub repository" });
+  return new Promise((done, fail) => {
+    const own = env.GH_CMD;
+    const args = ["run", "list", "--repo", slug, "--workflow", "ci.yml", "--branch", "main", "--limit", String(RUN_LIMIT), "--json", RUN_FIELDS];
+    const run = { ...env, GH_READ_QUIET: "1", GH_READ_TIMEOUT: env.GH_READ_TIMEOUT || String(Math.max(1, Math.floor(TIMEOUT_MS / 1000) - 1)) };
+    execFile(own || "bash", own ? args : [GH_READ, ...args], { env: run as NodeJS.ProcessEnv, timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err?.code as unknown;
+      if (code === "ENOENT" || (!own && code === 127)) return done({ absent: "the gh program is not on this machine" });
+      if (code === NOT_LOGGED_IN) return done({ absent: "gh is not logged in to GitHub" });
+      if (err) return fail(new Error(err.killed || (!own && code === 124) ? "GitHub did not answer in time" : String(stderr).trim().split("\n").pop() || "gh run list failed"));
+      try {
+        done({ runs: parseMainCiRuns(stdout) });
+      } catch { fail(new Error("gh run list printed no JSON")); }
+    });
+  });
 }
 
 export function readGithub(env: Env, slug: string | null): Promise<GhRead> {

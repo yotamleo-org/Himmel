@@ -32,7 +32,7 @@ export type DbFacts = {
   heads?: Map<string, Set<string>>;
   /** The pull request numbers that more than one repository has, open or not. */
   shared?: Set<number>;
-  verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
+  verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; qid?: string | null; name?: string | null; role?: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
   record?: DbRecord;
 };
 export type GoStep = { ticket: string; number: number; step: string; head: string; at: string };
@@ -101,13 +101,23 @@ function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): 
 
 function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'verdicts'").all().length) return [];
-  return db.prepare(`SELECT repo, pr, branch, head, verdict, cause, written_at FROM verdicts
+  return db.prepare(`SELECT repo, pr, branch, head, qid, name, verdict, cause, written_at FROM verdicts
     WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
-      AND (pr IN (SELECT number FROM prs WHERE gh_state = 'open')
-        OR (head IS NOT NULL AND head <> '' AND head IN (SELECT head FROM prs WHERE gh_state = 'open' AND head <> ''))
-        OR (branch IS NOT NULL AND (branch IN (SELECT key FROM tickets WHERE state <> 'wrapped') OR branch IN (SELECT branch FROM prs WHERE gh_state = 'open'))))
+      AND coalesce(model, '') NOT IN ('auto-go', 'chief-delta-noop')
+      AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
+      AND (pr IS NOT NULL OR (head IS NOT NULL AND head <> '') OR (branch IS NOT NULL AND branch <> ''))
+      AND NOT (pr IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'open')
+        AND EXISTS (SELECT 1 FROM prs p WHERE p.number = verdicts.pr AND p.gh_state = 'merged'
+          AND (verdicts.repo IS NULL OR lower(p.repo) = lower(verdicts.repo) OR lower(p.repo) LIKE '%/' || lower(verdicts.repo))))
+      AND NOT (pr IS NULL AND (head IS NULL OR head = '') AND branch IS NOT NULL
+        AND EXISTS (SELECT 1 FROM tickets t WHERE t.key = verdicts.branch AND t.state = 'wrapped')
+        AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.branch = verdicts.branch AND p.gh_state = 'open'))
     ORDER BY written_at DESC, path`).all()
-    .map((v) => ({ repo: v.repo ?? null, pr: v.pr ?? null, branch: v.branch ?? null, head: v.head ?? null, verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null }));
+    .map((v) => ({
+      repo: v.repo ?? null, pr: v.pr ?? null, branch: v.branch ?? null, head: v.head ?? null,
+      qid: v.qid ?? null, name: v.name ?? null,
+      verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null,
+    }));
 }
 
 /** `about` asks for the record of one ticket or pull request in the same pass. */

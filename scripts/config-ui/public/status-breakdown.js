@@ -143,38 +143,57 @@ function options(tickets, valuesOf, chosen, name = (v) => v, most = TOP) {
   return top.map(([v, k]) => [v, `${name(v)} · ${fmt(k)}`]);
 }
 
-function filtersOn(model, ui) {
+function filtersOn(model, ui, prMode = false) {
   const on = [];
   if (ui.q) on.push(`“${ui.q}”`);
-  if (has(ui.promise)) on.push(promiseName(model, ui.promise));
-  if (has(ui.group)) on.push(groupName(model, ui.group));
-  if (ui.type) on.push(ui.type);
-  if (ui.prio) on.push(`${ui.prio} priority`);
-  if (ui.jira) on.push(`status ${ui.jira}`);
-  if (ui.label) on.push(`label ${ui.label}`);
-  if (ui.area) on.push(`area ${ui.area}`);
-  if (ui.blocked) on.push("Blocked");
-  if (ui.owed) on.push("Proof owed");
-  if (ui.dropped) on.push("Dropped work");
-  for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
+  if (!prMode) {
+    if (has(ui.promise)) on.push(promiseName(model, ui.promise));
+    if (has(ui.group)) on.push(groupName(model, ui.group));
+    if (ui.type) on.push(ui.type);
+    if (ui.prio) on.push(`${ui.prio} priority`);
+    if (ui.jira) on.push(`status ${ui.jira}`);
+    if (ui.label) on.push(`label ${ui.label}`);
+    if (ui.area) on.push(`area ${ui.area}`);
+    if (ui.blocked) on.push("Blocked");
+    if (ui.owed) on.push("Proof owed");
+    if (ui.dropped) on.push("Dropped work");
+    for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
+  }
   if (ui.step) on.push(list(ui.step).map((s) => WF_STEPS[s]?.[0] ?? stepLabel(model, s)).join(", "));
   return on;
 }
 
-function searchBox(ui, go) {
+function searchBox(ui, go, label = "Find a ticket", placeholder = "Name or number") {
   const q = make("input", "w21-find");
   q.type = "search";
-  q.placeholder = "Name or number";
+  q.placeholder = placeholder;
   q.value = ui.q ?? "";
-  q.setAttribute("aria-label", "Find a ticket");
+  q.setAttribute("aria-label", label);
   q.oninput = (e) => { if (!e?.isComposing) go({ q: q.value }); };
   q.oncompositionend = () => go({ q: q.value });
   return q;
 }
 
-/** With the list of open work there are two more fields: the place of a row and who has it. */
 export function filters(model, ui, go, work = null) {
-  const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), { all, epics } = indexOf(model);
+  const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), prMode = Boolean(wfPrBuckets(ui)) && !work;
+  if (prMode) {
+    bar.dataset.mode = "pr";
+    bar.append(
+      field("Find a pull request", "w21-fld-find", searchBox(ui, go, "Find a pull request", "PR number, ticket or title")),
+      field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR }))),
+    );
+    box.append(bar);
+    const on = filtersOn(model, ui, true);
+    const line = make("div", "w21-line2");
+    line.append(
+      make("span", "w21-lbl", `Filters on: ${on.join(" · ")}`),
+      btn("w21-chip", "Clear the step filter", () => go({ step: "" })),
+      make("span", "w21-lbl", "Ticket filters are hidden while viewing pull requests across the repository."),
+    );
+    box.append(line);
+    return box;
+  }
+  const { all, epics } = indexOf(model);
   const drill = { hide: ui.hide, promise: ui.promise, group: ui.group, dropped: ui.dropped, epics }, scope = all.filter((t) => t.step !== DROPPED && kept(t, drill));
   const promised = all.filter((t) => t.step !== DROPPED && kept(t, { ...drill, group: "" }));
   const unset = (k) => (v) => go({ [k]: v });
@@ -240,12 +259,13 @@ export function filters(model, ui, go, work = null) {
 
 const asksUnread = (model, ui) => list(ui.step).some((id) => model.stages.some((s) => s.unread && s.id === (WF_STEPS[id]?.[1] ?? stageOf(id))));
 export function emptyNote(model, ui, go) {
-  const n = make("div", "w21-none"), on = filtersOn(model, ui);
+  const prMode = Boolean(wfPrBuckets(ui)), n = make("div", "w21-none"), on = filtersOn(model, ui, prMode);
   if (asksUnread(model, ui)) {
     n.append("The checks are still being read.");
     return n;
   }
-  n.append(on.length ? `No tickets match. Filters on: ${on.join(", ")}. ` : "No tickets here.");
+  const noun = prMode ? "pull requests" : "tickets";
+  n.append(on.length ? `No ${noun} match. Filters on: ${on.join(", ")}. ` : `No ${noun} here.`);
   if (on.length) n.append(btn("w21-chip", "Reset filters", () => go({ ...CLEAR })));
   return n;
 }
@@ -724,24 +744,27 @@ function hanging(model, ui, go, now) {
 
 export function breakdown(model, given, go) {
   const ui = { ...given, epics: indexOf(model).epics };
-  const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed;
+  const el = make("div", "w21-breakdown"), rows = rowsOf(model, ui), unread = !model.closed, buckets = wfPrBuckets(ui);
   if (model.way !== undefined && !depth(ui)) el.append(hanging(model, ui, go, Date.now()));
-  el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
-  if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
-  const split = ui.step && depth(ui) < 2 ? rows : null;
-  const buckets = wfPrBuckets(ui);
   if (buckets) {
-    el.append(prBucketList(model, ui, go, buckets));
-  } else if (ui.step || !rows.length) {
-    const matched = indexOf(model).all.filter((t) => match(t, ui));
-    let extraPrs = [];
-    if (list(ui.step).includes("wf/hold")) {
-      const allPrs = collectOpenPrs(model) ?? [];
-      const matchedKeys = new Set(matched.map((t) => t.key));
-      const q = (ui.q ?? "").trim().toLowerCase();
-      extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || !matchedKeys.has(p.ticket)) && prMatchesSearch(model, p, q));
+    el.append(filters(model, ui, go), prBucketList(model, ui, go, buckets));
+  } else {
+    el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
+    if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
+    const split = ui.step && depth(ui) < 2 ? rows : null;
+    if (ui.step || !rows.length) {
+      const matched = indexOf(model).all.filter((t) => match(t, ui));
+      let extraPrs = [];
+      const hasTicketFilter = Boolean(has(ui.promise) || has(ui.group) || ui.type || ui.prio || ui.jira || ui.label || ui.area || ui.owed || ui.dropped);
+      if (list(ui.step).includes("wf/hold") && !hasTicketFilter) {
+        const allPrs = collectOpenPrs(model) ?? [];
+        const knownTickets = indexOf(model).by;
+        const matchedKeys = new Set(matched.map((t) => t.key));
+        const q = (ui.q ?? "").trim().toLowerCase();
+        extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || (!matchedKeys.has(p.ticket) && !knownTickets.has(p.ticket))) && prMatchesSearch(model, p, q));
+      }
+      el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", matched, split, extraPrs));
     }
-    el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", matched, split, extraPrs));
   }
   el.append(...droppedRows(model, ui, go, !depth(ui) && listsDropped(model, ui)));
   return el;

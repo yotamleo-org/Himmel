@@ -1179,7 +1179,7 @@ test("Workflow load, look switches, state clicks and drill-downs add zero extra 
   };
 
   const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
-  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1", (host) => {
+  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
     for (const label of ["Main line", "By short step", "How built", "Whole chain"]) {
       host.find((e) => e.tag === "button" && e.textContent === label)[0].onclick!();
     }
@@ -1187,6 +1187,7 @@ test("Workflow load, look switches, state clicks and drill-downs add zero extra 
     checksStage.onclick!();
     expect(host.dataset.view).toBe("breakdown");
     expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
+    expect(host.textContent).not.toContain("Jira priority");
   });
   expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));
   expect(workflowUrls.filter((u) => !u.includes("/api/status") && !u.includes("/chain-w21.json"))).toEqual([]);

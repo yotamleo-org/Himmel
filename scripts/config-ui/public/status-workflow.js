@@ -1,6 +1,9 @@
 // The Workflow view: today's state chart with main line, side ways, live counts and clickable details.
 import { collectOpenPrs, isQueuedPr, link, make, many, prBucket, prLink, span } from "./status.js";
+import { CLEAR } from "./status-breakdown.js";
 import { btn, fmt, pick, press, seg, swatch, tint, tip } from "./status-live.js";
+
+const openBreakdown = (go, step) => go({ ...CLEAR, view: "breakdown", step });
 
 const NS = "http://www.w3.org/2000/svg";
 const LOOKS = [["all", "Whole chain"], ["main", "Main line"], ["lanes", "By short step"], ["built", "How built"]];
@@ -415,7 +418,7 @@ function renderDetail(s, data, model, ui, go) {
     box.append(make("div", "w21-took", took(model.shipped)));
   }
   const actions = make("div", "w21-sdr");
-  if (s.steps.length) actions.append(btn("w21-chip", "Open in Breakdown", () => go({ view: "breakdown", step: s.steps.join(",") })));
+  if (s.steps.length) actions.append(btn("w21-chip", "Open in Breakdown", () => openBreakdown(go, s.steps.join(","))));
   if (s.id === "review") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
   if (actions.children.length) box.append(actions);
   if (s.back.length) {
@@ -444,7 +447,7 @@ function renderStageDetail(st, data, model, ui, go) {
   }
   const actions = make("div", "w21-sdr");
   if (st.id === "built") actions.append(btn("w21-chip", "Open in Live", () => go({ view: "live", step: "" })));
-  if (st.id === "done") actions.append(btn("w21-chip", "Open merged tickets in Breakdown", () => go({ view: "breakdown", step: "done/merged" })));
+  if (st.id === "done") actions.append(btn("w21-chip", "Open merged tickets in Breakdown", () => openBreakdown(go, "done/merged")));
   if (actions.children.length) box.append(actions);
   return box;
 }
@@ -465,7 +468,7 @@ function renderCard(s, data, ui, fits, choose) {
 function openStage(st, data, ui, go) {
   const doneHasCi = st.id === "done" && ((data.items["full-ci"].count ?? 0) > 0 || (data.items["red-main"].count ?? 0) > 0);
   if (st.openStage || doneHasCi) go({ ws: ui.ws === st.id ? "" : st.id, wn: "", wa: "" });
-  else if (st.step) go({ view: "breakdown", step: st.step });
+  else if (st.step) openBreakdown(go, st.step);
   else go({ view: "live", zoom: st.id, step: "" });
 }
 

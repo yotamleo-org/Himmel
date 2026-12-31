@@ -1,7 +1,7 @@
 // Promise: the Workflow view shows today's state chart with main line and side ways, live counts, clickable details and nothing of the old way.
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { workflow } from "../public/status-workflow.js";
-import { breakdown } from "../public/status-breakdown.js";
+import { CLEAR, breakdown } from "../public/status-breakdown.js";
 import fixture from "./fixtures/status-model.json";
 
 const kebab = (k: string) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
@@ -384,7 +384,7 @@ test("clicking a state opens its tickets, pull requests or runs and navigates cl
   expect(pop.textContent).toContain("PROJ-11");
   const openBtn = pop.all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!;
   openBtn.click();
-  expect(patches.at(-1)).toEqual({ view: "breakdown", step: "wf/red-check" });
+  expect(patches.at(-1)).toEqual({ ...CLEAR, view: "breakdown", step: "wf/red-check" });
 
   const revPatches: any[] = [];
   const revRoot = draw({ openPullRequests }, { wn: "review" }, (p) => revPatches.push(p));
@@ -444,6 +444,77 @@ test("measured ship time appears only when model.shipped is set", () => {
   expect(measured.byClass("w21-took").map((e) => e.textContent.trim())).toEqual([
     "From upload to merged: typically 25 minutes, over 12 changes merged in the last 24 hours.",
   ]);
+});
+
+test("PR drill-down hides ticket-only filters and keeps PR search working", () => {
+  const openPullRequests = [
+    pr(203, { step: "checks/running", ci: "running", ticket: "PROJ-10", scope: "here" }),
+    pr(204, { step: "checks/failing", ci: "red", ticket: "PROJ-101", scope: "elsewhere" }),
+    pr(205, { step: "checks/failing", ci: "red", ticket: null, scope: "unlinked" }),
+  ];
+  const model = makeModel({ openPullRequests });
+  const patches: any[] = [];
+  const bd = breakdown(model as any, { step: "wf/checks,wf/red-check" } as any, (p: any) => patches.push(p)) as unknown as El;
+  expect(bd.byClass("w21-filters")[0].dataset.mode).toBe("pr");
+  for (const label of ["Jira priority", "Ticket type", "Blocked", "Proof owed", "Jira status", "Jira label", "Area", "Promise", "Epic or area", "Group by"]) {
+    expect(bd.textContent).not.toContain(label);
+  }
+  expect(bd.all().some((e) => e.tag === "input" && e.getAttribute("aria-label") === "Find a pull request")).toBe(true);
+  expect(bd.byClass("w21-pr-row")).toHaveLength(3);
+
+  const narrowed = breakdown(model as any, { step: "wf/checks,wf/red-check", q: "#204" } as any, () => {}) as unknown as El;
+  expect(narrowed.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#204"]);
+
+  bd.all().find((e) => e.tag === "button" && e.textContent.includes("Clear the step filter"))!.click();
+  expect(patches.at(-1)).toEqual({ step: "" });
+  const restored = breakdown(model as any, { step: "" } as any, () => {}) as unknown as El;
+  expect(restored.textContent).toContain("Jira priority");
+  expect(restored.textContent).toContain("Blocked");
+  expect(restored.textContent).toContain("Proof owed");
+
+  const heldModel = makeModel({
+    openPullRequests: [pr(209, { step: "checks/parked", ci: "green", ticket: null, scope: "unlinked" })],
+  });
+  const heldUnfiltered = breakdown(heldModel as any, { step: "todo/waits,checks/parked,wf/hold" } as any, () => {}) as unknown as El;
+  expect(heldUnfiltered.byClass("w21-pr-row")).toHaveLength(1);
+  const heldFiltered = breakdown(heldModel as any, { step: "todo/waits,checks/parked,wf/hold", prio: "Highest" } as any, () => {}) as unknown as El;
+  expect(heldFiltered.byClass("w21-pr-row")).toHaveLength(0);
+});
+
+test("drilling down from Workflow clears prior search and ticket filters so Breakdown matches the clicked count", () => {
+  const openPullRequests = [
+    pr(203, { step: "checks/running", ci: "running", ticket: "PROJ-10", scope: "here" }),
+    pr(204, { step: "checks/failing", ci: "red", ticket: "PROJ-101", scope: "elsewhere" }),
+  ];
+  const model = makeModel({ openPullRequests });
+  const dirtyUi = {
+    q: "does-not-match-anything",
+    prio: "Highest",
+    type: "Bug",
+    blocked: "1",
+    owed: "1",
+    promise: "2",
+    group: "area:Reports",
+    jira: "To Do",
+    label: "docs",
+    area: "Platform",
+    dropped: "1",
+    hide: "todo,checks",
+  };
+  for (const [stageId, expectedCount] of [["todo", 6], ["checks", 2], ["done", 1]] as const) {
+    const patches: any[] = [];
+    const w = workflow(model as any, dirtyUi as any, ((p: any) => patches.push(p)) as any) as unknown as El;
+    w.byClass("w21-st").find((e) => e.dataset.stage === stageId)!.click();
+    const merged = { ...dirtyUi, ...patches.at(-1) };
+    const bd = breakdown(model as any, merged, () => {}) as unknown as El;
+    const count = bd.all().filter((e) => e.className.split(" ").includes("w21-cols")).length + bd.byClass("w21-pr-row").length;
+    expect(count).toBe(expectedCount);
+  }
+  const detailPatches: any[] = [];
+  const detailRoot = workflow(model as any, { ...dirtyUi, wn: "ready" } as any, ((p: any) => detailPatches.push(p)) as any) as unknown as El;
+  detailRoot.byClass("w21-spop")[0].all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const detailBd = breakdown(model as any, { ...dirtyUi, ...detailPatches.at(-1) }, () => {}) as unknown as El;
+  expect(detailBd.all().filter((e) => e.className.split(" ").includes("w21-cols"))).toHaveLength(4);
 });
 
 test("outside text stays plain text and never parses as HTML", () => {

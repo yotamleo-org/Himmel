@@ -236,6 +236,34 @@ function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: 
   return { ...(words ? { wait: plain(words) } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
 }
 
+type Verdict = NonNullable<DbFacts["verdicts"]>[number];
+
+function reviewerRoleOf(v: Pick<Verdict, "role" | "name" | "qid">): string {
+  const explicit = (v.role ?? "").trim().toLowerCase();
+  if (explicit) return explicit;
+  const text = `${v.name ?? ""} ${v.qid ?? ""}`.toLowerCase();
+  if (/\breader\b|(?:^|[-_])reader(?:$|[-_0-9])/.test(text)) return "reader";
+  if (/\bjudge\b|(?:^|[-_])judge(?:$|[-_0-9])/.test(text)) return "judge";
+  if (v.name && !/^round-\d+$/i.test(v.name)) return v.name.toLowerCase();
+  if (v.qid) return v.qid.toLowerCase();
+  return "default";
+}
+
+function unresolvedVerdicts(matching: Verdict[]): Verdict[] {
+  const latestByRole = new Map<string, Verdict>();
+  for (const v of matching) {
+    const role = reviewerRoleOf(v);
+    const prev = latestByRole.get(role);
+    if (!prev || (v.at ?? "") > (prev.at ?? "")) latestByRole.set(role, v);
+  }
+  return [...latestByRole.values()].filter((v) => v.verdict === "NO-GO");
+}
+
+function causesOf(unresolved: Verdict[], plain: (s: string) => string): string | null {
+  const causes = [...new Set(unresolved.map((v) => v.cause).filter((c): c is string => Boolean(c)).map(plain))];
+  return causes.length ? causes.join("; ") : null;
+}
+
 function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) => string): ReviewFinding[] | null {
   if (f.sources.db.state === "error") return null;
   const verdicts = f.db?.verdicts ?? [];
@@ -249,23 +277,25 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
     const live = same(p.repo, f.slug) ? f.github?.get(p.number) : undefined;
     const head = live?.head || dbPr?.head || "";
     const branch = live?.branch || dbPr?.branch || "";
-    const latest = verdicts.find((v) => {
+    const matching = verdicts.filter((v) => {
       if (!repoMatches(v.repo, p.repo)) return false;
       if (head && v.head && v.head !== head) return false;
       if (v.pr !== null) return v.pr === p.number;
       return (Boolean(head) && v.head === head)
         || (Boolean(v.branch) && (v.branch === branch || (Boolean(p.ticket) && v.branch === p.ticket)));
     });
-    if (latest?.verdict === "NO-GO") {
-      out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: latest.cause ? plain(latest.cause) : null });
+    const unresolved = unresolvedVerdicts(matching);
+    if (unresolved.length) {
+      out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: causesOf(unresolved, plain) });
       if (p.ticket) seenTickets.add(p.ticket);
     }
   }
   for (const t of tickets) {
     if (seenTickets.has(t.key)) continue;
-    const latest = verdicts.find((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
-    if (latest?.verdict === "NO-GO") {
-      out.push({ pr: null, repo: f.slug ?? "", ticket: t.key, cause: latest.cause ? plain(latest.cause) : null });
+    const matching = verdicts.filter((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
+    const unresolved = unresolvedVerdicts(matching);
+    if (unresolved.length) {
+      out.push({ pr: null, repo: f.slug ?? "", ticket: t.key, cause: causesOf(unresolved, plain) });
       seenTickets.add(t.key);
     }
   }

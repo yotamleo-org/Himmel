@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rename
 import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { startServer } from "../server";
+import { readMainCi } from "../status-reader";
 import type { Closed, StatusModel } from "../status-types";
 // @ts-ignore the fixture is plain ESM
 import { addEvents, ghPr, HEAD, issue, seedGithub, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
@@ -448,12 +449,16 @@ test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.js
   expect(await res.json()).toEqual(canonical);
 });
 
-test("14220: GET /api/status reads mainCi from cached local state without leaking full SHAs or file paths", async () => {
+test("14220: GET /api/status reads active ci.yml runs on main and reconciles red-main without leaking SHAs or paths", async () => {
   const b = boot();
   const cpDir = join(b.db.home, ".himmel/state/cp");
   const cadence = join(b.db.home, ".himmel/state/ci-cadence.cache");
   mkdirSync(cpDir, { recursive: true });
-  writeFileSync(cadence, "1768478400\nmain-full.yml\tin_progress\t-\t1768478000\t9001\n");
+  writeFileSync(cadence, "1768478400\nmain-full.yml\tcompleted\tsuccess\t1768478000\t9001\n");
+  seedGithub(b.dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count")], [
+    { databaseId: 9050, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+    { databaseId: 8810, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
   writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
     v: 1, seq: 2, repo: "o/n",
     episodes: [
@@ -463,13 +468,56 @@ test("14220: GET /api/status reads mainCi from cached local state without leakin
   }));
   const raw = await (await b.ask()).text();
   const m = JSON.parse(raw) as StatusModel;
-  expect(m.mainCi?.running).toEqual([{ id: 9001, workflow: "main-full.yml", status: "in_progress", at: new Date(1768478000 * 1000).toISOString() }]);
+  expect(m.mainCi?.running).toEqual([{ id: 9050, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
   expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)"] }]);
   expect(raw).not.toContain(HEAD);
   expect(raw).not.toContain(b.dir);
 
+  seedGithub(b.dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count")], [
+    { databaseId: 9060, status: "completed", conclusion: "success", createdAt: "2026-01-15T12:05:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+    { databaseId: 8810, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  b.clock.ahead = 6 * 60_000;
+  const repaired = await b.model();
+  expect(repaired.mainCi?.running).toEqual([]);
+  expect(repaired.mainCi?.red).toEqual([]);
+
   writeFileSync(join(cpDir, "red-main.json"), "{ bad json");
   const corrupt = await b.model();
   expect(corrupt.mainCi).toBeNull();
+});
+
+test("14220: readMainCi reconciles open episodes against green runs and falls back from empty episode files to station checks or failed runs", () => {
+  const dir = scratch();
+  const cpDir = join(dir, "cp");
+  const stDir = join(dir, "station-checks");
+  mkdirSync(cpDir, { recursive: true });
+  mkdirSync(stDir, { recursive: true });
+  const env = { HOME: dir, CP_STATE_DIR: cpDir, STATION_CHECK_STATE_DIR: stDir };
+  const plain = (s: unknown) => String(s);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 1, repo: "o/n",
+    episodes: [{ id: "e1", first: HEAD, runs: [{ id: 8810, wf: "ci.yml" }], checks: ["unit"], state: "open" }],
+  }));
+  const clearedByGreenRun = readMainCi(env, "o/n", plain, [
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:00:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(clearedByGreenRun?.red).toEqual([]);
+
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t2\t1768478000\t0\t1\tMain is red: CI run 8810 failed.\n");
+  const clearedByStation = readMainCi(env, "o/n", plain, null);
+  expect(clearedByStation?.red).toEqual([]);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({ v: 1, seq: 1, repo: "o/n", episodes: [] }));
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768478000\t0\t1\tMain is red: CI run 8990 failed at commit deadbeef1.\n");
+  const fromStation = readMainCi(env, "o/n", plain, []);
+  expect(fromStation?.red).toEqual([{ id: "main", runId: 8990, workflow: "ci.yml", commit: "deadbeef1", checks: ["Main is red: CI run 8990 failed at commit deadbeef1."] }]);
+
+  rmSync(join(stDir, "red-main.tsv"));
+  const fromLatestFail = readMainCi(env, "o/n", plain, [
+    { id: 9100, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:10:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(fromLatestFail?.red).toEqual([{ id: "run-9100", runId: 9100, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
 });
 
