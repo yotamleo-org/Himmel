@@ -444,15 +444,15 @@ ask
 assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($out)"
 
 printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
-for c in 'cd /tmp/x && bash scripts/test-x.sh' 'cd /tmp/x; CI=1 npm test' "bash -c 'cd /tmp/x && pytest'" '(cd /tmp/x && export A=b && node --test)' \
-    'cd /tmp/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /tmp/x && time bash scripts/test-x.sh' 'cd /tmp/x && bash scripts/test-x.sh; echo rc=$?' \
-    "bash -c 'cd /tmp/x && pytest' 2>&1 | tail -5" "env A=b bash -c 'cd /tmp/x && pytest'"; do
+for c in 'cd /srv/x && bash scripts/test-x.sh' 'cd /srv/x; CI=1 npm test' "bash -c 'cd /srv/x && pytest'" '(cd /srv/x && export A=b && node --test)' \
+    'cd /srv/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /srv/x && time bash scripts/test-x.sh' 'cd /srv/x && bash scripts/test-x.sh; echo rc=$?' \
+    "bash -c 'cd /srv/x && pytest' 2>&1 | tail -5" "env A=b bash -c 'cd /srv/x && pytest'"; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is a suite run"
     assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
 done
-for c in 'cd /tmp/x && bash scripts/x.sh' "bash -c 'cd /tmp/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /tmp/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
+for c in 'cd /srv/x && bash scripts/x.sh' "bash -c 'cd /srv/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /srv/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
     "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh"; do
     use "$c" 'printed the new line'
     ask
