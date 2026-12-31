@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
 # scripts/ci/shard-has-work.sh — does shell-unit shard <i/n> have
-# any suite to run under the current selection env? Prints one
-# `has_work=true|false` line (GITHUB_OUTPUT-compatible) so the shard job can
-# skip its heavy setup (apt, bun, ffmpeg, gitleaks, pre-commit) when a
-# pull_request's impacted selection leaves this shard empty.
-#
-# Usage: shard-has-work.sh <i/n> [<scan root>] [-- <runner args>]   (root defaults .)
-#
-# It asks run-shell-tests.sh itself (`--list`, which executes nothing), under
-# the SAME SUITE_* env the run step gets, so the probe and the run cannot
-# disagree about the selection. FAIL-CLOSED: a non-zero --list, output without
-# the summary footer, or any `[RUN ]` line prints `true`. Only a clean listing
-# with zero `[RUN ]` lines prints `false`.
-#
+# any suite to run under the current selection env?
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+shard-has-work.sh: does shell-unit shard <i/n> have any suite to run under the current SUITE_* variables?
+Usage: shard-has-work.sh <i/n> [<scan root>] [-- <runner args>]    (root defaults .)
+Prints has_work=true|false; anything it cannot read prints true.
+Exit: 0 answer printed, 2 usage.
+EOF
+  exit 0 ;;
+esac
 
 shard="${1:-}"
 [ -n "$shard" ] || { echo "usage: shard-has-work.sh <i/n> [<root>] [-- <runner args>]" >&2; exit 2; }

@@ -1,11 +1,5 @@
 #!/usr/bin/env node
 // shadow-ledger.mjs — R0: blind decision recording, zero behaviour change.
-// Append-only hash-chained record of each approval-shaped decision plus this harness's own blind verdict; it defers, emits no permissionDecision.
-// BLIND: write and flush the verdict BEFORE exit, never after the operator decides, and never show shadow_verdict in operator-facing text.
-// The verdict is a deterministic rule engine (no model call); contested requests get `abstain`. The primary product is the interrupt count.
-// FAIL-OPEN: never block, deny, delay or ASK; every failure path exits 0 with empty stdout. Stores no commands or contents: a coarse `target` handle and a sha256 `target_hash`.
-// Usage (hooks wire these; see scripts/trust/README.md): node shadow-ledger.mjs pre|post|postfail|denied|permreq|notify|heartbeat < payload;
-//   node shadow-ledger.mjs report [--days N] [--json] [--session ID[,ID]] [--file PATH]   node shadow-ledger.mjs rows --session ID
 
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -342,8 +336,6 @@ const GIT_READ_SUBCMDS = new Set([
   'show-ref', 'version',
 ]);
 
-// their second token, not a verb. `npx https://alice:TOKEN@github.com/acme/x`
-// `node /home/alice/clients/acme/deploy.mjs` a private path. Validating the // leak-allow: home-path doc example
 const SUBVERB_FAMILIES = new Map([
   ['git', new Set(['status', 'log', 'diff', 'show', 'add', 'commit', 'push', 'pull',
     'fetch', 'merge', 'rebase', 'checkout', 'switch', 'branch', 'tag', 'stash',
@@ -1918,6 +1910,19 @@ function main(argv) {
     return 0;
   }
 
+  if (cmd === '-h' || cmd === '--help') {
+    process.stdout.write(`${[
+    'shadow-ledger.mjs: hash-chained record of approval-shaped decisions with a blind verdict. It decides nothing.',
+    'Usage: node shadow-ledger.mjs pre|post|postfail|denied|permreq|notify|heartbeat < payload    (hooks)',
+    '       node shadow-ledger.mjs report [--days N] [--json] [--session ID[,ID]] [--file PATH]',
+    '       node shadow-ledger.mjs rows --session ID',
+    '       node shadow-ledger.mjs capabilities',
+    'Hook verbs never block or ask and exit 0 with empty stdout on any failure. No command text is stored.',
+    'Variables: HIMMEL_TRUST_LEDGER_DIR (ledger folder).',
+    'Exit: 0 ok, 1 report or rows failed.',
+  ].join('\n')}\n`);
+    return 0;
+  }
   if (cmd === 'report') return runReport(argv.slice(1));
   if (cmd === 'rows') return runRows(argv.slice(1));
 

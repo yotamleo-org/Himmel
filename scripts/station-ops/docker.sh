@@ -1,12 +1,17 @@
 #!/bin/bash
-#
-#   docker.sh [--check] --id ID --operator-user U --action start|stop
-#
-# Stop takes docker.socket first: systemd socket activation would otherwise restart docker.service while it stops.
-# Last stdout line: op=docker id=ID result=changed|unchanged|would-change|bad-param|failed [name=action] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) and HIMMEL_OPS_BIN (a PATH prefix) are honoured only when euid != 0.
+# Starts or stops the Docker units for the current boot.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+docker.sh: start or stop the Docker units for the current boot; it never enables or disables one.
+Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
+Usage: docker.sh [--check] --id ID --operator-user U --action start|stop
+--check changes nothing. stop takes docker.socket first, or socket activation restarts the service.
+Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=docker ... result=...
+EOF
+  exit 0 ;;
+esac
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 if [ "$(id -u)" != 0 ]; then
     [ -z "${HIMMEL_OPS_BIN:-}" ] || PATH="$HIMMEL_OPS_BIN:$PATH"

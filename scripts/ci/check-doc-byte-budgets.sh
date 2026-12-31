@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Usage: check-doc-byte-budgets.sh [--values | <repo-relative path>...]
 #   no argument: every row; with paths: those rows only.
-#   --values: print <path><TAB><bytes> for each live row and check no limit.
-# Exit: 0 all within budget · 1 any over · 2 any row cannot be measured
-# (missing, a link, a link in its directory, no such row, no soft file); 2 wins over 1.
+# Exit: 0 all within budget · 1 any over · 2 any row cannot be measured (missing, a link, a link in its directory, no such row, no soft file); 2 wins over 1.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-doc-byte-budgets.sh: the doc pages listed in limits/soft.tsv stay within their byte budgets.
+Usage: check-doc-byte-budgets.sh [--values | <repo-relative path>...]
+No argument: every row. Paths: those rows only. --values: print <path><TAB><bytes> per live row, check no limit.
+Exit: 0 all within budget, 1 any over, 2 a row cannot be measured (missing, a link, a link in its
+directory, no such row, no soft file); 2 wins over 1.
+EOF
+  exit 2 ;;
+esac
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)" || { echo "doc-byte-budgets: cannot resolve the repo root" >&2; exit 2; }
 

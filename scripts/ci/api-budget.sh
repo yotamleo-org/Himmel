@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# api-budget.sh — one read-only line for a console:
-#
-#   gh-api: remaining=4321/5000 reset=14:05Z graphql=4954/5000
-#
-# remaining/reset = the REST core bucket; graphql = the GraphQL bucket (what
-# `gh pr checks` and check-ci actually spend). Reads the `rate_limit` endpoint,
-# which does not count against either bucket. rc 0 always prints a line;
-# rc 1 + "gh-api: unavailable" when gh cannot answer.
-#
-# Wiring it into tick.sh is deliberately not done here (PR #1421 owns tick.sh).
+# api-budget.sh — one read-only line for a console
 set -uo pipefail
 
 out=$(gh api rate_limit --jq '.resources | "\(.core.remaining) \(.core.reset) \(.graphql.remaining) \(.core.limit) \(.graphql.limit)"' 2>/dev/null) || out=""

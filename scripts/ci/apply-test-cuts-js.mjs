@@ -1,20 +1,20 @@
 // Usage: node apply-test-cuts-js.mjs <root> <file>
 // Prints one JSON object on stdout: {"tests":[...]} or {"error":"..."}.
-// Exit 0 whenever it printed JSON (an unparseable file is an {"error"}); exit 2 on usage.
-//
-// The parser is @babel/parser, found in the first of $CUT_TOOL_PARSER_DIR or
-// <root>/scripts/lint/landmines (the pinned install scripts/lint/check-test-honesty.sh makes).
-// No parser found is an error, never a guess: the caller refuses the cut.
-//
-// Every test()/it() call is listed with its full title (enclosing describe()/suite() titles
-// and its own, joined by " > "), the character range of the whole statement, and whether it
-// can be removed: only a statement that sits directly in the file or directly in a describe()
-// callback, with a title that is a plain string, can be.
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const [root, file] = process.argv.slice(2);
+if (root === '-h' || root === '--help') {
+  console.log([
+    'apply-test-cuts-js.mjs: list every test()/it() call of one file and whether it can be cut.',
+    'Usage: node apply-test-cuts-js.mjs <root> <file>',
+    'Prints one JSON object: {"tests":[...]} or {"error":"..."}.',
+    'The parser is @babel/parser from $CUT_TOOL_PARSER_DIR or <root>/scripts/lint/landmines; none found is an error.',
+    'Exit: 0 JSON printed, 2 usage.',
+  ].join('\n'));
+  process.exit(0);
+}
 if (!root || !file) {
   console.error('usage: apply-test-cuts-js.mjs <root> <file>');
   process.exit(2);

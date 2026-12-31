@@ -10,13 +10,6 @@ repos:
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:
-      # Vendored statusline bar is third-party code (upstream
-      # nilbuild/claude-statusline; the yotamleo fork is archived)
-      # — don't lint it. marketplace/plugins/lean-skills/skills/
-      # is copied VERBATIM from obra/superpowers + mattpocock/skills — same
-      # reasoning: a shellcheck fix here would be a local edit VENDORED.md
-      # explicitly forbids, turning the next re-vendor into a merge. Vendored
-      # dirs only, same list as trailing-whitespace above.
       - id: shellcheck
         exclude: '^(scripts/statusline/|scripts/lanes/bench/(fixtures|runs)/|marketplace/plugins/lean-skills/skills/(brainstorming|writing-plans|systematic-debugging|verification-before-completion|executing-plans|finishing-a-development-branch|requesting-code-review|subagent-driven-development|test-driven-development|using-git-worktrees|writing-skills|grilling)/)'
 

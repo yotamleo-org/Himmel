@@ -6,6 +6,14 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 [stuck-playbook.md](stuck-playbook.md), the worker-side rules in
 `docs/handover/worker-sections/ci-red.md`.
 
+## What the workflows must keep
+
+- The ruleset requires the check named exactly `codeowner-review-gate`, which is the job's `name:`.
+- A workflow that provides a required check, like `lockfile-release-age.yml`, has no `paths:` filter, because a required check behind a path filter never reports on a pull request that skips it.
+- `lockfile-release-age.yml` only reads lockfiles as text and never installs the dependencies it checks.
+- `socket-scan.yml` has a `paths:` filter and must not be added to branch protection; every scan it starts costs quota.
+- `main-red-fix-dispatch.yml` runs on a push to main, never on `pull_request_target`, so it runs main's copy of the file.
+
 ## CI on main, and why PRs never update-branch
 
 A PR runs `pr.yml`: the three required scans, `lint` for the changed lines, and `tests`, one job with the tests that

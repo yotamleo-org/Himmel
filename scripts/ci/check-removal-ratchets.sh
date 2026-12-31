@@ -1,24 +1,19 @@
 #!/usr/bin/env bash
 # scripts/ci/check-removal-ratchets.sh — a removal ratchet is a one-shot helper,
 # never a suite and never wired into pre-commit or CI.
-#
-# A removal ratchet checks that a removed thing (a term, a file, a platform)
-# stays removed. Run once by hand, it proves the removal; run forever, it only
-# fails on unrelated work. Its one home is scripts/one-shot/: nothing there is a
-# suite, so run-shell-tests.sh, impacted-suites and the `all` mode never run it.
-#
-# The key is a directory and a filename, never the script's shell text:
-#   - a tracked test-no-*.sh anywhere is a removal ratchet named as a suite;
-#   - a tracked test-*.sh under scripts/one-shot/ is a suite the runner discovers;
-#   - a scripts/one-shot/ path with a suite-tiers.tsv row is a registered suite;
-#   - a scripts/one-shot/ helper named (by basename) in .pre-commit-config.yaml
-#     or a .github/workflows/ file is wired into a hook or a CI step;
-#   - a scripts/one-shot/ helper with a `# selector: tree-scan` line is picked
-#     by impacted-suites.
-#
-# Usage: check-removal-ratchets.sh [--root DIR]   (default: this repo)
-# Exit codes: 0 clean; 1 one FAIL line per violation; 2 usage or git error.
+# Exit: 0 clean; 1 one FAIL line per violation; 2 usage or git error.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-removal-ratchets.sh: a removal ratchet is a one-shot helper under scripts/one-shot/, never a
+suite and never wired into pre-commit or CI.
+Usage: check-removal-ratchets.sh [--staged] [--root DIR]    (default: this repo)
+--staged (first argument): pass at once when the staged names cannot matter to this check.
+Exit: 0 clean, 1 violations (FAIL lines), 2 usage or git error.
+EOF
+  exit 2 ;;
+esac
 if [ "${1:-}" = "--staged" ]; then
     shift
     if _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \

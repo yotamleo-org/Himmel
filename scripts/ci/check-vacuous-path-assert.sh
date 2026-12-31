@@ -1,64 +1,19 @@
 #!/usr/bin/env bash
 # Platform guard: any POSIX bash 3.2+.
-#
-# Pre-commit gate: flag an emptiness assertion whose shell-test-suite line
-# follows an AMBIENT hermetic-PATH scrub in the same file, hence vacuous by
-# construction — the class seen in himmel-dev.
-#
-# Why line-oriented, not scope-aware: this codebase's SAFE, normal idiom is
-# the per-command prefix (`PATH=... bash "$SCRIPT"` / `env PATH=... cmd`),
-# which scopes the override to one subprocess and never touches the calling
-# shell's own PATH. The unsafe shape is a bare `PATH=` / `export PATH=`
-# assignment — the whole statement, no command word trailing it — which
-# persists into every line the calling shell runs afterward, INCLUDING an
-# emptiness assertion (`[ -z "$(cmd ...)" ]`) that the author believes still
-# sees the real PATH. A precise detector would need to model shell scope and
-# restoration (a later `PATH=$OLD_PATH`, a subshell, a function boundary);
-# this one deliberately does not — it flags the co-occurrence and leaves the
-# call on whether it is real to the reader, via a same-line
-# `# vacuous-path-ok: <reason>` marker.
-#
-# A THIRD safe idiom the whole-tree run surfaced: an ambient assignment
-# whose value verbatim retains `$PATH`/`${PATH}` as a component
-# (`export PATH="$stub:$PATH"`) can only ADD entries, never remove one --
-# no later assertion's tool lookup can be made vacuous by a pure prepend,
-# so it is excluded from pattern A below. A `$(...)` command substitution
-# (e.g. `scrub_path "$PATH" tool`) does NOT get this pass: it may take
-# $PATH as an input and still reduce it. The reference must also sit at a
-# complete path-component boundary (value start/end, or a colon) on both
-# sides — `PATH="/nonexistent$PATH"` and `PATH="${PATH}/suffix"` instead
-# MERGE a bogus segment onto the first/last real entry with no colon
-# between them, silently dropping it, so neither counts as preserving.
-# This boundary rule also resolves the round-2
-# codex-1 gap where a single-quoted `PATH='$PATH'` literal was misread as
-# preserving: the `'` immediately before the reference is not a boundary.
-#
-# Known limitations (deferred — both rare and either
-# under-flagging in a way a reviewer would still catch, or an explicit
-# ticket-design tradeoff, not a detector defect to fix here):
-#   - A single-quoted value that STILL has a colon on both sides of a
-#     literal `$PATH` (`PATH='/stub:$PATH:/other'`) passes the boundary
-#     check and is read as preserving, even though single quotes suppress
-#     expansion entirely and the assignment does not preserve anything
-#   - The multi-operand `export` scan tokenizes double-quoted
-#     values but not single-quoted ones, so a single-quoted operand holding
-#     a space (`export PATH=/stub OTHER='a b'`) ends the scan unterminated
-#     and the line is NOT flagged — an under-flag, rare, and the same
-#     failure direction as the pre-fix behaviour.
-#   - Pattern B matches both `-z` and `-n`; a `-n` (non-emptiness)
-#     assertion after a real PATH break fails loudly rather than passing
-#     vacuously, so flagging it is noise, not a missed vacuous pass — kept
-#     symmetric with `-z` per the ticket's own design.
-#
-# Usage:
-#   check-vacuous-path-assert.sh              # tree-walk: every git-tracked
-#                                              # scripts/**/test-*.sh
-#   check-vacuous-path-assert.sh <file>...     # check only these files
-#                                              # (pre-commit passes staged ones)
-#
-# Exit: 0 clean · 1 findings (printed, one per line) · 2 cannot evaluate
-#       (fail-closed).
+# Flags an emptiness assertion that follows a bare PATH override in a shell test.
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+check-vacuous-path-assert.sh: flag an emptiness assertion in a shell test that follows a bare PATH
+override in the same file, so it can pass for the wrong reason.
+Usage: check-vacuous-path-assert.sh [<file>...]    (default: every tracked scripts/**/test-*.sh)
+A heuristic over lines, not shell scope. A line marked `# vacuous-path-ok: <reason>` passes.
+Exit: 0 clean (also outside a himmel checkout), 1 findings, 2 cannot evaluate.
+EOF
+  exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

@@ -1,41 +1,19 @@
 #!/usr/bin/env bash
-# scripts/ci/impacted-selection.sh
-#
-# Decides, for one PR run, whether the fixed shell-unit shards run the FULL
-# corpus or only the IMPACTED suites, and prints the decision as a manifest
-# header that every shard and the aggregator copy verbatim.
-#
-# Usage: impacted-selection.sh <base-sha|''> [<head>]      (head defaults HEAD)
-#
-# BASE-SOURCED. This copy (the PR's) only bootstraps: it extracts the BASE
-# commit's own impacted-selection.sh, ci-trust-paths.txt and selector
-# (scripts/cr/impacted-suites.sh + its anchor hand-off) into a temp dir and
-# execs THAT copy, which makes the decision. A PR therefore cannot narrow its
-# own selection except by editing one of those files — and every one of them
-# is a trust path, which forces `full` here and a trust-reviewed GO at merge.
-# A base that predates this script decides `full`. Under impacted (not pr) a non-selector
-# trust path decides `mode impacted` plus a `tier pr` line; a selector path forces `full`.
-#
-# Output, one `key value` per line, in this order:
-#   mode full|impacted
-#   reason <why>
-#   base <sha|->
-#   head <sha>
-#   selector <base blob sha of scripts/cr/impacted-suites.sh|->
-#   changed <path>      one per changed file (impacted only)
-#   suite <path>        one per selected test-*.sh (impacted only; may be none)
-#
-# FAIL-CLOSED: an empty base (not a PR to the default branch), a base that does
-# not resolve, a base that is not an ancestor of the default branch
-# ($IMPSEL_DEFAULT_REF, default refs/remotes/origin/main — spec hole H1: a PR
-# opened against a branch holding an unreviewed selector), an empty diff, an
-# unreadable/empty trust list, a trust-path match, or ANY selector error each
-# print `mode full`. Exit 0 whenever a verdict was printed; exit 2 only on usage
-# or an unresolvable head, which callers treat as `full` (runner) or red
-# (aggregator).
-#
 # Platform guard: bash 3.2+, git + grep + tar; Linux CI is the only caller.
+# Decides whether one PR run takes the full shell corpus or only the impacted suites.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+impacted-selection.sh: does one PR run take the FULL shell corpus or only the IMPACTED suites?
+Usage: impacted-selection.sh <base-sha|''> [<head>]    (head defaults HEAD)
+The base commit's own copy of the selector decides. Output lines: mode, reason, base, head, then
+changed and suite lines when impacted. It decides `mode full` on anything it cannot verify.
+Variables: IMPSEL_DEFAULT_REF (default refs/remotes/origin/main).
+Exit: 0 a verdict was printed, 2 usage or an unresolvable head (callers treat it as full or red).
+EOF
+  exit 0 ;;
+esac
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
   echo "usage: impacted-selection.sh <base-sha|''> [<head>]" >&2

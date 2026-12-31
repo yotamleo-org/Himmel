@@ -1,19 +1,19 @@
 #!/bin/bash
 # system-update v1: upgrade every installed package.
-# Run by the afk-sudo helper as root after a Telegram approval, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/. Arch/CachyOS: pacman -Syu --noconfirm. Debian/Ubuntu (the test VM): apt-get update
-# and upgrade. The full log goes to /var/log/himmel/ops/<id>.log (root, 0640), never to Telegram.
-#
-#   system-update.sh [--check] --id ID
-#
-# Idempotent: with nothing to upgrade the run reports result=unchanged. --check lists what the LAST package-index sync
-# says would upgrade (it syncs nothing) as result=would-change. A changed run reports upgraded=<n> and
-# reboot_recommended=yes|no (a kernel, systemd, glibc or GPU-driver package changed, or /var/run/reboot-required exists).
-# A package manager that holds its lock fails the run; the manager's own refusal is reported, nothing is forced.
-# Last stdout line: op=system-update id=ID result=changed|unchanged|would-change|failed detail=...
-# Exit 0 ok, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) and HIMMEL_OPS_BIN (a PATH prefix) are honoured only when euid != 0.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+system-update.sh: upgrade every installed package (pacman -Syu, or apt-get update and upgrade).
+Run by the afk-sudo helper as root after a Telegram approval, from the root-owned installed copy.
+Usage: system-update.sh [--check] --id ID --operator-user U
+--check lists what the last package index sync would upgrade and syncs nothing. A changed run says
+reboot_recommended=yes|no. A held package lock fails the run; nothing is forced.
+The full log is /var/log/himmel/ops/<id>.log.
+Exit: 0 ok, 1 failed. The last line is op=system-update ... result=...
+EOF
+  exit 0 ;;
+esac
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 if [ "$(id -u)" != 0 ]; then

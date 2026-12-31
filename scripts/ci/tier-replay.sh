@@ -1,27 +1,20 @@
 #!/usr/bin/env bash
 # scripts/ci/tier-replay.sh — replays the SUITE_TIER_MODE=pr selector over real
 # history and fails when it would drop a suite that must run (the F3 rule).
-#
-# Fixtures (scripts/ci/fixtures/tier-replay/):
-#   catches.tsv  the 64 live CATCH events of the shard test-value audit; a row whose
-#                suite is - was caught by a non-shard job, so no tier can drop it.
-#   manifests/   the selection header (every line up to `shard`) of 30 real PR
-#                runs, copied from their shell-unit-manifest-ubuntu-latest-shard1
-#                artifacts and named by run id.
-#
-# The selector is the runner itself: SUITE_TIER_MODE=pr run-shell-tests.sh --list
-# over this checkout gives the tier floor T, every listed suite that is neither
-# [SKIP]ped "tier:" nor a local row. A local row an earlier rule skips first stays
-# out of T: that rule (the off-Linux skip list) does not hold on every host.
-# A manifest's pr-mode selection is T plus its impacted `suite` lines, or every
-# suite under `mode full`. A catch suite or a trust-owned suite (test-suite-tiers.sh
-# --lint's own rule, over every tracked suite) outside a selection fails the replay.
-#
-# Usage: bash scripts/ci/tier-replay.sh [--tiers <suite-tiers.tsv> | --impacted-catches]
-#
-# Exit codes: 0 — every catch and trust-owned suite is selected; 1 — one is not
-# (each named); 2 — usage error, a fixture count is off, or the runner failed.
+# Exit: 0 — every catch and trust-owned suite is selected; 1 — one is not (each named); 2 — usage error, a fixture count is off, or the runner failed.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+tier-replay.sh: replay the SUITE_TIER_MODE=pr selector over recorded runs; fail when it would drop a
+suite that must run.
+Usage: tier-replay.sh [--tiers <suite-tiers.tsv> | --impacted-catches]
+Fixtures: scripts/ci/fixtures/tier-replay/.
+Exit: 0 every catch and trust-owned suite is selected, 1 one is not, 2 usage, a wrong fixture count or
+a failed runner.
+EOF
+  exit 2 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 FIX="$ROOT/scripts/ci/fixtures/tier-replay"

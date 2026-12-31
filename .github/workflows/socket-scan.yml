@@ -1,22 +1,5 @@
 name: socket-scan
 
-# A socket.dev dependency scan (typosquats, malicious installs) that starts only
-# when a pull request changes a dependency manifest or lock file. Never on every PR: the free
-# plan is a small quota. The paths filter below keeps the workflow from starting at all for any
-# other change, and scripts/security/socket-scan.sh re-checks the change set, so a PR that only
-# deletes a lock file, or touches a fixtures dir, still starts no scan. One run makes one
-# `socket scan create --report` call over every changed manifest and lock file.
-#
-# This check is advisory and is deliberately NOT a required check: a required check behind a
-# paths filter never reports on a PR that skips it (see lockfile-release-age.yml). Do not add
-# it to branch protection. A red run means the Socket report does not pass the org policy; a
-# quota or rate-limit reply from Socket is a skip with a reason in the job summary, never red.
-#
-# The key is the repo secret SOCKET_DEV_API_KEY. A PR from a fork (and Dependabot) gets no
-# secrets, and with no secret the job skips with a notice naming the command that adds it.
-# The key sits in the env of the one scan step only; socket reads it as SOCKET_CLI_API_TOKEN.
-#
-# Docs: https://docs.socket.dev/docs/socket-scan and https://docs.socket.dev/reference/quota
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -45,7 +28,6 @@ permissions:
 
 concurrency:
   group: socket-scan-${{ github.event.pull_request.number || github.ref }}
-  # a newer push replaces the older run: every scan costs quota
   cancel-in-progress: true
 
 jobs:
@@ -68,7 +50,6 @@ jobs:
       - if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge commit and its first parent (the base tip).
           fetch-depth: 2
           persist-credentials: false
 

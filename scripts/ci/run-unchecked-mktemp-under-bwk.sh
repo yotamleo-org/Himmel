@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # the awk program below is single-quoted on
 # purpose -- it must not be expanded by this shell.
-# scripts/ci/run-unchecked-mktemp-under-bwk.sh — builds a pinned
-# one-true-awk (BWK) from source, puts it first on PATH as `awk`, and runs
-# scripts/lib/test-unchecked-mktemp.sh under it.
-#
-# WHY. A bracket-expression bug in scripts/lib/
-# unchecked-mktemp.sh that only failed under BWK (macOS /usr/bin/awk) —
-# `gawk --posix`/`--lint=fatal` both accept the broken regex,
-# so a lint substitute would not have caught it. Only a real BWK run does.
-# The only prior BWK coverage was the nightly macOS shell-unit-shard worker,
-# which is continue-on-error (advisory). This gives the gate a PR-time,
-# gating BWK run on ubuntu.
-#
-# The source is a PINNED commit, never a branch, so this step cannot start
-# silently building a different awk.
 set -euo pipefail
 
 BWK_COMMIT="5739fd79bcfc75ba7526773d0cf634521f8aca3c"

@@ -1,19 +1,19 @@
 #!/bin/bash
 # cron-system v1: set or remove /etc/cron.d/himmel-<tag>, a system cron job.
-# Run by the afk-sudo helper as root after a Telegram approval, from the root-owned copy in
-# /usr/local/libexec/himmel/ops/. PERSISTENT: the job keeps running on its schedule as the named user. Prefer cron-entry.
-#
-#   cron-system.sh [--check] --id ID --action set|remove --tag T [--schedule S --user U --command C]
-#
-# Root jobs only (a job for the operator user goes through cron-entry). The command is one absolute path with no
-# arguments under /usr/bin or /usr/sbin, reached through no symlink, an executable that root owns and that neither it
-# nor any directory above it lets group or other write (the never-remote floor refuses a parameter that names
-# /usr/local/libexec/himmel, so that directory is not offered).
-# Idempotent: the same call twice reports result=unchanged. --check reports result=would-change and writes nothing.
-# Last stdout line: op=cron-system id=ID result=changed|unchanged|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
-# Test seam: HIMMEL_OPS_ROOT (a path prefix) is honoured only when euid != 0.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+cron-system.sh: set or remove /etc/cron.d/himmel-<tag>, a PERSISTENT system cron job running as root.
+Prefer cron-entry. Run by the afk-sudo helper as root after a Telegram approval.
+Usage: cron-system.sh [--check] --id ID --action set|remove --tag T [--schedule S --user U --command C]
+Root jobs only. The command is one absolute path with no arguments under /usr/bin or /usr/sbin, no
+symlink on the way, an executable root owns that group and others cannot write, directories included.
+--check writes nothing. A repeated call reports result=unchanged.
+Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=cron-system ... result=...
+EOF
+  exit 0 ;;
+esac
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 WANT_UID=0

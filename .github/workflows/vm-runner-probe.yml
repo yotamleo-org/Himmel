@@ -1,7 +1,4 @@
 # vm-runner-probe.yml -- the dispatch target for the VM runner live proof.
-# workflow_dispatch only, no checkout, no secrets, no third-party action; the
-# job-started hook in the guest refuses anyone but the operator's accounts.
-# Static contract: scripts/ci/test-vm-runner-probe-workflow.sh.
 name: VM runner probe
 
 on:

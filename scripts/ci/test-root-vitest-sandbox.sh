@@ -1,27 +1,6 @@
 #!/usr/bin/env bash
 # Guard test for the repo-root vitest.config.ts: a vitest run from the repo
 # root must not touch the operator's real HOME, release state, admissions ledger or keyring.
-#
-# Usage: bash scripts/ci/test-root-vitest-sandbox.sh
-#
-# Safe if the sandbox ever breaks: HOME is pointed at a fresh mktemp dir before any vitest call.
-# The runtime cases need scripts/jira/node_modules/.bin/vitest (npm ci in scripts/jira). They
-# never use npx (that would fetch from the network). Without it they print SKIP and exit 0,
-# unless HIMMEL_REQUIRE_JIRA_VITEST=1, which turns that SKIP into a FAIL. The node-suites (jira)
-# job in ci.yml sets it. The shell-unit shards have no jira install, so there only the static
-# cases run: the node-suites (jira) job is where the runtime cases are enforced.
-#
-# Cases:
-#   1 static: the root config names the sandbox file, which sets all four overrides, and does
-#     not import 'vitest/config' (the root has no node_modules; see vitest.config.ts)
-#   2 RED control: a project with NO config, a probe that removes $HOME/.himmel/config.json
-#     -> the canary is DELETED (the failure the root config exists to stop)
-#   3 the repo's real root config (copied with the real setup file) -> the canary SURVIVES
-#     and the release-state, ledger and keyring overrides are in force
-#   4 scripts/jira/src/commands/sector.test.ts run from the repo root with a config that has
-#     NO setup file -> the canary SURVIVES (the test sandboxes its own HOME)
-#
-# Exit codes: 0 — all cases passed (or the runtime cases SKIPped); 1 — at least one failed
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

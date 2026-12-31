@@ -1,38 +1,20 @@
 #!/usr/bin/env bash
-# scripts/ci/main-sweep-red-issue.sh -- maintain ONE `main-red` issue for the
-# push-to-main CI sweep.
-#
-# A sweep is a push, cron or dispatch run of ci.yml on main. Merges that land
-# while a push run is busy share the next one, so completed sweeps cover
-# contiguous ranges of merges. main-sweep-red.yml runs this once per
-# completed sweep with the run id. A red job means "a green merge produced a red
-# main" (CI red triage policy: fix main); the issue names the tested sha and the
-# range since the last green sweep so the owning worker can be found by bisect.
-#
-#   any job failed  -> open the issue if absent, else refresh its body and add a
-#                      "still red" comment. The failed set recorded in the body
-#                      is (previous set minus jobs that passed now) plus the jobs
-#                      that failed now.
-#   no job failed   -> close the issue ONLY when it records a failed set and every
-#                      recorded job ran and PASSED in this sweep. A job that was
-#                      skipped, cancelled or absent proves nothing, so the issue
-#                      stays open (never a false close). An issue with no recorded
-#                      set (opened by hand) is never auto-closed.
-#   run has 0 jobs  -> a superseded pending run (cancelled before any job
-#                      started): no-op.
-#
-# Job identity: the job's name as the Jobs API reports it. The individual
-# `shell-unit-shard (...)` jobs are dropped -- the fail-closed `shell-unit (...)`
-# aggregator stands for them, and it only passes once EVERY shard passed, so
-# shard membership shifting between sweeps cannot fake a clear. This script's
-# own reporter job (`main-sweep-*`) is dropped too.
-#
-# Usage:  main-sweep-red-issue.sh <ci-run-id>
-# Env:
-#   GITHUB_REPOSITORY   owner/repo (required) -- set by Actions.
-#   GH_TOKEN            gh auth (issues:write, actions:read) -- supplied by the workflow.
-#   MAIN_RED_ISSUE_LABEL  marker label (default: main-red).
+# Keeps ONE `main-red` issue for the CI runs of main.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+main-sweep-red-issue.sh: keep ONE `main-red` issue for the CI runs of main.
+Usage: main-sweep-red-issue.sh <ci-run-id>
+       main-sweep-red-issue.sh --refused <pushed-sha>    (GitHub refused the CI file for that push)
+A failed job opens or refreshes the issue. It closes only when every job it records ran and passed; an
+issue with no recorded set is never closed by this script.
+Variables: GITHUB_REPOSITORY (required), GH_TOKEN (issues:write, actions:read),
+MAIN_RED_ISSUE_LABEL (default main-red).
+Exit: 0 done or nothing to do, 1 a read, write or setup step failed, 2 usage or no GITHUB_REPOSITORY.
+EOF
+  exit 0 ;;
+esac
 
 RUN_ID="${1:-}"
 REPO="${GITHUB_REPOSITORY:-}"

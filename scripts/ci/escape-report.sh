@@ -1,25 +1,20 @@
 #!/usr/bin/env bash
-# scripts/ci/escape-report.sh -- one weekly page: what escaped, would CI have
-# caught it, what did CI cost (source: section 6 of the ROI re-hardening spec).
-#
-# Read-only against Jira (`list`) and GitHub (`run list`, `run view`, `pr list`,
-# `issue list`); the only file written is the report.
-#
-# Linux-only: needs GNU date (`date -d`); any other date exits 2 naming it.
-#
-# Usage: escape-report.sh --since YYYY-MM-DD [--out PATH] [--repo OWNER/NAME]
-#   --out   report path (default: <handover root>/reports/ci-escape-weekly-<today>.md)
-#   --repo  gh -R target (default: the checkout's own repo)
-# Env: ESCAPE_JIRA_CMD (jira CLI command), ESCAPE_REPORT_DATE (tests), JIRA_PROJECT_KEY (default HIMMEL)
-# Exit: 0 ok, 1 report not written (setup or write failed), 2 usage, 3 a source was unreadable
-#       (the report is still written, the section names what is missing under UNAVAILABLE).
-#
-# Sections: 1 escapes (Jira Bugs by found-by:* and escape:* label, UNLABELLED
-# count), 2 would CI have caught it (fix PR changed a test, PR body records a RED
-# line), 3 CI catches (a PR run failed and the next push to that branch changed the
-# cause), 4 CI cost (<= 60 CI runs), 5 one line of judgement.
-#
+# One weekly page: what escaped, whether CI would have caught it, and what CI cost.
+# Exit: 0 ok, 1 report not written, 2 usage or missing prerequisite, 3 a source was unreadable.
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+escape-report.sh: one weekly page on what escaped, whether CI would have caught it, and what CI cost.
+Usage: escape-report.sh --since YYYY-MM-DD [--out PATH] [--repo OWNER/NAME]
+Reads Jira and GitHub only; the one file written is the report. Needs GNU date (Linux).
+--out: report path (default: <handover root>/reports/ci-escape-weekly-<today>.md). --repo: gh -R target.
+Variables: ESCAPE_JIRA_CMD (jira CLI command), JIRA_PROJECT_KEY (default HIMMEL).
+Exit: 0 ok, 1 report could not be set up or written, 2 usage or missing prerequisite, 3 a source was
+unreadable (the report is still written and names it under UNAVAILABLE).
+EOF
+  exit 0 ;;
+esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUN_LIMIT=60

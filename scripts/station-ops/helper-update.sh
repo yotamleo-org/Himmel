@@ -1,12 +1,18 @@
 #!/bin/bash
-# request (metadata only, nothing fetched is written, sourced or run), and without it after the operator's NONCE CODE.
-#
-#   helper-update.sh [--check] --id ID --operator-user U --commit <40 hex>
-#
-# One python3 -I program does the work; this file sources nothing from the checkout or from GitHub.
-# Last stdout line: op=helper-update id=ID result=changed|unchanged|would-change|bad-param|failed [name=P] detail=...
-# Exit 0 ok, 3 bad-param, 1 failed.
+# Installs the afk-sudo helper tree from one commit; runs as root after an approval.
 set -u
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+helper-update.sh: install the afk-sudo helper tree from one commit of the public repo.
+Run by the afk-sudo helper as root after an approval, from the root-owned installed copy. It sources
+nothing from the checkout or from GitHub.
+Usage: helper-update.sh [--check] --id ID --operator-user U --commit <40 hex>
+--check installs nothing.
+Exit: 0 ok, 3 bad parameter, 1 failed. The last line is op=helper-update ... result=...
+EOF
+  exit 0 ;;
+esac
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=""
 if [ "$(id -u)" != 0 ]; then

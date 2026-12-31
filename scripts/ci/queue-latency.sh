@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # scripts/ci/queue-latency.sh
-#
-# Read-only counts for the chief tick: are GitHub Actions jobs waiting?
-#   ci-queue: jobs_in_progress=N/500 macos=M/5 queued=Q oldest_wait=Xm
-# The plan figure is report-only, never a dispatch gate. At most 32 live runs
-# are sampled; sampled=true labels lower bounds. Observed waiting remains
-# parseable by tick; a partial no-wait sample reads unknown during a storm.
-# Any API error or unreadable body prints `ci-queue: unknown` and exits 0.
-#
-# Usage: queue-latency.sh [-R owner/repo]   (default: parsed from `origin`)
 set -uo pipefail
+case "${1:-}" in
+-h|--help)
+  cat <<'EOF'
+queue-latency.sh: one read-only line on whether GitHub Actions jobs are waiting.
+Usage: queue-latency.sh [-R owner/repo]    (default: parsed from origin)
+The count is a report, not a dispatch gate; sampled=true marks lower bounds.
+Variables: CI_MAX_JOBS (job limit shown, default 500).
+Exit: 0 also when the answer is `ci-queue: unknown`, 2 usage.
+EOF
+  exit 0 ;;
+esac
 
-# (https://docs.github.com/en/actions/reference/limits). The org plan was
 cap_source=default:github-enterprise
 [ "${CI_MAX_JOBS+x}" != x ] || cap_source=env:CI_MAX_JOBS
 CI_MAX_JOBS="${CI_MAX_JOBS-500}"
