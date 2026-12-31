@@ -265,16 +265,20 @@ export function latestByPr(db, limit = LIST_LIMIT) {
     if (r.head && t && !runByHead.has(r.head)) runByHead.set(r.head, t);
   }
   const slugOf = (r) => (r.path.startsWith('t3:') ? r.repo : path.basename(path.dirname(path.dirname(path.dirname(r.path)))));
-  const verdictsByHead = new Map();
-  for (const v of db.prepare(`SELECT path, repo, pr, head FROM verdicts WHERE head IS NOT NULL AND verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'`).all()) {
-    push(verdictsByHead, v.head, { repo: v.repo, slug: slugOf(v), pr: v.pr });
+  const verdictsByHead = new Map(), verdictsByPr = new Map();
+  for (const v of db.prepare(`SELECT path, repo, pr, head FROM verdicts WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'`).all()) {
+    const entry = { repo: v.repo, slug: slugOf(v), pr: v.pr };
+    if (v.head) push(verdictsByHead, v.head, entry);
+    if (v.pr !== null) push(verdictsByPr, v.pr, entry);
   }
   const samePr = (a, b) => a === null || b === null || a === b;
   const verdictRepoMatches = (v, r, repo) => {
-    if (v.repo && r.repo) return repoMatches(v.repo, r.repo, repo) && repoMatches(r.repo, v.repo, v.slug);
-    if (v.repo) return repoMatches(v.repo, r.repo, repo);
-    if (r.repo) return repoMatches(r.repo, v.repo, v.slug);
-    return String(v.slug || '').toLowerCase() === String(repo || '').toLowerCase();
+    if (v.repo?.includes('/') && r.repo?.includes('/')) return v.repo.toLowerCase() === r.repo.toLowerCase();
+    if (v.repo?.includes('/')) return repoMatches(v.repo, r.repo, repo);
+    if (r.repo?.includes('/')) return repoMatches(r.repo, v.repo, v.slug);
+    const a = String(v.repo || v.slug || '').toLowerCase();
+    const b = String(r.repo || repo || '').toLowerCase();
+    return Boolean(a) && a === b;
   };
   const prKnownTicket = (p) => {
     const t = ticketIn(p.ticket, true);
@@ -288,14 +292,24 @@ export function latestByPr(db, limit = LIST_LIMIT) {
     const merges = r.pr !== null ? (mergesByPr.get(r.pr) ?? []) : [];
     const prs = r.pr !== null ? (prsByPr.get(r.pr) ?? []) : [];
     const slices = r.pr !== null ? (slicesByPr.get(r.pr) ?? []) : [];
+    const prVerdicts = r.pr !== null ? (verdictsByPr.get(r.pr) ?? []) : [];
     const headPrs = r.head ? (prsByHead.get(r.head) ?? []) : [];
     const headMerges = r.head ? (mergesByHead.get(r.head) ?? []) : [];
     const headSteps = r.head ? (stepsByHead.get(r.head) ?? []) : [];
     const headVerdicts = r.head ? (verdictsByHead.get(r.head) ?? []) : [];
+    const hasPrDbRow = merges.length > 0 || prs.length > 0 || slices.length > 0;
     const prRepoOk =
       merges.every((m) => repoMatches(m.repo, r.repo, repo)) &&
       prs.every((p) => repoMatches(p.repo, r.repo, repo)) &&
-      slices.every((s) => repoMatches(s.repo, r.repo, repo));
+      slices.every((s) => repoMatches(s.repo, r.repo, repo)) &&
+      (hasPrDbRow || (
+        prVerdicts.every((v) => verdictRepoMatches(v, r, repo)) &&
+        (!r.head || (
+          headPrs.every((p) => !samePr(p.number, r.pr) || repoMatches(p.repo, r.repo, repo)) &&
+          headMerges.every((m) => !samePr(m.number, r.pr) || repoMatches(m.repo, r.repo, repo)) &&
+          headVerdicts.every((v) => !samePr(v.pr, r.pr) || verdictRepoMatches(v, r, repo))
+        ))
+      ));
     if (r.pr !== null) {
       for (const m of merges) if (repoMatches(m.repo, r.repo, repo)) { const t = ticketIn(m.ticket, true); if (t) return t; }
       for (const s of slices) if (repoMatches(s.repo, r.repo, repo)) { const t = ticketIn(s.ticket, true); if (t) return t; }
@@ -308,7 +322,6 @@ export function latestByPr(db, limit = LIST_LIMIT) {
         if (st) return st;
       }
     }
-    for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = prKnownTicket(p); if (t) return t; }
     if (r.head) {
       const headScoped =
         headPrs.every((p) => repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) &&
@@ -320,12 +333,13 @@ export function latestByPr(db, limit = LIST_LIMIT) {
         const run = runByHead.get(r.head);
         if (run) return run;
       }
-      for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = prKnownTicket(p); if (t) return t; }
     }
     if (!r.path.startsWith('t3:')) {
       const fromPaper = paperTicket(r.path);
       if (fromPaper) return fromPaper;
     }
+    for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = prKnownTicket(p); if (t) return t; }
+    for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = prKnownTicket(p); if (t) return t; }
     for (const p of prs) if (repoMatches(p.repo, r.repo, repo)) { const t = branchTicket(p.branch); if (t) return t; }
     for (const p of headPrs) if (repoMatches(p.repo, r.repo, repo) && samePr(p.number, r.pr)) { const t = branchTicket(p.branch); if (t) return t; }
     return branchTicket(r.branch) ?? ticketIn(r.qid);

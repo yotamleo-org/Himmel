@@ -300,6 +300,35 @@ test('head-only lookups do not assign another PR or repo ticket when two PRs sha
   });
 });
 
+test('go_step lookups do not leak across two repos sharing a PR number and head with no PR, merge, or slice rows', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const himmel = path.join(f.store, 'user', 'himmel', 'verdicts');
+  const other = path.join(f.store, 'user', 'other', 'verdicts');
+  const hShared = '8'.repeat(40);
+  const hSolo = '9'.repeat(40);
+  paper(himmel, 'q1', 'judge', { head: hShared, at: '2026-01-06T00:00:00Z', header: ['pr: 9410', 'repo: o/himmel', 'branch: feat/e20-alpha', 'model: made-up-model'] });
+  paper(other, 'q2', 'judge', { head: hShared, at: '2026-01-05T00:00:00Z', header: ['pr: 9410', 'repo: o/other', 'branch: feat/e20-beta', 'model: made-up-model'] });
+  paper(himmel, 'q3', 'judge', { head: hSolo, at: '2026-01-04T00:00:00Z', header: ['pr: 9411', 'repo: o/himmel', 'branch: feat/e20-solo', 'model: made-up-model'] });
+  f.ok('verdicts.mjs', 'import', himmel);
+  f.ok('verdicts.mjs', 'import', other);
+  const db = D.openWriter(path.join(f.root, 'himmel-state.db'));
+  try {
+    D.acquireLease(db, 'seed');
+    D.transact(db, (tx) => {
+      const ev = (kind, subject, body) => tx.append({ ts: '2026-01-06T00:00:00Z', kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h', body });
+      ev('pr.go_step', `${TK}14220`, { number: 9410, head_sha: hShared, step: 'judge' });
+      ev('pr.go_step', `${TK}14229`, { number: 9411, head_sha: hSolo, step: 'judge' });
+    }, { fence: { generation: 1, run: 'seed' } });
+  } finally { db.close(); }
+  const got = Object.fromEntries(JSON.parse(f.ok('verdicts.mjs', 'list')).map((p) => [`${p.repo}#${p.pr}`, p.ticket]));
+  assert.deepEqual(got, {
+    'himmel#9410': null,
+    'other#9410': null,
+    'himmel#9411': `${TK}14229`,
+  });
+});
+
 test('explicit paper ticket beats a branch guess and allows single-letter and digit Jira keys while branch guesses stay strict', (t) => {
   const f = fixture(t);
   f.ok('himmel-state.mjs', 'enable');
@@ -317,6 +346,8 @@ test('explicit paper ticket beats a branch guess and allows single-letter and di
   try {
     D.acquireLease(db, 'seed');
     D.transact(db, (tx) => {
+      tx.append({ ts: '2026-01-07T00:00:00Z', kind: 'ticket.record', subject: 'DEMO-9', actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h',
+        body: { key: 'DEMO-9', state: 'live', record_present: 1 } });
       tx.append({ ts: '2026-01-07T00:00:00Z', kind: 'pr.seen', subject: 'o/demo#9502', actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'test', pid: 1, host: 'h',
         body: { repo: 'o/demo', number: 9502, branch: 'fix/demo-9', author: 'a', is_draft: 0, is_fork: 0, created_at: '2026-01-07T00:00:00Z', head: '2'.repeat(40) } });
     }, { fence: { generation: 1, run: 'seed' } });
