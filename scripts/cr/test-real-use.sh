@@ -421,6 +421,20 @@ use 'bash scripts/x.sh' 'the page shows the merge'
 ask
 assert_eq "$rc" 0 "substance: another hash that opens no run ends nothing ($out)"
 
+for l in 'commit %s\ncommit %040d\n' '%s\n%040d\n'; do
+    # shellcheck disable=SC2059
+    printf "run by hand\n${l}the page shows the merge\n" "$(h)" 0 > "$tmp/s.log"
+    use 'bash scripts/x.sh' 'the page shows the merge'
+    ask
+    assert_eq "$rc" 0 "substance: a list of commits opens no run ($out)"
+done
+
+for l in "Checked out $(h) (feat/s)" "checkout $(h) branch feat/s" "run of $(h) from branch feat/s"; do
+    printf '%s\n' "$l" > "$tmp/s.log"
+    use 'bash scripts/x.sh' "$l"
+    ask
+    assert_eq "$rc" 1 "substance: '$l' names only the head and its branch"
+done
 printf 'HEAD: %s on branch feat/s\nHEAD: %s on branch feat/s: 3 pages rebuilt\n' "$(h)" "$(h)" > "$tmp/s.log"
 use 'bash scripts/x.sh' "HEAD: $(h) on branch feat/s"
 ask
@@ -430,13 +444,15 @@ ask
 assert_eq "$rc" 0 "substance: the same line with an effect behind it is one ($out)"
 
 printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
-for c in 'cd /tmp/x && bash scripts/test-x.sh' 'cd /tmp/x; CI=1 npm test' "bash -c 'cd /tmp/x && pytest'" '(cd /tmp/x && export A=b && node --test)'; do
+for c in 'cd /tmp/x && bash scripts/test-x.sh' 'cd /tmp/x; CI=1 npm test' "bash -c 'cd /tmp/x && pytest'" '(cd /tmp/x && export A=b && node --test)' \
+    'cd /tmp/x && timeout -k 5 600 bash scripts/test-x.sh' 'cd /tmp/x && time bash scripts/test-x.sh' 'cd /tmp/x && bash scripts/test-x.sh; echo rc=$?' \
+    "bash -c 'cd /tmp/x && pytest' 2>&1 | tail -5" "env A=b bash -c 'cd /tmp/x && pytest'"; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is a suite run"
     assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
 done
-for c in 'cd /tmp/x && bash scripts/x.sh' "bash -c 'cd /tmp/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh'; do
+for c in 'cd /tmp/x && bash scripts/x.sh' "bash -c 'cd /tmp/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /tmp/x && timeout 600 bash scripts/x.sh; echo rc=$?'; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 0 "substance: '$c' starts the feature ($out)"

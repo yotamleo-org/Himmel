@@ -35,8 +35,10 @@ WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
-SET_UP = re.compile(r'^(?:(?:cd|pushd|export|set|source|\.)(?:\s|$)|\w+=\S*$)')
-SHELL_C = re.compile(r"""^(?:\S*/)?(?:ba|z)?sh\s+-\w*c\s+(['"])(.*)\1$""")
+SET_UP = re.compile(r'^(?:(?:cd|pushd|export|set|source|echo|printf|\.)(?:\s|$)|\w+=\S*$)')
+SHELL_C = re.compile(r"""^(?:\S*/)?(?:ba|z)?sh\s+-\w*c\s+(['"])(.*)\1(?:\s*(?:2>&1|[|>].*))*$""")
+PREFIX = re.compile(r'^(?:(?:env|time|nice(?:\s+-n\s*\d+)?|timeout(?:\s+-\S+)*(?:\s+\d+[smhd]?)+|\w+=\S*)\s+)+')
+GIT_LOG = re.compile(r'^commit [0-9a-f]{40}\b')
 HASH = re.compile(r'\b[0-9a-f]{12,40}\b')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
 HEADER = re.compile(r'^\s*(#+\s*)?(test runs|real use)\b\s*(:)?\s*(.*)$', re.I)
@@ -130,7 +132,7 @@ def only_names_head(seen, head, branches):
         return False
     for name in branches:
         rest = re.sub(r'(?<![\w./-])%s(?![\w/-])' % re.escape(name), ' ', rest)
-    return not re.sub(r'\b(?:head|commit|sha|branch|ref|run|of|on|at|in|for|the|is)\b|[\W_]+', '', rest)
+    return not re.sub(r'\b(?:head|commit|sha|branch|ref|run|checkout|checked|out|switched|detached|from|to|of|on|at|in|for|the|is)\b|[\W_]+', '', rest)
 
 
 def beside_head(seen, head):
@@ -146,11 +148,13 @@ def only_before_head(seen, body, head):
 
 def only_after_head(seen, body, head):
     """The effect stands only in the run of another head: below a line shaped like the first one that names this head, with another hash."""
-    shape, current, found = None, True, False
+    shape, current, found, after_bare = None, True, False, False
     for line in body.splitlines():
         m = HASH.search(line.lower())
         words = re.sub(r'[\d\W]+', ' ', line[:m.start()].lower()).strip() if m else ''
-        opens = m and (words or line.strip().lower() == m.group(0))
+        bare = bool(m) and line.strip().lower() == m.group(0)
+        opens = m and not GIT_LOG.match(line) and (words or bare and not after_bare)
+        after_bare = bare
         if opens and head.startswith(m.group(0)):
             shape = words if shape is None else shape
             current = current or words == shape
@@ -169,7 +173,7 @@ def holds_substance(commit):
 
 
 def is_suite(command):
-    inner = SHELL_C.match(command.strip('` '))
+    inner = SHELL_C.match(PREFIX.sub('', command.strip('` ')))
     if inner:
         return is_suite(inner.group(2))
     if runs_suite(command):
@@ -180,7 +184,7 @@ def is_suite(command):
 
 
 def runs_suite(command):
-    command = re.sub(r'^(?:(?:env|nice(?:\s+-n\s*\d+)?|\w+=\S*)\s+)+', '', command.strip('` '))
+    command = PREFIX.sub('', command.strip('` '))
     if SUITE_RUNNER.match(command):
         return True
     m = SCRIPT.match(command)

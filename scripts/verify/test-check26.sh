@@ -497,6 +497,18 @@ styles_begin "$SYNC/other.css"; git rm -q "$SYNC/styles.css" "$SYNC/other.css"; 
 run
 has "26p15: another stylesheet deleted beside it still asks for a picture" "$OUT" "unread ui-not-judged"
 
+EXCUSED="$(python3 -I -B -c '
+import argparse, importlib.util, sys
+root, names = sys.argv[1], sys.argv[2:]
+spec = importlib.util.spec_from_file_location("verify", root + "/scripts/evidence/verify.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+v = mod.Verifier(argparse.Namespace(anchor=root, replay=False, profile="ready"))
+print("page files: %d" % len(names))
+print("\n".join(p for p in names if not mod.asks_for_a_picture(v, p)))
+' "$ROOT" "$SYNC/styles.css" site/src/trail/trail.css scripts/config-ui/public/index.html 2>/dev/null)"
+check "26p16: of three named page files, none goes without a picture" "$EXCUSED" "page files: 3"
+
 EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
 [ -d "$EVSCR" ] || (umask 077 && mkdir -p "$EVSCR") || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }
 EVD="$(mktemp -d "$EVSCR/test-check26.XXXXXX")" || { echo "FAIL - no evidence scratch" >&2; exit 1; }
