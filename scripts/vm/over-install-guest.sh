@@ -188,6 +188,7 @@ snap() { ( cd "$WORK" && find proj/.claude proj/scripts hm/.env "$HOME/.claude.j
     for f in proj/.claude/settings*.json "$HOME/.claude/settings.json"; do
       [ ! -f "$f" ] || printf '%s  %s\n' "$(sorted_keys_sha256 "$f")" "$f"
     done
+    # symlinks: path and target  # gnu-ok: the guest is Linux
     find proj/.claude proj/scripts "$HOME/.claude" -type l -printf '%p -> %l\n' 2>/dev/null | sort ); }
 snap > "$WORK/snap-a.txt"
 ctl install --scope project --without-search > "$WORK/install-again.log" 2>&1; rc=$?
