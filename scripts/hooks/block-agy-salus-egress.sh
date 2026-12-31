@@ -26,8 +26,9 @@ meta="$(printf '%s' "$input" | jq -r '
     def str: if type == "string" then . else "" end;
     (if has("workspace_paths") then .workspace_paths else [] end) as $ws
     | ($ws | type == "array" and all(.[]; type == "string")) as $ws_ok
-    | @sh "TOOL=\(.tool_name | str) CMD=\(.tool_input | if type == "object" then .command else null end | str) CWD=\(.cwd | str) CWD_VALID=\(if (.cwd | type) == "string" then 1 else 0 end) WS_VALID=\(if $ws_ok then 1 else 0 end) WS_N=\(if ($ws | type) == "array" then ($ws | length) else 0 end)",
-      "WS=(\(if $ws_ok then ($ws | @sh) else "" end))"
+    | (if $ws_ok then ($ws | unique) else [] end) as $dirs
+    | @sh "TOOL=\(.tool_name | str) CMD=\(.tool_input | if type == "object" then .command else null end | str) CWD=\(.cwd | str) CWD_VALID=\(if (.cwd | type) == "string" then 1 else 0 end) WS_VALID=\(if $ws_ok then 1 else 0 end) WS_N=\($dirs | length)",
+      "WS=(\($dirs | @sh))"
 ' 2>/dev/null)" || {
     printf 'block-agy-salus-egress: unparseable hook payload — refused fail-closed\n' >&2
     exit 2
@@ -54,7 +55,6 @@ case "$CWD" in
     *) refuse "$CLASS" "scope undecidable: cwd '$CWD' is empty or relative, counted as salus" ;;
 esac
 [ "$WS_VALID" = 1 ] || refuse "$CLASS" "scope undecidable: workspace_paths is not an array of strings, counted as salus"
-[ "$WS_N" -le 8 ] || refuse "$CLASS" "scope undecidable: $WS_N workspace paths, more than 8, counted as salus"
 for w in ${WS[@]+"${WS[@]}"}; do
     case "$w" in
         /*) ;;

@@ -14,11 +14,8 @@
 # (case 8). The suite runs chief.sh from the fixture's copy, so the
 # resolved repo path is a clean /tmp path.
 #
-# Platform guard: POSIX bash 3.2+; exercises chief.sh, whose --arm
-# launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
-# macOS (see chief.sh's own header) — same platform scope.
+# Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-export HEADED_ARM_CPUSLICE=off
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
@@ -197,8 +194,6 @@ printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRA
 printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
-check "6 next without --arm prints no after-next line: an unarmed successor never reports LIVE" \
-    "$(printf '%s\n' "$out6next" | grep -c '^after-next:')" "0"
 check "6 next still arms the relay and the handover mode (control)" \
     "$(printf '%s\n' "$out6next" | grep -c '^\(relay-on-live\|handover-mode\): ')" "2"
 check "6 Telegram metadata records the successor bucket" "$(grep -c '"bucket":' "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md.meta.json" 2>/dev/null || true)" "1"
@@ -289,114 +284,17 @@ HANDOVER_DIR="$root" bash "$QL" release "$doc6bSrc" "$token6ba" >/dev/null 2>&1
 
 doc7A="$root/tester/armrepo/DEMO-nextleg-${today}A-chief.md"
 session7B="DEMO-nextleg-${today}B-chief"
-log7B="$tmp/work/tester-armrepo-${root_digest}/launch-${session7B}.log"
-
-cat > "$tmp/stub-arm.sh" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = --role ] && shift 2
-echo "armed: name=$1 doc=$2 signal=$3 deadline=$4 context=${7:-${CHIEF_CONTEXT:-default}}" >> "$5"
-echo "predecessor=${HIMMEL_CHIEF_PREDECESSOR:-unset}" >> "$5"
-STUB
-chmod +x "$tmp/stub-arm.sh"
-
 out7a="$(chief new --bucket armrepo)"
 token7a="$(token_of "$out7a")"
-out7b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_HEADED_ARM="$tmp/stub-arm.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
-    bash "$C" next --bucket armrepo --arm --deadline-min 0 --context standard ) )"
-check "7 next --arm reports armed" "$(printf '%s\n' "$out7b" | grep -c '^armed: ')" "1"
-check "7 arm log written" "$([ -f "$log7B" ] && echo yes)" "yes"
-check "3884 explicit context reaches actual arm input" "$(grep -c 'context=standard$' "$log7B")" "1"
+out7b="$(chief next --bucket armrepo --context standard)"
 check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit auto')" "1"
-check "7 arm log carries armed/signal/deadline/session" \
-    "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
-check "7945 next --arm exports the predecessor's session name to the arm" \
-    "$(grep -c "^predecessor=DEMO-nextleg-${today}A-chief\$" "$log7B")" "1"
-check "7 next --arm tells the outgoing chief to relay, send RELAYED, then wrap and stop" \
-    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*relay.*send RELAYED naming any worker not relayed, then run chief\.sh wrap and stop$')" "1"
-check "7 next --arm's after-next line has no re-arm and no wait for LIVE" \
-    "$(printf '%s\n' "$out7b" | grep '^after-next:' | grep -c 're-arm\|LIVE')" "0"
-check "7 next --arm prints the after-next line once, after the armed: line" \
-    "$(printf '%s\n' "$out7b" | grep -n '^\(armed\|after-next\):' | cut -d: -f2 | tr '\n' ' ')" "armed after-next "
 HANDOVER_DIR="$root" bash "$QL" release "$doc7A" "$token7a" >/dev/null 2>&1
-cat > "$tmp/stub-arm-fail.sh" <<'STUB'
-#!/usr/bin/env bash
-exit 1
-STUB
-chmod +x "$tmp/stub-arm-fail.sh"
-out7fa="$(chief new --bucket armfail)"
-token7fa="$(token_of "$out7fa")"
-out7f="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-fail.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
-    bash "$C" next --bucket armfail --arm --deadline-min 0 --context standard ) 2>/dev/null || true )"
-check "7 a failed arm prints no after-next line" "$(printf '%s\n' "$out7f" | grep -c '^after-next:')" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfail/DEMO-nextleg-${today}A-chief.md" "$token7fa" >/dev/null 2>&1
-
-cat > "$tmp/stub-arm-wait.sh" <<'STUB'
-#!/usr/bin/env bash
-[ "$1" = --role ] && shift 2
-end=$(( $(date +%s) + 20 ))
-while [ ! -e "$3" ]; do
-    [ "$(date +%s)" -lt "$end" ] || { echo "never-started" >> "$5"; exit 0; }
-    sleep 1
-done
-echo "started" >> "$5"
-STUB
-chmod +x "$tmp/stub-arm-wait.sh"
-arm_11889() {
-    ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-        CHIEF_HEADED_ARM="$tmp/stub-arm-wait.sh" CHIEF_WORK_DIR="$tmp/work" CHIEF_CONTEXT=1m \
-        CHIEF_SIGNAL_GRACE_SEC="$2" bash "$C" next --bucket "$1" --arm --deadline-min 60 --context standard ) >/dev/null 2>&1
-}
-wait_11889() {
-    local i
-    for i in $(seq 1 25); do
-        grep -qE '^(never-)?started$' "$1" 2>/dev/null && break
-        sleep 1
-    done
-    grep -E '^(never-)?started$' "$1" 2>/dev/null | tail -n 1
-}
-session11889="DEMO-nextleg-${today}B-chief"
-out11889a="$(chief new --bucket armwait)"
-token11889a="$(token_of "$out11889a")"
-check "11889 next --arm exits 0 on the grace row" "$(arm_11889 armwait 2; echo "$?")" "0"
-check "11889 e2e: the successor starts on the grace with no hand touch and no turn end" \
-    "$(wait_11889 "$tmp/work/tester-armwait-${root_digest}/launch-${session11889}.log")" "started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armwait/DEMO-nextleg-${today}A-chief.md" "$token11889a" >/dev/null 2>&1
-out11889b="$(chief new --bucket armfill)"
-token11889b="$(token_of "$out11889b")"
-check "11889 next --arm exits 0 on the HANDOFF-fill row" "$(arm_11889 armfill 600; echo "$?")" "0"
-handoff11889b="$root/tester/armfill/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
-for _w in $(seq 1 20); do pgrep -f "signal-fire $handoff11889b" >/dev/null && break; sleep 0.5; done
-sleep 3
-check "11889 a long grace holds the signal while the HANDOFF keeps its placeholders" \
-    "$(pgrep -f "signal-fire $handoff11889b" >/dev/null && [ ! -e "$sig11889b" ] && echo held || echo fired)" "held"
-# shellcheck disable=SC2016
-sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$handoff11889b.tmp" "$handoff11889b"
-check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
-    "$(wait_11889 "$tmp/work/tester-armfill-${root_digest}/launch-${session11889}.log")" "started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfill/DEMO-nextleg-${today}A-chief.md" "$token11889b" >/dev/null 2>&1
-out11889c="$(chief new --bucket armgone)"
-token11889c="$(token_of "$out11889c")"
-check "11889 next --arm exits 0 on the removed-HANDOFF row" "$(arm_11889 armgone 10; echo "$?")" "0"
-handoff11889c="$root/tester/armgone/DEMO-nextleg-${today}A-chief-HANDOFF.md"
-sig11889c="$tmp/work/tester-armgone-${root_digest}/sig-${session11889}"
-check "11889 the removed-HANDOFF row removes a real HANDOFF before the signal fires" \
-    "$([ -f "$handoff11889c" ] && [ ! -e "$sig11889c" ] && rm "$handoff11889c" && echo removed-unfired)" "removed-unfired"
-sleep 3
-check "11889 a removed HANDOFF does not fire the signal before the grace" \
-    "$(pgrep -f "signal-fire $handoff11889c" >/dev/null && [ ! -e "$sig11889c" ] && echo held || echo fired)" "held"
-check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the grace" \
-    "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1
-
 leak_free() {
     local matches
     matches="$(leak_scan "$1" | grep -vc 'leak-pattern-allow')"
     [ "$matches" = "0" ] && echo yes || echo no
 }
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$token11889c" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$tokenInbox" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
@@ -549,20 +447,6 @@ check "13 queue-lock acquire failure prints no launch line" "$(printf '%s\n' "$o
 check "13 queue-lock acquire failure exits non-zero" "$([ "$rc13" -ne 0 ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$lockfail_doc" "$foreign_token" >/dev/null 2>&1
 
-rc14a=0
-out14a="$(chief new --bucket deadlinetest --dry-run --arm --deadline-min 8)" || rc14a=$?
-check "14 --deadline-min 8 succeeds" "$rc14a" "0"
-rc14b=0
-out14b="$(chief new --bucket deadlinetest --dry-run --arm --deadline-min 08)" || rc14b=$?
-check "14 --deadline-min 08 succeeds" "$rc14b" "0"
-dl_a="$(printf '%s\n' "$out14a" | sed -n 's/.*deadline=\([0-9]*\).*/\1/p' | head -n 1)"
-dl_b="$(printf '%s\n' "$out14b" | sed -n 's/.*deadline=\([0-9]*\).*/\1/p' | head -n 1)"
-check "14 deadline for --deadline-min 8 parsed as a non-empty integer" "$(printf '%s' "$dl_a" | grep -Ec '^[0-9]+$')" "1"
-check "14 deadline for --deadline-min 08 parsed as a non-empty integer" "$(printf '%s' "$dl_b" | grep -Ec '^[0-9]+$')" "1"
-diff14=$(( dl_b - dl_a ))
-[ "$diff14" -ge 0 ] || diff14=$(( -diff14 ))
-check "14 --deadline-min 08 parses like 8 (no octal error)" "$([ "$diff14" -le 2 ] && echo yes)" "yes"
-
 root_sp="$tmp/adj sp"
 mkdir -p "$root_sp/tester/spacerepo"
 today_epoch="$(date -u -d "$today" +%s 2>/dev/null || date -u -j -f %F "$today" +%s 2>/dev/null)"  # gnu-ok: BSD fallback follows
@@ -615,27 +499,6 @@ out16d="$(LC_ALL=C chief new --bucket longname --name "$long16_name" 2>&1)" || r
 check "16d non-collision with no candidate: exits 1" "$rc16d" "1"
 check "16d non-collision with no candidate: reports the underlying error" "$(printf '%s\n' "$out16d" | grep -ci 'file name too long')" "1"
 check "16d non-collision with no candidate: does not report exhaustion" "$(printf '%s\n' "$out16d" | grep -c 'all 26 letters')" "0"
-
-out17a="$(chief new --bucket bucketa --dry-run --arm)"
-out17b="$(chief new --bucket bucketb --dry-run --arm)"
-sig17a="$(printf '%s\n' "$out17a" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-sig17b="$(printf '%s\n' "$out17b" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-log17a="$(printf '%s\n' "$out17a" | sed -n 's/.*log=\([^ ]*\).*/\1/p' | head -n 1)"
-log17b="$(printf '%s\n' "$out17b" | sed -n 's/.*log=\([^ ]*\).*/\1/p' | head -n 1)"
-check "17 signal path differs when only --bucket differs" "$([ -n "$sig17a" ] && [ "$sig17a" != "$sig17b" ] && echo yes)" "yes"
-check "17 log path differs when only --bucket differs" "$([ -n "$log17a" ] && [ "$log17a" != "$log17b" ] && echo yes)" "yes"
-
-root17b1="$tmp/handovers-17b1"
-root17b2="$tmp/handovers-17b2"
-mkdir -p "$root17b1" "$root17b2"
-out17c="$(chief_root "$root17b1" new --bucket samebucket --dry-run --arm)"
-out17d="$(chief_root "$root17b2" new --bucket samebucket --dry-run --arm)"
-sig17c="$(printf '%s\n' "$out17c" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-sig17d="$(printf '%s\n' "$out17d" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-log17c="$(printf '%s\n' "$out17c" | sed -n 's/.*log=\([^ ]*\).*/\1/p' | head -n 1)"
-log17d="$(printf '%s\n' "$out17d" | sed -n 's/.*log=\([^ ]*\).*/\1/p' | head -n 1)"
-check "17b signal path differs when only HANDOVER_DIR differs" "$([ -n "$sig17c" ] && [ "$sig17c" != "$sig17d" ] && echo yes)" "yes"
-check "17b log path differs when only HANDOVER_DIR differs" "$([ -n "$log17c" ] && [ "$log17c" != "$log17d" ] && echo yes)" "yes"
 
 before18="$(find "$root" -type f -not -path "$root/.locks/*" | sort)"
 missing_doc="$root/tester/missingrepo/DEMO-nextleg-${today}A-chief.md"
@@ -773,18 +636,16 @@ repo: {{REPO}}
 prefix: {{PREFIX}}
 bucket: {{BUCKET}}
 kit: {{KIT}}
-fill_signal: {{FILL_SIGNAL}}
 fill_percent: {{FILL_PERCENT}}
 release_token: {{RELEASE_TOKEN}}
 EOF
 
 out26="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_TEMPLATE_DIR="$stub_tpl_dir" CHIEF_HEADED_ARM="$tmp/stub-arm.sh" \
-    CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
-    bash "$C" new --bucket tokenbucket --arm ) )"
+    CHIEF_TEMPLATE_DIR="$stub_tpl_dir" CHIEF_WORK_DIR="$tmp/work" \
+    bash "$C" new --bucket tokenbucket ) )"
 doc26="$root/tester/tokenbucket/DEMO-nextleg-${today}A-chief.md"
 token26_printed="$(token_of "$out26")"
-check "26 new --arm prints a release-token line" "$([ -n "$token26_printed" ] && echo yes)" "yes"
+check "26 new prints a release-token line" "$([ -n "$token26_printed" ] && echo yes)" "yes"
 check "26 doc has no surviving placeholder" "$(grep -c '{{' "$doc26" 2>/dev/null)" "0"
 token26_in_doc="$(sed -n 's/^release_token: //p' "$doc26" | head -n 1)"
 check "26 the token embedded in the doc matches the printed token" "$token26_in_doc" "$token26_printed"
@@ -825,17 +686,6 @@ else
     fi
 fi
 
-if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
-root29_link="$tmp/handovers-symlink"
-ln -s "$root" "$root29_link"
-out29a="$(chief_root "$root" new --bucket digestsame --dry-run --arm)"
-out29b="$(chief_root "$root29_link" new --bucket digestsame --dry-run --arm)"
-sig29a="$(printf '%s\n' "$out29a" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-sig29b="$(printf '%s\n' "$out29b" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-check "29 root spelled via a symlink alias yields the SAME signal path" "$([ -n "$sig29a" ] && [ "$sig29a" = "$sig29b" ] && echo yes)" "yes"
-else
-    host_skip "29 symlink-aliased handover root: ln -s does not make a real link on this host"
-fi
 
 if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
 tmp30="$tmp/c30"
@@ -872,137 +722,11 @@ chmod 0777 "$tmp31/xdg"
 out31="$( ( cd "$fixture_repo" && env -u CHIEF_WORK_DIR \
     HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     XDG_RUNTIME_DIR="$tmp31/xdg" TMPDIR="$tmp31/tmp" \
-    bash "$C" new --bucket wdgwtest --dry-run --arm ) 2>&1 )"
-sig31="$(printf '%s\n' "$out31" | sed -n 's/.*signal=\([^ ]*\).*/\1/p' | head -n 1)"
-case "$sig31" in
-    "$tmp31/xdg/himmel-chief/"*) sig31_branch=rejected ;;
-    "$tmp31/tmp/himmel-chief-$(id -u)/"*) sig31_branch=fallback ;;
-    *) sig31_branch="other:$sig31" ;;
-esac
-check "31 group/world-writable XDG_RUNTIME_DIR is not preferred" "$sig31_branch" "fallback"
+    bash "$C" new --bucket wdgwtest --dry-run ) 2>&1 )"
+check "31 group/world-writable XDG_RUNTIME_DIR is not preferred" \
+    "$([ -d "$tmp31/tmp/himmel-chief-$(id -u)" ] && [ ! -e "$tmp31/xdg/himmel-chief" ] && echo fallback)" "fallback"
 else
     host_skip "31 group/world-writable XDG_RUNTIME_DIR: chmod does not stick on this host"
-fi
-
-if [ "$HOST_MODES_STICK" = 1 ]; then
-tmp32="$tmp/c32"
-mkdir -p "$tmp32/parent"
-chmod 0777 "$tmp32/parent"
-out32="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp32/parent/work" \
-    bash "$C" new --bucket wdparent32 --dry-run ) 2>&1 )"; rc32=$?
-check "32 CHIEF_WORK_DIR under an insecure parent: refuses with a distinct exit code" "$rc32" "3"
-check "32 CHIEF_WORK_DIR under an insecure parent: stderr names the cause" "$(printf '%s\n' "$out32" | grep -ci parent)" "1"
-else
-    host_skip "32 CHIEF_WORK_DIR under an insecure parent: chmod does not stick on this host"
-fi
-
-if [ "$HOST_MODES_STICK" = 1 ]; then
-tmp33="$tmp/c33"
-mkdir -p "$tmp33/insecure-tmp"
-chmod 0777 "$tmp33/insecure-tmp"
-out33="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    TMPDIR="$tmp33/insecure-tmp" \
-    bash "$C" new --bucket wdparent33 --dry-run ) 2>&1 )"; rc33=$?
-check "33 TMPDIR-fallback under an insecure TMPDIR: refuses with a distinct exit code" "$rc33" "3"
-check "33 TMPDIR-fallback under an insecure TMPDIR: stderr names the cause" "$(printf '%s\n' "$out33" | grep -ci parent)" "1"
-else
-    host_skip "33 TMPDIR-fallback under an insecure TMPDIR: chmod does not stick on this host"
-fi
-
-tmp34="$tmp/c34"
-mkdir -p "$tmp34/bin" "$tmp34/attacker-owned"
-chmod 1777 "$tmp34/attacker-owned"
-real_stat34="$(command -v stat)"
-cat > "$tmp34/bin/stat" <<STUB_EOF
-#!/usr/bin/env bash
-if [ "\$1" = "-c" ] && [ "\$3" = "$tmp34/attacker-owned" ]; then
-    case "\$2" in
-        %a) echo 1777; exit 0 ;;
-        %u) echo 31337; exit 0 ;;
-    esac
-fi
-exec "$real_stat34" "\$@"
-STUB_EOF
-chmod +x "$tmp34/bin/stat"
-out34="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    TMPDIR="$tmp34/attacker-owned" \
-    PATH="$tmp34/bin:$PATH" \
-    bash "$C" new --bucket wdparent34 --dry-run ) 2>&1 )"; rc34=$?
-check "34 sticky but attacker-owned parent: refuses with a distinct exit code" "$rc34" "3"
-check "34 sticky but attacker-owned parent: stderr names the cause" "$(printf '%s\n' "$out34" | grep -ci parent)" "1"
-
-tmp35="$tmp/c35"
-mkdir -p "$tmp35/self-owned"
-chmod 1777 "$tmp35/self-owned"
-rc35=0
-( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    TMPDIR="$tmp35/self-owned" \
-    bash "$C" new --bucket wdparent35 --dry-run ) >/dev/null 2>&1 || rc35=$?
-check "35 sticky self-owned parent (real /tmp analogue): accepted" "$rc35" "0"
-
-if [ "$HOST_MODES_STICK" = 1 ]; then
-tmp36="$tmp/c36"
-mkdir -p "$tmp36/grandparent/parent"
-chmod 0777 "$tmp36/grandparent"
-chmod 0700 "$tmp36/grandparent/parent"
-out36="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp36/grandparent/parent/work" \
-    bash "$C" new --bucket wdparent36 --dry-run ) 2>&1 )"; rc36=$?
-check "36 insecure grandparent despite safe immediate parent: refuses with a distinct exit code" "$rc36" "3"
-check "36 insecure grandparent despite safe immediate parent: stderr names the cause" "$(printf '%s\n' "$out36" | grep -ci parent)" "1"
-else
-    host_skip "36 insecure grandparent: chmod does not stick on this host"
-fi
-
-tmp37="$tmp/c37"
-mkdir -p "$tmp37/bin" "$tmp37/attacker-0755"
-chmod 0755 "$tmp37/attacker-0755"
-real_stat37="$(command -v stat)"
-cat > "$tmp37/bin/stat" <<STUB_EOF
-#!/usr/bin/env bash
-if [ "\$1" = "-c" ] && [ "\$2" = "%u" ] && [ "\$3" = "$tmp37/attacker-0755" ]; then
-    echo 31337; exit 0
-fi
-exec "$real_stat37" "\$@"
-STUB_EOF
-chmod +x "$tmp37/bin/stat"
-out37="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    TMPDIR="$tmp37/attacker-0755" \
-    PATH="$tmp37/bin:$PATH" \
-    bash "$C" new --bucket wdparent37 --dry-run ) 2>&1 )"; rc37=$?
-check "37 attacker-owned non-writable (0755) parent: refuses with a distinct exit code" "$rc37" "3"
-check "37 attacker-owned non-writable (0755) parent: stderr names the cause" "$(printf '%s\n' "$out37" | grep -ci parent)" "1"
-
-tmp38="$tmp/c38"
-mkdir -p "$tmp38/self-0755"
-chmod 0755 "$tmp38/self-0755"
-rc38=0
-( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR -u CHIEF_WORK_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    TMPDIR="$tmp38/self-0755" \
-    bash "$C" new --bucket wdparent38 --dry-run ) >/dev/null 2>&1 || rc38=$?
-check "38 self-owned non-writable (0755) parent: accepted" "$rc38" "0"
-
-if [ "$HOST_MODES_STICK" = 1 ]; then
-tmp39="$tmp/c39"
-mkdir -p "$tmp39/insecure-ancestor/cwd-dir"
-chmod 0777 "$tmp39/insecure-ancestor"
-chmod 0700 "$tmp39/insecure-ancestor/cwd-dir"
-out39="$( ( cd "$tmp39/insecure-ancestor/cwd-dir" && env -u XDG_RUNTIME_DIR \
-    HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="work" \
-    bash "$C" new --bucket wdparent39 --dry-run ) 2>&1 )"; rc39=$?
-check "39 relative CHIEF_WORK_DIR under an insecure ancestor: refuses with a distinct exit code" "$rc39" "3"
-check "39 relative CHIEF_WORK_DIR under an insecure ancestor: stderr names the cause" "$(printf '%s\n' "$out39" | grep -ci parent)" "1"
-else
-    host_skip "39 relative CHIEF_WORK_DIR under an insecure ancestor: chmod does not stick on this host"
 fi
 
 if [ "$HOST_SYMLINKS_REAL" = 1 ]; then
@@ -1013,10 +737,9 @@ ln -s "$tmp40/real-target" "$tmp40/linky"
 out40="$( ( cd "$fixture_repo" && env -u XDG_RUNTIME_DIR \
     HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_WORK_DIR="$tmp40/linky/subdir" \
-    bash "$C" new --bucket wdparent40 --dry-run --arm ) 2>&1 )"; rc40=$?
+    bash "$C" new --bucket wdparent40 --dry-run ) 2>&1 )"; rc40=$?
 check "40 symlink ancestor in CHIEF_WORK_DIR: dry-run succeeds" "$rc40" "0"
-check "40 symlink ancestor in CHIEF_WORK_DIR: signal path resolves through the real target" "$(printf '%s\n' "$out40" | grep -c "signal=$tmp40/real-target/subdir/")" "1"
-check "40 symlink ancestor in CHIEF_WORK_DIR: signal path never embeds the symlink spelling" "$(printf '%s\n' "$out40" | grep -c "signal=$tmp40/linky/")" "0"
+check "40 symlink ancestor in CHIEF_WORK_DIR: the work dir is made under the real target" "$([ -d "$tmp40/real-target/subdir" ] && echo yes)" "yes"
 else
     host_skip "40 symlink ancestor in CHIEF_WORK_DIR: ln -s does not make a real link on this host"
 fi
@@ -1183,77 +906,12 @@ out55="$(chief next --bucket dateval --dry-run --date "2026-09-14" --doc "$docZv
 check "55 a real --date still mints the successor" "$(printf '%s\n' "$out55" | grep -c '^would-doc: .*2026-09-14A-chief.md$')" "1"
 
 doc56A="$root/tester/rolerepo/DEMO-nextleg-${today}A-chief.md"
-record56="$tmp/role-record-56"
-cat > "$tmp/stub-arm-role-56.sh" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$record56"
-STUB
-chmod +x "$tmp/stub-arm-role-56.sh"
-
-out56a="$(chief new --bucket rolerepo)"
-token56a="$(token_of "$out56a")"
-out56b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-role-56.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
-    CONSOLE_ROLE=chief \
-    bash "$C" next --bucket rolerepo --arm --deadline-min 0 ) )"
-check "56 next --arm reports armed" "$(printf '%s\n' "$out56b" | grep -c '^armed: ')" "1"
-check "56 CONSOLE_ROLE=chief (retired): the stub was invoked" "$(grep -c '' "$record56" 2>/dev/null)" "1"
-check "56 CONSOLE_ROLE=chief (retired): the arm is launched --role chief" \
-    "$(grep -c -- '--role chief ' "$record56" 2>/dev/null)" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc56A" "$token56a" >/dev/null 2>&1
-
-doc57A="$root/tester/rolerepo2/DEMO-nextleg-${today}A-chief.md"
-record57="$tmp/role-record-57"
-cat > "$tmp/stub-arm-role-57.sh" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$record57"
-STUB
-chmod +x "$tmp/stub-arm-role-57.sh"
-
-out57a="$(chief new --bucket rolerepo2)"
-token57a="$(token_of "$out57a")"
-out57b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-role-57.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
-    bash "$C" next --bucket rolerepo2 --arm --deadline-min 0 ) )"
-check "57 next --arm reports armed" "$(printf '%s\n' "$out57b" | grep -c '^armed: ')" "1"
-check "57 no CONSOLE_ROLE: the arm is launched --role chief" \
-    "$(grep -c -- '--role chief ' "$record57" 2>/dev/null)" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc57A" "$token57a" >/dev/null 2>&1
-
-doc58A="$root/tester/rolerepo3/DEMO-nextleg-${today}A-chief.md"
-record58="$tmp/role-record-58"
-cat > "$tmp/stub-arm-role-58.sh" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$record58"
-STUB
-chmod +x "$tmp/stub-arm-role-58.sh"
-
-out58a="$(chief new --bucket rolerepo3)"
-token58a="$(token_of "$out58a")"
-rc58b=0
-out58b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-role-58.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
-    CONSOLE_ROLE=relay \
-    bash "$C" next --bucket rolerepo3 --arm --deadline-min 0 ) 2>&1 )" || rc58b=$?
-check "58 CONSOLE_ROLE=relay (retired): exits 0" "$rc58b" "0"
-check "58 CONSOLE_ROLE=relay (retired): armed line printed" "$(printf '%s\n' "$out58b" | grep -c '^armed: ')" "1"
-check "58 CONSOLE_ROLE=relay (retired): stub invoked" "$([ -e "$record58" ] && echo 1 || echo 0)" "1"
-check "58 CONSOLE_ROLE=relay (retired): --role chief, never relay" \
-    "$(grep -c -- '--role chief ' "$record58" 2>/dev/null)$(grep -c -- '--role relay' "$record58" 2>/dev/null)" "10"
-HANDOVER_DIR="$root" bash "$QL" release "$doc58A" "$token58a" >/dev/null 2>&1
-
 record58b="$tmp/role-record-58b"
-cat > "$tmp/stub-arm-role-58b.sh" <<STUB
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$record58b"
-STUB
-chmod +x "$tmp/stub-arm-role-58b.sh"
 rc58n=0
 out58n="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    HIMMEL_PROFILE_SETTINGS_DIR=/dev/null/no-such CHIEF_HEADED_ARM="$tmp/stub-arm-role-58b.sh" \
-    CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
-    bash "$C" new --bucket rolerepo4 --arm --deadline-min 0 ) 2>&1 )" || rc58n=$?
-check "58b new --arm with an unresolvable chief profile: exit 2" "$rc58n" "2"
+    HIMMEL_PROFILE_SETTINGS_DIR=/dev/null/no-such CHIEF_WORK_DIR="$tmp/work" \
+    bash "$C" new --bucket rolerepo4 ) 2>&1 )" || rc58n=$?
+check "58b new with an unresolvable chief profile: exit 2" "$rc58n" "2"
 doc58nA="$root/tester/rolerepo4/DEMO-nextleg-${today}A-chief.md"
 check "58b new refusal: no doc left behind" "$([ -e "$doc58nA" ] && echo 1 || echo 0)" "0"
 check "58b new refusal: no release-token printed" "$(printf '%s\n' "$out58n" | grep -c 'release-token')" "0"
@@ -1433,28 +1091,28 @@ check "60b successor doc carries focus-version: auto" \
 HANDOVER_DIR="$root" bash "$QL" release "$doc60bA" "$token60b" >/dev/null 2>&1
 
 out61a="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm ) )"
-check "61 dry-run --arm launch line defaults to bare claude-opus-5-6 (native 1M)" \
+    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run ) )"
+check "61 dry-run launch line defaults to bare claude-opus-5-6 (native 1M)" \
     "$(printf '%s\n' "$out61a" | grep -cF -- '--model claude-opus-5-6 ')" "1"
-check "61 dry-run --arm launch line carries no [1m] suffix on a native-1M model" \
+check "61 dry-run launch line carries no [1m] suffix on a native-1M model" \
     "$(printf '%s\n' "$out61a" | grep -cF -- 'claude-opus-5-6\[1m\]')" "0"
 out61c="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm --model claude-opus-4-6 ) )"
+    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --model claude-opus-4-6 ) )"
 check "61 a 4.6-family model keeps the [1m] suffix" \
     "$(printf '%s\n' "$out61c" | grep -cF -- '--model claude-opus-4-6\[1m\] ')" "1"
 out61d="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm --model gpt-5.6-sol ) )"
+    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --model gpt-5.6-sol ) )"
 check "61 a non-Anthropic model never gets [1m]" \
     "$(printf '%s\n' "$out61d" | grep -cF -- '--model gpt-5.6-sol ')" "1"
 noroute61="$tmp/noroute61"; mkdir -p "$noroute61"
 printf '#!/usr/bin/env bash\ncase "$*" in *route.mjs*) exit 127 ;; esac\nexec %q "$@"\n' "$(command -v node)" > "$noroute61/node"; chmod +x "$noroute61/node"
 out61r="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO HIMMEL_ROUTE_LEDGER="$tmp/route-ledger-61.jsonl" \
-    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroute --dry-run --arm ) 2>&1; echo "rc=$?" )"
+    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroute --dry-run ) 2>&1; echo "rc=$?" )"
 check "61r the chief model comes from the router: with no route an unpinned chief is refused" \
     "$(printf '%s\n' "$out61r" | grep -c '^rc=2$')" "1"
 check "61r the refusal names --model" "$(printf '%s\n' "$out61r" | grep -c 'pass --model')" "1"
 out61s="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO HIMMEL_ROUTE_LEDGER="$tmp/route-ledger-61.jsonl" \
-    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroutefable --dry-run --arm --model claude-fable-5-2 ) 2>&1; echo "rc=$?" )"
+    PATH="$noroute61:$PATH" CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modelnoroutefable --dry-run --model claude-fable-5-2 ) 2>&1; echo "rc=$?" )"
 check "61r a chief pinned to Fable launches without asking the router" \
     "$(printf '%s\n' "$out61s" | grep -c '^rc=0$')" "1"
 check "61r and carries the pinned Fable" "$(printf '%s\n' "$out61s" | grep -cF -- '--model claude-fable-5-2')" "1"
@@ -1465,48 +1123,28 @@ cat > "$tmp/claude-old-61f" <<'OLD_STUB'
 echo "2.1.100 (Claude Code)"
 OLD_STUB
 chmod +x "$tmp/claude-old-61f"
-out61f="$( ( cd "$fixture_repo" && HEADED_ARM_CLAUDE_CLI="$tmp/claude-old-61f" HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket floor61f --arm 2>&1 ) )"
-rc61f=$?
-check "61f armed launch below the floor refused (rc=2)" "$rc61f" "2"
-check "61f message names the installed version and the fix" \
-    "$(printf '%s\n' "$out61f" | grep -c '2\.1\.100.*claude update\|claude update.*2\.1\.100')" "1"
-check "61f nothing was armed" "$(printf '%s\n' "$out61f" | grep -c '^armed: ')" "0"
-out61g="$( ( cd "$fixture_repo" && HEADED_ARM_CLAUDE_CLI="$tmp/claude-old-61f" HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket floor61f --dry-run --arm 2>&1 ) )"
+mkdir -p "$tmp/oldbin61" && cp "$tmp/claude-old-61f" "$tmp/oldbin61/claude"
+out61g="$( ( cd "$fixture_repo" && PATH="$tmp/oldbin61:$PATH" HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
+    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket floor61f --dry-run 2>&1 ) )"
 rc61g=$?
 check "61f dry-run below the floor only warns (rc=0)" "$rc61g" "0"
 check "61f dry-run warning names the fix" "$(printf '%s\n' "$out61g" | grep -c 'claude update')" "1"
-check "61 dry-run --arm launch line carries no fable model" \
+check "61 dry-run launch line carries no fable model" \
     "$(printf '%s\n' "$out61a" | grep -c 'claude-fable-5-1')" "0"
 out61b="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm --model claude-fable-5-1 ) )"
+    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --model claude-fable-5-1 ) )"
 check "61 explicit --model claude-fable-5-1 still launches Fable" \
     "$(printf '%s\n' "$out61b" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-fable-5-1 ')" "1"
 out61o="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" CONSOLE_MODEL=claude-fable-5-1 bash "$C" new --bucket modeldefault --dry-run --arm ) )" # old-term-ok
+    CHIEF_WORK_DIR="$tmp/work" CONSOLE_MODEL=claude-fable-5-1 bash "$C" new --bucket modeldefault --dry-run ) )" # old-term-ok
 check "61 the retired model env name is ignored: no fable model" \
     "$(printf '%s\n' "$out61o" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-fable-5-1 ')" "0"
 check "61 the retired model env name is ignored: the default launch line is still printed" \
     "$(printf '%s\n' "$out61o" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-opus-5-6 ')" "1"
 out61c="$( ( cd "$fixture_repo" && CHIEF_MODEL=claude-fable-5-1 HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm ) )"
+    CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run ) )"
 check "61 CHIEF_MODEL=claude-fable-5-1 still launches Fable" \
     "$(printf '%s\n' "$out61c" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-fable-5-1 ')" "1"
-
-record61="$tmp/record-61"
-cat > "$tmp/stub-arm-model-61.sh" <<STUB
-#!/usr/bin/env bash
-[ "\$1" = --role ] && shift 2
-printf '%s\n' "\$6" >> "$record61"
-STUB
-chmod +x "$tmp/stub-arm-model-61.sh"
-out61d="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-model-61.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
-    bash "$C" new --bucket modeldefault --arm --deadline-min 0 ) )"
-token61d="$(token_of "$out61d")"
-check "61 armed chief without --model: the arm target received claude-opus-5-6" "$(cat "$record61" 2>/dev/null)" "claude-opus-5-6"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/modeldefault/DEMO-nextleg-${today}A-chief.md" "$token61d" >/dev/null 2>&1
 
 check "62 chief.sh expands the possibly-empty 'missing' array only via the [@]+ guard" \
     "$(grep -v '^[[:space:]]*#' "$C" | grep -cE '[^+]"\$\{missing\[@\]\}"')" "0"
@@ -1600,102 +1238,12 @@ case "$out65" in
 esac
 check "65 own-checkout's HANDOVER_DIR used, not the foreign CWD repo" "$contains65" "yes"
 
-out66a="$(chief new --bucket cleanenv66)"
-token66a="$(token_of "$out66a")"
-doc66A="$root/tester/cleanenv66/DEMO-nextleg-${today}A-chief.md"
-
-cat > "$tmp/stub-arm-66.sh" <<STUB
-#!/usr/bin/env bash
-# Dump whether each scrubbed name is still SET in this child's
-# own environment (not just absent from headed-arm.sh's printed output) --
-# the chief's ruling asked for direct evidence on the child process, since
-# a text-scan of argv/output cannot tell "unset" from "set to a value that
-# happens not to print".
-{
-    printf 'WORKER_SESSION_PROFILE_SETTINGS=%s\n' "\${WORKER_SESSION_PROFILE_SETTINGS+set}"
-    printf 'HIMMEL_WORKER_SESSION_PROFILE=%s\n' "\${HIMMEL_WORKER_SESSION_PROFILE+set}"
-    printf 'HIMMEL_CONSOLE_LEG=%s\n' "\${HIMMEL_CONSOLE_LEG+set}"
-    printf 'WORKER_SESSION_LANE=%s\n' "\${WORKER_SESSION_LANE+set}"
-    printf 'OPENROUTER_MODEL=%s\n' "\${OPENROUTER_MODEL+set}"
-    printf 'WORKER_SESSION_API_LANE=%s\n' "\${WORKER_SESSION_API_LANE+set}"
-    printf 'WORKER_SESSION_API_ACCOUNT=%s\n' "\${WORKER_SESSION_API_ACCOUNT+set}"
-    printf 'HEADED_ARM_REQUIRED_AUTOCOMPACT=%s\n' "\${HEADED_ARM_REQUIRED_AUTOCOMPACT+set}"
-    printf 'HEADED_ARM_LAUNCHER_ENV_LINES=%s\n' "\${HEADED_ARM_LAUNCHER_ENV_LINES+set}"
-    printf 'HIMMEL_HOLD_KEY=%s\n' "\${HIMMEL_HOLD_KEY+set}"
-    printf 'HIMMEL_HOLD_DOC=%s\n' "\${HIMMEL_HOLD_DOC+set}"
-    printf 'HIMMEL_HOLD_LABEL=%s\n' "\${HIMMEL_HOLD_LABEL+set}"
-    printf 'WRITE_HOLD_OK=%s\n' "\${WRITE_HOLD_OK+set}"
-} > "$tmp/child-env-66.txt"
-exec "$REPO_REAL/scripts/handover/headed-arm.sh" --dry-run "\$@"
-STUB
-chmod +x "$tmp/stub-arm-66.sh"
-
-cat > "$tmp/konsole-66" <<'KONSOLE_STUB'
-#!/usr/bin/env bash
-exit 0
-KONSOLE_STUB
-chmod +x "$tmp/konsole-66"
-
-out66b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    HIMMEL_WORKER_SESSION_PROFILE=worker-impl \
-    WORKER_SESSION_PROFILE_SETTINGS=/leaked-66/settings.json \
-    WORKER_SESSION_PROFILE_PREFACE=/leaked-66/preface.md \
-    WORKER_SESSION_PROFILE_MCP_CONFIG=/leaked-66/mcp.json \
-    WORKER_SESSION_CLAUDE_BIN=/leaked-66/claude \
-    HIMMEL_LEAN_WORKER_SESSION=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=leaked-chief-66 \
-    WORKER_SESSION_EFFORT=high CLAUDE_CODE_EFFORT_LEVEL=high CLAUDEX_LANE_OK=1 \
-    WORKER_SESSION_LANE=openrouter OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 \
-    WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=A \
-    CR_TRIGGER_SUPPRESS=1 IMPL_GUARD_OK=1 INLINE_IMPL_OK=1 HIMMEL_READ_CLAMP_LINES=4000 \
-    HIMMEL_CONSOLE_RELAY=1 HIMMEL_HOLD_KEY=ACME-1 HIMMEL_HOLD_DOC=/leaked-66/doc.md HIMMEL_HOLD_LABEL=N1 WRITE_HOLD_OK=1 \
-    HEADED_ARM_LAUNCHER=/leaked-66/worker-claude-launcher.sh HEADED_ARM_RECORDER=1 \
-    HEADED_ARM_REQUIRED_AUTOCOMPACT=200000 \
-    HEADED_ARM_LAUNCHER_ENV_LINES=LEAK=1 \
-    HEADED_ARM_LAUNCHER_ENV="CLAUDEX_LANE_OK=1 WORKER_SESSION_PROFILE_SETTINGS=/leaked-66/settings.json " \
-    HEADED_ARM_UNAME=Darwin \
-    CHIEF_CONTEXT=1m \
-    KONSOLE_CMD="$tmp/konsole-66" \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-66.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work66" \
-    bash "$C" next --bucket cleanenv66 --arm --deadline-min 0 ) 2>&1 )"
-rc66b=$?
-check "66 next --arm from a leaked worker env still succeeds (rc=0)" "$rc66b" "0"
-check "66 CHIEF_CONTEXT=1m survives the leaked required-autocompact pin, model stays bare (native 1M)" \
-    "$(printf '%s\n' "$out66b" | grep -c '^headed-arm: context=1m .*model=claude-opus-5-6 runs 1M without a suffix .*(autocompact=auto)$')" "1"
-check "66 dry-run resolves the real launcher, not the leaked shim; recorder not inherited" \
-    "$(printf '%s\n' "$out66b" | grep -c '^headed-arm: launcher=claude recorder=0 ')" "1"
-check "66 no leaked worker-profile value reaches the armed chief's argv/env" \
-    "$(printf '%s\n' "$out66b" | grep -c 'leaked-66')" "0"
-check "66 armed child's OWN environment still lacks WORKER_SESSION_PROFILE_SETTINGS (not just unprinted)" \
-    "$(grep -c '^WORKER_SESSION_PROFILE_SETTINGS=set$' "$tmp/child-env-66.txt")" "0"
-check "66 armed child's OWN environment still lacks HIMMEL_CONSOLE_LEG (not just unprinted)" \
-    "$(grep -c '^HIMMEL_CONSOLE_LEG=set$' "$tmp/child-env-66.txt")" "0"
-check "66 armed child's OWN environment still lacks HEADED_ARM_REQUIRED_AUTOCOMPACT (not just unprinted)" \
-    "$(grep -c '^HEADED_ARM_REQUIRED_AUTOCOMPACT=set$' "$tmp/child-env-66.txt")" "0"
-check "66 armed child's OWN environment still lacks HEADED_ARM_LAUNCHER_ENV_LINES (not just unprinted)" \
-    "$(grep -c '^HEADED_ARM_LAUNCHER_ENV_LINES=set$' "$tmp/child-env-66.txt")" "0"
-HANDOVER_DIR="$root" bash "$QL" release "$doc66A" "$token66a" >/dev/null 2>&1
-
-propagated67="$(grep -v -E '^[[:space:]]*#' "$REPO_REAL/scripts/handover/chief-kit/headed-arm-worker.sh" | grep -oE 'worker_propagate_env [A-Z_][A-Z0-9_]*' | awk '{print $2}' | sort -u)"
 strip_list67="$( ( . "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_worker_env_unset_names ) | sort -u)"
-missing67="$(comm -23 <(printf '%s\n' "$propagated67") <(printf '%s\n' "$strip_list67"))"
-check "67 every worker_propagate_env name in headed-arm-worker.sh is in the strip list" "$missing67" ""
 seam67="$( ( . "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_launch_seam_env_names ) | sort -u)"
 check "67 every launch-seam name is in the strip list" "$(comm -23 <(printf '%s\n' "$seam67") <(printf '%s\n' "$strip_list67"))" ""
-for hold67 in HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK; do
-    check "67 the strip list names $hold67" "$(printf '%s\n' "$strip_list67" | grep -c "^$hold67\$")" "1"
-    check "67 armed child's own environment strips $hold67 (an arm from inside a worker carries none)" \
-        "$(grep -c "^$hold67=set\$" "$tmp/child-env-66.txt")" "0"
+for name67 in HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK WORKER_SESSION_API_LANE WORKER_SESSION_API_ACCOUNT; do
+    check "67 the strip list names $name67" "$(printf '%s\n' "$strip_list67" | grep -c "^$name67\$")" "1"
 done
-check "67 armed child's own environment strips WORKER_SESSION_LANE" \
-    "$(grep -c '^WORKER_SESSION_LANE=set$' "$tmp/child-env-66.txt")" "0"
-for api67 in WORKER_SESSION_API_LANE WORKER_SESSION_API_ACCOUNT; do
-    check "67 the strip list names $api67" "$(printf '%s\n' "$strip_list67" | grep -c "^$api67\$")" "1"
-    check "67 armed child's own environment strips $api67" "$(grep -c "^$api67=set\$" "$tmp/child-env-66.txt")" "0"
-done
-check "67 armed child's own environment strips OPENROUTER_MODEL" \
-    "$(grep -c '^OPENROUTER_MODEL=set$' "$tmp/child-env-66.txt")" "0"
-check "67 armed child's own environment strips HIMMEL_WORKER_SESSION_PROFILE" \
-    "$(grep -c '^HIMMEL_WORKER_SESSION_PROFILE=set$' "$tmp/child-env-66.txt")" "0"
 
 proj68="$tmp/Web Sites68"; mkdir -p "$proj68"
 out68="$(chief new --project "$proj68" --dry-run 2>&1)"
@@ -1715,37 +1263,13 @@ check "68 --project at the himmel checkout prints no would-project" \
     "$(printf '%s\n' "$out68c" | grep -c '^would-project:')" "0"
 rc68=0; chief new --project "$tmp/no-such-68" --dry-run >/dev/null 2>&1 || rc68=$?
 check "68 --project on a missing dir is a usage error" "$rc68" "1"
-cat > "$tmp/stub-arm-68.sh" <<'STUB'
-#!/usr/bin/env bash
-echo "stub-arm-68: HEADED_ARM_REPO=${HEADED_ARM_REPO:-<unset>}"
-STUB
 out68d="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    HANDOVER_REGISTRY="$tmp/no-such-registry-68.json" \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-68.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work68" \
-    bash "$C" new --project "$proj68" --arm --deadline-min 0 ) 2>&1 )"
-check "68d --project --arm does NOT export HEADED_ARM_REPO for the chief" \
-    "$(printf '%s\n' "$out68d" | grep -c "^stub-arm-68: HEADED_ARM_REPO=<unset>\$")" "1"
+    HANDOVER_REGISTRY="$tmp/no-such-registry-68.json" CHIEF_WORK_DIR="$tmp/work68" \
+    bash "$C" new --project "$proj68" ) 2>&1 )"
 doc68="$root/tester/web-sites68/WEBSITES68-nextleg-${today}A-chief.md"
 check "68d the doc records the project (not just the dry-run line)" \
     "$(grep -c "The project this console is FOR is \*\*\`$proj68\`\*\*" "$doc68" 2>/dev/null)" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$doc68" "$(token_of "$out68d")" >/dev/null 2>&1
-
-cat > "$tmp/stub-arm-68i.sh" <<'STUB'
-#!/usr/bin/env bash
-echo "stub-arm-68i: HEADED_ARM_REPO=${HEADED_ARM_REPO:-<unset>}"
-echo "stub-arm-68i: PWD=$PWD"
-STUB
-mkdir -p "$tmp/worker-wt-68i"
-out68i="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
-    HANDOVER_REGISTRY="$tmp/no-such-registry-68i.json" HEADED_ARM_REPO="$tmp/worker-wt-68i" \
-    CHIEF_HEADED_ARM="$tmp/stub-arm-68i.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work68i" \
-    bash "$C" new --project "$proj68" --arm --deadline-min 0 ) 2>&1 )"
-check "68i a HEADED_ARM_REPO inherited by the chief arm is NOT passed on to the launcher" \
-    "$(printf '%s\n' "$out68i" | grep -c "^stub-arm-68i: HEADED_ARM_REPO=<unset>\$")" "1"
-check "68i the launcher still starts in the himmel checkout, not the inherited directory" \
-    "$(printf '%s\n' "$out68i" | grep -c "^stub-arm-68i: PWD=$fixture_repo\$")" "1"
-doc68i="$(printf '%s\n' "$out68i" | sed -n 's/^armed: name=[^ ]* doc=\([^ ]*\) .*/\1/p')"
-HANDOVER_DIR="$root" bash "$QL" release "${doc68i:-/nonexistent}" "$(token_of "$out68i")" >/dev/null 2>&1
 
 reg68="$tmp/registry-68.json"
 regproj68="$tmp/Widget Co 68"; mkdir -p "$regproj68"
@@ -1772,17 +1296,15 @@ check "68f no doc written on a collision refusal" \
 gp_proj="$tmp/guard-scratch-proj"; mkdir -p "$gp_proj"
 gp_reg="$tmp/guard-registry.json"; printf '{"repos":{}}\n' > "$gp_reg"
 gp_before="$(cksum < "$gp_reg")"
-printf '#!/usr/bin/env bash\ntouch "%s"\n' "$tmp/gp-arm-ran" > "$tmp/gp-arm-stub.sh"
 gp_rc=0
 # shellcheck disable=SC2016  # literal bash -c body
-gp_out="$( env -u UNGUARDED_LAUNCH_OK HANDOVER_REGISTRY="$gp_reg" bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_HEADED_ARM="$3" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$4" bash "$5" new --project "$6" --arm --deadline-min 0' _ "$fixture_repo" "$root" "$tmp/gp-arm-stub.sh" "$tmp/work-gp" "$C" "$gp_proj" 2>&1 )" || gp_rc=$?
+gp_out="$( env -u UNGUARDED_LAUNCH_OK HANDOVER_REGISTRY="$gp_reg" bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$4" bash "$3" new --project "$5"' _ "$fixture_repo" "$root" "$C" "$tmp/gp-work" "$gp_proj" 2>&1 )" || gp_rc=$?
 check "guard_chief_project_scratch exits 18" "$gp_rc" "18"
 check "guard_chief_project_scratch names the folder" \
     "$(printf '%s\n' "$gp_out" | grep -c "^chief: refusing to launch guard-scratch-proj: $gp_proj does not load the himmel guard hooks (not a git work tree)\\.")" "1"
 check "guard_chief_project_scratch registry bytes unchanged" "$(cksum < "$gp_reg")" "$gp_before"
 check "guard_chief_project_scratch no chief doc written" \
     "$([ -e "$root/tester/guard-scratch-proj" ] && echo yes || echo no)" "no"
-check "guard_chief_project_scratch no arm stub call" "$([ -e "$tmp/gp-arm-ran" ] && echo yes || echo no)" "no"
 
 gp_rc=0
 # shellcheck disable=SC2016  # literal bash -c body

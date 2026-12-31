@@ -188,7 +188,7 @@ test("each ticket is counted once, dropped ones are in no total, and owed is in 
     t3: [node("PROJ-6 Build it"), node("PROJ-6 tracking", { role: "chief" })],
   });
   const { model: m, closed } = build(f);
-  expect(m.counts).toEqual({ total: 5, done: 1, dropped: 1, open: 4, owed: 2, openPrs: 2, ciUnknown: 1, elsewhere: { prs: 1, sessions: 1 } });
+  expect(m.counts).toEqual({ total: 5, done: 1, dropped: 1, open: 4, remainder: 0, residual: 0, owed: 2, openPrs: 2, ciUnknown: 1, elsewhere: { prs: 1, sessions: 1 } });
   const steps = m.stages.flatMap((s) => s.steps).reduce((n, s) => n + (s.count ?? 0), 0);
   expect(steps).toBe(m.counts.total + m.counts.dropped);
   expect(m.tickets.length + closed.tickets.length).toBe(steps);
@@ -389,4 +389,20 @@ test("14220: a merged open ticket is on main in part, and a backlog ticket with 
     db: db({ rows, holds: [{ ticket: "PROJ-3", kind: "operator", reviewBy: null }] }), git: new Map([["PROJ-1", [{ number: 7, title: "", at: "2026-01-14T09:00:00Z" }]]]),
   });
   expect(build(f).model.order!.rows.map((r) => [r.title, r.state, r.wait])).toEqual([["merged", "part on main", undefined], ["blocked", "waits", "PROJ-4 to be on main"], ["held", "waits", "a hold on the ticket"]]);
+});
+
+test("unfinished work and review extras are counted apart on open tickets", () => {
+  const f = world([
+    { k: 1, labels: ["remainder"] },
+    { k: 2, ...PROG, labels: ["remainder", "residual"] },
+    { k: 3, labels: ["residual"] },
+    { k: 4, labels: ["cr-residual"] },
+    { k: 5, labels: ["residual-depth-1"] },
+    { k: 6, ...DONE, labels: ["remainder"] },
+    { k: 7, ...DONE, labels: ["residual"] },
+    { k: 8, sn: "Won't Do", cat: "Done", labels: ["remainder"] },
+    { k: 9 },
+  ]);
+  const { model: m } = build(f);
+  expect([m.counts.open, m.counts.remainder, m.counts.residual]).toEqual([6, 2, 3]);
 });

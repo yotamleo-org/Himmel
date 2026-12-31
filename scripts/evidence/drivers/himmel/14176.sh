@@ -26,10 +26,7 @@ checks = [
     ("scripts/eval/chief-wake-classes.py", r"headed-arm-leg\.sh", r"headed-arm-\(\?:leg\|worker\)"), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/chief-duty-sweep.sh", r"relaunch the leg", None), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/current-base-interaction.sh", r"console leg or relay", None), # old-term-ok: hygiene search target
-    ("scripts/handover/chief-kit/test-headed-arm-worker.sh", r"/bank-preflight\.sh", None), # old-term-ok: hygiene search target
-    ("scripts/handover/chief-kit/tests/testlib-headed-arm-worker.sh", r"skipped-bank-preflight\.sh", None), # old-term-ok: hygiene search target
     ("scripts/handover/chief-kit/worker-event.sh", r"`## Live state` legs: line", None), # old-term-ok: hygiene search target
-    ("scripts/handover/konsole-macos.sh", r"TABTITLE:-leg", None), # old-term-ok: hygiene search target
     ("templates/luna-second-brain/.gitignore", r"(?i)\blegs?\b", None), # old-term-ok: hygiene search target
     ("templates/luna-second-brain/.pre-commit-config.yaml", r"roadmap console", None), # old-term-ok: hygiene search target
 ]

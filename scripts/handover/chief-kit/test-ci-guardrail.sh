@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-ci-guardrail.sh — Hermetic tests for ci-guardrail.sh: one fires-once /
 # quiet-below-the-line row per threshold, the real 10-19 19Z and 10-15 replays, the re-arm
-# cycle, and the fetch path (budget gate, slice assembly, cache). No network: gh is never
-# called; the fetch rows drive a stub standing in for ci-metrics.sh --slice.
-#
+# cycle, and the fetch path (budget gate, slice assembly, cache).
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2015  # `[ cond ] && pass || fail`: pass() cannot fail, so A && B || C is if-then-else here
 set -uo pipefail
