@@ -349,6 +349,12 @@ run chief-sid 'Needs you: Nothing further from me. Please approve the merge.'
 check "R30 so is a request that begins with nothing" "$(ncalls)" "1"
 run chief-sid 'Needs you: nothing now, but please approve the merge before noon.'
 check "R30 a request behind nothing in the same sentence is an ask" "$(ncalls)" "1"
+run chief-sid 'Needs you: nothing now, approve the merge before noon.'
+check "R30 so is an order behind it" "$(ncalls)" "1"
+run chief-sid 'Needs you: none of the three workers can start until you sign in.'
+check "R30 none of something is an ask" "$(ncalls)" "1"
+run chief-sid $'Needs you: nothing.\nCan you approve the restart?'
+check "R30 a question on the line below nothing is an ask" "$(ncalls)" "1"
 run chief-sid 'Needs you: nothing now. All three are merged.'
 check "R30 a report after nothing is no ask" "$(ncalls)" "0"
 run chief-sid $'Needs you: R30 sign in.\n\nhttps://example.com/r30\n\nThen run this:\n\n```\n! bash /home/u/r30f.sh\n```'

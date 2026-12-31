@@ -123,8 +123,8 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
-nothing = re.compile(r"Needs you:(?!.*\b(?:but|except|please)\b)\s*(?:nothing|none)(?:\b[^.!?]*[.!]?\s*$|(?: (?:from you|right now|now))?\s*[.!,;:][^?]*$)", re.I)
-bare_nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?: (?:from you|right now|now))?[\s.!]*$", re.I)
+nothing = re.compile(r"Needs you:\s*(?:nothing|none)(?: (?:new|else|more|further|now|right now|for now|today|from you|from me))*\s*(?:[.!,;:]|$)", re.I)
+wants = re.compile(r"\?|\b(?:you|your|please|but|except|until|unless|approve|sign|reply|run|decide|confirm|allow)\b", re.I)
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
 span = re.compile(r"^\s*`([^`]+)`\s*$")
@@ -220,7 +220,8 @@ while i < n:
     groups = [re.sub(r"\A(?:[ \t]*\n)+", "", g).rstrip() for g in groups]
     groups = [g for g in groups if g]
     c = "\n".join(groups)
-    if bare_nothing.match(first_n) or nothing.match(nf) and not c:
+    idle = nothing.match(nf)
+    if idle and not wants.search(nf[idle.end():]):
         continue
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
                    "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msgs": [wrap(g) for g in groups]})
