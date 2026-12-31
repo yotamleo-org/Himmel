@@ -12,7 +12,7 @@ failures=0; pass() { printf '  PASS  %s\n' "$1"; }; fail() { printf '  FAIL  %s\
 
 t="$(mktemp -d)"; bin="$t/bin"; mkdir -p "$bin"
 printf '#!/bin/sh\nexit 0\n' > "$bin/crontab"; chmod +x "$bin/crontab"
-for x in jq git bash sh sed grep tr head sort uname cat mkdir dirname chmod mv rm; do
+for x in jq git bash sh sed grep tr head sort uname cat mkdir dirname chmod mv rm mktemp stat cp readlink; do
     p="$(command -v "$x" 2>/dev/null)" && ln -sf "$p" "$bin/$x"
 done
 
@@ -69,7 +69,7 @@ if grep -q 'add to ~/.bashrc' "$REPO_ROOT/scripts/setup.sh"; then fail "setup.sh
 
 t2="$(mktemp -d "${TMPDIR:-/tmp}/test-macos-brew.XXXXXX")"; bin2="$t2/bin"; brewlog="$t2/brew.log"; mkdir -p "$bin2"
 printf '#!/bin/sh\nexit 0\n' > "$bin2/crontab"; chmod +x "$bin2/crontab"
-for x in jq git bash sh sed grep tr head sort uname cat mkdir dirname chmod mv rm; do
+for x in jq git bash sh sed grep tr head sort uname cat mkdir dirname chmod mv rm mktemp stat cp readlink; do
     p="$(command -v "$x" 2>/dev/null)" && ln -sf "$p" "$bin2/$x"
 done
 cat > "$bin2/brew" <<EOF

@@ -329,6 +329,7 @@ stubQ="$work/caseQ"; mkdir -p "$stubQ"
 cQ=$(build_path "$stubQ" bash git jq python3 npm -- )
 cat > "$stubQ/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 printf 'claude: %s\n' "\$*" >> "$stubQ/claude-calls.log"
 exit 0
 STUB
@@ -563,6 +564,7 @@ stubI="$work/caseI"; mkdir -p "$stubI"
 cI=$(build_path "$stubI" bash git jq python3 npm -- )
 cat > "$stubI/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 printf 'claude: %s\n' "\$*" >> "$stubI/claude-calls.log"
 exit 0
 STUB
@@ -586,6 +588,7 @@ stubRP="$work/caseRP"; mkdir -p "$stubRP"
 cRP=$(build_path "$stubRP" bash git jq python3 npm -- )
 cat > "$stubRP/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 printf 'claude: %s\n' "\$*" >> "$stubRP/claude-calls.log"
 exit 0
 STUB
@@ -614,6 +617,7 @@ stubI2="$work/caseI2"; mkdir -p "$stubI2"
 cI2=$(build_path "$stubI2" bash git jq python3 npm -- )
 cat > "$stubI2/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 printf 'claude: %s\n' "\$*" >> "$stubI2/claude-calls.log"
 exit 0
 STUB
@@ -637,6 +641,7 @@ stubS="$work/caseS"; mkdir -p "$stubS"
 cS=$(build_path "$stubS" bash git jq python3 npm -- )
 cat > "$stubS/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 printf 'claude: %s\n' "\$*" >> "$stubS/claude-calls.log"
 exit 1
 STUB

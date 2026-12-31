@@ -135,11 +135,11 @@ cmd_run() {
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
-    (
-        # shellcheck source=../lib/jira-project.sh
-        . "$ROOT/scripts/lib/jira-project.sh" && jira_project_configured && { JIRA_PROJECT_KEY="$(jira_project_key)"; export JIRA_PROJECT_KEY; }
-        timeout -k 5 150 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" import github-merges "$repo" "$STATE_DIR/merged-cursor.json"
-    ) || echo "WARN state-feed: merged pull requests were not recorded or their tickets not set; the next run asks again"
+    local key
+    # shellcheck source=../lib/jira-project.sh
+    key="$(. "$ROOT/scripts/lib/jira-project.sh" && jira_project_configured && jira_project_key)"
+    env ${key:+"JIRA_PROJECT_KEY=$key"} timeout -k 5 150 node "${STATE_FEED_STATE_CLI:-$SCRIPT_DIR/himmel-state.mjs}" import github-merges "$repo" "$STATE_DIR/merged-cursor.json" \
+        || echo "WARN state-feed: merged pull requests were not recorded or their tickets not set; the next run asks again"
     local work
     work="$(work_dir "$repo")"
     timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }

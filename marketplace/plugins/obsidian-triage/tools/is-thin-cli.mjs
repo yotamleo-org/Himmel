@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // is-thin-cli.mjs — mechanical thin/rich verdict for a clip file, used by
 // the harvest runbook (single source of truth — not LLM eyeballing).
-// Prints `thin` or `rich`; exit 0 always. Fail-open: any read/parse error
-// → `rich`, so the harvest runbook is never blocked by this shim.
 import { readFileSync } from "node:fs";
 import { isThinClipBody } from "./lib/clip-lookup.mjs";
 const path = process.argv[2];

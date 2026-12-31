@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-workflow-red-issue.sh -- suite for scripts/ci/workflow-red-issue.sh
-#
-# A stub `gh` on PATH serves canned answers from a per-case stub dir and logs
-# every invocation, so each case asserts the issue mutations the script chose:
-# open on red, refresh on a second red, close on a later green, ignore
-# pull_request events and workflows outside the list. No network, no auth.
-# The fixtures under test-workflow-red-fixtures/ are copied from the real run
-# 38401182192 (a red `CI (os:macos cadence)` schedule run on main): the run
-# row and job list as the Actions API returned them.
-#
-# Usage: bash scripts/ci/test-workflow-red-issue.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-workflow-red-issue.sh: suite for workflow-red-issue.sh (gh is stubbed).
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
