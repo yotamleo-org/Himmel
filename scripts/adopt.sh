@@ -1031,7 +1031,7 @@ wire_qmd_core() {
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
     qmd_fork_served || echo "DRY: qmd_install"
-  elif qmd_fork_served || qmd_install; then
+  elif qmd_install; then
     QMD_READY=1
   else
     echo "  WARNING: qmd install failed — continuing without qmd." >&2

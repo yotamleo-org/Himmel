@@ -3086,7 +3086,12 @@ shim_is_ours() {
       return 1 ;;
   esac
 }
-_qmd_cmd_note=""
+qmd_wrapper_leads_to_checkout() {
+  local bin
+  bin="$(sed -n 's/^FORK_BIN=//p' "$1" 2>/dev/null | head -n 1)"
+  bin="${bin//\\/}"
+  case "$bin" in */bin/qmd) [ -d "${bin%/bin/qmd}" ] ;; *) return 1 ;; esac
+}
 remove_command_shim() {
   local _row="$1" _name="$2" _kind="$3" _f="$HOME/.local/bin/$2"
   if [ "$HALTED" -eq 1 ]; then
@@ -3101,11 +3106,10 @@ remove_command_shim() {
     echo "  kept: $_f — a path component under HOME is a symlink; himmel will not remove through it"
   elif ! shim_is_ours "$_f" "$_kind"; then
     echo "  kept: $_f — not himmel's (no himmel marker line)"
+  elif [ "$_kind" = qmd ] && qmd_wrapper_leads_to_checkout "$_f"; then
+    echo "  kept: $_f — the command of the search tool, which is still there"
   elif guarded run rm -f -- "$_f"; then
-    if [ "$DRY_RUN" -eq 0 ]; then
-      echo "  removed: $_f"
-      [ "$_kind" != qmd ] || _qmd_cmd_note=" This run removed its command, $_f."
-    fi
+    [ "$DRY_RUN" -eq 0 ] && echo "  removed: $_f"
   else
     echo "  ERROR: failed to remove $_f — residue remains; remove it manually." >&2
     fail_step "[8/8] command shim $_name: $_f could not be removed"
@@ -3114,7 +3118,6 @@ remove_command_shim() {
 for _shim in himmelctl himmelctl.js himmel; do
   remove_command_shim "$_ix_shims" "$_shim" himmelctl
 done
-remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_boot_unit_is_ours() {
   local _line _re='^ExecStart=/usr/bin/env bash "/([^"\\%]|%%)+/ensure-qmd-daemon\.sh"$'  # t13b-ok: a match pattern only, starts nothing
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -3448,7 +3451,7 @@ qmd_unwire_fork_checkout() {
   action="${verdict%% *}"; reason="${verdict#* }"
   path=$(printf '%s' "$u" | jq -r '.path // empty')
   if [ "$action" != "remove" ] || [ -z "$path" ]; then
-    echo "  kept: ${path:-the qmd fork checkout} ($reason)$_qmd_cmd_note"
+    echo "  kept: ${path:-the qmd fork checkout} ($reason)"
     prov_read_outcome kept "$u" "$reason"
     return 0
   fi
@@ -3468,18 +3471,18 @@ qmd_unwire_fork_checkout() {
     return 0
   fi
   if ! _porcelain=$(git -C "$resolved" status --porcelain --untracked-files=normal 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   _porcelain="$(printf '%s\n' "$_porcelain" | grep -v -x '?? \.himmel-build-ok')"
   if [ -n "$_porcelain" ]; then
-    echo "  kept: $resolved (user-modified: uncommitted changes)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: uncommitted changes)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _ignored=$(git -C "$resolved" ls-files --others --ignored --exclude-standard --directory 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git status)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git status)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
@@ -3490,7 +3493,7 @@ qmd_unwire_fork_checkout() {
       case " $_QMD_FORK_BUILD_ALLOWLIST " in
         *" $_itop "*) continue ;;
       esac
-      echo "  kept: $resolved (user-modified: ignored files outside the build output)$_qmd_cmd_note"
+      echo "  kept: $resolved (user-modified: ignored files outside the build output)"
       prov_read_outcome kept "$u" "user-modified"
       return 0
     done <<EOF
@@ -3498,33 +3501,33 @@ $_ignored
 EOF
   fi
   if ! _refs=$(git -C "$resolved" for-each-ref --format='%(refname)' refs/stash 2>&1) || [ -n "$_refs" ]; then
-    echo "  kept: $resolved (user-modified: a git stash)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: a git stash)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _unpushed=$(git -C "$resolved" log HEAD --branches --reflog --not --remotes -1 2>&1); then
-    echo "  kept: $resolved (user-modified: could not read git log)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: could not read git log)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if [ -n "$_unpushed" ]; then
-    echo "  kept: $resolved (user-modified: unpushed local commits)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: unpushed local commits)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   if ! _refs=$(git -C "$resolved" log --tags --not --remotes -1 --format=%H 2>&1) || [ -n "$_refs" ]; then
     _refs=$(git -C "$resolved" for-each-ref --count=1 --contains "$_refs" --format='%(refname:short)' refs/tags 2>/dev/null)
-    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)$_qmd_cmd_note"
+    echo "  kept: $resolved (user-modified: tag ${_refs:-(unknown)} has a commit that is on no remote branch)"
     prov_read_outcome kept "$u" "user-modified"
     return 0
   fi
   qmd_fork_holds_index "$resolved" || _index_rc=$?
   if [ "$_index_rc" -eq 0 ]; then
-    echo "  kept: $resolved (a search index lies inside it)$_qmd_cmd_note"
+    echo "  kept: $resolved (a search index lies inside it)"
     prov_read_outcome kept "$u" "index-inside"
     return 0
   elif [ "$_index_rc" -ne 1 ]; then
-    echo "  kept: $resolved (could not be searched for an index)$_qmd_cmd_note"
+    echo "  kept: $resolved (could not be searched for an index)"
     prov_read_outcome kept "$u" "index-unknown"
     return 0
   fi
@@ -3536,12 +3539,12 @@ EOF
   if [ "${3:-}" != confirmed ]; then
     _ident=$(ls -di -- "$resolved" 2>/dev/null)
     qmd_fork_removal_confirmed "$resolved" || {
-      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it.$_qmd_cmd_note"
+      echo "  kept: $resolved (not confirmed). To remove the search tool yourself, delete this folder; your search index is not in it."
       prov_read_outcome kept "$u" "not-confirmed"
       return 0
     }
     if [ "$(ls -di -- "$resolved" 2>/dev/null)" != "$_ident" ]; then
-      echo "  kept: $resolved (replaced)$_qmd_cmd_note"
+      echo "  kept: $resolved (replaced)"
       prov_read_outcome kept "$u" "replaced"
       return 0
     fi
@@ -3564,7 +3567,7 @@ qmd_fork_kept_hint() {
   [ -d "$fork_dir" ] || return 0
   local keep=""
   [ "$KEEP_BACKUPS" -ne 1 ] || keep=" --keep-backups"
-  echo "  kept: $fork_dir.$_qmd_cmd_note A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
+  echo "  kept: $fork_dir. A run with --purge-state may ask whether to remove the search tool (it also removes operator state): HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --purge-state$keep"
 }
 
 qmd_fork_server_pids() {
@@ -3709,11 +3712,9 @@ qmd_unwire_global_symlink() {
 qmd_print_stub_kept_line() {
   local u="$1" path=""
   [ -n "$u" ] && path=$(printf '%s' "$u" | jq -r '.path // empty')
-  if [ -n "$path" ]; then
+  if [ -n "$path" ] && [ -f "$path" ]; then
     echo "  kept: $path — the qmd plugin stub himmel patched, left in place (reverting it restores a broken vendor stub); it is in ~/.claude/plugins/cache, which himmel does not remove"
     [ "$LEDGER_OK" -eq 1 ] && prov_read_outcome kept "$u" class-keep
-  else
-    echo "  kept: the qmd plugin stub himmel patched (in ~/.claude/plugins/cache, which himmel does not remove) — reverting it restores a broken vendor stub"
   fi
 }
 
@@ -3770,6 +3771,7 @@ elif qmd_marked_checkout; then
 elif [ "$PURGE_STATE" -eq 1 ]; then
   echo "  kept (no ledger): $(_qmd_fork_dir), $(_qmd_global_dir) and its index collection — provenance cannot tell a himmel-created qmd from a pre-existing one without a ledger"
 fi
+remove_command_shim "$_ix_qmdw" qmd qmd
 qmd_print_stub_kept_line "$_qmd_stub_unit"
 echo ""
 
