@@ -7,7 +7,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
 import { createStatusReader } from "../status-reader";
-import { openReader } from "../../state/db.mjs";
+import { openReader, openWriter, transact } from "../../state/db.mjs";
 // @ts-ignore the fixture is plain ESM
 import { addEvents, HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
@@ -241,6 +241,13 @@ test("visibleRows includes open pull rows and open-PR closed pull rows, excludes
   const reread = readDbFacts(withPull.env);
   expect(reread.headSince!.get("o/n#12")).toBe("2026-12-21T12:00:00.000Z");
   expect(reread.headSeen!.get("o/n#12")).toBe("2026-12-21T12:20:00.000Z");
+  const obsLo = Date.parse("2026-12-21T12:35:00.000Z");
+  const writer = openWriter(withPull.dbPath);
+  transact(writer, (tx: any) => tx.cache("INSERT INTO scope_obs(scope,obs,lo,hi) VALUES (?,?,?,?) ON CONFLICT(scope) DO UPDATE SET obs=excluded.obs, lo=excluded.lo, hi=excluded.hi", ["prs:o/n", "1-obs", obsLo, obsLo + 1000]), { fence: { generation: 1, run: "seed-run" } });
+  writer.close();
+  const observed = readDbFacts(withPull.env);
+  expect(observed.headSince!.get("o/n#12")).toBe("2026-12-21T12:00:00.000Z");
+  expect(observed.headSeen!.get("o/n#12")).toBe("2026-12-21T12:35:00.000Z");
   const log: string[] = [];
   factsOf(fake(EMPTY, log));
   expect(log.some((s) => s.includes("GROUP BY number HAVING"))).toBe(false);

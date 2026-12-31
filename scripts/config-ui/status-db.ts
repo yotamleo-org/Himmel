@@ -92,12 +92,16 @@ function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): 
   return { about, events, cut: rows.length > RECORD_LIMIT };
 }
 
+const seenAt = (seen: string, obsLo: unknown) =>
+  typeof obsLo === "number" && Number.isFinite(obsLo) && !(Date.parse(seen) >= obsLo) ? new Date(obsLo).toISOString() : seen;
+
 /** `about` asks for the record of one ticket or pull request in the same pass. */
 export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, about?: string): DbFacts {
   const all = (sql: string, ...p: unknown[]) => db.prepare(sql).all(...p);
   db.exec("BEGIN");
   try {
-  const seenRows = all(`SELECT e.subject, min(e.ts) AS since, max(e.ts) AS seen FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+  const seenRows = all(`SELECT e.subject, min(e.ts) AS since, max(e.ts) AS seen, max(s.lo) AS obs_lo FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        LEFT JOIN scope_obs s ON lower(s.scope) = 'prs:' || lower(p.repo)
         WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`);
   return {
       enabled: all("SELECT value FROM meta WHERE key = 'enabled'")[0]?.value === "1",
@@ -115,7 +119,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
       gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
       headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
-      headSeen: new Map(seenRows.map((e) => [e.subject, e.seen])),
+      headSeen: new Map(seenRows.map((e) => [e.subject, seenAt(e.seen, e.obs_lo)])),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {
