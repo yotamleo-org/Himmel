@@ -365,6 +365,14 @@ rc=$?
 assert_rc "T25r unverified HEADED_ARM_LAUNCH_RECORD does not block native transcript rc=0" 0 "$rc"
 assert_contains "T25r native transcript beats stale unverified HEADED_ARM_LAUNCH_RECORD" "--model claude-sonnet-5-5 " "$out"
 
+T25_SID11="bbbbbbbb-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=default role=impl session=PROJ-11-w1 session_id=%s launched=2026-12-30T10:00:00Z\n' "$T25_SID11" \
+    > "$TMP/cache/launch-logs/PROJ-11-w1.log"
+out=$(env HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCH_RECORD="$TMP/cache/launch-logs/reused-bus.log" CLAUDE_CODE_SESSION_ID="$T25_SID11" ANTHROPIC_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25s verified model=default record skips stale unverified launch record rc=0" 0 "$rc"
+assert_contains "T25s falls through to ANTHROPIC_MODEL instead of stale claudex record" "--model claude-sonnet-5-5 " "$out"
+
 printf 'claude\0--model\0opus[1m]\0' > "$TMP/t25q-cmdline"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5152 SESSION_NAME_CMDLINE_FILE="$TMP/t25q-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?

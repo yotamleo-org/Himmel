@@ -289,7 +289,7 @@ hop_model=""
 hop_non_native_lane=""
 hop_non_native_model=""
 _hop_resolve_model() {
-    local cache launch_dir sid doc_ref stem lr_info="" lr_lane="" lr_model="" tr_m="" cmd_m=""
+    local cache launch_dir sid doc_ref stem lr_info="" lr_lane="" lr_model="" tr_m="" cmd_m="" verified_lr=0
     if [ -n "$HOP_MODEL_ARG" ]; then hop_model="$HOP_MODEL_ARG"; return 0; fi
     if [ -n "${HOP_MODEL:-}" ]; then hop_model="$HOP_MODEL"; return 0; fi
 
@@ -320,6 +320,7 @@ _hop_resolve_model() {
     fi
 
     if [ -n "$lr_info" ]; then
+        verified_lr=1
         lr_lane="${lr_info%%$'\t'*}"
         lr_model="${lr_info#*$'\t'}"
         [ "$lr_model" = default ] && lr_model=""
@@ -354,25 +355,27 @@ _hop_resolve_model() {
         hop_model="$cmd_m"
     else
         lr_info=""
-        if [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ] && [ -n "$sid" ]; then
-            lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 1) || lr_info=""
-        fi
-        if [ -z "$lr_info" ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
-            case "$HIMMEL_BUS_NAME" in
-                */*|*..*) ;;
-                *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log" "$sid" 1) || lr_info="" ;;
-            esac
-        fi
-        if [ -z "$lr_info" ]; then
-            doc_ref="${WORKER_SESSION_DOC:-$HOP_DOC}"
-            if [ -n "$doc_ref" ] && [ -n "$launch_dir" ]; then
-                stem="$(basename -- "$doc_ref")"
-                stem="${stem%.md}"
-                stem="${stem%-RESUME}"
-                case "$stem" in
-                    ''|*/*|*..*) ;;
-                    *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$stem.log" "$sid" 1) || lr_info="" ;;
+        if [ "$verified_lr" -eq 0 ]; then
+            if [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ] && [ -n "$sid" ]; then
+                lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 1) || lr_info=""
+            fi
+            if [ -z "$lr_info" ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
+                case "$HIMMEL_BUS_NAME" in
+                    */*|*..*) ;;
+                    *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log" "$sid" 1) || lr_info="" ;;
                 esac
+            fi
+            if [ -z "$lr_info" ]; then
+                doc_ref="${WORKER_SESSION_DOC:-$HOP_DOC}"
+                if [ -n "$doc_ref" ] && [ -n "$launch_dir" ]; then
+                    stem="$(basename -- "$doc_ref")"
+                    stem="${stem%.md}"
+                    stem="${stem%-RESUME}"
+                    case "$stem" in
+                        ''|*/*|*..*) ;;
+                        *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$stem.log" "$sid" 1) || lr_info="" ;;
+                    esac
+                fi
             fi
         fi
         if [ -n "$lr_info" ]; then
