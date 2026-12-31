@@ -679,6 +679,61 @@ POOL
             if [ "$(pi_age "$pi_lk")" -ge 3600 ]; then plan_index_summary=FAIL:lock-stuck; else plan_index_summary=REFRESHING; fi
 POOL
 }
+tk8_unpart() {
+    cat > "$SCR/tk8-part" <<'PART'
+tick_progress=0
+[ "${TICK_PROGRESS:-0}" != 1 ] || tick_progress=1
+unset TICK_PROGRESS
+tick_part() {
+    [ "$tick_progress" = 1 ] && [ -n "$himmel_state_mono0" ] || return 0
+    local now
+    { read -r now _ </proc/uptime; } 2>/dev/null || return 0
+    printf '# tick-part %s %s\n' "$(((10#${now/./} - 10#${himmel_state_mono0/./}) * 10))" "$*"
+}
+==
+%%
+tick_part workers
+==
+%%
+tick_part prs "workers=$legs_summary tails=$tails_summary"
+==
+%%
+tick_part pool "prs=$prs"
+==
+%%
+tick_part checks "pool=$pool_summary"
+[ "$tick_progress" != 1 ] || printf '%s\n' "$queue_lines"
+==
+%%
+tick_part usage
+==
+%%
+tick_part fleet "usage=$bank"
+==
+%%
+tick_part rest "fleet=$fleet"
+==
+%%
+tick_part output
+==
+%%
+    [ "$tick_progress" = 1 ] || printf '%s\n' "$queue_lines"
+==
+    printf '%s\n' "$queue_lines"
+%%
+tick_part observe
+==
+%%
+PART
+    python3 -I -c '
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for block in open(sys.argv[2], encoding="utf-8").read().split("%%\n")[:-1]:
+    new, old = block.split("==\n")
+    text = text.replace("\n" + new, "\n" + old, 1)
+sys.stdout.write(text)
+' "$1" "$SCR/tk8-part"
+}
 tk8_unpool() {
     python3 -I -c '
 import sys
@@ -696,7 +751,7 @@ for n in map(str, range(14, 19)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
+' <(tk8_unpart "$1") "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
@@ -792,6 +847,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 an edit to the shared quota-floor line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-floor.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
+        sed 's/^tick_part usage$/tick_part spend/' "$SUT" > "$SCR/tk8-mut-part.sh"
+        same 'TK8 another edit on a part marker is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-part.sh" | grep -c '^@@')" 3
         sed 's/reason\.startswith("stackable on ")/reason.startswith("stacked on ")/' "$SUT" > "$SCR/tk8-mut-holder.sh"
         same 'TK8 another edit on the holder line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-holder.sh" | grep -c '^@@')" 3
         sed '/^ *ready_line=/s/READY/LIVE/' "$SUT" > "$SCR/tk8-mut-scan.sh"
