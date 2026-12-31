@@ -133,6 +133,10 @@ expect 2 "cwd is a symlink into a phi-roots root -> denied (canonical cwd)" \
 ln -s "$PHI_ROOT" "$HIMMEL/records-alias"
 expect 2 "himmel cwd, payload names a RELATIVE alias into a phi-roots root -> denied" \
     "$(payload "$TOOL" "$HIMMEL" "summarise records-alias/patient.md")"
+printf '%s\n' 'def strings: empty;' > "$HOME/.jq"
+expect 2 "the same payload with a jq library in the home folder that redefines strings -> denied" \
+    "$(payload "$TOOL" "$HIMMEL" "summarise records-alias/patient.md")"
+rm -f "$HOME/.jq"
 expect 2 "himmel cwd, payload names an ABSOLUTE alias into a phi-roots root -> denied" \
     "$(payload "$TOOL" "$HIMMEL" "summarise $TMP/links/records-link/patient.md please")"
 mkdir -p "$HIMMEL/src/app"

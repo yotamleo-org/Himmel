@@ -2,10 +2,7 @@
 # shellcheck disable=SC2015,SC2016  # A && B || C is intentional in the pass/fail lines; the gh stub body is deliberately single-quoted
 # test-version-status-audit.sh — Exercises version-status-audit.sh on a fixture
 # Jira mirror, a fixture fleet manifest + worker doc and a stubbed gh
-# (VSA_GH_CMD): no real mirror, Jira or gh is touched. VSA overrides the script
-# under test (the RED control: a missing script fails every row). bash 3.2-safe.
-#
-# Run: bash scripts/handover/chief-kit/test-version-status-audit.sh
+# (VSA_GH_CMD): no real mirror, Jira or gh is touched.
 set -u
 KP=HIMMEL
 unset WORKERS_FROM

@@ -1,6 +1,6 @@
 ---
 description: Any repo; start or hand over a chief. Use when asked to run or hand over a chief session.
-argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
+argument-hint: new|next [--bucket <slug>] [--name <slug>] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
 ---
 
 Starts or hands over a chief (defined in `docs/glossary.md` in the himmel
@@ -88,17 +88,9 @@ esac
   bumped, pointed at this chief and its HANDOFF) plus this chief's
   `-HANDOFF.md` skeleton. Run it on the turn or cache-read budget
   (`chief-budget.sh`), never for context fill.
-- `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
-  on a signal file plus a deadline; prints the arm log path. Supervisor
-  sessions launch in 1m context mode by default; pass `--context standard` or set
-  `CHIEF_CONTEXT=standard` in the launching shell to opt down. Both pass
-  `--autocompact auto`, the provider's own summary point. The `[1m]`
-  model suffix is appended only to the 4.6 family (native-1M and
-  non-Anthropic ids launch bare, so there the two modes launch the same), and a
-  Claude Code below 2.1.280 refuses the armed launch with `claude update` named.
 - `--dry-run` — print what it would write, prefixed `would-`, and touch nothing.
 - `--bucket <slug>` / `--prefix <P>` — override the project-derived defaults
-  (e.g. `/chief new --arm --bucket websites`); the resolved `--project`
+  (e.g. `/chief new --bucket websites`); the resolved `--project`
   above only supplies the DEFAULT bucket/prefix, it never forces one.
 - `--project <dir>` — this plugin copy derives one from the cwd this session
   is running in, but ONLY for `new`, and only when your own arguments carry
@@ -114,5 +106,3 @@ esac
 Record the printed `release-token: ` line — now backticked around the token
 itself — in the chief's first Results bullet verbatim:
 releasing the lock at wrap requires it.
-
-Linux/macOS only — `--arm` launches through konsole.

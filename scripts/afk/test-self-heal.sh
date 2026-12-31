@@ -92,6 +92,13 @@ bash "$SCRIPT" classify --rows-in "$LEDGER" --rows-out "$ROWS" --dispatch-out "$
 plan=$(cat "$PLAN")
 assert_contains "pre-commit shellcheck-Failed is mechanical" "ACME-6${TAB}feat/h6${TAB}lint${TAB}" "$plan"
 
+echo "TEST 6b: a lint finding at the head of a long log is still lint"
+lf=$(mklog long "$(printf 'shellcheck: SC2086 in foo.sh\n'; seq -f 'plain line %.0f' 20000)")
+printf '%s\n' "ACME-61${TAB}feat/h61${TAB}-${TAB}blocked${TAB}precommit${TAB}$lf" > "$LEDGER"
+bash "$SCRIPT" classify --rows-in "$LEDGER" --rows-out "$ROWS" --dispatch-out "$PLAN" 2>/dev/null
+plan=$(cat "$PLAN")
+assert_contains "a long log is classified by its first line" "ACME-61${TAB}feat/h61${TAB}lint${TAB}" "$plan"
+
 echo "TEST 7: non-done with empty logfile path → triage 'no failure detail'"
 printf '%s\n' "ACME-7${TAB}fix/h7${TAB}-${TAB}blocked${TAB}died${TAB}" > "$LEDGER"
 bash "$SCRIPT" classify --rows-in "$LEDGER" --rows-out "$ROWS" --dispatch-out "$PLAN" 2>/dev/null

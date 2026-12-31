@@ -237,14 +237,34 @@ describe('create — Bug default fixVersion wiring', () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/no unreleased version.*no fixVersion/));
   });
 
-  it('files with no fixVersion and a warning when the versions cannot be read', async () => {
-    mockRequest.mockImplementation(async (method: string, path: string) => {
-      if (method === 'GET' && !path.startsWith('/search/jql')) throw new Error('boom');
-      return { key: 'ACME-1', issues: [] };
-    });
+  it('files with no fixVersion and a warning when the project version list is empty', async () => {
+    withVersions([]);
     await createFields(['--type', 'Bug', '--gate', 'receipt']);
     expect(postedFields().fixVersions).toBeUndefined();
     expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/no unreleased version.*no fixVersion/));
+  });
+
+  it.each([
+    ['HTTP 503', new Error('HTTP 503: Service Unavailable private-proxy-body'), /could not read versions.*HTTP 503/],
+    ['connection failure', new Error('cannot reach example.atlassian.net: connection refused'), /could not read versions.*connection refused/],
+  ])('refuses to create when the versions read fails with %s and sends no POST', async (_label, err, causePattern) => {
+    mockRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === 'GET' && path.endsWith('/versions')) throw err;
+      return { key: 'ACME-1', issues: [] };
+    });
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    let caught = '';
+    try {
+      await p.parseAsync(['node', 'jira', 'create', '--title', 'the console loses a worker', '--desc', PLAIN, ...HOME, '--type', 'Bug', '--gate', 'receipt']);
+    } catch (e) {
+      caught = (e as Error).message;
+    }
+    expect(caught).toMatch(causePattern);
+    expect(caught).not.toContain('private-proxy-body');
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringMatching(/no unreleased version.*no fixVersion/));
   });
 
   it('sets no fixVersion on a Task', async () => {
