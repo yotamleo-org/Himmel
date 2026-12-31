@@ -3751,7 +3751,9 @@ async function cmdUpdateVersioned(args, layout) {
   if (rc !== 0) return rc;
   const hookRotator = path.join(layout.current, 'scripts', 'observability', 'hook-log-rotate.mjs');
   if (fs.existsSync(hookRotator)) {
-    const rot = spawnSync(process.execPath, [hookRotator, layout.current], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
+    let projects = [];
+    try { projects = stateLib.listTargets().map((r) => r.path).filter(Boolean); } catch (_e) { }
+    const rot = spawnSync(process.execPath, [hookRotator, layout.current, ...projects], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
     if (rot.error || rot.status !== 0) {
       const msg = (rot.stderr || rot.error?.message || `exit ${rot.status}`).split('\n')[0];
       console.error(`himmelctl: WARN: hook log rotation failed (non-fatal): ${msg}`);

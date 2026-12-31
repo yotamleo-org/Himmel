@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { estimateProfileListing } from './profile-listing.mjs';
-import { chainLogPaths, chainWindow, eachLineOfFileSync, memberOfGuardClass, readDenyRows, rollupChain } from './chain-incidents.mjs';
+import { chainWindow, eachSingleFileLineSync, memberOfGuardClass, readChainDenyRows, readDenyRows, rollupChain } from './chain-incidents.mjs';
 import { t3Evals } from './t3-tool-health.mjs';
 import { readToolHealthTelemetry, uiReadsTelemetry } from '../../telemetry/read.mjs';
 
@@ -25,7 +25,7 @@ function linesOf(buf, take) {
 }
 export function eachLine(file, take) {
   if (file.endsWith('.gz')) {
-    eachLineOfFileSync(file, (line) => { if (line.length) take(line); });
+    eachSingleFileLineSync(file, (line) => { if (line.length) take(line); });
     return;
   }
   const fd = openSync(file, 'r');
@@ -656,7 +656,9 @@ export function guardFpFromChain(chain, { claudeDir, firstDay, lastDay, maxBytes
 
 export function guardFpFromLogs(env, repoRoot, { firstDay = null, lastDay = null, logs = null } = {}) {
   const home = env.HOME || homedir();
-  const { rows, unreadable, readable } = readDenyRows(logs?.length ? logs : chainLogPaths(env, repoRoot, { firstDay, lastDay }).run, { firstDay, lastDay });
+  const { rows, unreadable, readable } = logs?.length
+    ? readDenyRows(logs, { firstDay, lastDay })
+    : readChainDenyRows(env, repoRoot, { firstDay, lastDay });
   if (readable === 0) return { state: 'absent', logs_unreadable: unreadable };
   return { logs_unreadable: unreadable, ...guardFpFromRows(rows, { claudeDir: env.CLAUDE_CONFIG_DIR || join(home, '.claude'), firstDay, lastDay }) };
 }

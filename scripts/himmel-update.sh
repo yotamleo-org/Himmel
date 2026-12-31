@@ -5263,10 +5263,17 @@ if [ "${1:-}" = "--only" ]; then
 fi
 
 rotate_hook_logs() {
-    local script="$ROOT/scripts/observability/hook-log-rotate.mjs" err=""
-    [ -f "$script" ] || return 0
-    command -v node >/dev/null 2>&1 || return 0
-    if ! err="$(node "$script" "$ROOT" 2>&1 >/dev/null)"; then
+    local script="$ROOT/scripts/observability/hook-log-rotate.mjs" err="" dir
+    local dirs=("$ROOT")
+    [ -f "$script" ] && command -v node >/dev/null 2>&1 || return 0
+    if command -v jq >/dev/null 2>&1; then
+        while IFS= read -r dir; do
+            [ -z "$dir" ] || [ "$dir" -ef "$ROOT" ] || dirs+=("$dir")
+        done <<EOF
+$(_listed_projects 2>/dev/null || true)
+EOF
+    fi
+    if ! err="$(node "$script" "${dirs[@]}" 2>&1 >/dev/null)"; then
         printf '    warn: hook log rotation failed (non-fatal): %s\n' "${err%%$'\n'*}" >&2
     fi
     return 0

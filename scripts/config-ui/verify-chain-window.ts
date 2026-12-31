@@ -2,7 +2,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSyn
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { chainLogPaths, chainWindow, eachLineOfFileSync, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
+import { chainLogPaths, chainWindow, eachRunLogLineSync, eachSingleFileLineSync, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
+import { listWindowPieces } from "../observability/hook-log-rotate.mjs";
 import { startServer, stationRoot } from "./server";
 
 const args = process.argv.slice(2);
@@ -49,6 +50,8 @@ function copyUpTo(from: string, to: string): boolean {
   return true;
 }
 
+const window = chainWindow(new URLSearchParams({ since }), through);
+
 function snapshot(): number {
   mkdirSync(join(copyRepo, ".claude", "logs"), { recursive: true });
   mkdirSync(copyHome, { recursive: true });
@@ -56,7 +59,10 @@ function snapshot(): number {
   const slots = new Map<string, string>();
   let bytes = 0;
   for (const name of NAMES) {
-    for (const file of live[name]) {
+    const files = name === "run"
+      ? live.run.flatMap((f: string) => [...listWindowPieces(f, window).map((p: { path: string }) => p.path), f])
+      : live.skip;
+    for (const file of files) {
       const dir = dirname(file);
       if (!slots.has(dir)) slots.set(dir, join(copyRepo, ".claude", "worktrees", String(slots.size).padStart(4, "0"), ".claude", "logs"));
       const to = join(slots.get(dir)!, basename(file));
@@ -66,20 +72,21 @@ function snapshot(): number {
   return bytes;
 }
 
-const window = chainWindow(new URLSearchParams({ since }), through);
 function independent() {
-  const paths = chainLogPaths(env, copyRepo, window);
+  const paths = chainLogPaths(env, copyRepo);
   const source = (name: Name) => {
     const rows: unknown[] = [];
     let malformed = 0, files = 0;
-    for (const file of paths[name]) {
-      try {
-        eachLineOfFileSync(file, (line: string) => {
-          if (!line.trim()) return;
-          try { rows.push(JSON.parse(line)); } catch { malformed++; }
-        });
-        files++;
-      } catch (e: any) { if (e?.code === "ENOENT") continue; throw e; }
+    const take = (line: string) => {
+      if (!line.trim()) return;
+      try { rows.push(JSON.parse(line)); } catch { malformed++; }
+    };
+    if (name === "run") {
+      files = eachRunLogLineSync(paths.run, window, take, { strict: true }).readable;
+    } else {
+      for (const file of paths.skip) {
+        try { eachSingleFileLineSync(file, take); files++; } catch (e: any) { if (e?.code === "ENOENT") continue; throw e; }
+      }
     }
     return { state: files ? "ok" : "absent", rows, malformed, files };
   };
@@ -139,7 +146,7 @@ try {
   check(sameObject, "repeated lookups reuse the cached answer");
   check(lookup < 10, "warm lookup under 10 ms");
 
-  const paths = chainLogPaths(env, copyRepo, { liveOnly: true });
+  const paths = chainLogPaths(env, copyRepo);
   const present = (name: Name) => paths[name].filter((f: string) => { try { return statSync(f).size > 0; } catch { return false; } });
   const largest = (files: string[]) => files.sort((a, b) => statSync(b).size - statSync(a).size)[0];
   const stamp = new Date(through).toISOString();

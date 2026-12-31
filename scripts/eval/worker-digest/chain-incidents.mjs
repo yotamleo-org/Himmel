@@ -1,11 +1,10 @@
 // Reader for the two hook-chain logs behind the Tool health page.
-import { closeSync, createReadStream, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { Worker } from 'node:worker_threads';
-import { createGunzip, gunzipSync } from 'node:zlib';
-import { RETENTION_DAYS, dayDiff, expandHookLogFiles, hookLogStem, listHookLogPieces, parseHookLogPiece, pieceOverlapsWindow } from '../../observability/hook-log-rotate.mjs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { hasHookLogPieces, listWindowPieces } from '../../observability/hook-log-rotate.mjs';
 
 export const CACHE_ENTRY_CAP = 256;
 export const CACHE_BYTE_CAP = 128 * 1024 * 1024;
@@ -48,7 +47,7 @@ function t3WorktreeLogDirs(home) {
   return { dirs, unreadable };
 }
 
-export function chainLogPaths(env, repoRoot, window) {
+export function chainLogPaths(env, repoRoot) {
   const skipOverride = (env.RUN_HOOK_CHAIN_SKIP_LOG || '').trim();
   const runOverride = (env.RUN_HOOK_CHAIN_RUN_LOG || '').trim();
   const dirs = [];
@@ -67,13 +66,9 @@ export function chainLogPaths(env, repoRoot, window) {
     const t3 = t3WorktreeLogDirs(env.HOME || homedir());
     dirs.push(...t3.dirs); worktreesUnreadable ||= t3.unreadable;
   }
-  const liveRuns = runOverride ? [runOverride] : dirs.map((d) => join(d, 'hook-runs.jsonl'));
-  const run = window?.liveOnly
-    ? liveRuns
-    : [...new Set(liveRuns.flatMap((live) => expandHookLogFiles(live, window)))];
   return {
     skip: skipOverride ? [skipOverride] : dirs.map((d) => join(d, 'hook-chain-skips.jsonl')),
-    run,
+    run: runOverride ? [runOverride] : dirs.map((d) => join(d, 'hook-runs.jsonl')),
     worktreesUnreadable,
   };
 }
@@ -100,77 +95,78 @@ function eachLineSync(fd, take) {
   lines.end();
 }
 
-const GZIP_INLINE_CAP = 16 * 1024 * 1024;
-const GUNZIP_WORKER = `
-const { createReadStream } = require('node:fs');
-const { createGunzip } = require('node:zlib');
-const { workerData } = require('node:worker_threads');
-const { file, control, data } = workerData;
-const signal = (v) => { Atomics.store(control, 0, v); Atomics.notify(control, 0); };
-(async () => {
-  const src = createReadStream(file);
-  const gz = createGunzip();
-  src.on('error', (e) => gz.destroy(e));
-  src.pipe(gz);
-  for await (const chunk of gz) {
-    for (let i = 0; i < chunk.length; i += data.length) {
-      const slice = chunk.subarray(i, i + data.length);
-      data.set(slice);
-      signal(slice.length);
-      while (Atomics.load(control, 0) === slice.length && !Atomics.load(control, 1)) {
-        Atomics.wait(control, 0, slice.length);
-      }
-      if (Atomics.load(control, 1)) { gz.destroy(); src.destroy(); return; }
-    }
-  }
-  signal(-1);
-})().catch(() => signal(-2));
-`;
-
-function eachGzipLineSync(file, take) {
+function readFdLines(fd, compressed, take) {
+  if (!compressed) { eachLineSync(fd, take); return; }
   const lines = lineSplitter(take);
-  const control = new Int32Array(new SharedArrayBuffer(8));
-  const data = new Uint8Array(new SharedArrayBuffer(SCAN_CHUNK));
-  const worker = new Worker(GUNZIP_WORKER, { eval: true, workerData: { file, control, data } });
-  try {
-    for (;;) {
-      while (Atomics.load(control, 0) === 0) Atomics.wait(control, 0, 0);
-      const size = Atomics.load(control, 0);
-      if (size === -1) break;
-      if (size < 0) throw new Error('gzip stream failed');
-      lines.push(Buffer.from(data.subarray(0, size)));
-      Atomics.store(control, 0, 0);
-      Atomics.notify(control, 0);
-    }
-    lines.end();
-  } finally {
-    Atomics.store(control, 1, 1);
-    Atomics.notify(control, 0);
-    worker.terminate();
-  }
+  lines.push(gunzipSync(readFileSync(fd)));
+  lines.end();
 }
 
-export function eachLineOfFileSync(file, take) {
+export function eachSingleFileLineSync(file, take) {
   const fd = openSync(file, 'r');
-  if (!file.endsWith('.gz')) {
-    try { eachLineSync(fd, take); } finally { closeSync(fd); }
-    return;
+  try { readFdLines(fd, file.endsWith('.gz'), take); } finally { closeSync(fd); }
+}
+
+export function eachRunLogLineSync(livePaths, window, take, opts) {
+  const strict = opts?.strict === true;
+  const onPhase = opts?.onPhase;
+  let readable = 0, unreadable = 0;
+  for (const livePath of livePaths) {
+    let liveFd = null, liveStat = null;
+    try {
+      liveFd = openSync(livePath, 'r');
+      liveStat = fstatSync(liveFd);
+    } catch (e) {
+      if (e?.code !== 'ENOENT') {
+        if (strict) throw e;
+        unreadable++;
+      }
+    }
+    try {
+      onPhase?.('after-open-live', livePath);
+      const donePaths = new Set(), doneKeys = new Set();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const pieces = listWindowPieces(livePath, window);
+        onPhase?.('after-list', livePath, attempt);
+        let retry = false;
+        for (const piece of pieces) {
+          if (donePaths.has(piece.path) || doneKeys.has(piece.baseKey)) continue;
+          let fd;
+          try {
+            fd = openSync(piece.path, 'r');
+          } catch (e) {
+            if (e?.code === 'ENOENT') {
+              if (!piece.compressed && attempt === 0) { retry = true; break; }
+              continue;
+            }
+            if (strict) throw e;
+            unreadable++;
+            continue;
+          }
+          try {
+            const st = fstatSync(fd);
+            if (liveStat && st.dev === liveStat.dev && st.ino === liveStat.ino) continue;
+            readFdLines(fd, piece.compressed, take);
+            readable++;
+            donePaths.add(piece.path);
+            if (!piece.compressed) doneKeys.add(piece.baseKey);
+          } catch (e) {
+            if (strict) throw e;
+            unreadable++;
+          } finally {
+            closeSync(fd);
+          }
+        }
+        if (!retry) break;
+      }
+      if (liveFd !== null) {
+        try { readFdLines(liveFd, false, take); readable++; } catch (e) { if (strict) throw e; unreadable++; }
+      }
+    } finally {
+      if (liveFd !== null) closeSync(liveFd);
+    }
   }
-  let size;
-  let inlineBuf = null;
-  try {
-    size = fstatSync(fd).size;
-    if (size < GZIP_INLINE_CAP) inlineBuf = readFileSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  if (inlineBuf !== null) {
-    const lines = lineSplitter(take);
-    lines.push(gunzipSync(inlineBuf));
-    lines.end();
-    return;
-  }
-  eachGzipLineSync(file, take);
+  return { readable, unreadable };
 }
 
 const sourceState = (readable, unreadable) => (unreadable ? 'error' : readable ? 'ok' : 'absent');
@@ -185,24 +181,33 @@ function denyRow(r, firstDay, lastDay) {
 
 const fullDenyRow = ({ members, ...row }) => ({ ...row, origin: 'production', members: members.map((member) => ({ member, outcome: 'deny' })) });
 
-export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
-  const rows = [];
-  let unreadable = 0, readable = 0;
-  const take = (text) => {
+function denyTake(rows, firstDay, lastDay) {
+  return (text) => {
     if (!text.includes('"deny"')) return;
     let r; try { r = JSON.parse(text); } catch { return; }
     const day = typeof r?.ts === 'string' ? r.ts.slice(0, 10) : null;
     if (day && (!firstDay || day >= firstDay) && (!lastDay || day <= lastDay)) rows.push(r);
   };
-  const expanded = [...new Set(files.flatMap((file) => expandHookLogFiles(file, { firstDay, lastDay })))];
-  for (const file of expanded) {
-    try { eachLineOfFileSync(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') unreadable++; }
+}
+
+export function readDenyRows(files, { firstDay = null, lastDay = null } = {}) {
+  const rows = [];
+  let unreadable = 0, readable = 0;
+  const take = denyTake(rows, firstDay, lastDay);
+  for (const file of files) {
+    try { eachSingleFileLineSync(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') unreadable++; }
   }
   return { rows, unreadable, readable };
 }
 
+export function readChainDenyRows(env = process.env, repoRoot = null, { firstDay = null, lastDay = null } = {}) {
+  const rows = [];
+  const { readable, unreadable } = eachRunLogLineSync(chainLogPaths(env, repoRoot).run, { firstDay, lastDay }, denyTake(rows, firstDay, lastDay));
+  return { rows, unreadable, readable };
+}
+
 export function readChainLogs(env = process.env, repoRoot = null, { firstDay = null, lastDay = null } = {}) {
-  const paths = chainLogPaths(env, repoRoot, { firstDay, lastDay });
+  const paths = chainLogPaths(env, repoRoot);
   const tally = createTally(firstDay, lastDay), denyRows = [];
   const source = (name) => {
     let malformed = 0, readable = 0, unreadable = 0;
@@ -213,8 +218,12 @@ export function readChainLogs(env = process.env, repoRoot = null, { firstDay = n
       const denied = name === 'run' ? denyRow(r, firstDay, lastDay) : null;
       if (denied) denyRows.push(fullDenyRow(denied));
     };
-    for (const file of paths[name]) {
-      try { eachLineOfFileSync(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') unreadable++; }
+    if (name === 'run') {
+      ({ readable, unreadable } = eachRunLogLineSync(paths.run, { firstDay, lastDay }, take));
+    } else {
+      for (const file of paths.skip) {
+        try { eachSingleFileLineSync(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') unreadable++; }
+      }
     }
     return { state: sourceState(readable, unreadable), rows: [], malformed, truncated: false, files: readable };
   };
@@ -480,14 +489,10 @@ async function scanFile(handle, size, name, window) {
   return scanner.finish(pos < size);
 }
 
-async function scanGzipFile(file, name, window) {
+async function scanBuffer(buf, name, window) {
   const scanner = createFileScanner(name, window);
-  const src = createReadStream(file, { highWaterMark: SCAN_CHUNK });
-  const gz = createGunzip();
-  src.on('error', (err) => gz.destroy(err));
-  src.pipe(gz);
-  for await (const chunk of gz) {
-    scanner.lines.push(chunk);
+  for (let pos = 0; pos < buf.length; pos += SCAN_CHUNK) {
+    scanner.lines.push(buf.subarray(pos, Math.min(buf.length, pos + SCAN_CHUNK)));
     await nextTurn();
   }
   return scanner.finish(false);
@@ -513,7 +518,7 @@ function unpackRow({ name, names }, a) {
     members: members.map(([id, occurrence, outcome, reason, ms, budget, denyLine]) => ({ member: names[id], occurrence, outcome, reason, elapsed: ms, budget, denyLine })) };
 }
 
-export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CACHE_BYTE_CAP } = {}) {
+export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CACHE_BYTE_CAP, onPhase } = {}) {
   const cache = new Map(), flights = new Map(), merged = new Map(), mergedFlights = new Map(), seenPaths = new Map();
   let bytes = 0, scans = 0;
 
@@ -525,7 +530,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     while (cache.size > maxEntries || bytes > maxBytes) drop(cache.keys().next().value);
   };
 
-  async function summaryOf({ file, identity }, name, window) {
+  async function summaryOf({ file, identity, dev, ino, isPiece }, name, window) {
     const slot = `${name}\0${window.firstDay}\0${window.lastDay}\0${file}`;
     const hit = cache.get(slot);
     if (hit?.identity === identity) { cache.delete(slot); cache.set(slot, hit); return hit.summary; }
@@ -537,55 +542,40 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         try {
           handle = await open(file, 'r');
           const st = await handle.stat();
+          if (name === 'run' && (st.dev !== dev || st.ino !== ino)) return { changed: true };
           scans++;
-          let summary;
-          if (file.endsWith('.gz')) {
-            await handle.close();
-            handle = null;
-            summary = await scanGzipFile(file, name, window);
-          } else {
-            summary = await scanFile(handle, st.size, name, window);
-          }
+          const summary = file.endsWith('.gz')
+            ? await scanBuffer(gunzipSync(await handle.readFile()), name, window)
+            : await scanFile(handle, st.size, name, window);
           keep(slot, identityOf(st), summary);
           return summary;
-        } catch (e) { return e?.code === 'ENOENT' ? { gone: true } : { error: true }; } finally { await handle?.close(); }
+        } catch (e) {
+          if (e?.code !== 'ENOENT') return { error: true };
+          return isPiece || (name === 'run' && hasHookLogPieces(file)) ? { changed: true } : { gone: true };
+        } finally { await handle?.close(); }
       })().finally(() => flights.delete(key));
       flights.set(key, flight);
     }
     return flight;
   }
 
-  function runAbsence(file, stemByDir, present, span, refDay) {
-    const dir = dirname(file);
-    const stem = stemByDir.get(dir) ?? 'hook-runs';
-    const piece = parseHookLogPiece(basename(file), stem);
-    if (piece) {
-      if (!pieceOverlapsWindow(piece, span.firstDay, span.lastDay)) return 'outside';
-      if (!piece.compressed && (present.has(`${file}.gz`) || existsSync(`${file}.gz`))) return 'retired';
-      if (piece.compressed && (present.has(file.slice(0, -3)) || existsSync(file.slice(0, -3)))) return 'retired';
-      if (dayDiff(piece.lastDay, refDay) > RETENTION_DAYS) return 'retired';
-      return 'missing';
-    }
-    return listHookLogPieces(file).length > 0 ? 'retired' : 'missing';
-  }
-
-  async function merge(files, missing, worktreesUnreadable, window) {
+  async function merge(files, missing, worktreesUnreadable, window, canRetry) {
     const tally = createTally(window.firstDay, window.lastDay);
     const sources = {}, denyRows = [];
     let cacheable = true;
-    let runRotated = false;
     for (const name of ['skip', 'run']) {
       const out = { rows: [], malformed: 0, truncated: false, files: 0, missing: missing[name], stale: 0 };
       let unreadable = 0;
       for (const f of files[name]) {
         if (f.identity === null) { unreadable++; continue; }
         const s = await summaryOf(f, name, window);
-        if (s.gone) {
-          if (name === 'run' && (existsSync(`${f.file}.gz`) || listHookLogPieces(f.file).length > 0)) runRotated = true;
-          out.missing++;
+        if (s.changed) {
+          if (canRetry) return { changed: true, cacheable: false };
+          if (!f.isPiece) out.missing++;
           cacheable = false;
           continue;
         }
+        if (s.gone) { out.missing++; cacheable = false; continue; }
         if (s.error) { unreadable++; cacheable = false; continue; }
         if (s.short) { out.stale++; cacheable = false; }
         out.files++; out.malformed += s.unparsed;
@@ -597,43 +587,42 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     }
     sources.run.rows = denyRows;
     await nextTurn();
-    return { chain: { ...sources, worktreesUnreadable, tally: tally.finish() }, cacheable, runRotated };
+    return { chain: { ...sources, worktreesUnreadable, tally: tally.finish() }, cacheable, changed: false };
   }
 
   async function read(env = process.env, repoRoot = null, window = {}, attempt = 0) {
     const span = { firstDay: window.firstDay ?? null, lastDay: window.lastDay ?? null };
-    const live = chainLogPaths(env, repoRoot, { liveOnly: true });
-    const stemByDir = new Map(live.run.map((f) => [dirname(f), hookLogStem(f)]));
-    const paths = chainLogPaths(env, repoRoot, span);
+    const paths = chainLogPaths(env, repoRoot);
     const scope = JSON.stringify([repoRoot, env.HOME, env.RUN_HOOK_CHAIN_SKIP_LOG, env.RUN_HOOK_CHAIN_RUN_LOG]);
     if (!seenPaths.has(scope)) seenPaths.set(scope, new Map());
     const seen = seenPaths.get(scope);
+    const statEntry = (file, isPiece) => {
+      try {
+        const st = statSync(file);
+        return { file, identity: identityOf(st), dev: st.dev, ino: st.ino, isPiece };
+      } catch (e) {
+        return e?.code === 'ENOENT' ? null : { file, identity: null, dev: null, ino: null, isPiece };
+      }
+    };
     const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
-    let refDay = span.lastDay ?? dayOf(Date.now());
     for (const name of ['skip', 'run']) {
       for (const file of paths[name]) {
-        let identity = null;
-        try { identity = identityOf(statSync(file)); } catch (e) { if (e?.code === 'ENOENT') continue; }
-        present.add(file); files[name].push({ file, identity });
-        seen.delete(file); seen.set(file, name);
-        if (name === 'run') {
-          const piece = parseHookLogPiece(basename(file), stemByDir.get(dirname(file)) ?? 'hook-runs');
-          if (piece && piece.lastDay > refDay) refDay = piece.lastDay;
+        const live = statEntry(file, false);
+        if (live) { present.add(file); files[name].push(live); seen.delete(file); seen.set(file, name); }
+        if (name !== 'run') continue;
+        for (const piece of listWindowPieces(file, span)) {
+          const entry = statEntry(piece.path, true);
+          if (!entry || (live && live.dev !== null && entry.dev === live.dev && entry.ino === live.ino)) continue;
+          files.run.push(entry);
         }
       }
     }
     while (seen.size > SEEN_CAP) seen.delete(seen.keys().next().value);
-    const retired = [];
-    for (const [file, name] of seen) {
+    for (const [file, name] of [...seen]) {
       if (present.has(file)) continue;
-      if (name === 'run') {
-        const why = runAbsence(file, stemByDir, present, span, refDay);
-        if (why === 'retired') { retired.push(file); continue; }
-        if (why === 'outside') continue;
-      }
+      if (name === 'run' && hasHookLogPieces(file)) { seen.delete(file); continue; }
       missing[name]++;
     }
-    for (const file of retired) seen.delete(file);
     const slot = `${scope}\0${span.firstDay}\0${span.lastDay}`;
     const fingerprint = JSON.stringify([files, missing, paths.worktreesUnreadable]);
     const hit = merged.get(slot);
@@ -641,17 +630,21 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     const key = `${slot}\0${fingerprint}`;
     let flight = mergedFlights.get(key);
     if (!flight) {
-      flight = merge(files, missing, paths.worktreesUnreadable, span).then(({ chain, cacheable, runRotated }) => {
-        merged.delete(slot);
-        if (cacheable) merged.set(slot, { fingerprint, chain });
-        while (merged.size > MERGED_CAP) merged.delete(merged.keys().next().value);
-        return { chain, runRotated };
-      }).finally(() => mergedFlights.delete(key));
+      flight = (async () => {
+        if (onPhase) await onPhase('after-list', attempt);
+        const res = await merge(files, missing, paths.worktreesUnreadable, span, attempt === 0);
+        if (!res.changed) {
+          merged.delete(slot);
+          if (res.cacheable) merged.set(slot, { fingerprint, chain: res.chain });
+          while (merged.size > MERGED_CAP) merged.delete(merged.keys().next().value);
+        }
+        return res;
+      })().finally(() => mergedFlights.delete(key));
       mergedFlights.set(key, flight);
     }
-    const { chain, runRotated } = await flight;
-    if (runRotated && attempt === 0) return read(env, repoRoot, window, 1);
-    return chain;
+    const res = await flight;
+    if (res.changed && attempt === 0) return read(env, repoRoot, window, 1);
+    return res.chain;
   }
 
   return { read, stats: () => ({ entries: cache.size, bytes, scans, maxEntries, maxBytes }) };
