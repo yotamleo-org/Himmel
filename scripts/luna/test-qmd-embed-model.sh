@@ -490,9 +490,17 @@ assert_rc "swap refuses a symlink --copy" 2 "$rc"
 assert_contains "symlink --copy refusal explains why" "not a symlink" "$out"
 rm -f "$copy_sym"
 
+copy_hard="$H/.cache/qmd/index.reembed-hard.sqlite"
+ln "$(IDX)" "$copy_hard"
+rc=0; out=$(run env PATH="$H/bin:$STUBS:$PATH" REAL_SQLITE="$(command -v sqlite3)" \
+    bash "$SCRIPT" swap --copy "$copy_hard" 2>&1) || rc=$?
+assert_rc "swap refuses a hard-linked --copy pointing to the live index" 2 "$rc"
+assert_contains "hard-linked --copy refusal explains why" "same file as the live index" "$out"
+rm -f "$copy_hard"
+
 swap_wal_bin="$H/bin"
 new_home '11e'
-target_live="$H/real-live.sqlite"
+target_live="$H/real-live.sqlite"$'\n'
 make_index "$target_live" 768 "$GEMMA"
 python3 -I -c 'import os, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
