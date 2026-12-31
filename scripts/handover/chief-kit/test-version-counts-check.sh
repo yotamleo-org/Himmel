@@ -259,9 +259,21 @@ mirror_issue ACME-2 "To Do" '["residual"]' '["v1.1.4"]'
 live_row v1.1.4 ACME-1 "To Do" remainder,residual
 live_row v1.1.4 ACME-2 "To Do" residual
 printf '{"milestones":[{"version":"v1.1.4","done":0,"total":2,"open":2,"residual":1,"remainder":1,"open_blockers":[]}]}\n' > "$CASE/board-both.json"
-run_vc --board-json "$CASE/board-both.json"
-check "ticket with both remainder and residual matches board residual count: exit 0" "$RC" "0"
-contains "ticket with both remainder and residual: tick and board agree on residual=1" "$OUT" "v1.1.4 surfaces tick open=2 residual=1 board open=2 residual=1 tracker - SAME"
+JIRA_PROJECT_KEY=HIMMEL python3 -I - "$HERE" "$CASE/tracker-both.html" <<'PYTEST'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("tracker", os.path.join(sys.argv[1], "tracker.py"))
+tr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tr)
+tk = [{"k": 1, "t": "both", "ln": "", "b": "todo", "v": 0, "live": False},
+      {"k": 2, "t": "extra", "ln": "", "b": "todo", "v": 0, "live": False}]
+vers = [{"n": "v1.1.4", "rel": False, "date": ""}]
+p = os.environ["JIRA_PROJECT_KEY"]
+mir = {p + "-1": {"labels": ["remainder", "residual"]}, p + "-2": {"labels": ["residual"]}}
+open(sys.argv[2], "w", encoding="utf-8").write(tr.kanban(tk, vers, 0, "", mir=mir))
+PYTEST
+run_vc --board-json "$CASE/board-both.json" --tracker-html "$CASE/tracker-both.html"
+check "ticket with both remainder and residual matches board and tracker residual count: exit 0" "$RC" "0"
+contains "ticket with both remainder and residual: tick, board and tracker agree on residual=1" "$OUT" "v1.1.4 surfaces tick open=2 residual=1 board open=2 residual=1 tracker open=2 residual=1 SAME"
 run_vc
 check "ticket with both remainder and residual in live vs mirror: exit 0" "$RC" "0"
 contains "ticket with both remainder and residual: live and mirror both count residual=1" "$OUT" "v1.1.4 open live=2 mirror=2 residual-regex live=1 mirror=1 SAME"
