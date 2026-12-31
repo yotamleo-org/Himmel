@@ -55,6 +55,11 @@ Usage:
   review-round.sh repair-11815 [--apply]   (one-off; a dry run without --apply)
   review-round.sh trivial-descendant [--tests-only] <from-sha> <to-sha>
   review-round.sh clean-merge-forward <from-sha> <to-sha>
+After three full rounds the only round left is ONE delta round over what changed since.
+A 4th full round and a second delta are refused. Three things buy one more delta round:
+- a judge NO-GO on the last reviewed head: one more delta round per reviewed head;
+- the delta round raised critic findings and every one is recorded fixed there (once);
+- A CI-red reviewed head (delta round spent or not) buys ONE bounded delta round, once per PR.
 --defer-to names a ticket other than the PR's own; --fu-why is one of unseen-failure, no-check,
 vacuous-check, no-recovery, silent-rot. defer may file a ticket in the tracker.
 Env: CR_REVIEW_START_TIMEOUT_SECS (1 to 280, default 240) bounds start, unless start says it runs unbounded.

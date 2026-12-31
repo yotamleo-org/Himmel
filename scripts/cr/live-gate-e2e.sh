@@ -7,7 +7,7 @@ case "${1:-}" in
   cat <<'EOF'
 live-gate-e2e.sh: live run of ready-check and of a refused merge against a REAL throwaway GitHub repo.
 The refusal may come from the required-check read, before the GO gate; that passes too.
-Usage: live-gate-e2e.sh [--repo <owner/name>]   (default yotamleo/himmel-gate-e2e, private, created when absent)
+Usage: live-gate-e2e.sh [--repo <owner/name>]   (default: the REPO value in this script; private, created when absent)
 It opens PRs there, closes leftover test/e2e-* PRs first and does not delete the repo.
 Refused in CI, and against a repo named Himmel or the anchor's own origin.
 Env: HIMMEL_REPO (required, the primary checkout), E2E_WORKDIR (clone dir).
