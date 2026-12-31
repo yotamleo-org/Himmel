@@ -178,7 +178,7 @@ for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/c
         scripts/handover/chief-kit/cloud-liveness.mjs scripts/handover/chief-kit/cr-disposition.sh scripts/handover/cut-tag.sh \
         scripts/handover/chief-kit/fleet.mjs scripts/handover/chief-kit/focus-refresh.sh scripts/handover/chief-kit/gen-briefs.py \
         scripts/handover/chief-kit/grant-round.sh scripts/handover/chief-kit/handoff-facts.sh scripts/handover/chief-kit/holds.py \
-        scripts/handover/chief-kit/model-check-report.sh scripts/handover/chief-kit/orphan-pr-check.sh scripts/handover/chief-kit/pr-stall.sh \
+        scripts/handover/chief-kit/model-check-report.sh scripts/handover/orphan-pr-check.sh scripts/handover/chief-kit/pr-stall.sh \
         scripts/handover/chief-kit/ready-go.sh scripts/handover/chief-kit/series-next.sh scripts/handover/chief-kit/series-publish.sh \
         scripts/handover/chief-kit/shepherd.sh scripts/handover/chief-kit/station-sync.sh scripts/handover/chief-kit/status-drift.sh \
         scripts/handover/chief-kit/status-sweep.sh scripts/handover/chief-kit/stuck-scan.sh scripts/handover/chief-kit/tracker.py \
