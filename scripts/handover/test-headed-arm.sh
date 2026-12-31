@@ -336,6 +336,9 @@ if [ -s "$d1e/record" ]; then echo "ok - durable record, default: konsole IS inv
 else echo "FAIL - durable record, default: konsole IS invoked (precondition)"; fails=$((fails+1)); fi
 rec1e="$(cat "$d1e/cache/launch-logs/PROJ-9999e-chief.log" 2>/dev/null || true)"
 contains "durable record, default: names the role"    "$rec1e" "headed-arm: role=chief session=PROJ-9999e-chief "
+chief_sid=$(sed -nE 's/.* --session-id ([a-f0-9-]{36}) .*/\1/p' "$d1e/record")
+check "the native chief launch sets a session id" 36 "${#chief_sid}"
+contains "the chief role is recorded with the launched id" "$rec1e" "role=chief session=PROJ-9999e-chief session_id=$chief_sid "
 contains "durable record, default: records the mode"  "$rec1e" " context=1m "
 contains "durable record, default: records the source" "$rec1e" " source=default "
 contains "durable record, default: records autocompact" "$rec1e" " autocompact=auto "
