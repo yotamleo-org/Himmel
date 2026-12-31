@@ -142,6 +142,7 @@ var beforeGit = []rule{
 	newRule("scheduled-task mutation (com)", `(^|[|;&(={`+"`"+`])[[:space:]]*new-object[^|;&]*-c[[:alnum:]]*[[:space:]]*[:=]?[[:space:]]*[("']*schedule\.service([^[:alnum:]_.-]|$)`),
 	newRule("process termination", cmdPos+`(taskkill|stop-process|pskill)(\.exe)?([^[:alnum:]_.-]|$)`),
 	newRule("process termination", `(^|[^[:alnum:]_.-])kill(\.exe)?[[:space:]]+-9`),
+	newRule("process termination", `(^|[^[:alnum:]_.-])kill[[:space:]]+(-(sig)?kill|(-[sn][[:space:]]*|--signal[=[:space:]][[:space:]]*)["']?((sig)?kill|9))([^[:alnum:]_]|$)`),
 	newRule("system shutdown", cmdPos+`(shutdown|reboot|logoff)(\.exe)?([^[:alnum:]_.-]|$)`),
 	newRule("registry mutation", `(^|[^[:alnum:]_.-])reg(\.exe)?[[:space:]]+(add|delete)([[:space:]]|$)`),
 	newRule("permission mutation", cmdPos+`(icacls|takeown)(\.exe)?([^[:alnum:]_.-]|$)`),
