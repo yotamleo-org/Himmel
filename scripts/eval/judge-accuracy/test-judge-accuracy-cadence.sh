@@ -67,9 +67,10 @@ check "status shows it armed" 'bash "$CAD" status | grep -q "^ARMED .*HIMMEL-Jud
 cp "$CR/tab" "$CR/tab.live"
 cp "$TMP/runner/judge-accuracy-cadence.sh" "$TMP/runner.live"
 printf '  # %s\n' "$(grep -F '# HIMMEL-JudgeAccuracy' "$CR/tab.live" | head -1)" >"$CR/tab"
+cp "$CR/tab" "$CR/tab.paused"
 check "status shows not armed for commented-out row" 'bash "$CAD" status | grep -q "^not armed .*HIMMEL-JudgeAccuracy"'
 bash "$CAD" arm --verdicts "$TMP/v" >/dev/null 2>&1; rc=$?
-check "arm without --force still refuses a commented-out row (rc 3) without reactivating it" '[ "$rc" = 3 ] && grep -q "^[[:space:]]*#.*# HIMMEL-JudgeAccuracy" "$CR/tab"'
+check "arm without --force still refuses a commented-out row (rc 3) without modifying crontab" '[ "$rc" = 3 ] && cmp -s "$CR/tab" "$CR/tab.paused"'
 bash "$CAD" disarm >/dev/null 2>&1
 check "disarm removes a commented-out row and its runner" '[ -f "$CR/tab" ] && ! grep -q "# HIMMEL-JudgeAccuracy" "$CR/tab" && [ ! -e "$TMP/runner/judge-accuracy-cadence.sh" ]'
 cp "$CR/tab.live" "$CR/tab"
