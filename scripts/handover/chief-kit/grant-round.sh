@@ -33,6 +33,7 @@ Usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
        grant-round.sh --branch <branch> <new-head> <qid>        (a capped branch with no PR yet; no --repo)
        grant-round.sh --rebaseline <pr> <new-head> <qid> [--repo <owner/repo>]
        grant-round.sh --rebaseline --branch <branch> <new-head> <qid>
+A PR parks at the round-3 cap (review-round.sh); this grant is the way past it.
 --rebaseline lifts the diff-growth breaker for <new-head> instead of granting a round (needs a signed GO).
 Each record buys one grant. A round needs a judge NO-GO (not with --branch, which takes a
 signed GO only), a standing Critical or Important finding, or a record named operator. The name operator is a claim, not an authenticated one.
