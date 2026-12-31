@@ -24,7 +24,7 @@ Usage: run.sh --out <dir> [--fixtures <dir>] [--key <file>] [--tiers <t>] [--cri
                     ancestor with the same fixtures and key; rows go to --results (default results.jsonl)
 --case-repo         build the case's scratch repo, no panel call
 Variables: REVIEW_PANEL_CMD (default scripts/cr/critic-panel.sh), REVIEW_PANEL_SCRATCH (default a fresh
-mktemp -d), CRITIC_PARALLEL (default 1; 0 runs critics one by one), REVIEW_PANEL_ADMIT_BACKOFF_SECS
+temporary folder), CRITIC_PARALLEL (default 1; 0 runs critics one by one), REVIEW_PANEL_ADMIT_BACKOFF_SECS
 (with --jobs, 0-300, default 30).
 Exit: 0 scored (or case repo built), 2 usage, refused lint or bad dirs, 64 --subject refused, else
 score.py's exit.
