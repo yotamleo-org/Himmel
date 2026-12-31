@@ -296,7 +296,7 @@ case "$1" in
     list) cat "$JIRA_LIST_OUT" 2>/dev/null ;;
     create)
         if [ "${JIRA_CREATE_FAIL:-0}" = 1 ]; then
-            printf 'jira: warning: title is short\n  Ticket title needs detail\njira: Jira API 403 Forbidden: <html>private body</html>\n' >&2
+            printf 'jira: warning: title is short\n  Ticket title needs detail\nHTTP 403: <html>\nError: private body line\n</html>\n' >&2
             exit 1
         fi
         if [ "${JIRA_CREATE_FAIL:-0}" = plain ]; then
@@ -339,12 +339,12 @@ doctor_out "" "C77-fail"
 run_cad
 fail_err="$(JIRA_CREATE_FAIL=1 bash "$P/scripts/doctor-cadence.sh" run 2>&1)"
 case "$fail_err" in
-    *"jira: Jira API 403"*) pass "a failed create prints the Jira error past a multiline warning" ;;
-    *) fail "a failed create prints the Jira error past a multiline warning (got: $fail_err)" ;;
+    *"jira create failed for C77-fail: HTTP 403"*) pass "a failed create prints the first HTTP status error past a multiline warning" ;;
+    *) fail "a failed create prints the first HTTP status error past a multiline warning (got: $fail_err)" ;;
 esac
 case "$fail_err" in
-    *"private body"*|*"<html>"*) fail "a failed create leaked HTTP response body: $fail_err" ;;
-    *) pass "a failed create strips HTTP response body after status code" ;;
+    *"private body line"*|*"<html>"*) fail "a failed create leaked multiline HTTP response body: $fail_err" ;;
+    *) pass "a failed create strips multiline HTTP response body after status code" ;;
 esac
 check "control: a failed create without a created key does not record the check in ticketed.tsv" "" "$(cat "$STATE/ticketed.tsv" 2>/dev/null)"
 rm -rf "$STATE"; : > "$JIRA_LOG"; : > "$JIRA_LIST_OUT"

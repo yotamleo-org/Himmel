@@ -91,10 +91,9 @@ $(grep -A1 -E "^WARN +$id:" "$log" | head -2)"
                 errline="$(printf '%s\n' "$out" | awk '
                     /^jira: warning:/ { next }
                     /^Created / { next }
-                    /^jira: / || /^Error:/ || /^ERR / { line = $0 }
-                    END { print line }
+                    /^HTTP [0-9][0-9][0-9]/ || /^jira: / || /^Error:/ || /^ERR / { print; exit }
                 ')"
-                errline="$(printf '%s' "$errline" | sed -E -e 's/([Aa][Pp][Ii]|[Hh][Tt][Tt][Pp])[[:space:]]+([0-9]{3}).*/\1 \2/' -e 's/[[:space:]]*[\{\[<].*//' | tr '\r\n' '  ' | cut -c1-160)"
+                errline="$(printf '%s' "$errline" | sed -E -e 's/^((jira:[[:space:]]+)?([Hh][Tt][Tt][Pp]|Jira[[:space:]]+API|[Aa][Pp][Ii])[[:space:]]+[0-9]{3}).*/\1/' -e 's/[[:space:]]*[\{\[<].*//' | tr '\r\n' '  ' | cut -c1-160)"
                 echo "doctor-cadence: jira create failed for $id: ${errline:-exit $create_rc}" >&2
                 if [ -n "$key" ]; then
                     printf '%s\t%s\n' "$id" "$key" >> "$tf"
