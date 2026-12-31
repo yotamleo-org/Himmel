@@ -19,7 +19,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 import { shellLine } from "./public/render.js";
 import { acquireLock, groupAlive, lockLive, runChild, type Busy, type Lock } from "./lock";
 import { readFreshness } from "./freshness";
-import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
+import { readBank, readLegs, readMode, readMonitoring, readPromptCache, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
@@ -1119,14 +1119,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
+        const [bank, workers, monitoring, stateHealth, freshness, promptCache] = await Promise.all([
           Promise.resolve(readBank(env)),
           readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
+          readPromptCache(join(CHECKOUT, "scripts/eval/cache-probe.sh"), env, now()),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache, mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

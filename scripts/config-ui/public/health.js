@@ -242,11 +242,11 @@ function fleetTrendsHref(view) {
 
 const compact = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(1) + "M" : a >= 1e4 ? Math.round(n / 1e3) + "k" : String(Math.round(n * 100) / 100); };
 const signed = (n) => (n > 0 ? "+" : "") + compact(n);
-function sparkSvg(spark, label) {
+function sparkSvg(spark, label, unit = "by week") {
   if (!spark || spark.length < 2) return "";
   const vs = spark.map((p) => p.value), lo = Math.min(...vs), hi = Math.max(...vs), W = 120, H = 28;
   const pts = vs.map((v, i) => `${(i / (vs.length - 1) * W).toFixed(1)},${(hi === lo ? H / 2 : H - 2 - (v - lo) / (hi - lo) * (H - 4)).toFixed(1)}`).join(" ");
-  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} by week"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}${unit ? ` ${esc(unit)}` : ""}"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
 }
 function trendCard(c) {
   if (c.state !== "ok") return `<div class="card"><h3>${esc(c.title)}</h3>${nodata("no data yet")}</div>`;
@@ -274,6 +274,35 @@ function searchHtml(feed) {
   return rows.map((r) => `<div class="hrow"><span class="st ${esc(r.health)}">${esc(r.health)}</span><span class="id">${esc(r.id)}</span><span class="det">${esc(r.installed && r.installed.detail)}</span></div>`).join("");
 }
 
+const pct = (r) => (typeof r === "number" && Number.isFinite(r) ? `${(r * 100).toFixed(1)}%` : "—");
+function cacheRow(label, r, cls, attr) {
+  const rw = r.rewrites || {}, rt = r.rewrite_tokens || {};
+  const inv = rw.invalidated || 0;
+  const invCell = inv > 0 ? `<span class="pill fail">${esc(inv)}</span>` : esc(inv);
+  return `<tr${cls ? ` class="${cls}"` : ""}${attr}><td>${esc(label)}</td><td>${esc(pct(r.read_ratio))}</td><td>${esc(rw.ttl || 0)}</td><td>${esc(rw.compacted || 0)}</td><td>${invCell}</td><td>${esc(compact(rt.total || 0))}</td></tr>`;
+}
+const cacheTrendHtml = (history) => history && history.length >= 2
+  ? `<div class="kv">Fleet trend ${sparkSvg(history.map((p) => ({ value: p.hit_pct })), "fleet prompt-cache hit rate", "over time")}</div>` : "";
+function cacheTableHtml(pc) {
+  const rows = [...pc.sessions].sort((a, b) => Number((b.rewrites?.invalidated || 0) > 0) - Number((a.rewrites?.invalidated || 0) > 0) || String(a.session).localeCompare(String(b.session)));
+  const bodyRows = rows.map((s) => cacheRow(s.session, s, (s.rewrites?.invalidated || 0) > 0 ? "invalidated" : "", ` data-session="${esc(s.session)}"`)).join("");
+  const fleetRow = cacheRow(`Fleet total (${pc.fleet.sessions})`, pc.fleet, "fleet", ` data-row="fleet"`);
+  return `<div class="scroll"><table class="data cache"><thead><tr><th>session</th><th>read ratio</th><th>ttl</th><th>compacted</th><th>invalidated</th><th>rewrite tokens</th></tr></thead><tbody>${bodyRows}${fleetRow}</tbody></table></div>`;
+}
+function promptCacheHtml(health) {
+  const pc = health && health.promptCache;
+  let body;
+  if (!health) body = nodata("loading");
+  else if (!pc) body = nodata("prompt cache did not load");
+  else if (pc.state !== "ok") body = nodata(pc.reason || "no recent session transcripts");
+  else if (!pc.sessions || !pc.sessions.length) body = `${cacheTrendHtml(pc.history)}<div class="empty">No sessions in the window.</div>`;
+  else {
+    const trend = cacheTrendHtml(pc.history);
+    body = `${trend}${cacheTableHtml(pc)}<div class="ro">last 24h · read from cache-probe summary${trend ? " and cache-health history" : ""}</div>`;
+  }
+  return `<div class="card" id="prompt-cache"><h3>Prompt cache</h3>${body}</div>`;
+}
+
 export function renderHealth(feed, health, view = {}) {
   view = { mode: "project", tab: "broken", row: null, ...view };
   if (view.mode === "all") return allProjectsHtml(feed, health, view);
@@ -284,7 +313,7 @@ export function renderHealth(feed, health, view = {}) {
   const sharedTag = `<span class="scope">shared</span>`;
   const panel = {
     checks: () => section("broken", "Checks", "Worst first. Each row has one fix action; shared rows are the machine's, not this project's.", tabsHtml(feed, own, view), "p g-chk"),
-    usage: () => section("usage", "Usage", "Read-only: the newest usage-preflight ledger row and the subscription usage budget windows.", sharedTag + bankHtml(health) + quotaHtml(health) + fleetLink(view), "p g-use"),
+    usage: () => section("usage", "Usage", "Read-only: the newest usage-preflight ledger row, the subscription usage budget windows and prompt-cache reuse.", sharedTag + bankHtml(health) + quotaHtml(health) + promptCacheHtml(health) + fleetLink(view), "p g-use"),
     jobs: () => section("jobs", "Scheduled jobs", "Cadence jobs as the doctor reports them.", sharedTag + jobsHtml(feed), "p g-job"),
     search: () => section("search", "Search & graph", "From the doctor's search rows.", searchHtml(feed), "p g-srch"),
   }[open];
