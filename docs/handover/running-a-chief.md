@@ -185,8 +185,10 @@ After a compaction, a resume and a fresh start the hook then prints one line wit
 path and, when the file has a `## Live state` section, its first line and length. After a
 resume or a fresh start a thread without a record hears nothing. After a compaction a chief
 thread without a record is told so; a worker thread without one hears nothing. When the hook cannot tell which
-thread it runs in, it says that no file can be named. Set only your own thread's record: a
-direct call that names another thread is refused, and so is one from a helper.
+thread it runs in, it says after a compaction that no file can be named. After a resume or a
+fresh start it stays silent in that case too, so silence there does not prove that there is
+no record. Set only your own thread's record: a direct call that names another thread is
+refused, and so is one from a helper.
 
 It then acquires the queue lock on that document and prints the
 `release-token:` line. **That token belongs to the chief you are about to

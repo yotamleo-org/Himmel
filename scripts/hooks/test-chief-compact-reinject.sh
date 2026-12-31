@@ -572,7 +572,7 @@ for again in resume startup; do
         "$AGAIN Your state file on record is $T3/no-such.md, but it is gone or cannot be read. Find it before any other action, then set the record again." \
         "$(reinject s-plain "$TITLE")"
     rm -f "$RECORDS/mcp:plain-1"
-    silent "$again without a record" s-plain "$TITLE"
+    silent "control, silent before the change too: $again of a plain thread without a record" s-plain "$TITLE"
     silent "$again in a thread with a chief profile and no record" s-terminal "$TITLE"
     silent "$again of a session T3 does not know" s-nobody "$TITLE"
     T3_AGENT='"helper-1"'
@@ -589,6 +589,13 @@ for again in resume startup; do
     if [ -s "$T3/find-ran" ]; then ok "a compaction of that chief does search them"; else bad "a compaction of that chief did not search the handover roots"; fi
     T3_CMDLINE="$T3/cmdline"
 done
+T3_AGENT='{"source":"resume"}'
+has "a compaction with another source in a nested object: still a compaction" "$UNNAMED" "$(reinject s-chief "$TITLE")"
+T3_CMDLINE="$T3/cmdline-n"
+is "the same for a terminal chief known by its name: its document" "$by_name" "$(reinject s-chief demo-chief)"
+T3_CMDLINE="$T3/cmdline" T3_AGENT=null
+out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1" bash "$HOOK" <<<'{"source":"resume"')"
+case "$out" in '## Live state'*COMPACTED*) ok "an input jq cannot read: handled as a compaction" ;; *) bad "an input jq cannot read - got: $out" ;; esac
 
 mkfifo "$T3/open-input"
 exec 8<>"$T3/open-input"

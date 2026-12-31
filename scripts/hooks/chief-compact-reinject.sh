@@ -238,7 +238,6 @@ T3_LINE=""
 RESTARTED=""
 t3_state_file() {
     local sid input="" same found="unknown " kind value first count lead="You have just compacted." lost=""
-    local restart='"source"[[:space:]]*:[[:space:]]*"(startup|resume)"'
     # shellcheck source=scripts/lib/session-name.sh
     . "$REPO/scripts/lib/session-name.sh" || return 0
     if sid="$(current_t3_session_id)"; then
@@ -246,7 +245,7 @@ t3_state_file() {
     else
         IFS= read -r -d '' -t 2 input
     fi
-    if [[ $input =~ $restart ]]; then
+    if jq -es '.[0].source == "resume" or .[0].source == "startup"' <<<"$input" >/dev/null 2>&1; then
         RESTARTED=1
         lead="This session was started again."
         lost=" Programs that ran in the background and a turn that was running are gone."
