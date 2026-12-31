@@ -7,6 +7,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/mark-live-test.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_CONFIG_DIR="$TMP/conf"
 fails=0
+n=0
 
 submit() { jq -nc --arg s "$1" --arg p "$2" '{session_id:$s, prompt:$p}' | bash "$HOOK"; }
 record() { cat "$HIMMEL_CONFIG_DIR/state/live-test/$1" 2>/dev/null || echo ABSENT; }
@@ -26,6 +27,14 @@ check "a live-test line in the prompt marks the session" "$(record s-inline)" "A
 printf '# brief\n%s\n' "$line" >"$TMP/brief.md"
 submit s-file "Read \`$TMP/brief.md\`, in full."
 check "a brief named by path on the first prompt marks the session" "$(record s-file)" "ACME-1,ACME-2"
+
+tilde='~' dollar='$'
+for form in "$tilde/brief.md" "${dollar}HOME/brief.md" "${dollar}{HOME}/brief.md" '@brief.md'; do
+    sid="s-form$((n += 1))"
+    jq -nc --arg s "$sid" --arg p "Read $form now." --arg c "$TMP" '{session_id:$s, prompt:$p, cwd:$c}' |
+        HOME="$TMP" bash "$HOOK"
+    check "a brief named as $form marks the session" "$(record "$sid")" "ACME-1,ACME-2"
+done
 
 submit s-plain "Now review $TMP/brief.md"
 check "a later prompt that only names a brief does not mark" "$(record s-plain)" ""
@@ -52,5 +61,10 @@ jq -nc --arg p "$line" '{hook_event_name:"UserPromptSubmit", session_id:"s-cx", 
     HIMMEL_CONFIG_DIR="$TMP/notdir" CLAUDE_PROJECT_DIR="$HERE/../.." HIMMEL_CODEX_HOOK_LIFECYCLE=1 \
         bash "$HERE/../../.codex/codex-hook-adapter.sh" mark-live-test.sh >/dev/null 2>&1 || rc=$?
 check "the Codex adapter passes the prompt refusal on" "$rc" "2"
+
+for settings in .claude/settings.json .codex/hooks.json; do
+    check "$settings runs the hook on prompt submit" \
+        "$(jq '[.hooks.UserPromptSubmit[]?.hooks[].command | select(contains("mark-live-test.sh"))] | length' "$HERE/../../$settings")" "1"
+done
 
 [ "$fails" = 0 ] || exit 1

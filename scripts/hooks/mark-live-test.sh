@@ -29,10 +29,16 @@ file="$dir/$sid"
 
 text="$prompt"
 if [ -n "$file" ] && [ ! -e "$file" ]; then
+    cwd=$(printf '%s' "$input" | jq -r '.cwd | strings') || unreadable
     while IFS= read -r brief; do
+        case "$brief" in
+            /*) ;;
+            \~/* | \$HOME/* | \$\{HOME\}/*) brief="${HOME:-}/${brief#*/}" ;;
+            *) brief="${cwd:-$PWD}/$brief" ;;
+        esac
         [ -f "$brief" ] && [ -r "$brief" ] || continue
         text+=$'\n'$(grep -E "$LINE_RE" "$brief")
-    done < <(printf '%s\n' "$prompt" | grep -oE "/[^][:space:]\`\"'()<>[]+\.md" | sort -u)
+    done < <(printf '%s\n' "$prompt" | grep -oE "[^][:space:]\`\"'()<>[@:=,]+\.md" | sort -u)
 fi
 
 marks=$(printf '%s\n' "$text" | grep -E "$LINE_RE")
