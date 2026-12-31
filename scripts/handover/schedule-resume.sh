@@ -78,15 +78,20 @@ _sr_dq_escape() {
     # shellcheck disable=SC2016
     printf '%s\n' "$1" | sed 's/[\\"$`]/\\&/g'
 }
+_sr_cron_escape() {
+    local s
+    s="$(printf '%s\n' "$1" | sed 's/%/\\%/g')"
+    _sr_dq_escape "$s"
+}
 SR_SETTINGS_AT="$(_sr_dq_escape "$SR_SETTINGS")"
-SR_SETTINGS_CRON="$(_sr_dq_escape "$SR_SETTINGS_AT")"
+SR_SETTINGS_CRON="$(_sr_cron_escape "$SR_SETTINGS_AT")"
 SR_PROMPT_AT="$(_sr_dq_escape "$RESUME_PROMPT")"
-SR_PROMPT_CRON="$(_sr_dq_escape "$SR_PROMPT_AT")"
+SR_PROMPT_CRON="$(_sr_cron_escape "$SR_PROMPT_AT")"
 SR_MCP_AT=""
 SR_MCP_CRON=""
 if [ -n "$SR_MCP" ]; then
     SR_MCP_AT=" --mcp-config \"$(_sr_dq_escape "$SR_MCP")\" --strict-mcp-config"
-    SR_MCP_CRON="$(_sr_dq_escape "$SR_MCP_AT")"
+    SR_MCP_CRON="$(_sr_cron_escape "$SR_MCP_AT")"
 fi
 
 case "$platform" in

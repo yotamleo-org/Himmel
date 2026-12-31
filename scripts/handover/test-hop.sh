@@ -330,6 +330,22 @@ rc=$?
 assert_rc "T25n chief hop with [1m] cmdline and bare transcript rc=0" 0 "$rc"
 assert_contains "T25n preserves [1m] suffix from chief cmdline" '--model claude-opus-4-6\[1m\] ' "$out"
 
+T25_SID10="aaaaaaaa-2222-3333-4444-555555555555"
+printf 'headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=impl session=other-sess-bus session_id=00000000-0000-0000-0000-000000000001 launched=2026-12-29T10:00:00Z\n' \
+    > "$TMP/cache/launch-logs/other-sess-bus.log"
+out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_BUS_NAME=other-sess-bus CLAUDE_CODE_SESSION_ID="$T25_SID10" ANTHROPIC_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25o foreign bus log skipped and falls through to ANTHROPIC_MODEL rc=0" 0 "$rc"
+assert_contains "T25o uses ANTHROPIC_MODEL instead of foreign bus log" "--model claude-sonnet-5-5 " "$out"
+
+printf '# worker\nRETASK token T-x\n' > "$TMP/other-sess-doc.md"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=claude-opus-5-5 role=impl session=other-sess-doc session_id=00000000-0000-0000-0000-000000000002 launched=2026-12-29T10:00:00Z\n' \
+    > "$TMP/cache/launch-logs/other-sess-doc.log"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_CODE_SESSION_ID="$T25_SID10" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --doc "$TMP/other-sess-doc.md" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25o foreign doc log skipped and falls through to normal refusal rc=2" 2 "$rc"
+assert_not_contains "T25o does not reuse foreign doc log model" "claude-opus-5-5" "$out"
+
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
 assert_rc "T26a chief hop rc=0" 0 "$rc"
@@ -393,6 +409,32 @@ if [ "$got_prompt" = "load $tricky_abs" ]; then
     echo "PASS T27d pasted command preserves literal dollar and backtick in handover path"
 else
     echo "FAIL T27d pasted command expanded handover path: got [$got_prompt], want [load $tricky_abs]"
+    FAILED=$((FAILED + 1))
+fi
+printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
+
+apos_prof="$TMP/o'reilly/profiles"
+mkdir -p "$apos_prof"
+expected_apos_settings=$(HIMMEL_PROFILE_SETTINGS_DIR="$apos_prof" bash "$ROOT/scripts/lanes/profile-settings.sh" user)
+out=$(HIMMEL_PROFILE_SETTINGS_DIR="$apos_prof" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --dry-run 2>&1)
+rc=$?
+assert_rc "T27e apostrophe settings path rc=0" 0 "$rc"
+apos_cmd=$(printf '%s\n' "$out" | grep 'claude --settings ' | head -n 1)
+cat > "$TMP/bin/claude" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "$CLAUDE_ARGV_OUT"
+SH
+chmod +x "$TMP/bin/claude"
+CLAUDE_ARGV_OUT="$TMP/t27e-argv" sh -c "$apos_cmd" 2>/dev/null
+sh_rc=$?
+assert_rc "T27e pasted apostrophe command parses cleanly rc=0" 0 "$sh_rc"
+got_apos_settings=""
+[ -f "$TMP/t27e-argv" ] && got_apos_settings=$(awk '$0 == "--settings" { getline; print; exit }' "$TMP/t27e-argv")
+if [ "$got_apos_settings" = "$expected_apos_settings" ]; then
+    echo "PASS T27e apostrophe settings path preserved verbatim"
+else
+    echo "FAIL T27e apostrophe settings path broken: got [$got_apos_settings], want [$expected_apos_settings]"
     FAILED=$((FAILED + 1))
 fi
 printf '#!/bin/sh\nexit 0\n' > "$TMP/bin/claude"

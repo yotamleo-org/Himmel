@@ -135,6 +135,27 @@ else
     FAILED=$((FAILED + 1))
 fi
 
+pct_prof="$TMP/100%/profiles"
+mkdir -p "$pct_prof" || exit 1
+expected_pct_mcp=$(HIMMEL_PROFILE_SETTINGS_DIR="$pct_prof" bash "$ROOT/scripts/lanes/profile-settings.sh" chief --mcp-config)
+out_pct=$(HIMMEL_PROFILE_SETTINGS_DIR="$pct_prof" PATH="$TMP/no-at" bash "$SR" 07:22 "$TMP/chief-doc.md" 2>&1)
+rc=$?
+assert_rc "T6c 100% folder with crontab rc=0" 0 "$rc"
+pct_cron_line=$(printf '%s\n' "$out_pct" | grep 'crontab -$' | head -n 1)
+CRON_OUT="$TMP/t6c-cron" PATH="$TMP/stub-bin:$PATH" sh -c "$pct_cron_line"
+pct_entry=$(cat "$TMP/t6c-cron")
+assert_contains "T6c crontab entry escapes percent as \\%" '100\%' "$pct_entry"
+assert_not_contains "T6c crontab entry has no unescaped 100%" '100%/' "$pct_entry"
+pct_cmd=$(sed -e 's/^[^ ]* [^ ]* [^ ]* [^ ]* [^ ]* //' -e 's/\\%/%/g' "$TMP/t6c-cron")
+CLAUDE_ARGV_OUT="$TMP/t6c-argv" PATH="$TMP/stub-bin:$PATH" sh -c "$pct_cmd"
+got_pct_mcp=$(awk '$0 == "--mcp-config" { getline; print; exit }' "$TMP/t6c-argv")
+if [ "$got_pct_mcp" = "$expected_pct_mcp" ]; then
+    echo "PASS T6c crontab branch preserves literal 100% after cron unescaping"
+else
+    echo "FAIL T6c crontab branch lost 100% MCP path: got [$got_pct_mcp], want [$expected_pct_mcp]"
+    FAILED=$((FAILED + 1))
+fi
+
 if [ "$FAILED" -gt 0 ]; then
     echo "---"
     echo "FAIL $FAILED case(s)"

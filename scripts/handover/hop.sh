@@ -157,11 +157,17 @@ _hop_config_dir() {
 }
 
 _hop_parse_launch_stream() {
-    local sid="${1:-}"
-    awk -v sid="$sid" '
+    local sid="${1:-}" fallback="${2:-0}"
+    awk -v sid="$sid" -v fb="$fallback" '
         {
             s = " " $0 " "
-            if (sid != "" && index(s, " session_id=" sid " ") == 0) next
+            lsid = ""
+            sp = index(s, " session_id=")
+            if (sp > 0) {
+                lsid = substr(s, sp + 12)
+                sub(/ .*/, "", lsid)
+            }
+            if (fb == 0 && sid != "" && lsid != sid) next
             mp = index(s, " model=")
             if (mp == 0) next
             m = substr(s, mp + 7)
@@ -172,16 +178,19 @@ _hop_parse_launch_stream() {
                 l = substr(s, lp + 6)
                 sub(/ .*/, "", l)
             }
-            if (m != "") { last_m = m; last_l = l }
+            if (m != "") { last_m = m; last_l = l; last_sid = lsid }
         }
-        END { if (last_m != "") printf "%s\t%s\n", last_l, last_m }
+        END {
+            if (fb == 1 && last_sid != "" && last_sid != sid) exit 0
+            if (last_m != "") printf "%s\t%s\n", last_l, last_m
+        }
     '
 }
 
 _hop_launch_info_from_file() {
-    local f="$1" sid="${2:-}" info=""
+    local f="$1" sid="${2:-}" fallback="${3:-0}" info=""
     [ -f "$f" ] && [ -r "$f" ] || return 1
-    info=$(_hop_parse_launch_stream "$sid" < "$f")
+    info=$(_hop_parse_launch_stream "$sid" "$fallback" < "$f")
     [ -n "$info" ] || return 1
     printf '%s\n' "$info"
 }
@@ -334,7 +343,7 @@ _hop_resolve_model() {
         if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
             case "$HIMMEL_BUS_NAME" in
                 */*|*..*) ;;
-                *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log") || lr_info="" ;;
+                *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log" "$sid" 1) || lr_info="" ;;
             esac
         fi
         if [ -z "$lr_info" ]; then
@@ -345,7 +354,7 @@ _hop_resolve_model() {
                 stem="${stem%-RESUME}"
                 case "$stem" in
                     ''|*/*|*..*) ;;
-                    *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$stem.log") || lr_info="" ;;
+                    *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$stem.log" "$sid" 1) || lr_info="" ;;
                 esac
             fi
         fi
@@ -455,17 +464,22 @@ _hop_dq_escape() {
     printf '%s\n' "$1" | sed 's/[\\"$`]/\\&/g'
 }
 
+_hop_sq_escape() {
+    printf '%s\n' "$1" | sed "s/'/'\\\\''/g"
+}
+
 print_operator_command() {
-    local extra="" prompt_q=""
+    local extra="" prompt_q="" settings_q=""
     if [ -n "$hop_mcp" ]; then
         extra="$extra --mcp-config $(printf '%q' "$hop_mcp") --strict-mcp-config"
     fi
     if [ -n "$hop_model" ]; then
         extra="$extra --model $(printf '%q' "$hop_model")"
     fi
+    settings_q="$(_hop_sq_escape "$hop_settings")"
     prompt_q="$(_hop_dq_escape "$RESUME_PROMPT")"
     # launch-guard-ok: printed hint, not an exec
-    printf '%s\n' "$1claude --settings '$hop_settings'$extra \"$prompt_q\""
+    printf '%s\n' "$1claude --settings '$settings_q'$extra \"$prompt_q\""
 }
 
 if [ "$DRY_RUN" -eq 1 ]; then
