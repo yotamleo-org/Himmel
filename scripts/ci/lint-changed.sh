@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Every lint that looks at the changed lines or files only: GitHub's lint job and the check before the upload both run this list.
 # Usage: lint-changed.sh <scratch folder> <base> [<rules commit> [<lint>...]], from the top of a checkout; the rules commit (default: <base>) supplies the lints that a change may not weaken.
 # Exit: 0 every lint is clean, 1 at least one is red (all of them are shown), 2 it could not start.
 set -uo pipefail
