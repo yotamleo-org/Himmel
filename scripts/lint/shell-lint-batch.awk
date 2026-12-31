@@ -703,16 +703,27 @@ function has_trailing_bs(s,   n, i, bs) {
     return (bs % 2) == 1
 }
 
-function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt) {
+function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt, ws, ad) {
     n = length(s)
     i = 1
+    ws = 1
     while (i <= n) {
         c = substr(s, i, 1)
-        if (c == " " || c == "\t") { i++; continue }
-        if (c == "#") break
-        if (c == "\\") { i += 2; continue }
+        if (c == " " || c == "\t") { ws = 1; i++; continue }
+        if (c == "#" && ws) break
+        if (c == "\\") { ws = 0; i += 2; continue }
+        if (c == "(" && substr(s, i + 1, 1) == "(") {
+            ad = 2; i += 2
+            while (i <= n && ad > 0) {
+                if (substr(s, i, 1) == "(") ad++
+                else if (substr(s, i, 1) == ")") ad--
+                i++
+            }
+            ws = 1
+            continue
+        }
         if (c == "$" && substr(s, i + 1, 1) == "'") {
-            i += 2
+            ws = 0; i += 2
             while (i <= n) {
                 nxt = substr(s, i, 1)
                 if (nxt == "\\") { i += 2; continue }
@@ -722,13 +733,13 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt) {
             continue
         }
         if (c == "'") {
-            i++
+            ws = 0; i++
             while (i <= n && substr(s, i, 1) != "'") i++
             if (i <= n) i++
             continue
         }
         if (c == "\"") {
-            i++
+            ws = 0; i++
             while (i <= n && substr(s, i, 1) != "\"") {
                 if (substr(s, i, 1) == "\\") { i += 2; continue }
                 i++
@@ -736,12 +747,12 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt) {
             if (i <= n) i++
             continue
         }
-        if (c == "$" && substr(s, i + 1, 1) == "(") { i = scan_cmdsub(s, i, n) + 1; continue }
-        if (c == "$" && substr(s, i + 1, 1) == "{") { i = scan_param_exp(s, i, n) + 1; continue }
-        if (c == "`") { i = scan_backtick(s, i, n) + 1; continue }
+        if (c == "$" && substr(s, i + 1, 1) == "(") { ws = 0; i = scan_cmdsub(s, i, n) + 1; continue }
+        if (c == "$" && substr(s, i + 1, 1) == "{") { ws = 0; i = scan_param_exp(s, i, n) + 1; continue }
+        if (c == "`") { ws = 0; i = scan_backtick(s, i, n) + 1; continue }
         if (c == "<" && substr(s, i + 1, 1) == "<") {
             op_start = i
-            if (substr(s, i, 3) == "<<<") { i += 3; continue }
+            if (substr(s, i, 3) == "<<<") { ws = 1; i += 3; continue }
             if (substr(s, i, 3) == "<<-") j = i + 3
             else j = i + 2
             rop = substr(s, op_start, j - op_start)
@@ -807,9 +818,11 @@ function collect_heredocs(s,   n, i, c, j, op_start, rop, rtok, endp, nxt) {
                 hd_q[hd_tail] = unquote_shell_word(rtok)
                 hd_strip_q[hd_tail] = (rop == "<<-")
             }
+            ws = 1
             i = j
             continue
         }
+        ws = (c ~ /[[:space:];&|()]/)
         i++
     }
 }
@@ -1259,6 +1272,7 @@ FNR == 1 {
         if (hd_strip_q[hd_head]) sub(/^\t+/, "", hd_cmp)
         if (hd_cmp == hd_q[hd_head]) {
             hd_head++
+            gnu_buf = ""
             next
         }
     }
