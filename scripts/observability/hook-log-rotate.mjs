@@ -70,6 +70,12 @@ export function listWindowPieces(livePath, window) {
     .map((p) => ({ path: join(dir, p.name), baseKey: p.baseKey, compressed: p.compressed }));
 }
 
+export function startBeforeWindow(livePath, window) {
+  if (!window?.firstDay) return null;
+  const days = listAllPieces(livePath).filter((p) => p.cutDay < window.firstDay).map((p) => p.firstDay).sort();
+  return days.length ? dayMs(days[0]) : null;
+}
+
 function parseTsDay(line) {
   const t = line.trim();
   if (!t) return null;

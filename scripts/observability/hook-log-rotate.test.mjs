@@ -329,6 +329,67 @@ test('readers handle cut and packing races between listing and opening with zero
   assert.equal(goneRes.sources.run.missing ?? 0, 0);
 });
 
+test('two pieces packed one after the other during one read are both found', async () => {
+  const window = { firstDay: '2026-12-05', lastDay: '2026-12-31' };
+  const rows = [makeRunRow('2026-12-10', 1), makeRunRow('2026-12-11', 2)];
+  const setup = () => {
+    const repo = makeTmpDir('hlog-race-two-');
+    const logs = join(repo, '.claude', 'logs');
+    mkdirSync(logs, { recursive: true });
+    const plain = rows.map((r, i) => {
+      const day = r.ts.slice(0, 10);
+      const file = join(logs, `hook-runs.${day}_${day}.two${i}-1-1.jsonl`);
+      writeFileSync(file, toJsonl([r]));
+      return file;
+    });
+    const pack = (i) => {
+      if (!plain[i] || !existsSync(plain[i])) return;
+      writeFileSync(plain[i].replace(/jsonl$/, 'p0001.jsonl.gz'), gzipSync(readFileSync(plain[i])));
+      unlinkSync(plain[i]);
+    };
+    return { repo, live: join(logs, 'hook-runs.jsonl'), pack };
+  };
+
+  const a = setup(), got = [];
+  eachRunLogLineSync([a.live], window, (line) => { if (line.trim()) got.push(JSON.parse(line).callId); }, {
+    onPhase(phase, _live, retries) { if (phase === 'after-list') a.pack(retries); },
+  });
+  assert.deepEqual(got, rows.map((r) => r.callId));
+
+  const b = setup();
+  const reader = createChainReader({ onPhase(phase, retries) { if (phase === 'after-list') b.pack(retries); } });
+  const res = rollupChain(await reader.read({ HOME: b.repo }, b.repo, window), window);
+  assert.equal(res.invocations, 2);
+  assert.equal(res.audit.duplicates, 0);
+});
+
+test('a refusal inside the window does not become older than the log when the old rows sit in a skipped piece', async () => {
+  const window = { firstDay: '2026-12-25', lastDay: '2026-12-31' };
+  const oldRow = makeRunRow('2026-12-01', 1), newRow = makeRunRow('2026-12-31', 2);
+  const refused = new Map([['block-git-stash.sh', [
+    { session: 'sess-other', ids: ['call_other'], count: 1, last: Date.parse('2026-12-28T10:00:00Z') },
+  ]]]);
+  const repo = makeTmpDir('hlog-start-');
+  const logs = join(repo, '.claude', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const live = join(logs, 'hook-runs.jsonl');
+  const read = async () => {
+    const chains = [readChainLogs({ HOME: repo }, repo, window), await createChainReader().read({ HOME: repo }, repo, window)];
+    return chains.map((chain) => {
+      const gap = rollupChain(chain, { ...window, refused }).gaps['block-git-stash.sh'];
+      return [gap.before_reasons_logged, gap.not_established, gap.run_log_start.slice(0, 10)];
+    });
+  };
+
+  writeFileSync(live, toJsonl([oldRow, newRow]));
+  const before = await read();
+  assert.deepEqual(before, [[0, 1, '2026-12-01'], [0, 1, '2026-12-01']]);
+
+  writeFileSync(join(logs, 'hook-runs.2026-12-01_2026-12-02.st-1-1.jsonl'), toJsonl([oldRow]));
+  writeFileSync(live, toJsonl([newRow]));
+  assert.deepEqual(await read(), before);
+});
+
 test('stop between pack and remove, and broken packed parts, lose nothing and double-count nothing', async () => {
   const dir = makeTmpDir('hlog-recover-');
   const logs = join(dir, '.claude', 'logs');

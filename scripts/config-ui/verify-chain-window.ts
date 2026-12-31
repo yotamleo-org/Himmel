@@ -1,9 +1,7 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { dirname, join, resolve } from "node:path";
 import { chainLogPaths, chainWindow, eachRunLogLineSync, eachSingleFileLineSync, readChainLogsAsync, rollupChain } from "../eval/worker-digest/chain-incidents.mjs";
-import { listWindowPieces } from "../observability/hook-log-rotate.mjs";
 import { startServer, stationRoot } from "./server";
 
 const args = process.argv.slice(2);
@@ -35,19 +33,34 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? "ok  " : "FAI
 function copyUpTo(from: string, to: string): boolean {
   let buf: Buffer;
   try { buf = readFileSync(from); } catch (e: any) { if (e?.code === "ENOENT") return false; throw e; }
-  const plain = from.endsWith(".gz") ? gunzipSync(buf) : buf;
   const kept: Buffer[] = [];
-  for (let at = 0; at < plain.length;) {
-    const nl = plain.indexOf(10, at), end = nl < 0 ? plain.length : nl + 1;
+  for (let at = 0; at < buf.length;) {
+    const nl = buf.indexOf(10, at), end = nl < 0 ? buf.length : nl + 1;
     let ts = NaN;
-    try { ts = Date.parse(JSON.parse(plain.toString("utf8", at, end)).ts); } catch { }
-    if (!(ts > through)) kept.push(plain.subarray(at, end));
+    try { ts = Date.parse(JSON.parse(buf.toString("utf8", at, end)).ts); } catch { }
+    if (!(ts > through)) kept.push(buf.subarray(at, end));
     at = end;
   }
   mkdirSync(dirname(to), { recursive: true });
-  const out = Buffer.concat(kept);
-  writeFileSync(to, to.endsWith(".gz") ? gzipSync(out) : out);
+  writeFileSync(to, Buffer.concat(kept));
   return true;
+}
+
+function copyRunLogUpTo(from: string, to: string): boolean {
+  mkdirSync(dirname(to), { recursive: true });
+  const fd = openSync(to, "w");
+  let kept: string[] = [], readable = 0;
+  const flush = () => { if (kept.length) writeFileSync(fd, `${kept.join("\n")}\n`); kept = []; };
+  try {
+    readable = eachRunLogLineSync([from], window, (line: string) => {
+      let ts = NaN;
+      try { ts = Date.parse(JSON.parse(line).ts); } catch { }
+      if (line && !(ts > through) && kept.push(line) === 5000) flush();
+    }, { strict: true }).readable;
+    flush();
+  } finally { closeSync(fd); }
+  if (!readable) rmSync(to);
+  return readable > 0;
 }
 
 const window = chainWindow(new URLSearchParams({ since }), through);
@@ -59,14 +72,12 @@ function snapshot(): number {
   const slots = new Map<string, string>();
   let bytes = 0;
   for (const name of NAMES) {
-    const files = name === "run"
-      ? live.run.flatMap((f: string) => [...listWindowPieces(f, window).map((p: { path: string }) => p.path), f])
-      : live.skip;
-    for (const file of files) {
+    const copy = name === "run" ? copyRunLogUpTo : copyUpTo;
+    for (const file of live[name]) {
       const dir = dirname(file);
       if (!slots.has(dir)) slots.set(dir, join(copyRepo, ".claude", "worktrees", String(slots.size).padStart(4, "0"), ".claude", "logs"));
-      const to = join(slots.get(dir)!, basename(file));
-      if (copyUpTo(file, to)) bytes += statSync(to).size;
+      const to = join(slots.get(dir)!, FILE[name]);
+      if (copy(file, to)) bytes += statSync(to).size;
     }
   }
   return bytes;

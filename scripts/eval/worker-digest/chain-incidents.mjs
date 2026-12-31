@@ -4,7 +4,7 @@ import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { hasHookLogPieces, listWindowPieces } from '../../observability/hook-log-rotate.mjs';
+import { hasHookLogPieces, listWindowPieces, startBeforeWindow } from '../../observability/hook-log-rotate.mjs';
 
 export const CACHE_ENTRY_CAP = 256;
 export const CACHE_BYTE_CAP = 128 * 1024 * 1024;
@@ -124,11 +124,11 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
     }
     try {
       onPhase?.('after-open-live', livePath);
-      const donePaths = new Set(), doneKeys = new Set();
-      for (let attempt = 0; attempt < 2; attempt++) {
+      const donePaths = new Set(), doneKeys = new Set(), gone = new Set();
+      for (let retry = true; retry;) {
         const pieces = listWindowPieces(livePath, window);
-        onPhase?.('after-list', livePath, attempt);
-        let retry = false;
+        onPhase?.('after-list', livePath, gone.size);
+        retry = false;
         for (const piece of pieces) {
           if (donePaths.has(piece.path) || doneKeys.has(piece.baseKey)) continue;
           let fd;
@@ -136,7 +136,7 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
             fd = openSync(piece.path, 'r');
           } catch (e) {
             if (e?.code === 'ENOENT') {
-              if (!piece.compressed && attempt === 0) { retry = true; break; }
+              if (!piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); retry = true; break; }
               continue;
             }
             if (strict) throw e;
@@ -157,7 +157,6 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
             closeSync(fd);
           }
         }
-        if (!retry) break;
       }
       if (liveFd !== null) {
         try { readFdLines(liveFd, false, take); readable++; } catch (e) { if (strict) throw e; unreadable++; }
@@ -220,6 +219,7 @@ export function readChainLogs(env = process.env, repoRoot = null, { firstDay = n
     };
     if (name === 'run') {
       ({ readable, unreadable } = eachRunLogLineSync(paths.run, { firstDay, lastDay }, take));
+      for (const file of paths.run) tally.addCounted({}, startBeforeWindow(file, { firstDay, lastDay }));
     } else {
       for (const file of paths.skip) {
         try { eachSingleFileLineSync(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') unreadable++; }
@@ -559,8 +559,9 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     return flight;
   }
 
-  async function merge(files, missing, worktreesUnreadable, window, canRetry) {
+  async function merge(files, missing, start, worktreesUnreadable, window, gone) {
     const tally = createTally(window.firstDay, window.lastDay);
+    tally.addCounted({}, start);
     const sources = {}, denyRows = [];
     let cacheable = true;
     for (const name of ['skip', 'run']) {
@@ -570,7 +571,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         if (f.identity === null) { unreadable++; continue; }
         const s = await summaryOf(f, name, window);
         if (s.changed) {
-          if (canRetry) return { changed: true, cacheable: false };
+          if (!gone.has(f.file)) return { changed: f.file, cacheable: false };
           if (!f.isPiece) out.missing++;
           cacheable = false;
           continue;
@@ -587,10 +588,10 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     }
     sources.run.rows = denyRows;
     await nextTurn();
-    return { chain: { ...sources, worktreesUnreadable, tally: tally.finish() }, cacheable, changed: false };
+    return { chain: { ...sources, worktreesUnreadable, tally: tally.finish() }, cacheable, changed: null };
   }
 
-  async function read(env = process.env, repoRoot = null, window = {}, attempt = 0) {
+  async function read(env = process.env, repoRoot = null, window = {}, gone = new Set()) {
     const span = { firstDay: window.firstDay ?? null, lastDay: window.lastDay ?? null };
     const paths = chainLogPaths(env, repoRoot);
     const scope = JSON.stringify([repoRoot, env.HOME, env.RUN_HOOK_CHAIN_SKIP_LOG, env.RUN_HOOK_CHAIN_RUN_LOG]);
@@ -605,11 +606,13 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
       }
     };
     const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
+    let start = null;
     for (const name of ['skip', 'run']) {
       for (const file of paths[name]) {
         const live = statEntry(file, false);
         if (live) { present.add(file); files[name].push(live); seen.delete(file); seen.set(file, name); }
         if (name !== 'run') continue;
+        start = earliest(start, startBeforeWindow(file, span));
         for (const piece of listWindowPieces(file, span)) {
           const entry = statEntry(piece.path, true) ?? { file: piece.path, identity: 'gone', dev: null, ino: null, isPiece: true };
           if (live && live.dev !== null && entry.dev === live.dev && entry.ino === live.ino) continue;
@@ -624,15 +627,15 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
       missing[name]++;
     }
     const slot = `${scope}\0${span.firstDay}\0${span.lastDay}`;
-    const fingerprint = JSON.stringify([files, missing, paths.worktreesUnreadable]);
+    const fingerprint = JSON.stringify([files, missing, start, paths.worktreesUnreadable]);
     const hit = merged.get(slot);
     if (hit?.fingerprint === fingerprint) return hit.chain;
-    const key = `${slot}\0${fingerprint}\0${attempt}`;
+    const key = `${slot}\0${fingerprint}\0${[...gone].join('\0')}`;
     let flight = mergedFlights.get(key);
     if (!flight) {
       flight = (async () => {
-        if (onPhase) await onPhase('after-list', attempt);
-        const res = await merge(files, missing, paths.worktreesUnreadable, span, attempt === 0);
+        if (onPhase) await onPhase('after-list', gone.size);
+        const res = await merge(files, missing, start, paths.worktreesUnreadable, span, gone);
         if (!res.changed) {
           merged.delete(slot);
           if (res.cacheable) merged.set(slot, { fingerprint, chain: res.chain });
@@ -643,7 +646,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
       mergedFlights.set(key, flight);
     }
     const res = await flight;
-    if (res.changed && attempt === 0) return read(env, repoRoot, window, 1);
+    if (res.changed) return read(env, repoRoot, window, new Set([...gone, res.changed]));
     return res.chain;
   }
 
