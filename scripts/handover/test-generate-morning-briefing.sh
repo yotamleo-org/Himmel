@@ -436,7 +436,7 @@ for verdict in SKIPPED-BANK PROCEED; do
     : > "$REPORT_TRACE"
     gate_rc=0
     if [ "$verdict" = PROCEED ]; then gate_rc=1; fi
-    out=$(REPORT_GATE_RC="$gate_rc" REPORT_VERDICT="$verdict" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$OUT_LLM" --llm)
+    out=$(FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' REPORT_GATE_RC="$gate_rc" REPORT_VERDICT="$verdict" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$OUT_LLM" --llm)
     if [ "$(cat "$REPORT_TRACE")" = preflight ]; then pass "refused before claude"; else fail "ran claude after refusal"; fi
     assert_contains "refusal leaves the plain report" "Advance 1 In-Progress ticket(s)." "$(cat "$OUT_LLM")"
     assert_contains "refusal is visible" "usage check" "$(cat "$OUT_LLM")"
