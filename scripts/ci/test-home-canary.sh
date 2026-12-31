@@ -284,7 +284,7 @@ OUT="$(GITHUB_STEP_SUMMARY="$SUMMARY_FILE" TMPDIR="$SCRATCH/tmp" bash "$CANARY" 
 { [ "$RC" -eq 0 ] && grep -q '^### CAP-ALERT' "$SUMMARY_FILE" && grep -q 'test-slow.sh' "$SUMMARY_FILE"; } \
   && ok "CA-1: a runner CAP-ALERT line passes the canary and lands in the job summary" || bad "CA-1: (rc=$RC) summary=$(cat "$SUMMARY_FILE"): $OUT"
 
-mkfx cap-late 'printf "== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\n"; exit 124'
+mkfx cap-late 'printf "    ERROR: a quoted log tail, these suites never ran:\n== Summary ==\n PASS: 3\n SKIP: 0\n FAIL: 0\n"; exit 124'
 : > "$SUMMARY_FILE"
 OUT="$(GITHUB_STEP_SUMMARY="$SUMMARY_FILE" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/cap-late.sh" 2>&1)"; RC=$?
 { [ "$RC" -eq 0 ] && grep -q '^CAP-ALERT home-canary' <<< "$OUT" && grep -q 'HOME_CANARY_TIMEOUT' "$SUMMARY_FILE"; } \
