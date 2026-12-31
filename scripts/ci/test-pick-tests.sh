@@ -69,9 +69,8 @@ if grep -qxF "no test of its own: scripts/lib/$absent" "$fx/err"; then pass "the
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
 if grep -qxF $'scripts/ci/test-pick-tests.sh\tnames scripts/ci/run-shell-tests.sh' "$fx/out"; then pass "finds readers from a subfolder"; else fail "missed a reader from a subfolder"; fi
-if (cd "$repo" && bash "$pick" scripts/lib/provenance-read.sh) | grep -xF $'scripts/test-uninstall-provenance.sh\ttable: scripts/lib/provenance-read.sh' > /dev/null; then
-    pass "the provenance reader reaches the uninstall test through the table"
-else fail "the uninstall test was missed"; fi
+got=$(cd "$repo" && bash "$pick" scripts/lib/provenance-read.sh | sed -n $'s|\ttable: scripts/lib/provenance-read.sh$||p' | grep '^scripts/test-uninstall-provenance' | LC_ALL=C sort)
+if [ "$got" = "$(cd "$repo" && git ls-files "scripts/test-uninstall-provenance*.sh")" ]; then pass "the provenance reader reaches every uninstall provenance test"; else fail "uninstall tests were missed, picked: $got"; fi
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
@@ -173,6 +172,9 @@ starts "a folder of Bun tests starts with the program of the full run" 'folder s
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 mkdir -p "$fx/scripts/jira"
 starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
+mkdir -p "$fx/scripts/k"
+printf 'import os\nopen(os.environ["CALLS"], "a").write("python\\n")\n' > "$fx/scripts/k/test-proof-transition.py"
+starts "and before the Python test that starts it" 'npm ci --ignore-scripts|npm run build|python|' scripts/k/test-proof-transition.py
 mixed=(bun:scripts/config-ui marketplace/plugins/obsidian-triage/tests/test-x.mjs scripts/k/readiness-tools.test.mjs scripts/a/test-run.sh)
 part='others 1/2' starts "a part without notes or Jira skips both preparations" 'folder scripts/config-ui scripts/config-ui|' "${mixed[@]}"
 part='others 2/2' starts "only the part with both readers prepares them" 'deps|npm ci --ignore-scripts|npm run build|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|node --test scripts/k/readiness-tools.test.mjs|' "${mixed[@]}"
