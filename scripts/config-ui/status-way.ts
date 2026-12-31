@@ -22,7 +22,7 @@ export type PullStepInput = { row?: PullRow; gh?: GhPr; ghFresh?: boolean; head:
 export type PullStepResult =
   | { step: "Merged"; merged: true; fromRow: boolean }
   | { step: Exclude<PullStep, "Merged">; who: string; next: string; since: string; note?: string; fromRow: boolean };
-export type WayLive = { slug: string | null; github: Map<number, GhPr> | null; ghFresh?: boolean; merged?: Set<number>; plain?: (s: string) => string };
+export type WayLive = { slug: string | null; github: Map<number, GhPr> | null; ghFresh?: boolean; ghAt?: string; merged?: Set<number>; plain?: (s: string) => string };
 
 const upper = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 const PULL_SET = new Set<string>(PULL_STEPS);
@@ -100,6 +100,19 @@ export function pullStepOf({ row, gh, ghFresh = true, head, headSince, mergedInG
   return null;
 }
 
+const isNewer = (a?: string | null, b?: string | null) => {
+  const ta = Date.parse(a ?? ""), tb = Date.parse(b ?? "");
+  return Number.isFinite(ta) && (!Number.isFinite(tb) || ta > tb);
+};
+
+export function resolveHead(ghFresh: boolean, dbHead: string | undefined, ghHead: string | undefined, dbAt?: string | null, ghAt?: string | null) {
+  if (ghFresh) return { head: ghHead || dbHead || "", staleGh: false };
+  if (dbHead && ghHead && !sameText(dbHead, ghHead)) {
+    return isNewer(dbAt, ghAt) ? { head: dbHead, staleGh: true } : { head: ghHead, staleGh: false };
+  }
+  return { head: ghHead || dbHead || "", staleGh: false };
+}
+
 export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => string | null, live?: WayLive): Way {
   const groups = new Map<string, WayStep[]>(), none: WayRow[] = [], rows = new Map((db?.prs ?? []).map((p) => [`${p.repo}#${p.number}`, p]));
   const pullRows = pullRowsOf(db?.rows ?? []), parked = new Set((db?.parked ?? []).map((h) => `${h.repo}#${h.name}`.toLowerCase()));
@@ -109,8 +122,8 @@ export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => s
   for (const pr of prs) {
     const ref = `${pr.repo}#${pr.number}`, { head: dbHead } = rows.get(ref) ?? {};
     const mineRepo = sameText(pr.repo, live?.slug), rawGh = mineRepo ? live?.github?.get(pr.number) : undefined;
-    const head = (ghFresh ? rawGh?.head || dbHead : dbHead || rawGh?.head) || "";
-    const gh = rawGh && (!ghFresh && rawGh.head && head && !sameText(rawGh.head, head)) ? undefined : rawGh;
+    const { head, staleGh } = resolveHead(ghFresh, dbHead, rawGh?.head, db?.headSince?.get(ref) ?? db?.lastIngest, live?.ghAt);
+    const gh = staleGh ? undefined : rawGh;
     const pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
     const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);
     const row: WayRow = { repo: pr.repo, number: pr.number, ticket, title: ticket && titleOf(ticket) };

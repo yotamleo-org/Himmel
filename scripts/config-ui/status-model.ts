@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
-import { pullRowFor, pullRowsOf, pullStepOf, recordLines, wayOf } from "./status-way";
+import { pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
 export type Issue = {
   k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string;
@@ -133,6 +133,7 @@ const ROW_CI: Partial<Record<NonNullable<Pr["pullStep"]>, Pr["ci"]>> = {
   "Checks passed": "green",
   "Queued to merge": "green",
 };
+const CHECKS_CI: Record<string, Pr["ci"]> = { failed: "red", running: "running", passed: "green", none: "none" };
 
 /** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>, plain?: (s: string) => string): Pr[] {
@@ -150,33 +151,34 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
   const rows = github && slug ? [
     ...Array.from(github, ([number, pr]) => {
       const old = own.get(number);
-      return { repo: old?.repo ?? slug, number, draft: pr.draft, branch: pr.branch, ticket: old?.ticket, head: old?.head ?? "" };
+      return { repo: old?.repo ?? slug, number, draft: pr.draft, dbDraft: old?.draft ?? pr.draft, branch: pr.branch, ticket: old?.ticket, head: old?.head ?? "" };
     }),
-    ...saved.filter((p) => !same(p.repo, slug) || (f.sources.github.state === "error" && !github.has(p.number))),
-  ] : saved;
+    ...saved.filter((p) => !same(p.repo, slug) || (f.sources.github.state === "error" && !github.has(p.number))).map((p) => ({ ...p, dbDraft: p.draft })),
+  ] : saved.map((p) => ({ ...p, dbDraft: p.draft }));
   const ghFresh = f.sources.github.state === "ok";
   return rows.map((p) => {
     const mine = same(p.repo, f.slug), rawLive = mine ? f.github?.get(p.number) : undefined, ref = `${p.repo}#${p.number}`;
-    const prHead = (ghFresh ? rawLive?.head || p.head : p.head || rawLive?.head) || "";
-    const live = rawLive && (!ghFresh && rawLive.head && prHead && !same(rawLive.head, prHead)) ? undefined : rawLive;
+    const { head: prHead, staleGh } = resolveHead(ghFresh, p.head, rawLive?.head, f.db?.headSince?.get(ref) ?? f.db?.lastIngest, f.sources.github.at);
+    const live = staleGh ? undefined : rawLive;
     const pRow = pullRowFor(pullRows, p.repo, p.number, prHead);
     const word = live ? live.ci : (mine && !unread && ci.get(`${p.number}@${p.head}`)) || "unknown";
     const seen: StepId = live?.conflict ? "review/conflict" : word in stepOfRecord ? stepOfRecord[word as keyof typeof stepOfRecord] : word === "none" ? "review/open" : "checks/unknown";
     const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(rawLive?.title ?? "")].find(known) ?? null;
     const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
-    const prDraft = live ? live.draft : p.draft;
+    const prDraft = live ? live.draft : p.dbDraft;
     const derived = pullStepOf({ row: pRow, gh: live, ghFresh, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: prDraft, workerCi: word, plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
     const isDraft = derived && !("merged" in derived) && derived.step === "Draft";
     const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : isDraft ? "review/open" : go && !prDraft ? "go/signed" : seen;
     const rowStep = derived && "merged" in derived ? "done/merged" : derived?.fromRow ? ROW_STEP[derived.step] : undefined;
     const step: StepId = rowStep ?? baseStep;
-    const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : p.draft;
+    const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : prDraft;
     const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
     const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
-    const resolvedCi: Pr["ci"] = !ghFresh && derived?.fromRow && !("merged" in derived) && ROW_CI[derived.step] ? ROW_CI[derived.step]! : word;
+    const rowCi = !ghFresh && derived?.fromRow && !("merged" in derived) ? (ROW_CI[derived.step] ?? CHECKS_CI[pRow?.checks ?? ""]) : undefined;
+    const resolvedCi: Pr["ci"] = rowCi ?? word;
     return {
       repo: p.repo, number: p.number, draft, step, ci: resolvedCi,
       ...(note ? { note } : {}),
@@ -467,7 +469,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     openPullRequests,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
-    way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", merged: mergedPrs, plain }) : null,
+    way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
