@@ -11,6 +11,8 @@ LOG="$RUNNER_DIR/guard-fp-cadence.log"
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 
 resolve_primary() {
     local common
@@ -128,8 +130,11 @@ cmd_arm() {
 }
 
 cmd_status() {
+    local entries entry
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     if [ -f "$LOG" ]; then
         echo "  run log    $LOG (last write: $(date -r "$LOG" '+%F %H:%M'))"

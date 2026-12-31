@@ -387,7 +387,7 @@ esac
 if node "$HOOKS/wire-hook-bash.mjs" --check "$SETTINGS" >"$TMP/wire.out" 2>&1; then ok "R13 wire-hook-bash.mjs --check passes"
 else bad "R13 wire-hook-bash.mjs --check: $(head -c 300 "$TMP/wire.out")"; fi
 mkdir -p "$TMP/home"
-[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if HOME="$TMP/home" node --test "$HOOKS/stop-queue.test.mjs" >"$TMP/sq.out" 2>&1; then ok "R13 stop-queue.test.mjs passes"
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if HOME="$TMP/home" bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$HOOKS/stop-queue.test.mjs" >"$TMP/sq.out" 2>&1; then ok "R13 stop-queue.test.mjs passes"
 else bad "R13 stop-queue.test.mjs fails: $(grep -m3 -E 'not ok|AssertionError' "$TMP/sq.out")"; fi
 if bash "$REPO/scripts/codex/test-codex-hook-parity.sh" >"$TMP/parity.out" 2>&1; then ok "R13 test-codex-hook-parity.sh passes"
 else bad "R13 test-codex-hook-parity.sh fails: $(grep -m3 FAIL "$TMP/parity.out")"; fi

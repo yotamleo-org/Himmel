@@ -1,31 +1,5 @@
 // scripts/lanes/verify-return.mjs
-// Did completed
-// lane work actually come back? A STANDALONE verifier, deliberately not a
-// wrapper edit on spawn-glm.ts or await-glm-worker.sh (Wave-1 property, locked
-// by Phase 0.1). Read-only git/gh; four checks, first failure wins; one line
-// out; a flow-runs ledger row; NEVER a Jira transition.
-//
-//   node scripts/lanes/verify-return.mjs <branch> [--ticket PROJECT-N] [--no-ledger]
-//
-// Checks (first failure wins):
-//   1. no-upstream      git for-each-ref refs/heads/<b> --format=%(upstream:short)
-//                       empty -> the orphan class (branches nothing can merge).
-//   2. empty-diff       git rev-list --count origin/main..<b> == 0 -> the ~30%
-//                       zero-output silent-death class.
-//   3. no-pr            gh pr list --head <b> --json number empty -> work that
-//                       exists but the single writer cannot see to merge.
-//   4. no-test-receipt  head commit lacks a `Platforms tested:` / `Tests:`
-//                       trailer -> "looks right" is not an acceptance test.
-//
-// Output contract: exactly one stdout line —
-//   PASS <ticket> <branch>
-//   FAILED <ticket> <branch> <first-failed-check>
-// Exit 0 = PASS, 1 = FAILED, 2 = cannot evaluate (git/gh errored — a gh
-// network failure must NOT read as "no PR"; fail closed, never a verdict).
-// A branch ahead of origin/main with no upstream gets a hint on stderr.
-// Contract-failing dispatches are counted, never silently absorbed: every
-// evaluated run appends one end-row to the flow-runs ledger (best-effort — a
-// ledger write failure warns on stderr but never flips the verdict).
+// Did completed lane work actually come back?
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';

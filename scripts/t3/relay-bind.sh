@@ -1,39 +1,61 @@
 #!/usr/bin/env bash
-# scripts/t3/relay-bind.sh - bind a T3 thread to a handover doc and a row in the chief's fleet manifest, so a worker in
-# that thread reaches the chief through the marker bullets every other worker already writes (design r4).
-#
-#   relay-bind.sh prepare --manifest <m> --ticket <KEY-n> --label N<k> --slug <s> --writes <file>... [--completes yes|no]
-#   relay-bind.sh attach  --manifest <m> --doc <d> --thread <threadId>
-#   relay-bind.sh scan    --manifest <m>          the waiter's call: path B binding, notice re-sends, upkeep
-#   relay-bind.sh unbind  --manifest <m> <threadId>
-#
-# OFF BY DEFAULT: the switch is `.t3.relay_instances` in $HOME/.himmel/config.json (read here and in provider-instances.sh,
-# no env override). Absent or [], every verb exits 0 before any T3 call. Only `t3 thread list` and `t3-send.sh` (a send to
-# a threadId this script selected) ever reach T3; nothing here starts a thread. A thread title is never read or printed.
-#
-# prepare   path A, before the chief launches: writes <manifest dir>/<KEY>-N<k>-t3-<slug>-<UTC date>.md, adds a lane-t3
-#           lockless row with t3_thread: pending, prints the doc path and the command block for the brief. First it runs
-#           the native launch gate on the doc (brief-lint.sh --core-only --skip-bucket, resume_cwd the T3 project,
-#           HIMMEL_HOOK_INTEGRITY_BYPASS_OK removed). A refusal names the key and the missing record, removes the doc and
-#           exits 3; a pass writes a `> **Launch gate:** passed` line and a `> **Core gate:**` line for each bypass.
-# attach    path A, after the launch: sets the row's t3_thread to the threadId the launch tool returned. A listed doc with
-#           no `> **Launch gate:** passed` line, or whose ticket (from the doc name) and Writes line fail the gate, is
-#           refused, rc 3.
-# scan      path B: binds an idle (whitelisted status) unsettled thread on a `<id>_relay` instance whose base id is listed,
-#           sends the fixed notice, re-sends pending notices (at most 3 sends a row), unbinds a row whose thread left the
-#           list or settled for T3_RELAY_UNBIND_DAYS (default 3) with no READY/BLOCKED newest bullet, and keeps one owner
-#           per bucket by the live chief's queue lock. Printed lines carry only threadIds, labels, counts and rc numbers:
-#             BOUND <id> <label>  UNBOUND <id> <label>  ASK-THREAD-PR <id> <label> linked=<n>  BIND-REFUSED <id> <why>
-#             BIND-SEND-FAILED <id> rc=<n>  BIND-GAVE-UP <id>  OWNER-TAKEN <old stem> rows=<copied|none>
-# unbind    removes the row and records the tombstone in one write, so the thread is never bound again.
-#
-# Exit: 0 nothing new; 1 something was printed; 2 usage or config failure (also an unreadable owner status or a stuck
-# owner lock); 3 the launch gate refused prepare or attach, or attach found no gate record, no ticket in the doc name or
-# no Writes line; 4 `t3 thread list` failed or a field the pass reads is missing (stderr names it); 5 this manifest is not
-# the owner and the owner is live (its own re-sends and upkeep still ran), or a takeover ran out of pass time (nothing else ran; it retries next pass).
-# Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_RELAY_UNBIND_DAYS. Siblings are found beside this file.
+# scripts/t3/relay-bind.sh — bind T3 relay threads to handover docs and fleet-manifest rows.
 # Platform: Linux (util-linux flock, GNU timeout), bash 3.2+, jq.
+# Exit: 0 nothing new; 1 output printed; 2 usage/config/lock error; 3 launch gate refused; 4 thread list failed; 5 owner live or pass timed out.
 set -uo pipefail
+
+help_text() {
+    cat <<'EOF'
+relay-bind.sh — bind a T3 relay thread to a handover doc and a fleet-manifest row.
+
+WARNING: Writes handover docs, edits the fleet manifest, and in `scan` sends
+notices via t3-send.sh. OFF BY DEFAULT: controlled by `.t3.relay_instances` in
+$HOME/.himmel/config.json (no env override). When absent or [], every verb
+exits 0 before any T3 call. Only `t3 thread list` and `t3-send.sh` reach T3;
+never starts a thread and never reads or prints thread titles.
+
+Usage:
+  relay-bind.sh prepare --manifest <m> --ticket <KEY-n> --label N<k> --slug <s> --writes <file>... [--completes yes|no]
+  relay-bind.sh attach  --manifest <m> --doc <d> --thread <threadId>
+  relay-bind.sh scan    --manifest <m>
+  relay-bind.sh unbind  --manifest <m> <threadId>
+
+Verbs:
+  prepare   Write <manifest dir>/<KEY>-N<k>-t3-<slug>-<UTC date>.md, run the
+            native launch gate (exits 3 and removes doc on refusal), add a
+            pending lane-t3 row, and print the doc path + brief block.
+            (--completes defaults to no.)
+  attach    Verify the launch gate on <doc> (exits 3 if missing/failed) and set
+            the manifest row's t3_thread to <threadId>.
+  scan      Bind idle unsettled threads on listed `<id>_relay` instances,
+            send/re-send notices (max 3 sends/row), unbind absent threads (at
+            once, without checking bullets) and threads settled >
+            T3_RELAY_UNBIND_DAYS (default 3) with no READY/BLOCKED newest
+            bullet, and maintain one owner per bucket. Prints structured status
+            lines: BOUND, UNBOUND, ASK-THREAD-PR, BIND-REFUSED,
+            BIND-SEND-FAILED, BIND-GAVE-UP, OWNER-TAKEN.
+  unbind    Remove the row and record a tombstone so the thread is never
+            re-bound.
+
+Environment:
+  T3_SEND_BIN           t3 CLI binary (default: $HOME/.t3/bin/t3)
+  T3_SEND_PROJECT       project root (default: this repo's root)
+  T3_RELAY_UNBIND_DAYS  settled days before unbind (default: 3)
+
+Exit codes:
+  0  ok (prepare/attach/unbind, scan with nothing new, or relay_instances absent/[])
+  1  scan printed output or ran out of pass time before thread list
+  2  usage or config failure (also unreadable owner status or stuck owner lock)
+  3  launch gate refused prepare/attach, or attach missing gate/ticket/Writes
+  4  `t3 thread list` failed or missing required field
+  5  another live owner holds the bucket (own upkeep still ran), or takeover
+     ran out of pass time
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) help_text; exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -53,7 +75,17 @@ MAX_RESENDS=3
 ID_RE='^[A-Za-z0-9:_-]{1,128}$'
 
 die() { echo "relay-bind: $2" >&2; exit "$1"; }
-usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() {
+    cat >&2 <<'EOF'
+that thread reaches the chief through the marker bullets every other worker already writes (design r4).
+
+  relay-bind.sh prepare --manifest <m> --ticket <KEY-n> --label N<k> --slug <s> --writes <file>... [--completes yes|no]
+  relay-bind.sh attach  --manifest <m> --doc <d> --thread <threadId>
+  relay-bind.sh scan    --manifest <m>          the waiter's call: path B binding, notice re-sends, upkeep
+  relay-bind.sh unbind  --manifest <m> <threadId>
+EOF
+    exit 2
+}
 
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || die 2 "cannot load scripts/lib/prim.sh"

@@ -87,6 +87,11 @@ Also add the retry flag.'
 run "$T/status-then-ask.md" "$T/bare.md"
 if [ "$RC" -eq 1 ]; then pass "status line followed by a new ask -> 1"; else fail "status then ask exit $RC: $OUT"; fi
 
+put long-ask.md "Also add the retry flag.
+$(seq -f 'background line %.0f' 20000)"
+run "$T/long-ask.md" "$T/bare.md"
+if [ "$RC" -eq 1 ]; then pass "a new ask at the head of a long text -> 1"; else fail "long ask exit $RC: $OUT"; fi
+
 put locked.md 'Pivot to the docs sweep.'
 chmod 000 "$T/locked.md"
 if [ ! -r "$T/locked.md" ]; then

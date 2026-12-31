@@ -358,6 +358,19 @@ else
     chmod 600 "$tmp/locked.jsonl"
 fi
 
+echo "== a jq library in the home folder changes nothing =="
+new_keyed_home
+: > "$S/taint/sT"
+printf '%s\n' '{"policy":{"peer_taint_scope":"all"}}' > "$H/.himmel/config.json"
+# shellcheck disable=SC2016 # jq text, not shell
+printf '%s\n' 'def has($k): false;' > "$H/.jq"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$D"; expect "tainted, a library that redefines has: git status is still denied" 2
+printf '%s\n' 'def type: "x";' > "$H/.jq"
+run_hook "$MARK" "$(jpost sJ PostToolUse x "out $GOOD")"
+if [ -e "$S/taint/sJ" ] && [ "$(pending_count sJ)" = 0 ]; then pass "a library that redefines type: a verified marker still taints"; else fail "a library that redefines type: a verified marker still taints" "rc=$RC err=$ERR"; fi
+run_hook "$RESUME" "$(jq -cn --arg p "$tmp/transcript.jsonl" '{session_id:"sJr",hook_event_name:"SessionStart",source:"resume",transcript_path:$p}')"
+if [ -e "$S/taint/sJr" ] && [ "$(pending_count sJr)" = 0 ]; then pass "a library that redefines type: resume from a marked transcript still taints"; else fail "a library that redefines type: resume from a marked transcript still taints" "rc=$RC err=$ERR"; fi
+
 echo "== mark hook mutation rows =="
 new_keyed_home
 # shellcheck disable=SC2016 # sed text, not shell

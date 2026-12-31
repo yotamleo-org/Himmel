@@ -77,12 +77,12 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `session` | the transcript's file name; a subagent's is its `agent-…` id |
 | `parent` | the session id a subagent belongs to, else `null` |
 | `lane` | `claude` (all models `claude-*`), `codex` (all `gpt-*`), else `other` |
-| `class` | `chief`, `worker`, `judge`, `brief-drafter`, `subagent`, `critic`, `release-mgr`, `other` |
+| `class` | `chief`, `worker`, `judge`, `brief-drafter`, `subagent`, `critic`, `release-mgr`, `unknown` |
 | `model` | the models of the row's calls, sorted, comma-joined |
 | `phase` | see below |
 | `account` | the login in use at each call's time: 16 hex, or `unknown` (see "Login on a row") |
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
-| `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
+| `role_rule` | `launch-record-v3` on new rows (see "Session roles") |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
 | `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript; a record that was copied from another transcript is no call) and their tokens at each call's final usage |
 | `usd` | the calls priced per model from `scripts/lanes/lib/model-prices.tsv`; `null` when no call was priced |
@@ -225,10 +225,10 @@ and a missing runtime fails closed (exit 1, nothing written), never open.
 
 **State schema 2** (`<store>/phase-cost-state/<key>.json`): `schema`, `off` (the saved
 byte offset), `last` (the last-tool cursor), `agg` (`day|phase|account` to `calls, i, o, cr, c5,
-c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`, and `copies` once a copied record was left out.
+c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `refused`, and `copies` once a copied record was left out.
 `seen` holds, for each call, its ids, model, normalized counters, the `day|phase|account` of its
 first usage (`null` when the call does not count here) and its contribution in integer nanodollars. It holds no message text and no
-title; a title is reduced to a class word (`chief`, `worker`, `other`) as it is read.
+title. The collector ignores older title classes.
 
 **Final usage.** A call is one message id (else one request id, else one line by byte
 offset) per transcript, reduced by `foldUsageCall` in `scripts/lanes/model-price.mjs`. When
@@ -255,12 +255,17 @@ before any run read it; and `reread-report.sh` also takes a record with another 
 copy, which the collector and the correction don't.
 
 The first run with that rule writes its day to `<store>/copies-counted-until` (a new store
-gets `0000-00-00`) and no later run changes it. Up to that day the Cost page and the Morning
+gets `0000-00-00`). Up to that day the Cost page and the Morning
 report warn that a day with Claude work in T3 Code can be too high. The Cost page shows one
 day at a time. Its coverage note also applies after that date. Unmarked copies can count twice
 until corrected. Calls without IDs and copies in differently named helper files can still
 count twice after correction. A call can be missing if the collector never read the original
 and all copies moved. Stored helper launches can still include copies in Routing.
+
+After a correction the second line of the marker gives the last day checked.
+The Cost page and Morning report omit the warning through that day. A partial
+correction leaves the warning on later days. The backup keeps the day comparison
+in `comparison.txt` and undo restores the old marker.
 
 **Correcting stored copies.** A store that was filled by a collector without that rule holds
 such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and corrects it:
@@ -326,26 +331,11 @@ parent or a subagent was rotated away), the unit is pending: its states, rows an
 checkpoint entry stay as they were, the run goes on with every other unit, and the
 checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
 
-**Title classes (`role_rule`).** A session title is classed in this order: a worker id
-(`-N<digits>[a-z]?-`) makes it `worker`; else `console` anywhere, or a `-chief` suffix (the
-chief launcher's shape, `<KEY>-nextleg-<date><letters>-<name>-chief` or `<KEY>-<n>-chief`), makes it `chief`; else a
-leading `HIMMEL-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
-`other`. The per-ticket `kind` in `usage-compute.sh` (`console`, `judge` or `leg`) tests the worker id
-first for `console`, so a `...-chief-duty-sweep` worker gets the stored `leg` kind and counts under its ticket's worker total, not `totals.console` <!-- old-term-ok: `totals.console` is the stored field name -->
-(a title that also holds `judge` is still `judge`, as before).
-
-**A store written under `legacy-v1`.** The earlier rule classed any title holding
-`chief` or `console` as `chief`, so those rows count workers and design sessions as chief
-turns (181.82 USD, 22.2 % of the chief turns of 2026-11-24 to 2026-11-25). A state keeps the
-class word it computed (`tc_class`, `ac_class`), and a transcript is read from its saved offset only, so
-until a state is rebuilt (its file under `phase-cost-state/` removed, then the transcript is read
-from byte 0) its session keeps the `legacy-v1` class. Rows already written keep `role_rule: legacy-v1`;
-a row the collector writes after the change carries `launch-shape-v2` **whatever class the state holds**,
-because the field names the collector's rule at write time, not how the class was computed. So
-`role_rule` does not separate a rebuilt session from a resumed legacy one: only a rebuilt state is
-certain to carry the new class, and the cumulative emitter then closes the old `chief-turns` row with
-a zero row. A chief share read across the change mixes the two rules for the same days until the
-states of those days are rebuilt.
+**Session roles.** The collector matches a launch record by session ID and keeps its role.
+A helper uses its agent type. The first prompt can still identify a critic or release manager.
+A session with no such evidence has an unknown role, even if somebody renames it.
+Existing rows keep their old classes until the collector processes those sessions again.
+The per-ticket kind and the separate reread report still use titles.
 
 **Reverting this change.** Rows written under it carry `usage_rule` and `role_rule`. The
 earlier collector keys `seen` by bare message id and reads `tc`/`ac`, which a schema 2

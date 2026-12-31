@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: launch checks fail closed on an existing unreadable or corrupt Codex bank cache or denial page record, and a clean fresh start (no record) still launches
+# evidence: launch checks fail closed on an existing unreadable or corrupt Codex bank cache
 # verify: fix
 # mutate: scripts/t3/launch-preflight.sh::"cache unreadable"*::+1
-# not-shown: a real operator bank cache or denial-acks directory and macOS; the records are synthetic and built in the bwrap sandbox (https://github.com/containers/bubblewrap)
+# not-shown: a real operator bank cache and macOS; the records are synthetic and built in the bwrap sandbox (https://github.com/containers/bubblewrap)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -46,36 +46,6 @@ if [ "$(id -u)" = 0 ]; then
 else
     [ "$rc" -eq 1 ] || fail "an unreadable bank cache was not refused (rc $rc)"
     case "$out" in *"BANK unreadable"*) ;; *) fail "the unreadable refusal does not name the bank cache" ;; esac
-fi
-
-echo "4. denial page record: absent, corrupt, valid and acked, unreadable"
-export HIMMEL_DENIAL_ACK_DIR="$w/acks"
-haw() { bash scripts/handover/chief-kit/headed-arm-worker.sh --dry-run --no-profile PROJ-13110-w "$w/doc.md" "$w/sig" 99999999999 "$w/log" claude-sonnet-5 2>&1; }
-printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 3\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$w/repo" > "$w/doc.md"
-out="$(haw)"; rc=$?
-echo "   no record rc=$rc"
-case "$out" in *"denial record"*) fail "an absent denial record was refused" ;; esac
-mkdir -p "$w/acks"
-printf 'garbage without fields\n' > "$w/acks/PROJ-13110-w.page"
-out="$(haw)"; rc=$?
-echo "   corrupt rc=$rc"
-[ "$rc" -eq 14 ] || fail "a corrupt denial record did not exit 14 (rc $rc)"
-case "$out" in *"is corrupt"*) ;; *) fail "the corrupt refusal does not say corrupt" ;; esac
-printf 'worker=x\ncount=1\nclass=SHIP-STEP\nts=100\n' > "$w/acks/PROJ-13110-w.page"
-printf 'worker=x\ncount=1\nclass=SHIP-STEP\nts=200\n' > "$w/acks/PROJ-13110-w.ack"
-out="$(haw)"; rc=$?
-echo "   valid acked rc=$rc"
-[ "$rc" -eq 0 ] || fail "a valid acked denial record did not launch (rc $rc)"
-case "$out" in *"denial record"*) fail "a valid acked denial record was refused" ;; esac
-chmod 000 "$w/acks/PROJ-13110-w.page"
-out="$(haw)"; rc=$?
-chmod 600 "$w/acks/PROJ-13110-w.page"
-echo "   chmod 000 rc=$rc"
-if [ "$(id -u)" = 0 ]; then
-    echo "   skipped: running as root, chmod 000 is not enforced"
-else
-    [ "$rc" -eq 14 ] || fail "an unreadable denial record did not exit 14 (rc $rc)"
-    case "$out" in *"is unreadable"*) ;; *) fail "the unreadable refusal does not say unreadable" ;; esac
 fi
 
 echo "EVIDENCE-CLAIM holds"

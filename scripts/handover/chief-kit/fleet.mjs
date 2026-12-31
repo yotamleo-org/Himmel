@@ -1,26 +1,7 @@
 #!/usr/bin/env node
 // fleet.mjs — A local status UI for the chief's workers, headed or
-// headless: one row per worker (runtime, process, lock, newest status bullet, PR + CI,
-// last session-log line) plus the fleet/bank header and a "needs the chief"
-// strip. With workers moving to headless background sessions there is no window to
-// glance at; this page is the glance.
-//
-//   node fleet.mjs --doc <chief doc> --serve [--port 7788]   live page, polls /api/fleet
-//   node fleet.mjs --doc <chief doc> --out <file.html>       static snapshot (publishable)
-//   node fleet.mjs --doc <chief doc> --json                  the snapshot as JSON
-//   common: [--logs <launch-log dir>] [--handover-root <dir>] [--repo <dir>]
-//
-// READ-ONLY. The server binds 127.0.0.1 (there is no flag to change that), answers
-// GET/HEAD only, and has no route that runs anything or writes anywhere. Sources:
-// the chief doc's `## Live state` workers: block, each worker doc's `## Results`, the
-// queue-lock sweep, /proc, usage-preflight.sh, gh, and the launch logs. Nonces, lock
-// tokens and token spans are redacted from every string BEFORE it is put in the
-// snapshot (so the JSON endpoint is as clean as the page); the page renders with
-// textContent only, and the embedded snapshot has `<` escaped.
-//
-// PLATFORM GUARD: The chief kit is Linux-only (/proc, the
-// konsole launch logs). Node ESM, no dependencies.
-//
+// headless, with what needs the chief.
+// PLATFORM GUARD: the chief kit is Linux-only (/proc).
 import { execFile } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -32,6 +13,24 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
 
 const USAGE = 'usage: fleet.mjs --doc <console doc> (--serve [--port 7788] | --out <file.html> | --json) [--logs <dir>] [--handover-root <dir>] [--repo <dir>]';
+if (['-h', '--help'].includes(process.argv[2])) {
+    process.stdout.write(`fleet.mjs - a page that shows the chief's workers.
+
+usage: fleet.mjs --doc <chief doc> --serve [--port 7788]      a live page, on this machine only
+       fleet.mjs --doc <chief doc> --out <file.html>          the page as one file
+       fleet.mjs --doc <chief doc> --json                     the same facts as JSON
+       fleet.mjs --ready-lines <tsv>                          READY and MERGED marks of the first column
+
+It writes nothing but the --out file, which it replaces, and it redacts nonces and lock tokens.
+  --logs <dir>           the launch logs (default: himmel-chief in XDG_RUNTIME_DIR, else
+                         himmel-chief-<uid> in TMPDIR or the system temp folder)
+  --handover-root <dir>  default: HANDOVER_DIR, else two levels above the doc's folder
+  --repo <dir>           default: this checkout
+
+exit: 0; 1 no such doc, or the port is taken; 2 usage
+`);
+    process.exit(0);
+}
 const args = process.argv.slice(2);
 
 function parseReadyLine(line) {

@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Smoke / invariant tests for scripts/telegram/auto-action.sh (B2).
-#
-# auto-action.sh is the privileged half of the remote auto-action surface: the
-# trusted bridge invokes it (argv array) to resolve a ticket|path to a resume
-# handover and wake the chief's T3 thread. These tests stub the send and thread
-# commands (AUTO_ACTION_SEND_CMD, AUTO_ACTION_THREAD_CMD) so nothing is ever sent, and use a
-# fixture HANDOVER_DIR so resolution is deterministic.
 set -uo pipefail
 
 AA="$(cd "$(dirname "$0")" && pwd)/auto-action.sh"

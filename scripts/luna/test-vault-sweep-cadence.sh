@@ -2,11 +2,6 @@
 # scripts/luna/vault-sweep-cadence.sh arms a cron'd sweeper that commits and pushes the
 # luna vault with Obsidian closed, and tells the live chief (Telegram only when no chief
 # is live) when a pre-commit hook refuses the commit: one line naming hook, file and reason.
-#
-# Hermetic: a scratch vault with a local bare remote and a plain .git/hooks/pre-commit that
-# runs the REAL shellcheck on staged *.sh files, a stub crontab, stub chief sweep, stub
-# inbox sender and stub Telegram sender. Never the live vault, crontab, queue, inbox or
-# Telegram. SKIPs loud (never false-greens) without git, flock or shellcheck.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
