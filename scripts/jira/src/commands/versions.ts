@@ -281,6 +281,13 @@ export function projectFromKey(key: string): string {
   return key.slice(0, idx);
 }
 
+export function versionReadBackError(key: string, version: string, err: unknown): Error {
+  const cause = err instanceof Error ? err.message : String(err);
+  return new Error(
+    `PUT applied for ${key} (${version}) but the read-back failed: ${cause}; check with get before retrying`,
+  );
+}
+
 async function verifyVersionField(
   key: string,
   field: 'fixVersions' | 'versions',
@@ -289,9 +296,17 @@ async function verifyVersionField(
   name: string,
 ): Promise<void> {
   const { request } = await import('../client.js');
-  const got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${field}`);
-  const raw = got.fields?.[field];
+  const scoped = field === 'fixVersions' && op === 'add';
+  let got: { fields?: Record<string, unknown> };
+  try {
+    got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${field}`);
+  } catch (e) {
+    if (scoped) throw versionReadBackError(key, name, e);
+    throw e;
+  }
+  const raw = got?.fields?.[field];
   if (!Array.isArray(raw)) {
+    if (scoped) throw versionReadBackError(key, name, new Error(`read-back returned no ${field} list`));
     throw new Error(`${label} ${key}: ${field} was not changed — the read-back returned no ${field} list to check.`);
   }
   const names = (raw as Array<{ name?: string }>).map((v) => v.name ?? '');
