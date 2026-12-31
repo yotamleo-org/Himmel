@@ -59,6 +59,16 @@ trap "rm -rf \"\$root\"" EXIT
 root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
 EOF
 row "an escaped variable expands on exit" 0 "$W/test-deferred.sh"
+cat >"$W/test-literal-root.sh" <<'EOF'
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
+trap "rm -rf '\$root'" EXIT
+EOF
+row "single quotes on exit leave the escaped variable literal" 1 "$W/test-literal-root.sh"
+cat >"$W/test-expanded-root.sh" <<'EOF'
+root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
+trap "rm -rf '$root'" EXIT
+EOF
+row "an already expanded root inside single quotes is removed" 0 "$W/test-expanded-root.sh"
 cat >"$W/test-read.sh" <<'EOF'
 content="$(<"$file")"
 root="$(mktemp -d "$TMPDIR/root.XXXXXX")"
@@ -161,6 +171,26 @@ awk '/^describe\("right"/ { print "describe.each\140a"; print "1"; sub(/^describ
 row "a multiline parameterized sibling cannot cover the shared root" 1 "$W/multiline.test.ts"
 { echo "const x = 1; // describe.each\`"; cat "$W/leak.test.ts"; } >"$W/comment.test.ts"
 row "a tag inside a comment cannot hide the next allocation" 1 "$W/comment.test.ts"
+cat >"$W/template.test.ts" <<'EOF'
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "x-")); });
+afterEach(() => { fetch(`http://127.0.0.1:${port}`); });
+it("one", () => { rmSync(root, { recursive: true }); });
+it("two", () => {});
+EOF
+row "a URL in a template cannot extend teardown into the next test" 1 "$W/template.test.ts"
+cat >"$W/apostrophe.test.ts" <<'EOF'
+const s = `don't`; root = mkdtempSync(join(tmpdir(), 'x-'));
+EOF
+row "an apostrophe inside a template cannot hide an allocation" 1 "$W/apostrophe.test.ts"
+cat >"$W/tagged-url.test.ts" <<'EOF'
+describe.each`url | http://example.test`("urls", () => {
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), "x-")); });
+});
+EOF
+row "a URL in a tagged template cannot hide later allocations" 1 "$W/tagged-url.test.ts"
+cp "$W/tagged-url.test.ts" "$W/tagged-clean.test.ts"
+echo 'afterEach(() => rmSync(root, { recursive: true }));' >>"$W/tagged-clean.test.ts"
+row "the outer group can clean a tagged fixture" 0 "$W/tagged-clean.test.ts"
 sed 's/afterEach(() => reset());/afterEach(() => rmSync(root, { recursive: true }));/' "$W/blocks.test.ts" >"$W/group.test.ts"
 row "cleanup in the same group covers the shared root" 0 "$W/group.test.ts"
 sed 's/^describe("left"/describe.each([[1]])("left"/' "$W/group.test.ts" >"$W/each.test.ts"

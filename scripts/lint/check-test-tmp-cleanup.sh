@@ -70,9 +70,9 @@ def removals(action, double):
         recursive = False
         for word, token in zip(words[1:], raw[1:]):
             recursive |= word == "--recursive" or bool(re.fullmatch(r"-[fRr]*[rR][fRr]*", word))
-            if not recursive or (token.startswith("'") and not double):
-                continue
             delayed = double and word.startswith("\\$")
+            if not recursive or (token.startswith("'") and (not double or delayed)):
+                continue
             if delayed:
                 word = word[1:]
             yield word, double and not delayed
@@ -122,6 +122,24 @@ PY
 fi
 
 awk '
+    function source_line(s,   out, i, c) {
+        out = prefix
+        prefix = ""
+        for (i = 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (quote != "") {
+                if (c == "\\") i++
+                else if (c == quote) quote = ""
+            } else if (c == "\140" || c == "\047" || c == "\"") {
+                quote = c
+                if (c == "\140") out = out c
+            } else if (substr(s, i, 2) == "//") break
+            else out = out c
+        }
+        if (quote == "\140") { prefix = out; return "" }
+        quote = ""
+        return out
+    }
     function finish(   i, clean, g) {
         for (i = 1; i <= n; i++) {
             clean = !shared[i] && index(body, "rmSync(" var[i] ",")
@@ -134,28 +152,22 @@ awk '
     FILENAME ~ /[.]sh$/ { next }
     FNR == 1 {
         finish(); file = FILENAME; n = 0
-        body = pending = prev = ""; setup = closing = depth = eachCall = tagged = 0
+        body = pending = prev = prefix = quote = ""; setup = closing = depth = eachCall = 0
         group = ++serial; for (key in parent) delete parent[key]
         for (key in table) delete table[key]
     }
-    /^[[:space:]]*\/\// { next }
     {
         code = $0
-        if (tagged) {
-            if (!sub(/^[^\140]*\140/, "describe", code)) next
-            tagged = 0
-        }
-        gsub(/"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047/, "", code)
         gsub(/\\\//, "_", code)
-        sub(/\/\/.*/, "", code)
+        code = source_line(code)
+        if (code ~ /^[[:space:]]*$/) next
         gsub(/describe([.](skip|only))+[.]each/, "describe.each", code)
         if (code ~ /describe[.]each</) {
             gsub(/=>/, "=", code)
             while (gsub(/<[^<>]*>/, "", code)) {}
         }
-        gsub(/describe[.]each\140[^\140]*\140/, "describe", code)
-        if (code ~ /describe[.]each\140/) { tagged = 1; next }
-        gsub(/\140([^\140\\]|\\.)*\140/, "", code)
+        gsub(/describe[.]each\140/, "describe", code)
+        gsub(/\140/, "", code)
         gsub(/(^|[;{}[:space:]])(const|let|var)[[:space:]]+/, ";", code)
         gsub(/[[:space:]]/, "", code)
         rest = code
