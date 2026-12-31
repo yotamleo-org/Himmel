@@ -16,7 +16,32 @@ parts() { printf '%s\n' "$@" > "$fx/picked"; got=$(cd "$repo" && bash "$here/pic
 parts scripts/ci/test-pick-tests.sh
 is "one short test takes one runner" 'picked=["scripts/ci/test-pick-tests.sh"] parts=["1/1"] go= '
 parts package:scripts/jira go:core
-is "a package goes apart, Go to its own job" 'picked=["package:scripts/jira"] parts=["others"] go=core '
+is "a package goes apart, Go to its own job" 'picked=["package:scripts/jira"] parts=["others 1/1"] go=core '
+parts test-short.py
+is "one short Python test takes one runner" 'picked=["test-short.py"] parts=["others 1/1"] go= '
+nine=(bun:scripts/telegram scripts/lib/test-fleet-runtime.py scripts/telegram/chief-route.test.ts
+    bun:scripts/config-ui package:scripts/jira scripts/handover/chief-kit/test-chief-wait-stream.py
+    scripts/hooks/run-hook-with-bash.test.mjs package:marketplace/plugins/himmel-bus scripts/handover/chief-kit/test-owed-events.py)
+parts "${nine[@]}"
+labels='["others 1/6","others 2/6","others 3/6","others 4/6","others 5/6","others 6/6"]'
+if [[ "$got" == *" parts=$labels "* ]]; then pass "six runners fit the nine entries"; else fail "wrong split: $got"; fi
+: > "$fx/all"
+for k in 1 2 3 4 5 6; do
+    if bash "$here/pick-parts.sh" --others "$k/6" "$fx/picked" > "$fx/part" &&
+        bash "$here/pick-parts.sh" --others "$k/6" "$fx/picked" > "$fx/again" &&
+        [ -s "$fx/part" ] && cmp -s "$fx/part" "$fx/again"; then pass "part $k is stable"; else fail "missing or unstable part $k"; fi
+    if awk -F '\t' 'NR == FNR { cost[$1] = $2; next } { total += cost[$0] } END { exit (total > 298) }' "$here/other-durations.tsv" "$fx/part"; then
+        pass "part $k fits in 298 seconds"
+    else fail "part $k exceeds the longest entry"; fi
+    cat "$fx/part" >> "$fx/all"
+done
+if diff -u <(sort "$fx/picked") <(sort "$fx/all"); then pass "every entry runs exactly once"; else fail "lost or repeated entries"; fi
+CI_MAX_SHARDS=2 parts "${nine[@]}"
+if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "the runner cap wins"; else fail "ignored cap: $got"; fi
+parts test-{1..12}.py
+if [[ "$got" == *' parts=["others 1/1"] '* ]]; then pass "twelve unlisted tests fit"; else fail "too many parts: $got"; fi
+parts test-{1..13}.py
+if [[ "$got" == *' parts=["others 1/2","others 2/2"] '* ]]; then pass "thirteen unlisted tests split"; else fail "wrong default duration: $got"; fi
 parts go:core go:controlplane
 is "Go alone needs no runner of the shell tests" 'picked=[] parts=[] go=core controlplane '
 mkdir -p "$fx/ci" "$fx/lib"
@@ -25,6 +50,21 @@ printf '#!/usr/bin/env bash\n' > "$fx/ci/run-shell-tests.sh"
 echo scripts/ci/test-pick-tests.sh > "$fx/picked"
 if got=$(cd "$repo" && bash "$fx/ci/pick-parts.sh" "$fx/picked" 2> "$fx/err"); then fail "without the table of skipped suites the pick is '$got'"; else pass "without the table of skipped suites the split is red"; fi
 if grep -q 'the table of skipped suites cannot be read' "$fx/err"; then pass "and says why"; else fail "it is red for another reason: $(cat "$fx/err")"; fi
+cp "$here"/{suite-reasons,other-durations}.tsv "$fx/ci/"
+echo 'echo shard_total=1' > "$fx/ci/plan-shards.sh"
+echo 'python3 test-x.py' > "$fx/test-x.sh"
+printf 'test-x.py\ntest-x.sh\n' > "$fx/picked"
+twins() { got=$(cd "$fx" && bash ci/pick-parts.sh picked 2> err | tr '\n' ' '); }
+echo 'echo "[SKIP] test-x.sh — tier: daily only"' > "$fx/ci/run-shell-tests.sh"
+twins
+is "a skipped wrapper leaves Python to run" 'picked=["test-x.py"] parts=["others 1/1"] go= '
+echo 'echo "[RUN ] test-x.sh"' > "$fx/ci/run-shell-tests.sh"
+twins
+is "a wrapper that runs covers its Python twin" 'picked=["test-x.sh"] parts=["1/1"] go= '
+if [ "$(cat "$fx/err")" = 'covered by test-x.sh: test-x.py' ]; then pass "the log names both files once"; else fail "wrong log: $(cat "$fx/err")"; fi
+echo 'python3 test-y.py' > "$fx/test-x.sh"
+twins
+is "a matching stem alone does not cover Python" 'picked=["test-x.sh","test-x.py"] parts=["1/1","others 1/1"] go= '
 : > "$fx/picked"; got=$(cd "$repo" && bash "$here/pick-parts.sh" "$fx/picked" | tr '\n' ' ')
 is "nothing picked, no runner" 'picked=[] parts=[] go= '
 parts packaging/aur/test-pkgbuild.sh
@@ -68,6 +108,7 @@ if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass 
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
+if verdict success failure "$labels"; then fail "tests accepted a failed numbered part"; else pass "a failed numbered part turns tests red"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"
     if verdict "$a" "$b" "$c" "$d" "$e"; then fail "the job tests is green with: $bad"; else pass "the job tests is red with: $bad"; fi
