@@ -2326,7 +2326,7 @@ assert_rc "11982 R14" 2 "$(run_case "$(j_bash 'sed --debug -i s/a/b/ .env')")" #
 assert_rc "11982 R15" 2 "$(run_case "$(j_bash "awk -i inplace -v inplace::enable=0 1 .env")")"
 assert_rc "11982 R16" 2 "$(run_case "$(j_bash "awk --in-place 1 $TMP11982/.env")")"
 assert_rc "11982 ctl sed script naming an option" 0 "$(run_case "$(j_bash "sed -i 's/--dry-run//g' .env")")" # gnu-ok: command text fed to the hook, never run
-assert_rc "11982 ctl awk --lint"0 "$(run_case "$(j_bash "awk --lint -i inplace 1 .env")")"
+assert_rc "11982 ctl awk --lint" 0 "$(run_case "$(j_bash "awk --lint -i inplace 1 .env")")"
 assert_rc "11982 ctl sed -i" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11982 ctl sed --in-place" 0 "$(run_case "$(j_bash 'sed --in-place s/a/b/ .env')")"
 assert_rc "11982 ctl sed -e then -i" 0 "$(run_case "$(j_bash "sed -E -e 's/a b/c/' -i .env")")" # gnu-ok: command text fed to the hook, never run
