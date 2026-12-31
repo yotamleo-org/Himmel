@@ -1,6 +1,5 @@
 import { createInterface } from 'node:readline/promises';
 import type { Command } from 'commander';
-import { request } from '../client.js';
 import { addArea, areasState, effectiveAreas, removeArea, renameArea, tidyName } from './sector-areas.js';
 import { SECTOR_OPT_OUT } from './sector.js';
 
@@ -86,6 +85,7 @@ export async function runSetup(o: SetupOptions, ask: (q: string) => Promise<stri
     console.log('Aborted; nothing was created.');
     return;
   }
+  const { request } = await import('../client.js');
   const [create, , options, screen] = setupCalls(sectors) as [Call, Call, Call, Call];
   const field = await request<{ id: string }>(create.method, create.path, create.body);
   const ctxs = await request<{ values?: Array<{ id: string }> }>('GET', `/field/${field.id}/context`);

@@ -533,6 +533,8 @@ test("the order of work opens the first view in words, in place of the three ans
   expect(el.find((e) => !!e.dataset.top).map((e) => e.dataset.top)).toEqual(["front", "you", "moved", "parked"]);
   expect(el.find((e) => !!e.dataset.answer)).toEqual([]);
   expect(part("front").tags("li").map((li) => li.textContent)).toEqual(["Import eventsTwo of three work.", "Draw the month"]);
+  expect(part("front").tags("summary").map((s) => s.textContent)).toEqual(["Next: 2 more"]);
+  expect(part("front").tags("details")[0].tags("li").map((li) => li.value)).toEqual([1, 2]);
   expect(part("you").textContent).toBe("Needs you1 thing waits for you now. First: Swap the account.1 more can wait.Open your list");
   expect(part("you").dataset.waits).toBe("1");
   expect(part("moved").textContent).toBe("Moved back in the last two daysDark coloursNothing is lost. They come after what is in front.");
