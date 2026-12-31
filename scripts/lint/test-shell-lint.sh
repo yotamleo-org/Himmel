@@ -549,6 +549,70 @@ EOF
 OUT15c="$(bash "$LINT" "$GF_OK" 2>&1)"
 if grepq "$OUT15c" -F '[gnu-flag]'; then fail "gnu-ok marker did not exempt grep -P" "$OUT15c"; else pass "gnu-ok marker exempts grep -P"; fi
 
+printf '\nCase 15b: gnu-flag six more GNU-only habits (touch -d, seq -s, sed \\b, realpath -m, /proc/, /usr/bin/bash)\n'
+GF_SIX_BAD="$TMP_ROOT/gf_six_bad.sh"
+cat > "$GF_SIX_BAD" <<'EOF'
+#!/usr/bin/bash
+set -uo pipefail
+touch -d '2 days ago' "$f"
+touch   -dm '2020-01-01' "$f"
+touch	--date='2020-01-01' "$f"
+seq -s ',' 1 5
+seq   -ws ',' 1 5
+seq	--separator=',' 1 5
+sed -E 's/\bfoo\b/bar/' "$f"
+sed 's/(a|b)/x/; s/\bnative\b/y/' "$f"
+sed "s/\bfoo\b/bar/" "$f"
+bash -c "sed 's/\bfoo\b/bar/' \"$f\""
+realpath -m "$f"
+realpath   -sm "$f"
+realpath	--canonicalize-missing "$f"
+cat /proc/meminfo
+read -r u _ </proc/uptime
+cat "/proc/$pid/stat"
+/usr/bin/bash "$f"
+env /usr/bin/bash "$f"
+bash -c '/usr/bin/bash "$1"' _ "$f"
+BASH_BIN="/usr/bin/bash"
+EOF
+OUT15_SIX_BAD="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_BAD" 2>&1)"
+for gf_line in 1 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22; do
+    assert_contains "15b flags GNU-only habit on line $gf_line" "[gnu-flag] line $gf_line:" "$OUT15_SIX_BAD"
+done
+GF_SIX_CLEAN="$TMP_ROOT/gf_six_clean.sh"
+cat > "$GF_SIX_CLEAN" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+# touch -d '2 days ago' f; seq -s , 1 5; sed 's/\bfoo\b/bar/' f; realpath -m f; cat /proc/meminfo; /usr/bin/bash f
+echo "touch -d '2 days ago' seq -s , sed 's/\bfoo\b/bar/' realpath -m /proc/meminfo /usr/bin/bash"
+printf '%s\n' "touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash"
+touch -t 202001010000 "$f"
+touch -d '2 days ago' "$f" 2>/dev/null || touch -t 202001010000 "$f"
+seq -w 1 5
+sed -E 's/[[:<:]]foo[[:>:]]/bar/' "$f"
+sed 's/\[\[:<:\]\]/\\b/g' "$f"
+sed 's/a/b/' "$f" | grep -E '\bfoo\b'
+realpath -q "$f"
+cat /process/status
+cat "$d/proc/1/stat"
+cat "$d"/proc/1/stat
+/bin/bash "$f"
+for b in /usr/bin/bash /bin/bash; do [ -x "$b" ] && break; done
+x=1 # touch -d seq -s realpath -m /proc/self/stat /usr/bin/bash
+touch -d '2 days ago' "$f" # gnu-ok: Linux-only
+# gnu-ok: Linux-only
+cat /proc/self/stat
+EOF
+OUT15_SIX_CLEAN="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_CLEAN" 2>&1)"
+assert_not_contains "15b clean fixture produces no [gnu-flag] false alarms" "[gnu-flag]" "$OUT15_SIX_CLEAN"
+GF_SHB_OK="$TMP_ROOT/gf_shb_ok.sh"
+printf '#!/usr/bin/bash # gnu-ok: Linux-only\nset -uo pipefail\nprintf ok\n' > "$GF_SHB_OK"
+OUT15_SHB_OK="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SHB_OK" 2>&1)"
+assert_not_contains "15b gnu-ok exempts #!/usr/bin/bash shebang" "[gnu-flag]" "$OUT15_SHB_OK"
+for gf_doc in "touch -d" "seq -s" "realpath -m" "/proc/" "/usr/bin/bash"; do
+    assert_contains "15b --help documents $gf_doc" "$gf_doc" "$HELP"
+done
+
 # are flagged, the scripts/lib/prim.sh calls are not, `# prim-ok:` exempts, and
 printf '\nCase 15p: prim-* detection, lib calls clean, prim-ok exemption, baseline\n'
 PRIM_BAD="$TMP_ROOT/prim_bad.sh"
