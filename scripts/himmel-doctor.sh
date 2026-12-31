@@ -1180,7 +1180,7 @@ _c24_line_paths() {
                     skip_echo=1; in_cmd=0; in_env=0; continue ;;
                 *=*)
                     case "$w" in
-                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\`*) in_cmd=0; in_env=0 ;;
+                        [A-Za-z_]*=\$\(*|[A-Za-z_]*=\"\$\(*|[A-Za-z_]*=\`*|[A-Za-z_]*=\"\`*) in_cmd=0; in_env=0 ;;
                         *) continue ;;
                     esac ;;
                 *) in_cmd=0; in_env=0 ;;

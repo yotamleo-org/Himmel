@@ -1752,6 +1752,9 @@ c24_runner_case 'a missing script in --qmd-js= form' fail '@T@/missing/qmd-eq.js
 c24_runner_case 'a missing script inside x=$(...)' fail '@T@/missing/sub.sh' \
     'x=$(@T@/missing/sub.sh)'
 # shellcheck disable=SC2016
+c24_runner_case 'a missing script inside quoted x="$(...)"' fail '@T@/missing/sub-quoted.sh' \
+    'x="$(@T@/missing/sub-quoted.sh)"'
+# shellcheck disable=SC2016
 c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
     '@T@/missing/redir.sh>@T@/out.log'
 # shellcheck disable=SC2016
@@ -1801,7 +1804,7 @@ c24_runner_case 'an OR fallback after a gated command is not suppressed by the e
     '[ -x @T@/missing/or-after.sh ] && @T@/missing/or-after.sh || @T@/missing/or-after.sh'
 
 echo "== C24: gated path is skipped while ungated sibling fails =="
-t="$(mktemp -d)" || { fail "C24 gated sibling: mktemp -d failed"; exit 1; }
+t="$(mktemp -d "$(dirname "$HIMMEL_DOCTOR_NOOP_HANDOVER")/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 gated sibling: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/usr/bin/env bash\n[ -x %s/missing/gated.sh ] && %s/missing/other.sh\n' "$t" "$t" > "$t/runner/r.sh"
 chmod +x "$t/runner/r.sh"
@@ -1815,7 +1818,7 @@ fi
 rm -rf "$t"
 
 echo "== C24: /bin/sh /runner.sh and bash --norc /runner.sh walk into the runner script =="
-t="$(mktemp -d)" || { fail "C24 /bin/sh runner: mktemp -d failed"; exit 1; }
+t="$(mktemp -d "$(dirname "$HIMMEL_DOCTOR_NOOP_HANDOVER")/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 /bin/sh runner: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n%s/missing/inside-sh.sh\n' "$t" > "$t/runner/r.sh"
 chmod +x "$t/runner/r.sh"
