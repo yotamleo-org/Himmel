@@ -11,8 +11,6 @@
 # A change to a file named in field 3 that moves a line mends the row in the same pull request.
 guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::"PreToolUse": [::+6	expected exactly one Bash --chain command	scripts/hooks/wire-hook-bash.test.mjs#rewrites the known hook inventory through the Bash resolver
 # not caught on 2026-12-25, reported
-guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::"matcher": "PowerShell",::+4	-	scripts/hooks/wire-hook-bash.test.mjs#rewrites the known hook inventory through the Bash resolver
-# not caught on 2026-12-25, reported
 guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::"matcher": "Read|Grep",::+4	-	scripts/hooks/wire-hook-bash.test.mjs#rewrites the known hook inventory through the Bash resolver
 # not caught on 2026-12-25, reported
 guard-in-session	scripts/testing/test-documented-commands.sh	.claude/settings.json::inject-initiative.sh	-	scripts/hooks/wire-hook-bash.test.mjs#installs a missing owned SessionStart entry back into place
@@ -21,13 +19,13 @@ guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-h
 # not caught on 2026-12-25, reported
 guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::  'block-git-stash.sh',	-	scripts/hooks/run-hook-with-bash.test.mjs#MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards
 guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::  'block-write-into-main-checkout.sh',	FAIL slow chain: four copies of F08 under a 500 ms window returned	scripts/hooks/run-hook-with-bash.test.mjs#MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards
-guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::DENY ${basename} (budget=${bound}ms elapsed=${elapsed}ms)::+2	FAIL slow chain: four copies of F08 under a 500 ms window returned	scripts/hooks/run-hook-with-bash.test.mjs#a starved guard-pr-check-literal.sh DENIES the chain instead of being skipped
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::DENY ${basename} (budget=${bound}ms elapsed=${elapsed}ms)::+2	FAIL slow chain: four copies of F08 under a 500 ms window returned	-
 # not caught on 2026-12-25, reported
 guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::chain member not found: ${member}::+1	-	scripts/hooks/run-hook-with-bash.test.mjs#a missing or duplicated member fails the whole chain closed before anything runs
 # not caught on 2026-12-25, reported
 guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::function relayDeny(::+6	-	scripts/hooks/run-hook-with-bash.test.mjs#a deny expressed as JSON on exit 0 short-circuits exactly like exit 2
 guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::function relayDeny(::+7	FAIL the Bash hook did not run	scripts/hooks/run-hook-with-bash.test.mjs#readiness residuals: chain delivery passes the valid allow and relays the valid deny unchanged
-guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::if (code !== undefined) break;	FAIL the Bash hook did not run	scripts/hooks/run-hook-with-bash.test.mjs#real members: under bypassPermissions guard-pr-check-literal still refuses K4 and auto-approve-safe-bash still denies a root walk
+guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::if (code !== undefined) break;	FAIL the Bash hook did not run	-
 # not caught on 2026-12-25, reported
 guard-in-session	scripts/testing/test-documented-commands.sh	scripts/hooks/run-hook-with-bash.js::if (notice === null) return 2;	-	scripts/hooks/run-hook-with-bash.test.mjs#chain caches childEnv and session integrity record once across all members while still denying tampered tail member
 # not caught on 2026-12-25, reported
