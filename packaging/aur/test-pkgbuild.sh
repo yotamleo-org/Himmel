@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# test-pkgbuild.sh -- the AUR package's acceptance test (design
+# test-pkgbuild.sh -- the AUR package's acceptance test.
 # USAGE:
-#   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]
-#   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]
-#   test-pkgbuild.sh --static | --in-container
+#   test-pkgbuild.sh [--runtime docker|podman] [--image <ref>]   in a container: build, install, update, remove
+#   test-pkgbuild.sh --host [--keep] [--namcap <cmd>]   on an Arch host, no root: build the release, install nothing
+#   test-pkgbuild.sh --static | --in-container   no network: tag and addresses | internal, the container's part
 # Exit: 0 all assertions passed | 1 an assertion failed | 2 usage | 3 no usable
 # container runtime (default mode) or no makepkg (--host): not a code failure
 # shellcheck disable=SC2015  # `A && ok || bad`: both helpers return 0, so C never masks a failed A

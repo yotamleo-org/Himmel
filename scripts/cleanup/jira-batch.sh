@@ -14,6 +14,7 @@ Usage: jira-batch.sh plan <stale|version|status>   list the next batch (read-onl
   version   open in a released version, or Done in a later one  -> label version-drift
   status    In Progress without a status change in 14 days, no epics  -> label status-drift
 
+The Jira field "updated" is no measure of age: bulk edits touch nearly every open ticket each week.
 plan needs JIRA_PROJECT_KEY. apply writes nothing when the file has over 20 tickets or another label.
 Exit: 0 ok, 1 refused, or Jira could not be read or written, 2 usage.
 USAGE

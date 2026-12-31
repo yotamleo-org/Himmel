@@ -100,7 +100,15 @@ values the gates depend on are written out:
   a finding at that block.
 - `auto_approvals` off: `check-ci.sh` exits 3 on requested changes, so a bot's
   review state would be a second gate. With `allow_author_approval: false` the
-  author of a pull request cannot ask the bot to approve it.
+  author of a pull request cannot ask the bot to approve it. The old key
+  `request_changes_workflow` is an alias of this one: both with different values are
+  a config error.
+- `profile: chill`: the bot is one reviewer of several, and more nitpicks cost time
+  without a better answer.
+- `review_info: true` keeps the section that shows that this file, not the web
+  settings, drove the review.
+- `auto_review` off: a review on every push would use up the shared rate limit. One
+  review is asked for when the pull request opens (see `enforcement.md`).
 - `finishing_touches` off: each one pushes a bot commit or opens a stacked pull
   request, and a moved head discards the review.
 - `chat.allow_non_org_members: false`: on a public repo anyone could otherwise

@@ -57,6 +57,7 @@ function checkEnv(project: string, fixture: ReadinessFixture | undefined): NodeJ
 
 interface Ran { exit: number | null; stdout: string; failure?: string }
 
+// SIGTERM goes before SIGKILL so the dispatcher can relay it to the group GNU timeout makes: https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html
 function runGroup(args: string[], env: NodeJS.ProcessEnv, ms: number, signal: AbortSignal | undefined): Promise<Ran> {
   return new Promise((resolve) => {
     const child = spawn('bash', args, { detached: true, env, stdio: ['ignore', 'pipe', 'ignore'] });
