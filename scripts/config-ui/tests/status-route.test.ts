@@ -40,7 +40,7 @@ test("the answer joins the sources, with Jira first", async () => {
   const { model, ask } = boot(), m = await model();
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
   expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/held", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
-  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, remainder: 0, residual: 0, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
   expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14]);
   expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
   expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
