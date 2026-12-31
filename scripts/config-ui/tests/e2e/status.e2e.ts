@@ -741,7 +741,9 @@ test("a line with a typed wait reads as waiting in the work rows", async ({ page
   await view(page, "now");
   const row = (text: string) => page.locator('[data-block="now-list"] li[data-work]', { hasText: text });
   await expect(row("Print the report").locator(".w21-tag")).toContainText("waits for word from operator");
-  await expect(row("Read the report").locator(".w21-tag")).toHaveText("nobody has it");
+  await expect(row("Print the report")).toContainText("With mcp:builder-1");
+  await expect(row("Read the report").locator(".w21-tag")).toHaveText("running");
+  await expect(row("Read the report")).toContainText("With desk");
   expect(problems).toEqual([]);
 });
 

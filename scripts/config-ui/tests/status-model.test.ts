@@ -607,8 +607,9 @@ test("held pull requests carry explicit hold details across running/failing/queu
     [14, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
     [15, { ci: "green" as const, conflict: false, branch: "feat/proj-5", title: "feat: [PROJ-5] e", bot: false, draft: false, head: HEAD }],
     [16, { ci: "green" as const, conflict: false, branch: "feat/proj-6", title: "feat: [PROJ-6] f", bot: false, draft: false, head: HEAD }],
+    [17, { ci: "green" as const, conflict: false, branch: "feat/proj-7", title: "feat: [PROJ-7] g", bot: false, draft: false, head: HEAD }],
   ]);
-  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }, { k: 6 }], {
+  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }, { k: 6 }, { k: 7 }], {
     github,
     plain: (s) => s.replace("/secret/path", "(file)"),
     db: db({
@@ -619,6 +620,7 @@ test("held pull requests carry explicit hold details across running/failing/queu
         dbPr(14, "PROJ-4", { head: HEAD }),
         dbPr(15, "PROJ-5", { head: HEAD }),
         dbPr(16, "PROJ-6", { head: HEAD }),
+        dbPr(17, "PROJ-7", { head: HEAD }),
       ],
       rows: [
         pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
@@ -626,10 +628,12 @@ test("held pull requests carry explicit hold details across running/failing/queu
         pullRow(13, HEAD, "On hold", { ticket: "PROJ-3", waits_for: "chief", hold_reason: "" }),
         pullRow(14, HEAD, "Waiting for you", { ticket: "PROJ-4", waits_for: "you", hold_reason: "", queued: "yes" }),
         pullRow(16, HEAD, "On hold", { ticket: "PROJ-6", waits_for: "chief", hold_reason: "" }),
+        pullRow(17, HEAD, "On hold", { ticket: "PROJ-7", waits_for: "chief", hold_reason: "Confirm rollout plan" }),
       ],
       holds: [
         { ticket: "PROJ-4", kind: "operator", reviewBy: null },
         { ticket: "PROJ-5", kind: "file-collision", reviewBy: null },
+        { ticket: "PROJ-7", kind: "operator", reviewBy: null },
       ],
       parked: [
         { repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" },
@@ -648,4 +652,6 @@ test("held pull requests carry explicit hold details across running/failing/queu
   expect(byNum.get(14)!.hold).toMatchObject({ reason: "Waiting for operator decision", who: "you" });
   expect(byNum.get(15)!.hold).toMatchObject({ reason: "Waiting on a file held by another change", who: "the chief" });
   expect(byNum.get(16)!.hold).toMatchObject({ reason: "No hold reason recorded", who: "the chief" });
+  expect(byNum.get(17)!.note).toBe("Confirm rollout plan");
+  expect(byNum.get(17)!.hold).toMatchObject({ reason: "Confirm rollout plan", who: "you" });
 });

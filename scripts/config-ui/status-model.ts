@@ -214,7 +214,13 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
     const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
-    const holdInNote = Boolean(explicitHold && (step === "checks/parked" || pullStep === "On hold" || pullStep === "Waiting for you") && note === explicitHold.reason);
+    const holdInNote = Boolean(
+      explicitHold
+      && (step === "checks/parked" || pullStep === "On hold" || pullStep === "Waiting for you")
+      && note === explicitHold.reason
+      && who === explicitHold.who
+      && (!explicitHold.since || since === explicitHold.since),
+    );
     const rowCi = !ghFresh && derived?.fromRow && !("merged" in derived) ? (ROW_CI[derived.step] ?? CHECKS_CI[pRow?.checks ?? ""]) : undefined;
     const resolvedCi: Pr["ci"] = rowCi ?? word;
     return {

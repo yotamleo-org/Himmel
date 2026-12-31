@@ -1520,6 +1520,34 @@ test("Now classifies version tickets using open blockers only, matches runningVe
   const vizText = (nowView(unreadWithParked, { all: "" }, () => {}, NOW) as unknown as El).marked("now", "viz")[0].textContent;
   expect(vizText).toContain("Open work not read");
   expect(vizText).not.toContain("100% done");
+
+  const ownedFront = {
+    ...withWork({
+      running: [], waiting: [], dropped: [],
+      faster: [
+        piece("ord-run", { text: "Read the report", state: "running", who: "desk", place: 1 }),
+        piece("ord-wait", { text: "Print the report", state: "waiting", who: "mcp:builder-1", waits: "word:operator", place: 2 }),
+        piece("ord-back", { text: "Read the notes", state: "running", who: "desk", place: 3 }),
+      ],
+    }),
+    order: {
+      title: "The order of work",
+      rows: [
+        { title: "Read the report", place: "front", state: "not known", keys: [] },
+        { title: "Print the report", place: "front", state: "not known", wait: "word from operator", keys: [] },
+        { title: "Read the notes", place: "behind", state: "not known", keys: [] },
+      ],
+    },
+    top: { heading: "Goal", front: [{ title: "Read the report" }, { title: "Print the report" }], moved: [], parked: [], changed: null },
+  };
+  const ownedItems = nowItems(ownedFront);
+  expect(ownedItems.find((x) => x.title === "Read the report")).toMatchObject({ bucket: "runs", stateLabel: "running", who: "desk" });
+  expect(ownedItems.find((x) => x.title === "Print the report")).toMatchObject({ bucket: "waits", stateLabel: "waits for word from operator", who: "mcp:builder-1" });
+  expect(ownedItems.find((x) => x.title === "Read the notes")).toMatchObject({ bucket: "nobody", stateLabel: "nobody has it", who: "" });
+
+  const opHoldPr = { repo: "example/repo", number: 17, draft: false, step: "checks/parked", ci: "green", ticket: "PROJ-7", pullStep: "On hold", who: "the chief", note: "Confirm rollout plan", hold: { reason: "Confirm rollout plan", who: "you", since: ago(2) } };
+  const holds = heldPullRequests({ ...model, openPullRequests: [opHoldPr], tickets: [], otherLive: [], loosePrs: [] });
+  expect(holds).toMatchObject([{ number: 17, reason: "Confirm rollout plan", who: "you", waitingYou: true }]);
 });
 
 test("Live header counts only what its list shows with the version named, and opens rows in other versions", async () => {

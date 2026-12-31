@@ -227,8 +227,8 @@ function orderBucket(row, parsed, matched, fasterTwin, isTopNow) {
   if (matched.some((w) => w.who && (w.state === "waiting" || w.state === "open"))) {
     return { bucket: "waits", stateLabel: matched.some((w) => w.state === "open" && w.who) ? "not started" : "waits" };
   }
-  if (isTopNow || (fasterTwin?.stage && RUN_STATES.has(fasterTwin.stage))) {
-    return { bucket: "runs", stateLabel: silent ? "silent" : (fasterTwin?.stage || "runs") };
+  if (isTopNow || (fasterTwin?.stage && RUN_STATES.has(fasterTwin.stage)) || ((row.place ?? "front") === "front" && fasterTwin?.who && fasterTwin.state === "running")) {
+    return { bucket: "runs", stateLabel: silent ? "silent" : (fasterTwin?.stage || "running") };
   }
   return { bucket: "nobody", stateLabel: "nobody has it" };
 }
@@ -263,7 +263,7 @@ function orderItems(rawOrder, ctx) {
     const keys = [...new Set([...(row.keys ?? []), ...matched.map((w) => w.key).filter(Boolean), ...linkedAudits.map((a) => a.ticket).filter(Boolean)])];
     for (const k of keys) ctx.coveredTickets.add(k);
     const prs = ctx.collectPrs(keys, matched);
-    const who = matched.find((w) => w.who)?.who || (bucket === "runs" && fasterTwin?.who ? fasterTwin.who : "");
+    const who = matched.find((w) => w.who)?.who || ((bucket === "runs" || (bucket === "waits" && fasterTwin?.state === "waiting")) && fasterTwin?.who ? fasterTwin.who : "");
     out.push({
       id: matched[0]?.id ?? `order:${placeGroup}:${idx}`,
       title: row.title,
