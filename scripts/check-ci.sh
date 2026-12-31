@@ -31,7 +31,7 @@ options: --grace <sec>   how long to wait for checks to register (default 180)
                          that registers later than that is not seen.
          --max-wait <sec> one deadline for the whole run's waiting (default 900; 0 = unbounded)
          --threads-only  skip the checks watch and run only the review-thread gate (never reads mergeStateStatus)
-a pipe (`check-ci.sh | tail`) returns the pipe's status: read the `check-ci: verdict exit=N` line instead.
+a pipe (`check-ci.sh | tail`) returns the pipe's status: read the verdict line this script prints instead.
 the green verdict is bound to the PR head read before the first watch; a moved head is exit 2.
 run mode: foreground workflow/job wait, no PR merge/review gates or settle.
           0 = success (whole run also skipped/neutral), 1 = failed/cancelled.
