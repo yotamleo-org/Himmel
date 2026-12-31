@@ -33,16 +33,11 @@ test("the open alerts and the ones that ended within a day come from the databas
   const scratch = mkdtempSync(join(realpathSync(tmpdir()), "status-alerts-"));
   dirs.push(scratch);
   const open = (id: string, b: object) => ["row.open", id, { id, type: "alert", data: b }, ago(3)];
-  const events = [open("a-1", body("chiefs")), open("a-2", body("yours", { who: "you" })), open("a-3", body("today", { over: ago(2) })), open("a-4", body("before", { over: ago(30) }))];
+  const close = (id: string, hours: number) => ["row.close", id, { id, state: "done", data: { over: ago(hours) } }, ago(hours)];
+  const events = [open("a-1", body("chiefs")), open("a-2", body("yours", { who: "you" })), open("a-3", body("today")), open("a-4", body("before")), close("a-3", 2), close("a-4", 30)];
   const { env } = seedStatusDb(scratch, { events });
-  const seen = () => alertsOf(readDbFacts(env).rows, (s: string) => s).map((a) => [a.worker, !!a.over]);
-  expect(seen()[0]).toEqual(["yours", false]);
-  expect(seen()).toHaveLength(4);
-  const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
-  const db = new DatabaseSync(join(scratch, "db", "himmel-state.db"));
-  db.exec("UPDATE rows SET state='done' WHERE id IN ('a-3','a-4')");
-  db.close();
-  expect(seen()).toEqual([["yours", false], ["chiefs", false], ["today", true]]);
+  const seen = alertsOf(readDbFacts(env).rows, (s: string) => s).map((a) => [a.worker, !!a.over]);
+  expect(seen).toEqual([["yours", false], ["chiefs", false], ["today", true]]);
 });
 
 test("a row says what, how often, since when and who has it; what ended is folded and not counted", () => {

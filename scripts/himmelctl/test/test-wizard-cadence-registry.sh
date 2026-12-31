@@ -84,4 +84,15 @@ console.log(dups.join(','));
 [ -z "$dupCheck" ] || fail "case c: duplicate cadence registry id(s): $dupCheck"
 echo "ok: case c — every cadence-registry.json id is unique"
 
+offered=$("$node_bin" -e "
+const { offeredCadenceRows } = require('$repo_root/scripts/himmelctl/bin.js');
+const has = () => offeredCadenceRows('none').some((r) => r.id === 'himmel-update');
+process.env.HIMMELCTL_REPO_ROOT = '$repo_root';
+const inCheckout = has();
+process.env.HIMMELCTL_REPO_ROOT = '$repo_root/scripts';
+console.log(inCheckout + ',' + has());
+")
+[ "$offered" = "true,false" ] || fail "case d: himmel-update is offered only from a git checkout (got: $offered)"
+echo "ok: case d — himmel-update is offered only from a git checkout"
+
 echo "PASS"

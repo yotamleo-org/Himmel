@@ -212,13 +212,14 @@ still needs Boat's CLI and hours left, also when InstaBox stands alone.
 
 Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
 is left, with a small reserve kept back; a figure it cannot read refuses. Paid
-starts the service has not yet rated count as spent. With extra starts off it
-wants what is left of the allowance plus the credits above the reserve, no
-overage, a free next start and room in each included start window. With them on,
-the prepaid credit must cover the next start and what is not yet rated beyond
-the allowance, a daily limit on extra starts must have room, and so must any
-maximum a start window names. It does not read the spending cap. It counts the whole
-workspace. Two computers that start at the same moment can both pass that count.
+starts the service has not yet rated count as spent. It asks for no paid start:
+whether extra starts are on or off, the next start must be free and each start
+window must have an included start left, so the included hour and day numbers
+are a limit, and `startsPerDay` can only lower the day. With extra starts off it also wants what is left of the
+allowance plus the credits above the reserve, and no overage; with them on, the
+prepaid credit above the reserve. It does not read the spending cap. It counts the whole
+workspace. Two computers that start at the same moment can both pass that count,
+and with extra starts on the service may then charge for the second start.
 It never changes these settings. Of each output stream of a run it brings back at
 most the last 16 MiB.
 
@@ -409,8 +410,11 @@ user `himmel`:
   go in `vm.registry` (name → object with a non-empty `os` and an integer
   `ssh_port` in 1..65535). A `user`, `user_env` or `pass_env` it leaves out
   comes from the shipped entry of the same name, else from `ubuntu_new`.
-  The clones still log in with the user and password of the `ubuntu_new`
-  registry entry, so that VM's guest account must match them.
+  The clones log in with the user and password of the source VM's registry
+  entry, so a VM with another name needs its own entry. For another account,
+  add that entry with a literal `user` to `scripts/lib/vms.json`: the clone
+  scripts read only that file, not `vm.registry`. `vm.pool.source` does not
+  reach the `himmel-bvl-N` clones; they follow `HIMMEL_VM_AR_SOURCE_VM`.
 - The desktop provisioner requires `--vm-name <name>`. Never point it at
   the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`

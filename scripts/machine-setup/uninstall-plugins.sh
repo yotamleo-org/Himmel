@@ -95,9 +95,29 @@ run() {
   fi
 }
 
+is_search_index() {
+  local f d
+  [[ -z "${INDEX_PATH:-}" || ! "$1" -ef "$INDEX_PATH" ]] || return 0
+  [[ -z "${QMD_INDEX_PATH:-}" || ! "$1" -ef "$QMD_INDEX_PATH" ]] || return 0
+  for f in "${HOME:-}/.cache/qmd"/*.sqlite ${XDG_CACHE_HOME:+"$XDG_CACHE_HOME/qmd"/*.sqlite}; do
+    [[ ! "$1" -ef "$f" ]] || return 0
+  done
+  d=$(pwd -P) || return 0
+  while :; do
+    [[ ! "$1" -ef "${d%/}/.qmd/index.sqlite" ]] || return 0
+    [[ "$d" != / ]] || return 1
+    d=$(dirname -- "$d")
+  done
+}
+
 persist_scope_map() {
   if [[ -n "$SCOPE_MAP" && -n "$REMOVED_SCOPES" ]]; then
     _scope_records="$REMOVED_SCOPES"
+    if is_search_index "$SCOPE_MAP"; then
+      echo "WARN: kept $SCOPE_MAP, it is your search index; these rows were not written:" >&2
+      printf '%s\n' "$_scope_records" >&2
+      return 0
+    fi
     if [[ -f "$SCOPE_MAP" ]]; then
       _prior_scopes=""
       if [[ -r "$SCOPE_MAP" ]] && _prior_scopes="$(cat -- "$SCOPE_MAP" 2>/dev/null)"; then

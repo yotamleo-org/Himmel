@@ -158,7 +158,7 @@
 .w21-order li>div{display:inline-block;width:calc(100% - 110px);vertical-align:top}
 .w21-order li>div>b{display:block;font-weight:500}
 .w21-order small{display:flex;flex-wrap:wrap;gap:0 8px;font:11px/1.6 var(--font-mono)}
-.w21-order li>span{display:inline-block;width:100px;text-align:right;color:var(--muted);font-size:13px}
+.w21-order li>span{display:inline-block;vertical-align:top;width:100px;text-align:right;color:var(--muted);font-size:13px}
 .w21-order li>span[data-state="being built"],.w21-order li>span[data-state="in review"]{color:var(--beta)}
 .w21-status>h1{padding:16px 20px 0}
 

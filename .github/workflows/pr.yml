@@ -16,7 +16,7 @@ jobs:
     name: secret-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -90,7 +90,7 @@ jobs:
     name: security-scan
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -125,7 +125,7 @@ jobs:
         run: |
           ver=8.30.1
           sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          curl -sSfL --retry 5 --retry-all-errors "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
@@ -161,7 +161,7 @@ jobs:
     name: lint
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -211,12 +211,38 @@ jobs:
             lint="$RUNNER_TEMP/lint-changed.sh"
           fi
           bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
+      - name: cheap checks of the whole tree
+        if: ${{ !cancelled() }}
+        run: |
+          red=0
+          check() {
+            local from=$SECONDS verdict=PASS
+            "$@" > "$RUNNER_TEMP/check.log" 2>&1 || { verdict=FAIL; red=1; }
+            echo "$verdict $((SECONDS - from)) s: $*"
+            if [ "$verdict" = PASS ]; then grep -a '^\[FLAKE' "$RUNNER_TEMP/check.log" || true; else tail -n 60 "$RUNNER_TEMP/check.log"; fi
+          }
+          git ls-files scripts > "$RUNNER_TEMP/scripts"
+          [ -s "$RUNNER_TEMP/scripts" ]
+          writers_are_listed() { [ "$(bun scripts/jira/src/release/version-write-lists.ts --list-new-files . < "$RUNNER_TEMP/scripts" | tee /dev/stderr)" = '[]' ]; }
+          awk -F '\t' '$2 == "run" { print $1 }' scripts/ci/final-check-scans.txt > "$RUNNER_TEMP/scans"
+          check bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/scans" .
+          check node scripts/lib/gen-commands-catalog.mjs check
+          check node scripts/lib/gen-secrets-doc.mjs check
+          check bash scripts/docs/gen-tooling-catalog.sh --check
+          check bash scripts/docs/gen-profiles-catalog.sh --check
+          check node --test scripts/lanes/tests/skill-listing.test.mjs
+          check node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
+          check bash scripts/lint/check-test-honesty.sh
+          check bash scripts/cr/test-pr-check-offbox.sh rows-are-sound
+          check bash marketplace/plugins/himmel-ops/scripts/test-minerva-brainstorming-anchors.sh
+          check writers_are_listed
+          exit "$red"
 
   tests:
     name: tests
     runs-on: ubuntu-24.04
     container:
-      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:abc501fa5c3a6a753fd34ecc284e52cda1b53659f8d4eb9df2348fdeac75f052') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -253,10 +279,13 @@ jobs:
         run: |
           bash .github/scripts/apt-install.sh at bubblewrap socat
           sudo systemctl enable --now atd # t13b-ok: stock at daemon on a throwaway CI runner, not a himmel service
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Start atd (CI image)
         if: ${{ job.container.id }}
         run: sudo atd
+      - name: Allow unprivileged user namespaces (bwrap sandbox)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --die-with-parent --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true || { echo "::error::the sandbox can't be opened (bwrap)"; exit 1; }
       - name: Run them
         env:
           HIMMEL_REPO: ${{ github.workspace }}
