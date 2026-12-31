@@ -522,22 +522,20 @@ else
   fail "L17: scripts/ci/live-write-exempt.txt still holds a measurement line"
 fi
 
-echo "== L18: off the canary the runner still isolates the suite's settings =="
-write_settings='[ "$HOME" = "$TMPDIR/.home" ] && [ "${HIMMEL_POLICY_FOLLOWS_HOME:-}" = 1 ] && [ -z "${HIMMEL_LUNA_CONFIG_PATH:-}" ] || exit 1
-mkdir -p "$HOME/.himmel/state/holds" && echo x >> "$HOME/.himmel/state/holds/events.log" || exit 1'
-w_run l18 "$write_settings" CANARY=off HIMMEL_LUNA_CONFIG_PATH="$sb/outer.json" HIMMEL_POLICY_FOLLOWS_HOME=0
+echo "== L18: off the canary the runner leaves HOME alone and says so once =="
+w_run l18 'mkdir -p "$HOME/.himmel/state/holds" && echo x >> "$HOME/.himmel/state/holds/events.log"' CANARY=off
 n18=$(printf '%s\n' "$w_out" | grep -c '^live-witness: off')
-if [ "$w_rc" -eq 0 ] && [ "$n18" = 1 ] && [ ! -e "$sb/home-l18/.himmel/state/holds/events.log" ]; then
-  pass "L18: one 'live-witness: off' line, the suite wrote its own HOME and passed"
+if [ "$w_rc" -eq 0 ] && [ "$n18" = 1 ] && [ -f "$sb/home-l18/.himmel/state/holds/events.log" ]; then
+  pass "L18: one 'live-witness: off' line, the suite wrote the caller's HOME and passed"
 else
-  fail "L18: expected rc=0, one off line and the caller's HOME untouched; rc=$w_rc off-lines=$n18 out: ${w_out:0:1500}"
+  fail "L18: expected rc=0, one off line and the caller's HOME written; rc=$w_rc off-lines=$n18 out: ${w_out:0:1500}"
 fi
-w_run l18b "$write_settings" HIMMEL_CANARY_HOME="$sb/other"
+w_run l18b 'mkdir -p "$HOME/.himmel/state/holds" && echo x >> "$HOME/.himmel/state/holds/events.log"' HIMMEL_CANARY_HOME="$sb/other"
 n18b=$(printf '%s\n' "$w_out" | grep -c '^live-witness: off')
-if [ "$w_rc" -eq 0 ] && [ "$n18b" = 1 ] && [ ! -e "$sb/home-l18b/.himmel/state/holds/events.log" ]; then
+if [ "$w_rc" -eq 0 ] && [ "$n18b" = 1 ] && [ -f "$sb/home-l18b/.himmel/state/holds/events.log" ]; then
   pass "L18b: a canary that is not HOME is off too"
 else
-  fail "L18b: expected rc=0, one off line and the caller's HOME untouched; rc=$w_rc off-lines=$n18b out: ${w_out:0:1500}"
+  fail "L18b: expected rc=0, one off line and the caller's HOME written; rc=$w_rc off-lines=$n18b out: ${w_out:0:1500}"
 fi
 
 echo "== L19: a scheduler WARN and a hard witness hit tag separately in one suite =="

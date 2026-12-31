@@ -4,6 +4,7 @@
 // fixtures/codex-appserver-stub.mjs via CODEX_USAGE_PROBE_CMD, and everything
 // else exercises the pure helpers in codex-bank-probe-core.mjs /
 // bank-status-core.mjs directly.
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

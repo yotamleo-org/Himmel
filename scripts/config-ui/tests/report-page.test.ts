@@ -14,7 +14,7 @@ import { defaultConfig } from "../../himmelctl/lib/luna-config.js";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "r".repeat(64);
-const SAVED = ["HOME", "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR"] as const;
+const SAVED = ["HOME", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR"] as const;
 let saved: Record<string, string | undefined> = {};
 let dir = "", cfg = "", handover = "";
 let stop: (() => void) | null = null;
@@ -27,6 +27,7 @@ beforeEach(() => {
   mkdirSync(handover);
   cfg = join(dir, "config.json");
   process.env.HOME = join(dir, "home");
+  process.env.HIMMEL_POLICY_FOLLOWS_HOME = "1";
   process.env.HIMMEL_LUNA_CONFIG_PATH = cfg;
   process.env.HIMMEL_PROVENANCE_DIR = join(dir, "prov");
 });

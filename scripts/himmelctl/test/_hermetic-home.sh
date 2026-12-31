@@ -33,8 +33,6 @@ mkdir -p "$_HPROV_BASE" || { echo "hermetic-home: FATAL — no scratch root for 
 HIMMEL_PROVENANCE_DIR="$(mktemp -d "${_HPROV_BASE%/}/himmel-prov.XXXXXX")" || { echo "hermetic-home: FATAL — no scratch dir for HIMMEL_PROVENANCE_DIR" >&2; exit 1; }; export HIMMEL_PROVENANCE_DIR
 _hermetic_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export HIMMELCTL_OPERATOR_PROC="$_hermetic_dir/fixtures/operator-proc-clean"
-export HOME="$HIMMEL_PROVENANCE_DIR/home" HIMMEL_POLICY_FOLLOWS_HOME=1
-mkdir -p "$HOME" || exit 1
-unset HIMMEL_LUNA_CONFIG_PATH
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_USER_SCOPE_INSTALL="${HIMMEL_USER_SCOPE_INSTALL-1}"
 export HIMMEL_CONFIG_AUDIT_ENV_FILE="$HIMMEL_PROVENANCE_DIR/no.env"

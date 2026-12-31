@@ -376,9 +376,8 @@ In a CI shard `scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
   NOTE line saying why it is off.
 - **It cannot go off silently.** Every witnessed run prints
   `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a
-  default-runner shard without that line. Off the canary the runner gives each suite
-  a scratch `HOME` and prints one `live-witness: off` line. In both modes
-  `HIMMEL_POLICY_FOLLOWS_HOME=1` directs policy reads to the suite's home.
+  default-runner shard without that line. Off the canary the runner leaves `HOME`
+  alone and prints one `live-witness: off` line.
 
 `live-witness.sh run --label <name> -- <command>` runs any command (a bun or node
 step) the same way and exits 86 on a hard hit.

@@ -20,7 +20,8 @@ mkdir -p "${cfg%/*}" "$w/tmp" "$w/home" || exit 1
 printf '{"bridge":{"enabled":true},"sentinel":"station"}\n' >"$cfg"
 cp "$cfg" "$w/before"
 
-run() { NODE_OPTIONS="--require=$preload" FAKE_ACCOUNT_HOME="$account" HOME="$w/home" TMPDIR="$w/tmp" "$@"; }
+export HOME="$w/home"
+run() { NODE_OPTIONS="--require=$preload" FAKE_ACCOUNT_HOME="$account" TMPDIR="$w/tmp" "$@"; }
 
 seen="$(run node -e 'process.stdout.write(require("os").userInfo().homedir)')"
 [ "$seen" = "$account" ] || { echo "not ok - the fake account home is not active, driver not run"; exit 1; }

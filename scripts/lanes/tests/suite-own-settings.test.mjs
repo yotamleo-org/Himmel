@@ -1,6 +1,5 @@
-// Catch direct calls and simple path variables. This is a source check, not a
-// shell or JS interpreter. It cannot follow wrappers, computed paths, named env
-// objects or control flow. Runners and shared fixtures isolate those by default.
+// Check direct calls and simple path variables. Wrappers, computed paths, named
+// env objects, nested expressions and control flow need separate coverage.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const reader = /(?:^|[/'"\s])(?:(?:resolve|route|effort-route|fanout-plan)\.mjs|critics-config\.sh|critic-(?:first-pass|panel)\.sh)\b/;
+const reader = /(?:^|[/'"`\s])(?:(?:resolve|route|effort-route|fanout-plan)\.mjs|critics-config\.sh|critic-(?:first-pass|panel)\.sh)\b/;
 const list = /\bconfig[\s"',]+list[\s"',]+lanes\b/;
 const helper = /^(?:(?:source|\.)\s+.*(?:_hermetic-home|testlib-go|adopt-test-fixture|test_review_panel_lib)\.sh|import\s+['"].*hermetic-config\.mjs['"])/;
 const shell = /(?:^|[({])\s*((?:(?:if|then|!|env|-i|-u \w+|\w+=\S+)\s+)*)(?:node|bun|bash|sh|source|\.|\S+\/node["']?|"[$](?:node_bin|NODE_BIN)")\s+(.+)/;
@@ -19,11 +18,11 @@ const js = /\b(?:spawn|execFile)(?:Sync)?\s*\(|\b(?:require|import)\s*\(|\b(?:im
 // HIMMEL_LUNA_CONFIG_PATH does not redirect policy-home.cjs.
 function settings(text, defaults) {
   const home = text.match(/\bHOME(?:=|:\s*)['"]?([^\s,;'"]*)/)?.[1];
-  const policy = text.match(/\bHIMMEL_POLICY_FOLLOWS_HOME(?:=|:\s*)['"]?([^\s,;'"]*)/)?.[1];
+  const policy = text.match(/\bHIMMEL_POLICY_FOLLOWS_HOME(?:=|:\s*)['"`]?([^\s,;'"`]*)/)?.[1];
   const inherited = home === undefined || /^(?:\$\{?HOME\}?|process\.env\.HOME)(?:\/|$)/.test(home);
   return {
-    home: inherited ? defaults.home : !!home && !home.startsWith('~'),
-    policy: policy === undefined ? defaults.policy : policy === '1',
+    home: inherited ? defaults.home && !/-u\s+HOME\b/.test(text) : !!home && !home.startsWith('~'),
+    policy: policy === undefined ? defaults.policy && !/-u\s+HIMMEL_POLICY_FOLLOWS_HOME\b/.test(text) : policy === '1',
   };
 }
 
@@ -32,10 +31,10 @@ function missingSettings(source) {
   const paths = new Set();
   let defaults = {};
   const code = source.replace(/^\s*(?:#|\/\/).*$/gm, '').replace(/\\\r?\n/g, ' ')
-    .replace(/\b(?:spawn|execFile)(?:Sync)?\s*\([^;]*;/g, call => call.replaceAll('\n', ' '));
+    .replace(/\b(?:spawn|execFile)(?:Sync)?\s*\([^;]*/g, call => call.replace(/[\n|&]/g, ' '));
   for (const part of code.split(/[;\n]|&&|\|/)) {
     const line = part.trim();
-    if (helper.test(line)) defaults = { home: true, policy: true };
+    if (helper.test(line)) defaults = { home: defaults.home || !line.includes('_hermetic-home.sh'), policy: true };
     if (line.startsWith('export ')) defaults = settings(line, defaults);
     if (/^unset\b.*\bHOME\b/.test(line)) defaults.home = false;
     if (/^unset\b.*\bHIMMEL_POLICY_FOLLOWS_HOME\b/.test(line)) defaults.policy = false;
@@ -45,7 +44,7 @@ function missingSettings(source) {
     let env;
     if (js.test(line) && (reader.test(line) || list.test(line)
       || [...line.matchAll(/[(\[]\s*(\w+)\s*[,)\]]/g)].some(m => paths.has(m[1])))) {
-      const literal = line.match(/\benv\s*:\s*\{([^}]*)/)?.[1];
+      const literal = line.match(/\benv\s*:\s*\{(.*)\}/)?.[1];
       env = literal === undefined ? defaults : settings(literal, literal.includes('...') ? defaults : {});
     } else if ((call && (reader.test(call[2]) || paths.has(call[2].match(/^["']?\$\{?(\w+)/)?.[1])))
       || /\bcritics_config_(resolve|slot)\b/.test(line) || (list.test(line) && !line.startsWith('echo '))) {
@@ -69,9 +68,13 @@ test('each reader needs its own policy home or a shared fixture', () => {
     assert.ok(missingSettings(pair + ' node other.js\n' + call), call);
     assert.ok(missingSettings('export HOME="$HOME" HIMMEL_POLICY_FOLLOWS_HOME=1\n' + call), call);
     assert.ok(!missingSettings('export ' + pair + '\n' + call), call);
-    assert.ok(!missingSettings('. "$HERE/_hermetic-home.sh"\n' + call), call);
+    assert.ok(missingSettings('. "$HERE/_hermetic-home.sh"\n' + call), call);
+    assert.ok(!missingSettings('. "$HERE/_hermetic-home.sh"\nexport HOME="$tmp"\n' + call), call);
   }
   assert.ok(missingSettings('export ' + pair + '\nout=$(env -i PATH="$PATH" ' + route + ')'));
+  for (const key of ['HOME', 'HIMMEL_POLICY_FOLLOWS_HOME']) {
+    assert.ok(missingSettings('export ' + pair + '\nenv -u ' + key + ' ' + route));
+  }
   assert.ok(missingSettings(pair + ' ' + route + '; ' + route));
   assert.ok(missingSettings(route + '\nexport ' + pair));
   assert.ok(missingSettings('export ' + pair + '\nHOME="" ' + route));
@@ -83,6 +86,7 @@ test('each reader needs its own policy home or a shared fixture', () => {
   }
   assert.ok(missingSettings("spawn('node', ['../route.mjs'], { env: { HOME: process.env.HOME, HIMMEL_POLICY_FOLLOWS_HOME: '1' } })"));
   assert.ok(!missingSettings("spawn('node', ['../route.mjs'], { env: { HOME: dir, HIMMEL_POLICY_FOLLOWS_HOME: '1' } })"));
+  assert.ok(!missingSettings("spawn('node', ['../route.mjs'], { env: { HOME: `${dir}/home`, PATH: path || '', HIMMEL_POLICY_FOLLOWS_HOME: '1' } })"));
 });
 
 test('tracked suites and evidence drivers use their own settings', () => {

@@ -25,6 +25,8 @@ trap '[ -n "${work_raw:-}" ] && [ -d "$work_raw" ] && rm -rf "$work_raw"' EXIT
 # shellcheck source=../../lib/canon-path.sh
 . "$repo/scripts/lib/canon-path.sh"
 work=$(canon_path_native "$work_raw") || { echo "FAIL: canon $work_raw" >&2; exit 1; }
+export HOME="$work"
+unset HIMMEL_LUNA_CONFIG_PATH
 
 if command -v sha256sum >/dev/null 2>&1; then
   _sha256() { sha256sum "$1" | cut -d' ' -f1; }

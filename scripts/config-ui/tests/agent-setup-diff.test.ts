@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
 import { scanAgentSetup } from "../agent-setup-scan";
+import { usePolicyHome } from "./policy-home";
 // @ts-ignore plain browser ES module, no types
 import { renderAgentSetup } from "../public/agent-setup.js";
 // @ts-ignore plain browser ES module, no types
@@ -16,22 +17,14 @@ const REPO = join(import.meta.dir, "../../..");
 const TOKEN = "t".repeat(64);
 const SECRET = "sk-abcdef0123456789SECRETvalue";
 const dirs: string[] = [];
-// roleCatalog calls the router in this process, outside the scanner's env.
-const keys = ["HOME", "HIMMEL_POLICY_FOLLOWS_HOME", "HIMMEL_LUNA_CONFIG_PATH"];
-let saved: Record<string, string | undefined>;
+let restoreHome: () => void;
 beforeEach(() => {
-  saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   const home = mkdtempSync(join(tmpdir(), "agent-policy-"));
   dirs.push(home);
-  process.env.HOME = home;
-  process.env.HIMMEL_POLICY_FOLLOWS_HOME = "1";
-  delete process.env.HIMMEL_LUNA_CONFIG_PATH;
+  restoreHome = usePolicyHome(home);
 });
 afterEach(() => {
-  for (const k of keys) {
-    if (saved[k] === undefined) delete process.env[k];
-    else process.env[k] = saved[k];
-  }
+  restoreHome();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
