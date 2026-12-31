@@ -1794,7 +1794,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
 
 test("readOwed: a finding whose restore check is owed puts no operator-critical row on the board; after RESTORE-BREAKS the row is back", async () => {
   const { readOwed } = await import("../board");
-  const SEAL = resolve(import.meta.dir, "../../handover/chief-kit/critic-seal.sh");
+  const SEAL = resolve(import.meta.dir, "../../handover/critic-seal.sh");
   const hex = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
   const quote = "the park rm keeps its simple placement under the park root";
   const finding = "- **r1** (major; operator-critical: reverses-ruling) the spec moves the park rm. That reverses decision 1096 rule 1.";
