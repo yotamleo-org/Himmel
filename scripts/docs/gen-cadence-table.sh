@@ -155,16 +155,23 @@ except OSError:
 raw_lines = []
 pos = 0
 n = len(committed)
+cr = committed.find("\r")
+lf = committed.find("\n")
 while pos < n:
-    cr = committed.find("\r", pos)
-    lf = committed.find("\n", pos)
     if cr == -1 and lf == -1:
         raw_lines.append(committed[pos:])
         break
     if cr != -1 and (lf == -1 or cr < lf):
-        end = cr + 2 if cr + 1 < n and committed[cr + 1] == "\n" else cr + 1
+        if cr + 1 == lf:
+            end = lf + 1
+            cr = committed.find("\r", end)
+            lf = committed.find("\n", end)
+        else:
+            end = cr + 1
+            cr = committed.find("\r", end)
     else:
         end = lf + 1
+        lf = committed.find("\n", end)
     raw_lines.append(committed[pos:end])
     pos = end
 stripped = [l.rstrip("\r\n") for l in raw_lines]
