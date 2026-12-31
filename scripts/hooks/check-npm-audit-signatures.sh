@@ -7,6 +7,7 @@ set -euo pipefail
 # shellcheck source=scripts/lib/git-clean.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/git-clean.sh"
 git_env_scrub
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 listing="$(mktemp -t npmsig.XXXXXX)" || { echo "ERROR: mktemp failed — cannot enumerate packages to verify." >&2; exit 1; }
 trap 'rm -f "$listing"' EXIT
@@ -18,7 +19,13 @@ if ! {
     exit 1
 fi
 pkgs=()
-while IFS= read -r -d '' _line; do pkgs+=("$_line"); done <"$listing"
+while IFS= read -r -d '' _line; do
+    if [ ! -e "$_line" ] && [ ! -L "$_line" ] && [ ! -d "$(dirname "$_line")/node_modules" ]; then
+        echo "→ npm audit signatures: skipping $(dirname "$_line") — package.json is not on disk and nothing is installed there"
+        continue
+    fi
+    pkgs+=("$_line")
+done <"$listing"
 
 if [ ${#pkgs[@]} -eq 0 ]; then
     echo "→ npm audit signatures: no package.json found — nothing to verify"
@@ -69,6 +76,13 @@ for pkg in "${pkgs[@]}"; do
     fi
     if grep -q '"bun install' "$dir/package.json" 2>/dev/null; then
         echo "→ npm audit signatures: skipping $dir — package.json scripts use 'bun install' (bun package, not npm)"
+        continue
+    fi
+
+    if [ ! -e "$pkg" ] && [ ! -L "$pkg" ]; then
+        echo "ERROR: $pkg is missing, but $dir/node_modules is there — its packages cannot be verified." >&2
+        echo "       Restore the file (git checkout -- $pkg) or remove $dir/node_modules." >&2
+        fail=1
         continue
     fi
 

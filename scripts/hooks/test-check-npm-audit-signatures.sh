@@ -218,7 +218,27 @@ mkdir -p "$di/plugins" && mv "$di/scripts/testpkg" "$di/plugins/" && git -C "$di
 rc=0
 ( cd "$di" && GIT_INDEX_FILE="$di/other-index" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
 assert_eq "a caller's GIT_INDEX_FILE does not hide a package (exit 1)" "1" "$rc"
+for v in LITERAL GLOB NOGLOB ICASE; do
+    rc=0
+    outv=$( cd "$di" && env "GIT_${v}_PATHSPECS=1" bash "$SIG_SH" 2>&1 ) || rc=$?
+    assert_eq "a caller's GIT_${v}_PATHSPECS does not change the answer" "1 yes" "$rc $(grepq "$outv" 'cannot run in plugins/testpkg' && echo yes || echo no)"
+done
 rm -rf "$di"
+
+dm=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}') || exit 1
+rm "$dm/scripts/testpkg/package.json"
+rc=0
+outm=$( cd "$dm" && bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "package.json deleted on disk, nothing installed → skipped with a notice (exit 0)" "0 yes" "$rc $(grepq "$outm" 'skipping scripts/testpkg — package.json is not on disk' && echo yes || echo no)"
+rm -r "$dm/scripts/testpkg"
+rc=0
+( cd "$dm" && bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
+assert_eq "package folder deleted on disk → skipped (exit 0)" "0" "$rc"
+mkdir -p "$dm/scripts/testpkg/node_modules"
+rc=0
+outm=$( cd "$dm" && bash "$SIG_SH" 2>&1 ) || rc=$?
+assert_eq "package.json deleted on disk, packages installed → gate blocks and says the file is missing" "1 yes" "$rc $(grepq "$outm" 'scripts/testpkg/package.json is missing' && echo yes || echo no)"
+rm -rf "$dm"
 
 df=$(make_pkg '{"name":"z"}') || exit 1
 rm -rf "$df/.git"
