@@ -107,7 +107,8 @@ test("the old #/workflow routes land on the Status page's Workflow view", async 
   for (const hash of ["#/workflow", "#/workflow?phase=build", "#/workflow/eval", "#/workflow&w=w1&s=2", "#s-l.commit"]) {
     expect((await landedOn(hash)).urls).toEqual(["/#/status?view=workflow"]);
   }
-  expect((await landedOn("", "?phase=build")).urls).toEqual(["/#/status?view=workflow"]);
+  expect((await landedOn("", "?phase=build")).urls).toEqual(["/?phase=build#/status?view=workflow"]);
+  expect((await landedOn("#/workflow", "?pins=PROJ-1")).urls).toEqual(["/?pins=PROJ-1#/status?view=workflow"]);
   expect(parseLanding(`#t=${TOKEN}&page=workflow`)).toEqual({ token: TOKEN, page: "status", q: "view=workflow" });
 });
 
