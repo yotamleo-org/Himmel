@@ -357,6 +357,10 @@ lacks "8 no systemctl enable was attempted" "$(cat "$PULSE_CALLS")" "enable"
 bash "$SCRIPT" arm >/dev/null 2>&1
 check "8 arming twice still leaves one line" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 1
 contains "8 status names cron as the mode" "$(bash "$SCRIPT" status)" "mode       cron"
+cp "$CRON_FILE" "$W/cron.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-StatePulse' "$W/cron.live" | head -1)" > "$CRON_FILE"
+check "8b commented-out cron line reads not armed" "$(bash "$SCRIPT" status | head -n 1)" "not armed  HIMMEL-StatePulse"
+cp "$W/cron.live" "$CRON_FILE"
 bash "$SCRIPT" disarm >/dev/null 2>&1
 check "8 disarm removes the line" "$(grep -c HIMMEL-StatePulse "$CRON_FILE")" 0
 contains "8 and keeps the unrelated one" "$(cat "$CRON_FILE")" "/usr/bin/other-job"
