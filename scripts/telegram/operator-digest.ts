@@ -12,10 +12,11 @@ import { needsOf } from "../config-ui/status-work";
 import { jiraMirrorDir } from "../config-ui/tracker-sources";
 import { redact } from "../himmelctl/lib/redact.js";
 import { resolveRoot } from "../state/db.mjs";
+import { needRows } from "../state/import-work.mjs";
 import { atomicWrite, defaultRoot } from "./bus";
-import { owedSendReceipt, routeReply } from "./chief-route";
+import { owedSendReceipt, routeReply, sentLedgerPath } from "./chief-route";
 import { loadAccess, operatorChatId } from "./gate";
-import { sentAlone } from "./needs-you";
+import { notePath } from "./needs-you";
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Batch = { sources: string[]; text: string; chat: number; thread: string };
@@ -37,6 +38,22 @@ function message(steps: string[]): string {
     lines.push(`${i + 1}. ${line}`);
   }
   return lines.join("\n");
+}
+
+function linesOf(file: string): any[] {
+  let lines: string[] = [];
+  try { lines = readFileSync(file, "utf8").split("\n"); } catch {}
+  return lines.flatMap((line) => { try { return [JSON.parse(line) ?? {}]; } catch { return []; } });
+}
+
+export function sentAlone(root: string): (no: string, title: string) => boolean {
+  const noted = linesOf(notePath(root)).map((r) => ({ no: r.no, at: r.at, title: needRows(`## Now\n${r.no}. ${r.text}`)[0]?.data.text }));
+  const arrived = linesOf(sentLedgerPath(root)).filter((r) => r.kind === "chief-ask")
+    .map((r) => ({ no: /Needs you ?(\w*):/.exec(String(r.text))?.[1], at: Date.parse(r.at) }));
+  return (no, title) => {
+    const note = title ? noted.findLast((r) => r.no === no && r.title === title) : undefined;
+    return !!note && arrived.some((r) => r.no === no && r.at >= note.at);
+  };
 }
 
 function closedTicket(key: string): boolean {

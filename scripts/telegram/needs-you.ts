@@ -151,29 +151,16 @@ function send(text: string): void {
   if (p.exitCode !== 0 || cls !== "escalate") throw new Refusal(`NOT sent to Telegram, so the point was not added (${p.stderr.toString().trim() || `class ${cls}`})`);
 }
 
-const recordPath = (root: string): string => join(root, "consoles", "needs-you-sent.jsonl");
-const words = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export const notePath = (root: string): string => join(root, "consoles", "needs-you-sent.jsonl");
 
-function record(no: number, text: string): void {
+function record(no: number, text: string, at: number): void {
   try {
-    const file = recordPath(defaultRoot());
+    const file = notePath(defaultRoot());
     mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, JSON.stringify({ no: String(no), text }) + "\n", { mode: 0o600 });
+    appendFileSync(file, JSON.stringify({ no: String(no), text, at }) + "\n", { mode: 0o600 });
   } catch (e) {
-    console.error(`needs-you: point ${no} went out but is not recorded, so the digest sends it again (${(e as Error).message})`);
+    console.error(`needs-you: point ${no} was handed to Telegram but is not noted, so the digest sends it again (${(e as Error).message})`);
   }
-}
-
-export function sentAlone(root: string): (no: string, title: string) => boolean {
-  let lines: string[] = [];
-  try { lines = readFileSync(recordPath(root), "utf8").split("\n"); } catch {}
-  const sent = lines.flatMap((line) => {
-    try { const r = JSON.parse(line); return [{ no: String(r.no), text: words(String(r.text)) + " " }]; } catch { return []; }
-  });
-  return (no, title) => {
-    const start = words(title) + (title.endsWith("…") ? "" : " ");
-    return start.trim() !== "" && sent.some((r) => r.no === no && r.text.startsWith(start));
-  };
 }
 
 if (import.meta.main) {
@@ -181,7 +168,7 @@ if (import.meta.main) {
   try {
     if (verb === "add" && args.length === 1 && args[0].trim()) {
       const text = args[0].replace(/\s+/g, " ").trim();
-      const file = listFile();
+      const file = listFile(), at = Date.now();
       const no = locked(file, () => {
         const before = readFileSync(file, "utf8");
         const next = addPoint(before, text);
@@ -192,7 +179,7 @@ if (import.meta.main) {
           save(file, before);
           throw e;
         }
-        record(next.no, text);
+        record(next.no, text, at);
         return next.no;
       });
       console.log(`Needs you ${no}: ${text}`);
