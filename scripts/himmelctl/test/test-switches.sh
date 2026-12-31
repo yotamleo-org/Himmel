@@ -155,9 +155,9 @@ reset_tab
 mkdir -p "$HOME/.himmel/state/cp" "$HOME/.himmel/state/holds"
 : > "$HOME/.himmel/state/cp/off.pr-1"
 : > "$HOME/.himmel/state/holds/OFF"
-printf '{"policy":{"guards":{"block-bare-qmd-query":"off","guard-worker-wakeup":"off"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
+printf '{"policy":{"guards":{"block-bare-qmd-query":"off","guard-worker-wakeup":"warn"},"HIMMEL_FLEET_CAP":"50"}}' > "$HOME/.himmel/config.json"
 cp "$HOME/.himmel/config.json" "$W/config.orig"
-check "a guard shows its set value" is guard:guard-worker-wakeup state off
+check "a guard shows its set value" is guard:guard-worker-wakeup state warn
 check "a stored mode the check does not allow shows as on" is guard:block-bare-qmd-query state on
 refusal="$(node "$HERE/../bin.js" config set policy.guards.read-clamp warn 2>&1 </dev/null)"; rc=$?
 check "config set refuses warn on an enforce-only check" [ "$rc" -ne 0 ]
