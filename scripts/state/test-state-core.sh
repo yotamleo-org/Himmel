@@ -6,4 +6,4 @@ if [ "$(uname -s)" != Linux ]; then
   echo "SKIP - the state DB core needs flock and /proc (Linux)"
   exit 0
 fi
-exec node --test "$REPO/scripts/state/tests/core.test.mjs"
+exec bash "$REPO/scripts/lib/js-tests-end.sh" -- node --test "$REPO/scripts/state/tests/core.test.mjs"
