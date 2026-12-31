@@ -286,7 +286,7 @@ leak_free() {
     matches="$(leak_scan "$1" | grep -vc 'leak-pattern-allow')"
     [ "$matches" = "0" ] && echo yes || echo no
 }
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do

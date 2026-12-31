@@ -3,7 +3,8 @@
 > Session: **`{{SESSION_NAME}}`**. Handover root: **`{{HANDOVER_ROOT}}`**;
 > bucket **`{{BUCKET}}`** (at `{{STATE_DIR}}`); you ship from and always run in
 > **`{{REPO}}`**. The project this console is FOR is **`{{PROJECT}}`**.
-> Predecessor learnings in **{{PREDECESSOR_HANDOFF}}** win where they differ.
+> predecessor's learnings in **{{PREDECESSOR_HANDOFF}}** win where they
+> differ.
 
 ## Start
 
