@@ -18,11 +18,7 @@
 #   ## 📄 Docs drift     — mapped sources changed without their docs
 #   ## Suggested order    — heuristic ordering (--llm enriches)
 #
-# Default run costs ~no Claude tokens. `--llm` enriches TL;DR + Suggested
-# order via a bounded interactive claude turn
-# (the interactive form with stdin closed, NOT the headless -p/--print/--bg
-# forms; stays on Max quota, passes the no-headless gate), failing open
-# per-block to the deterministic heuristic.
+# billed-opt-in: arming
 #
 # Output path via the single-root resolver:
 #   - Mode B (HANDOVER_DIR set) → $HANDOVER_DIR/morning-report-$(date +%F).md
