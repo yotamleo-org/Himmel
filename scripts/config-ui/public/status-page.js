@@ -6,7 +6,7 @@ import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings 
 import { columns, deskMessages, kept, live, liveData } from "./status-live.js";
 import { READY, partitionWork, weigh, withItems } from "./status-items.js";
 import { nowView, orderChanged, totalLine, writtenLine } from "./status-now.js";
-import { droppedBlock, dropsFor, listsDropped } from "./status-dropped.js";
+import { dropsFor, listsDropped } from "./status-dropped.js";
 import { alertBlock } from "./status-alerts.js";
 import { STALE_LINK } from "./nav.js";
 import { waves } from "./status-waves.js";
@@ -15,7 +15,7 @@ import { workflow } from "./status-workflow.js";
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
 const today = () => Math.floor(Date.now() / 86_400_000);
-const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
+const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "place", "who", "nf", "np", "nq", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
 const readAddress = () => {
@@ -76,7 +76,7 @@ function recall(host, was, moved) {
  *   render gives the host element, mount fills it and returns the function that takes it down, load reads the model.
  */
 export function statusPage(page) {
-  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "" };
+  let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "", place: "", nf: "", np: "", nq: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, more = {}, shownModel = null;
   let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, more: new Set() };
@@ -284,8 +284,9 @@ export function statusPage(page) {
     if (ui.view === "needs") return needsView(seen, crumbs, m.work);
     if (ui.view === "now") {
       const now = nowView({ ...m, owed: needsOf(true).owed }, seen, go);
-      if (m.work.audit) now.append(droppedBlock(m.work, seen, go, Date.now()));
-      return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub: m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : [], tail: [ages] }), now];
+      const choice = versionPick(m, go);
+      const sub = [...(m.top?.changed ? [make("span", "", orderChanged(m.top.changed, Date.now()))] : []), ...(choice ? [choice] : [])];
+      return [pageHead({ ui: seen, go, trail: crumbs, ...(m.top?.heading ? { over: "Where we're heading", title: m.top.heading } : { title: "Where things stand" }), sub, tail: [ages] }), now];
     }
     if (ui.view === "workflow") return [pageHead({ ui: seen, go, trail: [crumbs[0], ["Workflow", null]], title: "How a change ships today", sub: m.openPullRequests ? [prAge(m)] : [], tail: [ages, health()] }), workflow(m, seen, go)];
     if (m.work && ["live", "waves"].includes(ui.view)) {
@@ -367,7 +368,7 @@ export function statusPage(page) {
     }
     const before = addressOf(ui), after = addressOf(next), newVersion = changed.includes("v");
     ui = next;
-    if (after !== before) history[changed.every((k) => k === "q" || k === "dq") ? "replaceState" : "pushState"](null, "", after);
+    if (after !== before) history[changed.every((k) => k === "q" || k === "dq" || k === "nq") ? "replaceState" : "pushState"](null, "", after);
     if (newVersion) {
       next.showOther = false;
       answer = closed = null;

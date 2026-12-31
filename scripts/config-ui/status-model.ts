@@ -13,7 +13,7 @@ import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { offTrackBlockersOf } from "./status-blockers";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, PrHold, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
@@ -138,6 +138,15 @@ const ROW_CI: Partial<Record<NonNullable<Pr["pullStep"]>, Pr["ci"]>> = {
 };
 const CHECKS_CI: Record<string, Pr["ci"]> = { failed: "red", running: "running", passed: "green", none: "none" };
 
+const TICKET_HOLD_WORDS: Record<string, string> = {
+  operator: "Waiting for operator decision",
+  "file-collision": "Waiting on a file held by another change",
+  "chain-order": "Waiting on chain order",
+  gate: "Held at a gate",
+  date: "Held until a review date",
+  unspecified: "Ticket hold",
+};
+
 /** GitHub decides what a pull request waits for. Without its word a worker record of the same head does, and without both the step says that nobody knows. */
 function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>, plain?: (s: string) => string): Pr[] {
   const ci = new Map<string, keyof typeof stepOfRecord>(), worst = ["green", "running", "red"];
@@ -147,6 +156,12 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     if (worst.indexOf(word) > worst.indexOf(ci.get(id) ?? "")) ci.set(id, word);
   }
   const signed = new Set((f.db?.signed ?? []).map((s) => `${s.pr}@${s.head}`)), parked = parkedMap(f.db?.parked);
+  const ticketHoldKind = new Map<string, { operator: boolean; kind: string }>();
+  for (const h of f.db?.holds ?? []) {
+    const prev = ticketHoldKind.get(h.ticket);
+    if (!prev || (!prev.operator && h.kind === "operator")) ticketHoldKind.set(h.ticket, { operator: h.kind === "operator", kind: h.kind });
+  }
+  const cleanText = plain ?? ((s: string) => s);
   const pullRows = pullRowsOf(f.db?.rows ?? []);
   const unread = f.sources.github.state === "reading";
   const saved = f.db?.prs ?? [], { github, slug } = f;
@@ -177,14 +192,42 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const step: StepId = rowStep ?? baseStep;
     const draft = derived?.fromRow ? !("merged" in derived) && derived.step === "Draft" : prDraft;
     const note = derived && !("merged" in derived) ? derived.note ?? (derived.fromRow && (derived.step === "On hold" || derived.step === "Waiting for you") ? derived.step : undefined) : undefined;
+    const prHold = (): PrHold | undefined => {
+      if (derived && "merged" in derived) return undefined;
+      const tHold = ticketHoldKind.get(ticket ?? p.ticket ?? "");
+      if (pRow && (pRow.step === "On hold" || pRow.step === "Waiting for you" || pRow.hold_reason)) {
+        const who = pRow.waits_for === "you" || pRow.step === "Waiting for you" || tHold?.operator ? "you" : "the chief";
+        const reason = pRow.hold_reason
+          ? cleanText(pRow.hold_reason)
+          : tHold
+            ? (TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold")
+            : who === "you"
+              ? "Waiting for your approval"
+              : held ? "Held in the merge queue" : "No hold reason recorded";
+        return { reason, who, ...(pRow.since ? { since: pRow.since } : {}) };
+      }
+      if (live?.awaitingApproval) return { reason: "Waiting for your approval", who: "you", ...(derived?.since ? { since: derived.since } : {}) };
+      if (tHold) return { reason: TICKET_HOLD_WORDS[tHold.kind] ?? "Ticket hold", who: tHold.operator ? "you" : "the chief" };
+      if (held) return { reason: "Held in the merge queue", who: "the chief", ...(hold.since ? { since: hold.since } : {}) };
+      return undefined;
+    };
+    const explicitHold = prHold();
     const since = derived && !("merged" in derived) && derived.since ? derived.since : undefined;
     const who = derived && !("merged" in derived) && derived.who ? derived.who : undefined;
     const pullStep = derived ? derived.step : undefined;
+    const holdInNote = Boolean(
+      explicitHold
+      && (step === "checks/parked" || pullStep === "On hold" || pullStep === "Waiting for you")
+      && note === explicitHold.reason
+      && who === explicitHold.who
+      && (!explicitHold.since || since === explicitHold.since),
+    );
     const rowCi = !ghFresh && derived?.fromRow && !("merged" in derived) ? (ROW_CI[derived.step] ?? CHECKS_CI[pRow?.checks ?? ""]) : undefined;
     const resolvedCi: Pr["ci"] = rowCi ?? word;
     return {
       repo: p.repo, number: p.number, draft, step, ci: resolvedCi,
       ...(note ? { note } : {}),
+      ...(explicitHold && !holdInNote ? { hold: explicitHold } : {}),
       ...(since ? { since } : {}),
       ...(who ? { who } : {}),
       ...(pullStep ? { pullStep } : {}),
@@ -196,12 +239,12 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
 }
 
 function runningSessions(f: Facts, prs: Pr[], known: (key: string) => boolean): Map<string, Session[]> {
-  const of = new Map<string, Session[]>();
+  const of = new Map<string, Session[]>(), ownPrs = new Map(prs.filter((p) => same(p.repo, f.slug)).map((p) => [p.number, p]));
   for (const n of f.t3 ?? []) {
     if (n.state !== "running") continue;
     const keys = [n.ticket, ...(n.title.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? [])].filter((k): k is string => !!k && known(k)).slice(0, 1);
     for (const m of n.title.matchAll(/#(\d+)\b/g)) {
-      const pr = prs.find((p) => p.number === Number(m[1]) && same(p.repo, f.slug));
+      const pr = ownPrs.get(Number(m[1]));
       if (pr?.ticket) keys.push(pr.ticket);
     }
     const s: Session = { threadId: n.threadId, title: n.title, kind: sessionKind(n), role: n.role, model: n.model, since: n.createdAt };
@@ -373,7 +416,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const prs = openPrs(f, known, mergedPrs, plain), sessions = runningSessions(f, prs, known);
   const prWords = (p: { draft?: boolean; conflict?: boolean; ci?: string }) => (p.draft ? "draft" : p.conflict ? "conflict" : !p.ci || p.ci === "unknown" || p.ci === "none" ? "open" : `checks ${p.ci}`);
   const livePrs = prs.filter((p) => p.pullStep !== "Merged");
-  const extra = [...(f.github ?? [])].filter(([n, g]) => !g.merged && !mergedPrs.has(n) && !prs.some((p) => same(p.repo, f.slug) && p.number === n))
+  const ownPrNums = new Set(prs.filter((p) => same(p.repo, f.slug)).map((p) => p.number));
+  const extra = [...(f.github ?? [])].filter(([n, g]) => !g.merged && !mergedPrs.has(n) && !ownPrNums.has(n))
     .map(([number, g]) => ({ number, state: prWords(g), ticket: [...keysIn(g.branch, true), ...keysIn(g.title)].find(known) ?? null }));
   const linksPrs = f.sources.github.state === "ok" ? [...livePrs.filter((p) => same(p.repo, f.slug)).map((p) => ({ ...p, state: prWords({ ...p, conflict: p.step === "review/conflict" }) })), ...extra] : null;
   const prTicket = new Map([...prs.filter((p) => same(p.repo, f.slug) && p.ticket).map((p) => [p.number, p.ticket!] as const), ...extra.filter((p) => p.ticket).map((p) => [p.number, p.ticket!] as const)]);

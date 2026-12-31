@@ -597,3 +597,61 @@ test("unfinished work and review extras are counted apart on open tickets", () =
   const { model: m } = build(f);
   expect([m.counts.open, m.counts.remainder, m.counts.residual]).toEqual([6, 2, 3]);
 });
+
+test("held pull requests carry explicit hold details across running/failing/queued states without reading unscanned ticket hold text", () => {
+  const HEAD = "a".repeat(40);
+  const github = new Map([
+    [11, { ci: "green" as const, conflict: false, branch: "feat/proj-1", title: "feat: [PROJ-1] a", bot: false, draft: false, head: HEAD }],
+    [12, { ci: "running" as const, conflict: false, branch: "feat/proj-2", title: "feat: [PROJ-2] b", bot: false, draft: false, head: HEAD }],
+    [13, { ci: "red" as const, conflict: false, branch: "feat/proj-3", title: "feat: [PROJ-3] c", bot: false, draft: false, head: HEAD }],
+    [14, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
+    [15, { ci: "green" as const, conflict: false, branch: "feat/proj-5", title: "feat: [PROJ-5] e", bot: false, draft: false, head: HEAD }],
+    [16, { ci: "green" as const, conflict: false, branch: "feat/proj-6", title: "feat: [PROJ-6] f", bot: false, draft: false, head: HEAD }],
+    [17, { ci: "green" as const, conflict: false, branch: "feat/proj-7", title: "feat: [PROJ-7] g", bot: false, draft: false, head: HEAD }],
+  ]);
+  const m = build(world([{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }, { k: 5 }, { k: 6 }, { k: 7 }], {
+    github,
+    plain: (s) => s.replace("/secret/path", "(file)"),
+    db: db({
+      prs: [
+        dbPr(11, "PROJ-1", { head: HEAD }),
+        dbPr(12, "PROJ-2", { head: HEAD }),
+        dbPr(13, "PROJ-3", { head: HEAD }),
+        dbPr(14, "PROJ-4", { head: HEAD }),
+        dbPr(15, "PROJ-5", { head: HEAD }),
+        dbPr(16, "PROJ-6", { head: HEAD }),
+        dbPr(17, "PROJ-7", { head: HEAD }),
+      ],
+      rows: [
+        pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
+        pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "Hold in /secret/path" }),
+        pullRow(13, HEAD, "On hold", { ticket: "PROJ-3", waits_for: "chief", hold_reason: "" }),
+        pullRow(14, HEAD, "Waiting for you", { ticket: "PROJ-4", waits_for: "you", hold_reason: "", queued: "yes" }),
+        pullRow(16, HEAD, "On hold", { ticket: "PROJ-6", waits_for: "chief", hold_reason: "" }),
+        pullRow(17, HEAD, "On hold", { ticket: "PROJ-7", waits_for: "chief", hold_reason: "Confirm rollout plan" }),
+      ],
+      holds: [
+        { ticket: "PROJ-4", kind: "operator", reviewBy: null },
+        { ticket: "PROJ-5", kind: "file-collision", reviewBy: null },
+        { ticket: "PROJ-7", kind: "operator", reviewBy: null },
+      ],
+      parked: [
+        { repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" },
+        { repo: "example/repo", name: "14", since: "2026-01-15T09:00:00Z" },
+        { repo: "example/repo", name: "15", since: "2026-01-15T09:00:00Z" },
+      ],
+    }),
+  })).model;
+  const byNum = new Map((m.openPullRequests ?? []).map((p) => [p.number, p]));
+  expect(byNum.get(11)!.note).toBe("Wait for schema migration");
+  expect(byNum.get(11)!.hold).toBeUndefined();
+  expect(byNum.get(12)!.step).toBe("checks/running");
+  expect(byNum.get(12)!.hold).toMatchObject({ reason: "Hold in (file)", who: "the chief" });
+  expect(byNum.get(13)!.step).toBe("checks/failing");
+  expect(byNum.get(13)!.hold).toMatchObject({ reason: "Held in the merge queue", who: "the chief" });
+  expect(byNum.get(14)!.hold).toMatchObject({ reason: "Waiting for operator decision", who: "you" });
+  expect(byNum.get(15)!.hold).toMatchObject({ reason: "Waiting on a file held by another change", who: "the chief" });
+  expect(byNum.get(16)!.hold).toMatchObject({ reason: "No hold reason recorded", who: "the chief" });
+  expect(byNum.get(17)!.note).toBe("Confirm rollout plan");
+  expect(byNum.get(17)!.hold).toMatchObject({ reason: "Confirm rollout plan", who: "you" });
+});
