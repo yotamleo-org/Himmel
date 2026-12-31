@@ -188,6 +188,9 @@ load_config() {
     # shellcheck disable=SC2034
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
+# The test-machine image of Boat and InstaBox; the snapshot of a vm.places entry replaces it.
+TEST_IMAGE=himmel-suites-4
+IMAGE=""
 PLACED=0 PLACES=""
 INCLUDED_ONLY=0
 included() { [ "$INCLUDED_ONLY" = 0 ] || jq -e '.nextStartDollars == 0' <<<"$1" >/dev/null 2>&1; }
@@ -234,6 +237,25 @@ may_use() {
     fi
     [ "$PLACED" = 0 ] || boat_entry_limits
     return 0
+}
+
+# --from and --environment win. The repository's image is used only where the account has it.
+use_image() {
+    local mine=""
+    IMAGE="$FROM"
+    [ -z "$FROM$ENVIRONMENT" ] || return 0
+    if [ "$PLACED" = 1 ]; then
+        mine="$(bash "$PLACES_READER" entry boat | jq -r '.snapshot // empty')" || die 2 "vm.places: the Boat entry cannot be read"
+    fi
+    if [ -n "$mine" ]; then
+        IMAGE="$mine"
+    elif CLI_SECS=60 boat_cli snapshots --limit 1 --json </dev/null 2>/dev/null 9>&- |
+        jq -es --arg n "$TEST_IMAGE" 'any(.[] | .named[]?; .name == $n and .status == "ready")' >/dev/null 2>&1; then
+        IMAGE="$TEST_IMAGE"
+    else
+        log "no image $TEST_IMAGE on this Boat account, or its list cannot be read: a new machine starts plain"
+    fi
+    CONFIG="$TYPE//$IMAGE${PAYLOAD:+/payload}"
 }
 
 admit_start() {
@@ -418,7 +440,7 @@ start_one() {
     [ "$PLAN" != paid100 ] || claim "$slot" || { rc=$?; unplace "$slot"; return "$rc"; }
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
-    [ -z "$FROM" ] || set -- "$@" --from "$FROM"
+    [ -z "$IMAGE" ] || set -- "$@" --from "$IMAGE"
     new="$(boat_cli "$@" </dev/null 2>"$SCRATCH/new.err")"
     rc=$?
     id="$(jq -rs '[.[] | objects] | (map(select(.event == "ready")) + .) | map(.id | strings) | first // empty' <<<"$new" 2>/dev/null)" || id=""
@@ -1096,6 +1118,7 @@ cmd_acquire() {
     may_use
     setup
     WATCHABLE=1
+    use_image
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
@@ -1464,12 +1487,17 @@ offer_instabox() {
     config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
         def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$");
         def positive: type == "number" and . >= 1 and . == floor;
-        select((.org | name) and (.snapshot | name) and (.atOnce | positive) and (.startsPerDay | positive)
+        select((.org | name) and (.snapshot | . == null or name) and (.atOnce | positive) and (.startsPerDay | positive)
             and (.policyDir | type == "string" and startswith("/"))
             and (.repository | type == "string" and test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' <<<"$config" 2>/dev/null) ||
-        { log "instabox refused: the vm.places entry needs org, snapshot, repository, policyDir, atOnce and startsPerDay"; return 1; }
-    org=$(jq -r .org <<<"$config") snapshot=$(jq -r .snapshot <<<"$config") url=$(jq -r .repository <<<"$config")
+        { log "instabox refused: the vm.places entry needs org, repository, policyDir, atOnce and startsPerDay"; return 1; }
+    org=$(jq -r .org <<<"$config") snapshot=$(jq -r '.snapshot // empty' <<<"$config") url=$(jq -r .repository <<<"$config")
     instabox_eligible "$@" || return 1
+    if [ -z "$snapshot" ]; then
+        snapshot=$TEST_IMAGE
+        instabox_has_image "$org" "$snapshot" ||
+            { log "instabox refused: no snapshot $snapshot in this workspace; name yours as snapshot on the instabox entry of vm.places"; return 1; }
+    fi
     machine=$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n') && [ "${#machine}" = 20 ] || return 1
     machine="pool-$ticket-$machine"
     dest="/data/home/$machine"
@@ -1507,6 +1535,7 @@ cmd_run() {
         "instabox boat") offer_instabox "$@" || { may_use && tidy; } ;;
         *) tidy ;;
     esac
+    [ -n "$INSTA_ID" ] || use_image
     local before=""
     [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
     [ -n "$INSTA_ID" ] || boat_scan "$@" >/dev/null 2>&1 || { scan_refused; exit 125; }
@@ -1609,6 +1638,7 @@ cmd_fanout() {
     setup
     WATCHABLE=1
     [ "$PLACED" = 0 ] || boat_allows || exit 125
+    use_image
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
         case "$suite" in '' | '#'*) continue ;; esac

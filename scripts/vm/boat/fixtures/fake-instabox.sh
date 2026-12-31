@@ -5,6 +5,7 @@ f="$HOME/../fake"
 printf '%s\n' "$*" >>"$f/second"
 case "$1" in
     usage | workspace) cat "$f/$1" ;;
+    snapshot) cat "$f/snapshots" 2>/dev/null || echo '[]' ;;
     create)
         [ "$2" = --name ] || exit 2
         if [ -f "$f/unclear" ]; then echo '{}'; exit 0; fi

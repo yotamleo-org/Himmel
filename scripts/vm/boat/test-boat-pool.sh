@@ -427,6 +427,32 @@ jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CA
 pool acquire --billed --pool topup
 check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
 
+echo "== the test-machine image =="
+saved='{"named":[{"name":"himmel-suites-4","status":"ready"}]}'
+new_case image-none
+run -- true
+check "no image on the account: exit 0" rc_is 0
+check "no image on the account: said" said "no image himmel-suites-4"
+check "no image on the account: a plain machine" bash -c '! grep -q -- "^new .*--from" "$0"' "$F/calls.log"
+new_case image-default
+echo "$saved" >"$F/snapshots"
+run -- true
+check "the repository's image starts the machine" grep -q -- '^new .*--from himmel-suites-4$\|^new .*--from himmel-suites-4 ' "$F/calls.log"
+new_case image-own
+echo "$saved" >"$F/snapshots"
+boat_places '{"snapshot":"mine"}'
+run -- true
+check "the entry's snapshot replaces it" grep -q -- '^new .*--from mine' "$F/calls.log"
+new_case image-from
+echo "$saved" >"$F/snapshots"
+boat_places '{"snapshot":"mine"}'
+run --from other -- true
+check "--from wins" grep -q -- '^new .*--from other' "$F/calls.log"
+new_case image-environment
+echo "$saved" >"$F/snapshots"
+run --environment base -- true
+check "--environment wins: no image" bash -c 'grep -q -- "^new .*--environment base" "$0" && ! grep -q -- "--from" "$0"' "$F/calls.log"
+
 echo "== the day limit of vm.places, with no number of the caller =="
 new_case place-budget
 # shellcheck disable=SC2329
@@ -2961,6 +2987,23 @@ POLICY
     check "the day window is full: the second service runs it" said "provider=instabox"
     check "used-up starts: Boat has no start" calls_are new 0
     cp "$CASE/limits.kept" "$F/limits.json"
+    cp "$CASE/entry" "$CASE/entry.named"
+    jq 'del(.snapshot)' "$CASE/entry.named" >"$CASE/entry"
+    places instabox
+    : >"$F/second"
+    run -- true
+    check "no image named and none saved: InstaBox refuses" rc_is 125
+    check "no image named and none saved: reason" said "no snapshot himmel-suites-4"
+    check "no image named and none saved: no machine" test "$(grep -c '^create ' "$F/second")" = 0
+    echo '[{"name":"himmel-suites-4","orgId":"demo","status":"ready"}]' >"$F/snapshots"
+    run -- true
+    check "no image named: the repository's image" grep -q '^create .*--snapshot himmel-suites-4 ' "$F/second"
+    cp "$CASE/entry.named" "$CASE/entry"
+    places instabox
+    : >"$F/second"
+    run -- true
+    check "the entry's image replaces it" grep -q '^create .*--snapshot clean ' "$F/second"
+    rm "$F/snapshots"
     places instabox
     : >"$F/second"
     : >"$CASE/late-commit"

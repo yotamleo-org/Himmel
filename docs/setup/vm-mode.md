@@ -103,7 +103,8 @@ change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
 | `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
 | `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
-| `org`, `snapshot`, `repository`, `policyDir` | `instabox`, required | workspace, image, public repository URL, folder of your send rules |
+| `org`, `repository`, `policyDir` | `instabox`, required | workspace, public repository URL, folder of your send rules |
+| `snapshot` | `boat`, `instabox` | your own test-machine image, in place of the repository's (see [test machines](vms.md)) |
 
 A program takes only the kinds it can drive. `scripts/lib/vm-places.sh list` prints the
 list. A list that does not read is refused as a whole, and so is a list in a settings

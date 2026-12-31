@@ -21,13 +21,14 @@ def valid($k; $kind):
     elif $kind == "ssh" and $k == "port" then count and . <= 65535
     elif $kind == "ssh" and $k == "identity" then plain
     elif $kind == "ssh" and $k == "t3EnvironmentId" then type == "string" and test("\\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\\z")
-    elif $kind == "instabox" and ($k == "org" or $k == "snapshot") then name
+    elif ($kind == "boat" or $kind == "instabox") and $k == "snapshot" then name
+    elif $kind == "instabox" and $k == "org" then name
     elif $kind == "instabox" and $k == "policyDir" then text and startswith("/")
     elif $kind == "instabox" and $k == "repository" then type == "string" and test("\\Ahttps://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") and (endswith(".git") | not)
     else null end;
 def required:
     if .kind == "ssh" then ["ssh"]
-    elif .kind == "instabox" then ["org", "snapshot", "repository", "policyDir", "atOnce", "startsPerDay"]
+    elif .kind == "instabox" then ["org", "repository", "policyDir", "atOnce", "startsPerDay"]
     else [] end;
 def problem:
     if type != "object" then "an entry is not an object"
