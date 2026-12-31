@@ -194,6 +194,7 @@ test('each answer of a judge session is one row without its text, and only new s
   s.session('early', 'Judge an old one', [['user', 1, 'HIMMEL-1'], ['assistant', 2, 'none']]);
   s.session('open', 'Judge a running one', [['user', 13, 'HIMMEL-79'], ['assistant', 14, 'reading']], { settled: false, updated: 20 });
   s.session('marked', 'Judge a marked one', [['user', 13, 'HIMMEL-82'], ['assistant', 14, 'none']], { settled: false, override: 'settled', updated: 21 });
+  s.session('reopened', 'Judge a reopened one', [['user', 13, 'HIMMEL-83'], ['assistant', 14, 'reading again']], { override: 'unsettled', updated: 21 });
   s.session('other', 'Judge a launched thread', [['user', 13, 'HIMMEL-80'], ['assistant', 14, 'none']], { relation: 'root' });
   s.session('desk', 'the judges desk', [['user', 13, 'HIMMEL-81'], ['assistant', 14, 'none']]);
   assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'threads', file)), { written: 4 });

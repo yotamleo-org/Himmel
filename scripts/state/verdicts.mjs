@@ -149,7 +149,7 @@ function threadRows(t3, thread, floor) {
   const ticket = (thread.title.match(TICKET) ?? asked.match(TICKET))?.[0] ?? null;
   const ours = Boolean(ticket?.startsWith('HIMMEL-'));
   const pr = thread.title.match(/(?:\bPR|\bpull request|#|^judge:?)\s*#?([0-9]{4,6})\b/i)?.[1];
-  return answersOf(items, meta.settledAt || meta.settledOverride === 'settled').map((a, n) => ({
+  return answersOf(items, meta.settledOverride === 'settled' || (meta.settledOverride !== 'unsettled' && Boolean(meta.settledAt))).map((a, n) => ({
     path: `t3:${thread.thread_id}#${n + 1}`, qid: thread.thread_id, name: `round-${n + 1}`, stamp: '',
     pr: ours && pr ? Number(pr) : null, repo: ours ? 'himmel' : null, branch: ticket, head: null,
     verdict: saidNone(a.text) ? 'GO' : 'NO-GO', model: meta.modelSelection?.model ?? null, written_at: a.at, cause: null, points: '[]',
