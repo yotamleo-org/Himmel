@@ -142,3 +142,13 @@ test("prompt cache keeps history when absent, shows skipped files when all trans
   expect(xssHtml).not.toContain("<img");
   expect(xssHtml).toContain("&lt;img");
 });
+
+test("fleet total includes more than 50 qualifying sessions in the 24-hour window", async () => {
+  const many: Record<string, string> = {};
+  for (let i = 0; i < 55; i++) many[`s${String(i).padStart(2, "0")}.jsonl`] = turn(`t${i}`, "2026-01-01T00:05:00.000Z", 10, 1000, 100) + "\n";
+  const s = boot(many);
+  const j = await getHealth(s.port);
+  expect(j.promptCache.state).toBe("ok");
+  expect(j.promptCache.fleet.sessions).toBe(55);
+  expect(j.promptCache.sessions).toHaveLength(55);
+});

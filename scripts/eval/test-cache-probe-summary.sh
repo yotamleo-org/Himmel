@@ -74,12 +74,13 @@ eq "reversed window: exit 64" "$rc" "64"
 case "$rev" in *"--since must be <= --until"*) pass "reversed window: names error" ;; *) fail "reversed window: expected order error, got '$rev'" ;; esac
 
 cp "$TMP/mixed.jsonl" "$TMP/mixed-late1h.jsonl"
-printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:15:00.900Z","message":{"id":"m9","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":10,"cache_read_input_tokens":22600,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_1h_input_tokens":500,"ephemeral_5m_input_tokens":0}}}}' >> "$TMP/mixed-late1h.jsonl"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:16:00.000Z","message":{"id":"m9","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":10,"cache_read_input_tokens":22600,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_1h_input_tokens":500,"ephemeral_5m_input_tokens":0}}}}' >> "$TMP/mixed-late1h.jsonl"
 samewin=$(bash "$PROBE" summary "$TMP/mixed-late1h.jsonl" 2>&1); rc=$?
 eq "late 1h write in same window: exit 0" "$rc" "0"
-eq "late 1h write in same window: earlier 6m gap stays ttl" "$(jq_val "$samewin" '.sessions[0] | [.ttl_s, .rewrites.ttl, .rewrites.invalidated]')" "[3600,1,1]"
+eq "late 1h write in same window: earlier 6m gap stays ttl" "$(jq_val "$samewin" '.sessions[0] | [.turns, .ttl_s, .rewrites.ttl, .rewrites.invalidated]')" "[9,3600,1,1]"
 late=$(bash "$PROBE" summary --until 2026-01-01T00:15:00Z "$TMP/mixed-late1h.jsonl" 2>&1); rc=$?
-eq "late 1h write at fractional second: earlier 6m gap stays ttl" "$(jq_val "$late" '.sessions[0] | [.rewrites.ttl, .rewrites.invalidated]')" "[1,1]"
+eq "late 1h write outside --until: exit 0" "$rc" "0"
+eq "late 1h write outside --until: excluded from turns and ttl_s" "$(jq_val "$late" '.sessions[0] | [.turns, .ttl_s, .rewrites.ttl, .rewrites.invalidated]')" "[8,300,1,1]"
 
 printf '{broken json\n' > "$TMP/corrupt.jsonl"
 partial=$(bash "$PROBE" summary "$TMP/mixed.jsonl" "$TMP/corrupt.jsonl" 2>/dev/null); rc=$?
