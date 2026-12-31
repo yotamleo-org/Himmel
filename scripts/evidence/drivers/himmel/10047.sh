@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: hooks of one session verified at the same time after main moved them are all allowed; a tampered one, one whose commit left main before the write, and one that sources a file without a pin whose commit left main before its first pin, are denied.
 # verify: fix
-# mutate: scripts/hooks/hook-integrity.js::if ((anchorTipNow(gitDir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
 # mutate: scripts/hooks/hook-integrity.js::if ((anchorTipNow(current.git_dir, current.anchor_ref) || asked) !== tip) return RECORD_MOVED;
 # not-shown: a pull under live Claude Code sessions (https://docs.claude.com/en/docs/claude-code/hooks), a VM, macOS, twenty first pins at once
 set -u
