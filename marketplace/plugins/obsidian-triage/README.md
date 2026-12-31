@@ -441,8 +441,11 @@ stage's rules.
   movement, so the share of clips cited is of the clips still in view.
 - **cited:** a clip is cited when a page in `Clippings/_synthesis/` links it by
   name; the folder in the link and a `.md` suffix do not matter, so a link to
-  the clip's old `_done/` folder still counts. Accepted proposals under
-  `_synthesis/_done/` are not scanned.
+  the clip's old `_done/` folder still counts. A synthesis page counts toward
+  `cited.moved_in_window` and `cited.last` only when it cites at least one live
+  clip; `cited.synthesis_pages` still counts every page in
+  `Clippings/_synthesis/`. Accepted proposals under `_synthesis/_done/` are not
+  scanned.
 - **subjects:** `.synthesize-stubs.ledger.jsonl`, `stub-create` rows = created,
   `densify` rows = extended, counted per distinct page.
 - **actions:** open = the `## Daily report` items in `50-Journal/Daily/` that

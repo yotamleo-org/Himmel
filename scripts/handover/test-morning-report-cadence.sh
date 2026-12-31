@@ -56,6 +56,13 @@ st="$(bash "$CAD" arm --auto)"; grep -q 'already armed' <<< "$st" && pass "arm -
 check "arm --auto adds no entry" 1 "$(n_entries)"
 
 st="$(bash "$CAD" status)"; grep -q '^ARMED' <<< "$st" && pass "status says ARMED" || fail "status says ARMED"
+cp "$TAB" "$W/tab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-MorningReport' "$W/tab.live" | head -1)" >> "$TAB"
+st="$(bash "$CAD" status)"
+grep -q '^ARMED' <<< "$st" && ! grep -q 'DUPLICATE' <<< "$st" && pass "commented copy beside live row stays ARMED without DUPLICATE" || fail "commented copy beside live row -> $st"
+printf '  # %s\n' "$(grep -F '# HIMMEL-MorningReport' "$W/tab.live" | head -1)" > "$TAB"
+st="$(bash "$CAD" status)"; grep -q '^not armed' <<< "$st" && pass "commented-out row alone says not armed" || fail "commented-out row alone -> $st"
+cp "$W/tab.live" "$TAB"
 
 bash "$CAD" run; check "run rc 0 with the stub generator" 0 "$?"
 [ -f "$HANDOVER_DIR/morning-report-2026-11-04.md" ] && pass "run wrote the report into the temp root" || fail "run wrote the report into the temp root"

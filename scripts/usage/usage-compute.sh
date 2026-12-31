@@ -290,7 +290,7 @@ json.dump(kinds, sys.stdout, sort_keys=True)
 read_kinds() {
   echo '{}' > "$WORK/kinds.json"
   [ -f "$CF" ] || return 0
-  { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
+  { env LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
     | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
     | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || die "cannot read the stored leg kinds in $CF"
 }
@@ -366,7 +366,7 @@ saved_map() {
 read_routes() {
   if [ -f "$FILE" ]; then
     # shellcheck disable=SC2016  # jq's own $vars
-    { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
+    { env LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
       | jq -cn 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
       || die "cannot read the stored route-call rows in $FILE"
   else echo '{}' > "$WORK/rlast.json"; fi
@@ -374,7 +374,7 @@ read_routes() {
 read_digests() {
   if [ -f "$FILE" ]; then
     # shellcheck disable=SC2016  # jq's own $vars
-    { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
+    { env LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
       | jq -cn 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
       || die "cannot read the stored digests in $FILE"
   else echo '{}' > "$WORK/last.json"; fi

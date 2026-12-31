@@ -261,8 +261,7 @@ default routing — readiness is measured, never asserted.
 ruling (2026-08-07): **glm gated at 10 consecutive passes** (the lane has since been removed; down since the
 startup-hang class was found). A lane can be fully *funded* (quota
 available) while still *not ready* (an operator ruling holds it down) —
-funding and readiness are deliberately different questions
-(`lane-readiness.mjs` header comment).
+funding and readiness are deliberately different questions.
 
 **Action:** don't route default work to a new lane on the strength of a
 pitch or a single successful dispatch. Register it in `lanes.json` with a

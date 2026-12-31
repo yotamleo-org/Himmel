@@ -17,6 +17,8 @@ RUNNER_DIR="${VMCAD_RUNNER_DIR:-${HOME:-}/.claude/vm-maintain-cadence}"
 . "$ROOT/scripts/lib/crontab-locked-rmw.sh" || { echo "ERR vm-maintain-cadence: cannot source crontab-locked-rmw.sh" >&2; exit 2; }
 # shellcheck source=../lib/load-dotenv.sh
 . "$ROOT/scripts/lib/load-dotenv.sh" || { echo "ERR vm-maintain-cadence: cannot source load-dotenv.sh" >&2; exit 2; }
+# shellcheck source=../cadence-cron.sh
+. "$ROOT/scripts/cadence-cron.sh" || { echo "ERR vm-maintain-cadence: cannot source cadence-cron.sh" >&2; exit 2; }
 
 resolve_primary() {
     local common
@@ -170,9 +172,11 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local last
+    local entries entry last
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     last="$(ls -1t "$STATE_DIR/cadence-last-run.log" 2>/dev/null)"
     [ -z "$last" ] || echo "  last run   $(date -r "$last" '+%Y-%m-%d %H:%M' 2>/dev/null)"
