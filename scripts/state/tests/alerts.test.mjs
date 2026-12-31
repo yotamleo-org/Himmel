@@ -169,6 +169,62 @@ test('AL9 a text that looks like it holds a secret is kept and told without the 
   assert.equal(s.inbox().length, 1);
 });
 
+test('AL19 a secret in the path of the log does not get out either', () => {
+  const s = sandbox(), secret = `ghp_${crypto.randomBytes(30).toString('hex').slice(0, 36)}`;
+  s.sink('fail', 'state-feed', 'the call failed', `/x/${secret}/a.log`, 'old data');
+  assert.equal(s.rows().length, 1);
+  assert.ok(!JSON.stringify([s.rows(), s.inbox(), s.telegram()]).includes(secret));
+  assert.deepEqual([s.inbox().length, s.telegram().length], [1, 0]);
+});
+
+test('AL20 a job that got good while no rows could be written is over at the next good run', () => {
+  const s = sandbox(), cli = (op) => assert.equal(spawnSync(process.execPath, [CLI, op], { env: s.env }).status, 0);
+  s.sink('fail', 'state-feed', 'the feed failed', '/x.log', 'old data');
+  cli('disable');
+  s.sink('clear', 'state-feed');
+  cli('enable');
+  assert.equal(s.rows()[0].state, 'open');
+  s.sink('clear', 'state-feed');
+  assert.equal(s.rows()[0].state, 'done');
+});
+
+test('AL21 without an inbox the kind the caller names decides the group', () => {
+  const s = sandbox({ inbox: false });
+  fs.writeFileSync(s.at('own.sh'), `#!/usr/bin/env bash\nprintf '%s\\n' "$HIMMEL_ALERT_KIND" >> "${s.at('kinds')}"\n`, { mode: 0o755 });
+  const run = (more, w) => spawnSync('bash', [SINK, 'fail', w, 'it broke', '/x.log', 'old data'], { env: { ...s.env, CADENCE_ALERT_SEND_CMD: s.at('own.sh'), ...more } });
+  run({ CADENCE_ALERT_KIND: 'cadence:state-chores' }, 'state-chores-pile');
+  run({}, 'other-job');
+  assert.deepEqual(fs.readFileSync(s.at('kinds'), 'utf8').trim().split('\n'), ['cadence:state-chores', 'cadence:for-you']);
+});
+
+test('AL22 a list that comes once a day is one line for the chief every day, and one row', () => {
+  const s = sandbox(), day = (d) => spawnSync('bash', [SINK, 'fail', 'ticket_drift', `ticket states to correct: 3 on ${d}`, '/x.log', 'A-1 A-2 A-3', 'act on the list'], { env: { ...s.env, CADENCE_ALERT_EACH: '1' } });
+  for (const d of ['2026-01-01', '2026-01-01', '2026-01-02']) day(d);
+  assert.deepEqual([s.inbox().length, s.telegram().length, s.rows().map((r) => r.body.count)], [2, 0, [3]]);
+});
+
+test('AL23 a private repository in a folder with another name gives its words to nobody', () => {
+  const s = sandbox(), git = (...a) => assert.equal(spawnSync('git', a, { env: { ...s.env, GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.invalid', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.invalid' } }).status, 0);
+  const main = s.at('my-salus'), tree = s.at('wt-1');
+  git('init', '-q', main);
+  git('-C', main, 'commit', '-q', '--allow-empty', '-m', 'x');
+  git('-C', main, 'worktree', 'add', '-q', tree);
+  const run = (cwd, more = {}) => spawnSync('bash', ['-c', '. "$1"; critic_loud_alert critics-unavailable critic-no-review "a private word"', '_', path.join(STATE, '..', 'cr', 'critic-alert.sh')], { cwd, env: { ...s.env, CR_TARGET_BRANCH: 'fix/1', ...more } });
+  run(tree);
+  run(s.root, { REVIEW_ROOT: tree });
+  assert.deepEqual(s.rows().map((r) => r.body.count), [2]);
+  assert.doesNotMatch(JSON.stringify([s.rows(), s.inbox(), s.telegram()]), /private word/);
+});
+
+test('AL24 when neither a row nor Telegram works, the line for the chief still names the change', () => {
+  const s = sandbox({ enabled: false }), notes = path.join(s.root, 'bridge', 'consoles', 'one.md');
+  fs.mkdirSync(path.dirname(notes), { recursive: true });
+  fs.writeFileSync(notes, '');
+  fs.writeFileSync(s.at('down'), '');
+  spawnSync('bash', ['-c', '. "$1"; critic_loud_alert critics-unavailable critic-no-review "no critic answered"', '_', path.join(STATE, '..', 'cr', 'critic-alert.sh')], { env: { ...s.env, CR_TARGET_BRANCH: 'fix/1', BRIDGE_ROOT: path.join(s.root, 'bridge'), HIMMEL_CONSOLE_NAME: 'one' } });
+  assert.match(fs.readFileSync(notes, 'utf8'), /a change got no review \(critics-unavailable\): critic-review\/[\w-]+-fix_1-\d+/);
+});
+
 test('AL10 an alert its caller has told itself is a row that nobody is told about again', () => {
   const s = sandbox();
   for (let i = 0; i < 2; i++) assert.equal(s.sink('noted', 'config-audit', 'config.json changed (added: policy.A)', '/x.log').status, 0);

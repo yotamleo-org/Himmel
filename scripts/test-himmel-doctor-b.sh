@@ -1408,9 +1408,10 @@ c40_precond() {
 echo "== C40: operator opt-out flag -> INFO 'qmd off by operator', no probe =="
 c40_setup
 mkdir -p "$c40_t/home/.himmel/state"; : > "$c40_t/home/.himmel/state/qmd-daemon.off"
+mkdir -p "$c40_t/home/.himmel/state/cadence-alert-sent"; : > "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told"
 out="$(c40_run down)"
-if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ]; then
-    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called"
+if grepq "$out" 'INFO C40-qmd-vec.*qmd off by operator' && ! grepq "$out" 'WARN C40-qmd-vec' && [ ! -s "$c40_t/log" ] && [ ! -e "$c40_t/home/.himmel/state/cadence-alert-sent/qmd-outage.told" ]; then
+    pass "C40 opt-out flag -> INFO qmd off by operator, curl never called, an open outage alert is over"
 else
     fail "C40 opt-out flag -> $(printf '%s' "$out" | grep C40) log=$(tr '\n' ' ' < "$c40_t/log")"
 fi

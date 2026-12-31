@@ -48,7 +48,7 @@ tell_chief() {
 }
 
 tell() {
-    local worker="$1" who id text sev="" kind=cadence:for-you
+    local worker="$1" who id text sev="" kind="${CADENCE_ALERT_KIND:-cadence:for-you}"
     case "$worker" in *-login-* | snyk-scan | graph-key-*) kind="cadence:$(_slug "$worker")" ;; esac
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
@@ -64,17 +64,19 @@ EOF
 }
 
 escalate() {
-    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 sev="" each="${CADENCE_ALERT_EACH:-0}"
+    local worker="$1" reason="$2" log="$3" cause="$4" todo="$5" sentinel lines text told=0 by_chief=0 sev="" each="${CADENCE_ALERT_EACH:-0}"
     [ "$worker" != security-audit ] || each=1
     if lines="$(rows fail "$worker" "$reason" "$log" "$cause" "$todo")"; then
         [ "$each" = 1 ] || { tell "$worker" "$lines"; return 0; }
         : > "$dedupe_dir/$(_slug "$worker").row" 2>/dev/null
+        [ "$worker" = security-audit ] || by_chief=1
     fi
     [ -z "${CADENCE_ALERT_SEVERITY:-}" ] || sev="[$CADENCE_ALERT_SEVERITY] "
     sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
     [ ! -e "$sentinel" ] || return 0
     text="${sev}$worker: $reason. Cause: $cause. Do: $todo. Log: $log"
     case "$cause" in unknown*) tell_chief "$(_slug "$worker") failed and gave no cause. Its words are in cadence-alerts.log." "alert" && told=1 ;; esac
+    [ "$told" = 1 ] || [ "$by_chief" = 0 ] || ! tell_chief "$text" "alert" || told=1
     [ "$told" = 1 ] || deliver "$worker" "$reason" "${CADENCE_ALERT_KIND:-cadence:$(_slug "$worker")}" "$text" || return 0
     : > "$sentinel" 2>/dev/null \
         || echo "cadence-alert: could not record dedupe sentinel $sentinel" >&2
@@ -146,11 +148,12 @@ case "${1:-}" in
     clear)
         worker="${2:-}"
         if [ -n "$worker" ]; then
-            open=0 cleared=0
+            open=0 cleared=0 had_row=0 row_mark="$dedupe_dir/$(_slug "$worker").row"
+            [ ! -e "$row_mark" ] || had_row=1
             for f in "$dedupe_dir/$(_slug "$worker")".*; do [ ! -e "$f" ] || open=1; done
             if [ "$open" = 1 ]; then rows clear "$worker" || cleared=$?; fi
             rm -f "$dedupe_dir/$(_slug "$worker")".* "$streak_dir/$(_slug "$worker")"
-            case "$cleared" in 0 | 3) ;; *) : > "$dedupe_dir/$(_slug "$worker").row" ;; esac
+            case "$cleared:$had_row" in 0:* | 3:0) ;; *) : > "$row_mark" ;; esac
         fi
         if [ "$worker" = vault-stall ]; then
             sink_state="${VAULT_STALL_ALERT_STATE:-$state/vault-stall-alert-last}"

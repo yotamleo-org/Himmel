@@ -269,7 +269,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `bridge-dispatch-failed` | escalate | `scripts/telegram/poller.ts` | Every dispatch for one session keeps failing with the same error. |
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | silent | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
-| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). Where the chief has an inbox (`~/.himmel/state/chief-inbox.tsv`) it is an alert row and one line there, not a message. |
+| `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). Where the chief has an inbox (`~/.himmel/state/chief-inbox.tsv`) it is an alert row, and one line there at most once a day for the same cause, not a message. |
 | `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
 | `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |
 | `pair-request` | escalate | `docs/internals/telegram-bridge.md` | A Telegram user asked to pair with the bridge. No sender passes this kind yet. |
@@ -350,7 +350,7 @@ The afk-sudo facts card (nonce and command) and the result go through root's not
 
 ### Doctor lines
 
-`doctor-cadence.sh` sends new FAIL findings as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
+`doctor-cadence.sh` keeps every finding as an alert row. A WARN only stands on the Status page. A new FAIL is one line in the chief's inbox; a FAIL that only the operator can act on, or that can lose data, goes to Telegram as `cadence:for-you` (the errors group), and so does every new FAIL where no chief has an inbox. Where no rows can be kept, new FAIL findings go out as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
 
 `bun scripts/telegram/routes.ts show [--json]` shows each group's chat, state and source, the two-way chats and the default chief; `chief-route.ts kind-groups [--json]` prints the same rows. `routes.ts discover` runs getChat, with the bridge's own bot token, on the chat ids the poller logged as `gated out chat <id>` and on the session dirs, and prints the config section, the access.json lines, the monitoring env line and the root sudo step to paste; it writes nothing and starts no second poller. `routes.ts ping` sends one `route-ping` line to each configured group and one to the alerts chat. Routing in `chief-route.ts` takes effect at the next send; the poller's fallback and notices take effect after a bridge restart.
 

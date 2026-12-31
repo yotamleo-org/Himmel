@@ -52,6 +52,7 @@ const sighting = (worker, part, more) => ({ worker, cause: part.cause, data: {
   who: whoOf(worker, part, flat(more.why)), quiet: ['WARN', 'OFF'].includes(part.level), off: part.level === 'OFF',
 } });
 const withheld = (s) => ({ ...s, cause: 'withheld', data: { ...s.data, text: WITHHELD, why: '', todo: '' } });
+const pathless = (s) => ({ ...s, data: { ...s.data, log: '' } });
 
 const keyOf = (r) => JSON.stringify([r.worker, r.cause]);
 
@@ -92,10 +93,10 @@ function write(R, db, changesOf) {
   }, { rows: true });
 }
 
-/** All in one write; when the secret scan stops that, one by one, and what it stops alone is written without its text. */
+/** All in one write; when the secret scan stops that, one by one, and what it stops alone is written without its text, then without its path too. */
 function writeEach(R, db, items, changesOf, plain) {
   const attempt = (some, onSecret) => { try { write(R, db, (rows) => changesOf(rows, some)); } catch (e) { if (e.code !== 'secret-found') throw e; onSecret(); } };
-  attempt(items, () => items.forEach((s) => attempt([s], () => write(R, db, (rows) => changesOf(rows, [plain(s)])))));
+  attempt(items, () => items.forEach((s) => attempt([s], () => attempt([plain(s)], () => write(R, db, (rows) => changesOf(rows, [pathless(plain(s))]))))));
 }
 
 const LINE = /^(\d{4}-\d\d-\d\dT[\d:]+Z) (\S+) (.*?)(?: (\/\S+))?$/;

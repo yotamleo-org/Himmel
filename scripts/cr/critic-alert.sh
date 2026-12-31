@@ -14,6 +14,7 @@ critic_loud_alert() {
     text="$msg"
     case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
         *salus*) text="A critic alert ($class) in $repo_name: content redacted (salus)" ;;
+        *) case "$(_cra_worker)" in critic-review/private-*) text="A critic alert ($class): content redacted (salus)" ;; esac ;;
     esac
     [ "$kind" != critic-no-review ] || [ -n "${CR_CRITIC_ALERT_CMD:-}" ] || [ ! -f "${HOME:-}/.himmel/state/chief-inbox.tsv" ] || by_row=1
     if (
@@ -35,7 +36,7 @@ critic_loud_alert() {
         [ "$by_row" = 0 ] || return 0
     else
         echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
-        [ "$by_row" = 0 ] || text="a change got no review ($class)"
+        [ "$by_row" = 0 ] || text="a change got no review ($class): $(_cra_worker)"
     fi
     [ "$kind" != critic-no-review ] || [ -n "${CR_CRITIC_ALERT_CMD:-}" ] || [ "$by_row" = 1 ] \
         || bash "$_cra_dir/../luna/cadence-alert.sh" noted "$(_cra_worker)" "a change got no review ($class)" "" </dev/null >/dev/null 2>&1
