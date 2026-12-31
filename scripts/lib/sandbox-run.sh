@@ -251,6 +251,13 @@ end_stuck_setup() {
 }
 for _ in 1 2 3 4 5 6; do
     rm -f "$scratch_root/setup-marker"*
+    find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
+    root_masks=()
+    while IFS= read -r -d '' special; do
+        if [ -e "$special" ] || [ -L "$special" ]; then
+            root_masks+=(--ro-bind /dev/null "$special")
+        fi
+    done < "$root_specials"
     for input in "${inputs[@]}"; do
         [ "$input" != "$ROOT" ] || continue
         first_special "$input" || exit 125
@@ -259,13 +266,6 @@ for _ in 1 2 3 4 5 6; do
             exit 125
         fi
     done
-    find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
-    root_masks=()
-    while IFS= read -r -d '' special; do
-        if [ -e "$special" ] || [ -L "$special" ]; then
-            root_masks+=(--ro-bind /dev/null "$special")
-        fi
-    done < "$root_specials"
     setup_marker="$scratch_root/setup-marker"
     end_stuck_setup </dev/null >/dev/null 2>&1 &
     watch_pid=$!
