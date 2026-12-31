@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
 import { openLedger, type OwedItem } from "../board";
 import CHAIN from "../public/chain-w21.json";
-import UI from "../public/ui-names.json";
+import UI from "../../lib/ui-names.json";
 import { bucketOf } from "../roadmap";
 import type { DbFacts } from "../status-db";
 import { buildStatus, isOwedProof, sessionKind, stepOf, ticketMore, UnknownVersion, type Facts, type Issue, type OwedRow, type StepFacts } from "../status-model";
