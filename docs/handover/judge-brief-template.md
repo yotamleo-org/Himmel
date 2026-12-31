@@ -1,10 +1,10 @@
 # Judge brief template
 
 The document a chief writes to dispatch a **judge session**
-(`headed-arm-worker.sh --judge`) for one verdict-grade question. File it in the
+for one verdict-grade question. File it in the
 chief's bucket as `<PREFIX>-<ticket-slug>-judge-<qid>-<date>-RESUME.md`, and
-hand its path to `chief-kit/headed-arm-worker.sh --judge` as the judge's
-handover doc.
+name its path in the judge thread's
+first message.
 
 **A judge is a worker — a worker kind** (definition and the call-vs-session split:
 [`../glossary.md`](../glossary.md)). It is launched by the worker launcher, runs

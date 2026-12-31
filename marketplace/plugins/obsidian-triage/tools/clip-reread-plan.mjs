@@ -36,8 +36,8 @@
  * The counts are a PLAN: this tool runs no synthesis. The printed command is paid
  * and held by the ticket that owns the paid rerun; nothing here runs it.
  */
-import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const SKIP_DIRS = new Set(["_media", "_synthesis", "_done"]);
 const THREAD_RE = /\n## Thread\n<!-- fxtwitter thread -->[\s\S]*?(?=\n## |\s*$)/;
@@ -70,8 +70,43 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "-h" || a === "--help") usage(0);
   else { console.error(`unknown arg: ${a}`); usage(1); }
 }
+function lstatOrNull(p) {
+  try { return lstatSync(p); } catch { return null; }
+}
+
+function canonicalPath(p, depth = 0) {
+  if (depth > 40) return resolve(p);
+  const abs = resolve(p);
+  const tail = [];
+  let cur = abs;
+  let st = lstatOrNull(cur);
+  while (!st) {
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    tail.unshift(basename(cur));
+    cur = parent;
+    st = lstatOrNull(cur);
+  }
+  if (st && st.isSymbolicLink() && !existsSync(cur)) {
+    const resolved = canonicalPath(resolve(dirname(cur), readlinkSync(cur)), depth + 1);
+    return tail.length ? join(resolved, ...tail) : resolved;
+  }
+  let base = cur;
+  try { base = realpathSync(cur); } catch {}
+  return tail.length ? join(base, ...tail) : base;
+}
+
 if (!args.vault) usage(1);
-if (!existsSync(join(args.vault, "Clippings"))) { console.error(`clip-reread-plan: no Clippings/ dir under ${args.vault}`); process.exit(1); }
+const vaultPath = resolve(args.vault);
+const clippingsDir = join(vaultPath, "Clippings");
+if (!existsSync(clippingsDir)) { console.error(`clip-reread-plan: no Clippings/ dir under ${vaultPath}`); process.exit(1); }
+let keptFilePath = null;
+if (args.keptFile) {
+  keptFilePath = resolve(args.keptFile);
+  const rel = relative(canonicalPath(clippingsDir), canonicalPath(keptFilePath));
+  const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  if (!outside) { console.error(`clip-reread-plan: --kept-file must lie outside Clippings/: ${keptFilePath}`); process.exit(1); }
+}
 
 const walkErrors = [];
 function findClips(dir, out = []) {
@@ -93,18 +128,65 @@ function scalar(raw) {
   return v.replace(/\s+#.*$/, "");
 }
 
+function readIndented(lines, start) {
+  const block = [];
+  let i = start;
+  while (i < lines.length && (lines[i] === "" || /^[ \t]/.test(lines[i]))) {
+    block.push(lines[i]);
+    i++;
+  }
+  return { block, next: i };
+}
+
+function blockScalarValue(header, block) {
+  const kept = block.slice();
+  while (kept.length && kept[kept.length - 1].trim() === "") kept.pop();
+  const indents = kept.filter((l) => l.trim() !== "").map((l) => l.match(/^[ ]*/)[0].length);
+  const min = indents.length ? Math.min(...indents) : 0;
+  const trimmed = kept.map((l) => l.slice(Math.min(min, l.length)));
+  return (header[0] === ">" ? trimmed.map((l) => l.trim()).join(" ") : trimmed.join("\n")).trim();
+}
+
+function flowScalarValue(first, block) {
+  const parts = [first, ...block.map((l) => l.trim())].filter(Boolean);
+  if (!parts.length || parts[0] === "-" || parts[0].startsWith("- ")) return "";
+  return scalar(parts.join(" "));
+}
+
+function parseFrontmatter(fmRaw) {
+  const fm = {};
+  const lines = fmRaw.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^([a-zA-Z_][a-zA-Z0-9_]*):(.*)$/);
+    if (!m) continue;
+    const key = m[1];
+    const rest = m[2].trim();
+    if (/^[|>](?:[+-]?\d*|\d+[+-]?)(?:\s+#.*)?$/.test(rest)) {
+      const { block, next } = readIndented(lines, i + 1);
+      fm[key] = blockScalarValue(rest, block);
+      i = next - 1;
+      continue;
+    }
+    const completeQuoted = /^(['"]).*\1(?:\s+#.*)?$/.test(rest);
+    const nextLine = lines[i + 1];
+    if (!completeQuoted && nextLine !== undefined && /^[ \t]+\S/.test(nextLine) && !/^[ \t]+-(?:\s|$)/.test(nextLine)) {
+      const { block, next } = readIndented(lines, i + 1);
+      fm[key] = flowScalarValue(rest.startsWith("#") ? "" : rest, block);
+      i = next - 1;
+      continue;
+    }
+    fm[key] = scalar(rest);
+  }
+  return fm;
+}
+
 function split(text) {
   const t = text.replace(/\r\n/g, "\n");
   if (!t.startsWith("---\n")) return null;
   const end = t.indexOf("\n---\n", 4);
   if (end < 0) return null;
   const fmRaw = t.slice(4, end);
-  const fm = {};
-  for (const line of fmRaw.split("\n")) {
-    const m = line.match(/^([a-zA-Z_][a-zA-Z0-9_]*):(.*)$/);
-    if (m) fm[m[1]] = scalar(m[2]);
-  }
-  return { fm, fmRaw, body: t.slice(end + 5) };
+  return { fm: parseFrontmatter(fmRaw), fmRaw, body: t.slice(end + 5) };
 }
 
 const norm = (s) => s.replace(/\s+/g, " ").trim();
@@ -158,7 +240,8 @@ function withoutDerived(fmRaw) {
   for (const line of fmRaw.split("\n")) {
     const key = (line.match(/^([a-zA-Z_][a-zA-Z0-9_]*):/) || [])[1];
     if (key) skipping = DERIVED_KEYS.includes(key);
-    else if (skipping && /^\s+-\s|^\s*$/.test(line)) continue;
+    else if (skipping && /^\s*#/.test(line)) { kept.push(line.trimStart()); continue; }
+    else if (skipping && /^\s*-(?:\s|$)|^\s*$/.test(line)) continue;
     else skipping = false;
     if (!skipping) kept.push(line);
   }
@@ -186,7 +269,7 @@ function writeAtomic(p, out) {
 
 const rows = [];
 let seen = 0, kept = 0, skipped = 0, fresh = 0, triageSkipped = 0, unreadable = 0;
-const clips = findClips(join(args.vault, "Clippings")).map((p) => ({ p, rel: relative(args.vault, p).split(sep).join("/") })).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+const clips = findClips(clippingsDir).map((p) => ({ p, rel: relative(vaultPath, p).split(sep).join("/") })).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 for (const { p, rel } of clips) {
   if (args.limit > 0 && seen >= args.limit) break;
   let text;
@@ -207,11 +290,13 @@ for (const { p, rel } of clips) {
 }
 const shq = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
 const incomplete = unreadable > 0 || walkErrors.length > 0;
-if (args.keptFile) {
-  writeFileSync(args.keptFile, rows.map((r) => r + "\n").join(""), { encoding: "utf-8" });
-  console.log(incomplete
-    ? "synthesis-batch: withheld (plan incomplete)"
-    : `synthesis-batch: [paid, held for the operator, not run by this tool] claude --model claude-sonnet-5-6 ${shq(`Run /synthesize-clips ${args.vault} once, over exactly the clips listed in ${args.keptFile}`)}`);
+if (keptFilePath) {
+  if (incomplete) {
+    console.log("synthesis-batch: withheld (plan incomplete)");
+  } else {
+    writeFileSync(keptFilePath, rows.map((r) => r + "\n").join(""), { encoding: "utf-8" });
+    console.log(`synthesis-batch: [paid, held for the operator, not run by this tool] claude --model claude-sonnet-5-6 ${shq(`Run /synthesize-clips ${vaultPath} once, over exactly the clips listed in ${keptFilePath}`)}`);
+  }
 }
 console.log(`mode: ${args.apply ? "apply" : "dry-run"}`);
 console.log(`summary: seen=${seen} kept=${kept} skipped=${skipped} fresh=${fresh} triage-skipped=${triageSkipped} to-synthesise=${kept}${unreadable ? ` unreadable=${unreadable}` : ""}${walkErrors.length ? ` unreadable-dirs=${walkErrors.length}` : ""}`);

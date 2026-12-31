@@ -18,10 +18,6 @@ cli() { node scripts/state/himmel-state.mjs "$@"; }
 claim="go_step_record did not record the GO steps as claimed"
 fail() { echo "$1"; echo "EVIDENCE-CLAIM fails: $claim"; exit 1; }
 
-eval "$(sed -n '/^TIER_SWITCH_RE=/p;/^tier_unrowed() {/,/^}/p' scripts/station-ops/test-bypass-launchd.sh)"
-unrowed=$(tier_unrowed "$PWD" "$PWD/scripts/station-ops/bypass-flag-tiers.tsv") || fail "the tier scan did not run"
-case "$unrowed" in *find-failed*|*HIMMEL_GO_STEP_OFF*) fail "tier scan: $unrowed" ;; esac
-
 [ -r scripts/lib/go-step-record.sh ] || fail "scripts/lib/go-step-record.sh is missing"
 # shellcheck source=scripts/lib/go-step-record.sh
 . scripts/lib/go-step-record.sh

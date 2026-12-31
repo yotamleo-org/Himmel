@@ -1,26 +1,24 @@
 #!/usr/bin/env bash
-# judge-queue.sh — the one writer of the judge desk's request queue:
-# <bucket>/judge-desk/judge-requests.jsonl and the snapshots under <bucket>/judge-desk/requests/.
-#
-#   judge-queue.sh scan   --bucket <dir> --since <iso>
-#   judge-queue.sh replay <pr> <head> --base <sha> --record <path> --bucket <dir>
-#
-# scan reads every chief fleet manifest (<bucket>/*.fleet.json) changed since --since (a naive
-# time is local), so a chief succession is followed, and each worker document they name,
-# read-only. A document whose name holds -judge-desk- is skipped. For each Results bullet
-# `- HH:MM … JUDGE-REQUEST <pr> <40 hex head> …` whose (pr, head) is not yet queued it writes
-# requests/<pr>-<head7>.md, the document's text up to and including that bullet, then appends a
-# request row and prints `QUEUED <pr> <head>`. requested_at is the latest local time with that
-# HH:MM not after seen_at. The lane is the manifest row's: native, t3, or bus for any other.
-# A manifest or document it cannot read prints `QUEUE? <path>`.
-#
-# replay appends a `lane: replay` row for a head the chief names, with its base and the chief-path
-# verdict record, and a snapshot holding only pr, head and base. It refuses (rc 1) a head that
-# `git cat-file -e` cannot resolve in the current checkout. A pair already queued is skipped.
-#
-# Every append holds flock on <bucket>/judge-desk/.lock; rows are appended, never edited.
-# JUDGE_QUEUE_NOW (epoch seconds) stubs the clock, read only under HIMMEL_TEST_FIXTURE=1.
-# Exit: 0 ok; 1 refused; 2 usage.
+# judge-queue.sh — the one writer of the judge desk's request queue.
+# Exit: 0 ok, 1 refused, 2 usage.
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+judge-queue.sh - the one writer of the judge desk's request queue.
+
+usage: judge-queue.sh scan --bucket <dir> --since <iso>
+           queue the JUDGE-REQUEST bullets of the worker docs that a fleet manifest changed since
+           <iso> names; a time without a zone is local
+       judge-queue.sh replay <pr> <head> --base <sha> --record <path> --bucket <dir>
+           queue one earlier request again, with its verdict record; the head must exist in this checkout
+
+A request that is queued already is skipped. Prints QUEUED <pr> <head>, and QUEUE? <path> for a
+manifest or doc it cannot read.
+
+exit: 0 ok; 1 refused; 2 usage
+HELP
+        exit 0 ;;
+esac
 exec python3 -I - "$@" <<'PY'
 import fcntl, json, os, re, subprocess, sys, time
 from datetime import datetime, timedelta

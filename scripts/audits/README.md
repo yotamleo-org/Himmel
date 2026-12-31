@@ -65,3 +65,35 @@ merges into main unchanged, or when GitHub lists it in a merged pull request
 that was not reverted. Identical tips count once. Unavailable PR ancestry can
 leave extra candidates. Ignored files, purged commits and changes on
 a machine whose refs were never copied cannot be seen. Nothing is pruned.
+
+## Model usage per merged change
+
+The daily pass includes the fleet report when `~/.himmel/fleet-report.json`
+lists the project's Claude recording folders. Include worktrees and only
+this project's recordings. For example, a private setup could contain
+`{"sources":["~/.claude/projects/*example-project*"]}`.
+
+The latest report covers yesterday in UTC. Each day's row stays in
+`~/.himmel/state/fleet-report/YYYY-MM-DD.json`. Read `tokens_per_merge` as
+a daily average over first-parent changes on the locally fetched
+`origin/main`. It is null if there were no merges or the row names missing
+inputs. The totals include work that has yet to merge. Tokens measure
+the volume of model input and output.
+
+- `calls` counts distinct Claude calls. Tokens include input, cache reads,
+  cache writes and output. Other providers contribute input and output
+  from completed T3 turns for the primary checkout. T3 input already
+  includes cached tokens. Claude turns in T3 never add tokens a second time.
+- The first user message's ROUTE or a T3 thread title identifies the role.
+  Readers and reviewers count with judges. Unrecognized work stays in
+  `other`. The report saves counts, roles, dates, offsets and hashed
+  identifiers. It discards message text and titles.
+- A one-minute load above three quarters of the logical CPU count defers
+  reading until the next pass. It catches up missed days. Recordings must
+  be append-only JSONL with lines no larger than 32 MiB.
+- The UTC timestamp determines a call's day. For an undated line the
+  audit uses the file's last modification date when it first sees the line,
+  capped at yesterday. An unfinished line keeps that day and each observed
+  day of growth open. Once the newline arrives, the audit revisits those
+  days. A malformed line leaves a permanent gap on its assigned day.
+  The next read starts after that line.

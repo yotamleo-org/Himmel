@@ -62,13 +62,13 @@ fi
 NAME="no tracked file outside the allowed table runs a plugin install"
 if [ -z "$bad" ]; then _pass "$NAME"; else _fail "$NAME" "not in ALLOWED:$bad"; fi
 
-launch_paths="scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/chief-kit/close-wrapped-worker.sh scripts/handover/chief-kit/close-sweep.sh scripts/worktree.sh scripts/_new-worktree.sh scripts/lanes/worker-claude-launcher.sh"
+launch_paths="scripts/handover/chief-kit/close-wrapped-worker.sh scripts/handover/chief-kit/close-sweep.sh scripts/worktree.sh scripts/_new-worktree.sh"
 hits=""
 for f in $launch_paths; do
     [ -f "$REPO_ROOT/$f" ] || { hits="$hits (missing: $f)"; continue; }
     [ -z "$(printf '%s\n' "$f" | offenders "$REPO_ROOT")" ] || hits="$hits $f"
 done
-NAME="the worker launch, worktree setup and close scripts run no plugin install"
+NAME="the worktree setup and close scripts run no plugin install"
 if [ -z "$hits" ]; then _pass "$NAME"; else _fail "$NAME" "$hits"; fi
 
 T="$(mktemp -d -t nwpi.XXXXXX)" || exit 2

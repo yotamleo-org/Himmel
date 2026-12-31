@@ -116,7 +116,7 @@ def salus_marked(path):
 
 
 def is_adapter(repo):
-    return os.path.exists(os.path.join(repo, '.git')) and not os.path.exists(os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'headed-arm-worker.sh'))
+    return os.path.exists(os.path.join(repo, '.git')) and not os.path.exists(os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'gen-briefs.py'))
 
 
 def primary_root(path):

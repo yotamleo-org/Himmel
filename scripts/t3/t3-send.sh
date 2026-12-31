@@ -1,33 +1,5 @@
 #!/usr/bin/env bash
 # scripts/t3/t3-send.sh - send a message to a T3 Code thread by title or threadId.
-#
-# Usage: t3-send.sh [--idempotency-key <key>] [--refuse-settled] [--refuse-retired] [--halt-if-exists <path>] [--halt-if-newer <path>]... [--halt-unless-readable <path>] [--halt-since <path>] [--repeat-of <iso-time>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file>   (msg-file "-" reads stdin)
-# A threadId of this project is read alone, with no `thread list`; else the id or title must match one listed thread of it
-# (after trimming). Sends with `t3 thread send <id> -`, which starts a turn (queued if busy) and unsettles the thread.
-# rc 0 sent (prints "sent <id> (<title>)") or already sent (prints "ALREADY_SENT <id> (<title>)");
-# rc 1 the t3 CLI failed (its stderr passes through) or the send timed out;
-# rc 2 usage / unreadable msg file (not a regular file, or stdin cannot be read); rc 3 title matches more than one thread
-# (every match is printed, nothing sent); rc 4 no thread has that title; rc 5 maintainer-instance, unknown-instance or no-lib target; rc 6 --refuse-settled and the target is settled (nothing sent; a repeat still prints ALREADY_SENT); rc 9 right before the send the --halt-if-exists path is there, the --halt-unless-readable file cannot be read, or a --halt-if-newer file changed after this call began, or after the --halt-since file was written (nothing sent); rc 10 --repeat-of, a send begun then, and the thread's messages since cannot be read (nothing sent; when they hold this message it is ALREADY_SENT); rc 96 seam guard; with --mcp-fallback (the WRITE_STATE of the failed MCP send) scripts/lanes/escalation-policy.mjs decides first: rc 8 ask, rc 7 fail_closed, no answer, or no --caller/--harness, nothing sent.
-# One send per thread runs at a time (a per-thread lock held across check, send and verify).
-# Dedupe, so a retried send does not double-post: --idempotency-key <key> skips the send when the
-# same key was sent to the thread in the last 10 minutes; without a key the send is skipped when
-# the same (thread, latest run id, message sha256) was sent in the last 10 minutes, or the run that
-# send started is still the thread's active run, so the same static wake sent again after that run
-# completes, or during a later run, still goes out. The ledger is
-# $T3_SEND_LEDGER (default ~/.local/state/himmel/t3-send-ledger.jsonl). HIMMEL_T3_SEND_DEDUPE_OFF=1
-# turns the keyless dedupe off; an explicit key is always honoured.
-# When `t3 thread send` fails or times out, the send's fate is read back from the thread's user
-# messages (orchestration_v2_projection_messages): stderr gets one WRITE_STATE line.
-#   WRITE_STATE: sent     a new user message with this exact message sha256 is there: rc 0, as sent
-#   WRITE_STATE: none     no new user message and the latest run did not advance: rc 1
-#   WRITE_STATE: unknown  the run advanced or another message landed without this hash, or the
-#                         database cannot be read: rc 1
-# A RETIRED reply blocks --refuse-retired with exit 6. Other callers still get the latest-reply warning.
-# Everything printed has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh).
-# Env seams: T3_SEND_BIN (default $HOME/.t3/bin/t3 - the running server's CLI; the one on
-# ~/.local/bin points at a different instance), T3_SEND_PROJECT (default: this repo's root),
-# T3_SEND_LEDGER, T3_SEND_LOCKDIR (default ~/.local/state/himmel/t3-send-locks), T3_SEND_DB
-# (default ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite), T3_SEND_TIMEOUT (cap on the lookup and the send, whole seconds, default 20; 5 for the read-back).
 # Platform: POSIX bash 3.2+, jq, sqlite3 (project check, else the list is read; failed-send verify), sha256sum or shasum.
 # shellcheck disable=SC2329  # the helpers run inside with_lock's subshell, which shellcheck cannot follow
 set -u
@@ -40,6 +12,84 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
     exit 96
 fi
 chokepoint_seam_guard scripts/t3/t3-send.sh || exit 96
+
+usage() {
+    cat <<'EOF'
+t3-send.sh — send a message to a T3 Code thread by title or threadId.
+
+WARNING: Sends a live user message via `t3 thread send <id> -`, which starts a
+turn (queued if busy) and unsettles the thread. A per-thread lock serializes
+sends. Most status/error output is redacted for high-precision secrets
+(escalation-policy stderr and direct diagnostic lines are not).
+
+Usage:
+  t3-send.sh [options] <title|threadId> <msg-file|->
+
+Options:
+  --idempotency-key <key>      skip send if this key is in the thread's last
+                               200 ledger rows within 10 minutes (honoured even
+                               if HIMMEL_T3_SEND_DEDUPE_OFF=1)
+  --refuse-settled             refuse (exit 6) if target thread is settled
+                               (repeats still print ALREADY_SENT and exit 0)
+  --refuse-retired             refuse (exit 6) if any assistant reply in the
+                               fetched window (10 messages) starts with RETIRED
+                               (without flag, warns if latest starts with RETIRED)
+  --halt-if-exists <path>      halt (exit 9) right before send if path exists
+  --halt-if-newer <path>       halt (exit 9) if path changed after start or
+                               --halt-since (repeatable)
+  --halt-unless-readable <p>   halt (exit 9) if path is not readable
+  --halt-since <path>          reference file timestamp for --halt-if-newer
+  --repeat-of <iso-time>       check thread messages since ISO timestamp; if
+                               present print ALREADY_SENT (exit 0), if
+                               unreadable refuse (exit 10)
+  --mcp-fallback <none|unknown>  consult scripts/lanes/escalation-policy.mjs
+                               first (requires --caller and --harness)
+  --caller <role>              caller role for --mcp-fallback
+  --harness <id>               harness id for --mcp-fallback
+  --touches <tag,...>          optional comma-separated tags for --mcp-fallback
+  -h, --help                   show this help and exit 0 (must come first; pass
+                               threadId for a thread titled -h or --help)
+
+Dedupe & read-back:
+  Without --idempotency-key, skips duplicate (thread, sha256) sends in the
+  thread's last 200 ledger rows within 10 minutes when latestRunId matches or
+  the started run is still active. Set HIMMEL_T3_SEND_DEDUPE_OFF=1 to disable
+  keyless dedupe. On send failure or timeout, reads back the SQLite DB and
+  prints WRITE_STATE: sent|none|unknown to stderr (`sent` exits 0).
+
+Environment:
+  T3_SEND_BIN             t3 CLI binary (default: $HOME/.t3/bin/t3, or
+                          T3_ACP_MCP_NODE + T3_ACP_MCP_ENTRYPOINT when set)
+  T3_SEND_PROJECT         project root or id (default: this repo's root)
+  T3_SEND_LEDGER          dedupe ledger path (default:
+                          ${XDG_STATE_HOME:-~/.local/state}/himmel/t3-send-ledger.jsonl)
+  T3_SEND_LOCKDIR         per-thread lock dir (default:
+                          ${XDG_STATE_HOME:-~/.local/state}/himmel/t3-send-locks)
+  T3_SEND_DB              SQLite state DB (default:
+                          ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite)
+  T3_SEND_TIMEOUT         timeout in whole seconds (default: 20; 5 for post-send
+                          run-id check)
+  HIMMEL_T3_SEND_DEDUPE_OFF  set to 1 to disable keyless dedupe
+
+Exit codes:
+  0   sent (`sent <id> (<title>)`) or already sent (`ALREADY_SENT <id> (<title>)`)
+  1   t3 CLI failed, send timed out, or lock/temp dir error
+  2   usage error, unreadable msg-file/stdin, or missing required tool
+  3   title matches multiple threads (every match printed, nothing sent)
+  4   no thread has that title
+  5   maintainer-instance, unknown-instance, or missing maintainer lib
+  6   --refuse-settled on settled thread or --refuse-retired on retired thread
+  7   --mcp-fallback fail_closed, policy error, or missing --caller/--harness
+  8   --mcp-fallback escalation policy answered ask (nothing sent)
+  9   halted by --halt-if-exists, --halt-unless-readable, or --halt-if-newer
+  10  --repeat-of could not read thread messages (nothing sent)
+  96  chokepoint seam guard refused
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+esac
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 if [ -n "${T3_SEND_BIN:-}" ]; then
     BIN="$T3_SEND_BIN"; T3CMD=("$BIN")

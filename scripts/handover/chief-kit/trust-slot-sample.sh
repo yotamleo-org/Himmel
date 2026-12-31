@@ -1,31 +1,26 @@
 #!/usr/bin/env bash
 # trust-slot-sample.sh - the slot sampler of the 24-hour trust run (plan section 7 of the 24-hour trust run plan, sampler 2).
-# READ-ONLY: it prints one JSON row per sample and writes nothing (no Jira, status, version, launch, ledger or doc).
-#
-#   trust-slot-sample.sh [--workers-from MANIFEST] [--doc CHIEF_DOC] [--launch-refusals FILE] [--since ISO] [--now ISO]
-#
-# Row: {ts, cap, live, free, fleet_reason, listed, started, refused, silent}
-#   cap, live   the `total=<live>/<cap>` of the FLEET line usage-preflight.sh prints; free = max(cap - live, 0)
-#   fleet_reason  null when the preflight's last line is PROCEED, else that line (a budget hold or dispatch pause:
-#               a stated reason for every ticket at this sample)
-#   listed      every ticket `next-dispatchable.sh --why --dispositions` marks `# disposition <KEY> listed ...`
-#   started     listed tickets with an `attempt-started` row in launch-refusals.jsonl from --since to --now
-#   refused     [{key, reason}] for each listed ticket with an `outcome: refused` row in that window
-#   silent      listed tickets that neither started nor were refused, when a slot is free and no fleet reason
-#               holds: the ones the sample calls unfilled
-# --since defaults to 15 minutes before --now (the sample period): pass the previous sample's time.
-#
-# An unreadable source prints `UNKNOWN <what>` (fleet, dispatcher, launch-refusals) and exits 3, never a row built
-# on a guess. The fleet is unread when the preflight exits non-zero (it always exits 0) or prints no FLEET line.
-# The dispatcher is unread when it exits non-zero, prints a quota-pause or gh-stall line (no rows
-# at all), or says its open PRs or live workers are unknown. Exit 2 usage.
-#
-# Seams: TRUST_SLOT_PREFLIGHT_CMD (a script run with bash in place of scripts/lib/usage-preflight.sh),
-# TRUST_SLOT_DISPATCH_CMD (in place of next-dispatchable.sh), HIMMEL_LAUNCH_REFUSALS (default
-# ~/.himmel/launch-refusals.jsonl).
-#
 # PLATFORM GUARD: the chief kit is Linux-only. Needs python3.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+trust-slot-sample.sh - are free worker slots filled? It writes nothing.
+
+usage: trust-slot-sample.sh [--workers-from MANIFEST] [--doc CHIEF_DOC] [--launch-refusals FILE]
+                            [--since ISO] [--now ISO]
+
+One JSON row: ts, cap, live, free, fleet_reason, listed, started, refused, silent. silent names the
+listed tickets that neither started nor were refused while a slot was free.
+While a fleet hold or a dispatch pause stands, fleet_reason names it and silent stays empty.
+--since defaults to 15 minutes before --now: pass the time of the last sample.
+
+env:  HIMMEL_LAUNCH_REFUSALS  the default of --launch-refusals (else ~/.himmel/launch-refusals.jsonl)
+exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

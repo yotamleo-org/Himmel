@@ -24,6 +24,7 @@ P="$W/primary"
 mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/steering-cull-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
+cp "$REAL_ROOT/scripts/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/luna/cadence-preflight.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/lib/llm-backend.sh" "$P/scripts/lib/"
@@ -222,6 +223,11 @@ hasnt "runner armed without --chief bakes none" "--chief" "$W/runner/steering-cu
 has "arm resolves a relative --proposal-dir to an absolute path" "$W/rel/props" "$W/runner/steering-cull-cadence.sh"
 bash "$CAD" status >"$W/st.out" 2>&1
 has "status reports ARMED" "ARMED" "$W/st.out"
+cp "$W/crontab.txt" "$W/crontab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-SteeringCull' "$W/crontab.live" | head -1)" >"$W/crontab.txt"
+bash "$CAD" status >"$W/st-paused.out" 2>&1
+has "commented-out row reports not armed" "not armed" "$W/st-paused.out"
+cp "$W/crontab.live" "$W/crontab.txt"
 bash "$CAD" disarm >"$W/dis.out" 2>&1
 check "disarm exits 0" 0 $?
 hasnt "disarm removes the entry" "HIMMEL-SteeringCull" "$W/crontab.txt"

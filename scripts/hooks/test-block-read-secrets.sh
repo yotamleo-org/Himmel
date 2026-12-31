@@ -799,6 +799,7 @@ assert_rc "11550 control: find -exec cat {} (no name)"     0 "$(run_in_shiftdir 
 assert_rc "11550 control: cd empty && find -exec non-secret" 0 "$(run_in_shiftdir 'cd empty && find . -exec cat notes.txt \;')"
 assert_rc "11550 control: a secret name after the terminator" 0 "$(run_in_shiftdir 'find . -exec echo {} \; -name .env')"
 }
+assert_rc "13389 still allowed after a cd: fd -x grep" 0 "$(run_in_shiftdir 'cd empty && fd x -x grep foo {}')"
 rm -rf "$SHIFTDIR"
 nolib=$(mktemp -d "${TMPDIR:-/tmp}/guard-nolib.XXXXXX") || exit 1
 cp "$HOOK" "$nolib/block-read-secrets.sh"
@@ -2623,6 +2624,20 @@ for rs_pin in "RS_T_PY=os.system os.popen os.exec os.spawn subprocess pty.spawn 
     else
         assert_rc "9387 list pin ${rs_pin%%=*}" 0 1
     fi
+done
+
+for w in 'fd x -x @' 'fd x --exec-batch @' 'parallel @ ::: a' "parallel -j 2 '@' ::: a" 'flock f @' "flock -w 5 f -c '@'" 'taskset -c 0 @' \
+    'systemd-run --user -p A=b @' "script -qc '@' /dev/null" "ssh -o ProxyCommand='@' host" "rsync -a -e '@' a b:c" "rsync --rsync-path='@' a b:c" \
+    "tar -cf a.tar -I '@' d" "tar -xf a.tar --to-command='@'" "tar -cf a.tar --checkpoint-action=exec='@' d" \
+    "git -c alias.x='!@' x" "git -c core.pager='@' log" "git rebase -x '@' main" 'git bisect run @' "git submodule foreach '@'" \
+    "git fetch --upload-pack '@' origin" 'fd -Hx @' 'fd -HIx @' 'fd -HX @' 'fd x --exec=@' 'fd x --exec-batch=@'; do
+    assert_rc "13389 started: $w" 2 "$(run_case "$(j_bash "${w//@/cat .env}")")"
+done
+for w in 'find . -exec grep x {} +' 'xargs -n1 echo' 'fd x -x wc -l' 'parallel echo ::: a b' 'watch git status' 'flock f git fetch' 'taskset -c 0 ls' \
+    'systemd-run --user --scope ls' "script -qc 'ls' /dev/null" "su -c 'id' user" "rsync -a -e 'ssh -i k' a b:c" \
+    'tar -I zstd -cf a.tzst d' 'git -c core.pager=less log' "git -c alias.x='log -1' x" "git rebase -x 'git status' main" 'git bisect run ls' \
+    "git submodule foreach 'git status'" 'git fetch --upload-pack git-upload-pack origin' 'fd -ex main' 'fd -tx'; do
+    assert_rc "13389 still allowed: $w" 0 "$(run_case "$(j_bash "$w")")"
 done
 
 echo ""
