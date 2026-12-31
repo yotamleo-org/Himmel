@@ -346,6 +346,13 @@ function sizeGateOf(size: string | undefined): { labels: string[]; afterCreated:
   };
 }
 
+function filesToBacklog(fields: Record<string, unknown>, options: CreateOptions, rules?: RulesPlacement): boolean {
+  if ((fields['fixVersions'] as unknown[] | undefined)?.length) return false;
+  return options.backlog === true || (rules?.placement.target === null && rules.placement.propose === undefined);
+}
+
+const checkedResult = (backlog: boolean): CreateResult => (backlog ? { disposition: 'checked', backlog: true } : { disposition: 'checked' });
+
 export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
   if (!run.check) refuseTestJiraPost('create');
   checkFlagCombinations(options);
@@ -417,9 +424,8 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   preflightIntake(intake, fields, title, testProject);
   if (options.checkDuplicates && !testProject) await refuseOpenDuplicate(project, title, options);
   await applyReadiness(options, body.adf, fields, project, intake);
-  const versioned = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.length;
-  const toBacklog = !versioned && (options.backlog === true || (rules?.placement.target === null && rules.placement.propose === undefined));
-  if (run.check) return toBacklog ? { disposition: 'checked', backlog: true } : { disposition: 'checked' };
+  const toBacklog = filesToBacklog(fields, options, rules);
+  if (run.check) return checkedResult(toBacklog);
 
   const writer = createWriterOf(options, { placed: fields['fixVersions'] !== undefined, inherited: inherited ?? closedParent?.fixVersion, residual, bugDefault, rules: rules?.target !== undefined });
   const result = await postIssue(fields, writer);

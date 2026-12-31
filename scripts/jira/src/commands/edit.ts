@@ -368,7 +368,13 @@ const touchesContract = (o: EditOptions): boolean =>
   o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
+function editDecision(key: string, o: { decision?: string; words?: string }): string | undefined {
+  if (o.decision === undefined && o.words === undefined) return undefined;
+  return verifyWords(o, declaredFor(projectFromKey(key)))?.decision;
+}
+
 async function checkParkedBug(key: string, o: EditOptions, dropsVersions: boolean, decision?: string): Promise<void> {
+  if (o.fixVersion !== undefined || o.addFixVersion !== undefined) return;
   const high = (p: string | undefined): boolean => /^(high|highest|critical|blocker)$/i.test(p ?? '');
   const security = (l: string[]): boolean => l.some((x) => x.toLowerCase() === 'security');
   const adds = [o.labels, o.addLabels].some((arg) => arg !== undefined && security(parseLabels(arg)));
@@ -497,9 +503,7 @@ export function registerEdit(program: Command): void {
         await assertVersionExists(projectFromKey(key), options.addFixVersion);
       }
       const target = options.fixVersion ?? options.addFixVersion;
-      const decision = options.decision === undefined && options.words === undefined
-        ? undefined
-        : verifyWords(options, declaredFor(projectFromKey(key)))?.decision;
+      const decision = editDecision(key, options);
       if (options.gate !== undefined) assertIntakeGate(options.gate);
       let overrideReason: string | undefined;
       const override = chiefOverrideOf(options);
@@ -535,7 +539,7 @@ export function registerEdit(program: Command): void {
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
-        if (target === undefined) await checkParkedBug(key, options, dropFixVersions.length > 0, decision);
+        await checkParkedBug(key, options, dropFixVersions.length > 0, decision);
         if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
