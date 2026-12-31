@@ -55,7 +55,7 @@ red_rc=$?
 daily "$w/quiet.sh" "$w/seen-quiet"
 quiet_rc=$?
 
-slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db chief-wait-stream chief-wait-r0 chief-wait-duty-b headed-arm adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
+slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
 list="$(sed -n "s/^ *SUITE_LEAVE_OUT_LIST: .*!= 'pull_request' && '\([^']*\)'.*/\1/p" .github/workflows/ci.yml)"
 [ "$(grep -c . <<<"$list")" -eq 2 ] || list=""
 list="$(sort -u <<<"$list")"
