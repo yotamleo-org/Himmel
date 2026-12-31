@@ -334,7 +334,7 @@ jobs:
         env:
           MODULES: ${{ needs.pick.outputs.go }}
         run: |
-          for module in $MODULES; do (cd "$module" && go test ./...); done
+          for module in $MODULES; do (cd "$module" && go test -count=1 ./...); done
 
   part:
     name: tests ${{ matrix.part }}
@@ -452,5 +452,5 @@ jobs:
         run: |
           echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES"
           [ "$PICK" = success ]
-          [ "$PART" = success ] || { [ "$PART" = skipped ] && [ "$PARTS" = '[]' ]; }
-          [ "$GO" = success ] || { [ "$GO" = skipped ] && [ -z "$MODULES" ]; }
+          [ "$PART" = success ] || [ "$PART $PARTS" = 'skipped []' ]
+          [ "$GO" = success ] || [ "$GO $MODULES" = 'skipped ' ]
