@@ -222,8 +222,8 @@ COMMIT REJECTED: message does not match conventional commit format.
 
 Fix the message and commit again. Once the format is valid the commit
 succeeds and pre-commit runs the commit-stage hooks listed in
-[`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (whitespace and
-format fixers, linters, gitleaks, and the repo's own checks).
+[`.pre-commit-config.yaml`](../.pre-commit-config.yaml) (secrets, leak
+classes, stray artifacts, and shellcheck); pull-request CI runs the rest.
 
 ### Attestation trailers — when they are required
 
@@ -555,8 +555,8 @@ gh pr create …                  # 7. open PR
 ## Hook and gate reference
 
 The hooks this walkthrough hit are each explained at the step where they fire.
-The live inventory is the `PreToolUse` arrays of `.claude/settings.json` and the
-gate ids in `.pre-commit-config.yaml` (the commit-msg and pre-push stages).
+The live inventory is the `PreToolUse` arrays of `.claude/settings.json`, the
+commit-stage gate ids in `.pre-commit-config.yaml`, and pull-request CI.
 
 Full enforcement detail: [docs/internals/enforcement.md](internals/enforcement.md).
 Recovery when stuck: [docs/internals/stuck-playbook.md](internals/stuck-playbook.md).
