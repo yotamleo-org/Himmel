@@ -3666,6 +3666,9 @@ SH
     run --pool word -- true
     check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
     git -C "$WT" reset -q --hard "$head"
+    # an earlier case took the Boat setup away
+    cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1
+    jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
     places instabox boat
     fake '.nextStartDollars = 0 | .activeSandboxes = 0'
     : >"$F/second"
