@@ -428,7 +428,6 @@ run_sequences() {
     if [ -n "$xf" ]; then
       case "$xf" in
         xfail-reinstall) pin='rc=[0-9]+ but nothing remains|a clean install must uninstall clean' ;;
-        xfail-declined-restore) pin='rc 0 but [0-9]+ path\(s\) differ from the pre-install snapshot: (home/\.claude/settings\.json ?)+$' ;;
         *) pin='no pin defined for this known-red row$' ;;
       esac
       other="$(printf '%s\n' "$bad" | grep -vE "^bad [^ ]+#[0-9]+ [UWX]: ($pin)" | grep . || true)"

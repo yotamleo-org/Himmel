@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-upgrade-path-stage.sh -- hermetic coverage for the VM e2e upgrade-path stage
-# scripts/vm/upgrade-path-guest.sh (doctor comparison, input refusal),
-# scripts/vm/upgrade-path-e2e.sh (host driver, --expect-red control) and the opt-in
-# hook in scripts/test-install-symmetry-vm.sh. No real VM: ssh/rsync are fakes on PATH.
-#
-# The doctor rows run over scripts/vm/fixtures/test-himmel-doctor-real.txt, a real
-# `himmel-doctor.sh --no-color` capture (HOME paths scrubbed, lines cut at 150 cols);
-# the "after" variants are mechanical sed transforms of that capture, not hand-written
-# output, so a change in doctor's row format breaks this suite loudly.
-#
-# Usage: bash scripts/vm/test-upgrade-path-stage.sh
+# test-upgrade-path-stage.sh -- hermetic coverage for the VM e2e upgrade-path stage, guest side and host driver.
 # shellcheck disable=SC2016,SC2317,SC2329  # fake-tool bodies are single-quoted on purpose
 set -uo pipefail
 

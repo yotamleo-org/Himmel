@@ -149,10 +149,10 @@ fi
 FIRST_LINE=$(printf '%s\n' "${COMMIT_MSG}" | head -1)
 
 if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
-  REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})\.$' | head -1)
+  REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})(\.|, reversing)$' | head -1)
   if [ -n "${REVERT_LINE}" ]; then
     REVERTED_HASH="${REVERT_LINE#This reverts commit }"
-    REVERTED_HASH="${REVERTED_HASH%.}"
+    REVERTED_HASH="${REVERTED_HASH%%[.,]*}"
     if git cat-file -e "${REVERTED_HASH}^{commit}" >/dev/null 2>&1; then
       exit 0
     fi

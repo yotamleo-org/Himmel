@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # test-real-state-guard.sh — a test on the station cannot write real station state.
-#
-# WHY: an earlier keyring guard's own probes touched real state, so nothing here can. Every tool a
-# door reaches is a recorder first on PATH, HOME and every state root sit under one temp dir, the
-# session bus is dead, and the suite aborts unless each tool resolves to its recorder. The guard's
-# add-only seams make a temp dir and the recorders count as real: a door that fails to refuse reaches
-# a recorder or a temp file, which is what the row counts, and never the real thing.
-#
-# Rows run from this file, so this suite is itself the ancestor test signal. A row that needs a real
-# session runs under $CLAUDE_STUB, a shebang script whose process name is claude: the walk stops there.
 set -uo pipefail
 
 [ "$(uname -s)" = Linux ] || { echo "SKIP - the guard does not run off Linux"; exit 0; }

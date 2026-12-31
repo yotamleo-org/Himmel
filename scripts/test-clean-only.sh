@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic test for `clean-garden.sh --only <worktree-path|branch>`:
-# prune exactly ONE worktree, so a chief wrapping one worker cannot reach across
-# a fleet-wide sweep and remove another live worker's cwd. Temp git repo + real
-# worktrees + a stub gh that reports every feat/* branch as merged at its tip.
-# Pattern follows scripts/test-clean-prune-strays.sh.
+# Hermetic test for `clean-garden.sh --only <worktree-path|branch>`
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

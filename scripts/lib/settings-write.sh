@@ -27,9 +27,9 @@ atomic_settings_commit() {
 }
 
 atomic_settings_stage() {
-  local target="${1:-}" content mode tmp
+  local target="${1:-}" own="${2:-}" content mode tmp
   [ -n "$target" ] || return 2
-  settings_link_refused "$target" && return 1
+  [ "$own" = replace ] || ! settings_link_refused "$target" || return 1
   content="$(cat)" || return 1
   if ! printf '%s' "$content" | jq -es 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1; then
     echo "settings-write: no usable JSON was produced for $target; the file is unchanged" >&2
@@ -40,7 +40,7 @@ atomic_settings_stage() {
     return 1
   fi
   if [ -e "$target" ]; then
-    if grep -q '[^[:space:]]' "$target" && ! jq -es 'length == 1' "$target" >/dev/null 2>&1; then
+    if [ "$own" != replace ] && grep -q '[^[:space:]]' "$target" &&! jq -es 'length == 1' "$target" >/dev/null 2>&1; then
       echo "settings-write: $target is not one valid JSON value; the file is unchanged" >&2
       return 1
     fi
@@ -53,7 +53,7 @@ atomic_settings_stage() {
   fi
   # prim-ok: the mode is set on the staged file before the rename, which atomic_write cannot do
   tmp="$(mktemp "$(dirname "$target")/.settings-write.XXXXXX")" || return 1
-  if ! { { [ ! -e "$target" ] || { cp -p -- "$target" "$tmp" && chmod u+w "$tmp"; }; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp"; }; then
+  if ! { { [ ! -f "$target" ] ||{ cp -p -- "$target" "$tmp" && chmod u+w "$tmp"; }; } && printf '%s\n' "$content" >|"$tmp" && chmod "$mode" "$tmp"; }; then
     rm -f -- "$tmp"
     echo "settings-write: $target could not be written; the file is unchanged" >&2
     return 1

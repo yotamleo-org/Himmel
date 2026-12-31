@@ -58,11 +58,12 @@ on:
 /profile enable himmel-guard@himmel
 ```
 
-A later `/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` rewrites the
-template map verbatim and turns it off again, so to keep it on also record
+A later `/himmel-ops:himmel-update` with `HIMMEL_RECONCILE_PLUGINS=1` turns it
+off again if it still counts as himmel's, so to keep it on also record
 `"himmel-guard@himmel": true` under `enabledPlugins` in
 `~/.claude/settings.local.json`. Claude Code does not read that file at
-runtime; himmel's reconcile reads it as an override input.
+runtime; himmel's reconcile reads it as an override input, and applies it when
+the install record can be used.
 
 ## Optional deny rules
 

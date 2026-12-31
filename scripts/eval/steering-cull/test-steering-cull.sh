@@ -74,7 +74,6 @@ f = next(row for row in json.load(sys.stdin)["files"] if row["file"] == "AGENTS.
 print(f["baseline_bytes"], f["cut_bytes"])')
 eq "cost: both arms read the actual portable file" "$portable_pair" "$portable_bytes $portable_bytes"
 
-# --- the scorer ---
 mkraw() { python3 -c 'import json,sys; print(json.dumps({"type":"result","is_error":False,"result":sys.argv[1],"total_cost_usd":0.002,
   "usage":{"input_tokens":10,"cache_creation_input_tokens":1000,"cache_read_input_tokens":2000,"output_tokens":40}}))' "$1" >"$2"; }
 mkraw $'**ONE-WRITER**\nOne agent edits it.' "$TMP/raw1.json"

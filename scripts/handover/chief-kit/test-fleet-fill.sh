@@ -482,7 +482,7 @@ ff_reset_state; ff_fleet 1
 ff_pool_raw "$(ff_row ACME-301 scripts/a.sh)" "$(FF_T LOCAL ACME-302 High v1.0.1 'proof row' files=- proof)" "# why ACME-301 listed LOCAL tier 1" "# why ACME-302 listed LOCAL tier 1"
 ff_plan
 check "P-proof-noslot: one PICK for the fresh row" "ACME-301" "$(ff_pick_keys)"
-has "P-proof-noslot: the proof row is a PROOF line" "$FF_OUT" "PROOF ACME-302 proof-launch.sh"
+has "P-proof-noslot: the proof row is a PROOF line" "$FF_OUT" "PROOF ACME-302 start a proof worker in T3"
 check "P-proof-noslot: the run spent one slot" "1" "$(jq -s -r '.[-1].picks | length' "$FF_LEDGER")"
 
 ff_reset_state; ff_fleet 1

@@ -27,6 +27,7 @@
 #
 # Bash 3.2-compatible.
 
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 input=$(cat && printf x) || { echo "phi-read-mark: unreadable hook input" >&2; exit 2; }
 input=${input%x}
 str() { jq -r "$1 | if type == \"string\" then . else \"\" end" <<<"$input" 2>/dev/null; }

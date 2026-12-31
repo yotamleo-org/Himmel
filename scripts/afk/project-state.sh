@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # afk/project-state — which project a /afk-shift runs for, and where its state lives.
-#
-# The project is the repository of the current directory, identified by git's
-# common dir, so every worktree of one project shares one shift. Its key is
-# <name slug>-<cksum of the common dir path>, the name being the checkout's
-# directory (or a --separate-git-dir's own name): two projects with the same
-# directory name still get two keys.
-#
-# The himmel clone (it carries scripts/adopt.sh, which adopt never copies into a
-# project) and a run outside any git repository keep the paths the shift always
-# had: ledger TSVs in /tmp, the stop marker at ~/.claude/.overnight-stop, the
-# morning report at the handover root. An adopted
-# project keeps them under <handover root>/afk/<key>/ and ~/.claude/afk/<key>/.
-#
-# Source it for the afk_* functions, or run it:
-#   project-state.sh key        print the project key
-#   project-state.sh dir        print (and create) the ledger and plan dir
-#   project-state.sh legacy     exit 0 where the original paths apply, 1 in an adopted project
-#
-# Exit codes (run mode): 0 ok, 1 adopted project (legacy), 2 usage or unresolvable.
+# Exit: 0 ok, 1 adopted project (legacy), 2 usage or unresolvable.
 
 _AFK_STATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -87,6 +69,20 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         key)      afk_project_key ;;
         dir)      afk_state_dir ;;
         legacy)   afk_legacy_paths ;;
+        -h|--help)
+            cat <<'EOF'
+project-state.sh - which project a /afk-shift runs for, and where its state lives.
+
+Usage: project-state.sh key|dir|legacy
+  key     print the project key: the checkout's name and a checksum of its git dir
+  dir     print the ledger and plan directory: the system temp folder (never $TMPDIR) in the himmel clone or outside git, else
+          afk/<key> in the handover root (HANDOVER_DIR when set), created when missing
+  legacy  exit 0 in the himmel clone or outside git, 1 in an adopted project
+
+All worktrees of one project share one key. Exit codes: 0 ok, 1 adopted project
+(legacy), 2 usage or unresolvable.
+EOF
+            ;;
         *)        echo "Usage: project-state.sh key|dir|legacy" >&2; exit 2 ;;
     esac
 fi

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-apply-drift-bump.sh — hermetic suite for the
 # mechanical upstream pin bumper.
-#
-# Fully offline: every case builds a throwaway repo root (registry + a fake pin
-# file) under a temp dir and points the script at it via DRIFT_REGISTRY /
-# DRIFT_REPO_ROOT. No network, no gh, no git.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

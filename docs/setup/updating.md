@@ -587,9 +587,8 @@ The update refreshes four services itself, so there is no manual follow-up:
   terminal (CI, a pipe, a cron job) it never runs `sudo` and never waits: it
   warns in yellow and prints that exact command. A failed `sudo` is a
   `failed` row and a warning, not a failed update.
-- **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
-  service manager whenever its script changed, as before; a failed restart is
-  a red `failed` row.
+- **old start service**. An update stops and removes `himmel-bypass-launchd.service`
+  (on a Mac its LaunchAgent) where an earlier version installed it: himmel no longer has the program it ran.
 - **memory watcher** (`--only cgroup_watch`, Linux with systemd only). From the primary checkout, the
   updater restarts a running `himmel-cgroup-warden.service` or
   `himmel-cgroup-sampler.service` if its script or a dependency is newer than
@@ -914,8 +913,7 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  `chief.sh --arm` and `headed-arm` launches refuse naming `claude
-  update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
+  `chief.sh` warns naming `claude update`, and `himmel-doctor` warns
   about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
@@ -943,7 +941,7 @@ unconditional rather than drift-driven:
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
@@ -995,27 +993,90 @@ Every **enabled** plugin injects its agents + skills + commands into the
 context at session start, whether or not you use it. Ad-hoc `/plugin` installs
 (and older maximal templates) drift the enabled set upward over time, and the
 plugin install step is *additive* (it enables the lean template's plugins but
-never disables the extras), so a manual prune used to drift back after the next
-update.
+never disables the extras), so a plugin himmel installed stays on after the
+template stops wanting it.
 
 The **lean floor** is the set of plugins flagged `true` in
 [`docs/setup/settings-template.json`](settings-template.json). To reconcile your
-`~/.claude/settings.json` back down to it:
+`~/.claude/settings.json` back to it, for the plugins himmel installed:
 
 ```bash
-# preview what would be disabled (writes nothing)
+# preview what would be switched (writes nothing)
 bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run
 # apply
 bash scripts/machine-setup/reconcile-enabled-plugins.sh
 ```
 
-It uses a **whitelist**: only floor plugins survive; every other enabled plugin
-(including a future one that ships enabled) is set `false`. **`/himmel-doctor`**
-(its plugin-drift check) reports drift read-only, so you can see the cost before acting.
+Apart from what you list in `settings.local.json` (below), it touches **only
+plugins himmel installed**. That is what the install record
+(`~/.himmel/provenance.jsonl`) says: a plugin that himmel's installer or
+`himmel-update` added and that was not there before. Where such a plugin has an entry in
+`enabledPlugins`, the entry is set to `true` when the template flags the plugin
+`true`, and to `false` when the template says `false` or no longer names it.
+A plugin counts as himmel's only when a record line written for that very
+`settings.json` says so (paths are compared after links are resolved), and
+Claude Code's `installed_plugins.json` gives it an install time no later than
+that line (2 seconds of margin) and no more than one hour before it. Each Claude
+config folder (`CLAUDE_CONFIG_DIR`) is judged by the lines written for its own
+`settings.json`.
+
+Every other plugin stays installed and as you left it, on or off, unless
+`settings.local.json` lists it. When it differs from the floor, one line names
+it with the reason:
+
+- there is no record line for it (you installed it, or the install is older
+  than the record);
+- the record has it only for another `settings.json`, or its line names no
+  settings file or one that cannot be found;
+- it was there before himmel, also when himmel's installer asked for it again;
+- himmel has not installed it since himmel was last uninstalled;
+- it was installed again after himmel installed it (for example you removed it
+  with `claude plugin uninstall` and installed it again);
+- its install time is more than an hour before the record line;
+- `installed_plugins.json` is missing or unreadable, or gives no readable
+  install time for it at user scope;
+- the record no longer matches it (for example it now comes from a different
+  marketplace source).
+
+Nothing at all is written, and the output says why, when the record is missing,
+unreadable or has a broken line, or when the target is not your user
+`settings.json` (the record cannot tell projects apart, so
+`--scope project` changes nothing).
+
+The record cannot show what you did after the install. A plugin himmel
+installed that **you switched on by hand** is switched off again, and one you
+switched off is switched on again while the floor wants it. Use
+`settings.local.json`, below, to keep your choice.
+
+Some plugins that himmel did install are left alone too:
+
+- If your install is older than the record and you ran the installer again, the
+  record says those plugins were already there. They are not switched, and the
+  reason given is "it was there before himmel".
+- A plugin that an older `himmel-update` installed, before the update kept the
+  record, has no record line, so it is not switched.
+- The record keeps the folder of a marketplace that was added from a folder,
+  with links resolved. When that folder changes (a new version of an install
+  from a release archive, or a checkout you moved and added again), the plugins
+  of that marketplace can count as changed by you and are then left alone.
+- Claude Code can give a plugin a new install time when it is installed again
+  while it is already there. That is what a second installer run does with
+  every plugin it lists, and what `/himmel-ops:himmel-update` does when it
+  reinstalls a plugin that its update did not move to the new version, or an
+  `@himmel` plugin whose cached files differ from the checkout.
+  Such a plugin counts as installed again and is left alone. The installer
+  lists the plugins the floor has on and the on-demand ones; a plugin the
+  floor had already dropped at the time of that run is not installed again and
+  is still switched off. A plugin that a second installer run installed again
+  counts as yours from then on, also when the floor drops it later: it stays as
+  you have it.
+
+**`/himmel-doctor`** (its plugin-drift check) counts only himmel's plugins as
+drift and lists the others as left alone.
 
 **Keep a plugin you actually want:** add it to `~/.claude/settings.local.json`.
 The reconciler reads this sibling file and **bakes its entries into
-`settings.json`** on every run, in both directions (a `true` keeps an off-floor
+`settings.json`** on every run that can use the record, in both directions (a `true` keeps an off-floor
 plugin like `codex@openai-codex` enabled; a `false` disables a floor plugin like
 `playwright`), so your choice survives each reconcile. The override is enforced
 by the reconciler itself, not by Claude Code's runtime settings precedence:

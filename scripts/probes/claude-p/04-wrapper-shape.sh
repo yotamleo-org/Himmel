@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # Probe 4: combined wrapper shape — stdin prompt,
-# --append-system-prompt-file, --output-format json --json-schema. Verify by
-# ARTIFACT: does the envelope carry a schema-conformant `structured_output`.
+# --append-system-prompt-file, --output-format json --json-schema.
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

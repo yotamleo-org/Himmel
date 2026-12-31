@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard: POSIX bash 3.2+.
-#
 # Test for scripts/lib/env-value.sh (config, then discovery, then fail closed).
-#
-# Usage: bash scripts/lib/test-env-value.sh
 set -uo pipefail
 
 LIB="$(cd "$(dirname "$0")" && pwd)/env-value.sh"

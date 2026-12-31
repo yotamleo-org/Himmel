@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# skill-index/build-skill-index — scan installed Claude Code skills,
-# commands, agents; emit one markdown file per item into a directory
-# that qmd can ingest as the `skills` collection, and remove stale generated entries.
-# Exit: 0 index dir refreshed, 1 usage/input error, 2 tool or output error.
+# build-skill-index.sh — write one markdown file per installed skill, command and agent, for the `skills` qmd collection.
+# Exit: 0 done, 1 usage or input error, 2 missing tool or write error.
 set -uo pipefail
 
 OUT_DIR="${SKILL_INDEX_DIR:-$HOME/.claude/skill-index}"
@@ -24,6 +22,8 @@ Optional:
 
 After running:
   bash scripts/skill-index/ensure-skill-index.sh
+
+Exit: 0 done, 1 usage or input error, 2 missing tool or write error.
 
 To query:
   qmd query --collection skills 'how do I review a PR'
@@ -48,7 +48,6 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
 
 gather() {
     local sources=()
-    # Only installed versions: the cache also keeps old and uninstalled ones.
     local registry="$HOME/.claude/plugins/installed_plugins.json" installed path
     if [ -f "$registry" ]; then
         installed=$(python3 -I -c 'import json,sys

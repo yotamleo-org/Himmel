@@ -12,8 +12,11 @@ fi
 no_tests="" listed=scripts/ci/non-test-files.txt
 case $'\n'"$tree"$'\n' in *$'\n'"$listed"$'\n'*) no_tests=$(git show "${PICK_TREE:-}:$listed") || exit 2 ;; esac
 if [ "$#" -gt 0 ]; then changed=$(printf '%s\n' "$@"); else changed=$(cat) || exit 2; fi
+matches=$(printf '%s\n' "$changed" | awk -F/ 'NF && !seen[$NF]++ { print $NF }' |
+    { git -c core.quotePath=false grep --full-name --no-color -F -f - ${PICK_TREE:+"$PICK_TREE"} -- \
+        ':/*test[-_]*' ':/*.test.*' ':/*.spec.*' || [ "$?" -eq 1 ]; }) || exit 2
 
-NO_TESTS=$no_tests awk '
+NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
     BEGIN { many = split(ENVIRON["NO_TESTS"], line, "\n"); for (i = 1; i <= many; i++) { split(line[i], f, "\t"); no_test[f[1]] = 1 } }
     function dir(p) { return (p ~ /\//) ? substr(p, 1, length(p) - length(base(p)) - 1) : "." }
     function base(p) { sub(/.*\//, "", p); return p }
@@ -21,7 +24,19 @@ NO_TESTS=$no_tests awk '
         b = base(p)
         return b ~ /^test[-_].*\.(sh|ps1|py|mjs|js)$/ || b ~ /\.(test|spec)\.(mjs|js|ts|tsx)$/
     }
+    function reader(p) { return is_test(p) && !(p in no_test) && p !~ /(^|\/)fixtures\// }
     function glob(g) { gsub(/\./, "\\.", g); gsub(/\*/, "[^/]*", g); return "^" g "$" }
+    function holds(text, p) {
+        if (!index(text, p)) return 0
+        gsub(/[][\\.^$*+?(){}|]/, "\\\\&", p)
+        return text ~ ("(^|[^[:alnum:]_.-])" p "([^[:alnum:]_.-]|$)")
+    }
+    function covered(test,    d) {
+        if (test !~ /\.(mjs|js|ts|tsx)$/) return 0
+        for (d = dir(test); d != "."; d = dir(d))
+            if (("package:" d) in reason || (test ~ /\.tsx?$/ && ("bun:" d) in reason)) return 1
+        return 0
+    }
     function package_of(p,    d) {
         for (d = dir(p); d != "."; d = dir(d))
             if ((d "/package.json") in in_tree && !commandless(d)) return d
@@ -47,8 +62,27 @@ NO_TESTS=$no_tests awk '
         next
     }
     $0 == "" { next }
+    FILENAME == ARGV[4] {
+        if (tree != "") $0 = substr($0, length(tree) + 2)
+        at = index($0, ":"); test = substr($0, 1, at - 1)
+        if (!reader(test)) next
+        text = substr($0, at + 1); d = dir(test)
+        for (i = 1; i <= count; i++) {
+            path = paths[i]
+            if (!index(text, names[i])) continue
+            nearby = d == dirs[i] || (d ~ /(^|\/)tests?$/ && dir(d) == dirs[i])
+            if (!nearby && dirs[i] == ".") continue
+            if (!holds(text, nearby ? names[i] : path)) continue
+            named[path] = 1
+            if (covered(test)) continue
+            pkg = (test ~ /\.(mjs|js|ts|tsx)$/) ? package_of(test) : ""
+            pick(pkg == "" ? test : "package:" pkg, "names " path)
+        }
+        next
+    }
     {
         path = $0; hit = 0; name = base(path)
+        if (!reader(path)) { paths[++count] = path; names[count] = name; dirs[count] = dir(path) }
         pkg = (path ~ /(^|\/)fixtures\// || path ~ /\.md$/) ? "" : package_of(path)
         if (path ~ /^(core|controlplane)\//) { split(path, part, "/"); pick("go:" part[1], "go code changed: " path) }
         if (pkg != "") pick("package:" pkg, "in this package: " path)
@@ -81,7 +115,10 @@ NO_TESTS=$no_tests awk '
             }
             if (hit && !wide[r]) reached = 1
         }
-        if (!reached) print "no test of its own: " path > "/dev/stderr"
+        if (!reached) missing[++unreached] = path
     }
-    END { for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]] }
-' "$table" <(printf '%s\n' "$tree") <(printf '%s\n' "$changed")
+    END {
+        for (i = 1; i <= unreached; i++) if (!(missing[i] in named)) print "no test of its own: " missing[i] > "/dev/stderr"
+        for (i = 1; i <= n; i++) print order[i] "\t" reason[order[i]]
+    }
+' "$table" <(printf '%s\n' "$tree") <(printf '%s\n' "$changed") <(printf '%s\n' "$matches")

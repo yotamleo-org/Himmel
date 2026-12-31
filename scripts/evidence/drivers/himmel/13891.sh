@@ -24,8 +24,7 @@ for row in \
     "sonnet 1 scripts/eval/prose-ablation/measure/run_rep.sh" \
     "sonnet 1 scripts/eval/relay-cost/run.sh" \
     "sonnet 2 scripts/eval/retrieval-eval/pilot/arms.json" \
-    "sonnet 1 scripts/eval/retrieval-eval/pilot/judge.py" \
-    "sonnet 2 scripts/handover/chief-kit/smoke-consult-sandbox.sh"; do
+    "sonnet 1 scripts/eval/retrieval-eval/pilot/judge.py"; do
     read -r family want file <<< "$row"
     have="$(grep -cE "claude-$family-5-6([^0-9A-Za-z-]|$)" "$file")"
     echo "$file: claude-$family-5-6 on $have line(s)"
