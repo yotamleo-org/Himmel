@@ -27,7 +27,7 @@ script.
 3. Count how far behind it is with `git rev-list --count <built_at_commit>..origin/main`. Never add `--merges`: every pull request is squashed, so that count is always 0 and the run would never fire.
 4. Below the threshold: stop, `skipped`. When `origin/main` tracks no graph and `--semantic` is off, nothing would use a rebuild: a live graph that is newer than the graph-data branch and has a semantic layer is published there without a model call (`published-channel`), else the run is `skipped`.
 5. Run `ast-update.sh` on the dedicated worktree, and `semantic-update.sh` after it with `--semantic`.
-6. Run `graph-publish.sh` from that worktree, which opens or refreshes the pull request. When `origin/main` tracks no graph, a `--semantic` run publishes the promoted graph to the graph-data branch instead (`published-channel`) and skips step 7.
+6. Run `graph-publish.sh` from that worktree, which opens or refreshes the pull request. When `origin/main` tracks no graph, a `--semantic` run that promoted a new graph publishes it to the graph-data branch instead (`published-channel`) and skips step 7.
 7. Run `merge-on-green.sh` with `ARMAUTOMERGE=1`. It does not wait for a CodeRabbit review.
 8. Write the ledger rows.
 
@@ -35,7 +35,7 @@ A failing step stops the run, because each later step only works on what the ear
 
 ## Where it runs — the dedicated worktree
 
-Every step that switches a branch or writes tracked files runs in the dedicated worktree `~/.claude/graph-cadence/<corpus-slug>`, reset to `origin/main` on each run. `graph-publish.sh` switches the branch of the repo it runs in and `ast-update.sh` writes tracked files, so either one in the primary checkout would disturb the sessions that work there. Test 6 of `test-graph-cadence.sh` proves that the primary checkout stays untouched. One write goes there on purpose: after a good `--semantic` pass the run copies `graph.json`, `semantic-manifest.json` and `semantic-runs.jsonl` into its `graphify-out/`, under the promote lock.
+The refresh and the publishing run in the dedicated worktree `~/.claude/graph-cadence/<corpus-slug>`, reset to `origin/main` on each run. `graph-publish.sh` switches the branch of the repo it runs in and `ast-update.sh` writes tracked files, so either one in the primary checkout would disturb the sessions that work there. Test 6 of `test-graph-cadence.sh` proves that the primary checkout stays untouched. One write goes there on purpose: after a good `--semantic` pass the run copies `graph.json`, `semantic-manifest.json` and `semantic-runs.jsonl` into its `graphify-out/`, under the promote lock.
 
 **Never `/tmp`**: a cleanup sweep reaping a live worktree registration out
 from under git's `.git/worktrees/<name>` bookkeeping leaves the primary
