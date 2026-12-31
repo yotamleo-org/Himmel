@@ -1104,31 +1104,14 @@ test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async 
   expect(readFileSync(join(sessionDir(r, "__chat__"), "inbox.jsonl"), "utf8")).toContain("hello");
 });
 
-const BUSY_SAY = "chief is busy, will pick up on next wait";
 async function routeText(r: string, text: string) {
   const replies: string[] = [];
   await handleInbound(r, say(text), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
   return replies.join("\n");
 }
 
-test("bare /chief queues to the only armed console whose waiter is stale within the busy TTL", async () => {
-  const r = root(); const f = heartbeat(r, NAME, "waiting", 900);
-  const reply = await routeText(r, "/chief halt the wave");
-  expect(readFileSync(f, "utf8")).toContain("[telegram from=1 chat=1] halt the wave");
-  expect(reply).toContain("queued");
-  expect(reply).toContain(BUSY_SAY);
-});
-
-test("a waiter that exited on a wake reason is busy, not released", async () => {
-  const r = root(); const f = armInbox(r);
-  writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=ok state=exited exit=wake-tick\n`);
-  const reply = await routeText(r, "/chief halt the wave");
-  expect(readFileSync(f, "utf8")).toContain("halt the wave");
-  expect(reply).toContain(BUSY_SAY);
-});
-
 test("a unique name fragment routes to its console and is stripped from the text", async () => {
-  const r = root(); const a = heartbeat(r, "HIMMEL-nextleg-2026-10-10CO-roadmap-chief"); const b = heartbeat(r, "HIMMEL-nextleg-2026-10-10V-other-chief", "waiting", 900);
+  const r = root(); const a = heartbeat(r, "HIMMEL-nextleg-2026-10-10CO-roadmap-chief"); const b = heartbeat(r, "HIMMEL-nextleg-2026-10-10V-other-chief");
   for (const frag of ["CO", "roadmap-chi", "ROADMAP"]) {
     writeFileSync(a, ""); writeFileSync(b, "");
     const reply = await routeText(r, `/chief ${frag} do the thing`);
@@ -1149,9 +1132,10 @@ test("an ambiguous fragment lists the candidates and sends nothing", async () =>
 });
 
 test("a dead or released console still bounces", async () => {
-  const stale = (r: string) => heartbeat(r, NAME, "waiting", 4000);
+  const stale = (r: string) => heartbeat(r, NAME, "waiting", 900);
   const released = (r: string) => { const f = armInbox(r); writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=- state=exited exit=signal-TERM\n`); return f; };
-  for (const mk of [stale, released]) {
+  const woken = (r: string) => { const f = armInbox(r); writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=ok state=exited exit=wake-telegram\n`); return f; };
+  for (const mk of [stale, released, woken]) {
     const r = root(); const f = mk(r);
     expect(await routeText(r, "/chief halt")).toContain("no live chief");
     expect(readFileSync(f, "utf8")).toBe("");
