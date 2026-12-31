@@ -134,7 +134,7 @@ for idx, row in enumerate(rows):
     if recommended:
         summary = summary.rstrip(".") + ". Marked recommended in the registry"
     if vm_proof:
-        summary = summary.rstrip(".") + ". Pre-selected only when a VM route is active"
+        summary = summary.rstrip(".") + ". Marked VM-proof gated in the registry"
     if doc_note and doc_note.strip():
         summary = summary.rstrip(".") + ". " + doc_note.strip()
     lines.append(f"| `{cell(cid)}` | {cell(label)} | `{cell(script)}` | {cell(when)} | {cell(summary)} |")
