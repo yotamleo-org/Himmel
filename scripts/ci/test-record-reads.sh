@@ -173,9 +173,16 @@ echo 's' >> "$repo/scripts/never-touched.txt"
 says skipped chosen "replay chooses a test whose recorded run printed a skip"
 rm "$out/skips-1.txt"
 printf 'ran 1 scripts/test-plant.sh\n' > "$out/manifest-1.txt"
+printf '[SKIP] ./scripts/test-%s.sh — drives a real VM\n' head > "$out/left-out-1.txt"
+printf '[SKIP] ./scripts/test-%s.sh — drives a real VM\n' head top > "$out/left-out-2.txt"
 echo 'z' >> "$repo/scripts/never-touched.txt"
 says red chosen "replay chooses a test whose recorded run was red"
 if grep -qx '# no usable record: scripts/test-plant.sh' "$TMP/replay"; then ok "replay names a test without a usable record"; else cat "$TMP/replay" >&2; bad "replay names a test without a usable record"; fi
+why() { if grep -qxF "#   why: $2" <<< "$(grep -A1 -x "# no usable record: scripts/$1" "$TMP/replay")"; then ok "$3"; else cat "$TMP/replay" >&2; bad "$3"; fi; }
+why test-plant.sh "its run ended with 1" "replay says that a test without a usable record was red"
+why test-head.sh "left out by the runner: drives a real VM" "replay gives the runner's reason for a test that every part leaves out"
+why test-top.sh "no record of a finished run" "replay does not call a test left out when one part had to run it"
+rm "$out"/left-out-*.txt
 if python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null &&
     grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
 
@@ -206,6 +213,14 @@ g add -A && g commit -qm "unrelated after stub selector" || exit 2
 g worktree add -q --detach "$TMP/linked-replay" HEAD || exit 2
 today "$TMP/linked-replay" scripts/test-plant.sh 1 "replay prints today's list beside the record's list from a linked worktree" \
     "scripts/test-plant.sh	MISSED	chosen	"
+sha="$(g rev-parse HEAD)"
+good=1
+for where in "${sha:0:10}" HEAD; do
+    for row in "scripts/test-plant.sh	-	today" "scripts/test-head.sh	record	-"; do
+        grep -qxF "test	$where	$row" "$TMP/replay" || good=0
+    done
+done
+if [ "$good" = 1 ]; then ok "replay names each test of either list, for a merge and for a red run"; else cat "$TMP/replay" >&2; bad "replay names each test of either list, for a merge and for a red run"; fi
 echo 't' > "$repo/scripts/trusted.txt"
 g add -A && g commit -qm "a trust path" || exit 2
 today "$repo" "scripts/test-head.sh scripts/test-git.sh" 2 "today's list has the pr tier for a trust path" \
@@ -214,6 +229,33 @@ echo '# t' >> "$repo/scripts/ci/suite-tiers.tsv"
 g add -A && g commit -qm "a selector path" || exit 2
 today "$repo" "scripts/test-git.sh scripts/test-top.sh" 3 "today's list is the full run without the daily tier for a selector path, and the red rows say so" \
     "scripts/test-git.sh	chosen	chosen	record,today" "scripts/test-top.sh	chosen	MISSED	record,today"
+
+wf="$ROOT/.github/workflows/test-record.yml"
+if grep -qE '^ +shard: \[.*, daily\]$' "$wf" &&
+    grep -qF "SUITE_TIER_MODE: \${{ matrix.shard == 'daily' && 'daily' || 'all' }}" "$wf"; then
+    ok "the workflow records the daily tier"
+else
+    bad "the workflow records the daily tier"
+fi
+job="$TMP/job"
+mkdir -p "$job/scripts/ci" "$job/.git/info" "$job/temp" || exit 2
+awk '/^      - name: Record this part/ { step = 1; next } step && /^      - / { exit }
+    body { print substr($0, 11) } step && /^        run: \|$/ { body = 1 }' "$wf" > "$job/step.sh"
+cat > "$job/scripts/ci/record-reads.py" <<'EOF'
+import os, sys
+print("[SKIP] ./scripts/test-vm.sh \u2014 drives a real VM")
+os.makedirs(os.environ["FAIL_LOG_DIR"])
+open(os.path.join(os.environ["FAIL_LOG_DIR"], ".run-complete"), "w").close()
+open(sys.argv[sys.argv.index("--out") + 1], "w").write("{}\n")
+EOF
+if ( cd "$job" && PART=daily SHARD=1/1 MANIFEST=records/manifest-daily.txt RECORDS=records/records-daily.jsonl \
+        RUNNER_TEMP="$job/temp" GITHUB_STEP_SUMMARY="$job/summary" bash -e "$job/step.sh" ) > "$TMP/log" 2>&1 &&
+    grep -qxF '[SKIP] ./scripts/test-vm.sh — drives a real VM' "$job/records/left-out-daily.txt"; then
+    ok "the workflow keeps the runner's reason for each test it leaves out"
+else
+    cat "$TMP/log" >&2
+    bad "the workflow keeps the runner's reason for each test it leaves out"
+fi
 
 [ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
 echo "test-record-reads: all passed"

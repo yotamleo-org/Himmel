@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """replay-record.py --records DIR [...] - the recorded list beside today's list.
 
-DIR holds one night's records-*.jsonl (record-reads.py) and manifest-*.txt
-(the shell runner's SUITE_MANIFEST). For each first-parent commit of
---merges A..B, and each row "<range-or-commit><TAB><test> [<test>...]" of
---reds FILE, it prints what the record would have chosen and what CI chooses
-today. "full" names the list, record or today, that is the full run. It runs no
-test and chooses nothing.
+DIR holds one night's records-*.jsonl (record-reads.py), manifest-*.txt (the
+shell runner's SUITE_MANIFEST) and left-out-*.txt (the runner's [SKIP] lines).
+For each first-parent commit of --merges A..B, and each row
+"<range-or-commit><TAB><test> [<test>...]" of --reds FILE, it prints what the
+record would have chosen and what CI chooses today: the summary, then one row
+"test<TAB><commit-or-range><TAB><test><TAB>record<TAB>today" for each test of
+either list, with "-" for a list that leaves it out and "?" when today's list
+is unknown. "full" names the list, record or today, that is the full run. Each
+test without a usable record is named with the reason. It runs no test and
+chooses nothing.
 
 Today's list is scripts/ci/impacted-selection.sh asked as a pull request asks it,
 with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does.
@@ -30,6 +34,7 @@ import sys
 
 TIERS = "scripts/ci/suite-tiers.tsv"
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+LEFT_OUT = re.compile(r"^\[SKIP\] (.+?) \u2014 (.*)$", re.M)
 SUITE = re.compile(r"^(scripts|templates|marketplace|packaging)/(.*/)?test-[^/]*\.sh$")
 FULL_RUN = re.compile(
     r"^(\.github/|\.bun-version$|\.pre-commit-config\.yaml$"
@@ -76,14 +81,30 @@ def load(records_dir):
     skipped = set()
     for path in glob.glob(os.path.join(records_dir, "**", "skips-*"), recursive=True):
         skipped.update(os.path.normpath(line.strip()) for line in open(path, encoding="utf-8") if line.strip())
-    usable = {}
-    for suite, runs in rows.items():
-        row = runs[0]
-        if (len(runs) == 1 and not row["retried"] and not row["overflow"] and status.get(suite) == "0"
-                and suite not in skipped):
-            usable[suite] = {key: set(value) if isinstance(value, list) else value
-                             for key, value in row.items()}
-    return usable
+    parts = []
+    for path in glob.glob(os.path.join(records_dir, "**", "left-out-*"), recursive=True):
+        found = LEFT_OUT.findall(open(path, encoding="utf-8").read())
+        parts.append({os.path.normpath(suite): reason for suite, reason in found})
+
+    def why_unusable(suite):
+        runs = rows.get(suite, [])
+        if status.get(suite, "0") != "0":
+            return "its run ended with %s" % status[suite]
+        if suite in skipped:
+            return "its run printed a skip"
+        if len(runs) > 1 or any(row["retried"] for row in runs):
+            return "it ran more than once"
+        if any(row["overflow"] for row in runs):
+            return "its run was cut off"
+        if runs and suite in status:
+            return None
+        if parts and all(suite in part for part in parts):
+            return "left out by the runner: " + "; ".join(sorted({part[suite] for part in parts}))
+        return "no record of a finished run"
+
+    usable = {suite: {key: set(value) if isinstance(value, list) else value for key, value in runs[0].items()}
+              for suite, runs in rows.items() if why_unusable(suite) is None}
+    return usable, why_unusable
 
 
 def parents(path):
@@ -163,6 +184,12 @@ def today(repo, commit):
     return chosen & suites, False
 
 
+def side_by_side(where, chosen, old):
+    for test in sorted(chosen | (old or set())):
+        print("test\t%s\t%s\t%s\t%s" % (where, test, "record" if test in chosen else "-",
+                                        "?" if old is None else "today" if test in old else "-"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--records", required=True)
@@ -172,7 +199,7 @@ def main():
     ap.add_argument("--fixed", action="append")
     ap.add_argument("--no-today", action="store_true")
     args = ap.parse_args()
-    records = load(args.records)
+    records, why_unusable = load(args.records)
     fixed = set()
     for path in args.fixed or [os.path.join(args.repo, "scripts/ci/tree-invariant-suites.txt")]:
         for line in open(path, encoding="utf-8"):
@@ -198,6 +225,7 @@ def main():
                 old_sizes.append(len(old))
             print("%s\t%d\t%d\t%s\t%s" % (commit[:10], len(changed), len(chosen),
                                           "-" if old is None else len(old), ",".join(sorted(marks))))
+            side_by_side(commit[:10], chosen, old)
     if args.reds:
         print("red\ttest\trecord\ttoday\tfull")
         for line in open(args.reds, encoding="utf-8"):
@@ -216,11 +244,14 @@ def main():
                 print("%s\t%s\t%s\t%s\t%s" % (where, test, "chosen" if test in chosen else "MISSED",
                                               "-" if old is None else "chosen" if test in old else "MISSED",
                                               ",".join(sorted(marks))))
+            side_by_side(where, chosen, old)
     last = git(args.repo, "rev-parse", args.merges.split("..")[-1] if args.merges else "HEAD")[0]
     suites = [p for p in tree_of(args.repo, last) if SUITE.match(p)]
     unusable = sorted(p for p in suites if p not in records)
     print("# tests %d, without a usable record %d" % (len(suites), len(unusable)))
-    sys.stdout.write("".join("# no usable record: %s\n" % suite for suite in unusable))
+    for suite in unusable:
+        print("# no usable record: %s" % suite)
+        print("#   why: %s" % why_unusable(suite))
     if sizes:
         print("# middle list: record %d, today %s" % (
             statistics.median(sizes), int(statistics.median(old_sizes)) if old_sizes else "-"))
