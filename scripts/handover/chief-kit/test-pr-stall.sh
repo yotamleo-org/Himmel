@@ -197,6 +197,14 @@ check "a new class at the same head is not told to the chief again" "0:1" "$rc:$
 jq '.headRefOid="1111111111111111111111111111111111111111"' "$F/pr-9108.json" > "$F/t" && mv "$F/t" "$F/pr-9108.json"
 frun --notify --chief chief-x > /dev/null
 has "the same PR at a new head is told again" '^chief-x PR 9108 is stuck \(failing\)' "$(cat "$WORK/sent.log")"
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+printf '{' > "$WORK/broken.json"
+for m in none broken; do
+    err="$(frun --manifest "$WORK/$m.json" --notify --chief chief-x 2>&1 >/dev/null)"
+    check "an owner list that cannot be read ($m) tells the chief nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+    has "and says so ($m)" 'cannot read the manifest' "$err"
+done
 bash "$PS" --chief --notify > /dev/null 2>&1; rc=$?
 check "an option in place of the --chief session is a usage error" "2" "$rc"
 

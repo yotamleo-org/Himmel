@@ -40,6 +40,12 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+# swallow-ok: stderr only; an unreadable manifest is named on the next line
+if [ -n "$chief" ] && [ -n "$manifest" ] && ! jq -e "$JQ_W W" "$manifest" >/dev/null 2>&1; then
+    printf 'pr-stall: cannot read the manifest %s, so no owner is known and the chief is told nothing\n' "$manifest" >&2
+    chief=""
+fi
+
 if [ -n "${PR_STALL_NOW:-}" ]; then
     # swallow-ok: stderr only; a failed date exits through usage
     now="$(date -u -d "$PR_STALL_NOW" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$PR_STALL_NOW" +%s 2>/dev/null)" || usage  # gnu-ok: GNU -d paired with the BSD -j -f fallback
