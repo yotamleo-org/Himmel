@@ -298,9 +298,7 @@ function remainingWorkItems(rows, ctx, fromFaster = false) {
   const out = [];
   for (const r of rows.sort(byDbWork)) {
     if (ctx.consumedWork.has(r.id) || (fromFaster && ctx.consumedFaster.has(r.id))) continue;
-    const peeked = ctx.peekWorkAudits(r);
-    const effectiveVer = r.version && r.version !== "none" ? r.version : peeked.find((p) => p.version && p.version !== "none")?.version ?? r.version;
-    if (!ctx.inVersion(effectiveVer)) continue;
+    if (!ctx.workInVersion(r)) continue;
     const linked = ctx.consumeWorkAudits(r);
     const { bucket, stateLabel } = workBucket(r);
     const keys = [...new Set([r.key, ...linked.map((p) => p.ticket)].filter(Boolean))];
@@ -419,11 +417,9 @@ function remainingVersionTickets(m, ctx) {
 }
 
 function buildContext(m) {
-  const work = m.work, ver = m.version?.name ?? null;
-  const runningVer = (m.versions ?? []).find((v) => !v.released && v.name !== "none" && v.total > v.done)?.name
-    ?? (m.versions ?? []).find((v) => !v.released && v.name !== "none")?.name
-    ?? null;
-  const activeVer = !ver || (!m.version?.released && ver !== "none" && (runningVer === null || runningVer === ver));
+  const work = m.work, ver = m.version?.name ?? null, hasVersions = (m.versions ?? []).length > 0;
+  const runningVer = (m.versions ?? []).find((v) => !v.released && v.name !== "none" && v.total > v.done)?.name ?? null;
+  const activeVer = !ver || (!m.version?.released && (runningVer !== null ? ver === runningVer : (!hasVersions || ver === "none")));
   const inVersion = (v) => !ver || v === ver || ((activeVer || ver === "none") && (v == null || v === "none"));
   const ownById = new Map(), fasterOnly = [];
   if (work) {
@@ -466,7 +462,7 @@ function buildContext(m) {
     if (!keys.length) return activeVer;
     if (keys.some((k) => shownKeys.has(k))) return true;
     const otherVers = keys.map((k) => m.outside?.[k]?.version ?? ticketByKey.get(k)?.version).filter(Boolean);
-    if (otherVers.length && otherVers.every((v) => v !== ver)) return false;
+    if (otherVers.length) return otherVers.some((v) => inVersion(v));
     return activeVer;
   };
   const takeAudits = (list) => {
@@ -474,8 +470,19 @@ function buildContext(m) {
     for (const p of list) if (!consumedAudit.has(p.id)) { consumedAudit.add(p.id); taken.push(p); }
     return taken;
   };
+  const peekWorkAudits = (r) => {
+    const seen = new Set(), list = [];
+    for (const p of [...(auditByRowId.get(r.id) ?? []), ...(r.key ? (auditByTicket.get(r.key) ?? []) : [])]) {
+      if (!consumedAudit.has(p.id) && !seen.has(p.id)) { seen.add(p.id); list.push(p); }
+    }
+    return list;
+  };
+  const workInVersion = (r) => {
+    const effectiveVer = r.version && r.version !== "none" ? r.version : peekWorkAudits(r).find((p) => p.version && p.version !== "none")?.version ?? r.version;
+    return inVersion(effectiveVer);
+  };
   const ctx = {
-    ownWork, fasterOnly, auditUnits, consumedWork, consumedFaster, consumedAudit, coveredTickets, inVersion, orderInVersion,
+    ownWork, fasterOnly, auditUnits, consumedWork, consumedFaster, consumedAudit, coveredTickets, inVersion, orderInVersion, workInVersion,
     movedSet: new Set(m.top?.moved ?? []),
     topNowSet: new Set((m.top?.front ?? []).filter((f) => f.now).map((f) => normTitle(f.title))),
     hasLiveSession: (keys) => keys.some((k) => (ticketByKey.get(k)?.sessions ?? []).some((s) => s.kind !== "chief")),
@@ -495,7 +502,7 @@ function buildContext(m) {
     },
     matchOrderWork: (row) => {
       const map = new Map();
-      const tryAdd = (w) => { if (!consumedWork.has(w.id) && !map.has(w.id) && inVersion(w.version)) map.set(w.id, w); };
+      const tryAdd = (w) => { if (!consumedWork.has(w.id) && !map.has(w.id) && workInVersion(w)) map.set(w.id, w); };
       for (const w of byTitle.get(normTitle(row.title)) ?? []) tryAdd(w);
       for (const w of byTitle.get(strippedNorm(row.title)) ?? []) tryAdd(w);
       for (const k of row.keys ?? []) for (const w of byKey.get(k) ?? []) tryAdd(w);
@@ -507,13 +514,6 @@ function buildContext(m) {
       const list = [];
       for (const w of matched) list.push(...takeAudits(auditByRowId.get(w.id) ?? []));
       for (const k of row.keys ?? []) list.push(...takeAudits(auditByTicket.get(k) ?? []));
-      return list;
-    },
-    peekWorkAudits: (r) => {
-      const seen = new Set(), list = [];
-      for (const p of [...(auditByRowId.get(r.id) ?? []), ...(r.key ? (auditByTicket.get(r.key) ?? []) : [])]) {
-        if (!consumedAudit.has(p.id) && !seen.has(p.id)) { seen.add(p.id); list.push(p); }
-      }
       return list;
     },
     consumeWorkAudits: (r) => {

@@ -1429,8 +1429,9 @@ test("every count in the top drawing and filter bar opens the exact number of ma
 
 test("Now classifies version tickets using open blockers only, matches runningVersion, preserves cross-version audit pieces, and flags unreadable ledgers with parked lines", () => {
   const readyMergedBlocker = { ...fixture.model.tickets[0], key: "PROJ-3", title: "Ready after merged blocker", step: "todo/ready", blockedBy: ["PROJ-13", "PROJ-999"], prs: [], sessions: [] };
-  const activeBlocked = { ...fixture.model.tickets[0], key: "PROJ-4", title: "Blocked by open ticket", step: "todo/ready", blockedBy: ["PROJ-3"], prs: [], sessions: [] };
+  const activeBlocked = { ...fixture.model.tickets[0], key: "PROJ-4", title: "Blocked by open ticket", step: "todo/backlog", blockedBy: ["PROJ-3"], prs: [], sessions: [] };
   const openSlicedTicket = { ...fixture.model.tickets[0], key: "PROJ-5", title: "Still open after slice merged", step: "todo/ready", blockedBy: [], prs: [], sessions: [] };
+  const noFixVerTicket = { ...fixture.model.tickets[0], key: "PROJ-8", title: "Unversioned live ticket", version: "none", step: "todo/ready", blockedBy: [], prs: [], sessions: [] };
   const closedDone = [{ ...fixture.model.tickets[0], key: "PROJ-13", title: "Merged blocker", step: "done/merged", merged: [101] }];
   const base = {
     ...model,
@@ -1438,9 +1439,11 @@ test("Now classifies version tickets using open blockers only, matches runningVe
     versions: [
       { name: "v1.9.0", released: false, total: 2, done: 2 },
       { name: "v1.9.1", released: false, total: 4, done: 1 },
+      { name: "v1.9.2", released: false, total: 2, done: 0 },
       { name: "none", released: false, total: 0, done: 0 },
     ],
     tickets: [readyMergedBlocker, activeBlocked, openSlicedTicket],
+    otherLive: [noFixVerTicket],
     closed: closedDone,
     outside: {},
     order: {
@@ -1448,11 +1451,15 @@ test("Now classifies version tickets using open blockers only, matches runningVe
       rows: [
         { title: "Slice one of PROJ-5", place: "front", state: "not known", note: "MERGED: slice one landed.", keys: ["PROJ-5"] },
         { title: "Unkeyed project goal", place: "front", state: "not known", keys: [] },
+        { title: "Unversioned live goal", place: "front", state: "not known", keys: ["PROJ-8"] },
       ],
     },
     work: {
       ...WORK,
-      running: [piece("other-ver-row", { version: "v1.9.2", key: null })],
+      running: [
+        piece("other-ver-row", { version: "v1.9.2", key: null }),
+        piece("unver-live-row", { version: "none", key: "PROJ-8", text: "Unversioned live goal" }),
+      ],
       waiting: [], unstarted: [], dropped: [], faster: [],
       audit: {
         missing: 0,
@@ -1466,9 +1473,43 @@ test("Now classifies version tickets using open blockers only, matches runningVe
   expect(items.find((x) => x.keys.includes("PROJ-5"))).toMatchObject({ title: "Still open after slice merged" });
   expect(items.some((x) => x.title === "Unkeyed project goal")).toBe(true);
   expect(items.some((x) => x.title === "Piece in v1.9.1")).toBe(true);
+  expect(items.filter((x) => x.keys.includes("PROJ-8"))).toHaveLength(1);
+  expect(items.find((x) => x.keys.includes("PROJ-8"))).toMatchObject({ section: "front", who: "builder-1" });
 
   const noVerItems = nowItems({ ...base, version: { name: "none", released: false }, tickets: [] });
   expect(noVerItems.some((x) => x.title === "Unkeyed project goal")).toBe(false);
+
+  const allNamedDone = {
+    ...base,
+    versions: [
+      { name: "v1.9.0", released: true, total: 2, done: 2 },
+      { name: "v1.9.1", released: false, total: 4, done: 4 },
+      { name: "none", released: false, total: 0, done: 0 },
+    ],
+    tickets: [],
+  };
+  expect(nowItems({ ...allNamedDone, version: { name: "none", released: false } }).some((x) => x.title === "Unkeyed project goal")).toBe(true);
+  expect(nowItems({ ...allNamedDone, version: { name: "v1.9.1", released: false } }).some((x) => x.title === "Unkeyed project goal")).toBe(false);
+
+  const futureVer = {
+    ...base,
+    version: { name: "v1.9.2", released: false },
+    tickets: [{ ...fixture.model.tickets[0], key: "PROJ-90", title: "Future order item", step: "todo/ready", blockedBy: [], prs: [], sessions: [] }],
+    otherLive: [],
+    order: { title: "The order of work", rows: [{ title: "Future order item", place: "front", state: "not known", keys: ["PROJ-90"] }] },
+    work: {
+      ...WORK,
+      running: [piece("future-row", { version: "none", key: null, text: "Future order item" })],
+      waiting: [], unstarted: [], dropped: [], faster: [],
+      audit: {
+        missing: 0,
+        pieces: [{ id: "a#fut", audit: "a", key: "fut", ticket: null, version: "v1.9.2", text: "Future audit", worth: 4, state: "running", who: "builder-1", waits: "", next: "", note: "", rowId: "future-row" }],
+      },
+    },
+  };
+  const futureItems = nowItems(futureVer);
+  expect(futureItems.filter((x) => x.keys.includes("PROJ-90"))).toHaveLength(1);
+  expect(futureItems.find((x) => x.keys.includes("PROJ-90"))).toMatchObject({ section: "front", who: "builder-1" });
 
   const unreadWithParked = {
     ...withWork({ lists: { needs: ago(1) }, running: [], waiting: [], dropped: [], faster: [] }),

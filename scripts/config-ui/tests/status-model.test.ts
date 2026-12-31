@@ -624,14 +624,18 @@ test("held pull requests carry explicit hold details across running/failing/queu
         pullRow(11, HEAD, "On hold", { ticket: "PROJ-1", waits_for: "chief", hold_reason: "Wait for schema migration" }),
         pullRow(12, HEAD, "On hold", { ticket: "PROJ-2", waits_for: "chief", hold_reason: "Hold in /secret/path" }),
         pullRow(13, HEAD, "On hold", { ticket: "PROJ-3", waits_for: "chief", hold_reason: "" }),
-        pullRow(14, HEAD, "On hold", { ticket: "PROJ-4", waits_for: "chief", hold_reason: "", queued: "yes" }),
+        pullRow(14, HEAD, "Waiting for you", { ticket: "PROJ-4", waits_for: "you", hold_reason: "", queued: "yes" }),
         pullRow(16, HEAD, "On hold", { ticket: "PROJ-6", waits_for: "chief", hold_reason: "" }),
       ],
       holds: [
         { ticket: "PROJ-4", kind: "operator", reviewBy: null },
         { ticket: "PROJ-5", kind: "file-collision", reviewBy: null },
       ],
-      parked: [{ repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" }],
+      parked: [
+        { repo: "example/repo", name: "13", since: "2026-01-15T09:00:00Z" },
+        { repo: "example/repo", name: "14", since: "2026-01-15T09:00:00Z" },
+        { repo: "example/repo", name: "15", since: "2026-01-15T09:00:00Z" },
+      ],
     }),
   })).model;
   const byNum = new Map((m.openPullRequests ?? []).map((p) => [p.number, p]));
