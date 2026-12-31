@@ -280,7 +280,7 @@ printf 'import { test } from "bun:test";\ntest("x", () => {});\n' > "$NEW_REPO/p
 
 new_discovered="$(discover_folders "$NEW_REPO")"
 for missing_dir in scripts/unconfigured scripts/nested-new scripts/nested-new/tests pkg-new pkg-new/tests pkg-with-cfg/sub/deep; do
-  if printf '%s\n' "$new_discovered" | grep -qxF -- "$missing_dir"; then
+  if grep -qxF -- "$missing_dir" <<< "$new_discovered"; then
     if check_folder_static "$NEW_REPO" "$missing_dir" >/dev/null 2>&1; then
       fail "new folder without preload should fail: $missing_dir"
     else
@@ -394,7 +394,7 @@ EOF
       LEAVE_WRITE_LOG="$leave_writes" \
       "$BUN_BIN" test --preload "$stub_commander" ./leave.test.ts
   ) >"$leave_log" 2>&1 || rc=$?
-  if [ "$rc" -ne 0 ] && grep -q 'writes the mirror under HOME' "$leave_log" && ! grep -Eq 'Ran [1-9][0-9]* tests?' "$leave_log" && [ ! -s "$leave_writes" ]; then
+  if [ "$rc" -ne 0 ] && grep -q 'writes the mirror under HOME' "$leave_log" && grep -Eq '^ *0 pass' "$leave_log" && [ ! -s "$leave_writes" ]; then
     pass "leave.test.ts refuses a non-test HOME before any test or write runs"
   else
     fail "leave.test.ts did not refuse a non-test HOME before writing (rc=$rc)"
