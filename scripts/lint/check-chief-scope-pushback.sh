@@ -15,7 +15,7 @@ TRIGGER='(scope change|change (of|in) scope|change of plan|change the plan|pivot
 
 scanned="$(LC_ALL=C tr '[:upper:]' '[:lower:]' < "$ask" | LC_ALL=C sed -E "/$STATUS_OPENER/ { /$PROPOSAL_OPENER/! s/^[^.?!]*[.?!]?//; }")" || { echo "check-chief-scope-pushback: cannot scan: $ask" >&2; exit 2; }
 
-printf '%s\n' "$scanned" | LC_ALL=C grep -Eq "$TRIGGER"
+LC_ALL=C grep -Eq "$TRIGGER" < <(printf '%s\n' "$scanned")
 case $? in
     0) ;;
     1) exit 0 ;;

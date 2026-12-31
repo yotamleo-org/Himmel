@@ -127,7 +127,9 @@ commit-range gate requires a ticket ID on every commit, and the PR's subject
 used to carry none at all (plausibly why the manual bypass was reached for
 in the first place; see "Why this exists" above). `graph-publish.sh --ticket
 <ID>` (default: the key in the script, or `$GRAPH_PUBLISH_TICKET`) lets the standing
-ticket change without editing code.
+ticket change without editing code. Its automatic `Security reviewed: ad-hoc`
+trailer is allowed for regenerated data snapshots only and must not be copied
+into a script that publishes code.
 
 ## The threshold, and its trade-off
 

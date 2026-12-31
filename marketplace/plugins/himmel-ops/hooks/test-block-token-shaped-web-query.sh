@@ -179,6 +179,11 @@ allowed "without jq, a search for the literal escape syntax passes"
 run_nojq "$(printf '{"tool_name":"WebSearch","tool_input":{"query":"x %s%s%su0067%s"}}' "$bs" "$bs" "$bs" "${tok:1}")"
 refused "without jq, an escape behind an escaped backslash is still refused"
 
+mkdir -p "$TMP/jqhome"
+printf '%s\n' 'def strings: empty;' >"$TMP/jqhome/.jq"
+run_case "$(printf '{"tool_name":"WebSearch","tool_input":{"query":"x %su0067%s"}}' "$bs" "${tok:1}")" "HOME=$TMP/jqhome"
+refused "with a jq library in the home folder that redefines strings, a token behind a JSON escape is refused"
+
 tok=$(gh_token r "$good_sum")
 run_case "$(fetch_payload "https://example.com/lookup?a=${pct}zz&q=${pct}67${tok#g}")"
 refused "a percent escape after a malformed one is still decoded"

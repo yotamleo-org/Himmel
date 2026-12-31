@@ -444,11 +444,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
   const absorb = (values: string[]): void => {
-    for (const v of values) {
+    for (const v of values.flatMap((x) => [x, ...x.split(/\r?\n/).map((line) => line.trim())])) {
       seen.add(v);
       seen.add(JSON.stringify(v).slice(1, -1));
     }
     literalsMemo = [...seen];
+  };
+  const keychainText = (v: string): string => {
+    if (!/^(?:[0-9a-f]{2})+$/i.test(v)) return "";
+    try {
+      const plain = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(v, "hex"));
+      return /[^\x20-\x7e]/.test(plain) ? plain : "";
+    } catch { return ""; }
   };
   const LISTED = new Set(SECRET_NAMES);
   const linkBase = (name: string, v: string): boolean => name === "JIRA_BASE_URL" && !v.includes("@");
@@ -475,8 +482,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     for (const file of held(() => behaviourConfig.configFiles(setupOpts, "JIRA_BASE_URL"), [])) text(file);
     absorb(listed(readConfLayers(env)));
     const served = await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; });
-    absorb(envValues("", parseDotEnv, served));
-    absorb(listed(served));
+    const decoded = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, keychainText(v)]));
+    for (const values of [served, decoded]) {
+      absorb(envValues("", parseDotEnv, values));
+      absorb(listed(values));
+    }
     if (turn > readsApplied) {
       readsApplied = turn;
       literalsFailed = failed;

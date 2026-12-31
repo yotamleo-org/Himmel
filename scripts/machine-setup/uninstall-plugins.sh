@@ -1,47 +1,52 @@
 #!/usr/bin/env bash
-# uninstall-plugins — remove installed Claude plugins named by
-# docs/setup/settings-template.json.
-#
-# Queries `claude plugin list --json` for each plugin's own scope, limiting
-# project and local rows to the current directory. When enumeration is unavailable,
-# falls back to the template's enabledPlugins true + onDemandPlugins keys at --scope.
-# Repairs missing marketplaces transiently so a partial teardown can retry;
-# removes registered marketplaces only when no installed plugin needs them.
-#
-# Usage:
-#   bash uninstall-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH]
-#        [--plugins-only | --marketplaces-only] [--scope-map PATH]
-#        [--ledger-owned FILE] [--report-kept]  (kept plugins as JSON on fd 3)
-#
-# Flags:
-#   --dry-run            Print commands instead of running them.
-#   --scope SCOPE        Fallback scope: user (default), project, or local.
-#                        Installed plugins supply their own scope normally.
-#   --template PATH      Override default template path.
-#   --plugins-only       Run only the plugin phase (including repair cleanup).
-#   --marketplaces-only  Run only the marketplace phase.
-#   --scope-map PATH     INTERNAL scope handoff: <marketplace>\t<scope>, plus a
-#                        third <project path> field for project and local rows.
-#                        Additional <plugin id>\t<scope>[\t<project path>] rows
-#                        identify exact removals for marketplaces-only previews.
-#                        --dry-run writes this file too: use an ephemeral path,
-#                        never a persisted retry cache.
-#   --ledger-owned FILE  Ownership comes from the provenance ledger's rows
-#                        instead of the template. TAB-separated
-#                        lines `plugin\t<id>\t<cli_scope>[\t<project path>]` or
-#                        `marketplace\t<name>\t<cli_scope>`; blank and #-lines
-#                        are ignored; any other first field, or an unreadable
-#                        file, is a usage error (exit 2). An empty file is
-#                        valid and means himmel owns nothing. The marketplace
-#                        phase then iterates only the listed marketplaces,
-#                        removing each only at its recorded cli_scope. A plugin
-#                        is likewise owned only at its recorded cli_scope (a row
-#                        without one owns nothing); the same id at another scope
-#                        is left installed. Without this flag,
-#                        behaviour is unchanged.
-#
-# Exit codes: 0 = clean; 1 = failed call or blocked removal; 2 = bad usage.
+# uninstall-plugins.sh — remove installed Claude plugins and unused marketplaces named by settings-template.json or a ledger.
+# Exit: 0 clean; 1 failed call or blocked removal; 2 bad usage.
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+uninstall-plugins — remove installed Claude plugins named by
+docs/setup/settings-template.json (or --ledger-owned).
+
+WARNING: Uninstalls Claude plugins and removes registered marketplaces that no
+installed plugin still needs. Use --dry-run to preview commands first (note:
+--dry-run still writes --scope-map if passed; use an ephemeral path, never a
+persisted retry cache).
+
+Usage:
+  bash uninstall-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH]
+       [--plugins-only | --marketplaces-only] [--scope-map PATH]
+       [--ledger-owned FILE] [--report-kept]
+
+Options:
+  --dry-run            Print commands instead of running them.
+  --scope SCOPE        Fallback scope: user (default), project, or local.
+                       Installed plugins supply their own scope normally.
+  --template PATH      Override default template path
+                       (default: docs/setup/settings-template.json).
+  --plugins-only       Run only the plugin phase (including repair cleanup).
+  --marketplaces-only  Run only the marketplace phase.
+  --scope-map PATH     Internal scope handoff file (<marketplace>\t<scope>
+                       [\t<project path>] and plugin rows for previews).
+  --ledger-owned FILE  Use provenance ledger rows instead of the template:
+                       TAB-separated `plugin\t<id>\t<cli_scope>[\t<path>]` or
+                       `marketplace\t<name>\t<cli_scope>`; blank and #-lines
+                       ignored; empty file means himmel owns nothing; unknown
+                       row kind or unreadable file exits 2 (missing scope on a
+                       known row kind is accepted). Removes each item only at
+                       its recorded cli_scope.
+  --report-kept        Write kept plugins as JSON on fd 3.
+  -h, --help           Show this help and exit 0.
+
+Behaviour:
+  Queries `claude plugin list --json` for each plugin's own scope (limiting
+  project/local rows to cwd), falling back to the template's enabledPlugins
+  true + onDemandPlugins keys at --scope when enumeration is unavailable.
+  Repairs missing marketplaces transiently so a partial teardown can retry.
+
+Exit codes: 0 = clean; 1 = failed call, missing prerequisite, or blocked removal; 2 = bad usage.
+EOF
+}
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
@@ -66,7 +71,7 @@ while [[ $# -gt 0 ]]; do
     --scope-map)     [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; SCOPE_MAP="$2"; shift 2 ;;
     --ledger-owned)  [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; LEDGER_OWNED="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
+      usage
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;

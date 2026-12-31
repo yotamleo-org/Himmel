@@ -2,10 +2,6 @@
 # test-action-zero.sh — Exercises action-zero.sh: the incoming
 # chief's mechanical probes in one command. bank-preflight and himmel-doctor
 # are stubbed (ACTION_ZERO_BANK / ACTION_ZERO_DOCTOR). bash 3.2-safe.
-#
-# ACTION_ZERO overrides the script under test (the RED control).
-#
-# Run: bash scripts/handover/chief-kit/test-action-zero.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null

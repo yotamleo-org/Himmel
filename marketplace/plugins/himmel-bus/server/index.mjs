@@ -1,10 +1,5 @@
 #!/usr/bin/env node
-// himmel-bus stdio MCP server (spec §4, §4.1): `send` is the only message
-// write; `read` returns data and writes only the read-by-hand mark and the one
-// halt record for the reader's console, on the call that halts the log. It never
-// moves the delivery cursor. Identity is resolved per
-// call from the process ancestry; there is no `from` field. Delivery of
-// messages is the hook's job, never a tool result.
+// himmel-bus stdio MCP server (spec §4, §4.1)
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';

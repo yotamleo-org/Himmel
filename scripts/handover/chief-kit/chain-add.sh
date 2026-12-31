@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
-# chain-add.sh — the chain registry writer (himmel.chain-registry/1, the file chain-state.mjs and
-# chain-render.py read): joins two linked open tickets in one chain.
-#
-#   chain-add.sh <KEY1> <KEY2> [--goal "<goal line>"] [--id <chain id>] [--version <V>]
-#                [--registry FILE] [--mirror DIR]
-#
-# The two keys must be open, share a fixVersion (--version V: both carry V) and be joined by a Jira
-# Blocks link either way, all as the Jira mirror reads them. Then:
-#   - a chain already holding both: nothing changes (exit 0);
-#   - one chain holding either key: the other key joins it, and the chain keeps its goal;
-#   - no chain holding either: a new chain opens with the --goal line (required here) under --id, or
-#     an id made of the goal's first five words.
-# A goal (whenever given) has at least 3 words and at most 90 characters, chain-state.mjs's rule.
-# The registry is checked with chain-state.mjs before the write and the result is checked before it
-# replaces the file; any refusal leaves the registry byte for byte. Keys in two different chains are
-# refused: merging chains is the chief's call, by hand.
-#
-# Defaults: --registry <handover root>/<user slug>/himmel/chains.json (focus-refresh.sh's path; an
-# absent registry is refused, never created), --mirror the project's mirror
-# (scripts/lib/jira-project.sh: jira_mirror_dir). The write holds the doc lock (worker-doc-lock.sh) on the registry.
-#
-# Exit: 0 written or already joined; 1 refused (registry unchanged); 2 usage.
+# chain-add.sh - the one writer of the chain registry: joins two linked open tickets in one chain.
 # PLATFORM GUARD: Linux-only kit; bash, python3, node, sha256sum, flock.
+# Exit: 0 written or already joined, 1 refused (registry unchanged), 2 usage.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+chain-add.sh - join two linked open tickets in one chain of the chain registry.
+
+usage: chain-add.sh <KEY1> <KEY2> [--goal "<goal line>"] [--id <chain id>] [--version <V>]
+                    [--registry FILE] [--mirror DIR]
+
+Both tickets must be open, share a fixVersion and be joined by a Jira Blocks link.
+A chain that holds one of them takes the other and keeps its goal; if none does, a new chain
+starts. Tickets in two different chains are refused: merge chains by hand.
+  --goal      three words or more, 90 characters at most; a new chain needs it
+  --id        the name of a new chain (default: from the goal's first five words)
+  --version   both tickets must carry this version
+  --registry  default: <handover root>/<user slug>/himmel/chains.json; it must exist
+  --mirror    the Jira mirror to read (default: the project's)
+
+exit: 0 written, or both were in one chain already; 1 refused, the registry is unchanged; 2 usage
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

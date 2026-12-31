@@ -1,3 +1,6 @@
 # refuse a release younger than 3 days (seconds); a hijacked release is usually pulled within hours.
 [install]
 minimumReleaseAge = 259200
+
+[test]
+preload = ["../../../scripts/jira/vitest.setup.ts", "../../../scripts/jira/bun-test-preload.ts"]

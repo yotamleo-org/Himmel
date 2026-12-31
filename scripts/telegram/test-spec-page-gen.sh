@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016 # cond && pass || fail: pass and fail always return 0; the md fixture holds literal backticks
 # Tests for scripts/telegram/spec-page-gen.py, the one shared spec page generator.
-# Usage: bash scripts/telegram/test-spec-page-gen.sh
-# Hermetic: every md and page lives under one temp dir; the marker is read back
-# by the real reader in chief-route.ts (checkSignaturePage), run under bun.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -98,30 +98,6 @@
       ],
       "grandfathered": false,
       "_note": "One row per honoured hook-integrity bypass: source maintainer-use, kind hook-bypass, class (the action, hook-edit), reason (pinned-hook, pin-dir or anchor), outcome honoured, via (the maintainer action when the session carries one, else launching-shell). Also written by scripts/hooks/hook-integrity.js and its plugin twin. The fence writes a row only for a command it would have refused. No reader yet: the request log and weekly digest are a later slice. There is no path override."
-    },
-    {
-      "id": "route-grants",
-      "class": "queue",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/state/bypass-service/route-grants.log",
-      "override_env": "HIMMEL_ROUTE_GRANTS",
-      "writer": "scripts/station-ops/bypass-launchd.sh",
-      "readers": [
-        "scripts/station-ops/bypass-launchd.sh"
-      ],
-      "format": "text",
-      "rotation": "none",
-      "retention": "unbounded",
-      "schema_version": 1,
-      "envelope": [
-        "v",
-        "ts",
-        "host",
-        "source",
-        "kind"
-      ],
-      "grandfathered": false,
-      "_note": "One STEP-GRANT line per operator-approved route step. The v1 envelope follows the go code. HIMMEL_ROUTE_GRANTS is accepted only with HIMMEL_TEST_FIXTURE=1."
     }
   ]
 }

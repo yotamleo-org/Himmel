@@ -161,7 +161,12 @@ echo "== P5: a failing suite keeps its rc, [FAIL] line and log tail in a paralle
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a.sh 10
   mk_suite "$sb" test-b-red.sh 10 3
-  out=$(SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  out=$(GITHUB_ACTIONS=true SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  if grepq "$out" -xF "::error title=Failed suites::$sb/scripts/test-b-red.sh (rc=3)"; then
+    pass "P5: on GitHub the failed suite is named in a note on the job"
+  else
+    fail "P5: no 'Failed suites' note names test-b-red.sh; out: $out"
+  fi
   if [ "$rc" -eq 1 ] && grepq "$out" -E '\[FAIL\] .*/test-b-red\.sh \(rc=3, [0-9]+s\)' \
      && grepq "$out" -F '    fixture test-b-red.sh done' && grepq "$out" -E '\[RETRY\] .*/test-b-red\.sh failed \(rc=3\)' \
      && [ "$(max_peak "$sb")" = 2 ]; then
@@ -203,6 +208,11 @@ if sb=$(mk_sandbox); then
   else
     fail "P7: no 'ran out of time' line; out: $out"
   fi
+  if grep -qE 'STILL-RUNNING|NEVER-RAN|Stopped before' <<< "$out"; then
+    fail "P7: a runner that ends by itself printed the report of a stopped one; out: $out"
+  else
+    pass "P7: a runner that ends by itself prints no still-running report"
+  fi
   if [ "$rc" -ne 0 ] && [ -z "$(peak_of "$sb" test-c.sh)" ] && [ -s "$sb/rotate.cursor" ] \
      && grep -qF "$sb/scripts/test-c.sh" <<< "$(sed -n '/run budget of 2s expired/,$p' <<< "$out")"; then
     pass "P7: test-c.sh never started and is named as unrun by the budget, and the cursor went to P7's own path"
@@ -238,12 +248,25 @@ if sb=$(mk_sandbox); then
   chmod +x "$sb/scripts/test-long.sh"
   printf '#!/usr/bin/env bash\necho $$ > "%s/b.pid"\nexec sleep 30\n' "$sb" > "$sb/scripts/test-b.sh"
   chmod +x "$sb/scripts/test-b.sh"
-  SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1 &
+  mk_suite "$sb" test-a-red.sh 1 3
+  mk_suite "$sb" test-z.sh 5
+  GITHUB_ACTIONS=true SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1 &
   rpid=$!
   for _w in $(seq 1 100); do [ -s "$sb/long.pid" ] && [ -s "$sb/b.pid" ] && break; sleep 0.1; done
   lpid=$(cat "$sb/long.pid" 2>/dev/null); bpid=$(cat "$sb/b.pid" 2>/dev/null)
   kill -TERM "$rpid" 2>/dev/null
   wait "$rpid" 2>/dev/null
+  if grep -qE '^\[STILL-RUNNING\] .*/test-b\.sh \([0-9]+s\)$' "$sb/out" && grep -qE '^\[STILL-RUNNING\] .*/test-long\.sh \([0-9]+s\)$' "$sb/out" \
+     && [ "$(grep '^\[NEVER-RAN\]' "$sb/out")" = "[NEVER-RAN] $sb/scripts/test-z.sh" ]; then
+    pass "P9: a stopped runner names the suites still running with their age, and the one never started"
+  else
+    fail "P9: expected two [STILL-RUNNING] rows and test-z.sh as [NEVER-RAN]; out: $(cat "$sb/out")"
+  fi
+  if grep -qxF "::error title=Failed suites::$sb/scripts/test-a-red.sh (rc=3)" "$sb/out"; then
+    pass "P9: a stopped runner names the suite that had failed before"
+  else
+    fail "P9: no 'Failed suites' note names test-a-red.sh; out: $(cat "$sb/out")"
+  fi
   sleep 1
   if [ -n "$lpid" ] && [ -n "$bpid" ] && ! kill -0 "$lpid" 2>/dev/null && ! kill -0 "$bpid" 2>/dev/null; then
     pass "P9: the suites both lanes were running ended with the runner"
