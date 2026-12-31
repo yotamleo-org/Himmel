@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { T3Node } from "./agui-web/src/fleet-model";
 import type { LedgerRow, OwedItem, PrRead } from "./board";
 import CHAIN from "./public/chain-w21.json";
-import UI from "./public/ui-names.json";
+import UI from "../lib/ui-names.json";
 import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
 import { liveRows, operatorItems } from "./status-asks";
 import { PR_REF, RECORD_LIMIT, type DbFacts, type DbRow } from "./status-db";

@@ -33,12 +33,27 @@ function checkRows(data, field) {
   });
 }
 
+function checkLabelMap(data, field) {
+  const map = data[field];
+  if (map === undefined) return;
+  if (map === null || typeof map !== 'object' || Array.isArray(map)) {
+    throw new Error(`glossary field "${field}" must be an object`);
+  }
+  for (const [k, v] of Object.entries(map)) {
+    if (typeof v !== 'string' || v.trim() === '') {
+      throw new Error(`glossary ${field}.${k} must be a non-empty string`);
+    }
+  }
+}
+
 export function validateGlossary(data) {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     throw new Error('glossary must be a JSON object');
   }
   checkRows(data, 'steps');
   checkRows(data, 'words');
+  checkLabelMap(data, 'stageLabels');
+  checkLabelMap(data, 'stepLabels');
   return data;
 }
 

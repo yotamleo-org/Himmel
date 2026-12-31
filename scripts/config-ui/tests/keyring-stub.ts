@@ -1,8 +1,8 @@
 // A stub keyring for the himmel-secrets resolver: secret-tool, busctl and, on macOS, security first on PATH, items in a TSV file.
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 const SECRET_TOOL = [
   "#!/usr/bin/env bash",
@@ -95,10 +95,29 @@ const SECURITY = [
   "exit 1",
 ].join("\n") + "\n";
 
+function canonicalPath(p: string): string {
+  let cur = resolve(p);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync(cur), ...tail);
+    } catch (e: unknown) {
+      if ((e as NodeJS.ErrnoException)?.code !== "ENOENT" || lstatSync(cur, { throwIfNoEntry: false })) throw e;
+      const parent = dirname(cur);
+      if (parent === cur) return join(cur, ...tail);
+      tail.unshift(basename(cur));
+      cur = parent;
+    }
+  }
+}
+
 export function stubKeychain(home: string): void {
   if (process.platform !== "darwin") return;
-  if (!resolve(home).startsWith(resolve(tmpdir()) + sep)) throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
-  const dir = join(home, "Library", "Keychains"), file = join(dir, "login.keychain-db");
+  const tmpPrefix = realpathSync(tmpdir()) + sep;
+  const lib = join(home, "Library"), dir = join(lib, "Keychains"), file = join(dir, "login.keychain-db");
+  if ([home, lib, dir, file].some((p) => !canonicalPath(p).startsWith(tmpPrefix))) {
+    throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
+  }
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, "", { flag: "a" });
   if (statSync(file).size !== 0) throw new Error(`${file} is not the stub's empty keychain`);
