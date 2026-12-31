@@ -195,12 +195,13 @@ bash "$HERE/line-pass.sh" --dry-run > "$W/out" 2>&1; rc=$?
 ok "old path dry run succeeds through forwarder" '[ "$rc" = 0 ] && grep -q "^line-pass: " "$W/out"'
 mkdir -p "$W/fwd/chief-kit"
 cp "$HERE/line-pass.sh" "$W/fwd/chief-kit/line-pass.sh"
-printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/line-pass.sh"
+printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" "$#"; printf "|%s" "$@"; exit 7' > "$W/fwd/line-pass.sh"
+fwd_real="$(cd -P "$W/fwd" && pwd -P)"
 fwd_out="$(bash "$W/fwd/chief-kit/line-pass.sh" a 'b c' 2>&1)"; fwd_rc=$?
-ok "chief-kit/line-pass.sh forwards arguments and exit to ../line-pass.sh" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "forwarded:2|a|b c" ]'
+ok "chief-kit/line-pass.sh forwards arguments and exit to ../line-pass.sh" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "here=$fwd_real|forwarded:2|a|b c" ]'
 ln -s "$W/fwd/chief-kit" "$W/kit-link"
 fwd_out="$(bash "$W/kit-link/line-pass.sh" a 'b c' 2>&1)"; fwd_rc=$?
-ok "chief-kit/line-pass.sh resolves ../line-pass.sh physically through a symlinked chief-kit" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "forwarded:2|a|b c" ]'
+ok "chief-kit/line-pass.sh resolves ../line-pass.sh physically through a symlinked chief-kit" '[ "$fwd_rc" = 7 ] && [ "$fwd_out" = "here=$fwd_real|forwarded:2|a|b c" ]'
 
 echo "test-line-pass: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

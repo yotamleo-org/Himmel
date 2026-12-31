@@ -603,12 +603,13 @@ expect_rc "old path lifts the stop through the forwarder" 0
 check "old path removes off.pr-7" test ! -e "$CP/off.pr-7"
 mkdir -p "$T/fwd/chief-kit"
 cp "$HERE/stop.sh" "$T/fwd/chief-kit/stop.sh"
-printf '%s\n' 'printf "forwarded:%s" "$#"; printf "|%s" "$@"; exit 7' > "$T/fwd/stop.sh"
+printf '%s\n' 'printf "here=%s|forwarded:%s" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" "$#"; printf "|%s" "$@"; exit 7' > "$T/fwd/stop.sh"
+fwd_real="$(cd -P "$T/fwd" && pwd -P)"
 fwd_out="$(bash "$T/fwd/chief-kit/stop.sh" a 'b c' 2>&1)"; fwd_rc=$?
-check "chief-kit/stop.sh forwards arguments and exit to ../stop.sh" test "$fwd_rc" = 7 -a "$fwd_out" = "forwarded:2|a|b c"
+check "chief-kit/stop.sh forwards arguments and exit to ../stop.sh" test "$fwd_rc" = 7 -a "$fwd_out" = "here=$fwd_real|forwarded:2|a|b c"
 ln -s "$T/fwd/chief-kit" "$T/kit-link"
 fwd_out="$(bash "$T/kit-link/stop.sh" a 'b c' 2>&1)"; fwd_rc=$?
-check "chief-kit/stop.sh resolves ../stop.sh physically through a symlinked chief-kit" test "$fwd_rc" = 7 -a "$fwd_out" = "forwarded:2|a|b c"
+check "chief-kit/stop.sh resolves ../stop.sh physically through a symlinked chief-kit" test "$fwd_rc" = 7 -a "$fwd_out" = "here=$fwd_real|forwarded:2|a|b c"
 
 echo "passed $PASS failed $FAIL"
 [ "$FAIL" = 0 ]
