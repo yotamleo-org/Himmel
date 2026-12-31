@@ -555,7 +555,7 @@ if command -v timeout >/dev/null 2>&1; then
     as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
     eq "R7: a live chief gets the block" 1 "$(chief_lines "$CASE")"
     eq "R7: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
-    eq "R7: .chief-thread holds the chief name" opsdesk "$(cat "$CASE/sentinels/octo_demo__42__$H.chief-thread" 2>/dev/null)"
+    eq "R7: .chief-thread holds the chief and its thread" "opsdesk thread:mcp:opsdesk" "$(cat "$CASE/sentinels/octo_demo__42__$H.chief-thread" 2>/dev/null)"
     if [ -s "$CASE/err" ] && ! grep -qv '^MERGE-BLOCKED' "$CASE/err"; then pass; else fail "R7: a chief with no successor prints only the MERGE-BLOCKED line"; fi
 
     for v in mba mwa; do
@@ -659,6 +659,29 @@ if command -v timeout >/dev/null 2>&1; then
     eq "R16: a second call for a told, live chief tells no one" 1 "$(chief_lines "$CASE")"
     eq "R16: nor the operator" 0 "$(count "$CASE/alerts.log")"
 
+    new_case r18
+    chief_case "$CASE" opsdesk
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    printf '{"thread":"thread:mcp:opsdesk-next"}\n' > "$CASE/bridge/consoles/opsdesk.t3.json"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R18: a name registered to a new thread since: the second refusal pages the operator" 1 "$(count "$CASE/alerts.log")"
+
+    new_case r18b
+    chief_case "$CASE" opsdesk
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R18b: the same thread gets one watch line" 1 "$(chief_lines "$CASE")"
+    printf '{"thread":"thread:mcp:opsdesk-next"}\n' > "$CASE/bridge/consoles/opsdesk.t3.json"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R18b: a name registered to a new thread since: the new thread gets the watch line" 1 "$(chief_lines "$CASE" opsdesk-next)"
+
+    new_case r19
+    chief_case "$CASE" opsdesk
+    MBA_SEND_RC=1 as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R19: after an unconfirmed send the operator is paged once" 1 "$(count "$CASE/alerts.log")"
+    eq "R19: and a later watch does not send to the chief again" 0 "$(chief_lines "$CASE")"
+
     new_case r12
     chief_case "$CASE" opsdesk
     MBA_SEND_RC=6 as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
@@ -701,7 +724,7 @@ if command -v timeout >/dev/null 2>&1; then
     eq "T1: a T3 worker (no console name) block lands in its owning chief's inbox" 1 "$(chief_lines "$CASE" ownerchief)"
     eq "T1: and not in the newer chief's" 0 "$(chief_lines "$CASE" opsdesk)"
     eq "T1: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
-    eq "T1: .chief-thread holds the owner" ownerchief "$(cat "$CASE/sentinels/octo_demo__42__$H.chief-thread" 2>/dev/null)"
+    eq "T1: .chief-thread holds the owner and its thread" "ownerchief thread:mcp:ownerchief" "$(cat "$CASE/sentinels/octo_demo__42__$H.chief-thread" 2>/dev/null)"
     if grep -q 'route=owner chief=ownerchief' "$CASE/err"; then pass; else fail "T1: stderr logs the owner route (got: $(cat "$CASE/err"))"; fi
 
     new_case t2
