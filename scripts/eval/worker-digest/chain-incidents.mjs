@@ -611,8 +611,8 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         if (live) { present.add(file); files[name].push(live); seen.delete(file); seen.set(file, name); }
         if (name !== 'run') continue;
         for (const piece of listWindowPieces(file, span)) {
-          const entry = statEntry(piece.path, true);
-          if (!entry || (live && live.dev !== null && entry.dev === live.dev && entry.ino === live.ino)) continue;
+          const entry = statEntry(piece.path, true) ?? { file: piece.path, identity: 'gone', dev: null, ino: null, isPiece: true };
+          if (live && live.dev !== null && entry.dev === live.dev && entry.ino === live.ino) continue;
           files.run.push(entry);
         }
       }

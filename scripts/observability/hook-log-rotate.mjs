@@ -18,7 +18,7 @@ const DAY_MS = 86400000;
 const DEFAULT_PART_BYTES = 64 * 1024 * 1024;
 const SCAN_CHUNK = 64 * 1024;
 const SCAN_CAP = 4 * 1024 * 1024;
-const PIECE_TAIL_RE = /^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.([A-Za-z0-9_-]+)(?:\.p(\d+)\.jsonl\.gz|\.jsonl)$/;
+const PIECE_TAIL_RE = /^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.([0-9a-z]+-\d+-\d+)(?:\.p(\d+)\.jsonl\.gz|\.jsonl)$/;
 let cutSeq = 0;
 
 const utcDayOf = (ms) => new Date(ms).toISOString().slice(0, 10);

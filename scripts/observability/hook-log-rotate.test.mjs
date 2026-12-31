@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdirSync,
-  openSync, readdirSync, readFileSync, unlinkSync, writeFileSync, writeSync,
+  openSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -130,7 +130,7 @@ test('two overlapping runs pack multi-part pieces cleanly and split on line boun
   const oldDay = '2026-12-10';
   const rows = Array.from({ length: 80 }, (_, i) => makeRunRow(oldDay, i));
   const original = toJsonl(rows);
-  const plainName = `hook-runs.${oldDay}_${oldDay}.u1.jsonl`;
+  const plainName = `hook-runs.${oldDay}_${oldDay}.u1-1-1.jsonl`;
   writeFileSync(join(dir, plainName), original);
   writeFileSync(live, toJsonl([makeRunRow('2026-12-30', 999)]));
 
@@ -143,7 +143,7 @@ test('two overlapping runs pack multi-part pieces cleanly and split on line boun
 
   const entries = readdirSync(dir);
   assert.equal(entries.some((n) => n.includes('.tmp.')), false);
-  const parts = entries.filter((n) => n.startsWith(`hook-runs.${oldDay}_${oldDay}.u1.p`) && n.endsWith('.jsonl.gz')).sort();
+  const parts = entries.filter((n) => n.startsWith(`hook-runs.${oldDay}_${oldDay}.u1-1-1.p`) && n.endsWith('.jsonl.gz')).sort();
   assert.ok(parts.length >= 4, `expected multiple parts, got ${parts.length}`);
 
   const unpacked = [];
@@ -177,7 +177,7 @@ test('10 and 100 days keep 8 plain, pack 9..90 into parts, drop >90, and preserv
     for (let age = 1; age <= span; age++) {
       const d = dayShift(today, -age);
       const body = toJsonl([makeRunRow(d, age), makeRunRow(d, age + 1000)]);
-      writeFileSync(join(dir, `hook-runs.${d}_${d}.u${age}.jsonl`), body);
+      writeFileSync(join(dir, `hook-runs.${d}_${d}.u${age}-1-1.jsonl`), body);
       originals.set(d, Buffer.from(body));
     }
     const todayBody = toJsonl([makeRunRow(today, 9999)]);
@@ -191,8 +191,8 @@ test('10 and 100 days keep 8 plain, pack 9..90 into parts, drop >90, and preserv
 
     for (let age = 1; age <= span; age++) {
       const d = dayShift(today, -age);
-      const plain = join(dir, `hook-runs.${d}_${d}.u${age}.jsonl`);
-      const part1 = join(dir, `hook-runs.${d}_${d}.u${age}.p0001.jsonl.gz`);
+      const plain = join(dir, `hook-runs.${d}_${d}.u${age}-1-1.jsonl`);
+      const part1 = join(dir, `hook-runs.${d}_${d}.u${age}-1-1.p0001.jsonl.gz`);
       if (age <= 8) {
         assert.equal(existsSync(plain), true, `age ${age} plain`);
         assert.equal(existsSync(part1), false, `age ${age} not gz`);
@@ -207,6 +207,8 @@ test('10 and 100 days keep 8 plain, pack 9..90 into parts, drop >90, and preserv
     }
   }
   assert.equal(parseHookLogPiece('hook-runs.2026-12-10-archive.jsonl.zst'), null);
+  assert.equal(parseHookLogPiece('hook-runs.2026-01-01_2026-01-02.backup.jsonl'), null);
+  assert.equal(parseHookLogPiece('hook-runs.2026-01-01_2026-01-02.jsonl'), null);
 });
 
 test('row older than first row is still found via 1-day window slack, and older windows skip by name', async () => {
@@ -240,7 +242,7 @@ test('readers handle cut and packing races between listing and opening with zero
   }, {
     onPhase(phase) {
       if (phase !== 'after-open-live') return;
-      const renamed = join(syncCutDir, 'hook-runs.2026-12-30_2026-12-31.cut1.jsonl');
+      const renamed = join(syncCutDir, 'hook-runs.2026-12-30_2026-12-31.cut1-1-1.jsonl');
       spawnSync(process.execPath, ['-e', 'require("node:fs").renameSync(process.argv[1], process.argv[2])', syncCutLive, renamed]);
       writeFileSync(syncCutLive, toJsonl([makeRunRow('2026-12-31', 3)]));
     },
@@ -250,8 +252,8 @@ test('readers handle cut and packing races between listing and opening with zero
   const syncPackDir = makeTmpDir('hlog-race-sync-pack-');
   const syncPackLive = join(syncPackDir, 'hook-runs.jsonl');
   const oldRows = [makeRunRow('2026-12-10', 10), makeRunRow('2026-12-10', 11)];
-  const oldPlain = join(syncPackDir, 'hook-runs.2026-12-10_2026-12-10.pk1.jsonl');
-  const oldPart = join(syncPackDir, 'hook-runs.2026-12-10_2026-12-10.pk1.p0001.jsonl.gz');
+  const oldPlain = join(syncPackDir, 'hook-runs.2026-12-10_2026-12-10.pk1-1-1.jsonl');
+  const oldPart = join(syncPackDir, 'hook-runs.2026-12-10_2026-12-10.pk1-1-1.p0001.jsonl.gz');
   writeFileSync(oldPlain, toJsonl(oldRows));
   const packIds = [];
   let packedDuringRead = false;
@@ -294,7 +296,7 @@ test('readers handle cut and packing races between listing and opening with zero
   mkdirSync(asyncPackLogs, { recursive: true });
   const asyncPackLive = join(asyncPackLogs, 'hook-runs.jsonl');
   const pRow = makeRunRow('2026-12-10', 31);
-  writeFileSync(join(asyncPackLogs, 'hook-runs.2026-12-10_2026-12-10.ap1.jsonl'), toJsonl([pRow]));
+  writeFileSync(join(asyncPackLogs, 'hook-runs.2026-12-10_2026-12-10.ap1-1-1.jsonl'), toJsonl([pRow]));
   let didAsyncPack = false;
   const packReader = createChainReader({
     async onPhase(phase, attempt) {
@@ -308,6 +310,22 @@ test('readers handle cut and packing races between listing and opening with zero
   assert.equal(asyncPackRes.invocations, 1);
   assert.equal(asyncPackRes.audit.duplicates, 0);
   assert.equal(asyncPackRes.sources.run.missing ?? 0, 0);
+
+  const goneRepo = makeTmpDir('hlog-race-async-gone-');
+  const goneLogs = join(goneRepo, '.claude', 'logs');
+  mkdirSync(goneLogs, { recursive: true });
+  const gonePlain = join(goneLogs, 'hook-runs.2026-12-10_2026-12-10.gn1-1-1.jsonl');
+  symlinkSync(join(goneLogs, 'no-such-file'), gonePlain);
+  const goneReader = createChainReader({
+    onPhase(phase, attempt) {
+      if (phase !== 'after-list' || attempt !== 0) return;
+      unlinkSync(gonePlain);
+      writeFileSync(gonePlain.replace(/jsonl$/, 'p0001.jsonl.gz'), gzipSync(Buffer.from(toJsonl([pRow]))));
+    },
+  });
+  const goneRes = rollupChain(await goneReader.read({ HOME: goneRepo }, goneRepo, win30), win30);
+  assert.equal(goneRes.invocations, 1);
+  assert.equal(goneRes.sources.run.missing ?? 0, 0);
 });
 
 test('stop between pack and remove, and broken packed parts, lose nothing and double-count nothing', async () => {
@@ -322,8 +340,8 @@ test('stop between pack and remove, and broken packed parts, lose nothing and do
 
   const pieceRows = [makeRunRow(oldDay, 3), makeRunRow(oldDay, 4), makeRunRow(oldDay, 6)];
   const pieceText = toJsonl(pieceRows);
-  const plainPath = join(logs, `hook-runs.${oldDay}_${oldDay}.r1.jsonl`);
-  const partPath = join(logs, `hook-runs.${oldDay}_${oldDay}.r1.p0001.jsonl.gz`);
+  const plainPath = join(logs, `hook-runs.${oldDay}_${oldDay}.r1-1-1.jsonl`);
+  const partPath = join(logs, `hook-runs.${oldDay}_${oldDay}.r1-1-1.p0001.jsonl.gz`);
   writeFileSync(plainPath, pieceText);
   writeFileSync(partPath, gzipSync(Buffer.from(pieceText)));
   writeFileSync(live, toJsonl([makeRunRow(today, 9)]));
@@ -371,12 +389,12 @@ test('both readers match for 7 and 30 days across cut/pack/age-out, missing trac
     allRows.push(makeRunRow(d, age * 10), makeRunRow(d, age * 10 + 1));
   }
   const day90 = dayShift(today, -90);
-  const agingPiece = join(logs, `hook-runs.${day90}_${day90}.a90.p0001.jsonl.gz`);
+  const agingPiece = join(logs, `hook-runs.${day90}_${day90}.a90-1-1.p0001.jsonl.gz`);
   writeFileSync(agingPiece, gzipSync(Buffer.from(toJsonl([makeRunRow(day90, 1)]))));
 
   for (let age = 35; age >= 2; age--) {
     const d = dayShift(today, -age);
-    writeFileSync(join(logs, `hook-runs.${d}_${d}.u${age}.jsonl`), toJsonl(allRows.filter((r) => r.ts.startsWith(d))));
+    writeFileSync(join(logs, `hook-runs.${d}_${d}.u${age}-1-1.jsonl`), toJsonl(allRows.filter((r) => r.ts.startsWith(d))));
   }
   const yesterday = dayShift(today, -1);
   writeFileSync(live, toJsonl(allRows.filter((r) => r.ts.startsWith(yesterday))));
@@ -437,7 +455,7 @@ test('both readers match for 7 and 30 days across cut/pack/age-out, missing trac
   mkdirSync(singleLogs, { recursive: true });
   const singleLive = join(singleLogs, 'hook-runs.jsonl');
   writeFileSync(singleLive, toJsonl([makeRunRow(today, 3)]));
-  writeFileSync(join(singleLogs, `hook-runs.${yesterday}_${today}.s1.jsonl`), toJsonl([makeRunRow(yesterday, 6)]));
+  writeFileSync(join(singleLogs, `hook-runs.${yesterday}_${today}.s1-1-1.jsonl`), toJsonl([makeRunRow(yesterday, 6)]));
   assert.equal(readDenyRows([singleLive], win7).rows.length, 1);
   assert.equal(readChainDenyRows({ HOME: singleDir }, singleDir, win7).rows.length, 2);
   const fpOut = spawnSync(process.execPath, [
