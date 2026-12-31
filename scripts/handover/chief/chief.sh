@@ -3307,8 +3307,8 @@ update_release_token_in_doc() {
             replaced = 1
             next
         }
-        state == 3 && /^[[:space:]]*```/ { state = 0; print; next }
-        state == 3 { next }
+        state == 3 && /^[[:space:]]*```[[:space:]]*$/ { state = 0; print; next }
+        state == 3 { exit 2 }
         { print }
         END { if (!replaced || state != 0) exit 2 }
     ' "$target" > "$tmp" ) || arc=$?
