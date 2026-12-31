@@ -1764,17 +1764,19 @@ assert_rc 2 "20y the probe refuses when the profile cannot run a command" "rc=$R
 case "$OUT" in *"the review sandbox probe failed (run) - refusing"*) pass "20y the refusal names the run step" ;; *) fail "20y refusal text: $OUT" ;; esac
 
 f3_new
-f3_run F3_PROBE_TRUE_RC=1 F3_PROBE_TRUE_ERR="$(printf 'sandbox warn 1\nsandbox warn 2\nsandbox warn 3\nsandbox warn 4\nsandbox warn 5\nbwrap: loopback: Failed RTM_NEWADDR: Operation not permitted in %s/secret\n' "$HOME")" -- --review-scratch "$SCR" --stdin-brief
+DENY_SP="$ROW_DIR/key  dir"
+mkdir -p "$DENY_SP"
+f3_run CR_FLOOR_KEY_DIR="$DENY_SP" F3_PROBE_TRUE_RC=1 F3_PROBE_TRUE_ERR="$(printf 'Permission denied 1\nPermission denied 2\nPermission denied 3\nPermission denied 4\nPermission denied 5\nbwrap: loopback: Failed RTM_NEWADDR: Operation not permitted in %s/secret and %s/k\n' "$HOME" "$DENY_SP")" -- --review-scratch "$SCR" --stdin-brief
 assert_rc 2 "20y2 a failing probe with stderr still refuses" "rc=$RC out=$OUT"
 case "$OUT" in
   *"the review sandbox probe failed (run) - refusing"*"bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"*)
-    pass "20y2 the refusal prioritizes bwrap stderr ahead of generic sandbox lines" ;;
+    pass "20y2 the refusal prioritizes bwrap stderr ahead of five Permission denied lines" ;;
   *) fail "20y2 refusal text: $OUT" ;;
 esac
 case "$OUT" in
-  *"$HOME"*) fail "20y2 refusal leaked HOME path: $OUT" ;;
-  *"~/secret"*) pass "20y2 refusal redacts HOME path to ~" ;;
-  *) fail "20y2 refusal did not preserve redacted suffix: $OUT" ;;
+  *"$HOME"*|*"key  dir"*|*"key dir"*) fail "20y2 refusal leaked HOME or double-space deny path: $OUT" ;;
+  *"~/secret"*"<deny-path>/k"*) pass "20y2 refusal redacts HOME and double-space deny path before collapsing spaces" ;;
+  *) fail "20y2 refusal did not preserve redacted suffixes: $OUT" ;;
 esac
 if f3_exec_called; then fail "20y2 codex exec ran after a failed probe"; else pass "20y2 codex exec never ran"; fi
 

@@ -861,15 +861,17 @@ _probe_fail() {
     local reason="" _rd=""
     if [ -n "${REVIEW_HOME:-}" ] && [ -s "$REVIEW_HOME/probe.err" ]; then
         reason="$(awk '
-            /bwrap:|Operation not permitted|Permission denied/ { prio[++np] = $0; next }
+            /bwrap:/ { bw[++nb] = $0; next }
+            /Operation not permitted|Permission denied/ { perm[++np] = $0; next }
             /[Ee]rror|[Ff]ailed|sandbox/ { hit[++nh] = $0; next }
             NF && n < 5 { first[++n] = $0 }
             END {
-                if (np > 0) { for (i = 1; i <= np && i <= 5; i++) print prio[i] }
+                if (nb > 0) { for (i = 1; i <= nb && i <= 5; i++) print bw[i] }
+                else if (np > 0) { for (i = 1; i <= np && i <= 5; i++) print perm[i] }
                 else if (nh > 0) { for (i = 1; i <= nh && i <= 5; i++) print hit[i] }
                 else { for (i = 1; i <= n; i++) print first[i] }
             }
-        ' "$REVIEW_HOME/probe.err" 2>/dev/null | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//')"
+        ' "$REVIEW_HOME/probe.err" 2>/dev/null)"
         [ -z "${PROBE_TOK_S:-}" ] || reason="${reason//"$PROBE_TOK_S"/<redacted>}"
         [ -z "${PROBE_TOK_C:-}" ] || reason="${reason//"$PROBE_TOK_C"/<redacted>}"
         for _rd in ${REVIEW_DENY[@]+"${REVIEW_DENY[@]}"}; do
@@ -878,7 +880,7 @@ _probe_fail() {
         [ -z "${REVIEW_HOME:-}" ] || reason="${reason//"$REVIEW_HOME"/<review-home>}"
         [ -z "${WORKTREE:-}" ] || reason="${reason//"$WORKTREE"/<workspace>}"
         [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/~}"
-        reason="$(printf '%s' "$reason" | cut -c1-300)"
+        reason="$(printf '%s' "$reason" | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
     fi
     if [ -n "$reason" ]; then
         echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing: $reason" >&2
