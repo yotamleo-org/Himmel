@@ -22,7 +22,7 @@ TO="${PS_TIMEOUT:-timeout}"
 command -v "$TO" >/dev/null 2>&1 || { TO=gtimeout; command -v "$TO" >/dev/null 2>&1 || TO=""; }
 bounded() { local s="$1"; shift; if [ -n "$TO" ]; then "$TO" -k 5 "$s" "$@" 9>&-; else "$@" 9>&-; fi; }
 
-for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_WAITER_LIVE PS_UNIT_DIR PS_PLIST_DIR PS_SYSTEMCTL PS_LAUNCHCTL PS_OS PS_PARITY_BETWEEN; do
+for ps_seam in PS_PRIMARY PS_BUCKET PS_CHIEF PS_STATE_DIR PS_TIMEOUT PS_STATION_SYNC PS_DRAIN PS_USAGE PS_FETCH PS_UNIT_DIR PS_PLIST_DIR PS_SYSTEMCTL PS_LAUNCHCTL PS_OS PS_PARITY_BETWEEN; do
     if [ -n "${!ps_seam:-}" ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ]; then
         echo "periodic-state: $ps_seam is honoured only under HIMMEL_TEST_FIXTURE=1" >&2
         exit 2
@@ -118,7 +118,6 @@ SYNC_CMD=(bash "$KIT/station-sync.sh"); [ -z "${PS_STATION_SYNC:-}" ] || SYNC_CM
 DRAIN_CMD=(bash "$KIT/drain-owe-spool.sh"); [ -z "${PS_DRAIN:-}" ] || DRAIN_CMD=("$PS_DRAIN")
 USAGE_CMD=(bash "$HERE/../lib/usage-preflight.sh"); [ -z "${PS_USAGE:-}" ] || USAGE_CMD=("$PS_USAGE")
 FETCH_CMD=(git -C "$PRIMARY" fetch --quiet origin main); [ -z "${PS_FETCH:-}" ] || FETCH_CMD=("$PS_FETCH")
-WAITER_CMD="${PS_WAITER_LIVE:-}"
 
 mkdir -p "$STATE_DIR" 2>/dev/null || { echo "periodic-state: no state dir $STATE_DIR" >&2; exit 2; }
 # prim-ok: a pass only tries the lock; a pass in flight owns the run, so this one skips
@@ -140,12 +139,6 @@ resolve_bucket() {
     printf '%s/%s/%s' "$root" "$slug" "$(basename "$PRIMARY")"
 }
 
-waiter_live() {
-    if [ -n "$WAITER_CMD" ]; then $WAITER_CMD >/dev/null 2>&1; return; fi
-    # shellcheck source=../lib/merge-block-alert.sh
-    ( . "$HERE/../lib/merge-block-alert.sh" && _mba_newest_live_chief >/dev/null 2>&1 )
-}
-
 # shellcheck source=../lib/load-dotenv.sh
 . "$HERE/../lib/load-dotenv.sh" || exit 2
 load_dotenv --root "$PRIMARY" HANDOVER_DIR USER_SLUG JIRA_PROJECT_KEY >/dev/null 2>&1 || true
@@ -160,42 +153,37 @@ if [ -n "$BUCKET" ] && [ -d "$BUCKET" ]; then
     if bounded 120 "${DRAIN_CMD[@]}" --bucket "$BUCKET" --chief "$CHIEF" >>"$OUT" 2>&1 </dev/null; then drain=ok; else drain=fail; fi
 fi
 
-waiter=none; catchup=skip-waiter; heal=skip-waiter; usage=skip-waiter
-if waiter_live; then
-    waiter=live
+bounded 120 "${FETCH_CMD[@]}" >/dev/null 2>&1 </dev/null || log "fetch failed"
+cur="$(git -C "$PRIMARY" rev-parse --verify --quiet origin/main 2>/dev/null)" || cur=""
+prev=""; [ ! -s "$SYNCED" ] || prev="$(cat "$SYNCED")"
+if [ -z "$cur" ]; then
+    catchup=fail-no-ref
+elif [ -z "$prev" ]; then
+    head_sha="$(git -C "$PRIMARY" rev-parse --verify --quiet HEAD 2>/dev/null)" || head_sha=""
+    printf '%s\n' "${head_sha:-$cur}" > "$SYNCED" && catchup=baseline || catchup=fail-stamp
+elif [ "$prev" = "$cur" ]; then
+    catchup=none
+elif [ "$(git -C "$PRIMARY" symbolic-ref --short HEAD 2>/dev/null)" != main ] \
+    || [ -n "$(git -C "$PRIMARY" status --porcelain 2>/dev/null)" ]; then
+    catchup=skip-dirty
+elif ! git -C "$PRIMARY" merge --ff-only --quiet "$cur" >>"$OUT" 2>&1; then
+    catchup=fail-ff
+elif files="$(git -C "$PRIMARY" diff --name-only "$prev" "$cur" 2>/dev/null)"; then
+    if printf '%s\n' "$files" | bounded 1500 "${SYNC_CMD[@]}" --files - >>"$OUT" 2>&1; then
+        nfiles="$(printf '%s\n' "$files" | grep -c .)" || nfiles=0  # swallow-ok: grep -c exits 1 on a count of 0
+        if printf '%s\n' "$cur" > "$SYNCED"; then catchup="synced:$nfiles"; else catchup=fail-stamp; fi
+    else
+        catchup=fail-sync
+    fi
 else
-    bounded 120 "${FETCH_CMD[@]}" >/dev/null 2>&1 </dev/null || log "fetch failed"
-    cur="$(git -C "$PRIMARY" rev-parse --verify --quiet origin/main 2>/dev/null)" || cur=""
-    prev=""; [ ! -s "$SYNCED" ] || prev="$(cat "$SYNCED")"
-    if [ -z "$cur" ]; then
-        catchup=fail-no-ref
-    elif [ -z "$prev" ]; then
-        head_sha="$(git -C "$PRIMARY" rev-parse --verify --quiet HEAD 2>/dev/null)" || head_sha=""
-        printf '%s\n' "${head_sha:-$cur}" > "$SYNCED" && catchup=baseline || catchup=fail-stamp
-    elif [ "$prev" = "$cur" ]; then
-        catchup=none
-    elif [ "$(git -C "$PRIMARY" symbolic-ref --short HEAD 2>/dev/null)" != main ] \
-        || [ -n "$(git -C "$PRIMARY" status --porcelain 2>/dev/null)" ]; then
-        catchup=skip-dirty
-    elif ! git -C "$PRIMARY" merge --ff-only --quiet "$cur" >>"$OUT" 2>&1; then
-        catchup=fail-ff
-    elif files="$(git -C "$PRIMARY" diff --name-only "$prev" "$cur" 2>/dev/null)"; then
-        if printf '%s\n' "$files" | bounded 1500 "${SYNC_CMD[@]}" --files - >>"$OUT" 2>&1; then
-            nfiles="$(printf '%s\n' "$files" | grep -c .)" || nfiles=0  # swallow-ok: grep -c exits 1 on a count of 0
-            if printf '%s\n' "$cur" > "$SYNCED"; then catchup="synced:$nfiles"; else catchup=fail-stamp; fi
-        else
-            catchup=fail-sync
-        fi
-    else
-        catchup=fail-diff
-    fi
-    if [ -n "$BUCKET" ] && [ -d "$BUCKET" ]; then
-        if bounded 1500 "${SYNC_CMD[@]}" --heal --bucket "$BUCKET" --chief "$CHIEF" >>"$OUT" 2>&1 </dev/null; then heal=ok; else heal=fail; fi
-    else
-        heal=skip-no-bucket
-    fi
-    if CADENCE_USAGE_LAUNCH='' bounded 300 "${USAGE_CMD[@]}" >>"$OUT" 2>&1 </dev/null; then usage=ok; else usage=fail; fi
+    catchup=fail-diff
 fi
+if [ -n "$BUCKET" ] && [ -d "$BUCKET" ]; then
+    if bounded 1500 "${SYNC_CMD[@]}" --heal --bucket "$BUCKET" --chief "$CHIEF" >>"$OUT" 2>&1 </dev/null; then heal=ok; else heal=fail; fi
+else
+    heal=skip-no-bucket
+fi
+if CADENCE_USAGE_LAUNCH='' bounded 300 "${USAGE_CMD[@]}" >>"$OUT" 2>&1 </dev/null; then usage=ok; else usage=fail; fi
 
 parity=fail; t3parity=fail
 PARITY="$HERE/policy-parity.sh"
@@ -227,7 +215,7 @@ if snap="$(bounded 30 bash "$PARITY" emit --repo "$PRIMARY" 2>>"$OUT" </dev/null
     fi
 fi
 
-line="PERIODIC waiter=$waiter drain=$drain catchup=$catchup heal=$heal usage=$usage parity=$parity t3parity=$t3parity"
+line="PERIODIC drain=$drain catchup=$catchup heal=$heal usage=$usage parity=$parity t3parity=$t3parity"
 log "$line"
 printf '%s\n' "$line"
 case "$drain$catchup$heal$usage$parity$t3parity" in *fail*) exit 1 ;; esac

@@ -27,6 +27,7 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/unwire-pretooluse-hooks.sh',
   'scripts/lib/wire-pretooluse-hooks.sh',
   'scripts/lib/claude-config-dir.sh',
+  'scripts/lib/settings-write.sh',
   'scripts/lib/unwire-hud-config.sh',
   'scripts/lib/unwire-user-claude-md.sh',
   'scripts/lib/station-facts-block.sh',

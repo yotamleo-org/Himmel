@@ -109,10 +109,8 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Starting a worker</h4>
           <ol class="chain">
-            <li class="ck" data-k="tier" data-src="scripts/handover/chief-kit/headed-arm-worker.sh:1403"><span class="cq">A top-tier worker (opus, fable) without a stated reason?</span><span class="cby">the worker start</span><span class="oc o-refuse">Refuse</span><span class="cnext">Back to the brief, which must say why.</span></li>
             <li class="ck" data-k="cap" data-src="scripts/lib/usage-preflight.sh:675"><span class="cq">Is the fleet at its size cap?</span><span class="cby">the usage check <span class="reach">in your project</span></span><span class="oc o-refuse">Wait</span><span class="cnext">The chief waits until a worker finishes.</span></li>
-            <li class="ck" data-k="usage" data-src="scripts/handover/chief-kit/headed-arm-worker.sh:2414"><span class="cq">Is this lane's usage bank used up? (the usage check says the budget is spent)</span><span class="cby">the worker start</span><span class="oc o-refuse">Refuse</span><span class="cnext">The launch is refused: park the ticket and retry later. A stale or unknown bank reading does not stop the launch.</span></li>
-            <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker starts in its own window, with a one-time token for later changes of plan.</span></li>
+            <li class="ck end" data-k="ok"><span class="cq">Otherwise</span><span class="cby"></span><span class="oc o-allow">Allow</span><span class="cnext">The worker starts in its own thread, with a one-time token for later changes of plan.</span></li>
           </ol>
           <p class="try" hidden><span class="try-l">What if</span> <button type="button" data-hit="cap">the fleet is full</button><button type="button" data-hit="ok">there is a free slot</button></p>
         </div>

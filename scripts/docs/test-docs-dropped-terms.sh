@@ -34,7 +34,6 @@ docs/handover/afk-mode.md	written-deliverable padding (Opus 5 pads documents by 
 docs/handover/afk-mode.md	notification** (observed on Opus 4.8, community-measured, @PawelHuryn).
 docs/handover/afk-mode.md	header contract before invoking it. A wrong repo slug, an MSYS-mangled
 docs/handover/afk-mode.md	- **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
-docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-5 To Do items in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
@@ -545,7 +544,6 @@ PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]
 PWSH_ALLOW='scripts/cr/test-cr-guarded-closure.sh
 scripts/docs/test-docs-dropped-terms.sh
 scripts/hermes/test-parity-guard.sh
-scripts/hooks/test-block-bare-qmd-query.sh
 scripts/hooks/test-block-destructive-commands-a.sh
 scripts/hooks/test-block-edit-live-settings.sh
 scripts/handover/test-merge-on-green.sh'

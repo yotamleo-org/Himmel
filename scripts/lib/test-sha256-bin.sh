@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016 # single quotes below are deliberate: $1/$2 are
-# the sub-shell's OWN positional args (via `-c '...' _ "$LIBF" ...`), not
-# this script's — double-quoting would expand the wrong scope's variables.
-# scripts/lib/test-sha256-bin.sh — tests for scripts/lib/sha256-bin.sh
-#. Hermetic: every PATH is a stub dir.
-#
-#   T1  sha256sum present -> resolved, sha256_hex hashes a file AND stdin
-#   T2  only shasum (the stock-macOS shape) -> "shasum -a 256" resolved,
-#       sha256_hex still returns the bare hex digest
-#   T3  neither sha256sum nor shasum -> empty, ONE stderr note, sha256_hex
-#       fails (rc != 0) instead of hashing anything
-#   T4  sourcing under set -u with an empty PATH does not error
-
+# shellcheck disable=SC2016
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

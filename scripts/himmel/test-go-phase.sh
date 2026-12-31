@@ -119,9 +119,9 @@ unmatched_checks() {
 }
 out=$(unmatched_checks "$HERE/phase")
 if [ -z "$out" ]; then ok "beside each index stand its check file names, in order"; else bad "$out"; fi
-rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i" && : > "$TMP/i/bus-deliver-hook.checks"
+rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i" && : > "$TMP/i/detect-token-in-output.checks"
 case "$(unmatched_checks "$TMP/i")" in
-  *"bus-deliver-hook: the list of checks differs"*) ok "a check taken out of a list of checks is named" ;;
+  *"detect-token-in-output: the list of checks differs"*) ok "a check taken out of a list of checks is named" ;;
   *) bad "a check taken out of a list of checks is named" ;;
 esac
 
@@ -156,21 +156,21 @@ if node "$HERE/go-phase.mjs" --settings "$TABLE" --registry "$REG" --list "$LIST
 copy() { rm -rf "$TMP/i" && cp -r "$HERE/phase" "$TMP/i"; }
 copy && jq '.groups[0].members = []' "$HERE/phase/detect-token-in-output.json" > "$TMP/i/detect-token-in-output.json"
 red "a check taken out of an index is named" "detect-token-in-output: checks differ" "$TABLE" "$STORED" "$TMP/i" "$LIST"
-copy && rm "$TMP/i/bus-deliver-hook.json"
-red "a missing index is named" "bus-deliver-hook: no index" "$TABLE" "$STORED" "$TMP/i" "$LIST"
+copy && rm "$TMP/i/detect-token-in-output.json"
+red "a missing index is named" "detect-token-in-output: no index" "$TABLE" "$STORED" "$TMP/i" "$LIST"
 jq '.hooks.PostToolUse |= map(select(.matcher != "Bash|Read"))' "$TABLE" > "$TMP/t.json"
 red "an entry taken out of the table is named" "detect-token-in-output: listed but not in the table" "$TMP/t.json" "$STORED" "$HERE/phase" "$LIST"
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 1' "$STORED" > "$TMP/h.json"
 red "a change outside the list is named" "claude:PreToolUse:0: an entry outside the list changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
 jq '(.hooks.PostToolUse[] | select(.matcher == "Bash|Read") | .hooks[0].timeout) = 1' "$STORED" > "$TMP/h.json"
 red "a changed time limit is named" "more than the command changed" "$TABLE" "$TMP/h.json" "$HERE/phase" "$LIST"
-copy && jq '.groups[0].members[0].timeout_ms = 1' "$HERE/phase/bus-deliver-hook.json" > "$TMP/i/bus-deliver-hook.json"
-red "an index with another time limit is named" "bus-deliver-hook: time limit differs" "$TABLE" "$STORED" "$TMP/i" "$LIST"
+copy && jq '.groups[0].members[0].timeout_ms = 1' "$HERE/phase/detect-token-in-output.json" > "$TMP/i/detect-token-in-output.json"
+red "an index with another time limit is named" "detect-token-in-output: time limit differs" "$TABLE" "$STORED" "$TMP/i" "$LIST"
 
 printf 'PostToolUse no-such-check\n' > "$TMP/list"
 if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the table: PostToolUse no-such-check' "$TMP/err"; then ok "a name the table lacks is refused"; else bad "a name the table lacks is refused"; fi
-{ cat "$LIST"; printf 'Stop bus-deliver-hook\n'; } > "$TMP/list"
-if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the table: Stop bus-deliver-hook' "$TMP/err"; then ok "a name listed under another event is refused"; else bad "a name listed under another event is refused"; fi
+{ cat "$LIST"; printf 'Stop detect-token-in-output\n'; } > "$TMP/list"
+if ! gen "$TABLE" "$TMP/list" 2> "$TMP/err" && grep -q 'listed but not in the table: Stop detect-token-in-output' "$TMP/err"; then ok "a name listed under another event is refused"; else bad "a name listed under another event is refused"; fi
 
 jq '.hooks.PostToolUse += [{"hooks": [{"type": "prompt", "prompt": "x"}]}]' "$TABLE" > "$TMP/t.json"
 if gen "$TMP/t.json" "$LIST"; then ok "a hook without a command is left alone"; else bad "a hook without a command is left alone"; fi

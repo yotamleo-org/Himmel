@@ -715,8 +715,6 @@ flock scripts/handover/chief-kit/test-worker-doc-lock.sh
 node scripts/hooks/test-check-hook-lib-suites.sh
 jq scripts/hooks/test-check-hook-file-parse.sh
 jq scripts/hooks/test-crlf-boundary.sh
-jq scripts/hooks/test-trigger-cr-on-pr-create.sh
-jq scripts/hooks/test-trigger-cr-on-push.sh
 jq scripts/lib/test-merge-block-alert.sh
 jq scripts/observability/test-tool-call-census.sh
 "
@@ -1012,10 +1010,6 @@ else
   check_timeout_2267 "/repo/scripts/test-adopt.sh" "1200"
   check_timeout_2267 "scripts/ci/test-suite-concurrency.sh" "1500"
   check_timeout_2267 "/repo/scripts/ci/test-suite-concurrency.sh" "1500"
-  check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
-  check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
-  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
@@ -1121,7 +1115,7 @@ else
     check_os_timeout_2267 Darwin "$p2267" "1800"
   done
   for p2267 in scripts/test-adopt.sh scripts/test-adopt-features.sh scripts/test-himmel-doctor.sh \
-               scripts/hooks/test-block-bare-qmd-query.sh scripts/hooks/test-block-primary-git-writes.sh \
+               scripts/hooks/test-block-primary-git-writes.sh \
                scripts/hooks/test-block-unresolved-cr-merge.sh scripts/hooks/test-block-destructive-commands-d.sh; do
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     lin2267=$(eval "$fn2267"; uname() { printf 'Linux\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$p2267")
@@ -1136,8 +1130,7 @@ else
   for k2267 in "scripts/test-himmel-doctor.sh 604" "scripts/test-adopt-features.sh 1203" \
                "scripts/hooks/test-block-write-into-main-checkout-evaldata.sh 603" \
                "scripts/hooks/test-block-unresolved-cr-merge.sh 604" "scripts/hooks/test-block-primary-git-writes.sh 603" \
-               "scripts/hooks/test-block-edit-live-settings.sh 1803" "scripts/hooks/test-block-destructive-commands-d.sh 1204" \
-               "scripts/hooks/test-block-bare-qmd-query.sh 604"; do
+               "scripts/hooks/test-block-edit-live-settings.sh 1803" "scripts/hooks/test-block-destructive-commands-d.sh 1204"; do
     s2267=${k2267% *}; d2267=${k2267#* }
     # shellcheck disable=SC2034,SC2329 # SUITE_* and the uname stub are used by the eval-defined _suite_timeout_for
     cap2267=$(eval "$fn2267"; uname() { printf 'Darwin\n'; }; SUITE_TIMEOUT=600; SUITE_TIMEOUT_EXPLICIT=''; SUITE_TIER_MODE=all; GUARD_CORPUS_TIER=''; _suite_timeout_for "$s2267")

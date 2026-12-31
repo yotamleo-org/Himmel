@@ -550,6 +550,25 @@ c15_fixture_base() {
     mkdir -p "$1/docs/setup"
 }
 
+C15_FIELDS=(--field 'cli_scope="user"' --field preexisted=false)
+c15_record() {
+    local root="$1"; shift
+    mkdir -p "$root/home/claude/plugins"
+    printf '%s\n' "$@" | jq -Rn '{version: 2, plugins: ([inputs | {key: ., value: [{scope: "user", installedAt: "2000-01-01T00:00:00.000Z"}]}] | from_entries)}' \
+        > "$root/home/claude/plugins/installed_plugins.json"
+    (
+        export HOME="$root/home" HIMMEL_PROVENANCE_DIR="$root/home/.himmel" HIMMEL_PROVENANCE_NOW=2000-01-01T00:00:00Z
+        # shellcheck source=scripts/lib/provenance.sh
+        . "$REPO_ROOT/scripts/lib/provenance.sh"
+        prov_begin --writer install-plugins.sh --target "$root" --
+        for spec in "$@"; do
+            prov_record register plugin "$root/home/claude/settings.json" --unit "$spec" --scope user --class code --row plugins \
+                "${C15_FIELDS[@]}" --writer install-plugins.sh
+        done
+        prov_end ok
+    ) >/dev/null
+}
+
 echo "== C15: a genuine beyond-floor plugin still WARNs, even alongside an enabled on-demand spec =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c15.XXXXXX")" || { fail "C15 mixed-drift: mktemp -d failed"; exit 1; }
 c15_fixture_base "$t"
@@ -558,8 +577,9 @@ cat > "$t/docs/setup/settings-template.json" <<'EOF'
 EOF
 mkdir -p "$t/home/claude"
 cat > "$t/home/claude/settings.json" <<'EOF'
-{ "enabledPlugins": { "always@mp": true, "od1@mp": true, "rogue@mp": true } }
+{ "enabledPlugins": { "always@mp": true, "od1@mp": true, "rogue@mp": true, "mine@other": true } }
 EOF
+c15_record "$t" always@mp od1@mp rogue@mp
 out="$(run_doctor_fake_repo "$t" "$t/home")"
 c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
 c15_od="$(printf '%s' "$out" | grep -F 'C15-plugins-ondemand')"
@@ -568,6 +588,68 @@ if grepq "$c15_main" 'WARN C15-plugins:' && grepq "$c15_main" -F 'rogue@mp' && !
 else
     fail "C15 mixed-drift -> main=[$c15_main] ondemand=[$c15_od]"
 fi
+c15_own="$(printf '%s' "$out" | grep -F 'C15-plugins-own')"
+if ! grepq "$c15_main" -F 'mine@other' && grepq "$c15_own" -F 'mine@other' && grepq "$c15_own" -F 'not recorded as installed by himmel'; then
+    pass "C15 -> a plugin the user installed is named as left alone, not counted as drift"
+else
+    fail "C15 user plugin -> main=[$c15_main] own=[$c15_own]"
+fi
+printf '%s\n' '{ "enabledPlugins": { "always@mp": true, "mine@other": true } }' > "$t/home/claude/settings.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+if grepq "$(printf '%s' "$out" | grep -F 'C15-plugins:')" -F "OK   C15-plugins: no plugin of himmel's is on beyond the lean floor"; then
+    pass "C15 -> with a plugin left alone, the OK row speaks of himmel's plugins only"
+else
+    fail "C15 limited OK -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+fi
+printf '%s\n' '{ "enabledPlugins": { "always@mp": false } }' > "$t/home/claude/settings.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
+if grepq "$c15_main" -F "OK   C15-plugins: no plugin of himmel's is on beyond the lean floor" && ! grepq "$c15_main" -F 'no drift'; then
+    pass "C15 -> with a wanted plugin of himmel's off, the OK row does not claim 'no drift'"
+else
+    fail "C15 wanted plugin off -> $c15_main"
+fi
+printf '%s\n' '{ "enabledPlugins": { "always@mp": true, "od1@mp": true, "rogue@mp": true, "mine@other": true } }' > "$t/home/claude/settings.json"
+rm -f "$t/home/claude/plugins/installed_plugins.json"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
+if grepq "$c15_main" 'INFO C15-plugins:' && grepq "$c15_main" -F "rogue@mp (Claude Code's installed_plugins.json is missing" && ! grepq "$out" -E 'OK[[:space:]]+C15-plugins:'; then
+    pass "C15 -> without installed_plugins.json a recorded plugin is not checked, and the reason is printed"
+else
+    fail "C15 no installed_plugins.json -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+fi
+rm -rf "$t/home/.himmel"
+out="$(run_doctor_fake_repo "$t" "$t/home")"
+if ! grepq "$out" 'WARN C15-plugins' && grepq "$(printf '%s' "$out" | grep -F 'C15-plugins-own')" -F 'no ledger at'; then
+    pass "C15 -> without an install record nothing is counted as drift and the reason is printed"
+else
+    fail "C15 no record -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+fi
+
+for c15_case in preexisting moved; do
+    rm -rf "$t/home/.himmel"
+    printf '%s\n' '{ "enabledPlugins": { "rogue@mp": true } }' > "$t/home/claude/settings.json"
+    case "$c15_case" in
+        preexisting)
+            why="it was there before himmel"
+            C15_FIELDS=(--field 'cli_scope="user"' --field preexisted=true) ;;
+        *)
+            why="the install record no longer matches it"
+            C15_FIELDS=(--field 'cli_scope="user"' --field preexisted=false --field identity_v=1 --field 'marketplace="mp"'
+                --post-text "$(printf '%064d' 0)") ;;
+    esac
+    c15_record "$t" rogue@mp
+    printf '%s\n' '{"version":2,"plugins":{"rogue@mp":[{"scope":"user"}]}}' > "$t/rogue-installed.json"
+    mkdir -p "$t/home/claude/plugins" && cp "$t/rogue-installed.json" "$t/home/claude/plugins/installed_plugins.json"
+    out="$(run_doctor_fake_repo "$t" "$t/home")"
+    c15_main="$(printf '%s' "$out" | grep -F 'C15-plugins:')"
+    if grepq "$c15_main" 'INFO C15-plugins:' && grepq "$c15_main" -F "rogue@mp ($why" && ! grepq "$out" -E 'OK[[:space:]]+C15-plugins:' \
+        && grepq "$(printf '%s' "$out" | grep -F 'C15-plugins-own')" -F "rogue@mp ($why"; then
+        pass "C15 -> $c15_case: left alone with its reason, and no OK row"
+    else
+        fail "C15 $c15_case -> $(printf '%s' "$out" | grep -F 'C15-plugins')"
+    fi
+done
 rm -rf "$t"
 
 echo "== C15: a malformed (non-object) onDemandPlugins degrades to INFO skip, never a false OK =="
@@ -874,16 +956,24 @@ else
 fi
 rm -rf "$c3839_t"
 
-echo "== C39: Linux without timeout/gtimeout -> no macOS WARN =="
+echo "== C39: Linux without timeout/gtimeout -> WARN naming coreutils =="
 c3839_setup
 if [ "$(PATH="$FAKEBIN:$PATH" uname -s)" != Linux ]; then
     fail "C39 linux: precondition — the uname stub did not report Linux"
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_absent_t" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39,C78 --no-color 2>&1)"
-    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
-        pass "C39 linux no timeout -> OK (macOS-only check skipped), no WARN"
+    if grepq "$out" 'WARN C39-gtimeout-darwin' && grepq "$out" -F 'without a time limit' \
+       && grepq "$out" -F 'apt-get install -y coreutils' && ! grepq "$out" -F 'brew install'; then
+        pass "C39 linux no timeout -> WARN with the apt-get remedy"
     else
         fail "C39 linux no timeout -> $(printf '%s' "$out" | grep -A1 C39)"
+    fi
+    printf '#!/bin/sh\nexit 0\n' > "$c3839_t/tbin/gtimeout"
+    out="$(PATH="$c3839_t/tbin:$FAKEBIN:$PATH" HIMMEL_DOCTOR_TIMEOUT_BINS="$c3839_t/no-timeout gtimeout" CLAUDE_DIR="$c3839_t/claude" HOME="$c3839_t/home" bash "$DOC" --only C39 --no-color 2>&1)"
+    if grepq "$out" 'OK   C39-gtimeout-darwin' && ! grepq "$out" 'WARN C39-gtimeout-darwin'; then
+        pass "C39 linux with gtimeout only -> OK"
+    else
+        fail "C39 linux with gtimeout only -> $(printf '%s' "$out" | grep -A1 C39)"
     fi
 fi
 rm -rf "$c3839_t"
@@ -904,6 +994,7 @@ if PATH="$FAKEBIN:$PATH" bash -c 'command -v "$1"' _ "$c78_absent" >/dev/null 2>
 else
     out="$(PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SHFMT="$c78_absent" CLAUDE_DIR="$c78_t/claude" HOME="$c78_t/home" bash "$DOC" --only C78 --no-color 2>&1)"
     if grepq "$out" 'WARN C78-shfmt' && grepq "$out" -F 'stash, ref-plumbing or graphify verb' \
+       && grepq "$out" -F 'a qmd search, docker or podman' && grepq "$out" -F 'sudo pacman -S shfmt' \
        && grepq "$out" -F 'apt-get install -y shfmt' && ! grepq "$out" -F 'brew install shfmt'; then
         pass "C78 linux no shfmt -> WARN naming the denied verbs, apt-get remedy"
     else

@@ -12,6 +12,20 @@ set -uo pipefail
 # shellcheck source=lib-test-block-destructive.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-test-block-destructive.sh"
 
+lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
+cat > "$lang_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    lang_out=$(bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$lang_dir" -- \
+        env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" "$BASH" "$HOOK" 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(printf '%s\n' "$lang_out" | sed -n 's/^lang-seen://p' | sed -n 1p)|"
+done
+rm -rf "$lang_dir"
+assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+
+
 assert_rc "rm -rf /tmp/x"              2 "$(run_case "$(j_bash 'rm -rf /tmp/x')")"
 assert_rc "rm -fr x"                   2 "$(run_case "$(j_bash 'rm -fr x')")"
 assert_rc "rm.exe -rf x"               2 "$(run_case "$(j_bash 'rm.exe -rf x')")"
@@ -307,10 +321,31 @@ assert_rc "R8- grep -n taskkill file"       0 "$(run_case "$(j_bash 'grep -n tas
 assert_rc "R9+ kill -9 1234"                2 "$(run_case "$(j_bash 'kill -9 1234')")"
 assert_rc "R9- kill -TERM 1234"             0 "$(run_case "$(j_bash 'kill -TERM 1234')")"
 assert_rc "R9- pkill -9 node (no boundary)" 0 "$(run_case "$(j_bash 'pkill -9 node')")"
+for r9_form in '-KILL' '-SIGKILL' '-s KILL' '-s 9' '-sKILL' '-s SIGKILL' '-n 9' '-s "KILL"' '--signal=KILL' '--signal 9'; do
+    assert_rc "R9+ one more form: $r9_form"  2 "$(run_case "$(j_bash "kill $r9_form 1234")")"
+done
+for r9_form in '-s TERM' '-n 15' '--signal=TERM' '-s 91' '-0'; do
+    assert_rc "R9- still allowed: $r9_form"  0 "$(run_case "$(j_bash "kill $r9_form 1234")")"
+done
 assert_rc "R10- logoff-script.sh run"       0 "$(run_case "$(j_bash 'logoff-script.sh run')")"
 assert_rc "R11+ reg add hklm\\software"     2 "$(run_case "$(j_bash 'reg add hklm\software\x /v y /d z')")"
 assert_rc "R11- reg query hklm\\software"   0 "$(run_case "$(j_bash 'reg query hklm\software\x')")"
 assert_rc "R12+ icacls c:\\data /grant"     2 "$(run_case "$(j_bash 'icacls c:\data /grant user:f')")"
 assert_rc "R12- echo icacls hint"           0 "$(run_case "$(j_bash 'echo icacls hint')")"
+
+for w in 'rtk proxy' 'rtk run' 'rtk -v proxy' 'rtk bypass' 'timeout 10 rtk proxy' 'timeout -k 5 30 rtk proxy' 'rtk err' 'FOO=1 rtk proxy' 'date && rtk proxy'; do
+    assert_rc "13321 $w git reset --hard" 2 "$(run_case "$(j_bash "$w git reset --hard")")"
+done
+assert_rc "13321 rtk run -c rm -rf"      2 "$(run_case "$(j_bash "rtk run -c 'rm -rf x'")")"
+for w in '--command' '--command=' '--shell bash -c' '--skip-env -c'; do
+    case $w in *=) c="rtk run $w'rm -rf x'" ;; *) c="rtk run $w 'rm -rf x'" ;; esac
+    assert_rc "13321 rtk run $w rm -rf" 2 "$(run_case "$(j_bash "$c")")"
+done
+for w in run proxy bypass err; do
+    assert_rc "13321 rtk $w one string" 2 "$(run_case "$(j_bash "rtk $w 'rm -rf x'")")"
+done
+assert_rc "13321 rtk run quoted program" 2 "$(run_case "$(j_bash "rtk run 'rm' -rf x")")"
+assert_rc "13321 rtk git status"         0 "$(run_case "$(j_bash 'rtk git status')")"
+assert_rc "13321 rtk proxy ls"           0 "$(run_case "$(j_bash 'rtk proxy ls -la')")"
 
 finish_suite a

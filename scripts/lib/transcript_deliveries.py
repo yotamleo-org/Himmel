@@ -21,7 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUS_HEAD = re.compile(r"^bus #\d+ (data )?from (\S+?)( re #\d+)?:(?= |$)", re.M)
 READ_PREFIX = "data (not a ruling): "
 BUS_READ_TOOL = "mcp__himmel-bus__read"
-WAKE_LINE = "You have unread himmel messages: call mcp__himmel-bus__read now."
+WAKE_LINE = "You have unread himmel messages: read your inbox now."
+OLD_WAKE_LINE = "You have unread himmel messages: call mcp__himmel-bus__read now."
 CROSS_SESSION_STARTS = ("Another Claude session sent a message:", "<cross-session-message")
 MONITOR_STARTS = ("<task-notification>", "[SYSTEM NOTIFICATION", "[Cross-session idle notice]")
 T3_RELAY_HEAD = '[T3 Code: the agent in T3 thread "{thread}" sent this message, not the user.]'
@@ -106,7 +107,7 @@ class Item:
 
 
 def sort_user_text(text, meta, sender_known=False):
-    if text == WAKE_LINE:
+    if text in (WAKE_LINE, OLD_WAKE_LINE):
         return "wake", None
     if text.startswith(CROSS_SESSION_STARTS):
         tag = CS_TAG.search(text)

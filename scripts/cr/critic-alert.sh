@@ -27,19 +27,14 @@ critic_loud_alert() {
         [ -n "$chat" ] || exit 1
         _mba_send "$chat" "$text" "$kind"
     ) </dev/null >/dev/null 2>&1 || echo "critic-alert: the Telegram send failed (the CRITIC-ALERT line above stands)" >&2
-    _cra_route_chief "$(printf '%s' "$msg" | tr '\n' ' ')" || echo "critic-alert: no chief inbox reached (HIMMEL_CONSOLE_NAME unset or its inbox absent)" >&2
+    _cra_route_chief "$(printf '%s' "$msg" | tr '\n' ' ')" || echo "critic-alert: no chief thread reached (none is registered, or T3 did not confirm the message)" >&2
     return 0
 }
 
 _cra_route_chief() {
-    local root file guard_rc=0
     [ -r "$_cra_dir/../lib/merge-block-alert.sh" ] || return 1
     # shellcheck source=scripts/lib/merge-block-alert.sh
     . "$_cra_dir/../lib/merge-block-alert.sh"
     if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ] && [ -z "${BRIDGE_ROOT:-}" ]; then return 0; fi
-    root="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}"
-    bash "$_cra_dir/../lib/test-run-guard" check --quiet critic-alert-route "$root" || guard_rc=$?
-    [ "$guard_rc" != 77 ] || return 0
-    file=$(_mba_chief_inbox_path "$root" "${HIMMEL_CONSOLE_NAME:-}") || return 1
-    _mba_append_if_exists "$file" "$(printf -- '- %s [critic-alert] CRITIC-ALERT: %s' "$(date +%H:%M)" "$1")"
+    chief_alert "[critic-alert] CRITIC-ALERT: $1"
 }

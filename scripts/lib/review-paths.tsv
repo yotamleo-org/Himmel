@@ -65,6 +65,8 @@ scripts/state/ledger.mjs
 scripts/state/open-readonly.mjs
 scripts/state/reducers.mjs
 scripts/state/shadow.mjs
+scripts/state/tree-rows.mjs
+scripts/state/way-steps.mjs
 scripts/statusline/usage-cache-producer.sh
 scripts/skill-index/build-skill-index.sh
 scripts/skill-index/ensure-skill-index.sh
@@ -96,7 +98,6 @@ scripts/telegram/bus.ts
 scripts/telegram/poller.ts
 scripts/telegram/lockdown.ts
 scripts/telegram/peer-notify-route.ts
-scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts
 scripts/telegram/auto-action.ts
 scripts/telegram/telegram-api.ts

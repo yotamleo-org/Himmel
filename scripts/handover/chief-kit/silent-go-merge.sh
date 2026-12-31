@@ -31,7 +31,7 @@
 # verification it runs stay the authority; this only decides when to ask.
 #
 # Every merge, failed merge or refusal sends one operator alert through the
-# waiter's page sender (CHIEF_WAIT_PAGE_CMD, else merge-block-alert's bridge
+# page sender (CHIEF_WAIT_PAGE_CMD, else merge-block-alert's bridge
 # send) and appends one bullet to --doc. It also prints the same line on stdout:
 #   SILENT-WORKER-MERGE <label> pr=<n> head=<sha> silent=<m>m
 #   SILENT-WORKER-MERGE-FAILED <label> pr=<n> head=<sha> rc=<rc>
@@ -541,7 +541,7 @@ while IFS=$'\t' read -r label wdoc; do
     fi
     top="$(git rev-parse --show-toplevel 2>/dev/null)"  # swallow-ok: outside a checkout reads as empty, which refuses
     if [ "$top" != "$(pwd -P)" ] || [ "$top" != "$(cd "$REPO" && pwd -P)" ] || [ ! -f scripts/handover/merge-on-green.sh ]; then
-        once "$label $pr $head not-checkout-root" && { alert "$id reason=not-checkout-root: the waiter does not run from the root of the himmel checkout this helper lives in, not merged"; acted=1; }
+        once "$label $pr $head not-checkout-root" && { alert "$id reason=not-checkout-root: this run is not from the root of the himmel checkout this helper lives in, not merged"; acted=1; }
         continue
     fi
     once "$label $pr $head merge" || continue
@@ -556,7 +556,7 @@ while IFS=$'\t' read -r label wdoc; do
         continue
     fi
     if [ "$mrc" -eq 0 ]; then
-        alert "SILENT-WORKER-MERGE $label pr=$pr head=$head silent=${silent}m: the worker went silent after its GO; the chief's waiter merged it through merge-on-green.sh --go"
+        alert "SILENT-WORKER-MERGE $label pr=$pr head=$head silent=${silent}m: the worker went silent after its GO; silent-go-merge.sh merged it through merge-on-green.sh --go"
     elif [ "$mrc" -eq 29 ]; then
         alert "SILENT-WORKER-MERGE-OWED $label pr=$pr head=$head rc=29: the pull request is merged, but its owed lines are not recorded; re-run merge-on-green.sh on this station as its message says, do not merge by hand"
     else

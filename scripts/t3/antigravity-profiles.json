@@ -251,9 +251,7 @@
           ]
         }
       ],
-      "catalogMcpServers": [
-        "himmel-bus"
-      ],
+      "catalogMcpServers": [],
       "mcpServers": {}
     },
     "design-a11y": {
@@ -462,7 +460,7 @@
     },
     "worker-bus": {
       "generated": true,
-      "purpose": "Himmel-bus integration builds",
+      "purpose": "Code builds, an older name for worker-impl",
       "fromProfiles": [
         "worker-bus"
       ],

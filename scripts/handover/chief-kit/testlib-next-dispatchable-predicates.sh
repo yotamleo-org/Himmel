@@ -2791,11 +2791,6 @@ has "11391 R13: dispositioned as listed" "$P_OUT" "# disposition $KP-11009 liste
 lacks "11391 R13: and not dropped" "$P_OUT" "# drop $KP-11009 "
 M="$fixture_mirror"
 
-W69="$HERE/../../../docs/handover/chief-sections/waiter.md"
-for n in '> <file> 2>&1; echo "rc=$?"' 'rounded up' 'enforcement.md'; do
-    grep -qF -- "$n" "$W69" && pass "10769 T-D1: waiter.md holds $n" || fail "10769 T-D1: waiter.md lacks $n"
-done
-
 SG="$WORK/git10944"; mkdir -p "$SG/scripts/handover/chief-kit" "$SG/scripts/a" "$SG/scripts/b"
 for f in handover/chief-kit/zz-arm-worker.sh handover/chief-kit/tick.sh a/dup.sh b/dup.sh a/dup.c b/dup.c; do : > "$SG/scripts/$f"; done
 git -C "$SG" init -q -b main && git -C "$SG" add -A && git -C "$SG" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "init" \

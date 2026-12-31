@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
-# inventory.sh <label> — checksummed machine inventory. Runs ON the guest.
-# Writes /tmp/inv-<label>/{home.meta,home.sha,etc.sha,sys.meta,tmp.meta,pkgs.txt,sizes.txt,procs.txt}.
-# Content hashes, not mtimes: the diff is over what a file IS, not when it was touched.
-#
-# STRICTLY READ-ONLY. A first version ran the agent CLI's plugin listing, `npm ls -g`
-# and `bun pm ls -g`, and each of those CREATED state (~/.claude, ~/.claude.json,
-# ~/.npm/_logs, ~/.bun/install/global) on the pristine machine — the inventory was
-# contaminating the thing it measures. This one reads files and never runs a tool.
-#
-# Exit status: 2 for a bad, empty or missing label; 1 when a REQUIRED collection (1-4: home.meta, home.sha,
-# etc.sha, sys.meta; the packages where a package manager is found) or the MANIFEST write/readback failed —
-# each is named on stderr and the rest are still collected; else 0.
+# inventory.sh <label> — checksummed machine inventory of the guest, in inv-<label> in its temp folder or $INV_BASE.
+# It never runs an agent CLI, npm or bun: those create state on the machine it measures.
+# Exit: 0 ok, 1 a required collection or the manifest failed, 2 bad label.
 set -u
 export LC_ALL=C
 label=${1-}

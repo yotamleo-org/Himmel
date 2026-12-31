@@ -164,33 +164,7 @@ tell_chief() {
     local t3_rc=0
     chief_alert_t3 "[api-lane call-failed] $line" || t3_rc=$?
     case "$t3_rc" in 0) exit 0 ;; 1) exit 1 ;; esac
-    [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] || [ -n "${BRIDGE_ROOT:-}" ] || exit 1
-    root="${BRIDGE_ROOT:-${HOME:-/tmp}/.claude/handover/bridge}"
-    guard_rc=0
-    bash "$REPO/scripts/lib/test-run-guard" check --quiet api-lane-alert-route "$root" || guard_rc=$?
-    [ "$guard_rc" != 77 ] || exit 1
-    file=""
-    now="$(date +%s)"; newest=-1
-    for w in "$root"/consoles/*.md.wait; do
-      [ -e "$w" ] || continue
-      name="$(basename "$w" .md.wait)"
-      f="$(_mba_chief_inbox_path "$root" "$name")" && [ -f "$f" ] || continue
-      wait_line="$(head -n 1 "$w" 2>/dev/null)"
-      case "$wait_line" in
-        *" state=waiting"*|*" state=sampling"*) ;;
-        *" state=exited"*) case "$wait_line" in *" exit=wake-"*) ;; *) continue ;; esac ;;
-        *) continue ;;
-      esac
-      hb="$(printf '%s\n' "$wait_line" | sed -n 's/^hb=\([0-9][0-9]*\) .*/\1/p')"
-      case "$hb" in ''|*[!0-9]*) continue ;; esac
-      hb=$((10#$hb))
-      [ "$hb" -le "$now" ] && [ $((now - hb)) -lt 1800 ] || continue
-      if [ "$name" = "${HIMMEL_CONSOLE_NAME:-}" ]; then file="$f"; break; fi
-      [ "$hb" -gt "$newest" ] || continue
-      newest="$hb"; file="$f"
-    done
-    [ -n "$file" ] || exit 1
-    _mba_append_if_exists "$file" "$(printf -- '- %s [api-lane call-failed] %s' "$(date +%H:%M)" "$line" | tr '\n' ' ')"
+    chief_alert_registered "[api-lane call-failed] $line" || exit 1
   ) </dev/null >/dev/null 2>&1
 }
 

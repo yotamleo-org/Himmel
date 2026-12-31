@@ -4,9 +4,9 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
 
 ## Handing over
 
-1. The `/chief next --arm --doc "<your doc>" --bucket <bucket> --prefix <prefix> --model '<model>'` line in the doc
-   writes the successor stub and this chief's `-HANDOFF.md` skeleton and launches
-   the successor. **Name your own document, bucket, prefix and model** (continue on
+1. The `/chief next --doc "<your doc>" --bucket <bucket> --prefix <prefix> --model '<model>'` line in the doc
+   writes the successor stub and this chief's `-HANDOFF.md` skeleton and prints
+   the successor's launch line. **Name your own document, bucket, prefix and model** (continue on
    your own model).
    **Every local branch with unshipped work needs an owner who runs.** `next` writes the branches
    without one into the HANDOFF and the successor's doc, as its first task, and every name into
@@ -25,12 +25,10 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    `python3 scripts/handover/chief-kit/branch-owners.py collect --repo <checkout>`, then `report` with the same `--repo`.
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
    head, rulings made today, what wrapped. **The HANDOFF wins over this file's
-   Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.
-3. The successor starts itself once no `` `<...>` `` is left in the HANDOFF, or
-   in 5 min; a `touch` of the `armed:` signal path only starts it sooner.
+   Results tail.**
+3. Start the successor as a T3 thread once no `` `<...>` `` is left in the HANDOFF.
 4. **Re-brief every live worker before you release.**
-   Once the successor holds its lock (`WAKE relay-on-live`, set by `next` unless
-   `--no-relay-on-live`), send each live worker's thread one `t3_thread_send`,
+   Once the successor's thread has started, send each live worker's thread one `t3_thread_send`,
    `mode: "steer"`, with the text of `handing-over-runbook.md`, its own token from
    `bash scripts/handover/chief-kit/worker-token.sh current <doc>`. It carries no fresh token. Send each once;
    a send that fails is that worker's `unrelayed`. Then send the successor
@@ -43,10 +41,9 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    thread grown too large), pass it on once your successor's thread has started:
    `bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <threadId> --doc <successor doc> --from <your own chief id>`.
    It works for a successor you launched as a T3 thread and for one the operator
-   opened in T3 (step 1's `next --arm` starts a terminal session instead). It also
-   sets the thread the line wakes and moves the Telegram names, as `register
-   --primary --mode t3` does for this checkout's repository; a warning names the
-   command for a step that failed. Moving to a second thread of your own is a
+   opened in T3. It also sets the thread the line wakes and moves the Telegram
+   names, as `register --primary --mode t3` does for this checkout's repository; a
+   warning names the command for a step that failed. Moving to a second thread of your own is a
    changeover too: pass on to it, or the list names the old thread and the next
    successor is refused. Way back, and for a chief that ended without passing on:
    the operator's `register`.

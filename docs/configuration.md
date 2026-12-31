@@ -50,8 +50,8 @@ after this one are the full map.
 |---|---|---|---|---|---|
 | Plugin profile, `lean` or `full` | user · `enabledPlugins` in `~/.claude/settings.json`, set with `/profile lean` or `/profile full` | next Claude session | `/profile list` | `/profile lean` | `scripts/machine-setup/plugin-profile.sh` |
 | One on-demand plugin | user · `~/.claude/settings.json`, set with `/profile enable <spec>` | next Claude session | `/profile list` shows it enabled | `/profile disable <spec>` | `scripts/machine-setup/plugin-profile.sh` |
-| Keep or drop one plugin across every reconcile | user · `enabledPlugins` in `~/.claude/settings.local.json` | next reconcile, then the next session | `bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run` disables nothing you listed `true` | delete the entry | `scripts/machine-setup/reconcile-enabled-plugins.sh` |
-| Enforce the lean floor on every update | machine · `export HIMMEL_RECONCILE_PLUGINS=1` in your shell startup file (`~/.bashrc` or `~/.zshrc`) | next `/himmel-ops:himmel-update` | the update's plugin-set reconcile step disables off-floor plugins instead of warning | remove the export | `scripts/himmel-update.sh` |
+| Keep or drop one plugin across every reconcile | user · `enabledPlugins` in `~/.claude/settings.local.json` | next reconcile, then the next session | `bash scripts/machine-setup/reconcile-enabled-plugins.sh --dry-run` disables nothing you listed `true`; the entry is applied only when the install record can be used | delete the entry | `scripts/machine-setup/reconcile-enabled-plugins.sh` |
+| Enforce the lean floor on every update | machine · `export HIMMEL_RECONCILE_PLUGINS=1` in your shell startup file (`~/.bashrc` or `~/.zshrc`) | next `/himmel-ops:himmel-update` | the update's plugin-set reconcile step switches the plugins himmel installed back to the floor instead of previewing; plugins you installed are left alone unless `settings.local.json` lists them | remove the export | `scripts/himmel-update.sh` |
 
 ### Review by a second model
 
@@ -556,19 +556,16 @@ in `.env` or the launching shell):
 | `GH_READ_NO_MAIN_FALLBACK` | (unset) | `1` = a rate-limited read is not retried on the main token or on a read token of its account (scans); a bad, missing or 404 read token still falls back |
 | `GH_READ_OFF` | (unset) | `1` = every read fails at once with exit 124 and a stall row; writes are untouched |
 | `HIMMEL_QUOTA_DIR` | `$HOME/.himmel/state/quota` | where `scripts/lib/gh-quota.sh` keeps `quota.tsv` (one row per token and bucket), `accounts.tsv` (whose account a token is) and `blocked/` markers. `quiet-run.sh suite` points it at a scratch dir unless you set it |
-| `GHQ_SCAN_FLOOR` | `500` | a scan pauses when the bucket it would spend has fewer points left, and prints one `QUOTA-PAUSE` line. The bucket is the read token's when the scan's reads ride it (`ghq_routes`, below) and a read token is configured, else main's. It is also the floor the GraphQL budget wait of a gate (check-ci, clear-review-marker) and chief-wait's quota-back test use |
-| `GH_BUDGET_FLOOR` | unset | overrides `GHQ_SCAN_FLOOR` for the GraphQL bucket only, for scans, gate waits and chief-wait's quota-back test. Unset, the GraphQL floor is `GHQ_SCAN_FLOOR` (500; gate waits used 200 before) |
+| `GHQ_SCAN_FLOOR` | `500` | a scan pauses when the bucket it would spend has fewer points left, and prints one `QUOTA-PAUSE` line. The bucket is the read token's when the scan's reads ride it (`ghq_routes`, below) and a read token is configured, else main's. It is also the floor the GraphQL budget wait of a gate (check-ci, clear-review-marker) uses |
+| `GH_BUDGET_FLOOR` | unset | overrides `GHQ_SCAN_FLOOR` for the GraphQL bucket only, for scans and gate waits. Unset, the GraphQL floor is `GHQ_SCAN_FLOOR` (500; gate waits used 200 before) |
 | `GHQ_PROBE_TIMEOUT` | `10` | seconds one quota probe may take; a timed-out probe pauses scans with a `GH-STALL` line |
 | `GHQ_GH_CMD` | `gh` | the gh the quota probes run (a test seam) |
 | `GHQ_REPO` | (the `origin` remote) | the `owner/name` a `blocked/` marker records |
-| `READY_CHECK_DEADLINE` | `450` | seconds `scripts/handover/chief-kit/ready-check.sh` may run in all before it is cut (exit 2, nothing judged); `0` = no bound. A GitHub read that reaches `GH_READ_TIMEOUT` ends the run at once with a `GH-STALL` line. The chief waiter gives its own read-only run `150`. `0` turns off the limit, not the stop at a timed-out read. In a run that the chief waiter relays, the time left in the relay is the limit when it is shorter |
-| `GO_DEADLINE` | `570` | seconds `scripts/handover/chief-kit/go.sh` may run in all before it is cut; `0` = no bound. A cut before the GO file is written exits 11 (no GO); a cut after it exits 0 and the GO stands. Only a refused or timed-out read leaves a quota marker, not the cut. In a run that the chief waiter relays, the time left in the relay is the limit when it is shorter |
+| `READY_CHECK_DEADLINE` | `450` | seconds `scripts/handover/chief-kit/ready-check.sh` may run in all before it is cut (exit 2, nothing judged); `0` = no bound. A GitHub read that reaches `GH_READ_TIMEOUT` ends the run at once with a `GH-STALL` line. `0` turns off the limit, not the stop at a timed-out read. |
+| `GO_DEADLINE` | `570` | seconds `scripts/handover/chief-kit/go.sh` may run in all before it is cut; `0` = no bound. A cut before the GO file is written exits 11 (no GO); a cut after it exits 0 and the GO stands. Only a refused or timed-out read leaves a quota marker, not the cut. |
 | `CR_DISPOSITION_GH_TIMEOUT` | `60` | seconds `cr-disposition.sh` waits for its head-branch read; a timeout exits 2 with a `GH-STALL` line and (on `check`) a quota marker; `0` = no bound |
-| `CHIEF_WAIT_READY_CI_TIMEOUT` | `30` | seconds the chief waiter's one CI read for a READY may take (`gh pr checks` on the read token through `gh-read.sh`); a timeout reads `ci=PENDING` |
-| `CHIEF_WAIT_PAUSED_REPROBE_SEC` | `300` | seconds the chief waiter waits before it probes a paused pool again (one the dispatcher answered with `# quota-pause` / `# gh-stall`, or one its outer timeout killed), so a stalled dispatcher cannot block every sample; it also bounds the age of the kept stale rows (`<inbox>.wait.ghpausedrows`) that may still wake |
-| `CHIEF_WAIT_DISPOSITION_TIMEOUT` | `90` | seconds the chief waiter's `cr-disposition.sh check` for a READY may take; a cut is a stall, and the second stalled sample wakes `disposition=STALLED` |
-| `NEXT_DISPATCH_DEADLINE` | `400` | seconds `scripts/handover/chief-kit/next-dispatchable.sh` may run in all; a cut prints the `# gh-stall` line, then the `stale-gh` rows when the stale pass runs; `0` = no bound; the chief waiter passes each pool probe a value below its probe bound, capped by a smaller non-zero value in its environment; under `--why-ticket` a cut prints `UNKNOWN <KEY>: timed out after <n>s` and exits 3 |
-| `NEXT_DISPATCH_STALE_BUDGET` | `40` | seconds of the deadline kept for the stale pass, the mirror-only run after a GitHub pause; the budget used is `min(value, max(1, deadline / 2))`, the GitHub pass is cut at the deadline minus it, and the pass is skipped with less than `min(5, budget)` seconds left; `0` = no stale pass (the one pause line, as before); at a deadline of 11 s or less the stale pass runs only when the GitHub pass ends with no overshoot, which covers a waiter probe bound of 8 s (deadline 4) |
+| `NEXT_DISPATCH_DEADLINE` | `400` | seconds `scripts/handover/chief-kit/next-dispatchable.sh` may run in all; a cut prints the `# gh-stall` line, then the `stale-gh` rows when the stale pass runs; `0` = no bound; under `--why-ticket` a cut prints `UNKNOWN <KEY>: timed out after <n>s` and exits 3 |
+| `NEXT_DISPATCH_STALE_BUDGET` | `40` | seconds of the deadline kept for the stale pass, the mirror-only run after a GitHub pause; the budget used is `min(value, max(1, deadline / 2))`, the GitHub pass is cut at the deadline minus it, and the pass is skipped with less than `min(5, budget)` seconds left; `0` = no stale pass (the one pause line, as before); at a deadline of 11 s or less the stale pass runs only when the GitHub pass ends with no overshoot |
 | `NEXT_DISPATCH_PR_SNAPSHOT` | `~/.himmel/state/next-dispatchable/open-prs.json` | the open-PR list a listing run writes and only the stale pass reads, for ownership and file overlap; `off` disables it; off too when `NEXT_DISPATCH_GH_CMD` is set and this is not |
 | `NEXT_DISPATCH_PR_SNAPSHOT_MAX_AGE` | `1800` | seconds the open-PR snapshot stays usable by the stale pass; older, future-dated or unreadable reads as none (`prs=none`) |
 | `NEXT_DISPATCH_GH_TIMEOUT` | (unset) | seconds that replace every gh read bound in the dispatcher (60 or 120) and its classifier's 300 (a test seam) |
@@ -613,7 +610,7 @@ preflight uses **core**, not GraphQL. Bounded reads use a hard kill at the deadl
 without a two-second termination grace.
 The heartbeat defaults to a per-process `run-*.rows.<pid>.wait` file under
 `CHECK_CI_CACHE_DIR`; override it with `CHECK_CI_RUN_HEARTBEAT=<path>` (parent
-must exist). It uses chief-wait's `hb=<epoch> pid=<pid> key=<run> tick=<ok|fail|->
+must exist). It uses the `hb=<epoch> pid=<pid> key=<run> tick=<ok|fail|->
 state=<sampling|waiting|exited> [exit=<code>]` shape. A dead process leaving a
 waiting/sampling heartbeat is not success. Do not wrap this command in a poll
 loop; run a long wait with `run_in_background`.
@@ -1247,12 +1244,13 @@ and `qmd` (from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the
 is what disables its MCP server, so none of these need a separate profile
 representation.
 
-An on-demand plugin you enable is reset to disabled by the next opt-in
-reconcile (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via `/himmel-ops:himmel-update`;
-`scripts/machine-setup/reconcile-enabled-plugins.sh` writes the template's map
-verbatim) — the escape hatch for "on permanently, on this machine" is a
+An on-demand plugin that still counts as himmel's and that you enable is reset to disabled by
+the next opt-in reconcile (`HIMMEL_RECONCILE_PLUGINS=1`, e.g. via
+`/himmel-ops:himmel-update`); a plugin you installed yourself is left alone unless `settings.local.json`
+lists it. The escape hatch for "on permanently, on this machine" is a
 `true` entry in `~/.claude/settings.local.json` as himmel reconciliation input.
-The next opt-in reconcile copies that value into `settings.json`; Claude Code
+The next opt-in reconcile copies that value into `settings.json` when the
+install record can be used; Claude Code
 does not read the user sibling as a runtime settings layer. The one exception is
 `scripts/luna/pipeline-cadence.sh`, which force-enables `obsidian-triage@himmel`
 per run via its own `--settings` fragment rather than touching

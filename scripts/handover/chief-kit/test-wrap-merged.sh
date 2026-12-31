@@ -148,7 +148,7 @@ fixture
 WM_PR_STATE=OPEN run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "4: rc 3" "$rc" 3
 contains "4: names the step" "$out" "pr-state"
-contains "4: keeps the OPEN wording worker-event.sh keys its close-only fallback on" "$out" "step pr-state failed: PR #777 is 'OPEN', not MERGED"
+contains "4: keeps the OPEN wording" "$out" "step pr-state failed: PR #777 is 'OPEN', not MERGED"
 check "4: the worker stays on the manifest" "$(bash "$HERE/fleet-manifest.sh" list "$MANIFEST" | grep -c .)" 1
 lacks "4: an unmerged PR re-renders no board" "$calls" "board "
 check "4: chief doc unchanged" "$(tail -n 1 "$CHIEF")" "- 10:00 LIVE chief"

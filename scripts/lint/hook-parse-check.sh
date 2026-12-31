@@ -1,53 +1,25 @@
 #!/usr/bin/env bash
-# hook-parse-check.sh — the two shell-quoting checks that matter for a LIVE hook
-# file. It lives in its own file because it has two consumers and
-# one implementation is the point:
-#
-#   * scripts/lint/shell-lint.sh              — folds these findings into its report.
-#   * scripts/hooks/check-hook-file-parse.sh  — the PostToolUse guard that runs
-#     the instant a scripts/hooks/*.sh is written.
-#
-# WHY IT EXISTS: the motivating incident put a prose apostrophe inside a
-# single-quoted awk program. The apostrophe ended the shell string, the hook
-# stopped parsing, and — because a hook file is LIVE the moment it is saved —
-# it denied EVERY command fleet-wide. It never reached a commit, so no
-# commit-time gate was ever in the path. shellcheck reports the class precisely
-# (SC1011) but is OPTIONAL and absent on plenty of hosts; bash is not.
-#
-# Checks:
-#   [parse]        `bash -n` fails — the file does not parse. bash -n parses
-#                  without executing, so it is safe to run on any file.
-#   [quote-break]  an apostrophe TERMINATED a single-quoted awk/sed/perl program
-#                  body: the closing quote is immediately followed by a word
-#                  character, AND the word it is glued onto is the tail of a
-#                  common English contraction (t/s/re/ll/d/ve/m — "can't",
-#                  "it's", "we're", "I'll", "I'd", "I've", "I'm") — the
-#                  signature of prose rather than an intended end-of-program
-#                  (a bare next-word-char test alone also fires on an
-#                  apostrophe-quoted sed program concatenated onto a following
-#                  bareword operand, which is ordinary shell concatenation —
-#                  the program is complete and the operand is just the next
-#                  word glued onto the same shell word, so THAT shape is NOT
-#                  flagged; see the discriminator's own comment below for the
-#                  alternatives that were ruled out).
-#                  Inside a single-quoted shell string ANY apostrophe closes it
-#                  (there is no escape), so once the word-char signature is
-#                  present the only remaining question is whether the
-#                  terminator was intended — the contraction test above
-#                  answers that. It holds even when the stray quote happens to
-#                  re-balance the file so it still parses and [parse] stays
-#                  silent: that shape is the one bash -n genuinely cannot see.
-#                  After a program's closing quote is resolved, the scan
-#                  continues over the REST of the physical line rather than
-#                  stopping, so a truncated program past an earlier, complete
-#                  awk/sed/perl invocation on the same line is still scanned.
-#
-# Usage:  bash scripts/lint/hook-parse-check.sh FILE [FILE...]
-# Output: one "  [tag] ..." line per finding (shell-lint report format).
-# Exit:   0 = clean, 1 = findings, 2 = usage error.
-# bash 3.2-safe; shellcheck-clean; needs nothing beyond bash + awk.
+# hook-parse-check.sh — the two shell-quoting checks that matter for a live hook file.
+# Exit: 0 clean, 1 findings, 2 no file was given.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+hook-parse-check.sh - finds shell files that do not parse, or whose quoted
+awk, sed or perl program is ended early by an apostrophe.
+
+Usage: hook-parse-check.sh FILE [FILE...]
+A missing file, and a file that is not a shell script, is skipped.
+Findings:
+  [parse]        bash -n fails on the file; nothing in it is executed
+  [quote-break]  an apostrophe in a word such as "it's" ended a single-quoted
+                 program; the file may still parse
+Exit: 0 clean; 1 findings; 2 no file was given.
+EOF
+        exit 0 ;;
+esac
 
 [ $# -gt 0 ] || { printf 'hook-parse-check: usage: hook-parse-check.sh FILE [FILE...]\n' >&2; exit 2; }
 

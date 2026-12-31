@@ -15,12 +15,11 @@ import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { constants, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
+import { appendIfExists, appendOutboxLine, atomicWrite, chatSession, defaultRoot, sessionDir } from "./bus";
 import { askLiveChief, hasT3Program, markRetired, projectPath, readRetired, readLiveChief, refreshLiveChief, repliesUnread, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { defaultAccessPath, isAllowed, isGroupAllowed, loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
-import { parseHeartbeat } from "./chief-heartbeat-watch";
 import { lockdownEnabled } from "./lockdown";
 
 export type ConsoleReplyFn = (chat_id: number, text: string, consoleName?: string, replyToMessageId?: number) => Promise<void>;
@@ -32,21 +31,20 @@ export type ConsoleRoute = { kind: "console"; name: string; text: string; thread
 
 export type LiveConsole = { name: string; hb: number; bucket: string; project: string };
 
-export type ArmedConsole = LiveConsole & { busy: boolean };
-
 const LIVE_MAX_AGE_MS = 300_000;
-const BUSY_MAX_AGE_MS = 1_800_000;
-export const BUSY_NOTE = "chief is busy, will pick up on next wait";
 
-export async function liveConsoles(root: string, now = Date.now()): Promise<LiveConsole[]> {
-  return (await armedConsoles(root, now)).filter(c => !c.busy).map(({ busy: _busy, ...c }) => c);
+const HEARTBEAT_RE = /^hb=(\d+) pid=(\d+) key=(\S+) tick=(ok|fail|-) state=(waiting|sampling|exited)(?: pred_hangs=\d+)?(?: exit=\S+)?$/;
+
+function parseHeartbeat(raw: string): { hb: number; state: string } | null {
+  const m = HEARTBEAT_RE.exec(raw.trim());
+  return m ? { hb: Number(m[1]), state: m[5] } : null;
 }
 
-export async function armedConsoles(root: string, now = Date.now()): Promise<ArmedConsole[]> {
+export async function liveConsoles(root: string, now = Date.now()): Promise<LiveConsole[]> {
   const dir = join(root, "consoles");
   let files: string[];
   try { files = await readdir(dir); } catch { return []; }
-  const live: ArmedConsole[] = [];
+  const live: LiveConsole[] = [];
   for (const f of files.sort()) {
     if (!f.endsWith(".md.wait")) continue;
     const name = f.slice(0, -8);
@@ -55,15 +53,13 @@ export async function armedConsoles(root: string, now = Date.now()): Promise<Arm
     let raw: string;
     try { raw = await readFile(inbox + ".wait", "utf8"); } catch { continue; }
     const beat = parseHeartbeat(raw);
-    if (!beat) continue;
+    if (!beat || beat.state === "exited") continue;
     const age = now - beat.hb * 1000;
-    if (!Number.isSafeInteger(beat.hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
-    const exited = beat.state === "exited";
-    if (exited && !beat.reason?.startsWith("wake-")) continue;
+    if (!Number.isSafeInteger(beat.hb) || age < 0 || age >= LIVE_MAX_AGE_MS) continue;
     try { if (!(await stat(inbox)).isFile()) continue; } catch { continue; }
     let meta: { bucket?: string; project?: string } = {};
     try { meta = JSON.parse(await readFile(inbox + ".meta.json", "utf8")); } catch {}
-    live.push({ name, hb: beat.hb, busy:exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
+    live.push({ name, hb: beat.hb, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
   }
   return live;
 }
@@ -81,7 +77,7 @@ export function newestChief<T extends { name: string }>(chiefs: T[]): T | undefi
 
 const CHIEF_ALIAS = /^chief:([A-Za-z0-9_.-]+)$/i;
 
-const describeConsoles = (live: (LiveConsole & { busy?: boolean })[]) => live.map(c => `${c.name} — hb=${c.hb} (${new Date(c.hb * 1000).toISOString()}) bucket=${c.bucket} project=${c.project}${c.busy ? " (busy)" : ""}`).join("\n");
+const describeConsoles = (live: LiveConsole[]) => live.map(c => `${c.name} — hb=${c.hb} (${new Date(c.hb * 1000).toISOString()}) bucket=${c.bucket} project=${c.project}`).join("\n");
 
 export function consoleInboxPath(root: string, name: string): string | null {
   if (name === "" || /[\\/\s]/.test(name) || name.includes("..")) return null;
@@ -99,7 +95,7 @@ export async function handoverPath(root: string, name: string): Promise<string[]
     const inbox = consoleInboxPath(root, path.at(-1)!);
     const next = inbox ? await handoverMarker(inbox) : null;
     const nextInbox = next ? consoleInboxPath(root, next) : null;
-    if (!next || !nextInbox || path.includes(next) || !(await isFile(nextInbox))) break;
+    if (!next || !nextInbox || path.includes(next) || !(await isFile(nextInbox) || await readT3Chief(root, next))) break;
     path.push(next);
   }
   return path;
@@ -169,7 +165,7 @@ export const foldLine = (text: string): string => text.trim().replace(/\r?\n/g, 
 
 const hhmm = (d = new Date()) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
 
-const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/m;
+const ASK_TEXT = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you(?: \d+)?:/m;
 const asksFile = (root: string) => join(root, "consoles", "asks.ndjson");
 type AskRow = { ask: string; id: number; chat: number; group?: number; console?: string; at: string; quote: string };
 const askQuote = (text: string): string => text.split("\n", 1)[0].trim().slice(0, 200);
@@ -924,6 +920,10 @@ async function threadLabel(root: string, thread: string): Promise<string> {
   return pointer?.thread === thread ? pointer.name : thread.slice(0, 8);
 }
 
+async function listens(root: string, name: string): Promise<boolean> {
+  return (await liveConsoles(root)).some(c => c.name === name);
+}
+
 export async function routeToConsole(
   root: string,
   msg: { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string },
@@ -950,15 +950,23 @@ export async function routeToConsole(
 
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
-  const { target, registered } = named ? NO_THREAD : await threadTarget(root, name);
-  if (target) {
-    const label = registered ? name : await threadLabel(root, target);
-    return hold(courier, { msg: line, key, body: text, project: projectPath(), thread: target, label, alias: registered ? name : undefined }, null, true);
+  const last = name ? (await handoverPath(root, name)).at(-1)! : name;
+  const read = named && await listens(root, last);
+  const thread = await threadTarget(root, name);
+  const { target, registered } = read && !thread.registered ? NO_THREAD : thread;
+  const toThread = (thread: string, label: string, alias?: string): Promise<void> => hold(courier, { msg: line, key, body: text, project: projectPath(), thread, label, alias }, null, true);
+  const next = last === name ? null : await readT3Chief(root, last);
+  if (next) return toThread(next, last, last);
+  if (target) return registered ? toThread(target, name, name) : toThread(target, await threadLabel(root, target));
+  if (named && !read) {
+    if (cli) return toLive(route.thread ? text : `${name} ${text}`.trim());
+    await say(`⚠️ nothing reads the inbox file of chief "${name}" (no waiter is armed on it) — nothing was sent.`);
+    return;
   }
   if (!named) {
     if (route.thread && cli) return toLive(text);
     if (route.thread) { await say(`⚠️ no chief "${name}" has an armed inbox — nothing was sent.`); return; }
-    const live = await armedConsoles(root);
+    const live = await liveConsoles(root);
     const alias = CHIEF_ALIAS.exec(name || text.split(/\s/, 1)[0]);
     if (alias) {
       if (!name) { name = alias[0]; text = text.slice(alias[0].length).trim(); }
@@ -980,9 +988,9 @@ export async function routeToConsole(
     } else {
       const frag = name && name.length >= 2 ? name.toLowerCase() : "";
       const tiers = frag ? [
-        (c: ArmedConsole) => c.name.includes(name!),
-        (c: ArmedConsole) => c.name.toLowerCase().startsWith(frag) || c.name.toLowerCase().endsWith(frag),
-        (c: ArmedConsole) => c.name.toLowerCase().includes(frag),
+        (c: LiveConsole) => c.name.includes(name!),
+        (c: LiveConsole) => c.name.toLowerCase().startsWith(frag) || c.name.toLowerCase().endsWith(frag),
+        (c: LiveConsole) => c.name.toLowerCase().includes(frag),
       ] : [];
       const hits = tiers.map(t => live.filter(t)).find(h => h.length) ?? [];
       const pinned = hits.length > 1 ? newestChief(hits) : hits[0];
@@ -1004,6 +1012,13 @@ export async function routeToConsole(
   const addressed = name;
   const path = await handoverPath(root, name);
   name = path.at(-1)!;
+  if (!(await listens(root, name))) {
+    const next = await readT3Chief(root, name);
+    if (next) return toThread(next, name, name);
+    if (cli) return toLive(text);
+    await say(`⚠️ nothing reads the inbox file of chief "${name}" (${addressed} handed over) — nothing was sent.`);
+    return;
+  }
   file = consoleInboxPath(root, name)!;
   await forwardAfterHandover(root, path);
   const quoteText = await bridgeQuote(root, msg);
@@ -1013,8 +1028,7 @@ export async function routeToConsole(
   if (!delivered) { await say(`⚠️ no chief "${name}" is listening (it has not armed its inbox) — nothing was sent.`); return; }
   await noteScopeAsk(root, msg.chat_id, name, text);
   try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
-  const busy = (await armedConsoles(root)).some(c => c.name === name && c.busy);
-  await say(`→ chief ${name}${name !== addressed ? ` (${addressed} handed over)` : ""}${busy ? ` — queued, ${BUSY_NOTE}` : ""}`, name);
+  await say(`→ chief ${name}${name !== addressed ? ` (${addressed} handed over)` : ""}`, name);
 }
 
 function replyPath(root: string, chat: number, message: number): string | null {
@@ -3890,7 +3904,7 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
         await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
         await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
       }
-      const file = join(root, "sessions", chat < 0 ? `group_${chat}` : "__chat__", "outbox.jsonl");
+      const file = join(sessionDir(root, await chatSession(root, chat)), "outbox.jsonl");
       const queued = (await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; })).split("\n")
         .map(line => { try { return JSON.parse(line); } catch { return null; } });
       let snapshot: Promise<Map<string, OwedReceipt>> | undefined;

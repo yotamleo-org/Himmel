@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# scripts/lib/test-red-control.sh -- unit tests for the RED-control contract
-# helper.
-#
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

@@ -116,9 +116,6 @@
 # registered chokepoint seams (scripts/chokepoints.json): a relative-entry copy hands off to the
 # anchor's own copy and the seam guard refuses a seam that differs from the session's launch env.
 #
-# The chief doc's `AUTO-GO` / `AUTO-GO-REFUSED` bullet (design 2.5) is written by the caller,
-# worker-event.sh, from this script's answer line.
-#
 # Platform guard: POSIX bash 3.2+, jq, gh, GNU date.
 set -u
 

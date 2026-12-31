@@ -2,8 +2,6 @@
 # Tests for check-unwired-hooks.sh: a hook-named script that no wiring
 # file references fails the lint unless it is on the allowlist with a reason, and the
 # allowlist cannot rot (a wired or vanished entry fails too).
-#
-# Usage: bash scripts/testing/test-unwired-hooks.sh
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
 set -uo pipefail
 
@@ -78,8 +76,5 @@ out=$(run "$T/no-such-root"); rc=$?
 echo "== A the real repo =="
 out=$(bash "$LINT" "$REPO" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && ok "A1 every hook-named script in this checkout is wired or allowlisted" || no "A1 real repo: $out"
-al="$REPO/scripts/testing/unwired-hooks-allowlist.txt"
-n=0; for b in bus-deliver-hook.sh bus-deliver-sessionstart.sh; do grep -q "^$b|" "$al" && n=$((n+1)); done
-[ "$n" -eq 0 ] && grep -q "^bus-deliver-run.js|" "$al" && ok "A2 the two wired bus-deliver hooks are off the allowlist; bus-deliver-run.js stays listed" || no "A2 bus-deliver allowlist entries: hooks listed $n/2, run.js not listed"
 echo; if [ "$fail" -eq 0 ]; then echo "ALL PASSED ($pass)"; exit 0; fi
 echo "FAILED: $fail"; exit 1

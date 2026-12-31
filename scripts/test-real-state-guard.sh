@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # test-real-state-guard.sh — a test on the station cannot write real station state.
-#
-# WHY: an earlier keyring guard's own probes touched real state, so nothing here can. Every tool a
-# door reaches is a recorder first on PATH, HOME and every state root sit under one temp dir, the
-# session bus is dead, and the suite aborts unless each tool resolves to its recorder. The guard's
-# add-only seams make a temp dir and the recorders count as real: a door that fails to refuse reaches
-# a recorder or a temp file, which is what the row counts, and never the real thing.
-#
-# Rows run from this file, so this suite is itself the ancestor test signal. A row that needs a real
-# session runs under $CLAUDE_STUB, a shebang script whose process name is claude: the walk stops there.
 set -uo pipefail
 export HIMMEL_BILLED_OK=1
 
@@ -656,41 +647,36 @@ alert_env bash "$TMP/mog-run.sh" "$root" "$TMP/mog-alert.lib"
 eq "MOG2 the same alert from a test sends nothing" "$(calls bun)" 0
 BR="$FAKE_REAL/bridge"
 mkdir -p "$BR/consoles"
-CHIEF_INBOX="$BR/consoles/chiefx.md"
+CHIEF_SENT_LOG="$BR/t3-sent.log"
 NODEPATH="${PATH#"$BIN":}"
-printf 'hb=%s pid=1 key=- tick=ok state=waiting\n' "$(date +%s)" >"$BR/consoles/chiefx.md.wait"
-mkdir -p "$TMP/cproc/41001"
-printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
-chmod +x "$TMP/cpgrep"
-watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+printf '{"thread":"thread:mcp:chiefx"}\n' >"$BR/consoles/chiefx.t3.json"
+# shellcheck disable=SC2016  # the stub expands these when it runs
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$(cat)" >> "$MERGE_WATCH_ALERT_BRIDGE_ROOT/t3-sent.log"' >"$TMP/t3-send"
+watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send" PATH="$NODEPATH" "$@"; }
 cat >"$TMP/route-run.sh" <<'EOF'
 #!/usr/bin/env bash
 # read-sink-ok: $1 is the lib under test, named by this suite and never outside input
 . "$1"
 _mba_route_chief o/r 2 chiefx "x"
 EOF
-: >"$CHIEF_INBOX"
-: >"$TMP/census.calls"
+: >"$CHIEF_SENT_LOG"
 watch_env bash "$TMP/watch-run.sh" "$MBA"
-eq "M6 a test's route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
-eq "M6 the test guard runs before the census" "$(wc -l <"$TMP/census.calls" | tr -d ' ')" 0
+eq "M6 a test's route to a real bridge appends nothing" "$(wc -c <"$CHIEF_SENT_LOG" | tr -d ' ')" 0
 watch_env bash "$TMP/route-run.sh" "$MBA"
-eq "M6b a test's direct route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
+eq "M6b a test's direct route to a real bridge appends nothing" "$(wc -c <"$CHIEF_SENT_LOG" | tr -d ' ')" 0
 watch_env "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"
-has "M7 a real route to the bridge appends" "$CHIEF_INBOX" "[merge-watch o/r#2]"
+has "M7 a real route to the bridge appends" "$CHIEF_SENT_LOG" "[merge-watch o/r#2]"
 mkdir -p "$TMP/sent-m8" "$TMP/sent-m8w"
 reset
 alert_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8" bash "$TMP/alert-run.sh" "$MBA"
 eq "M8 a test's refused alert leaves no sentinel" "$(find "$TMP/sent-m8" -type f | wc -l | tr -d ' ')" 0
 alert_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8" "$CLAUDE_STUB" bash "$TMP/alert-run.sh" "$MBA"
 eq "M8 a real alert for the same head after a refusal still sends" "$(calls bun)" 1
-: >"$CHIEF_INBOX"
+: >"$CHIEF_SENT_LOG"
 watch_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8w" bash "$TMP/watch-run.sh" "$MBA"
 eq "M8 a test's refused chief route leaves no sentinel" "$(find "$TMP/sent-m8w" -type f | wc -l | tr -d ' ')" 0
 watch_env MERGE_BLOCK_ALERT_DIR="$TMP/sent-m8w" "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"
-has "M8 a real route for the same head after a refusal still appends" "$CHIEF_INBOX" "[merge-watch o/r#2]"
+has "M8 a real route for the same head after a refusal still appends" "$CHIEF_SENT_LOG" "[merge-watch o/r#2]"
 reset
 rc=0; env TELEGRAM_ACCESS_PATH="$TMP/access.json" bash "$root/scripts/luna/vault-stall-alert.sh" "from a test" >/dev/null 2>&1 || rc=$?
 eq "M9 a test's refused vault-stall alert exits 77" "$rc" 77
@@ -704,18 +690,24 @@ if [ -e "$TMP/m9-failed" ]; then fail "M9 a refused cadence alert wrote the send
 has "M9 it says the send was refused" "$TMP/m9.out" "refused"
 eq "M9 and the cadence alert sent nothing" "$(calls bun)" 0
 
-echo "== cadence inbox doors"
+echo "== cadence chief message doors"
+printf '{"thread":"thread:mcp:chiefc"}\n' >"$BR/consoles/chiefc.t3.json"
+printf '{"thread":"thread:mcp:chiefs"}\n' >"$BR/consoles/chiefs.t3.json"
+cat >"$TMP/t3-send-rec" <<'EOF'
+#!/usr/bin/env bash
+{ printf '%s ' "$*"; cat; echo; } >>"$CHIEF_SENT"
+EOF
 CH="$root/scripts/eval/cache-health-cadence.sh"
-CH_INBOX="$BR/consoles/chiefc.md"
-: >"$CH_INBOX"
-ch_env() { env CACHE_HEALTH_CHIEF=chiefc CACHE_HEALTH_REPO="$TMP" CACHE_HEALTH_TELEGRAM_CMD="$BIN/qmd" BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
+CH_SENT="$TMP/ch-sent"
+: >"$CH_SENT"
+ch_env() { env CACHE_HEALTH_CHIEF=chiefc CHIEF_SENT="$CH_SENT" MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send-rec" CACHE_HEALTH_TELEGRAM_CMD="$BIN/qmd" BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
 ch_env bash "$CH" notify "from a test"
-eq "C1 a test's cache-health notice appends nothing to a real bridge inbox" "$(wc -c <"$CH_INBOX" | tr -d ' ')" 0
+eq "C1 a test's cache-health notice sends nothing to a real chief" "$(wc -c <"$CH_SENT" | tr -d ' ')" 0
 ch_env "$CLAUDE_STUB" bash "$CH" notify "from a session"
-has "C2 a real tick's cache-health notice appends" "$CH_INBOX" "[cache-health] from a session"
+has "C2 a real tick's cache-health notice reaches the chief's thread" "$CH_SENT" "thread:mcp:chiefc - [cache-health] from a session"
 SC="$root/scripts/cleanup/steering-cull-cadence.sh"
-SC_INBOX="$BR/consoles/chiefs.md"
-: >"$SC_INBOX"
+SC_SENT="$TMP/sc-sent"
+: >"$SC_SENT"
 mkdir -p "$TMP/sc-repo"
 printf 'rule\n' >"$TMP/sc-repo/CLAUDE.md"
 cat >"$TMP/sc-claude" <<'EOF'
@@ -725,11 +717,11 @@ EOF
 printf '#!/usr/bin/env bash\necho PROCEED\n' >"$TMP/sc-pre"
 chmod +x "$TMP/sc-claude" "$TMP/sc-pre"
 sc_env() { env STEERING_CULL_CLAUDE="$TMP/sc-claude" STEERING_CULL_PREFLIGHT_CMD="$TMP/sc-pre" STEERING_CULL_BACKEND=claude-cli \
-  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
+  STEERING_CULL_STATE_DIR="$TMP/sc-state" STEERING_CULL_DATE=2026-01-01 CHIEF_SENT="$SC_SENT" MERGE_BLOCK_ALERT_T3_SEND="$TMP/t3-send-rec" BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@" >/dev/null 2>&1; }
 sc_env bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-eq "C3 a test's steering-cull proposal appends nothing to a real bridge inbox" "$(wc -c <"$SC_INBOX" | tr -d ' ')" 0
+eq "C3 a test's steering-cull proposal sends nothing to a real chief" "$(wc -c <"$SC_SENT" | tr -d ' ')" 0
 sc_env "$CLAUDE_STUB" bash "$SC" run --repo "$TMP/sc-repo" --proposal-dir "$TMP/sc-prop" --chief chiefs
-has "C4 a real tick's steering-cull proposal appends" "$SC_INBOX" "[steering-cull] proposal"
+has "C4 a real tick's steering-cull proposal reaches the chief's thread" "$SC_SENT" "thread:mcp:chiefs - [steering-cull] proposal"
 
 echo "== doc mirror door"
 DOC="$FAKE_REAL/handovers/doc-d1.md"

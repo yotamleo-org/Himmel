@@ -80,8 +80,6 @@ L70	docs/handover/chief-template.md	anchor	ask	-	git -C "@ANCHOR@" remote -v
 L71	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/lib/usage-preflight.sh"
 L72	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/himmel-doctor.sh" | grep C29
 L73	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="/doccmd-fixed" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status "@SCRATCH@"
-L74	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/handover/chief-kit/chief-wait.sh" "@SB@/inbox.md" --doc "@SCRATCH@" --token BD-x-1 --workers "@SCRATCH@"
-L76	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/worker-event.sh --doc @SCRATCH@ --fleet @SCRATCH@ @SCRATCH@
 L78	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief/chief.sh wrap "@SCRATCH@" release-token-x 'done'
 L79	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/append-results.sh @SCRATCH@ 'LIVE ok'
 PP1	scripts/cr/README.md	wt	ask	bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body> #600215051	bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file @SB@/title --body-file @SB@/body

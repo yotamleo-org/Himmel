@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# test-himmel-doctor-mcp-sources.sh — doctor C82-mcp-sources lists every MCP server with its source layer.
-#   user config (~/.claude.json mcpServers), project .mcp.json, an enabled plugin's .mcp.json,
-#   the himmel lane catalog (scripts/lanes/plugin-profiles.json mcpCatalog) and the runtime
-#   built-in plugins (easel). easel is never listed as unknown; no env or secret value is printed.
-# Every fixture lives under a temp dir; the real HOME and settings are never read.
-# Run: bash scripts/test-himmel-doctor-mcp-sources.sh
+# test-himmel-doctor-mcp-sources.sh: doctor C82 lists every MCP server with its source layer.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"
@@ -59,7 +54,7 @@ has "C82 plugin version pinned by installed_plugins.json" "fixture-pinned [plugi
 lacks "C82 unpinned newer cache version not listed" "fixture-unpinned" "$out"
 has "C82 repo plugin of the himmel marketplace" "fixture-repo [plugin fixrepo]" "$out"
 lacks "C82 repo plugin of the same name from another marketplace not listed" "fixture-shared" "$out"
-has "C82 lane catalog" "himmel-bus [himmel lane catalog]" "$out"
+has "C82 lane catalog" "playwright [himmel lane catalog]" "$out"
 
 echo "== C82: easel has a named source, never unknown =="
 has "C82 easel runtime source" "easel [runtime: built-in cc-plugin-easel plugin of the Claude Code binary]" "$out"

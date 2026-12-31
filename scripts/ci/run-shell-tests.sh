@@ -295,10 +295,6 @@ _suite_timeout_for() {
       printf '1500' ;;
     scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-k].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-k].sh)
       printf '2700' ;;
-    scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
-      printf '1200' ;;
-    scripts/handover/chief-kit/test-chief-wait-pool.sh|scripts/handover/chief-kit/test-chief-wait-pool-b.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool-b.sh)
-      printf '1250' ;;
     scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
@@ -347,14 +343,8 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/hooks/test-check-security-reviewed.sh|*/scripts/hooks/test-check-security-reviewed.sh)
-      printf '1500' ;;
     scripts/graphify/test-refresh-graph-map.sh|*/scripts/graphify/test-refresh-graph-map.sh)
       printf '550' ;;
-    scripts/hooks/test-guard-implementor-dispatch.sh|*/scripts/hooks/test-guard-implementor-dispatch.sh)
-      printf '700' ;;
-    scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
-      printf '2400' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -426,7 +416,6 @@ packaging/aur/test-pkgbuild.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
 scripts/testing/test-claude-mock-turn.sh
-scripts/testing/test-mock-consult-sandbox.sh
 scripts/testing/test-mock-hook-smoke.sh
 scripts/testing/test-mock-hook-live-turn.sh
 scripts/test-plugin-test.sh
@@ -437,15 +426,11 @@ scripts/vm/test-vm-clone-lib.sh  # prim-ok: skip-list reason text, no lock runs 
 scripts/vm/test-provenance-roundtrip-dry.sh
 scripts/upstreams/test-apply-drift-bump.sh
 scripts/release/test-tarball-vs-clone.sh
-scripts/handover/chief-kit/test-chief-wait.sh
-scripts/handover/chief-kit/test-chief-wait-b.sh
 scripts/handover/chief-kit/test-board.sh
 scripts/handover/chief-kit/test-tick.sh
 scripts/handover/chief-kit/test-tick-fields.sh
 scripts/handover/chief-kit/test-tick-fields-b.sh
 scripts/handover/chief-kit/test-tick-b.sh
-scripts/handover/chief-kit/test-chief-wait-r0.sh
-scripts/handover/chief-kit/test-denied-launch-alert.sh
 scripts/handover/chief-kit/test-vault-status.sh
 scripts/handover/chief-kit/test-status-drift.sh
 scripts/handover/chief-kit/test-live-subagents.sh
@@ -454,30 +439,18 @@ scripts/ci/test-ci-lint-tree-gates.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
 scripts/handover/chief-kit/test-tick-nolive.sh
 scripts/handover/chief-kit/test-parked-on-prompt.sh
-scripts/handover/test-bus-idle-waker.sh
 scripts/handover/chief-kit/test-tick-deadwin.sh
-scripts/handover/chief-kit/test-chief-wait-pool.sh
-scripts/handover/chief-kit/test-chief-wait-pool-b.sh
-scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/hooks/test-notify-chief-on-prompt.sh
 scripts/ci/test-gcp-runners.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chain-graph.sh  # prim-ok: skip-list reason text, no file is written here
 scripts/handover/chief-kit/test-station-sync.sh
-scripts/handover/chief-kit/test-chief-wait-intake.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-lease.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-owed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-owed-stale.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-chief-wait-quota.sh  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chief-wait-resume-stale.sh
 scripts/handover/chief-kit/test-orphan-pr-check.sh  # prim-ok: skip-list reason text, no path is canonicalised here
-scripts/handover/chief-kit/test-pr-watch.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-readiness.sh
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-fields-late.sh  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-tick-parked.sh
 scripts/handover/chief-kit/test-tick-pool-stale.sh  # prim-ok: skip-list reason text, no lock runs here
-scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/handover/chief-kit/test-quota-no-hang.sh  # prim-ok: skip-list reason text, no path is canonicalised here
 scripts/evidence/test-compose.sh
 scripts/evidence/test-gate.sh
@@ -585,8 +558,6 @@ scripts/handover/chief-kit/test-worker-doc-lock.sh  flock  # prim-ok: capability
 scripts/hooks/test-check-hook-lib-suites.sh  node
 scripts/hooks/test-check-hook-file-parse.sh  jq
 scripts/hooks/test-crlf-boundary.sh  jq
-scripts/hooks/test-trigger-cr-on-pr-create.sh  jq
-scripts/hooks/test-trigger-cr-on-push.sh  jq
 scripts/lib/test-merge-block-alert.sh  jq
 scripts/observability/test-tool-call-census.sh  jq
 "
@@ -1824,6 +1795,7 @@ if [ -n "$impacted_from_base" ]; then
 ${pr_cap_set}
 "
 fi
+[ "${GITHUB_EVENT_NAME:-}" != pull_request ] || pr_cap_set="$pr_cap_set$only_list_nl"
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
   if [ "$shard_total" -gt 0 ]; then _mf_shard="$((shard_offset + 1))/$shard_total"; else _mf_shard="1/1"; fi
@@ -3247,7 +3219,7 @@ _suite_account() {
 ${suite_key#"$manifest_root"/}
 "*)
           _cap_alert=0
-          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite that its list names or its diff changes or impacts, when it hits its cap twice\n' \
             "$suite" "$dur" "$suite_timeout" "$rc"
           ;;
       esac

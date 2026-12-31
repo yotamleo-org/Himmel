@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Fixture-gated acceptance test for github source fan-out on promotion.
-#
-# Contract: when a github _evidence/ clip is promoted to a Tech subject, the
-# subject lands with a `## References` scaffold ready for deepening (the actual
-# one-hop crawl is the /deepen-subject network runbook) AND the corresponding
-# `Clippings/_deferred.md` tail-skipped row CLEARS (claimed by the new subject).
-# Ledger-tracked + reversible: --revert restores the deferred rows verbatim.
 
 set -u -o pipefail
 

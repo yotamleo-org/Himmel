@@ -1,32 +1,23 @@
 # Chief section — wrapping a worker by hand, and the digest line
 
-Read on demand from the chief doc's `## On demand` (a WRAPPED the waiter did not finish).
+Read on demand from the chief doc's `## On demand` (a WRAPPED worker).
 
 ## Wrapping a worker
 
-**The waiter wraps workers; do not run `worker-event` / `wrap-merged.sh` by hand;
-run any other bounded script as `timeout 90` in the foreground.** A waiter started
-with `--doc` and `--workers-from` runs `worker-event.sh` itself on every new `WRAPPED`
-or `MERGED` worker (`waiter.md`, the script relay) and wakes you only with
-`WAKE worker-event <line> out=<file>` when it could not. A `worker-event.sh` re-run on a
-worker already closed prints `HANDLED noop <label>`. The paths below are for that
-wake, or a chief started without `--workers-from`.
+**Nothing wraps a worker by itself.** For each new `WRAPPED` or `MERGED` worker run the
+call below; run any other bounded script as `timeout 90` in the foreground. The gate scripts
+(`go.sh`, `ready-check.sh`, `ready-go.sh`) take no prefix, and `ready-check.sh` runs in
+the background.
 
-**One call per message.** Write the worker's `WRAPPED` bullet line (or a
-`MERGED` line you wrote yourself) to a file and run
-`bash scripts/handover/chief-kit/worker-event.sh --doc <chief doc> --fleet <manifest> <message-file>`.
-It finds the worker doc by the message's `N<k>` label and runs
-`chief-kit/wrap-merged.sh` (PR state, retire, pull, Results bullet, board). `HANDLED ...`
-means done; `ESCALATE <reason>` means do the steps below by hand. After a merged PR, on a `MERGED` or `WRAPPED` line, it
-also starts `chief-kit/station-sync.sh --pr <n>` detached: the
-`himmel-update.sh --only` steps for the paths the PR touched (a PR touching `scripts/config-ui/` runs `--only config_ui`: it rebuilds the UI bundle and restarts `himmel-ui.service` if active, because the pull above leaves the full update no range to see; a failed or bun-less rebuild leaves `~/.himmel/state/config-ui-rebuild-pending`, so the next sync, whatever it merges, retries it and the verdict reads `BEHIND:config_ui-failed` until it clears; a full update run with no sync rebuilds a bundle built from an older `scripts/config-ui` tree by itself), then `--versions`. The line
-ends `station=pending log=<file>` at once; the tick carries the verdict as `station=`
+**Wrap a merged worker** with `bash scripts/handover/chief-kit/wrap-merged.sh --doc <chief
+doc> --fleet <manifest> <worker doc> [--pr <n>]` (PR state, retire, pull, Results bullet,
+board), then, after a merged PR, start
+`bash scripts/handover/chief-kit/station-sync.sh --pr <n>`: it runs the
+`himmel-update.sh --only` steps for the paths the PR touched (a PR touching `scripts/config-ui/` runs `--only config_ui`: it rebuilds the UI bundle and restarts `himmel-ui.service` if active, because the pull above leaves the full update no range to see; a failed or bun-less rebuild leaves `~/.himmel/state/config-ui-rebuild-pending`, so the next sync, whatever it merges, retries it and the verdict reads `BEHIND:config_ui-failed` until it clears; a full update run with no sync rebuilds a bundle built from an older `scripts/config-ui` tree by itself), then `--versions`. The tick carries the verdict as `station=`
 (`BEHIND:pending` while it runs, `BEHIND:<components>` when behind, nothing when current)
 until the next sync. A station-local edit against the shipped version is printed in the
 log as `LOCAL-DIFF <component> <file>` and the template apply is refused for it:
-upstream the edit or drop it, never discard it silently. You can run
-`wrap-merged.sh --doc <chief doc> --fleet <manifest> <worker doc> [--pr <n>]`
-directly when you already hold the worker doc. The hand sequence below is the
+upstream the edit or drop it, never discard it silently. The hand sequence below is the
 fallback, not the default: a measured chief spent 7 to 9 full-context turns
 per MERGED/WRAPPED on it.
 

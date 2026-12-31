@@ -72,19 +72,10 @@ trigger one of these commands.
 ## Messaging a running chief
 
 `/chief <text>` delivers to the **one live chief**, without needing its
-session name. Live means its waiter heartbeat is `waiting` or `sampling` and
-less than five minutes old. With none live, the line goes to the live T3 chief
-([below](#a-chief-that-runs-in-a-t3-code-thread)); with no T3 chief either,
-nothing is queued. With several
-of one lineage (the same prefix and name), the newest gets it; with several
-lineages, the bridge lists them and asks you to choose
-`/chief <session-name> <text>`. `/chief chief:<project> <text>` reaches the
-newest live chief of that project.
-The first word names a chief only when that inbox already exists; otherwise
-it is part of the bare text. `/chiefs` lists live names, heartbeat timestamps,
-and bucket/project (older chiefs without launch metadata show `unknown`).
-The first word also selects a chief by a unique fragment of its name, and a
-message to a live chief that is busy is queued rather than dropped. `/chief` and `/lockdown` accept any letter
+session name: that is the live T3 chief
+([below](#a-chief-that-runs-in-a-t3-code-thread)). With none, nothing is sent.
+`/chiefs` names it. A message to a busy chief is queued rather than dropped.
+`/chief` and `/lockdown` accept any letter
 case and the `/verb@botname` form. `/console` and `/consoles` are not bridge verbs; they reach the session as ordinary chat.
 These bridge verbs are separate from Claude Code's commands, where `/chief` is the only name.
 
@@ -93,32 +84,23 @@ bridge's saved chat/message-id receipt, not quoted text. The bridge no longer
 announces a chief or offers chief buttons; an old button says it was removed.
 Explicit slash/control commands keep their own routing when sent as replies.
 
-Neither form starts a session. The bridge appends one line to that
-chief's inbox file, `<bridge root>/consoles/<session-name>.md` (default
-`~/.claude/handover/bridge/consoles/`), and the chief watches the file with
-the event waiter started in its ACTION ZERO (`chief-kit/chief-wait.sh`,
-which reads it through `inbox-follow.sh --once` and a read cursor beside the
-file, so a line is never lost across a re-start).
+It starts no session. The line reaches the chief's T3 thread.
 
 - **Who:** only the `allowFrom` operator, in an allowed chat, with a typed (not
   forwarded, not captioned) message. Anyone else's `/chief …` is ordinary
   chat, exactly as before. `access.json` remains the only sender gate.
-- **Ack:** `→ chief <name>` means the line was queued, not that the chief
-  has read it. With no Konsole and no T3 chief, or an ambiguous one, nothing is queued;
-  delivery never creates a chief inbox.
+- **Ack:** `→ T3 chief <name>` means T3 took the line, not that the chief
+  has read it. With no T3 chief nothing is queued.
 - **Reply:** the chief answers through the same outbox as every other bridge
   reply (`bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`); the
   running poller sends it. `--kind chief-reply` gives the reply its class in
   the [message classes](internals/telegram-bridge.md#message-classes) table
-  (escalate, so it reaches you). On Linux the CLI resolves the calling session name
-  automatically when its inbox exists. For an explicit identity (including
-  other platforms), use `reply --chief <session-name> --kind chief-reply <chat_id> <text>`.
+  (escalate, so it reaches you). For an explicit identity, use
+  `reply --chief <session-name> --kind chief-reply <chat_id> <text>`.
 - **Authority:** the line carries your authority (a ruling, a halt or new
   work), as if typed in the chief's terminal. It never changes the chief's
   permissions or settings and never bypasses `merge-on-green.sh`'s own GO
   verification.
-- **A wrapped chief leaves its file behind**, so a line to one is acked but
-  read by no one; check the chief is live before relying on it.
 
 ### A chief that runs in a T3 Code thread
 
@@ -130,7 +112,7 @@ retired one stays retired, pinned or not, until its thread is settled (kept in
 (`{project, checkout, thread, name, since}`) and refreshed behind your messages, because
 T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
 
-With no Konsole chief armed, `/chief <text>`, `/chief chief:<project> <text>`,
+`/chief <text>`, `/chief chief:<project> <text>`,
 `/chiefs`, and plain text in a chief-inbox chat or a reply group all reach that
 thread. A plain private message that is not a reply still
 goes to the ordinary session. A configured `telegram.default_chief` still wins while its thread is live.
@@ -147,13 +129,13 @@ line it sent to the chief it already knew; the next line does not wait for that
 check. A check that a restart cuts off is made at the next start. When T3 does
 not answer it, you are told that the chief could not be checked.
 
-The thread gets the `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
+The thread gets a `[telegram from=… chat=…] <text>` line,
 with ` msg=<message_id>` added inside the brackets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
 A line that arrives more than a minute after you wrote it also carries
 ` written=<UTC time>`.
 
-- **Same gates:** operator-only typed messages, the stale check, and the code
-  screen run before delivery, exactly as for a Konsole chief. A line that waits
+- **Gates:** operator-only typed messages, the stale check, and the code
+  screen run before delivery. A line that waits
   is checked again just before the send. `/lockdown` drops every waiting line
   within about a second, so none is sent later, not even once the lockdown is
   lifted; you get one line for each.
@@ -201,11 +183,6 @@ A line that arrives more than a minute after you wrote it also carries
   sends `👍 read`). `ack` with no id works only when exactly one line in the
   thread has no mark. It prints `acked <chat_id> <message_id>`; when it
   cannot mark it prints the reason to stderr and exits non-zero.
-- **Konsole wins:** an armed Konsole chief, or an inbox file with the addressed
-  name, gets the line through the inbox, not T3. A reply to a chief whose Konsole
-  inbox is gone, or an unset default inbox, goes to the live T3 chief even while
-  another Konsole chief is armed; with no T3 chief the answer is "no live chief".
-
 A fixed name can still be registered for one thread, and `/chief <name> <text>`
 then reaches it:
 
@@ -262,7 +239,7 @@ capability or second factor.
 
 **Break-glass ops.** For an operator away from the station:
 `/station-status`, `/revert-main <pr>`, `/repin-hooks`,
-`/launch-worker <N-label> [--hook-bypass]`, `/cr-reset <pr>`,
+`/launch-worker <N-label>`, `/cr-reset <pr>`,
 `/relaunch-chief [<name>]` and
 `/restart-bridge` and `/allow-rule <id>`. Each is off until named individually in
 `TELEGRAM_AUTO_ACTIONS`. Every op except `/station-status` runs only after the
@@ -270,8 +247,7 @@ operator sends back a one-time `/confirm <code>`, in the same chat within 5
 minutes. Break-glass ops and their `/confirm` run only in the operator's
 private chat with the bot, never in a group.
 
-What each op does, `--admin` on `/revert-main`, `--hook-bypass` on
-`/launch-worker`, lockout recovery and the `/allow-rule` registry:
+What each op does, `--admin` on `/revert-main`, lockout recovery and the `/allow-rule` registry:
 [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops).
 
 After deploying an updated bridge, restart it **at the station** on Linux:

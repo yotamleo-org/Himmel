@@ -234,7 +234,7 @@ const WAITS = {
   "review/conflict": { text: "A fix", said: true }, "checks/running": { text: "CI", said: true }, "checks/failing": { text: "A fix", said: true },
   "go/green": { text: "The chief’s go" }, "go/queue": { text: "Its turn", said: true },
   "todo/sign": { text: "You", said: true }, "todo/locked": { text: "Another agent", said: true }, "todo/proof": { text: "The proof agent", said: true },
-  "todo/decide": { text: "The chief" }, "agent/blocked": { text: "The chief" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
+  "todo/decide": { text: "The chief" }, "checks/parked": { text: "The chief" }, "go/signed": { text: "The merge" },
 };
 function waitOf(model, t) {
   const open = openBlockers(model, t);

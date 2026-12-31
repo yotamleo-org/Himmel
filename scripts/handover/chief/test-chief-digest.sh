@@ -72,7 +72,6 @@ digest="${docA%.md}-DIGEST.md"
 rc=0
 out="$(chief next --bucket dgdst --doc "$docA" 2>&1)" || rc=$?
 check "0 next succeeds on the fixture" "$rc" "0"
-marker_txt="$(cat "$(printf '%s\n' "$out" | sed -n 's/^relay-on-live: //p' | head -n 1)" 2>/dev/null)"
 
 named="$(sed -n 's/^> predecessor.s learnings in \*\*\([^*]*\)\*\*.*$/\1/p' "$docB" | head -n 1)"
 named_path="$root/tester/dgsrc/${named##*/}"
@@ -142,10 +141,6 @@ out4="$(chief next --bucket dgdst4 --doc "$docA4" 2>&1)"
 check "2 an existing digest is left unchanged" "$(cat "${docA4%.md}-DIGEST.md")" "KEEP"
 check "2 next says the digest exists" "$(printf '%s\n' "$out4" | grep -c '^digest: .* (exists — left unchanged)$')" "1"
 
-check "3 next arms exactly one relay-on-live marker" "$(printf '%s\n' "$out" | grep -c '^relay-on-live: ')" "1"
-check "3 the marker names the successor session and doc, two lines" "$(printf '%s\n' "$marker_txt" | wc -l | tr -d ' ')" "2"
-check "3 marker line 1 is the successor session" "$(printf '%s\n' "$marker_txt" | sed -n 1p)" "DEMO-nextleg-${today}B-chief"
-check "3 marker line 2 is the successor doc" "$(printf '%s\n' "$marker_txt" | sed -n 2p)" "$docB"
 ss="$REPO_REAL/docs/handover/chief-sections/successor-start.md"
 check "3 successor-start.md states the single relay once" "$(grep -c 'sends exactly one relay at hand-over' "$ss")" "1"
 check "3 successor-start.md has the successor read the digest" "$(grep -c 'DIGEST' "$ss" | awk '{ print ($1 >= 1) ? "yes" : "no" }')" "yes"

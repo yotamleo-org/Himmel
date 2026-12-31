@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# evidence: the pool wake suite and the tick fields suite each run as two parts — on Linux with the default settings the CI runner gives both pool parts the pool suite's long time limit and both tick fields parts the usual one, each part has one daily tier row and one measured time, and the two parts of each suite hold as many check lines as its one file had.
+# evidence: the tick fields suite runs as two parts — on Linux with the default settings the CI runner gives both parts the usual time limit, each part has one daily tier row and one measured time, and the two parts hold as many check lines as the one file had.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/handover/chief-kit/test-tick-fields-b.sh
-# not-shown: the time of each part on a CI runner, which only the daily timing run can measure (https://github.com/yotamleo-org/Himmel), and a run of the four suites themselves
+# not-shown: the time of each part on a CI runner, which only the daily timing run can measure (https://github.com/yotamleo-org/Himmel), and a run of the two suites themselves
 set -u
 
 kit="scripts/handover/chief-kit"
 runner="scripts/ci/run-shell-tests.sh"
-[ -f "$kit/test-chief-wait-pool.sh" ] && [ -f "$runner" ] || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
+[ -f "$kit/test-tick-fields.sh" ] && [ -f "$runner" ] || { echo "EVIDENCE-CLAIM fails: no checkout"; exit 1; }
 
 export SUITE_TIMEOUT=600 SUITE_TIMEOUT_EXPLICIT=""
 eval "$(awk '/^_suite_timeout_for\(\) \{$/ { p = 1 } p { print } p && /^}$/ { exit }' "$runner")"
@@ -47,8 +47,7 @@ suite() {
     [ "$total" -ge "$had" ] || bad="$bad $name-checks"
 }
 
-suite test-chief-wait-pool 1250 356
-suite test-tick-fields 600 357
+suite test-tick-fields 600 354
 
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"

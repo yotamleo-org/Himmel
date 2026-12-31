@@ -1,32 +1,6 @@
 #!/usr/bin/env bash
 # afk/stop-marker — graceful-halt marker for /afk-shift sessions.
-#
-# The marker file is what `/afk-shift`
-# (and the AFK-mode runbook Phase 3 impl loop) polls between
-# dispatches. When set, the dispatcher finishes the in-flight subagent +
-# halts before starting the next one. No subprocess kills — graceful only.
-# `/stop --hard` is a Claude-side action handled in the slash command body
-# (calls TaskStop on in-flight subagents); this script handles the marker
-# lifecycle only.
-#
-# Marker path: ~/.claude/.overnight-stop in the himmel clone,
-# ~/.claude/afk/<project key>/.overnight-stop in an adopted project
-# (project-state.sh), so a stop halts only its own project's shift; `check`
-# also honours the clone's global marker, so a /stop from the clone halts all. Single
-# file, no content needed — existence is the signal. Stored under $HOME so it
-# survives worktree pruning.
-#
-# Subcommands:
-#   set     Touch the marker. Idempotent (no-op if already set).
-#   check   Exit 0 if the marker (or the global one) exists, 1 otherwise. Silent.
-#   clear   Remove the marker. Idempotent. Aliases: reset, rm.
-#   status  Print human-readable state to stdout. Always exits 0.
-#
-# Exit codes:
-#   0  command succeeded (or check found marker present)
-#   1  check found marker absent
-#   2  usage / unknown subcommand
-#   3  filesystem error (can't create/remove)
+# Exit: 0 done or marker present, 1 check found no marker, 2 usage, 3 marker directory unusable.
 set -uo pipefail
 
 # shellcheck source=project-state.sh
@@ -59,6 +33,12 @@ Environment:
   AFK_STOP_DIR          Override marker directory.
                         Default: $HOME/.claude in the himmel clone,
                         $HOME/.claude/afk/<project key> in an adopted project.
+
+In an adopted project, check also honours the marker in $HOME/.claude, so a stop
+set in the himmel clone halts every shift (not when AFK_STOP_DIR is set).
+
+Exit codes: 0 done (check: marker present), 1 check found no marker, 2 usage,
+3 marker directory unresolvable or not writable.
 EOF
 }
 

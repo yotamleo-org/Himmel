@@ -3,6 +3,7 @@
 # not-shown: a real scheduled arm refusing at fire time, and the live station ledger
 # not-shown: the other tick fields, which this driver runs with their probes switched off
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 TICK="scripts/handover/chief-kit/tick.sh"
 [ -f "$TICK" ] || { echo "EVIDENCE-CLAIM fails: $TICK is absent at this commit"; exit 1; }

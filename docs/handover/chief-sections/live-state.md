@@ -58,8 +58,7 @@ merged-PR list, or a failed history write, keeps the line). A line whose every
 > `orphan-pr-check.sh` and the tick's `unowned-prs=` read a HELD entry with no trigger or no
 > resume doc as unowned. An entry holds only the PRs and keys written before its hold word: a blocker
 > named after it (`#5699 HELD waits on 5700 ...`) or in a `wake=`/`resume=` token stays unowned. Until the trigger fires the
-> entry is quiet; once it fires the tick lists it in `relaunch=` and the waiter wakes
-> `WAKE relaunch-owed <PR> <resume doc>`. `chief.sh next` drops such an entry once its PR is merged or
+> entry is quiet; once it fires the tick lists it in `relaunch=`. `chief.sh next` drops such an entry once its PR is merged or
 > closed. A HELD entry without a trigger and a resume doc, and any segment with no hold word, is seeded as before.
 >
 > **Every nonce and lock token is a single backtick span, one per worker, with no

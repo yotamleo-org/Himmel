@@ -5,6 +5,7 @@
 # feature: housekeeping
 # mutate: scripts/worktree.sh::NO_ACCOUNTING=1; shift
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 
 repo="${EVIDENCE_REPO:-$PWD}"
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # vault-status.sh — One-token health of the luna vault's commit
-# path, for tick.sh's vault= field and chief-wait.sh's wake:
+# path, for tick.sh's vault= field:
 #   ok               nothing staged/dirty past the threshold, nothing unpushed past it
 #   STALL:<age>,<n>[,<reason>]  <n> staged/modified tracked files, the oldest <age> old (the
 #                    auto-commit is stuck: reproduce with `git -C <vault> hook run pre-commit`);

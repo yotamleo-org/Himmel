@@ -7,7 +7,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 Chiefs hand over at **400 turns or 120 M cumulative cache-read** (`chief-budget.sh`), whichever comes first. Context fill never forces a hand-over: a session compacts at its provider's own summary point.
 
 ```bash
-/chief next --arm --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
+/chief next --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
 ```
 
 **Name your own document, bucket, prefix and model explicitly.** Without
@@ -21,28 +21,27 @@ on. The rendered chief doc carries the exact command with all four already
 filled in.
 
 `next` writes the successor stub (letter bumped, pointed at this chief and
-its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and launches the
-successor on a signal file. The letter rolls past Z in bijective base-26 (Z →
+its HANDOFF) and the predecessor's `-HANDOFF.md` skeleton, and prints the
+successor's launch line. The letter rolls past Z in bijective base-26 (Z →
 AA → AB → … → ZZ, then refuses) instead of ever refusing at Z; pass `--date
 <YYYY-MM-DD>` to pre-mint tomorrow's first chief (`A`) immediately, near
 midnight, instead of waiting for the date to roll over. Fill in the HANDOFF
 (head, what is in flight worker by worker with nonces and lock tokens, rulings made,
-the held queue in launch order, what wrapped), then `touch` the signal path
-that `next --arm` printed and hand your live workers over by name.
+the held queue in launch order, what wrapped), then start the successor's T3
+thread and hand your live workers over by name.
 
 **Re-brief your live workers before you release**. Each
 worker's brief names *you* as its chief, and a successor is a different session
 on a different socket: the successor names itself to you during its ACTION ZERO,
-you relay each worker to it from your own thread. `next` leaves every chief a `WAKE relay-on-live`
-unless it passed `--no-relay-on-live`. Send each live worker's thread one `t3_thread_send`,
+you relay each worker to it from your own thread. Once your successor's thread has started, send each live worker's thread one `t3_thread_send`,
 `mode: "steer"`, once:
 
 ```text
 SUCCESSION relay from <you>: your chief is now <successor>. Your current token `<token>`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: <successor> replaces <you>
 ```
 
-The worker's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor's
-waiter tallies it). The relay carries no fresh token: the worker keeps its own. A fresh token comes
+The worker's quote-back is the `SUCCESSION accepted` Results bullet in its own doc (the successor
+reads them). The relay carries no fresh token: the worker keeps its own. A fresh token comes
 only from a chain through `worker-token.sh rotate`, or from `worker-token.sh reissue`
 (below); never make one by hand for a worker the record covers.
 Each token you quote is the record's current one (`worker-token.sh current <doc>`), the
@@ -75,8 +74,7 @@ reads `pending=<g>:-`). When that bullet appears, run `worker-token.sh set <doc>
 confirms a reissued generation, because the bullet was already in the doc before the token existed.
 
 **A refused quote.** The chief learns of it from the worker's silence after a quoted
-message; for a GO that is `WAKE silent-go` with its `SILENT-WORKER-MERGE`,
-`SILENT-WORKER-MERGE-FAILED` or `SILENT-WORKER-MERGE-HELD` line. Run
+message; nothing wakes you for it, so look at the worker's doc after a GO. Run
 `worker-token.sh tokens <doc>`, send one direct message per listed generation, each
 quoting one token and carrying no revision, asking for a `LIVE — PROBE <g> ok` bullet
 (`PROBE <g>` in the message), then run `worker-token.sh set <doc> <g>` for the
@@ -96,16 +94,14 @@ tick reads `nonces=UNCONFIRMED:<worker>` until each worker's own `SUCCESSION
 accepted` bullet names the successor (`RELAYED:<worker>`, a relay that kept the
 worker's token, is valid) or the worker has rotated.
 
-**Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
-line is the whole tail: relay each worker, then send `RELAYED` to the successor
+**Release your lock right after you send `RELAYED`.** The whole tail is: relay each worker, then send `RELAYED` to the successor
 (naming the workers you could not relay, and why: ACTION ZERO step 9), then run
-`chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
-the launch has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
+`chief.sh wrap`. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
 successor sends a worker you named as not relayed the token-chain form itself, and the
 himmel-bus redirect delivers a late record to the live successor. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
-without waiting for the quote-backs; workers that did not quote back are named
-on the successor's informational `WAKE succession partial`.
+without waiting for the quote-backs; a worker that did not quote back reads
+`UNCONFIRMED` on the successor's tick.
 
 <!-- mem:8d14bb881ebb -->
 A session's "safe to exit" is not evidence either. Before you exit a detached
@@ -151,9 +147,14 @@ A session whose record does not start at its own startup, or whose checkout no
 longer wires the hook, falls back to the transcript reader. That covers a
 session started before the hooks were wired, a session outside a himmel
 checkout, and one whose worktree moved to a branch without the hook. The reader
-answers only on the Claude Code versions it was probed on and otherwise says
-unknown, and unknown refuses the wrap. Such a session on a newer Claude Code is
-closed by hand by the operator, once `/tasks` in it shows nothing running.
+decides from the session's own files, whatever the Claude Code version. Every
+helper the session started needs its entry under `subagents/`, and a helper is
+finished when its completion is newer than its own last line. A start that ended
+in an error needs no entry, nor does one copied from the session this one
+continues; a workflow needs its completion notice. A missing entry, an
+unreadable file or an unknown form makes the answer unknown, and unknown refuses
+the wrap. The operator closes such a session by hand, once `/tasks` in it shows
+nothing running.
 
 A record line that cannot be read makes the answer unknown. Move the record
 aside, and the session is read as having none.

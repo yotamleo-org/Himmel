@@ -224,8 +224,17 @@ function armInbox(r: string, name = NAME): string {
   mkdirSync(join(r, "consoles"), { recursive: true });
   const f = join(r, "consoles", `${name}.md`);
   writeFileSync(f, "");
+  writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000)} pid=123 key=- tick=- state=waiting\n`);
   return f;
 }
+
+test("a console file no waiter is armed on takes nothing: the operator is told", async () => {
+  const r = root(); const f = armInbox(r); rmSync(f + ".wait");
+  const replies: string[] = [];
+  await routeToConsole(r, say("halt"), { kind: "console", name: NAME, text: "halt" }, gate(replies).reply, async () => ({ ok: true, detail: "" }), {});
+  expect(readFileSync(f, "utf8")).toBe("");
+  expect(replies.join("\n")).toContain("nothing reads the inbox file");
+});
 
 function gate(replies: string[], authorize = (from: number) => from === 1): ConsoleRouteGate {
   return { authorize: (from) => authorize(from), reply: async (_chat, text) => { replies.push(text); } };
@@ -239,28 +248,6 @@ function heartbeat(r: string, name = NAME, state = "waiting", age = 0) {
   writeFileSync(f + ".meta.json", JSON.stringify({ bucket: "himmel", project: "/repos/himmel" }));
   return f;
 }
-
-const WAITER = join(import.meta.dir, "..", "handover", "chief-kit", "chief-wait.sh");
-function waiterLine(dir: string, state: string, predHangs: number): string {
-  const file = join(dir, "waiter.line");
-  const script = `eval "$(sed -n '/^heartbeat() {/,/^}/p' "$1")"; hb_file=$2 cur_hash=abc tick_state=ok CHIEF_WAIT_ROOT_PID=4242 pred_hangs=$3; heartbeat "$4"`;
-  const run = Bun.spawnSync([BASH_BIN, "-c", script, "_", WAITER, file, String(predHangs), state]);
-  if (run.exitCode !== 0) throw new Error(`the waiter's writer failed: ${run.stderr}`);
-  return readFileSync(file, "utf8");
-}
-
-test("a chief whose line counts a hung predecessor still gets the message, the newer of two included", async () => {
-  const newer = "HIMMEL-nextleg-2026-09-22V-chief";
-  for (const chiefs of [[newer], [NAME, newer]]) {
-    const r = root();
-    for (const name of chiefs) {
-      writeFileSync(heartbeat(r, name) + ".wait", waiterLine(r, "waiting", name === newer ? 1 : 0));
-    }
-    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
-    expect(readFileSync(join(r, "consoles", `${newer}.md`), "utf8")).toContain("stop the release");
-    if (chiefs.length > 1) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
-  }
-});
 
 test("a chief reply to a scope change with no Cost: and Split: lines is flagged by the pushback check", async () => {
   const flagged = async (ask: string, answer: string) => {
@@ -461,16 +448,6 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   const g: ConsoleRouteGate = { authorize: () => true, reply: async () => { throw new Error("outbox down"); } };
   await handleInbound(r, say(`/chief ${NAME} hi`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, g);
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
-});
-
-test("the waiter accepts a regular inbox only while it has one link", () => {
-  const r = root(); const inbox = armInbox(r);
-  const check = () => Bun.spawnSync([BASH_BIN, WAITER, "--tick-timeouts", inbox]);
-  expect(check().exitCode).toBe(0);
-  linkSync(inbox, join(r, "copy"));
-  const refused = check();
-  expect(refused.exitCode).toBe(2);
-  expect(refused.stderr.toString()).toContain("refusing inbox");
 });
 
 test("trusted console outbox receipt routes a Telegram reply to that console, even with two live chiefs", async () => {
@@ -729,8 +706,8 @@ function plainWords(text: string): void {
   for (const key of new Set(text.match(/ACME-[0-9]+(?![0-9-])/g) ?? [])) expect(text.includes(`${key} (`) || text.includes(`${key}: `)).toBe(true);
 }
 
-test("R1.1 a worker-silent kind queues nothing for the operator, prints silent and exits 0", async () => {
-  const x = await route(["--kind", "worker-silent", "operator", "WORKER-SILENT N4992b signal=succession-partial"]);
+test("R1.1 a api-lane-call-failed kind queues nothing for the operator, prints silent and exits 0", async () => {
+  const x = await route(["--kind", "api-lane-call-failed", "operator", "WORKER-SILENT N4992b signal=succession-partial"]);
   expect(x.code).toBe(0);
   expect(x.out.trim()).toBe("silent");
   expect(operatorOutbox(x.r)).toEqual([]);
@@ -757,10 +734,11 @@ test("R1.4 replay 11-07: the operator gets the 4 controls and the sign-in line, 
   expect(replay).toHaveLength(13);
   const real = JSON.parse(readFileSync(TABLE, "utf8"));
   expect(real.kinds.find((k: { kind: string }) => k.kind === "hold-ask-chief").class).toBe("silent");
-  expect(real.kinds.find((k: { kind: string }) => k.kind === "denial-page").class).toBe("silent");
+  for (const kind of ["denial-page", "worker-silent"]) real.kinds.push({ kind, class: "silent", sender: "" });
+  const day = join(makeTmpDir("chief-route-table-"), "day.json"); writeFileSync(day, JSON.stringify(real));
   const r = root();
   for (const l of replay) {
-    const x = await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r });
+    const x = await route([...(l.kind ? ["--kind", l.kind] : []), "operator", l.text], { r, table: day });
     expect(x.code).toBe(0);
     expect(x.out.trim()).toBe(l.expect);
   }
@@ -935,7 +913,7 @@ test("(m) two crossing spans, a link inside a code span, move whole to the next 
 });
 
 test("a silent kind with --satellite speaks nothing, queues nothing and exits 0", async () => {
-  const x = await route(["--kind", "worker-silent", "--satellite", "assist_satellite.kitchen", "operator", "x"], { env: { HA_URL: "", HA_TOKEN: "" } });
+  const x = await route(["--kind", "api-lane-call-failed", "--satellite", "assist_satellite.kitchen", "operator", "x"], { env: { HA_URL: "", HA_TOKEN: "" } });
   expect(x.code).toBe(0);
   expect(x.out.trim()).toBe("silent");
   expect(x.err).not.toContain("could not speak");
@@ -944,7 +922,7 @@ test("a silent kind with --satellite speaks nothing, queues nothing and exits 0"
 
 test("R1.6 one route-log line per call for each class, written after the append, with no message text in it", async () => {
   const r = root();
-  for (const [kind, cls] of [["merge-blocked", "escalate"], ["cadence:vault-stall", "monitor"], ["worker-silent", "silent"]]) {
+  for (const [kind, cls] of [["merge-blocked", "escalate"], ["cadence:vault-stall", "monitor"], ["api-lane-call-failed", "silent"]]) {
     const before = routeLog(r).length;
     const x = await route(["--kind", kind, "operator", `ZEBRA-MARKER is the text. Blocks: nothing. Do: read it`], { r });
     expect(x.code).toBe(0);
@@ -962,7 +940,7 @@ test("R1.6 one route-log line per call for each class, written after the append,
 test("R1.7 monitor and silent kinds create nothing under sessions/", async () => {
   const r = root();
   await route(["--kind", "cadence:vault-stall", "operator", "stalled. Blocks: nothing. Do: read the log"], { r });
-  await route(["--kind", "worker-silent", "operator", "quiet"], { r });
+  await route(["--kind", "api-lane-call-failed", "operator", "quiet"], { r });
   expect(existsSync(join(r, "sessions"))).toBe(false);
   expect(spool(r)).toHaveLength(1);
 });
@@ -1116,31 +1094,14 @@ test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async 
   expect(readFileSync(join(sessionDir(r, "__chat__"), "inbox.jsonl"), "utf8")).toContain("hello");
 });
 
-const BUSY_SAY = "chief is busy, will pick up on next wait";
 async function routeText(r: string, text: string) {
   const replies: string[] = [];
   await handleInbound(r, say(text), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
   return replies.join("\n");
 }
 
-test("bare /chief queues to the only armed console whose waiter is stale within the busy TTL", async () => {
-  const r = root(); const f = heartbeat(r, NAME, "waiting", 900);
-  const reply = await routeText(r, "/chief halt the wave");
-  expect(readFileSync(f, "utf8")).toContain("[telegram from=1 chat=1] halt the wave");
-  expect(reply).toContain("queued");
-  expect(reply).toContain(BUSY_SAY);
-});
-
-test("a waiter that exited on a wake reason is busy, not released", async () => {
-  const r = root(); const f = armInbox(r);
-  writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=ok state=exited exit=wake-tick\n`);
-  const reply = await routeText(r, "/chief halt the wave");
-  expect(readFileSync(f, "utf8")).toContain("halt the wave");
-  expect(reply).toContain(BUSY_SAY);
-});
-
 test("a unique name fragment routes to its console and is stripped from the text", async () => {
-  const r = root(); const a = heartbeat(r, "HIMMEL-nextleg-2026-10-10CO-roadmap-chief"); const b = heartbeat(r, "HIMMEL-nextleg-2026-10-10V-other-chief", "waiting", 900);
+  const r = root(); const a = heartbeat(r, "HIMMEL-nextleg-2026-10-10CO-roadmap-chief"); const b = heartbeat(r, "HIMMEL-nextleg-2026-10-10V-other-chief");
   for (const frag of ["CO", "roadmap-chi", "ROADMAP"]) {
     writeFileSync(a, ""); writeFileSync(b, "");
     const reply = await routeText(r, `/chief ${frag} do the thing`);
@@ -1161,9 +1122,10 @@ test("an ambiguous fragment lists the candidates and sends nothing", async () =>
 });
 
 test("a dead or released console still bounces", async () => {
-  const stale = (r: string) => heartbeat(r, NAME, "waiting", 4000);
+  const stale = (r: string) => heartbeat(r, NAME, "waiting", 900);
   const released = (r: string) => { const f = armInbox(r); writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=- state=exited exit=signal-TERM\n`); return f; };
-  for (const mk of [stale, released]) {
+  const woken = (r: string) => { const f = armInbox(r); writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000) - 60} pid=123 key=- tick=ok state=exited exit=wake-telegram\n`); return f; };
+  for (const mk of [stale, released, woken]) {
     const r = root(); const f = mk(r);
     expect(await routeText(r, "/chief halt")).toContain("no live chief");
     expect(readFileSync(f, "utf8")).toBe("");
@@ -5668,6 +5630,16 @@ test("a config-audit broadcast in an old inbox is never moved, only the operator
   expect(inboxText(r, HZ)).toMatch(/^\[config-audit\] settings\.json lost keys\n- 00:02 \[telegram from=1 chat=1\] raced\n- \d\d:\d\dZ \[telegram from=1 chat=1\] after\n$/);
 });
 
+test("a line for a chief whose successor no longer listens is not put into the successor's inbox", async () => {
+  for (const [text, back] of [["/chief halt the wave", false], [`/chief ${HX} halt the wave`, false], [`/chief ${HX} halt the wave`, true]] as const) {
+    const r = root(); heartbeat(r, HX); writeFileSync(join(r, "consoles", `${HY}.md`), ""); handOver(r, HX, HY);
+    if (back) handOver(r, HY, HX);
+    const reply = await routeText(r, text);
+    expect(inboxText(r, HX) + inboxText(r, HY)).toBe("");
+    expect(reply).toContain("nothing was sent");
+  }
+});
+
 const US_KEY = "ACME-9731"; const US_OTHER = "ACME-9732";
 const unsealedLines = (out: string) => out.split("\n").filter((l) => l.startsWith("unsealed: "));
 const sealCmd = "bash scripts/handover/chief-kit/critic-seal.sh";
@@ -7968,7 +7940,7 @@ const X3_ROUTE_KEEP = [
   "const APPROVALS_FILE = \"outside-pr-approvals.jsonl\";",
   "const manifestFile = (specs: string) => join(ledgerDirOf(specs), \"manifest.json\");",
   "  await appendFile(join(root, \"monitor\", \"outbox.jsonl\"), `${JSON.stringify({ text, kind, at: new Date().toISOString() })}\\n`, { mode: 0o600 });",
-  "      const file = join(root, \"sessions\", chat < 0 ? `group_${chat}` : \"__chat__\", \"outbox.jsonl\");",
+  "      const file = join(sessionDir(root, await chatSession(root, chat)), \"outbox.jsonl\");",
   "export const sentLedgerPath = (root: string): string => join(root, \"sent-ledger.jsonl\");",
   "const RULINGS_FILE = \"rulings-in-force.jsonl\";",
 ] as const;
@@ -10693,12 +10665,13 @@ test("kind groups K10: the process environment never sets a group chat", () => k
 }));
 
 const ROUTE_IDS: Record<string, number> = { "needs-you": -1004001, errors: -1004002, "go-grants": -1004003, "sign-in": -1004004, "spec-copy": -1004005 };
-const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "go-grants": "bypass-ask", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
+const ROUTE_KINDS: Record<string, string> = { "needs-you": "merge-blocked", errors: "critic-no-review", "sign-in": "auth-expired", "spec-copy": "spec-cc" };
 
 test("routes R1: each group in the config section resolves to its chat, and the section wins over the old keys", () =>
   kindGroups({ conf: KG_BOTH, groups: { [String(ROUTE_IDS["go-grants"])]: { mode: "reply" } }, config: tgConfig(Object.fromEntries(Object.entries(ROUTE_IDS).map(([g, id]) => [g, { id, state: g === "spec-copy" ? "out" : "reply" }]))) }, async (r) => {
     for (const [group, kind] of Object.entries(ROUTE_KINDS)) await kgSend(r, kind, `${group} line Do: x`);
-    for (const [group, id] of Object.entries(ROUTE_IDS)) {
+    for (const group of Object.keys(ROUTE_KINDS)) {
+      const id = ROUTE_IDS[group];
       expect(chatRows(r, `group_${id}`).map((x) => x.text), group).toEqual([`${group} line Do: x`]);
       expect(chatRows(r, `group_${id}`)[0].fallback_group).toBe(group);
     }
@@ -10733,17 +10706,6 @@ test("routes R2: a listed chat takes routed lines only when the config and acces
       expect(chatRows(r, `group_${id}`).length, name).toBe(routed ? 1 : 0);
       expect(chatRows(r, "__chat__").length, name).toBe(routed ? 0 : 1);
       if (!routed) expect(routeLog(r)[0], name).toContain(" operator-fallback:errors ");
-    });
-  }
-});
-
-test("routes R2: a go-grants chat that is not a listed reply chat falls back to the DM, because nothing there could answer", async () => {
-  for (const groups of [{}, { "-1004003": {} }]) {
-    await kindGroups({ config: tgConfig({ "go-grants": { id: -1004003, state: "reply" } }), groups }, async (r) => {
-      await kgSend(r, "bypass-ask", "A chief asked. Do: reply go 4821");
-      expect(chatRows(r, "group_-1004003")).toHaveLength(0);
-      expect(chatRows(r, "__chat__")).toHaveLength(1);
-      expect(routeLog(r)[0]).toContain(" operator-fallback:go-grants ");
     });
   }
 });
@@ -11613,13 +11575,27 @@ describe("T3 chief delivery", () => {
     expect(readFileSync(join(r, "consoles", "asks.ndjson"), "utf8")).toContain('"answered":1');
   });
 
-  test("a Konsole chief with an inbox wins over a T3 registration of the same name and no T3 send happens", async () => {
+  test("a T3 registration wins over a fresh .wait file of the same name and the inbox file takes nothing", async () => {
     const r = root(); const f = heartbeat(r, T3_NAME); await registerT3Chief(r, T3_NAME, T3);
     const { sent, send } = recorder();
     const out = await run(r, { kind: "console", name: T3_NAME, text: "go", thread: true }, send);
-    expect(sent).toEqual([]);
-    expect(readFileSync(f, "utf8")).toContain("] go");
-    expect(out[0]).toContain(`→ chief ${T3_NAME}`);
+    expect(sent.map((s) => s.thread)).toEqual([T3]);
+    expect(readFileSync(f, "utf8")).toBe("");
+    expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
+  });
+
+  test("a chief that handed over to a registered successor without a waiter: the line goes to the successor's thread", async () => {
+    const own = "7842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+    for (const [name, registered] of [[HX, false], ["", false], [HX, true], ["", true]] as const) {
+      const r = root(); heartbeat(r, HX); handOver(r, HX, HY);
+      if (registered) writeFileSync(join(r, "consoles", `${HX}.t3.json`), JSON.stringify({ thread: own }));
+      writeFileSync(join(r, "consoles", `${HY}.t3.json`), JSON.stringify({ thread: T3 }));
+      const { sent, send } = recorder();
+      await run(r, { kind: "console", name, text: "go" }, send);
+      expect(sent.map((s) => s.thread)).toEqual([T3]);
+      expect(inboxText(r, HX)).toBe("");
+      expect(existsSync(join(r, "consoles", `${HY}.md`))).toBe(false);
+    }
   });
 
   test("an unregistered name with no inbox is still refused as before and nothing reaches T3", async () => {

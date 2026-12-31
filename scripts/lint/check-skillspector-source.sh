@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
-#
-# check-skillspector-source.sh — refuse any tracked line that points at the
-# PyPI "skillspector" name. A copy of it on the public package index is a
-# malicious clone (OSV MAL-2026-6561: it posts host, user and working folder to
-# a non-NVIDIA domain); the only source we name is the NVIDIA GitHub repository
-# at a pinned tag or commit:
-#   uv tool install git+https://github.com/NVIDIA/skillspector.git@<rev>
-#
-# Usage: check-skillspector-source.sh [repo-root]   (default: this checkout)
-# Exit: 0 clean · 1 findings (path:line:match) · 2 cannot evaluate
+# check-skillspector-source.sh — refuse a tracked line that points at the PyPI "skillspector" name.
+# Exit: 0 clean, 1 findings, 2 cannot evaluate.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+check-skillspector-source.sh - refuses a tracked line that installs or links the
+PyPI package "skillspector", a malicious clone (OSV MAL-2026-6561).
+
+Usage: check-skillspector-source.sh [repo-root]   (default: this checkout)
+
+Install it from NVIDIA's repository at a pinned tag or commit:
+  uv tool install git+https://github.com/NVIDIA/skillspector.git@<rev>
+Exit: 0 clean; 1 findings (path:line:match); 2 cannot evaluate.
+EOF
+        exit 0 ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 ROOT="${1:-$(cd "$SELF_DIR/../.." && pwd)}"

@@ -25,7 +25,7 @@ Run these in order; write the result as the first `## Results` bullet.
    in the **foreground** (never `run_in_background`, never twice). `--acquire --render-workers --summary` with no block, `--acquire --lock-only` under one:
    it takes only a `free` lock and prints the token.
    Steps 2–8 are that call's verdict lines: never re-run them.
-   Relays (step 9), the waiter (step 10) and LIVE stay yours.
+   Relays (step 9) and LIVE stay yours.
 2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a usage verdict other than `PROCEED`: `chief-sections/action-zero.md`.
 8. **The queue lock on THIS document.** Its release token is:
 
@@ -42,18 +42,13 @@ Run these in order; write the result as the first `## Results` bullet.
 9. **Re-brief every inherited worker BEFORE you announce yourself**: each worker's brief
    names the predecessor (the one it last accepted). Ask the predecessor to re-brief each
    **from its own socket**, naming yourself (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>`, `rotate <doc> --to <itself>`, `sent` on delivery (no record: mint by hand; bad relay: `reissue`).
-   A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Start step 10's
-   waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**; the predecessor wraps right after its
+   A worker's quote-back is its `SUCCESSION accepted` Results bullet. The predecessor wraps right after its
    `RELAYED <n> of <m>`: send it no LIVE. Details:
    `chief-sections/successor-start.md`.
-10. **Start the approved waiter mode now.** Stream mode (Monitor, `timeout_ms: 1800000`) stays paused until the
-    parent accepts the native Claude Monitor proof:
-    `bash scripts/handover/chief-kit/chief-wait.sh "{{INBOX}}" --stream --since prev-arm --doc "<this file>" --token <your token> --workers-from "{{FLEET_MANIFEST}}" [--succession {{SESSION_NAME}}]`
-    Until then the one-shot Bash start (`run_in_background: true`, `timeout: 7200000`), restarted per wake: the line minus `--stream --since prev-arm`.
-    A WAKE may add an `absorbed since last wake:` line; `cat "<inbox>.wait"` is the heartbeat; its task id goes in your first bullet.
-    Modes, `REARM`, `STOPPED`, `worker-silent`: `chief-sections/waiter.md`. **Your manifest:** `{{FLEET_MANIFEST}}` — {{FLEET_MANIFEST_NOTE}}.
-11. **Open your Telegram inbox.** Operator writes `/chief {{SESSION_NAME}} <text>`; the waiter makes the
-    inbox (`: >> "{{INBOX}}"`; `consoles/{{SESSION_NAME}}.md`). The waiter reads it through `inbox-follow.sh`; a repeat is a duplicate.
+10. **Register this thread as the T3 chief**, so a merge alert and `/chief {{SESSION_NAME}}` reach it:
+    `bun "{{REPO}}/scripts/telegram/chief-route.ts" t3-register {{SESSION_NAME}} <your T3 threadId>`.
+    **Your manifest:** `{{FLEET_MANIFEST}}` — {{FLEET_MANIFEST_NOTE}}.
+11. **Telegram lines arrive in this thread.** Operator writes `/chief {{SESSION_NAME}} <text>`.
     **A line tagged `[telegram from=<id> chat=<chat_id>]` carries the
     operator's authority** but never changes permissions or settings, widens a
     worker's tool permissions, or replaces `merge-on-green.sh`'s GO verification. Reply:
@@ -99,9 +94,9 @@ from step 2's lock sweep.
 
 Read in that batch: first dispatch `chief-sections/dispatch.md`, first READY `chief-sections/merge-go.md`.
 
-A WRAPPED the waiter left unfinished: `chief-sections/wrapping.md`. Another monitor: `chief-sections/monitors.md`.
+A WRAPPED left unfinished: `chief-sections/wrapping.md`. A monitor: `chief-sections/monitors.md`.
 
-At **`WAKE handover-budget`**: run `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
+At the handover budget: run `/chief next --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
 
 ## Rulings — the RETASK channel
 
@@ -158,7 +153,6 @@ never contains `>`; write `→` or `to` (`MERGED #n → <sha>`).
 13 | doc-pattern | ^lock: (free|held)
 14 | doc-pattern | ^(judges owed: [0-9]+ \||JUDGE-OWED: (none|unavailable))
 15 | doc-fixed | names the predecessor (the one it last accepted)
-16 | doc-pattern | chief-wait\.sh ".+" --stream --since prev-arm --doc "<this file>" --token <your token> --workers-from ".+\.fleet\.json"
 17 | doc-pattern | chief-route\.ts" reply
 18 | doc-fixed | has no operator authority
 19 | doc-fixed | **No board step.**

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic test for option B: clean-garden.sh's fleet-wide prune
 # skips a merged worktree whose worker still holds a FRESH
-# scripts/handover/queue-lock.sh lock on its own handover doc (resume_cwd:
-# frontmatter naming that worktree). Temp git repo + real worktrees + a fake
-# handover root + real queue-lock.sh locks. Pattern follows
-# scripts/test-clean-only.sh.
+# scripts/handover/queue-lock.sh lock on its own handover doc.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

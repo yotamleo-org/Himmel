@@ -49,20 +49,20 @@ EOF
 chmod +x "$TMP/sender.sh"
 
 printf '{"allowFrom":["4242"]}\n' >"$TMP/access.json"
-printf 'slug=u__himmel__X-chief session=s host=h age=5s status=OK\n' >"$TMP/sweep.txt"
-cat >"$TMP/sweep.sh" <<EOF
+mkdir -p "$TMP/bin" "$TMP/bridge/consoles"
+printf '{}\n' >"$TMP/bridge/consoles/live-chief.json"
+cat >"$TMP/bin/bun" <<EOF
 #!/usr/bin/env bash
-cat "$TMP/sweep.txt" 2>/dev/null
+[ "\$3" = alert ] || exit 2
+printf 't3|%s\n' "\$(cat)" >>"$TMP/inbox.log"
 EOF
-cat >"$TMP/inbox-send.sh" <<EOF
-#!/usr/bin/env bash
-printf '%s|%s\n' "\$1" "\$2" >>"$TMP/inbox.log"
-EOF
+chmod +x "$TMP/bin/bun"
+export PATH="$TMP/bin:$PATH" BRIDGE_ROOT="$TMP/bridge" T3_SEND_BIN="$TMP/bin/bun"
 cat >"$TMP/telegram.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s|%s\n' "\$1" "\$2" >>"$TMP/telegram.log"
 EOF
-chmod +x "$TMP/sweep.sh" "$TMP/inbox-send.sh" "$TMP/telegram.sh"
+chmod +x "$TMP/telegram.sh"
 
 cat >"$TMP/fake-pre-commit" <<'HOOK'
 #!/usr/bin/env bash
@@ -176,7 +176,6 @@ run_sut() {
     HOME="$TMP/home" VAULT_STALL_STATE_DIR="$S" \
         CADENCE_ALERT_SEND_CMD="$TMP/sender.sh" CADENCE_ALERT_FILE="$TMP/alerts.log" \
         CADENCE_ALERT_DEDUPE_DIR="$TMP/dedupe" VAULT_STALL_ALERT_STATE="$TMP/alert-last" \
-        FAILURE_ROUTE_SWEEP_CMD="$TMP/sweep.sh" FAILURE_ROUTE_INBOX_SEND="$TMP/inbox-send.sh" \
         TELEGRAM_ACCESS_PATH="$TMP/access.json" MERGE_BLOCK_ALERT_CMD="$TMP/telegram.sh" \
         bash "$SUT" run --vault "$V" "$@" 2>&1
 }
@@ -202,7 +201,7 @@ assert_eq "T1 the hook now passes on the backlog" "0" "$(hook_rc)"
 assert_eq "T1 no alert sent" "" "$(sent)"
 assert_eq "T1 the cadence never ran the content fixers" "no" "$([ -f "$V/.git/fixer-ran.log" ] && echo yes || echo no)"
 assert_eq "T1 the chief's inbox got exactly one line" "1" "$(inbox | grep -c .)"
-assert_has "T1 it goes to the live chief" "X-chief|" "$(inbox)"
+assert_has "T1 it goes to the live chief" "t3|" "$(inbox)"
 assert_has "T1 it says REPAIRED" "vault-stall REPAIRED" "$(inbox)"
 assert_has "T1 it names the hook and the file" "shellcheck handovers/x.sh" "$(inbox)"
 assert_has "T1 it says what was changed" "added ^handovers/ to the shellcheck exclude in .pre-commit-config.yaml" "$(inbox)"
@@ -1494,6 +1493,23 @@ assert_has "T99 a commit of the second the path was first seen does not restart 
 checked_vault
 git -C "$V" reset -q
 assert_has "T100 with nothing staged the history is not walked" "vault-stall: ok (0 staged" "$(run_refusing '*"--format=%ct %H"*')"
+
+checked_vault
+scratch=':(exclude)x/.focus-stage.abc/file.md'
+mkdir -p "$V/${scratch%/*}"; echo scratch >"$V/$scratch"
+git --literal-pathspecs -C "$V" add -f -- "$scratch" || exit 1
+out="$(run_sut)"
+assert_eq "T101 a focus-stage name with pathspec magic leaves the stuck note staged" "notes.md " "$(staged)"
+assert_has "T101 the remaining note raises an alert" "vault-stall: ALERT stall-but-pre-commit-passes" "$out"
+assert_not_has "T101 the stuck note is never called ok" "vault-stall: ok" "$out"
+
+checked_vault
+printf '#!/bin/sh\ncase "$*" in *"rev-parse --path-format=absolute --git-path hooks") exit 0 ;; esac\nexec %s "$@"\n' "$(command -v git)" >"$TMP/failbin/git"
+chmod +x "$TMP/failbin/git"
+out="$(PATH="$TMP/failbin:$PATH" run_sut)"
+rm -f "$TMP/failbin/git"
+assert_has "T102 an empty hooks path stops replay" "vault-stall: ALERT replay-failed (cannot find the hooks folder)" "$out"
+assert_eq "T102 no copy from root was attempted" "no" "$([ -e "$TMP/root-copy" ] && echo yes || echo no)"
 
 echo "----"
 if [ "$FAILED" -eq 0 ]; then echo "PASS: vault-stall-cadence ($0)"; else echo "FAIL: vault-stall-cadence — $FAILED failed ($0)" >&2; exit 1; fi

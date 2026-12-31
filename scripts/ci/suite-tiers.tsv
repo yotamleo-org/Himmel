@@ -16,8 +16,6 @@ marketplace/plugins/himmel-bus/tests/test-lint.sh	local	behaviour suite, 0 catch
 marketplace/plugins/himmel-guard/test-himmel-guard-hermetic.sh	pr	guard
 marketplace/plugins/himmel-guard/test-himmel-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/hooks/test-block-agent-native-egress.sh	pr	guard
-marketplace/plugins/himmel-ops/hooks/test-block-busy-loop.sh	pr	guard
-marketplace/plugins/himmel-ops/hooks/test-inject-minerva-critic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-autonomy-mode.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-chief-cmd-resolution.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-docs-reviewer-fit.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -99,7 +97,6 @@ scripts/ci/test-check-ci-install-locks.sh	pr	static-gate
 scripts/ci/test-check-claude-md-budget.sh	pr	static-gate
 scripts/ci/test-check-commit-range.sh	pr	trust-path
 scripts/ci/test-check-doc-literals.sh	pr	trust-path
-scripts/ci/test-check-docs-decision-records.sh	pr	trust-path
 scripts/ci/test-check-flags.sh	pr	trust-path
 scripts/ci/test-check-hardcoded-env-values.sh	pr	trust-path
 scripts/ci/test-check-hooks-on-pr-range.sh	pr	trust-path
@@ -299,7 +296,6 @@ scripts/eval/graphify-ab/test-graphify-ab.sh	pr	guard
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/judge-accuracy/test-judge-accuracy.sh	local	behaviour suite, new
 scripts/eval/judge-accuracy/test-judge-accuracy-cadence.sh	local	behaviour suite, new
-scripts/eval/lane-quality/pilot-4869/test-pilot.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/lane-quality/test-lane-quality.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/lane-quality/test-lane-quality-calibration.sh	local	behaviour suite, new, no audit-window history
 scripts/eval/lane-quality/test-mine-tasks.sh	local	behaviour suite, new, no audit-window history
@@ -383,7 +379,6 @@ scripts/guardrails/test-lint-fail-open.sh	pr	guard
 scripts/guardrails/test-phi-egress-lib.sh	pr	guard
 scripts/guardrails/test-settings-dispatch-allow.sh	pr	guard
 scripts/guardrails/test-settings-qmd-allow.sh	pr	guard
-scripts/handover/chief-kit/test-ack-denial.sh	pr	trust-path
 scripts/handover/chief-kit/test-action-zero.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-append-results.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
@@ -405,18 +400,9 @@ scripts/handover/chief-kit/test-ci-guardrail.sh	local	behaviour suite, 0 catches
 scripts/handover/chief-kit/test-compacted-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-chief-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-chief-kit-e2e.sh	local	flow:worker-round-trip
-scripts/handover/chief-kit/test-chief-wait-b.sh	daily	timing suite, runs in the timing-daily job: main cap overrun 2026-11-25; was tier local
-scripts/handover/chief-kit/test-chief-wait-c.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
-scripts/handover/chief-kit/test-chief-wait-d.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
-scripts/handover/chief-kit/test-chief-wait-e.sh	daily	timing suite, runs in the timing-daily job: part of the chief-wait family that overran its cap on main; was tier local
-scripts/handover/chief-kit/test-chief-wait-pool.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds, run 45534239589 rc 124 rows); was tier local
-scripts/handover/chief-kit/test-chief-wait-pool-b.sh	daily	second part of test-chief-wait-pool.sh, same timing suite and job
-scripts/handover/chief-kit/test-chief-wait-r0.sh	local	behaviour suite, the script relay (R0) of chief-wait.sh; stays local: it runs 162 s of real-time waits, the same cost class as the other chief-wait suites, so it is not moved into the PR gate
-scripts/handover/chief-kit/test-chief-wait.sh	daily	timing suite, runs in the timing-daily job: main cap overruns 2026-11-11 to 2026-11-25 (3 reds); was tier local
 scripts/handover/chief-kit/test-cr-disposition.sh	pr	trust-path
 scripts/handover/chief-kit/test-cut-tag.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-delta-class.sh	pr	trust-path
-scripts/handover/chief-kit/test-denied-launch-alert.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, new generator-driven reader agreement
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
 scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -427,13 +413,6 @@ scripts/handover/chief-kit/test-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite
-scripts/handover/chief-kit/test-headed-arm-worker.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-b.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	pr	trust-path
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ice-followups.sh	local	new since the audit, behaviour suite
@@ -445,7 +424,6 @@ scripts/handover/chief-kit/test-judge-ladder.sh	pr	trust-path
 scripts/handover/chief-kit/test-launch-cloud.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-budget.sh	pr	static-gate
 scripts/handover/chief-kit/test-worker-doc-lock.sh	pr	trust-path
-scripts/handover/chief-kit/test-worker-event.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-worker-jira-status.sh	pr	trust-path
 scripts/handover/chief-kit/test-worker-pretrust.sh	pr	guard
 scripts/handover/chief-kit/test-live-state.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -516,7 +494,6 @@ scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bugs-dashboard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-bus-idle-waker.sh	pr	trust-path
 scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
@@ -525,11 +502,8 @@ scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR au
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
 scripts/handover/test-handover-root-dotenv.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-headed-arm-tabs.sh	local	new since the audit, behaviour suite
-scripts/handover/test-headed-arm.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-hop.sh	local	new since the audit, behaviour suite
 scripts/handover/test-jira-dist-primary-4456.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-konsole-macos.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-handoff-threshold-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-resume-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-timeline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -642,16 +616,8 @@ scripts/himmelctl/test/test-wizard-uninstall.sh	local	behaviour suite, 0 catches
 scripts/himmelctl/test/test-wizard-update.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-wizard-vm-mode.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-afk-prompt-to-request.sh	pr	guard
-scripts/hooks/test-allow-thread-resolve.sh	pr	guard
-scripts/hooks/test-approval-grant-check.sh	pr	guard
-scripts/hooks/test-approval-grant-request.sh	pr	guard
 scripts/hooks/test-auto-approve-safe-bash.sh	pr	guard
 scripts/hooks/test-auto-arm-on-cap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-auto-arm-on-subagent-cap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-block-backend-tier.sh	pr	guard
-scripts/hooks/test-block-bank-lift-writes.sh	pr	guard
-scripts/hooks/test-block-bare-qmd-query.sh	pr	guard
-scripts/hooks/test-block-chokepoint-env-prefix.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-a.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-b.sh	pr	guard
 scripts/hooks/test-block-destructive-commands-c.sh	pr	guard
@@ -661,23 +627,13 @@ scripts/hooks/test-block-edit-live-settings.sh	pr	guard
 scripts/hooks/test-block-edit-on-main.sh	pr	guard
 scripts/hooks/test-block-fork-sync-pr.sh	pr	guard
 scripts/hooks/test-block-git-stash.sh	pr	guard
-scripts/hooks/test-block-worker-bypass-scope.sh	pr	guard
-scripts/hooks/test-block-worker-write-fence.sh	pr	guard
 scripts/hooks/test-block-graphify-egress.sh	pr	guard
 scripts/hooks/test-block-himmel-config-writes.sh	pr	guard
 scripts/hooks/test-block-infra-destroy.sh	pr	guard
-scripts/hooks/test-block-jira-compound-write.sh	pr	guard
-scripts/hooks/test-block-worker-askuserquestion.sh	pr	guard
-scripts/hooks/test-block-lesson-enforcement-writes.sh	pr	guard
-scripts/hooks/test-block-mcp-when-plugin-exists.sh	pr	guard
-scripts/hooks/test-block-merged-pr-commit.sh	pr	guard
 scripts/hooks/test-block-pr-check-args.sh	pr	guard
 scripts/hooks/test-block-primary-git-writes.sh	pr	guard
 scripts/hooks/test-block-read-secrets.sh	pr	guard
-scripts/hooks/test-block-rogue-claude-schedule.sh	pr	guard
 scripts/hooks/test-block-rogue-codex-exec.sh	pr	guard
-scripts/hooks/test-block-subagent-park.sh	pr	guard
-scripts/hooks/test-block-tail-pipe-on-gates.sh	pr	guard
 scripts/hooks/test-block-terminal-write-fence.sh	pr	guard
 scripts/hooks/test-block-unresolved-cr-merge.sh	pr	guard
 scripts/hooks/test-block-vault-sweep.sh	pr	guard
@@ -695,7 +651,6 @@ scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-matrix3.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout-wrappers.sh	pr	guard
 scripts/hooks/test-block-write-into-main-checkout.sh	pr	guard
-scripts/hooks/test-bus-deliver-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-cadence-approve-engines.sh	pr	guard
 scripts/hooks/test-cadence-deny-background.sh	pr	trust-path
 scripts/hooks/test-cadence-deny-powershell.sh	pr	trust-path
@@ -705,31 +660,22 @@ scripts/hooks/test-check-commit-msg-precommit.sh	pr	guard
 scripts/hooks/test-check-commit-msg.sh	pr	guard
 scripts/hooks/test-check-cr-before-push-precommit.sh	pr	guard
 scripts/hooks/test-check-cr-before-push.sh	pr	guard
-scripts/hooks/test-check-cr-best-effort.sh	pr	guard
-scripts/hooks/test-check-cr-marker-on-pr-create.sh	pr	guard
 scripts/hooks/test-check-doctor-check-ids.sh	pr	guard
-scripts/hooks/test-check-gh-json-fields.sh	pr	guard
-scripts/hooks/test-check-graph-artifact-branch.sh	pr	guard
 scripts/hooks/test-check-hook-file-parse.sh	pr	guard
 scripts/hooks/test-check-hook-lib-suites.sh	pr	guard
 scripts/hooks/test-check-hookspath.sh	pr	guard
 scripts/hooks/test-check-lanes-inventory.sh	pr	guard
 scripts/hooks/test-check-lockfile-integrity.sh	pr	static-gate
 scripts/hooks/test-check-main-ref-transaction.sh	pr	guard
-scripts/hooks/test-check-mcp-plugin-refs.sh	pr	guard
 scripts/hooks/test-check-no-force-push.sh	pr	guard
-scripts/hooks/test-check-no-headless-gemini.sh	pr	guard
 scripts/hooks/test-check-npm-audit-signatures.sh	pr	guard
 scripts/hooks/test-check-npm-audit.sh	pr	guard
 scripts/hooks/test-check-npm-licenses.sh	pr	guard
 scripts/hooks/test-check-oxlint-complexity.sh	pr	guard
 scripts/hooks/test-check-oxlint-hardening.sh	pr	guard
 scripts/hooks/test-check-pip-hashes.sh	pr	guard
-scripts/hooks/test-check-platforms-tested.sh	pr	guard
 scripts/hooks/test-check-pr-lane-isolation.sh	pr	guard
-scripts/hooks/test-check-pr-mergeable.sh	pr	guard
 scripts/hooks/test-check-push-target.sh	pr	guard
-scripts/hooks/test-check-security-reviewed.sh	pr	guard
 scripts/hooks/test-check-settings-portability.sh	pr	guard
 scripts/hooks/test-check-tooling-catalog-drift.sh	pr	static-gate
 scripts/hooks/test-check-update-available.sh	pr	guard
@@ -742,9 +688,7 @@ scripts/hooks/test-codex-run-hook.sh	local	behaviour suite, 0 catches in the 400
 scripts/hooks/test-codex-sessionstart-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-codex-stop-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-chief-compact-reinject.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-chief-precompact-snapshot.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-crlf-boundary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-detect-dirty-primary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-detect-token-in-output.sh	pr	trust-path
 scripts/hooks/test-doc-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-end-session-wiki.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -752,26 +696,14 @@ scripts/hooks/test-escape-class-corpus.sh	local	behaviour suite, 0 catches in th
 scripts/hooks/test-fork-precommit-core.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-gen-changelog.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-gitattributes-no-driver.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-guard-agent-model.sh	pr	guard
 scripts/hooks/test-guard-bus-store.sh	pr	guard
-scripts/hooks/test-guard-chief-dispatch.sh	pr	guard
-scripts/hooks/test-guard-chief-foreground.sh	pr	guard
 scripts/hooks/test-guard-empty-expansion.sh	pr	guard
-scripts/hooks/test-guard-identical-denied-retry.sh	pr	guard
-scripts/hooks/test-guard-implementor-dispatch.sh	pr	guard
-scripts/hooks/test-guard-judge-writes.sh	pr	guard
 scripts/hooks/test-guard-worker-cache-ttl.sh	pr	guard
-scripts/hooks/test-guard-worker-context-handoff.sh	pr	guard
-scripts/hooks/test-guard-worker-wakeup.sh	pr	guard
-scripts/hooks/test-guard-memory-capture.sh	pr	guard
-scripts/hooks/test-guard-pr-check-literal.sh	pr	guard
 scripts/hooks/test-guard-rm-writes.sh	pr	guard
-scripts/hooks/test-guard-subagent-model.sh	pr	guard
 scripts/hooks/test-guard-unwrap-nested-xargs.sh	pr	guard
 scripts/hooks/test-hook-chain-latency.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-hook-construct-scaling.sh	pr	trust-path
 scripts/hooks/test-hook-rewrite-integrity.sh	pr	static-gate
-scripts/hooks/test-inbox-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-inject-doc-freshness.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-inject-initiative.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-inject-where-are-we.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -783,24 +715,18 @@ scripts/hooks/test-launcher-lifecycle-integrity.sh	pr	static-gate
 scripts/hooks/test-lib-test-write-fence-setup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-log-classifier-denial.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-mcp-policy.sh	pr	trust-path
-scripts/hooks/test-memory-bash-line-check.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-notify-chief-on-prompt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-orchestrator-inline-guard.sh	pr	trust-path
 scripts/hooks/test-permission-allow-gate-shapes.sh	pr	trust-path
 scripts/hooks/test-plugin-hook-bash-wiring.sh	pr	trust-path
 scripts/hooks/test-posix-hook-runtime.sh	pr	guard
 scripts/hooks/test-qmd-staleness-notice.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-quota-gauge-claude-writer.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-quota-gauge-ledger.sh	pr	static-gate
-scripts/hooks/test-read-clamp.sh	pr	guard
 scripts/hooks/test-reconcile-rtk-hook.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-record-hook-integrity.sh	pr	static-gate
 scripts/hooks/test-record-primary-baseline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-redirect-webfetch-walled-hosts-plugin.sh	pr	trust-path
-scripts/hooks/test-redirect-webfetch-walled-hosts.sh	pr	trust-path
 scripts/hooks/test-refresh-statusline-caches.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-refresh-where-are-we-on-end.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-require-quiet-run.sh	pr	guard
 scripts/hooks/test-rtk-hook-guard.sh	pr	trust-path
 scripts/hooks/test-run-hook-with-bash-unroll.sh	pr	trust-path
 scripts/hooks/test-session-end-timeout-budget.sh	pr	static-gate
@@ -808,9 +734,6 @@ scripts/hooks/test-shell-tokenize.sh	local	behaviour suite, 0 catches in the 400
 scripts/hooks/test-stop-chief-idle-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-telegram-notification.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-telegram-session-end.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-template-version.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hooks/test-trigger-cr-on-pr-create.sh	pr	trust-path
-scripts/hooks/test-trigger-cr-on-push.sh	pr	trust-path
 scripts/hooks/test-wired-hooks-integrity-resolution.sh	pr	catch:2858
 scripts/insights/test-self-review.sh	local	behaviour suite, new
 scripts/insights/test-session-analyzer.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -837,7 +760,6 @@ scripts/lanes/srt-poc/test-recorded-run.sh	local	behaviour suite, 0 catches in t
 scripts/lanes/test-ceiling-conformance.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-keep-floor-xfail.sh	pr	guard
 scripts/lanes/test-keep-floor.sh	pr	guard
-scripts/lanes/test-lane-canary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-lane-guide-parity.sh	pr	static-gate
 scripts/lanes/test-launch-site-guard.sh	pr	guard
 scripts/lanes/test-launch-site-profiles.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1077,7 +999,6 @@ scripts/setup/test-onboard-telegram.sh	local	behaviour suite, 0 catches in the 4
 scripts/setup/test-setup-preflight.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/skill-index/test-ensure-skill-index.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/skill-index/test-skill-find.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/statusline/test-check-hud-drift.sh	pr	static-gate
 scripts/statusline/test-hud-composer-parity.sh	pr	static-gate
 scripts/statusline/test-hud-render-parity.sh	pr	static-gate
 scripts/statusline/test-usage-cache-contract.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1195,17 +1116,14 @@ scripts/test-vm-e2e-mode-guard.sh	local	behaviour suite, 0 catches in the 400-PR
 scripts/test-worktree-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-worktree-prune-unified.sh	local	flow:worktree, new since the audit
 scripts/test-worktree-verbs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/testing/test-added-unwired-prepush.sh	pr	static-gate
 scripts/testing/test-check-added-unwired.sh	pr	static-gate
 scripts/testing/test-claude-mock-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-documented-commands.sh	pr	guard
 scripts/testing/test-fakekey-claude-startup.sh	local	new since the audit, behaviour suite
 scripts/testing/test-flow-commit-push.sh	flow	flow:commit-push
-scripts/testing/test-mock-consult-sandbox.sh	pr	guard
 scripts/testing/test-mock-hook-live-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-mock-hook-smoke.sh	local	new since the audit, behaviour suite
 scripts/testing/test-unwired-hooks.sh	pr	static-gate
-scripts/tests/test-setup-hooks-guardrail.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/upstream/test-run-target-tests.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/upstreams/test-apply-drift-bump.sh	pr	static-gate
 scripts/upstreams/test-apply-tool-upgrade.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1247,7 +1165,7 @@ scripts/docs/test-ui-doc-actions.sh	pr	static-gate
 scripts/ci/test-snyk-weekly-workflow.sh	pr	trust-path
 scripts/lib/test-cr-first-release.sh	pr	trust-path
 scripts/himmelctl/test/test-install-ui-handoff.sh	pr	guard
-scripts/guardrails/test-settings-waiter-allow.sh	pr	guard
+scripts/himmelctl/test/test-install-version-floor.sh	pr	guard
 scripts/ci/test-billed-optin.sh	pr	trust-path
 scripts/lanes/bench/scorecard/test-review-rounds.sh	local	behaviour suite, new
 marketplace/plugins/obsidian-triage/tests/test-transcribe-device.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1268,7 +1186,6 @@ scripts/test-himmel-doctor-mcp-sources.sh	local	new, behaviour suite for the doc
 scripts/luna/test-cadence-alert.sh	local	new, behaviour suite for the qmd rc-5 alert cause, no gate role
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	local	behaviour suite, stubbed refresh stages, no gate role
 scripts/handover/chief-kit/test-intake-backfill.sh	local	new, behaviour suite for the dry-run intake backfill planner, no gate role
-scripts/handover/chief-kit/test-enable-remote-control.sh	pr	guard
 scripts/eval/test-chief-wake-classes.sh	local	new, behaviour suite for the chief wake-class measurement script, no gate role
 marketplace/plugins/obsidian-triage/tests/test-validate-ai-first.sh	local	behaviour suite, new
 scripts/station-ops/test-station-ops.sh	pr	guard
@@ -1287,27 +1204,6 @@ scripts/remote-setup/test-remote-setup.sh	daily	timing suite, runs in the timing
 scripts/handover/chief-kit/test-file-slices.sh	local	new, behaviour suite for the slice filer, stub Jira, no gate role
 scripts/test-fixture-root-guard.sh	pr	trust-path
 scripts/eval/deps/test-deps.sh	pr	trust-path
-scripts/handover/chief-kit/test-chief-wait-ask-drift.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-budget.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-cp-events.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-duty-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-duty.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-heal.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-intake.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-lease.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-owed-stale.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-owed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-page-kind.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-quota.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-renudge.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-resume-stale.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-rules.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-stream.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-t3-ctx.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-t3-fail-wave.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-t3-waiting.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/chief-kit/test-chief-wait-unclosed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-cpu-caches.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-faults.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
@@ -1325,5 +1221,4 @@ scripts/handover/chief/test-chief-b.sh	local	legacy headed/waiter/tick suite, mo
 scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/ci/test-check-double-start.sh	pr	guard

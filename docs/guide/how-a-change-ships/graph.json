@@ -67,21 +67,6 @@
           "title": "Starting a worker",
           "rows": [
             {
-              "k": "tier",
-              "q": "A top-tier worker (opus, fable) without a stated reason?",
-              "by": "the worker start",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "Back to the brief, which must say why.",
-              "source": {
-                "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-                "line": 1377,
-                "text": "launch: $DOC has no '> **Tier:** $TIER_GATE"
-              }
-            },
-            {
               "k": "cap",
               "q": "Is the fleet at its size cap?",
               "by": "the usage check",
@@ -101,21 +86,6 @@
               }
             },
             {
-              "k": "usage",
-              "q": "Is this lane's usage bank used up? (the usage check says the budget is spent)",
-              "by": "the worker start",
-              "outcome": {
-                "kind": "refuse",
-                "text": "Refuse"
-              },
-              "next": "The launch is refused: park the ticket and retry later. A stale or unknown bank reading does not stop the launch.",
-              "source": {
-                "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-                "line": 2539,
-                "text": "lane bank exhausted (park and retry later"
-              }
-            },
-            {
               "k": "ok",
               "q": "Otherwise",
               "by": "",
@@ -123,7 +93,7 @@
                 "kind": "allow",
                 "text": "Allow"
               },
-              "next": "The worker starts in its own window, with a one-time token for later changes of plan.",
+              "next": "The worker starts in its own thread, with a one-time token for later changes of plan.",
               "end": true
             }
           ],

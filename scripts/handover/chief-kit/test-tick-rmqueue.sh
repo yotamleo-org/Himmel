@@ -173,9 +173,6 @@ touch -d '11 minutes ago' "$W"/state/tick-rm-run-*
 out="$(tick)"
 check '8731 V4: once the interval has passed the unchanged replay is retried: ,run again, the field otherwise unchanged' '0,0m,replay=1,run' "$(field rm-queue "$out")"
 check '8731 V4: the retry ran' '1' "$(ran)"
-wr() { printf 'TICK x rm-queue=%s\n' "$1" | python3 -I "$HERE/wake-rules.py" --inbox "$W/wr-inbox-$2" --doc "$W/handover/chief.md" --release-root "$W/releases"; }
-check '8731 V4: the waiter still wakes on an aged open request when replay=<n> and ,run follow it' 'WAKE rm-queue rm-queue=1,45m,replay=1,run' "$(wr '1,45m,replay=1,run' a)"
-
 reset; stateu '[]' null null "$U_BLOCKED"
 out="$(tick)"
 sleep 1
@@ -428,39 +425,6 @@ check 'the tsv holds one row per refused ask: key, ruling, reason, asks_operator
 check 'release-state-<stem>.json carries status OK and the golden words_records and asks_operator_keys' 'OK|1|O-R1-0003|ABC-2' \
     "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("%s|%d|%s|%s" % (d["status"], len(d["words_records"]), d["words_records"][0]["id"], ",".join(d["asks_operator_keys"])) + ("" if d.get("ts") else "|no-ts"))' "$W/state/release-state-chief.json" 2>/dev/null)"
 
-mkdir -p "$W/cw/consoles"
-: > "$W/cw/consoles/c.md"
-printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none rm-refused=%s\n' \
-    "$(field rm-refused "$out")" > "$W/cw.line"
-printf '#!/usr/bin/env bash\ncat "%s/cw.line"\n' "$W" > "$W/cw-tick.sh"
-printf '#!/usr/bin/env bash\necho PROCEED\n' > "$W/cw-bank.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$W/cw-off.sh"
-printf '#!/usr/bin/env bash\nexit 2\n' > "$W/cw-budget.sh"
-cw_wait() {
-    CHIEF_WAIT_TICK="$W/cw-tick.sh" CHIEF_WAIT_USAGE="$W/cw-bank.sh" CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
-    CHIEF_WAIT_PAGE_CMD="$W/cw-off.sh" CHIEF_WAIT_BUDGET="$W/cw-budget.sh" CHIEF_WAIT_ORPHAN="$W/cw-off.sh" CHIEF_WAIT_DISPATCH="$W/cw-off.sh" \
-    WAIT_SWEEP_CMD="$W/cw-off.sh" WAIT_FOCUS_CMD="$W/cw-off.sh" HIMMEL_DENIAL_ACK_DIR="$W/acks" \
-    timeout "${1:-20}" bash "$HERE/chief-wait.sh" "$W/cw/consoles/c.md" --doc "$W/handover/chief.md" --workers N1.md 2>/dev/null  # gnu-ok: Linux-only kit
-}
-cw_out="$(cw_wait 20)"
-check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, and the digest rides it with its remedy" \
-    "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
-    "$(printf '%s\n' "$cw_out" | grep -E '^(WAKE |rm-refused-digest )' | paste -sd'|' -)"
-check 'the same pairs wake once: a second run on the unchanged tsv delivers nothing' '' "$(cw_wait 5 | grep '^WAKE ' || true)"
-python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); a=d["refused_asks"][0]; a["ruling"]="R-R1-0004"; a["reason"]="the operator words changed"; a["remedy"]=a["remedy"].replace("--why \"<why>\"", "--why \"<why>\" --required-by P-1"); print(json.dumps(d))' "$GOLDEN" > "$W/state.json"
-out="$(tick)"
-printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none rm-refused=%s\n' \
-    "$(field rm-refused "$out")" > "$W/cw.line"
-check 'a changed ruling re-notifies once with the new cause and remedy; the old and unchanged pairs stay quiet' \
-    "WAKE rm-refused ABC-2@R-R1-0004 — fix: the operator words changed — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy | sed 's/--why "<why>"/--why "<why>" --required-by P-1/')" \
-    "$(cw_wait 20 | grep '^WAKE ' | paste -sd'|' -)"
-printf 'ABC-9\tR-R1-0009\told row reason\t1\nABC-8\tR-R1-0008\tbad\033[31m reason\t1\t\033[2Jground\tremedy with\033[0m escapes\n' > "$W/state/rm-refused-chief.tsv"
-printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none rm-refused=2:ABC-9@R-R1-0009,ABC-8@R-R1-0008\n' > "$W/cw.line"
-cw_old="$(cw_wait 20 | grep '^WAKE ' | paste -sd'|' -)"
-check 'an older four-column tsv row wakes in the old shape' 'WAKE rm-refused ABC-9@R-R1-0009 — fix: old row reason' "$(printf '%s' "$cw_old" | tr '|' '\n' | sed -n 1p)"
-check 'control characters in a row never reach the wake line' '0' "$(printf '%s' "$cw_old" | grep -c "$(printf '\033')" || true)"
-check 'a six-column row carries its ground and remedy with the escapes flattened' 'WAKE rm-refused ABC-8@R-R1-0008 — fix: bad [31m reason — ground: [2Jground — remedy: remedy with [0m escapes' "$(printf '%s' "$cw_old" | tr '|' '\n' | sed -n 2p | tr -d '\033')"
-
 state '[]' null null
 out="$(tick)"
 check 'no refused ask shows no rm-refused field' '' "$(field rm-refused "$out")"
@@ -483,41 +447,6 @@ check 'an unknown mirror shows no rm-refused field' '' "$(field rm-refused "$out
 check 'and leaves the tsv as the last known read' "$rf_before" "$(cat "$W/state/rm-refused-chief.tsv" 2>/dev/null)"
 check 'and deletes release-state-<stem>.json rather than claim no operator keys' 'gone' "$([ -e "$W/state/release-state-chief.json" ] || echo gone)"
 
-printf '%s' 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none' > "$W/cw-base.line"
-cat > "$W/cw-tick.sh" <<'STUB'
-#!/usr/bin/env bash
-b="$(bash "$SUT" --doc "$W/handover/chief.md" 2>/dev/null | tr ' ' '\n' | sed -n 's/^rm-blocked=//p' | head -n 1)"
-printf '%s%s\n' "$(cat "$W/cw-base.line")" "${b:+ rm-blocked=$b}"
-STUB
-export W SUT
-mkdoc R1
-reset; stateu '[]' null null '[]'
-cw_wait 6 > /dev/null
-stateu '[]' null null "[$(u_row2 R-R1-0007 K-1 blocked chief)]"
-check '8731 U3: a blocked ruling wakes the waiter, naming the field' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
-check '8731 U3: the same set on the next ticks wakes nothing' '' "$(cw_wait 8 | grep '^WAKE ' || true)"
-stateu '[]' null null "[$(u_row2 R-R1-0007 K-1 blocked chief),$(u_row2 R-R1-0008 K-2 blocked chief)]"
-check '8731 U3: a changed set wakes again' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
-check '8731 U3: a state read that fails is unknown: the set is kept, nothing wakes' '' "$(TICK_RMQ_EXIT=124 cw_wait 8 | grep '^WAKE ' || true)"
-stateu '[]' null null '[]'
-check '8731 U3: a set that empties wakes nothing' '' "$(cw_wait 8 | grep '^WAKE ' || true)"
-stateu '[]' null null "[$(u_row2 R-R1-0007 K-1 blocked chief)]"
-check '8731 U3: a ruling that blocks again after the set emptied wakes again' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
-
-stateu '[]' null null "[$(u_row2 R-R1-0008 K-2 blocked chief)]"
-check '8731 U4: a member swapped at the same count (K-1 for K-2) wakes' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
-stateum UNKNOWN "[$(u_row2 R-R1-0008 K-2 replay release-manager)]"
-check '8731 U4: an UNKNOWN mirror input (the engine lists the ruling as replay) wakes nobody' '' "$(cw_wait 8 | grep '^WAKE ' || true)"
-stateu '[]' null null "[$(u_row2 R-R1-0008 K-2 blocked chief)]"
-check '8731 U4: the same set returning after the unknown wakes nobody' '' "$(cw_wait 8 | grep '^WAKE ' || true)"
-stateum UNKNOWN "[$(u_row2 R-R1-0008 K-2 replay release-manager)]"
-cw_wait 8 > /dev/null
-stateu '[]' null null "[$(u_row2 R-R1-0007 K-1 blocked chief)]"
-check '8731 U4: a different set after an unknown wakes once' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
-check '8731 U4: and that set is then the baseline: no second wake' '' "$(cw_wait 8 | grep '^WAKE ' || true)"
-rm -f "$W/cw/consoles/c.md.wait.state"
-check '8731 U4: a set already present when the waiter has no saved key is its baseline: wakes nobody' '' "$(cw_wait 8 | grep '^WAKE ' || true)"
-
 statel() {
     printf '{"status":"%s","versions":["v1.1.3","v1.1.4"],"lease":null,"requests":{"open":[],"claimed":[],"oldest_open":null},"priority_review":%s,"chief_placements":%s,"asks_apart":%s}\n' "${4:-OK}" "$1" "$2" "$3" > "$W/state.json"
 }
@@ -536,7 +465,6 @@ check 'S1b: rm-lists-<stem>.tsv holds a row per chief placement and ask apart fo
     "$(printf 'chief\tK-5\tR-R1-0005\tthe chief placed it\t\t\napart\tK-7\tR-R1-0007\tv1.1.4\tP-1\tv1.1.3\napart\tK-8\tR-R1-0008\tbacklog\tP-2\tv1.1.3')" \
     "$(cat "$W/state/rm-lists-chief.tsv" 2>/dev/null)"
 check 'S1b: listed entries never change the tick exit code' "$rc0" "$rc1"
-check 'S1b: none of the three fields is a row of the wake table (outside the action key)' '' "$(cut -f1 "$HERE/wake-rules.tsv" | grep -xE 'prio-review|chief-placed|ask-apart' || true)"
 statel '[{"key":"K-2","ruling":"R-R1-0002","ground":"door:mild"}]' '[{"key":"K-5","ruling":"R-R1-0005","reason":"r"}]' '[]' DEGRADED
 out="$(tick)"
 check 'S1b: a state that is not OK prints none of the three fields' '||' "$(field prio-review "$out")|$(field chief-placed "$out")|$(field ask-apart "$out")"
@@ -551,7 +479,6 @@ out="$(tick)"
 check 'S4: unplaced= counts new, then each non-zero bucket' '2,pending=1,legacy=1,stale-label=1' "$(field unplaced "$out")"
 check 'S4: serious-later= counts the tickets and names the oldest key' '2:K-6' "$(field serious-later "$out")"
 check 'S4: the tick asks for the list with --since-door and the state, and passes no date of its own' 'ok' "$(grep -q -e '--unplaced' "$W/unplaced-asked" && grep -q -e '--list' "$W/unplaced-asked" && grep -q -e '--since-door' "$W/unplaced-asked" && grep -q -e '--state ' "$W/unplaced-asked" && ! grep -q -e '--since ' "$W/unplaced-asked" && echo ok)"
-check 'S4: neither field is a row of the wake table (outside the action key)' '' "$(cut -f1 "$HERE/wake-rules.tsv" | grep -xE 'unplaced|serious-later' || true)"
 printf '0\npending=0 legacy=0 stale-label=0 serious-later=0\n' > "$W/unplaced.out"
 out="$(tick)"
 check 'S4: both fields are absent at zero' '|' "$(field unplaced "$out")|$(field serious-later "$out")"
@@ -567,42 +494,6 @@ reset; rm -f "$W/unplaced-asked"; statel '[]' '[]' '[]' DEGRADED
 out="$(tick)"
 check 'S4: a state that is not OK prints neither field and asks nothing' '||no' "$(field unplaced "$out")|$(field serious-later "$out")|$([ -e "$W/unplaced-asked" ] && echo asked || echo no)"
 check 'S4: the tick runs no git read of its own for the date' '0' "$(sed -n '/^unplaced_f=/,/^held_summary=/p' "$HERE/tick.sh" | grep -c 'git ')"
-
-mkdir -p "$W/cwr/consoles" "$W/decoy/repo"
-cat > "$W/cwr/tick.sh" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "${REPO-<unset>}" >> "$CWR_SEEN"
-cat "$W/cw-base.line"
-STUB
-cwr_seen() {
-    local mode="$1" seen="$W/cwr/seen-$1" ev i pid
-    : > "$seen"
-    case "$mode" in
-        fixture) ev=(REPO="$W/repo") ;;
-        relative) ev=(REPO=repo) ;;
-        cdpath) ev=(REPO=repo CDPATH="$W/decoy") ;;
-        unset) ev=(-u REPO) ;;
-        missing) ev=(REPO="$W/no-such-dir") ;;
-    esac
-    : > "$W/cwr/consoles/$mode.md"
-    ( cd "$W" && exec env "${ev[@]}" CWR_SEEN="$seen" CHIEF_WAIT_TICK="$W/cwr/tick.sh" CHIEF_WAIT_RMLEASE="$W/cw-off.sh" \
-        CHIEF_WAIT_USAGE="$W/cw-bank.sh" CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
-        CHIEF_WAIT_PAGE_CMD="$W/cw-off.sh" CHIEF_WAIT_BUDGET="$W/cw-budget.sh" CHIEF_WAIT_ORPHAN="$W/cw-off.sh" CHIEF_WAIT_DISPATCH="$W/cw-off.sh" \
-        WAIT_SWEEP_CMD="$W/cw-off.sh" WAIT_FOCUS_CMD="$W/cw-off.sh" HIMMEL_DENIAL_ACK_DIR="$W/acks" \
-        timeout -k 5 90 bash "$HERE/chief-wait.sh" "$W/cwr/consoles/$mode.md" --doc "$W/handover/chief.md" --workers N1.md >/dev/null 2>&1 ) &  # gnu-ok: Linux-only kit
-    pid=$!
-    for i in $(seq 150); do [ -s "$seen" ] && break; sleep 0.2; done
-    kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-    if [ -s "$seen" ]; then sort -u "$seen"; else echo '<no tick>'; fi
-}
-fx="$(CDPATH='' cd -- "$W/repo" && pwd)"
-own="$(CDPATH='' cd -- "$HERE/../../.." && pwd)"
-check '11153 I4: the fixture repo has no prim.sh, so the waiter must still load its libraries from its own checkout' 'absent' "$([ -e "$W/repo/scripts/lib/prim.sh" ] && echo present || echo absent)"
-check '11153 I1: a fixture REPO reaches the tick' "$fx" "$(cwr_seen fixture)"
-check '11153 I1: a relative REPO reaches the tick absolute' "$fx" "$(cwr_seen relative)"
-check '11153 I1: CDPATH does not redirect the REPO the tick gets' "$fx" "$(cwr_seen cdpath)"
-check '11153 I2: REPO unset: the tick gets no REPO' '<unset>' "$(cwr_seen unset)"
-check "11153 I3: a REPO naming no directory: the tick gets the waiter's own checkout" "$own" "$(cwr_seen missing)"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

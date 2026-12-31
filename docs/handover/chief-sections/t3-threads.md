@@ -45,8 +45,8 @@ its subagent children too.
 
 The `design` and `creative` instances of each harness (`claudeAgent_design`, `codex_design`,
 `codex_creative`, `antigravity_design`, `antigravity_creative`) are for UI, visuals and media.
-A Minerva spec or plan goes to `claudeAgent_worker-docs`, `antigravity_worker` or plain
-`codex`; `claudeAgent_worker-impl` is for builds. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
+A Minerva spec or plan, and a build, go to `claudeAgent_worker-impl`, `antigravity_worker`
+or plain `codex`. `bash scripts/t3/provider-instances.sh` puts each profile's purpose in the instance's display name, and
 [`profiles-catalog.md`](../../profiles-catalog.md) lists them all.
 
 `guard-t3-route.sh` enforces this for Claude launches: `claude_instances` in
@@ -67,8 +67,8 @@ size anywhere. A worker may write its state into its worker doc at any time.
 
 One wake follows the provider's own compactions:
 `WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=handover reason=third-compaction ...`
-(`scripts/t3/compact-thread.sh`, run by the waiter every tick). It only wakes, never
-posts, and wakes once per generation: the thread has been compacted three times, so
+(`scripts/t3/compact-thread.sh`, which you run by hand). It only prints, never
+posts, and prints once per generation: the thread has been compacted three times, so
 hand it over. `bash scripts/t3/compact-thread.sh --doc <this chief's doc> --status --thread <id>`
 prints the same decision for one thread.
 
@@ -97,9 +97,7 @@ tree, a checkpoint for the current HEAD, and a stable worker generation.
 
 A worker in a T3 thread reaches the chief through the channel every non-native worker
 already uses: marker bullets written with `append-results.sh` into a handover doc listed
-in the chief's fleet manifest. The waiter wakes the chief on READY, BLOCKED, FINDING and
-request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
-`worker-request`). **No relay thread or relay session is needed**: the hand-briefed
+in the chief's fleet manifest, where the chief's tick reads them. **No relay thread or relay session is needed**: the hand-briefed
 "T3 relay (light)" threads are not part of this path.
 
 - **List a T3 thread's doc yourself**, after the launch returns its thread id:
@@ -126,7 +124,7 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   working gets `t3_thread_send` with `mode: "steer"`. It is information
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
   this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
-  `t3` READY is escalated by auto-go, never merged).
+  `t3` READY is escalated by `auto-go.sh`, never merged).
 - **When `t3_thread_send` fails, fall back through the policy.** When the MCP call was refused (401) or never
   reached the server, run `bash scripts/t3/t3-send.sh --mcp-fallback none --caller chief --harness <your harness id>
   <threadId> <msg-file>`; pass `unknown` when the message may have landed. Exit 8 means ask the operator, exit 7

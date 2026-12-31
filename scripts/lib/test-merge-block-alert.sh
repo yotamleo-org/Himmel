@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# scripts/lib/test-merge-block-alert.sh -- fixture test for
-# scripts/lib/merge-block-alert.sh.
-#
-# Pins the alert's contract: ONE stderr line always, ONE operator DM per
-# (repo, PR, head), a failed delivery never changes the caller's status and
-# releases the dedupe slot, and the DEFAULT sender never reaches the bridge
-# under HIMMEL_TEST_FIXTURE=1 without a sandbox BRIDGE_ROOT.
-#
-# RED control: the dedupe case runs twice against a FRESH sentinel dir first and
-# must see two DMs -- so the "one DM" assertion below cannot pass vacuously.
-#
-# Platform: POSIX bash 3.2+, needs jq (the alert reads access.json with it).
+# test-merge-block-alert.sh -- fixture test for scripts/lib/merge-block-alert.sh.
+# Platform: POSIX bash 3.2+, needs jq.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,6 +42,17 @@ printf '%s\n' "${MBA_STUB_BRANCH:-}"
 EOF
 chmod +x "$TMP/bin/branch-stub"
 export MERGE_BLOCK_ALERT_PR_BRANCH_CMD="$TMP/bin/branch-stub"
+cat > "$TMP/bin/t3-send" <<'EOF'
+#!/usr/bin/env bash
+bridge="${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
+printf '%s\n' "$3" >> "$bridge/t3-calls"
+[ -z "${MBA_SEND_HANG:-}" ] || exec sleep 10
+[ -z "${MBA_SEND_RC:-}" ] || exit "$MBA_SEND_RC"
+mkdir -p "$bridge/sent"
+printf '%s\n' "$(cat)" >> "$bridge/sent/${3##*:}"
+EOF
+chmod +x "$TMP/bin/t3-send"
+export MERGE_BLOCK_ALERT_T3_SEND="$TMP/bin/t3-send"
 export MERGE_BLOCK_ALERT_HANDOVER_DIR="$TMP/no-handovers"
 unset MBA_STUB_BRANCH MBA_HANDOVER_ROOT
 
@@ -59,14 +60,8 @@ ACCESS="$TMP/access.json"
 printf '{"allowFrom":["-100777","555","666"]}\n' > "$ACCESS"
 
 new_case() {
-    CASE="$TMP/$1"; mkdir -p "$CASE" "$CASE/bridge/consoles" "$CASE/proc"
-    : > "$CASE/alerts.log"; : > "$CASE/bun.log"; : > "$CASE/pgrep.pids"
-    # shellcheck disable=SC2016  # the stub expands $0 when it runs
-    printf '%s\n' '#!/usr/bin/env bash' \
-        'echo x >> "$(dirname "$0")/pgrep.calls"' \
-        '[ "${1:-}" = -x ] && [ -s "$(dirname "$0")/pgrep.pids" ] || exit 1' \
-        'cat "$(dirname "$0")/pgrep.pids"' > "$CASE/pgrep"
-    chmod +x "$CASE/pgrep"
+    CASE="$TMP/$1"; mkdir -p "$CASE" "$CASE/bridge/consoles"
+    : > "$CASE/alerts.log"; : > "$CASE/bun.log"
 }
 run_alert() {
     local c="$1"; shift
@@ -76,12 +71,11 @@ run_alert() {
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
         MERGE_BLOCK_ALERT_HANDOVER_DIR="${MBA_HANDOVER_ROOT-$c/handovers}" \
         TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
-        CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_block_alert "$@" 2>>"$c/err"
     )
 }
 sender_env() { export MERGE_BLOCK_ALERT_CMD="$TMP/bin/sender"; }
-count() { grep -c . "$1" 2>/dev/null || true; }
+count() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 
 sender_env
 
@@ -195,18 +189,13 @@ run_watch_alert() {
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
         MERGE_BLOCK_ALERT_HANDOVER_DIR="$c/handovers" \
         TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
-        CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_watch_alert "$@" 2>>"$c/err"
     )
 }
 chief_inbox() { mkdir -p "$1/bridge/consoles"; : > "$1/bridge/consoles/$2.md"; }
-chief_wait() { printf 'hb=%s pid=%s key=- tick=ok state=%s%s\n' "$(( $(date +%s) - ${3:-0} ))" "$$" "${4:-waiting}" "${5:+ exit=$5}" > "$1/bridge/consoles/$2.md.wait"; }
-chief_census() {
-    local pid=$((40000 + $(count "$1/pgrep.pids")))
-    mkdir -p "$1/proc/$pid"; printf 'claude\0-n\0%s\0' "$2" > "$1/proc/$pid/cmdline"
-    echo "$pid" >> "$1/pgrep.pids"
-}
-chief_case() { chief_inbox "$1" "$2"; chief_wait "$1" "$2"; chief_census "$1" "$2"; }
+chief_register() { printf '{"thread":"thread:mcp:%s"}\n' "$2" > "$1/bridge/consoles/$2.t3.json"; }
+chief_case() { chief_inbox "$1" "$2"; chief_register "$1" "$2"; }
+chief_lines() { count "$1/bridge/sent/${2:-opsdesk}"; }
 mk_author_repo() {
     git init --quiet "$1" &&
     git -C "$1" -c user.email=t@t -c user.name=t commit --allow-empty -m c1 --quiet --no-verify &&
@@ -221,8 +210,8 @@ MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch
 rc=$?
 eq "8: returns 0" 0 "$rc"
 eq "8: no operator DM" 0 "$(count "$CASE/alerts.log")"
-eq "8: exactly one chief-inbox line" 1 "$(count "$CASE/bridge/consoles/opsdesk.md")"
-if grep -q '\[merge-watch octo/demo#42\] MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/bridge/consoles/opsdesk.md"; then pass; else fail "8: chief line carries the merge-watch tag and text (got: $(cat "$CASE/bridge/consoles/opsdesk.md" 2>/dev/null))"; fi
+eq "8: exactly one chief-inbox line" 1 "$(chief_lines "$CASE")"
+if grep -q '\[merge-watch octo/demo#42\] MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/bridge/sent/opsdesk"; then pass; else fail "8: chief line carries the merge-watch tag and text (got: $(cat "$CASE/bridge/sent/opsdesk" 2>/dev/null))"; fi
 
 else
     echo "  SKIP: case 8 needs GNU timeout"
@@ -250,10 +239,10 @@ new_case c11
 chief_case "$CASE" opsdesk
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule"
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "rule again"
-eq "11: repeated watch alerts for the same (repo,PR,head) -> ONE chief line" 1 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11: repeated watch alerts for the same (repo,PR,head) -> ONE chief line" 1 "$(chief_lines "$CASE")"
 eq "11: still no operator DM" 0 "$(count "$CASE/alerts.log")"
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
-eq "11: a later merge_block_alert for the same head is still delivered (separate sentinel from .watch)" 2 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11: a later merge_block_alert for the same head is still delivered (separate sentinel from .watch)" 2 "$(chief_lines "$CASE")"
 eq "11: and it reaches the live chief, not the operator (no console name set)" 0 "$(count "$CASE/alerts.log")"
 
 else
@@ -265,7 +254,7 @@ chief_case "$CASE" opsdesk
 LONGHEAD=$(printf '%235s' '' | tr ' ' 'a')
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 "$LONGHEAD" "rule"
 eq "12: watch-sentinel name-too-long falls back to operator DM" 1 "$(count "$CASE/alerts.log")"
-eq "12: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "12: no chief-inbox line" 0 "$(chief_lines "$CASE")"
 
 new_case c13
 f="$CASE/opsdesk.md"; : > "$f"
@@ -299,21 +288,19 @@ eq "13: a missing file is NOT created" "absent" "$([ -e "$f2" ] && echo present 
 new_case c14
 mkdir -p "$CASE/home/.claude/handover/bridge/consoles"
 : > "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md"
-chief_wait "$CASE/home/.claude/handover" "opsdesk" 0 waiting
-chief_census "$CASE" opsdesk
+chief_register "$CASE/home/.claude/handover" opsdesk
 (
     unset MERGE_BLOCK_ALERT_CMD
     # shellcheck disable=SC1090
     . "$LIB"
     PATH="$TMP/bin:$PATH" HOME="$CASE/home" HIMMEL_TEST_FIXTURE=1 BRIDGE_ROOT='' MERGE_WATCH_ALERT_BRIDGE_ROOT='' \
-    CLAUDE_SESSIONS_PROC="$CASE/proc" CLAUDE_SESSIONS_PGREP="$CASE/pgrep" \
     MERGE_BLOCK_ALERT_DIR="$CASE/sentinels" ALERT_LOG="$CASE/alerts.log" BUN_LOG="$CASE/bun.log" \
     TELEGRAM_ACCESS_PATH="$ACCESS" MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
     merge_watch_alert octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests" 2>>"$CASE/err"
 )
 rc=$?
 eq "14: returns 0" 0 "$rc"
-eq "14: the default-path chief inbox gains no line" 0 "$(count "$CASE/home/.claude/handover/bridge/consoles/opsdesk.md")"
+eq "14: the default-path chief is sent nothing" 0 "$(count "$CASE/home/.claude/handover/bridge/t3-calls")"
 eq "14: no bun call" 0 "$(count "$CASE/bun.log")"
 eq "14: no sentinel file is left" 0 "$(find "$CASE/sentinels" -type f 2>/dev/null | wc -l | tr -d ' ')"
 
@@ -322,7 +309,7 @@ chief_case "$CASE" opsdesk
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" --red octo/demo 42 aaaaaaaaaaaa "required check(s) FAILED: tests"
 rc=$?
 eq "15: returns 0" 0 "$rc"
-eq "15: no chief-inbox line pre-GO" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "15: no chief-inbox line pre-GO" 0 "$(chief_lines "$CASE")"
 eq "15: no operator DM pre-GO" 0 "$(count "$CASE/alerts.log")"
 if grep -q 'MERGE-BLOCKED octo/demo#42 @aaaaaaaaaaaa: required check(s) FAILED: tests' "$CASE/err"; then pass; else fail "15: the MERGE-BLOCKED line still prints on stderr for the worker"; fi
 
@@ -351,7 +338,7 @@ new_case a1c
 chief_case "$CASE" opsdesk
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x"
 eq "11274-author-leg: no DM" 0 "$(count "$CASE/alerts.log")"
-eq "11274-author-leg: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11274-author-leg: no chief-inbox line" 0 "$(chief_lines "$CASE")"
 if grep -q 'lane=leg' "$(author_rec "$CASE" "$C2")" 2>/dev/null; then pass; else fail "11274-author-leg: .author has lane=leg"; fi
 
 new_case a1d
@@ -402,7 +389,7 @@ chief_case "$CASE" opsdesk
 MERGE_WATCH_POST_GO=1 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 ab/cd "rule"
 eq "11274-slash-head: no DM" 0 "$(count "$CASE/alerts.log")"
 eq "11274-slash-head: no file created under the sentinel dir" 0 "$(find "$CASE/sentinels" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"
-eq "11274-slash-head: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11274-slash-head: no chief-inbox line" 0 "$(chief_lines "$CASE")"
 
 new_case a3
 MERGE_WATCH_POST_GO=1 author_watch "$CASE" --red octo/demo 42 "$C2" "required check(s) FAILED: x"
@@ -418,7 +405,7 @@ new_case a3c
 chief_case "$CASE" opsdesk
 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk run_watch_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "required check(s) never reported within 60s: x"
 eq "11274-leg-pre-go-not-red: one DM" 1 "$(count "$CASE/alerts.log")"
-eq "11274-leg-pre-go-not-red: no chief-inbox line" 0 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11274-leg-pre-go-not-red: no chief-inbox line" 0 "$(chief_lines "$CASE")"
 
 cat > "$TMP/bin/argc-sender" <<'EOF'
 #!/usr/bin/env bash
@@ -460,8 +447,8 @@ EOF
     new_case c17; mkdir -p "$CASE/home" "$CASE/mirror"
     r17() { ROUTE_TS="$HERE/../telegram/chief-route.ts" BRIDGE_ROOT="$CASE/bridge" HOME="$CASE/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_JIRA_MIRROR="$CASE/mirror" TELEGRAM_ACCESS_PATH="$ACCESS" "$TMP/bin/route-sender" "$@" >/dev/null 2>&1; }
     outbox17() { local n; n="$(count "$CASE/bridge/sessions/__chat__/outbox.jsonl")"; echo "${n:-0}"; }
-    r17 555 "worker-silent page" worker-silent
-    eq "17: a worker-silent page (kind passed) stays off the operator outbox" 0 "$(outbox17)"
+    r17 555 "api-lane page" api-lane-call-failed
+    eq "17: a silent-kind page (kind passed) stays off the operator outbox" 0 "$(outbox17)"
     ( # shellcheck disable=SC1090
       . "$LIB"; ROUTE_TS="$HERE/../telegram/chief-route.ts" BRIDGE_ROOT="$CASE/bridge" HOME="$CASE/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_JIRA_MIRROR="$CASE/mirror" \
         MERGE_BLOCK_ALERT_CMD="$TMP/bin/route-sender" MERGE_BLOCK_ALERT_DIR="$CASE/sentinels" TELEGRAM_ACCESS_PATH="$ACCESS" \
@@ -480,7 +467,6 @@ plant() { mkdir -p "$1/sentinels"; printf 'ppid=%s at=%s\n' "$2" "$3" > "$(marke
 as_chief() { HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME="${CHIEF_NAME:-opsdesk}" "$@"; }
 via() { local v="$1"; shift; if [ "$v" = mwa ]; then MERGE_WATCH_POST_GO=1 run_watch_alert "$@"; else run_alert "$@"; fi; }
 nfiles() { find "$1/sentinels" -type f 2>/dev/null | wc -l | tr -d ' '; }
-chief_lines() { count "$1/bridge/consoles/${2:-opsdesk}.md"; }
 now=$(date +%s)
 
 new_case r1
@@ -569,63 +555,74 @@ if command -v timeout >/dev/null 2>&1; then
     as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
     eq "R7: a live chief gets the block" 1 "$(chief_lines "$CASE")"
     eq "R7: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
-    eq "R7: .chief holds the chief name" opsdesk "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
+    eq "R7: .chief-thread holds the chief and its thread" "opsdesk thread:mcp:opsdesk" "$(cat "$CASE/sentinels/octo_demo__42__$H.chief-thread" 2>/dev/null)"
     if [ -s "$CASE/err" ] && ! grep -qv '^MERGE-BLOCKED' "$CASE/err"; then pass; else fail "R7: a chief with no successor prints only the MERGE-BLOCKED line"; fi
 
-    new_case r7t
-    chief_inbox "$CASE" ops-chief; chief_wait "$CASE" ops-chief
-    mkdir -p "$CASE/proc/40000" "$CASE/cfg/sessions"; echo 40000 > "$CASE/pgrep.pids"
-    printf '%s\0' claude --output-format stream-json > "$CASE/proc/40000/cmdline"
-    printf '40000 (claude) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20\n' > "$CASE/proc/40000/stat"
-    printf '{"pid":40000,"procStart":"777","entrypoint":"t3-code","name":"ops-chief"}' > "$CASE/cfg/sessions/40000.json"
-    SESSION_NAME_REGISTRY_FILE="" CLAUDE_CONFIG_DIR="$CASE/cfg" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=ops-chief run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "R7t: a live chief that only the session registry names gets the block" 1 "$(count "$CASE/bridge/consoles/ops-chief.md")"
-    eq "R7t: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
-
     for v in mba mwa; do
-        new_case "r8$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 301 waiting; chief_census "$CASE" opsdesk
-        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
-        eq "R8 $v: a stale heartbeat pages the operator" 1 "$(count "$CASE/alerts.log")"
+        new_case "r8$v"; chief_case "$CASE" opsdesk
+        MBA_SEND_RC=6 as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R8 $v: the sender ran once" 1 "$(count "$CASE/bridge/t3-calls")"
+        eq "R8 $v: a settled chief thread pages the operator" 1 "$(count "$CASE/alerts.log")"
         eq "R8 $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
 
-        new_case "r9$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited signal; chief_census "$CASE" opsdesk
-        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
-        eq "R9 $v: an exited chief (not a wake) pages the operator" 1 "$(count "$CASE/alerts.log")"
-        eq "R9 $v: and gets nothing" 0 "$(chief_lines "$CASE")"
-
-        new_case "r9b$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 waiting
-        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
-        eq "R9b $v: a fresh heartbeat the census does not list pages the operator" 1 "$(count "$CASE/alerts.log")"
-        eq "R9b $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
-        eq "R9b $v: the census runs once" 1 "$(count "$CASE/pgrep.calls")"
-
-        new_case "r9c$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited wake-inbox
-        as_chief via $v "$CASE" octo/demo 42 $H "$RV"
-        eq "R9c $v: a woken chief the census does not list pages the operator" 1 "$(count "$CASE/alerts.log")"
-        eq "R9c $v: and gets nothing" 0 "$(chief_lines "$CASE")"
-
-        new_case "r9e$v"; chief_case "$CASE" opsdesk
-        printf '#!/usr/bin/env bash\nexit 3\n' > "$CASE/pgrep3"; chmod +x "$CASE/pgrep3"
-        PGREP_OVERRIDE="$CASE/pgrep3" as_chief via $v "$CASE" octo/demo 42 $H "$RV"
-        eq "R9e $v: a degraded census pages the operator" 1 "$(count "$CASE/alerts.log")"
-        eq "R9e $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+        new_case "r9$v"; chief_case "$CASE" opsdesk
+        MBA_SEND_RC=1 as_chief via $v "$CASE" octo/demo 42 $H "$RV"
+        eq "R9 $v: the sender ran once" 1 "$(count "$CASE/bridge/t3-calls")"
+        eq "R9 $v: a send that is not confirmed pages the operator" 1 "$(count "$CASE/alerts.log")"
     done
 
-    new_case r9d
-    chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited wake-inbox; chief_census "$CASE" opsdesk
+    new_case m1
+    chief_case "$CASE" opsdesk
+    mkdir -p "$CASE/sentinels"; printf 'opsdesk\n' > "$CASE/sentinels/octo_demo__42__$H.chief"
     as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "R9d: a woken chief the census lists gets the block" 1 "$(chief_lines "$CASE")"
-    eq "R9d: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+    eq "M1: an old .chief marker does not stop the message" 1 "$(chief_lines "$CASE")"
+
+    new_case m2
+    chief_case "$CASE" opsdesk
+    mkdir -p "$CASE/sentinels"; : > "$CASE/sentinels/octo_demo__42__$H.watch"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "M2: an old .watch marker does not stop the message" 1 "$(chief_lines "$CASE")"
+
+    new_case rt1
+    chief_case "$CASE" opsdesk; chief_case "$CASE" newest; touch -t 202001010000 "$CASE/bridge/consoles/opsdesk.t3.json"
+    printf '["thread:mcp:newest"]' > "$CASE/bridge/consoles/retired-chiefs.json"
+    run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "RT1: a retired newest chief is passed over for the next one" "1 0" "$(chief_lines "$CASE" opsdesk) $(chief_lines "$CASE" newest)"
+    eq "RT1: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case rt2
+    chief_case "$CASE" opsdesk
+    printf '["thread:mcp:opsdesk"]' > "$CASE/bridge/consoles/retired-chiefs.json"
+    run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "RT2: with only retired chiefs the operator is paged" 1 "$(count "$CASE/alerts.log")"
+    eq "RT2: the sender never ran" 0 "$(count "$CASE/bridge/t3-calls")"
+
+    new_case rt3
+    chief_case "$CASE" opsdesk; chief_case "$CASE" newest
+    printf '["thread:mcp:opsdesk"]' > "$CASE/bridge/consoles/retired-chiefs.json"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "RT3: a retired named chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
+    eq "RT3: the operator is paged" 1 "$(count "$CASE/alerts.log")"
+
+    new_case rt4
+    chief_case "$CASE" opsdesk
+    printf 'not json\n' > "$CASE/bridge/consoles/retired-chiefs.json"
+    run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "RT4: an unreadable retired list counts as empty" 1 "$(chief_lines "$CASE")"
+
+    new_case r9d
+    chief_inbox "$CASE" opsdesk; printf 'not json\n' > "$CASE/bridge/consoles/opsdesk.t3.json"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R9d: a record that cannot be read pages the operator" 1 "$(count "$CASE/alerts.log")"
 
     new_case r9f
     chief_case "$CASE" opsdesk
-    printf '#!/usr/bin/env bash\nsleep 10\n' > "$CASE/pgrep-slow"; chmod +x "$CASE/pgrep-slow"
     _t0=$(date +%s)
-    PGREP_OVERRIDE="$CASE/pgrep-slow" MERGE_BLOCK_ALERT_TIMEOUT_SECS=1 as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    MBA_SEND_HANG=1 MERGE_BLOCK_ALERT_TIMEOUT_SECS=1 as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
     _el=$(( $(date +%s) - _t0 ))
-    eq "R9f: a hung census pages the operator" 1 "$(count "$CASE/alerts.log")"
+    eq "R9f: a hung send pages the operator" 1 "$(count "$CASE/alerts.log")"
     eq "R9f: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
-    if [ "$_el" -lt 8 ]; then pass; else fail "R9f: the census was not bounded (took ${_el}s)"; fi
+    if [ "$_el" -lt 8 ]; then pass; else fail "R9f: the send was not bounded (took ${_el}s)"; fi
 
     new_case r11
     chief_case "$CASE" opsdesk
@@ -643,14 +640,14 @@ if command -v timeout >/dev/null 2>&1; then
 
     new_case r11c
     chief_case "$CASE" opsdesk
-    mkdir -p "$CASE/sentinels"; : > "$CASE/sentinels/octo_demo__42__$H.watch"
+    mkdir -p "$CASE/sentinels"; : > "$CASE/sentinels/octo_demo__42__$H.watch-thread"
     as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "R11c: an earlier .watch does not stop the refusal reaching the live chief" 1 "$(chief_lines "$CASE")"
+    eq "R11c: an earlier .watch-thread does not stop the refusal reaching the live chief" 1 "$(chief_lines "$CASE")"
 
     new_case r11d
     chief_case "$CASE" opsdesk
     as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
-    : > "$CASE/pgrep.pids"
+    rm -f "$CASE/bridge/consoles/opsdesk.t3.json"
     as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
     eq "R11d: the told chief went away, so the second refusal pages the operator" 1 "$(count "$CASE/alerts.log")"
     eq "R11d: the chief got only the first" 1 "$(chief_lines "$CASE")"
@@ -662,15 +659,34 @@ if command -v timeout >/dev/null 2>&1; then
     eq "R16: a second call for a told, live chief tells no one" 1 "$(chief_lines "$CASE")"
     eq "R16: nor the operator" 0 "$(count "$CASE/alerts.log")"
 
-    if [ "$(id -u)" != 0 ]; then
-        new_case r12
-        chief_case "$CASE" opsdesk; chmod 0444 "$CASE/bridge/consoles/opsdesk.md"
-        as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
-        eq "R12: an inbox that cannot be appended pages the operator" 1 "$(count "$CASE/alerts.log")"
-        eq "R12: and leaves no .chief" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief" ] && echo present || echo absent)"
-    else
-        echo "  SKIP: R12 needs a non-root run"
-    fi
+    new_case r18
+    chief_case "$CASE" opsdesk
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    printf '{"thread":"thread:mcp:opsdesk-next"}\n' > "$CASE/bridge/consoles/opsdesk.t3.json"
+    as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R18: a name registered to a new thread since: the second refusal pages the operator" 1 "$(count "$CASE/alerts.log")"
+
+    new_case r18b
+    chief_case "$CASE" opsdesk
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R18b: the same thread gets one watch line" 1 "$(chief_lines "$CASE")"
+    printf '{"thread":"thread:mcp:opsdesk-next"}\n' > "$CASE/bridge/consoles/opsdesk.t3.json"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R18b: a name registered to a new thread since: the new thread gets the watch line" 1 "$(chief_lines "$CASE" opsdesk-next)"
+
+    new_case r19
+    chief_case "$CASE" opsdesk
+    MBA_SEND_RC=1 as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    as_chief via mwa "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "R19: after an unconfirmed send the operator is paged once" 1 "$(count "$CASE/alerts.log")"
+    eq "R19: and a later watch does not send to the chief again" 0 "$(chief_lines "$CASE")"
+
+    new_case r12
+    chief_case "$CASE" opsdesk
+    MBA_SEND_RC=6 as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "R12: a send that fails pages the operator" 1 "$(count "$CASE/alerts.log")"
+    eq "R12: and leaves no .chief-thread" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief-thread" ] && echo present || echo absent)"
 
     new_case r13
     chief_inbox "$CASE" A; printf 'B\n' > "$CASE/bridge/consoles/A.md.handover"; chief_case "$CASE" B
@@ -691,7 +707,7 @@ if command -v timeout >/dev/null 2>&1; then
     as_chief run_watch_alert "$CASE" octo/demo 42 $H "$NR"
     eq "R17: a pre-GO call without --red pages the operator even with a live chief" 1 "$(count "$CASE/alerts.log")"
     eq "R17: the chief gets nothing" 0 "$(chief_lines "$CASE")"
-    eq "R17: no .chief" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief" ] && echo present || echo absent)"
+    eq "R17: no .chief-thread" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief-thread" ] && echo present || echo absent)"
 
     t3_owner() {
         mkdir -p "$1/handovers"
@@ -699,7 +715,7 @@ if command -v timeout >/dev/null 2>&1; then
         printf '{"schema":1,"workers":[{"label":"%s","doc":"%s","lane":"native"}]}\n' "$3" "$1/handovers/$3.md" > "$1/handovers/$2.fleet.json"
     }
     BR=fix/acme-11927-demo
-    age_inbox() { touch -t "$3" "$1/bridge/consoles/$2.md"; }
+    age_inbox() { touch -t "$3" "$1/bridge/consoles/$2.t3.json"; }
 
     new_case t1
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
@@ -708,7 +724,7 @@ if command -v timeout >/dev/null 2>&1; then
     eq "T1: a T3 worker (no console name) block lands in its owning chief's inbox" 1 "$(chief_lines "$CASE" ownerchief)"
     eq "T1: and not in the newer chief's" 0 "$(chief_lines "$CASE" opsdesk)"
     eq "T1: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
-    eq "T1: .chief holds the owner" ownerchief "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
+    eq "T1: .chief-thread holds the owner and its thread" "ownerchief thread:mcp:ownerchief" "$(cat "$CASE/sentinels/octo_demo__42__$H.chief-thread" 2>/dev/null)"
     if grep -q 'route=owner chief=ownerchief' "$CASE/err"; then pass; else fail "T1: stderr logs the owner route (got: $(cat "$CASE/err"))"; fi
 
     new_case t2
@@ -723,7 +739,7 @@ if command -v timeout >/dev/null 2>&1; then
     new_case t3
     chief_case "$CASE" opsdesk; chief_inbox "$CASE" newest
     MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "T3: the newest inbox is not live, so the live older chief is told" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T3: the newest chief has no record, so the registered older chief is told" 1 "$(chief_lines "$CASE" opsdesk)"
 
     new_case t4
     chief_inbox "$CASE" opsdesk; chief_inbox "$CASE" ownerchief
