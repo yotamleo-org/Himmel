@@ -98,10 +98,11 @@ for (const file of new Set([user, ...files])) {
       await withSettingsLock(file, () => {
         const before = readFileSync(file, 'utf8');
         const after = goneOnce(realpathSync(file)) ? null : without(before);
-        if (after !== null) replaceUnlessChanged(file, before, after);
+        if (after === null) return;
+        replaceUnlessChanged(file, before, after);
+        changed.push(file);
       });
-    }
-    changed.push(file);
+    } else changed.push(file);
   } catch (e) {
     failed.push(`${file} (${e.code || e.message})`);
   }
