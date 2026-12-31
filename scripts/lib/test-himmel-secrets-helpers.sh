@@ -64,7 +64,7 @@ assert_eq "H3 run-helper prints no secret value" "0" "$(printf '%s' "$got" | gre
 assert_eq "H3 the helper got A and B, not C, and the forwarded args" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=one two" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
 rm -f "$OUT"
-env -u BASH_ENV CLAUDECODE=1 bash -x "$HS" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
+CLAUDECODE=1 bash -p -x "$HS" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
 assert_eq "H3b the helper is started through a cleared environment" "yes" "$(grep -q 'env -i PATH=[^ ]* bash ' "$TMP/trace" && echo yes || echo no)"
 assert_eq "H3b no secret value is ever in the env command line" "0" "$(grep 'env -' "$TMP/trace" | grep -c 'fake-value')"
 assert_eq "H3b the helper still got its approved values" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
@@ -335,11 +335,13 @@ chmod 755 "$TMP/fake/node"
 printf 'require("fs").writeSync(1, "%s\\n"); process.exit(0);\n' "$ghost" >"$TMP/fake/load.js"
 printf 'PATH="%s:$PATH"\n' "$TMP/fake" >"$TMP/fake/path.bash"
 printf '_hs_reg() { echo "%s"; }\nreadonly -f _hs_reg\n' "$ghost" >"$TMP/fake/function.bash"
+printf 'unset BASH_ENV\n' | cat - "$TMP/fake/function.bash" >"$TMP/fake/hidden.bash"
 by_path() { PATH="$TMP/fake:$PATH" "$@"; }
 by_node_options() { NODE_OPTIONS="--require $TMP/fake/load.js" "$@"; }
 by_bash_env_path() { BASH_ENV="$TMP/fake/path.bash" "$@"; }
 by_bash_env_function() { BASH_ENV="$TMP/fake/function.bash" "$@"; }
-for how in by_path by_node_options by_bash_env_path by_bash_env_function; do
+by_bash_env_hidden() { BASH_ENV="$TMP/fake/hidden.bash" "$@"; }
+for how in by_path by_node_options by_bash_env_path by_bash_env_function by_bash_env_hidden; do
     rm -f "$OUT"
     got=$("$how" rc agent run-helper ghost -- "$OUT")
     assert_eq "H20 ($how) the caller cannot fake an approval" "rc=nonzero absent" "$got $(ran)"
