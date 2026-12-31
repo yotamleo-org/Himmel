@@ -204,7 +204,7 @@ case "$result" in
     grant-disabled | disabled) ;;
     *)
         rule=$(printf '%s\n' "$reply" | sed -n 's/^result=never-remote.* rule=\([a-z0-9-]*\).*/\1/p' | head -1)
-        told="a message goes to its chief's thread"
+        told="Himmel tries to message its chief's thread"
         [ -f "$CONSOLES/$chief.t3.json" ] || told="its chief has no registered T3 thread, so no message goes to it"
         case "$result" in
             never-remote) why="the station's never-remote rule ${rule:-unknown} covers it, so it can never be approved from the phone: the worker must take another route; $told" ;;
