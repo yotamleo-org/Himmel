@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Tests for follow-verify.mjs — claim extraction + gh-api
-# resource evidence + claim verification. Pure/stubbed (ghFn/headFn
-# injected); no live network. Cross-platform: bash on Linux/macOS/Git-Bash.
-# Uses node (not bun) for CI.
+# resource evidence + claim verification.
 
 set -u -o pipefail
 
