@@ -248,7 +248,10 @@ clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
 itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
-that the runner flags as guard code stay off InstaBox. The snapshot must run
+that the runner flags as guard code stay off InstaBox. An unpublished change to
+a file of `scripts/ci/ci-trust-paths.txt` on main, or under a `hooks` or
+`guardrails` folder, runs on Boat unless the caller says `GUARD_CHANGE=open`;
+the pool passes that word to your policy. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.

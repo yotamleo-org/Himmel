@@ -1141,6 +1141,19 @@ boat_allows() {
 
 may_send() { [ ! -e "$SCRATCH/refused" ] || return 1; [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
 
+# 0 when the change holds a guard or trust file, or when that cannot be told
+instabox_guarded() {
+    local base changed has list
+    base=$(git -C "$repo" merge-base "$main" "$head") && changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) &&
+        has=$(git -C "$repo" ls-tree --full-tree --name-only "$main" -- scripts/ci/ci-trust-paths.txt) || return 0
+    if [ -n "$has" ]; then
+        list=$(git -C "$repo" show "$main:scripts/ci/ci-trust-paths.txt") && list=$(grep -vE '^[[:space:]]*(#|$)' <<<"$list") || return 0
+        grep -qE -f <(printf '%s\n' "$list") <<<"$changed"
+        [ "$?" = 1 ] || return 0
+    fi
+    grep -qE '(^|/)(hooks|guardrails)/' <<<"$changed"
+}
+
 instabox_policy() {
     local dir base changed list
     dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || { echo setting; return 1; }
@@ -1149,7 +1162,7 @@ instabox_policy() {
     base=$(git -C "$repo" merge-base "$main" "$head") &&
         changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || { echo diff; return 1; }
     [[ "$changed" != *'"'* ]] || { echo path; return 1; }
-    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" \
+    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" GUARD_CHANGE="${GUARD_CHANGE-}" \
         bash -s -- "$dir" "$repo" "$head" "$texts" <<'POLICY'
 set -uo pipefail
 . "$1/boat-fallback.sh" >/dev/null && [ "$INSTA_HOME" = "$1" ] || { echo helper; exit 1; }
@@ -1444,6 +1457,8 @@ instabox_eligible() {
     if ! published_head "$repo" "$head"; then
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
+        [ "${GUARD_CHANGE-}" = open ] || ! instabox_guarded ||
+            { log "instabox refused: unpublished change to guard or trust files"; return 1; }
         if [ -n "$WT" ]; then
             changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
                 { log "instabox refused: the unpublished change cannot be cleared"; return 1; }

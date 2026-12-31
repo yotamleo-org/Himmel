@@ -2922,6 +2922,7 @@ second_service() {
 INSTA_HOME=${BASH_SOURCE[0]%/*}
 insta_may() {
     printf '%s\n' "$RUN_CHANGED" >>"$INSTA_HOME/seen"
+    printf '%s\n' "${GUARD_CHANGE-}" >"$INSTA_HOME/word"
     INSTA_NO="the ticket is on the list stay-on-boat"
     ! grep -wFf "$INSTA_HOME/stay-on-boat" <<<"$3" || return 1
     INSTA_NO="the change holds guard or trust files (a.txt)"
@@ -3260,6 +3261,30 @@ POLICY
     check "InstaBox first, a finding: refused" rc_is 125
     check "InstaBox first, a finding: reason" said "start refused: gitleaks hit"
     check "InstaBox first, a finding: no InstaBox machine" test "$(grep -c '^create ' "$F/second")" = 0
+    rm "$CASE/home/hit"
+    echo 98765 >"$CASE/policy/stay-on-boat"
+    rm -f "$CASE/policy/deny"
+    places instabox
+    mkdir -p "$WT/scripts/hooks" && echo probe >"$WT/scripts/hooks/probe.sh"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    for why in "" gap; do
+        EXTRA_ENV="GUARD_CHANGE=$why" run --pool word -- true
+        check "unpublished guard file, word '$why': refused" rc_is 125
+        check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
+    done
+    EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
+    check "unpublished guard file, word open: runs" said "provider=instabox"
+    check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
+    git -C "$WT" reset -q --hard "$head"
+    mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm list || exit 1
+    : >"$CASE/public"
+    publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >>"$CASE/public"
+    mkdir "$WT/listed" && echo probe >"$WT/listed/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
+    run --pool word -- true
+    check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
     check "InstaBox first, a finding: no Boat call" no_calls
     rm "$CASE/home/hit"
     cp "$CASE/payload/tree.pack" "$CASE/whole.pack"
