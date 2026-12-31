@@ -158,19 +158,40 @@ scripts/t3/test-antigravity-design-manifest.sh scripts/agents-md/test-skills.sh
 scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
 scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
 scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
-marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
-.claude/settings.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
-.codex/hooks.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
-docs/setup/settings-template.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
-scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
-scripts/luna/pipeline-cadence.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/hooks/lib/zz-new-lib.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/hooks/stop-queue.mjs scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/hooks/lib/harness-tool-translate.js scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/himmel/phase-entry.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/observability/session-run-hook.ts scripts/hooks/bench-hook-stack.test.mjs
+scripts/lib/detach.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh scripts/hooks/bench-hook-stack.test.mjs
+marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/cr/pr-check-prepublish.sh scripts/hooks/test-hook-jq-no-user-library.sh
-scripts/hooks/hook-integrity.js scripts/hooks/test-hook-jq-no-user-library.sh
-marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/guardrails/mcp-policy.json scripts/hooks/test-hook-jq-no-user-library.sh
 scripts/guardrails/egress-matrix.json scripts/hooks/test-hook-jq-no-user-library.sh
 marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
+scripts/eval/qmd-quality/golden/himmel.jsonl scripts/eval/qmd-quality/test-qmd-quality.sh
+scripts/state/alerts.mjs scripts/cleanup/test-retire-map-jobs.sh
+ROWS
+while read -r path avoids; do
+    got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
+    for avoid in $avoids; do
+        if grep -qxF "$avoid" <<< "$got"; then fail "$path should not start $avoid"; else pass "$path does not start $avoid"; fi
+    done
+done << 'ROWS'
+scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/hooks/lib/test-path-forms.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/hooks/run-hook-with-bash.test.mjs scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh
+marketplace/plugins/himmel-ops/hooks/test-block-agent-native-egress.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/himmel-guard/hooks/block-destructive-commands.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/obsidian-triage/tools/ensure-deps.sh scripts/hooks/test-hook-jq-no-user-library.sh
+.codex/hooks.json scripts/hooks/bench-hook-stack.test.mjs
+docs/setup/settings-template.json scripts/hooks/bench-hook-stack.test.mjs
+scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/bench-hook-stack.test.mjs
+scripts/luna/pipeline-cadence.sh scripts/hooks/bench-hook-stack.test.mjs
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 

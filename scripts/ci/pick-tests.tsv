@@ -4,9 +4,12 @@
 ^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
 ^(\.claude|marketplace/plugins/[^/]+)/agents/[^/]+\.md$	scripts/test-agent-web-tools.sh
 (^|/)(_?CLAUDE|AGENTS)\.md$	scripts/agents-md/test-pointers.sh
-^(scripts|marketplace/plugins/himmel-(ops|guard))/hooks/[^/]+$|^(\.claude/settings|\.codex/hooks|docs/setup/settings-template)\.json$|^scripts/(lib/wire-pretooluse-hooks|luna/pipeline-cadence)\.sh$	scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh	wide
-^(scripts|marketplace)/.*\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(lib/)?[^/]+\.m?js$|^scripts/guardrails/(mcp-policy|egress-matrix)\.json$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
+^scripts/hooks/(lib/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$	scripts/hooks/test-crlf-boundary.sh	wide
+^(scripts|marketplace/plugins/himmel-ops)/hooks/(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(([^t./]|t([^e./]|e([^s./]|s([^t./]|t[^-./]))))[^./]*|t(e(st?)?)?)\.(m?js|ts)$|^marketplace/plugins/himmel-ops/hooks/lib/himmel-scope\.sh$|^scripts/(himmel/phase-entry\.sh|observability/session-run-hook\.ts)$|^scripts/lib/(bash-ast|detach|guard-empty-expansion|initiative-workers|load-dotenv|release-check|resolve-node|run-node|timeout-bin|update-channel)\.sh$	scripts/hooks/bench-hook-stack.test.mjs	wide
+^(scripts|marketplace/plugins/himmel-ops)/(.*/)?(([^t/]|t([^e/]|e([^s/]|s([^t/]|t[^-/]))))[^/]*|t(e(st?)?)?)\.sh$|^(scripts|marketplace/plugins/himmel-ops)/hooks/(lib/)?(([^t./]|t([^e./]|e([^s./]|s([^t./]|t[^-./]))))[^./]*|t(e(st?)?)?)\.m?js$|^scripts/guardrails/(mcp-policy|egress-matrix)\.json$	scripts/hooks/test-hook-jq-no-user-library.sh	wide
 ^marketplace/plugins/obsidian-triage/tools/requirements-[^/]*\.txt$	marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
+^scripts/eval/qmd-quality/golden/.*\.jsonl$	scripts/eval/qmd-quality/test-qmd-quality.sh
+^scripts/state/alerts\.mjs$	scripts/cleanup/test-retire-map-jobs.sh
 ^scripts/lib/provenance-read\.sh$	scripts/test-uninstall-provenance*.sh
 ^scripts/lib/go-gate\.sh$	scripts/handover/chief-kit/test-go.sh scripts/handover/test-merge-on-green*.sh
 ^scripts/ci/run-shell-tests\.sh$	scripts/ci/test-run-shell-tests*.sh
