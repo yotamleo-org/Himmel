@@ -146,6 +146,13 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
       if (!isClaudeProc(procRoot, pid)) continue;
       const theirs = environOf(procRoot, pid);
       if (!theirs) { failed = true; continue; }
+      const theirDir = dirOf(theirs);
+      const theirMarks = theirDir && theirDir !== dir ? sessionMarks(env, theirDir) : [];
+      if (!theirMarks) failed = true;
+      else if (theirMarks.length > 0) {
+        values.push(...theirMarks);
+        configDir = theirDir;
+      }
       if (!theirs.HIMMEL_JIRA_LIVE_TEST) continue;
       values.push(theirs.HIMMEL_JIRA_LIVE_TEST);
       configDir = dirOf(theirs);

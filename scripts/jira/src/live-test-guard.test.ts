@@ -217,6 +217,13 @@ describe('the session record a T3 start writes', () => {
     expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' }).ownKeys).toEqual(['ACME-2']);
   });
 
+  it("finds the record in the claude ancestor's config dir when a command names another one", () => {
+    const dir = marked('s-1', 'ACME-1\n');
+    const root = fakeProc([init, claude(10, 1, [`HIMMEL_CONFIG_DIR=${dir}`]), self(30, 10)]);
+    const env = { HIMMEL_CONFIG_DIR: station({}), CLAUDE_CODE_SESSION_ID: 's-1' };
+    expect(liveTestContext({ procRoot: root, pid: 30, env })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
   it('a record that cannot be read is marked with no keys and no config dir', () => {
     const dir = station({});
     mkdirSync(join(dir, 'state', 'live-test', 's-1'), { recursive: true });
