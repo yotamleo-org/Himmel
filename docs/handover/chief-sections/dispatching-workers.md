@@ -270,8 +270,8 @@ line and no per-ticket reason.
   ticket carrying the core label stays `CORE` unless the brief's own `Writes:` line
   names only docs paths (a design worker, `BYPASS design`); a ticket-derived path never
   makes one. An absolute path under the handover root counts as a docs-or-state
-  path, never as a core path. A judge brief launched with `--judge` skips the rule
-  (it writes nothing); a judge brief without the flag is gated like any keyed
+  path, never as a core path. A judge brief linted with `--judge` skips the rule
+  (it writes nothing); without the flag it is gated like any keyed
   brief. A line written into
   the brief itself passes nothing, and a Results bullet alone exempts nothing: an
   in-flight key passes only through the `core-snapshot` record, with one
@@ -399,9 +399,7 @@ The rules:
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
    no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
-An Opus or Fable worker needs its Tier line.
-
-Four pre-launch checks that each cost a chief a dead worker when skipped:
+Three pre-launch checks that each cost a chief a dead worker when skipped:
 
 <!-- mem:c263127c8979 -->
 - **An old backlog bug may already be fixed.** Before dispatching a worker on a
@@ -410,9 +408,6 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
   Many have been fixed in passing. Batch the check in one read-only agent pass
   (still open, fixed, or partial, each with file:line evidence), and verify any
   "fixed" claim yourself before you close the ticket.
-- **The Tier line needs a literal em-dash.** An Opus or Fable worker launches only
-  if its brief carries `> **Tier:** opus — <category>: <reason>`. Keep the em-dash:
-  a reader of the line matches it exactly.
 - **Design-profile workers need a one-time interactive OAuth login.** The `design`
   profile enables `builder-visual@himmel`, whose `.mcp.json` registers the hosted
   `agent-native-dispatch` MCP server (`https://dispatch.agent-native.com/mcp`,
@@ -452,9 +447,9 @@ both in the worker thread's first message. Detail:
   or a critic runs on a
   worker profile. Neither runs on a UI profile.
 
-Every T3 worker instance carries `HIMMEL_CONSOLE_LEG=1`, which
-`block-worker-askuserquestion.sh` uses to structurally deny
-`AskUserQuestion` on the worker, rather than relying on the brief's prose NEVER.
+`block-worker-askuserquestion.sh` denies `AskUserQuestion` to a session with
+`HIMMEL_CONSOLE_LEG=1` and to a T3 child thread, rather than relying on the
+brief's prose NEVER.
 
 **Idle capacity is the chief's duty.** `tick.sh` appends `fleet=<live>/<cap>`
 (usage-preflight's own census: native + claudex + reserved, `HIMMEL_FLEET_CAP`)

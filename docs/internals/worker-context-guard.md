@@ -70,18 +70,6 @@ relays never reached, and ` refused=<contract|pack|cap|deadline>` when the
 restore could not be built (it then appends one `BLOCKED` bullet). Where the
 header's chief and token come from: [`retask-channel.md`](retask-channel.md).
 
-**Who gets it.** The launcher sets the restore directory
-(`$XDG_RUNTIME_DIR/himmel-restore/<name>`, else `/tmp/himmel-restore-<uid>/<name>`,
-mode 700) and one `Read(//<that dir>/**)` permission rule.
-
-| Launch | Restore hook | Gate flag |
-|---|---|---|
-| A brief worker in this himmel checkout with a chief name | yes | yes |
-| A brief worker on an adopted repository, or with no chief name | yes | no |
-| A judge, consult or release-manager launch | yes | no |
-| A `--relay` launch | yes | no |
-| A readiness launch | no | no |
-
 **The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard runs the gate
 after its scope check, the subagent exemption and the PreCompact skip. It finds the newest compaction boundary (a main-chain row of
 `type` `system` and `subtype` `compact_boundary`) and reads the rows after it.

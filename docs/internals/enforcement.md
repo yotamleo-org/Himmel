@@ -4308,7 +4308,7 @@ owes is what every head owes: zero unresolved threads and the exact-head
 critic panel via `/pr-check`.
 
 **Chief GO gate — runs THIRD, after the CR and CI
-gates.** A worker spawned by a chief (`HIMMEL_CONSOLE_LEG=1`) may merge only on its chief's GO. The hook first
+gates.** A worker spawned by a chief (`HIMMEL_CONSOLE_LEG` set) may merge only on its chief's GO. The hook first
 checks the marker is non-empty at all — an unset/empty marker (the ordinary
 session) never sources `scripts/lib/go-gate.sh`, so a missing or broken library
 cannot block a merge the gate was never meant to bind. A non-empty marker
@@ -5306,15 +5306,14 @@ child is refused by `guard-t3-thread-tools.sh` (rule `child-secret-card`).
 Neither refusal works in a Codex child yet: T3 gives the thread id to Codex's
 shell commands only, not to its hooks, so both hooks allow there without a log row.
 
-The worker case is keyed on `HIMMEL_CONSOLE_LEG=1` (set on every
-T3 worker instance).
+The worker case is keyed on `HIMMEL_CONSOLE_LEG=1`.
 A chief's worker runs in a window nobody
 answers — two workers parked on this call in 2026-09-10, one for 77 minutes.
 Second drift on prose → structural. Denies with a message naming SendMessage
 to the chief as the replacement. Workflow nudge, not a security fence: fails
 open on missing `jq`, malformed, or empty stdin so it never locks an operator
 session out of the tool.
-A `--judge` worker (design §3.2 "the judge is a worker") is denied
+A judge session (design §3.2 "the judge is a worker") with that marker is denied
 identically — same `HIMMEL_CONSOLE_LEG=1` (its separate `HIMMEL_CONSOLE_JUDGE=1`
 marker feeds only `guard-judge-writes.sh`, below) — and
 correctly so: a judge is read-only and evidence-gathering, so it has no one

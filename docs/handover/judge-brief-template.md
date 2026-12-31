@@ -60,10 +60,10 @@ template_version: 1
 > followed by punctuation.
 
 > **Tier:** opus — <category>: <free text>, matching whichever tier this
-> judge actually launches at: `opus` for the native-lane `--judge` default
-> or `fable` when explicitly routed to Fable instead. The gate
-> matches by MODEL PREFIX, not by default-vs-explicit, so this line is never
-> optional. `<category>` is exactly one of `design` (a multi-step design
+> judge actually launches at: `opus` by default,
+> or `fable` when explicitly routed to Fable instead.
+> `gen-judge-brief.py` writes this line, also for a finding delta, which runs on Sonnet.
+> `<category>` is exactly one of `design` (a multi-step design
 > question), `unverified-finding` (a finding the chief could not verify at
 > Sonnet), `tier-return` (a Sonnet worker returned the question as above its
 > tier), or `operator-ruling` (a standing operator ruling on model choice,
@@ -71,8 +71,9 @@ template_version: 1
 > `<category>: <free text>` sits on this ONE physical line, the category tag is
 > exact-lowercase, and the free text after `: ` is non-blank.
 
-> A judge runs at `medium`, and at `high` only when its brief carries an
+> An Opus judge runs at `medium`, and at `high` only when its brief carries an
 > Effort exception line (`gen-judge-brief.py` writes it for a trust-path, hooks or unreadable-diff PR).
+> A finding delta runs on Sonnet at `high` and gets no such line.
 
 > **The question (verbatim, one line):** <the single question this verdict
 > answers — a finding to confirm or reject, a disposition to choose among
@@ -443,7 +444,7 @@ Proof-fail: <concrete predicate on its output that means it does not>
 | `description:` line (required) | A judge is named by its label and question id, which says nothing a reader of the board or tick can act on. The front-matter line is the plain-language description a surface shows next to the label; `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`. Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. |
 | Prior art line (required) | Chief, judge and consult sessions made 0 qmd calls in the 7 days to 2026-10-06, so a judge ruled on a question whose related tickets and prior fixes nobody had looked up. The chief retrieves once at dispatch; as pointers only, so blindness is kept. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes). |
 | `## Evidence` as a real, numbered section | A judge whose evidence is scattered through prose cannot cite it by number in its verdict's `## Evidence checked`, breaking the verdict template's contract. |
-| Tier line | It says why the judge runs on Opus or Fable: an exact-lowercase category tag and non-blank free text after it. Every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
+| Tier line | It says why the judge runs on its model: for Opus or Fable an exact-lowercase category tag and non-blank free text after it, for a finding delta that it runs on Sonnet. |
 | Proof-bar attack and Completion Gate | A judge that reads a deferred proof's metric on the PR's word cannot see that it reads the same on a passing and a failing run; running it on one fixture of each is the only check that shows the metric can fail. |
 | Completion condition | Without a stated shape for "done", a judge can return a verdict too vague to act on, or keep gathering evidence past the point the question needed — and a condition that only admits one answer produces a judge that cannot say no. |
 | RETASK block | The same asymmetry as a worker's: a narrowing needs no token, an EXPANSION does, and no revision from anyone widens what the judge may act with — which for a judge is nothing to begin with. |

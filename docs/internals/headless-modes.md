@@ -57,7 +57,7 @@ directly — one invocation site to audit instead of many
 
 ## `claude --bg`
 
-No script in this repo starts a `--bg` session.
+No worker starts this way; one measuring script does (`scripts/eval/mcp-tasks-probe/probe.sh`).
 
 - **Env inheritance:** the background session runs under the `claude`
   daemon and inherits *the daemon's* environment, not the launching shell's.
