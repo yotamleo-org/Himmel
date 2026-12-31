@@ -432,7 +432,7 @@ printf '%s\n' '#!/bin/sh' 'exit 1' > "$cg_mvfail/bin/mv"
 chmod +x "$cg_mvfail/bin/mv"
 printf '1\nstale.yml\tcompleted\tsuccess\t1\t9\n' > "$cg_mvfail/cache"
 cg_mv_rc=0; cg_mv_out="$(PATH="$cg_mvfail/bin:$PATH" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg_mvfail/cache" CI_CADENCE_INTERVAL_SEC=0 bash "$HERE/ci-cadence.sh" last 2>/dev/null)" || cg_mv_rc=$?
-same 'a failed cache mv exits nonzero instead of returning stale rows' "$cg_mv_rc:$cg_mv_out" '1:'
+same 'a failed cache mv prints ? instead of returning stale rows' "$cg_mv_rc:$cg_mv_out" '0:?'
 same 'a failed cache mv leaves no temp file behind' "$(find "$cg_mvfail" -maxdepth 1 -name 'cache.*' | wc -l | tr -d ' ')" '0'
 cg_seed; cg_row main-full.yml in_progress - '50 hours' 207
 not_contains 'a run still in progress is not flagged' "$(cg_tick | cadence_of)" '207:MISSED'
