@@ -1076,7 +1076,7 @@ _c24_line_paths() {
 }
 _c24_retired_task() {
     case "$1" in
-        HIMMEL-GraphMap-*|HIMMEL-GraphMapAst-*|HIMMEL-GraphPublish-*|HIMMEL-GraphSemantic-*|HIMMEL-GraphChoices|HIMMEL-MorningReport)
+        HIMMEL-GraphMap-Luna|HIMMEL-GraphMap-Himmel|HIMMEL-GraphMapAst-Luna|HIMMEL-GraphMapAst-Himmel|HIMMEL-GraphPublish-Himmel|HIMMEL-GraphSemantic-Luna|HIMMEL-GraphChoices)
             return 0 ;;
         *)
             return 1 ;;
