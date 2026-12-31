@@ -5339,6 +5339,7 @@ UPD_TAIL=(
     "soft|t3_providers|sync_t3_providers|T3 provider instances"
     "soft|harness_links|sync_harness_links|skill links for other agents"
     "soft|tmp_reap|sync_tmp_reap|disk temp cleaner (hourly job)"
+    "soft|-|rotate_hook_logs|hook run log rotation"
 )
 
 update_station_facts() {
@@ -5612,7 +5613,6 @@ UPD_STEP=7
 for step in "${UPD_TAIL[@]}"; do
     upd_run_step "$step"
 done
-rotate_hook_logs
 
 _note_services
 print_status_table

@@ -32,4 +32,4 @@ test.each([
   expect(out.stdout).toContain("ok   cold GET matches the full-file read");
   expect(out.stdout).toContain("ok   truncate: the shorter file is re-read");
   expect(out.stdout).toContain("ok   rotate: the new file replaces the old one");
-}, 60000);
+});
