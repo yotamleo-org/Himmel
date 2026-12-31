@@ -95,7 +95,7 @@ export async function handoverPath(root: string, name: string): Promise<string[]
     const inbox = consoleInboxPath(root, path.at(-1)!);
     const next = inbox ? await handoverMarker(inbox) : null;
     const nextInbox = next ? consoleInboxPath(root, next) : null;
-    if (!next || !nextInbox || path.includes(next) || !(await isFile(nextInbox))) break;
+    if (!next || !nextInbox || path.includes(next) || !(await isFile(nextInbox) || await readT3Chief(root, next))) break;
     path.push(next);
   }
   return path;
@@ -950,15 +950,15 @@ export async function routeToConsole(
 
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
-  const last = named ? (await handoverPath(root, name)).at(-1)! : name;
+  const last = name ? (await handoverPath(root, name)).at(-1)! : name;
   const read = named && await listens(root, last);
   const thread = await threadTarget(root, name);
   const { target, registered } = read && !thread.registered ? NO_THREAD : thread;
   const toThread = (thread: string, label: string, alias?: string): Promise<void> => hold(courier, { msg: line, key, body: text, project: projectPath(), thread, label, alias }, null, true);
+  const next = last === name ? null : await readT3Chief(root, last);
+  if (next) return toThread(next, last, last);
   if (target) return registered ? toThread(target, name, name) : toThread(target, await threadLabel(root, target));
   if (named && !read) {
-    const next = await readT3Chief(root, last);
-    if (next) return toThread(next, last, last);
     if (cli) return toLive(route.thread ? text : `${name} ${text}`.trim());
     await say(`⚠️ nothing reads the inbox file of chief "${name}" (no waiter is armed on it) — nothing was sent.`);
     return;

@@ -11605,13 +11605,16 @@ describe("T3 chief delivery", () => {
   });
 
   test("a chief that handed over to a registered successor without a waiter: the line goes to the successor's thread", async () => {
-    for (const name of [HX, ""]) {
-      const r = root(); heartbeat(r, HX); writeFileSync(join(r, "consoles", `${HY}.md`), ""); handOver(r, HX, HY);
+    const own = "7842b4c3-6ad4-4f7f-b9b4-009772e580c8";
+    for (const [name, registered] of [[HX, false], ["", false], [HX, true], ["", true]] as const) {
+      const r = root(); heartbeat(r, HX); handOver(r, HX, HY);
+      if (registered) writeFileSync(join(r, "consoles", `${HX}.t3.json`), JSON.stringify({ thread: own }));
       writeFileSync(join(r, "consoles", `${HY}.t3.json`), JSON.stringify({ thread: T3 }));
       const { sent, send } = recorder();
       await run(r, { kind: "console", name, text: "go" }, send);
       expect(sent.map((s) => s.thread)).toEqual([T3]);
-      expect(inboxText(r, HX) + inboxText(r, HY)).toBe("");
+      expect(inboxText(r, HX)).toBe("");
+      expect(existsSync(join(r, "consoles", `${HY}.md`))).toBe(false);
     }
   });
 
