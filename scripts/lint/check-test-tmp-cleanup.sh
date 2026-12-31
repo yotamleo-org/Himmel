@@ -122,19 +122,36 @@ PY
 fi
 
 awk '
-    function source_line(s,   out, i, c) {
+    function regex_end(s, start,   i, c, in_class) {
+        for (i = start + 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (c == "\\") i++
+            else if (c == "[") in_class = 1
+            else if (c == "]") in_class = 0
+            else if (c == "/" && !in_class) return i
+        }
+        return start
+    }
+    function source_line(s,   out, i, c, pair, end) {
         out = prefix
         prefix = ""
         for (i = 1; i <= length(s); i++) {
             c = substr(s, i, 1)
-            if (quote != "") {
+            pair = substr(s, i, 2)
+            if (block) {
+                if (pair == "*/") { block = 0; i++ }
+            } else if (quote != "") {
                 if (c == "\\") i++
                 else if (c == quote) quote = ""
             } else if (c == "\140" || c == "\047" || c == "\"") {
                 quote = c
                 if (c == "\140") out = out c
-            } else if (substr(s, i, 2) == "//") break
-            else out = out c
+            } else if (pair == "//") break
+            else if (pair == "/*") { block = 1; out = out " "; i++ }
+            else if (c == "/" && out ~ /(^|[({[,:;=!?&|>]|(^|[^[:alnum:]_$])return)[[:space:]]*$/ && (end = regex_end(s, i)) > i) {
+                i = end
+                out = out " "
+            } else out = out c
         }
         if (quote == "\140") { prefix = out; return "" }
         quote = ""
@@ -152,14 +169,12 @@ awk '
     FILENAME ~ /[.]sh$/ { next }
     FNR == 1 {
         finish(); file = FILENAME; n = 0
-        body = pending = prev = prefix = quote = ""; setup = closing = depth = eachCall = 0
+        body = pending = prev = prefix = quote = ""; setup = closing = depth = eachCall = block = 0
         group = ++serial; for (key in parent) delete parent[key]
         for (key in table) delete table[key]
     }
     {
-        code = $0
-        gsub(/\\\//, "_", code)
-        code = source_line(code)
+        code = source_line($0)
         if (code ~ /^[[:space:]]*$/) next
         gsub(/describe([.](skip|only))+[.]each/, "describe.each", code)
         if (code ~ /describe[.]each</) {

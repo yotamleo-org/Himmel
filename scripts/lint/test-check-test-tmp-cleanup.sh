@@ -225,6 +225,46 @@ it("one", () => { rmSync(root, { recursive: true }); });
 it("two", () => {});
 EOF
 row "an escaped slash cannot extend afterEach into the next test" 1 "$W/regex.test.ts"
+cat >"$W/backtick.test.ts" <<'EOF'
+s.replace(/`/g, "");
+root = mkdtempSync(join(tmpdir(), "x-"));
+EOF
+row "a backtick in a regex cannot hide the next allocation" 1 "$W/backtick.test.ts"
+cat >"$W/class.test.ts" <<'EOF'
+const quoted = /[/`'"]/;
+root = mkdtempSync(join(tmpdir(), "x-"));
+EOF
+row "a slash inside a character class does not end a regex" 1 "$W/class.test.ts"
+cat >"$W/quote-regex.test.ts" <<'EOF'
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "x-")); });
+afterEach(() => { s.replace(/'/g, ""); });
+it("one", () => { rmSync(root, { recursive: true }); });
+it("two", () => {});
+EOF
+row "a quote in a regex cannot extend teardown" 1 "$W/quote-regex.test.ts"
+cat >"$W/block-comment.test.ts" <<'EOF'
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "x-")); });
+afterEach(() => { /* don't remove yet */ reset(); });
+it("one", () => { rmSync(root, { recursive: true }); });
+it("two", () => {});
+EOF
+row "a quote in a block comment cannot extend teardown" 1 "$W/block-comment.test.ts"
+cat >"$W/hidden.test.ts" <<'EOF'
+/* don't leak */ root = mkdtempSync(join(tmpdir(), "x-"));
+EOF
+row "a quote in a block comment cannot hide an allocation" 1 "$W/hidden.test.ts"
+cat >"$W/commented.test.ts" <<'EOF'
+root = mkdtempSync(join(tmpdir(), "x-"));
+/* old cleanup
+rmSync(root, { recursive: true });
+*/
+EOF
+row "a commented removal does not clean up" 1 "$W/commented.test.ts"
+cat >"$W/division.test.ts" <<'EOF'
+root = mkdtempSync(join(tmpdir(), "x-"));
+const ratio = a / b; rmSync(root, { recursive: true });
+EOF
+row "division leaves the following cleanup visible" 0 "$W/division.test.ts"
 cat >"$W/parent.test.ts" <<'EOF'
 afterEach(() => rmSync(wallet, { recursive: true }));
 describe("nested", () => {
