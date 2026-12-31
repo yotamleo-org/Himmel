@@ -17,8 +17,8 @@
    `/chief new`, `/chief start`, and `/chief recover` acquire the lock and print
    this token: adopt it and record it in your first `## Results` bullet; never
    start a second chief on a page whose lock is held.
-   `/chief next` never acquires: when the block reads `none yet` and the lock is
-   `free`, acquire your own lock before acting. Check with
+   `/chief next` never acquires: when the block reads `none yet` and the lock is `free`,
+   acquire your own lock before acting. Check with
    `HANDOVER_DIR="{{HANDOVER_ROOT}}" bash "{{REPO}}/scripts/handover/queue-lock.sh" status "<this file>"`.
 2. **Read `## Live state` and `## Current direction` below** before dispatching
    new work so open work and running workers are never duplicated.
