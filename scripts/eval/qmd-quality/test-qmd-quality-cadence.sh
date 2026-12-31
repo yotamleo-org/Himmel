@@ -19,6 +19,7 @@ P="$W/primary"
 mkdir -p "$P/scripts/eval/qmd-quality" "$P/scripts/luna"
 git init -q "$P"
 cp "$DIR/qmd-quality-cadence.sh" "$P/scripts/eval/qmd-quality/" 2>/dev/null || true
+cp "$REAL_ROOT/scripts/cadence-cron.sh" "$P/scripts/cadence-cron.sh"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
@@ -134,6 +135,11 @@ bash "$CAD" arm --golden "$GOLD" --index "$IDX" >/dev/null 2>&1; check "re-arm w
 st="$(bash "$CAD" status 2>&1)"
 case "$st" in ARMED*) pass "status reports ARMED" ;; *) fail "status reports ARMED ($st)" ;; esac
 case "$st" in *hybrid*) pass "status prints the last run's rows" ;; *) fail "status prints the last run's rows ($st)" ;; esac
+cp "$FAKE_CRON" "$W/cron.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-Qmd-Quality' "$W/cron.live" | head -1)" >"$FAKE_CRON"
+st="$(bash "$CAD" status 2>&1)"
+case "$st" in "not armed"*) pass "commented-out row reports not armed" ;; *) fail "commented-out row reports not armed ($st)" ;; esac
+cp "$W/cron.live" "$FAKE_CRON"
 bash "$CAD" disarm >/dev/null 2>&1; check "disarm exits 0" 0 $?
 grep -q 'HIMMEL-Qmd-Quality' "$FAKE_CRON"; check "disarm removes the entry" 1 $?
 [ ! -e "$RUNNER" ] && pass "disarm removes the runner" || fail "disarm removes the runner"

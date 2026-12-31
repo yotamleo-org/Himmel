@@ -16,6 +16,11 @@ const PURPOSE = { embed: "embedding", rerank: "rerank", generate: "query-expansi
 const ENV_ROLE = { embed: "QMD_EMBED_MODEL", rerank: "QMD_RERANK_MODEL", generate: "QMD_GENERATE_MODEL" };
 
 const args = process.argv.slice(2);
+let rwFallback = false;
+if (args[0] === "--rw-fallback") {
+  rwFallback = true;
+  args.shift();
+}
 let cfgPath, dbPath;
 if (args[0] === "--resolve") {
   [, cfgPath, dbPath] = args;
@@ -151,10 +156,23 @@ if (dbPath) {
   }
 }
 if (dbPath && existsSync(dbPath)) {
+  const query = "SELECT DISTINCT collection FROM documents WHERE active = 1;";
+  let out;
   try {
-    const out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, "SELECT DISTINCT collection FROM documents WHERE active = 1;"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    for (const c of out.split("\n").map((x) => x.trim()).filter(Boolean)) if (!collections.includes(c)) collections.push(c);
+    out = execFileSync("sqlite3", ["-init", "/dev/null", "-readonly", dbPath, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
+    if (rwFallback) {
+      try {
+        const uriPath = realpathSync(dbPath).replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23").replace(/\n/g, "%0A");
+        out = execFileSync("sqlite3", ["-init", "/dev/null", `file://${uriPath}?mode=rw`, query], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      } catch {
+        out = undefined;
+      }
+    }
+  }
+  if (typeof out === "string") {
+    for (const c of out.split("\n").map((x) => x.trim()).filter(Boolean)) if (!collections.includes(c)) collections.push(c);
+  } else {
     dbProblems.push(`cannot read the active collections of ${dbPath} (sqlite3 missing or unreadable database)`);
   }
 }
