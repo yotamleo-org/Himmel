@@ -1,7 +1,4 @@
-// the Morning report page. Pure rendering, no DOM: renderReport(list, view, ui) → HTML.
-// list = GET /api/reports ({ days, newest, ageHours, today, soFar }), view = GET /api/report?day= (parsed blocks), null while loading.
-// ui = { day, shiftHref }: the day the route asks for. The page only reads the dated files the generator wrote; "so far"
-// is today's closed shifts read live from shifts.jsonl: it is not a report and nothing here saves it.
+// the Morning report page.
 import { esc, pageHeader } from "./render.js";
 
 const sec = (id, g, title, body) => `<section id="${id}" class="p ${g}" aria-labelledby="h-${id}"><div class="p-h"><h2 id="h-${id}">${esc(title)}</h2></div>${body}</section>`;

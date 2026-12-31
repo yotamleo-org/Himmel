@@ -123,8 +123,8 @@ canonical `// import "path"` on the package clause, the closing `Output:` commen
 block. A comment above an import is not a doc comment. Commented-out code is refused, also
 inside a doc comment; indent the code a doc comment shows, as gofmt does.
 
-- It runs in the check before the upload and in the `lint` job (`--range <base>
-  [--tip <ref>]`), both through `scripts/ci/lint-changed.sh`; `--staged` is for a run by
+- It runs in the `lint` job (`--range <base>
+  [--tip <ref>]`), through `scripts/ci/lint-changed.sh`; `--staged` is for a run by
   hand. The script and the Go source under `scripts/lint/gohygiene` come from the base
   commit; a base without the gate is a red job.
 - Only the `.go` files a change touches are judged. A file may not have more findings
@@ -225,8 +225,7 @@ a change that adds a ticket key to any tracked file, or adds a file name that ca
 one, is refused, with no allow list (a test file, a fixture, a changelog and a data file
 are judged like any other text). It judges added lines only and skips binary files.
 Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
-it exits 0 clean, 1 on findings, 2 when it cannot evaluate. The check before the upload and
-the `lint` job of `pr.yml` run it through
+it exits 0 clean, 1 on findings, 2 when it cannot evaluate. The `lint` job of `pr.yml` runs it through
 `scripts/ci/lint-changed.sh`, lint `new-ticket-ids` (`--range <base>`, run from the BASE copy;
 a missing base sha or base copy is a red job). Its suite is
 `scripts/lint/test-check-new-ticket-ids.sh`.

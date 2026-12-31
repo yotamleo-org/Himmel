@@ -1,15 +1,5 @@
 // shift.ts — the shift helper: the one place that decides when a fleet shift opens and closes, writes
-// shifts.jsonl, and works out each chief's span and the PRs credited to it. The Shift page and the Morning
-// report both read what it writes and never append themselves.
-//
-// Contract:
-//  - opened and closed are ISO-8601 with a zone offset, to the minute; the zone is fixed when the shift opens.
-//  - windows are half-open, [opened, closed): a PR merged at the close minute belongs to the next shift. An open shift uses now.
-//  - one writer under a lock (lock.ts's link(2) lock beside the file); appends are idempotent on id.
-//  - fleet-wide: a queue lock in any bucket (roadmap, voice) keeps the shift open, and a chief in any bucket opens it.
-//  - the close time is the last lock release, declared once idleMin minutes pass with nothing held, never idleMin later.
-//  - one span function: first LIVE to last WRAPPED/HALTED; a doc with no LIVE starts at its predecessor's end, marked approx.
-//
+// shifts.jsonl, and works out each chief's span and the PRs credited to it.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { execFile } from "node:child_process";

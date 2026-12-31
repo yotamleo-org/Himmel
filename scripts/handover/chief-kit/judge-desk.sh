@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
 # judge-desk.sh - the judge desk's loop commands, the one writer of
 # <bucket>/judge-desk/desk-runs.jsonl and <bucket>/judge-desk/runs/<run>/, and the automatic stop.
-#
-#   judge-desk.sh wait   --bucket <dir> --since <iso> --chief <name> [--max-wait <s>] [--tick <s>]
-#   judge-desk.sh next   --bucket <dir>
-#   judge-desk.sh claim  <spec.json> --bucket <dir>
-#   judge-desk.sh record <run> --agent <id> --bucket <dir>
-#   judge-desk.sh draft-go <run> --bucket <dir>
-# Shared options: --projects <dir> (default ${CLAUDE_CONFIG_DIR:-~/.claude}/projects), --desk-worktree <dir>
-# (default the checkout holding the cwd), --desk-session <id> (default $CLAUDE_CODE_SESSION_ID),
-# --since <iso> (the desk start; default the first claim's time), --chief <name> (wait only: the one
-# recipient a desk SendMessage may name; a record's stop checks skip the recipient test without it).
-#
-# wait      prints why it returned: REQUEST, ENDED, STOP, TIMEOUT, or BLOCKED <path> (exit 3).
-# next      prints REQUEST <pr> <head> <first|trust|finding> <snapshot>, NOOP <pr> <head> none, STOP, or HOLD <why>.
-# claim     prints the Agent input.
-# record    prints RECORDED <run> <outcome>, or BLOCKED <why> (exit 3).
-# draft-go  prints GO-DRAFT <go.sh line>, HOLD-DRAFT or WAIT-DRAFT.
-#
-# Fixture-only seams, read under HIMMEL_TEST_FIXTURE=1: JUDGE_DESK_NOW (epoch seconds),
-# JUDGE_DESK_PREFLIGHT, JUDGE_DESK_GEN, JUDGE_DESK_LIVE (scripts standing in for usage-preflight.sh,
-# gen-judge-brief.py and live-subagents.sh).
-# Exit: 0 ok; 1 refused; 2 usage; 3 BLOCKED.
+# Exit: 0 ok, 1 refused, 2 usage, 3 BLOCKED.
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+judge-desk.sh - the commands of the judge desk's loop.
+
+usage: judge-desk.sh wait --since <iso> --chief <name> [--max-wait <s>] [--tick <s>]
+           prints why it returned: REQUEST, ENDED, STOP, TIMEOUT or BLOCKED <path>
+       judge-desk.sh next
+           REQUEST <pr> <head> <first|trust|finding> <snapshot>, NOOP <pr> <head> none, STOP or HOLD <why>
+       judge-desk.sh claim <spec.json>             the input for the judge agent
+       judge-desk.sh record <run> --agent <id>     RECORDED <run> <outcome> or BLOCKED <why>
+       judge-desk.sh draft-go <run>                GO-DRAFT <line>, HOLD-DRAFT or WAIT-DRAFT
+
+Every call needs --bucket <dir>. --max-wait defaults to 3000 seconds, --tick to 60.
+  --since <iso>          when the desk started (default: the first claim)
+  --chief <name>         the one recipient the desk may message
+  --projects <dir>       the transcripts (default: projects/ in the Claude config directory)
+  --desk-worktree <dir>  default: the checkout of the current directory
+  --desk-session <id>    default: CLAUDE_CODE_SESSION_ID
+
+exit: 0 ok; 1 refused; 2 usage; 3 BLOCKED
+HELP
+        exit 0 ;;
+esac
 JUDGE_DESK_HERE="$(cd "$(dirname "$0")" && pwd)" exec python3 -I - "$@" <<'PY'
 import fcntl, glob, hashlib, json, os, re, shlex, shutil, subprocess, sys, time
 from datetime import datetime, timedelta, timezone

@@ -123,7 +123,7 @@ PR_RE = re.compile(r'\b(?:PR|READY|GO)\s+#?(\d{3,5})\b')
 
 
 def held_docs():
-    """Realpaths of handover docs whose queue lock is held and fresh (heartbeat within queue-lock.sh's TTL).
+    """Realpaths of handover docs whose queue lock is held: at any age, unless queue-lock.sh proves the owner dead.
 
     The lock dir is <handover root>/.locks/queue, found walking up from the bucket; none = no workers (read-only, no network)."""
     d, q = HANDOVERS, None
@@ -145,8 +145,14 @@ def held_docs():
                 tzinfo=timezone.utc).timestamp()
         except (ValueError, TypeError):
             age = 0
-        if age <= ttl and o.get('handover'):
-            out.add(os.path.realpath(o['handover']))
+        if not o.get('handover'):
+            continue
+        if age > ttl:
+            r = subprocess.run(['bash', os.path.join(LIB, '..', 'handover', 'queue-lock.sh'), 'status', o['handover']],
+                               env=dict(os.environ, HANDOVER_DIR=d), capture_output=True, text=True)
+            if 'status: STALE-DEAD' in r.stdout:
+                continue
+        out.add(os.path.realpath(o['handover']))
     return out
 
 
@@ -849,6 +855,10 @@ KCOL_OF = {'todo': 'todo', 'prog': 'prog', 'rev': 'rev', 'ci': 'ci', 'done': 'do
 RESIDUAL_RE = re.compile(r'(^|-)residual(-|$)')
 
 
+def is_review_extra(labels):
+    return 'remainder' not in labels and any(RESIDUAL_RE.search(x) for x in labels)
+
+
 def kanban(tk, vers, cur, base, wont=(), flight=(), mir=None):
     """One <details> per release with tickets, holding a 5-column board (To Do, In Progress, In Review, IN CI, Done).
 
@@ -868,7 +878,7 @@ def kanban(tk, vers, cur, base, wont=(), flight=(), mir=None):
             cols[KCOL_OF['prog' if t['live'] else t['b']]].append(t)
         n_open = len(a) - len(cols['done'])
         n_res = sum(1 for c in ('todo', 'prog', 'rev', 'ci') for t in cols[c]
-                    if any(RESIDUAL_RE.search(x) for x in (mir or {}).get('HIMMEL-%d' % t['k'], {}).get('labels', [])))
+                    if is_review_extra((mir or {}).get('HIMMEL-%d' % t['k'], {}).get('labels', [])))
         parts = ['<details class="krel"%s data-v="%s" data-open="%d" data-residual="%d"><summary><span class="vn">%s</span> '
                  '<span class="kmeta">%d open · %d residual%s%s</span></summary><div class="kboard">'
                  % (' open' if i == cur else '', esc(v['n']), n_open, n_res, esc(v['n']), n_open, n_res,

@@ -55,7 +55,7 @@ export type OrderState = "waits" | "being built" | "in review" | "merged" | "par
 export type OrderPlace = "front" | "behind" | "parked";
 export type Order = { title: string; rows: { title: string; state?: OrderState; wait?: string; onMain?: string; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 /** The top of the first view. moved = in front at some time in the last two days and now behind. changed = the last write that moved a line. */
-export type Top = { heading: string | null; front: { title: string; note?: string }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
+export type Top = { heading: string | null; front: { title: string; note?: string; now?: true }[]; moved: string[] | null; parked: string[]; changed: { at: string; why: string } | null };
 export type StatusModel = {
   /** null = the state database holds no line of the order of work here. */
   top: Top | null;
@@ -68,7 +68,7 @@ export type StatusModel = {
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
   sources: Record<SrcId, Src>;
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
-  counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
+  counts: { total: number; done: number; dropped: number; open: number; remainder: number; residual: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   /** One row per open PR in this repository. Null until GitHub has answered. */
   openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
   promises: { n: number; part: string; text: string; shown: boolean }[];

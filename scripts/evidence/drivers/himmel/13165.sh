@@ -33,6 +33,12 @@ out="$w/out"
 names() {
     node -e 'try { console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).helpers).sort().join(" ")); } catch (e) { console.log("unreadable"); }' "$reg"
 }
+with_js() {
+    mkdir "$w/lib-$1"
+    cp "$HS" scripts/lib/himmel-secrets-helpers.sh scripts/lib/load-dotenv.sh "$w/lib-$1/"
+    # shellcheck disable=SC2016
+    printf '_hs_reg_js="require(\\"%s\\");$_hs_reg_js"\n' "$w/$1.js" >> "$w/lib-$1/himmel-secrets-helpers.sh"
+}
 put_helper() { rm -f "$helper" "$out"; cat > "$helper"; chmod 755 "$helper"; }
 
 put_helper <<'SH'
@@ -41,15 +47,16 @@ echo approved > "$1"
 SH
 
 echo "1. a second approval starts while the first is about to save"
-cat > "$w/slow.js" <<'JS'
+cat > "$w/slow.js" <<JS
 const fs = require("fs"), rename = fs.renameSync;
 fs.renameSync = (...a) => {
-  fs.writeFileSync(process.env.DRV_MARK, "x");
+  fs.writeFileSync("$w/mark", "x");
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
   return rename(...a);
 };
 JS
-DRV_MARK="$w/mark" NODE_OPTIONS="--require $w/slow.js" operator approve-helper first "$helper" --keys DRV_A > /dev/null 2>&1 &
+with_js slow
+HS="$w/lib-slow/himmel-secrets" operator approve-helper first "$helper" --keys DRV_A > /dev/null 2>&1 &
 slow=$!
 n=0
 while [ ! -s "$w/mark" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
@@ -68,7 +75,8 @@ fs.writeSync = (fd, b, o, l) => {
   return typeof b === "string" ? write(fd, b.slice(0, 20)) : write(fd, b, o, Math.min(l, 20));
 };
 JS
-NODE_OPTIONS="--require $w/short.js" operator approve-helper second "$helper" --keys DRV_A > /dev/null 2>&1
+with_js short
+HS="$w/lib-short/himmel-secrets" operator approve-helper second "$helper" --keys DRV_A > /dev/null 2>&1
 rc=$?
 row "the approval is refused" "yes" "$([ "$rc" -ne 0 ] && echo yes || echo no)"
 row "the old registry is still there and readable" "first" "$(names)"

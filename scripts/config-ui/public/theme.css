@@ -21,7 +21,6 @@
   --line-2:var(--c-line-2); --dim-2:var(--c-text-3);
 }
 
-/* The top bar: brand, areas and tools in one row, as high as the mock-up's. The open area's pages hang under it (--under). */
 .w21-icons{position:absolute;width:0;height:0}
 .w21-icons,.w21-top svg{fill:none}
 .w21-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -63,7 +62,6 @@
 .shell>.nav{flex:0 0 158px;padding:var(--s4) 0 0 var(--s4)}
 .shell>.nav:empty{display:none}
 
-/* What the Status views and the bar's panels share. */
 .w21-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-2);border-radius:999px;padding:4px 12px;background:none;color:var(--dim);font:13px/1.45 var(--font-ui);white-space:nowrap;text-decoration:none;cursor:pointer}
 .w21-btn:hover,.w21-btn[aria-expanded="true"],.w21-btn[aria-pressed="true"]{border-color:var(--dim-2);color:var(--fg)}
 .w21-btn b{color:var(--fg);font-weight:600}
@@ -103,7 +101,6 @@ button.w21-chip:hover{border-color:var(--dim-2);color:var(--fg)}
 .w21-crumbs span{color:var(--fg)}
 .w21-scroll{overflow-x:auto}
 
-/* A page's status dot, in the status colours. */
 .st-dot,.dot{flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
 .dot{display:inline-block}
 .st-dot.ok,.dot.ok{color:var(--ok)}.st-dot.warn,.dot.warn{color:var(--warn)}.st-dot.fail,.dot.fail{color:var(--fail)}.st-dot.off,.dot.off{color:var(--off)}

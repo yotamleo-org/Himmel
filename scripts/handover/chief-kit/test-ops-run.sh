@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/test-ops-run.sh - suite for ops-run.sh, the
 # allowlisted runner an ops session (the relay role) uses to run a mechanical
-# chief-kit script and hand the chief ONE verdict line. Hermetic: the kit
-# dir is a stub dir (the OPS_KIT_DIR seam).
-#
-# Cases:
-#   1. usage: no script                                        -> rc 2
-#   2. not on the allowlist (go.sh, inbox-send.sh, write-verdict.sh, a path)
-#                                                              -> REFUSED, rc 2, nothing runs
-#   3. allowed script rc 0: ONE line, PASS, full output in the out file
-#   4. rc 10 -> ESCALATE; rc 1 -> FAIL; timeout -> TIMEOUT; each propagates its rc
-#   5. the fact is the last output line only when it is a verdict token; a free-text
-#      last line (could be PR text) never reaches the line
-#   6. board.mjs runs under node
-#   7. action-zero.sh --acquire is refused (a lock the ops session took would be its own)
-#
+# chief-kit script and hand the chief ONE verdict line.
 # Platform guard: Linux bash 3.2+.
 set -uo pipefail
 

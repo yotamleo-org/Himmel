@@ -211,6 +211,10 @@ expect_mark sNoLib "a hook with no phi-egress-lib.sh beside it marks"
 many=""; i=0; while [ "$i" -le 256 ]; do many="$many $CHECKOUT/f$i"; i=$((i+1)); done
 run "$HOOK" "$(post sMany Bash "$(bash_in "ls$many")")"
 expect_mark sMany "a command with more than 256 path words marks"
+printf '%s\n' 'def type: "x";' > "$H/.jq"
+run "$HOOK" "$(post sJq Read "$(jq -cn --arg p "$VAULT/notes/visit.md" '{file_path:$p}')")"
+expect_mark sJq "a jq library in the home folder that redefines type changes nothing: the read marks"
+rm -f "$H/.jq"
 
 echo "== the Codex-lane copy =="
 if cmp -s "$HOOK" "$CODEX_HOOK"; then pass "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; else fail "scripts/hooks/phi-read-mark.sh is byte-identical to the plugin copy"; fi

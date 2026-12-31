@@ -51,7 +51,7 @@ cat > "$WORK/workers.json" <<'EOF'
 EOF
 sed -i.bak "s/@@KP@@/$KP/g; s/@@kp@@/$kp/g" "$WORK/workers.json"; rm -f "$WORK/workers.json.bak"
 
-out="$(python3 "$GEN" "$WORK/workers.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/bucket" --date 2026-10-08 --repo "$WORK/repo" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 2>&1)" \
+out="$(python3 "$GEN" "$WORK/workers.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/bucket" --date 2026-10-08 --repo "$WORK/repo" --handover-root "$WORK/handovers" 2>&1)" \
     && pass "gen-briefs.py generates a fixture workers file" || fail "gen-briefs.py failed: $out"
 ends_nl "gen-briefs.py <workers>.out ends with a newline" "$WORK/workers.json.out"
 

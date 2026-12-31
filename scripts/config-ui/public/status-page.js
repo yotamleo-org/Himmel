@@ -46,10 +46,11 @@ function remember(host) {
     if (e.scrollLeft || e.scrollTop) boxes.push([cls, n, e.scrollLeft, e.scrollTop]);
   }
   const text = el?.matches("input") ? [el.selectionStart, el.selectionEnd] : null;
-  return { boxes, x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
+  return { boxes, nextOpen: !!host.querySelector(".w21-next[open]"), x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
 }
 function recall(host, was, moved) {
   if (!moved) {
+    if (was.nextOpen) host.querySelector(".w21-next")?.setAttribute("open", "");
     for (const [cls, n, left, top] of was.boxes) {
       const e = [...host.querySelectorAll("*")].filter((x) => (x.getAttribute("class") ?? "") === cls)[n];
       if (e) { e.scrollLeft = left; e.scrollTop = top; }
@@ -134,6 +135,13 @@ export function statusPage(page) {
     const cols = zoom ? [zoom] : columns(table, seen), rows = kept(table, seen);
     return (s) => (cols.some((c) => c.id === s.id) ? weigh(rows.filter((t) => stageOf(t.step) === s.id)) : 0);
   }
+  function followUpCounts(c) {
+    if (ui.view !== "breakdown") return [];
+    const out = [];
+    if (c.remainder) out.push(make("span", "w21-unfinished", `${fmt(c.remainder)} with leftover work`));
+    if (c.residual) out.push(make("span", "w21-extras", `${fmt(c.residual)} found in review`));
+    return out;
+  }
   function countLine(m, seen) {
     const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
@@ -141,12 +149,12 @@ export function statusPage(page) {
       const live = ui.view === "live" ? inColumns(m, seen) : all;
       const share = [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`];
       if (m.work && ["live", "waves"].includes(ui.view)) return { count: live, sub: [...(ui.place || ui.who ? [] : share), ...totalLine(m.work, ui)] };
-      return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
+      return { count: live, sub: [...share, make("span", "", many(k.open, "open ticket")), ...followUpCounts(k), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
     }
     const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
-    const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
-      : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown"]
-        : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`)];
+    const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read", ...followUpCounts(c)]
+      : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown", ...followUpCounts(c)]
+        : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`), ...followUpCounts(c)];
     return { count: ui.view === "live" ? inColumns(m, seen) : (s) => c.stage[s.id] ?? 0, sub };
   }
   function notStarted(m) {

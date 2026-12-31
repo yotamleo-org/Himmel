@@ -1,8 +1,4 @@
-// Bulk-call bridge fixtures. Dummy key and a stub claude only: no provider call, no real
-// credential. Breaks caught: a worker or relay launching the call on its own authority, a tool grant wider than
-// Read/Glob/Grep (or one that can spawn), a non-Haiku model or an over-ceiling budget, a site outside the asked
-// files kept, a tool denial hidden behind rc=0, a reply that is not the JSON object kept, a cancel that leaves
-// the call running, a refused launch that skips the alert or the subscription fallback.
+// Bulk-call bridge fixtures.
 import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
@@ -26,7 +22,7 @@ chmodSync(SCRATCH, 0o700);
 process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 const FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0 ? 'flock' : join(HERE, '../lib/flock-fallback/flock');
-let nextId = process.pid * 10;
+let nextId = 0;
 
 const STUB = `#!/bin/bash
 [ -z "\${STUB_IGNORE_TERM:-}" ] || trap '' TERM
@@ -69,7 +65,7 @@ function fixture() {
   writeFileSync(p.a, 'echo one\n[ $x = y ]\n');
   writeFileSync(p.b, 'echo two\n');
   writeFileSync(p.paths, `${p.a}\n${p.b}\n`);
-  const id = `t${nextId++}`;
+  const id = `t${process.pid}-${nextId++}`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser',
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',

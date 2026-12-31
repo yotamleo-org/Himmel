@@ -1,12 +1,6 @@
 global:
   scrape_interval: 60s
 
-# Loaded for self-visibility (Prometheus's own /rules, /alerts
-# UI) and promtool testability only. No Alertmanager is installed in this
-# stack, so nothing here is ever delivered — Telegram delivery is
-# exclusively Grafana's unified alerting (provisioning/alerting/rules.yaml,
-# a separate re-implementation of the same expressions; see
-# alerts.rules.yml's header comment for why there are two copies).
 rule_files:
   - alerts.rules.yml
 
@@ -17,9 +11,6 @@ scrape_configs:
           - 127.0.0.1:9090
 
   - job_name: flow-exporter
-    # Rendering shells out to scheduler and git probes.
-    # A timeout stales every exported series and makes stall alerts flap.
-    # 30s leaves ~3x peak headroom within the 60s scrape interval.
     scrape_timeout: 30s
     static_configs:
       - targets:

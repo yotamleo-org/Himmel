@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -358,8 +359,8 @@ function adopt(ctx, paths, answers) {
 
 function writeAtomic(file, text, mode) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.migrate.${process.pid}`;
-  fs.writeFileSync(tmp, text, { mode });
+  const tmp = `${file}.migrate.${crypto.randomBytes(6).toString('hex')}`;
+  fs.writeFileSync(tmp, text, { flag: 'wx', mode });
   fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, file);
 }

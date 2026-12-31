@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
-# scripts/eval/qmd-quality/qmd-quality.sh - qmd retrieval-quality eval
-# Runs the golden set through lex-only, vec-only, hybrid and
-# hybrid+rerank and prints hit@1, hit@5 and MRR per mode and per collection.
-#
-# Usage:
-#   qmd-quality.sh --index <index.sqlite> --out <dir> --golden <golden.jsonl>
-#                  [--modes lex,vec,hybrid,hybrid-rerank]
-#                  [--scope all|golden] [--candidate-limit N] [--no-snapshot]
-#
-# The repo-safe golden set is golden/himmel.jsonl (public himmel docs only). A
-# set that names private vault docs stays outside the repo: pass --golden or set
-# QMD_QUALITY_GOLDEN (no default). Rows are {id, query, lex?, collections,
-# expect}; the suite's fixtures/golden.jsonl shows the shape.
-#
-# A golden set under 150 queries is refused (exit 64): QMD_QUALITY_MIN_QUERIES
-# changes the minimum, for a small scratch set only. Blank lines do not count.
-#
-# Read-only on the index you name: it is first copied to <out>/index.sqlite
-# with sqlite3's online backup (opened -readonly), and the eval runs on the
-# copy, because the qmd SDK opens its store read-write and caches LLM calls
-# into it. --no-snapshot runs on --index in place: only for an index that is
-# already a scratch copy (a candidate-model build).
-#
-# No network: every model the chosen modes load must already sit in qmd's
-# model cache ($XDG_CACHE_HOME/qmd/models, else ~/.cache/qmd/models). An
-# uncached one is refused (exit 3) rather than downloaded. QMD_EMBED_MODEL /
-# QMD_RERANK_MODEL select candidate models, exactly as qmd itself reads them.
-#
-# Embed model: with QMD_EMBED_MODEL unset the eval adopts the
-# index's single embed model; a set model that differs from the index's (or an
-# index mixing models) is refused with exit 2, naming both.
-#
-# Output in <out>: runs.jsonl (ranked lists + per-query ms), scores.tsv (also
-# printed), latency.tsv (median and p90 ms per mode), ci.json (bootstrap 95% CIs)
-# and cases.json (per-query reciprocal rank, for compare.ts-style paired tests).
-# Two runs are compared per query with `bun compare.ts --golden G --a A/runs.jsonl
-# --b B/runs.jsonl`.
-# QMD_EVAL_TIMEOUT_SECS bounds each mode (default 1800 s; the whole process group
-# is killed, as scripts/lib/qmd-bounded.sh does for qmd itself).
-# Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached, 64 usage
-# error (a missing or bad argument, no golden set, or a golden set under the
-# minimum size: the message names which).
-# Needs bash 3.2+, bun and sqlite3.
+# scripts/eval/qmd-quality/qmd-quality.sh - qmd retrieval-quality eval over a golden set.
+# Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached, 10 index maintenance or its lock, 64 usage.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -55,7 +14,24 @@ SNAPSHOT=1
 ORIGINAL_ARGS=("$@")
 
 usage() {
-  sed -n '5,9p' "$0" | sed 's/^# //' >&2
+  cat >&2 <<'USAGE'
+Usage:
+  qmd-quality.sh --index <index.sqlite> --out <dir> --golden <golden.jsonl>
+                 [--modes lex,vec,hybrid,hybrid-rerank]
+                 [--scope all|golden] [--candidate-limit N] [--no-snapshot]
+
+The eval runs on a copy of the index, <out>/index.sqlite.
+--no-snapshot runs on --index itself, which is opened read-write and can be written to: name a scratch copy only.
+
+QMD_QUALITY_GOLDEN       the golden set when --golden is not given; the shipped set is golden/himmel.jsonl
+QMD_QUALITY_MIN_QUERIES  smallest golden set accepted (default: 150)
+QMD_EMBED_MODEL, QMD_RERANK_MODEL  models to try; a local one that is not in qmd's model cache is refused, not downloaded.
+                         With QMD_EMBED_MODEL unset the index's own model is used; another model than the index's is refused (exit 2)
+QMD_EVAL_TIMEOUT_SECS    deadline per mode (default: 1800)
+
+Exit: 0 scored, 2 eval failed or timed out, 3 a model is not cached,
+10 index maintenance is active or its lock cannot be verified, 64 usage or a golden set that is missing or too small.
+USAGE
   exit 64
 }
 

@@ -1,7 +1,4 @@
-// local-tracker.ts — Roadmap and Kanban on the local tracker backend (TRACKER=local, no Jira). Every read and write goes through
-// the tracker seam (scripts/lib/tracker.sh) as an argv child, never a shell string: the seam owns the store, its lock, the
-// id check and the status ladder, and tracker.mjs owns the item parser. The route in server.ts adds the token gate, the write
-// lock and the audit, as it does for a Jira card.
+// local-tracker.ts — Roadmap and Kanban on the local tracker backend (TRACKER=local, no Jira).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runChild, type ChildResult } from "./lock";

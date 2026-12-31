@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # test-holds.sh — hermetic tests for holds.py, the single-writer holds register and its CLI.
-#
-# HOME, HANDOVER_DIR and the queue-lock runtime dirs are pinned to a temp dir at the top, so no row, event or
-# lock ever lands in the real ~/.himmel/state/holds or the live release queue; a row at the end asserts no row of this run
-# (named by its temp path) is in the real register. Locks are real queue-lock.sh locks under the temp handover root. gh and a
-# counting/failing queue-lock are stubs. Races use 2 real processes.
-#
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -298,7 +292,6 @@ run python3 -I -c 'import importlib.util, sys; s, r, m = sys.argv[1:4]; spec=imp
 same "I11 backfill reports incomplete rollback as a fault" "$RC/$OUT" "3/backfill: seeder fault"
 rm -f "$(rowf scripts/c22-fault.sh)"
 
-# seed with one file granted passes it; an ungranted file in the same seed is refused
 D23="$(mkdoc PROJ-9138-case.md)"
 lock_hold "$D23"
 put_row scripts/c23x.sh PROJ-9138 alpha "$D23"
@@ -2183,9 +2176,6 @@ run bash -c 'cd "$1" && shift && exec env HOLDS_GH="$1" python3 -I "$2" narrow -
 same "P4: narrow accepts cwd belonging to target repository and frees untouched hold" \
     "$RC/$(gone_or_row "$(rowf scripts/broad2.sh "$RP4")")" "0/none"
 
-# ---- the real register was never touched
-# a before/after compare of the live register fails when a real worker writes during the run. Every row this
-# suite writes names a doc or repo under $W, a path unique to this run: none may appear in the real register.
 same "no row or event of this suite reached the real ~/.himmel/state/holds" "$(grep -rlF "$W" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)" 0
 
 if [ "$fails" -eq 0 ]; then
