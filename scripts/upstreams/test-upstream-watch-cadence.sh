@@ -238,12 +238,32 @@ exec /bin/mv "$@"
 MVEOF
 chmod +x "$pstate2b/failmv/mv"
 out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
-if [ "$rc" -eq 4 ]; then pass "posix mv-fail: rc=4"; else fail "posix mv-fail: expected rc=4 got rc=$rc"; fi
-assert_has "$out" "crontab updated, but failed to publish runner" "posix mv-fail: prints retry guidance"
-if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
-  fail "posix mv-fail: stray staged runner left behind"
+if [ "$rc" -eq 4 ]; then pass "posix fresh mv-fail: rc=4"; else fail "posix fresh mv-fail: expected rc=4 got rc=$rc"; fi
+assert_has "$out" "failed to publish runner" "posix fresh mv-fail: reports publish failure"
+if [ -f "$pstate2b/tab" ]; then
+  fail "posix fresh mv-fail: crontab should not be written when fresh runner cannot be published"
 else
-  pass "posix mv-fail: staged runner cleaned up"
+  pass "posix fresh mv-fail: crontab stays untouched (not armed)"
+fi
+if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix fresh mv-fail: stray staged runner left behind"
+else
+  pass "posix fresh mv-fail: staged runner cleaned up"
+fi
+run_cadence_posix "$pstate2b" arm --time 06:00 >/dev/null 2>&1
+printf '# FORCE-MV-SENTINEL\n' >> "$pstate2b/bat/upstream-watch.sh"
+out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm --force --time 07:30 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix force mv-fail: rc=4"; else fail "posix force mv-fail: expected rc=4 got rc=$rc"; fi
+assert_has "$out" "crontab updated, but failed to publish runner" "posix force mv-fail: prints retry guidance"
+if grep -qF '# FORCE-MV-SENTINEL' "$pstate2b/bat/upstream-watch.sh"; then
+  pass "posix force mv-fail: existing runner stays intact when replacement publish fails"
+else
+  fail "posix force mv-fail: existing runner lost or changed"
+fi
+if ls "$pstate2b/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix force mv-fail: stray staged runner left behind"
+else
+  pass "posix force mv-fail: staged runner cleaned up"
 fi
 
 echo "== test: POSIX disarm removes cron entry AND registry entry =="
