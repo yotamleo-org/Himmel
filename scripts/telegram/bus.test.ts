@@ -66,16 +66,16 @@ test("settleModes: one run sets the modes, a second run changes nothing", async 
   const r = root();
   await appendOutboxLine(r, 11, { text: "x" });
   mkdirSync(join(r, "consoles", "a-chief"), { recursive: true });
-  mkdirSync(join(r, "peers"));
-  const files = [["inbound.jsonl"], ["consoles", "a-chief", "inbox.jsonl"], ["peers", "ledger.jsonl"], ["sessions", "__chat__", "outbox.jsonl"]].map((p) => join(r, ...p));
+  mkdirSync(join(r, "peers", "a-seat"), { recursive: true });
+  const files = [["inbound.jsonl"], ["consoles", "a-chief", "inbox.jsonl"], ["peers", "ledger.jsonl"], ["peers", "a-seat", "inbox.jsonl"], ["sessions", "__chat__", "outbox.jsonl"]].map((p) => join(r, ...p));
   for (const f of files) { writeFileSync(f, "x\n"); chmodSync(f, 0o644); }
   chmodSync(r, 0o755);
   const modes = () => [r, ...files].map((f) => (statSync(f).mode & 0o777).toString(8));
   await settleModes(r);
-  expect(modes()).toEqual(["700", "600", "600", "600", "600"]);
+  expect(modes()).toEqual(["700", "600", "600", "600", "600", "600"]);
   const before = files.map((f) => statSync(f, { bigint: true }).ctimeNs);
   await settleModes(r);
-  expect(modes()).toEqual(["700", "600", "600", "600", "600"]);
+  expect(modes()).toEqual(["700", "600", "600", "600", "600", "600"]);
   expect(files.map((f) => statSync(f, { bigint: true }).ctimeNs)).toEqual(before);
 });
 
