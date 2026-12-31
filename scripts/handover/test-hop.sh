@@ -360,6 +360,11 @@ rc=$?
 assert_rc "T25p foreign HEADED_ARM_LAUNCH_RECORD skipped rc=0" 0 "$rc"
 assert_contains "T25p falls through to ANTHROPIC_MODEL instead of foreign launch record" "--model claude-sonnet-5-5 " "$out"
 
+out=$(env HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCH_RECORD="$TMP/cache/launch-logs/reused-bus.log" CLAUDE_CODE_SESSION_ID="$T25_SID8" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25r unverified HEADED_ARM_LAUNCH_RECORD does not block native transcript rc=0" 0 "$rc"
+assert_contains "T25r native transcript beats stale unverified HEADED_ARM_LAUNCH_RECORD" "--model claude-sonnet-5-5 " "$out"
+
 printf 'claude\0--model\0opus[1m]\0' > "$TMP/t25q-cmdline"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5152 SESSION_NAME_CMDLINE_FILE="$TMP/t25q-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?

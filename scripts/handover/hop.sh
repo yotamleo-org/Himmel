@@ -314,9 +314,6 @@ _hop_resolve_model() {
 
     if [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ]; then
         lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 0) || lr_info=""
-        if [ -z "$lr_info" ] && [ -n "$sid" ]; then
-            lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 1) || lr_info=""
-        fi
     fi
     if [ -z "$lr_info" ] && [ -n "$sid" ] && [ -n "$launch_dir" ]; then
         lr_info=$(_hop_launch_info_from_dir_sid "$launch_dir" "$sid") || lr_info=""
@@ -357,7 +354,10 @@ _hop_resolve_model() {
         hop_model="$cmd_m"
     else
         lr_info=""
-        if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
+        if [ -n "${HEADED_ARM_LAUNCH_RECORD:-}" ] && [ -n "$sid" ]; then
+            lr_info=$(_hop_launch_info_from_file "$HEADED_ARM_LAUNCH_RECORD" "$sid" 1) || lr_info=""
+        fi
+        if [ -z "$lr_info" ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -n "$launch_dir" ]; then
             case "$HIMMEL_BUS_NAME" in
                 */*|*..*) ;;
                 *) lr_info=$(_hop_launch_info_from_file "$launch_dir/$HIMMEL_BUS_NAME.log" "$sid" 1) || lr_info="" ;;
