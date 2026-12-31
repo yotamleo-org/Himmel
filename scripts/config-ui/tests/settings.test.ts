@@ -104,7 +104,7 @@ test("settingsCommand spells exactly the argv the server runs, for every action 
     ["config.commitRules", "tracker", "jira"], ["config.commitRules", "ticket-id-required", "off"],
     ["config.tracker", "team-mode", "on"], ["config.tracker", "team-mode", "off"],
     ["config.paths", "handover-root", "/srv/state/handovers"], ["config.paths", "luna-vault", "/srv/My Vault"],
-    ...["pipeline", "graphmap", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
+    ...["pipeline", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
   ];
   expect(new Set(cases.map((c) => c[0]))).toEqual(new Set(table.keys()));
   for (const [action, target, value] of cases) {
@@ -146,9 +146,9 @@ const cfg = (tile: string | null, over: Record<string, unknown> = {}): string =>
 };
 const panel = (html: string) => html.slice(html.indexOf('<div class="cpanel"'));
 
-test("Configure draws four group tiles in order, and only the picked one is open", () => {
+test("Configure draws five group tiles in order, and only the picked one is open", () => {
   const html = cfg("review");
-  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope"]);
+  expect([...html.matchAll(/data-act="tile" data-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["secrets", "review", "tracker", "scope", "remote"]);
   expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
   expect(html).toMatch(/data-tile="review"[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-tile="review"/);
   expect(cfg(null)).not.toContain('class="cpanel"');
@@ -162,7 +162,7 @@ test("the Check this install strip sits under the tile row, runs the old Verify,
   expect(html).toContain("Check this install");
   expect(html).toContain('data-act="setup-verify"');
   expect(cfg(null, { verify: { state: "done", ok: 2, info: 0, warn: 1, fail: 1, findings: [{ sev: "FAIL", id: "C65-git-hooks", msg: "m", remedy: "r" }] } })).toMatch(/1 fail[\s\S]*0 warn[\s\S]*setup checks/);
-  for (const t of ["secrets", "review", "tracker", "scope"]) {
+  for (const t of ["secrets", "review", "tracker", "scope", "remote"]) {
     expect(cfg(t)).not.toContain('class="chk"');
     expect(cfg(t)).not.toContain("Check this install");
   }

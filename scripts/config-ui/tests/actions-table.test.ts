@@ -11,11 +11,10 @@ const H = ["node", "/H/bin.js"];
 
 const cases: [string, string, string | undefined, string[]][] = [
   ["cadence.arm", "pipeline", undefined, ["bash", "/C/scripts/luna/pipeline-cadence.sh", "arm"]],
-  ["cadence.arm", "graphmap", undefined, ["bash", "/C/scripts/luna/graphmap-cadence.sh", "arm"]],
   ["cadence.arm", "qmd", undefined, ["bash", "/C/scripts/luna/qmd-cadence.sh", "arm"]],
   ["cadence.arm", "doctor", undefined, ["bash", "/C/scripts/doctor-cadence.sh", "arm"]],
   ["cadence.arm", "rollup", undefined, ["bash", "/C/scripts/eval/rollup-cadence.sh", "arm"]],
-  ["cadence.disarm", "graphmap", undefined, ["bash", "/C/scripts/luna/graphmap-cadence.sh", "disarm"]],
+  ["cadence.disarm", "qmd", undefined, ["bash", "/C/scripts/luna/qmd-cadence.sh", "disarm"]],
   ["cadence.disarm", "rollup", undefined, ["bash", "/C/scripts/eval/rollup-cadence.sh", "disarm"]],
   ["plugin.enable", "a@m", undefined, [...H, "profile", "enable", "a@m"]],
   ["plugin.disable", "b@m", undefined, [...H, "profile", "disable", "b@m"]],
@@ -43,22 +42,13 @@ for (const [action, target, value, argv] of cases) {
 }
 
 test("consent, timeouts and cwd come from the table", () => {
-  expect(resolveAction(table, "cadence.arm", "graphmap").consent).toEqual({ kind: "typed", expect: "graphmap" });
+  expect(resolveAction(table, "cadence.arm", "qmd").consent).toEqual({ kind: "typed", expect: "qmd" });
   expect(resolveAction(table, "profile.set", "full").consent).toEqual({ kind: "typed", expect: "full" });
   expect(resolveAction(table, "plugin.enable", "a@m").consent).toEqual({ kind: "plain", expect: null });
   expect(resolveAction(table, "cadence.arm", "qmd").timeoutMs).toBe(120_000);
   expect(resolveAction(table, "config.lanes", "l1", "on").timeoutMs).toBe(60_000);
   expect(resolveAction(table, "plugin.enable", "a@m").cwd).toBe("/R");
-  expect(resolveAction(table, "cadence.arm", "graphmap").rowIds).toEqual(["graphmap-cadence"]);
-});
-
-test("A1: the daily graph-choices job arms and disarms from the feed's own script path, on typed consent", () => {
-  const arm = resolveAction(table, "cadence.arm", "graph-choices");
-  expect(arm.argv).toEqual(["bash", "/C/scripts/graphify/graph-choices-cadence.sh", "arm"]);
-  expect(arm.dryArgv).toEqual(["bash", "/C/scripts/graphify/graph-choices-cadence.sh", "arm", "--dry-run"]);
-  expect(arm.consent).toEqual({ kind: "typed", expect: "graph-choices" });
-  expect(arm.rowIds).toEqual(["graph-choices-cadence"]);
-  expect(resolveAction(table, "cadence.disarm", "graph-choices").argv).toEqual(["bash", "/C/scripts/graphify/graph-choices-cadence.sh", "disarm"]);
+  expect(resolveAction(table, "cadence.arm", "qmd").rowIds).toEqual(["qmd-cadence"]);
 });
 
 test("the weekly roll-up cadence is a Configure target that says it costs nothing", () => {
@@ -69,9 +59,9 @@ test("the weekly roll-up cadence is a Configure target that says it costs nothin
 });
 
 const refused: [string, string, string | undefined][] = [
-  ["nope", "graphmap", undefined],
-  ["__proto__", "graphmap", undefined],
-  ["constructor", "graphmap", undefined],
+  ["nope", "qmd", undefined],
+  ["__proto__", "qmd", undefined],
+  ["constructor", "qmd", undefined],
   ["cadence.arm", "nightly", undefined],
   ["plugin.disable", "handover@himmel", undefined],
   ["plugin.enable", "c@m", undefined],
@@ -82,7 +72,7 @@ const refused: [string, string, string | undefined][] = [
   ["config.lanes", "l1", "maybe"],
   ["config.lanes", "l2", "on"],
   ["config.initiative", "merge", "on"],
-  ["cadence.arm", "graphmap", "on"],
+  ["cadence.arm", "qmd", "on"],
   ["config.commitRules", "tracker", "on"],
   ["config.commitRules", "tracker", "github"],
   ["config.commitRules", "ticket-id-required", "jira"],

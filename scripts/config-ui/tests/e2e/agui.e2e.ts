@@ -53,6 +53,7 @@ test("2. a wrong token shows the page's error state, not a transcript", async ({
   h = await bootAgui(J.prompt("hi") + J.text("hello") + J.end());
   await page.goto(h.url.replace(/#t=[0-9a-f]{64}/, `#t=${"0".repeat(64)}`));
   await expect(page.getByRole("alert")).toContainText("The run stopped");
+  await expect(page.getByRole("alert")).toContainText("run himmelctl ui in a terminal");
   await expect(page.getByRole("status")).toHaveText("stopped");
   await expect(page.locator(".msg")).toHaveCount(0);
 });
@@ -336,14 +337,14 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   page.on("request", (r) => lines.push(r.url()));
   await page.goto(h.url.replace("/agui/#t=", "/#t="));
   const rail = page.locator("nav.pages a");
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await expect(rail.filter({ hasText: "Fleet" }).locator(".st-dot")).toHaveClass(/\bok\b/);
 
   await openPage(page, "fleet");
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Fleet");
   const worker = card(page, FLEET.worker.name);
   await expand(page, FLEET.worker.name);
@@ -351,7 +352,7 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
 
   await worker.locator("a.fleet-head").click();
   await expect(page).toHaveURL(new RegExp(`&run=${FLEET.worker.run}$`));
-  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Run", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Run", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 

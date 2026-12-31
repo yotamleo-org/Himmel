@@ -16,7 +16,7 @@ scratch-and-screenshots	screenshots/*	operator: review and delete
 scratch-and-screenshots	*/screenshots/*	operator: review and delete
 graph-dumps	graphify-out/*	luna-index-hygiene.sh --offload-root moves it out of the vault
 graph-dumps	*/graphify-out/*	luna-index-hygiene.sh --offload-root moves it out of the vault
-graph-dumps	60-maps/graph/*	graphmap-cadence.sh: regenerable export, offload or ignore
+graph-dumps	60-maps/graph/*	regenerable export, offload or ignore
 graduated-clips	clippings/_done/*	archive-clips: retire past the archive window
 @not-curated	sessions/*	session transcripts, not curated notes
 @not-curated	handovers/*	operational handover trees, not curated notes

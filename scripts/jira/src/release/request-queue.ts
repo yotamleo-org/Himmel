@@ -1,11 +1,11 @@
 import { hostname } from 'node:os';
 import { isAbsolute } from 'node:path';
-import { appendChain, readChain, writeSigned, type Chain } from './ledger.js';
+import { appendChain, readChain, writeSigned } from './ledger.js';
 import { scopeOk, terminalOf } from './reducer.js';
 import { asksOperator, type TicketFacts } from './operator-work.js';
 import type { IssueSnap, Lease, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
 import { BLOCKER_PULL_DECISION, decisionWords, operatorDecision, lastPhases, pending, stranded, withdrawLocked } from './operator-acts.js';
-import { type Ctx, f, latestRequests, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, seq, ts, vName } from './engine-core.js';
+import { type Ctx, f, latestOrEmpty, latestRequests, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, seq, ts, vName } from './engine-core.js';
 
 const sameMove = (a: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>, b: Pick<RequestRow, 'verb' | 'from_v' | 'to_v'>): boolean =>
   a.verb === b.verb && a.from_v === b.from_v && a.to_v === b.to_v;
@@ -109,7 +109,6 @@ function withRelation(ctx: Ctx, k: Buffer, dup: RequestRow, o: Omit<RequestRow, 
   return put(ctx, k, { ...rest, evidence });
 }
 
-/** True when a later applied or receipted operator ruling took the key out of the version the request asked it into. */
 export function removedSince(q: RequestRow, history: RequestRow[], rulings: RulingRow[]): boolean {
   if (q.to_v === null) return false;
   const order = new Map<string, number>();
@@ -231,9 +230,7 @@ export interface PullOut {
   rows: PullRow[];
   filed: RequestRow[];
   deferred: PullRow[];
-  /** Epic blockers: an Epic is not worked, so the chief decides. */
   skipped: string[];
-  /** Blockers the mirror does not hold. */
   unknown: string[];
 }
 
@@ -343,7 +340,6 @@ export function leaseRelease(ctx: Ctx): Lease {
   });
 }
 
-/** asks_operator is null when the mirror cannot say: it is unreadable, or does not hold the key. */
 export interface RefusedAsk { key: string; ruling: string; req: string; reason: string; ground: string; remedy: string; asks_operator: boolean | null }
 
 export function requiredParent(q: RequestRow | undefined): string | null {
@@ -407,10 +403,4 @@ export function refusedAsks(l: Loaded, issues: Map<string, IssueSnap> | null): R
 export function voidedRequests(l: Loaded): RequestRow[] {
   const phases = lastPhases(l);
   return [...latestOrEmpty(l.requests).values()].filter((q) => stranded(q, phases));
-}
-
-export function latestOrEmpty(requests: Chain<RequestRow>): Map<string, RequestRow> {
-  const m = new Map<string, RequestRow>();
-  for (const r of requests.verified) m.set(r.req, r);
-  return m;
 }

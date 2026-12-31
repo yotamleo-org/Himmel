@@ -246,6 +246,22 @@ gadd 'x
 gstart "$gb" "$g_h"
 assert_eq "$gs_rc" 0 "G15 +900 lines in test paths with a quote, non-ASCII bytes and a newline exits 0 (err: $gs_err)"
 
+gbranch g16
+gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
+gadd scripts/evidence/drivers/himmel/1.sh 300 p
+gstart "$gb" "$g_h"
+assert_eq "$gs_rc" 0 "G16 +300 lines of proof script alone exits 0 (err: $gs_err)"
+assert_eq "$(sread "$gb" size0)" "100 $g_h1" "G16 .size0 is unchanged"
+assert_has "$(git -C "$repo" diff --name-only "${gs_out##* }" "$g_h")" scripts/evidence/drivers/himmel/1.sh "G16 the proof script stays in the diff the reviewers read"
+
+gbranch g17
+gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
+gadd scripts/evidence/drivers/himmel/1.sh 300 p
+gadd scripts/evidence/lib.sh 220 b
+gstart "$gb" "$g_h"
+assert_eq "$gs_rc" 8 "G17 a program file beside the proof-script folder still counts"
+assert_has "$gs_err" "SCOPE-GROWTH BREAKER" "G17 stderr names the breaker"
+
 gbranch g12
 gstart "$gb" "$g_h1"; gavail "$gb" "$g_h1"
 gadd lib/a.sh 800 b

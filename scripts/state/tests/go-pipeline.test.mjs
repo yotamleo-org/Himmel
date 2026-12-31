@@ -121,3 +121,31 @@ test('GO7 go-step list and get read both queries from one snapshot even when a w
   } finally { real.close(); }
   assert.deepEqual(JSON.parse(ok('go-step', 'get', 'PROJ-1', '7')).steps, ['ready', 'judge']);
 });
+
+test('GO8 where answers one ticket: head, its steps, older heads apart, and pre-PR steps with no number', () => {
+  const { cli, ok } = sandbox();
+  ok('go-step', 'set', 'PROJ-4', '0', A, 'reviewed');
+  ok('go-step', 'set', 'PROJ-4', '0', B, 'checks-refused', 'body');
+  ok('go-step', 'set', 'PROJ-4', '0', B, 'checks-passed');
+  const got = JSON.parse(ok('where', 'PROJ-4'));
+  assert.equal(got.head, B);
+  assert.deepEqual(got.steps.map((s) => [s.step, s.note]), [['checks-refused', 'body'], ['checks-passed', null]]);
+  assert.deepEqual(got.older_steps.map((s) => [s.step, s.head_sha]), [['reviewed', A]]);
+  assert.deepEqual([got.prs, got.merged, got.runs], [[], [], []]);
+  assert.equal(cli('go-step', 'set', 'PROJ-4', '0', B, 'go-signed').status, 1);
+  assert.equal(cli('where').status, 2);
+});
+
+test('GO9 where takes no head from a pull request that was closed unmerged', () => {
+  const { ok, root } = sandbox();
+  const db = D.openWriter(path.join(root, 'state', 'himmel-state.db'));
+  try {
+    D.transact(db, (tx) => tx.append({ actor: 'fixture', actor_role: 'system', trust: 'system', source: 'test', kind: 'pr.seen', subject: 'pr:7',
+      body: { repo: 'example/repo', number: 7, branch: 'feat/proj-5-old', author: 'demo', is_draft: 0, is_fork: 0, created_at: '2026-01-01T00:00:00Z', head: A, gh_state: 'gone' } }), { lifecycle: true });
+  } finally { db.close(); }
+  ok('go-step', 'set', 'PROJ-5', '0', B, 'checks-passed');
+  const got = JSON.parse(ok('where', 'PROJ-5'));
+  assert.deepEqual(got.prs.map((p) => [p.number, p.gh_state]), [[7, 'gone']]);
+  assert.equal(got.head, B);
+  assert.deepEqual(got.steps.map((s) => s.step), ['checks-passed']);
+});

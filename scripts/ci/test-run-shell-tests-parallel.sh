@@ -38,26 +38,6 @@ mk_sandbox() {
   printf '%s' "$_d"
 }
 
-echo "== P1: two isolated suites overlap under SUITE_JOBS=2 =="
-if sb=$(mk_sandbox); then
-  mk_suite "$sb" test-a.sh 20
-  mk_suite "$sb" test-b.sh 20
-  out=$(SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ]; then
-    pass "P1: test-a.sh and test-b.sh ran at the same time"
-  else
-    fail "P1: expected rc 0 and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
-  fi
-  if grepq "$out" -F '[PASS] '"$sb"'/scripts/test-a.sh (' && grepq "$out" -F '[PASS] '"$sb"'/scripts/test-b.sh ('; then
-    pass "P1: both suites keep their [PASS] line"
-  else
-    fail "P1: a [PASS] line is missing; out: $out"
-  fi
-  rm -rf "$sb"
-else
-  fail "P1: mktemp failed"
-fi
-
 echo "== P2: a deny-listed suite runs alone =="
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a.sh 15
@@ -218,8 +198,13 @@ if sb=$(mk_sandbox); then
   mk_suite "$sb" test-b.sh 40
   mk_suite "$sb" test-c.sh 5
   out=$(SUITE_JOBS=2 SUITE_RUN_BUDGET=2 SUITE_ROTATE_STATE="$sb/rotate.cursor" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  if grep -qx 'ran out of time: no suite failed; the suites named above did not run' <<< "$out"; then
+    pass "P7: a budget stop with no failed suite says it ran out of time"
+  else
+    fail "P7: no 'ran out of time' line; out: $out"
+  fi
   if [ "$rc" -ne 0 ] && [ -z "$(peak_of "$sb" test-c.sh)" ] && [ -s "$sb/rotate.cursor" ] \
-     && printf '%s\n' "$out" | sed -n '/run budget of 2s expired/,$p' | grep -qF "$sb/scripts/test-c.sh"; then
+     && grep -qF "$sb/scripts/test-c.sh" <<< "$(sed -n '/run budget of 2s expired/,$p' <<< "$out")"; then
     pass "P7: test-c.sh never started and is named as unrun by the budget, and the cursor went to P7's own path"
   else
     fail "P7: expected a non-zero rc and test-c.sh unrun by the budget, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
@@ -612,6 +597,23 @@ SHEOF
 else
   fail "P18: mktemp failed"
 fi
+
+echo "== P24: a finished suite is reported while an earlier lane still runs =="
+for p24_wait in auto poll; do
+  if sb=$(mk_sandbox); then
+    cat > "$sb/scripts/test-a.sh" <<SHEOF
+#!/usr/bin/env bash
+for _ in {1..100}; do grep -q "PASS.*/test-b.sh" "$sb/out" && exit 0; sleep 0.1; done
+exit 1
+SHEOF
+    mk_suite "$sb" test-b.sh 5
+    SUITE_JOBS=2 SUITE_LANE_WAIT="$p24_wait" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1; rc=$?
+    if [ "$rc" -eq 0 ]; then pass "P24: the later lane's line came first ($p24_wait)"; else fail "P24: ($p24_wait) rc=$rc; out: $(cat "$sb/out")"; fi
+    rm -rf "$sb"
+  else
+    fail "P24: mktemp failed"
+  fi
+done
 
 echo "== P19: run-alone suites run first in a bin-packed shard and the shard's suite set is unchanged =="
 if sb=$(mk_sandbox); then

@@ -39,6 +39,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -271,9 +272,60 @@ def _load_dotenv_into_env(keys):
             os.environ.setdefault(key, values[key])
 
 
+_POOL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _vm_config():
+    cfg = Path(os.environ.get("HIMMEL_VM_MODE_CONFIG") or Path.home() / ".himmel" / "config.json")
+    if not (cfg.exists() or cfg.is_symlink()):
+        return {}
+    try:
+        j = json.loads(cfg.read_text())
+    except (OSError, ValueError) as e:
+        raise VMError(f"cannot read {cfg}: {e}") from e
+    v = j.get("vm", {}) if isinstance(j, dict) else None
+    if not isinstance(v, dict):
+        raise VMError(f"{cfg}: vm is not a JSON object")
+    return v
+
+
+def _pool_config():
+    pool = _vm_config().get("pool", {})
+    if not isinstance(pool, dict):
+        raise VMError("vm.pool is not a JSON object")
+    out = {"source": "ubuntu_new", "snapshot": "suite-ready-v4", "prefix": "himmel-ar-", "max": "2"}
+    for k in ("source", "snapshot", "prefix"):
+        if k in pool:
+            if not isinstance(pool[k], str) or not _POOL_NAME.fullmatch(pool[k]):
+                raise VMError(f"vm.pool.{k} is not a plain name")
+            out[k] = pool[k]
+    if "max" in pool:
+        m = pool["max"]
+        if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+            raise VMError("vm.pool.max is not a positive integer")
+        out["max"] = str(m)
+    out["source"] = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or out["source"]
+    out["snapshot"] = os.environ.get("HIMMEL_VM_AR_SNAPSHOT") or out["snapshot"]
+    out["max"] = os.environ.get("HIMMEL_VM_AR_MAX") or out["max"]
+    return out
+
+
 def _load_registry(path=None):
-    p = Path(path) if path else _REGISTRY
-    return json.loads(p.read_text())
+    if path:
+        return json.loads(Path(path).read_text())
+    reg = json.loads(_REGISTRY.read_text())
+    extra = _vm_config().get("registry", {})
+    if not isinstance(extra, dict) or not all(
+            isinstance(v, dict) and isinstance(v.get("os"), str) and v["os"].strip()
+            and type(v.get("ssh_port")) is int and 0 < v["ssh_port"] < 65536 for v in extra.values()):
+        raise VMError("vm.registry must map names to objects with a non-empty os and an integer ssh_port 1..65535")
+    creds = {k: v for k, v in reg.get("ubuntu_new", {}).items() if k in ("user", "user_env", "pass_env")}
+    for name, v in extra.items():
+        spec = {**reg.get(name, creds), **v}
+        if "user_env" in v and "user" not in v:
+            spec.pop("user", None)
+        reg[name] = spec
+    return reg
 
 
 def _repo_root():
@@ -311,29 +363,37 @@ def _live_test_value():
     return value
 
 
-_AR_CLONE = re.compile(r"himmel-(ar|bvl)-([1-9][0-9]*)")
-_CLONE_MAX_ENV = {"ar": "HIMMEL_VM_AR_MAX", "bvl": "HIMMEL_VM_BVL_MAX"}
+_BVL_CLONE = re.compile(r"himmel-bvl-([1-9][0-9]*)")
 _CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder-vm-loop.sh"}
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for a clone of ubuntu_new, else None.
+    """Registry-shaped spec for a clone of its source VM (<vm.pool.prefix><n> or himmel-bvl-<n>), else None.
 
-    himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
+    The pool clones come from scripts/vm/after-report.sh and
     himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
     a loopback NAT rule to guest port 22 on an allocated port, so the port is
-    read back from the registered VM; user and password come from the
-    ubuntu_new entry.
+    read back from the registered VM; user and password come from the source
+    VM's entry. The pool clones vm.pool.source; the loop clones
+    HIMMEL_VM_AR_SOURCE_VM (default ubuntu_new).
     """
-    m = _AR_CLONE.fullmatch(name)
-    if not m or "ubuntu_new" not in reg:
+    pool = _pool_config()
+    m = re.fullmatch(re.escape(pool["prefix"]) + r"([1-9][0-9]*)", name)
+    source = "ubuntu_new"
+    if m:
+        kind, max_env, clone_max = "ar", "HIMMEL_VM_AR_MAX", pool["max"]
+        source = pool["source"]
+    else:
+        m = _BVL_CLONE.fullmatch(name)
+        kind, max_env, clone_max = "bvl", "HIMMEL_VM_BVL_MAX", os.environ.get("HIMMEL_VM_BVL_MAX", "2")
+        if not m:
+            return None
+        source = os.environ.get("HIMMEL_VM_AR_SOURCE_VM") or source
+    if source not in reg:
         return None
-    kind = m.group(1)
-    max_env = _CLONE_MAX_ENV[kind]
-    clone_max = os.environ.get(max_env, "2")
     if not clone_max.isdigit() or int(clone_max) < 1:
         raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
-    if int(m.group(2)) > int(clone_max):
+    if int(m.group(1)) > int(clone_max):
         return None
     try:
         forwards = vbox.get_forwards(name)
@@ -344,7 +404,7 @@ def _ar_clone_spec(name, reg):
     if not ports:
         raise VMError(f"{name} has no loopback NAT rule to guest port 22; "
                       f"re-run {_CLONE_CREATOR[kind]} to create it")
-    spec = {k: v for k, v in reg["ubuntu_new"].items() if k != "ssh_port"}
+    spec = {k: v for k, v in reg[source].items() if k != "ssh_port"}
     spec["ssh_port"] = ports[0]
     return spec
 
@@ -450,7 +510,9 @@ class VM:
         value = None if self.os == "windows" else _live_test_value()
         return cmd if value is None else f"export HIMMEL_JIRA_LIVE_TEST={shlex.quote(value)}; {cmd}"
 
-    def run(self, cmd, sudo=False, timeout=300):
+    def run(self, cmd, sudo=False, timeout=300, stdin=None):
+        if sudo and stdin is not None:
+            raise VMError("stdin is not supported with sudo")
         if sudo and self.os == "windows":
             raise VMError("sudo is not meaningful on a windows VM")
         cmd = self._live_test_cmd(cmd)
@@ -461,8 +523,41 @@ class VM:
             text = self._read_all(out, _err, timeout)
             return out.channel.recv_exit_status(), text
         _in, out, err = client.exec_command(cmd, timeout=timeout)
+        if stdin is not None:
+            return self._run_with_input(out.channel, stdin, timeout)
         text = self._read_all(out, err, timeout)
         return out.channel.recv_exit_status(), text
+
+    @staticmethod
+    def _run_with_input(channel, data, timeout):
+        channel.set_combine_stderr(True)
+        send_errors, output = [], []
+
+        def send():
+            try:
+                if data:
+                    channel.sendall(data)
+                channel.shutdown_write()
+            except Exception as e:
+                send_errors.append(e)
+
+        writer = threading.Thread(target=send)
+        writer.start()
+        try:
+            while chunk := channel.recv(65536):
+                output.append(chunk)
+            rc = channel.recv_exit_status()
+        except socket.timeout as e:
+            raise GuestSilent(timeout, b"".join(output).decode(errors="replace")) from e
+        finally:
+            try:
+                with contextlib.suppress(EOFError):
+                    channel.close()
+            finally:
+                writer.join()
+        if rc == 0 and send_errors:
+            raise VMError(f"could not send all stdin to the guest: {send_errors[0]}") from send_errors[0]
+        return rc, b"".join(output).decode(errors="replace")
 
     @staticmethod
     def _read_all(out, err, timeout):
@@ -536,7 +631,7 @@ class VM:
             raise VMError(f"port {self.port} is not a loopback NAT forward to guest port 22 "
                           f"of {self.name!r}; refusing to treat it as a test VM")
 
-    def guest_exec(self, cmd, sudo=False, timeout=300):
+    def guest_exec(self, cmd, sudo=False, timeout=300, stdin=None):
         """Run `cmd` in this test VM after `_assert_test_vm`.
 
         Every command is appended to ~/.himmel/vm/guest-exec.log
@@ -547,25 +642,34 @@ class VM:
         log = Path(os.environ.get("HIMMEL_GUEST_EXEC_LOG")
                    or os.path.expanduser("~/.himmel/vm/guest-exec.log"))
         logged = cmd
+        data = None
 
         def record(status):
             stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             row = {"v": 1, "ts": stamp, "host": socket.gethostname(), "source": "vmsdk",
                    "kind": "guest-exec", "vm": self.name, "sudo": int(sudo),
                    "status": status, "cmd": logged}
+            if data is not None:
+                row["stdin_bytes"] = len(data)
+                row["stdin_sha256"] = hashlib.sha256(data).hexdigest()
             log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with os.fdopen(os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
                 os.fchmod(f.fileno(), 0o600)
                 f.write(json.dumps(row) + "\n")
 
         try:
+            if stdin is not None and (sudo or os.environ.get("HIMMEL_VM_E2E_VM") != self.name):
+                raise VMError("stdin requires the selected e2e VM and cannot be used with sudo")
             self._assert_test_vm()
         except VMError as e:
             record(f"refused ({e})".replace("\n", " "))
             raise
         logged = self._live_test_cmd(cmd)
         try:
-            rc, out = self.run(cmd, sudo=sudo, timeout=timeout)
+            if stdin is not None:
+                data = stdin.read()
+            extra = {} if data is None else {"stdin": data}
+            rc, out = self.run(cmd, sudo=sudo, timeout=timeout, **extra)
         except Exception as e:
             record(f"error ({type(e).__name__})")
             raise
@@ -1033,7 +1137,8 @@ class VM:
         ident = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
         argv = ["bash", "scripts/test-install-symmetry-vm.sh",
                 f"{self.user}@localhost", str(self.port), ident]
-        r = subprocess.run(argv, cwd=str(root))
+        r = subprocess.run(argv, cwd=str(root), stdin=subprocess.DEVNULL,
+                           env={**os.environ, "HIMMEL_VM_E2E_VM": self.name})
         return r.returncode
 
 
@@ -1336,10 +1441,13 @@ class TartVM(VM):
         self._client = client
         return client
 
-    def run(self, cmd, sudo=False, timeout=300):
+    def run(self, cmd, sudo=False, timeout=300, stdin=None):
+        if sudo and stdin is not None:
+            raise VMError("stdin is not supported with sudo")
         if sudo:
             cmd = f"sudo -n bash -c {shlex.quote(cmd)}"
-        return super().run(cmd, sudo=False, timeout=timeout)
+        extra = {} if stdin is None else {"stdin": stdin}
+        return super().run(cmd, sudo=False, timeout=timeout, **extra)
 
     def _assert_test_vm(self):
         if not self._running():
@@ -1361,12 +1469,12 @@ def open_vm(name, registry_path=None):
 _USAGE = ("usage: vmsdk.py <vm> "
           "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
-          "exec [--sudo] [--timeout N] -- CMD...|"
+          "exec [--sudo] [--stdin] [--timeout N] -- CMD...|"
           "trigger HANDOVER [--cwd DIR] [--timeout N]>")
 
 
 def _parse_exec_args(rest):
-    """Parse `exec [--sudo] [--timeout N] -- CMD...`; ValueError when malformed."""
+    """Parse `exec [--sudo] [--stdin] [--timeout N] -- CMD...`; ValueError when malformed."""
     if "--" not in rest:
         raise ValueError("missing `--` before the command")
     flags, cmd = rest[:rest.index("--")], rest[rest.index("--") + 1:]
@@ -1377,12 +1485,17 @@ def _parse_exec_args(rest):
         if flags[i] == "--sudo":
             kw["sudo"] = True
             i += 1
+        elif flags[i] == "--stdin":
+            kw["stdin"] = True
+            i += 1
         elif flags[i] == "--timeout" and i + 1 < len(flags) and flags[i + 1].isdigit() \
                 and int(flags[i + 1]) > 0:
             kw["timeout"] = int(flags[i + 1])
             i += 2
         else:
             raise ValueError(f"unknown or incomplete flag {flags[i]!r}")
+    if kw.get("sudo") and "stdin" in kw:
+        raise ValueError("--stdin cannot be used with --sudo")
     return " ".join(cmd), kw
 
 
@@ -1457,6 +1570,8 @@ def main(argv):
                 print(f"exec: {e}", file=sys.stderr)
                 print(_USAGE, file=sys.stderr)
                 return 2
+            if kw.pop("stdin", False):
+                kw["stdin"] = sys.stdin.buffer
             rc, out = vm.guest_exec(guest_cmd, **kw)
             print(out, end="" if out.endswith("\n") else "\n")
             return rc

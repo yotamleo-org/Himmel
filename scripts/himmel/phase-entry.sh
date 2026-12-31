@@ -11,6 +11,11 @@ since=${since//[!0-9]/}
 
 event=${1:-} name=${2:-} limit=${3:-} today=${4:-}
 
+ok=0
+[ "${HIMMEL_ENTRY_VERDICT-}" != 1 ] || ok=90
+unset HIMMEL_ENTRY_VERDICT
+leave() { [ "$1" != 0 ] || exit "$ok"; exit "$1"; }
+
 give_up() {
     printf 'himmel phase entry: %s\n' "$1" >&2
     case "$event" in PreToolUse|PermissionRequest|UserPromptSubmit) exit 2 ;; esac
@@ -35,13 +40,21 @@ answered() {
     case "$status" in 0|42) return 0 ;; esac
     return 1
 }
+tick=${HOME:-}/.himmel/phase/.tick
+nap() {
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ] && [ -p "$tick" ] && [ ! -L "$tick" ] && [ -r "$tick" ] && [ -w "$tick" ]; then
+        IFS= read -r -t "$1" _ 2>/dev/null <> "$tick"
+    else
+        sleep "$1"
+    fi
+}
 start() {
     local seconds=$1
     shift
     set -m
     { "$@" < /dev/null > /dev/null 2>&1 & } 2>/dev/null
     job=$!
-    { { sleep "$seconds"; ! answered || sleep 0.3; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 & } 2>/dev/null
+    { { nap "$seconds"; ! answered || nap 0.3; [ ! -d "$work" ] || : > "$work.late"; end_job; } < /dev/null > /dev/null 2>&1 & } 2>/dev/null
     dog=$!
     set +m
 }
@@ -75,8 +88,8 @@ log_today() {
 today_ends() {
     local code=$1
     if single; then job=''; else [ -z "$job" ] || finish; fi
-    pinned || exit "$code"
-    case "$code" in 0|2) printf '%s' "$out"; exit "$code" ;; esac
+    pinned || leave "$code"
+    case "$code" in 0|2) printf '%s' "$out"; leave "$code" ;; esac
     printf '%s' "$out" >&2
     if [ "$code" -gt 128 ]; then
         local signal
@@ -94,12 +107,20 @@ today_ends() {
 record_end() {
     start 1 log_today "$1"
     if single; then job=''; else finish; fi
-    exit "$2"
+    leave "$2"
 }
 
 # https://docs.anthropic.com/en/docs/claude-code/hooks: stdout is read as an answer on exit 0, so it is held until the code is known
+runner_whole() {
+    local root=${CLAUDE_PROJECT_DIR:-}
+    case "$today" in *scripts/hooks/run-hook-with-bash.js*) ;; *) return 0 ;; esac
+    [ -s "$root/scripts/hooks/run-hook-with-bash.js" ] || return 1
+    [ ! -e "$root/scripts/lib/run-node.sh" ] || [ -s "$root/scripts/lib/run-node.sh" ]
+}
+
 today_runs() {
     local code
+    ! pinned || runner_whole || give_up "the hook runner is empty or missing, so this call is refused; restore it in your own terminal: git checkout -- scripts/hooks/run-hook-with-bash.js scripts/lib/run-node.sh"
     pinned || { command -p sh -c "$today"; today_ends "$?"; }
     out=$(command -p sh -c "$today"; c=$?; printf x; exit "$c")
     code=$?
@@ -221,8 +242,27 @@ renew_sum() (
     PATH=$found HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' node -e 'const h = require(require("path").resolve(process.argv[1])); process.exit(h.verifyProjectHookIntegrity(process.argv[2], process.argv[3]).ok ? 0 : 1)' "$lib" "$1" "$2"
 )
 
+noted() {
+    local head='' session='' dir pin note first='' kept='' body='' now
+    chain || return 1
+    IFS= read -r -n 4096 head 2>/dev/null < "$work/in" || [ -n "$head" ] || return 1
+    [[ $head =~ ^\{\"session_id\":\"([A-Za-z0-9_-]{1,128})\" ]] || return 1
+    session=${BASH_REMATCH[1]}
+    dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
+    pin=${CLAUDE_PROJECT_DIR:-}/scripts/hooks/lib/phase-pin.sh
+    note=$dir/$session.phase-pin
+    [ -f "$note" ] && [ -f "$dir/$session.json" ] && [ ! "$dir/$session.json" -nt "$note" ] && [ -f "$pin" ] || return 1
+    ! IFS= read -r -d '' body 2>/dev/null < "$pin" || return 1
+    { IFS= read -r first; IFS= read -r -d '' kept; } 2>/dev/null < "$note"
+    [ -n "$body" ] && [ "$kept" = "$body" ] || return 1
+    now=$(program_stat) || return 1
+    [ "${first#* }" = "$now" ]
+}
+
 pinned_ok() {
-    local session dir pin blob now want got note index held
+    local session dir pin blob now want got note index held kept=''
+    ! noted || return 0
+    [ "${BASH_VERSINFO[0]}" -lt 4 ] || [ -e "$tick" ] || mkfifo -m 600 "$tick" 2>/dev/null
     session=$(jq -r '.session_id // empty' < "$work/in")
     case "$session" in ''|*[!A-Za-z0-9_-]*) return 7 ;; esac
     dir=${HIMMEL_HOOK_INTEGRITY_DIR:-${HOME:-}/.claude/himmel/hook-integrity}
@@ -239,19 +279,27 @@ pinned_ok() {
     now=$(program_stat) || return 10
     note=$dir/$session.phase-pin
     held=''
-    [ ! -e "$note" ] || held=$(cat "$note") # read-sink-ok: this script's own note
-    case "$held" in "$blob "*) [ "$held" = "$blob $now" ] || return 10; return 0 ;; esac
-    got=$(sha_of "$bin")
-    [ "$got" = "$want" ] || return 10
-    [ "$(program_stat)" = "$now" ] || return 10
-    printf '%s\n' "$blob $now" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
+    [ ! -e "$note" ] || IFS= read -r held 2>/dev/null < "$note"
+    case "$held" in
+        "$blob "*) [ "$held" = "$blob $now" ] || return 10 ;;
+        *)
+            got=$(sha_of "$bin")
+            [ "$got" = "$want" ] || return 10
+            [ "$(program_stat)" = "$now" ] || return 10 ;;
+    esac
+    IFS= read -r -d '' kept 2>/dev/null < "$work/pin"
+    printf '%s\n%s' "$blob $now" "$kept" > "$work/note" && mv -f "$work/note" "$note" || return 10 # prim-ok: the entry runs on machines with no shared lib loaded
 }
 
 placed_ok() {
-    local placed=${HOME:-}/.himmel/phase/placed size mtime
-    size=$(wc -c < "$bin" 2>/dev/null | tr -d ' ')
-    mtime=$(stat -c %Y "$bin" 2>/dev/null || stat -f %m "$bin" 2>/dev/null)
-    { grep -qx "size=$size" "$placed" && grep -qx "mtime=$mtime" "$placed"; } 2>/dev/null
+    local placed=${HOME:-}/.himmel/phase/placed now line size='' mtime=''
+    [ ! -L "$bin" ] || return 1
+    now=$(stat -c '%s %Y' "$bin" 2>/dev/null || stat -f '%z %m' "$bin" 2>/dev/null) || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ "$line" != "size=${now% *}" ] || size=1
+        [ "$line" != "mtime=${now#* }" ] || mtime=1
+    done 2>/dev/null < "$placed"
+    [ -n "$size" ] && [ -n "$mtime" ]
 }
 
 prepare() {
@@ -273,13 +321,14 @@ one_object() {
 }
 
 report_fits() {
-    local check ran
-    : > "$work/want"
-    while IFS= read -r check || [ -n "$check" ]; do printf 'ran %s\n' "$check" >> "$work/want"; done 2>/dev/null < "$entry.checks"
-    [ -s "$work/want" ] && [ -f "$work/report" ] || return 1
+    local check ran want='' got=''
+    while IFS= read -r check || [ -n "$check" ]; do want+="ran $check"$'\n'; done 2>/dev/null < "$entry.checks"
+    [ -n "$want" ] && [ -f "$work/report" ] || return 1
     if [ "$1" != deny ]; then
-        echo "$1" >> "$work/want"
+        ! LC_ALL=C IFS= read -r -d '' got 2>/dev/null < "$work/report" || return 1
+        [ "$got" = "$want$1"$'\n' ]
     else
+        printf '%s' "$want" > "$work/want"
         ran=$(grep -cE '^(ran|fault) ' "$work/report")
         [ "$ran" -ge 1 ] || return 1
         head -n "$ran" "$work/want" > "$work/upto"
@@ -289,13 +338,11 @@ report_fits() {
         mv -f "$work/upto" "$work/want"
         sed 's/^fault /ran /' "$work/report" > "$work/as-ran"
         cmp -s "$work/want" "$work/as-ran"
-        return
     fi
-    cmp -s "$work/want" "$work/report"
 }
 
 count_answer() {
-    mkdir -p "${HOME:-}/.himmel/log" && printf 'entry=%s\n' "$name" >> "${HOME:-}/.himmel/log/answered.log"
+    { [ -d "${HOME:-}/.himmel/log" ] || mkdir -p "${HOME:-}/.himmel/log"; } && printf 'entry=%s\n' "$name" >> "${HOME:-}/.himmel/log/answered.log"
 }
 
 node_path() (
@@ -417,7 +464,7 @@ status=-
 IFS= read -r status 2>/dev/null < "$work/status" || :
 [ ! -e "$work.late" ] || fall_back time "$status"
 case "$rc" in
-    0) emit "$work/out"; emit "$work/err" >&2; exit 0 ;;
+    0) emit "$work/out"; emit "$work/err" >&2; leave 0 ;;
     2) emit "$work/out"; emit "$work/err" >&2; exit 2 ;;
     6)
         emit "$work/out" >&2; emit "$work/err" >&2

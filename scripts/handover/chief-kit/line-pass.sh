@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # line-pass.sh [--dry-run] - one short wake to ~/.himmel/state/line/chief-thread for every READY that waits; runs after each state feed.
 # --answers runs a separate, explicit pass over answered questions. It sends only a pointer. Exit 9 when question rows are off.
-# New row: one LINE. Oldest woken 15 min ago: one LINE STALE per 15 min. Off: ~/.himmel/state/cp/off.line-pass. Exit 1: send or mark failed.
+# New row: one LINE, never repeated. A merged PR or one on merge-hold is no row. Off: ~/.himmel/state/cp/off.line-pass. Exit 1: send or mark failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,7 +9,6 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 SEND="${LINE_PASS_SEND:-$ROOT/scripts/t3/t3-send.sh}"
 DIR="${HOME:?}/.himmel/state/line"
 MARK="$DIR/mark"
-STALE_SECS=900
 
 dry=0
 case "${1:-}" in
@@ -30,9 +29,8 @@ out="$(node --no-warnings "$HERE/line-rows.mjs" waiting 2>&1)" || { echo "line-p
 read -r _ now _ rows _ ms <<<"${out%%$'\n'*}"
 old=""
 [ ! -r "$MARK" ] || old="$(cat "$MARK")"
-last_stale="$(awk '$1 == "stale" { print $2 }' <<<"$old")"
 
-n=0 list="" oldest_ready="" oldest_woke="" fresh=0 newest=0 marks=""
+n=0 list="" oldest_ready="" newest=0 marks=""
 while read -r id pr ready; do
     [ -n "$id" ] || continue
     n=$((n + 1))
@@ -41,9 +39,8 @@ while read -r id pr ready; do
     case $'\n'"$old"$'\n' in
         *$'\n'"woke $id "*) woke="${old##*"woke $id "}"; woke="${woke%%$'\n'*}" ;;
     esac
-    if [ -z "$oldest_ready" ]; then oldest_ready="$ready"; oldest_woke="$woke"; fi
+    [ -n "$oldest_ready" ] || oldest_ready="$ready"
     if [ -z "$woke" ]; then
-        fresh=1
         [ "$id" -le "$newest" ] || newest="$id"
         marks="${marks}woke $id $now"$'\n'
     else
@@ -53,7 +50,7 @@ done <<<"$(tail -n +2 <<<"$out")"
 
 report() { echo "line-pass: ms=$ms rows=$rows waiting=$n sends=$1${2:+ ($2)}"; }
 save() {
-    local body="$marks${last_stale:+stale $last_stale}"
+    local body="$marks"
     body="${body%$'\n'}"
     [ "$dry" -eq 0 ] || return 0
     [ -n "$body" ] || [ -e "$MARK" ] || return 0
@@ -65,22 +62,12 @@ save() {
     fi
 }
 
-msg="" key=""
-if [ "$n" -gt 0 ]; then
-    msg="$n READY unsigned:$list, oldest $(((now - oldest_ready) / 60)) min"
-    if [ "$fresh" -eq 1 ]; then
-        msg="LINE $msg"; key="line-wake-$newest"
-    elif [ $((now - ${oldest_woke:-$now})) -ge "$STALE_SECS" ] && [ $((now - ${last_stale:-0})) -ge "$STALE_SECS" ]; then
-        msg="LINE STALE $msg"; key="line-stale-$((now / STALE_SECS))"; last_stale="$now"
-    fi
-fi
-
-if [ -z "$key" ]; then
-    [ "$n" -gt 0 ] || last_stale=""
+if [ "$newest" -eq 0 ]; then
     save || exit 1
     report 0
     exit 0
 fi
+msg="LINE $n READY unsigned:$list, oldest $(((now - oldest_ready) / 60)) min"
 
 tid=""
 [ ! -r "$DIR/chief-thread" ] || read -r tid < "$DIR/chief-thread"
@@ -89,7 +76,7 @@ if [ "$dry" -eq 1 ]; then
     report 0 "dry run, would send: $msg"
     exit 0
 fi
-if ! sent="$(printf '%s\n' "$msg" | bash "$SEND" --idempotency-key "$key" "$tid" - 2>&1)"; then
+if ! sent="$(printf '%s\n' "$msg" | bash "$SEND" --idempotency-key "line-wake-$newest" "$tid" - 2>&1)"; then
     report 0 "send failed: ${sent##*$'\n'}"
     exit 1
 fi

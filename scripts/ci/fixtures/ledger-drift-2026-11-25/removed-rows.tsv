@@ -18,3 +18,8 @@ scripts/handover/test-arm-resume-tier.sh	29
 scripts/handover/test-arm-resume-wrapper-coverage.sh	0
 scripts/handover/test-cap-reset-time.sh	3
 scripts/handover/test-resume-slot.sh	4
+scripts/handover/chief-kit/test-ready-check-f.sh	253
+scripts/handover/chief-kit/test-ready-check-g.sh	319
+scripts/handover/chief-kit/test-ready-check-proof-wiring.sh	86
+scripts/eval/compaction-handoff/test-compaction-ab.sh	20
+scripts/handover/chief-kit/test-critic-policy.sh	11

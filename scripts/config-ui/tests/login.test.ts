@@ -10,6 +10,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
+import { STALE_LINK } from "../public/nav.js";
 import { SESSION_IDLE_MS, SESSION_MAX_MS, readLogin, writeLogin } from "../login";
 import { KEYRING_TOOL, stubHostKeyring as stubKeyring } from "./keyring-stub";
 
@@ -338,6 +339,19 @@ test("/api/mode says in a header whether the caller holds a session, and only to
   }
 });
 
+test("13824: /api/mode reads no secret, however old the last read is", async () => {
+  const b = boot({ noIdle: true, extra: { HIMMEL_SECRETS_KEYRING: "" } });
+  const ask = (path: string) => fetch(b.base + path, { headers: { "x-himmel-token": TOKEN } });
+  expect((await ask("/api/projects")).status).toBe(200);
+  const tool = join(b.home, "..", "kbin", KEYRING_TOOL), seen = `${b.k.store}.calls`;
+  writeFileSync(tool, readFileSync(tool, "utf8").replace("\n", '\necho x >> "$KSTUB_STORE.calls"\n'));
+  b.advance(60_000);
+  expect((await ask("/api/mode")).status).toBe(200);
+  expect(existsSync(seen)).toBe(false);
+  await ask("/api/projects");
+  expect(existsSync(seen)).toBe(true);
+});
+
 test("the login hash is stored in the keyring, never the password, and no login file is written", () => {
   const dir = mkdtempSync(join(tmpdir(), "ui-login-vault-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -564,12 +578,12 @@ const NAME = "JIRA_API_TOKEN";
 
 type Spy = { urls: string[]; bodies: { url: string; body: string }[]; store: string[]; logs: string[]; cookies: string[]; replaced: string[]; history: string[]; went: string[]; tabStorage: Map<string, string> };
 
-function browser(base: string, lagMode = 0) {
+function browser(base: string, lagMode = 0, alsoAnswer: string[] = []) {
   let jar = "";
   const spy: Spy = { urls: [], bodies: [], store: [], logs: [], cookies: [], replaced: [], history: [], went: [], tabStorage: new Map() };
   const real = globalThis.fetch;
   let open = 0, opened = 0;
-  const answered = new Set(["/api/mode", "/api/setup/secret", "/api/login", "/api/logout", "/api/fleet-token"]);
+  const answered = new Set(["/api/mode", "/api/setup/secret", "/api/login", "/api/logout", "/api/fleet-token", ...alsoAnswer]);
   const fetchStub = async (url: string, init: { headers?: Record<string, string>; body?: unknown } = {}) => {
     const path = String(url).split("?")[0];
     spy.urls.push(String(url));
@@ -606,19 +620,20 @@ const DATA_STUBS: Record<string, unknown> = {
   healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, landingPage: (p: string) => p, barControls: () => ({ set() {}, read() {}, stop() {} }),
 };
 
-async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { main: () => string; top: () => string; status: () => string; readOnly: () => boolean; fire: (type: string, target: unknown) => boolean }) => Promise<void>) {
+async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { main: () => string; top: () => string; status: () => string; readOnly: () => boolean; staleLink: () => unknown; fire: (type: string, target: unknown) => boolean }) => Promise<void>) {
   const full = readFileSync(join(PUBLIC, "app.js"), "utf8");
   const importLine = /^import\s*\{([^}]*)\}\s*from\s*["'][^"']+["'];?\s*$/gm;
   const src = full.replace(importLine, "");
   const names = [...full.matchAll(importLine)].flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()!).filter(Boolean));
   const stubs: Record<string, unknown> = Object.fromEntries(names.map((n) => [n, () => ""]));
-  Object.assign(stubs, DATA_STUBS);
+  Object.assign(stubs, DATA_STUBS, { STALE_LINK });
   const { renderConfigure } = await import(join(PUBLIC, "setup.js"));
   const secrets = [{ name: NAME, status: "unset", collect: "file", required: "optional", where: "keyring", group: "own" }];
   stubs.render = (_f: unknown, c: { msgs: Record<string, string> }) => renderConfigure(null, { tile: "secrets", setup: { account: null, secrets, commit: {}, choices: {} }, state: {}, msgs: c.msgs, verify: null });
   const els: Record<string, Record<string, unknown>> = {};
   const el = (k: string) => (els[k] ??= { textContent: "", innerHTML: "", hidden: false, dataset: {}, focus() {}, setSelectionRange() {}, setAttribute() {}, classList: { toggle() {}, add() {}, remove() {} } });
-  const known = new Set(["#main", "#top", "#nav", "#where", "#pages", "#status", "#toast", "#read-only-banner"]);
+  const known = new Set(["#main", "#top", "#nav", "#where", "#pages", "#status", "#toast", "#read-only-banner", "#stale-link-banner"]);
+  el("#stale-link-banner").hidden = true;
   const handlers: Record<string, ((e: unknown) => void)[]> = {};
   const doc = {
     querySelector: (s: string) => (known.has(s) ? el(s) : null), querySelectorAll: () => [], getElementById: (s: string) => el("#" + s), activeElement: null, body: { dataset: {} },
@@ -634,7 +649,7 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
   runPage(src, { ...over, setInterval: () => 0 });
   await b.quiet();
   await run({
-    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false,
+    main: () => String(el("#main").innerHTML), top: () => String(el("#top").innerHTML), status: () => String(el("#status").textContent), readOnly: () => doc.body.dataset.readOnly === "1" && el("#read-only-banner").hidden === false, staleLink: () => (el("#stale-link-banner").hidden ? "" : el("#stale-link-banner").textContent),
     fire: (type, target) => { let prevented = false; for (const h of handlers[type] ?? []) h({ target, preventDefault() { prevented = true; }, stopPropagation() {} }); return prevented; },
   });
 }
@@ -806,6 +821,13 @@ test("Log in opens in a new tab, so the working tab keeps its token and its next
   });
 });
 
+test("14535: a config page opened with a refused key keeps saying how to open a new link", async () => {
+  const s = boot({ noIdle: true });
+  await onPage(browser(s.base, 0, ["/api/feed"]), "#t=stale-token&page=config", async (p) => {
+    expect(p.staleLink()).toBe(`${STALE_LINK}.`);
+  });
+});
+
 test("a token-less tab with no session says to log in, and never names the terminal URL; a tab with the token follows the link", async () => {
   const s = boot({ noIdle: true });
   const less = browser(s.base);
@@ -871,6 +893,38 @@ test("a token-less tab whose session began after it loaded gets a token on the F
     expect(b.spy.went).toEqual([expect.stringMatching(/^\/agui\/#t=[0-9a-f]{64}$/)]);
   });
 });
+
+for (const writable of [true, false]) {
+  test.skipIf(!writable && process.getuid?.() === 0)(`Log out clears the launch token when the session file ${writable ? "can" : "cannot"} be saved`, async () => {
+    const s = boot({ noIdle: true }), b = browser(s.base);
+    await logIn(b, "", USER, s.password);
+    const fetchStub = b.fetchStub;
+    let feedStatus = 0;
+    b.fetchStub = async (url, init) => {
+      if (url !== "/api/feed?refresh=1") return fetchStub(url, init);
+      const response = await s.feed(init?.headers);
+      feedStatus = response.status;
+      return response;
+    };
+    await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
+      expect([...b.spy.tabStorage.values()]).toEqual([TOKEN]);
+      expect(p.top()).toContain('data-act="logout"');
+      const dir = dirname(s.sessionsFile);
+      if (!writable) chmodSync(dir, 0o500);
+      try {
+        p.fire("click", clickEvent("logout"));
+        await b.quiet();
+        expect(b.hasSession()).toBe(false);
+        expect(b.spy.tabStorage.size).toBe(0);
+        if (writable) expect(p.status()).toBe("");
+        else expect(p.status()).toContain("a restart may accept the old session");
+        p.fire("click", clickEvent("refresh-health"));
+        await until(() => feedStatus !== 0);
+        expect(feedStatus).toBe(401);
+      } finally { if (!writable) chmodSync(dir, 0o700); }
+    });
+  });
+}
 
 test("Log out drops the tab's kept token: a reload then holds none, and the Fleet click says to log in", async () => {
   const s = boot({ noIdle: true });

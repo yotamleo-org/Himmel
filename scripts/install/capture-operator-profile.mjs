@@ -177,7 +177,6 @@ function capturePlugins(configDir, repoRoot) {
 
 const CADENCE_TASK_GROUPS = {
   pipeline: ['HIMMEL-Pipeline-FetchHealth', 'HIMMEL-Pipeline-Harvest', 'HIMMEL-Pipeline-Synthesize', 'HIMMEL-Pipeline-Health'],
-  graphmap: { prefix: 'HIMMEL-GraphMap-' },
   qmd: { prefix: 'HIMMEL-Qmd-' },
   'drift-fix': ['HIMMEL-DriftFix'],
   ggs: ['HIMMEL-Graphify-GgsUpdate'],
@@ -436,9 +435,13 @@ function decideBridgePersistence(fileExists, unitState) {
 }
 
 function captureBridge() {
-  const envFile = process.env.TELEGRAM_ENV
-    ? process.env.TELEGRAM_ENV.replace(/^~(?=\/|$)/, homedir())
-    : join(homedir(), '.claude', 'channels', 'telegram', '.env');
+  let envFile;
+  if (process.env.TELEGRAM_ENV) {
+    envFile = process.env.TELEGRAM_ENV;
+    envFile = envFile.replace(/^~(?=\/|$)/, () => homedir());
+  } else {
+    envFile = join(homedir(), '.claude', 'channels', 'telegram', '.env');
+  }
   let enabled = false;
   if (existsSync(envFile)) {
     const content = readFileSync(envFile, 'utf8');

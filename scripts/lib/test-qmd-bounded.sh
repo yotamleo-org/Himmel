@@ -64,6 +64,8 @@ printf '%s\n' 'echo "installed:$*"' > "$TMP/empty-home/.bun/install/global/node_
 for tool in sleep mktemp rm; do ln -s "$(command -v "$tool")" "$TMP/no-qmd/$tool"; done
 installed_out=$(env -i PATH="$TMP/no-qmd" HOME="$TMP/empty-home" /bin/bash "$LIB_DIR/qmd-bounded.sh" search cloud -c himmel 2>&1); installed_rc=$?
 assert_eq "installed bun-global qmd works off PATH" "installed:search cloud -c himmel|0" "$installed_out|$installed_rc"
+off_out=$(env -i PATH="$TMP/no-qmd" HOME="$TMP/empty-home" QMD_DAEMON_OFF_FLAG="$TMP/no-qmd/bun" /bin/bash "$LIB_DIR/qmd-bounded.sh" search cloud -c himmel 2>/dev/null); off_rc=$?
+assert_eq "the off switch stops a command search" "|2" "$off_out|$off_rc"
 
 export QMD_KILL_GRACE_SECS=1
 

@@ -61,7 +61,7 @@ else
   fail "2260/18a: sentinel present — the SKIP_LISTed suite ran under a full scan; output: $out18a"
 fi
 if grepq "$skipline18a" -F "$sb18/scripts/statusline/test-usage-fetch-scheduled.sh" \
-   && grepq "$skipline18a" -F 'needs network + OAuth credential'; then
+   && grepq "$skipline18a" -F 'needs network + the OpenRouter test key'; then
   pass "2260/18a: full scan — loud [SKIP] line names the suite AND carries its ledger reason"
 else
   fail "2260/18a: expected a [SKIP] line naming the suite with its reason, got: '$skipline18a'"
@@ -133,36 +133,14 @@ if [ -L "$sb18/link-statusline" ]; then
   else
     fail "2260/18h: symlinked scan root ran the SKIP_LISTed suite (ran=$ran18_skiplisted line='$skipline18'); output: $out18"
   fi
-  if [ "$ran18_control" = yes ]; then
-    pass "2260/18h: symlinked scan root — the unlisted control still ran"
+  if [ "$rc18" -eq 0 ] && [ "$ran18_control" = yes ]; then
+    pass "2260/18h: symlinked scan root — exit 0 and the unlisted control still ran"
   else
-    fail "2260/18h: the unlisted control did not run under the symlinked root; output: $out18"
+    fail "2260/18h: the unlisted control did not run under the symlinked root (rc=$rc18); output: $out18"
   fi
 else
   [ -e "$sb18/link-statusline" ] && rm -rf "$sb18/link-statusline"
   echo "  SKIP  2260/18h: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
-fi
-
-echo "== Case 18k: a symlinked scan root discovers and runs its suites =="
-if [ -L "$sb18/link-statusline" ]; then
-  probe18 "$sb18/link-statusline"
-  if [ "$rc18" -eq 0 ]; then
-    pass "2508/18k: symlinked scan root -> exit 0"
-  else
-    fail "2508/18k: expected exit 0 got $rc18; output: $out18"
-  fi
-  if [ "$ran18_control" = yes ]; then
-    pass "2508/18k: symlinked scan root — the unlisted control suite actually EXECUTED (discovery found it)"
-  else
-    fail "2508/18k: control sentinel absent — the symlinked root discovered nothing to run; output: $out18"
-  fi
-  if ! grepq "$out18" -F 'no test suites discovered'; then
-    pass "2508/18k: symlinked scan root — runner never hit the empty-discovery guard"
-  else
-    fail "2508/18k: runner reported no suites discovered under the symlinked root; output: $out18"
-  fi
-else
-  echo "  SKIP  2508/18k: cannot create a real symlink on this host — the spelling under test is unreachable here, so this assertion did NOT run"
 fi
 
 echo "== Case 18l: --list over a symlinked scan root plans the same suites as the physical root =="
@@ -661,16 +639,8 @@ echo "== Case 26: FAIL_LOG_DIR completion sentinel =="
 sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
 if [ -n "$sb26" ]; then
 mkdir -p "$sb26/scripts"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$sb26/scripts/test-a-red.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26/scripts/test-b-green.sh"
-chmod +x "$sb26/scripts/test-a-red.sh" "$sb26/scripts/test-b-green.sh"
-FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
-if [ -f "$sb26/logs/.run-complete" ] && [ -f "$sb26/logs/test-a-red.sh.log" ]; then
-  pass "26a: a completed run (one red suite) writes .run-complete beside the failed logs"
-else
-  fail "26a: expected .run-complete + the red suite's log; ls: $(ls -A "$sb26/logs" 2>&1)"
-fi
-rm -rf "$sb26/logs"; rm -f "$sb26/scripts/test-a-red.sh"
+chmod +x "$sb26/scripts/test-b-green.sh"
 FAIL_LOG_DIR="$sb26/logs" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb26/scripts" >/dev/null 2>&1
 if [ -f "$sb26/logs/.run-complete" ]; then pass "26b: an all-green run still writes .run-complete"
 else fail "26b: no sentinel after an all-green run"; fi

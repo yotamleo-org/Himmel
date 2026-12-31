@@ -406,6 +406,74 @@ for mode in shadow3 pinok; do
   fi
 done
 
+guest_run() {
+  (
+    url="$1"; token="$2"; marks="$3"; owner="${4:-$(id -u)}"; env_owner="${6:-$(id -u)}"
+    [ -z "${5:-}" ] || shopt -s "$5"
+    export ANTHROPIC_BASE_URL="$url" ANTHROPIC_AUTH_TOKEN="$token" ANTHROPIC_API_KEY=k ANTHROPIC_MODEL=m CLAUDE_CODE_USE_BEDROCK=1
+    . "$lib"
+    case "$marks" in
+      real) ;;
+      *) eval "native_auth_pin_guest_files() { NATIVE_AUTH_PIN_GUEST_ID='$td/$marks/identity'; NATIVE_AUTH_PIN_GUEST_ENV='$td/$marks/env'; NATIVE_AUTH_PIN_GUEST_ID_OWNER='$owner'; NATIVE_AUTH_PIN_GUEST_ENV_OWNER='$env_owner'; }" ;;
+    esac
+    native_auth_pin_env; prc=$?
+    left=$(native_auth_pin_left 2>/dev/null)
+    kept=partial
+    bash "$td/present.sh" ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN 2>/dev/null && kept=kept
+    bash "$td/absent.sh" ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN 2>/dev/null && kept=stripped
+    bash "$td/absent.sh" ANTHROPIC_API_KEY ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK 2>/dev/null && rest=absent || rest=survived
+    echo "$prc $kept $rest [$left]"
+  )
+}
+
+mkdir -p "$td/guest" "$td/quoted" "$td/nomark" "$td/nokey"
+echo id > "$td/guest/identity"; echo "export OPENROUTER_TEST_API_KEY=ibsec_made" > "$td/guest/env"
+echo id > "$td/quoted/identity"; echo "export OPENROUTER_TEST_API_KEY='ibsec_made'" > "$td/quoted/env"
+echo "export OPENROUTER_TEST_API_KEY=ibsec_made" > "$td/nomark/env"
+echo id > "$td/nokey/identity"; echo "export OTHER_KEY=ibsec_made" > "$td/nokey/env"
+or=https://openrouter.ai/api
+
+check "G1 test guest started with the key: address and token kept, the rest stripped" "$(guest_run "$or" ibsec_made guest)" "0 kept absent []"
+check "G2 the same with a quoted value in the guest's file" "$(guest_run "$or" ibsec_made quoted)" "0 kept absent []"
+check "G3 no guest mark: stripped" "$(guest_run "$or" ibsec_made nomark)" "0 stripped absent []"
+check "G4 guest started without the model key: stripped" "$(guest_run "$or" ibsec_made nokey)" "0 stripped absent []"
+check "G5 a token that is not the machine's placeholder: stripped" "$(guest_run "$or" ibsec_other guest)" "0 stripped absent []"
+check "G6 a token that only begins the placeholder: stripped" "$(guest_run "$or" ibsec_mad guest)" "0 stripped absent []"
+echo "export OPENROUTER_TEST_API_KEY=sk-or-made" > "$td/nokey/env"
+check "G7 a real key in place of a placeholder: stripped" "$(guest_run "$or" sk-or-made nokey)" "0 stripped absent []"
+n=0
+for url in "$or/" "$or/v1" https://openrouter.ai https://openrouter.ai.evil.example/api https://openrouter.ai@evil.example/api http://openrouter.ai/api https://openrouter.ai:443/api https://api.openrouter.ai/api; do
+  n=$((n + 1))
+  check "G8.$n look-alike address $url: stripped in a guest" "$(guest_run "$url" ibsec_made guest)" "0 stripped absent []"
+done
+check "G9 this computer, the same variables set by hand: stripped" "$(guest_run "$or" ibsec_handmade real)" "0 stripped absent []"
+check "G10 the mark's place cannot be set from the environment" \
+  "$(export NATIVE_AUTH_PIN_GUEST_ID="$td/guest/identity" NATIVE_AUTH_PIN_GUEST_ENV="$td/guest/env"; guest_run "$or" ibsec_made real)" "0 stripped absent []"
+check "G11 outside a guest the planted pair is named as left over" \
+  "$(export ANTHROPIC_BASE_URL="$or" ANTHROPIC_AUTH_TOKEN=ibsec_handmade; . "$lib"; native_auth_pin_left)" \
+  "ANTHROPIC_AUTH_TOKENANTHROPIC_BASE_URL"
+check "G12 the identity file belongs to another user: stripped" "$(guest_run "$or" ibsec_made guest "$(($(id -u) + 1))")" "0 stripped absent []"
+chmod o+w "$td/quoted/env"
+if [ -n "$(find "$td/quoted/env" -perm -0002)" ]; then
+  check "G13 a mark file that others may write: stripped" "$(guest_run "$or" ibsec_made quoted)" "0 stripped absent []"
+fi
+check "G14 an address in other letters under nocasematch: stripped" "$(guest_run https://openrouter.ai/API ibsec_made guest "" nocasematch)" "0 stripped absent []"
+check "G15 a token in other letters under nocasematch: stripped" "$(guest_run "$or" ibsec_MADE guest "" nocasematch)" "0 stripped absent []"
+check "G16 the guest's key file never shows in a shell trace" \
+  "$(echo "export OTHER_API_KEY=ibsec_unrelated" >> "$td/guest/env"; { set -x; guest_run "$or" ibsec_made guest; } 2>&1 | grep -c ibsec_unrelated)" "0"
+check "G17 a look-alike the pin cannot unset is still named as left over" \
+  "$(export ANTHROPIC_BASE_URL=https://lookalike.example/api; . "$lib"; readonly ANTHROPIC_BASE_URL; native_auth_pin_left)" \
+  "ANTHROPIC_BASE_URL"
+check "G18 an exported command function cannot stand in for the mark" \
+  "$(command() { case "${2:-}" in find) echo forged ;; grep) return 0 ;; *) builtin command "$@" ;; esac; }; export -f command; guest_run "$or" ibsec_made real)" \
+  "0 stripped absent []"
+if [ "$(id -u)" != 0 ]; then
+  check "G19 the key file belongs to neither root nor the running user: stripped" \
+    "$(guest_run "$or" ibsec_made guest "" "" "$(($(id -u) + 1))")" "0 stripped absent []"
+fi
+check "G20 the real places ask root for the identity file and take the running user's key file" \
+  "$(. "$lib"; native_auth_pin_guest_files; echo "$NATIVE_AUTH_PIN_GUEST_ID_OWNER $NATIVE_AUTH_PIN_GUEST_ENV_OWNER")" "0 $(id -u)"
+
 rm -rf "$td"
 if [ "$fails" -eq 0 ]; then
   echo "ALL PASS"

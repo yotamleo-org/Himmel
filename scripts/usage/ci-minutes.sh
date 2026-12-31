@@ -123,7 +123,7 @@ store_batch() {
   rm -rf "$WORK/timing"; mkdir "$WORK/timing"; pending=0; refresh=0
 }
 
-added=0; pending=0; refresh=0
+added=0; refreshed=0; pending=0; refresh=0
 mkdir "$WORK/timing"; : > "$WORK/batch.jsonl"
 stopped=
 trap 'stopped=1' INT TERM HUP
@@ -147,13 +147,22 @@ while read -r id again r; do
     [ -z "$stopped" ] || exit 130
     die "gh api runs/$id/timing failed: $(head -c 200 "$WORK/gh.err" | tr '\n' ' ')"
   fi
-  [ "$again" != true ] || refresh=1
+  if [ "$again" = true ]; then
+    refresh=1
+    refreshed=$((refreshed + 1))
+  else
+    added=$((added + 1))
+  fi
   printf '%s\n' "$timing" > "$WORK/timing/$id" || die "cannot queue run $id"
   printf '%s\n' "$r" >> "$WORK/batch.jsonl" || die "cannot queue run $id"
-  added=$((added + 1)); pending=$((pending + 1))
+  pending=$((pending + 1))
   [ "$pending" -lt 50 ] || store_batch
 done < "$WORK/new.txt"
 store_batch
 trap 'exit 130' INT TERM HUP
 [ -z "$stopped" ] || exit 130
-echo "ci-minutes: appended $added run(s), $(jq -s 'length' "$WORK/runs.jsonl") listed ($FILE)"
+if [ "$refreshed" -gt 0 ]; then
+  echo "ci-minutes: appended $added run(s), refreshed $refreshed run(s), $(jq -s 'length' "$WORK/runs.jsonl") listed ($FILE)"
+else
+  echo "ci-minutes: appended $added run(s), $(jq -s 'length' "$WORK/runs.jsonl") listed ($FILE)"
+fi

@@ -63,7 +63,7 @@ head 15, and agent-session refusal 19. Enabling delta grants is an operator
 step after security review; adding the name to the dispatch table does not
 enable it. The launch op always returns 19 with station migration instructions.
 Slash chief requests, staleness refusal, emergency `/lockdown` and its
-station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#slash-chief-requests-and-emergency-lockdown).
+station-only reset are documented in [the adopter guide](../../docs/telegram-bridge.md#emergency-lockdown).
 
 ### Break-glass ops
 
@@ -132,6 +132,20 @@ executor the sha256 of exactly that text: `break-glass.sh` refuses
 registry that is not one BOM-free JSON document is refused (rc 26). Add a rule
 by PR to `allow-rules.json`: that review is the control.
 The name is `allow-rule` in `TELEGRAM_AUTO_ACTIONS`, like the other break-glass ops.
+
+## The Needs you list: `needs-you.ts`
+
+The Status page's "Needs you" view reads one list, the `needs` file that
+`work-import.json` names in the state repo's `specs/status/`.
+
+- `bun scripts/telegram/needs-you.ts add "<text>"` numbers the point, adds it to
+  the first section and sends `Needs you <number>: <text>` to Telegram through
+  `chief-route.ts` (kind `chief-ask`).
+- `bun scripts/telegram/needs-you.ts close <number> "<answer>"` moves the point
+  under `## Done` with the answer. The view follows at the next state feed run.
+- `check` reads a reply on stdin. `scripts/hooks/stop-chief-telegram-reply.sh`
+  runs it for a registered T3 chief and stops the turn once when a question or a
+  `Needs you` line names no point that stands on the list.
 
 ## Human, quick commands (Linux, macOS)
 
@@ -878,8 +892,9 @@ For long notes (>90s of audio), medium on CPU can approach the 120s
 `claude --model <m> …` with an explicit model, it never inherits the
 operator's default model (which may be Fable, whose time-limited quota is
 reserved for interactive work). `TELEGRAM_CLAUDE_MODEL` (poller env)
-overrides the model; blank/unset falls back to the baked-in default
-(`claude-opus-5-6`, a full id so it survives the alias moving). A `model:opus` /
+overrides the model; blank/unset takes the model and effort `scripts/lanes/route.mjs`
+gives for kind `telegram-run` (row O8 of `scripts/lanes/routing-table.json`). With no
+model from either, no session starts and the message is tried again. A `model:opus` /
 `model:sonnet` / `model:haiku` / `model:fable` tag is pinned to the id the `alias` map of
 `scripts/lanes/routing-table.json` names, the same way. Channel-mode (`claude --channels`, operator-launched in a
 terminal) inherits that terminal's model and is intentionally NOT pinned.

@@ -11,17 +11,33 @@ _user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-KNOWN_MKTS="${DRIFT_KNOWN_MARKETPLACES:-$(_user_home)/.claude/plugins/known_marketplaces.json}"
+KNOWN_MKTS="${DRIFT_KNOWN_MARKETPLACES:-${CLAUDE_CONFIG_DIR:-$(_user_home)/.claude}/plugins/known_marketplaces.json}"
 
 mode="apply"
+only_names=""
 case "${1:-}" in
-    "") ;;
-    --check|--dry-run) mode="check" ;;
-    *)
-        echo "usage: bash scripts/upstreams/update-marketplaces.sh [--check]" >&2
-        exit 2
-        ;;
+    --check|--dry-run) mode="check"; shift ;;
 esac
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -*)
+            echo "usage: bash scripts/upstreams/update-marketplaces.sh [--check] [name ...]" >&2
+            exit 2
+            ;;
+        *) only_names="$only_names
+$1" ;;
+    esac
+    shift
+done
+
+called_by_an_older_update_that_skips_himmel_plugins() {
+    [ "$mode" = apply ] && [ -z "$only_names" ] && [ -n "${HIMMEL_UPDATE_CLAUDE_BIN:-}" ] \
+        && [ -z "${HIMMEL_UPDATE_MKT_RESULTS+x}" ] && [ -z "${DRIFT_KNOWN_MARKETPLACES:-}" ]
+}
+if called_by_an_older_update_that_skips_himmel_plugins; then
+    bash "$(dirname "${BASH_SOURCE[0]}")/../himmel-update.sh" --only plugin-refresh </dev/null \
+        || echo "update-marketplaces: himmel's own plugins were not all refreshed (see above); run the update once more." >&2
+fi
 
 if ! command -v python3 >/dev/null 2>&1; then
     echo "update-marketplaces: python3 not available — cannot parse known_marketplaces.json." >&2
@@ -71,6 +87,10 @@ PY
     exit 2
 }
 
+if [ -n "$only_names" ] && [ -n "$rows" ]; then
+    rows="$(printf '%s\n' "$rows" | grep -Fxf <(printf '%s\n' "$only_names" | sed '/^$/d') || true)"
+fi
+
 if [ -z "$rows" ]; then
     echo "update-marketplaces: no manual-tier marketplaces installed — nothing to update."
     exit 0
@@ -103,8 +123,10 @@ while IFS= read -r name; do
     echo "    ==> claude plugin marketplace update $name"
     if "$CLAUDE_BIN" plugin marketplace update "$name" </dev/null; then
         updated="$updated $name"
+        [ -z "${HIMMEL_UPDATE_MKT_RESULTS:-}" ] || printf '%s ok\n' "$name" >> "$HIMMEL_UPDATE_MKT_RESULTS"
     else
         failed="$failed $name"
+        [ -z "${HIMMEL_UPDATE_MKT_RESULTS:-}" ] || printf '%s failed\n' "$name" >> "$HIMMEL_UPDATE_MKT_RESULTS"
     fi
 done <<EOF
 $rows

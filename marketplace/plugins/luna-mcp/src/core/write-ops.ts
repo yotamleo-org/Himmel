@@ -10,7 +10,7 @@ import { AGENT, type Outbox, type WriteRequest } from "../outbox.js";
 import { Denied, frontmatterVerdict, parseRelPath, READ_CAP_BYTES, readVerified, SCAN_BYTES } from "../paths.js";
 import type { RateLimiter } from "../qmd-proxy.js";
 import { sha256Of } from "../vault-fs.js";
-import { checkWritePath, findCaseVariant, newControlCharacters, ScanUnavailable, type SecretScan } from "../write-policy.js";
+import { checkWritePath, findCaseVariant, foldName, newControlCharacters, ScanUnavailable, type SecretScan } from "../write-policy.js";
 import { authorize, clip, CollectionName, deniedToOpError, DocPath, OpError, type Access, type Authorized, type OpDeps, type OperationDef } from "./operations.js";
 
 export const WRITES_PER_MINUTE = 30;
@@ -80,7 +80,7 @@ function clashes(segments: readonly string[], other: string): boolean {
   const theirs = other.split("/");
   const shared = Math.min(segments.length, theirs.length);
   for (let i = 0; i < shared; i++) {
-    if (segments[i] !== theirs[i]) return segments[i]?.toLowerCase() === theirs[i]?.toLowerCase();
+    if (segments[i] !== theirs[i]) return foldName(segments[i] as string) === foldName(theirs[i] as string);
   }
   return true;
 }
@@ -146,6 +146,8 @@ async function submit(deps: WriteDeps, principal: Principal, write: Write, built
 
   const id = randomUUID();
   const sha256 = sha256Of(result);
+  const request = { id, keyId: principal.keyId, agent: agent ?? null, action: built.action, path: built.path, from: built.from, base: built.base, result, after: built.after };
+  if (!(await deps.outbox.hasRoom(request))) throw write.no(507, "outbox_full", "too many writes are waiting to be landed: try again later");
   try {
     await deps.audit.write({
       reqId,
@@ -168,7 +170,7 @@ async function submit(deps: WriteDeps, principal: Principal, write: Write, built
   } catch {
     throw write.no(503, "audit_unavailable", "the audit log is unavailable");
   }
-  await deps.outbox.put({ id, keyId: principal.keyId, agent: agent ?? null, action: built.action, path: built.path, from: built.from, base: built.base, result, after: built.after });
+  await deps.outbox.put(request);
   return { path: built.path, sha256, requestId: id, state: "waiting" };
 }
 

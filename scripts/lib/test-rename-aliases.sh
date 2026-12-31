@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# scripts/lib/test-rename-aliases.sh -- shape test for the R1 seed rows in
+# scripts/lib/rename-aliases.tsv: every seed row is present, byte for byte, in
+# the registry's own vocabulary; no old name is listed twice; an exact name sits
+# above the prefix that would swallow it (first match wins); HIMMEL_WORKER
+# stays do-not-rename.
+#
+# RENAME_ALIASES_FILE points the rows at another copy of the registry, so a
+# mutant (the HIMMEL_WORKER row deleted) can be shown to turn a row red.
+#
 # Platform guard: pure awk and bash 3.2-safe.
 set -uo pipefail
 
@@ -412,7 +421,6 @@ HEADED_ARM_LEG_OPENROUTER_BIN|HEADED_ARM_WORKER_OPENROUTER_BIN|identifier|old-to
 HEADED_ARM_LEG_PREFACE|HEADED_ARM_WORKER_PREFACE|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_PREFLIGHT|HEADED_ARM_WORKER_PREFLIGHT|env|value|W|X
 HEADED_ARM_LEG_PROFILES|HEADED_ARM_WORKER_PROFILES|env|value|W|X
-HEADED_ARM_LEG_REPO_MAP|HEADED_ARM_WORKER_REPO_MAP|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_SHIM|HEADED_ARM_WORKER_SHIM|identifier|old-to-new|V4a|X
 HEADED_ARM_LEG_SYSTEMD_RUN|HEADED_ARM_WORKER_SYSTEMD_RUN|env|value|W|X
 HEADED_ARM_LEG_TARGET|HEADED_ARM_WORKER_TARGET|env|value|W|X
@@ -479,9 +487,6 @@ LEG_PROFILES|WORKER_SESSION_PROFILES|identifier|old-to-new|V4a|X
 LEG_PROFILE|WORKER_SESSION_PROFILE|env|value|W|X
 LEG_PROFILE_|WORKER_SESSION_PROFILE_|identifier|old-to-new|V4a|X
 LEG_RELEASE_TOKEN|WORKER_SESSION_RELEASE_TOKEN|identifier|old-to-new|V4a|X
-LEG_REPO_MAP_TIMEOUT|WORKER_SESSION_REPO_MAP_TIMEOUT|env|value|W|X
-LEG_REPO_MAP_TOKENS|WORKER_SESSION_REPO_MAP_TOKENS|env|value|W|X
-LEG_REPO_MAP|WORKER_SESSION_REPO_MAP|env|value|W|X
 LEG_REPO|WORKER_SESSION_REPO|env|value|W|X
 LEG_RESYNC|WORKER_SESSION_RESYNC|identifier|old-to-new|V4a|X
 LEG_RE|WORKER_SESSION_RE|identifier|old-to-new|V4a|X

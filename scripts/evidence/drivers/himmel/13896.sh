@@ -22,7 +22,6 @@ check() {
 }
 
 s=scripts
-check bash $s/merge-public-on-green.sh 'Usage: merge-public-on-green.sh <pr> <sha> [--dry-run]'
 check bash $s/plugin-test.sh 'Usage: bash scripts/plugin-test.sh <plugin>'
 check bash $s/preflight-adopter.sh 'bash scripts/preflight-adopter.sh [--strict] [--no-vault]'
 check bash $s/sessions-reindex.sh 'Usage: sessions-reindex.sh [--vault <path>]'

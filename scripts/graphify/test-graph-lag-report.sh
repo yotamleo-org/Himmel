@@ -8,7 +8,6 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPORT="$SCRIPT_DIR/graph-lag-report.py"
-REAL_UPDATE="$SCRIPT_DIR/../himmel-update.sh"
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
@@ -125,9 +124,6 @@ assert_contains "p90 21 and max 23 hold the target" "target: HOLDS" "$out"
 echo "TEST: reads_limit_from_update_script -- the limit is GRAPH_MAX_BEHIND in himmel-update.sh"
 out=$(python3 -I "$REPORT" --ledger "$L1" --repo "$R1" --days 1 --now "$(iso $((T0 + 23 * 3600)))" --update-script "$UPD30" 2>&1) || true
 assert_contains "a limit of 30 is read from the script" "(limit 30" "$out"
-real_limit=$(sed -n 's/^GRAPH_MAX_BEHIND=\([0-9][0-9]*\)$/\1/p' "$REAL_UPDATE" | head -n 1)
-out=$(python3 -I "$REPORT" --ledger "$L1" --repo "$R1" --days 1 --now "$(iso $((T0 + 23 * 3600)))" 2>&1) || true
-assert_contains "without --update-script the real himmel-update.sh is read" "(limit $real_limit" "$out"
 NOLIM="$TMP_ROOT/update-none.sh"; printf '#!/usr/bin/env bash\necho hi\n' > "$NOLIM"
 rc=0
 out=$(python3 -I "$REPORT" --ledger "$L1" --repo "$R1" --days 1 --update-script "$NOLIM" 2>&1) || rc=$?

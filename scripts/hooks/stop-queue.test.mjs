@@ -49,7 +49,9 @@ const pending = (dir) => {
 const alive = (pid) => {
   try { process.kill(pid, 0); } catch (e) { return e.code === 'EPERM'; }
   const st = (spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout ?? '').trim();
-  return !st.startsWith('Z');
+  if (st !== '') return !st.startsWith('Z');
+  try { process.kill(pid, 0); } catch (e) { return e.code === 'EPERM'; }
+  return true;
 };
 
 const reaped = async (pid, budgetMs = 5000) => {
@@ -629,7 +631,7 @@ test('the wiring carries no shell fallback — stdin is already spent by then', 
   for (const event of ['Stop', 'SessionEnd']) {
     for (const b of settings.hooks[event] || []) {
       for (const h of b.hooks || []) {
-        assert.ok(!String(h.command).includes('||'),
+        assert.ok(!String(h.command).replace(/^\[ .*?; (?=if \[ -f )/, '').includes('||'),
           `${event} hook re-runs its command from the shell, against a drained stdin: ${h.command}`);
       }
     }

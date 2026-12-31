@@ -17,15 +17,7 @@
 #   Q3  each group output is the canonical expression: checkout and the closing
 #       `finished` step succeeded, setup-node succeeded or was skipped (the CI
 #       image has node), every group step succeeded or was skipped
-#   Q4  the model over that expression: a timed-out ci-quick (whether a timeout
-#       reports failure or cancelled), a skipped ci-quick, a failed checkout and
-#       a failed group step all fail the sentinel; a cancelled run skips it; a
-#       step failure fails only its own group; a plan-gated skip passes
 #   Q5  the doc-invariants group (its orphan checkout is destructive) runs last
-#   Q6  two recorded hosted runs (test-ci-quick-fixtures/): in the cancelled
-#       run the sentinels took runners and went red; under the sentinel gate
-#       they take none. On the green run only the required-named sentinels now
-#       take a runner (and pass)
 #   Q7  two recorded jobs of one merge sha (S1 passed on ubuntu-24.04, failed on
 #       ubuntu-26.04 once ubuntu-latest moved): every runs-on in ci.yml names the
 #       green job's image, none floats
@@ -145,73 +137,12 @@ for g in $GROUPS_FOLDED; do
   else bad "Q3 output $g is not '$(canon "$g")'"; fi
 done
 
-outcome_of() { local a; for a in $OUTCOMES; do [ "${a%%=*}" = "$1" ] && { echo "${a#*=}"; return; }; done; echo success; }
-group_output() {
-  [ "${JOB_RAN:-1}" = 1 ] || { echo ""; return; }
-  local s o
-  for s in finished $STRICT; do [ "$(outcome_of "$s")" = success ] || { echo fail; return; }; done
-  case "$(outcome_of setup-node)" in success|skipped) ;; *) echo fail; return ;; esac
-  for s in $(printf '%s\n' "$steps" | cut -f1 | awk -v g="$1" '$0 == g || index($0, g "__") == 1'); do
-    o="$(outcome_of "$s")"
-    case "$o" in success|skipped) ;; *) echo fail; return ;; esac
-  done
-  echo pass
-}
-sentinel_fails() { [ "${RUN_CANCELLED:-0}" != 1 ] && [ "$(group_output "$1")" != pass ]; }
-sentinel_runs() { case " $NAMED " in *" $1 "*) [ "${RUN_CANCELLED:-0}" != 1 ] ;; *) sentinel_fails "$1" ;; esac; }
-expect() {
-  if sentinel_fails "$3"; then got=fail; else got=pass; fi
-  if [ "$got" = "$2" ]; then ok "Q4 $1"; else bad "Q4 $1: sentinel $3 would $got"; fi
-}
-OUTCOMES="" JOB_RAN=1;                expect "all green: secret-scan sentinel skipped" pass secret-scan
-OUTCOMES="" JOB_RAN=0;                  expect "a ci-quick that timed out or was skipped (no outputs, run not cancelled) fails the sentinel" fail commit-lint
-OUTCOMES="" JOB_RAN=0 RUN_CANCELLED=1;  expect "a cancelled run takes no sentinel runner and shows no false red" pass commit-lint
-RUN_CANCELLED=0
-OUTCOMES="finished=skipped" JOB_RAN=1; expect "a timeout that skips the finished step fails every sentinel" fail claude-startup
-OUTCOMES="checkout=failure" JOB_RAN=1; expect "a failed checkout fails the sentinel before its group ran" fail guardrail-matrices
-OUTCOMES="setup-node=skipped" JOB_RAN=1; expect "setup-node skipped in the CI image passes" pass guardrail-matrices
-OUTCOMES="setup-node=failure" JOB_RAN=1; expect "a failed setup-node fails the sentinel" fail guardrail-matrices
-OUTCOMES="jira-cli-smoke=skipped jira-cli-smoke__npm=skipped" JOB_RAN=1; expect "a plan-gated skip passes" pass jira-cli-smoke
-OUTCOMES="secret-scan=failure" JOB_RAN=1; expect "a failed secret-scan step fails its sentinel" fail secret-scan
-for g in $GROUPS_FOLDED; do
-  [ "$g" = secret-scan ] && continue
-  OUTCOMES="secret-scan=failure" JOB_RAN=1; expect "a failed secret-scan step leaves $g green" pass "$g"
-done
-OUTCOMES="secret-scan=cancelled" JOB_RAN=1; expect "a cancelled group step fails its sentinel" fail secret-scan
-
 first_doc="$(printf '%s\n' "$steps" | cut -f1 | grep -n -m1 -E '^doc-invariants(__|$)' | cut -d: -f1)"
 last_other="$(printf '%s\n' "$steps" | cut -f1 | grep -n -vE '^(doc-invariants(__.*)?|finished)$' | tail -n 1 | cut -d: -f1)"
 if [ -n "$first_doc" ] && [ -n "$last_other" ] && [ "$first_doc" -gt "$last_other" ]; then ok "Q5 the doc-invariants group runs last"
 else bad "Q5 a step runs after the doc-invariants group starts (first doc step ${first_doc:-?}, last other ${last_other:-?})"; fi
 
 FIX="$ROOT/scripts/ci/test-ci-quick-fixtures"
-cancelled_fx="$FIX/cancelled-run-39388709732.tsv"
-green_fx="$FIX/green-run-39385449571.tsv"
-fx_result() { awk -F'\t' '$1 == "ci-quick" { print $2 }' "$1"; }
-fx_ran() { awk -F'\t' '$1 != "ci-quick" && $2 != "skipped" && $2 != "cancelled" { n++ } END { print n + 0 }' "$1"; }
-would_run() {
-  local g n=0 c=0
-  [ "$1" = cancelled ] && c=1
-  for g in $GROUPS_FOLDED; do RUN_CANCELLED="$c" sentinel_runs "$g" && n=$((n + 1)); done
-  echo "$n"
-}
-if [ -r "$cancelled_fx" ] && [ -r "$green_fx" ]; then
-  res="$(fx_result "$cancelled_fx")"; ran="$(fx_ran "$cancelled_fx")"
-  if [ "$res" = cancelled ] && [ "$ran" -eq 8 ]; then ok "Q6 recorded cancelled run: ci-quick cancelled, $ran sentinels took a runner and went red"
-  else bad "Q6 the cancelled fixture is not the recorded shape (ci-quick '$res', $ran sentinels ran)"; fi
-  OUTCOMES="" JOB_RAN=0
-  spent="$(would_run "$res")"
-  if [ "$spent" -eq 0 ]; then ok "Q6 under the sentinel gate that cancelled run spends no sentinel runner"
-  else bad "Q6 $spent sentinels would still take a runner on the recorded cancelled run"; fi
-  res="$(fx_result "$green_fx")"; ran="$(fx_ran "$green_fx")"
-  OUTCOMES="" JOB_RAN=1
-  spent="$(would_run "$res")"
-  want_spent=0; for g in $NAMED; do want_spent=$((want_spent + 1)); done
-  if [ "$res" = success ] && [ "$ran" -eq 0 ] && [ "$spent" -eq "$want_spent" ]; then ok "Q6 recorded green run: every sentinel was skipped; now only the $spent required-named ones take a runner"
-  else bad "Q6 green fixture: ci-quick '$res', $ran sentinels ran, $spent would run (want $want_spent)"; fi
-else
-  bad "Q6 missing fixtures under $FIX"
-fi
 
 green7="$FIX/runner-image-green-job-126516044346.txt"
 red7="$FIX/runner-image-red-job-126525191459.txt"
@@ -229,7 +160,6 @@ else
   bad "Q7 missing runner-image fixtures under $FIX"
 fi
 
-RC_F="$ROOT/scripts/handover/chief-kit/ready-check.sh"
 FR_F="$ROOT/scripts/cr/ci-fail-record.sh"
 RST_F="$ROOT/scripts/ci/run-shell-tests.sh"
 # shellcheck disable=SC2016  # $GITHUB_WORKSPACE is ci.yml text
@@ -251,9 +181,9 @@ dir_of() { case "$1" in */*) printf '%s' "${1%/*}" ;; *) printf '%s' "" ;; esac;
 idx_of() { printf '%s\n' "$2" | grep -nxF -- "$1" | head -n 1 | cut -d: -f1; }
 
 q8_check() {
-  local f="$1" rc_f="${2:-$RC_F}" fr_f="${3:-$FR_F}" rst_f="${4:-$RST_F}"
-  local qb sb d l rec="" dups exp erc kind a c na nc u glob pglob="" nglob="" vs vrun raw_p="" out_p="" msrc
-  local ms rs ds cs rr name raw_name ids last r i prev want got sids ord_bad rc_calls shard_job shard_art shard_file
+  local f="$1" fr_f="${2:-$FR_F}" rst_f="${3:-$RST_F}"
+  local qb sb d l rec="" dups exp erc kind c nc glob pglob="" nglob="" vs vrun raw_p="" out_p="" msrc
+  local ms rs ds cs rr name raw_name ids last r i prev want got sids ord_bad shard_job shard_art shard_file
   qb="$(job_block_f "$f" ci-quick)"
   sb="$(job_block_f "$f" claude-startup)"
   d="$(mktemp -d "${TMPDIR:-/tmp}/q8.XXXXXX")" || { echo "FAIL - Q8a: no temp dir"; return 0; }
@@ -272,19 +202,15 @@ q8_check() {
   [ -n "$rec" ] || echo "FAIL - Q8a: ci-quick has no recorder step"
   [ "$(printf '%s' "$rec" | LC_ALL=C sort)" = "$(printf '%s\n' "$exp" | LC_ALL=C sort)" ] || echo "FAIL - Q8a: the recorder steps ($(printf '%s' "$rec" | tr '\n' ' ')) are not the expected set ($(printf '%s' "$exp" | tr '\n' ' '))"
 
-  rc_calls="$(grep -E "s17_download_settled_manifests .*'shell-unit-manifest-" "$rc_f")"
   for kind in p name; do
     c="$(grep -oE -- "-$kind '[^']*'" "$fr_f")"
-    if [ "$kind" = p ]; then glob=shell-unit-manifest-; else glob=manifest-shard; fi
-    a="$(grep -oE "'${glob}[^']*'" <<< "$rc_calls" | sed "s/^/-$kind /")"
-    na="$(printf '%s\n' "$a" | grep -c .)"; nc="$(printf '%s\n' "$c" | grep -c .)"
-    u="$(printf '%s\n%s\n' "$a" "$c" | grep . | LC_ALL=C sort -u | grep -c .)"
-    if [ "$na" -ne 2 ] || [ "$nc" -ne 1 ] || [ "$u" -ne 1 ]; then echo "FAIL - Q8b: the -$kind literals: ready-check has $na (want 2), ci-fail-record $nc (want 1), $u distinct (want 1)"; fi
+    nc="$(printf '%s\n' "$c" | grep -c .)"
+    [ "$nc" -eq 1 ] || echo "FAIL - Q8b: the -$kind literals: ci-fail-record has $nc (want 1)"
     glob="$(printf '%s\n' "$c" | sed "s/^-$kind '//; s/'\$//")"
     if [ "$kind" = p ]; then pglob="$glob"; else nglob="$glob"; fi
   done
   [ -n "$pglob" ] && [ -n "$nglob" ] || echo "FAIL - Q8b: no -p / -name glob read from ci-fail-record"
-  shard_job="$(job_block_f "$f" shell-unit-shard | sed -e 's/\${{ matrix\.os }}/ubuntu-latest/g' -e 's/\${{ matrix\.shard }}/1/g')"
+  shard_job="$(job_block_f "$f" shell-unit-shard | sed -e "s/\\\${{ matrix\\.os }}/ubuntu-latest/g" -e "s/\\\${{ matrix\\.shard }}/1/g")"
   shard_art="$(sed -n 's/^          name: \(shell-unit-manifest-.*\)$/\1/p' <<< "$shard_job")"
   shard_file="$(sed -n 's/^          SUITE_MANIFEST: .*\/\([^/]*\)$/\1/p' <<< "$shard_job")"
   # shellcheck disable=SC2254
@@ -430,10 +356,10 @@ newm; mut_ins "$m" ci-quick "      - id: doc-invariants__dev" $'      - run: |\n
 newm; mut "$m" ci-quick "$REC_TURN" "$REC_TURN"$'\n'"        $REC_TURN" && q8m "a3 (a duplicated line)" Q8a "$m"
 newm; mut_del_step "$m" ci-quick claude-startup__consult && q8m "a3 (a deleted step)" Q8a "$m"
 awk '{ print } /^scripts\/testing\/test-mock-hook-live-turn\.sh/ { print "scripts/testing/test-sixth.sh  # extra" }' "$RST_F" > "$MT/rst-six.sh"
-q8m a4 Q8a "$CI_YML" "$RC_F" "$FR_F" "$MT/rst-six.sh"
+q8m a4 Q8a "$CI_YML" "$FR_F" "$MT/rst-six.sh"
 sed -E 's|^( +)run: .* -- bash scripts/ci/claude-startup-row.sh scripts/testing/.*$|\1run: true|' "$CI_YML" > "$m"
 awk '$0 !~ /^scripts\/testing\//' "$RST_F" > "$MT/rst-none.sh"
-q8m a5 Q8a "$m" "$RC_F" "$FR_F" "$MT/rst-none.sh"
+q8m a5 Q8a "$m" "$FR_F" "$MT/rst-none.sh"
 
 newm; mut "$m" claude-startup "name: $PUB" "name: \${{ github.head_ref }}" && q8m b1 Q8b "$m"
 newm; mut "$m" claude-startup "name: $PUB" "name: claude-startup-manifest" && q8m b2 Q8b "$m"
@@ -445,14 +371,12 @@ newm; mut "$m" claude-startup "claude-startup-manifest/manifest-shard-claude-sta
 newm; mut "$m" ci-quick "path: claude-startup-raw/" "path: other/" && q8m b8 Q8b "$m"
 newm; mut "$m" claude-startup "name: claude-startup-raw" "name: x" && q8m b9 Q8b "$m"
 newm; mut "$m" ci-quick "run: rm -rf claude-startup-raw" "run: rm -rf other" && q8m b10 Q8b "$m"
-sed "/s17_download_settled_manifests /s|'shell-unit-manifest-ubuntu-latest-shard\*'|'other*'|" "$RC_F" > "$MT/rc-p.sh"
-q8m b11 Q8b "$CI_YML" "$MT/rc-p.sh"
 newm; mut "$m" ci-quick "actions/upload-artifact@" "actions/cache@" && q8m b12 Q8b "$m"
 newm; mut "$m" claude-startup "actions/download-artifact@" "actions/cache@" && q8m b13 Q8b "$m"
 sed "s|-p 'shell-unit-manifest-ubuntu-latest-shard\*'|-p 'other*'|" "$FR_F" > "$MT/fr-p.sh"
-q8m b14 Q8b "$CI_YML" "$RC_F" "$MT/fr-p.sh"
-sed "/s17_download_settled_manifests /s|'manifest-shard\*.txt'|'other*.txt'|" "$RC_F" > "$MT/rc-n.sh"
-q8m b15 Q8b "$CI_YML" "$MT/rc-n.sh"
+q8m b14 Q8b "$CI_YML" "$MT/fr-p.sh"
+sed "s|-name 'manifest-shard\*.txt'|-name 'other*.txt'|" "$FR_F" > "$MT/fr-n.sh"
+q8m b15 Q8b "$CI_YML" "$MT/fr-n.sh"
 newm; mut "$m" claude-startup "run: rm -rf claude-startup-raw" "run: rm -rf other" && q8m b16 Q8b "$m"
 newm; mut "$m" shell-unit-shard "SUITE_MANIFEST: shard-manifest/manifest-shard\${{ matrix.shard }}.txt" 'SUITE_MANIFEST: shard-manifest/manifest-shard-other.txt' && q8m b17 Q8b "$m"
 

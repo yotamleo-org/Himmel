@@ -368,7 +368,7 @@ rb_resolve() {
         case "$RB_CUTOFF" in ''|*[!0-9]*|0) rb_fail no-cutoff; return 1 ;; esac
     fi
     jq -s -r --arg h "$H" --arg nwo "$nwo" --argjson cut "$RB_CUTOFF" '.[].workflow_runs[]
-        | select(.path == ".github/workflows/ci.yml" and .head_sha == $h and .event == "pull_request" and (.repository.full_name | ascii_downcase) == ($nwo | ascii_downcase) and ($cut == 0 or (.created_at | fromdateiso8601) < $cut))
+        | select((.path | test("/(ci|pr)[.]yml$")) and .head_sha == $h and .event == "pull_request" and (.repository.full_name | ascii_downcase) == ($nwo | ascii_downcase) and ($cut == 0 or (.created_at | fromdateiso8601) < $cut))
         | [.id, .run_attempt, .updated_at, .created_at, (if $cut > 0 and (.updated_at | fromdateiso8601) > $cut then "in_progress" else .status end), (.conclusion // "-")] | @tsv' "$d"/p[0-9] > "$d/eligible.tsv" 2> /dev/null || { rb_fail inconsistent-enumeration; return 1; }
     [ -s "$d/eligible.tsv" ] || { rb_fail no-completed-run; return 1; }
     if awk -F'\t' '$5 != "completed" { f = 1 } END { exit !f }' "$d/eligible.tsv"; then rb_fail run-in-progress; return 1; fi
@@ -1132,10 +1132,10 @@ cmd_status() {
         res=$(rec_field "$f" result); kind=$(rec_field "$f" kind)
         case "$res" in
             PASS) psha=$(sha256_stdin < "$f"); st_done 0 compatible "$psha" - -; printf 'INTERACTION-DISPOSITION compatible\nINTERACTION base=%s class=INTERACTION proof=%s\n' "$B" "$psha"; exit 0 ;;
-            FAIL) DISP=material; status_refuse fail "the PR fails with main merged in: merge main in and fix" 1 ;;
+            FAIL) DISP=material; status_refuse fail "advice only: a green PR merges as it is (decision 2531); the proof fails with main merged in, so repair main after the merge" 1 ;;
             BLOCKED)
                 DISP="unproven:blocked-$kind"
-                [ "$kind" != budget ] || status_refuse blocked-budget "the floor is over budget: merge main into the branch, then re-run its checks" 1
+                [ "$kind" != budget ] || status_refuse blocked-budget "advice only: a green PR merges as it is (decision 2531); the floor is over budget, so nothing was proven" 1
                 status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
             *) DISP="unproven:blocked-$kind"; status_refuse "blocked-$kind" "$prove_cmd" 1 ;;
         esac

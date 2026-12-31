@@ -288,7 +288,6 @@
       "enable": [
         "lean-skills@himmel",
         "find-docs@himmel",
-        "graphify@himmel",
         "pstack@himmel"
       ],
       "contextBudget": 50000,
@@ -518,6 +517,8 @@
     },
     "worker-eval": {
       "purpose": "Evaluation & benchmark runs",
+      "t3Entry": false,
+      "replacedBy": "worker-impl",
       "gateAllow": true,
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -540,6 +541,8 @@
       "contextMode": "standard"
     },
     "worker-bus": {
+      "t3Entry": false,
+      "replacedBy": "worker-impl",
       "purpose": "Himmel-bus integration builds",
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
@@ -579,11 +582,13 @@
       "contextMode": "standard"
     },
     "worker-gcp": {
+      "t3Entry": false,
+      "replacedBy": "worker-impl",
       "purpose": "GCP live microVM & cloud-worker verification builds",
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. The operator sets GCLOUD and GCP_WORKER_PROJECT (non-bypass names) in the instance environment; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",
+      "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. It has no T3 entry: a terminal launch takes GCLOUD and GCP_WORKER_PROJECT (non-bypass names) from its shell, and in T3 the operator may set them in the claudeAgent_worker-impl environment, where every build thread then sees them; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
@@ -603,11 +608,9 @@
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
     },
     "auditor": {
-      "purpose": "Read-only codebase, security & graphify auditor",
-      "_comment": "the read-only audit and research session (the auditor agent, .claude/agents/auditor.md; routing-table rows H3 research and H5 audit). Reads through qmd (mcpServers qmd, whose luna collection is the vault read), graphify (the plugin enabled here; its CLI runs through Bash), Jira read (the Jira plugin CLI through Bash) and the native WebSearch and WebFetch. disallowedTools removes Write, Edit and NotebookEdit like lane-review. Deliberately no gateAllow: an auditor ships nothing, so a gate-shaped call takes the ordinary classifier path.",
-      "enable": [
-        "graphify@himmel"
-      ],
+      "purpose": "Read-only codebase and security auditor",
+      "_comment": "the read-only audit and research session (the auditor agent, .claude/agents/auditor.md; routing-table rows H3 research and H5 audit). Reads through qmd (mcpServers qmd, whose luna collection is the vault read), Jira read (the Jira plugin CLI through Bash) and the native WebSearch and WebFetch. disallowedTools removes Write, Edit and NotebookEdit like lane-review. Deliberately no gateAllow: an auditor ships nothing, so a gate-shaped call takes the ordinary classifier path.",
+      "enable": [],
       "disallowedTools": [
         "Write",
         "Edit",

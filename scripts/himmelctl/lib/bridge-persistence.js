@@ -306,7 +306,13 @@ function installLaunchAgent({ repoRoot, dryRun } = {}) {
 
 function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
   let existing = null;
-  try { existing = fs.readFileSync(plistPath); } catch (_e) { existing = null; }
+  try {
+    const prior = fs.lstatSync(plistPath, { throwIfNoEntry: false });
+    if (prior && !prior.isFile()) return { ok: false, actions: [], detail: `Refusing to replace a non-file at ${plistPath}` };
+    if (prior) existing = fs.readFileSync(plistPath);
+  } catch (e) {
+    return { ok: false, actions: [], detail: `Cannot read ${plistPath} for rollback: ${e.message}` };
+  }
   const unchanged = existing?.equals(Buffer.from(rendered));
   const loaded = launchAgentLoaded();
   if (loaded === true && existing === null) {
@@ -322,7 +328,7 @@ function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
       if (!lint.ok) {
         return { ok: false, actions: [], detail: `plutil -lint rejected the rendered plist: ${lint.out} — nothing was written to ${plistPath}` };
       }
-      if (loaded === true) fs.linkSync(plistPath, backup);
+      if (existing !== null) fs.linkSync(plistPath, backup);
     } catch (e) {
       return { ok: false, actions: [], detail: `failed to stage ${plistPath}: ${e.message}` };
     }
@@ -356,6 +362,18 @@ function loadAgent({ plistPath, rendered, tmp, backup, domain, actions }) {
     }
   }
   const boot = spawnSync('launchctl', ['bootstrap', domain, plistPath], { encoding: 'utf8' });
+  const willRollBack = boot.status !== 0 && bootedOut;
+  if (!unchanged && !willRollBack) {
+    const pre = existing === null ? ['--pre-absent'] : ['--pre-file', backup, '--backup'];
+    try {
+      provLib.provRecord([existing === null ? 'create' : 'replace', 'file', plistPath, ...pre,
+        '--post-text', rendered, '--scope', 'user', '--class', 'code', '--row', 'bridge-launchagent']);
+      if (existing !== null) fs.unlinkSync(backup);
+    } catch (e) {
+      return partialFail(boot.status === 0 ? actions : actions.slice(0, 1),
+        `Wrote ${plistPath} but could not finish recording the installation: ${e.message}`);
+    }
+  }
   if (boot.status !== 0) {
     if (bootedOut) {
       return partialFail(

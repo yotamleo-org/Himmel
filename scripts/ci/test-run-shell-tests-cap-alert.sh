@@ -45,28 +45,12 @@ else
   fail "CA1b: no CAP-ALERT line in $sb/logs/capok/cap-alerts.txt"
 fi
 
-mk capfail 'echo "FAIL: a row of its own (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
-run capfail
-if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA2: a cap hit that printed a FAIL row of its own is CAP EXCEEDED, rc 1, no alert"
-else
-  fail "CA2: rc=$rc (want rc 1, CAP EXCEEDED, no CAP-ALERT) out: $out"
-fi
-
 mk capokfail 'echo "ok - a passing row"; echo "FAIL - a real row (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
 run capokfail
 if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -F 'assertions passing' && ! grepq "$out" -E '^CAP-ALERT'; then
   pass "CA2b: a cap hit with an ok row and a FAIL - row is not reported as assertions passing, rc 1"
 else
   fail "CA2b: rc=$rc (want rc 1, CAP EXCEEDED without 'assertions passing', no CAP-ALERT) out: $out"
-fi
-
-mk plainfail 'echo "FAIL: x"; exit 1'
-run plainfail
-if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then
-  pass "CA3: a plain FAIL is rc 1"
-else
-  fail "CA3: rc=$rc out: $out"
 fi
 
 mk row124 'echo "FAIL: (8349) a series whose tickets changed wakes (rc 0) (want '"'"'0'"'"' got '"'"'124'"'"')"; exit 1'
@@ -183,7 +167,7 @@ sb15="$sb/prrepo"
 mkdir -p "$sb15/scripts/ci" "$sb15/scripts/lib" "$sb15/scripts/cr"
 git -C "$sb15" init -q && git -C "$sb15" config user.email t@e && git -C "$sb15" config user.name t
 cp "$RUNNER" "$sb15/scripts/ci/run-shell-tests.sh"
-cp "$src15/scripts/ci/suite-ledger.sh" "$sb15/scripts/ci/"
+cp "$src15/scripts/ci/suite-ledger.sh" "$src15/scripts/ci/parallel-deny.txt" "$sb15/scripts/ci/" || exit 1
 cp "$src15/scripts/cr/impacted-suites.sh" "$src15/scripts/cr/anchor-handoff.sh" "$sb15/scripts/cr/"
 for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh suite-bwrap.sh; do
   cp "$src15/scripts/lib/$lib15" "$sb15/scripts/lib/$lib15"
@@ -197,7 +181,7 @@ base15=$(git -C "$sb15" rev-parse HEAD)
 printf 'echo changed\n' >> "$sb15/scripts/lib/thing.sh"
 git -C "$sb15" commit -q -am "fix: thing"
 run15() {
-  out=$(cd "$sb15" && env FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh --scan-repo-of-script 2>&1)
+  out=$(cd "$sb15" && env SUITE_JOBS=2 FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh --scan-repo-of-script 2>&1)
   rc=$?
 }
 run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE="$base15"

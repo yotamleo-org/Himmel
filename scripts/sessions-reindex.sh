@@ -2,7 +2,7 @@
 # sessions-reindex.sh: index the vault session notes and create missing repo hub notes (--help).
 set -uo pipefail
 
-unset VAULT
+VAULT="${HOME}/Documents/luna"
 while [ $# -gt 0 ]; do
     case "$1" in
         --vault) VAULT="$2"; shift 2 ;;
@@ -21,7 +21,6 @@ EOF
         *) echo "unknown arg: $1" >&2; exit 2 ;;
     esac
 done
-VAULT="${VAULT-${HOME}/Documents/luna}"
 # shellcheck disable=SC2088  # the "~" patterns are literal case-pattern matches, not expansions
 case "$VAULT" in
     "~")    VAULT="$HOME" ;;

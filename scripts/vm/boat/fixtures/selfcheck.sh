@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bad=0
 t() { local n="$1"; shift; if "$@"; then echo "ok $n"; else echo "bad $n"; bad=1; fi; }
 
-key="boat""_0123456789abcdefghijklmnop"
+key="boat_$(printf %s {0..9} {a..p})"
 printf '{"account_id":"acct_1","key_sha256":"%s"}' "$(printf %s "$key" | sha256sum | cut -d' ' -f1)" >"$CASE/fake.json"
 node "$HERE/fake-boat-api.mjs" "$CASE" &
 FAKE=$!
