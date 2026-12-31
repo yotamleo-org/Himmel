@@ -12,7 +12,7 @@ Prints "slug<TAB>model" per selected row: the free rows, or the paid rows when t
 registry has no free one. Nothing when the registry is empty or unreadable; the caller
 treats that as a no-op panel. The Claude critic stays the gate, this panel is advisory.
 
-The default is the critics.json beside this script, not the operator's local overlay:
+The default is the critics.json beside this script (or ../cr/critics.json), not the operator's local overlay:
 the advisory panel is adopter-neutral and reproducible.
 EOF
     exit 0 ;;

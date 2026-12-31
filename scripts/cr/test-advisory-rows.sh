@@ -40,6 +40,7 @@ check "empty registry: no rows" "$(printf '%s' "$out_empty" | wc -c | tr -d '[:s
 out_help="$(bash "$HELPER" --help 2>&1)"; rc_help=$?
 check "new path --help exits 0" "$rc_help" "0"
 check "new path --help prints usage" "$(printf '%s\n' "$out_help" | grep -cF 'Usage: advisory-rows.sh [<critics.json>]')" "1"
+check "new path --help notes fallback critics.json" "$(printf '%s\n' "$out_help" | grep -cF 'beside this script (or ../cr/critics.json)')" "1"
 
 out_def_new="$(bash "$HELPER")"; rc_def_new=$?
 out_def_old="$(bash "$OLD_HELPER")"; rc_def_old=$?
@@ -53,6 +54,7 @@ check "old path: paid-only matches new path" "$out_old_paid" "$out_paid"
 out_old_help="$(bash "$OLD_HELPER" --help 2>&1)"; rc_old_help=$?
 check "old path --help exits 0" "$rc_old_help" "0"
 check "old path --help prints usage" "$(printf '%s\n' "$out_old_help" | grep -cF 'Usage: advisory-rows.sh [<critics.json>]')" "1"
+check "old path --help notes fallback critics.json" "$(printf '%s\n' "$out_old_help" | grep -cF 'beside this script (or ../cr/critics.json)')" "1"
 
 mkdir -p "$tmp/fwd/real/scripts/cr" "$tmp/fwd/real/scripts/handover"
 cp "$OLD_HELPER" "$tmp/fwd/real/scripts/cr/advisory-rows.sh"
