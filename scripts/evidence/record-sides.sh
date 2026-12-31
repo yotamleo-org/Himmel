@@ -43,9 +43,7 @@ kill_tree() {
 # shellcheck disable=SC2329
 reap() {
     local p
-    for p in ${pids[@]+"${pids[@]}"}; do
-        [ -z "$p" ] || kill_tree "$p"
-    done
+    for p in $(jobs -rp); do kill_tree "$p"; done
     wait 2>/dev/null
 }
 trap 'reap' EXIT

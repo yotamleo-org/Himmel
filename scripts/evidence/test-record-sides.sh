@@ -45,7 +45,7 @@ if [ -n "${STUB_PEERS:-}" ]; then
     done
     echo "peers=$seen"
 fi
-if [ -n "${STUB_HOLD:-}" ] && [ "$side" = mutant ]; then echo held >&9; (sleep 30 && : > "$TMP/survived"); fi
+if [ -n "${STUB_HOLD:-}" ] && [ "$side" = mutant ]; then (echo held >&9; read -r -t 30 <> "$TMP/hold"; : > "$TMP/survived"); fi
 [ "${STUB_NORECEIPT:-}" = "$side" ] || echo "{\"side\":\"$side\"}" > "$out/side.json"
 if [ "${STUB_FAIL:-}" = "$side" ]; then
     echo "EVIDENCE-REFUSED claim-mismatch side=$side exit=1" >&2
@@ -101,12 +101,12 @@ STUB_NORECEIPT=before run_sides 3
 assert_eq "missing receipt: exit 2" 2 "$RC"
 assert_has "missing receipt: named" "$ERR" "receipt-missing side=before"
 
-mkfifo "$TMP/alive" || exit 1
+mkfifo "$TMP/alive" "$TMP/hold" || exit 1
 (STUB_HOLD=1 exec bash "$SCRIPT" --record "$TMP/record.sh" --out-root "$TMP/out3" --ticket TEST-1 --driver-ref "$A" --jobs 3 "${SPECS[@]}" >/dev/null 2>&1) 9>"$TMP/alive" &
 helper=$!
 exec 8<"$TMP/alive"
 held=""
-read -r held <&8
+read -r -t 60 held <&8
 kill -TERM "$helper" 2>/dev/null
 wait "$helper" 2>/dev/null
 cat <&8 > /dev/null
