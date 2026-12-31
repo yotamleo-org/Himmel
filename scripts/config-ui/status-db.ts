@@ -26,6 +26,7 @@ export type DbFacts = {
   gone: { repo: string; branch: string; number?: number; created?: string }[];
   /** When the present head of an open pull request was first seen, by owner/name#12. */
   headSince?: Map<string, string>;
+  headSeen?: Map<string, string>;
   record?: DbRecord;
 };
 export type DbEvent = { at: string; kind: string; doc: string | null; subject: string; actor: string; body: Record<string, unknown> };
@@ -96,7 +97,9 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
   const all = (sql: string, ...p: unknown[]) => db.prepare(sql).all(...p);
   db.exec("BEGIN");
   try {
-    return {
+  const seenRows = all(`SELECT e.subject, min(e.ts) AS since, max(e.ts) AS seen FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
+        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`);
+  return {
       enabled: all("SELECT value FROM meta WHERE key = 'enabled'")[0]?.value === "1",
       lastIngest: all("SELECT ended FROM ingest_runs WHERE outcome = 'complete' AND ended IS NOT NULL ORDER BY ended DESC LIMIT 1")[0]?.ended ?? null,
       tickets: all("SELECT key, state, malformed FROM tickets ORDER BY key").map((t) => ({ key: t.key, state: t.state, malformed: !!t.malformed })),
@@ -111,8 +114,8 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
       parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
       gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
-      headSince: new Map(all(`SELECT e.subject, min(e.ts) AS since FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
-        WHERE p.gh_state = 'open' AND e.kind = 'pr.seen' AND json_extract(e.body, '$.head') = p.head GROUP BY e.subject`).map((e) => [e.subject, e.since])),
+      headSince: new Map(seenRows.map((e) => [e.subject, e.since])),
+      headSeen: new Map(seenRows.map((e) => [e.subject, e.seen])),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {

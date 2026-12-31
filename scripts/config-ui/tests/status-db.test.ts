@@ -232,6 +232,15 @@ test("visibleRows includes open pull rows and open-PR closed pull rows, excludes
   const pulls = readDbFacts(withPull.env).rows.filter((r) => r.type === "pull");
   expect(pulls.map((r) => r.id).sort()).toEqual(["pull-12", "pull-13", "pull-98"]);
   expect(pulls.find((r) => r.id === "pull-12")!.body).toMatchObject({ repo: "o/n", number: 12, head: HEAD, step: "Queued to merge", queued: "yes" });
+  addEvents(dir, ({ pr }: any) => [
+    ["pr.seen", "o/n#12", pr("o/n", 12, "proj-2-review", { head: "b".repeat(40) })],
+  ], new Date("2026-12-21T12:10:00Z"));
+  addEvents(dir, ({ pr }: any) => [
+    ["pr.seen", "o/n#12", pr("o/n", 12, "proj-2-review", { head: HEAD })],
+  ], new Date("2026-12-21T12:20:00Z"));
+  const reread = readDbFacts(withPull.env);
+  expect(reread.headSince!.get("o/n#12")).toBe("2026-12-21T12:00:00.000Z");
+  expect(reread.headSeen!.get("o/n#12")).toBe("2026-12-21T12:20:00.000Z");
   const log: string[] = [];
   factsOf(fake(EMPTY, log));
   expect(log.some((s) => s.includes("GROUP BY number HAVING"))).toBe(false);

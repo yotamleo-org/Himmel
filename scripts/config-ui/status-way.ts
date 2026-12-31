@@ -122,7 +122,7 @@ export function wayOf(db: DbFacts | null, prs: Pr[], titleOf: (key: string) => s
   for (const pr of prs) {
     const ref = `${pr.repo}#${pr.number}`, { head: dbHead } = rows.get(ref) ?? {};
     const mineRepo = sameText(pr.repo, live?.slug), rawGh = mineRepo ? live?.github?.get(pr.number) : undefined;
-    const { head, staleGh } = resolveHead(ghFresh, dbHead, rawGh?.head, db?.lastIngest ?? db?.headSince?.get(ref), live?.ghAt);
+    const { head, staleGh } = resolveHead(ghFresh, dbHead, rawGh?.head, db?.headSeen?.get(ref) ?? db?.headSince?.get(ref), live?.ghAt);
     const gh = staleGh ? undefined : rawGh;
     const pRow = pullRowFor(pullRows, pr.repo, pr.number, head);
     const ticket = pr.ticket ?? (pRow?.ticket && titleOf(pRow.ticket) ? pRow.ticket : null);

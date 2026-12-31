@@ -542,6 +542,10 @@ test("active queue holds put a green pull request On hold without a pull row, an
         ["example/repo#7", "2026-01-15T09:00:00Z"],
         ["example/repo#9", "2026-01-15T09:00:00Z"],
       ]),
+      headSeen: new Map([
+        ["example/repo#7", "2026-01-15T11:30:00Z"],
+        ["example/repo#9", "2026-01-15T11:30:00Z"],
+      ]),
       prs: [
         dbPr(7, "PROJ-1", { branch: "feat/proj-1", head: HEAD }),
         dbPr(8, "PROJ-2", { branch: "feat/proj-2", head: HEAD }),
@@ -565,8 +569,9 @@ test("active queue holds put a green pull request On hold without a pull row, an
       [10, { ci: "green" as const, conflict: false, branch: "feat/proj-4", title: "feat: [PROJ-4] d", bot: false, draft: false, head: HEAD }],
     ]),
     db: db({
-      lastIngest: "2026-01-15T10:00:00Z",
+      lastIngest: "2026-01-15T11:30:00Z",
       headSince: new Map([["example/repo#10", "2026-01-15T10:00:00Z"]]),
+      headSeen: new Map([["example/repo#10", "2026-01-15T10:00:00Z"]]),
       prs: [dbPr(10, "PROJ-4", { branch: "feat/proj-4", head: OLD })],
       rows: [pullRow(10, OLD, "A check failed", { ticket: "PROJ-4", waits_for: "agent", checks: "failed", queued: "no" })],
     }),
