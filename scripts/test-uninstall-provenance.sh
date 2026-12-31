@@ -454,11 +454,11 @@ env23_state() { jq -c 'if has("env") then .env else "ABSENT" end' "$CASE_SETTING
 env23_case red17m
 rm -f "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17: a missing /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: with a missing /env backup the recorded sum still restores null" "$(env23_state)" 'null'
 env23_case red17b
 printf '{bad' > "$(env23_backup)"
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null
-check "RED17: a corrupt /env backup leaves the empty env container untouched" "$(env23_state)" '"ABSENT"'
+check "RED17: with a corrupt /env backup the recorded sum still restores null" "$(env23_state)" 'null'
 env23_case red17s
 env23_ledger 'if .unit=="/env" and .pre.backup != null then .pre.sha = "0000000000000000000000000000000000000000000000000000000000000000" else . end'
 run_uninstall --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks >/dev/null

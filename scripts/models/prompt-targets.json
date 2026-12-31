@@ -4,7 +4,7 @@
     {
       "file": "docs/handover/worker-preface.md",
       "targets": { "opus": { "tuned_for": "5.5", "checked": "5.6" } },
-      "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh", "scripts/eval/retrieval-eval/answer-ab.py"]
+      "sent_by": ["scripts/eval/retrieval-eval/answer-ab.py"]
     },
     {
       "file": "docs/handover/afk-mode.md",
@@ -50,7 +50,7 @@
         "opus": { "tuned_for": "5.6", "checked": "5.6" },
         "sonnet": { "tuned_for": "5.6", "checked": "5.6" }
       },
-      "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh"]
+      "sent_by": ["agent-tool"]
     },
     {
       "file": "docs/handover/judge-brief-template.md",
@@ -58,7 +58,7 @@
         "opus": { "tuned_for": "5.6", "checked": "5.6" },
         "sonnet": { "tuned_for": "5.6", "checked": "5.6" }
       },
-      "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh"]
+      "sent_by": ["agent-tool"]
     },
     {
       "file": "scripts/handover/chief-kit/gen-judge-brief.py",
@@ -101,7 +101,6 @@
     "docs/handover/chief-template.md",
     "docs/handover/cloud-brief-template.md",
     "docs/handover/consult-preface.md",
-    "docs/handover/lane-canary-brief-template.md",
     "docs/handover/relay-brief-template.md",
     "docs/handover/rm-brief-template.md",
     "docs/handover/rm-preface.md",

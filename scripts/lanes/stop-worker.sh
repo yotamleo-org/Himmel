@@ -1,47 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lanes/stop-worker.sh -- the sanctioned STOP chokepoint for in-flight
-# lane workers. Symmetric with the spawn chokepoints
-# (scripts/telegram/spawn-common.ts): those mint a worker and
-# publish its liveness metadata; this one resolves that metadata back to a
-# process and stops it.
-#
-# WHY THIS EXISTS: a dispatched worker could not be stopped. `taskkill` is
-# hard-blocked by scripts/hooks/block-destructive-commands.sh (correctly -- the
-# general no-process-termination rule must stay), a spawner has no in-band
-# halt channel, and no stop helper existed anywhere. A chief (or any
-# dispatching parent) that discovered a dispatch was redundant had to let it
-# burn its full 45-minute timebox. The house model is a dispatching parent -> N
-# lanes, the parent expected to "watchdog executors"; watchdogging without a
-# stop primitive is not watchdogging.
-#
-# AUTHORIZATION IS THE REGISTRY, NOT A SECRET. The target is resolved through
-# the lane session registry -- never a raw pid handed in by a caller -- so this
-# cannot be aimed at an arbitrary process. Anything that is not a lane worker
-# this machine spawned is refused. Deliberately NO nonce: the RETASK channel
-# (docs/internals/retask-channel.md) lets halt through WITHOUT the token because
-# halting is the fail-safe direction, and a process-layer gate stricter than the
-# protocol it enforces would re-open the exact gap this ticket was filed for.
-#
-# NO DATA LOSS ON HALT: the worker's dirty worktree is checkpointed to
-# refs/checkpoints/<slug> BEFORE any signal, so stopping a worker is never the
-# thing that destroys its work. A checkpoint failure ABORTS the
-# stop -- we would rather leave a worker running than kill it with unsaved work.
-#
-# IDENTITY BEFORE SIGNAL: termination goes through scripts/lib/proc-tree.sh,
-# which verifies the target's identity and VERIFIES THE OUTCOME rather than
-# trusting a return code ("an rc of 0 is not evidence; an empty group is").
-# Its rc 2 (identity unconfirmable) and rc 3 (leader already exited) are
-# distinct outcomes handled separately below -- neither is reported as a kill.
-#
-# THE HALT OWNS THE POISON IT STRANDS: the spawn chokepoints set
-# a worktree-scoped remote.origin.pushurl sentinel for the life of a dispatch
-# and restore it in a `finally`. A hard kill is not catchable, so that finally
-# never runs and the sentinel is STRANDED on the worker's worktree -- and with
-# the GLM lane dropped, nothing self-heals it any more. This script performs
-# that kill, so it clears the sentinel on every path where it concludes the
-# worker is gone (see clear_push_poison below).
-#
-# CONVENTIONS: bash 3.2-safe (no associative arrays, no mapfile). ASCII only.
+# lane workers.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"

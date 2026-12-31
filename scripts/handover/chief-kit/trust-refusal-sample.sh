@@ -1,38 +1,31 @@
 #!/usr/bin/env bash
 # trust-refusal-sample.sh - the refusal sampler of the 24-hour trust run (plan section 7 of the 24-hour trust run plan, sampler 3).
-# READ-ONLY: it prints one JSON row per refusal in a window and writes nothing (no Jira, status, version,
-# launch, ledger or doc).
-#
-#   trust-refusal-sample.sh [--projects DIR]... [--denials FILE] [--launch-refusals FILE] [--bucket DIR]
-#                           [--friction PATH] [--since ISO] [--now ISO]
-#
-# Row: {ts, kind, source, reason, verdict}, in time order, window [--since, --now) (--since defaults to one hour
-# before --now: the plan reads the event sources hourly).
-#   kind     launch (a launch or a brief refused), merge (a refusal whose source or class names a merge),
-#            command (every other hook, gate, classifier or permission refusal)
-#   source   hook:<name>, gate:<name>, classifier, permission-prompt, ... as friction.py names it; launch:<cause>
-#            for a `launch-refusals.jsonl` row with outcome refused; front-matter for a brief-lint front-matter refusal
-#   reason   the reason tag: friction.py's class slug, a launch row's stated reason, or the front-matter line.
-#            NEVER command text: the transcript snippet, input_head and the refused command are not read out.
-#   verdict  real (friction.py true-positive), false (friction.py over-deny), unsorted (every other row, every
-#            launch and merge refusal: sorted by hand in the record)
-# Sources: friction.py's per-refusal scan of the allowed recorded transcripts (hook, gate, classifier, prompts),
-# classifier-denials.jsonl, launch-refusals.jsonl rows with outcome refused, and front-matter-refusals.jsonl in
-# --bucket. A refusal found in two of them is ONE row: a classifier denial (same session, same reason tag, within
-# 120 s) in a transcript and in the denial log; a brief-lint launch refusal and the front-matter refusal of the same
-# brief within 120 s. Two refusals of one source stay two rows.
-#
-# An unreadable source prints `UNKNOWN <what>` (transcripts, classifier-denials, launch-refusals, bucket,
-# front-matter-refusals) and exits 3 with no row, never a list that may have lost a refusal. A missing
-# front-matter-refusals.jsonl is no refusal (brief-lint creates it on the first one); a missing denial log or
-# launch record is unread. Exit 2 usage.
-#
-# Defaults: --projects ~/.claude/projects (it must exist), --denials ~/.himmel/state/classifier-denials.jsonl
-# (HIMMEL_CLASSIFIER_DENIALS_LOG), --launch-refusals ~/.himmel/launch-refusals.jsonl, --bucket the handover bucket
-# (handover_root, user_slug and the primary checkout name), --friction the scripts/eval/friction/friction.py beside this repo's chief kit.
-#
 # PLATFORM GUARD: the chief kit is Linux-only. Needs python3.
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'HELP'
+trust-refusal-sample.sh - the refusals in a time window. It writes nothing.
+
+usage: trust-refusal-sample.sh [--projects DIR]... [--denials FILE] [--launch-refusals FILE]
+                               [--bucket DIR] [--friction PATH] [--since ISO] [--now ISO]
+
+One JSON row for each refusal: ts, kind (launch, merge, command), source, reason, verdict (real,
+false, or unsorted: sort it by hand). No command text is read out. A refusal that two sources report
+within 120 seconds is one row when both name the same session and class, or the same brief.
+A missing denial log or launch record is UNKNOWN, not zero.
+--since defaults to one hour before --now.
+  --projects         the transcripts (default ~/.claude/projects)
+  --denials          default ~/.himmel/state/classifier-denials.jsonl
+  --launch-refusals  default ~/.himmel/launch-refusals.jsonl
+  --friction         the scan to use (default: scripts/eval/friction/friction.py of this checkout)
+
+env:  HIMMEL_CLASSIFIER_DENIALS_LOG  the default of --denials
+exit: 0; 2 usage; 3 UNKNOWN <what>, a source could not be read and no row is printed
+HELP
+        exit 0 ;;
+esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
