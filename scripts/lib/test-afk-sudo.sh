@@ -2271,7 +2271,7 @@ assert_eq "RED: the reused grant gives no allow" "" "$(ghook 7 approval-grant-ch
 HIMMEL_DETACH_INLINE=1 MERGE_BLOCK_ALERT_T3_SEND="$tmp/fakesudo/t3-send" ghook 8 approval-grant-request.sh "cat /etc/shadow" >/dev/null
 told=$(cat "$tmp/thread-chief-A" 2>/dev/null)
 assert_contains "RED: a refused ask reaches the chief's T3 thread" "[afk-grant-refused] AFK grant refused" "$told"
-assert_contains "RED: and says that the chief gets a message" "a message goes to its chief's thread" "$told"
+assert_contains "RED: and says that the chief gets a message" "Himmel tries to message its chief's thread" "$told"
 
 new_root ghdesc; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 assert_eq "T9: the hook with a token in its description prints nothing" "" "$(GD="Pushes with $TOK" ghook 0 approval-grant-request.sh "$GCMD")"
