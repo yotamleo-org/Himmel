@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-apply-tool-upgrade.sh — hermetic suite for the
 # mode:probe installed-tool upgrader.
-#
-# Fully offline: every case builds a throwaway repo root under a temp dir
-# containing a synthetic scripts/upstreams.json plus a bin/ of fake tools
-# (bash scripts driven by a state/ dir), and points the script at it via
-# DRIFT_REGISTRY / DRIFT_REPO_ROOT / a PATH prepend. No network, no real
-# package manager, no real installed tool is ever touched.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

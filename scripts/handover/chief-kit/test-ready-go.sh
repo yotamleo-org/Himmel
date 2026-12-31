@@ -390,6 +390,12 @@ if [ -n "$h13" ] && [ "$h13" = "$(header_fn "$HERE/../../evidence/record.sh")" ]
 else
     echo "FAIL - 13383 the ready check reads a header as record.sh does: the two print_header functions differ"; fails=$((fails+1))
 fi
+printf '# verify: refactor\n# mutate: scripts/x.sh::a\n# mutate: scripts/x.sh::a\n' > "$tmp/dup-target.sh"
+if (eval "$h13"; print_header "$tmp/dup-target.sh") >/dev/null 2>&1; then
+    echo "FAIL - 13674 the ready check refuses a doubled mutate target"; fails=$((fails+1))
+else
+    echo "ok - 13674 the ready check refuses a doubled mutate target"
+fi
 mkdir -p "$tmp/grepfail"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$1:$*" in -qx:*refactor*) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$tmp/grepfail/grep"

@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # scripts/lanes/test-ceiling-conformance.sh - Hermetic tests for
-# the live --autocompact-ceiling scan: PATH-stubbed pgrep, no real process
-# table read.
-#
-# The primary-path scenarios below drive claude_sessions() via a
-# fake /proc root (CLAUDE_SESSIONS_PROC) with real NUL-separated
-# <pid>/cmdline files, not a flattened `pgrep -af` line -- this is what makes
-# scenario (h) below a real regression test for the argv-boundary spoof
-# (a pgrep -af-only stub cannot tell "free-text -p value" from "a real -n/
-# --autocompact flag" in the first place). Scenario (i) is the no-/proc
-# fallback regression test; #1335 reshaped its stubs to the real BSD
-# binaries (`pgrep -x` bare pids + `ps -o pid=,args=`), since the old
-# GNU-only `pgrep -af` stub masked the macOS bug it was supposed to catch.
-#
+# the live --autocompact-ceiling scan
 # PLATFORM GUARD: the SUT is Linux-only (pgrep).
 set -uo pipefail
 
