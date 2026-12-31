@@ -2246,26 +2246,32 @@ ghook() {
 pending_id() { python3 -I -c 'import json, sys; print(((json.load(open(sys.argv[1] + "/var/lib/himmel/afk-sudo/state.json")).get("slots") or [{}])[-1]).get("id", ""))' "$R" 2>/dev/null; }
 ALLOW='"permissionDecision":"allow"'
 
+# shellcheck disable=SC2016 # the variables belong to the generated stub
+printf '#!/bin/sh\ncat >> "%s/thread-${3##*:}"\n' "$tmp" > "$tmp/fakesudo/t3-send"
+chmod 0755 "$tmp/fakesudo/t3-send"
+printf '{"thread":"thread:mcp:chief-A"}\n' > "$tmp/bridge/consoles/chief-A.t3.json"
+
 new_root ghooks; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
-assert_eq "the PermissionDenied hook prints nothing" "" "$(ghook 0 approval-grant-request.sh "$GCMD")"
+assert_eq "the PermissionDenied hook prints nothing" "" "$(HIMMEL_DETACH_INLINE=1 AFK_SUDO_WATCH_MARGIN_S=-9999999999 MERGE_BLOCK_ALERT_T3_SEND="$tmp/fakesudo/t3-send" ghook 0 approval-grant-request.sh "$GCMD")"
+assert_contains "RED: a waiting ask reaches the chief's T3 thread" "[afk-grant-request] AFK grant $(pending_id) asked on the phone" "$(cat "$tmp/thread-chief-A" 2>/dev/null)"
 assert_eq "RED the hook runs with the suite's temp HOME, never the real one" "$tmp/ghome" "$(sort -u "$tmp/fakesudo/home" 2>/dev/null)"
 id=$(pending_id)
 assert_contains "the PermissionDenied hook filed the command with root" "$GCMD" "$(tg notice sendMessage text)"
 assert_contains "the hook passed the classifier's reason, shown in plain words" "The classifier says: Code from External — fetches a package" "$(tg notice sendMessage text)"
 assert_eq "RED: before the code the check gives no allow" "" "$(ghook 2 approval-grant-check.sh "$GCMD")"
 approve 3 "$id" "$(code 3)" >/dev/null
+HOME="$tmp/ghome" BRIDGE_ROOT="$tmp/bridge" MERGE_BLOCK_ALERT_CMD="$tmp/fakesudo/outbox" MERGE_BLOCK_ALERT_T3_SEND="$tmp/fakesudo/t3-send" \
+    PATH="$tmp/fakesudo:$PATH" AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + 4)) HIMMEL_CONSOLE_NAME=chief-A \
+    bash "$REPO_ROOT/scripts/lib/afk-sudo-request" --watch "$id" --expires "$(($(date +%s) + 60))" --operator 42 --session S1 --for x >/dev/null 2>&1
+assert_contains "RED: the approval reaches the chief's T3 thread" "[afk-grant-approved] grant $id for x from session S1 (chief chief-A) approved" "$(cat "$tmp/thread-chief-A" 2>/dev/null)"
 assert_eq "RED: a granted hash does not allow other bytes" "" "$(ghook 5 approval-grant-check.sh "$GCMD ")"
 assert_eq "RED: another session's call gets no allow" "" "$(GS=S2 ghook 5 approval-grant-check.sh "$GCMD")"
 assert_contains "the exact retry gets one allow" "$ALLOW" "$(ghook 6 approval-grant-check.sh "$GCMD")"
 assert_eq "RED: the reused grant gives no allow" "" "$(ghook 7 approval-grant-check.sh "$GCMD")"
-# shellcheck disable=SC2016 # the variables belong to the generated stub
-printf '#!/bin/sh\ncat >> "%s/thread-${3##*:}"\n' "$tmp" > "$tmp/fakesudo/t3-send"
-chmod 0755 "$tmp/fakesudo/t3-send"
-printf '{"thread":"thread:mcp:chief-A"}\n' > "$tmp/bridge/consoles/chief-A.t3.json"
 HIMMEL_DETACH_INLINE=1 MERGE_BLOCK_ALERT_T3_SEND="$tmp/fakesudo/t3-send" ghook 8 approval-grant-request.sh "cat /etc/shadow" >/dev/null
 told=$(cat "$tmp/thread-chief-A" 2>/dev/null)
 assert_contains "RED: a refused ask reaches the chief's T3 thread" "[afk-grant-refused] AFK grant refused" "$told"
-assert_contains "RED: and says that the chief is told" "its chief is told" "$told"
+assert_contains "RED: and says that the chief gets a message" "a message goes to its chief's thread" "$told"
 
 new_root ghdesc; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 assert_eq "T9: the hook with a token in its description prints nothing" "" "$(GD="Pushes with $TOK" ghook 0 approval-grant-request.sh "$GCMD")"
