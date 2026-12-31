@@ -1,33 +1,53 @@
 #!/usr/bin/env bash
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
-# compound-distill.sh — the distill step of the weekly compounding pass:
-# ONE `claude -p` sonnet run over compound-extract.sh's records, then deterministic
-# writes of what it returned. It PROPOSES: it writes only under the directory it is
-# given, never CLAUDE.md, MEMORY.md or specs/lessons/ (a recurring lesson is a line in
-# proposals-<week>.md for the operator or chief to promote).
-#
-# A real run draws the subscription bank, so it refuses without --billed or
-# HIMMEL_BILLED_OK=1. Order: arguments, opt-in, extract, measure the input and refuse
-# above --max-tokens (exit 3), usage-preflight (anything but PROCEED is a quiet skip,
-# exit 0), claude, parse the --output-format json envelope, validate the result against
-# compound-schema.json, then write. An invalid result writes nothing (exit 1).
-#
-# Writes (DEST = --review-dir on the default dry run, --out-dir on --apply):
-#   DEST/<week>.md              one section per ticket key
-#   DEST/themes/<slug>.md       each theme note, lessons citing their source keys
-#   DEST/proposals-<week>.md    lesson proposals (only when there are any)
-# Existing theme notes are read from --out-dir/themes and sent back so claude updates
-# them. Keys cited by an entry must be in this week's extract; keys cited by a theme or
-# proposal must be in the extract or in an existing theme note, so a citation can never
-# unlock the librarian's archive gate for a key that was not compounded.
-#
-# Usage: compound-distill.sh [--billed] --out-dir DIR (--review-dir DIR | --apply)
-#          [--week YYYY-Www] [--max-tokens N] [--root DIR] [--bucket DIR] [--mirror DIR]
-#          [--since-days N]
-# Env seams: COMPOUND_CLAUDE (the claude binary), COMPOUND_PREFLIGHT_CMD (a command
-# printing the verdict last; default scripts/lib/usage-preflight.sh).
-# Exit: 0 ok or skipped, 1 claude failed or its output is invalid, 2 usage, 3 over budget.
+# compound-distill.sh — the distill step of the weekly compounding pass.
+# Exit: 0 ok or skipped, 1 extract/routing/claude/output failed, 2 usage/path/opt-in refused, 3 over budget.
 set -uo pipefail
+
+usage() {
+  cat <<'EOF'
+compound-distill.sh — distill one week of finished handover records into weekly notes, theme notes, and lesson proposals.
+
+Draws billed model usage; refuses without --billed or HIMMEL_BILLED_OK=1.
+Writes only under --review-dir (dry run) or --out-dir (with --apply), never
+under specs/lessons/ and never through symlinks. Invalid model output writes
+nothing.
+
+Usage:
+  compound-distill.sh [--billed] --out-dir DIR --review-dir DIR [options]
+  compound-distill.sh [--billed] --out-dir DIR --apply [options]
+  compound-distill.sh -h | --help
+
+Options:
+  --billed          Opt in to the billed claude call (or set HIMMEL_BILLED_OK=1).
+  --out-dir DIR     Target directory (also read for existing themes/*.md).
+  --review-dir DIR  Dry-run output directory (required when --apply is omitted).
+  --apply           Write directly into --out-dir instead of --review-dir.
+  --week YYYY-Www   ISO week label (default: current ISO week).
+  --max-tokens N    Maximum estimated input tokens before refusing (default: 250000).
+  --root DIR        Forwarded to compound-extract.sh.
+  --bucket DIR      Forwarded to compound-extract.sh.
+  --mirror DIR      Forwarded to compound-extract.sh.
+  --since-days N    Forwarded to compound-extract.sh.
+  -h, --help        Show this help and exit 0.
+
+Writes (DEST is --review-dir without --apply, or --out-dir with --apply):
+  DEST/<week>.md            One section per extracted ticket key.
+  DEST/themes/<slug>.md     Theme notes updated from existing --out-dir/themes/.
+  DEST/proposals-<week>.md  Lesson proposals when present (removed if none).
+
+Environment:
+  HIMMEL_BILLED_OK  Set to 1 to allow the billed call without --billed.
+
+Exit codes:
+  0  Succeeded, nothing to compound, usage preflight did not return PROCEED, or --help.
+  1  Helper load, temp dir, extract, model routing, claude call, or output validation failed.
+  2  Bad or missing argument, path under specs/lessons/, or missing billed opt-in.
+  3  Estimated input tokens exceed --max-tokens (no claude call made).
+EOF
+}
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/prim.sh
@@ -42,6 +62,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "compound-distill: $1 needs a value" >&2; exit 2; } ;;
   esac
   case "$1" in
+    -h|--help) usage; exit 0 ;;
     --billed) BILLED=1; shift ;;
     --apply) APPLY=1; shift ;;
     --out-dir) OUTDIR="$2"; shift 2 ;;

@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
 # scripts/handover/append-cr-bugs.sh — CR->bug-tracker bridge.
-#
-# Bridges /pr-check panel findings into the active item's bugs.md so the CR
-# fix-loop has an open->resolved lifecycle (the F1 ledger is machine telemetry;
-# reviewer-notes.md is the human trail; THIS gives findings tracked state).
-#
-# Inputs (files, NOT shell vars — /pr-check fences run independently, so 4.7
-# re-resolves its own item dir and writes temp files rather than leaning on 4.6):
-#   --bugs <path>        the active item's bugs.md (bug.sh target)
-#   --findings <path>    Critical/Important findings: "<finding-id>\t<severity>\t<symptom>" per line
-#   --avail <path>       panel availability: "<slug>\tok|unavailable" per line
-#
-# Per finding: open (new) / reopen (matched bug is resolved = regression) / skip
-# (matched bug already open|fixing). Per open bug whose finding-id is ABSENT this
-# run: resolve ONLY if its critic slug is `ok` in --avail (a flaky critic drop
-# must not falsely resolve a still-open bug — the F-D guard). The critic slug is
-# the finding-id with its trailing -<integer> stripped (gptoss-3 -> gptoss);
-# critic slugs never end in -<digits> (pr-check.md registry contract).
-#
-# Best-effort: all errors to stderr, ALWAYS exit 0 — never block the /pr-check gate.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; BUG="$HERE/bug.sh"
 TAB="$(printf '\t')"

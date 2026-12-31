@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-gap-audit.sh — hermetic cases for scripts/lib/gap-audit.sh:
-# the read-only gap-audit offer that himmel-update prints at the end of a run.
-# Every check is driven through an env seam (doctor json, qmd status text,
-# Jira mirror, RESUME detector, clock) — no real qmd, Jira,
-# doctor or network. Bash 3.2 compatible.
+# test-gap-audit.sh — hermetic cases for scripts/lib/gap-audit.sh
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

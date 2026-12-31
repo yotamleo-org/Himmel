@@ -1,35 +1,35 @@
 #!/usr/bin/env bash
-# schedule-resume.sh - emit the right scheduler invocation to relaunch
-# `claude` overnight after a usage-cooldown gap.
-#
-# Usage:
-#   bash scripts/handover/schedule-resume.sh <RESUME_TIME_LOCAL> <HANDOVER_PATH>
-#
-# Args:
-#   RESUME_TIME_LOCAL  HH:MM (24h, operator's local time). Same-day if in the
-#                      future, next-day if already past.
-#   HANDOVER_PATH      Path to the handover file to resume from. Pasted into
-#                      the claude prompt so the next session picks up state.
-#
-# Behavior: prints the platform-appropriate command to schedule a one-shot
-# relaunch of `claude` with a self-contained resume prompt. Does NOT execute
-# the command - the operator copies, eyeballs, and runs it themselves. This
-# is deliberate: scheduled-task creation touches the OS task scheduler
-# (`at` or crontab) and the operator should see exactly what is being
-# installed.
-#
-# Platforms:
-#   - macOS / Linux: emits `at <time> <<< ...` (or crontab fallback if `at`
-#                    is unavailable)
-#
-# Cooldown context (Anthropic):
-# - Usage quota window is rolling 5 hours (verify per current docs).
-# - After hitting the limit, plan ~5 hours before retry; schedule a touch
-#   later to be safe. The operator picks RESUME_TIME_LOCAL with that buffer.
-#
-# Companion docs: docs/handover/afk-mode.md "Phase 6.5".
+# schedule-resume.sh — emit a scheduler command to relaunch claude after a usage-cooldown gap.
+# Exit: 0 command printed or help, 2 invalid arguments, missing file, profile resolution failure, or unsupported platform.
 
 set -uo pipefail
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+schedule-resume.sh — print a scheduler command to relaunch claude with a handover resume prompt.
+
+Does not execute the command: prints it for the operator to review and run.
+Uses 'at' on Linux and macOS when installed, or falls back to a crontab line
+(warning that crontab entries recur daily until removed).
+
+Usage:
+  schedule-resume.sh <RESUME_TIME_LOCAL> <HANDOVER_PATH>
+  schedule-resume.sh -h | --help
+
+Arguments:
+  RESUME_TIME_LOCAL  Two-digit 24-hour local time (HH:MM, 00:00 to 23:59).
+  HANDOVER_PATH      Existing handover file to reference in the resume prompt
+                     and resolve the plugin profile and MCP allowlist from.
+  -h, --help         Show this help and exit 0.
+
+Exit codes:
+  0  Scheduler command printed (or --help).
+  2  Missing or malformed arguments, handover file not found, plugin/MCP
+     profile resolution failed, or unsupported platform.
+EOF
+        exit 0 ;;
+esac
 
 if [ "$#" -lt 2 ]; then
     cat >&2 <<EOF

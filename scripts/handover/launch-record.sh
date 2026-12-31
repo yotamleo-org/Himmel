@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort] [--provider <id>] [--head <40-hex>] [--branch <name>] [--pr <n>]
-#
-# The launch record for a session whose launcher is not headed-arm-worker.sh. Appends the
-# one line scripts/eval/worker-digest/worker_ledger.py (_launch_lines) reads to
-# ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/<name>.log, in headed-arm-worker.sh's own format:
-#   headed-arm-worker: profile= lane= model= role= session= [session_id=] launched= [route_id=] [asked_effort=] [provider=] [head=] [branch=] [pr=]
-# The lane is what the launcher knows at launch (native|claudex|codex|openrouter|cloud|t3|antigravity-t3|codex-t3|claude-t3|cursor-t3|grok-t3|copilot-t3);
-# the digest and the rollup never infer one. A headless run has no session title, so pass the session id the launcher gives claude
-# as --session-id (or t3:<threadId> for a T3 thread): the reader finds the line by it.
-#
-# Best-effort: a record that cannot be written is said on stderr and the exit is still 0, so the launch goes on
-# (the session then reads as unknown, never a guess). A bad argument exits 2 and writes nothing.
 set -u
 
 provider="" head="" branch="" pr=""

@@ -41,7 +41,6 @@ vi.mock('../client.js', async (orig) => {
   };
 });
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
-// The proof itself is tested in release/chief-thread.test.ts; here a test may stand in for its answer.
 const chiefMock = vi.hoisted(() => ({ answer: undefined as { chief: boolean; thread: string; why: string } | undefined }));
 vi.mock('../release/chief-thread.js', async (orig) => {
   const real = await orig<typeof import('../release/chief-thread.js')>();
