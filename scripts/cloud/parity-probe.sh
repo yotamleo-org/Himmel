@@ -179,7 +179,6 @@ ver gh gh --version
 ver git git --version
 ver shellcheck shellcheck --version
 ver at at -V
-ver graphify graphify --version
 QMD_OK=0
 if have qmd; then
   ver qmd qmd --version; QMD_OK=1
@@ -188,12 +187,6 @@ elif [ -f "$ROOT/scripts/lib/qmd-bounded.sh" ] && QV="$(QMD_TIMEOUT_SECS=30 boun
 else
   row tool:qmd "<absent>"
 fi
-GPIN=""
-[ -f "$ROOT/scripts/lib/graphify-bin.sh" ] && GPIN="$(grep -oE 'GRAPHIFY_VERSION:-[0-9][0-9A-Za-z.+-]*[0-9A-Za-z]' "$ROOT/scripts/lib/graphify-bin.sh" | head -n 1 | sed 's/.*:-//')"
-row graphify-pin "${GPIN:-<none>}"
-GCUR="$(bounded 20 graphify --version 2>/dev/null | first_line | grep -oE '[0-9]+(\.[0-9]+)+(\+himmel\.[0-9]+)?' | head -n 1)"
-if [ -z "$GCUR" ] || [ -z "$GPIN" ]; then row graphify-at-pin "n/a"; elif [ "$GCUR" = "$GPIN" ]; then row graphify-at-pin "yes"; else row graphify-at-pin "NO installed=$GCUR pin=$GPIN"; fi
-row graphify-graph "$([ -f "$ROOT/graphify-out/graph.json" ] && echo present || echo absent)"
 if [ "$QMD_OK" -eq 1 ] && [ -f "$ROOT/scripts/lib/qmd-bounded.sh" ]; then
   row qmd-collections "$(QMD_TIMEOUT_SECS=30 bash "$ROOT/scripts/lib/qmd-bounded.sh" collection list 2>/dev/null | sed -n 's/^\([A-Za-z0-9_-]*\) (qmd:.*/\1/p' | tr '\n' ',' | cut -c1-200)"
 else

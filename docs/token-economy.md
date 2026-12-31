@@ -289,7 +289,7 @@ commit before the description cap landed; "after" is this branch.
 
 Of the 12,310 B file, **11,537 B is himmel content** (what the budget gate
 held ≤ 12,288 B at the time; the limit is now 6,144 B) and **773 B is the upstream-owned `## graphify` section**,
-excluded from the budget (see below). The `CLAUDE.md` lean-invoke share alone is the
+excluded from the budget at the time. The `CLAUDE.md` lean-invoke share alone is the
 `CLAUDE.md`/`AGENTS.md` rows: **−6,708 B on every session of every harness.**
 On the operator's own machine the working principles were paid *twice* before
 (user-scope `~/.claude/CLAUDE.md` and the project file both state them); now
@@ -306,38 +306,15 @@ egress clause now sits with the other subagent invariants in
 `docs/internals/claude-md-detail.md`; `scripts/guardrails/egress-matrix.json`
 enforces it.
 
-**The `## graphify` section is the installer's anchor.** `graphify install --platform claude` writes a stock `## graphify`
-section into the project `CLAUDE.md` on every run (`graphifyy`
-`install.py: claude_install` → `_replace_or_append_section`: replace the
-section in place if a line is exactly `## graphify`, else append at EOF), and
-it is the same command that upgrades the hook-guard hooks and the user skill,
-so it recurs. After such a run, re-apply himmel's hook pricing with
-`bash scripts/lib/graphify-bin.sh price-hooks`, because the installer
-restores the stock four-tool, no-timeout entries. The stock
-section teaches the bare `graphify` command, which failed 35 of 58 times from a
-worktree, and starts every codebase question with a sentence query. So himmel
-keeps the heading and its bullet structure but rewrites the routing bullet to
-agree with the Retrieval routing rule above it (`bash scripts/graphify/worker-graph.sh
-explain|path`). That rule, outside the section, is the routing a reinstall cannot
-remove. A reinstall puts the stock text back.
-`scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise
+`scripts/ci/check-taught-search-forms.sh` keeps every taught file on a working form. Likewise
 `scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
 or a hook refusal names the Grep or Glob tool, which sessions here do not load,
 and when the conditional `inject-search-tools-note.sh` note stops being conditional. That note costs a tool-equipped
 session no context bytes.
-The budget gate
-(`scripts/ci/check-claude-md-budget.sh`) counts ONLY himmel's bytes (it
-excludes the section using the installer's own boundary rule) and asserts
-exactly one section (zero = anchor deleted, hint to reinstall; duplicates never
-self-heal because the installer replaces only the last). Proven against the
-real installer: `scripts/ci/test-check-claude-md-budget.sh` Case H runs
-graphifyy's `claude_install` over the committed file: byte-identical result,
-one section, gate green.
 
 **Behavioural half: not yet run.** Fewer bytes is only half the claim; the
-other half is that a fresh session still refuses to commit on main, still routes
-Jira through the CLI, still reaches for the graph (`worker-graph.sh query`) on a structure
-question. The with/without recipe (arms, probes, metrics, acceptance) is in
+other half is that a fresh session still refuses to commit on main and still routes
+Jira through the CLI. The with/without recipe (arms, probes, metrics, acceptance) is in
 [`docs/internals/token-economy-bench.md`](internals/token-economy-bench.md); it
 needs a quiet subscription usage budget window, so it runs post-merge and its numbers land here.
 

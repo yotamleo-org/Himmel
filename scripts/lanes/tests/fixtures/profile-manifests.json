@@ -360,13 +360,5 @@
       "qmd@himmel"
     ],
     "contextBudget": 45000
-  },
-  "graphify": {
-    "enabled": [
-      "handover@himmel",
-      "himmel-ops@himmel",
-      "qmd@himmel"
-    ],
-    "contextBudget": 35000
   }
 }

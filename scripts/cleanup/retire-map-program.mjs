@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // retire-map-program.mjs [--check] [project-dir | settings-file.json ...]: himmel-update runs this once per run.
-// Takes the switch of the graphify plugin (`"graphify@himmel": true`) out of the user's settings and of the projects
-// Himmel knows, where the install record says that Himmel wrote it, once per file, and keeps a copy of each file it changes.
+// Takes out the plugin switch the install record says Himmel wrote (once per file), and the search hook and the server entry
+// that still read as Himmel wrote them, in the user's settings and the projects Himmel knows. Keeps a copy of each file it changes.
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 
 const args = process.argv.slice(2);
@@ -13,6 +14,14 @@ const check = args[0] === '--check';
 const places = check ? args.slice(1) : args;
 const home = process.env.HOME || homedir();
 const PLUGIN = 'graphify@himmel';
+const HOOK_GROUP = {
+  matcher: 'Grep|Glob',
+  hooks: [{ type: 'command', command: 'command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0', timeout: 3 }],
+};
+const { UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME } = process.env;
+const uvBinDir = UV_TOOL_BIN_DIR || XDG_BIN_HOME || (XDG_DATA_HOME ? join(XDG_DATA_HOME, '..', 'bin') : join(home, '.local', 'bin'));
+const himmelServer = (s) => s?.command === `${uvBinDir}/graphify-mcp`
+  && isDeepStrictEqual(s, { type: 'stdio', command: s.command, args: [], env: {} });
 const run = `${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}-${process.pid}`;
 const allBackups = join(home, '.himmel', 'state', 'graphify-entries-backups');
 const backups = join(allBackups, run);
@@ -49,11 +58,6 @@ function goneOnce(real) {
   try { return readdirSync(allBackups).some((dir) => existsSync(copyIn(join(allBackups, dir), real))); } catch { return false; }
 }
 
-function toClean(file) {
-  const real = realpathSync(file);
-  return written.has(real) && !goneOnce(real) && without(readFileSync(file, 'utf8')) !== null;
-}
-
 function replaceUnlessChanged(file, before, after) {
   const real = realpathSync(file);
   const mode = statSync(real).mode & 0o7777;
@@ -74,10 +78,17 @@ function replaceUnlessChanged(file, before, after) {
   }
 }
 
-function without(before) {
+function withoutHimmelEntries(file, before) {
   const doc = JSON.parse(before);
-  if (doc?.enabledPlugins?.[PLUGIN] !== true) return null;
-  delete doc.enabledPlugins[PLUGIN];
+  const groups = doc?.hooks?.PreToolUse;
+  const kept = Array.isArray(groups) ? groups.filter((g) => !isDeepStrictEqual(g, HOOK_GROUP)) : groups;
+  const real = realpathSync(file);
+  const plugin = doc?.enabledPlugins?.[PLUGIN] === true && written.has(real) && !goneOnce(real);
+  const server = file === onDemand && himmelServer(doc?.mcpServers?.graphify);
+  if (!plugin && !server && kept?.length === groups?.length) return null;
+  if (plugin) delete doc.enabledPlugins[PLUGIN];
+  if (server) delete doc.mcpServers.graphify;
+  if (kept?.length !== groups?.length) doc.hooks.PreToolUse = kept;
   const indent = before.match(/^[ \t]+(?=")/m)?.[0];
   const text = JSON.stringify(doc, null, indent) + (before.endsWith('\n') ? '\n' : '');
   return before.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
@@ -85,9 +96,10 @@ function without(before) {
 
 const user = process.env.CLAUDE_USER_SETTINGS || join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json');
 const files = places.flatMap((place) => [place, join(place, '.claude', 'settings.json'), join(place, '.claude', 'settings.local.json')]);
-for (const file of new Set([user, ...files])) {
+const onDemand = process.env.HIMMEL_MCP_ONDEMAND_FILE || join(home, '.config', 'himmel', 'mcp-on-demand.json');
+for (const file of new Set([user, onDemand, ...files])) {
   try {
-    if (!toClean(file)) continue;
+    if (withoutHimmelEntries(file, readFileSync(file, 'utf8')) === null) continue;
   } catch {
     continue;
   }
@@ -95,7 +107,7 @@ for (const file of new Set([user, ...files])) {
     if (!check) {
       await withSettingsLock(file, () => {
         const before = readFileSync(file, 'utf8');
-        const after = goneOnce(realpathSync(file)) ? null : without(before);
+        const after = withoutHimmelEntries(file, before);
         if (after === null) return;
         replaceUnlessChanged(file, before, after);
         changed.push(file);
@@ -107,7 +119,7 @@ for (const file of new Set([user, ...files])) {
 }
 
 if (changed.length) {
-  console.log(`==> attention: the code map (graphify) is off in new sessions; its switch ${check ? 'would go' : 'is gone'} from ${changed.join(', ')}`
-    + `${check ? '' : `; the files as they were: ${backups}`}; the program and every map folder stay`);
+  console.log(`==> attention: Himmel no longer uses graphify; what Himmel wrote for it ${check ? 'would go' : 'is gone'} from ${changed.join(', ')}`
+    + `${check ? '' : `; the files as they were: ${backups}`}; the program and every map folder stay (to remove the program: uv tool uninstall graphifyy)`);
 }
-if (failed.length) console.log(`==> attention: the graphify switch is still there, the next update tries again: ${failed.join(', ')}`);
+if (failed.length) console.log(`==> attention: a graphify entry Himmel wrote is still there, the next update tries again: ${failed.join(', ')}`);

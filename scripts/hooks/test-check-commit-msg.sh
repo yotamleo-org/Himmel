@@ -569,44 +569,6 @@ MT_WARN_RC=0
 if [ "$MT_WARN_RC" -eq 0 ]; then printf '  PASS  %s\n' "MT9 without --attest-refuse a missing trailer passes"; else printf '  FAIL  %s (rc=%s)\n' "MT9 without --attest-refuse a missing trailer passes" "$MT_WARN_RC"; failures=$((failures + 1)); fi
 rm -rf "$MTR"
 
-MT_GEN='Generated-by: scripts/graphify/graph-publish.sh'
-mt_commit() {
-  local name="$1" want="$2" repo="$3" message="$4" rc=0 out
-  shift 4
-  out=$( cd "$repo" && env TICKET_ID_REQUIRED=0 CLAUDECODE=1 git commit -q --only -m "$message" -- "$@" 2>&1 ) || rc=1
-  if [ "$rc" -eq "$want" ]; then printf '  PASS  %s\n' "$name"; else printf '  FAIL  %s (rc=%s, want %s): %s\n' "$name" "$rc" "$want" "$out"; failures=$((failures + 1)); fi
-}
-MTH=$(mt_repo)
-mkdir -p "$MTH/.git/hooks"
-printf '%s\n' '#!/bin/sh' "exec bash \"$SCRIPT\" --attest-refuse \"\$1\"" > "$MTH/.git/hooks/commit-msg"
-chmod +x "$MTH/.git/hooks/commit-msg"
-mkdir -p "$MTH/graphify-out"
-printf '{}\n' > "$MTH/graphify-out/graph.json"
-printf 'w\n' > "$MTH/other.txt"
-printf 'ren\n' > "$MTH/ren.txt"
-git -C "$MTH" add graphify-out/graph.json other.txt ren.txt
-TICKET_ID_REQUIRED=0 git -C "$MTH" commit -q -m "chore: seed"
-printf '{"v":1}\n' > "$MTH/graphify-out/graph.json"
-printf 'x\n' > "$MTH/other.txt"
-git -C "$MTH" add other.txt
-mt_commit "MT10 generated-by trailer, only graphify-out paths, another file staged: accepted" 0 "$MTH" "chore: publish graph
-
-$MT_GEN" graphify-out/graph.json
-printf '{"v":2}\n' > "$MTH/graphify-out/graph.json"
-mt_commit "MT10 no trailer: refused" 1 "$MTH" "chore: publish graph" graphify-out/graph.json
-printf 'y\n' > "$MTH/other.txt"
-mt_commit "MT11 generated-by trailer with a path outside graphify-out: refused" 1 "$MTH" "chore: publish graph
-
-$MT_GEN" graphify-out/graph.json other.txt
-mt_commit "MT12 generated-by another script, graphify-out only: refused" 1 "$MTH" "chore: publish graph
-
-Generated-by: scripts/other.sh" graphify-out/graph.json
-git -C "$MTH" mv ren.txt graphify-out/ren.txt
-mt_commit "MT13 generated-by trailer, a rename from outside graphify-out into it: refused" 1 "$MTH" "chore: publish graph
-
-$MT_GEN" graphify-out/ren.txt ren.txt
-rm -rf "$MTH"
-
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

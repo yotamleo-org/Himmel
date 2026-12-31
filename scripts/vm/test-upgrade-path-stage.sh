@@ -75,10 +75,10 @@ doctor_valid "$WORK/junk.txt"; expect_rc "non-doctor output is invalid" 1 $?
 grep -v '^Summary:' "$REAL" > "$WORK/nosummary.txt"
 doctor_valid "$WORK/nosummary.txt"; expect_rc "capture without a Summary line is invalid" 1 $?
 
-SV="$(first_semver "graphify 0.9.85")"
+SV="$(first_semver "ast-grep 0.9.85")"
 if [ "$SV" = "0.9.85" ]; then rc=0; else rc=1; fi; expect_rc "first_semver reads x.y.z" 0 "$rc"
 if [ "$SV" = "0.9.8" ]; then rc=0; else rc=1; fi; expect_rc "0.9.85 does not equal 0.9.8" 1 "$rc"
-SV="$(first_semver "graphify: command not found")"
+SV="$(first_semver "ast-grep: command not found")"
 if [ -z "$SV" ]; then rc=0; else rc=1; fi; expect_rc "no version in an error line" 0 "$rc"
 
 both_ok 0 0; expect_rc "updater rc=0 and check ok passes" 0 $?
@@ -90,12 +90,12 @@ run_guest() {
   env -i PATH="$PATH" HOME="$WORK/home" "$@" bash "$GUEST" "$WORK" >"$WORK/g.out" 2>&1
 }
 mkdir -p "$WORK/home"
-run_guest UPGRADE_GRAPHIFY_VERSION=0.9.85
+run_guest
 expect_rc "missing ast-grep target refuses" 2 $?
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=latest
-expect_rc "non-x.y.z graphify target refuses" 2 $?
-run_guest UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=$'0.9.85\n;touch injected'
-expect_rc "multiline graphify target refuses" 2 $?
+run_guest UPGRADE_AST_GREP_VERSION=latest
+expect_rc "non-x.y.z ast-grep target refuses" 2 $?
+run_guest UPGRADE_AST_GREP_VERSION=$'0.9.85\n;touch injected'
+expect_rc "multiline ast-grep target refuses" 2 $?
 
 BIN="$WORK/bin"; mkdir -p "$BIN" "$WORK/hhome"
 cat > "$BIN/ssh" <<'EOS'
@@ -109,7 +109,7 @@ esac
 exit 0
 EOS
 chmod +x "$BIN/ssh"
-TGT=(UPGRADE_AST_GREP_VERSION=0.50.0 UPGRADE_GRAPHIFY_VERSION=0.9.85)
+TGT=(UPGRADE_AST_GREP_VERSION=0.50.0)
 run_driver() {
   local frc="$1" fout="$2"; shift 2
   : > "$WORK/net.log"
@@ -120,7 +120,6 @@ run_driver() {
 
 run_driver 0 'RESULT: 0 failure(s)' user@localhost 2299 "$WORK/key"
 expect_rc "driver passes when the guest stage passes" 0 "$DRV_RC"
-expect_has "driver hands the targets to the guest" "UPGRADE_GRAPHIFY_VERSION='0.9.85'" "$(cat "$WORK/net.log")"
 expect_has "driver hands the ast-grep target to the guest" "UPGRADE_AST_GREP_VERSION='0.50.0'" "$(cat "$WORK/net.log")"
 
 read -r -a STAGED <<< "$(sed -n 's/^STAGE_PATHS=(\(.*\))$/\1/p' "$DRIVER")"

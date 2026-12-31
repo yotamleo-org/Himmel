@@ -73,11 +73,10 @@ reg_probe="$(python3 - "$REG" <<'PY' 2>/dev/null | tr -d '\r'
 import json,sys
 d=json.load(open(sys.argv[1]))
 for e in d.get("entries",[]):
-    if e.get("name") in ("graphify","qmd"):
+    if e.get("name") == "qmd":
         print("|".join([e.get("name",""), e.get("tracked_repo",""), e.get("kind",""), e.get("mode",""), e.get("latest_source","")]))
 PY
 )"
-if grepq "$reg_probe" 'graphify|Graphify-Labs/graphify|tag_release|base|release'; then ok "graphify entry -> true upstream Graphify-Labs, tag_release/base, latest_source=release"; else bad "graphify registry entry wrong/missing: $(printf '%s' "$reg_probe" | grep graphify)"; fi
 if grepq "$reg_probe" 'qmd|tobi/qmd|tag_release|base'; then ok "qmd entry -> true upstream tobi/qmd, tag_release/base"; else bad "qmd registry entry wrong/missing: $(printf '%s' "$reg_probe" | grep '^qmd')"; fi
 
 audit_out="$(python3 - "$ROOT" "$REG" "$UPS" <<'PY' 2>&1
@@ -105,14 +104,6 @@ assert qmd['fork']['upstream_repo'] == 'https://github.com/tobi/qmd.git'
 assert qmd['fork']['pin_file'] == 'scripts/lib/qmd-bin.sh'
 assert 'version_pin' not in qmd
 
-gfy = entries['graphify']
-assert gfy['tracked_repo'] == 'Graphify-Labs/graphify'
-assert gfy['fork']['fork_repo'] == 'https://github.com/yotamleo-org/graphify.git'
-assert gfy['fork']['upstream_repo'] == 'https://github.com/Graphify-Labs/graphify.git'
-assert gfy['fork']['branch'] == 'himmel-main'
-assert gfy['fork']['pin_file'] == 'scripts/lib/graphify-bin.sh'
-assert 'version_pin' not in gfy
-
 # Vendored trees pinned by commit get a commit_head row whose pin matches the
 # VENDORED.md record.
 for name in ('humanizer',):
@@ -120,10 +111,10 @@ for name in ('humanizer',):
     e = entries[name]
     assert e['kind'] == 'commit_head' and e['mode'] == 'pin', name
     assert e['tracked_repo'] in vend and e['pinned_commit'] in vend, name
-# The Home Assistant forks belong to the voice add-on, not a himmel version: excluded from the drift inventory.
+# Forks himmel does not use are excluded from the drift inventory.
 excluded = {f['fork_repo'] for f in reg.get('forks', []) if f.get('exclude') is True}
-for ha in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io'):
-    assert ha in excluded, ha + ' needs an exclude row in upstreams.json forks'
+for fork in ('yotamleo-org/core', 'yotamleo-org/home-assistant.io', 'yotamleo-org/graphify'):
+    assert fork in excluded, fork + ' needs an exclude row in upstreams.json forks'
 
 assert not (root / 'templates/luna-second-brain/.obsidian/plugins').exists()
 assert not (root / 'templates/luna-second-brain/.obsidian/community-plugins.json').exists()

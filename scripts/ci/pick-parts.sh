@@ -92,6 +92,11 @@ while IFS= read -r entry || [ -n "$entry" ]; do
     case "$entry" in
         '' | *.sh | go:*) continue ;;
         *.py)
+            why=$(awk -F '\t' -v path="$entry" '$1 == "skip" && $2 == path { print $3; exit }' "$here/suite-reasons.tsv") || exit 1
+            if [ -n "$why" ]; then
+                echo "not run here: $entry ($why)" >&2
+                continue
+            fi
             wrapper=${entry%.py}.sh
             name=${entry##*/}
             if [ -s "$tmp/plan" ] && grep -qxF "[RUN ] $wrapper" "$tmp/plan" && grep -qE "^[^#]*${name//./[.]}" "$wrapper"; then

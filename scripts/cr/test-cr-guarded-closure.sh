@@ -125,7 +125,6 @@ scripts/cr/impacted-suites.sh -> scripts/ci/impacted-selection.sh x3
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
-scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
 scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2

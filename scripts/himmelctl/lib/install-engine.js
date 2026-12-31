@@ -480,7 +480,7 @@ function gitShow(repo, ref, rel) {
   return r.status === 0 ? r.stdout : null;
 }
 
-const LIST_FILES = ['.claude/settings.json', '.claude/settings.local.json', '.mcp.json'];
+const LIST_FILES = ['.claude/settings.json', '.claude/settings.local.json'];
 
 function listLocations(spec) {
   const onDisk = (dir) => LIST_FILES.map((rel) => ({ rel, where: path.join(dir, rel), text: readFileText(path.join(dir, rel)) }));
@@ -515,7 +515,6 @@ function listWired(spec) {
   const wireItem = (target) => items.find((it) => it.unwire && it.unwire.type === 'wire' && it.unwire.target === target);
   const hooksItem = wireItem('pretooluse-hooks');
   const slItem = wireItem('statusline');
-  const mcpItem = items.find((it) => it.probe && it.probe.type === 'mcp-registered');
   const stripItems = items.filter((it) => it.unwire && it.unwire.type === 'settings-strip');
   const stationItem = items.find((it) => it.id === 'station-env-keys');
   const keys = JSON.parse(scriptOut(spec.repoRoot, 'seed-worktree-local.sh', ['--print-keys']));
@@ -529,12 +528,6 @@ function listWired(spec) {
       const j = parseJsonObject(f.text);
       if (!j) {
         if (f.text && f.text.trim() !== '' && spec.warn) spec.warn(`${f.where} is not a JSON object; its wiring was not read`);
-        continue;
-      }
-      if (f.rel === '.mcp.json') {
-        if (mcpItem && j.mcpServers && Object.prototype.hasOwnProperty.call(j.mcpServers, mcpItem.probe.server)) {
-          add(mcpItem.id, 'mcp', mcpItem.probe.server, f.where, true);
-        }
         continue;
       }
       if (hooksItem && j.hooks && typeof j.hooks === 'object') {
@@ -574,13 +567,6 @@ function listWired(spec) {
           }
         }
       }
-    }
-  }
-  if (spec.userFile && mcpItem) {
-    const file = userPath('~/.claude.json', process.env);
-    const j = parseJsonObject(readFileText(file));
-    if (j && j.mcpServers && Object.prototype.hasOwnProperty.call(j.mcpServers, mcpItem.probe.server)) {
-      add(mcpItem.id, 'mcp', mcpItem.probe.server, file, true);
     }
   }
   return rows;

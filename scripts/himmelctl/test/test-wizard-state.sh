@@ -137,13 +137,13 @@ const answers = {
 // genuinely-false one instead: a user-scope-only item under a project-scope
 // target reads false regardless of profile).
 const oldManifest = { schemaVersion: manifest.schemaVersion, harness: manifest.harness,
-  items: manifest.items.filter((i) => i.id !== 'qmd-binary' && i.id !== 'graphify') };
-if (oldManifest.items.length === manifest.items.length) throw new Error('fixture drift: expected the real manifest to still carry qmd-binary + graphify');
+  items: manifest.items.filter((i) => i.id !== 'qmd-binary' && i.id !== 'rtk') };
+if (oldManifest.items.length === manifest.items.length) throw new Error('fixture drift: expected the real manifest to still carry qmd-binary + rtk');
 
 let s = state.load();
 const preChange = state.ensureTarget(s, oldManifest, answers);
 if (preChange.items['qmd-binary']) throw new Error('fixture drift: qmd-binary should be ABSENT from the pre-change derive');
-if (preChange.items['graphify']) throw new Error('fixture drift: graphify should be ABSENT from the pre-change derive');
+if (preChange.items['rtk']) throw new Error('fixture drift: rtk should be ABSENT from the pre-change derive');
 // Hand-set an override + a non-default enabled flag on an item that DOES
 // survive the migration untouched, proves migration never re-derives
 // already-tracked items.
@@ -164,9 +164,9 @@ echo "$outD" | jq -e '.migrated.items["qmd-binary"].enabled == true' >/dev/null 
   || fail "caseD: migrated qmd-binary should be backfilled enabled:true under profile 'all' (got: $outD)"
 echo "ok: caseD — qmd-binary backfilled enabled:true"
 
-echo "$outD" | jq -e '.migrated.items["graphify"].enabled == false' >/dev/null \
-  || fail "caseD: migrated graphify (scope:user-only) should backfill enabled:false under a project-scope target (got: $outD)"
-echo "ok: caseD — ensureTarget backfills missing manifest items (qmd-binary:true, graphify:false) into an existing target"
+echo "$outD" | jq -e '.migrated.items["rtk"].enabled == false' >/dev/null \
+  || fail "caseD: migrated rtk (scope:user-only) should backfill enabled:false under a project-scope target (got: $outD)"
+echo "ok: caseD — ensureTarget backfills missing manifest items (qmd-binary:true, rtk:false) into an existing target"
 
 echo "$outD" | jq -e '.migrated.items["pre-commit-hooks"].enabled == false and .migrated.items["pre-commit-hooks"].overrides == {"note":"pre-change-override"}' >/dev/null \
   || fail "caseD: an already-tracked item (pre-commit-hooks) must survive migration byte-for-byte unchanged (got: $outD)"

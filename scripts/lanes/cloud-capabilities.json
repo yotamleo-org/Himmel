@@ -33,16 +33,6 @@
       "route": "LOCAL-NATIVE"
     },
     {
-      "id": "graphify-semantic",
-      "capability": "semantic graphify extraction (/graphify, --backend)",
-      "state": "cannot",
-      "local_split": "run the ticket LOCAL-NATIVE; graphify AST update and query stay cloud",
-      "evidence": "session_01TpA3C48Z3WXun4uaXa9yMs (PR 2493, parity probe: setup-env.sh, parity-probe.sh, check-env.sh all rc 0): graphify installed AST-only, no backend extra and no backend key",
-      "source": "scripts/cloud/setup-env.sh (graphify steps)",
-      "match": "(?<![\\w.-])\\/graphify\\b|semantic (?:graphify|extraction)|\\bgraphify\\b[^\\n]*--backend",
-      "route": "LOCAL-NATIVE"
-    },
-    {
       "id": "qmd-other-collection",
       "capability": "qmd collections other than himmel",
       "state": "cannot",

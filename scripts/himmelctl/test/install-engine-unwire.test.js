@@ -12,7 +12,7 @@ const engine = require('../lib/install-engine.js');
 const repo = path.resolve(__dirname, '..', '..', '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'scripts', 'install', 'manifest.json'), 'utf8'));
 const item = (id) => manifest.items.find((i) => i.id === id);
-const NEW_ITEMS = ['station-env-keys', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'graphify-mcp'];
+const NEW_ITEMS = ['station-env-keys', 'claude-plugins-pluginSet', 'himmel-ops-plugin'];
 
 function fixture(t, settings) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'unwire-'));
@@ -71,19 +71,6 @@ test('the strip keys are the template floor', () => {
   const floor = Object.entries(template.enabledPlugins).filter(([, on]) => on === true).map(([id]) => `/enabledPlugins/${id}`);
   const formerFloor = ['/enabledPlugins/graphify@himmel', '/enabledPlugins/himmel-guard@himmel'];
   assert.deepEqual(item('claude-plugins-pluginSet').unwire.keys, [...floor, ...formerFloor, '/extraKnownMarketplaces/himmel']);
-});
-
-test('graphify-mcp removes the user registration through claude', (t) => {
-  const f = fixture(t);
-  const bin = path.join(f.home, 'bin');
-  const log = path.join(f.home, 'mcp.log');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'claude'), `#!/usr/bin/env bash\necho "$*" >> '${log}'\n`, { mode: 0o755 });
-  const before = process.env.PATH;
-  process.env.PATH = `${bin}${path.delimiter}${before}`;
-  t.after(() => { process.env.PATH = before; });
-  assert.equal(run(f.command('graphify-mcp')).ok, true);
-  assert.equal(fs.readFileSync(log, 'utf8'), 'mcp remove -s user graphify\n');
 });
 
 test('wiring-pretooluse runs both of its commands', (t) => {

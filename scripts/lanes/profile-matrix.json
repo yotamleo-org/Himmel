@@ -297,16 +297,6 @@
         "via": "codex"
       }
     },
-    "graphify": {
-      "antigravity": {
-        "state": "not-applicable",
-        "reason": "Graphify invokes the Claude subscription adapter"
-      },
-      "codex": {
-        "state": "not-applicable",
-        "reason": "Graphify invokes the Claude subscription adapter"
-      }
-    },
     "readiness": {
       "antigravity": {
         "state": "not-applicable",
@@ -583,13 +573,6 @@
       ],
       "mcp": [],
       "source": "installed 2.1.0"
-    },
-    "graphify@himmel": {
-      "portable": [],
-      "claudeOnly": [],
-      "skills": [],
-      "mcp": [],
-      "source": "installed 0.1.1"
     },
     "gsap-skills@himmel": {
       "portable": [

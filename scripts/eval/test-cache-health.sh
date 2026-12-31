@@ -355,5 +355,72 @@ has "runner is a generated script" "cache-health-cadence.sh" "$W/runner/cache-he
 bash "$CAD" disarm >"$W/dis.out" 2>&1
 hasnt "disarm removes the entry" "HIMMEL-CacheHealth" "$W/crontab.txt"
 
+SP="$W/sum-proj"; SS="$W/sum-state"; mkdir -p "$SP"
+cat > "$W/spy-probe.sh" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$W/probe.args"
+exec bash "$DIR/cache-probe.sh" "\$@"
+SH
+chmod +x "$W/spy-probe.sh"
+python3 -I "$W/gen.py" "$SP" "$NOW" 980000 20000
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW" --notify-cmd "$SEND" --probe-script "$W/spy-probe.sh" >"$W/sum1.out" 2>&1
+check "summary run exits 0" 0 $?
+[ -f "$SS/summary.json" ] && pass "summary.json written by check" || fail "no summary.json"
+NOW2=$((NOW + 3600))
+python3 -I -c '
+import datetime, json, os, sys
+p, t = sys.argv[1], int(sys.argv[2])
+iso = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+row = {"type": "assistant", "uuid": "unew", "timestamp": iso, "message": {
+    "model": "claude-haiku-5-5", "id": "msg_new_%d" % t, "role": "assistant",
+    "usage": {"input_tokens": 2, "cache_creation_input_tokens": 20000, "cache_read_input_tokens": 980000,
+              "output_tokens": 5, "cache_creation": {"ephemeral_1h_input_tokens": 20000, "ephemeral_5m_input_tokens": 0}}}}
+with open(p, "a") as f:
+    f.write(json.dumps(row, separators=(",", ":")) + "\n")
+os.utime(p, (t, t))
+' "$SP/l1.jsonl" "$((NOW + 600))"
+T_BEFORE="$(date +%s)"
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW2" --notify-cmd "$SEND" --probe-script "$W/spy-probe.sh" >"$W/sum2.out" 2>&1
+check "incremental summary run exits 0" 0 $?
+T_AFTER="$(date +%s)"
+has "incremental probe received changed file" "$SP/l1.jsonl" "$W/probe.args"
+hasnt "incremental probe skipped unchanged file" "$SP/c1.jsonl" "$W/probe.args"
+python3 -I -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+since, until, lo, hi = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+w = s.get("written_at")
+ok = (s["schema"] == 1 and s["generated_at"] == until and isinstance(w, int) and lo <= w <= hi and w != until
+      and s["window"] == {"since": since, "until": until}
+      and s["fleet"]["sessions"] == 1 and [r["session"] for r in s["sessions"]] == ["l1"])
+sys.exit(0 if ok else 1)' "$SS/summary.json" "$NOW" "$NOW2" "$T_BEFORE" "$T_AFTER" && pass "summary.json holds only the changed session for the last-run window" || fail "summary.json content wrong"
+cp "$SS/summary.json" "$W/summary.prev"
+cat > "$W/fail-probe.sh" <<SH
+#!/usr/bin/env bash
+printf 'ran\n' > "$W/fail-probe.ran"
+exit 1
+SH
+cat > "$W/badutf8-probe.sh" <<SH
+#!/usr/bin/env bash
+printf 'ran\n' > "$W/badutf8-probe.ran"
+printf '\377\376'
+exit 0
+SH
+chmod +x "$W/fail-probe.sh" "$W/badutf8-probe.sh"
+NOW3=$((NOW + 7200))
+python3 -I "$W/gen.py" "$SP" "$NOW3" 980000 20000
+printf 'null\n' > "$SS/metrics.json"
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW3" --notify-cmd "$SEND" --probe-script "$W/fail-probe.sh" >"$W/sum3.out" 2>&1
+check "failing summary probe leaves check exit code 0" 0 $?
+[ -f "$W/fail-probe.ran" ] && pass "failing probe actually ran" || fail "failing probe did not run"
+python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["generated_at"] == int(sys.argv[2]) else 1)' "$SS/metrics.json" "$NOW3" && pass "failing probe still updates metrics.json" || fail "metrics.json not updated on probe failure"
+cmp -s "$W/summary.prev" "$SS/summary.json" && pass "failing probe keeps the previous summary.json" || fail "failing probe overwrote summary.json"
+NOW4=$((NOW + 10800))
+python3 -I "$W/gen.py" "$SP" "$NOW4" 980000 20000
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW4" --notify-cmd "$SEND" --probe-script "$W/badutf8-probe.sh" >"$W/sum4.out" 2>&1
+check "non-UTF-8 probe output with exit 0 leaves check exit code 0" 0 $?
+[ -f "$W/badutf8-probe.ran" ] && pass "non-UTF-8 probe actually ran" || fail "non-UTF-8 probe did not run"
+cmp -s "$W/summary.prev" "$SS/summary.json" && pass "non-UTF-8 probe keeps the previous summary.json" || fail "non-UTF-8 probe overwrote summary.json"
+
 echo "---"; echo "passed=$PASSED failed=$FAILED"
 [ "$FAILED" -eq 0 ]

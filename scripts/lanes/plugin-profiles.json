@@ -116,7 +116,6 @@
     "Bash(bash scripts/quiet-run.sh suite -- bash scripts/codex/test-*.sh)": "ship",
     "Bash(bash scripts/quiet-run.sh suite -- bash scripts/hermes/test-*.sh)": "ship",
     "Bash(bash scripts/quiet-run.sh suite -- bash scripts/himmelctl/test/test-*.sh)": "ship",
-    "Bash(bash scripts/quiet-run.sh suite -- bash scripts/graphify/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/handover/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/test-*.sh)": "ship",
@@ -131,7 +130,6 @@
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/codex/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/hermes/test-*.sh)": "ship",
     "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/himmelctl/test/test-*.sh)": "ship",
-    "Bash(SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- bash scripts/graphify/test-*.sh)": "ship",
     "Bash(bash \"$HIMMEL_REPO/scripts/handover/chief-kit/himmel-gate.sh\":*)": "ship",
     "Bash(bash scripts/lanes/worker-burn.sh:*)": "ship",
     "Bash(bash scripts/lanes/worker-pr-open.sh:*)": "ship",
@@ -231,7 +229,6 @@
     "playground@claude-plugins-official",
     "qmd@qmd",
     "find-docs@himmel",
-    "graphify@himmel",
     "handover@himmel",
     "luna-correlate@himmel",
     "himmel-ops@himmel",
@@ -681,14 +678,6 @@
       "enable": [],
       "drop": ["lean-skills@himmel"],
       "mcpServers": ["qmd"],
-      "contextBudget": 35000,
-      "contextMode": "standard"
-    },
-    "graphify": {
-      "purpose": "Extract a graph from supplied text with only the T3 result tool",
-      "enable": [],
-      "drop": ["lean-skills@himmel"],
-      "mcpServers": [],
       "contextBudget": 35000,
       "contextMode": "standard"
     },

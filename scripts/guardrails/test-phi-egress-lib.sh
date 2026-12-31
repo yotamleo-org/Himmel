@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test for scripts/guardrails/phi-egress-lib.sh (fence
 # parity by extraction). Exercises the two predicates shared by
-# graphify-fence.sh and refresh-graph-map.sh in isolation; the consumer-level
-# regression coverage lives in test-graphify-fence.sh and
-# test-refresh-graph-map.sh.
+# graphify-fence.sh in isolation; the consumer-level regression coverage lives
+# in test-graphify-fence.sh.
 #
 # Usage: bash scripts/guardrails/test-phi-egress-lib.sh
 # Exit 0 if all cases pass, 1 otherwise.

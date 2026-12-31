@@ -70,7 +70,7 @@ explicit Mode-B path and skip the prompt. Otherwise ask via `AskUserQuestion`:
 > **Where should handover state live?**
 > - **Inside your vault (Recommended)** — a `handovers/` folder in your
 >   luna-style Obsidian vault. State joins the knowledge base (wikilinkable,
->   searchable, graphify-able) and rides the vault's own git. (Mode B)
+>   searchable) and rides the vault's own git. (Mode B)
 > - **External state repo** — a separate directory (typically a dedicated repo)
 >   so handover commits never land on your feature branches. You'll enter the
 >   path. (Mode B)
