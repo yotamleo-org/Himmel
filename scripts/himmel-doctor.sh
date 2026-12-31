@@ -1083,6 +1083,23 @@ _c24_retired_task() {
     esac
 }
 
+_c24_retired_cron_runner() {
+    local map_dir="${GRAPHMAP_BAT_DIR:-$HOME/.claude/graphmap-cadence}"
+    local choices_dir="${GRAPH_CHOICES_BAT_DIR:-$HOME/.claude/graph-choices-cadence}"
+    case "$1:$2" in
+        "HIMMEL-GraphMap-Luna:$map_dir/graphmap-luna.sh"|\
+        "HIMMEL-GraphMap-Himmel:$map_dir/graphmap-himmel.sh"|\
+        "HIMMEL-GraphMapAst-Luna:$map_dir/graphmap-ast-luna.sh"|\
+        "HIMMEL-GraphMapAst-Himmel:$map_dir/graphmap-ast-himmel.sh"|\
+        "HIMMEL-GraphPublish-Himmel:$map_dir/graphmap-publish-himmel.sh"|\
+        "HIMMEL-GraphSemantic-Luna:$map_dir/graphmap-semantic-luna.sh"|\
+        "HIMMEL-GraphChoices:$choices_dir/graph-choices.sh")
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
 _c24_dead_cron_paths() {
     local cron line task cmd words w p runner rline rwords
     cron="$(crontab -l 2>/dev/null)" || return 0
@@ -1091,7 +1108,6 @@ _c24_dead_cron_paths() {
         case "$line" in '#'*) continue ;; *'# HIMMEL-'*) ;; *) continue ;; esac
         task="${line##*# }"
         task="${task%"${task##*[![:space:]]}"}"
-        _c24_retired_task "$task" && continue
         read -r _ _ _ _ _ cmd <<< "$line"
         cmd="${cmd%% # HIMMEL-*}"
         read -r -a words <<< "$cmd"
@@ -1099,9 +1115,11 @@ _c24_dead_cron_paths() {
         for w in ${words[@]+"${words[@]}"}; do
             _c24_word_path "$w" || break
             case "$_c24_p" in *=*) continue ;; esac
-            case "$_c24_p" in /*) runner="$_c24_p"; [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner" ;; esac
+            case "$_c24_p" in /*) runner="$_c24_p" ;; esac
             break
         done
+        if [ -n "$runner" ] && _c24_retired_cron_runner "$task" "$runner"; then continue; fi
+        [ -z "$runner" ] || [ -e "$runner" ] || printf '%s: %s\n' "$task" "$runner"
         while IFS= read -r p; do
             [ -e "$p" ] || printf '%s: %s\n' "$task" "$p"
         done < <(_c24_line_paths ${words[@]+"${words[@]}"})

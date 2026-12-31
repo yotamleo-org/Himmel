@@ -1629,22 +1629,24 @@ c24_run() {
     PATH="$1/probe:$PATH" DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --only C24 --no-color 2>&1
 }
 
-echo "== C24: retired code-map tasks are ignored in expected_tasks and crontab, while live and custom tasks still alert =="
+echo "== C24: retired code-map tasks are ignored in expected_tasks and retired runners, while live and custom runners still alert =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Luna","HIMMEL-GraphMap-Himmel","HIMMEL-GraphMapAst-Luna","HIMMEL-GraphMapAst-Himmel","HIMMEL-GraphPublish-Himmel","HIMMEL-GraphSemantic-Luna","HIMMEL-GraphChoices"]}\n' > "$t/home/.himmel/observability.json"
-fake_cron_lines "$t/probe" "15 06 * * * $t/missing-retired-runner.sh # HIMMEL-GraphMap-Himmel"
+fake_cron_lines "$t/probe" "15 06 * * * $t/home/.claude/graphmap-cadence/graphmap-himmel.sh # HIMMEL-GraphMap-Himmel"
 out="$(c24_run "$t")"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'no cadence tasks expected' && ! grepq "$out" -E '(WARN|FAIL) C24-cadence-registry'; then
-    pass "C24 -> OK (retired code-map tasks ignored in registry and crontab)"
+    pass "C24 -> OK (retired code-map tasks and retired runners ignored)"
 else
     fail "C24 retired-only -> $(printf '%s' "$out" | grep C24)"
 fi
 printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Himmel","HIMMEL-Qmd-Reindex"]}\n' > "$t/home/.himmel/observability.json"
-fake_cron_lines "$t/probe" "15 06 * * * $t/missing-custom-runner.sh # HIMMEL-GraphMap-Custom"
+fake_cron_lines "$t/probe" \
+    "15 06 * * * $t/missing-custom-runner.sh # HIMMEL-GraphMap-Custom" \
+    "20 06 * * * $t/opt/other/graphmap-luna.sh # HIMMEL-GraphMap-Luna"
 out="$(c24_run "$t")"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HIMMEL-Qmd-Reindex' && ! grepq "$out" -F 'HIMMEL-GraphMap-Himmel' \
-    && grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F 'HIMMEL-GraphMap-Custom'; then
-    pass "C24 -> WARN names only the absent live task and FAIL still catches custom task HIMMEL-GraphMap-Custom"
+    && grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F 'HIMMEL-GraphMap-Custom' && grepq "$out" -F 'opt/other/graphmap-luna.sh'; then
+    pass "C24 -> WARN names only the absent live task and FAIL still catches custom runners under custom or reused tags"
 else
     fail "C24 retired+live+custom -> $(printf '%s' "$out" | grep C24)"
 fi
