@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic test for wire-statusline.sh.
-# Pin CLAUDE_CONFIG_DIR to an absolute throwaway folder (or pin HOME when testing unset/whitespace-only CLAUDE_CONFIG_DIR, exact ~, or ~/...) in any case that can reach the HUD config drop; otherwise wire-statusline writes to claude_config_dir()/claude-hud.json (trimmed CLAUDE_CONFIG_DIR with only exact ~ or ~/... expanded against $HOME, or $HOME/.claude when empty).
+# Pin CLAUDE_CONFIG_DIR to an absolute throwaway folder (or pin HOME when testing unset/whitespace-only CLAUDE_CONFIG_DIR, exact ~, or ~/...) whenever a case can write claude-hud.json or purge plugins/claude-hud cache (including replacing an existing statusLine.command; pre-existing cases 1-9 inherit the caller's config dir); otherwise wire-statusline acts on claude_config_dir() (trimmed CLAUDE_CONFIG_DIR with only exact ~ or ~/... expanded against $HOME, or $HOME/.claude when empty).
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/wire-statusline.sh"
