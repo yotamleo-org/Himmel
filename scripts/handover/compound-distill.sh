@@ -9,9 +9,12 @@ usage() {
 compound-distill.sh — distill one week of finished handover records into weekly notes, theme notes, and lesson proposals.
 
 Draws billed model usage; refuses without --billed or HIMMEL_BILLED_OK=1.
-Writes only under --review-dir (dry run) or --out-dir (with --apply), never
-under specs/lessons/ and never through symlinks. Invalid model output writes
-nothing.
+Writes distilled markdown output only under --review-dir (dry run) or --out-dir
+(with --apply), never under specs/lessons/, and refuses if the destination dir,
+its themes/ subdir, or an output file itself is a symlink (parent directories
+above the destination are not checked for symlinks). Invalid model output writes
+no distilled files; note that route.mjs --record still logs the model-routing
+call before claude runs.
 
 Usage:
   compound-distill.sh [--billed] --out-dir DIR --review-dir DIR [options]
@@ -37,7 +40,11 @@ Writes (DEST is --review-dir without --apply, or --out-dir with --apply):
   DEST/proposals-<week>.md  Lesson proposals when present (removed if none).
 
 Environment:
-  HIMMEL_BILLED_OK  Set to 1 to allow the billed call without --billed.
+  HIMMEL_BILLED_OK        Set to 1 to allow the billed call without --billed.
+  COMPOUND_CLAUDE         Override the claude binary (default: claude on PATH).
+  COMPOUND_PREFLIGHT_CMD  Command printing the preflight verdict last
+                          (default: scripts/lib/usage-preflight.sh).
+  COMPOUND_ROUTE_MJS      Override route.mjs path (default: scripts/lanes/route.mjs).
 
 Exit codes:
   0  Succeeded, nothing to compound, usage preflight did not return PROCEED, or --help.

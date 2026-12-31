@@ -4,8 +4,38 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; BUG="$HERE/bug.sh"
 TAB="$(printf '\t')"
 
+usage() {
+  cat <<'EOF'
+append-cr-bugs.sh — bridge /pr-check panel findings into an active handover item's bugs.md.
+
+Best-effort: prints errors to stderr and exits 0 so it never blocks /pr-check.
+
+Usage:
+  append-cr-bugs.sh --bugs <path> --findings <path> [--avail <path>]
+  append-cr-bugs.sh -h | --help
+
+Options:
+  --bugs <path>      Target item's bugs.md file (passed to bug.sh; required).
+  --findings <path>  Existing TSV file of "<finding-id><TAB><severity><TAB><symptom>"
+                     lines (required).
+  --avail <path>     Optional TSV file of "<critic-slug><TAB>ok|unavailable" lines.
+  -h, --help         Show this help and exit 0.
+
+Behavior:
+  For each finding in --findings: opens a new bug if unseen, reopens a matched
+  resolved bug, or skips a matched open/fixing bug. For each open/fixing bug
+  tagged with a CR finding absent from --findings, marks it resolved only when
+  its critic slug (finding-id with trailing -<digits> stripped) is "ok" in
+  --avail, so an unavailable critic cannot falsely resolve an open bug.
+
+Exit codes:
+  0  Always (best-effort, including --help and unknown/missing arguments).
+EOF
+}
+
 bugs="" findings="" avail=""
 while [ $# -gt 0 ]; do case "$1" in
+  -h|--help) usage; exit 0;;
   --bugs) bugs="$2"; shift 2;; --findings) findings="$2"; shift 2;;
   --avail) avail="$2"; shift 2;;
   *) echo "append-cr-bugs: unknown arg $1" >&2; exit 0;;

@@ -3,14 +3,16 @@
 # Exit: 0 ok, 1 bad argument or usage, 2 cron unavailable or library load failed, 3 already armed without --force, 4 crontab or runner failure.
 set -uo pipefail
 
-case "${1:-}" in
-    -h|--help)
-        cat <<'EOF'
+for _a in "$@"; do
+    case "$_a" in
+        -h|--help)
+            cat <<'EOF'
 librarian-cadence.sh — manage the cron schedule around scripts/handover/librarian.sh.
 
 Arming is an operator act; before the first live --apply run, pause the Luna
 auto-committer and Obsidian sync. Without --apply, the generated runner only
-logs the move list (dry-run) and moves nothing.
+logs the move list (dry-run) and moves nothing. Each runner fire appends a
+flow-run ledger row and raises or clears cadence-alert.sh.
 
 Usage:
   librarian-cadence.sh arm [--every-days N] [--apply] [--force] [--dry-run]
@@ -26,24 +28,30 @@ Subcommands and options:
     --apply         Pass --apply to librarian.sh in the generated runner.
     --force         Replace an existing HIMMEL-Librarian crontab entry.
     --dry-run       Print what would be written and installed without changing anything.
-  status            Show whether HIMMEL-Librarian is armed and its last log time.
-  disarm            Remove the crontab entry, runner script, and cadence registration.
+  status            Show whether HIMMEL-Librarian is armed and its last log time
+                    (ignores extra non-help arguments).
+  disarm            Remove the crontab entry, runner script, and cadence registration
+                    (ignores extra non-help arguments other than --dry-run).
     --dry-run       Print what would be removed without changing anything.
-  -h, --help        Show this help and exit 0.
+  -h, --help        Show this help and exit 0 (recognized in any argument position).
 
 Environment:
-  HANDOVER_DIR  Recorded in the generated runner when set at arm time.
-  USER_SLUG     Recorded in the generated runner when set at arm time.
+  HANDOVER_DIR                 Recorded in the generated runner when set at arm time.
+  USER_SLUG                    Recorded in the generated runner when set at arm time.
+  LIBRARIAN_CRONTAB            Crontab binary override (default: crontab).
+  LIBRARIAN_RUNNER_DIR         Runner/log directory (default: $HOME/.claude/librarian-cadence).
+  HIMMEL_OBSERVABILITY_CONFIG  Observability registry config override.
 
 Exit codes:
   0  Succeeded (including disarm when nothing is armed, or --help).
-  1  Unknown subcommand or invalid argument.
+  1  Unknown subcommand or invalid arm argument.
   2  Cron unavailable (missing crontab or unsupported OS) or cadence-cron.sh failed to load.
   3  Already armed (arm without --force).
   4  Crontab read/write or runner creation/chmod failure.
 EOF
-        exit 0 ;;
-esac
+            exit 0 ;;
+    esac
+done
 
 TASK_NAME="HIMMEL-Librarian"
 FLOW="librarian"

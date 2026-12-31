@@ -7,6 +7,39 @@ RS_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=lib.sh
 . "$RS_SELF_DIR/lib.sh"
 
+rs_help() {
+    cat <<'EOF'
+remote-setup.sh — set up and inspect the remote pieces of a Himmel station.
+
+Run each writing subcommand (bot, sudo, monitor) from your Himmel folder in a
+separate plain Terminal (not inside Claude, not with !). status only reads.
+See docs/setup/remote-setup.md.
+
+Usage:
+  remote-setup.sh bot [--replace]
+  remote-setup.sh sudo [--replace]
+  remote-setup.sh monitor
+  remote-setup.sh status [--json]
+  remote-setup.sh -h | --help
+
+Subcommands and options:
+  bot [--replace]   Set up the main Telegram bot and enable the bridge; pass
+                    --replace to switch to a different main bot intentionally.
+  sudo [--replace]  Reserved for part 3 (sudo bot; currently reports FIX).
+  monitor           Configure the monitoring group chat id and monitor bot token.
+  status [--json]   Read-only status check across shipped remote parts (JSON
+                    output on stdout with --json; status lines on stderr).
+  -h, --help        Show this help and exit 0.
+
+Output and exit codes:
+  0  Completed (ends with a "DONE: ..." line), or --help.
+  2  Usage error (unknown subcommand or disallowed option).
+  3  Actionable failure (ends with a "FIX: ..." line).
+EOF
+    RS_FINISHED=1
+    exit 0
+}
+
 rs_usage() {
     {
         case "${1:-}" in
@@ -34,10 +67,14 @@ OPT_JSON=0
 
 SUB=${1:-}
 case "$SUB" in
+    -h | --help) rs_help ;;
     bot | sudo | monitor | status) shift ;;
     *) rs_usage ;;
 esac
 for a in "$@"; do
+    case "$a" in
+        -h | --help) rs_help ;;
+    esac
     rs_flag_allowed "$SUB" "$a" || rs_usage "$SUB"
     case "$a" in
         --replace) OPT_REPLACE=1 ;;

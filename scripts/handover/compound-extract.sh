@@ -8,7 +8,7 @@ usage() {
 compound-extract.sh — extract finished handover records as JSON lines (one per ticket key, sorted by key).
 
 Read-only; no model calls and no network. Selects bucket-root *.md regular files
-(skipping symlinks, filenames containing "console" or "chief", and locked docs
+(skipping symlinks, chief docs, subdirectories such as specs/, and locked docs
 or docs with a locked sibling) that start with a ticket key (KEY-N), were
 modified within --since-days, and have a WRAPPED/HALTED tail status or a Done
 statusCategory in the Jira mirror.

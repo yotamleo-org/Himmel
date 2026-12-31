@@ -2,10 +2,55 @@
 # launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort] [--provider <id>] [--head <40-hex>] [--branch <name>] [--pr <n>]
 set -u
 
+usage() {
+    cat <<'EOF'
+launch-record.sh — append one session launch record in headed-arm-worker format.
+
+Appends to ${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/<name>.log.
+Best-effort on write failure (warns on stderr and exits 0 so the launch proceeds);
+invalid arguments or T3 judge validation failures exit 2 and write nothing.
+
+Usage:
+  launch-record.sh <name> <profile> <lane> <role> [session_id] [model] [route_id] [asked_effort] [--provider <id>] [--head <40-hex>] [--branch <name>] [--pr <n>]
+  launch-record.sh -h | --help
+
+Positional arguments:
+  name          Session name (alphanumeric plus . _ -; max 200 chars).
+  profile       Profile name (lowercase alphanumeric plus -; max 41 chars).
+  lane          One of: native, claudex, codex, openrouter, cloud, t3,
+                antigravity-t3, codex-t3, claude-t3, cursor-t3, grok-t3, copilot-t3.
+  role          Role name (lowercase alphanumeric plus -; max 31 chars).
+  session_id    Optional UUID or t3:<threadId> (required as t3:* for T3 judges).
+  model         Optional model name (default: default; non-default required for T3 judges).
+  route_id      Optional 12-hex route id or "none" (12-hex required for T3 judges).
+  asked_effort  Optional 3-10 lowercase letter effort (required for T3 judges).
+
+Options:
+  --provider <id>    Provider id (required for T3 judges).
+  --head <40-hex>    40-hex commit SHA (required for T3 judges).
+  --branch <name>    Branch name (required for T3 judges).
+  --pr <n>           Positive PR number.
+  -h, --help         Show this help and exit 0.
+
+T3 judge uniqueness:
+  When role is "judge" on a T3 lane or t3:* session_id, refuses (exit 2) if any
+  required field is missing, if a launch log cannot be read, or if route_id
+  already has a T3 judge record.
+
+Environment:
+  HIMMELCTL_CACHE_DIR  Cache root for launch-logs/ (default: $HOME/.claude/himmel).
+
+Exit codes:
+  0  Record written, --help, or best-effort warning (cache dir unset/unwritable).
+  2  Bad or missing argument, invalid value, or T3 judge validation/duplicate refusal.
+EOF
+}
+
 provider="" head="" branch="" pr=""
 pos=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        -h|--help) usage; exit 0 ;;
         --provider) [ "$#" -ge 2 ] || { echo "launch-record: --provider requires a value" >&2; exit 2; }; provider="$2"; shift 2 ;;
         --head) [ "$#" -ge 2 ] || { echo "launch-record: --head requires a value" >&2; exit 2; }; head="$2"; shift 2 ;;
         --branch) [ "$#" -ge 2 ] || { echo "launch-record: --branch requires a value" >&2; exit 2; }; branch="$2"; shift 2 ;;

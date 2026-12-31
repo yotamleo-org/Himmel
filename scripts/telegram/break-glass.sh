@@ -14,6 +14,12 @@ case "${1:-}" in
         cat <<'EOF'
 break-glass.sh — operator break-glass operations invoked through auto-action.sh.
 
+TRUST BOUNDARY: Must ONLY be reached through auto-action.sh on the trusted
+Telegram bridge's typed path (operator id, allowed chat, whole non-forwarded
+non-caption message, per-op TELEGRAM_AUTO_ACTIONS allowlist) and, for every op
+except station-status, after the bridge's one-time /confirm <code> gate;
+mutating ops here (including --admin revert/merge) enforce no confirmation or
+allowlist check themselves.
 Operations refuse (exit 19) when CLAUDECODE is set. Scrubs *_OK,
 TELEGRAM_BOT_TOKEN, and TELEGRAM_OWN_POLLER before running operations.
 
@@ -39,14 +45,35 @@ Operations (pass "-" where an argument is unused):
                              Run chief-kit/close-wrapped-worker.sh on one worker
                              (exits 1 if refused) or on all fleet workers ("-",
                              exits 0 even if some are refused).
-  relaunch-chief <name|-> -  Run chief.sh next --name <name> ("-" defaults to
-                             console) and wake the registered T3 chief thread.
+  relaunch-chief <name> -    Run chief.sh next --name <name> and wake the
+                             registered T3 chief thread onto the successor doc.
   restart-bridge - -         Schedule a user systemd restart of
                              telegram-bridge.service in 3 seconds.
   allow-rule <id> <sha256>   Add the reviewed rule <id> from allow-rules.json to
                              <primary>/.claude/settings.local.json when <sha256>
                              (64 lowercase hex chars) matches the rule text;
                              idempotent, backs up an existing file before writing.
+
+Environment:
+  BRIDGE_ROOT                Bridge root for waiter heartbeat files
+                             (default: $HOME/.claude/handover/bridge).
+  BREAK_GLASS_PRIMARY        Primary checkout override.
+  BREAK_GLASS_GH             gh binary override (default: gh).
+  BREAK_GLASS_SYSTEMCTL      systemctl binary override (default: systemctl).
+  BREAK_GLASS_RESTART_CMD    Restart command override for restart-bridge.
+  BREAK_GLASS_CHIEF_CMD      chief.sh command override for relaunch-chief.
+  BREAK_GLASS_SEND_CMD       t3-send.sh command override.
+  BREAK_GLASS_THREAD_CMD     chief-thread.sh command override.
+  BREAK_GLASS_USAGE_CMD      Usage preflight command override.
+  BREAK_GLASS_FLEET          Chief fleet manifest JSON path override.
+  BREAK_GLASS_STATE          State dir for revert markers and wake messages
+                             (default: $HOME/.himmel/state/break-glass).
+  BREAK_GLASS_MERGE_TRIES    Revert PR merge retry count (default: 10).
+  BREAK_GLASS_MERGE_SLEEP    Seconds between revert merge retries (default: 3).
+  BREAK_GLASS_ALLOW_REGISTRY allow-rules.json path override.
+  BREAK_GLASS_ALLOW_TARGET   Target settings.local.json path override.
+  BREAK_GLASS_CR_RESET       cr-reset.sh path override.
+  BREAK_GLASS_CLOSE_CMD      close-wrapped-worker.sh command override.
 
 Exit codes:
   0   Done (or --help).
