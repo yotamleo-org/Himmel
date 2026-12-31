@@ -23,7 +23,7 @@ usage() {
     exit 2
 }
 
-repo="yotamleo/Himmel"; manifest=""; noci_min=10; slow_min=45; idle_h=3; notify=0
+repo="yotamleo-org/Himmel"; manifest=""; noci_min=10; slow_min=45; idle_h=3; notify=0
 chief=""
 num() { case "$1" in ''|*[!0-9]*) usage ;; esac; }
 while [ "$#" -gt 0 ]; do
