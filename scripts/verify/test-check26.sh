@@ -504,10 +504,12 @@ spec = importlib.util.spec_from_file_location("verify", root + "/scripts/evidenc
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 v = mod.Verifier(argparse.Namespace(anchor=root, replay=False, profile="ready"))
-print("page files: %d" % len(names))
-print("\n".join(p for p in names if not mod.asks_for_a_picture(v, p)))
+asks = mod.asks_for_a_picture
+args = [v, None, names][:asks.__code__.co_argcount]
+without = [p for p in names if not asks(v, p, *args[2:])]
+print("page files: %d, without a picture: %s" % (len(names), " ".join(without) or "none"))
 ' "$ROOT" "$SYNC/styles.css" site/src/trail/trail.css scripts/config-ui/public/index.html 2>/dev/null)"
-check "26p16: of three named page files, none goes without a picture" "$EXCUSED" "page files: 3"
+check "26p16: of three named page files, none goes without a picture" "$EXCUSED" "page files: 3, without a picture: none"
 
 EVSCR="$(himmel_judge_scratch_root)" || { echo "FAIL - no judge scratch root" >&2; exit 1; }
 [ -d "$EVSCR" ] || (umask 077 && mkdir -p "$EVSCR") || { echo "FAIL - cannot create $EVSCR" >&2; exit 1; }

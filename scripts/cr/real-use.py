@@ -35,7 +35,7 @@ WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
-SET_UP = re.compile(r'^(?:(?:cd|pushd|export|set|source|echo|printf|\.)(?:\s|$)|\w+=\S*$)')
+SET_UP = re.compile(r'^(?:(?:cd|pushd|export|set|source|\.)(?:\s|$)|(?:echo|printf)(?!\S)[^|]*$|\w+=\S*$)')
 SHELL_C = re.compile(r"""^(?:\S*/)?(?:ba|z)?sh\s+-\w*c\s+(['"])(.*)\1(?:\s*(?:2>&1|[|>].*))*$""")
 PREFIX = re.compile(r'^(?:(?:env|time|nice(?:\s+-n\s*\d+)?|timeout(?:\s+-\S+)*(?:\s+\d+[smhd]?)+|\w+=\S*)\s+)+')
 GIT_LOG = re.compile(r'^commit [0-9a-f]{40}\b')

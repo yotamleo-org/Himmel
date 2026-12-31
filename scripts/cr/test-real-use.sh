@@ -452,7 +452,8 @@ for c in 'cd /tmp/x && bash scripts/test-x.sh' 'cd /tmp/x; CI=1 npm test' "bash 
     assert_eq "$rc" 1 "substance: '$c' is a suite run"
     assert_has "$out" "runs a test suite" "substance: '$c' is refused as one"
 done
-for c in 'cd /tmp/x && bash scripts/x.sh' "bash -c 'cd /tmp/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /tmp/x && timeout 600 bash scripts/x.sh; echo rc=$?'; do
+for c in 'cd /tmp/x && bash scripts/x.sh' "bash -c 'cd /tmp/x && x-tool run'" 'bash scripts/x.sh && bash scripts/test-x.sh' 'cd /tmp/x && timeout 600 bash scripts/x.sh; echo rc=$?' \
+    "echo '{}' | bash scripts/hooks/x.sh && bash scripts/test-x.sh" "printf '{}' | bash scripts/x.sh; bash scripts/test-x.sh"; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 0 "substance: '$c' starts the feature ($out)"
