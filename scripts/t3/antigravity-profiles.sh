@@ -495,7 +495,8 @@ for p in $SELECTED; do
         | ($reg[0].profiles[$p] | .skillAllow + [.localSkills[]?.include[]]) as $wanted
         | ($admitted | split("\n") | map(split("\t")[1])) as $via
         | $wanted - $actual == [] and $actual - $wanted - $via == []
-          and ($wanted | length) <= 22 and ($actual | length > 0 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
+          and ($wanted | length <= 22 and length == (unique | length))
+          and ($actual | length > 0 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
         [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
         printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"
     fi

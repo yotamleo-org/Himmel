@@ -964,8 +964,12 @@ expect_eq "worker resolves only allowed operational skills" "$(jq -c '[.entries[
 expect_eq "worker materializes an explicit empty external MCP config" "$(jq -c . "$worker_home/config/mcp_config.json")" '{"mcpServers":{}}'
 expect_ok "worker home passes check" worker_env bash "$GEN" --check --profile worker
 jq '.profiles.worker += {skillAllow:["a1"],allowPluginSkills:["b@mp"]}' "$T/worker-registry.json" > "$T/worker-registry-admit.json"
+rm "$worker_home/config/skills.json"
 expect_ok "worker takes the skills of a plugin it admits" worker_env env T3_AP_REGISTRY="$T/worker-registry-admit.json" bash "$GEN" --apply --profile worker
 expect_eq "worker holds its listed skill and the admitted plugin's" "$(jq -c '[.entries[].include_only[]] | sort' "$worker_home/config/skills.json")" '["a1","b1"]'
+jq '.profiles.worker.skillAllow += ["a1"]' "$T/worker-registry-admit.json" > "$T/worker-registry-twice.json"
+out="$(worker_env env T3_AP_REGISTRY="$T/worker-registry-twice.json" bash "$GEN" --check --profile worker 2>/dev/null)"
+expect_ok "a skill listed twice does not qualify" grep -q '^NOT OK antigravity_worker;.*worker operational skills are missing, duplicated' <<<"$out"
 if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry.json" > "$T/worker-registry-new.json" &&
     mv "$T/worker-registry-new.json" "$T/worker-registry.json"; then
     out="$(worker_env bash "$GEN" --check --profile worker 2>/dev/null)"; rc=$?
