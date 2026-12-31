@@ -397,6 +397,14 @@ test('rows in pieces before the window still give the start of the log and keep 
   assert.equal(readChainDenyRows({ HOME: repo }, repo, window).readable, 1);
 
   unlinkSync(oldPiece);
+  const parts = outOfOrder.map((row, i) => {
+    const part = oldPiece.replace(/jsonl$/, `p000${i + 1}.jsonl.gz`);
+    writeFileSync(part, gzipSync(Buffer.from(toJsonl([row]))));
+    return part;
+  });
+  assert.deepEqual(await read(), before);
+
+  for (const part of parts) unlinkSync(part);
   writeFileSync(join(logs, 'hook-runs.2026-12-01_2026-12-02.te-1-1.jsonl'), toJsonl([{ ...oldRow, origin: 'test' }]));
   writeFileSync(live, toJsonl([newRow]));
   assert.deepEqual(await read(), twice([1, 0, newRow.ts]));

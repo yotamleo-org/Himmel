@@ -307,18 +307,21 @@ function startOfPiece(path) {
 
 function startBeforeWindow(livePath, window) {
   const gone = new Set();
+  let start = null;
   for (let retry = true; retry;) {
     retry = false;
+    let from = null;
     for (const piece of listOlderPieces(livePath, window)) {
+      if (start !== null && piece.baseKey !== from) break;
       try {
-        const start = startOfPiece(piece.path);
-        if (start !== null) return start;
+        start = earliest(start, startOfPiece(piece.path));
+        from = piece.baseKey;
       } catch (e) {
         if (e?.code === 'ENOENT' && !piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); retry = true; break; }
       }
     }
   }
-  return null;
+  return start;
 }
 
 function createTally(firstDay, lastDay) {
@@ -589,11 +592,15 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
   async function merge(files, missing, older, worktreesUnreadable, window, gone) {
     const tally = createTally(window.firstDay, window.lastDay);
     for (const pieces of older.logs) {
+      let start = null, from = null;
       for (const f of pieces) {
+        if (start !== null && f.baseKey !== from) break;
         const s = await summaryOf(f, 'run', window);
         if (s.changed && !gone.has(f.file)) return { changed: f.file, cacheable: false };
-        if (Number.isFinite(s.start)) { tally.addCounted({}, s.start); break; }
+        start = earliest(start, s.start ?? null);
+        from = f.baseKey;
       }
+      tally.addCounted({}, start);
     }
     const sources = {}, denyRows = [];
     let cacheable = true;
@@ -638,7 +645,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         return e?.code === 'ENOENT' ? null : { file, identity: null, dev: null, ino: null, isPiece };
       }
     };
-    const pieceEntry = ({ path }) => statEntry(path, true) ?? { file: path, identity: 'gone', dev: null, ino: null, isPiece: true };
+    const pieceEntry = ({ path, baseKey }) => ({ ...(statEntry(path, true) ?? { file: path, identity: 'gone', dev: null, ino: null, isPiece: true }), baseKey });
     const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
     const older = { logs: [], only: 0 };
     for (const name of ['skip', 'run']) {
