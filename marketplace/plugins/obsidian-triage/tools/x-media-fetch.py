@@ -1007,15 +1007,16 @@ def fxt_probe(x: dict):
     X_MEDIA_FXT_CMD runs "<cmd> <api-url>" and reads the JSON from its stdout."""
     url = _fxt_url(x)
     try:
+        t = _cap(FXT_TIMEOUT)
         override = os.environ.get("X_MEDIA_FXT_CMD")
         if override:
             p = subprocess.run(shlex.split(override) + [url], capture_output=True,
-                               text=True, timeout=FXT_TIMEOUT)
+                               text=True, timeout=t)
             raw = p.stdout
         else:
             req = urllib.request.Request(url, headers={
                 "Accept": "application/json", "User-Agent": "x-media-fetch/1.0"})
-            with urllib.request.urlopen(req, timeout=FXT_TIMEOUT) as r:
+            with urllib.request.urlopen(req, timeout=t) as r:
                 raw = r.read().decode("utf-8", "replace")
         data = json.loads(raw)
     except Exception as e:
@@ -1727,8 +1728,10 @@ def reprobe_no_video(args) -> int:
             time.sleep(_cap(PROBE_DELAY_S))
         if _budget_spent():
             break
-        probed += 1
         result, duration = _probe_logged(x, relpath)
+        if result == "error" and _budget_spent():
+            break
+        probed += 1
         if args.backfill_articles and result in ("no-video", "gone"):
             text, has_crlf = read_clip(p)
             _fm, fm_raw, body, present = parse_frontmatter(text)
@@ -1912,11 +1915,16 @@ def enrich_batch(args, selected, matched_total, remaining, run):
     py = scrapling_python()
     scrapling = py if py and scrapling_permitted(args.vault, "https://x.com/") else None
     for p, x in clip_queue.tracking(selected, lambda c: c[0]):
+        if RATE_LIMIT_S > 0:
+            if not _budget_spent():
+                time.sleep(_cap(RATE_LIMIT_S))
+            if _budget_spent():
+                run["unstarted"] += 1
+                continue
         n_selected += 1
+        _note_attempt(p)
         relpath = p.relative_to(args.vault).as_posix()
         try:
-            if RATE_LIMIT_S > 0:
-                time.sleep(RATE_LIMIT_S)
             text0, _crlf0 = read_clip(p)
             fm0, _raw0, body0, present0 = parse_frontmatter(text0)
             fm0 = fm0 or {}
@@ -2447,28 +2455,30 @@ def main():
         started = 0
         for i, (p, x, probe) in enumerate(cands):
             if _budget_spent():
-                run["unstarted"] = len(cands) - i
+                run["unstarted"] += len(cands) - i
                 return
             if probe:
                 if PROBE_DELAY_S > 0:
                     time.sleep(_cap(PROBE_DELAY_S))
                     if _budget_spent():
-                        run["unstarted"] = len(cands) - i
+                        run["unstarted"] += len(cands) - i
                         return
                 run["probed"] += 1
                 with clip_queue.tracked(p):
                     probed = probe_clip(p, x, p.relative_to(args.vault).as_posix())
+                if probed == "error" and _budget_spent():
+                    run["unstarted"] += len(cands) - i
+                    return
                 if probed not in PROBE_MEDIA:
                     _note_attempt(p)
                     continue
                 if _budget_spent():
-                    run["unstarted"] = len(cands) - i
+                    run["unstarted"] += len(cands) - i
                     return
             if (started or run["shared"]) and _no_room_for_fetch():
-                run["unstarted"] = len(cands) - i
+                run["unstarted"] += len(cands) - i
                 return
             started += 1
-            _note_attempt(p)
             yield p, x
 
     enrich_batch(args, stream(), matched_total, remaining, run)
