@@ -2,7 +2,7 @@
 # evidence: A second session cannot take a job whose holder has been quiet for years, on this machine or another one; an explicit takeover gets it and is logged; a start that is killed halfway does not block the next one.
 # verify: fix
 # not-shown: a real second machine; the holder's machine is only a name in the lock file.
-# mutate: scripts/handover/queue-lock.sh::if [ "$dead" -eq 1 ] ||
+# mutate: scripts/handover/queue-lock.sh::mv "$pub" "$lockdir"
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
