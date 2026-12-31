@@ -46,5 +46,5 @@ plant "2. no session joins its ticket" scripts/config-ui/status-model.ts 'for (c
 plant "3. the main branch's log is not read" scripts/config-ui/status-history.ts 'of = mergedOf(log, project);' "merged:"
 plant "4. a damaged ledger line is passed over" scripts/config-ui/status-reader.ts 'if (damaged) throw new Error(' "broken state file"
 plant "5. no ticket reaches its version" scripts/config-ui/status-model.ts 'push(keysOf, v, key);' "tickets:"
-plant "6. the token is not asked for" scripts/config-ui/server.ts 'if (!session && !sameToken(' "token:"
+plant "6. the token is not asked for" scripts/config-ui/server.ts 'if (!session && !holds(' "token:"
 echo "EVIDENCE-CLAIM holds"

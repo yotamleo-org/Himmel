@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Contract suite for the tracker seam (spec section 2,
-# invariants I5 and I6): ONE case list run against three backends.
-#   jira   replayed from scripts/lib/fixtures/tracker/jira/ through JIRA_CMD
-#   local  a real temp store (TRACKER_STORE)
-#   none   no tracker: rc 4 / no-ops, ids still mint in the local store (I4)
-# Then the I5 cases (20 concurrent mints; dead-pid and live-pid lock) and the
-# HIMMEL_ADAPTER_LEDGER one-line-per-op check.
 # shellcheck disable=SC2015,SC2030,SC2031  # the ok/bad idiom and per-backend subshell counters are deliberate
 set -uo pipefail
 

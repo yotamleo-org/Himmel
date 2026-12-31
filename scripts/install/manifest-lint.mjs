@@ -99,12 +99,6 @@
 //                            | string — armed-vs-not for a
 //                            | generated cadence runner dir; staleness itself
 //                            | stays advisory (himmel-update.sh's own nudge).
-//   cmd:guardrail_block_status | script: string — parses
-//                            | guardrail-block.mjs's own `status` output;
-//                            | mode=global never reaches 'present' (the CLI's status verb cannot
-//                            | attest all 3 guardrail hooks, only that at
-//                            | least one is wired; a richer verb is a
-//                            | follow-up, not built here).
 //   cmd:telegram_getme       | envFile: string; tokenKey: string; apiModule:
 //                            | string — shells out to
 //                            | `bun -e` to call the REAL getMe() at
@@ -189,7 +183,7 @@ import path from 'node:path';
 import installEngine from '../himmelctl/lib/install-engine.js';
 
 const KINDS = ['hook', 'plugin', 'dep', 'wiring', 'vault', 'scheduler', 'lane', 'mcp'];
-const PROBE_TYPES = ['file-exists', 'git-hooks', 'settings-key', 'settings-hooks', 'cmd:has_qmd', 'qmd-index', 'qmd-daemon', 'mcp-registered', 'handover-dir', 'dep', 'cmd:is_himmel_dev', 'telegram-access', 'cmd:codex_provisioned', 'cmd:cadence_armed', 'cmd:guardrail_block_status', 'cmd:telegram_getme', 'cmd:whisper_ready', 'cmd:statechart_ready', 'cmd:python_interpreter', 'distinct-tokens', 'luna-sources', 'cadence-coherence', 'cadence-runs', 'phi-coherence', 'engine-allowlist', 'bridge-health', 'bridge-persistence', 'observability-stack', 'observability-grafana']; // t13b-ok: probe type names only, qmd-daemon is a manifest probe id
+const PROBE_TYPES = ['file-exists', 'git-hooks', 'settings-key', 'settings-hooks', 'cmd:has_qmd', 'qmd-index', 'qmd-daemon', 'mcp-registered', 'handover-dir', 'dep', 'cmd:is_himmel_dev', 'telegram-access', 'cmd:codex_provisioned', 'cmd:cadence_armed', 'cmd:telegram_getme', 'cmd:whisper_ready', 'cmd:statechart_ready', 'cmd:python_interpreter', 'distinct-tokens', 'luna-sources', 'cadence-coherence', 'cadence-runs', 'phi-coherence', 'engine-allowlist', 'bridge-health', 'bridge-persistence', 'observability-stack', 'observability-grafana']; // t13b-ok: probe type names only, qmd-daemon is a manifest probe id
 const ITEM_KEYS = ['id', 'kind', 'scopes', 'profiles', 'deps', 'probe'];
 const OPTIONAL_ITEM_KEYS = ['install', 'unwire', 'removable', 'offboard', 'contributorScopes', 'provenance', 'noNetwork', 'healthScope', 'repo'];
 const INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'config', 'observability', 'cadence'];
@@ -367,11 +361,6 @@ function checkProbeShape(probe, label, errors) {
       if (typeof probe.envVar !== 'string') errors.push(`${label}: probe type 'cmd:cadence_armed' requires 'envVar' (string)`);
       if (typeof probe.defaultSubdir !== 'string') errors.push(`${label}: probe type 'cmd:cadence_armed' requires 'defaultSubdir' (string)`);
       reportExtra(['resolver', 'envVar', 'defaultSubdir']);
-      break;
-    }
-    case 'cmd:guardrail_block_status': {
-      if (typeof probe.script !== 'string') errors.push(`${label}: probe type 'cmd:guardrail_block_status' requires 'script' (string)`);
-      reportExtra(['script']);
       break;
     }
     case 'cmd:telegram_getme': {

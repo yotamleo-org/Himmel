@@ -620,9 +620,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 ## himmel-doctor (`scripts/himmel-doctor.sh`)
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
-`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
-user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
-retired earlier and the ids were NOT renumbered), C3 dirty
+`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail (report only), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
@@ -677,8 +675,7 @@ usage, 3 scrapling missing (install hint on stderr), 4 fetch failed (status on
 stderr). Companion PreToolUse hook `scripts/hooks/redirect-webfetch-walled-hosts.sh`
 (matcher `WebFetch`) denies WebFetch on a walled host and prints that exact
 command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
-Suites: `scripts/web/test-fetch-url.sh`,
-`scripts/hooks/test-redirect-webfetch-walled-hosts.sh`. Codex has no WebFetch
+Suite: `scripts/web/test-fetch-url.sh`. Codex has no WebFetch
 tool, so `.codex/hooks.json` carries no twin.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)

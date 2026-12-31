@@ -108,7 +108,8 @@ test("every Setup and Configure password has an accessible show/hide button", ()
 
 test("the real delegated show/hide handler only changes DOM visibility, never reads or stores the value", () => {
   const source = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
-  const body = /document.addEventListener\("click", \(e\) => \{([\s\S]*?)\n\}\);/.exec(source)![1];
+  const handlers = [...source.matchAll(/document\.addEventListener\("click", \(e\) => \{([\s\S]*?)\n\}\);/g)].map((m) => m[1]);
+  const body = handlers.find((h) => h.includes('dataset.act === "reveal"'))!;
   const click = new Function("e", "feed", "currentPage", body);
   let stopped = 0;
   const input = { type: "password", get value(): string { throw new Error("reveal must not read the value"); } };

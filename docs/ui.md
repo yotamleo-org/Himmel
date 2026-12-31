@@ -146,7 +146,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   user unit that serves the same pages on a fixed `127.0.0.1` port (47391, or `--port N`)
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
-  so the URL survives restarts: `--service url` prints the bookmark, `status` and
+  so the URL survives restarts. Setting a new password renews it, so take the link again
+  after that: `--service url` prints the bookmark, `status` and
   `uninstall` do what they say (uninstall also deletes the token file). The service's own
   output shows the address without the token; `--service url` prints the full link. It needs
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
@@ -308,6 +309,8 @@ what is parked, and what needs you. The goal is one sentence, written with
 
 In Breakdown every row of the order of work says a state (in review, being built, waits, merged, part on main, let go or not
 known), what it waits for, and how many of its tickets are on main.
+The same list holds the dropped work that was not let go: a piece stands under the line that names its ticket, and the pieces on no line
+of the chosen version follow under **Dropped work on no line**. A search or a ticket filter shows those in their own blocks again.
 
 Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is

@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-ledger-amend-auth.sh - suite for ledger-amend-auth.js, the
-# rule every CR gate reader applies before it merges amend rows:
-#   1. no signed row yet: every amend is honoured (the cutover is unset).
-#   2. a signed row sets the cutover: rows above it are honoured unsigned,
-#      a lowering amend below it counts only with a valid mac.
-#   3. a tampered set, a mac moved to another finding or branch, a forged mac.
-#   4. a non-lowering amend (verdict agreed, severity crit, reason) is kept.
-#   5. no GO key: nothing to verify against, every row is honoured.
-#   6. ledger-append.sh writes amends the reader verifies.
-#
+# test-ledger-amend-auth.sh: suite for ledger-amend-auth.js.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 _TK='ACME-'

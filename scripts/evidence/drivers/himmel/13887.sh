@@ -4,6 +4,7 @@
 # verify: fix
 # mutate: scripts/lib/worktree-ceiling.sh::DOCTORCAD_WORKTREE_PRUNE=off ]
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 unset XDG_STATE_HOME GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

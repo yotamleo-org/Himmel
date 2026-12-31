@@ -122,6 +122,9 @@ matrix_rc() (
   mkdir -p "$KF_REPO/scripts/ci"
   printf 'cat plan\n' > "$KF_REPO/scripts/ci/run-shell-tests.sh"
   printf '[RUN ] %s\n' "${KF_G2_SUITES[@]}" > "$KF_REPO/plan"
+  : > "$KF_REPO/scripts/ci/suite-tiers.tsv"
+  [ "${3:-}" != quarantine ] || printf '%s\tquarantine\tfixture\n' "${KF_G2_SUITES[0]}" > "$KF_REPO/scripts/ci/suite-tiers.tsv"
+  [ "${3:-}" != no-tiers ] || rm "$KF_REPO/scripts/ci/suite-tiers.tsv"
   if [ "$1" = full ]; then
     bash "$XF_HERE/../ci/impacted-selection.sh" "" > "$T/manifest" || exit 1
   else
@@ -148,6 +151,11 @@ t_eq "a trust-path change: a suite the pull request tier leaves out is the one l
 t_eq "a trust-path change: the one left to run is the suite left out" "${KF_G2_SUITES[1]}" "$(cat "$T/uncovered")"
 t_eq "a full manifest under CI's pull request tier: the suite that tier leaves out is the one left to run" 1 "$(matrix_rc full env-pr)"
 t_eq "invalid selection cannot stand in for the floor" unusable "$(matrix_rc unknown all)"
+t_eq "full plan: a quarantined suite is not covered by the matrix" 1 "$(matrix_rc full all quarantine)"
+t_eq "full plan: the one left to run is the quarantined suite" "${KF_G2_SUITES[0]}" "$(cat "$T/uncovered")"
+t_eq "pull request plan: a quarantined suite is not covered by the matrix" 1 "$(matrix_rc impacted trust quarantine)"
+t_eq "pull request plan: the one left to run is the quarantined suite" "${KF_G2_SUITES[0]}" "$(cat "$T/uncovered")"
+t_eq "no tier list: the matrix cannot stand in for the floor" unusable "$(matrix_rc full all no-tiers)"
 
 G2="$T/g2"
 mkdir -p "$G2/scripts/ci" "$G2/.github/workflows"
@@ -165,6 +173,7 @@ g2_run() (
   KF_FAILED=0
   export KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$T/g2-manifest"
   : > "$G2/ran"
+  [ -e "$G2/scripts/ci/suite-tiers.tsv" ] || : > "$G2/scripts/ci/suite-tiers.tsv"
   kf_group2 > "$T/g2.out"
   printf 'ran=%s failed=%s' "$(grep -c . "$G2/ran")" "$KF_FAILED"
 )
@@ -176,19 +185,25 @@ all_but_last=()
 for s in "${KF_G2_SUITES[@]}"; do [ "$s" = "$LAST" ] || all_but_last+=("$s"); done
 
 g2_setup "${all_but_last[@]}"
-t_eq "17 of 18 in the manifest: exactly one suite runs" "ran=1 failed=0" "$(g2_run)"
-t_eq "17 of 18: the one that runs is the missing one" "$LAST" "$(cat "$G2/ran")"
+t_eq "all but one in the manifest: exactly one suite runs" "ran=1 failed=0" "$(g2_run)"
+t_eq "all but one: the one that runs is the missing one" "$LAST" "$(cat "$G2/ran")"
 g2_setup "${KF_G2_SUITES[@]:2}"
-t_eq "16 of 18 in the manifest: both missing suites run" "ran=2 failed=0" "$(g2_run)"
-t_eq "16 of 18: the two that run are the missing ones" "$(printf '%s\n' "${KF_G2_SUITES[@]:0:2}" | sort)" "$(sort "$G2/ran")"
+t_eq "all but two in the manifest: both missing suites run" "ran=2 failed=0" "$(g2_run)"
+t_eq "all but two: the two that run are the missing ones" "$(printf '%s\n' "${KF_G2_SUITES[@]:0:2}" | sort)" "$(sort "$G2/ran")"
 g2_setup "${KF_G2_SUITES[@]}"
-t_eq "18 of 18 in the manifest: none runs" "ran=0 failed=0" "$(g2_run)"
+t_eq "all in the manifest: none runs" "ran=0 failed=0" "$(g2_run)"
+printf '%s\tquarantine\tfixture\n' "$LAST" > "$G2/scripts/ci/suite-tiers.tsv"
+t_eq "all in the manifest, one of them quarantined: that one runs here" "ran=1 failed=0" "$(g2_run)"
+printf 'exit 1\n' > "$G2/$LAST"
+t_eq "a quarantined suite that fails turns the test red" "ran=0 failed=1" "$(g2_run)"
+printf 'echo %s >> "%s"\n' "$LAST" "$G2/ran" > "$G2/$LAST"
+: > "$G2/scripts/ci/suite-tiers.tsv"
 grep -v -F "[RUN ] $LAST" "$G2/plan" > "$G2/plan.cut" && mv "$G2/plan.cut" "$G2/plan"
 t_eq "a suite the manifest names but the plan skips still runs here" "ran=1 failed=0" "$(g2_run)"
 rm -f "$T/g2-manifest"
-t_eq "a missing manifest: all 18 run" "ran=18 failed=0" "$(g2_run)"
+t_eq "a missing manifest: all run" "ran=${#KF_G2_SUITES[@]} failed=0" "$(g2_run)"
 mkdir "$T/g2-manifest"
-t_eq "an unreadable manifest: all 18 run" "ran=18 failed=0" "$(g2_run)"
+t_eq "an unreadable manifest: all run" "ran=${#KF_G2_SUITES[@]} failed=0" "$(g2_run)"
 rmdir "$T/g2-manifest"
 g2_setup "${all_but_last[@]}"
 printf 'exit 1\n' > "$G2/$LAST"

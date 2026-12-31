@@ -16,7 +16,8 @@ trap 'rm -rf "$work"' EXIT
 
 lint() { SHELL_LINT_SKIP_SHELLCHECK=1 bash scripts/lint/shell-lint.sh "$@" 2>&1; }
 show() {
-    local text="${1//"$work/"/}"
+    local dir="$work/" text
+    text="${1//"$dir"/}"
     text="${text//"$work"/<work>}"
     printf '%s\n' "${text:-(no output)}" | sed 's/^/  /'
 }
@@ -58,7 +59,6 @@ changed=(
     scripts/handover/test-merge-on-green.sh
     scripts/himmelctl/test/test-operator-gate.sh
     scripts/hooks/test-block-unresolved-cr-merge.sh
-    scripts/hooks/test-guard-t3-thread-tools.sh
     scripts/hooks/test-stop-chief-idle-guard.sh
     scripts/ledger/test-ceilings-ledger.sh
     scripts/lib/test-afk-sudo.sh
