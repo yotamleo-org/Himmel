@@ -13,14 +13,6 @@
 # drift. Externally-sourced plugins (object "source", e.g. claude-obsidian
 # served from its own marketplace) are curated separately and exempt.
 #
-# Second guard: every onDemandPlugins key MUST also appear in
-# enabledPlugins with value exactly `false`. reconcile-enabled-plugins.sh
-# writes enabledPlugins verbatim and install-plugins.sh's presence-verify
-# reads that key, so an on-demand spec missing from enabledPlugins, or set to
-# `true` there, is a contradiction the installers would resolve
-# inconsistently (installed-and-silently-dropped, or installed-and-enabled
-# against the tier's own intent).
-#
 # Third guard: every marketplace SUFFIX named by an
 # enabledPlugins OR onDemandPlugins key ("<plugin>@<marketplace>") must have a
 # matching extraKnownMarketplaces entry. install-plugins.sh registers
