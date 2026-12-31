@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, liveTestGuard, parseOwnKeys, resolveTestProject,
+  isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, liveTestGuard, markSession, parseOwnKeys, resolveTestProject,
   splitUploadUrl, testProjectConfigDir, writeTargets,
 } from './live-test-guard.js';
 
@@ -201,13 +201,15 @@ describe('the session record a T3 start writes', () => {
   };
   const context = (env: NodeJS.ProcessEnv) => liveTestContext({ procRoot: fakeProc([init, self(30, 1)]), pid: 30, env });
 
-  it.each(['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'])('marks the session named by %s', (name) => {
+  it.each(['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'T3_THREAD_ID'])('marks the session named by %s', (name) => {
     const dir = marked('s-1', 'ACME-1\n');
     expect(context({ HIMMEL_CONFIG_DIR: dir, [name]: 's-1' })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
   });
 
-  it('leaves an ordinary session unmarked: an empty record, or none', () => {
+  it('marks only a non-empty record for this session, leaving an empty or other session unmarked', () => {
     const dir = marked('s-1', '');
+    writeFileSync(join(dir, 'state', 'live-test', 's-marked'), 'ACME-1\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-marked' }).set).toBe(true);
     expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' }).set).toBe(false);
     expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-2' }).set).toBe(false);
   });
@@ -238,11 +240,27 @@ describe('the session record a T3 start writes', () => {
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
   });
 
-  it('leaves a session unmarked when an ancestor with no session id names an unreadable folder', () => {
+  it('reads an ancestor config folder only when that ancestor is claude or carries a session id', () => {
     const other = station({});
     mkdirSync(join(other, 'state', 'live-test', 's-1'), { recursive: true });
-    const root = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`]), self(30, 20)]);
-    expect(liveTestContext({ procRoot: root, pid: 30, env: { CLAUDE_CODE_SESSION_ID: 's-1' } }).set).toBe(false);
+    const plain = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`]), self(30, 20)]);
+    expect(liveTestContext({ procRoot: plain, pid: 30, env: { CLAUDE_CODE_SESSION_ID: 's-1' } }).set).toBe(false);
+    const withId = fakeProc([init, bash(20, 1, [`HIMMEL_CONFIG_DIR=${other}`, 'CLAUDE_CODE_SESSION_ID=s-1']), self(30, 20)]);
+    expect(liveTestContext({ procRoot: withId, pid: 30, env: {} })).toEqual({ set: true, ownKeys: [], configDir: null });
+  });
+
+  it('marks only the worker session id introduced below a launcher ancestor', () => {
+    const dir = station({});
+    const launcher = bash(10, 1, ['CODEX_THREAD_ID=launcher-1']);
+    const worker = claude(20, 10, ['CODEX_THREAD_ID=launcher-1', 'CLAUDE_CODE_SESSION_ID=worker-1', `HIMMEL_CONFIG_DIR=${dir}`]);
+    const root = fakeProc([init, launcher, worker, self(30, 20)]);
+    markSession('own=ACME-1', {
+      procRoot: root,
+      pid: 30,
+      env: { CODEX_THREAD_ID: 'launcher-1', CLAUDE_CODE_SESSION_ID: 'worker-1', HIMMEL_CONFIG_DIR: dir },
+    });
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 'worker-1' })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CODEX_THREAD_ID: 'launcher-1' }).set).toBe(false);
   });
 
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
@@ -253,6 +271,7 @@ describe('the session record a T3 start writes', () => {
       liveTestGuard('/rest/api/3', 'POST', '/issue', { fields: { project: { key: project } } }, url, async <T>() => ({}) as T);
     vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
     vi.stubEnv('CODEX_THREAD_ID', '');
+    vi.stubEnv('T3_THREAD_ID', '');
     try {
       vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-1');
       await expect(write('ACME')).rejects.toThrow(/live-test write refused: .* targets project ACME/);

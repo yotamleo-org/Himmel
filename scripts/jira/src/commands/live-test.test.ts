@@ -18,6 +18,7 @@ beforeEach(() => {
   vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', undefined as unknown as string);
   vi.stubEnv('CLAUDE_CODE_SESSION_ID', undefined as unknown as string);
   vi.stubEnv('CODEX_THREAD_ID', undefined as unknown as string);
+  vi.stubEnv('T3_THREAD_ID', undefined as unknown as string);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -66,28 +67,57 @@ describe('jira live-test --json', () => {
     expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1')).own_keys).toEqual(['ACME-1']);
     expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
     expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1,ACME-2')).own_keys).toEqual(['ACME-1']);
-    expect(readFileSync(join(dir, 'state', 'live-test', 's-1'), 'utf8')).toBe('ACME-1\nACME-1,ACME-2\n');
+    expect(readFileSync(join(dir, 'state', 'live-test', 's-1'), 'utf8')).toBe(`ACME-1\t${dir}\nACME-1,ACME-2\t${dir}\n`);
   });
 
-  it('--mark refuses with no session id, or a value that is no key list, and records nothing', async () => {
+  it('--mark refuses with no session id, a traversal id, or a value that is no key list, and records nothing', async () => {
     await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('T3_THREAD_ID', 'a..b');
+    await expect(verb(STATION, '--mark', 'own=ACME-1')).rejects.toThrow(/no session id or config dir/);
+    vi.stubEnv('T3_THREAD_ID', undefined as unknown as string);
     vi.stubEnv('CODEX_THREAD_ID', 's-2');
     await expect(verb(STATION, '--mark', 'ACME-1')).rejects.toThrow(/is not own=/);
     await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
   });
 
-  it('a mark made under an overridden config dir holds without the override, and under another one', async () => {
-    vi.stubEnv('CODEX_THREAD_ID', 's-3');
-    await verb(STATION, '--mark', 'own=ACME-1');
-    for (const other of ['', join(dir, 'other')]) {
-      vi.stubEnv('HIMMEL_CONFIG_DIR', other);
-      expect(liveTestContext()).toMatchObject({ set: true, ownKeys: ['ACME-1'] });
-    }
+  it('--mark records a T3 worker carrying only T3_THREAD_ID', async () => {
+    vi.stubEnv('T3_THREAD_ID', 'thread:delegated-task:command%3Amcp%3At3-1');
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+    expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1')).own_keys).toEqual(['ACME-1']);
+    expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
   });
 
-  it('--require refuses when the record cannot be read', async () => {
+  it('--mark with an inherited CLAUDE_CODE_SESSION_ID marks only the worker CODEX_THREAD_ID', async () => {
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'launcher-1');
+    vi.stubEnv('CODEX_THREAD_ID', 'worker-1');
+    expect(JSON.parse(await verb(STATION, '--mark', 'own=ACME-1')).own_keys).toEqual(['ACME-1']);
+    expect(JSON.parse(await verb(STATION, '--require')).context).toBe(true);
+    vi.stubEnv('CODEX_THREAD_ID', undefined as unknown as string);
+    expect(liveTestContext().set).toBe(false);
+    await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
+  });
+
+  it('a mark made under an overridden config dir keeps that config dir without the override or under another one', async () => {
+    vi.stubEnv('CODEX_THREAD_ID', 's-3');
+    mkdirSync(join(dir, 'home', '.himmel'), { recursive: true });
+    writeFileSync(join(dir, 'home', '.himmel', 'himmel.conf'), `${STATION}JIRA_TEST_PROJECT=OTHER\n`);
+    mkdirSync(join(dir, 'other'), { recursive: true });
+    writeFileSync(join(dir, 'other', 'himmel.conf'), `${STATION}JIRA_TEST_PROJECT=OTHER2\n`);
+    await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`, '--mark', 'own=ACME-1');
+    for (const other of ['', join(dir, 'other')]) {
+      vi.stubEnv('HIMMEL_CONFIG_DIR', other);
+      expect(liveTestContext()).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+      expect(JSON.parse(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`, '--require')).test_project).toBe('HTEST');
+    }
+    vi.stubEnv('HIMMEL_CONFIG_DIR', join(dir, 'other'));
+    expect(JSON.parse(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`, '--mark', 'own=ACME-1')).test_project).toBe('HTEST');
+    expect(liveTestContext().configDir).toBe(dir);
+  });
+
+  it('--require refuses when the record cannot be read even though the session is marked', async () => {
     vi.stubEnv('CLAUDE_CODE_SESSION_ID', 's-4');
     mkdirSync(join(dir, 'state', 'live-test', 's-4'), { recursive: true });
+    expect(JSON.parse(await verb(STATION))).toMatchObject({ context: true, own_keys: [], test_project: null });
     await expect(verb(STATION, '--require')).rejects.toThrow(/does not carry the live-test mark/);
   });
 
