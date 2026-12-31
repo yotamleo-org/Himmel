@@ -120,7 +120,7 @@ def chief_session(session):
         "where json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?",
         (session,),
     ).fetchall()
-    return any(thread in records or TITLE.match(title) for thread, title in found)
+    return any(thread in records or TITLE.match(title or "") for thread, title in found)
 
 
 def handover_bucket():

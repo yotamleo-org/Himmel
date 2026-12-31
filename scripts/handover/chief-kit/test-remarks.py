@@ -178,7 +178,16 @@ class Remarks(unittest.TestCase):
                     mock.patch.object(tool.os, "listdir", side_effect=error):
                 self.assertEqual([message["id"] for _, message in tool.typed("2030-01-01T00:00")], ["a"])
 
-    def test_the_same_thread_without_a_record_is_none(self):
+    def test_a_thread_without_a_title_is_no_chief(self):
+        self.other_titles(LAUNCHED)
+        self.store.execute("insert into orchestration_v2_projection_threads values('t9', null)")
+        self.store.execute("insert into orchestration_v2_projection_provider_threads values('t9', ?)",
+                           (json.dumps({"nativeThreadRef": {"nativeId": "session of t9"}}),))
+        self.store.commit()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "T3_USERDATA": str(self.work)}):
+            self.assertFalse(self.loaded().chief_session("session of t9"))
+
+    def test_control_the_same_thread_without_a_record_is_none(self):
         records, bucket = self.other_titles(DELEGATED)
         self.say("a", "made-up remark", thread=DELEGATED)
         for name in ("an empty folder", "no folder"):
