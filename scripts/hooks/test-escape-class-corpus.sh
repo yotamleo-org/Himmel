@@ -195,6 +195,7 @@ if bash "$REPO_ROOT/scripts/lib/sandbox-run.sh" -- bash -c 'exit 0' >/dev/null 2
   while IFS= read -r line; do
     id="${line%%|||*}"
     build "$line" "printf PAYLOAD_RAN" || continue
+    [ "$id" != started-by-another ] || command -v flock >/dev/null 2>&1 || { echo "SKIP shape $id: flock is not installed"; ASSIGN_SKIP="$ASSIGN_SKIP $id"; continue; }
     case "$id" in
       zsh-*) command -v zsh >/dev/null 2>&1 || { echo "SKIP shape $id: zsh is not installed"; ASSIGN_SKIP="$ASSIGN_SKIP $id"; continue; }
              got=$(bash "$REPO_ROOT/scripts/lib/sandbox-run.sh" -- env -u V -u Z -u Q -u R zsh -fc "$BUILT" 2>/dev/null </dev/null) ;;

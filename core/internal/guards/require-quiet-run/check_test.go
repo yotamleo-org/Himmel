@@ -89,6 +89,21 @@ func TestSameAnswerWithoutALibrary(t *testing.T) {
 	}
 }
 
+func TestCommandStartedByAnotherIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the script")
+	}
+	w := newWorld(t)
+	c := call{payload: payloadOf("flock f bash scripts/test-a.sh")}
+	script, err := w.shell(c)
+	if err != nil || script.code != 2 {
+		t.Errorf("the script does not refuse: %+v, %v", script, err)
+	}
+	if got, err := w.port(c); err != nil || got != script {
+		t.Errorf("answers differ\n script %+v\n go     %+v, %v", script, got, err)
+	}
+}
+
 type call struct {
 	group, payload string
 	env            []string
