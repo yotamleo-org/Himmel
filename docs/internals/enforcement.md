@@ -2579,10 +2579,10 @@ function body), and to a `find`/`fd` exec flag (`-exec`, `-execdir`, `-ok`,
 Routine git/gh/mv/cp, non-recursive `rm`, `curl` without a remote-exec pipe,
 and normal `git status`/`commit`/`push` are all allowed.
 
-Deliberately NOT a general shell parser: quoted-payload wrappers (`bash -c
-"rm -rf /"`, `su -c`, `env -S`) and the wrappers that `guard_cmdpos_grammar`
-does not model (`setsid`, `stdbuf`, `flock`, …) are an
-accepted residual gap — this
+Deliberately NOT a general shell parser: quoted payloads, wrappers and commands
+started by another program are read by the shared step
+([below](#command-guards-judge-what-another-program-starts)), and what that step
+does not list is an accepted residual gap — this
 hook plus the auto-mode classifier are the outer defense layers, not an
 arms race against every wrapper permutation. Fails CLOSED on missing `jq`
 or malformed/truncated JSON (a security floor, not a convenience hook — the
@@ -6520,6 +6520,31 @@ for reading secrets, for infrastructure, for graph-tool egress and for `git stas
 (`scripts/hooks/lib/guard-unwrap.sh`): at a command start the word, its options and its run step are dropped,
 and `read`, `smart`, `json` and `log` count as `cat`. The container and hosted-design guards look for their
 program name anywhere in the command and need no such step. Other spellings of the wrapper are not read.
+
+### Command guards judge what another program starts
+
+`guard_unwrap` (`scripts/hooks/lib/guard-unwrap.sh`, Go copy `core/internal/guards/unwrap/unwrap.go`) holds one
+table of programs and the option or place where each takes a command to start: `find`, `fd`, `parallel`, `watch`,
+`flock`, `taskset`, `systemd-run`, `script`, `su`, `ssh` (only its options `ProxyCommand` and `LocalCommand`),
+`rsync`, `tar` and `git`. The command found there goes through the same guard as if it had been typed alone, so for
+`require-quiet-run.sh` a suite started through `git bisect run` or `git rebase -x` needs the quiet run too. A new
+program is a new row in the table, in both copies, never a rule in one guard.
+
+Known limits: this step does not read a command for another machine (`ssh host …`) or for a container (`docker`,
+`podman`). Only what stands in the command line as a plain command is read. Program text in a language of its
+own (`awk`, `sed`, a Makefile), a command named in a settings file or an environment variable, and programs that
+are not in the table are not read. The table does not know every option of the programs in it.
+
+Five live guards judge command text without this step:
+
+- `block-graphify-egress.sh` reads the command with the shared command model (`scripts/lib/bash-ast.sh`); where the
+  model says that a program runs its arguments, the word `graphify` among them counts. A program the model does not
+  know as such a starter, and a command handed to such a starter as one quoted text, are not read.
+- `block-git-stash.sh`, in the Codex list, uses the same model, so a program it does not know is not read there either.
+- `block-docker-privesc.sh` uses the same model and, for such a program, reads on from the word `docker` or
+  `podman`; its text scan looks for that word at any place in each part of the command.
+- `peer-taint-gate.sh` looks for the folders of the peer bridge anywhere in the command, whoever starts it.
+- `block-agent-native-egress.sh` looks for `higgsfield` anywhere in the tool input, so who starts it does not matter.
 
 ### `rtk-hook-guard.sh` — rtk rewrite wrapper
 
