@@ -41,6 +41,35 @@ EOF
 row "a shell root without a matching exit trap fails" 1 "$W/test-shell.sh"
 sed 's/other/root/' "$W/test-shell.sh" >"$W/test-clean.sh"
 row "a shell root with its own exit trap passes" 0 "$W/test-clean.sh"
+cat >"$W/test-args.sh" <<'EOF'
+a="$(mktemp -d "$TMPDIR/first.XXXXXX")"; b="$(mktemp -d "$TMPDIR/other.XXXXXX")"
+trap 'rm -rf "$a" "$b"' EXIT
+EOF
+row "both roots are removed" 0 "$W/test-args.sh"
+sed 's/-rf/-f/' "$W/test-args.sh" >"$W/test-file.sh"
+row "removing only files leaves the roots" 1 "$W/test-file.sh"
+sed 's|b"|b/sub"|' "$W/test-args.sh" >"$W/test-sub.sh"
+row "removing a child leaves the root" 1 "$W/test-sub.sh"
+echo "trap - EXIT" >>"$W/test-args.sh"
+row "a cleared trap no longer removes the roots" 1 "$W/test-args.sh"
+cat >"$W/blocks.test.ts" <<'EOF'
+describe("left", () => {
+  beforeEach(() => {
+    mkdirSync(p, { recursive: true });
+    root = mkdtempSync( // shared
+      join(tmpdir(), "x-"));
+  });
+  afterEach(() => reset());
+  it("one", () => { rmSync(root, { recursive: true }); });
+  it("two", () => {});
+});
+describe("right", () => {
+  afterEach(() => rmSync(root, { recursive: true }));
+});
+EOF
+row "cleanup in a sibling group cannot cover the shared root" 1 "$W/blocks.test.ts"
+sed 's/afterEach(() => reset());/afterEach(() => rmSync(root, { recursive: true }));/' "$W/blocks.test.ts" >"$W/group.test.ts"
+row "cleanup in the same group covers the shared root" 0 "$W/group.test.ts"
 row "a missing file cannot be evaluated" 2 "$W/nope.test.ts"
 
 cd "$repo" || exit 2
