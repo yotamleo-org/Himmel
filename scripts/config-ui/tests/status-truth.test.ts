@@ -437,3 +437,27 @@ test("14220: approval-only checks classify from real gh pr list fields without t
     { pr: null, repo: "Example/Repo", ticket: "PROJ-7", cause: "scope mismatch" },
   ]);
 });
+
+test("14220: newer PR-specific GO clears an earlier ticket-only NO-GO for the same role without resurrecting it in ticket fallback", () => {
+  const ok = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS", startedAt: "2026-01-15T10:00:00Z" };
+  const github = parsePrs(JSON.stringify([
+    { number: 71, headRefName: "feat/proj-3-cleared", headRefOid: HEAD, title: "[PROJ-3] cleared finding", statusCheckRollup: [ok] },
+    { number: 72, headRefName: "feat/proj-4-partial", headRefOid: HEAD, title: "[PROJ-4] reader still unresolved", statusCheckRollup: [ok] },
+  ]));
+  const db = {
+    ...facts().db!,
+    prs: [],
+    verdicts: [
+      { repo: "example/repo", pr: null, branch: "PROJ-3", head: null, qid: "r-old", name: "reader", verdict: "NO-GO" as const, cause: "old ticket-only reader issue", at: "2026-01-15T10:00:00Z" },
+      { repo: "example/repo", pr: null, branch: "PROJ-3", head: "b".repeat(40), qid: "j-old", name: "judge", verdict: "NO-GO" as const, cause: "old head ticket-only judge issue", at: "2026-01-15T10:05:00Z" },
+      { repo: "example/repo", pr: 71, branch: "feat/proj-3-cleared", head: HEAD, qid: "r-new", name: "reader", verdict: "GO" as const, cause: null, at: "2026-01-15T11:00:00Z" },
+      { repo: "example/repo", pr: 71, branch: "feat/proj-3-cleared", head: HEAD, qid: "j-new", name: "judge", verdict: "GO" as const, cause: null, at: "2026-01-15T11:05:00Z" },
+      { repo: "example/repo", pr: null, branch: "PROJ-4", head: null, qid: "r-open", name: "reader", verdict: "NO-GO" as const, cause: "reader still open", at: "2026-01-15T10:00:00Z" },
+      { repo: "example/repo", pr: 72, branch: "feat/proj-4-partial", head: HEAD, qid: "j-ok", name: "judge", verdict: "GO" as const, cause: null, at: "2026-01-15T11:00:00Z" },
+    ],
+  };
+  const m = build({ github, db });
+  expect(m.reviewFindings).toEqual([
+    { pr: 72, repo: "Example/Repo", ticket: "PROJ-4", cause: "reader still open" },
+  ]);
+});

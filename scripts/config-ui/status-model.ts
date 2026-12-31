@@ -269,6 +269,7 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
   const repoMatches = (vRepo: string | null, prRepo: string) => !vRepo || same(vRepo, prRepo) || same(vRepo, prRepo.split("/").pop() ?? "");
   const out: ReviewFinding[] = [];
   const seenTickets = new Set<string>();
+  const prVerdictsByTicket = new Map<string, Verdict[]>();
   for (const p of prs) {
     const dbPr = dbPrs.get(`${p.repo.toLowerCase()}#${p.number}`);
     const live = same(p.repo, f.slug) ? f.github?.get(p.number) : undefined;
@@ -281,6 +282,11 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
       return (Boolean(head) && v.head === head)
         || (Boolean(v.branch) && (v.branch === branch || (Boolean(p.ticket) && v.branch === p.ticket)));
     });
+    if (p.ticket && matching.length) {
+      const list = prVerdictsByTicket.get(p.ticket) ?? [];
+      list.push(...matching);
+      prVerdictsByTicket.set(p.ticket, list);
+    }
     const unresolved = unresolvedVerdicts(matching);
     if (unresolved.length) {
       out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: causesOf(unresolved, plain) });
@@ -289,8 +295,10 @@ function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) =
   }
   for (const t of tickets) {
     if (seenTickets.has(t.key)) continue;
-    const matching = verdicts.filter((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
-    const unresolved = unresolvedVerdicts(matching);
+    const ticketOnly = verdicts.filter((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
+    if (!ticketOnly.length) continue;
+    const unresolved = unresolvedVerdicts([...(prVerdictsByTicket.get(t.key) ?? []), ...ticketOnly])
+      .filter((v) => v.pr === null);
     if (unresolved.length) {
       out.push({ pr: null, repo: f.slug ?? "", ticket: t.key, cause: causesOf(unresolved, plain) });
       seenTickets.add(t.key);

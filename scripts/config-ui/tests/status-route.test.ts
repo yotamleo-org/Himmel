@@ -625,3 +625,36 @@ test("14220: failed PR lookup on a cold load still preserves live main CI runs a
   expect(m.mainCi?.red).toEqual([{ id: "main", runId: 8991, workflow: "ci.yml", commit: "deadbeef1", checks: ["Main is red: CI run 8991 failed at commit deadbeef1."] }]);
 });
 
+test("14220: failed main-CI refresh clears stale running and failed runs instead of keeping them fresh forever", async () => {
+  const b = boot();
+  const prRows = join(b.dir, "gh-prs-refresh.json");
+  const runRows = join(b.dir, "gh-runs-refresh.json");
+  writeFileSync(prRows, JSON.stringify([ghPr(12, "proj-2-review", "feat: [PROJ-2] count")]));
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9200, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+    { databaseId: 9190, status: "completed", conclusion: "failure", createdAt: "2026-01-15T11:00:00.000Z", headSha: HEAD, event: "push" },
+  ]));
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
+
+  const initial = await b.model();
+  expect(initial.sources.github.state).toBe("ok");
+  expect(initial.mainCi?.running).toEqual([{ id: 9200, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(initial.mainCi?.red).toEqual([{ id: "run-9190", runId: 9190, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
+
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then echo 'HTTP 502: bad gateway' >&2; exit 1; fi\ncat '${prRows}'\n`, { mode: 0o755 });
+  b.clock.ahead = 6 * 60_000;
+  const failedRefresh = await b.model();
+  expect(failedRefresh.sources.github.state).toBe("ok");
+  expect(failedRefresh.openPullRequests?.map((p) => p.number)).toEqual([12]);
+  expect(failedRefresh.mainCi).toBeNull();
+
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9210, status: "completed", conclusion: "success", createdAt: "2026-01-15T12:15:00.000Z", headSha: HEAD, event: "push" },
+  ]));
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
+  b.clock.ahead += 6 * 60_000;
+  const recovered = await b.model();
+  expect(recovered.mainCi?.running).toEqual([]);
+  expect(recovered.mainCi?.red).toEqual([]);
+});
+

@@ -410,7 +410,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     ]);
     if (runRes.state === "ok") mainRuns = { state: "ok", runs: runRes.runs };
     else if (runRes.state === "absent") mainRuns = { state: "absent", runs: null };
-    else mainRuns = { state: "error", runs: mainRuns.runs };
+    else mainRuns = { state: "error", runs: null };
     if (!prRes.ok) throw prRes.error;
     const at = new Date(o.now()).toISOString();
     if (!("prs" in prRes.res)) return { value: null, reason: prRes.res.absent };
@@ -479,7 +479,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    const mainUnavailable = mainRuns.state === "reading" || (mainRuns.state === "error" && mainRuns.runs === null);
+    const mainUnavailable = mainRuns.state === "reading" || mainRuns.state === "error";
     const mainCi = readMainCi(env, slug, plain, mainRuns.runs, mainUnavailable);
     return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
