@@ -119,6 +119,10 @@ describe('rule A above rule S, and the apart test (decision 1187)', () => {
     expect(asked(directed, C, []).ground).toBe('door:operator-ask-apart:K-1@unknown');
   });
 
+  it('a parent in two versions is not apart from a key in the second one', () => {
+    expect(placed(asked(directed, N, [], { fixVersions: [C, N] }))).toEqual({ outcome: 'ADMIT', op: 'add', from: null, to: N, ground: `door:operator-ask:${N}` });
+  });
+
   it('the stays row is checked for apart by the version the key holds', () => {
     expect(placed(asked(directed, N, [C], { fixVersions: [N] }))).toEqual({ outcome: 'ADMIT', op: 'add', from: null, to: C, ground: `door:operator-ask-apart:K-1@${N}` });
     expect(placed(asked(directed, N, [C], { fixVersions: [C] }))).toEqual({ outcome: 'ADMIT', op: 'add', from: null, to: C, ground: `door:stays:${C}` });

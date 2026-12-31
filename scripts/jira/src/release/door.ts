@@ -208,10 +208,9 @@ export function apartFrom(input: JudgeInput, q: RequestRow, d: RuledDecision): {
   const held = new Set(heldOf(input, snapOf(input, q.key)));
   if (d.op === 'move' || d.op === 'remove') { if (d.from) held.delete(d.from); }
   if ((d.op === 'add' || d.op === 'move') && d.to) held.add(d.to);
-  const mine = input.versions.find((v) => held.has(v)) ?? null;
   const psnap = snapOf(input, parent);
+  if (heldOf(input, psnap).some((v) => held.has(v))) return null;
   const pv = psnap ? parentVersion(input, parent) : null;
-  if (psnap && pv !== null && pv === mine) return null;
   return { parent, parent_version: !psnap ? 'unknown' : pv ?? 'none' };
 }
 

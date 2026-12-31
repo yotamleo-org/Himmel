@@ -1094,6 +1094,19 @@ describe('the chief\'s lists: priority review, chief placements and asks apart (
     expect(state(ctx()).asks_apart).toEqual(s.asks_apart);
   });
 
+  it('a recorded ruling with the same version on both sides is not in asks_apart, a pair at two versions is', async () => {
+    declared2();
+    const grounds = { 'K-50': 'door:operator-ask-apart:K-1@v1', 'K-51': 'door:operator-apart:K-1@v1', 'K-52': 'door:operator-apart:K-1@v2' };
+    mirror(Object.keys(grounds).map((key) => ({ key, fixVersions: [], sector: 'Planning & tracking' })));
+    for (const key of Object.keys(grounds)) ask(key);
+    await rmRun(ctx(), stub(grounds));
+    expect(receipted('K-50').map((r) => r.ground)).toEqual(['door:operator-ask-apart:K-1@v1']);
+    expect(receipted('K-51').map((r) => r.ground)).toEqual(['door:operator-apart:K-1@v1']);
+    const s = state(ctx());
+    expect(s.asks_apart).toEqual([{ key: 'K-52', ruling: receipted('K-52')[0].id, version: 'v1', parent: 'K-1', parent_version: 'v2' }]);
+    expect(s.priority_review).toEqual([]);
+  });
+
   it('state carries the declaration\'s current and versions, and the key of each open and claimed request (U8)', async () => {
     await setup();
     ask('K-2');
