@@ -15,14 +15,16 @@ const rank = (p) => (PRIO.indexOf(p) + PRIO.length + 1) % (PRIO.length + 1);
 const groupOf = (t, epics) => (t.parent && (!epics || epics.has(t.parent)) ? t.parent : `area:${areaOf(t)}`);
 
 /** Every filter off. A step filter and a hidden column are filters too. */
-export const CLEAR = { q: "", step: "", promise: "", group: "", type: "", prio: "", jira: "", label: "", area: "", blocked: "", owed: "", dropped: "", hide: "" };
+export const CLEAR = { q: "", step: "", promise: "", group: "", type: "", prio: "", jira: "", label: "", area: "", blocked: "", owed: "", unfinished: "", dropped: "", hide: "" };
+
+const unfinished = (t) => t.labels.includes("remainder") && stageOf(t.step) !== "done";
 
 function kept(t, ui) {
   const q = (ui.q ?? "").trim().toLowerCase();
   return (!q || `${t.key} ${t.title}`.toLowerCase().includes(q)) && !list(ui.hide).includes(stageOf(t.step))
     && (!has(ui.promise) || String(t.promise) === String(ui.promise)) && (!has(ui.group) || groupOf(t, ui.epics) === ui.group)
     && (!ui.type || t.type === ui.type) && (!ui.prio || prioOf(t) === ui.prio) && (!ui.jira || jiraOf(t) === ui.jira)
-    && (!ui.label || t.labels.includes(ui.label)) && (!ui.area || areaOf(t) === ui.area) && (!ui.blocked || STOP.has(t.step)) && (!ui.owed || t.owed > 0) && (!ui.dropped || !!t.dropped);
+    && (!ui.label || t.labels.includes(ui.label)) && (!ui.area || areaOf(t) === ui.area) && (!ui.blocked || STOP.has(t.step)) && (!ui.owed || t.owed > 0) && (!ui.unfinished || unfinished(t)) && (!ui.dropped || !!t.dropped);
 }
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
@@ -134,6 +136,7 @@ function filtersOn(model, ui) {
   if (ui.area) on.push(`area ${ui.area}`);
   if (ui.blocked) on.push("Blocked");
   if (ui.owed) on.push("Proof owed");
+  if (ui.unfinished) on.push("Unfinished work");
   if (ui.dropped) on.push("Dropped work");
   for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
   if (ui.step) on.push(list(ui.step).map((s) => stepLabel(model, s)).join(", "));
@@ -170,7 +173,8 @@ export function filters(model, ui, go, work = null) {
   bar.append(field("Ticket type", "",
     ...types.map((type) => chip(type, ui.type === type, { type: ui.type === type ? "" : type })),
     chip("Blocked", ui.blocked, { blocked: ui.blocked ? "" : "1" }, "Waiting on another ticket, or its checks fail."),
-    chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step.")));
+    chip("Proof owed", ui.owed, { owed: ui.owed ? "" : "1" }, "A proof is still owed. Each of these tickets is also counted in its own step."),
+    chip(`Unfinished work · ${fmt(scope.filter(unfinished).length)}`, ui.unfinished, { unfinished: ui.unfinished ? "" : "1" }, "Open tickets that hold the rest of an earlier ask. Extras found in review are not counted.")));
   const prios = [...new Set([...scope.map(prioOf), ...(ui.prio ? [ui.prio] : [])])].sort((a, b) => rank(a) - rank(b));
   const later = (label, any) => {
     const s = pick(label, [["", any]], "");

@@ -25,6 +25,11 @@ test("eight filters combine", () => {
   expect(kept({ promise: "2", group: "area:Reports", type: "Bug", prio: "High", jira: "To Do", label: "docs", area: "Reports", blocked: "1" })).toBe("");
 });
 
+test("unfinished work is the open tickets labelled as the rest of an earlier ask", () => {
+  const marked = all.map((t) => (/-(2|4|13)$/.test(t.key) ? { ...t, labels: [...t.labels, "remainder"] } : t));
+  expect(marked.filter((t) => match(t, { epics, unfinished: "1" })).map((t) => t.key)).toEqual(["PROJ-2", "PROJ-4"]);
+});
+
 test("search takes a name or a number, and combines with a step and a hidden column", () => {
   expect(kept({ q: "CALENDAR" })).toBe("1 10 13");
   expect(kept({ q: "proj-12" })).toBe("12");
