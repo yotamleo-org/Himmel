@@ -242,7 +242,8 @@ chmod +x "$pstate2b/failmv/mv"
 out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix fresh mv-fail: rc=4"; else fail "posix fresh mv-fail: expected rc=4 got rc=$rc"; fi
 assert_has "$out" "failed to publish runner" "posix fresh mv-fail: reports publish failure"
-if [ -f "$pstate2b/tab" ] && run_cadence_posix "$pstate2b" status 2>&1 | grep -q "not armed"; then
+st=$(run_cadence_posix "$pstate2b" status 2>&1)
+if [ -f "$pstate2b/tab" ] && case "$st" in *"not armed"*) true ;; *) false ;; esac; then
   pass "posix fresh mv-fail: crontab installed before mv and rolled back to not armed"
 else
   fail "posix fresh mv-fail: expected crontab install-then-rollback to not armed"
@@ -270,11 +271,11 @@ fi
 rm -f "$pstate2b/bat/upstream-watch.sh"
 out=$(PATH="$pstate2b/failmv:$PATH" run_cadence_posix "$pstate2b" arm --force --time 08:30 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix force missing-runner mv-fail: rc=4"; else fail "posix force missing-runner mv-fail: expected rc=4 got rc=$rc"; fi
-if run_cadence_posix "$pstate2b" status 2>&1 | grep -q "not armed"; then
-  pass "posix force missing-runner mv-fail: status reports not armed instead of pointing at missing runner"
-else
-  fail "posix force missing-runner mv-fail: left ARMED row pointing at missing runner"
-fi
+st=$(run_cadence_posix "$pstate2b" status 2>&1)
+case "$st" in
+  *"not armed"*) pass "posix force missing-runner mv-fail: status reports not armed instead of pointing at missing runner" ;;
+  *) fail "posix force missing-runner mv-fail: left ARMED row pointing at missing runner" ;;
+esac
 
 echo "== test: POSIX disarm removes cron entry AND registry entry =="
 out=$(run_cadence_posix "$pstate" disarm 2>&1); rc=$?
