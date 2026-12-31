@@ -355,5 +355,45 @@ has "runner is a generated script" "cache-health-cadence.sh" "$W/runner/cache-he
 bash "$CAD" disarm >"$W/dis.out" 2>&1
 hasnt "disarm removes the entry" "HIMMEL-CacheHealth" "$W/crontab.txt"
 
+SP="$W/sum-proj"; SS="$W/sum-state"; mkdir -p "$SP"
+python3 -I "$W/gen.py" "$SP" "$NOW" 980000 20000
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW" --notify-cmd "$SEND" >"$W/sum1.out" 2>&1
+check "summary run exits 0" 0 $?
+[ -f "$SS/summary.json" ] && pass "summary.json written by check" || fail "no summary.json"
+NOW2=$((NOW + 3600))
+python3 -I -c '
+import datetime, json, os, sys
+p, t = sys.argv[1], int(sys.argv[2])
+iso = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+row = {"type": "assistant", "uuid": "unew", "timestamp": iso, "message": {
+    "model": "claude-haiku-5-5", "id": "msg_new_%d" % t, "role": "assistant",
+    "usage": {"input_tokens": 2, "cache_creation_input_tokens": 20000, "cache_read_input_tokens": 980000,
+              "output_tokens": 5, "cache_creation": {"ephemeral_1h_input_tokens": 20000, "ephemeral_5m_input_tokens": 0}}}}
+with open(p, "a") as f:
+    f.write(json.dumps(row, separators=(",", ":")) + "\n")
+os.utime(p, (t, t))
+' "$SP/l1.jsonl" "$((NOW + 600))"
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW2" --notify-cmd "$SEND" >"$W/sum2.out" 2>&1
+check "incremental summary run exits 0" 0 $?
+python3 -I -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+since, until = int(sys.argv[2]), int(sys.argv[3])
+ok = (s["schema"] == 1 and s["generated_at"] == until and s["window"] == {"since": since, "until": until}
+      and s["fleet"]["sessions"] == 1 and [r["session"] for r in s["sessions"]] == ["l1"])
+sys.exit(0 if ok else 1)' "$SS/summary.json" "$NOW" "$NOW2" && pass "summary.json holds only the changed session for the last-run window" || fail "summary.json content wrong"
+cp "$SS/summary.json" "$W/summary.prev"
+cat > "$W/fail-probe.sh" <<'SH'
+#!/usr/bin/env bash
+exit 1
+SH
+chmod +x "$W/fail-probe.sh"
+NOW3=$((NOW + 7200))
+python3 -I "$W/gen.py" "$SP" "$NOW3" 980000 20000
+python3 -I "$PY" check --root "$SP" --state-dir "$SS" --now "$NOW3" --notify-cmd "$SEND" --probe-script "$W/fail-probe.sh" >"$W/sum3.out" 2>&1
+check "failing summary probe leaves check exit code 0" 0 $?
+python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["generated_at"] == int(sys.argv[2]) else 1)' "$SS/metrics.json" "$NOW3" && pass "failing probe still updates metrics.json" || fail "metrics.json not updated on probe failure"
+cmp -s "$W/summary.prev" "$SS/summary.json" && pass "failing probe keeps the previous summary.json" || fail "failing probe overwrote summary.json"
+
 echo "---"; echo "passed=$PASSED failed=$FAILED"
 [ "$FAILED" -eq 0 ]

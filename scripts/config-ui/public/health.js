@@ -275,6 +275,12 @@ function searchHtml(feed) {
 }
 
 const pct = (r) => (typeof r === "number" && Number.isFinite(r) ? `${(r * 100).toFixed(1)}%` : "—");
+const fmtUtc = (sec) => (typeof sec === "number" && Number.isFinite(sec) ? new Date(sec * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "");
+function cacheWindowText(w) {
+  if (!w) return "last run window";
+  const a = fmtUtc(w.since), b = fmtUtc(w.until);
+  return a && b ? `${a} – ${b}` : b ? `until ${b}` : "last run window";
+}
 function cacheRow(label, r, cls, attr) {
   const rw = r.rewrites || {}, rt = r.rewrite_tokens || {};
   const inv = rw.invalidated || 0;
@@ -286,26 +292,28 @@ const cacheTrendHtml = (history) => history && history.length >= 2
 function cacheTableHtml(pc) {
   const rows = [...pc.sessions].sort((a, b) => Number((b.rewrites?.invalidated || 0) > 0) - Number((a.rewrites?.invalidated || 0) > 0) || String(a.session).localeCompare(String(b.session)));
   const bodyRows = rows.map((s) => cacheRow(s.session, s, (s.rewrites?.invalidated || 0) > 0 ? "invalidated" : "", ` data-session="${esc(s.session)}"`)).join("");
-  const fleetRow = cacheRow(`Fleet total (${pc.fleet.sessions})`, pc.fleet, "fleet", ` data-row="fleet"`);
+  const fleetRow = cacheRow(`Fleet total · last run window (${pc.fleet.sessions})`, pc.fleet, "fleet", ` data-row="fleet"`);
   return `<div class="scroll"><table class="data cache"><thead><tr><th>session</th><th>read ratio</th><th>ttl</th><th>compacted</th><th>invalidated</th><th>rewrite tokens</th></tr></thead><tbody>${bodyRows}${fleetRow}</tbody></table></div>`;
 }
 function cacheNotes(pc, hasTrend) {
-  const parts = ["last 24h", `read from cache-probe summary${hasTrend ? " and cache-health history" : ""}`];
+  const parts = [cacheWindowText(pc.window), `read from cache-health summary${hasTrend ? " and history" : ""}`];
   if (pc.skipped_files > 0) parts.push(`${pc.skipped_files} unreadable skipped`);
   return parts.join(" · ");
 }
 function promptCacheHtml(health) {
   const pc = health && health.promptCache;
+  const written = pc && pc.state === "ok" ? fmtUtc(pc.generated_at) : "";
+  const heading = `Prompt cache · last run window${written ? ` (written ${written})` : ""}`;
   let body;
   if (!health) body = nodata("loading");
   else if (!pc) body = nodata("prompt cache did not load");
-  else if (pc.state !== "ok") body = `${cacheTrendHtml(pc.history)}${nodata(pc.reason || "no recent session transcripts")}`;
+  else if (pc.state !== "ok") body = `${cacheTrendHtml(pc.history)}${nodata(pc.reason || "no prompt-cache summary yet")}`;
   else {
     const trend = cacheTrendHtml(pc.history);
-    const content = pc.sessions && pc.sessions.length ? cacheTableHtml(pc) : `<div class="empty">No sessions in the window.</div>`;
+    const content = pc.sessions && pc.sessions.length ? cacheTableHtml(pc) : `<div class="empty">No sessions in the last run window.</div>`;
     body = `${trend}${content}<div class="ro">${esc(cacheNotes(pc, Boolean(trend)))}</div>`;
   }
-  return `<div class="card" id="prompt-cache"><h3>Prompt cache</h3>${body}</div>`;
+  return `<div class="card" id="prompt-cache"><h3>${esc(heading)}</h3>${body}</div>`;
 }
 
 export function renderHealth(feed, health, view = {}) {

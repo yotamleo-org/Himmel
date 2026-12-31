@@ -1,6 +1,6 @@
 // health-sources.ts — the read-only sources behind GET /api/health.
 import { spawn } from "node:child_process";
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
@@ -154,31 +154,11 @@ export function readStateHealth(repoRoot: string, env: Env, timeoutMs = WORKERS_
   });
 }
 
-const CACHE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const CACHE_HISTORY_POINTS = 48;
 
 export type CacheHistoryPoint = { ts: number; hit_pct: number };
 
-function collectJsonl(dir: string, sinceMs: number, out: { path: string; mtimeMs: number }[]) {
-  let entries;
-  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-  for (const e of entries) {
-    const full = join(dir, e.name);
-    if (e.isDirectory()) { collectJsonl(full, sinceMs, out); continue; }
-    if (!e.isFile() || !e.name.endsWith(".jsonl")) continue;
-    try {
-      const mtimeMs = statSync(full).mtimeMs;
-      if (mtimeMs >= sinceMs) out.push({ path: full, mtimeMs });
-    } catch { }
-  }
-}
-
-function recentJsonl(root: string, sinceMs: number): string[] {
-  const found: { path: string; mtimeMs: number }[] = [];
-  collectJsonl(root, sinceMs, found);
-  found.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return found.map((f) => f.path);
-}
+const cacheStateDir = (env: Env) => env.CACHE_HEALTH_STATE_DIR || join(env.HOME || homedir(), ".himmel", "state", "cache-health");
 
 function parseHistoryLine(line: string): CacheHistoryPoint | null {
   try {
@@ -191,9 +171,8 @@ function parseHistoryLine(line: string): CacheHistoryPoint | null {
 }
 
 export function readCacheHistory(env: Env): CacheHistoryPoint[] {
-  const stateDir = env.CACHE_HEALTH_STATE_DIR || join(env.HOME || homedir(), ".himmel", "state", "cache-health");
   let text: string;
-  try { text = readFileSync(join(stateDir, "history.jsonl"), "utf8"); } catch { return []; }
+  try { text = readFileSync(join(cacheStateDir(env), "history.jsonl"), "utf8"); } catch { return []; }
   return text.split("\n").flatMap((l) => { const p = l ? parseHistoryLine(l) : null; return p ? [p] : []; }).slice(-CACHE_HISTORY_POINTS);
 }
 
@@ -202,32 +181,18 @@ function parseProbeSummary(out: string, history: CacheHistoryPoint[]): Section {
     const j = JSON.parse(out);
     if (j && typeof j === "object" && j.fleet && Array.isArray(j.sessions)) {
       const skipped = typeof j.skipped_files === "number" ? j.skipped_files : 0;
-      return { state: "ok", window: j.window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped };
+      const generated_at = typeof j.generated_at === "number" && Number.isFinite(j.generated_at) ? j.generated_at : null;
+      const window = j.window && typeof j.window === "object" ? j.window : null;
+      return { state: "ok", generated_at, window, fleet: j.fleet, sessions: j.sessions, history, skipped_files: skipped };
     }
   } catch { }
-  return { state: "error", reason: "cache probe printed no summary JSON", history };
+  return { state: "error", reason: "prompt-cache summary is unreadable", history };
 }
 
-export function readPromptCache(script: string, env: Env, nowMs = Date.now(), timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
-  const root = env.HIMMEL_CACHE_PROBE_DIR || join(env.HOME || homedir(), ".claude", "projects");
-  const sinceMs = nowMs - CACHE_WINDOW_MS;
+export function readPromptCache(env: Env): Section {
   const history = readCacheHistory(env);
-  const files = recentJsonl(root, sinceMs);
-  if (files.length === 0) return Promise.resolve({ state: "absent", reason: "no recent session transcripts", history });
-  const args = [script, "summary", "--since", String(Math.floor(sinceMs / 1000)), "--until", String(Math.floor(nowMs / 1000)), ...files];
-  return new Promise((resolve) => {
-    let out = "", done = false;
-    const child = spawn("bash", args, { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
-    const finish = (s: Section) => { if (!done) { done = true; clearTimeout(timer); resolve(s); } };
-    const timer = setTimeout(() => {
-      try { process.kill(-child.pid!, "SIGKILL"); } catch { }
-      finish({ state: "error", reason: "cache probe timed out", history });
-    }, timeoutMs);
-    child.stdout.on("data", (d) => { out += d; });
-    child.on("error", () => finish({ state: "error", reason: "cache probe failed to start", history }));
-    child.on("close", (rc) => {
-      if (rc !== 0) return finish({ state: "error", reason: `cache probe exited ${rc}`, history });
-      finish(parseProbeSummary(out, history));
-    });
-  });
+  let text: string;
+  try { text = readFileSync(join(cacheStateDir(env), "summary.json"), "utf8"); }
+  catch { return { state: "absent", reason: "no prompt-cache summary yet", history }; }
+  return parseProbeSummary(text, history);
 }

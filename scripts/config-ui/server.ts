@@ -1119,15 +1119,14 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const [bank, workers, monitoring, stateHealth, freshness, promptCache] = await Promise.all([
+        const [bank, workers, monitoring, stateHealth, freshness] = await Promise.all([
           Promise.resolve(readBank(env)),
           readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs),
           readMonitoring(env),
           readStateHealth(env.HIMMEL_REPO || stationRoot(root), env),
           readFreshness(env.HIMMEL_REPO || stationRoot(root), env),
-          readPromptCache(join(CHECKOUT, "scripts/eval/cache-probe.sh"), env, now()),
         ]);
-        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache, mode: readMode(root, mergedSettings(root, env)) }));
+        return json(redactOut({ bank, workers, monitoring, stateHealth, freshness, promptCache: readPromptCache(env), mode: readMode(root, mergedSettings(root, env)) }));
       }
       if (path === "/api/bank") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
