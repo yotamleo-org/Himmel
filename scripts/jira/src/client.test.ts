@@ -2088,6 +2088,13 @@ describe('unreachable server names the host and cause without leaking secrets or
     expect(samePortMsg).not.toContain('origin.atlassian.net');
     expect(seenSecondAuth).toBeUndefined();
     assertClean(samePortMsg);
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 302, headers: { location: 'data:text/plain,injected' } })));
+    const out = join(dir, 'out-data.bin');
+    await expect(downloadTo('https://origin.atlassian.net/secure/attachment/1/a.bin', out)).rejects.toThrow(
+      'cannot reach origin.atlassian.net: unsupported redirect scheme',
+    );
+    expect(existsSync(out)).toBe(false);
   });
 
   it('timeout names the host and strips the query string', async () => {

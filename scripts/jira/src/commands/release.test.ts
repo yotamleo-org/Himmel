@@ -55,7 +55,7 @@ vi.mock('../release/chief-thread.js', async (orig) => {
 const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
 vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
-import { baseUrl, projectKey, request } from '../client.js';
+import { authHeader, baseUrl, projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
 import { mechanismOf } from '../release/version-writes.js';
 import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, repairGetter, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
@@ -1022,7 +1022,7 @@ describe('jira release bucket-check', () => {
     expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: cannot reach 127.0.0.1:9: blocked port');
   });
 
-  it('repairGetter names the host and cause on refused connection, unknown host and mid-body drop without leaking queries', async () => {
+  it('repairGetter names the host and cause on refused connection, redirect refusal, mid-body drop and unknown host without leaking queries or masking auth errors', async () => {
     const { createServer } = await import('node:http');
     const probe = createServer();
     await new Promise<void>((ok) => probe.listen(0, '127.0.0.1', ok));
@@ -1039,26 +1039,46 @@ describe('jira release bucket-check', () => {
     expect(refusedMsg).toBe(`cannot reach ${host}: connection refused`);
     expect(refusedMsg).not.toContain('secret-query');
 
-    const dropper = createServer((_req, res) => {
-      res.writeHead(200, { 'content-length': '200' });
-      res.write('{"partial":');
-      res.destroy();
-    });
-    await new Promise<void>((ok) => dropper.listen(0, '127.0.0.1', ok));
-    const dropPort = (dropper.address() as { port: number }).port;
-    const dropHost = `127.0.0.1:${dropPort}`;
-    vi.mocked(baseUrl).mockReturnValueOnce(`http://${dropHost}`);
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('https://origin.atlassian.net/')) {
+        return new Response(null, { status: 302, headers: { location: 'https://cdn-down.invalid/issue/ACME-5' } });
+      }
+      const cause = Object.assign(new Error('connect ECONNREFUSED 203.0.113.5:443'), { code: 'ECONNREFUSED', address: '203.0.113.5', port: 443 });
+      throw new TypeError('fetch failed', { cause });
+    }));
+    let redirMsg = '';
+    try {
+      await repairGetter()('/issue/ACME-5?fields=secret-query');
+    } catch (e) {
+      redirMsg = (e as Error).message;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(redirMsg).toBe('cannot reach cdn-down.invalid: connection refused');
+    expect(redirMsg).not.toContain('secret-query');
+
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => { throw new TypeError('terminated'); },
+    })));
     let dropMsg = '';
     try {
       await repairGetter()('/issue/ACME-5?fields=secret-query');
     } catch (e) {
       dropMsg = (e as Error).message;
     } finally {
-      dropper.closeAllConnections();
-      await new Promise<void>((ok) => dropper.close(() => ok()));
+      vi.unstubAllGlobals();
     }
-    expect(dropMsg).toMatch(new RegExp(`^cannot reach 127\\.0\\.0\\.1:${dropPort}: connection (closed unexpectedly|reset)$`));
+    expect(dropMsg).toBe('cannot reach origin.atlassian.net: connection closed unexpectedly');
     expect(dropMsg).not.toContain('secret-query');
+
+    vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    vi.mocked(authHeader).mockImplementationOnce(() => { throw new Error('JIRA_API_TOKEN is not set'); });
+    await expect(repairGetter()('/issue/ACME-5?fields=secret-query')).rejects.toThrow('JIRA_API_TOKEN is not set');
 
     const cause = Object.assign(new Error('getaddrinfo ENOTFOUND no-such-release-host.invalid'), { code: 'ENOTFOUND', hostname: 'no-such-release-host.invalid' });
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed', { cause }); }));
