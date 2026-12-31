@@ -49,6 +49,8 @@ fi
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/cadence-format.sh"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 4
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 4
 # shellcheck source=../lib/observability-registry.sh
@@ -242,6 +244,7 @@ cron_install() {
 }
 
 cron_existing() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_live() { printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME"; }
 
 # shellcheck disable=SC2016  # $log / $(date) are emitted literally for the runner's own /bin/sh
 emit_runner() {
@@ -276,11 +279,12 @@ cmd_status() {
     }
     cron_read
     echo "upstream-watch-cadence status:"
-    local entry sched n_entries dup=""
-    entry=$(cron_existing | head -1)
+    local entries entry sched n_entries dup=""
+    entries=$(cron_live)
+    entry=$(printf '%s\n' "$entries" | head -1)
     if [ -n "$entry" ]; then
         sched=$(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}')
-        n_entries=$(cron_existing | grep -c . || true)
+        n_entries=$(printf '%s\n' "$entries" | grep -c .)
         [ "$n_entries" -gt 1 ] && dup=" [DUPLICATE: $n_entries cron entries]"
         echo "ARMED      $TASK_NAME (cron: $sched)$dup"
     else
@@ -392,13 +396,6 @@ cmd_arm() {
         rm -f "$tmp_runner"
         exit 4
     fi
-    # prim-ok: the staged runner is already executable; atomic_write would remove its execute bits before cron can fire it.
-    if ! mv -f "$tmp_runner" "$runner"; then
-        echo "ERR upstream-watch-cadence: failed to publish runner to $runner" >&2
-        rm -f "$tmp_runner"
-        exit 4
-    fi
-
     local newtab
     newtab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX)
     {
@@ -408,7 +405,15 @@ cmd_arm() {
         printf '%s\n' "$entry_line"
     } > "$newtab"
     if ! cron_install "$newtab"; then
-        echo "    runner published to $runner but crontab install failed — cadence NOT armed; inspect/retry" >&2
+        rm -f "$tmp_runner"
+        echo "    crontab install failed — runner unchanged and cadence NOT armed; inspect/retry" >&2
+        exit 4
+    fi
+
+    # prim-ok: the staged runner is already executable; atomic_write would remove its execute bits before cron can fire it.
+    if ! mv -f "$tmp_runner" "$runner"; then
+        echo "ERR upstream-watch-cadence: failed to publish runner to $runner" >&2
+        rm -f "$tmp_runner"
         exit 4
     fi
 

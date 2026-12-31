@@ -602,6 +602,34 @@ grep -F "# HIMMEL-Qmd-Reindex" "$CSTATE/crontab.single" | head -1 >>"$CSTATE/cro
 out=$(run_cron status)
 assert_contains "doubled entry is flagged with its count" "[DUPLICATE: 2 cron entries]" "$out"
 cp "$CSTATE/crontab.single" "$CSTATE/crontab"
+printf '  # %s\n' "$(grep -F '# HIMMEL-Qmd-Reindex' "$CSTATE/crontab.single" | head -1)" >>"$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "commented copy beside live row stays ARMED" "ARMED      HIMMEL-Qmd-Reindex" "$out"
+assert_not_contains "commented copy beside live row is not flagged duplicate" "DUPLICATE" "$out"
+printf '  # %s\n' "$(grep -F '# HIMMEL-Qmd-Reindex' "$CSTATE/crontab.single" | head -1)" >"$CSTATE/crontab"
+out=$(run_cron status)
+assert_contains "commented-out row alone reports not armed" "not armed  HIMMEL-Qmd-Reindex" "$out"
+rc=0; out=$(run_cron arm 2>&1) || rc=$?
+assert_rc "arm without --force still refuses commented-out row" 3 "$rc"
+cp "$CSTATE/crontab.single" "$CSTATE/crontab"
+
+echo "TEST: qmd-cadence sets LANG=C when no locale is set and keeps set locale"
+LOC_PROBE="$TMP_ROOT/locale-probe-crontab"
+cat >"$LOC_PROBE" <<'LOCEOF'
+#!/usr/bin/env bash
+printf 'LANG=%s LC_ALL=%s\n' "${LANG:-unset}" "${LC_ALL:-unset}" >"$LOC_OUT"
+exit 1
+LOCEOF
+chmod +x "$LOC_PROBE"
+LOC_OUT="$TMP_ROOT/loc-none"
+env -u LC_ALL -u LANG LOC_OUT="$LOC_OUT" QMD_CADENCE_CRONTAB="$LOC_PROBE" QMD_CADENCE_BAT_DIR="$CRON_DIR" "$REAL_BASH" "$SCRIPT" status >/dev/null 2>&1 || true
+assert_rc "unset locale exports LANG=C" "LANG=C LC_ALL=unset" "$(cat "$LOC_OUT" 2>/dev/null)"
+LOC_OUT="$TMP_ROOT/loc-lang"
+env -u LC_ALL LANG=en_US.UTF-8 LOC_OUT="$LOC_OUT" QMD_CADENCE_CRONTAB="$LOC_PROBE" QMD_CADENCE_BAT_DIR="$CRON_DIR" "$REAL_BASH" "$SCRIPT" status >/dev/null 2>&1 || true
+assert_rc "set LANG stays intact" "LANG=en_US.UTF-8 LC_ALL=unset" "$(cat "$LOC_OUT" 2>/dev/null)"
+LOC_OUT="$TMP_ROOT/loc-all"
+env -u LANG LC_ALL=C LOC_OUT="$LOC_OUT" QMD_CADENCE_CRONTAB="$LOC_PROBE" QMD_CADENCE_BAT_DIR="$CRON_DIR" "$REAL_BASH" "$SCRIPT" status >/dev/null 2>&1 || true
+assert_rc "set LC_ALL alone adds no LANG" "LANG=unset LC_ALL=C" "$(cat "$LOC_OUT" 2>/dev/null)"
 
 echo "TEST: cron re-arm without --force blocked (rc 3)"
 rc=0; out=$(run_cron arm 2>&1) || rc=$?

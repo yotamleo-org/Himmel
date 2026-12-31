@@ -128,6 +128,15 @@ grep -F 'HIMMEL-LunaVitalsPull' "$state/tab.single" | head -1 >>"$state/tab"
 out=$(run_cadence "$state" status 2>&1)
 assert_has "$out" "[DUPLICATE: 2 cron entries]" "status: flags a doubled entry with its count"
 cp "$state/tab.single" "$state/tab"
+printf '  # %s\n' "$(grep -F 'HIMMEL-LunaVitalsPull' "$state/tab.single" | head -1)" >>"$state/tab"
+out=$(run_cadence "$state" status 2>&1)
+assert_has "$out" "ARMED" "status: live row with commented copy stays ARMED"
+case "$out" in *DUPLICATE*) fail "status: commented copy beside live row counted as duplicate" ;; *) pass "status: commented copy beside live row not counted as duplicate" ;; esac
+printf '  # %s\n' "$(grep -F 'HIMMEL-LunaVitalsPull' "$state/tab.single" | head -1)" >"$state/tab"
+out=$(run_cadence "$state" status 2>&1)
+assert_has "$out" "not armed" "status: commented-out row alone reports not armed"
+assert_rc 3 "dedup: arm without --force still refuses commented-out row" run_cadence "$state" arm --time 08:00
+cp "$state/tab.single" "$state/tab"
 
 echo "== test: arm again — dedup =="
 assert_rc 3 "dedup: re-arm without --force" run_cadence "$state" arm --time 08:00

@@ -194,7 +194,7 @@ printf '# 6 * * * * old # HIMMEL-Update\n' >> "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "status does not count a commented-out copy" "[DUPLICATE: 2 cron entries]" <(printf '%s\n' "$out")
 cp "$FAKE_CRON" "$W/cron.keep"
-printf '# 6 * * * * old # HIMMEL-Update\n' > "$FAKE_CRON"
+printf '  # 6 * * * * old # HIMMEL-Update\n' > "$FAKE_CRON"
 AUTOUPD_PLATFORM=cron cad status
 has "a commented-out line alone is not armed" "not armed" <(printf '%s\n' "$out")
 AUTOUPD_PLATFORM=cron cad disarm

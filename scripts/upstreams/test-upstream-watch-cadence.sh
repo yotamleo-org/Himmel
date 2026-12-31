@@ -178,23 +178,54 @@ head -1 "$pstate/tab.single" >>"$pstate/tab"
 out=$(run_cadence_posix "$pstate" status 2>&1)
 assert_has "$out" "[DUPLICATE: 2 cron entries]" "posix status: flags a doubled entry with its count"
 cp "$pstate/tab.single" "$pstate/tab"
+printf '  # %s\n' "$(head -1 "$pstate/tab.single")" >>"$pstate/tab"
+out=$(run_cadence_posix "$pstate" status 2>&1)
+assert_has "$out" "ARMED" "posix status: live row with commented copy still ARMED"
+case "$out" in *DUPLICATE*) fail "posix status: commented copy beside live row counted as duplicate" ;; *) pass "posix status: commented copy beside live row not counted as duplicate" ;; esac
+printf '  # %s\n' "$(head -1 "$pstate/tab.single")" >"$pstate/tab"
+out=$(run_cadence_posix "$pstate" status 2>&1)
+assert_has "$out" "not armed" "posix status: commented-out row alone reports not armed"
+assert_rc 3 "posix dedup: arm without --force still refuses commented-out row" run_cadence_posix "$pstate" arm
+out=$(run_cadence_posix "$pstate" disarm 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && ! grep -qF "HIMMEL-UpstreamWatch" "$pstate/tab" 2>/dev/null; then
+  pass "posix disarm: removes commented-out row"
+else
+  fail "posix disarm: did not remove commented-out row (rc=$rc)"
+fi
+cp "$pstate/tab.single" "$pstate/tab"
 assert_rc 3 "posix dedup: re-arm without --force" run_cadence_posix "$pstate" arm
 
-echo "== test: POSIX arm publish-before-install ordering (round-3 fix) =="
+echo "== test: POSIX arm leaves runner unchanged when crontab install fails =="
 pstate2=$(new_scratch_posix); proot2=$(make_root); mv "$proot2" "$pstate2/root"
 touch "$pstate2/install_fail"
 out=$(run_cadence_posix "$pstate2" arm 2>&1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "posix install-fail: rc=4"; else fail "posix install-fail: expected rc=4 got rc=$rc; output: $out"; fi
 assert_has "$out" "crontab install failed" "posix install-fail: reports install failure"
 if [ -f "$pstate2/bat/upstream-watch.sh" ]; then
-  pass "posix install-fail: runner still published despite failed install"
+  fail "posix install-fail: runner must not be created when crontab install fails"
 else
-  fail "posix install-fail: runner missing — publish must happen BEFORE install"
+  pass "posix install-fail: runner not created when crontab install fails"
+fi
+if ls "$pstate2/bat"/.upstream-watch.sh.* >/dev/null 2>&1; then
+  fail "posix install-fail: stray staged runner left behind"
+else
+  pass "posix install-fail: staged runner cleaned up on failed install"
 fi
 if [ -f "$pstate2/tab" ]; then
   fail "posix install-fail: no cron entry should have been installed"
 else
   pass "posix install-fail: no cron entry installed"
+fi
+rm -f "$pstate2/install_fail"
+run_cadence_posix "$pstate2" arm --time 06:00 >/dev/null 2>&1
+old_runner_sum=$(cksum < "$pstate2/bat/upstream-watch.sh")
+touch "$pstate2/install_fail"
+out=$(run_cadence_posix "$pstate2" arm --force --time 07:30 2>&1); rc=$?
+if [ "$rc" -eq 4 ]; then pass "posix force install-fail: rc=4"; else fail "posix force install-fail: expected rc=4 got rc=$rc"; fi
+if [ "$(cksum < "$pstate2/bat/upstream-watch.sh")" = "$old_runner_sum" ]; then
+  pass "posix force install-fail: existing runner stays byte-identical when crontab write fails"
+else
+  fail "posix force install-fail: existing runner was overwritten despite failed crontab write"
 fi
 
 echo "== test: POSIX disarm removes cron entry AND registry entry =="
