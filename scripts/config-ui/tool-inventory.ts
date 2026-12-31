@@ -17,7 +17,7 @@ export const CLIS = ["rtk", "qmd", "graphify", "gh", "bun", "node", "codex", "sk
 const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh"]);
 const SCRIPT = /^[\w.-]+\.(?:sh|bash|js|mjs|cjs|py|ts)$/;
 const NAME = /^[\w.:-]{1,120}$/;
-const SKIPS = /guardrail-skip-in-himmel|grep -qs [^;]*CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"?; then exit 0/;
+const SKIPS = /guardrail-skip-in-himmel|translate-tool-call\.sh"? --himmel-skip /;
 const DECLARED_DUALS = new Set(["redirect-webfetch-walled-hosts.sh"]);
 
 function readJson(file: string): Read {

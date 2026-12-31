@@ -197,6 +197,18 @@ printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"comma
 want 0 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "an escaped guard name in a project hook still prevents a duplicate"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *)",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
+d=block-destructive-commands
+jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-destructive-commands.sh"}]}]}}' > "$adopted/.claude/settings.json"
+ps=$(payload_for "$d" | jq -c '.tool_name = "PowerShell"')
+want 1 "$(runs "$adopted" PowerShell "$ps" "$d" "$guard_spec")" "project hook for Bash only: $d still judges PowerShell"
+want 0 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec")" "project hook for Bash: $d stands down on Bash"
+cp -R "$GUARD" "$tmp/any-tool"
+jq '.hooks.PreToolUse[0].matcher = "*"' "$GUARD/hooks/hooks.json" > "$tmp/any-tool/hooks/hooks.json"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$tmp/any-tool/hooks/$d.sh"
+want 1 "$(runs "$adopted" mcp__any__run "$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"mcp__any__run",tool_input:{}}')" "$d" "$tmp/any-tool/hooks/hooks.json:$tmp/any-tool")" "project hook for Bash only: $d is still started for an mcp__ call"
+want 1 "$(runs "$like" PowerShell "$ps" "$d" "$like_spec" "$guard_spec")" "project hook for Bash and PowerShell: $d runs exactly once on PowerShell"
+jq -n '{enabledPlugins:{"himmel-ops@himmel":true},hooks:{Stop:[{hooks:[{type:"command",command:"node run-hook-with-bash.js x.sh"}]}]},permissions:{allow:["Bash(bash block-destructive-commands.sh)"]}}' > "$adopted/.claude/settings.json"
+want 1 "$(runs "$adopted" Bash "$(payload_for "$d")" "$d" "$guard_spec" "$ops_spec")" "$d named only in permissions, himmel-ops active: guard still runs it"
 cp "$registry" "$registry.user"
 jq -n --arg p "$foreign" '{plugins:{"himmel-ops@himmel":[{scope:"project",projectPath:$p}]}}' > "$registry"
 want 2 "$(runs "$like" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec" "$ops_spec")" "himmel-ops installed for another project: guard does not stand down"
@@ -431,12 +443,10 @@ if [ ! -s "$naps" ] || gone "$naps"; then bad "mutant: ending the watcher alone 
 for pid in $([ ! -f "$naps" ] || echo "$(< "$naps")"); do kill -KILL "$pid" 2>/dev/null; done
 
 # shellcheck disable=SC2016
-dedupe='if grep -qs '\''block-destructive-commands.sh'\'' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; '
 plugin_file='"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_/-]+\.sh"'
 only_dedupe() {
-    jq -e --arg d "$dedupe" --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
-        | ([.[] | select((.command // "") | startswith($d))] | length) <= 1
-        and all(.[]; .type == "command" and (.command | ltrimstr($d) | test($shape)))' "$1" >/dev/null
+    jq -e --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
+        | all(.[]; .type == "command" and (.command | test($shape)))' "$1" >/dev/null
 }
 if only_dedupe "$GUARD/hooks/hooks.json"; then ok "hooks.json reaches the project only for the dedupe check"; else bad "hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; cat \"${CLAUDE_PROJECT_DIR}/x\""' "$GUARD/hooks/hooks.json" >"$tmp/second-reach.json"
