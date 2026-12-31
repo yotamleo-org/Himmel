@@ -1352,7 +1352,7 @@ g4_scan() {
         if [ "$skipv" = 1 ]; then skipv=0; continue; fi
         case "$cmd:$d" in
             scp:-[iFoPclSJ]|rsync:-e|rsync:--rsh|rsync:--exclude|rsync:--exclude-from|rsync:--include-from|rsync:--files-from| \
-            tar:--exclude|tar:--exclude-from|tar:-X|zip:-x|7z:-x|7za:-x)
+            tar:--exclude|tar:--exclude-from|tar:-X|zip:-x|7z:-x|7za:-x|t3:--log-level|t3:--completions)
                 nflags=$((nflags + 1)); skipv=1; continue ;;
             rsync:--rsh=*|rsync:--exclude=*|tar:--exclude=*|tar:--exclude-from=*|7z:-x*|7za:-x*)
                 nflags=$((nflags + 1)); continue ;;

@@ -912,6 +912,8 @@ assert_rc "5277 echo \$GITHUB_TOKEN"         2 "$(run_case "$(j_bash 'echo $GITH
 assert_rc "5277 echo \"\${API_KEY}\""       2 "$(run_case "$(j_bash 'echo "${API_KEY}"')")"
 assert_rc "5277 gh auth token"                  2 "$(run_case "$(j_bash 'gh auth token')")"
 assert_rc "14235 t3 auth session issue"         2 "$(run_case "$(j_bash 't3 auth session issue')")"
+assert_rc "14235 t3 log level before auth"      2 "$(run_case "$(j_bash 't3 --log-level debug auth session issue')")"
+assert_rc "14235 t3 log level before pair"      2 "$(run_case "$(j_bash 't3 --log-level debug pair')")"
 assert_rc "14235 t3 auth pairing create"        2 "$(run_case "$(j_bash 't3 auth pairing create --json')")"
 assert_rc "14235 t3 pair"                       2 "$(run_case "$(j_bash 't3 pair')")"
 assert_rc "14235 t3 pair with a flag"           2 "$(run_case "$(j_bash 't3 pair --tailscale')")"

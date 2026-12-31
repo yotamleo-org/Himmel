@@ -26,6 +26,15 @@ function markerReasons(env) {
     .map((key) => `env marker ${key}`);
 }
 
+function pythonProgram(argv) {
+  for (let i = 1; i < argv.length; i += 1) {
+    if (argv[i] === '-m') return argv[i + 1] || '';
+    if (argv[i] === '-W' || argv[i] === '-X') i += 1;
+    else if (!argv[i].startsWith('-')) return argv[i];
+  }
+  return '';
+}
+
 function harnessName({ comm, argv, exe }) {
   if (T3_APP.test(exe)) return 't3code';
   for (const candidate of [comm, argv[0]]) {
@@ -33,7 +42,7 @@ function harnessName({ comm, argv, exe }) {
     if (HARNESS_NAMES.includes(base)) return base;
   }
   if (exe.includes('/claude/versions/')) return 'claude';
-  if (/^python[\d.]*$/i.test(path.basename(argv[0] || '')) && argv.some((arg) => HERMES_PYTHON_ARG.test(arg))) return 'hermes';
+  if (/^python[\d.]*$/i.test(path.basename(argv[0] || '')) && HERMES_PYTHON_ARG.test(pythonProgram(argv))) return 'hermes';
   if (path.basename(argv[0] || '') !== 'node') return null;
   const hit = NODE_CLIS.find(([needle]) => argv.slice(1).some((arg) => arg.includes(needle)));
   return hit ? hit[1] : null;

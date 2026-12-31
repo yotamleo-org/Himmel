@@ -98,6 +98,8 @@ t3_shell() { fixture; cg "$1"; entry 300 bash 200 bash; entry 200 t3code 1 t3cod
 
 t3_shell "$term"
 eq "a shell in a T3 terminal is admitted" ok "$(under "$FX")"
+t3_shell app-t3code.slice/app-t3code-agents.slice/t3code-terminal-1a2b3c4d.scope
+eq "and one directly under the agents slice" ok "$(under "$FX")"
 t3_shell "$term"; hermes_home
 eq "and HERMES_HOME there is no reason to refuse" ok "$(under "$FX")"
 t3_shell "$term"; entry 200 t3code 150 t3code; entry 150 t3code 1 t3code
@@ -139,7 +141,10 @@ has "a child of a Python-run Hermes is refused on darwin" "(hermes)" \
     "$(hermes_child "$mac_python /Users/x/.local/bin/hermes gateway")"
 has "and of Hermes run as a module" "(hermes)" \
     "$(hermes_child "/Users/x/.hermes/hermes-agent/venv/bin/python3 -m hermes_cli.main mcp")"
+has "and with interpreter flags before the script" "(hermes)" "$(hermes_child "/usr/bin/python3 -u -X dev /Users/x/.local/bin/hermes")"
 eq "control: a child of another Python program is admitted" ok "$(hermes_child "/usr/bin/python3 /Users/x/server.py")"
+eq "control: and of one that only gets a Hermes path as data" ok \
+    "$(hermes_child "/usr/bin/python3 /Users/x/server.py /Users/x/.hermes/hermes-agent/notes.txt")"
 
 T3APP='/Users/x/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)'
 # shellcheck disable=SC2016 # the shim's own variables
