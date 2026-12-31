@@ -1252,7 +1252,7 @@ FNR == 1 {
     gnu_has_ok = 0
     hd_head = 1
     hd_tail = 0
-    hd_bs_cont = 0
+    hd_line_buf = ""
     delete hd_q
     delete hd_strip_q
     delete hd_quoted_q
@@ -1271,18 +1271,28 @@ FNR == 1 {
         next
     }
     if (hd_head <= hd_tail) {
-        if (!hd_quoted_q[hd_head] && hd_bs_cont) {
-            hd_bs_cont = has_trailing_bs($0)
+        if (!hd_quoted_q[hd_head]) {
+            hd_seg = $0
+            if (hd_strip_q[hd_head] && hd_line_buf == "") sub(/^\t+/, "", hd_seg)
+            if (has_trailing_bs(hd_seg)) {
+                hd_line_buf = hd_line_buf substr(hd_seg, 1, length(hd_seg) - 1)
+            } else {
+                hd_cmp = hd_line_buf hd_seg
+                hd_line_buf = ""
+                if (hd_cmp == hd_q[hd_head]) {
+                    hd_head++
+                    gnu_buf = ""
+                    next
+                }
+            }
         } else {
             hd_cmp = $0
             if (hd_strip_q[hd_head]) sub(/^\t+/, "", hd_cmp)
             if (hd_cmp == hd_q[hd_head]) {
                 hd_head++
-                hd_bs_cont = 0
                 gnu_buf = ""
                 next
             }
-            hd_bs_cont = (!hd_quoted_q[hd_head] && has_trailing_bs($0))
         }
     }
     if (gnu_buf == "" && /^[[:space:]]*#/) next

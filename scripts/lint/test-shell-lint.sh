@@ -665,6 +665,12 @@ first
 DOC#marker
 second
 $(touch -d yesterday f)
+cat <<DOC
+DO\
+C
+cat <<'$(touch -d yesterday f)'
+body
+$(touch -d yesterday f)
 cat <<'$(touch -d yesterday f)' # gnu-ok: heredoc example
 body
 $(touch -d yesterday f)
