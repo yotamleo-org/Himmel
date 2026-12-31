@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 # scripts/cr/test-pr-check-outside.sh - suite for the no-checkout route of pr-check-outside.sh
 # (--pr <n> --head <40hex>) and the --pr boundary of the one-argument classifier.
-# Fixtures are synthetic: a bare "origin" whose refs/pull/7/head holds a tree that plants a canary in
-# every file shape a checkout could run (a script, a test, a filter driver, a submodule file, a hook);
-# a copy of the scripts under a temp anchor; a temp HOME; a gh stub on PATH. Nothing from the PR is
-# executed, and neither ~/.himmel/outside-contributors.json nor ~/.himmel/outside-pr-approvals.jsonl
-# is read or written. Bash 3.2-safe; no network.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
