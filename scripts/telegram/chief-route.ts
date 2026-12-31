@@ -1012,6 +1012,13 @@ export async function routeToConsole(
   const addressed = name;
   const path = await handoverPath(root, name);
   name = path.at(-1)!;
+  if (!(await isRead(root, name))) {
+    const next = await readT3Chief(root, name);
+    if (next) return hold(courier, { msg: line, key, body: text, project: projectPath(), thread: next, label: name, alias: name }, null, true);
+    if (cli) return toLive(text);
+    await say(`⚠️ nothing reads the inbox file of chief "${name}" (${addressed} handed over) — nothing was sent.`);
+    return;
+  }
   file = consoleInboxPath(root, name)!;
   await forwardAfterHandover(root, path);
   const quoteText = await bridgeQuote(root, msg);
