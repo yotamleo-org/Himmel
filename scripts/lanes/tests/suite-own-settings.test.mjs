@@ -12,7 +12,7 @@ const reader = /(?:^|[/'"`\s])(?:(?:resolve|route|effort-route|fanout-plan)\.mjs
 const list = /\bconfig[\s"',]+list[\s"',]+lanes\b/;
 const helper = /^(?:(?:source|\.)\s+.*(?:_hermetic-home|testlib-go|adopt-test-fixture|test_review_panel_lib)\.sh|import\s+['"].*hermetic-config\.mjs['"])/;
 const shell = /(?:^|[({])\s*((?:(?:if|then|!|env|-i|-u \w+|\w+=\S+)\s+)*)(?:node|bun|bash|sh|source|\.|\S+\/node["']?|"[$](?:node_bin|NODE_BIN)")\s+(.+)/;
-const js = /\b(?:spawn|execFile)(?:Sync)?\s*\(|\b(?:require|import)\s*\(|\b(?:import|from)\s+['"]/;
+const js = /\b(?:spawn|execFile)(?:Sync)?\s*\(|\b(?:require|import)\s*\(|(?<!-)\b(?:import|from)\s+['"]/;
 
 // Even 'config list lanes' can run the router while filling defaults.
 // HIMMEL_LUNA_CONFIG_PATH does not redirect policy-home.cjs.
@@ -32,7 +32,8 @@ function missingSettings(source) {
   let defaults = {};
   const code = source.replace(/^\s*(?:#|\/\/).*$/gm, '').replace(/\\\r?\n/g, ' ')
     .replace(/\b(?:spawn|execFile)(?:Sync)?\s*\([^;]*/g, call => call.replace(/[\n|&]/g, ' '));
-  for (const part of code.split(/[;\n]|&&|\|/)) {
+  // Keep the fixture path intact in . "$(cd ... && pwd)/helper.sh".
+  for (const part of code.split(/[;\n]|&&(?!\s*pwd\))|\|/)) {
     const line = part.trim();
     if (helper.test(line)) defaults = { home: defaults.home || !line.includes('_hermetic-home.sh'), policy: true };
     if (line.startsWith('export ')) defaults = settings(line, defaults);
@@ -60,7 +61,8 @@ function missingSettings(source) {
 test('each reader needs its own policy home or a shared fixture', () => {
   const pair = 'HOME="$tmp" HIMMEL_POLICY_FOLLOWS_HOME=1';
   const route = 'node scripts/lanes/route.mjs';
-  for (const call of [route, 'bun scripts/lanes/resolve.mjs', 'himmelctl config list lanes',
+  const preload = 'node --import "file://$tmp/fault.mjs" scripts/lanes/resolve.mjs --json';
+  for (const call of [route, preload, 'bun scripts/lanes/resolve.mjs', 'himmelctl config list lanes',
     '. "$LIB/critics-config.sh"', 'sh scripts/lib/critics-config.sh', 'bash "$CR/critic-panel.sh"',
     'R=scripts/lanes/route.mjs\nnode "$R"']) {
     assert.ok(missingSettings('export HIMMEL_LUNA_CONFIG_PATH="$tmp/own.json"\n' + call), call);
@@ -71,6 +73,10 @@ test('each reader needs its own policy home or a shared fixture', () => {
     assert.ok(missingSettings('. "$HERE/_hermetic-home.sh"\n' + call), call);
     assert.ok(!missingSettings('. "$HERE/_hermetic-home.sh"\nexport HOME="$tmp"\n' + call), call);
   }
+  assert.ok(!missingSettings(pair + ' ' + preload));
+  assert.ok(!missingSettings('. "$(cd "$(dirname "$0")" && pwd)/test_review_panel_lib.sh"\ncritics_config_resolve'));
+  assert.ok(!missingSettings('. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/adopt-test-fixture.sh"\n' + route));
+  assert.ok(missingSettings(pair + ' node other.js && ' + route));
   assert.ok(missingSettings('export ' + pair + '\nout=$(env -i PATH="$PATH" ' + route + ')'));
   for (const key of ['HOME', 'HIMMEL_POLICY_FOLLOWS_HOME']) {
     assert.ok(missingSettings('export ' + pair + '\nenv -u ' + key + ' ' + route));
