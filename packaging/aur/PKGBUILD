@@ -59,5 +59,6 @@ package() {
   install -d "$pkgdir/usr/bin"
   printf '%s\n' '#!/bin/sh' 'exec node /opt/himmel/scripts/himmelctl/bin.js "$@"' > "$pkgdir/usr/bin/himmelctl"
   chmod 755 "$pkgdir/usr/bin/himmelctl"
+  rm "$pkgdir/usr/bin/himmelctl"
   install -Dm644 "$pkgdir/opt/himmel/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
