@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/test-clear-stale-claude-marker.sh -- suite for
-# scripts/lib/clear-stale-claude-marker.sh (SCRUM-2).
-#
-# Pins the one rule: the claude session marker survives only while CLAUDE_PID
-# is an ancestor of the sourcing shell. A dead or unrelated CLAUDE_PID is
-# cleared; a live ancestor is kept; no marker means nothing changes.
-#
+# scripts/lib/clear-stale-claude-marker.sh.
 # Platform guard: bash + ps + sleep; zsh case runs only where zsh exists.
-# SC2016: the single-quoted bodies expand in the CHILD shell, on purpose.
-# SC2015: pass never fails, so `cond && pass || fail` is a safe if/else.
 # shellcheck disable=SC2016,SC2015
 set -uo pipefail
 
