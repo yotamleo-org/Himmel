@@ -3636,7 +3636,6 @@ SH
     check "branch ignore file, finding in the history: reason" said "gitleaks hit"
     rm "$CASE/home/finding"
     scans_once
-    # last: these cases move the worktree and the public refs
     git -C "$WT" checkout -qf -B "feat/himmel-$ticket-word" "$head" && git -C "$WT" clean -qfd || exit 1
     echo 98765 >"$CASE/policy/stay-on-boat"
     rm -f "$CASE/policy/deny" "$CASE/home/hit"
@@ -3673,7 +3672,6 @@ SH
         check "unpublished $why: refused" said "unpublished change to guard or trust files"
     done
     git -C "$WT" reset -q --hard "$head"
-    # an earlier case took the Boat setup away
     cp "$HERE/fixtures/fake-boat-cli.sh" "$CASE/bin/boat" && chmod +x "$CASE/bin/boat" || exit 1
     jq -cn --arg a "$ACCT" '{account_id: $a, plan: "trial"}' >"$CASE/state/config.json"
     places instabox boat

@@ -1141,7 +1141,6 @@ boat_allows() {
 
 may_send() { [ ! -e "$SCRATCH/refused" ] || return 1; [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
 
-# 0 when the change holds a guard or trust file, or when that cannot be told
 instabox_guarded() {
     local base changed has list
     base=$(git -C "$repo" merge-base "$main" "$head") && changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) &&
@@ -1151,7 +1150,6 @@ instabox_guarded() {
         grep -qE -f <(printf '%s\n' "$list") <<<"$changed"
         [ "$?" = 1 ] || return 0
     fi
-    # guard code the trust list does not name: hooks, gates, fences, harness settings, scan rules
     grep -qiE '(gate|guard|fence|block-|hook)[^/]*(/|$)|^\.(claude|codex|agents|githooks)/|^(scripts/(hooks|trust|harnesses)|core)/|^scripts/himmel/(phase|go-phase)|(^|/)\.gitleaks\.toml$|(^|/)\.pre-commit[^/]*$' <<<"$changed"
 }
 
