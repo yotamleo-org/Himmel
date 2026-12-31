@@ -269,10 +269,29 @@ PY
 bash "$GEN" --root "$f_dotdot" >/dev/null 2>&1
 rc=$?
 has_cr=$(python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); print("yes" if b"\r" in d else "no")' "$f_dotdot/docs/cadences.md")
-if [ "$rc" -eq 0 ] && [ "$has_cr" = no ] && grep -qF "Line one Line two" "$f_dotdot/docs/cadences.md" && bash "$GEN" --check --root "$f_dotdot" >/dev/null 2>&1; then
-    ok "16 normalized parent-dir script path works and CRLF note strips CR"
+if [ "$rc" -eq 0 ] && [ "$has_cr" = no ] && grep -qF "Line one Line two" "$f_dotdot/docs/cadences.md" \
+    && grep -qF '| `scripts/demo/job.sh` |' "$f_dotdot/docs/cadences.md" \
+    && ! grep -qF "missing-dir" "$f_dotdot/docs/cadences.md" \
+    && bash "$GEN" --check --root "$f_dotdot" >/dev/null 2>&1; then
+    ok "16 normalized script path is published and CRLF note strips CR"
 else
     bad "16 normpath and CRLF cell" "rc=$rc has_cr=$has_cr"
+fi
+
+f_mixed=$(fixture mixed)
+python3 -I - "$f_mixed/docs/cadences.md" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8", newline="").read().replace("Hand-written intro above.\n", "Hand-written intro above.\r\n", 1)
+open(p, "w", encoding="utf-8", newline="").write(s)
+PY
+bash "$GEN" --root "$f_mixed" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 0 ] && bash "$GEN" --check --root "$f_mixed" >/dev/null 2>&1 \
+    && python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); sys.exit(0 if b"Hand-written intro above.\r\n" in d and b"<!-- BEGIN GENERATED cadence-table -->\n" in d else 1)' "$f_mixed/docs/cadences.md"; then
+    ok "17 mixed LF/CRLF page regenerates and preserves outer line endings"
+else
+    bad "17 mixed eol" "rc=$rc"
 fi
 
 echo "passed=$pass failed=$fail"

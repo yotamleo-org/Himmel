@@ -139,7 +139,7 @@ for idx, row in enumerate(rows):
         summary = summary.rstrip(".") + ". Marked VM-proof gated in the registry"
     if doc_note and doc_note.strip():
         summary = summary.rstrip(".") + ". " + doc_note.strip()
-    lines.append(f"| `{cell(cid)}` | {cell(label)} | `{cell(script)}` | {cell(when)} | {cell(summary)} |")
+    lines.append(f"| `{cell(cid)}` | {cell(label)} | `{cell(norm_script)}` | {cell(when)} | {cell(summary)} |")
 
 target = os.path.join(root, PAGE)
 if os.path.islink(target):
@@ -152,14 +152,14 @@ except OSError:
     print(f"gen-cadence-table: missing {PAGE}", file=sys.stderr)
     sys.exit(1)
 
-nl = "\r\n" if "\r\n" in committed else "\n"
-raw_lines = committed.split(nl)
-begin_idxs = [i for i, l in enumerate(raw_lines) if l == BEGIN]
-end_idxs = [i for i, l in enumerate(raw_lines) if l == END]
+raw_lines = committed.splitlines(keepends=True)
+stripped = [l.rstrip("\r\n") for l in raw_lines]
+begin_idxs = [i for i, l in enumerate(stripped) if l == BEGIN]
+end_idxs = [i for i, l in enumerate(stripped) if l == END]
 if len(begin_idxs) != 1 or len(end_idxs) != 1 or committed.count(BEGIN) != 1 or committed.count(END) != 1 or begin_idxs[0] >= end_idxs[0]:
     problems.append(f"{PAGE} needs exactly one standalone '{BEGIN}' line followed by '{END}'")
 else:
-    inner_lines = raw_lines[begin_idxs[0] + 1:end_idxs[0]]
+    inner_lines = stripped[begin_idxs[0] + 1:end_idxs[0]]
     if any("<!-- BEGIN GENERATED" in l or "<!-- END GENERATED" in l for l in inner_lines):
         problems.append(f"{PAGE}: another generated block is nested inside '{BEGIN}'")
 
@@ -168,8 +168,10 @@ if problems:
         print(f"gen-cadence-table: {p}", file=sys.stderr)
     sys.exit(1)
 
-rebuilt = raw_lines[:begin_idxs[0] + 1] + lines + raw_lines[end_idxs[0]:]
-page = nl.join(rebuilt)
+begin_nl = raw_lines[begin_idxs[0]][len(BEGIN):] or "\n"
+gen_lines = [l + begin_nl for l in lines]
+rebuilt = raw_lines[:begin_idxs[0] + 1] + gen_lines + raw_lines[end_idxs[0]:]
+page = "".join(rebuilt)
 
 if mode == "check":
     if committed != page:
