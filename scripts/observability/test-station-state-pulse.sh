@@ -486,6 +486,7 @@ check "24 control: with no heal record a clean run writes none" "$([ -e "$H/stat
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/ft" "$W/units"; mkdir -p "$W/ft/scripts/observability" "$W/ft/scripts/station-ops/units" "$W/units"
 cp "$SCRIPT" "$W/ft/scripts/observability/station-state-pulse.sh"
+ln -s "$REPO_ROOT/scripts/cadence-cron.sh" "$W/ft/scripts/cadence-cron.sh"
 for d in lib luna; do ln -s "$REPO_ROOT/scripts/$d" "$W/ft/scripts/$d"; done
 cp "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.service" "$W/ft/scripts/station-ops/units/"
 ln -s "$REPO_ROOT/scripts/station-ops/units/himmel-station-pulse.timer" "$W/ft/scripts/station-ops/units/himmel-station-pulse.timer"
