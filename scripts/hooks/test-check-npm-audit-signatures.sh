@@ -59,7 +59,7 @@ make_pkg() {
     echo "$dir"
 }
 
-_lp_dir=$(mktemp -d) || exit 1
+_lp_dir=$(mktemp -d -t cr-npmsig-lang.XXXXXX) || exit 1
 cat > "$_lp_dir/lang-probe.sh" <<'PROBE'
 trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
 PROBE
