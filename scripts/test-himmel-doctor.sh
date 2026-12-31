@@ -1633,7 +1633,7 @@ echo "== C24: retired code-map tasks are ignored in expected_tasks and retired r
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/home/.himmel" "$t/probe"; write_settings "$t/claude" "$WRAPPER"
 printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Luna","HIMMEL-GraphMap-Himmel","HIMMEL-GraphMapAst-Luna","HIMMEL-GraphMapAst-Himmel","HIMMEL-GraphPublish-Himmel","HIMMEL-GraphSemantic-Luna","HIMMEL-GraphChoices"]}\n' > "$t/home/.himmel/observability.json"
 fake_cron_lines "$t/probe" "15 06 * * * $t/home/.claude/graphmap-cadence/graphmap-himmel.sh # HIMMEL-GraphMap-Himmel"
-out="$(c24_run "$t")"
+out="$(GRAPHMAP_BAT_DIR="" GRAPH_CHOICES_BAT_DIR="" c24_run "$t")"
 if grepq "$out" 'OK   C24-cadence-registry' && grepq "$out" -F 'no cadence tasks expected' && ! grepq "$out" -E '(WARN|FAIL) C24-cadence-registry'; then
     pass "C24 -> OK (retired code-map tasks and retired runners ignored)"
 else
@@ -1643,7 +1643,7 @@ printf '{"flows":[],"expected_tasks":["HIMMEL-GraphMap-Himmel","HIMMEL-Qmd-Reind
 fake_cron_lines "$t/probe" \
     "15 06 * * * $t/missing-custom-runner.sh # HIMMEL-GraphMap-Custom" \
     "20 06 * * * $t/opt/other/graphmap-luna.sh # HIMMEL-GraphMap-Luna"
-out="$(c24_run "$t")"
+out="$(GRAPHMAP_BAT_DIR="" GRAPH_CHOICES_BAT_DIR="" c24_run "$t")"
 if grepq "$out" 'WARN C24-cadence-registry' && grepq "$out" -F 'HIMMEL-Qmd-Reindex' && ! grepq "$out" -F 'HIMMEL-GraphMap-Himmel' \
     && grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F 'HIMMEL-GraphMap-Custom' && grepq "$out" -F 'opt/other/graphmap-luna.sh'; then
     pass "C24 -> WARN names only the absent live task and FAIL still catches custom runners under custom or reused tags"
