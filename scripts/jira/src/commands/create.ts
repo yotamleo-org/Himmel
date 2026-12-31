@@ -311,7 +311,7 @@ export async function applyVersions(
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
       const http = /^HTTP \d{3}\b/.exec(raw);
-      const cause = http ? http[0] : raw.split(/\r?\n/, 1)[0]!.slice(0, 200);
+      const cause = e instanceof SyntaxError ? 'invalid JSON response' : http ? http[0] : raw.split(/\r?\n/, 1)[0]!.slice(0, 200);
       throw new Error(`jira create: could not read versions for project ${project} (${cause}); nothing was created`, { cause: e });
     }
     if (defaultVersion) {

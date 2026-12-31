@@ -1040,11 +1040,12 @@ describe('jira release bucket-check', () => {
     expect(refusedMsg).not.toContain('secret-query');
 
     vi.mocked(baseUrl).mockReturnValueOnce('https://origin.atlassian.net');
+    const dropCause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
       headers: new Headers(),
-      text: async () => { throw new TypeError('terminated'); },
+      text: async () => { throw new TypeError('terminated', { cause: dropCause }); },
     })));
     let dropMsg = '';
     try {
