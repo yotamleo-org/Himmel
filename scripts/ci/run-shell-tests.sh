@@ -347,12 +347,6 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/hooks/test-check-security-reviewed.sh|*/scripts/hooks/test-check-security-reviewed.sh)
-      printf '1500' ;;
-    scripts/hooks/test-guard-implementor-dispatch.sh|*/scripts/hooks/test-guard-implementor-dispatch.sh)
-      printf '700' ;;
-    scripts/hooks/test-block-worker-write-fence.sh|*/scripts/hooks/test-block-worker-write-fence.sh)
-      printf '2400' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)
@@ -584,8 +578,6 @@ scripts/handover/chief-kit/test-worker-doc-lock.sh  flock  # prim-ok: capability
 scripts/hooks/test-check-hook-lib-suites.sh  node
 scripts/hooks/test-check-hook-file-parse.sh  jq
 scripts/hooks/test-crlf-boundary.sh  jq
-scripts/hooks/test-trigger-cr-on-pr-create.sh  jq
-scripts/hooks/test-trigger-cr-on-push.sh  jq
 scripts/lib/test-merge-block-alert.sh  jq
 scripts/observability/test-tool-call-census.sh  jq
 "
