@@ -25,25 +25,25 @@ items() {
 }
 
 check_tail() {
-  local label="$1" list touch total after last bad
+  local label="$1" list start total after last bad
   list=$(items)
   total=$(printf '%s\n' "$list" | grep -c .)
-  touch=$(printf '%s\n' "$list" | grep -n "\`touch\`" | head -n 1 | cut -d: -f1)
-  if [ -z "$touch" ]; then
-    ko "$label: no item touches the signal (found $total items)"
+  start=$(printf '%s\n' "$list" | grep -n "Start the successor" | head -n 1 | cut -d: -f1)
+  if [ -z "$start" ]; then
+    ko "$label: no item starts the successor (found $total items)"
     return
   fi
-  after=$(printf '%s\n' "$list" | sed -n "$((touch + 1)),\$p")
+  after=$(printf '%s\n' "$list" | sed -n "$((start + 1)),\$p")
   if [ -z "$after" ]; then
-    ko "$label: no item follows the touch item"
+    ko "$label: no item follows the start item"
     return
   fi
   bad=$(printf '%s\n' "$after" | grep -n -i 're-arm' | cut -d: -f1 | tr '\n' ' ')
-  if [ -z "$bad" ]; then ok "$label: no item after the touch re-arms the waiter"
-  else ko "$label: after-touch item(s) $bad re-arm the waiter"; fi
+  if [ -z "$bad" ]; then ok "$label: no item after the start re-arms the waiter"
+  else ko "$label: after-start item(s) $bad re-arm the waiter"; fi
   bad=$(printf '%s\n' "$after" | grep -n -E '(^|[^-A-Za-z])LIVE([^-A-Za-z]|$)|end your turn|wakes you|\b[Ww]ait(s|ing)?\b|\buntil\b' | cut -d: -f1 | tr '\n' ' ')
-  if [ -z "$bad" ]; then ok "$label: no item after the touch waits for LIVE or another turn"
-  else ko "$label: after-touch item(s) $bad wait for LIVE or another turn"; fi
+  if [ -z "$bad" ]; then ok "$label: no item after the start waits for LIVE or another turn"
+  else ko "$label: after-start item(s) $bad wait for LIVE or another turn"; fi
   last=$(printf '%s\n' "$after" | tail -n 1)
   if [ "$(printf '%s\n' "$last" | grep -o 'chief\.sh wrap' | wc -l | tr -d ' ')" = 1 ] \
      && [ "$(printf '%s\n' "$last" | grep -o "\`bash [^\`]*\`" | wc -l | tr -d ' ')" = 1 ]; then
@@ -55,10 +55,10 @@ check_tail() {
 
 list=$(items < "$TEMPLATE")
 item1=$(sed -n 1p <<< "$list"); item2=$(sed -n 2p <<< "$list"); item3=$(sed -n 3p <<< "$list")
-if [[ "$item1" == *"next --arm"* && "$item2" == *HANDOFF* && "$item3" == *"\`touch\`"* ]]; then
-  ok "items 1 to 3 are next --arm, the HANDOFF and the touch"
+if [[ "$item1" == *"/chief next"* && "$item2" == *HANDOFF* && "$item3" == *"Start the successor"* ]]; then
+  ok "items 1 to 3 are /chief next, the HANDOFF and the start"
 else
-  ko "items 1 to 3 are not next --arm, the HANDOFF and the touch: $(printf '%s\n' "$list" | head -n 3)"
+  ko "items 1 to 3 are not /chief next, the HANDOFF and the start: $(printf '%s\n' "$list" | head -n 3)"
 fi
 
 check_tail "chief-template.md" < "$TEMPLATE"
@@ -67,9 +67,9 @@ neg_pass=$pass neg_fail=$fail
 check_tail "negative control" >/dev/null <<'NEG_EOF'
 ## Handing over
 
-1. `/chief next --arm --doc x`
+1. `/chief next --doc x`
 2. Fill the HANDOFF by hand.
-3. `touch` the signal path from step 1.
+3. Start the successor as a T3 thread.
 4. Re-brief every live worker, then send the successor `RELAYED <n> of <m>`.
 5. **Re-arm the muted waiter once, read nothing, end your turn; the successor's
    `LIVE` wakes you**, then wrap with **one** command:
@@ -86,9 +86,9 @@ neg_pass=$pass neg_fail=$fail
 check_tail "wait-only control" >/dev/null <<'WAIT_EOF'
 ## Handing over
 
-1. `/chief next --arm --doc x`
+1. `/chief next --doc x`
 2. Fill the HANDOFF by hand.
-3. `touch` the signal path from step 1.
+3. Start the successor as a T3 thread.
 4. Wait until the successor confirms the succession.
 5. `bash scripts/handover/chief/chief.sh wrap "x.md" <release-token> '<one line>'`.
 WAIT_EOF
