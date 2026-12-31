@@ -519,5 +519,45 @@ test("14220: readMainCi reconciles open episodes against green runs and falls ba
     { id: 9100, workflow: "ci.yml", status: "completed", conclusion: "failure", at: "2026-01-15T12:10:00Z", headSha: HEAD, event: "workflow_dispatch" },
   ]);
   expect(fromLatestFail?.red).toEqual([{ id: "run-9100", runId: 9100, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 3, repo: "o/n",
+    episodes: [
+      { id: "e-tree", first: HEAD, runs: [{ id: 8811, wf: "main-tree-checks.yml" }], checks: ["main-tree"], state: "open" },
+      { id: "e-guard", first: HEAD, runs: [{ id: 8812, wf: "ci.yml" }], guard: 8813, checks: ["guard-corpus-full"], state: "open" },
+      { id: "e-ci", first: HEAD, runs: [{ id: 8810, wf: "ci.yml" }], checks: ["unit"], state: "open" },
+    ],
+  }));
+  const afterCiGreen = readMainCi(env, "o/n", plain, [
+    { id: 8850, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:20:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(afterCiGreen?.red.map((r) => r.id)).toEqual(["e-tree", "e-guard"]);
+
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 4, repo: "o/n",
+    episodes: [{ id: "e-rerun", first: HEAD, runs: [{ id: 8810, wf: "ci.yml" }], checks: ["unit"], state: "open" }],
+  }));
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768478000\t0\t1\tMain is red: CI run 8810 failed at commit deadbeef1.\n");
+  const afterSameIdRerun = readMainCi(env, "o/n", plain, [
+    { id: 8810, workflow: "ci.yml", status: "completed", conclusion: "success", at: "2026-01-15T12:25:00Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]);
+  expect(afterSameIdRerun?.red).toEqual([]);
+});
+
+test("14220: failed PR lookup on a cold load still preserves live main CI runs and station-check failures", async () => {
+  const b = boot();
+  const stDir = join(b.db.home, ".himmel/state/station-checks");
+  mkdirSync(stDir, { recursive: true });
+  writeFileSync(join(stDir, "red-main.tsv"), "main\tred\t1\t1\t1768478000\t0\t1\tMain is red: CI run 8991 failed at commit deadbeef1.\n");
+  const runRows = join(b.dir, "gh-runs-only.json");
+  writeFileSync(runRows, JSON.stringify([
+    { databaseId: 9055, status: "in_progress", conclusion: "", createdAt: "2026-01-15T11:55:00.000Z", headSha: HEAD, event: "workflow_dispatch" },
+  ]));
+  writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; exit 0; fi\necho 'HTTP 502: bad gateway' >&2\nexit 1\n`, { mode: 0o755 });
+  const m = await b.model();
+  expect(m.sources.github.state).toBe("error");
+  expect(m.openPullRequests).toBeNull();
+  expect(m.mainCi?.running).toEqual([{ id: 9055, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(m.mainCi?.red).toEqual([{ id: "main", runId: 8991, workflow: "ci.yml", commit: "deadbeef1", checks: ["Main is red: CI run 8991 failed at commit deadbeef1."] }]);
 });
 

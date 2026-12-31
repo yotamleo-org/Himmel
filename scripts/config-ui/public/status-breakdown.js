@@ -37,6 +37,7 @@ const WF_STEPS = {
   "wf/hold": ["Held pull request", "checks"],
 };
 const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
+const HOLD_TICKET_STEPS = new Set(["todo/waits", "todo/held", "todo/locked", "agent/blocked", "checks/parked"]);
 const wfPrBuckets = (ui) => {
   const steps = list(ui.step);
   if (!steps.length || !steps.every((id) => id.startsWith("wf/") && PR_BUCKETS.has(id.slice(3)))) return null;
@@ -755,13 +756,12 @@ export function breakdown(model, given, go) {
     if (ui.step || !rows.length) {
       const matched = indexOf(model).all.filter((t) => match(t, ui));
       let extraPrs = [];
-      const hasTicketFilter = Boolean(has(ui.promise) || has(ui.group) || ui.type || ui.prio || ui.jira || ui.label || ui.area || ui.owed || ui.dropped);
-      if (list(ui.step).includes("wf/hold") && !hasTicketFilter) {
+      const hasTicketFilter = Boolean(has(ui.promise) || has(ui.group) || ui.type || ui.prio || ui.jira || ui.label || ui.area || ui.blocked || ui.owed || ui.dropped);
+      if (list(ui.step).includes("wf/hold") && !hasTicketFilter && !list(ui.hide).includes(WF_STEPS["wf/hold"][1])) {
         const allPrs = collectOpenPrs(model) ?? [];
-        const knownTickets = indexOf(model).by;
-        const matchedKeys = new Set(matched.map((t) => t.key));
+        const holdMatchedKeys = new Set(matched.filter((t) => HOLD_TICKET_STEPS.has(t.step)).map((t) => t.key));
         const q = (ui.q ?? "").trim().toLowerCase();
-        extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || (!matchedKeys.has(p.ticket) && !knownTickets.has(p.ticket))) && prMatchesSearch(model, p, q));
+        extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || !holdMatchedKeys.has(p.ticket)) && prMatchesSearch(model, p, q));
       }
       el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", matched, split, extraPrs));
     }

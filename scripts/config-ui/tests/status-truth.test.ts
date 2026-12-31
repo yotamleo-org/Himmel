@@ -371,9 +371,16 @@ test("14220: approval-only checks require REVIEW_REQUIRED without timeouts or in
   const gateTimeout = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "TIMED_OUT", startedAt: "2026-01-15T10:00:00Z" };
   const gateError = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "ERROR", startedAt: "2026-01-15T10:00:00Z" };
   const gateCancelled = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "CANCELLED", startedAt: "2026-01-15T10:00:00Z" };
+  const gateMissingText = { ...gateFail, text: "codeowner-review-gate: FAIL — outside contributor; code-owner approval at the current head is required" };
+  const gateErrorText = { ...gateFail, text: "codeowner-review-gate: ERROR — gh api repos/o/n/pulls/61 failed: HTTP 502" };
   const unitFail = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-01-15T10:00:00Z" };
   expect(awaitingApprovalOf([ok, gateFail], "red", "REVIEW_REQUIRED")).toBe(true);
   expect(awaitingApprovalOf([ok, gateFail], "red", null)).toBe(false);
+  expect(awaitingApprovalOf([ok, gateFail], "red", "", true)).toBe(true);
+  expect(awaitingApprovalOf([ok, gateFail], "red", "CHANGES_REQUESTED", true)).toBe(false);
+  expect(awaitingApprovalOf([ok, gateMissingText], "red", null)).toBe(true);
+  expect(awaitingApprovalOf([ok, gateErrorText], "red", "REVIEW_REQUIRED")).toBe(false);
+  expect(awaitingApprovalOf([ok, gateErrorText], "red", "", true)).toBe(false);
   expect(awaitingApprovalOf([ok, gateFail], "red", "APPROVED")).toBe(false);
   expect(awaitingApprovalOf([ok, gateTimeout], "red", "REVIEW_REQUIRED")).toBe(false);
   expect(awaitingApprovalOf([ok, gateError], "red", "REVIEW_REQUIRED")).toBe(false);
@@ -389,6 +396,8 @@ test("14220: approval-only checks require REVIEW_REQUIRED without timeouts or in
     { number: 64, headRefName: "feat/proj-4-review-req", headRefOid: HEAD, title: "[PROJ-4] review required", statusCheckRollup: [ok], reviewDecision: "REVIEW_REQUIRED" },
     { number: 65, headRefName: "feat/proj-5-gate-timeout", headRefOid: HEAD, title: "[PROJ-5] gate timed out", statusCheckRollup: [ok, gateTimeout], reviewDecision: "REVIEW_REQUIRED" },
     { number: 66, headRefName: "feat/proj-6-gate-fetch", headRefOid: HEAD, title: "[PROJ-6] gate fetch failed", statusCheckRollup: [ok, gateFail], reviewDecision: null },
+    { number: 67, headRefName: "dependabot/npm/foo", headRefOid: HEAD, title: "chore(deps): bump foo", author: { login: "app/dependabot", is_bot: true }, isCrossRepository: false, statusCheckRollup: [ok, gateFail], reviewDecision: "" },
+    { number: 68, headRefName: "feat/fork-change", headRefOid: HEAD, title: "feat: fork contribution", author: { login: "contributor", is_bot: false }, isCrossRepository: true, statusCheckRollup: [ok, gateFail], reviewDecision: "" },
   ]));
   const db = {
     ...facts().db!,
@@ -397,7 +406,9 @@ test("14220: approval-only checks require REVIEW_REQUIRED without timeouts or in
       { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: HEAD, qid: "r1", name: "reader", verdict: "GO" as const, cause: null, at: "2026-01-15T11:30:00Z" },
       { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: HEAD, qid: "j1", name: "judge", verdict: "GO" as const, cause: null, at: "2026-01-15T11:00:00Z" },
       { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: HEAD, qid: "r0", name: "reader", verdict: "NO-GO" as const, cause: "old finding", at: "2026-01-15T10:00:00Z" },
-      { repo: "example/repo", pr: 62, branch: "feat/proj-2-both", head: HEAD, qid: "j2", name: "judge", verdict: "GO" as const, cause: null, at: "2026-01-15T11:30:00Z" },
+      { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: null, qid: "mcp:launch:1111aaaa", name: "round-1", verdict: "NO-GO" as const, cause: "initial judge issue", at: "2026-01-15T10:15:00Z" },
+      { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: null, qid: "mcp:launch:2222bbbb", name: "round-1", verdict: "GO" as const, cause: null, at: "2026-01-15T11:45:00Z" },
+      { repo: "example/repo", pr: 62, branch: "feat/proj-2-both", head: HEAD, qid: "mcp:launch:3333cccc", name: "round-1", verdict: "GO" as const, cause: null, at: "2026-01-15T11:30:00Z" },
       { repo: "example/repo", pr: 62, branch: "feat/proj-2-both", head: HEAD, qid: "r2", name: "reader", verdict: "NO-GO" as const, cause: "reader found bug", at: "2026-01-15T11:00:00Z" },
       { repo: "example/repo", pr: 64, branch: "feat/proj-4-review-req", head: HEAD, qid: "r4", name: "reader", verdict: "GO" as const, cause: null, at: "2026-01-15T11:30:00Z" },
       { repo: "example/repo", pr: 64, branch: "feat/proj-4-review-req", head: HEAD, qid: "j4", name: "judge", verdict: "NO-GO" as const, cause: "judge proof gap", at: "2026-01-15T11:00:00Z" },
@@ -418,6 +429,10 @@ test("14220: approval-only checks require REVIEW_REQUIRED without timeouts or in
   expect(prBucket(byNum.get(65)!)).toBe("red-check");
   expect(byNum.get(66)!.awaitingApproval).toBeUndefined();
   expect(prBucket(byNum.get(66)!)).toBe("red-check");
+  expect(byNum.get(67)!.awaitingApproval).toBe(true);
+  expect(prBucket(byNum.get(67)!)).toBe("operator");
+  expect(byNum.get(68)!.awaitingApproval).toBe(true);
+  expect(prBucket(byNum.get(68)!)).toBe("operator");
   expect(m.reviewFindings).toEqual([
     { pr: 62, repo: "Example/Repo", ticket: "PROJ-2", cause: "reader found bug" },
     { pr: 64, repo: "Example/Repo", ticket: "PROJ-4", cause: "judge proof gap" },

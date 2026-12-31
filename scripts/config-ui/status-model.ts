@@ -243,10 +243,7 @@ function reviewerRoleOf(v: Pick<Verdict, "role" | "name" | "qid">): string {
   if (explicit) return explicit;
   const text = `${v.name ?? ""} ${v.qid ?? ""}`.toLowerCase();
   if (/\breader\b|(?:^|[-_])reader(?:$|[-_0-9])/.test(text)) return "reader";
-  if (/\bjudge\b|(?:^|[-_])judge(?:$|[-_0-9])/.test(text)) return "judge";
-  if (v.name && !/^round-\d+$/i.test(v.name)) return v.name.toLowerCase();
-  if (v.qid) return v.qid.toLowerCase();
-  return "default";
+  return "judge";
 }
 
 function unresolvedVerdicts(matching: Verdict[]): Verdict[] {

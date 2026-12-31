@@ -101,7 +101,7 @@ function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): 
 
 function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'verdicts'").all().length) return [];
-  return db.prepare(`SELECT repo, pr, branch, head, qid, name, verdict, cause, written_at FROM verdicts
+  return db.prepare(`SELECT path, repo, pr, branch, head, qid, name, verdict, cause, written_at FROM verdicts
     WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
       AND coalesce(model, '') NOT IN ('auto-go', 'chief-delta-noop')
       AND name NOT LIKE 'bind-%' AND name NOT LIKE 'delta-noop-%'
@@ -112,10 +112,11 @@ function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
       AND NOT (pr IS NULL AND (head IS NULL OR head = '') AND branch IS NOT NULL
         AND EXISTS (SELECT 1 FROM tickets t WHERE t.key = verdicts.branch AND t.state = 'wrapped')
         AND NOT EXISTS (SELECT 1 FROM prs p WHERE p.branch = verdicts.branch AND p.gh_state = 'open'))
-    ORDER BY written_at DESC, path`).all()
+    ORDER BY written_at DESC, path DESC`).all()
     .map((v) => ({
       repo: v.repo ?? null, pr: v.pr ?? null, branch: v.branch ?? null, head: v.head ?? null,
       qid: v.qid ?? null, name: v.name ?? null,
+      role: String(v.path ?? "").startsWith("t3:") ? "judge" : null,
       verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null,
     }));
 }

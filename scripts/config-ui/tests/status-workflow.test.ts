@@ -473,12 +473,24 @@ test("PR drill-down hides ticket-only filters and keeps PR search working", () =
   expect(restored.textContent).toContain("Proof owed");
 
   const heldModel = makeModel({
-    openPullRequests: [pr(209, { step: "checks/parked", ci: "green", ticket: null, scope: "unlinked" })],
+    openPullRequests: [
+      pr(209, { step: "checks/parked", ci: "green", ticket: null, scope: "unlinked" }),
+      pr(210, { step: "checks/parked", ci: "green", ticket: "PROJ-10", scope: "here" }),
+      pr(211, { step: "checks/parked", ci: "green", ticket: "PROJ-5", scope: "here" }),
+    ],
   });
-  const heldUnfiltered = breakdown(heldModel as any, { step: "todo/waits,checks/parked,wf/hold" } as any, () => {}) as unknown as El;
-  expect(heldUnfiltered.byClass("w21-pr-row")).toHaveLength(1);
+  const holdPatches: any[] = [];
+  const holdWf = workflow(heldModel as any, { wn: "hold" } as any, ((p: any) => holdPatches.push(p)) as any) as unknown as El;
+  expect(nodeById(holdWf, "hold")!.textContent).toContain("3 items");
+  holdWf.byClass("w21-spop")[0].all().find((e) => e.tag === "button" && e.textContent.includes("Open in Breakdown"))!.click();
+  const heldUnfiltered = breakdown(heldModel as any, holdPatches.at(-1), () => {}) as unknown as El;
+  expect(heldUnfiltered.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket)).toEqual(["PROJ-5"]);
+  expect(heldUnfiltered.byClass("w21-pr-row").map((e) => e.dataset.pr)).toEqual(["example/repo#209", "example/repo#210"]);
   const heldFiltered = breakdown(heldModel as any, { step: "todo/waits,checks/parked,wf/hold", prio: "Highest" } as any, () => {}) as unknown as El;
   expect(heldFiltered.byClass("w21-pr-row")).toHaveLength(0);
+  const heldBlocked = breakdown(heldModel as any, { step: "todo/waits,todo/held,todo/locked,agent/blocked,checks/parked,wf/hold", blocked: "1" } as any, () => {}) as unknown as El;
+  expect(heldBlocked.all().filter((e) => e.className.split(" ").includes("w21-cols")).map((e) => e.dataset.ticket)).toEqual(["PROJ-5"]);
+  expect(heldBlocked.byClass("w21-pr-row")).toHaveLength(0);
 });
 
 test("drilling down from Workflow clears prior search and ticket filters so Breakdown matches the clicked count", () => {

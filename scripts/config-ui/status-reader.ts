@@ -251,29 +251,34 @@ export function readMainCi(
     }
   }
 
+  let hasOpenCiEpisode = false;
   if (existsSync(files.redJson)) {
     try {
       const redJsonMtimeMs = statSync(files.redJson).mtimeMs;
-      const data = JSON.parse(readFileSync(files.redJson, "utf8")) as { v?: number; repo?: string; episodes?: { id?: string; first?: string; state?: string; checks?: unknown[]; runs?: { id?: number; wf?: string }[] }[] };
+      const data = JSON.parse(readFileSync(files.redJson, "utf8")) as { v?: number; repo?: string; episodes?: { id?: string; first?: string; state?: string; guard?: number; checks?: unknown[]; runs?: { id?: number; wf?: string }[] }[] };
       if (data.v !== 1 || !Array.isArray(data.episodes)) return null;
       if (!data.repo || !slug || data.repo.toLowerCase() === slug.toLowerCase()) {
         for (const ep of data.episodes) {
           if (ep.state === "past") continue;
           const runs = Array.isArray(ep.runs) ? ep.runs : [];
+          const rawChecks = Array.isArray(ep.checks) ? ep.checks.map(String) : [];
+          const hasGuard = (Number(ep.guard) || 0) > 0 || rawChecks.some((c) => c === "guard-corpus-full");
+          const hasCiRun = !runs.length || runs.some((r) => !r?.wf || r.wf === "ci.yml");
+          const onlyCi = !hasGuard && runs.every((r) => !r?.wf || r.wf === "ci.yml");
           const maxRunId = runs.reduce((m, r) => (Number.isSafeInteger(r?.id) && Number(r!.id) > m ? Number(r!.id) : m), 0);
-          const onlyCi = !runs.length || runs.every((r) => !r?.wf || r.wf === "ci.yml");
-          if (latestGreen && (!maxRunId || maxRunId < latestGreen.id)) continue;
+          if (onlyCi && latestGreen && (!maxRunId || maxRunId <= latestGreen.id)) continue;
           if (onlyCi && (!liveRuns || liveRuns.length === 0)) {
             if (tsvCleared) continue;
             if (tsvExists && tsvRed.length === 0 && tsvMtimeMs > redJsonMtimeMs) continue;
           }
+          if (hasCiRun) hasOpenCiEpisode = true;
           const lastRun = runs.at(-1);
           red.push({
             id: String(ep.id ?? ""),
             runId: Number.isSafeInteger(lastRun?.id) ? Number(lastRun!.id) : null,
             workflow: String(lastRun?.wf ?? "ci.yml"),
             commit: String(ep.first ?? "").slice(0, 9),
-            checks: (Array.isArray(ep.checks) ? ep.checks : []).map(plain),
+            checks: rawChecks.map(plain),
           });
         }
       }
@@ -282,8 +287,8 @@ export function readMainCi(
     }
   }
 
-  if (!red.some((item) => item.workflow === "ci.yml")) {
-    const activeTsv = tsvRed.filter((item) => !(latestGreen && (!item.runId || item.runId < latestGreen.id)));
+  if (!hasOpenCiEpisode) {
+    const activeTsv = tsvRed.filter((item) => !(latestGreen && (!item.runId || item.runId <= latestGreen.id)));
     if (activeTsv.length) {
       red.push(...activeTsv);
     } else if (latestDeciding && latestDeciding.conclusion && FAILED_CONCLUSION.has(latestDeciding.conclusion)) {
@@ -303,9 +308,8 @@ export function readMainCi(
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
-  type HubRead = { prs: Facts["github"] & {}; mainRuns: GhMainCiRun[] | null; mainRunsError?: boolean };
-  const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<HubRead>(HOUR, o);
-  let lastMainRuns: GhMainCiRun[] | null = null;
+  const t3 = new Source<Facts["t3"] & {}>(null, o), workers = new Source<Facts["workers"] & {}>(null, o), owed = new Source<OwedRead>(24 * HOUR, o), github = new Source<Facts["github"] & {}>(HOUR, o);
+  let mainRuns: { state: "reading" | "ok" | "absent" | "error"; runs: GhMainCiRun[] | null } = { state: "reading", runs: null };
   const promises = new Map<string, Source<Facts["promises"] & {}>>();
   const kept = new Map<string, { at: number; value: unknown }>();
   const reuse = <T>(key: string, get: () => T): T => {
@@ -381,26 +385,25 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
       } catch (e) { fail(e); }
     });
   }), unshare);
-  const readHub = behind<HubRead>(GITHUB_MS, o.now, async () => {
+  const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
     const { env, slug } = settings();
     const [prRes, runRes] = await Promise.all([
-      readGithub(env, slug),
+      readGithub(env, slug).then(
+        (res) => ({ ok: true as const, res }),
+        (error) => ({ ok: false as const, error }),
+      ),
       readMainCiRuns(env, slug).then(
         (r) => ("runs" in r ? { state: "ok" as const, runs: r.runs } : { state: "absent" as const }),
         () => ({ state: "error" as const }),
       ),
     ]);
+    if (runRes.state === "ok") mainRuns = { state: "ok", runs: runRes.runs };
+    else if (runRes.state === "absent") mainRuns = { state: "absent", runs: null };
+    else mainRuns = { state: "error", runs: mainRuns.runs };
+    if (!prRes.ok) throw prRes.error;
     const at = new Date(o.now()).toISOString();
-    if (!("prs" in prRes)) return { value: null, reason: prRes.absent };
-    if (runRes.state === "ok") {
-      lastMainRuns = runRes.runs;
-      return { value: { prs: prRes.prs, mainRuns: runRes.runs }, at };
-    }
-    if (runRes.state === "absent") {
-      lastMainRuns = null;
-      return { value: { prs: prRes.prs, mainRuns: null }, at };
-    }
-    return { value: { prs: prRes.prs, mainRuns: lastMainRuns, mainRunsError: lastMainRuns === null }, at };
+    if (!("prs" in prRes.res)) return { value: null, reason: prRes.res.absent };
+    return { value: prRes.res.prs, at };
   }, unshare);
   const readOrder = behind<Facts["order"] & {}>(ORDER_MS, o.now, () => new Promise((done) => {
     const { env } = settings();
@@ -465,9 +468,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    const mainUnavailable = sources.github.state === "reading" || Boolean(h?.mainRunsError) || (sources.github.state === "error" && !h);
-    const mainCi = readMainCi(env, slug, plain, h ? h.mainRuns : null, mainUnavailable);
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h?.prs ?? null, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    const mainUnavailable = mainRuns.state === "reading" || (mainRuns.state === "error" && mainRuns.runs === null);
+    const mainCi = readMainCi(env, slug, plain, mainRuns.runs, mainUnavailable);
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
