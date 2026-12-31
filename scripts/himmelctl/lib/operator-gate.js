@@ -28,7 +28,8 @@ function markerReasons(env) {
 
 function pythonProgram(argv) {
   for (let i = 1; i < argv.length; i += 1) {
-    if (argv[i] === '-m') return argv[i + 1] || '';
+    if (argv[i] === '-' || /^-[^-WXm]*c/.test(argv[i])) return '';
+    if (/^-[^-WXc]*m$/.test(argv[i])) return argv[i + 1] || '';
     if (argv[i] === '-W' || argv[i] === '-X') i += 1;
     else if (!argv[i].startsWith('-')) return argv[i];
   }

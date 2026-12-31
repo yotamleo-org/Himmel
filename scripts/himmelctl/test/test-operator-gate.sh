@@ -145,6 +145,8 @@ has "and with interpreter flags before the script" "(hermes)" "$(hermes_child "/
 eq "control: a child of another Python program is admitted" ok "$(hermes_child "/usr/bin/python3 /Users/x/server.py")"
 eq "control: and of one that only gets a Hermes path as data" ok \
     "$(hermes_child "/usr/bin/python3 /Users/x/server.py /Users/x/.hermes/hermes-agent/notes.txt")"
+eq "control: and of code given with -c" ok "$(hermes_child "/usr/bin/python3 -uc pass /Users/x/.local/bin/hermes")"
+eq "control: and of a script read from stdin" ok "$(hermes_child "/usr/bin/python3 - /Users/x/.local/bin/hermes")"
 
 T3APP='/Users/x/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)'
 # shellcheck disable=SC2016 # the shim's own variables
