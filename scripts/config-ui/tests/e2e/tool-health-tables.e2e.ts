@@ -107,18 +107,17 @@ for (const width of [1280, 390]) {
   }
 }
 
+const squeeze = (page: Page, cells: string) => page.evaluate((selector) => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`${selector} { white-space: normal !important; overflow-wrap: anywhere !important; width: 1ch !important; max-width: 1ch !important; }`);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+}, cells);
+
 test("a squeezed cell is reported", async ({ page }) => {
   h = await boot();
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "#/toolhealth/hooks", "#th-hooks");
-  await page.evaluate(() => {
-    for (const c of document.querySelectorAll<HTMLElement>("#th-hooks table.data :is(th, td):nth-child(2)")) {
-      c.style.whiteSpace = "normal";
-      c.style.overflowWrap = "anywhere";
-      c.style.width = "1ch";
-      c.style.maxWidth = "1ch";
-    }
-  });
+  await squeeze(page, "#th-hooks table.data :is(th, td):nth-child(2)");
   expect((await problems(page, ["#th-hooks"])).some((p) => /value word "project" breaks/.test(p))).toBe(true);
 });
 
@@ -171,14 +170,7 @@ test("Morning report Spend per shift reports a squeezed column at 390px", async 
   await page.goto(`${h.url}&page=report`);
   await page.evaluate(() => { location.hash = "#/report"; });
   await page.locator("table.data.wide").last().waitFor();
-  await page.evaluate(() => {
-    for (const c of document.querySelectorAll<HTMLElement>("table.data.wide :is(th, td):nth-child(4)")) {
-      c.style.whiteSpace = "normal";
-      c.style.overflowWrap = "anywhere";
-      c.style.width = "1ch";
-      c.style.maxWidth = "1ch";
-    }
-  });
+  await squeeze(page, "table.data.wide :is(th, td):nth-child(4)");
   expect((await problems(page, ["#main"])).some((p) => /header word "Chiefs" breaks/.test(p))).toBe(true);
 });
 

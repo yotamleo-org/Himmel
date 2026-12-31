@@ -5,6 +5,7 @@
 # mutate: scripts/jira/src/commands/comments.ts::throw new Error(`Comments changed while reading
 # not-shown: a real Jira and its real page size, the fake request serves 100 per page; the built dist and the command line, a stand-in takes the argument parser's place (https://vitest.dev/guide/)
 set -uo pipefail
+export HIMMEL_SECRETS_KEYRING=off
 cd "${EVIDENCE_REPO:-.}" || exit 2
 
 command -v bun >/dev/null 2>&1 || { echo "setup: no bun"; exit 2; }
