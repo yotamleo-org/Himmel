@@ -113,8 +113,10 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
-let judgesModel = null, judgesGen = 0;
-const judgesView = { err: false, numbers: false, open: new Set(), texts: new Map() };
+let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
+const JUDGES_REFRESH_MS = 10_000;
+const JUDGES_STEP = 10;
+const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 } };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
@@ -126,7 +128,7 @@ const PAGES = [
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
-  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges() },
+  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
@@ -736,16 +738,36 @@ async function loadSoaks() {
 }
 async function loadJudges() {
   const gen = ++judgesGen;
+  judgesReading = true;
   try {
-    const r = await fetch("/api/judges", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    const headers = { "X-Himmel-Token": token };
+    if (judgesModel && judgesEtag) headers["If-None-Match"] = judgesEtag;
+    const r = await fetch("/api/judges", { headers, cache: "no-store" });
+    if (gen !== judgesGen) return;
+    if (r.status === 304) { judgesView.err = false; return; }
     if (!r.ok) throw new Error(`the server answered ${r.status}`);
     const m = await r.json();
     if (gen !== judgesGen) return;
+    const prevAt = new Map((judgesModel?.papers ?? []).map((p) => [p.id, p.writtenAt]));
+    judgesEtag = r.headers.get("ETag") || "";
     judgesModel = m; judgesView.err = false;
-    judgesView.texts.clear();
-    for (const id of judgesView.open) void loadPaper(id);
+    const nextAt = new Map((m.papers ?? []).map((p) => [p.id, p.writtenAt]));
+    for (const id of [...judgesView.texts.keys()]) {
+      if (!nextAt.has(id) || nextAt.get(id) !== prevAt.get(id)) judgesView.texts.delete(id);
+    }
+    for (const id of judgesView.open) if (!judgesView.texts.has(id)) void loadPaper(id);
   } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
+  finally { if (gen === judgesGen) judgesReading = false; }
   if (currentPage.id === "judges") paint();
+}
+function judgesMount() {
+  const tick = () => { if (document.visibilityState === "visible" && currentPage.id === "judges" && !judgesReading) void loadJudges(); };
+  document.addEventListener("visibilitychange", tick);
+  const timer = setInterval(tick, JUDGES_REFRESH_MS);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", tick);
+  };
 }
 async function loadPaper(id) {
   let text = null;
@@ -758,13 +780,20 @@ async function loadPaper(id) {
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("click", (e) => {
-  const d = e.target.closest?.("details[data-paper] > summary, details[data-numbers] > summary")?.parentNode;
+  const more = e.target.closest?.("[data-jp-more]");
+  if (more) {
+    const col = more.dataset.jpMore;
+    if (col === "no" || col === "yes") {
+      judgesView.shown[col] = (judgesView.shown[col] || 5) + JUDGES_STEP;
+      paint();
+    }
+    return;
+  }
+  const d = e.target.closest?.("details[data-paper] > summary")?.parentNode;
   if (!d) return;
-  if ("numbers" in d.dataset) judgesView.numbers = !d.open;
-  else judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
+  judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
 });
 document.addEventListener("toggle", (e) => {
-  if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
   const id = e.target.dataset && e.target.dataset.paper;
   if (!id) return;
   if (!e.target.open) { judgesView.open.delete(id); return; }

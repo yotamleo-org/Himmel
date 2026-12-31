@@ -1008,6 +1008,19 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       throw e;
     }
   }
+  let judgesInFlight: Promise<{ body: string; etag: string }> | null = null;
+  async function judgesRoute(req: Request): Promise<Response> {
+    const url = new URL("/api/judges", req.url);
+    const read = async () => {
+      const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
+      await run(["threads", t3File(env)]);
+      const data = redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) });
+      const body = JSON.stringify({ ...data, jiraBase: jiraBase() });
+      return { body, etag: weakEtag(url, body) };
+    };
+    const { body, etag } = await (judgesInFlight ??= read().finally(() => { judgesInFlight = null; }));
+    return cached(req, etag, () => body);
+  }
   const gated = new WeakSet<Request>();
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
@@ -1195,11 +1208,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/judges" || path === "/api/judges/paper") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
+        if (path === "/api/judges") return judgesRoute(req);
         const run = spawnJudges(env.CONFIG_UI_JUDGES_CLI || join(env.HIMMEL_REPO || stationRoot(root), "scripts", "state", "verdicts.mjs"), env);
-        if (path === "/api/judges") {
-          await run(["threads", t3File(env)]);
-          return json(redactOut({ ...await readJudges(run), faults: readFaults(join(stateDir, "judge-faults.json")) }));
-        }
         const paper = await readJudgePaper(run, new URL(req.url).searchParams.get("id") ?? "");
         return paper ? json(redactOut(paper)) : json({ error: "no such paper" }, 404);
       }
