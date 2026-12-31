@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # test-claude-floor-review.sh — the context-free CR floor reviewer.
-# A fake claude (HIMMEL_CLAUDE_BIN) records its argv, cwd and stdin, so the
-# suite pins that the reviewer invocation carries NO session context, that it
-# refuses to spend when the floor could not unlock, and that it stamps the
-# provenance artifact + ledger rows the gate reads.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/cr/claude-floor-review.sh"

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, open, stat, unlink } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, readFile, rename, open, stat, unlink } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -136,6 +136,46 @@ export async function writeMeta(root: string, s: string, m: Meta): Promise<void>
   await atomicWrite(join(sessionDir(root, s), "meta.json"), JSON.stringify(m));
 }
 
+const FIRST_PRIVATE = "__chat__";
+
+export async function chatSession(root: string, chat_id: number): Promise<string> {
+  if (chat_id < 0) return `group_${chat_id}`;
+  const known = await readMeta(root, FIRST_PRIVATE);
+  const free = !known && await stat(join(sessionDir(root, FIRST_PRIVATE), "meta.json")).then(() => false, (e) => e?.code === "ENOENT");
+  const first = known ?? (free ? null : await readMeta(root, FIRST_PRIVATE));
+  return free || first?.chat_id === chat_id ? FIRST_PRIVATE : `chat_${chat_id}`;
+}
+
+export async function openChat(root: string, chat_id: number): Promise<{ session: string; meta: Meta }> {
+  const meta: Meta = { chat_id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null };
+  let session = await chatSession(root, chat_id);
+  await ensureSession(root, session);
+  if (session === FIRST_PRIVATE) {
+    if (!await readMeta(root, session)) {
+      const dir = sessionDir(root, session), own = join(dir, `meta.json.${randomUUID()}.tmp`);
+      await atomicWrite(own, JSON.stringify(meta));
+      try { await link(own, join(dir, "meta.json")); } catch (e: any) { if (e?.code !== "EEXIST") throw e; } finally { await unlink(own); }
+    }
+    session = await chatSession(root, chat_id);
+    await ensureSession(root, session);
+  }
+  const known = await readMeta(root, session);
+  if (known) return { session, meta: known };
+  await writeMeta(root, session, meta);
+  return { session, meta };
+}
+
+export async function settleModes(root: string): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await chmod(root, 0o700);
+  for (const pattern of ["*", "peers/*", "peers/*/*", "sessions/*/*", "consoles/*/*.jsonl"]) {
+    for await (const name of new Bun.Glob(pattern).scan({ cwd: root, dot: true, onlyFiles: true })) {
+      const file = join(root, name);
+      await lstat(file).then((s) => s.isFile() && (s.mode & 0o077) !== 0 ? chmod(file, 0o600) : undefined).catch((e) => { if (e?.code !== "ENOENT") throw e; });
+    }
+  }
+}
+
 export async function appendLine(file: string, line: string): Promise<void> {
   // oxlint-disable-next-line oxc/bad-bitwise-operator -- combine integer open(2) flags, not boolean conditions
   const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
@@ -143,12 +183,7 @@ export async function appendLine(file: string, line: string): Promise<void> {
 }
 
 export async function appendOutboxLine(root: string, chat_id: number, line: object): Promise<void> {
-  const session = chat_id < 0 ? `group_${chat_id}` : "__chat__";
-  const { created } = await ensureSession(root, session);
-  const meta = await readMeta(root, session);
-  if (created || !meta) {
-    await writeMeta(root, session, { chat_id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
-  }
+  const { session } = await openChat(root, chat_id);
   await appendLine(join(sessionDir(root, session), "outbox.jsonl"), JSON.stringify(line));
 }
 

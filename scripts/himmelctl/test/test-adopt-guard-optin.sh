@@ -78,8 +78,8 @@ out=$(g_adopt "$gh_home" "$gt" --with-guard-plugin --dry-run) || fail "dry-run: 
 grepq "$out" -F 'himmel-guard: left disabled' || fail "dry-run: a user-disabled himmel-guard is not reported: $out"
 echo "ok: --dry-run reports a user-disabled himmel-guard as left disabled"
 
-st="$work/guard-link"; mkdir -p "$st" "$work/link-dest"; HOME="$gh_home" git -C "$st" init -q
-ln -s "$work/link-dest" "$st/.claude"
+st="$work/guard-link"; mkdir -p "$st/link-dest"; HOME="$gh_home" git -C "$st" init -q
+ln -s link-dest "$st/.claude"
 if [ -L "$st/.claude" ]; then
   out=$(g_adopt "$gh_home" "$st" --with-guard-plugin) || true
   grepq "$out" -F 'himmel-guard: not enabled' || fail "symlink: no refusal: $out"

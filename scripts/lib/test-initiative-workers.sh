@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # `A && B || C` reporting pattern is intentional here
-# test-initiative-workers.sh — unit test for scripts/lib/initiative-workers.sh
-# Verifies the pure worker resolver: named-arg inputs → normalized,
-# canonical-ordered, deduped active worker set, across interactive + overnight
-# profiles, subsets, falsy values, case/space tolerance, and selector precedence.
+# test-initiative-workers.sh — unit test for scripts/lib/initiative-workers.sh.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null

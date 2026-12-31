@@ -16,6 +16,8 @@
 # jira CLI's defaultRoot builds. Both print one line, never a credential, and are safe under
 # `set -u`.
 
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+
 if ! declare -F load_dotenv >/dev/null 2>&1; then
     # shellcheck source=load-dotenv.sh
     . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/load-dotenv.sh"

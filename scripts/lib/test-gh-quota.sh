@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-gh-quota.sh — scripts/lib/gh-quota.sh: the quota read, the scan gate, the
 # one line, the blocked marker, the rate-limit rule and the bucket rule.
-# Hermetic: a stub gh on PATH answers per token ($STUB_MAIN / $STUB_READ) and
-# logs every call; HOME and HIMMEL_QUOTA_DIR are scratch.
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; stub bodies expand at run time
 set -uo pipefail
 
