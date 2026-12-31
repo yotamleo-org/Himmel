@@ -262,7 +262,7 @@ EOF
 row "a commented removal does not clean up" 1 "$W/commented.test.ts"
 cat >"$W/division.test.ts" <<'EOF'
 root = mkdtempSync(join(tmpdir(), "x-"));
-const ratio = a / b; rmSync(root, { recursive: true });
+const ratio = a / b; rmSync(root, { recursive: true }); const inverse = b / a;
 EOF
 row "division leaves the following cleanup visible" 0 "$W/division.test.ts"
 cat >"$W/parent.test.ts" <<'EOF'
