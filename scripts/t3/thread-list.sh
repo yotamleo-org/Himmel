@@ -11,25 +11,27 @@ thread-list.sh - read-only list of the T3 Code threads and the processes they ow
 
 Usage: thread-list.sh [one of]
   (none)                       {"threads":[...],"owned":[...]} for this project, with processes
-  --no-procs                   the same without processes and worktree paths
+  --no-procs                   the same with no processes and null worktree paths
   --project                    print the project path and stop
-  --census [--also <id,...>]   the unsettled threads with subagents and more fields, without processes
+  --census [--also <id,...>]   the unsettled threads (and the ids named) with subagents and more fields, no processes
   --record <threadId>          the record of one thread
   --working <userdata folder>  how many sessions a change of T3's settings would cut off, per instance
   --guard <userdata folder>    --working, but all 0 when the folder has no database
   --open <userdata folder>     the threads that are not settled, per instance
 
-A thread's state is running, waiting, blocked or settled; waitingOn is thread or reply.
+A thread's state is running, waiting, blocked or settled; waitingOn is thread or reply while it waits, else null.
 A process belongs to a thread by its folder, T3's process registry or its session id; otherwise thread is null.
-The list comes from T3's database, read-only, whatever the T3 version. When the database is missing something the
-list is decided from, or holds a status or kind this script does not know, the slower T3 CLI answers instead and one
-line on stderr says why.
+The two lists come from T3's database, read-only. When that cannot answer for sure (T3 is not running, a field or
+status is missing or unknown, no thread found), the slower T3 CLI answers and one line on stderr says why.
+--census asks the CLI and takes the database only when the CLI does not know its flags.
+--record, --working, --guard and --open only read the database.
 Environment: T3_SEND_PROJECT (default: this checkout), T3CODE_HOME (default ~/.t3),
 T3_USERDATA (default: userdata in T3CODE_HOME), T3_SEND_BIN (the T3 CLI; alone, without T3_USERDATA, it answers
 instead of the database), T3_PROC (default /proc),
-T3_LIST_SHOW_TIMEOUT (seconds per thread, default 5), THREAD_LIST_SHOW_JOBS (default 6).
+T3_LIST_SHOW_TIMEOUT (seconds per CLI question about one thread, default 5), THREAD_LIST_SHOW_JOBS (default 6).
 Exit codes: 0 printed, 2 usage or the list could not be read, 3 the T3 CLI is not installed
-(--no-procs, --census), 4 the T3 database could not answer.
+(--no-procs, --census), 4 the T3 database could not answer
+(--record, --working, --guard, --open, --census).
 USAGE
         exit 0 ;;
     --record) if [ "$#" -eq 2 ]; then RECORD="$2"; fi
