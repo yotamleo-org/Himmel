@@ -15,7 +15,7 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 unset CR_PROFILE CRITIC_PANEL_TIERS CRITIC_LEDGER_APPEND CR_LEDGER \
     CRITIC_FIRST_PASS CRITICS_JSON CRITIC_PARALLEL CRITIC_TIMEOUT_SECS \
     CRITIC_PANEL_TOTAL_TIMEOUT_SECS CRITIC_PANEL_STARTED_AT \
-    CR_TRIVIALITY_OVERRIDE 2>/dev/null || true
+    CR_TRIVIALITY_OVERRIDE CR_TARGET_BRANCH CR_TARGET_PR REVIEW_ROOT REVIEW_BRANCH 2>/dev/null || true
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib/timeout-bin.sh"
@@ -894,7 +894,7 @@ over_run() {
     _or_others="$(find "$tmp/sent24" -type f ! -name "$_or_own" | wc -l | tr -d ' ')"
     floor_run "$@" CADENCE_ALERT_FILE="$tmp/alerts24.log" CADENCE_ALERT_DEDUPE_DIR="$tmp/sent24"
     _or_state=over; [ ! -e "$tmp/sent24/$_or_own" ] || _or_state=open
-    [ "$(find "$tmp/sent24" -type f ! -name "$_or_own" | wc -l | tr -d ' ')" = "$_or_others" ] || _or_state="closed another change's"
+    [ "$(find "$tmp/sent24" -type f ! -name "$_or_own" | wc -l | tr -d ' ')" = "$_or_others" ] && [ "$_or_others" -ge 1 ] || _or_state="closed another change's"
 }
 over_run s1 CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
 check "24s: a missing review leaves the alert of its change open" "$_or_state" "open"
