@@ -94,7 +94,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle check-update-available.sh+inject-initiative.sh+inject-where-are-we.sh+inject-doc-freshness.sh+record-primary-baseline.sh+peer-taint-resume.sh",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f \"$r/.codex/run-hook.sh\" ] || { echo \"himmel: git found no checkout with .codex/run-hook.sh for this folder (not a checkout, git missing, a safe.directory refusal, or GIT_DIR set); hook did not run\" >&2; exit 1; }; exec bash \"$r/.codex/run-hook.sh\" \"$@\"' run-hook.sh --sandbox --lifecycle record-hook-integrity.sh+check-update-available.sh+inject-initiative.sh+inject-where-are-we.sh+inject-doc-freshness.sh+record-primary-baseline.sh+peer-taint-resume.sh",
             "timeout": 60
           }
         ]
