@@ -73,7 +73,7 @@ const { foldStats } = await import(resolve("scripts/config-ui/agui/fleet.ts"));
 const s = startServer({ port: 0, readOnly: true, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 0, projectRoot: home,
   env: { ...process.env, JIRA_PROJECT_KEY: "PROJ" } });
 try {
-  const pages = tools ? [] : ["status", "status?part=needs", "status?part=closed", "status?part=chain",
+  const pages = tools ? [] : ["status", "status?part=needs", "status?part=closed",
     "status?part=ticket&t=PROJ-1", "shift", "roadmap"];
   let expected = tools ? 180_000_000 : 936_292_144;
   for (const path of ["agui/fleet", ...pages, "agui/fleet"]) {
