@@ -363,7 +363,7 @@ test('two pieces packed one after the other during one read are both found', asy
   assert.equal(res.audit.duplicates, 0);
 });
 
-test('a refusal inside the window does not become older than the log when the old rows sit in a skipped piece', async () => {
+test('rows in pieces before the window still give the start of the log and keep it present, test rows do not', async () => {
   const window = { firstDay: '2026-12-25', lastDay: '2026-12-31' };
   const oldRow = makeRunRow('2026-12-01', 1), newRow = makeRunRow('2026-12-31', 2);
   const refused = new Map([['block-git-stash.sh', [
@@ -377,17 +377,28 @@ test('a refusal inside the window does not become older than the log when the ol
     const chains = [readChainLogs({ HOME: repo }, repo, window), await createChainReader().read({ HOME: repo }, repo, window)];
     return chains.map((chain) => {
       const gap = rollupChain(chain, { ...window, refused }).gaps['block-git-stash.sh'];
-      return [gap.before_reasons_logged, gap.not_established, gap.run_log_start.slice(0, 10)];
+      return [gap.before_reasons_logged, gap.not_established, gap.run_log_start];
     });
   };
+  const twice = (row) => [row, row];
+  const oldPiece = join(logs, 'hook-runs.2026-12-01_2026-12-02.st-1-1.jsonl');
 
   writeFileSync(live, toJsonl([oldRow, newRow]));
   const before = await read();
-  assert.deepEqual(before, [[0, 1, '2026-12-01'], [0, 1, '2026-12-01']]);
+  assert.deepEqual(before, twice([0, 1, oldRow.ts]));
 
-  writeFileSync(join(logs, 'hook-runs.2026-12-01_2026-12-02.st-1-1.jsonl'), toJsonl([oldRow]));
+  writeFileSync(oldPiece, toJsonl([oldRow]));
   writeFileSync(live, toJsonl([newRow]));
   assert.deepEqual(await read(), before);
+
+  unlinkSync(live);
+  assert.deepEqual(await read(), before);
+  assert.equal(readChainDenyRows({ HOME: repo }, repo, window).readable, 1);
+
+  unlinkSync(oldPiece);
+  writeFileSync(join(logs, 'hook-runs.2026-12-01_2026-12-02.te-1-1.jsonl'), toJsonl([{ ...oldRow, origin: 'test' }]));
+  writeFileSync(live, toJsonl([newRow]));
+  assert.deepEqual(await read(), twice([1, 0, newRow.ts]));
 });
 
 test('stop between pack and remove, and broken packed parts, lose nothing and double-count nothing', async () => {

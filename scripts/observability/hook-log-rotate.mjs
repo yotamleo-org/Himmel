@@ -56,24 +56,25 @@ const comparePieces = (a, b) =>
 
 export const hasHookLogPieces = (livePath) => listAllPieces(livePath).length > 0;
 
-export function listWindowPieces(livePath, window) {
-  const firstDay = window?.firstDay ?? null;
-  const lastDay = window?.lastDay ?? null;
+function readablePieces(livePath) {
   const dir = dirname(livePath);
   const all = listAllPieces(livePath);
   const plainKeys = new Set(all.filter((p) => !p.compressed).map((p) => p.baseKey));
   return all
-    .filter((p) => (!p.compressed || !plainKeys.has(p.baseKey))
-      && (!firstDay || p.cutDay >= firstDay)
-      && (!lastDay || shiftDay(p.firstDay, -1) <= lastDay))
+    .filter((p) => !p.compressed || !plainKeys.has(p.baseKey))
     .sort(comparePieces)
-    .map((p) => ({ path: join(dir, p.name), baseKey: p.baseKey, compressed: p.compressed }));
+    .map((p) => ({ ...p, path: join(dir, p.name) }));
 }
 
-export function startBeforeWindow(livePath, window) {
-  if (!window?.firstDay) return null;
-  const days = listAllPieces(livePath).filter((p) => p.cutDay < window.firstDay).map((p) => p.firstDay).sort();
-  return days.length ? dayMs(days[0]) : null;
+export function listWindowPieces(livePath, window) {
+  const firstDay = window?.firstDay ?? null;
+  const lastDay = window?.lastDay ?? null;
+  return readablePieces(livePath)
+    .filter((p) => (!firstDay || p.cutDay >= firstDay) && (!lastDay || shiftDay(p.firstDay, -1) <= lastDay));
+}
+
+export function listOlderPieces(livePath, window) {
+  return window?.firstDay ? readablePieces(livePath).filter((p) => p.cutDay < window.firstDay) : [];
 }
 
 function parseTsDay(line) {

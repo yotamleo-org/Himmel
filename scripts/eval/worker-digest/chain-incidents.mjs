@@ -4,7 +4,7 @@ import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { hasHookLogPieces, listWindowPieces, startBeforeWindow } from '../../observability/hook-log-rotate.mjs';
+import { hasHookLogPieces, listOlderPieces, listWindowPieces } from '../../observability/hook-log-rotate.mjs';
 
 export const CACHE_ENTRY_CAP = 256;
 export const CACHE_BYTE_CAP = 128 * 1024 * 1024;
@@ -88,15 +88,15 @@ function lineSplitter(take) {
   };
 }
 
-function eachLineSync(fd, take) {
+function eachLineSync(fd, take, enough = () => false) {
   const chunk = Buffer.alloc(READ_CHUNK), lines = lineSplitter(take);
   let pos = 0, n;
-  while ((n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) { pos += n; lines.push(chunk.subarray(0, n)); }
+  while (!enough() && (n = readSync(fd, chunk, 0, READ_CHUNK, pos)) > 0) { pos += n; lines.push(chunk.subarray(0, n)); }
   lines.end();
 }
 
-function readFdLines(fd, compressed, take) {
-  if (!compressed) { eachLineSync(fd, take); return; }
+function readFdLines(fd, compressed, take, enough) {
+  if (!compressed) { eachLineSync(fd, take, enough); return; }
   const lines = lineSplitter(take);
   lines.push(gunzipSync(readFileSync(fd)));
   lines.end();
@@ -112,6 +112,7 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
   const onPhase = opts?.onPhase;
   let readable = 0, unreadable = 0;
   for (const livePath of livePaths) {
+    const found = readable + unreadable;
     let liveFd = null, liveStat = null;
     try {
       liveFd = openSync(livePath, 'r');
@@ -164,6 +165,7 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
     } finally {
       if (liveFd !== null) closeSync(liveFd);
     }
+    if (readable + unreadable === found && hasHookLogPieces(livePath)) readable++;
   }
   return { readable, unreadable };
 }
@@ -293,6 +295,39 @@ function classifyRow(name, r, firstDay, lastDay) {
 }
 
 const earliest = (a, b) => (a === null || (b !== null && b < a) ? b : a);
+
+const pieceStarts = new Map();
+
+function startOfPiece({ path, compressed }) {
+  if (pieceStarts.has(path)) return pieceStarts.get(path);
+  let start = null;
+  const fd = openSync(path, 'r');
+  try {
+    readFdLines(fd, compressed, (line) => {
+      if (start !== null || !line.trim()) return;
+      let r; try { r = JSON.parse(line); } catch { return; }
+      start = classifyRow('run', r, null, null).start;
+    }, () => start !== null);
+  } finally { closeSync(fd); }
+  pieceStarts.set(path, start);
+  return start;
+}
+
+function startBeforeWindow(livePath, window) {
+  const gone = new Set();
+  for (let retry = true; retry;) {
+    retry = false;
+    for (const piece of listOlderPieces(livePath, window)) {
+      try {
+        const start = startOfPiece(piece);
+        if (start !== null) return start;
+      } catch (e) {
+        if (e?.code === 'ENOENT' && !piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); retry = true; break; }
+      }
+    }
+  }
+  return null;
+}
 
 function createTally(firstDay, lastDay) {
   const audit = Object.fromEntries(AUDIT_KEYS.map((k) => [k, 0]));
@@ -559,13 +594,13 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     return flight;
   }
 
-  async function merge(files, missing, start, worktreesUnreadable, window, gone) {
+  async function merge(files, missing, older, worktreesUnreadable, window, gone) {
     const tally = createTally(window.firstDay, window.lastDay);
-    tally.addCounted({}, start);
+    tally.addCounted({}, older.start);
     const sources = {}, denyRows = [];
     let cacheable = true;
     for (const name of ['skip', 'run']) {
-      const out = { rows: [], malformed: 0, truncated: false, files: 0, missing: missing[name], stale: 0 };
+      const out = { rows: [], malformed: 0, truncated: false, files: name === 'run' ? older.only : 0, missing: missing[name], stale: 0 };
       let unreadable = 0;
       for (const f of files[name]) {
         if (f.identity === null) { unreadable++; continue; }
@@ -606,14 +641,16 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
       }
     };
     const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
-    let start = null;
+    const older = { start: null, only: 0 };
     for (const name of ['skip', 'run']) {
       for (const file of paths[name]) {
         const live = statEntry(file, false);
         if (live) { present.add(file); files[name].push(live); seen.delete(file); seen.set(file, name); }
         if (name !== 'run') continue;
-        start = earliest(start, startBeforeWindow(file, span));
-        for (const piece of listWindowPieces(file, span)) {
+        older.start = earliest(older.start, startBeforeWindow(file, span));
+        const pieces = listWindowPieces(file, span);
+        if (!live && !pieces.length && hasHookLogPieces(file)) older.only++;
+        for (const piece of pieces) {
           const entry = statEntry(piece.path, true) ?? { file: piece.path, identity: 'gone', dev: null, ino: null, isPiece: true };
           if (live && live.dev !== null && entry.dev === live.dev && entry.ino === live.ino) continue;
           files.run.push(entry);
@@ -627,7 +664,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
       missing[name]++;
     }
     const slot = `${scope}\0${span.firstDay}\0${span.lastDay}`;
-    const fingerprint = JSON.stringify([files, missing, start, paths.worktreesUnreadable]);
+    const fingerprint = JSON.stringify([files, missing, older, paths.worktreesUnreadable]);
     const hit = merged.get(slot);
     if (hit?.fingerprint === fingerprint) return hit.chain;
     const key = `${slot}\0${fingerprint}\0${[...gone].join('\0')}`;
@@ -635,7 +672,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
     if (!flight) {
       flight = (async () => {
         if (onPhase) await onPhase('after-list', gone.size);
-        const res = await merge(files, missing, start, paths.worktreesUnreadable, span, gone);
+        const res = await merge(files, missing, older, paths.worktreesUnreadable, span, gone);
         if (!res.changed) {
           merged.delete(slot);
           if (res.cacheable) merged.set(slot, { fingerprint, chain: res.chain });
