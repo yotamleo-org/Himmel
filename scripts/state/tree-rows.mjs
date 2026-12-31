@@ -295,7 +295,12 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
   const ref = git('rev-parse', '-q', '--verify', `refs/heads/${branch}`);
   if (ref.status !== 0 && ref.status !== 1) throw new StateDbError('read-failed', 'the branch was not read');
   const tip = ref.status === 0 ? ref.stdout.trim() : null;
-  const inside = (at) => at === head || git('merge-base', '--is-ancestor', at, head).status === 0;
+  const inside = (at) => {
+    if (at === head) return true;
+    const r = git('merge-base', '--is-ancestor', at, head);
+    if (r.status !== 0 && r.status !== 1) throw new StateDbError('read-failed', 'the merged head is not in this checkout');
+    return r.status === 0;
+  };
   const list = git('worktree', 'list', '--porcelain', '-z');
   if (list.status !== 0) throw new StateDbError('read-failed', 'the work trees were not read');
   const holds = new Map(list.stdout.split('\0\0').filter(Boolean).map((block) => {

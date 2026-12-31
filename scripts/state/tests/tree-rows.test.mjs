@@ -627,3 +627,13 @@ test('T36 a deleted branch whose recorded head holds work beyond the merged head
   assert.match(r.stdout, /: 0 rows closed/, r.stderr);
   assert.equal(s.branch('feat/x').state, 'underway');
 });
+
+test('T37 a merged head that this checkout does not have closes nothing and says so', () => {
+  const s = sandbox();
+  s.work('feat/x');
+  s.pass();
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', 'f'.repeat(40));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /merged head is not in this checkout/);
+  assert.equal(s.branch('feat/x').state, 'underway');
+});
