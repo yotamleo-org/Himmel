@@ -145,6 +145,10 @@ scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
 scripts/ci/test-bun-subfolder-home.sh scripts/ci/test-impacted-selection.sh
+scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
+docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
+scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
+scripts/quiet-run.sh scripts/lib/test-chokepoint-seam-guard.sh
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
