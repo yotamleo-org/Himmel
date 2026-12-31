@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readEnvFile, sameJiraBase, stationJiraBaseUrl, underTest } from './env-file.js';
 
@@ -166,7 +166,7 @@ function ancestorEnvDirsAgree(env: NodeJS.ProcessEnv, procRoot: string, pid: num
     if (!theirs) return false;
     if (!theirs.HIMMEL_JIRA_LIVE_TEST) continue;
     const d = dirOf(theirs);
-    if (!d || resolve(d) !== expected) return false;
+    if (!d || !isAbsolute(d) || resolve(d) !== expected) return false;
   }
   return next !== 'malformed';
 }
@@ -182,7 +182,7 @@ export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; proc
   const existing = liveTestContext({ env, procRoot, pid });
   const target = existing.set ? existing.configDir : dirOf(env);
   const dirs = recordDirs(env);
-  if (!id || !target || dirs.size === 0) {
+  if (!id || !target || !isAbsolute(target) || dirs.size === 0) {
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
   }
   const markedDir = resolve(target);
@@ -254,7 +254,7 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
     }
   }
   if (ancestorMarked) {
-    if (markConfigDir && (!configDir || resolve(configDir) !== markConfigDir)) failed = true;
+    if (markConfigDir && (!configDir || !isAbsolute(configDir) || resolve(configDir) !== markConfigDir)) failed = true;
   } else if (markConfigDir) {
     configDir = markConfigDir;
   }

@@ -338,6 +338,15 @@ describe('the session record a T3 start writes', () => {
     expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-inner'), 'utf8')).toThrow(/ENOENT/);
   });
 
+  it('refuses --mark when a marked claude ancestor has a relative HIMMEL_CONFIG_DIR', () => {
+    const home = temp('live-test-home-');
+    const rel = claude(10, 1, [`HOME=${home}`, 'HIMMEL_CONFIG_DIR=relative-cfg', 'HIMMEL_JIRA_LIVE_TEST=ACME-1', 'CLAUDE_CODE_SESSION_ID=claude-rel']);
+    const root = fakeProc([init, rel, self(30, 10)]);
+    const env = { HOME: home, HIMMEL_CONFIG_DIR: 'relative-cfg', CLAUDE_CODE_SESSION_ID: 'claude-rel' };
+    expect(() => markSession('own=ACME-1', { procRoot: root, pid: 30, env })).toThrow(/no session id or config dir/);
+    expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-rel'), 'utf8')).toThrow(/ENOENT/);
+  });
+
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
     const url = 'https://station.atlassian.net';
     const dir = marked('s-1', 'ACME-1\n');
