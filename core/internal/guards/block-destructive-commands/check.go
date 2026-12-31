@@ -82,8 +82,6 @@ func Check(input guards.Input) (d guards.Decision, err error) {
 	if libs.switchWords == nil || libs.switchRepos == nil {
 		return guards.Decision{}, guards.ErrNoAnswer
 	}
-	// The script takes the output wrapper's words off before it judges; Go has
-	// no such reading, so it gives no answer for a body that names it.
 	wrapped := tool != powerShell && strings.Contains(cmd, "rtk")
 	if !wrapped {
 		d = inspect(input, libs, loc, tool, cmd, unwrap.SettingsFrom(input.Env), &wrapped)
