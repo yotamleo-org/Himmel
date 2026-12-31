@@ -167,13 +167,6 @@ broker's pending payload, not next to the record.
   is always closed; failures during the read-open or stream wrapping close any read fd too.
   Thus a path swap cannot trigger a device/FIFO read-open, and the listed types are refused
   even through private-mount aliases.
-- One file is read and hashed up to 2 GiB (`FILE_CAP`, 2147483648 bytes, a constant and no config
-  key). A larger one is refused by its size before the first read, so a sparse file costs nothing,
-  and the bytes are counted again while reading, so a file that grows past the limit meanwhile is
-  refused after at most one byte more. The limit is per file, not per request. It holds for every
-  file a run or grant request names, for argv[0] and for the installed op files. A named file over
-  it answers `bad-file` at request and `changed` at exec or `grant-spend`; an argv[0] found in the
-  fixed PATH answers `result=error` at request.
   "Cannot walk" is the helper's own walk, a name at a time with `lstat` and `readlink`, link
   targets included, failing for any reason but a missing name or a non-directory in the way, plus a `..` after a non-directory (the kernel gives `ENOTDIR`;
   plain `realpath` pops it lexically), a non-directory followed only by `/` or `.` (`f/` is not
@@ -202,6 +195,13 @@ broker's pending payload, not next to the record.
   A glued element such as `dd of=/path` is not read as a path: it is keyed by its lexical
   string, so a link above `/path` moved after the request is not seen. The slice 1b notice
   must show such an element as written, never as bound.
+- One file is read and hashed up to 2 GiB (`FILE_CAP`, 2147483648 bytes, a constant and no config
+  key). A larger one is refused by its size before the first read, so a sparse file costs nothing,
+  and the bytes are counted again while reading, so a file that grows past the limit meanwhile is
+  refused after at most one byte more. The limit is per file, not per request. It holds for every
+  file a run or grant request names, for argv[0] and for the installed op files. A named file over
+  it answers `bad-file` at request and `changed` at exec or `grant-spend`; an argv[0] found in the
+  fixed PATH answers `result=error` at request.
 - A directory element is bound by the path it resolves to, not by its contents: a directory
   changed in place compares equal. The slice 1b notice must not present a directory argument
   as bound.
