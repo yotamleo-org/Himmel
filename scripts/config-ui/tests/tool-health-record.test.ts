@@ -1,7 +1,7 @@
 // The daily tool-health record (spec section 7): one UTC day's counts as an eval-run body, and the pooled rate over several days.
 // Hand-built ledger rows only; nothing here reads or writes a real HOME, ledger or log.
 import { test, expect } from "bun:test";
-import { buildRecord, poolRate, poolRecords, recordRollup } from "../../eval/worker-digest/tool-health-record.mjs";
+import { buildRecord, recordRollup } from "../../eval/worker-digest/tool-health-record.mjs";
 
 const agent = { id: "main", role: "agent", kind: null, model: "gpt-6.1-sol" };
 const DAY = "2026-10-28";
@@ -92,18 +92,6 @@ test("the reason split is carried, and rows plus residuals equal refused", () =>
   expect(g).toMatchObject({ denials: 3, reason_rule: 1, reason_not_joinable: 1, reason_not_established: 1, reason_before_logging: 0 });
   expect(g.reason_rule + g.reason_timeout + g.reason_deadline + g.reason_buffer + g.reason_other + g.reason_before_logging + g.reason_not_joinable + g.reason_not_established).toBe(g.denials);
   expect(rec.status).toBe("ok");
-});
-
-test("a pooled rate sums the counts before dividing: 1/10 and 9/30 pool to 10/40 = 25%, not the 20% mean of the daily rates", () => {
-  expect(poolRate([[1, 10], [9, 30]])).toBe(0.25);
-  expect(poolRate([[1, 10], [9, 30]])).not.toBe((1 / 10 + 9 / 30) / 2);
-  expect(poolRate([[0, 0]])).toBeNull();
-  expect(poolRate([[1, 10], [2, null]])).toBeNull();
-  expect(poolRate([])).toBeNull();
-  const d1 = day(roll([evalOn("2026-10-27", 1, [tool("2026-10-27", "Read", 10, { "denied/read-clamp": 1 })])], [fail(1, "denied/read-clamp", 1, [], "2026-10-27T10:30:00Z")], {}, "2026-10-27"), "2026-10-27");
-  const d2 = day(roll([evalOn(DAY, 2, [tool(DAY, "Read", 30, { "denied/read-clamp": 9 })])], [fail(2, "denied/read-clamp", 9)]));
-  expect(poolRecords([d1, d2], "guard:read-clamp", "denials", "eligible_calls")).toBe(0.25);
-  expect(poolRecords([d1, { ...d2, status: "partial" }], "guard:read-clamp", "denials", "eligible_calls")).toBe(0.1);
 });
 
 import { spawnSync } from "node:child_process";

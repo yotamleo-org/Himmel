@@ -21,7 +21,7 @@ All tools, scripts, plugins, skills, hooks, and integrations in active use.
 <!-- BEGIN GENERATED permissions -->
 _Generated from `.claude/settings.json` by `scripts/docs/gen-tooling-catalog.sh`. Edit those files, not this table._
 
-`permissions.deny` (52 entries, always blocked; entries for platforms himmel no longer supports are left out):
+`permissions.deny` (58 entries, always blocked; entries for platforms himmel no longer supports are left out):
 
 ```text
 Bash(git push --force)
@@ -76,6 +76,12 @@ Edit(.claude/worktrees/**/.git/**)
 Bash(rm -fr *)
 Bash(rm -Fr *)
 Bash(rm --recursive *)
+Bash(git stash drop*)
+Bash(git stash clear*)
+Bash(git -C * stash drop*)
+Bash(git -C * stash clear*)
+Bash(rtk git stash drop*)
+Bash(rtk git stash clear*)
 ```
 
 `permissions.allow` has 175 entries; read them in `.claude/settings.json`.
@@ -132,35 +138,35 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `design-dna` | Design-DNA extraction from reference URLs/screenshots (local node scripts). | `zanwei/design-dna` sha `593e39bc9e` | ON-DEMAND | `design-reference` |
 | `design-md` | Hermes-bundled design skill design-md: author, lint and export Google's DESIGN.md token spec (the spec is Apache-2.0, google-labs-code/design.md; the skill is Hermes-authored MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/design-md` | ON-DEMAND | `design-reference` |
 | `diagram-design` | Diagram design skill + 5 slash commands (upstream plugin manifest). | `cathrynlavery/diagram-design` sha `987b52658a` | ON-DEMAND | `creative`, `design-diagram` |
-| `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/`, version `0.1.4` | ON-DEMAND | `creative`, `design` |
+| `domain-modeling` | One skill from mattpocock/skills, pinned at 49dd158d1076134a641b33efb035946536778336 (domain-modeling: keep docs/glossary.md to one definition per term). | in this repo: `marketplace/plugins/domain-modeling/` | ON-DEMAND | `creative`, `design` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering and animation skills: all 23 upstream skills load (the web ones, including animation-performance, plus animate-expo, mobile-native, write-swift; a marketplace skills list cannot exclude any). | `emilkowalski/skills` sha `82d613b20a` | ON-DEMAND | `creative`, `design-motion` |
 | `find-docs` | /find-docs: current library, framework and API documentation lookup through the Context7 CLI. | `upstash/context7` sha `3925157a3b`, path `skills/find-docs` | ON-DEMAND | `user` |
 | `frontend-slides` | HTML presentation generator with the bold template pack (upstream plugin manifest, git-subdir). deploy.sh / export-pdf.sh run only when asked. | `zarazhangrui/frontend-slides` tag `v2.1.0`, path `plugins/frontend-slides` | ON-DEMAND | `creative`, `design-slides` |
-| `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/`, version `0.1.1` | ON-DEMAND | `auditor`, `user` |
+| `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/` | ON-DEMAND | none |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
-| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.30` | ALWAYS (floor) | all |
+| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
-| `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
-| `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
-| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.44` | ON-DEMAND | none |
-| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.29` | ON-DEMAND | none |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.322` | ALWAYS (floor) | all |
-| `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.6` | ON-DEMAND | none |
+| `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/` | ON-DEMAND | `creative`, `design-imagegen` |
+| `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `bash scripts/machine-setup/install-higgsfield.sh`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by that script. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
+| `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/` | ON-DEMAND | none |
+| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/` | ON-DEMAND | none |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/` | ALWAYS (floor) | all |
+| `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.22` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied bar the local changes VENDORED.md records, so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-eval` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
-| `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.20` | ON-DEMAND | none |
+| `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.248` | ON-DEMAND | `lane-content`, `telegram` |
-| `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/` | ON-DEMAND | `lane-content`, `telegram` |
+| `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `plannotator/effective-html` sha `f285e00857` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `571fd52e2d` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
-| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.7` | ON-DEMAND | `user` |
-| `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/`, version `0.1.64` | ALWAYS (floor) | all |
-| `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/`, version `0.2.3` | ON-DEMAND | `creative`, `design` |
+| `pstack` | Thirteen opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/` | ON-DEMAND | `user` |
+| `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/` | ALWAYS (floor) | all |
+| `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/` | ON-DEMAND | `creative`, `design` |
 | `taste-skill-core` | Taste Skill: all 13 upstream skills (taste-skill, redesign-skill, output-skill, soft/minimalist/brutalist, imagegen and image-to-code sets, brandkit, stitch). strict:true because upstream ships a plugin.json: with strict:false plus a marketplace skills list Claude Code reports a manifest conflict and loads nothing, and the upstream default skills/ directory always loads in full, so a skills subset never restricted anything. | `Leonxlnx/taste-skill` sha `952435f63a` | ON-DEMAND | `creative`, `design`, `design-imagegen`, `design-reference` |
-| `telegram-himmel` | Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. | in this repo: `marketplace/plugins/telegram-himmel/`, version `0.0.28` | ON-DEMAND | none |
+| `telegram-himmel` | Telegram channel plugin with the getUpdates poller gated behind TELEGRAM_OWN_POLLER=1, so only the designated owner session polls and ad-hoc claude windows can't steal the single bot-token poll slot. | in this repo: `marketplace/plugins/telegram-himmel/` | ON-DEMAND | none |
 | `threejs-skills` | Three.js skills (animation, fundamentals, geometry, interaction, lighting, loaders, materials, postprocessing, shaders, textures). | `CloudAI-X/threejs-skills` sha `9dd1234d3a` | ON-DEMAND | `creative`, `design-3d` |
 | `ui-ux-pro-max` | UI/UX design intelligence (7 skills, local BM25 search script, no network). | `nextlevelbuilder/ui-ux-pro-max-skill` tag `v2.15.0` | ON-DEMAND | `creative`, `design` |
 | `unslop-ui` | Turns vibecoded, AI-looking UI into a designed interface with its own character (one skill, upstream plugin manifest). | `heydamir/unslop` sha `86c7e48a90` | ON-DEMAND | `creative`, `design` |
@@ -488,6 +494,7 @@ The clipper-pipeline stages (harvest, triage, synthesize, archive) are slash **c
 | Tool | What it does |
 |------|-------------|
 | `component-scan.mjs` | gh-API deep repo component scanner for `luna-ingest --deep`. Inventories skills/commands/agents/tools/plugin manifests; upserts a cross-repo-deduped `30-Resources/Components/` library. No clone — gh tree + raw reads only. |
+| `ingest-clip-repos.py` | Selects saved GitHub projects for `/ingest-clip-repos`, checks redirects and skips existing notes and dismissed projects. |
 | `telegram-clip.mjs` | Telegram → `Clippings/` ingestion entry point. Maps one message (text / bare URL / forward) to a Web-Clipper-shaped clip note so `harvest-clips` ingests it; classifies by URL host, preserves sender/ts/msg-id provenance, idempotent per message-id. Pure Node, no runtime deps (the test uses the vendored `js-yaml`). |
 | `roadmap-aggregate.mjs` | Read-only cross-source roadmap-item aggregator for `roadmap-clips`. Scans daily-note action items, `_deferred.md` backlog, synthesis proposals, promotion candidates, and the component inventory; emits a JSON item inventory the skill clusters into a sequenced 60-Maps roadmap. Pure Node, no runtime deps. |
 | `clip-lookup.mjs` (+ `clip-lookup-cli.mjs`, `is-thin-cli.mjs`) | Single source of truth for *"is this URL already harvested (and enriched) in the vault?"* — filesystem-only canonical-URL/status-id match plus a per-type `isThinClipBody` thinness predicate. `telegram-clip.mjs` (`alreadyFiledByUrl`) and `dedup-sweep.mjs` (`indexVault`) derive their URL key from it; `/read-link` and `harvest-clips` shell out to the CLIs. No vault → returns `null` (never throws), so callers degrade to live fetch. Pure Node, no runtime deps. |
@@ -550,82 +557,28 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 
 | Event | Matcher | Script | Mode |
 |-------|---------|--------|------|
-| PreToolUse | `Skill` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `Skill` | `marketplace/plugins/himmel-ops/hooks/inject-minerva-critic.sh` |  |
-| PreToolUse | `Bash` | `scripts/hooks/guard-readiness-tools.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-docker-privesc.sh` | optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-infra-destroy.sh` | optional |
-| PreToolUse | `Bash` | `scripts/hooks/block-merged-pr-commit.sh` | optional |
-| PreToolUse | `Bash` | `scripts/hooks/block-unresolved-cr-merge.sh` | optional |
-| PreToolUse | `Bash` | `scripts/hooks/block-worker-write-fence.sh` | fail-closed when `HIMMEL_WORKER=1`, optional |
 | PreToolUse | `Bash` | `scripts/hooks/block-graphify-egress.sh` | optional |
-| PreToolUse | `Bash` | `scripts/hooks/block-rogue-codex-exec.sh` | optional |
-| PreToolUse | `Bash` | `scripts/hooks/block-lesson-enforcement-writes.sh` | fail-closed when `HIMMEL_LESSON_LOOP=1`, optional |
-| PreToolUse | `Bash` | `scripts/hooks/guard-chief-foreground.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
-| PreToolUse | `Bash` | `scripts/hooks/guard-chief-kill.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
 | PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` |  |
-| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh` |  |
-| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh` |  |
-| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/block-busy-loop.sh` |  |
-| PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh` |  |
 | PreToolUse | `Bash` | `marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh` |  |
-| PreToolUse | `.*Bash.+\|.+Bash.*\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `.*Bash.+\|.+Bash.*\|mcp__.*` | `scripts/hooks/block-worker-write-fence.sh` | fail-closed when `HIMMEL_WORKER=1`, optional |
-| PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `Edit\|Write\|MultiEdit\|NotebookEdit` | `scripts/hooks/block-lesson-enforcement-writes.sh` | fail-closed when `HIMMEL_LESSON_LOOP=1`, optional |
-| PreToolUse | `Agent` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `Agent` | `scripts/hooks/guard-implementor-dispatch.sh` | optional |
-| PreToolUse | `Agent` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `Agent` | `scripts/hooks/guard-chief-dispatch.sh` | fail-closed when `HIMMEL_CONSOLE=1`, optional |
-| PreToolUse | `Agent` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `Agent` | `scripts/hooks/guard-subagent-model.sh` | optional |
-| PreToolUse | `Agent\|mcp__t3-code__delegate_task` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `Agent\|mcp__t3-code__delegate_task` | `scripts/hooks/guard-retask-channel.sh` | optional |
 | PreToolUse | `.*Bash.+\|.+Bash.*\|mcp__.*[Aa][Gg][Ee][Nn][Tt][-_][Nn][Aa][Tt][Ii][Vv][Ee].*` | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` |  |
-| PreToolUse | `.*Bash.+\|.+Bash.*\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh` |  |
-| PreToolUse | `.*Bash.+\|.+Bash.*\|Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__.*` | `marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh` |  |
-| PreToolUse | `.*Bash.+\|.+Bash.*\|Grep\|mcp__.*qmd.*` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `.*Bash.+\|.+Bash.*\|Grep\|mcp__.*qmd.*` | `marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh` |  |
-| PreToolUse | `WebFetch` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `WebFetch` | `marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh` |  |
-| PreToolUse | `mcp__t3-code__t3_background_wait` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `mcp__t3-code__t3_background_wait` | `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` |  |
 | PreToolUse | `WebSearch\|WebFetch` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `WebSearch\|WebFetch` | `marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh` |  |
-| PreToolUse | `^(\|B\|Ba\|Bas\|[^B].*\|B[^a].*\|Ba[^s].*\|Bas[^h].*\|Bash.+)$` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `^(\|B\|Ba\|Bas\|[^B].*\|B[^a].*\|Ba[^s].*\|Bas[^h].*\|Bash.+)$` | `scripts/hooks/guard-readiness-tools.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | PreToolUse | `^(\|B\|Ba\|Bas\|[^B].*\|B[^a].*\|Ba[^s].*\|Bas[^h].*\|Bash.+)$` | `marketplace/plugins/himmel-ops/hooks/peer-taint-gate.sh` |  |
-| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionStart | `(all)` | `scripts/hooks/inject-where-are-we.sh` | optional |
-| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionStart | `(all)` | `scripts/hooks/inject-doc-freshness.sh` | optional |
 | SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | SessionStart | `(all)` | `scripts/hooks/inject-worktree-nudge.sh` | optional |
 | SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | SessionStart | `(all)` | `scripts/hooks/record-hook-integrity.sh` | optional |
-| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionStart | `(all)` | `scripts/hooks/record-primary-baseline.sh` | optional |
 | SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/peer-taint-resume.sh` |  |
-| SessionStart | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionStart | `(all)` | `scripts/hooks/readiness-session.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
-| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionEnd | `(all)` | `scripts/hooks/refresh-where-are-we-on-end.sh` | optional |
-| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionEnd | `(all)` | `scripts/hooks/jira-nudge-on-end.sh` | optional |
 | SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | SessionEnd | `(all)` | `scripts/hooks/telegram-session-end.sh` | optional |
-| SessionEnd | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| SessionEnd | `(all)` | `scripts/hooks/readiness-session.sh` | fail-closed when `HIMMEL_READINESS=1`, optional |
 | Notification | `(all)` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | Notification | `(all)` | `scripts/hooks/telegram-notification.sh` | optional |
-| PostToolUse | `*` | `marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh` |  |
-| PostToolUse | `*` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
-| PostToolUse | `Agent\|mcp__t3-code__delegate_task` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PostToolUse | `Agent\|mcp__t3-code__delegate_task` | `scripts/hooks/guard-retask-channel.sh` | optional |
-| PostToolUseFailure | `*` | `marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh` |  |
-| PostToolUseFailure | `*` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
-| PostToolUseFailure | `Bash` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PostToolUseFailure | `Bash` | `marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh` |  |
+| PostToolUse | `Read\|NotebookRead\|Grep\|Glob\|Bash\|Monitor` | `marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh` |  |
+| PostToolUse | `Read\|NotebookRead\|Grep\|Glob\|Bash\|Monitor` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
+| PostToolUseFailure | `Read\|NotebookRead\|Grep\|Glob\|Bash\|Monitor` | `marketplace/plugins/himmel-ops/hooks/peer-taint-mark.sh` |  |
+| PostToolUseFailure | `Read\|NotebookRead\|Grep\|Glob\|Bash\|Monitor` | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` |  |
 <!-- END GENERATED hooks-himmel-ops -->
 
 **Minerva hook:** `inject-minerva-critic.sh` (the PreToolUse `Skill` hook in the table above) injects the minerva critic loop when `lean-skills:brainstorming`/`lean-skills:writing-plans` fires without `/minerva`, and routes `lean-skills:grilling` into minerva Stage 1a. The match is namespace-agnostic (substring on `brainstorming`/`writing-plans`), so retained `superpowers:` aliases still trigger it. Warn-only, fail-open; kill switch `MINERVA_HOOK_DISABLE=1`.
@@ -725,8 +678,7 @@ usage, 3 scrapling missing (install hint on stderr), 4 fetch failed (status on
 stderr). Companion PreToolUse hook `scripts/hooks/redirect-webfetch-walled-hosts.sh`
 (matcher `WebFetch`) denies WebFetch on a walled host and prints that exact
 command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
-Suites: `scripts/web/test-fetch-url.sh`,
-`scripts/hooks/test-redirect-webfetch-walled-hosts.sh`. Codex has no WebFetch
+Suite: `scripts/web/test-fetch-url.sh`. Codex has no WebFetch
 tool, so `.codex/hooks.json` carries no twin.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
@@ -1229,7 +1181,7 @@ view into the vault — the bridge between the derived graph and the KB.
   1500+ of them) — too big to track; this extracts just the navigational value
   (~100 lines / ~10KB) so the MOC is git-diffable and qmd-useful. Pure core
   (`parseReport`/`renderMoc`) unit-tested by `publish-graph-map.test.mjs`.
-- `scripts/graphify/refresh-graph-map.sh` — schedulable orchestrator. Per corpus:
+- `scripts/graphify/refresh-graph-map.sh` — orchestrator. Per corpus:
   copies the vault's markdown to a scratchpad carrying a `.graphify-corpus`
   marker (fence-safe — extraction NEVER touches a live vault), runs
   `graphify --update` (incremental — only changed files re-extract) + `cluster-only`,
@@ -1238,9 +1190,8 @@ view into the vault — the bridge between the derived graph and the KB.
   curated MOC to the vault's `60-Maps/`. `--no-update` republishes from an
   existing report without re-extracting. DeepSeek peak-window advisory (never
   hard-refuses). Hermetic test: `test-refresh-graph-map.sh` (stubs graphify).
-- **Cost + cadence:** a full ecosystem sync is ~$2 (measured 2026-07-09);
-  `--update` is a fraction of that, so a **daily** off-peak run is affordable.
-  Schedule per corpus (example, via cron):
+- **Cost:** a full ecosystem sync is ~$2 (measured 2026-07-09);
+  `--update` is a fraction of that. Nothing schedules it. Per corpus:
   `bash scripts/graphify/refresh-graph-map.sh --name luna --corpus-root <vault> --backend claude-cli --maps-dir <vault>/60-Maps --title "Graphify Luna Vault Map" --slug graphify-luna-map --corpus-tag luna`
   (`--backend claude-cli` is the default/sanctioned luna extraction provider —
   the operating-substrate `anthropic` cell, plain `allow` on luna-personal;
@@ -1258,78 +1209,6 @@ view into the vault — the bridge between the derived graph and the KB.
   Model: the derived graph.json + full report stay repo-local (gitignored,
   regenerable); only the curated MOC is committed to the vault, so each refresh
   shows the map's drift as a small git diff.
-- `scripts/luna/graphmap-cadence.sh` — the scheduler that arms this refresh
-  (follow-up to the refresh script; cadence inverted since).
-  A SEPARATE OS-scheduler sibling of `pipeline-cadence.sh` (deliberately not a
-  pipeline-cadence job — that runner's invariant is "every task = a claude
-  session", and a graph refresh is a deterministic script, no claude).
-  `arm`/`status`/`disarm` manage up to **six** tasks, the Luna ones opt-in
-  (`arm --luna-only`; `HIMMEL-GraphSemantic-Luna` only with
-  `--with-luna-semantic`). `HIMMEL-GraphPublish-Himmel` refreshes, publishes
-  and auto-merges himmel's OWN graphify graph every 6h; see
-  [`docs/internals/graph-cadence.md`](internals/graph-cadence.md) for that
-  job's own arm/inspect/remove, ledger shape, and failure-surfacing detail,
-  and for `HIMMEL-GraphSemantic-Luna`. The semantic pair
-  (`HIMMEL-GraphMap-Luna` weekly, default Sunday 13:00 local; `-Himmel`
-  daily, default 13:20 local): the himmel row runs on the **`claude-api`** backend with
-  the API lane env (`HIMMEL_API_LANE=on`, the auto account walk) baked in, only on a station that opted in
-  (`graphify.semantic_api_ok`; otherwise it logs a skip line); the opt-in Luna map row
-  (`arm --luna-only`) stays on **`claude-cli`**, drawing the
-  subscription usage budget, gated by `usage-preflight.sh` inside
-  `refresh-graph-map.sh` (SKIPPED-BANK stops the run) — each firing
-  `refresh-graph-map.sh` for its corpus. A runner armed before the claude-api default keeps its
-  baked backend until `arm --rewrite-armed` (`status` flags it). The
-  structural/AST pair (`HIMMEL-GraphMapAst-Luna` / `-Himmel`) is **asymmetric**
-  since a later change: **himmel hourly** (:15 past), **luna daily** (00:05). Both
-  jobs are free; the asymmetry is about the artifact, not cost — luna is a live
-  vault with an auto-committer, so an hourly in-place update meant ~24 commits a
-  day of graph churn, while himmel has no auto-committer (`/graph-publish` owns
-  shipping its graph). The same decision gitignores luna's **top-level**
-  `graphify-out/`, so that vault's graph is now a per-machine artifact: a fresh
-  clone elsewhere has none until it refreshes there. Each job fires
-  `scripts/graphify/ast-update.sh <abs-path>` — a thin
-  wrapper that takes the semantic job's per-out-dir promote lock (skip-not-wait)
-  before running `graphify update <abs-path> --force` itself, so the free
-  structural AST re-parse can never race the weekly semantic refresh's write to
-  the same `graphify-out` (both sides resolve `GRAPHIFY_OUT` identically —
-  `refresh-graph-map.sh` honours the relative form and refuses an
-  absolute one, which its scratch-then-promote model cannot express): no LLM,
-  no subscription usage budget, no `usage-preflight`, never shells
-  `claude` — and is **free**. crontab (POSIX); dedup-guarded; hermetic test `test-graphmap-cadence.sh`. Arming is
-  an operator flip (the himmel semantic row spends the station's API key on the lane, the Luna row
-  draws the subscription usage budget — the AST pair costs nothing), not auto-armed. `arm
-  --luna-only` also FAILS FAST when `claude` is not resolvable on PATH at arm time — the
-  scheduler's minimal PATH carries neither `graphify` nor `claude` by default, and graphify's
-  claude-cli backend shells the local `claude` CLI internally at fire time; a himmel-only arm needs no
-  `claude` binary. claude-cli itself needs no
-  credential (it authenticates via the operator's own Claude Code
-  subscription) — the original credential gate (kimi ->
-  `MOONSHOT_API_KEY`) no longer applies now that kimi is retired, though the
-  gate's machinery (`.env`-only, no bare shell-export) still covers any
-  API-key backend an operator might hand-edit `BACKEND` to. Without the
-  PATH check an arm could report ARMED while every weekly run failed
-  unattended:
-  `bash scripts/luna/graphmap-cadence.sh arm` (`--luna-time` / `--himmel-time` /
-  `--vault` / `--force` / `--dry-run` / `--ast-only`). A bare arm registers the
-  HIMMEL rows only; the Luna graph tasks are off by default, until graphify shows value over qmd on the vault for its cost, and come only from `arm --luna-only`.
-  `--ast-only` arms/dedup-checks ONLY the free structural (AST) task of the
-  scope being armed (himmel's on a bare arm, Luna's with `--luna-only`),
-  skipping that scope's semantic task (and its backend credential
-  requirement) entirely — a pre-existing semantic task, if any, is left
-  untouched. Lets the free jobs re-arm independently of the choice of
-  semantic backend/egress. To ADD a missing semantic task later,
-  re-arm WITHOUT `--ast-only` and WITH `--force` — a plain re-arm (no
-  `--force`) dedup-blocks on the already-armed AST task instead of adding
-  the missing semantic task.
-  `status` also prints a per-log **run summary**: the
-  `tokens:` totals when the run finished, otherwise `NO tokens summary`, plus
-  the last chunk reached and the count of hollow responses (each of which graphify bisects), with
-  a `HOLLOW-BISECT STORM` marker past one chunk's worth (>15). graphify holds
-  its token counters in memory and prints them only on the normal write path,
-  so a run killed by the run deadline — or by a reboot, as on 2026-08-17 —
-  leaves no totals to emit; the summary is reconstructed from the log after the
-  fact so it survives any termination mode. The run itself is bounded by
-  `GRAPHIFY_RUN_DEADLINE_SECONDS` (default 7200) in `refresh-graph-map.sh`.
 
 ---
 
@@ -1339,7 +1218,7 @@ Keeps the qmd search index from going silently stale. The index once sat 5 days
 stale (luna `lastUpdated` 2026-06-22 with `needsEmbedding: 0`) while notes
 written that week were simply not searchable — every qmd-backed workflow
 (compounding, ingest, synthesis, recall) answered off a stale index and nothing
-signalled it. Same runner/scheduler split as the graphify pair above.
+signalled it. The runner and the scheduler are two scripts.
 
 - `scripts/luna/qmd-reindex.sh` — the RUNNER. `qmd update` (re-index changed
   files) then `qmd embed` (generate missing vectors), then a COMPLETENESS ASSERT:
@@ -1361,12 +1240,12 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   basis for not fencing today; if a fence is ever needed it belongs in the
   runner, not the scheduler. Hermetic test `test-qmd-reindex.sh` (stubs qmd).
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
-  shape (the graphmap sibling, NOT a pipeline-cadence job): no claude session, no
+  shape (NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
   `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
   (Harvest 02:00, Synthesize 03:05, Health 04:00) so the reindex picks up what
-  they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).
+  they wrote instead of racing them).
   A full local refresh measured 16s + 24s, so daily is cheap. crontab (POSIX);
   dedup-guarded; hermetic
   test `test-qmd-cadence.sh`. Arming is an operator flip, never auto-armed:
@@ -1380,6 +1259,11 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `--hourly`, and `--qmd-bin` settings if needed; do not pass the retired
   `--ship-to` option. This replaces the old ship runner with local reindexing;
   upgrading the checkout alone does not migrate scheduled tasks.
+- `scripts/luna/post-merge-refresh.sh` — updates the `himmel` collection and embeds
+  what is pending once merges have settled, with no claude session.
+  `scripts/luna/post-merge-cadence.sh on|off|status` keeps its crontab entry,
+  `HIMMEL-PostMergeRefresh`. Hermetic tests `test-post-merge-refresh.sh` and
+  `test-post-merge-cadence.sh`.
 - `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
   between two daily reindexes, with no claude session. `tier1` runs
   `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
@@ -1394,7 +1278,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
   collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`
-  to the vault's `.graphifyignore` (read by the hourly AST run), and with `--offload-root`
+  to the vault's `.graphifyignore` (read by the AST run), and with `--offload-root`
   MOVES the stale in-vault `graphify-out/` to `<root>/graphify-snapshots/` (never rm;
   refused while a promote lock is held or a file changed in the last 24 h). Dry-run unless
   `--apply`; idempotent. Operator-run:
@@ -1631,8 +1515,8 @@ no resident poller and no tokens. Pure bash + `gh` +
   Obsidian closed. `arm` refuses while `github-sync` is enabled in the vault
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
-  naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. A push that fails on two runs in a row goes through the same
+  naming hook, file and reason: the live T3 chief first, else a live chief's
+  inbox; Telegram when no chief is live or the T3 send cannot be confirmed. A push that fails on two runs in a row goes through the same
   sink once per episode, saying to pull the remote branch and then push; while
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
@@ -1664,8 +1548,7 @@ no resident poller and no tokens. Pure bash + `gh` +
   to the next sync. Anything else alerts through
   `scripts/luna/cadence-alert.sh` with rule, file and line only, never the
   secret, and commits nothing. A completed repair is reported in one line
-  (hook, files, what changed) to the live chief's inbox, Telegram only when no
-  chief is live (`scripts/luna/vault-stall-chief.sh`, kind
+  (hook, files, what changed) to the same receivers in the same order (`scripts/luna/vault-stall-chief.sh`, kind
   `cadence:vault-stall-repair`). The cadence skips as `busy` while
   `.git/index.lock` exists, the vault sweeper holds `<git-dir>/vault-writer.lock`
   or another run holds its flock. Each class is

@@ -4,7 +4,6 @@
 # non-green, each with a remedy, and offers the full audit; it never runs the audit or fails the caller.
 
 GAP_AUDIT_ROOT_DEFAULT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." 2>/dev/null && pwd)"
-_GA_GRAPH_CHOICES="$GAP_AUDIT_ROOT_DEFAULT/scripts/himmelctl/lib/graph-choices.js"
 GAP_AUDIT_FINDINGS=""
 GAP_AUDIT_SKIPPED=""
 
@@ -76,22 +75,6 @@ _ga_check_qmd() {
     return 0
 }
 
-_ga_check_semantic() {
-    local out="${GAP_AUDIT_GRAPH_OUT:-$1/graphify-out}" now="$2" mt age role
-    [ -f "$out/graph.json" ] || return 0
-    role="$(node "$_GA_GRAPH_CHOICES" role 2>/dev/null)" || role=""
-    [ "$role" = publisher ] || return 0
-    if [ ! -f "$out/semantic-manifest.json" ]; then
-        _ga_add graphify "no semantic manifest — the semantic layer has never been built" "bash scripts/graphify/semantic-update.sh --seed-manifest (see the script header)"
-        return 0
-    fi
-    mt="$(_ga_mtime "$out/semantic-manifest.json")" || return 0
-    [ -n "$mt" ] || return 0
-    age=$(( (now - mt) / 86400 ))
-    [ "$age" -gt 14 ] && _ga_add graphify "semantic manifest is ${age}d old (limit 14d)" "bash scripts/graphify/semantic-update.sh (see the script header)"
-    return 0
-}
-
 _ga_check_resume() {
     local root="$1" out rows nd="$1/scripts/handover/chief-kit/next-dispatchable.sh"
     if [ "${GAP_AUDIT_RESUME_CMD+set}" = set ] && [ -z "$GAP_AUDIT_RESUME_CMD" ]; then return 0; fi
@@ -153,14 +136,13 @@ gap_audit_offer() {
     echo "==> gap audit"
     _ga_check_doctor "$root" || true
     _ga_check_qmd "$now" || true
-    _ga_check_semantic "$root" "$now" || true
     _ga_check_resume "$root" || true
     _ga_check_ceilings "$root" || true
     if [ -z "$GAP_AUDIT_FINDINGS" ]; then
         if [ -n "$GAP_AUDIT_SKIPPED" ]; then
             echo "    no gap found in the checks that ran; not checked: $GAP_AUDIT_SKIPPED."
         else
-            echo "    all clear: qmd, graphify, in-work tickets and the ceilings ledger show no gap."
+            echo "    all clear: qmd, in-work tickets and the ceilings ledger show no gap."
         fi
         return 0
     fi

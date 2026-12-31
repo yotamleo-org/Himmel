@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2034 # SC2016: the RED35 fixtures write literal shell text into scratch launchers; the CASE_QMD_* values are read by run_uninstall in the sourced fixture
 # test-uninstall-provenance-qmd.sh -- the RED20-RED37 cases (the qmd fork checkout and collection).
-# One of four files (test-uninstall-provenance.sh, -qmd, -legacy, -tty-block) split from one 525 s
+# One of six files (test-uninstall-provenance.sh, -qmd, -qmd-ask, -qmd-again, -legacy, -tty-block) split from one 525 s
 # suite so no CI shard is bounded by it. The shared fixture is
 # scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
 # jq-only. Usage: bash scripts/test-uninstall-provenance-qmd.sh
@@ -14,7 +14,7 @@ lib="$repo_root/scripts/lib"
 # shellcheck disable=SC1091
 . "$here/lib/tests/testlib-uninstall-provenance.sh"
 
-echo "==== RED20 (slice3): install-created qmd kept by default, removed under --purge-state; stub never removed ===="
+echo "==== RED20 (slice3): install-created qmd kept by default and under --yes, removed after a y; index and stub never touched ===="
 new_case red20a
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
@@ -44,6 +44,9 @@ check "RED20a: default run keeps the global symlink pointed at the fork dir" \
   "$(readlink "$GLOBAL_DIR20A" 2>/dev/null)" "$CASE_QMD_FORK_DIR"
 check "RED20a: default run never calls qmd collection remove" \
   "$(grep -c 'collection remove' "$CASE_DIR/qmd.log" 2>/dev/null || echo 0)" "0"
+check "RED20a: the collection is named as kept" "$(printf '%s\n' "$out20a" | grep -c -F "$KEPT_INDEX")" "1"
+check "RED20a: the ledger records the collection as kept" \
+  "$(jq -r 'select(.op=="kept" and .unit=="qmd-vault") | .reason' "$HIMMEL_PROVENANCE_DIR/provenance.jsonl")" "index-never-changed"
 check "RED20a: default run keeps the stub byte-identical" "$(cat "$STUB20A")" "$(cat "$SUITE_TMP/red20a-stub-before")"
 check "RED20a: stub kept line printed" \
   "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "1"
@@ -72,13 +75,49 @@ printf 'orig stub\n' > "$SUITE_TMP/red20b-stub-pre"
   prov_end ok >/dev/null )
 out20b=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc20b=$?
 check "RED20b: uninstall exit status" "$rc20b" "0"
-check "RED20b: --purge-state removes the fork checkout dir" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
-check "RED20b: --purge-state removes the global symlink" "$([ -L "$GLOBAL_DIR20B" ] && echo yes || echo no)" "no"
-check "RED20b: --purge-state calls qmd collection remove qmd-vault" \
-  "$(grep -c 'collection remove qmd-vault' "$CASE_DIR/qmd.log" 2>/dev/null || echo 0)" "1"
+check "RED20b: --purge-state --yes keeps the fork checkout dir" "$([ -d "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "yes"
+check "RED20b: the kept checkout is named" \
+  "$(printf '%s\n' "$out20b" | grep -c -F "kept: $CASE_QMD_FORK_DIR (not confirmed)")" "1"
+check "RED20b: the report counts it as skipped" \
+  "$(printf '%s\n' "$out20b" | grep -c 'skipped .*not-confirmed 1')" "1"
+check "RED20b: a kept checkout keeps its global symlink" "$(readlink "$GLOBAL_DIR20B" 2>/dev/null)" "$CASE_QMD_FORK_DIR"
+check "RED20b: the kept symlink is named" "$(printf '%s\n' "$out20b" | grep -c -F "kept: $GLOBAL_DIR20B (")" "1"
+check "RED20b: --purge-state never calls qmd collection remove" \
+  "$(cat "$CASE_DIR/qmd.log" 2>/dev/null | grep -c 'collection remove')" "0"
+check "RED20b: the collection is named as kept" "$(printf '%s\n' "$out20b" | grep -c -F "$KEPT_INDEX")" "1"
 check "RED20b: --purge-state STILL never touches the stub" "$(cat "$STUB20B")" "$(cat "$SUITE_TMP/red20b-stub-before")"
 check "RED20b: stub kept line still printed under --purge-state" \
   "$(printf '%s\n' "$out20b" | grep -c 'qmd plugin stub himmel patched')" "1"
+
+new_case red20c
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+CASE_BUN_INSTALL="$CASE_DIR/bun"
+_red_seed_git_fork "$CASE_QMD_FORK_DIR"
+STAMP20C="$CASE_QMD_FORK_DIR/.himmel-build-ok"
+GLOBAL_DIR20C="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+mkdir -p "$(dirname "$GLOBAL_DIR20C")"
+ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL_DIR20C"
+CASE_QMD_COLLECTION_PATH="$CASE_QMD_FORK_DIR"
+( prov_begin --writer install.sh -- seed-red20c >/dev/null
+  prov_record create file "$STAMP20C" --pre-absent --post-file "$STAMP20C" --scope machine --class code \
+    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+  prov_record create symlink "$GLOBAL_DIR20C" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+  prov_record register collection - --unit qmd-vault --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+  prov_end ok >/dev/null )
+out20c=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc20c=$?
+check "RED20c: uninstall exit status" "$rc20c" "0"
+check "RED20c: the question names the path" \
+  "$(printf '%s\n' "$out20c" | grep -c -F "Remove the qmd search tool himmel installed at $CASE_QMD_FORK_DIR? Your search index stays. [y/N]")" "1"
+check "RED20c: a y removes the fork checkout dir" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+check "RED20c: a removed line is printed" \
+  "$(printf '%s\n' "$out20c" | grep -c 'removed:.*qmd fork checkout')" "1"
+check "RED20c: --purge-state removes the global symlink" "$([ -L "$GLOBAL_DIR20C" ] && echo yes || echo no)" "no"
+check "RED20c: a y to the checkout never calls qmd collection remove" \
+  "$(cat "$CASE_DIR/qmd.log" 2>/dev/null | grep -c 'collection remove')" "0"
+check "RED20c: the collection is named as kept" "$(printf '%s\n' "$out20c" | grep -c -F "$KEPT_INDEX")" "1"
+unset out20c rc20c
 
 echo "==== RED21 (slice3): pre-existing qmd (no qmd-fork ledger rows) survives both modes byte-identical ===="
 new_case red21a
@@ -208,35 +247,6 @@ check "RED25: its stamp survives byte-identical" "$(cat "$STAMP25" 2>/dev/null)"
 check "RED25: the qmd unwire loop never even mentions the other-row path" \
   "$(printf '%s\n' "$out25" | grep -c "$OTHERROW25")" "0"
 
-echo "==== RED26 (slice3, critic panel codex-1): qmd collection remove runs before the fork checkout/symlink are unwired ===="
-new_case red26
-CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
-CASE_BUN_INSTALL="$CASE_DIR/bun"
-_red_seed_git_fork "$CASE_QMD_FORK_DIR"
-STAMP26="$CASE_QMD_FORK_DIR/.himmel-build-ok"
-GLOBAL_DIR26="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
-mkdir -p "$(dirname "$GLOBAL_DIR26")"
-ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL_DIR26"
-CASE_QMD_ORDER_CHECK_FORK_DIR="$CASE_QMD_FORK_DIR"
-CASE_QMD_ORDER_CHECK_SYMLINK="$GLOBAL_DIR26"
-CASE_QMD_COLLECTION_PATH="$CASE_QMD_FORK_DIR"
-( prov_begin --writer install.sh -- seed-red26 >/dev/null
-  prov_record create file "$STAMP26" --pre-absent --post-file "$STAMP26" --scope machine --class code \
-    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
-  prov_record create symlink "$GLOBAL_DIR26" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
-    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
-  prov_record register collection - --unit qmd-vault --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
-    --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
-  prov_end ok >/dev/null )
-out26=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc26=$?
-check "RED26: uninstall exit status (collection remove succeeded while fork/symlink still resolved)" "$rc26" "0"
-check "RED26: --purge-state still removes the fork checkout dir" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
-check "RED26: --purge-state still removes the global symlink" "$([ -L "$GLOBAL_DIR26" ] && echo yes || echo no)" "no"
-check "RED26: --purge-state still calls qmd collection remove qmd-vault" \
-  "$(grep -c 'collection remove qmd-vault' "$CASE_DIR/qmd.log" 2>/dev/null || echo 0)" "1"
-check "RED26: the fake qmd never saw the fork checkout already removed" \
-  "$(printf '%s\n' "$out26" | grep -c 'already removed')" "0"
-
 echo "==== RED27: a qmd fork checkout carrying user work is kept, never rm -rf'd, even under --purge-state ===="
 new_case red27a
 CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
@@ -245,9 +255,9 @@ _red_seed_git_fork "$CASE_QMD_FORK_DIR"
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
     --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null )
-out27a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc27a=$?
+out27a=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc27a=$?
 check "RED27a: uninstall exit status" "$rc27a" "0"
-check "RED27a: a clean git fork checkout IS removed under --purge-state" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+check "RED27a: a clean git fork checkout IS removed after a y" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
 check "RED27a: a removed line is printed" \
   "$(printf '%s\n' "$out27a" | grep -c 'removed:.*qmd fork checkout')" "1"
 
@@ -311,9 +321,9 @@ printf 'out\n' > "$CASE_QMD_FORK_DIR/dist/out.js"
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
     --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null )
-out28a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc28a=$?
+out28a=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc28a=$?
 check "RED28a: uninstall exit status" "$rc28a" "0"
-check "RED28a: a fork checkout holding only allowlisted build output IS removed under --purge-state" \
+check "RED28a: a fork checkout holding only allowlisted build output IS removed after a y" \
   "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
 check "RED28a: a removed line is printed" \
   "$(printf '%s\n' "$out28a" | grep -c 'removed:.*qmd fork checkout')" "1"
@@ -344,9 +354,9 @@ printf 'not really a package\n' > "$CASE_QMD_FORK_DIR/node_modules/users-own-fil
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
     --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null )
-out28c=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc28c=$?
+out28c=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc28c=$?
 check "RED28c: uninstall exit status" "$rc28c" "0"
-check "RED28c: a user file inside an allowlisted build dir (node_modules/) is REMOVED with the checkout" \
+check "RED28c: a user file inside an allowlisted build dir (node_modules/) is REMOVED with the checkout after a y" \
   "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
 check "RED28c: a removed line is printed" \
   "$(printf '%s\n' "$out28c" | grep -c 'removed:.*qmd fork checkout')" "1"
@@ -359,14 +369,14 @@ _red_seed_git_fork "$CASE_QMD_FORK_DIR"
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
     --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
   prov_end ok >/dev/null )
-out29a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc29a=$?
+out29a=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc29a=$?
 check "RED29a: uninstall exit status" "$rc29a" "0"
-check "RED29a: a freshly built (stamp-only-dirty) fork checkout IS removed under --purge-state" \
+check "RED29a: a freshly built (stamp-only-dirty) fork checkout IS removed after a y" \
   "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
 check "RED29a: never reports the stamp itself as a user modification" \
   "$(printf '%s\n' "$out29a" | grep -c 'kept:.*user-modified')" "0"
 
-echo "==== RED30 (S16 case f): a collection re-pointed after install survives --purge-state ===="
+echo "==== RED30: a collection unit in the ledger is kept, re-pointed or not, and qmd is never asked about it ===="
 tok30=$(printf 'collection\nqmd-vault\n/vaultA\n**/*.md' | _prov_sha256)
 for sub in repointed control; do
   new_case "red30-$sub"
@@ -374,15 +384,15 @@ for sub in repointed control; do
     prov_record register collection - --unit qmd-vault --post-text "$tok30" --scope machine --class code \
       --row qmd-fork --writer qmd-bin.sh --field preexisted=false --field identity_v=1 >/dev/null
     prov_end ok >/dev/null )
-  if [ "$sub" = repointed ]; then CASE_QMD_COLLECTION_PATH=/vaultB; want=0; else CASE_QMD_COLLECTION_PATH=/vaultA; want=1; fi
-  run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks >/dev/null; rc30=$?
+  if [ "$sub" = repointed ]; then CASE_QMD_COLLECTION_PATH=/vaultB; else CASE_QMD_COLLECTION_PATH=/vaultA; fi
+  out30=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc30=$?
   check "RED30 $sub: uninstall exit status" "$rc30" "0"
-  check "RED30 $sub: qmd collection remove qmd-vault called $want time(s)" \
-    "$(grep -c 'collection remove qmd-vault' "$CASE_DIR/qmd.log" 2>/dev/null)" "$want"
-  check "RED30 $sub: the verdict read the live identity" \
-    "$(grep -c 'collection show qmd-vault' "$CASE_DIR/qmd.log" 2>/dev/null)" "1"
+  check "RED30 $sub: qmd collection remove is never called" \
+    "$(cat "$CASE_DIR/qmd.log" 2>/dev/null | grep -c 'collection remove')" "0"
+  check "RED30 $sub: qmd is never called" "$([ -s "$CASE_DIR/qmd.log" ] && echo called || echo none)" "none"
+  check "RED30 $sub: the collection is named as kept" "$(printf '%s\n' "$out30" | grep -c -F "$KEPT_INDEX")" "1"
 done
-unset rc30 tok30 want
+unset rc30 tok30 out30
 
 echo "==== RED31 (S17): a plugin/marketplace re-pointed after install survives --purge-state ===="
 new_case red31-tok
@@ -476,16 +486,15 @@ for sub in edited control duplicated; do
 done
 unset tok32 rc32 out32
 
-echo "==== RED33 (S4): the daily graph pass armed through its real arm is removed by a plain uninstall ===="
+echo "==== RED33 (S4): a daily graph pass an earlier version armed is removed by a plain uninstall ===="
 new_case red33
 CASE_CRONTAB_FILE="$CASE_DIR/crontab.txt"
-mkdir -p "$CASE_DIR/tools"
-printf '#!/bin/sh\nexit 0\n' > "$CASE_DIR/tools/graphify"; chmod 755 "$CASE_DIR/tools/graphify"
-arm33=$(PATH="$CASE_DIR/tools:$SUITE_TMP/bin:$PATH" CRONTAB_STATE_FILE="$CASE_CRONTAB_FILE" GRAPH_CHOICES_CRONTAB="$SUITE_TMP/bin/crontab" \
-  bash "$repo_root/scripts/graphify/graph-choices-cadence.sh" arm --time 04:40 2>&1); rc_arm33=$?
-check "RED33 the real arm exits 0" "$rc_arm33" "0"
-check "RED33 the cron row is armed" "$(grep -c '# HIMMEL-GraphChoices$' "$CASE_CRONTAB_FILE")" "1"
-check "RED33 the runner directory exists" "$([ -x "$HOME/.claude/graph-choices-cadence/graph-choices.sh" ] && echo yes || echo no)" "yes"
+mkdir -p "$HOME/.claude/graph-choices-cadence"
+printf '#!/bin/sh\n# HIMMEL-GraphChoices runner -- generated by graph-choices-cadence.sh arm\nexit 0\n' > "$HOME/.claude/graph-choices-cadence/graph-choices.sh"
+chmod 700 "$HOME/.claude/graph-choices-cadence/graph-choices.sh"
+printf '40 4 * * * %s # HIMMEL-GraphChoices\n' "$HOME/.claude/graph-choices-cadence/graph-choices.sh" > "$CASE_CRONTAB_FILE"
+PATH="$SUITE_TMP/bin:$PATH" CRONTAB_STATE_FILE="$CASE_CRONTAB_FILE" \
+    bash -c '. "$1" && cadence_prov_record HIMMEL-GraphChoices' _ "$repo_root/scripts/lib/cadence-format.sh"
 mkdir -p "$HOME/.local/share/himmel/graphify/choices/c1/graphify-out"
 printf '{}\n' > "$HOME/.local/share/himmel/graphify/choices/c1/graphify-out/graph.json"
 check "RED33 the choices graph fixture is in place" "$([ -f "$HOME/.local/share/himmel/graphify/choices/c1/graphify-out/graph.json" ] && echo yes || echo no)" "yes"
@@ -494,7 +503,7 @@ check "RED33 uninstall exit status" "$rc33" "0"
 check "RED33 the cron row is gone" "$(grep -c 'HIMMEL-GraphChoices' "$CASE_CRONTAB_FILE")" "0"
 check "RED33 the runner directory is gone" "$([ -e "$HOME/.claude/graph-choices-cadence" ] && echo present || echo gone)" "gone"
 check "RED33 choices/ is gone" "$([ -e "$HOME/.local/share/himmel/graphify/choices" ] && echo present || echo gone)" "gone"
-unset arm33 rc_arm33 out33 rc33
+unset out33 rc33
 
 
 echo "==== RED34: only the documented fork path passes the removal guard ===="
@@ -606,7 +615,7 @@ CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red36_seed "$CASE_QMD_FORK_DIR" red36b
 srv36b=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
 sleep 1
-out36b=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36b=$?
+out36b=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36b=$?
 check "RED36b: --purge-state exit status" "$rc36b" "0"
 check "RED36b: the server is stopped" "$(_red36_alive "$srv36b")" "gone"
 check "RED36b: the checkout is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
@@ -647,7 +656,7 @@ _red36d_run() {
   _red36_seed "$CASE_QMD_FORK_DIR" red36d
   srv36d=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
   sleep 1
-  out36d=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36d=$?
+  out36d=$(run_uninstall_ask y --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36d=$?
   check "RED36d: a HOME reached through a symlink: --purge-state exit status" "$rc36d" "0"
   check "RED36d: the server is stopped" "$(_red36_alive "$srv36d")" "gone"
   check "RED36d: the default fork path is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
@@ -773,5 +782,37 @@ out37h=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-ho
 check "RED37h: uninstall exit status" "$rc37h" "0"
 check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
 unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37g3 rc37g3 out37i rc37i out37j rc37j out37h rc37h
+
+echo "==== RED38: a user's own qmd moved aside at install comes back under --purge-state, and only there ===="
+for mode38 in keep purge retry unmarked; do
+  new_case "red38$mode38"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  CASE_BUN_INSTALL="$CASE_DIR/bun"
+  GLOBAL38="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
+  mkdir -p "$GLOBAL38.pre-fork-backup"
+  printf 'the users own\n' > "$GLOBAL38.pre-fork-backup/marker.txt"
+  ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL38"
+  ( prov_begin --writer install.sh -- seed-red38 >/dev/null
+    prov_record create symlink "$GLOBAL38" --post-text "$CASE_QMD_FORK_DIR" --scope machine --class code \
+      --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+  [ "$mode38" = unmarked ] || echo 'moved aside by himmel install' > "$GLOBAL38.pre-fork-backup/.himmel-moved-aside"
+  [ "$mode38" != retry ] || rm -f "$GLOBAL38"
+  flag38="--purge-state"; [ "$mode38" != keep ] || flag38=""
+  run_uninstall --yes $flag38 --skip-tasks --skip-plugins --skip-hooks >/dev/null
+  if [ "$mode38" = unmarked ]; then
+    check "RED38: a folder the install did not mark stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
+    check "RED38: and nothing takes the global path" "$([ -e "$GLOBAL38" ] && echo there || echo gone)" "gone"
+  elif [ "$mode38" != keep ]; then
+    check "RED38: the user's qmd is back at the global path" "$(cat "$GLOBAL38/marker.txt" 2>/dev/null)" "the users own"
+    check "RED38: it is a folder again, not himmel's link" "$([ -L "$GLOBAL38" ] && echo link || echo folder)" "folder"
+    check "RED38: the marker install wrote is gone" "$([ -e "$GLOBAL38/.himmel-moved-aside" ] && echo yes || echo no)" "no"
+    check "RED38: nothing is left under the backup name" "$([ -e "$GLOBAL38.pre-fork-backup" ] && echo yes || echo no)" "no"
+  else
+    check "RED38: without --purge-state the copy stays aside" "$(cat "$GLOBAL38.pre-fork-backup/marker.txt")" "the users own"
+    check "RED38: without --purge-state the link stays" "$(readlink "$GLOBAL38")" "$CASE_QMD_FORK_DIR"
+  fi
+done
+unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL
 
 uninstall_prov_finish

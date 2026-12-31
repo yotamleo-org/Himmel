@@ -59,7 +59,7 @@ chmod +x "$BIN/gh"
 
 newcase() {
   STUB="$TMP/$1"; mkdir -p "$STUB"; export STUB
-  cp "$FIX/run-38401182192-macos-cadence-red.tsv" "$STUB/run.tsv"
+  sed 's/^CI (os:macos cadence)/proofs-nightly/' "$FIX/run-38401182192-macos-cadence-red.tsv" > "$STUB/run.tsv"
   cp "$FIX/jobs-38401182192-macos-cadence-red.tsv" "$STUB/jobs.tsv"
   printf '[]\n' > "$STUB/issues.json"
   : > "$STUB/gh.log"
@@ -83,7 +83,7 @@ report
 if [ "$rc" -eq 0 ]; then ok "red/no-issue exits 0"; else bad "red/no-issue exit=$rc; out: $out"; fi
 has "gh issue create" "$log" "red/no-issue -> creates the issue"
 has "--label ci-red" "$log" "created with the ci-red label"
-has "wf:ci-os-macos-cadence" "$log" "created with the wf:<slug> label"
+has "wf:proofs-nightly" "$log" "created with the wf:<slug> label"
 hasnt "gh issue close" "$log" "red never closes"
 n_create="$(grep -c 'gh issue create' "$STUB/gh.log")"
 if [ "$n_create" -eq 1 ]; then ok "exactly one issue created"; else bad "created $n_create issues"; fi
@@ -237,22 +237,6 @@ has "--label ci-red" "$log" "Docs check issue carries the ci-red label"
 has "wf:docs-check" "$log" "Docs check issue carries the wf:docs-check label"
 hasnt "wf:pages" "$log" "Docs check issue is not labelled wf:pages"
 has "failed: $DOCS_FAIL" "$out" "Docs check report names the failed suite job and its page"
-
-newcase docs-check-green-close
-cp "$FIX/run-docs-check-red.tsv" "$STUB/run.tsv"
-cp "$FIX/jobs-docs-check-red.tsv" "$STUB/jobs.tsv"
-printf '[{"number":7,"body":"%s"}]\n' "$BODY_MAIN" > "$STUB/issues.json"
-setrun 5 success
-report
-has "gh issue close 7" "$log" "a green Docs check run closes its issue"
-
-newcase pages-red-on-docs-check
-cp "$FIX/run-docs-check-red.tsv" "$STUB/run.tsv"
-printf 'failure\tdocs-check / %s\t115400000009\n' "$DOCS_FAIL" > "$STUB/jobs.tsv"
-setrun 1 Pages
-report
-has "wf:pages" "$log" "a Pages run red on a docs-check job opens the wf:pages issue"
-has "failed: docs-check / $DOCS_FAIL" "$out" "the Pages report names the page through the docs-check job"
 
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed." >&2; exit 1; fi

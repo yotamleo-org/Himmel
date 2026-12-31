@@ -42,6 +42,16 @@ test("Tracker tile says the test project is unset and gives the command that set
   }
 });
 
+test("Project scope shows the Telegram group form, its saved id and the result of saving", () => {
+  const telegram = { groups: [{ group: "errors", label: "Errors", why: "Where errors go", id: "-100123", valid: true }] };
+  const html = renderConfigure({ rows: [] }, { tile: "scope", setup: { ...setup, telegram }, state, msgs: { telegram: "saved errors" } });
+  expect(html).toContain("<summary>Telegram groups</summary>");
+  expect(html).toContain('data-tg-form data-group="errors"');
+  expect(html).toContain('data-tg="errors" value="-100123"');
+  expect(html).toContain('role="status">saved errors');
+  expect(visible(html)).not.toContain("config.json");
+});
+
 test("Configure commands are compact copy buttons, not raw command blocks", () => {
   const html = cfg("scope");
   expect(html).toContain('data-act="copy"');
@@ -98,7 +108,8 @@ test("every Setup and Configure password has an accessible show/hide button", ()
 
 test("the real delegated show/hide handler only changes DOM visibility, never reads or stores the value", () => {
   const source = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
-  const body = /document.addEventListener\("click", \(e\) => \{([\s\S]*?)\n\}\);/.exec(source)![1];
+  const handlers = [...source.matchAll(/document\.addEventListener\("click", \(e\) => \{([\s\S]*?)\n\}\);/g)].map((m) => m[1]);
+  const body = handlers.find((h) => h.includes('dataset.act === "reveal"'))!;
   const click = new Function("e", "feed", "currentPage", body);
   let stopped = 0;
   const input = { type: "password", get value(): string { throw new Error("reveal must not read the value"); } };
@@ -165,7 +176,7 @@ const scopeFeed = {
     feedRow("plugin:himmel-guard@himmel", "plugin.enable", "himmel-guard@himmel", "enabled in the user-scope file"),
     feedRow("initiative:prcheck", "config.initiative", "prcheck", "HIMMEL_INITIATIVE has prcheck in .env"),
     feedRow("initiative:merge", "config.initiative", "merge", "HIMMEL_INITIATIVE has merge in .env"),
-    ...["pipeline", "graphmap", "qmd", "doctor"].map((t) => feedRow(`${t}-cadence`, "cadence.arm", t, `crontab line for ${t}`)),
+    ...["pipeline", "qmd", "doctor"].map((t) => feedRow(`${t}-cadence`, "cadence.arm", t, `crontab line for ${t}`)),
   ],
 };
 const scopeSetup = { ...setup, choices: { paths: [

@@ -11,7 +11,6 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage } from "../public/status-ticket.js";
 import { live } from "../public/status-live.js";
 import { waves } from "../public/status-waves.js";
-import { workflow } from "../public/status-workflow.js";
 import { statusPage } from "../public/status-page.js";
 import { sourceLine } from "../public/status.js";
 import { bellPanel, fleetHealth, loadNeeds, needsLine, needsPage } from "../public/status-notes.js";
@@ -131,7 +130,7 @@ afterEach(() => { g.document = before.document; g.requestAnimationFrame = before
 
 const UNREAD = ["review", "checks", "go"], DASH = "– still being read";
 const marked = {
-  ...fixture.model, closed: fixture.closed.tickets, more: {}, chain: null, chainNotes: null,
+  ...fixture.model, closed: fixture.closed.tickets, more: {}, chain: null,
   stages: fixture.model.stages.map((s) => (UNREAD.includes(s.id) ? { ...s, unread: true, steps: s.steps.map((x) => ({ ...x, count: null })) } : s)),
   sources: { ...fixture.model.sources, github: { state: "reading", stale: false } },
   owed: { state: "ok", reading: ["github", "questions"] },
@@ -169,11 +168,6 @@ test("13445 Live: an unread stage has a dash, and its ticket spans the unread st
 
 test("13445 Waves: the head over the waves has the same dashes", () => {
   expect(dashed(waves(marked, {}, go) as unknown as El, "w21-sh")).toBe(3);
-});
-
-test("13445 Workflow: the short version has a dash for an unread stage", () => {
-  const el = workflow(marked, {}, go) as unknown as El;
-  expect(el.cls("w21-st").filter((b) => first(b) === DASH).map((b) => b.dataset.stage)).toEqual(UNREAD);
 });
 
 /** A ticket with an open pull request, as the server marks it before GitHub has answered, waiting on a ticket not started. */

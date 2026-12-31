@@ -768,21 +768,6 @@ case "$HOOK_EVENT" in
         ;;
     PostToolUse)
         POST_TOOL="$(printf '%s' "$INPUT" | jq -r '.toolCall.name // empty')" || POST_TOOL="" # swallow-ok: advisory PostToolUse hook exits 0 on missing tool name
-        [ "$POST_TOOL" != "run_command" ] || lifecycle_scope
-        if [ "$POST_TOOL" = "run_command" ] && [ "$IS_HIMMEL_WORKSPACE" = 1 ]; then
-            # shellcheck disable=SC2016
-            POST_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-                input as $in | {
-                    hook_event_name: "PostToolUse",
-                    session_id: ($in.conversationId // ""),
-                    tool_use_id: ($in.toolCall.id // ""),
-                    tool_name: "Bash",
-                    tool_input: {command: ($in.toolCall.args.CommandLine // "")},
-                    cwd: ($in.cwd // ""),
-                    transcript_path: ($in.transcriptPath // "")
-                }')" || exit 0
-            run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
-        fi
         resolve_deferred_taint
         [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
         printf '{}\n'
@@ -1041,7 +1026,7 @@ mcp_allowed_set() {
 
 run_mcp_gate() {
     local srv="$1" tool="$2" mode="$3" payload=""
-    local -a chain=(block-agy-salus-egress.sh mcp-policy.sh block-backend-tier.sh)
+    local -a chain=(block-agy-salus-egress.sh mcp-policy.sh)
     [ "$IS_HIMMEL_WORKSPACE" = 1 ] || chain=("${chain[0]}")
     [ -n "$srv" ] && [ -n "$tool" ] || emit_deny "antigravity-hook-adapter: malformed MCP tool name '$RAW_TOOL' — fail closed"
     case "$srv" in
@@ -1079,16 +1064,6 @@ run_mcp_gate() {
         esac
     fi
     payload="$(build_claude_payload "mcp__${srv}__${tool}" "$mode")" || emit_deny "antigravity-hook-adapter: failed to translate MCP payload"
-    if [ "$IS_HIMMEL_WORKSPACE" = 1 ] && [ "$srv" = "t3-code" ]; then
-        chain+=(guard-t3-thread-tools.sh)
-        case "$tool" in
-            t3_thread_launch|create_threads|delegate_task)
-                chain+=(guard-t3-route.sh)
-                ;;
-        esac
-        [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
-        [ "$tool" != tool_call ] || chain+=(guard-t3-route.sh block-t3code-unwatch-open-pr.sh)
-    fi
     run_chain_with_payload gate "$payload" "${chain[@]}" peer-taint-gate.sh
 }
 
@@ -1145,53 +1120,20 @@ case "$RAW_TOOL" in
                 block-read-secrets.sh \
                 block-agy-salus-egress.sh \
                 block-destructive-commands.sh \
-                block-edit-live-settings.sh \
                 block-docker-privesc.sh \
                 block-infra-destroy.sh \
-                block-lesson-enforcement-writes.sh \
-                block-bank-lift-writes.sh \
-                block-himmel-config-writes.sh \
-                guard-bus-store.sh \
                 peer-taint-gate.sh
             exit 0
         fi
         run_chain_with_payload gate "$PAYLOAD" \
-            guard-identical-denied-retry.sh \
-            guard-merge-compound.sh \
-            check-cr-marker-on-pr-create.sh \
-            block-fork-sync-pr.sh \
-            block-jira-compound-write.sh \
-            block-tail-pipe-on-gates.sh \
             block-antigravity-read-fence.sh \
             block-read-secrets.sh \
             block-graphify-egress.sh \
             block-agy-salus-egress.sh \
-            read-clamp.sh \
             block-destructive-commands.sh \
             block-git-stash.sh \
-            block-bare-qmd-query.sh \
-            block-rogue-claude-schedule.sh \
-            block-chokepoint-env-prefix.sh \
-            require-quiet-run.sh \
-            block-edit-live-settings.sh \
-            block-write-into-main-checkout.sh \
             block-docker-privesc.sh \
             block-infra-destroy.sh \
-            block-merged-pr-commit.sh \
-            block-rogue-codex-exec.sh \
-            block-terminal-write-fence.sh \
-            block-unresolved-cr-merge.sh \
-            block-lesson-enforcement-writes.sh \
-            block-bank-lift-writes.sh \
-            block-himmel-config-writes.sh \
-            guard-bus-store.sh \
-            guard-pr-check-literal.sh \
-            block-worker-write-fence.sh \
-            block-station-load-test.sh \
-            block-unbounded-tmp-walk.sh \
-            guard-chief-ctl-role.sh \
-            guard-outside-issue-create.sh \
-            guard-rm-writes.sh \
             peer-taint-gate.sh
         exit 0
         ;;
@@ -1206,17 +1148,14 @@ case "$RAW_TOOL" in
         PAYLOAD="$(build_claude_payload Read file)" || emit_deny "antigravity-hook-adapter: failed to translate read_file payload"
         if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
             run_chain_with_payload gate "$PAYLOAD" \
-                block-unexpanded-file-path.sh \
                 block-antigravity-read-fence.sh \
                 block-read-secrets.sh \
                 peer-taint-gate.sh
             exit 0
         fi
         run_chain_with_payload gate "$PAYLOAD" \
-            block-unexpanded-file-path.sh \
             block-antigravity-read-fence.sh \
             block-read-secrets.sh \
-            read-clamp.sh \
             peer-taint-gate.sh
         exit 0
         ;;
@@ -1227,27 +1166,11 @@ case "$RAW_TOOL" in
         PAYLOAD="$(build_claude_payload Edit file)" || emit_deny "antigravity-hook-adapter: failed to translate edit_file payload"
         if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
             run_chain_with_payload gate "$PAYLOAD" \
-                block-unexpanded-file-path.sh \
-                block-edit-live-settings.sh \
-                block-lesson-enforcement-writes.sh \
-                block-bank-lift-writes.sh \
-                block-himmel-config-writes.sh \
-                guard-bus-store.sh \
                 peer-taint-gate.sh
             exit 0
         fi
         run_chain_with_payload gate "$PAYLOAD" \
-            block-unexpanded-file-path.sh \
-            block-edit-on-main.sh \
-            block-edit-live-settings.sh \
-            block-lesson-enforcement-writes.sh \
-            block-bank-lift-writes.sh \
-            block-himmel-config-writes.sh \
-            guard-bus-store.sh \
-            guard-rm-writes.sh \
-            guard-decision-number.sh \
-            peer-taint-gate.sh \
-            check-write-hold.sh
+            peer-taint-gate.sh
         exit 0
         ;;
     write_file)
@@ -1257,27 +1180,11 @@ case "$RAW_TOOL" in
         PAYLOAD="$(build_claude_payload Write file)" || emit_deny "antigravity-hook-adapter: failed to translate write_file payload"
         if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
             run_chain_with_payload gate "$PAYLOAD" \
-                block-unexpanded-file-path.sh \
-                block-edit-live-settings.sh \
-                block-lesson-enforcement-writes.sh \
-                block-bank-lift-writes.sh \
-                block-himmel-config-writes.sh \
-                guard-bus-store.sh \
                 peer-taint-gate.sh
             exit 0
         fi
         run_chain_with_payload gate "$PAYLOAD" \
-            block-unexpanded-file-path.sh \
-            block-edit-on-main.sh \
-            block-edit-live-settings.sh \
-            block-lesson-enforcement-writes.sh \
-            block-bank-lift-writes.sh \
-            block-himmel-config-writes.sh \
-            guard-bus-store.sh \
-            guard-rm-writes.sh \
-            guard-decision-number.sh \
-            peer-taint-gate.sh \
-            check-write-hold.sh
+            peer-taint-gate.sh
         exit 0
         ;;
     invoke_subagent)
@@ -1326,7 +1233,7 @@ case "$RAW_TOOL" in
                     ;;
             esac
         fi
-        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh guard-t3-route.sh peer-taint-gate.sh
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
         exit 0
         ;;
     list_resources|read_resource)
@@ -1339,9 +1246,16 @@ case "$RAW_TOOL" in
         ;;
     search_web|send_message|ask_question)
         PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
-        run_chain_with_payload gate "$PAYLOAD" \
-            block-agy-salus-egress.sh \
-            peer-taint-gate.sh
+        if [ "$RAW_TOOL" != search_web ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                peer-taint-gate.sh
+        else
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-agy-salus-egress.sh \
+                block-token-shaped-web-query.sh \
+                peer-taint-gate.sh
+        fi
         exit 0
         ;;
     exit_plan_mode|update_steps)

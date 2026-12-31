@@ -24,9 +24,8 @@ comment() {
 }
 
 printf 'scripts/x/y.sh\n' > "$w/changed"
-: > "$w/proof"
-echo "1. a behaviour path (scripts/x/y.sh) with no opt-out"
-out="$(bash "$RS" decide --proof "$w/proof" --changed "$w/changed")"
+echo "1. a behaviour path (scripts/x/y.sh)"
+out="$(bash "$RS" decide --changed "$w/changed")"
 echo "   $out"
 [ "$out" = "evidence: required" ] || bad="$bad behaviour-path"
 

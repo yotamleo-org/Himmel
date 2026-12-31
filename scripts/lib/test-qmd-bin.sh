@@ -49,7 +49,7 @@ default_repo="$(env -u QMD_FORK_REPO bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _q
 assert "default QMD_FORK_REPO is the carried fork yotamleo-org/qmd (decision 517)" \
   test "$default_repo" = "https://github.com/yotamleo-org/qmd.git"
 assert "default QMD_FORK_REF is the fork PR #58 squash merge on himmel-main-upstream-2.9.0" \
-  test "$default_ref" = "7855607d0256ef612af39f21f4adb30cd222c4bf"
+  test "$default_ref" = "cbf4fe3642694974847222ab7468fad3bfb7e40a"
 mcp_fixture="$SCRIPT_DIR/fixtures/qmd-fork-mcp-server-lock.txt"
 assert "the MCP server lock fixture was taken at the pinned fork commit" \
   test "$(sed -n '1s/^fork-sha //p' "$mcp_fixture")" = "$default_ref"
@@ -382,7 +382,13 @@ cat > "$id2/bin/node" <<'STUB'
 #!/usr/bin/env bash
 echo "NODE $*" >> "${NODE_LOG:?}"
 case "$1" in
-  -p) printf '%s\n' "${STUB_NODE_PLATFORM_ARCH:-linux-x64}" ;;
+  -p)
+    if [[ "$2" == *process.versions.node* ]]; then
+      [ "${STUB_NODE_VERSION_RC:-0}" -eq 0 ] || exit 1
+      "$REAL_NODE" -p "Object.defineProperty(process.versions, 'node', {value: process.env.STUB_NODE_VERSION}); $2"
+    else
+      printf '%s\n' "${STUB_NODE_PLATFORM_ARCH:-linux-x64}"
+    fi ;;
   */prebuild-install/bin.js)
     [ "${STUB_NODE_FETCH_RC:-0}" -eq 0 ] || exit "$STUB_NODE_FETCH_RC"
     mkdir -p build/Release
@@ -422,10 +428,12 @@ qmd_install_env() {
     STUB_GIT_HEAD="${STUB_GIT_HEAD:-$default_ref}" STUB_GIT_HEAD_FILE="${STUB_GIT_HEAD_FILE:-}" \
     STUB_BUN_INSTALL_RC="${STUB_BUN_INSTALL_RC:-0}" STUB_BUN_BUILD_RC="${STUB_BUN_BUILD_RC:-0}" \
     STUB_BUN_VERSION_RC="${STUB_BUN_VERSION_RC:-0}" STUB_QMD_VERSION="${STUB_QMD_VERSION:-2.6.10}" \
+    REAL_NODE="$real_node" STUB_NODE_VERSION="${STUB_NODE_VERSION:-22.0.0}" \
     STUB_NODE_FETCH_RC="${STUB_NODE_FETCH_RC:-0}" STUB_NODE_PROBE_RC="${STUB_NODE_PROBE_RC:-0}" \
     "$@"
 }
 
+real_node=$(command -v node) || exit 1
 fresh_home="$id2/fresh"; mkdir -p "$fresh_home"
 STUB_GIT_CLONE_RC=0 STUB_GIT_FETCH_RC=0 STUB_BUN_INSTALL_RC=0 STUB_BUN_BUILD_RC=0 STUB_BUN_VERSION_RC=0
 out=$(qmd_install_env "$fresh_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
@@ -658,6 +666,7 @@ backup="$realdir_home/.bun/install/global/node_modules/@tobilu/qmd.pre-fork-back
 assert "real-dir: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "real-dir: moved aside to the deterministic backup name" test -d "$backup"
 assert "real-dir: backup content preserved" grep -q 'upstream content' "$backup/marker.txt"
+assert "real-dir: the moved copy is marked as moved by the install" test -f "$backup/.himmel-moved-aside"
 assert "real-dir: global path now links to the fork" \
   test -e "$realdir_home/.bun/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 
@@ -794,6 +803,29 @@ assert "missing binding: preserves load failure" grep -q 'stub binding load fail
 rc=0
 STUB_NODE_PROBE_OK=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
 assert "advisory discovery: successful loader overrides absent candidates" test "$rc" -eq 0
+
+touch "$prebuild_home/.himmel/qmd-fork/bun.lock" || exit 1
+rc=0
+STUB_NODE_VERSION_RC=1 STUB_NODE_PROBE_RC=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
+assert "failed Node version query still requires a working binding" test "$rc" -eq 1
+rc=0
+STUB_NODE_VERSION=21.9.0 STUB_NODE_PROBE_RC=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
+assert "known old Node with a Bun-only checkout uses Bun" test "$rc" -eq 0
+for version in 22.0.0 26.1.0 invalid; do
+  rc=0
+  STUB_NODE_VERSION="$version" STUB_NODE_PROBE_RC=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
+  assert "Node $version still requires a binding" test "$rc" -eq 1
+done
+touch "$prebuild_home/.himmel/qmd-fork/package-lock.json" || exit 1
+rc=0
+STUB_NODE_VERSION=21.9.0 STUB_NODE_PROBE_RC=1 qmd_install_env "$prebuild_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_sqlite_binding_ok' || rc=$?
+assert "mixed lockfiles still require a binding on old Node" test "$rc" -eq 1
+out=$(BUN_INSTALL="$id2" PATH="" "$BASH" -s "$SCRIPT_DIR" <<'EMPTY_PATH'
+. "$1/qmd-bin.sh"
+printf '%s' "$PATH"
+EMPTY_PATH
+)
+assert "Bun discovery leaves no empty PATH component" test "$out" = "$id2/bin"
 
 echo "[test-qmd-bin] qmd_register_collection() add / idempotent-skip / warn"
 id3="$tmpdir/register"

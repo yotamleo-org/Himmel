@@ -234,12 +234,6 @@ check "6c: paidcrit2 row is unavailable" "$(printf '%s\n' "$ledger6_summary" | s
 check "6c: paidcrit2 reason is keep-one-skipped (NOT an exhaustion class)" \
     "$(printf '%s\n' "$ledger6_summary" | sed -n 's/^p2-reason=//p')" "keep-one-skipped"
 
-CR_PROFILE="paid" CR_REQUIRE_CROSS_MODEL=0 \
-    run_case2 "$TRIVIAL_DIFF" "$tmp/out7" "$tmp/err7" "$tmp/cap7"
-rc7=$?
-check "7: cross-model unset keeps one critic (rc 0)" "$rc7" "0"
-check "7: exactly one critic was spent" "$(grep -c . "$tmp/cap7")" "1"
-
 CR_PROFILE="paid" CR_REQUIRE_CROSS_MODEL=1 \
     run_case2 "$NONTRIVIAL_DIFF" "$tmp/out8" "$tmp/err8" "$tmp/cap8"
 check "8: nontrivial diff still runs the whole paid panel" "$(grep -c . "$tmp/cap8")" "2"

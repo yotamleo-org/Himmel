@@ -26,7 +26,7 @@ const KIND_LABEL = { builtin: "built-in", mcp: "MCP", res: "MCP resource", skill
 const KINDS = Object.keys(KIND_LABEL);
 const SRC_LABEL = { core: "core", himmel: "himmel plugin", third: "third-party plugin", project: "project", user: "user", pkg: "MCP config", station: "station", unknown: "source unknown", before: "before the split" };
 const SRCS = Object.keys(SRC_LABEL);
-const SOURCE_NAME = { "hooks-project": "Hooks · project", "hooks-user": "Hooks · user", plugins: "Plugins", "plugin-items": "Plugin items", "project-claude": "Project .claude/", "user-claude": "User ~/.claude/", "mcp-user": "MCP · user config", "mcp-profiles": "MCP · launch profiles", "mcp-project": "MCP · project", "mcp-plugins": "MCP · plugins", "mcp-runtime": "MCP · runtime", core: "Core tools", clis: "Station CLIs", "rtk-history": "rtk history" };
+const SOURCE_NAME = { "hooks-project": "Hooks · project", "hooks-user": "Hooks · user", plugins: "Plugins", "plugin-items": "Plugin items", "project-claude": "Project .claude/", "user-claude": "User ~/.claude/", "mcp-user": "MCP · user config", "mcp-profiles": "MCP · launch profiles", "mcp-project": "MCP · project", "mcp-plugins": "MCP · plugins", "mcp-codex": "MCP · Codex config", "mcp-codex-project": "MCP · Codex project", "mcp-codex-plugins": "MCP · Codex plugins", "mcp-antigravity": "MCP · Antigravity", "mcp-runtime": "MCP · runtime", core: "Core tools", clis: "Station CLIs", "rtk-history": "rtk history" };
 const CORE_AGENTS = new Set(["general-purpose", "Explore", "Plan", "statusline-setup", "claude-code-guide", "claude"]);
 const COLLAPSED = { Skill: "skill", Agent: "agent", Task: "agent", mcp: "mcp" };
 const FILTERS = ["days", "team", "lane", "profile"];
@@ -620,17 +620,37 @@ function invState(inv) {
   if (inv.state === "error" && !(inv.sources || []).length) return `<p class="nodata">Station scan could not load. <button class="btn" data-act="th-rescan">Retry</button></p>`;
   return "";
 }
+const agentsCell = (s) => {
+  const text = ((s && s.agents) || []).map((a) => `${a.agent}: ${a.from.join(", ")}`);
+  return [text.join(" "), `<div>${text.length ? text.map(esc).join("<br>") : "source unknown"}</div>`];
+};
+const onCell = (s) => {
+  const list = (s && s.agents) || [], on = list.filter((a) => a.on), off = list.filter((a) => !a.on);
+  const text = !list.length ? "—" : !off.length ? "on" : !on.length ? "off" : `on: ${on.map((a) => a.agent).join(", ")}; off: ${off.map((a) => a.agent).join(", ")}`;
+  return [text, esc(text)];
+};
+const ANSWER = { yes: ["ok", "answers"], no: ["fail", "no answer"], off: ["off", "off, no fault"], unchecked: ["", "not checked"] };
+const answerCell = (s) => {
+  if (!s || !s.answers) return ["—", "—"];
+  const [tone, word] = ANSWER[s.answers.state] || ANSWER.unchecked, why = s.answers.reason || "";
+  return [`${word} ${why}`, `<div><span class="pill${tone ? ` ${tone}` : ""}">${esc(word)}</span>${why ? ` <span class="dim">${esc(why)}</span>` : ""}</div>`];
+};
 function stationTab(data, inv, ui) {
   const wait = invState(inv);
   if (wait) return box("station", "Station inventory", "What this station has. AG-UI reads these files and commands, then fills the map.", wait, "First build");
   const found = (s) => (s.state === "ok" && s.found ? Object.entries(s.found).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ") : s.state);
   const sources = (inv.sources || []).map((s) => [st_(SOURCE_NAME[s.id] || s.id), st_(s.reads), [s.state, esc(found(s))], st_(s.reason || "")]);
   const tools = data && data.tools || [];
-  const servers = new Map((inv.tools || []).filter((t) => t.kind === "mcp").map((t) => [t.name, t]));
-  for (const t of tools) if (/^mcp__/.test(t.tool)) { const s = t.tool.split("__")[1]; if (!servers.has(s)) servers.set(s, null); }
-  const mcp = [...servers].map(([name, it]) => {
-    const own = tools.filter((t) => t.tool.startsWith(`mcp__${name}__`)), calls = own.every((t) => isNum(t.calls)) ? own.reduce((n, t) => n + t.calls, 0) : null;
-    return [st_(name), st_(it ? (it.configured_in || []).join(", ") || it.source : "source unknown"), st_(!it ? "—" : it.loads_in_chief ? "yes" : "no"), sv(own.length), sv(own.length ? calls : isNum(data && data.totalCalls) ? 0 : null)];
+  const chief = new Map((inv.tools || []).filter((t) => t.kind === "mcp").map((t) => [t.name, t]));
+  const servers = new Map((inv.servers || []).map((s) => [s.name, s]));
+  for (const name of chief.keys()) if (!servers.has(name)) servers.set(name, null);
+  const known = new Set([...servers].flatMap(([name, s]) => (s && s.call_names) || [name]));
+  for (const t of tools) if (/^mcp__/.test(t.tool)) { const s = t.tool.split("__")[1]; if (!known.has(s)) servers.set(s, null); }
+  const mcp = [...servers].map(([name, s]) => {
+    const names = (s && s.call_names) || [name];
+    const own = tools.filter((t) => names.some((n) => t.tool.startsWith(`mcp__${n}__`))), calls = own.every((t) => isNum(t.calls)) ? own.reduce((n, t) => n + t.calls, 0) : null;
+    const it = chief.get(name);
+    return [st_(name), agentsCell(s), onCell(s), answerCell(s), st_(!it ? "—" : it.loads_in_chief ? "yes" : "no"), sv(own.length), sv(own.length ? calls : isNum(data && data.totalCalls) ? 0 : null)];
   });
   const heads = new Map((data && data.bash && data.bash.commands || []).map((c) => [c.head, c.calls]));
   const clis = (inv.clis || []).map((c) => [st_(c.name), st_(c.path || "absent"), st_(c.version || "—"), sv(heads.has(c.name) ? heads.get(c.name) : data && data.bash && data.bash.recorded ? 0 : null)]);
@@ -652,7 +672,7 @@ function stationTab(data, inv, ui) {
   const scan = `<div class="filters"><span>Scanned at ${at}</span>${inv.stale ? ` <span class="pill warn">Rescan failed (${esc(inv.stale)}); showing the scan from ${at}</span>` : ""}<button class="btn" data-act="th-rescan">Rescan</button></div>`;
   return `${box("station", "Station inventory", "What this station has. AG-UI reads these files and commands, then fills the map. A source it cannot find reads absent, never 0.", scan + tiles, "read-only scan")}
 ${box("sources", "Where AG-UI reads each source", "Which file or command feeds each count? MCP servers are read as names only, never their arguments or environment.", sortable("sources", ["Source", "Reads at runtime", "Found", "Note"], sources, ui, [1, 2, 3]))}
-${box("mcp", "MCP servers", "Which servers exist, and which load in a chief session?", sortable("mcp", ["Server", "Configured in", "Loads in chief", "Tools", "Calls"], mcp, ui, [1]))}
+${box("mcp", "Tool servers", "Which agent has which tool server, is it on, and does it answer now? A server with an address is asked without signing in. One that starts with each session is not started here.", sortable("mcp", ["Server", "Agents and origin", "On or off", "Answers now", "Loads in chief", "Tools", "Calls"], mcp, ui, [1, 3]))}
 ${box("clis", "Station CLIs", "Is every CLI the harness calls on PATH?", sortable("clis", ["CLI", "Path", "Version", "Bash calls"], clis, ui, [1]))}`;
 }
 const outsideKind = (k) => k === "hook" || k === "cli";

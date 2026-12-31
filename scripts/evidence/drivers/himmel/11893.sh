@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/cr/review-round.sh::    own_keys="$own_keys"
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 # not-shown: the key from the PR title, the review marker and CR_DEFER_TO, which test-review-round.sh runs, the real ledger, and macOS; gh is a stub that answers no open PR (https://cli.github.com/manual/gh_pr_list)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

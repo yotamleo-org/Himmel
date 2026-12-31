@@ -5,25 +5,48 @@ Helpers for the public-CI workflow (`.github/workflows/ci.yml`).
 Local knockout check: `bash scripts/ci/knockout-gate.sh <base>..<head>` (or
 `<base> <head>`) selects impacted suites on the real PR diff, then restores
 all non-test changes to the merge-base in a disposable worktree at the head.
-Every selected suite must first pass on the unchanged head; the scratch tree
+A suite is judged only if it first passes on the unchanged head; the scratch tree
 is recreated before knockout so baseline side effects cannot contaminate it.
-It exits 0 only when at least one suite then fails; baseline-red, all-green
-or zero selected suites exits 1, and usage errors exit 2. Test-only diffs are not applicable
+It exits 0 only when at least one suite then fails; all-green or zero selected
+suites exits 1, and usage errors exit 2. A suite with no runner, or red on the
+unchanged head, is named `not-judged` and set aside; if nothing else fails, the
+gate exits 4 (no verdict). The last line reads `verdict can-fail`,
+`cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
-overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
-or interrupt. Suite runtimes must be installed. CI runs it on every PR through
-`knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
-a failed gate is a warning annotation, not a red check.
+overrides the per-suite cap for named suites. Each suite runs in its own process
+group, which is ended before its output is printed. Above 1 MiB per suite and
+stream the middle is left out and a line says so; the exit code stands. The checkout is untouched and scratch worktrees are removed on exit
+or interrupt. Suite runtimes must be installed. CI runs it every night, not on
+PRs, through `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): one
+run for each of the ten newest changes main gained in the last 24 hours (GitHub
+keeps ten notices of a step), newest first, and none starts after 17000 seconds.
+On a busy day the older ones are not judged. Report mode: a failed gate is a
+warning annotation, not a red check.
+
+`bash scripts/measurements/knockout-share.sh [--days <n>]` prints, from the nightly runs, the share of changes that
+changed a test and got a verdict, over the last 7 days and over the newest 50 of
+those; widen `--days` until it lists 50. A change that only touches tests is not
+applicable and is not counted; a run that left no record counts as no verdict.
 
 ---
 
 ## Trigger
 
-The workflow runs on every pull request (opened, synchronize, reopened), on
-manual `workflow_dispatch`, and on two schedules: a nightly (`17 7 * * *`, the
-only run with the full guard-corpus replay) and a four-times-daily main sweep
-(`43 1,8,15,22 * * *`, `SUITE_TIER_MODE=all`). Every job is ubuntu-only; macOS
-runs in its own `macos-cadence.yml`. The `ci-gate` job aggregates the required
+A pull request starts `pr.yml`: `secret-scan`, `leak-classes`, `security-scan`,
+`lint` (the lints of the changed lines, `scripts/ci/lint-changed.sh`), and
+`tests`, which runs what `scripts/ci/pick-tests.sh` names for the changed files, split over several runners
+when the list is long (`pick-parts.sh`). The scans read the changed files only (`scan-scope.sh`): the whole tree
+when a scan's own rules change, and in every full run on main. The package checks run when a lock file or
+a `package.json` changes; a new weakness in an unchanged package shows in the full run on main.
+
+`ci.yml` is the full run on main. `main-full.yml` starts it at every tenth merged commit, and once a night
+if main moved, one run at a time; its summary lists the merges it covers.
+By hand: `gh workflow run ci.yml --ref main`.
+The full guard-corpus replay (about 143 minutes) runs at night in `proofs-nightly.yml`; the run on main
+has its fast subset.
+
+`pr.yml` runs the code of the pull request, so it must never start by `pull_request_target`: a fork gets
+its own read-only token and no secret. Every job is ubuntu-only. The `ci-gate` job aggregates the required
 jobs into one result.
 
 ---
@@ -34,14 +57,31 @@ jobs into one result.
 |-----|-------------|
 | `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
-| `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over the PR range on a pull request, over every tracked file otherwise (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. |
-| `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run,ci-orchestrator}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
+| `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over every tracked file (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. The lints of the changed lines run in the `lint` job of `pr.yml`. They are one list, `scripts/ci/lint-changed.sh`, which the check before the upload runs too; it shows every finding at once. The list itself and the lints that a change must not weaken (history comments, ticket ids, new comments, Go comments, fixed values, dropped platforms, scratch folder, test tools, pip hashes) come from the base; the others run from the change, as before. |
+| `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
 | `bun-suites` / `bun-suites-result` | Two Bun parts: telegram; config-ui + luna-vitals, vault, luna-correlate, telegram-himmel and observability. Each part first runs the sandbox witness. The aggregate preserves the required `bun-suites (ubuntu-latest)` check. |
 | `shell-unit` | `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under `scripts/`, skipping the SKIP_LIST entries (see below). |
 | `shell-unit` (honeytoken HOME) | Each shard runs through `scripts/ci/home-canary.sh`: `HOME` points at a temp dir holding a honeytoken `.env`, and the shard fails if the token reaches the output or the file's access time moves (a suite read `$HOME/.env`). Ceiling: a hard-coded real-home path is not seen. |
 | `shell-unit` (decoy station home) | Under that canary the runner moves each suite's `HOME` to a decoy laid out like the station (`scripts/ci/live-witness.sh`: seeded `~/.himmel/himmel.conf`, `config.json`, `~/.claude/settings.json`, `~/.claude.json`, `~/.codex/config.toml`, a decoy handover root) and unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`. A suite that writes, edits or deletes in a watched root fails, with the suite and path named, unless `scripts/ci/live-write-exempt.txt` quarantines it (`<glob> <reason>`). On a GitHub-hosted runner each shard also fails if a suite wrote the runner account's passwd home (`.himmel`, `.claude`, `.local/share/himmel`, `.local/state/himmel`). Every shard prints `live-witness: on, <n> suites watched, <h> hard, <w> warn`; home-canary fails a shard without it. |
 | `unchecked-mktemp-range` (read sinks) | The `ci-quick` group also runs `scripts/ci/check-host-file-read-sinks.sh`, which flags newly added shell that reads an argv/env-named file with no allowlist (escape: `# read-sink-ok: <why>`). |
 | `unchecked-mktemp-range` (test ratchet) | The same group runs `scripts/ci/check-test-ratchet.sh`: a PR that adds a test file, or raises the total in `suite-durations.tsv` (read, never edited), needs a `Promise:` line of three or more words in the new file's first 20 lines or in a commit message. A move or a delete never trips it. |
+
+---
+
+## Reading a shell suite failure
+
+`run-shell-tests.sh` shows the last 100 lines of a failed suite's output.
+In this shortened example, `test-fail.sh` printed `1 FAILURES`. The row
+of dashes ends its log. The next verdict belongs to `test-pass.sh`.
+
+```text
+[FAIL] test-fail.sh
+----- last 100 lines -----
+    ...
+    1 FAILURES
+--------------------------
+[PASS] test-pass.sh
+```
 
 ---
 
@@ -186,9 +226,8 @@ production table.
 
 **Scope note:** the per-suite tiers live in `scripts/ci/suite-tiers.tsv`. The
 runner reads `local` rows only in `pr` mode, and `quarantine` and `daily` rows
-in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). The
-nightly CI run files or refreshes an issue when the extended tier goes red
-(`shell-extended-nightly-issue.sh`).
+in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). A red
+run on main opens or refreshes the one `main-red` issue.
 
 ## Flow suites
 
@@ -271,15 +310,13 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
 - `local-reds` lists the suites that went red on this machine (the ledger `suite-ledger.sh`
   writes) and whether a later run went green.
 
-`.github/workflows/standing-table-nightly.yml` runs `collect` and `table` every night (and on
-dispatch, `since_days` default 7) and keeps the state and table as the `standing-table` workflow
-artifact, 90 days. It commits nothing, uses no secret, and is not a merge gate.
+`standing-table.py` runs when you start it; it is not a merge gate.
 
 ---
 
 ## Triaging a red `shell-unit` suite
 
-`shell-unit` is a required check on every pull request. When a suite fails:
+`shell-unit` is part of the full run on main. When a suite fails:
 
 - It needs a runner capability the runner lacks → add it to SKIP_LIST with a reason.
 - It exposes a real bug → fix the bug (do not skip to hide it).

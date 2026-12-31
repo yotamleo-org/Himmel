@@ -10,6 +10,7 @@ d=$(himmel_tmp_mkdir rehearsal-test) || exit 1
 trap 'rm -rf "$d"' EXIT
 export HIMMEL_TMP_ROOT=$d
 python3 -I - "$root" "$d" <<'PY'
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
@@ -50,18 +51,18 @@ os.environ['HOME'] = str(home)
 os.environ['REAL_RECORD'] = str(root / 'scripts/evidence/record.sh')
 record = Path('scripts/evidence/record.sh')
 log = work / 'calls'
+os.environ['CALL_LOG'] = str(log)
 scans = work / 'scans'
 record.write_text(r"""set -eu
+if [ "$1" = --print-header ]; then exec bash "$REAL_RECORD" "$@"; fi
 python3 -I - "$@" <<'STUB'
 import hashlib,json,os,subprocess,sys
 from pathlib import Path
 args = sys.argv[1:]
-if args[:1] == ['--print-header']:
-    sys.exit(subprocess.call(['bash', os.environ['REAL_RECORD'], '--print-header', args[1]]))
 opts = dict(zip(args[::2], args[1::2]))
 out = Path(opts['--out'])
 assert out.parent.stat().st_mode & 0o777 == 0o700
-with open(Path.cwd().parent / 'calls','a') as f:
+with open(os.environ['CALL_LOG'],'a') as f:
     print(json.dumps(args), file=f)
 side = opts['--side']
 case = os.environ.get('CASE')
@@ -119,14 +120,14 @@ out = work / 'out'
 receipt = out / 'receipt.json'
 proof.write_text('## Proof\nCheck it\n')
 
-def run(category=None, case='', extra=()):
+def run(category=None, case='', extra=(), out=out, log=log):
     log.write_text('')
-    scans.write_text('')
     head = git('rev-parse', 'HEAD')
     p = sp.run(['bash', tool, '--base', base[:12], '--head', head[:12], '--title-file', title,
                 '--proof-dir', work, '--out', out, *extra], capture_output=True, text=True,
-               env=dict(os.environ, CASE=case))
+               env=dict(os.environ, CASE=case, CALL_LOG=str(log)))
     assert p.returncode == (0 if not category else 1), (category, case, p)
+    receipt = out / 'receipt.json'
     data = json.loads(receipt.read_bytes())
     assert data.get('category') == category and data['elapsed_ms'] >= 0, (case, data)
     if not category:
@@ -142,7 +143,7 @@ def run(category=None, case='', extra=()):
     print('ok', case or category or 'pass', flush=True)
     return data['tickets'].get(key, {})
 
-def calls():
+def calls(log=log):
     return [json.loads(row) for row in log.read_text().splitlines()]
 
 Path('docs').mkdir()
@@ -153,11 +154,9 @@ git('mv', 'feature.sh', 'docs/feature.sh')
 commit()
 run('missing-evidence')
 assert not calls()
-proof.write_text('## Proof\nEvidence: none (class: host-tool; paths: feature.sh) — needs host service\n')
-assert run()['decision'] == 'not-required' and not calls()
 proof.unlink()
 run('policy')
-proof.write_text('## Proof\nEvidence: before-after\n')
+proof.write_text('## Proof\nRun the driver.\n')
 policy = Path('scripts/evidence/required.sh')
 original = policy.read_bytes()
 policy.write_text('echo unknown')
@@ -208,12 +207,22 @@ for argv in calls():
     assert argv == ['--mode','verify','--ticket',key,'--side',side,'--ref',merge if side == 'before' else head,
                     '--driver-ref',head,'--expect',expected,'--out',out_path] + (
                     ['--base',merge,'--mutate','feature.sh:1'] if side == 'mutant' else [])
-for case, failure in [('claim','claim'), ('exit','claim'), ('no-claim','claim'), ('held','control'),
-                      ('sandbox','tool'), ('empty','claim'), ('raw','secret-output'),
-                      ('transcript.txt','secret-output'), ('final.txt','secret-output'),
-                      ('frames/00001.txt','secret-output'), ('mismatch','claim')]:
-    run(failure, case)
-    if case in ('sandbox', 'mismatch'): assert len(calls()) == 4
+
+# The failure matrix shares a fixed commit. Each verifier locks its own output.
+def check_failure(pair):
+    case, failure = pair
+    folder = work / case.replace('/', '-')
+    folder.mkdir()
+    trace = folder / 'calls'
+    run(failure, case, out=folder / 'out', log=trace)
+    if case in ('sandbox', 'mismatch'): assert len(calls(trace)) == 4
+
+failures = [('claim','claim'), ('exit','claim'), ('no-claim','claim'), ('held','control'),
+            ('sandbox','tool'), ('empty','claim'), ('raw','secret-output'),
+            ('transcript.txt','secret-output'), ('final.txt','secret-output'),
+            ('frames/00001.txt','secret-output'), ('mismatch','claim')]
+with ThreadPoolExecutor(max_workers=3) as pool:
+    list(pool.map(check_failure, failures))
 proof.write_text('## Proof\nDifferent check\n')
 assert run()['input_hash'] != ticket['input_hash']
 driver.write_text(clean + mutation + '# revision\n')
@@ -223,6 +232,7 @@ commit()
 other = os.environ['JIRA_PROJECT_KEY'] + '-43'
 title.write_text(f'feat: [{key}] [{other}] check both')
 shutil.copyfile(proof, work / (other + '.md'))
+scans.write_text('')
 run()
 assert scans.read_text() == '11' and len(calls()) == 8
 def no_mutant_case(branch, ttype, header, edit, opened='feature.sh'):

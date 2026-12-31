@@ -34,7 +34,7 @@
       "playground@claude-plugins-official": false,
       "qmd@qmd": false,
       "find-docs@himmel": true,
-      "graphify@himmel": true,
+      "graphify@himmel": false,
       "handover@himmel": true,
       "luna-correlate@himmel": false,
       "himmel-ops@himmel": true,

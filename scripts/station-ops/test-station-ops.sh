@@ -1313,6 +1313,23 @@ out=$(hu_chk)
 assert_contains "RED: a corrupt snapshot copy is reported, not installed" "restore incomplete" "$out"
 assert_eq "the live broker keeps the installed bytes, not the corrupt copy" "yes" "$(cmp -s "$R/gh/$HU_MAIN/scripts/lib/afk-sudo/approval_broker.py" "$R/usr/local/libexec/himmel/approval_broker.py" && echo yes || echo no)"
 
+echo "== helper-update R26/R27: a process that exits during the /proc walk is not the installer =="
+alive_with() {
+    python3 -I -c 'import builtins, os, re, sys
+src = open(sys.argv[1]).read()
+exec(re.search(r"^def installer_alive\(.*?(?=^def )", src, re.M | re.S).group(0))
+class planted:
+    def __init__(self, *a, **k): pass
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self, *a): raise getattr(builtins, sys.argv[2])()
+os.listdir = lambda p: ["1999999999"]
+open = planted
+print(installer_alive("/no/such/stage"))' "$OPS/helper-update.sh" "$1" 2>&1
+}
+assert_eq "RED R26: a process gone at the read does not stop the restore" "False" "$(alive_with ProcessLookupError)"
+assert_eq "R26 control: a process that cannot be read still stops it" "True" "$(alive_with PermissionError)"
+
 echo "== helper-update: a restore waits for an installer that outlived its op =="
 hu_root orphan stale; before=$(hu_state)
 out=$(hu_req 0); id=$(rid "$out")

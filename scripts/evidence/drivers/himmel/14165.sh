@@ -2,10 +2,11 @@
 # evidence: write-verdict.sh --tests-by-github signs into a judge's GO that GitHub may test a change to protected files; with that GO, impacted-suites.sh --check --record --tests-github takes the change's own suite as left to GitHub at exactly the judged commit and records the row; without the option in the GO, with another judge's NO, or one commit later, it refuses and says why; the writer refuses the option without a route number.
 # verify: feature
 # mutate: scripts/lib/tests-github.sh::does not say in its header that GitHub may test this version
-# not-shown: the certificate of such a change, the suites GitHub leaves out, and a certificate written by hand, which test-pr-check-prepublish-b.sh covers (https://github.com/yotamleo-org/Himmel)
-# not-shown: binding the GO to its pull request and the merge check, which test-verify-judge-route-t3.sh and test-ready-check-g.sh cover (https://github.com/yotamleo-org/Himmel)
+# not-shown: the suites GitHub leaves out (https://github.com/yotamleo-org/Himmel)
+# not-shown: binding the GO to its pull request and the merge check, which test-verify-judge-route-t3.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a judge in a real T3 thread; the thread's record and GitHub's answer about the open pull request are stand-ins here (https://github.com/yotamleo-org/Himmel)
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 

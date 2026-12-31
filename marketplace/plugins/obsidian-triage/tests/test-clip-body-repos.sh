@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests: marketplace/plugins/obsidian-triage/tools/lib/clip_body_repos.py
+# Tests: marketplace/plugins/obsidian-triage/tools/lib/clip_body_repos.py, marketplace/plugins/obsidian-triage/tools/ingest-clip-repos.py
 # Promise: clip body GitHub repo extraction scans Clippings including _done and _evidence for harvested clips only, resolves redirects and 404s without false non-tool stem matches, ranks by distinct authors/mentions/stars/verdict preserving prior mentions, stamps under clip lock only with --resolve-redirects up to --stamp-limit, and defers truncated or transiently failed clips.
 set -uo pipefail
 
@@ -143,6 +143,7 @@ case "$2" in
   repos/bob/dotfiles)           echo '{"full_name":"bob/dotfiles","stars":300}'; exit 0 ;;
   repos/acme/skills)            echo '{"full_name":"acme/skills","stars":400}'; exit 0 ;;
   repos/ghost/vanished-repo)    echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  repos/fixture/bad-response)   echo '{"full_name":"a/b --deep"}'; exit 0 ;;
   *)                            echo 'gh: HTTP 500 Internal Server Error' >&2; exit 1 ;;
 esac
 EOF
@@ -602,6 +603,54 @@ out_c="$(GH_BIN="$TMP/bin/gh" python3 -I "$TOOL" "$C" --extract-body-repos --dry
 check "a comment after a note's source address does not hide the note" \
     "$(jq -r '"\(.missing | length)|\(.existing[0].existing_note)"' <<<"$out_c")" \
     "0|Tech/note.md"
+
+B="$TMP/ingest"
+mkdir -p "$B/.obsidian" "$B/Tech"
+batch() {
+    GH_BIN="$TMP/bin/gh" python3 -IB "$HERE/../tools/ingest-clip-repos.py" "$B" "$@"
+}
+check "no saved harvest is an empty batch" \
+    "$(batch | jq -c '[.lookups,.urls]')" '[0,[]]'
+cat >"$B/.harvest-body-repos.jsonl" <<'EOF'
+[{"repo":"org/existing-by-slug"},{"repo":"old-acme/hot-tool"},{"repo":"solo/one-mention"}]
+[{"repo":"ACME/hot-tool"},{"repo":"acme/skills"}]
+EOF
+touch "$B/Tech/existing-by-slug.md"
+check "zero budget performs no lookups" \
+    "$(batch --api-budget 0 | jq -c '[.lookups,.urls]')" '[0,[]]'
+check "one lookup selects the first missing project under its canonical name" \
+    "$(batch --api-budget 1 | jq -c '[.lookups,.urls]')" '[1,["https://github.com/acme/hot-tool"]]'
+check "the batch deduplicates redirects and repeated extractions in rank order" \
+    "$(batch | jq -r '.urls | join(",")')" \
+    'https://github.com/acme/hot-tool,https://github.com/solo/one-mention,https://github.com/acme/skills'
+check "preview does not create notes or dismissals" \
+    "$(find "$B" -type f | wc -l | tr -d '[:space:]')" '2'
+printf -- '---\nsource: https://github.com/acme/hot-tool\n---\n' >"$B/Tech/new.md"
+batch --dismiss Solo/One-Mention
+check "a rerun skips the new note and a dismissed target" \
+    "$(batch | jq -r '.urls | join(",")')" 'https://github.com/acme/skills'
+batch --dismiss acme/hot-tool
+mv "$B/Tech/new.md" "$TMP/previous-ingest.md"
+check "a saved alias cannot bring back a dismissed canonical target" \
+    "$(batch | jq -r '.urls | join(",")')" 'https://github.com/acme/skills'
+printf '%s\n' '[{"repo":"../bad"},{"repo":"a/b --deep"},{"repo":"ghost/vanished-repo"},{"repo":"fixture/bad-response"},{"repo":"acme/skills"}]' >"$B/.harvest-body-repos.jsonl"
+check "invalid paths never reach the resolver and invalid replies stop selection" \
+    "$(batch | jq -c '[.lookups,.urls,.not_found,.unresolved]')" \
+    '[2,[],["ghost/vanished-repo"],["fixture/bad-response"]]'
+B="$TMP/next-batch"
+mkdir -p "$B/.obsidian"
+one_clip "$B/Clippings/a.md" acme/skills
+mark "$B" >/dev/null
+check "the saved harvest feeds the ingest command" \
+    "$(batch | jq -c .urls)" '["https://github.com/acme/skills"]'
+printf '%s\n' '[{"repo":"org/existing-by-slug"},{"repo":"acme/hot-tool"},{"repo":"bob/dotfiles"},{"repo":"solo/one-mention"}]' >>"$B/.harvest-body-repos.jsonl"
+check "a larger lookup budget still sends only one batch" \
+    "$(batch --api-budget 100 | jq -c '[.lookups, (.urls | length)]')" '[4,4]'
+ln -s "$TMP/target.orig" "$B/.harvest-body-repos.dismissed"
+batch --dismiss acme/skills 2>/dev/null
+check "a linked dismissal file cannot be appended to" "$?" "2"
+check "the command passes one reference to the ingest skill" \
+    "$(grep -Fc 'skill: "obsidian-triage:luna-ingest", args: "<url> --vault \"<vault>\" --limit 1"' "$HERE/../commands/ingest-clip-repos.md")" "1"
 
 echo "test-clip-body-repos: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

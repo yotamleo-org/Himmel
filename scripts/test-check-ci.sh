@@ -82,7 +82,6 @@ PASS=0; FAIL=0; COUNT=0; STUBDIR=""
 
 # shellcheck disable=SC2329,SC2317
 cleanup() {
-    rm -f "$SCRIPT_DIR/check-ci.mutant.$$.sh" 2>/dev/null || true
     if [ -n "$_NO_READ_TOKEN_ROOT" ] && [ -d "$_NO_READ_TOKEN_ROOT" ]; then rm -rf "$_NO_READ_TOKEN_ROOT" 2>/dev/null || true; fi
     if [ -n "$STUBDIR" ] && [ -d "$STUBDIR" ]; then rm -rf "$STUBDIR" 2>/dev/null || true; fi
 }
@@ -94,9 +93,16 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 STUBDIR=$(mktemp -d) || { echo "FATAL: mktemp -d failed"; exit 1; }
 if [ -z "$STUBDIR" ] || [ ! -d "$STUBDIR" ]; then echo "FATAL: no stub dir"; exit 1; fi
 export READY_CHECK_FAIL_LEDGER="$STUBDIR/ci-failures.jsonl"
+mkdir -p "$STUBDIR/mutant/scripts" || { echo "FATAL: mkdir for mutants failed"; exit 1; }
+for _e in "$SCRIPT_DIR"/*; do
+    case "${_e##*/}" in check-ci.sh|check-ci.mutant*) ;; *) ln -s "$_e" "$STUBDIR/mutant/scripts/${_e##*/}" || { echo "FATAL: ln for mutants failed"; exit 1; } ;; esac
+done
+MUTANT="$STUBDIR/mutant/scripts/check-ci.mutant.sh"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
+if [ "$*" = "api -i user" ] && [ "${GH_TOKEN:-}" = ghp_CHECKCILOSTTOKEN ]; then exit 1; fi
+if [ "$*" = "api -i user" ] && [ -n "${GH_STUB_ACCOUNTS:-}" ]; then printf '\n{"id":%s}\n' "$([ "${GH_TOKEN:-}" = ghp_CHECKCIREADTOKEN ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci.sh — checks behavior via GH_STUB_MODE, probe/watch/
 # api/review/comment counters via GH_STUB_COUNT / GH_STUB_WATCH / GH_STUB_API /
 # GH_STUB_STATUSES / GH_STUB_REVIEWS / GH_STUB_FRESHNESS_READS /
@@ -1254,12 +1260,12 @@ run never-register --grace 0
 assert_rc 2 "4b older-head rc 2"
 assert_err_has "older head oldoldol" "4b names the older head the newest run is on"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy with the diagnosed repository"
-assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no ci.yml run exists"
+assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no run of the checks exists"
 
 RUNS_OVERRIDE='json:{"workflow_runs":[]}'
 run never-register --grace 0
 assert_rc 2 "4c no-run rc 2"
-assert_err_has "no ci.yml run exists for PR 42" "4c names the missing run"
+assert_err_has "no run of the checks exists for PR 42" "4c names the missing run"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy with the diagnosed repository"
 assert_err_lacks "4c is not also reported as an older head" "contradictory diagnosis" -iF -- "older head"
 
@@ -2849,6 +2855,22 @@ run cr-completed --grace 30
 _s9_off
 assert_rc 0 "S9-1b working read token: the run ends green"
 check_eq "S9-1b working read token: the --watch logs tok=read" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && echo yes || echo no)"
+mkdir -p "$STUBDIR/ghr-two"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCIOWNTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+rm -rf "$STUBDIR/quota"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token on the main account: the run ends green"
+check_eq "first read token on the main account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCILOSTTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token of unknown account: the run ends green"
+check_eq "first read token of unknown account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
 _s9_main_watch_ok() { if [ "$(tok_count '^main pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^read pr checks .*--watch')" -eq 0 ]; then echo yes; else echo no; fi; }
 for _s9_rl in 0 not-a-number; do
     _s9_on; export GH_STUB_RL_REMAINING="$_s9_rl"
@@ -2857,7 +2879,7 @@ for _s9_rl in 0 not-a-number; do
     assert_rc 0 "S9-1b read token with remaining=$_s9_rl: the run reaches its real verdict (exit 0)"
     check_eq "S9-1b read token with remaining=$_s9_rl: the --watch logs tok=main, never tok=read" "yes" "$(_s9_main_watch_ok)"
 done
-_s9_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_s9_mutant="$MUTANT"
 sed 's/\*\[!0-9\]\*|0) return 0/*[!0-9]*) return 0/' "$SCRIPT" > "$_s9_mutant"
 if cmp -s "$SCRIPT" "$_s9_mutant"; then fail "S9-1b control: the mutation changed nothing"; fi
 _real_script="$SCRIPT"; SCRIPT="$_s9_mutant"
@@ -2882,7 +2904,7 @@ _s9_off
 check_eq "S9-1d spent main: the review-thread reads log tok=read, never tok=main" "yes" "$(_s9_threads_ok)"
 check_eq "S9-1d spent main: the merge-state gate read logs tok=read, never tok=main" "yes" "$(_s9_mstate_ok)"
 check_eq "S9-1d spent main: the head re-read logs tok=read, never tok=main" "yes" "$(_s9_head_ok)"
-_s9_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_s9_mutant="$MUTANT"
 # shellcheck disable=SC2016  # the sed expressions carry literal $( on purpose
 for _s9_m in 'threads|s/page=\$(gh_read api graphql/page=$(gh api graphql/' \
              'mstate|s/row=\$(pr_view --json headRefOid,mergeStateStatus/row=$(gh pr view --json headRefOid,mergeStateStatus/' \
@@ -3070,7 +3092,7 @@ RULES_OVERRIDE="$_exc_rules"; CHECKS_OVERRIDE=$'pending:codeowner-review-gate\np
 run except-ctx --grace 0 --max-wait 30 --except-context "$_gate"
 assert_rc 0 "T3.23-e the excepted gate pending and every other check green: exit 0, not held on the gate"
 unset GH_STUB_EXC_SLEEP
-_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_mutant="$MUTANT"
 sed 's/watch_ff=""/watch_ff=--fail-fast/' "$SCRIPT" > "$_mutant"
 if cmp -s "$SCRIPT" "$_mutant"; then fail "T3.23-d the mutation changed nothing (the watch no longer carries watch_ff)"; else pass "T3.23-d the mutant keeps --fail-fast in the watch"; fi
 export GH_STUB_EXC_SLEEP=30
@@ -3265,7 +3287,7 @@ crp_check register-then-green
 assert_rc 2 "CRT6 an unparseable row for that thread exits 2"
 
 crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
-_crp_mutant="$SCRIPT_DIR/check-ci.mutant.$$.sh"
+_crp_mutant="$MUTANT"
 sed 's/--parity-since/--parity-bogus/' "$SCRIPT" > "$_crp_mutant"
 if cmp -s "$SCRIPT" "$_crp_mutant"; then fail "CRT6 control: the mutation changed nothing"; fi
 _crp_real="$SCRIPT"; SCRIPT="$_crp_mutant"
@@ -3554,5 +3576,5 @@ rm -rf "$STUBDIR/quota"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
+if [ "$COUNT" -ne 373 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 373"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

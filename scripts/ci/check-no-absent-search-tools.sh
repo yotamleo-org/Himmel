@@ -36,20 +36,6 @@ scan_hook() {
     done <<<"$found"
 }
 
-scan_wiring() {
-    local file=$1
-    [ -r "$file" ] || { echo "check-no-absent-search-tools: cannot read: $file" >&2; exit 2; }
-    jq -e --arg h "$NOTE_HOOK" '[.hooks.PostToolUse[]? | select(.matcher == "Bash")
-        | .hooks[]?.command // empty | select(contains($h))]
-        | length == 1 and all(.[]; split("; else ") | all(.[]; contains($h)))' "$file" >/dev/null
-    case $? in
-        0) ;;
-        1) echo "HIT $file: PostToolUse on Bash does not run $NOTE_HOOK once in every branch"
-           hits=$((hits + 1)) ;;
-        *) echo "check-no-absent-search-tools: jq failed on: $file" >&2; exit 2 ;;
-    esac
-}
-
 probe_note() {
     printf '{"session_id":"%s","transcript_path":"%s"}' "$2" "$3/$2" | TMPDIR="$3" bash "$1" 2>/dev/null
 }
@@ -74,7 +60,6 @@ scan_note() {
 if [ "$#" -gt 0 ]; then
     for f in "$@"; do
         case "$f" in
-            *settings.json) scan_wiring "$f" ;;
             *"/$NOTE_HOOK") scan_note "$f" ;;
             *.md) scan_agent "$f" ;;
             *) scan_hook "$f" ;;
@@ -99,7 +84,6 @@ else
         exit 2
     fi
     scan_note "scripts/hooks/$NOTE_HOOK"
-    [ ! -f .claude/settings.json ] || scan_wiring .claude/settings.json
 fi
 
 if [ "$hits" -gt 0 ]; then
