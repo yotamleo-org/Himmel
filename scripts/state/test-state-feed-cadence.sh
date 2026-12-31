@@ -87,6 +87,11 @@ printf '#!/usr/bin/env bash\necho pass >>"%s/pass.calls"\nexit "${STUB_PASS_RC:-
 export STATE_FEED_LINE_PASS="$STUB/line-pass"
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/red.calls"\nexit "${STUB_RED_RC:-0}"\n' "$TMP" >"$STUB/red-main"
 export STATE_FEED_RED_MAIN="$STUB/red-main"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/lost.calls"\nexit "${STUB_LOST_RC:-0}"\n' "$TMP" >"$STUB/lost-runs"
+export STATE_FEED_LOST_RUNS="$STUB/lost-runs" T3_SEND_DB="$TMP/t3.sqlite" CP_STATE_DIR="$TMP/cp"
+mkdir -p "$TMP/cp"
+: >"$T3_SEND_DB"
+printf '{"v":1,"chiefs":{"old":{"state":"retired","mode":"t3","registered_epoch":9,"threadId":"gone"},"c":{"state":"active","mode":"t3","registered_epoch":1,"threadId":"chief-1"}}}\n' >"$TMP/cp/chief-target.json"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/plan"
 export STATE_FEED_STATE_DIR="$TMP/state" STATE_FEED_WORKTREE="$STUB/worktree" STATE_FEED_PLAN_INDEX="$STUB/plan-index" \
@@ -118,6 +123,13 @@ bash "$CAD" arm --doc relative.md --force >/dev/null 2>&1; rc=$?
 check "arm with a relative --doc exits 1" '[ "$rc" = 1 ]'
 
 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/run0.out" 2>&1; rc=$?
+check "run looks for threads that stand still and names the active chief" 'grep -q -- "^--wake --report $TMP/state/waiting-threads.json --chief-thread chief-1$" "$TMP/lost.calls"'
+: >"$TMP/lost.calls"
+STUB_LOST_RC=3 HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >"$TMP/lost1.out" 2>&1; lost_rc=$?
+check "a failed look is a warning and not a failed run" '[ "$lost_rc" = "$rc" ] && grep -q "WARN state-feed: the look for threads" "$TMP/lost1.out"'
+: >"$TMP/lost.calls"
+T3_SEND_DB="$TMP/no-t3" HANDOVER_DIR="$TMP/handover" USER_SLUG=me bash "$CAD" run --repo "$TMP" >/dev/null 2>&1
+check "a machine without T3 does not look" '[ ! -s "$TMP/lost.calls" ]'
 check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] && grep -q "^pr list --limit 200 --json " "$TMP/gh.args"'
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'

@@ -1338,6 +1338,24 @@ def _(w):
     check("a damaged line stops the look before the record is cut", (3, True), (w.rc, path.read_text() == damaged))
 
 
+@case("report and the chief's word")
+def _(w):
+    w.thread("boss")
+    w.turn("boss")
+    w.lost(awaited=False)
+    out = str(w.home / "report.json")
+    check("a thread with no lead is listed", "lost-run:no-lead", w.look("--wake", "--chief-thread", "boss", "--report", out))
+    check("and the chief is told", (1, True), (len(w.calls()), w.calls()[0].endswith(" --refuse-settled boss -")))
+    check("with the thread and what happened", True, "t: lost-run (no-lead)" in w.messages()[0])
+    data = json.loads(Path(out).read_text())
+    check("the report names thread, lead and kind", [("lost-run", "t", None)], [(r["kind"], r["thread"], r["lead"]) for r in data["rows"]])
+    w.look("--wake", "--chief-thread", "boss")
+    check("the chief is told once", 1, len(w.calls()))
+    w.db.execute(f"DROP TABLE {P}runtime_requests")
+    w.look("--report", out)
+    check("state that cannot be read is said in the report", (3, True), (w.rc, json.loads(Path(out).read_text())["error"]))
+
+
 @case("arguments")
 def _(w):
     for wrong in (["--limit-minutes", "0"], ["--limit-minutes", "x"], ["--bucket", "/nowhere/at/all"], ["--wak"], ["more"]):

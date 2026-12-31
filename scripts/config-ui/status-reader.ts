@@ -161,6 +161,27 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
   return notes;
 }
 
+const STUCK: Record<string, string> = {
+  "lost-run": "lost a background run", "cut-off": "was cut off", "past-limit": "has a background run over its limit",
+  approval: "waits for an approval", person: "waits for a person",
+};
+
+/** The threads the state feed last found standing still; no file means that nothing looks on this machine. */
+export function stuckNotes(file: string, now: number): StatusModel["notes"] {
+  if (!existsSync(file)) return [];
+  const note = (text: string, n = 1): StatusModel["notes"] => [{ id: "stuck-threads", kind: "audit", tone: "bad", text: "Waiting threads — " + text, n, refs: [] }];
+  try {
+    const { complete, rows, error } = JSON.parse(readFileSync(file, "utf8"));
+    if (!Number.isSafeInteger(complete) || now - complete * 1000 >= HOUR / 2) return note("no look in the last 30 minutes");
+    if (error) return note("T3's state could not be read");
+    if (!rows.length) return [];
+    const short = (id: string) => "…" + id.slice(-8);
+    const each = rows.slice(0, 5).map((r: { kind: string; thread: string; lead: string | null; since: string }) =>
+      `${short(r.thread)} ${STUCK[r.kind] ?? "stands still"} since ${r.since.slice(11, 16)} UTC (${r.lead ? "lead " + short(r.lead) : "no lead"})`);
+    return note(each.join("; ") + (rows.length > 5 ? `; and ${rows.length - 5} more` : ""), rows.length);
+  } catch { return note("the report could not be read"); }
+}
+
 export function createStatusReader(o: ReaderOpts): StatusReader {
   let shared: { key: string; at: number; out: Promise<ReturnType<typeof buildStatus>> } | null = null;
   const jira = new Source<Facts["jira"] & {}>(HOUR, o), db = new Source<Facts["db"] & {}>(HOUR, o), git = new Source<GitRead>(24 * HOUR, o);
@@ -331,6 +352,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const run = { key, at: o.now(), out: facts(asked).then(({ f, version, reading }) => {
       if (reading) drop();
       const result = buildStatus(f, version, o.now());
+      result.model.notes.unshift(...stuckNotes(join(o.env.HOME || homedir(), ".himmel/state/state-feed/waiting-threads.json"), o.now()));
       result.model.notes.unshift(...auditNotes(join(o.env.HOME || homedir(), ".himmel/state/station-checks/nightly"), o.now()));
       return result;
     }) };

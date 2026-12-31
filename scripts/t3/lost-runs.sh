@@ -21,6 +21,8 @@ HELP = """\
 Lists the open T3 threads of this project that stand still because a run or a session died,
 or because a child thread waits for an approval.
 Without --wake it sends nothing and changes nothing in T3.
+With --wake and --chief-thread, a finding that no other message reaches is also told to that thread, once.
+--report writes the threads that stand still, or why they cannot be read, as JSON for the Status page.
 
 One tab row per finding, then a line of counts:
   <kind> <verdict> <threadId> <parentThreadId|-> <ids> <since>
@@ -70,6 +72,9 @@ Environment: T3_SEND_DB, T3CODE_HOME and T3_SEND_PROJECT, as for t3-send.sh.
 HOLD_SECONDS = 90
 APPROVAL_SECONDS = 300
 MAX_WAKES = 10
+UNHEARD = ("no-lead", "told-queued", "could-not-wake", "unknown-if-woken",
+           "parent-archived", "parent-settled", "parent-snoozed", "parent-stopped", "parent-asks")
+SHOWN = (*UNHEARD, "wake", "wait", "next-time", "woken", "already-woken", "chief-waits")
 MAX_TRIES = 3
 RECORD_MAX, RECORD_KEPT = 4000, 2000
 SEND_SECONDS = 180
@@ -634,6 +639,33 @@ def wake(t3, recipient, rows, memory, options, seen):
             row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
 
 
+def tell_chief(t3, rows, options):
+    chief, due = options.chief, {}
+    for row in rows:
+        if row["kind"] == "person" or row["verdict"] not in UNHEARD or chief in (row["thread"], row["to"]):
+            continue
+        key = f"chief|{row['kind']}|{row['thread']}|{','.join(row['ids'])}"
+        if options.ledger.verdict(key) is None:
+            due[key] = row
+    if not due:
+        return None
+    with t3:
+        if cannot_hear(t3, chief, options.kept.get(chief, {})):
+            return None
+    keys = sorted(due)[:MAX_WAKES]
+    message = "Automatic note: these threads stand still and no other message reaches anybody about them.\n" + "\n".join(
+        f"{due[key]['thread']}: {due[key]['kind']} ({due[key]['verdict']}) since {due[key]['since']}" for key in keys)
+    options.ledger.write("claimed", keys)
+    result = send(chief, keys, message)
+    if result != "unknown":
+        options.ledger.write(result, keys)
+    return result
+
+
+def report(path, **data):
+    save(Path(path), {"complete": int(time.time()), **data})
+
+
 def save(path, data):
     draft = path.with_suffix(".new")
     with open(draft, "w", encoding="utf-8") as out:
@@ -683,6 +715,16 @@ def look(options, home, t3):
         except BROKEN as err:
             failure = err
             break
+    told = None
+    if options.wake and options.chief and failure is None:
+        try:
+            told = tell_chief(t3, rows, options)
+        except BROKEN as err:
+            failure = err
+    if options.report and failure is None:
+        report(options.report, rows=[{"kind": row["kind"], "verdict": row["verdict"], "thread": row["thread"],
+                                      "lead": None if row["parent"] == "-" else row["parent"], "since": row["since"]}
+                                     for row in rows if row["kind"] in ("approval", "person") or row["verdict"] in SHOWN])
     for row in rows:
         print("\t".join((row["kind"], row["verdict"], row["thread"], row["parent"], ",".join(row["ids"]), row["since"])))
     verdicts = [row["verdict"] for row in rows]
@@ -690,7 +732,7 @@ def look(options, home, t3):
           f"threads={len(memory)} previous_look={stamp(before['at']) if before['at'] else '-'} newest_run={newest}")
     if failure is not None:
         raise failure
-    return 1 if options.wake and {"could-not-wake", "unknown-if-woken"} & set(verdicts) else 0
+    return 1 if told in ("not-sent", "unknown") or (options.wake and {"could-not-wake", "unknown-if-woken"} & set(verdicts)) else 0
 
 
 def minutes(text):
@@ -707,6 +749,7 @@ def main():
     parser.add_argument("--chief-thread", dest="chief", metavar="ID", default=os.environ.get("HIMMEL_CHIEF_THREAD_ID"),
                         help="who is told about a thread of a --bucket manifest that waits for a person")
     parser.add_argument("--limit-minutes", type=minutes, default=130, metavar="N", help="when a run counts as endless (default 130)")
+    parser.add_argument("--report", metavar="FILE", help="write the standing threads as JSON for the Status page")
     options = parser.parse_args(sys.argv[2:])
     if options.chief and not THREAD.fullmatch(options.chief):
         parser.error("--chief-thread is not a thread id")
@@ -729,6 +772,11 @@ def main():
     except BROKEN as err:
         reason = str(err) if isinstance(err, Unreadable) else f"T3's state or this script's record cannot be read ({type(err).__name__})"
     print(f"lost-runs: {reason}; nobody was woken after this", file=sys.stderr)
+    if options.report and reason != "another look is running":
+        try:
+            report(options.report, error=True)
+        except OSError:
+            print("lost-runs: the report was not written", file=sys.stderr)
     return 3
 
 
