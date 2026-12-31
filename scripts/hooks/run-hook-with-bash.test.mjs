@@ -3615,6 +3615,52 @@ function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READI
   }
 }
 
+const LONE_KEPT = ['block-agent-native-egress.sh', 'peer-taint-gate.sh'];
+const PEER_ALLOW = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}';
+const loneKept = (name, body, env = {}) => readinessLoneRun(body, env, { name, args: [] });
+
+test('a kept check in its own entry, ended early, with another code or without an answer, is refused by name', () => {
+  for (const name of LONE_KEPT) {
+    for (const [how, body, env] of [
+      ['ended early', 'kill -9 $$', {}],
+      ['another code', 'exit 7', {}],
+      ['stray output', 'echo stray', {}],
+      ['no answer', 'sleep 30 & wait', { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' }],
+    ]) {
+      const run = loneKept(name, `cat >/dev/null; ${body}`, env);
+      assert.equal(run.status, 2, `${name}, ${how}: ${run.stderr}`);
+      assert.match(run.stderr, new RegExp(`DENY ${name.replace('.', '\\.')} \\(`), how);
+      assert.match(run.stderr, /Try the same command again/, how);
+    }
+  }
+});
+
+test('a kept check in its own entry that answers normally is passed on as before', () => {
+  for (const name of LONE_KEPT) {
+    const quiet = loneKept(name, 'cat >/dev/null; echo note >&2');
+    assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, '', 'note\n'], name);
+    const refused = loneKept(name, 'cat >/dev/null; echo no >&2; exit 2');
+    assert.deepEqual([refused.status, refused.stderr], [2, 'no\n'], name);
+  }
+  const allow = loneKept('peer-taint-gate.sh', `cat >/dev/null; printf '%s\\n' '${PEER_ALLOW}'`);
+  assert.deepEqual([allow.status, allow.stdout], [0, `${PEER_ALLOW}\n`], allow.stderr);
+  assert.equal(loneKept('block-agent-native-egress.sh', `cat >/dev/null; printf '%s\\n' '${PEER_ALLOW}'`).status, 2);
+  for (const other of ['{}', PEER_ALLOW.replace('"allow"', '"ask"')]) {
+    assert.equal(loneKept('peer-taint-gate.sh', `cat >/dev/null; printf '%s\\n' '${other}'`).status, 2, other);
+  }
+});
+
+test('the deadline of a kept check in its own entry sits under the host timeout of that entry', () => {
+  const { LONE_KEPT_TIMEOUT_MS } = require('./run-hook-with-bash.js');
+  const file = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json');
+  const hooks = JSON.parse(readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((group) => group.hooks);
+  assert.deepEqual([...LONE_KEPT_TIMEOUT_MS.keys()], LONE_KEPT);
+  for (const [name, ms] of LONE_KEPT_TIMEOUT_MS) {
+    const entry = hooks.find((hook) => hook.command.includes(`/${name}"`) && !hook.command.includes(' --each '));
+    assert.ok(entry && ms < entry.timeout * 1000, `${name}: ${ms}`);
+  }
+});
+
 test('readiness residuals: the guard basename is registered with the must-run members', () => {
   assert.equal(MUST_RUN_CHAIN_MEMBERS.has(READINESS_GUARD), true);
 });

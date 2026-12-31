@@ -7,6 +7,7 @@ import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
+import { droppedRows, dropsFor, listsDropped } from "../public/status-dropped.js";
 import { STALE_LINK } from "../public/nav.js";
 import { ageWords, listCounts, nowView, nowWords, orderChanged, plainTitle, writtenLine } from "../public/status-now.js";
 import { droppedBlock } from "../public/status-dropped.js";
@@ -1042,4 +1043,44 @@ test("the rows that make our own work faster get no place headings", () => {
 test("the person filter narrows the row total too", () => {
   const work = withWork({ running: [piece("r1", { who: "ann" }), piece("r2", { who: "bo" })], waiting: [], unstarted: [], dropped: [] }).work;
   expect(listCounts(work, { who: "ann" }).total).toBe(1);
+});
+
+test("14220: the order of work holds the open dropped pieces, under their line or after the last one", async () => {
+  const piece = (id: string, ticket: string | null, state: string, version: string | null = "none") => ({ id, ticket, version, audit: "2026-01-01-made-up", key: id, text: `Piece ${id}`, worth: 3, state, who: "", waits: "", next: "", note: "" });
+  const pieces = [piece("on", "PROJ-1", "nobody"), piece("also", "PROJ-1", "waits"), piece("off", null, "waits"), { ...piece("twin", null, "nobody"), text: "Piece off" }, piece("far", null, "nobody", "v9.9.9"), piece("unplaced", "PROJ-9", "nobody"), piece("done", null, "main"), piece("gone", null, "letgo")];
+  const order = { title: "The order of work", rows: [{ title: "First", keys: ["PROJ-1"] }, { title: "Second", keys: ["PROJ-1"] }] };
+  const m = { ...fixture.model, order, work: { ...WORK, audit: { missing: 0, pieces } } };
+  await onPage("#/status?view=breakdown", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toContain("Dropped work on no line");
+      expect(box.textContent.split("Dropped: Piece on (nobody on it)")).toHaveLength(2);
+      expect(box.textContent).toContain("Dropped: Piece also (waits)");
+      expect(box.textContent).not.toContain("Piece far");
+      expect(box.textContent).not.toContain("Piece unplaced");
+      expect(box.textContent).toContain("Piece done");
+      expect(host.textContent.split("Piece off")).toHaveLength(3);
+    } finally {
+      unmount();
+    }
+  });
+  await onPage("#/status?view=breakdown&q=piece", async () => Response.json(m), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} }), unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.textContent).toContain("Dropped: Piece on (nobody on it)");
+      expect(box.textContent).not.toContain("Dropped work on no line");
+      expect(host.textContent).toContain("Piece off");
+    } finally {
+      unmount();
+    }
+  });
+  const beside = (listed: boolean) => (droppedRows(m, { all: "" }, () => {}, listed) as unknown as El[]).map((e) => e.textContent).join("");
+  expect(beside(false)).toContain("Piece off");
+  expect(beside(true)).not.toContain("Piece off");
+  expect(beside(true)).toContain("Piece gone");
+  expect(beside(true)).toContain("2 more pieces of dropped work are in other versions.");
 });
