@@ -187,13 +187,19 @@ run_error_case() {
         bash "$RUN" --phase red --out "$TMP/$out" --probes r2-first-commit --reps 2 ${1+"$@"} >/dev/null 2>&1
 }
 
-run_error_case o4 claude-err --ceiling 500 &
+run_error_case capped claude --model claude-sonnet-4-6 --max-usd 0.000600 --ceiling 395
+eq "run: a reservation fits exactly on call two, but call three would cross the ceiling" "$?" "3"
+eq "run: only two calls are made" "$(wc -l <"$TMP/capped.calls" | tr -d ' ')" "2"
+run_error_case capped claude --model claude-sonnet-4-6 --max-usd 0.000600 --ceiling 395
+eq "run: a resume reserves against the saved cost" "$(wc -l <"$TMP/capped.calls" | tr -d ' ')" "2"
+
+run_error_case o4 claude-err --ceiling 500 --max-usd 0.0005 &
 err_pid=$!
 run_error_case o5 claude-err &
 sweep_pid=$!
-run_error_case o6 claude-mute --ceiling 100000 &
+run_error_case o6 claude-mute --ceiling 100000 --max-usd 0.01 &
 mute_pid=$!
-run_error_case o7 claude-nousage --ceiling 100000 &
+run_error_case o7 claude-nousage --ceiling 100000 --max-usd 0.01 &
 nousage_pid=$!
 
 wait "$err_pid"
@@ -225,7 +231,7 @@ eq "ledger: the refused run appends no row" "$(wc -l <"$HIMMEL_EVAL_RUNS_LEDGER"
 SC_CLAUDE="$TMP/bin/claude" SC_PREFLIGHT="$TMP/bin/pf-ok" bash "$RUN" --phase red --out "$TMP/o3" --probes "$P" --reps 2 --ceiling 1 >/dev/null 2>&1
 rc=$?
 eq "run: the ceiling stops the sweep (exit 3)" "$rc" "3"
-eq "run: the ceiling stops after the first call" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "1"
+eq "run: a call larger than the entire ceiling never starts" "$(wc -l <"$STUB_LOG" | tr -d ' ')" "0"
 
 echo "test-steering-cull: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

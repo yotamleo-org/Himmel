@@ -82,11 +82,34 @@ arm_dir() {
     [ -d "$scratch/$1/repo" ] || python3 "$CULL" build --arm "$1" --dest "$scratch/$1" >/dev/null || return 1
     printf '%s\n' "$scratch/$1"
 }
+reserve=0
+if [ -n "$ceiling" ]; then
+    reserve="$(python3 -c 'import sys
+from fractions import Fraction
+sys.path.insert(0, sys.argv[1])
+from cull import W_IN, W_OUT, W_CR, W_CC
+model, maximum = sys.argv[2], Fraction(sys.argv[3])
+weights = [Fraction(str(w)) for w in (W_IN, W_OUT, W_CR, W_CC, W_CC)]
+rates = []
+with open(sys.argv[4], encoding="utf-8") as prices:
+    for line in prices:
+        prefix, *fields = line.rstrip().split("\t")
+        if not prefix.startswith("claude-"):
+            continue
+        if model.startswith(prefix) or prefix.startswith("claude-" + model + "-"):
+            rates.extend(Fraction(v) / w for v, w in zip(fields, weights))
+if not rates:
+    sys.exit("run.sh: cannot reserve cost-eq for an unpriced model")
+print(maximum * 1_000_000 / min(rates))' "$HERE" "$model" "$max_usd" "$REPO/scripts/lanes/lib/model-prices.tsv")" || exit 3
+fi
 spent() { python3 -c 'import json,sys,glob,os
-s = sum(json.load(open(p)).get("cost_eq") or 0 for p in glob.glob(sys.argv[1]+"/*/*/*.summary.json"))
+from fractions import Fraction
+s = sum(json.load(open(p), parse_float=Fraction)["cost_eq"] for p in glob.glob(glob.escape(sys.argv[1])+"/*/*/*.summary.json"))
 e = os.path.join(sys.argv[1], "errored-spend.log")
-s += sum(float(x) for x in open(e) if x.strip()) if os.path.exists(e) else 0
-print(int(s))' "$out"; }
+s += sum(Fraction(x.strip()) for x in open(e) if x.strip()) if os.path.exists(e) else 0
+print(float(s))
+if sys.argv[2] and s + Fraction(sys.argv[3]) > int(sys.argv[2]):
+    sys.exit(3)' "$out" "${1-}" "$reserve"; }
 
 for p in $ids; do
     if [ "$phase" = red ]; then arms="baseline red-$(row_of "$p")"; else arms="cut"; fi
@@ -108,9 +131,8 @@ for p in $ids; do
             stem="$out/$p/$arm/$r"
             [ -f "$stem.summary.json" ] && continue
             if [ -n "$ceiling" ]; then
-                s="$(spent)" && [ -n "$s" ] || { echo "run.sh: cannot sum the spent cost-eq before $p/$arm/$r - stopped" >&2; exit 3; }
-                if [ "$s" -ge "$ceiling" ]; then
-                    echo "run.sh: spent $s cost-eq, ceiling $ceiling reached before $p/$arm/$r - stopped" >&2
+                if ! s="$(spent "$ceiling")"; then
+                    echo "run.sh: cannot fit a \$$max_usd call under $ceiling cost-eq before $p/$arm/$r (spent ${s:-unknown}) - stopped" >&2
                     exit 3
                 fi
             fi
