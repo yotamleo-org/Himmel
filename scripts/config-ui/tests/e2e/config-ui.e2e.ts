@@ -510,7 +510,7 @@ test("the Judges page reads on a narrow dark screen and one tap shows the whole 
 test("the Judges page keeps a tap made as the page repaints", async ({ page }) => {
   h = await boot({}, { seedState: stub });
   await page.goto(h.url + "&page=judges");
-  await expect(page.locator("#main article.jp")).toHaveCount(2);
+  await expect(page.locator("#main article.jp")).toHaveCount(3);
   await page.evaluate(() => {
     (document.querySelector("#main article.jp summary") as HTMLElement).click();
     (document.querySelector("#main details[data-numbers] summary") as HTMLElement).click();

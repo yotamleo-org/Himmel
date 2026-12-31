@@ -57,5 +57,5 @@ export function renderJudges(model, view) {
   if (model.state === "absent") return `${head}<p class="sub">The database has no paper table yet.</p></section>`;
   if (model.state === "error") return `${head}<p class="sub">The papers could not be read: ${esc(model.reason)}.</p></section>`;
   const body = model.papers.length ? model.papers.map((p) => card(p, view)).join("") : `<p class="sub">No paper is in the database yet.</p>`;
-  return `${head}<p class="sub">The newest answer for each of the 100 pull requests answered last.${view.err ? " This is the last good read." : ""}</p>${numbers(model.numbers, model.faults, view.numbers)}${body}</section>`;
+  return `${head}<p class="sub">The newest answer per pull request, or per ticket where no pull request is known: the latest 100.${view.err ? " This is the last good read." : ""}</p>${numbers(model.numbers, model.faults, view.numbers)}${body}</section>`;
 }
