@@ -20,15 +20,15 @@ migrate-env.sh — move himmel .env items to ~/.himmel/himmel.conf (behaviour),
 `himmel-secrets import-env`). Values are never printed; only key names appear.
 
 WARNING: With -y, rewrites .env, writes ~/.himmel/himmel.conf and
-~/.himmel/config.json, stores secrets in the OS keyring, unsets moved names
-from `systemctl --user`, and scrubs matching single-line manifest secrets from
-~/.himmel/env-backups and config-audit backups. Delete any placeholder or
+~/.himmel/config.json, stores secrets in the OS keyring, unsets moved secret
+names from `systemctl --user`, and scrubs matching single-line manifest secrets
+from ~/.himmel/env-backups and config-audit backups. Delete any placeholder or
 NAME="" lines from .env before running with -y (they are stored and served
 like real values). Quote unquoted values containing " #" first (readers cut at
-" #"). Runs only at a terminal outside an agent session (CLAUDECODE unset),
-unless ENV_MIGRATION_CONSENT=1 is set in ~/.himmel/config.json .policy (which
-covers only this checkout's .env for behaviour keys and unread secrets without
-a keyring; gate-policy keys still require -y at a terminal).
+" #"). Apply runs only at a terminal outside an agent session (CLAUDECODE
+unset), unless ENV_MIGRATION_CONSENT=1 is set in ~/.himmel/config.json .policy
+(which covers only this checkout's .env for behaviour keys and unread secrets
+without a keyring; gate-policy keys still require -y at a terminal).
 
 Usage:
   bash scripts/setup/migrate-env.sh [-y] [--env <file>] [--keys A,B] [--unowned]
@@ -37,41 +37,56 @@ Usage:
 Options:
   --env <file>   the .env to migrate (default: the one load_dotenv reads)
   --dry-run      print the plan (`name  class  destination` per key, never
-                 values) and write nothing
-  -y             operator confirmation; without -y, prints the plan and refuses
-                 (exit 3). With no --env, acts only on this checkout's .env
-                 (refuses exit 3 inside another repository)
+                 values) and modify no config/env (still makes a scratch dir;
+                 exits 1 if that or a read/scrub check fails)
+  -y             operator confirmation; without -y (unless saved consent covers
+                 the keys), prints the plan and refuses (exit 3). With no --env,
+                 acts only on this checkout's .env (refuses exit 3 inside
+                 another repository)
   --keys A,B     also move these unowned names to the keyring (each must exist
                  in the file; -y alone never moves unowned names)
   --unowned      also move every unowned name the plan lists
   -h, --help     show this help and exit 0
 
 Rules & defaults:
-  - Order: plan, backup (~/.himmel/env-backups, mode 600), copy, keyring import,
-    verify via real readers, and only then remove moved lines from .env.
+  - Order: plan, backup (~/.himmel/env-backups mode 700, backup files mode 600),
+    copy, keyring import, verify via real readers, and only then remove moved
+    lines from .env.
+  - Entries & quoting: a line with `=` outside quotes starts an entry; a quoted
+    value (`'` or `"`, with `\"` escaped in `"`) that does not close on its line
+    runs to the line with its closing quote (stray `=`-only or non-UPPER_CASE
+    empty tails are ignored). An unclosed quote leaves that entry and every line
+    after it untouched.
   - Only keys named by .env.example or the key-class registry move by default;
     process env names (PATH, HOME, XDG_*) and secrets listed in
-    ~/.himmel/env-keep.txt always stay.
+    ~/.himmel/env-keep.txt stay.
   - Existing keyring items with another value (`held`), duplicate entries,
-    unclosed quotes, inline comments on behaviour keys, `export NAME=` lines,
-    and values with embedded newlines stay in .env.
+    unclosed quotes, env-only or inline-comment behaviour keys, `export NAME=`
+    lines, blank secrets, and multiline values stay in .env.
+  - Backup scrub: drops a manifest secret's lines from ~/.himmel/env-backups
+    and config-audit backups only when every non-empty value of that key there
+    (`export` and duplicate lines included) equals the user-scope keyring item
+    (single-line manifest secrets only; env-keep and multiline entries stay and
+    are named in a WARN).
   - Conflicting values already in ~/.himmel prompt `e` (.env) or `h` (~/.himmel)
     at the terminal; any other answer stops with nothing removed.
-  - Legacy ~/.config/secrets/himmel.env is imported and scrubbed when .env exists.
+  - Legacy ~/.config/secrets/himmel.env is imported and scrubbed when the
+    keyring is unlocked and .env exists.
   - Without an unlocked keyring, unread himmel secrets move to the legacy file
     and other secrets stay in .env with a warning (exit 4).
   - Layer table: docs/internals/config-layers.md.
 
 Exit: 0 moved, nothing to move, no .env or a dry run (`held` is not a failure);
-  1 a step failed (no node, passwd home unreadable, backup/copy/secrets/verify/
-    rewrite failed, an entry did not reach the keyring, a backup scrub failed,
-    or the systemd user manager could not be reached or read or still holds a
-    name);
+  1 a step failed (scratch dir, no node, passwd home unreadable, backup/copy/
+    secrets/verify/rewrite failed, an entry did not reach the keyring, a backup
+    scrub failed, or the systemd user manager could not be reached or read or
+    still holds a name);
   2 usage (or a --keys name not in the file);
-  3 nothing written (no -y, agent session or no terminal without consent,
-    scrub-only without -y, or -y with no --env outside this checkout);
-  4 moved, but incomplete (no unlocked keyring for secrets);
-  96 a chokepoint seam differs from the session's launch env.
+  3 nothing written (no -y without covering consent, agent session or no
+    terminal without consent, scrub-only without -y/terminal, or -y with no
+    --env outside this checkout);
+  4 moved (or nothing to move), but incomplete (no unlocked keyring for secrets);
+  96 a chokepoint seam differs from the session's launch env (or guard unreadable).
 EOF
 }
 

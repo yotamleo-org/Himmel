@@ -25,7 +25,9 @@ Behaviour:
   - Moves find-skills, .trash, and dangling non-dot symlinks out of each
     profile's skills dir, plus ~/.agents/skills/find-skills and its entry in
     ~/.agents/.skill-lock.json.
-  - Never touches deep-research, synced, or ~/.claude-graphify.
+  - Skips deep-research and synced entries, and does not iterate
+    ~/.claude-graphify as a profile (a listed profile's skills dir linked into
+    ~/.claude-graphify is still followed).
   - Prints "nothing to remove: user scope already clean" when already clean.
 
 Environment:

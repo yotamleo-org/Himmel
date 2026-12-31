@@ -5,8 +5,9 @@ set -euo pipefail
 usage() {
     cat <<'EOF'
 migrate-plugin-to-himmel.sh — switch a plugin's install source from an external
-marketplace to himmel's SHA-pinned @himmel entry and remove the now-unused
-external marketplace registration.
+marketplace to himmel's SHA-pinned @himmel entry and remove the source
+marketplace (kept when jq and the registry show other plugins still use it; if
+either is missing, removal is still attempted).
 
 WARNING: Run operator-present in a fresh session (not inside an agent session
 editing plugins). With --apply, mutates settings.json via `claude plugin`
@@ -25,17 +26,20 @@ Options:
 
 Config preservation:
   `claude plugin install <name>@<target>` re-creates the enabledPlugins entry;
-  plugin-specific state (vault paths, .env, etc.) is never touched. Existing
-  projects use scoped uninstall when supported; orphaned project-scope records
-  are pruned after a timestamped backup.
+  plugin-specific state (vault paths, .env, etc.) is not touched by this script.
+  Existing projects use scoped uninstall when supported; orphaned project-scope
+  records are pruned after a timestamped backup.
 
 Environment:
   HIMMEL_INSTALLED_PLUGINS_JSON  Registry path (default:
                                  $HOME/.claude/plugins/installed_plugins.json)
 
 Exit codes:
-  0  ok (or dry-run)
-  1  claude CLI missing, concurrent registry edit, or a CLI/prune step failed
+  0  ok or dry-run (failed uninstalls, project-scope installs, and marketplace
+     removals are logged and ignored, so apply can still exit 0 and print
+     "migration applied")
+  1  claude CLI missing, missing --target value, concurrent registry edit, or a
+     user-scope install/prune step failed
   2  usage error (missing/invalid spec, unknown flag) or prim.sh missing
 EOF
 }

@@ -38,9 +38,10 @@ Behaviour:
   - Published GitHub releases become released Jira versions (drafts are skipped
     for version creation, though merged PRs map to the earliest tag containing
     their merge commit, including hidden draft release tags).
-  - Idempotent: never re-creates existing versions, never overwrites existing
-    dates/descriptions (only marks unreleased tag versions released), and never
-    re-adds an existing fixVersion or removes hand-made versions.
+  - Idempotent: never re-creates existing versions, leaves released versions
+    untouched (marks unreleased tag versions released with the GitHub publish
+    date, overwriting any existing release date), and never re-adds an existing
+    fixVersion or removes hand-made versions.
 
 Environment:
   JIRA_PROJECT_KEY    Default Jira project key when --project is omitted

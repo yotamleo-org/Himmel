@@ -41,16 +41,16 @@ Environment:
 Exit codes:
   0  ok
   1  env or usage error (missing token, sha256 tool, supervisor.ts, or bun)
-  2  unknown argument
+  2  unknown argument or missing flock.sh
   3  refused under HIMMEL_TEST_FIXTURE=1 (unset BRIDGE_ROOT or real git checkout)
   4  refused: another launcher's handoff is in flight (nothing swept or launched)
 
 Launch handoff:
   The lock is released before the new supervisor shows up in `ps`, so start and
   run also write <bridgeRoot>/supervisor.launching with its pid and the time.
-  While that marker is active, another start is refused with exit 4. It stops
-  counting once the pid is gone, the supervisor is visible, or it is 30 seconds
-  old. A marker whose age cannot be computed counts as inactive: a duplicate
+  While that marker is active, another start or run is refused with exit 4. It
+  stops counting once the pid is gone, the supervisor is visible, or it is older
+  than 30 seconds. A marker whose age cannot be computed counts as inactive: a duplicate
   bridge shows up as a 409 from Telegram and can be repaired, a marker that
   never ages out would block the bridge for good.
 EOF

@@ -15,9 +15,9 @@ const HELP_TEXT = `reconcile-backlog.mjs — classify open Jira tickets against 
 using deterministic rules in reconcile-lib.mjs (no model calls).
 
 WARNING: With --apply, posts comments and transitions tickets in Jira via the
-Jira CLI. Default is --dry-run (prints one JSON line per ticket plus a summary
-line; writes nothing). --apply requires ALL three safety flags: --hygiene-doc,
---max-close, and --only.
+Jira CLI. Default is --dry-run (prints one JSON line per selected ticket plus a
+summary line whose total counts the whole fetched backlog; writes nothing).
+--apply requires ALL three safety flags: --hygiene-doc, --max-close, and --only.
 
 Usage:
   node scripts/jira/reconcile-backlog.mjs [--apply | --dry-run] [--project <KEY>]
@@ -33,8 +33,9 @@ Options:
   --config <path>       Config JSON (default: scripts/jira/reconcile-config.json)
   --hygiene-doc <path>  Markdown table of adjudicated tickets to leave alone
                         (required with --apply; pass /dev/null if none applies)
-  --commits-file <path> TSV commit list (date<TAB>subject); omits fallback to
-                        local \`git log --first-parent main\`
+  --commits-file <path> TSV commit list (date<TAB>subject); default falls back
+                        to local \`git log --first-parent main\` (or HEAD if main
+                        is missing)
   --jira-cli <path>     Compiled Jira CLI path (default: scripts/jira/dist/index.js)
   --only K1,K2,...      Comma-separated ticket keys to process (required with --apply)
   --max-close <N>       Non-negative cap on CLOSE transitions (required with --apply)

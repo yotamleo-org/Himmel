@@ -41,8 +41,8 @@ case "${1:-}" in
     cat <<'EOF'
 over-install-guest.sh — guest-side VM e2e over-install verification stage.
 
-WARNING: Runs ONLY inside a throwaway Linux VM guest. Deletes <work-dir>,
-~/.himmel, ~/.claude/himmel, ~/.local/bin/himmelctl, and
+WARNING: Meant only for a throwaway Linux VM guest (nothing checks that).
+Deletes <work-dir>, ~/.himmel, ~/.claude/himmel, ~/.local/bin/himmelctl, and
 ~/.local/bin/himmelctl.js before extracting and installing.
 
 Usage:
@@ -65,7 +65,7 @@ Behaviour:
   re-installs, and asserts clean status, kept secret/mode 0600/rule/scope,
   non-duplicated hooks matching a fresh install, and idempotent re-install.
   Sourced (`BASH_SOURCE != $0`), defines only the pure helper functions.
-  Final output line: `RESULT: N failure(s)`.
+  Final output line on exit 0/1 (and missing tarballs): `RESULT: N failure(s)`.
 
 Exit codes:
   0  every assertion passed

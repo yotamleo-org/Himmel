@@ -20,7 +20,8 @@ Usage:
 Options:
   --dry-run       Report what would happen; makes no git/gh mutations (implies --no-fetch).
   --base <ref>    Base branch to publish against (default: $GRAPH_PUBLISH_BASE or main).
-  --no-fetch      Skip `git fetch origin <base>`; use local refs only.
+  --no-fetch      Skip `git fetch origin <base>` (a live publish still fetches
+                  the publish branch; not passed on to graph-cadence.sh).
   --ticket <ID>   Ticket ID in the commit subject (default: $GRAPH_PUBLISH_TICKET or
                   <JIRA_PROJECT_KEY>-2095).
   -h, --help      Show this help and exit 0.

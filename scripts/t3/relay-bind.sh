@@ -28,11 +28,12 @@ Verbs:
   attach    Verify the launch gate on <doc> (exits 3 if missing/failed) and set
             the manifest row's t3_thread to <threadId>.
   scan      Bind idle unsettled threads on listed `<id>_relay` instances,
-            send/re-send notices (max 3 sends/row), unbind threads absent or
-            settled for T3_RELAY_UNBIND_DAYS (default 3) with no READY/BLOCKED
-            newest bullet, and maintain one owner per bucket. Prints only IDs,
-            labels, counts, and rc numbers: BOUND, UNBOUND, ASK-THREAD-PR,
-            BIND-REFUSED, BIND-SEND-FAILED, BIND-GAVE-UP, OWNER-TAKEN.
+            send/re-send notices (max 3 sends/row), unbind absent threads (at
+            once, without checking bullets) and threads settled >
+            T3_RELAY_UNBIND_DAYS (default 3) with no READY/BLOCKED newest
+            bullet, and maintain one owner per bucket. Prints structured status
+            lines: BOUND, UNBOUND, ASK-THREAD-PR, BIND-REFUSED,
+            BIND-SEND-FAILED, BIND-GAVE-UP, OWNER-TAKEN.
   unbind    Remove the row and record a tombstone so the thread is never
             re-bound.
 
@@ -42,8 +43,8 @@ Environment:
   T3_RELAY_UNBIND_DAYS  settled days before unbind (default: 3)
 
 Exit codes:
-  0  nothing new (or relay_instances absent/[])
-  1  something was printed
+  0  ok (prepare/attach/unbind, scan with nothing new, or relay_instances absent/[])
+  1  scan printed output or ran out of pass time before thread list
   2  usage or config failure (also unreadable owner status or stuck owner lock)
   3  launch gate refused prepare/attach, or attach missing gate/ticket/Writes
   4  `t3 thread list` failed or missing required field
@@ -76,9 +77,11 @@ ID_RE='^[A-Za-z0-9:_-]{1,128}$'
 die() { echo "relay-bind: $2" >&2; exit "$1"; }
 usage() {
     cat >&2 <<'EOF'
+that thread reaches the chief through the marker bullets every other worker already writes (design r4).
+
   relay-bind.sh prepare --manifest <m> --ticket <KEY-n> --label N<k> --slug <s> --writes <file>... [--completes yes|no]
   relay-bind.sh attach  --manifest <m> --doc <d> --thread <threadId>
-  relay-bind.sh scan    --manifest <m>
+  relay-bind.sh scan    --manifest <m>          the waiter's call: path B binding, notice re-sends, upkeep
   relay-bind.sh unbind  --manifest <m> <threadId>
 EOF
     exit 2

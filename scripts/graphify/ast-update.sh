@@ -13,10 +13,13 @@ Usage:
   ast-update.sh <corpus-root>
 
 Behaviour:
-  Runs `graphify update` incrementally by default, with at most one `--force`
-  full pass per 24 hours per corpus. Preserves semantic nodes across the rebuild;
-  on failure restores the pre-rebuild graph and keeps up to 3 failed copies as
-  graph.refused.<UTC>.json.
+  Runs `graphify update` incrementally by default, forcing a full pass if the
+  24-hour stamp in the output dir (`$GRAPHIFY_OUT/.ast-forced-at`, written only
+  on success) is missing or >=24h old. Preserves semantic nodes across the
+  rebuild; on graphify failure restores the pre-rebuild graph (or keeps it as
+  graph.pre-ast.kept.json) and keeps up to 3 copies as graph.refused.<UTC>.json;
+  on post-rebuild semantic-merge failure, exits 5 with the rebuilt graph in
+  place and the old one kept as graph.pre-ast.kept.json.
 
 Environment:
   GRAPHIFY_OUT                             Output dir name (default: graphify-out).

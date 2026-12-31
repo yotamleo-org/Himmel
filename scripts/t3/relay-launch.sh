@@ -13,7 +13,8 @@ die() { echo "relay-launch: $2" >&2; exit "$1"; }
 usage() {
     cat <<'EOF'
 relay-launch.sh — print the launch block for ONE on-demand slim T3 relay,
-refusing a second live relay.
+refusing a second live relay with the same --title (other titles are not
+checked).
 
 Read-only with respect to T3: its only T3 call is `thread list`; it never
 starts, sends to, or settles a thread.

@@ -31,9 +31,10 @@ Options:
   --ledger-owned FILE  Use provenance ledger rows instead of the template:
                        TAB-separated `plugin\t<id>\t<cli_scope>[\t<path>]` or
                        `marketplace\t<name>\t<cli_scope>`; blank and #-lines
-                       ignored; empty file means himmel owns nothing; invalid
-                       row or unreadable file exits 2. Removes each item only
-                       at its recorded cli_scope.
+                       ignored; empty file means himmel owns nothing; unknown
+                       row kind or unreadable file exits 2 (missing scope on a
+                       known row kind is accepted). Removes each item only at
+                       its recorded cli_scope.
   --report-kept        Write kept plugins as JSON on fd 3.
   -h, --help           Show this help and exit 0.
 
@@ -43,7 +44,7 @@ Behaviour:
   true + onDemandPlugins keys at --scope when enumeration is unavailable.
   Repairs missing marketplaces transiently so a partial teardown can retry.
 
-Exit codes: 0 = clean; 1 = failed call or blocked removal; 2 = bad usage.
+Exit codes: 0 = clean; 1 = failed call, missing prerequisite, or blocked removal; 2 = bad usage.
 EOF
 }
 

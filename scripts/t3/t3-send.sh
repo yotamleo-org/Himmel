@@ -19,18 +19,21 @@ t3-send.sh — send a message to a T3 Code thread by title or threadId.
 
 WARNING: Sends a live user message via `t3 thread send <id> -`, which starts a
 turn (queued if busy) and unsettles the thread. A per-thread lock serializes
-sends. All output is redacted for high-precision secrets.
+sends. Most status/error output is redacted for high-precision secrets
+(escalation-policy stderr and direct diagnostic lines are not).
 
 Usage:
   t3-send.sh [options] <title|threadId> <msg-file|->
 
 Options:
-  --idempotency-key <key>      skip send if this key was sent to the thread
-                               within the last 10 minutes (always honoured)
+  --idempotency-key <key>      skip send if this key is in the thread's last
+                               200 ledger rows within 10 minutes (honoured even
+                               if HIMMEL_T3_SEND_DEDUPE_OFF=1)
   --refuse-settled             refuse (exit 6) if target thread is settled
                                (repeats still print ALREADY_SENT and exit 0)
-  --refuse-retired             refuse (exit 6) if target's latest assistant
-                               reply starts with RETIRED (else prints warning)
+  --refuse-retired             refuse (exit 6) if any assistant reply in the
+                               fetched window (10 messages) starts with RETIRED
+                               (without flag, warns if latest starts with RETIRED)
   --halt-if-exists <path>      halt (exit 9) right before send if path exists
   --halt-if-newer <path>       halt (exit 9) if path changed after start or
                                --halt-since (repeatable)
@@ -44,14 +47,15 @@ Options:
   --caller <role>              caller role for --mcp-fallback
   --harness <id>               harness id for --mcp-fallback
   --touches <tag,...>          optional comma-separated tags for --mcp-fallback
-  -h, --help                   show this help and exit 0
+  -h, --help                   show this help and exit 0 (must come first; pass
+                               threadId for a thread titled -h or --help)
 
 Dedupe & read-back:
-  Without --idempotency-key, skips duplicate (thread, latestRunId, sha256)
-  sends within 10 minutes or while the started run is still active. Set
-  HIMMEL_T3_SEND_DEDUPE_OFF=1 to disable keyless dedupe. On send failure or
-  timeout, reads back the SQLite DB and prints WRITE_STATE: sent|none|unknown
-  to stderr (`sent` exits 0).
+  Without --idempotency-key, skips duplicate (thread, sha256) sends in the
+  thread's last 200 ledger rows within 10 minutes when latestRunId matches or
+  the started run is still active. Set HIMMEL_T3_SEND_DEDUPE_OFF=1 to disable
+  keyless dedupe. On send failure or timeout, reads back the SQLite DB and
+  prints WRITE_STATE: sent|none|unknown to stderr (`sent` exits 0).
 
 Environment:
   T3_SEND_BIN             t3 CLI binary (default: $HOME/.t3/bin/t3, or
@@ -63,7 +67,8 @@ Environment:
                           ${XDG_STATE_HOME:-~/.local/state}/himmel/t3-send-locks)
   T3_SEND_DB              SQLite state DB (default:
                           ${T3CODE_HOME:-~/.t3}/userdata/statev2.sqlite)
-  T3_SEND_TIMEOUT         timeout in whole seconds (default: 20; 5 for read-back)
+  T3_SEND_TIMEOUT         timeout in whole seconds (default: 20; 5 for post-send
+                          run-id check)
   HIMMEL_T3_SEND_DEDUPE_OFF  set to 1 to disable keyless dedupe
 
 Exit codes:

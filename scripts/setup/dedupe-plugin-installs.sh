@@ -29,8 +29,9 @@ Options:
   --prune-worktrees     --prune-gone plus project/local entries of linked
                         worktrees whose plugin keeps a user-scope install
   --marketplace <name>  Restrict --prune-gone/--prune-worktrees to one marketplace
-  --list-file <path>    Write one `id\tscope\tpath` line per matched entry
-                        (only with --prune-gone or --prune-worktrees)
+  --list-file <path>    Write one `id\tscope\tpath\t<gone|linked-worktree>` line
+                        per matched entry (only with --prune-gone or
+                        --prune-worktrees)
   -h, --help            Show this help and exit 0
 
 Environment:

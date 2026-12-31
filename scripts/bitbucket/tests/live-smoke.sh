@@ -17,14 +17,16 @@ Usage:
 Environment:
   BITBUCKET_SMOKE_WS    Target Bitbucket test workspace. If unset, prints SKIP
                         and exits 0 without touching Bitbucket.
-  BITBUCKET_EMAIL       Bitbucket account email (env or repo-root .env; required).
-  BITBUCKET_API_TOKEN   Bitbucket API token (env or repo-root .env; required).
+  BITBUCKET_EMAIL       Bitbucket account email (env, or repo-root .env if empty; required).
+  BITBUCKET_API_TOKEN   Bitbucket API token (env, or repo-root .env only when
+                        BITBUCKET_EMAIL is empty; required).
 
 Behaviour:
   Deletes any leftover <ws>/forge-smoke repo, creates a private throwaway repo,
   seeds main + feat/smoke commits, runs CLI `repo view`, `pr create`, `pr merge
-  --squash --delete-branch`, and `pr list --state MERGED`, and deletes the repo
-  in an EXIT trap.
+  --squash --delete-branch`, and `pr list --state MERGED`, and attempts to
+  delete the repo in an EXIT trap (delete errors are ignored, so the repo can
+  stay even when exit is 0).
 
 Exit codes:
   0         all smoke checks passed, or skipped (BITBUCKET_SMOKE_WS unset)
