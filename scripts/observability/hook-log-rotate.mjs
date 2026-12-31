@@ -265,14 +265,18 @@ async function main() {
   }
 }
 
-const isEntry = () => {
-  if (typeof import.meta.main === 'boolean') return import.meta.main;
-  if (!process.argv[1]) return false;
-  if (process.execArgv.some((a) => a === '-e' || a === '--eval' || a.startsWith('--eval=') || a === '-p' || a === '--print' || a.startsWith('--print='))) return false;
-  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+export function isEntryInvocation(ctx = {}) {
+  const metaMain = 'metaMain' in ctx ? ctx.metaMain : import.meta.main;
+  const argv1 = 'argv1' in ctx ? ctx.argv1 : process.argv[1];
+  const execArgv = 'execArgv' in ctx ? ctx.execArgv : process.execArgv;
+  const moduleUrl = 'moduleUrl' in ctx ? ctx.moduleUrl : import.meta.url;
+  if (typeof metaMain === 'boolean') return metaMain;
+  if (!argv1) return false;
+  if (execArgv.some((a) => /^-(?:[ep]+|-eval|-print)(?:=|$)/.test(a))) return false;
+  try { return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl)); }
   catch { return false; }
-};
+}
 
-if (isEntry()) {
+if (isEntryInvocation()) {
   await main();
 }

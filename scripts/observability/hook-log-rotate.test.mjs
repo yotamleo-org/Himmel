@@ -18,7 +18,7 @@ import {
 } from '../eval/worker-digest/chain-incidents.mjs';
 import { compactLedger, ledgerLock, registeredLedger } from './ledger-archive.mjs';
 import {
-  listWindowPieces, parseHookLogPiece, rotateAllHookLogs, rotateHookLog,
+  isEntryInvocation, listWindowPieces, parseHookLogPiece, rotateAllHookLogs, rotateHookLog,
 } from './hook-log-rotate.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -767,4 +767,12 @@ test('importing hook-log-rotate.mjs under node -e with non-path or self-path arg
   assert.equal(direct.status, 0, direct.stderr || direct.stdout);
   assert.equal(existsSync(live), false);
   assert.equal(readdirSync(logsDir).some((n) => parseHookLogPiece(n)?.firstDay === yesterday), true);
+
+  assert.equal(isEntryInvocation({ metaMain: true, argv1: 'not-a-path', execArgv: ['-e', '1'], moduleUrl: modUrl }), true);
+  assert.equal(isEntryInvocation({ metaMain: false, argv1: modPath, execArgv: [], moduleUrl: modUrl }), false);
+  assert.equal(isEntryInvocation({ metaMain: undefined, argv1: modPath, execArgv: [], moduleUrl: modUrl }), true);
+  assert.equal(isEntryInvocation({ metaMain: undefined, argv1: 'not-a-path-argument', execArgv: [], moduleUrl: modUrl }), false);
+  for (const execArgv of [['-e', '1'], ['-e=1'], ['--eval', '1'], ['--eval=1'], ['-p', '1'], ['-p=1'], ['--print', '1'], ['--print=1']]) {
+    assert.equal(isEntryInvocation({ metaMain: undefined, argv1: modPath, execArgv, moduleUrl: modUrl }), false);
+  }
 });
