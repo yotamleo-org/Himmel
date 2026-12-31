@@ -77,4 +77,8 @@ out="$(bash "$td/fwd/linked-cr/escape-classes.sh" --sym two 2>&1)"; rc=$?
 [ "$rc" = 17 ] && ok "symlinked scripts/cr forwards exit code" || bad "symlinked scripts/cr forwards exit code: rc=$rc out=$out"
 contains "symlinked scripts/cr forwards arguments" "$out" "sentinel-forwarded:--sym two"
 
+cr_tune="$(cat "$repo/.claude/commands/cr-tune.md")"
+contains "cr-tune command invokes scripts/handover/escape-classes.sh" "$cr_tune" 'bash "$HIMMEL_REPO/scripts/handover/escape-classes.sh"'
+lacks "cr-tune command no longer references scripts/cr/escape-classes.sh" "$cr_tune" 'scripts/cr/escape-classes.sh'
+
 [ "$fails" = 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }
