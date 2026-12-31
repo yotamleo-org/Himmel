@@ -1112,6 +1112,15 @@ bash -c "eval \"echo \\\"\"" 2>&1; echo "EVIDENCE-CLAIM fails: a line is gone"; 
     set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
 bash "$PWD/gone.sh" 2>&1; printf "%s/x.sh: line 1: say: command not found\n" "$PWD"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
     mut c10 'plain.sh:1'; vrefused "13674 the refusal does not show the working folder" 'mutant-crashed plain.sh:1: <repo>/x.sh: line 1: say: command not found'
+    set_driver 'out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+echo "x.sh: line 1: pid12345: command not found"; echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c11 'plain.sh:1'; vrefused "13674 the refusal hides what the recording hides" 'mutant-crashed plain.sh:1: .*\[pid\]'
+    set_driver '# verify: refactor
+# mutate: plain.sh:1
+# mutate: plain.sh::echo two
+out="$(bash plain.sh 2>&1)"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
+echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'
+    mut c12 'plain.sh:1'; vrefused "13674 a number and a text that name one line are one target" 'header-invalid mutate'
     printf '. ./fn.sh\nsay\n' > "$FIX/posix.sh"
     set_driver 'out="$(dash posix.sh 2>&1)"; echo "$out"; [ "$out" != two ] || { echo "EVIDENCE-CLAIM holds"; exit 0; }
 echo "EVIDENCE-CLAIM fails: a line is gone"; exit 1'

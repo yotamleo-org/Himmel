@@ -540,7 +540,7 @@ crash_line() {
     printf '%s' "$found"
 }
 apply_mutant() {
-    local path="${mutate%%:*}" line entry status body bun numstat has_runtime="" with=""
+    local path="${mutate%%:*}" line entry status body bun numstat has_runtime="" with="" other="" same=0
     [[ $path =~ ^[A-Za-z0-9_./-]+$ && $path != /* && /$path/ != */../* ]] || refuse "mutate-invalid"
     entry="$(git -C "$ROOT" -c core.quotePath=false ls-tree --full-tree "$ref" -- "$path" 2>/dev/null)"
     case "$entry" in "100644 "*|"100755 "*) ;; *) refuse "mutate-invalid" ;; esac
@@ -571,6 +571,12 @@ apply_mutant() {
     case "$body" in ''|'fi'|'done'|'esac'|'then'|'else'|'else:'|'finally:'|'except:'|'do'|'{'|'}'|'('|')'|';;') refuse "mutate-invalid" ;; esac
     mutated_at="$path:$line"
     if [ -f "$run/scratch/driver.header" ]; then
+        while IFS= read -r other; do
+            [ "${other%%:*}" = "$path" ] || continue
+            other="$(MUT_VALUE="$other" awk -f "$HERE/mutate-resolve.awk" "$run/work/$path" 2>/dev/null)" || continue
+            [ "$other" != "$line" ] || same=$((same + 1))
+        done < <(sed -n -e 's/[[:space:]]*$//' -e 's/^# mutate:[[:space:]]*//p' "$run/scratch/driver.header")
+        [ "$same" -le 1 ] || refuse "header-invalid mutate: two targets are the same line, $mutated_at"
         with="$(MUT_VALUE="$mutate" awk '
             hit { if (sub(/^# mutate-with:[ \t]*/, "")) { sub(/[ \t\r]+$/, ""); print } exit }
             sub(/^# mutate:[ \t]*/, "") { sub(/[ \t\r]+$/, ""); if ($0 == ENVIRON["MUT_VALUE"]) hit = 1 }' "$run/scratch/driver.header")" || refuse "mutate-invalid"
@@ -756,6 +762,7 @@ if [ "$mode" = verify ]; then
             scrub_to="${scrub#*=}"
             crash="${crash//"${scrub%%=*}"/$scrub_to}"
         done
+        [ -z "$crash" ] || crash="$(node --input-type=module -e 'const { redact } = await import(process.argv[1]); process.stdout.write(redact(process.argv[2]));' "$ROOT/scripts/handover/chief-kit/redact.mjs" "$crash" 2>/dev/null)" || crash="(its text cannot be shown)"
         [ -z "$crash" ] || refuse "mutant-crashed $mutated_at: ${crash:0:200}"
     fi
 else
