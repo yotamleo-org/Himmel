@@ -2376,6 +2376,9 @@ regression rows. The detection half is `detect-token-in-output.sh` below.
 - In-place rewrites: `sed -i …`, `sed -i.bak …`, `sed --in-place …`,
   `awk -i inplace …`, `awk --in-place …`. These rewrite the file
   without piping content to stdout, so .env rotation/edit keeps working.
+  The exemption is read from the program's own option list; a command whose
+  options cannot be read that way, or an `awk` operand that is not a regular
+  file, gets the full scan.
 
 `sed` and `awk` WITHOUT `-i`/`--in-place` ARE blocked, because they
 print file contents to stdout (`awk '{print}' .env`, `sed s/X/Y/ .env`).

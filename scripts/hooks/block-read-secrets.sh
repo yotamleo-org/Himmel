@@ -133,9 +133,9 @@
 #     position zero — i.e. as the reader's ONLY argument with nothing before
 #     it, which no real invocation of such a flag looks like (a file-reading
 #     flag always takes a value, so it is never the last/only token) — is
-#     structurally unreachable; jq/yq's filter-vs-path ambiguity is a
-#     separate, deliberately unfixed gap for the same "unbounded per-tool
-#     enumeration" reason above.
+#     structurally unreachable. The jq program word is exempt only as a
+#     single-quoted program that holds no dollar sign and no backtick; every
+#     other form gets the full scan.
 #   * A quoted PATTERN containing whitespace (`grep 'foo .env' file.txt`)
 #     is split into multiple tokens by this tokenizer's naive IFS word-split
 #     BEFORE the quote check ever runs (the header above already says
@@ -640,12 +640,91 @@ rs_pattern_from_option() {
     return 1
 }
 
-is_inplace_token() {
-    case "$1" in
-        -i|--in-place|inplace) return 0 ;;
-        -i.*)                  return 0 ;;
-    esac
-    return 1
+rs_edits_in_place() {
+    local prog="$1" j w d c rest skip='' k=0
+    local -a words=()
+    case "$prog" in sed|awk|gawk|mawk|nawk) ;; *) return 1 ;; esac
+    case "${cmd:-}" in *POSIXLY_CORRECT*) return 1 ;; esac
+    for ((j = ti; j < ${#toks[@]}; j++)); do
+        if [ -n "${tqs[j]:-}" ]; then
+            [ "$k" -gt 0 ] || return 1
+            words[k-1]="${words[k-1]} ${toks[j]}"
+        else
+            words[k]=${toks[j]}; k=$((k + 1))
+        fi
+    done
+    for ((j = 0; j < k; j++)); do
+        w=${words[j]//$'\r'/}
+        if ! { [ "${#w}" -ge 2 ] && [ "${w:0:1}" = "'" ] && [ "${w: -1}" = "'" ] \
+            && [[ ${w:1:${#w}-2} != *\'* ]]; }; then
+            case "$w" in *\$*|*\`*|*\{*|*\<*|*\>*|*\\) return 1 ;; esac
+        fi
+        d=${w//[\'\"\\]/}
+        case "$skip" in
+            value) skip=''; continue ;;
+            include)
+                skip=''
+                [ "$d" = inplace ] && break
+                continue ;;
+        esac
+        [ "$d" != -- ] || return 1
+        if [ "$prog" = sed ]; then
+            case "$d" in
+                --in-place) return 0 ;;
+                --in-place=*)
+                    if is_secret_path "${d#*=}"; then return 1; fi
+                    return 0 ;;
+                --expression|--file|--line-length) skip=value ;;
+                --expression=*|--file=*|--line-length=*) ;;
+                --quiet|--silent|--posix|--regexp-extended|--separate|--unbuffered|--null-data|--follow-symlinks|--sandbox|--debug) ;;
+                --*) return 1 ;;
+                -?*)
+                    rest=${d#-}
+                    while [ -n "$rest" ]; do
+                        c=${rest:0:1}; rest=${rest:1}
+                        case "$c" in
+                            i) return 0 ;;
+                            n|E|r|s|u|z|b) ;;
+                            e|f|l) [ -n "$rest" ] || skip=value; rest='' ;;
+                            *) return 1 ;;
+                        esac
+                    done ;;
+            esac
+            continue
+        fi
+        case "$d" in
+            --in-place) return 0 ;;
+            --include=inplace) break ;;
+            --include) skip=include ;;
+            --include=*) ;;
+            --field-separator|--assign|--file|--source|--load) skip=value ;;
+            --field-separator=*|--assign=*|--file=*|--source=*|--load=*) ;;
+            --*) return 1 ;;
+            -?*)
+                rest=${d#-}
+                while [ -n "$rest" ]; do
+                    c=${rest:0:1}; rest=${rest:1}
+                    case "$c" in
+                        i)
+                            if [ -z "$rest" ]; then skip=include
+                            elif [ "$rest" = inplace ]; then break 2
+                            fi
+                            rest='' ;;
+                        F|v|f|e|l) [ -n "$rest" ] || skip=value; rest='' ;;
+                        d|D|L|o|p) rest='' ;;
+                        b|C|g|n|O|r|s|S|t|M|N|I|k) ;;
+                        *) return 1 ;;
+                    esac
+                done ;;
+            *) return 1 ;;
+        esac
+    done
+    [ "$j" -lt "$k" ] || return 1
+    for w in "${words[@]}"; do
+        d=${w//[\'\"\\]/}
+        if [ -e "$d" ] && [ ! -f "$d" ]; then return 1; fi
+    done
+    return 0
 }
 
 rs_needs_glob() {
@@ -967,7 +1046,11 @@ rs_tokens() {
 
 rs_jq_from_file_after() {
     local j=$ti t
-    while [ "$j" -lt "${#toks[@]}" ] && [ "${tqs[j]:-}" = "'" ]; do j=$((j + 1)); done
+    case "${toks[ti-1]}" in *\$*|*\`*) return 0 ;; esac
+    while [ "$j" -lt "${#toks[@]}" ] && [ "${tqs[j]:-}" = "'" ]; do
+        case "${toks[j]}" in *\$*|*\`*) return 0 ;; esac
+        j=$((j + 1))
+    done
     while [ "$j" -lt "${#toks[@]}" ]; do
         t=${toks[j]//[\'\"\\]/}
         case "$t" in
@@ -1677,7 +1760,7 @@ scan_clause() {
     local interp_val=0
     local body_state=0
     local body="" bodyq=""
-    local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc ipdd=0
+    local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc
     local find_cmd=0 find_in=0 find_body="" fi_k
     local jq_prog=0 jq_skip=0 tq_k
     local -a toks tqs find_bodies
@@ -1739,6 +1822,8 @@ scan_clause() {
             if is_pattern_arg_cmd "${dtok##*/}"; then pattern_cmd=1; fi
             case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; jq) jq_prog=${RS_JQ_PROG_SAFE:-0}; for ((jq_pre = 0; jq_pre < ti - 1; jq_pre++)); do case "${toks[jq_pre]}" in [A-Za-z_]*=*) ;; *) jq_prog=0 ;; esac; done ;; esac
             at_pos0=1
+            ipc="${cmdtok//[\'\"\\]/}"
+            if rs_edits_in_place "${ipc##*/}"; then inplace=1; fi
             prev="$tok"
             continue
         fi
@@ -1791,16 +1876,6 @@ scan_clause() {
                 \'-*) jq_prog=0 ;;
                 \'*) if rs_jq_from_file_after; then jq_prog=0; else jq_prog=2; jq_skip=1; fi ;;
                 *) jq_prog=0 ;;
-            esac
-        fi
-        if [ "$tok" = -- ]; then ipdd=1; fi
-        if [ "$ipdd" = 0 ] && is_inplace_token "$tok"; then
-            ipc="${cmdtok//[\'\"\\]/}"
-            case "${ipc##*/}:$tok:$prev" in
-                sed:-i:*|sed:--in-place:*|sed:-i.*:*) inplace=1 ;;
-                awk:--in-place:*|gawk:--in-place:*|mawk:--in-place:*|nawk:--in-place:*) inplace=1 ;;
-                awk:inplace:-i|gawk:inplace:-i|mawk:inplace:-i|nawk:inplace:-i) inplace=1 ;;
-                awk:inplace:--include|gawk:inplace:--include|mawk:inplace:--include|nawk:inplace:--include) inplace=1 ;;
             esac
         fi
         if [ "$expect_pattern_val" != "1" ] && [ "$expect_file_val" != "1" ] \

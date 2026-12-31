@@ -2281,6 +2281,23 @@ assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc
 assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
 rm -rf "$CC_ROOT"
 
+TMP11982=$(mktemp -d "${TMPDIR:-/tmp}/rs-11982.XXXXXX") || exit 1
+mkfifo "$TMP11982/.env"
+assert_rc "11982 R1" 2 "$(run_case "$(j_bash 'sed -f -i .env')")"
+assert_rc "11982 R2" 2 "$(run_case "$(j_bash "awk -F -i inplace '{print}' .env")")"
+assert_rc "11982 R3" 2 "$(run_case "$(j_bash 'sed p "--" -i .env')")"
+assert_rc "11982 R4" 0 "$(run_case "$(j_bash "awk \"-i\" inplace '{print}' .env")")"
+assert_rc "11982 R5" 2 "$(run_case "$(j_bash "sed -e 'p -i x' .env")")"
+assert_rc "11982 R6" 2 "$(run_case "$(j_bash "set -- -f ''; jq \"\$@\".env")")"
+assert_rc "11982 R7" 2 "$(run_case "$(j_bash "Y=' -f'; jq '.env'\$Y")")"
+assert_rc "11982 R8" 2 "$(run_case "$(j_bash "awk -i inplace 1 $TMP11982/.env")")"
+assert_rc "11982 ctl sed -i" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl sed --in-place" 0 "$(run_case "$(j_bash 'sed --in-place s/a/b/ .env')")"
+assert_rc "11982 ctl sed -e then -i" 0 "$(run_case "$(j_bash "sed -E -e 's/a b/c/' -i .env")")" # gnu-ok: command text fed to the hook, never run
+assert_rc "11982 ctl awk -i inplace" 0 "$(run_case "$(j_bash "awk -v x=1 -i inplace '{print}' .env")")"
+assert_rc "11982 ctl grep -i" 2 "$(run_case "$(j_bash 'grep -i a .env')")"
+rm -rf "$TMP11982"
+
 JQ12070_FILTER="if type==\"array\" then map({label,key:(.key // .keys), profile, wake}) else . end"
 assert_rc "12070 jq filter naming .key over a workers json allowed" 0 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/bucket/workers-GT-wave-1.json")")"
 assert_rc "12070 ctl jq . server.key refuses"                       2 "$(run_case "$(j_bash 'jq . server.key')")"
