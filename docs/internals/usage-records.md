@@ -332,8 +332,6 @@ checkpoint entry stay as they were, the run goes on with every other unit, and t
 checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
 
 **Session roles.** The collector matches a launch record by session ID and keeps its role.
-The native chief launcher records the ID it passes to Claude in a terminal, or the ID
-returned by the background session list for a headless launch.
 A helper uses its agent type. The first prompt can still identify a critic or release manager.
 A session with no such evidence has an unknown role, even if somebody renames it.
 Existing rows keep their old classes until the collector processes those sessions again.

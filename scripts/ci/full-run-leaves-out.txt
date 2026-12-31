@@ -10,7 +10,6 @@ scripts/handover/chief-kit/test-tick-state-db.sh
 scripts/handover/chief-kit/test-chief-wait-stream.sh
 scripts/handover/chief-kit/test-chief-wait-r0.sh
 scripts/handover/chief-kit/test-chief-wait-duty-b.sh
-scripts/handover/test-headed-arm.sh
 scripts/test-adopt.sh
 scripts/test-adopt-features.sh
 scripts/test-adopt-sequences.sh
