@@ -73,11 +73,14 @@ reading() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","grant_usd":
 { printf '{"version":1,"accounts":{'; reading A 0 9; printf ','; reading B 20.00 9; printf ','; reading C 40.00 5; printf ','; reading D 30.00 9; printf '}}\n'; } > "$HIMMEL_API_CREDIT_SNAPSHOT"
 alert() { printf 'cadence:api-credit|api-credit: prepaid API credit lapses unused on %s. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page. Log: the Status page\n' "$(node -e 'console.log(new Date(process.argv[1] * 1000).toISOString().slice(0, 10))' "$((midnight + $1 * DAY))")"; }
 
+printf '#!/usr/bin/env bash\nexit 1\n' >"$W/send-fails"; chmod +x "$W/send-fails"
+CADENCE_ALERT_SEND_CMD="$W/send-fails" bash "$CAD" run >/dev/null 2>&1; check "run rc 0 when the send fails" 0 "$?"
+rm -f "$HANDOVER_DIR"/morning-report-*.md
 MORNINGREPORT_GENERATOR="$W/no-such-generator.sh" bash "$CAD" run >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 0 ] && pass "a failing report still fails the run" || fail "a failing report still fails the run"
-check "one alert for each expiry date, with no amount and no account, even when the report fails" "$(alert 5; alert 9)" "$(cat "$W/sent" 2>/dev/null)"
+check "a failed send is tried again: one alert for each expiry date, no amount and no account, even when the report fails" "$(alert 5; alert 9)" "$(cat "$W/sent" 2>/dev/null)"
 bash "$CAD" run >/dev/null 2>&1; check "run rc 0 with credit about to lapse" 0 "$?"
-check "the next day's run sends nothing again" "$(alert 5; alert 9)" "$(cat "$W/sent" 2>/dev/null)"
+check "a later run sends nothing again" "$(alert 5; alert 9)" "$(cat "$W/sent" 2>/dev/null)"
 rm -f "$HANDOVER_DIR"/morning-report-*.md
 
 bash "$CAD" disarm --dry-run >/dev/null; check "disarm --dry-run keeps the entry" 1 "$(n_entries)"
