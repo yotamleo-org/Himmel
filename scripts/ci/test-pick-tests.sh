@@ -64,6 +64,11 @@ printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and the file is named"; else fail "a row with no suite hid an unreached file"; fi
 
+( cd "$repo" && bash "$pick" scripts/hooks/zz-new-hook.sh 2>"$fx/err" ) | cut -f 1 > "$fx/out"
+if grep -qxF scripts/hooks/test-crlf-boundary.sh "$fx/out"; then pass "a new hook: test-crlf-boundary.sh"; else fail "a new hook: test-crlf-boundary.sh not picked"; fi
+if grep -qxF scripts/hooks/bench-hook-stack.test.mjs "$fx/out"; then pass "a new hook: bench-hook-stack.test.mjs"; else fail "a new hook: bench-hook-stack.test.mjs not picked"; fi
+if grep -qxF scripts/hooks/test-hook-jq-no-user-library.sh "$fx/out"; then pass "a new hook: test-hook-jq-no-user-library.sh"; else fail "a new hook: test-hook-jq-no-user-library.sh not picked"; fi
+
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
 while IFS=$'\t' read -r pattern targets _; do
