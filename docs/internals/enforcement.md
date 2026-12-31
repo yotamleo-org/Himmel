@@ -234,7 +234,7 @@ A contributor without hooks installed, or committing with `--no-verify`, skips
 every pre-commit gate. Ten gates had no CI copy; each is now either mirrored in
 CI or inherently local. `scripts/ci/lint-changed.sh` is the one list of the lints that look at
 the changed lines or files only. The `lint` job of a pull request (`pr.yml`)
-and the check before the upload both run it, so the two cannot hold different lists.
+runs it; the check before the upload does not.
 
 | Gate | CI copy |
 |---|---|

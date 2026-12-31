@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # fleet.sh — read-only session census for the AG-UI fleet page.
-# Composes the existing owners and parses nothing itself, like workers.sh: the live
-# claude processes from claude-sessions.sh's claude_sessions() (the census
-# tick.sh's procs= and board.mjs read), the handover root from
-# `load_dotenv HANDOVER_DIR` + `handover_root` (anchored as workers.sh does), each
-# session's worker doc (<root>/**/<session name>.md) and its status from
-# worker_tail_status. Prints one JSON object:
-#   {"census": "ok"|"degraded"|"unavailable", "sessions": [{"pid": "<pid>",
-#    "name": "<-n value>", "model": "<--model value>", "doc": "<path>"|"",
-#    "status": "<marker>"|"", "autocompact": "<--autocompact value>"|""}],
-#    "cloudRoutes": ["<bucket>/cloud-route.jsonl", ...]}
-# cloudRoutes = every chief bucket's cloud-route.jsonl under the
-# handover root, the routing log fleet-cloud.ts reads the cloud sessions from.
-# census: degraded = some live pid's argv was unreadable (claude_sessions rc 3),
-# unavailable = the scan itself failed. No handover root is not an error: the
-# sessions are still listed, with no doc.
-# Bash 3.2-compatible; needs jq.
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 common=$(git -C "$self" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && anchor=$(cd "$common/.." && pwd) || anchor=$(cd "$self/../.." && pwd)
 

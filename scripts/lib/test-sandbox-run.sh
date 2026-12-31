@@ -344,6 +344,34 @@ else bad "long command under the setup bound: rc=$RC $OUT"; fi
 OUT=$(staged bash "$SRUNNER" -- bash -c 'if { : >&3; } 2>/dev/null; then echo OPEN; else echo CLOSED; fi' 2>&1); RC=$?
 if [ "$RC" = 0 ] && [ "$OUT" = CLOSED ]; then ok 'the command gets no descriptor back to the setup marker'
 else bad "setup marker descriptor: rc=$RC $OUT"; fi
+mkdir -p "$TMP/vanish"
+{ printf '#!/bin/bash\n'; printf 'rm -f %q\n' "$RACE/gone-pipe"; printf 'exec %q "%s"\n' "$(command -v bwrap)" "\$@"; } > "$TMP/vanish/bwrap"
+chmod +x "$TMP/vanish/bwrap"
+mkfifo "$RACE/gone-pipe" || bad 'cannot make the pipe that should vanish'
+OUT=$(printf 'PAYLOAD\n' | staged env PATH="$TMP/vanish:$PATH" bash "$SRUNNER" -- cat 2>&1); RC=$?
+if [ "$RC" = 0 ] && [[ "$OUT" == *PAYLOAD* ]] && [ ! -e "$RACE/gone-pipe" ]; then ok 'a masked node that vanishes before the mount is rescanned and the hook still reads its payload'
+else bad "vanished masked node: rc=$RC $OUT"; fi
+mkfifo "$RACE/kept-pipe" || bad 'cannot make the pipe that stays'
+OUT=$(staged bash "$SRUNNER" -- bash -c 'echo ONCE; exit 1' 2>&1); RC=$?
+rm -f "$RACE/kept-pipe"
+if [ "$RC" = 1 ] && [ "$OUT" = ONCE ]; then ok 'a hook that exits 1 beside a masked node runs once'
+else bad "hook exit 1 beside a masked node: rc=$RC $OUT"; fi
+mkdir -p "$TMP/nomark"
+printf '#!/bin/bash\nexec %q "$@" 3>&-\n' "$(command -v bwrap)" > "$TMP/nomark/bwrap"
+chmod +x "$TMP/nomark/bwrap"
+mkfifo "$RACE/kept-pipe" || bad 'cannot make the pipe that stays'
+OUT=$(staged env PATH="$TMP/nomark:$PATH" bash "$SRUNNER" -- bash -c 'echo ONCE; exit 1' 2>&1); RC=$?
+rm -f "$RACE/kept-pipe"
+if [ "$RC" = 125 ] && [[ "$OUT" != *ONCE* ]]; then ok 'a sandbox that cannot mark its setup never starts the hook'
+else bad "failed setup mark: rc=$RC $OUT"; fi
+mkdir -p "$TMP/nosetup"
+printf '#!/bin/bash\nexit 1\n' > "$TMP/nosetup/bwrap"
+chmod +x "$TMP/nosetup/bwrap"
+mkfifo "$RACE/kept-pipe" || bad 'cannot make the pipe that stays'
+OUT=$(staged env PATH="$TMP/nosetup:$PATH" bash "$SRUNNER" -- bash -c 'echo ONCE' 2>&1); RC=$?
+rm -f "$RACE/kept-pipe"
+if [ "$RC" = 125 ] && [[ "$OUT" == *'could not be set up'* ]] && [[ "$OUT" != *ONCE* ]]; then ok 'six failed attempts end with a refusal and its reason'
+else bad "attempts used up: rc=$RC $OUT"; fi
 churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
@@ -410,8 +438,8 @@ churn & churn_pid=$!
 churn_launches 30 120 60 bash -c 'cd "$1" && shift && exec "$@"' _ "$STAGE" bash "$SRUNNER" -- bash -c 'echo RAN'
 touch "$RACE/stop"; kill "$churn_pid" 2>/dev/null; wait "$churn_pid" 2>/dev/null
 churn_pid=
-if [ "$churn_bad" = 0 ]; then ok "launches under a FIFO and directory churning in ROOT run the hook or say why (30 of 30: $churn_ran ran the hook, $churn_reasoned reasoned)"
-else bad "churn under ROOT: $churn_bad bad of $churn_done launches, first: ${churn_first:-}"; fi
+if [ "$churn_bad" = 0 ] && [ "$churn_ran" = 30 ]; then ok 'launches under a FIFO and directory churning in ROOT run the hook (30 of 30)'
+else bad "churn under ROOT: $churn_bad bad of $churn_done launches, $churn_ran ran, $churn_reasoned reasoned, first: ${churn_first:-}"; fi
 mkdir -p "$TMP/ro-fifo/sub"; mkfifo "$TMP/ro-fifo/sub/pipe"
 OUT=$(bash "$RUNNER" --read-only "$TMP/ro-fifo" -- bash -c 'echo RAN' 2>&1); RC=$?
 if [ "$RC" = 125 ] && [[ "$OUT" == *'refusing socket/device/FIFO input'* ]] && [[ "$OUT" == *"$TMP/ro-fifo/sub/pipe"* ]] && [[ "$OUT" != *RAN* ]]; then

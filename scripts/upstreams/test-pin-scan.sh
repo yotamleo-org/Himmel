@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # scripts/upstreams/test-pin-scan.sh — hermetic suite for pin-scan.py's reading
 # of the optional `eligible` field of scripts/upstreams/pin-holds.json.
-#
-# A hold reads HELD only while its `eligible` time (UTC, YYYY-MM-DDTHH:MMZ) is
-# in the future; from that time the row reads BEHIND again. A malformed time or
-# an unreadable file reads BEHIND, never HELD; a row without `eligible` keeps
-# the old behaviour. curl and gh are replaced by stubs on PATH (every package's
-# latest is 2.0.0, every repo's latest tag is v2.0.0); DRIFT_NOW stands in for
-# the clock, as in scripts/check-plugin-drift.sh.
-#
-# bash 3.2-safe: no mapfile, no associative arrays.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

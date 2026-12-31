@@ -1,13 +1,5 @@
 // the live rows render as a tree under the operator (a worker under its chief, a chief beside the one
 // it succeeded), each with its subagents, context fill and token usage; a parent or successor name jumps to its row.
-// a cloud session (no local process) is a row of role "cloud" under its chief, with its local
-// shepherd worker under it: its PR, its CLOUD-DONE phase and session link, and tokens said to be not measured.
-// the fleet landing — /agui/ with a token and no run. Every live session (chiefs, workers, judges,
-// interactive sessions) from GET /api/agui/fleet, polled; a row opens that session's run stream. A
-// worker's row also links to the chief's Health page, whose workers card reads the same handover docs.
-// sections from fleet-model's fleetSections — Needs you, Needs the chief, Orphans, Running per live chief, and
-// Finished (closed by default) — narrowed by the page's filter bar. A card is one line: its name opens the session's run
-// page, its chevron expands it in place to the status (left) and lineage (right) columns.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 // @ts-expect-error: plain ES module shared with the chief (no types).
 import { pageHref, STALE_LINK } from "../../public/nav.js";
