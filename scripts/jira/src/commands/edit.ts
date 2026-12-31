@@ -437,6 +437,24 @@ async function setProofMeta(key: string, options: EditOptions, fields: Record<st
   fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
 }
 
+async function fetchEditReadBack(
+  key: string,
+  names: string[],
+  fixVersion?: string,
+): Promise<{ fields?: Record<string, unknown> }> {
+  let got: { fields?: Record<string, unknown> };
+  try {
+    got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
+  } catch (e) {
+    if (fixVersion !== undefined) throw versionReadBackError(key, fixVersion, e);
+    throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
+  }
+  if (fixVersion !== undefined && !Array.isArray(got?.fields?.['fixVersions'])) {
+    throw versionReadBackError(key, fixVersion, new Error('read-back returned no fixVersions list'));
+  }
+  return got;
+}
+
 export function registerEdit(program: Command): void {
   program
     .command('edit <key>')
@@ -585,16 +603,7 @@ export function registerEdit(program: Command): void {
       }
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
-        let got: { fields?: Record<string, unknown> };
-        try {
-          got = await request<{ fields?: Record<string, unknown> }>('GET', `/issue/${key}?fields=${names.join(',')}`);
-        } catch (e) {
-          if (options.fixVersion !== undefined) throw versionReadBackError(key, options.fixVersion, e);
-          throw new Error(`Edit ${key}: the PUT was sent but the read-back failed (${(e as Error).message}); the outcome is unconfirmed.`);
-        }
-        if (options.fixVersion !== undefined && !Array.isArray(got?.fields?.['fixVersions'])) {
-          throw versionReadBackError(key, options.fixVersion, new Error('read-back returned no fixVersions list'));
-        }
+        const got = await fetchEditReadBack(key, names, options.fixVersion);
         const mismatches = verifyReadBack(key, options, fields, got.fields ?? {});
         const readBackVersions = got.fields?.['fixVersions'];
         const stillThere = Array.isArray(readBackVersions)
