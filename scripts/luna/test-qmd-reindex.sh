@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
 # Unit tests for scripts/luna/qmd-reindex.sh.
-#
-# The runner is a deterministic two-step (`qmd update` then `qmd embed`) plus a
-# completeness assert (a second `qmd embed` that must report the all-clear).
-# The fake records every invocation to a call log, which is what lets us assert
-# ORDER (update before embed) and COUNT (dry-run invokes nothing; the happy path
-# embeds twice — once for real, once to verify).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

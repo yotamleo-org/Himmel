@@ -1,10 +1,4 @@
 // scripts/where-are-we/dock.mjs — L2 dock CLI seam.
-// Renders the relevant where-are-we slice from the existing ledger (sync, no
-// network) and reports whether the ledger is stale via a flag-file (NOT an exit
-// code — an exit code would conflict with the hook's fail-open ERR trap). The
-// SessionStart hook (scripts/hooks/inject-where-are-we.sh) consumes stdout +
-// the flag-file. main() takes injected deps so the logic is hermetically tested
-// (tests/dock.cli.test.mjs); only the thin CLI entry touches fs/clock.
 import fs from 'node:fs';
 import { isMain } from '../lib/is-main.mjs';
 import { readRecords } from './lib/ledger.mjs';

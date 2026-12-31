@@ -1,9 +1,4 @@
-// Write-then-read-back suite. Each row runs a CLI write, then reads
-// the issue back and asserts the change landed as asked, the way a human reads
-// Jira. The stub is not an author-written canned reply: it is a stateful Jira
-// replaying the recorded shapes in fixtures/jira-recorded.json and the recorded
-// link pair in fixtures/blocks-links-real-get.json, so a write that Jira would
-// drop is dropped here too. The nightly twin is live/jira-live.test.ts.
+// Write-then-read-back suite.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';

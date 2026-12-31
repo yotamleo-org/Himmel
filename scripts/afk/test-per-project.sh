@@ -2,10 +2,6 @@
 # Two adopted projects each start a /afk-shift and keep their own queue, plan,
 # ledger, stop marker and morning report; a shift from the himmel clone keeps
 # its current paths.
-#
-# Each scratch project carries its own copy of scripts/afk/ and the four lib
-# files the shift sources, the layout adopt.sh leaves behind. The "himmel
-# clone" is a scratch project that also has scripts/adopt.sh.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
