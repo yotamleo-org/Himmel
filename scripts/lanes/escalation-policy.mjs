@@ -213,6 +213,7 @@ Usage: node escalation-policy.mjs <request.json>
 Request: { threadId, ticket, caller, harness, trigger, from, to, touches[], writeState, stepsTaken }
 The first matching rule wins. Prints the decision as JSON and records it in the audit ledger
 (HIMMEL_ESCALATION_LEDGER, default ~/.himmel/state/usage/escalation-ledger.jsonl).
+When the ledger cannot be locked or written, the decision may stand in no row.
 The ledger only counts steps against the cap; no row in it is a grant.
 Exit codes: 0 auto_escalate, 2 unreadable request, 3 ask, 4 fail_closed.
 `);

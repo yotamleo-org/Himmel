@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# inventory.sh <label> — checksummed machine inventory of the guest in the guest's temp folder.
+# inventory.sh <label> — checksummed machine inventory of the guest, in inv-<label> in its temp folder or $INV_BASE.
 # It never runs an agent CLI, npm or bun: those create state on the machine it measures.
 # Exit: 0 ok, 1 a required collection or the manifest failed, 2 bad label.
 set -u

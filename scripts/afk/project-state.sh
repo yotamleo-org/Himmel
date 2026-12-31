@@ -75,7 +75,7 @@ project-state.sh - which project a /afk-shift runs for, and where its state live
 
 Usage: project-state.sh key|dir|legacy
   key     print the project key: the checkout's name and a checksum of its git dir
-  dir     print the ledger and plan directory: the system temp folder in the himmel clone or outside git, else
+  dir     print the ledger and plan directory: the system temp folder (never $TMPDIR) in the himmel clone or outside git, else
           afk/<key> in the handover root (HANDOVER_DIR when set), created when missing
   legacy  exit 0 in the himmel clone or outside git, 1 in an adopted project
 

@@ -11,7 +11,7 @@ companion-liveness.sh - report codex-companion jobs that are active but have no 
 
 Usage: companion-liveness.sh [workspace-dir]     (default: the current directory)
 
-A job whose time is unknown is reported whatever its age.
+Such a job whose time is unknown is reported whatever its age.
 
 Environment:
   CODEX_STUCK_THRESHOLD_SECS  report only jobs at least this old (default 1800)

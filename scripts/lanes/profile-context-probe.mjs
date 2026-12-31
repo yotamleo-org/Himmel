@@ -557,7 +557,7 @@ function main() {
 }
 
 const HELP = `profile-context-probe.mjs - measure each profile's context against its budget
-and check that exactly its enabled plugins were loaded.
+and check that its enabled plugins were loaded and no others but built-in or synced ones.
 It makes real, billed claude calls, so it needs --billed or HIMMEL_BILLED_OK=1.
 
 Usage:

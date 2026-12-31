@@ -273,15 +273,16 @@ check prints PREFLIGHT OK, or one `PREFLIGHT <CODE> <reason>` line per refusal o
   CORE-SPEC  a core ticket without a signed spec, or another brief-lint failure
   WRITES     a build brief has no filled Writes line
   PREREQ     a path, commit or ticket the brief requires is not on origin/main; a ticket has landed when
-             Jira has it Done, or a merged PR says `completes-ticket: yes` and names no remainder
+             Jira has it Done, or a PR merged into main has [KEY] in its title, says
+             `completes-ticket: yes` and names no remainder
   ROUTE      --model or --effort does not match the route table for the brief's kind (needs --model)
-  BANK       the quota of the --instance is spent, or its cache is unreadable; it names another lane
-             (reroute) or the reset time (defer)
+  BANK       the quota of the --instance is spent, or its cache is unreadable; a reroute names another
+             lane, a defer the reset time when it is known
 The kind is --kind, else the brief's `ROUTE: <kind>` line. A `PREFLIGHT WARN` line does not refuse.
 
 early-exit reads a JSON array of thread objects and lists completed threads with at most 6 items, no commit
 and no pull request, but not a run whose triggerSource names a chief or a nudge. --rows prints
-<ticket> <threadId> <runId> early_exit <items> - instead, tab-separated; a record with an invalid id is
+<ticket> <threadId> <runId> early_exit <items> - instead, tab-separated; a listed run with an invalid id is
 left out and makes it exit 2.
 
 Environment: LAUNCH_PREFLIGHT_NO_FETCH=1 (do not fetch origin main). Other tools in place of the usual ones,
