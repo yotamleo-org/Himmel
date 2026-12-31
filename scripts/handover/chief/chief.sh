@@ -2973,16 +2973,7 @@ cmd_next() {
         fi
     fi
     if [ "$predecessor_dir" != "$state_dir" ]; then
-        local companion
-        for companion in $(printf '%s\n' "$predecessor_direction" | grep '^Full original text' | sed -n 1p | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do
-            [ -f "$predecessor_dir/$companion" ] || continue
-            if [ -e "$state_dir/$companion" ]; then
-                cmp -s "$predecessor_dir/$companion" "$state_dir/$companion" || { err "the successor bucket holds a different $companion than the predecessor's; move one aside and retry"; exit 1; }
-                continue
-            fi
-            mkdir -p "$state_dir/specs/decisions"
-            cp "$predecessor_dir/$companion" "$state_dir/$companion" || { err "could not copy the direction companion $companion to $state_dir"; exit 1; }
-        done
+        with_lock "$state_dir/.direction-companions.lock" copy_direction_companions "$predecessor_dir" "$state_dir" "$predecessor_direction" || exit 1
     fi
     local ledger="$state_dir/specs/decisions/rulings-in-force.jsonl" dir_in_force
     dir_rc=0
@@ -3315,7 +3306,7 @@ copy_direction_companions() {
     done < <(printf '%s\n' "$dir_block" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md' | sort -u || true)
     while IFS= read -r comp_rel; do
         [ -n "$comp_rel" ] || continue
-        if [ -f "$src_dir/$comp_rel" ] && [ ! -e "$dst_dir/$comp_rel" ]; then
+        if [ -f "$src_dir/$comp_rel" ]; then
             mkdir -p "$(dirname "$dst_dir/$comp_rel")"
             comp_tmp="$dst_dir/$comp_rel.tmp.$$"
             if ! cp "$src_dir/$comp_rel" "$comp_tmp"; then
@@ -3653,8 +3644,15 @@ cmd_recover() {
 
     local pred_manifest="${pred_abs%.md}.fleet.json" next_manifest="${doc%.md}.fleet.json"
     if [ -f "$pred_manifest" ] && [ -r "$pred_manifest" ]; then
+        local next_manifest_tmp="${next_manifest}.tmp.$$"
+        cp "$pred_manifest" "$next_manifest_tmp" || { rm -f "$next_manifest_tmp"; err "could not copy fleet manifest $pred_manifest to $next_manifest"; exit 1; }
+        if ! ln "$next_manifest_tmp" "$next_manifest" 2>/dev/null; then
+            rm -f "$next_manifest_tmp"
+            err "refusing to overwrite existing fleet manifest $next_manifest"
+            exit 1
+        fi
+        rm -f "$next_manifest_tmp"
         NEXT_STUB_MANIFEST="$next_manifest"
-        cp "$pred_manifest" "$next_manifest" || { err "could not copy fleet manifest $pred_manifest to $next_manifest"; exit 1; }
     fi
 
     printf '%s\n' "$doc" > "$pred_recovered"
