@@ -179,7 +179,8 @@ nores="$tmp/nores"; mkdir -p "$nores"
 printf '{"lockfileVersion":3,"packages":{"":{},"node_modules/noresolved":{"version":"2.0.0"},"node_modules/gitdep":{"version":"1.0.0","resolved":"git+ssh://git@github.com/x/y.git#abc"},"node_modules/noresolved/node_modules/bundled":{"version":"3.0.0","inBundle":true},"node_modules/tarball":{"version":"4.0.0","resolved":"https://codeload.github.com/x/y/tar.gz/abc"}}}\n' > "$nores/package-lock.json"
 printf '{"noresolved@2.0.0":"2026-10-22T12:00:00Z"}\n' > "$tmp/nores-times.json"
 run "an entry without resolved is checked" 1 --times "$tmp/nores-times.json" --allow "$tmp/noallow.txt" "$nores/package-lock.json"
-says "only the registry entry is examined" "1 unique entry in 1 lockfile(s)"
+says "the bundled entry is examined too" "UNKNOWN: $nores/package-lock.json: bundled@3.0.0 has no publish time"
+says "only the registry entries are examined" "2 unique entries in 1 lockfile(s)"
 
 echo "== every address is read =="
 address() {
@@ -218,8 +219,9 @@ bundled() {
 bundled "a bundled direct dependency is read" '{"packages":{"":{"dependencies":{"freshpkg":"9.9.9"},"bundleDependencies":["freshpkg"]},"node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
 bundled "a bundled dependency of a local folder is read" '{"packages":{"":{},"lib/a":{"version":"1.0.0"},"lib/a/node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
 bundled "a package below a bundled direct dependency is read" '{"packages":{"":{},"node_modules/a":{"version":"1.0.0","inBundle":true},"node_modules/a/node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
+bundled "a package bundled inside another package is read" '{"packages":{"":{},"node_modules/a":{"version":"1.0.0"},"node_modules/a/node_modules/freshpkg":{"version":"9.9.9","inBundle":true}}}'
 
-printf '%s\n' '{"packages":{"":{},"lib/a":{"version":"1.0.0"},"node_modules/a":{"resolved":"lib/a","link":true},"node_modules/freshpkg":{"version":"9.9.9"},"node_modules/freshpkg/node_modules/b":{"version":"1.0.0","inBundle":true}}}' > "$tmp/package-lock.json"
+printf '%s\n' '{"packages":{"":{},"lib/a":{"version":"1.0.0"},"node_modules/a":{"resolved":"lib/a","link":true},"node_modules/freshpkg":{"version":"9.9.9"}}}' > "$tmp/package-lock.json"
 printf '%s\n' '{"packages":{"a":["a@workspace:lib/a"],"b":["b@file:lib/b",{}],"freshpkg":["freshpkg@9.9.9","https://registry.npmjs.org/freshpkg/-/freshpkg-9.9.9.tgz",{},"sha512-x"],}}' > "$tmp/bun.lock"
 run "local folders and registry entries still pass" 0 --times "$tmp/aged.json" --allow "$tmp/noallow.txt" "$tmp/package-lock.json" "$tmp/bun.lock"
 says "only the registry entries are examined" "1 unique entry in 2 lockfile(s), 0 young, 0 allowlisted, 0 unknown, 0 from another address"

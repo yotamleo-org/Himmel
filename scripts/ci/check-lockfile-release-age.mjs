@@ -63,14 +63,6 @@ function ownAddress(id) {
   return `${REGISTRY}${name}/-/${name.slice(name.lastIndexOf('/') + 1)}-${id.slice(at + 1)}.tgz`;
 }
 
-function shippedInside(packages, key) {
-  for (let at = key.lastIndexOf('/node_modules/'); at > 0; at = key.lastIndexOf('/node_modules/', at - 1)) {
-    const owner = key.slice(0, at);
-    if (owner.includes('node_modules/') && packages[owner] && !packages[owner].inBundle) return true;
-  }
-  return false;
-}
-
 function parse(file, text) {
   const found = [];
   if (file.endsWith('package-lock.json')) {
@@ -81,7 +73,7 @@ function parse(file, text) {
       if (v.link) continue;
       const id = `${v.name ?? (at < 0 ? key : key.slice(at + 'node_modules/'.length))}@${v.version}`;
       if (v.resolved && v.resolved !== ownAddress(id)) found.push({ id, from: v.resolved });
-      else if (at >= 0 && (v.resolved || (v.version && !(v.inBundle && shippedInside(lock.packages, key))))) found.push({ id });
+      else if (at >= 0 && (v.resolved || v.version)) found.push({ id });
     }
   } else {
     const lock = JSON.parse(text.replace(/,(\s*[}\]])/g, '$1'));
