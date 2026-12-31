@@ -801,6 +801,45 @@ resolve_native_hooks_dir() {
   printf '%s\n' "$hooks_dir"
 }
 
+_edited_unit=""
+edited_since_install() {
+  local post current sums
+  [ "$LEDGER_OK" -eq 1 ] && [ ! -L "$1" ] || return 1
+  _edited_unit="$(prov_read_units --path "$1" --kind "$2" | tail -n 1)"
+  [ -n "$_edited_unit" ] || return 1
+  post="$(printf '%s' "$_edited_unit" | jq -r '.eff_post.sha // empty')"
+  [ -n "$post" ] || return 1
+  if [ "$2" = tree ]; then
+    printf '%s' "$_edited_unit" | jq -e '.fields.payload_checksums' >/dev/null || return 1
+    sums="$(cd "$1" && find . -type f -print0 | while IFS= read -r -d '' file; do
+        digest=$(prov_sha_file "$file") || exit 1
+        printf '%s  %s\n' "$digest" "$file"
+      done | LC_ALL=C sort)" || return 0
+    current="$(prov_sha_text "$sums")" || return 0
+  else
+    current="$(prov_sha_file "$1")" || return 0
+  fi
+  [ "$current" != "$post" ]
+}
+
+keep_edited() {
+  local path="$1" u="$2" aside="$1.himmel-edited"
+  local n=0
+  while [ -e "$aside" ] || [ -L "$aside" ]; do
+    n=$((n + 1))
+    aside="$1.himmel-edited.$n"
+  done
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "  DRY: would keep your edit of $path as $aside"
+  elif guarded mv -- "$path" "$aside"; then
+    echo "  kept: your edit of $path, as $aside"
+  else
+    echo "  ERROR: could not move your edited $path aside" >&2
+    return 1
+  fi
+  prov_read_outcome kept "$(printf '%s' "$u" | jq -c --arg p "$aside" '.path = $p')" user-modified
+}
+
 remove_native_gate_hooks() {
   local hooks_dir f found=0 rc=0 grep_rc payload_dir hooks_path_configured
   hooks_dir="$(resolve_native_hooks_dir)"
@@ -810,7 +849,7 @@ remove_native_gate_hooks() {
       rc=1
     else
       for f in "$hooks_dir"/*; do
-        case "$f" in *.sample) continue ;; esac
+        case "$f" in *.sample|*.himmel-edited*) continue ;; esac
         [ -f "$f" ] || continue
         if [ ! -r "$f" ]; then
           echo "  ERROR: could not read hook file to check for native gate marker: $f" >&2
@@ -829,7 +868,9 @@ remove_native_gate_hooks() {
             ;;
         esac
         found=1
-        if [ "$DRY_RUN" -eq 1 ]; then
+        if edited_since_install "$f" file; then
+          keep_edited "$f" "$_edited_unit" || rc=1
+        elif [ "$DRY_RUN" -eq 1 ]; then
           echo "  DRY: would remove native gate: $f"
         elif guarded rm -f -- "$f"; then
           echo "  removed native gate: $f"
@@ -856,7 +897,9 @@ remove_native_gate_hooks() {
           echo "  ERROR: himmel-payload is a symlink, refusing to remove: $payload_dir" >&2
           rc=1
         elif [ -d "$payload_dir" ] && ! keep_for_index "$payload_dir"; then
-          if [ "$DRY_RUN" -eq 1 ]; then
+          if edited_since_install "$payload_dir" tree; then
+            keep_edited "$payload_dir" "$_edited_unit" || rc=1
+          elif [ "$DRY_RUN" -eq 1 ]; then
             echo "  DRY: would remove native payload: $payload_dir"
           elif guarded rm -rf -- "$payload_dir"; then
             echo "  removed native payload: $payload_dir"
@@ -873,7 +916,7 @@ remove_native_gate_hooks() {
   fi
   if [ "$DRY_RUN" -eq 0 ] && [ -d "$hooks_dir" ] && [ -r "$hooks_dir" ] && [ -x "$hooks_dir" ]; then
     for f in "$hooks_dir"/*; do
-      case "$f" in *.sample) continue ;; esac
+      case "$f" in *.sample|*.himmel-edited*) continue ;; esac
       [ -f "$f" ] || continue
       if [ ! -r "$f" ]; then
         echo "  ERROR: could not read hook file during verification: $f" >&2
@@ -2580,12 +2623,23 @@ EOF
   if [ -z "$HIMMEL_HOOK_PAT" ] || [ -z "$HIMMEL_SL_PAT" ]; then
     echo "  ERROR: cannot verify $settings — hook/statusLine patterns unavailable" >&2
     fail_step "[6/8] read-back: cannot verify $settings (hook/statusLine patterns unavailable)"
-  elif ! _left="$(himmel_wiring_lines "$settings" "$_mask_hooks" "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
+  elif ! _left="$(himmel_wiring_lines "$settings" 0 "$_mask_sl" "$_mask_repo" "$_mask_vault" "$_mask_hd")"; then
     echo "  ERROR: could not read $settings back" >&2
     fail_step "[6/8] read-back: could not read $settings back"
   elif [ -n "$_left" ]; then
-    printf '%s\n' "$_left" | while IFS= read -r _line; do echo "  STILL WIRED: $_line  [$settings]" >&2; done
-    fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    local unexpected=0 event
+    while IFS= read -r _line; do
+      event="${_line#hook }"
+      if [[ "$_mask_hooks" = 1 && "$_line" = "hook "* && "$_prot" = *$'\n'"/hooks/${event%%:*}"$'\n'* ]]; then
+        echo "  kept (changed since install or already present): $_line  [$settings]"
+      else
+        echo "  STILL WIRED: $_line  [$settings]" >&2
+        unexpected=1
+      fi
+    done <<< "$_left"
+    if [ "$unexpected" -eq 1 ]; then
+      fail_step "[6/8] read-back: himmel hook/statusLine/env still wired in $settings"
+    fi
   else
     echo "  verified: no himmel wiring left in $settings"
   fi
@@ -3165,6 +3219,8 @@ remove_command_shim() {
     echo "  kept: $_f — a symlink, not a launcher himmel wrote"
   elif target_has_symlinked_component_below_home "$_f"; then
     echo "  kept: $_f — a path component under HOME is a symlink; himmel will not remove through it"
+  elif [ "$_kind" = himmelctl ] && shim_is_ours "$_f" "$_kind" && edited_since_install "$_f" shim; then
+    keep_edited "$_f" "$_edited_unit" || fail_step "[8/8] command shim $_name: your edited $_f could not be moved aside"
   elif ! shim_is_ours "$_f" "$_kind"; then
     echo "  kept: $_f — not himmel's (no himmel marker line)"
   elif [ "$_kind" = qmd ] && qmd_wrapper_leads_to_checkout "$_f"; then

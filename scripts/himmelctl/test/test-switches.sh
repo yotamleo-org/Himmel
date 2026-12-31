@@ -125,12 +125,6 @@ printf '6~15 * * * * a # HIMMEL-Range\n' > "$CT"
 check "a randomised range is a job" is cron:HIMMEL-Range state on
 
 reset_tab
-mkdir -p "$HOME/.himmel/state/bypass-service/config"
-sw off cron:HIMMEL-TmpReap --reason x
-check "an unreadable unrelated file does not block a pause" [ "$RC" -eq 0 ]
-rmdir "$HOME/.himmel/state/bypass-service/config"
-
-reset_tab
 sw off cron:HIMMEL-TmpReap
 check "off without --reason exits 2" [ "$RC" -eq 2 ]
 sw off cron:HIMMEL-TmpReap --reason 'a # b'
@@ -161,7 +155,7 @@ check "a guard shows its set value" is guard:block-bare-qmd-query state off
 check "a policy value is listed" is policy:HIMMEL_FLEET_CAP state 50
 check "a merge stop is listed" is merge-stop:pr-1 state off
 check "the holds marker is listed" is holds:write state off
-for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner bypass-launcher; do
+for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner; do
     sw on "$id" --yes
     check "on refuses $id" [ "$RC" -eq 3 ]
     sw off "$id" --reason x

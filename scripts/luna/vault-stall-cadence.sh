@@ -281,6 +281,7 @@ unstage_focus_stage() {
         if [ "$dry" -eq 1 ]; then
             echo "vault-stall: would unstage $n focus-stage path(s)"
         else
+            GIT_LITERAL_PATHSPECS=1 \
             git -C "$vault" reset -q --pathspec-from-file="$work/paths" --pathspec-file-nul \
                 && echo "vault-stall: unstaged $n focus-stage path(s)"
         fi
