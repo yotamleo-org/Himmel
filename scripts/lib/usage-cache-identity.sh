@@ -1,5 +1,21 @@
 #!/usr/bin/env bash
 # usage-cache-identity.sh — shared account-identity helper.
+#
+# Single source for the sha256-hashed account identity stamped onto and
+# compared against scripts/statusline/usage-cache-producer.sh's cache. Never
+# writes or prints the raw accountUuid or email — hash only.
+#
+# current_account_hash [config_path]
+#   Prints a 16-hex-char sha256 prefix of the CURRENT account identity, read
+#   fresh from ~/.claude.json's .oauthAccount.accountUuid ($1, else
+#   $CLAUDE_ACCOUNT_CONFIG, else $HOME/.claude.json). Empty output means the
+#   identity is undeterminable (missing file/jq/field/sha256 tool) — callers
+#   must treat that the same as a mismatch.
+#
+# usage_cache_account_mismatch <cache_file>
+#   Returns 0 (mismatch/UNKNOWN — do not trust the cache) when the cache's
+#   .account is missing/empty, the current identity is undeterminable, or the
+#   two differ. Returns 1 (trusted match) only when both are present and equal.
 
 _usage_cache_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
