@@ -104,7 +104,6 @@
       "writing-plans"
     ],
     "mcp": [
-      "himmel-bus",
       "qmd",
       "t3-code"
     ]
@@ -371,5 +370,5 @@
       }
     }
   ],
-  "retiredCopies": []
+  "retiredCopies": ["mcp:himmel-bus"]
 }

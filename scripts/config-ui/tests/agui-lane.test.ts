@@ -40,6 +40,8 @@ test("codex bank: the governing weekly reading; stale, reset or unparseable is n
   expect(readCodexBank(cache(46, NOW, NOW / 1000 - 1), NOW)).toBeNull();
   expect(readCodexBank("{nope", NOW)).toBeNull();
   expect(codexStartOf({ HIMMEL_CODEX_BANK_START: `40@${NOW - 3600_000}` })).toEqual({ pct: 40, at: NOW - 3600_000 });
+  expect(codexStartOf({ HIMMEL_CODEX_USAGE_START: `15@${NOW}`, HIMMEL_CODEX_BANK_START: `40@${NOW}` })).toEqual({ pct: 15, at: NOW });
+  expect(codexStartOf({ HIMMEL_CODEX_USAGE_START: "", HIMMEL_CODEX_BANK_START: `40@${NOW}` })).toEqual({ pct: 40, at: NOW });
   expect(codexStartOf({ HIMMEL_CODEX_BANK_START: "garbage" })).toBeNull();
   expect(codexStartOf({})).toBeNull();
 });

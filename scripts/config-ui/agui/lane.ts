@@ -42,7 +42,7 @@ export function readCodexBank(text: string, now: number, ttlSeconds = 6 * 3600):
 }
 
 export function codexStartOf(launch: Record<string, string>): { pct: number; at: number } | null {
-  const m = /^(\d+(?:\.\d+)?)@(\d+)$/.exec(launch.HIMMEL_CODEX_BANK_START ?? "");
+  const m = /^(\d+(?:\.\d+)?)@(\d+)$/.exec(launch.HIMMEL_CODEX_USAGE_START || launch.HIMMEL_CODEX_BANK_START || "");
   const pct = m ? Number(m[1]) : NaN, at = m ? Number(m[2]) : NaN;
   return m && Number.isFinite(pct) && pct <= 100 && Number.isSafeInteger(at) && at > 0 ? { pct, at } : null;
 }
