@@ -94,54 +94,74 @@ test('writer holding open fd across rename and concurrent writers lose and doubl
   writeFileSync(concLive, toJsonl(initial));
   const writerCode = `
     const { appendFileSync } = require('node:fs');
-    const [file, workerId, count] = process.argv.slice(1);
-    const total = Number(count), half = Math.floor(total / 2);
-    const emit = (from, to) => {
-      for (let i = from; i < to; i++) {
-        const row = {
-          v: 1, ts: '2026-12-31T01:00:00.000Z', origin: 'production', event: 'PreToolUse',
-          session: 'w-' + workerId, callId: 'call_' + workerId + '_' + i, tool: 'Bash',
-          invocation: (Number(workerId) * 10000 + i).toString(16).padStart(12, '0'), exit: 0, elapsed: 3,
-          members: [{ member: 'block-git-stash.sh', occurrence: 0, outcome: 'allow', reason: 'RULE', elapsed: 1, budget: 5000 }],
-        };
-        appendFileSync(file, JSON.stringify(row) + '\\n');
-      }
+    const [file, workerId] = process.argv.slice(1);
+    let i = 0, stopping = false;
+    const writeOne = () => {
+      const row = {
+        v: 1, ts: '2026-12-31T01:00:00.000Z', origin: 'production', event: 'PreToolUse',
+        session: 'w-' + workerId, callId: 'call_' + workerId + '_' + i, tool: 'Bash',
+        invocation: (Number(workerId) * 1000000 + i).toString(16).padStart(12, '0'), exit: 0, elapsed: 3,
+        members: [{ member: 'block-git-stash.sh', occurrence: 0, outcome: 'allow', reason: 'RULE', elapsed: 1, budget: 5000 }],
+      };
+      appendFileSync(file, JSON.stringify(row) + '\\n');
+      i++;
     };
-    emit(0, half);
-    process.stdin.once('end', () => emit(half, total));
+    const pump = () => {
+      writeOne();
+      if (stopping) { process.stdout.write('done ' + i + '\\n'); return; }
+      setImmediate(pump);
+    };
+    process.stdin.once('end', () => { stopping = true; });
     process.stdin.resume();
-    process.stdout.write('1\\n');
+    writeOne();
+    process.stdout.write('ready\\n');
+    setImmediate(pump);
   `;
   const children = Array.from({ length: 3 }, (_, w) =>
-    spawn(process.execPath, ['-e', writerCode, concLive, String(w + 1), '150'], { stdio: ['pipe', 'pipe', 'ignore'] }));
+    spawn(process.execPath, ['-e', writerCode, concLive, String(w + 1)], { stdio: ['pipe', 'pipe', 'ignore'] }));
   const exits = children.map((c) => once(c, 'exit').then(([code]) => code));
-  try {
-    await Promise.all(children.map((c) => new Promise((resolve, reject) => {
-      const onEnd = () => reject(new Error('writer closed stdout before signaling ready'));
-      c.stdout.once('data', () => {
-        c.stdout.off('end', onEnd);
-        c.stdout.resume();
+  const outputs = children.map(() => '');
+  const ready = children.map((c, idx) => new Promise((resolve, reject) => {
+    let signaled = false;
+    c.stdout.setEncoding('utf8');
+    c.stdout.on('data', (chunk) => {
+      outputs[idx] += chunk;
+      if (!signaled && outputs[idx].includes('ready\n')) {
+        signaled = true;
         resolve();
-      });
-      c.stdout.once('end', onEnd);
-    })));
-  } catch (e) {
-    for (const c of children) c.kill();
-    throw e;
+      }
+    });
+    c.stdout.once('end', () => {
+      if (!signaled) reject(new Error('writer closed stdout before signaling ready'));
+    });
+  }));
+  const ended = children.map((c) => once(c.stdout, 'end'));
+  let r1, r2;
+  try {
+    await Promise.all(ready);
+    [r1, r2] = await Promise.all([
+      rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
+      rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
+    ]);
+  } finally {
+    for (const c of children) c.stdin.end();
   }
-  for (const c of children) c.stdin.end();
-  const [r1, r2] = await Promise.all([
-    rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
-    rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
-  ]);
-  const codes = await Promise.all(exits);
+  const [codes] = await Promise.all([Promise.all(exits), Promise.all(ended)]);
   assert.deepEqual(codes, [0, 0, 0]);
   assert.equal(r1.cut.length + r2.cut.length, 1);
+  assert.equal(existsSync(concLive), true);
 
+  const counts = outputs.map((out) => {
+    const m = out.match(/done (\d+)\n/);
+    assert.ok(m, `missing done count in ${JSON.stringify(out)}`);
+    const n = Number(m[1]);
+    assert.ok(n >= 2, `expected writes before and after rotation, got ${n}`);
+    return n;
+  });
   const got = [];
   eachRunLogLineSync([concLive], {}, (line) => { if (line.trim()) got.push(JSON.parse(line).callId); });
   const expected = new Set(initial.map((r) => r.callId));
-  for (let w = 1; w <= 3; w++) for (let i = 0; i < 150; i++) expected.add(`call_${w}_${i}`);
+  for (let w = 0; w < 3; w++) for (let i = 0; i < counts[w]; i++) expected.add(`call_${w + 1}_${i}`);
   assert.equal(got.length, expected.size);
   assert.deepEqual(new Set(got), expected);
 });
