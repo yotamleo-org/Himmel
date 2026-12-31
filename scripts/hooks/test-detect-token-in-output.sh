@@ -473,11 +473,17 @@ for fx in "${marked[@]}"; do
 done
 if command -v timeout >/dev/null 2>&1; then
     many=""
-    for ((i = 0; i < 40; i++)); do many="$many""AIza""Sy$mark""ya29"".$mark"; done
-    j_post Bash s54 "T=$many" | timeout 20 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+    for pre in "ghs""_" "AIza""Sy" "ya29""."; do
+        for ((i = 0; i < 300; i++)); do many="$many$pre$mark"; done
+        many="$many "
+    done
+    before=$(sent_count)
+    j_post Bash s54 "T=$many$TOK_GHP" | timeout 20 env HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
         MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
     rc=$?
-    if [ "$rc" = 0 ]; then pass "many marks in one text: the scan still ends"; else fail "many marks in one text (rc=$rc)"; fi
+    if [ "$rc" = 0 ] && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then
+        pass "a real token after hundreds of marks still pages in time"
+    else fail "a real token after hundreds of marks (rc=$rc, count=$(sent_count), before=$before)"; fi
 fi
 before=$(sent_count)
 run_hook "$(j_post Bash s50 "APP_VALUE=ghs""_$(rep a 520)")"
