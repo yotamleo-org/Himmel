@@ -3142,10 +3142,10 @@ remove_command_shim() {
     echo "  kept: $_f — a symlink, not a launcher himmel wrote"
   elif target_has_symlinked_component_below_home "$_f"; then
     echo "  kept: $_f — a path component under HOME is a symlink; himmel will not remove through it"
+  elif [ "$_kind" = himmelctl ] && shim_is_ours "$_f" "$_kind" && edited_since_install "$_f" shim; then
+    keep_edited "$_f" "$_edited_unit" || fail_step "[8/8] command shim $_name: your edited $_f could not be moved aside"
   elif ! shim_is_ours "$_f" "$_kind"; then
     echo "  kept: $_f — not himmel's (no himmel marker line)"
-  elif edited_since_install "$_f" shim; then
-    keep_edited "$_f" "$_edited_unit" || fail_step "[8/8] command shim $_name: your edited $_f could not be moved aside"
   elif guarded run rm -f -- "$_f"; then
     if [ "$DRY_RUN" -eq 0 ]; then
       echo "  removed: $_f"
