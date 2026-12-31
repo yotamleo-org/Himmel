@@ -461,3 +461,4 @@ export async function runSession(prompt: string, cwd: string, permissionMode?: P
   const tail = (out + err).slice(-65536);
   return { code: timedOut ? -1 : code, capped: detectCap(tail), blocked: detectContentFilter(tail), timedOut, pid, tail, bridgeSpawn };
 }
+// throwaway
