@@ -218,14 +218,16 @@ file_of_run() {
     esac
 }
 judge_shell() {
-    local kind=$1 name=$2 prefix=$3 whole="" suite
+    local kind=$1 name=$2 prefix=$3 whole="" partial="" suite
     read_log "$kind" "$name"
-    if [ -n "$log_why" ]; then
+    if [ "$cut:$log_why" = "true:cut off" ] && [ "$(head -n 1 "$tmp/raw")" = "OFFBOX-LOG $(sent_value nonce) $(sent_value head) $kind $name" ]; then
+        partial=1
+    elif [ -n "$log_why" ]; then
         while IFS= read -r suite; do bad_log "$suite"; done <"$tmp/$kind"
         return
     fi
     : >"$to/${prefix}manifest" && : >"$to/${prefix}skip-passes.txt" && file_of_run "${prefix}manifest" "$to/${prefix}manifest" && file_of_run "${prefix}skips" "$to/${prefix}skip-passes.txt" || whole="the list of finished suites is not readable"
-    awk -v code="$log_rc" -v whole="$whole" '
+    awk -v code="$log_rc" -v whole="$whole" -v partial="${partial:+OFFBOX-OVER $(sent_value nonce)}" '
         function name(p) { sub(/ .*/, "", p); sub(/^\.\//, "", p); return p }
         FILENAME == ARGV[1] { order[++total] = $0; next }
         FILENAME == ARGV[2] { split($0, f, "\t"); if (f[1] == "skip") may[f[2]] = f[3]; next }
@@ -235,6 +237,7 @@ judge_shell() {
             else if ($1 == "skip" || $1 == "unrun" || $1 == "notfound") { rows[name($2)]++; state[name($2)] = $1 }
             next
         }
+        partial != "" && $0 == partial { exit }
         /^== Summary ==$/ { summaries++ }
         summaries && /^ PASS: [0-9]+$/ { counts++; want = $2 }
         summaries && /^ skipped=[0-9]+ / { skip_counts++; want_parts = substr($1, 9) }
@@ -255,10 +258,11 @@ judge_shell() {
             else if (tag == "QUARANTINE" || tag ~ /^CAP[ -]/) note[suite] = "the runner says " tag
         }
         END {
+            if (partial != "") code = 0
             if (whole == "" && code != 0 && code != 1) whole = "the runner ended with exit " code
-            if (whole == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
-            if (whole == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
-            if (whole == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
+            if (whole == "" && partial == "" && (summaries != 1 || counts != 1 || skip_counts != 1)) whole = "the log has no single whole summary"
+            if (whole == "" && partial == "" && got + 0 != want + 0) whole = "the log has " got + 0 " pass lines, its summary says " want
+            if (whole == "" && partial == "" && parts + 0 != want_parts + 0) whole = "the skip list has " parts + 0 " suites, the summary says " want_parts
             for (i = 1; i <= total; i++) if (fail[order[i]] || flake[order[i]] || order[i] in note || state[order[i]] == "unrun") told = 1
             if (whole == "" && code == 1 && got && !told) whole = "the runner ended with exit 1, and no suite line says why"
             for (i = 1; i <= total; i++) {
@@ -274,7 +278,8 @@ judge_shell() {
                 else if (skip[s] == 1 && state[s] == "skip" && s in may && said[s] == may[s]) { verdict = "skip"; number = 0; reason = may[s] }
                 else if (skip[s]) reason = "it was skipped there: " said[s]
                 else if (s in note) reason = note[s]
-                else if (state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
+                else if (partial != "" && s in ran && ran[s] != "0" && ran[s] != "137") number = ran[s]
+                else if (partial != "" || state[s] == "unrun") { verdict = "cut"; number = "-"; reason = "not finished before the limit" }
                 else reason = "no line of the log names it"
                 printf "%s\t%s\t%s\t%s\t%s\n", s, verdict, number, seconds[s], reason
             }
@@ -678,7 +683,7 @@ ask() {
             [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
             case "${BASH_REMATCH[1]}" in
                 local-day-budget) limit="startsPerDay of the Boat entry in vm.places" ;;
-                remote-window-day) limit="the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
+                remote-window-day) limit="the share of the Boat account's day window (on paid100 set in ~/.himmel/vm/boat-limits.json)" ;;
                 *) limit="the included starts of the Boat plan" ;;
             esac
             why="$said, the limit is $limit"

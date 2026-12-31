@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic tests for seed-claude-config.sh.
 set -u
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/seed-claude-config.sh"

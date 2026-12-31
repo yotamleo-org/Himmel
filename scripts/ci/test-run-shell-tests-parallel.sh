@@ -2,7 +2,6 @@
 # scripts/ci/test-run-shell-tests-parallel.sh — run-shell-tests.sh runs up to
 # SUITE_JOBS suites at once, and a suite on the parallel deny-list alone.
 #
-#   P1. Two isolated suites overlap in time under SUITE_JOBS=2.
 #   P2. A deny-listed suite starts only after every running suite finished,
 #       and nothing starts beside it.
 #   P3. A real shard's duration profile (copied from a CI log, scaled down)
@@ -77,26 +76,6 @@ mk_sandbox() {
   : > "$_d/peak.log"
   printf '%s' "$_d"
 }
-
-echo "== P1: two isolated suites overlap under SUITE_JOBS=2 =="
-if sb=$(mk_sandbox); then
-  mk_suite "$sb" test-a.sh 20
-  mk_suite "$sb" test-b.sh 20
-  out=$(SUITE_JOBS=2 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 2 ]; then
-    pass "P1: test-a.sh and test-b.sh ran at the same time"
-  else
-    fail "P1: expected rc 0 and a running count of 2, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
-  fi
-  if grepq "$out" -F '[PASS] '"$sb"'/scripts/test-a.sh (' && grepq "$out" -F '[PASS] '"$sb"'/scripts/test-b.sh ('; then
-    pass "P1: both suites keep their [PASS] line"
-  else
-    fail "P1: a [PASS] line is missing; out: $out"
-  fi
-  rm -rf "$sb"
-else
-  fail "P1: mktemp failed"
-fi
 
 echo "== P2: a deny-listed suite runs alone =="
 if sb=$(mk_sandbox); then
@@ -657,6 +636,23 @@ SHEOF
 else
   fail "P18: mktemp failed"
 fi
+
+echo "== P24: a finished suite is reported while an earlier lane still runs =="
+for p24_wait in auto poll; do
+  if sb=$(mk_sandbox); then
+    cat > "$sb/scripts/test-a.sh" <<SHEOF
+#!/usr/bin/env bash
+for _ in {1..100}; do grep -q "PASS.*/test-b.sh" "$sb/out" && exit 0; sleep 0.1; done
+exit 1
+SHEOF
+    mk_suite "$sb" test-b.sh 5
+    SUITE_JOBS=2 SUITE_LANE_WAIT="$p24_wait" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" > "$sb/out" 2>&1; rc=$?
+    if [ "$rc" -eq 0 ]; then pass "P24: the later lane's line came first ($p24_wait)"; else fail "P24: ($p24_wait) rc=$rc; out: $(cat "$sb/out")"; fi
+    rm -rf "$sb"
+  else
+    fail "P24: mktemp failed"
+  fi
+done
 
 echo "== P19: run-alone suites run first in a bin-packed shard and the shard's suite set is unchanged =="
 if sb=$(mk_sandbox); then

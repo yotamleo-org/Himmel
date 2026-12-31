@@ -9,6 +9,7 @@
 # shellcheck disable=SC2015  # A && pass || fail is the intentional test-assert idiom (pass/fail echo, always rc 0)
 # shellcheck disable=SC2016  # the heredoc report fixture is literal on purpose (no expansion wanted)
 set -u
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/refresh-graph-map.sh"
 FAILS=0

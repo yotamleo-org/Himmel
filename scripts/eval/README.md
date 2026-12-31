@@ -232,8 +232,8 @@ the route output is never in the prompt. Adding a tool changes the tool block, w
 the front of the cache prefix, so each arm keeps its own prefix cache; within an arm
 the prefix is written once and read by every later call.
 
-These arms take the question sample whole (`--pool 75 --n 75` is all 75 questions; the
-`split` field keeps the 25 held-out ones apart in the row) with no closed-book screen.
+These arms take the question sample whole (`--pool 75 --n 75` is all 74 questions; the
+`split` field keeps the 24 held-out ones apart in the row) with no closed-book screen.
 Cost is priced per call from the usage split (input, output, cache read, cache
 creation) through `scripts/lanes/model-price.mjs`, never from `total_cost_usd`; a model
 with no price row is reported `unpriced`. The table adds `priced_usd`,
@@ -490,7 +490,8 @@ Records go to the `eval-changes` ledger (`$HIMMEL_EVAL_CHANGES_LEDGER`, else
 `~/.himmel/eval-changes.jsonl`). The daily failure review
 (`worker-digest/failure_review.py`) runs this step after the friction
 subsection and shows what it wrote under `### Eval feedback`. Its friction
-run passes `--record`, so `friction.py` appends one `eval: friction` row per
+run passes `--record`, so `friction.py`, which reads only the sessions that
+`scripts/lib/session_pick.py` names, appends one `eval: friction` row per
 run (`tool_calls`, refusals by verdict, `over_deny_share`,
 `over_deny:<source>/<class>`). `tool_calls` counts every `tool_result` in the
 same transcript window, including successful, failed and denied calls; it
@@ -880,7 +881,9 @@ python3 scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-10-01 
 python3 scripts/eval/worker-digest/worker_ledger.py validate ~/.himmel/leg-failures.jsonl
 ```
 
-`backfill` digests every main journal whose first timestamp is on or after
+`backfill` asks `scripts/lib/session_pick.py` which sessions it may open and
+prints how many were left out; without an answer it opens none and exits 1. Of
+those sessions it digests every main journal whose first timestamp is on or after
 `--since` (a worker, a chief, a judge or an interactive session; the worker and
 ticket come from a `customTitle` of the form `<TICKET>-N<n>-...`, when there is
 one), reading the journals only. Only `~/.claude/projects` is scanned by default; a lane config

@@ -10,7 +10,7 @@ Complete checklist for getting a new machine to full working state.
 | Tier | Platforms | What it promises |
 |---|---|---|
 | **Supported** | Linux | CI-gated on every PR (required check): [green `bun-suites` runs on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain). Adopter round trip verified. |
-| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites run on macOS twice a week, not on every PR: [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule), through the [`macos-cadence`](../../.github/workflows/macos-cadence.yml) workflow. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
+| **Beta** | macOS (Apple Silicon) | himmel installs and runs on a Mac with Apple Silicon: see [macOS clean install](#macos-clean-install-end-to-end). Intel Macs are not supported. The test suites are run on a Mac by hand, not on every PR. Some suites need Linux-only tools (`flock`, `/proc`, GNU `sed`) and do not pass on macOS. The README support matrix uses the same tiers. |
 | **Not supported** | Windows, WSL included | Dropped. |
 
 **Install channels:** release tarball (`himmel-<version>-linux.tar.gz` + `.sha256`, Linux): **supported**, download from the [releases page](https://github.com/yotamleo-org/Himmel/releases), updating in [updating.md](updating.md); `git clone` + `himmelctl install`: supported; plugin marketplace (`marketplace/plugins/*`): supported, through the Claude Code plugin marketplace (`claude plugin install/update/uninstall`), not `himmelctl`; AUR: **landed** (recipe in [`packaging/aur/`](../../packaging/aur/)); brew: not supported, reopens only if a shared macOS/Linux tap becomes worthwhile; nix / deb / rpm: not supported, reopen on user-driven demand.
@@ -25,7 +25,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
 | Linux (Ubuntu/Debian/Arch/Fedora) | bash 3.2+ | node 18+ to build, 20.17+ to push · bun 1.0+ | tarball, `git clone` + `himmelctl install`, plugin marketplace, AUR | [green CI on `main`](https://github.com/yotamleo-org/Himmel/actions/workflows/ci.yml?query=branch%3Amain), a per-PR required check |
-| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | [scheduled macOS runs](https://github.com/yotamleo-org/Himmel/actions/workflows/macos-cadence.yml?query=event%3Aschedule) |
+| macOS | bash 3.2 (4+ via `brew install bash`) | same as Linux | `git clone` + `himmelctl install`, plugin marketplace (no tarball: it is a Linux file) | checked by hand on a Mac |
 
 ---
 
@@ -85,7 +85,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 
 **macOS scheduled claude runs need a token.** Cron cannot read the login Keychain, so a cadence run says "Not logged in". Run `claude setup-token`, then
 `mkdir -p ~/.himmel/secrets`, write the token to `~/.himmel/secrets/claude-oauth-token` and `chmod 600` it (himmel's read guard already fences that folder against agent reads). Re-arm each claude cadence
-with `arm --force` (`pipeline-cadence.sh`, `graphmap-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
+with `arm --force` (`pipeline-cadence.sh`, `drift-fix-cadence.sh`) so its runner loads the file.
 
 #### Put `~/.local/bin` on your `PATH` (macOS)
 
@@ -737,6 +737,33 @@ annotated [`.env.example`](../../.env.example); it is the single source of
 truth (the complete operator flag map) and every entry there
 carries its own inline guidance.
 
+### CodeRabbit App gates (optional, per clone)
+
+The gates are off by default. If your repository does not use CodeRabbit and
+tracks no `.coderabbit.yaml` or `.coderabbit.yml`, do nothing. If it still tracks
+one (a fork, or a removed App), opt out with
+`git config --local himmel.coderabbit false`, or delete the file. If it uses the
+CodeRabbit GitHub App, arm each clone once. This is a repo-local git config key,
+not an env var, and a value in `~/.gitconfig` is ignored:
+
+```bash
+git config --local himmel.coderabbit true
+```
+
+Use a git boolean (`true`, `1`, `yes` or `on`). `cr_app_state` in
+`scripts/lib/coderabbit-available.sh` puts the clone in one of four states:
+
+| State | How you get there | Effect |
+|---|---|---|
+| `armed` | the key is true, or `CR_APP=1` | `scripts/check-ci.sh` reads CodeRabbit's status and findings; a finding it posted and nobody handled blocks |
+| `not-configured` | the key is unset | gates off and silent. If `HEAD` tracks `.coderabbit.yaml` or `.coderabbit.yml`, `check-ci.sh` prints `CR-UNARMED` and exits `2` |
+| `disabled` | the key is false, `CR_APP=0`, or `CR_PROFILE=none` | gates off and silent |
+| `broken` | the key holds a value git cannot read as a boolean | gates off; `check-ci.sh` prints a warning and does not block |
+
+`CR_PROFILE=none` wins over `CR_APP`, and `CR_APP` wins over the key.
+`scripts/handover/merge-on-green.sh` records the state as `cr=<state>` in its
+audit log.
+
 ---
 
 ---
@@ -869,7 +896,7 @@ the required-environment table.
 
 With `--ask-all`, or on a computer where the installer has run before, the wizard asks about the profile (`starter`, `luna`, `operator` or `custom`; it only
 seeds the default answer at each later question), the scope
-(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on, graph choices,
+(`project` or `user`, asked only on a computer that already has himmel for every project), the vault, the handover mode, lanes, always-on,
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
@@ -1882,12 +1909,12 @@ until you run `claude mcp remove graphify -s user` and then the command above.
 
 Claude Code is the only agent graphify needs (no codex/other-CLI prerequisite).
 
-**What a graph pass spends on this machine.** The himmel graph comes from us
-with each update (`bash scripts/himmel-update.sh`); you do not build it.
+**What a graph pass spends on this machine.** Nothing schedules
+one; it runs when you start it.
 Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine's Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.
 With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.
 `node scripts/himmelctl/lib/graph-choices.js check` prints this station's
-state; `bash scripts/himmel-doctor.sh --only C88` shows it too.
+state.
 
 Graph refresh stays lean-invoke (`graphify <corpus-copy> --update`), never
 a hook; extraction backends are governed by the egress matrix; see the

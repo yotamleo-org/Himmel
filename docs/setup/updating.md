@@ -472,7 +472,7 @@ fails the update. A full update from the primary checkout also arms an hourly
 After the chain (win or lose, these never abort and always run,
 including on a chain failure), a block of **best-effort advisory
 steps** runs, among them: a codex plugin re-sync, the agent CLI sync, a
-statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
+statusLine hud re-wire, the graphify pin sync, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
@@ -492,6 +492,10 @@ checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
+
+Writing a scheduled job stops after 60 seconds without an answer, so an update
+does not stand still at the macOS permission question; the crontab entry stays as
+it was.
 
 ### Which plugins an update calls
 
@@ -936,7 +940,7 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
+`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
 `telegram`, `afk_helper`) without

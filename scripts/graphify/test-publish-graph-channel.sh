@@ -196,9 +196,6 @@ GRAPH_CHANNEL_UNPACK_LIMIT=10 run_publish
 check_eq "a graph above the unpack limit is refused rc 2" 2 "$PUB_RC"
 check_has "the refusal names the unpack limit" "file=graph.json rule=unpack-limit" "$PUB_OUT"
 check_eq "a graph above the unpack limit leaves the published one" "$UNPACK_TIP" "$(tip)"
-PUB_CAP="$(sed -n 's/^UNPACK_LIMIT=.*:-\([0-9][0-9]*\)}"$/\1/p' "$PUBLISH")"
-UPD_CAP="$(sed -n 's/.*HIMMEL_UPDATE_GRAPH_MAX_BYTES:-\([0-9][0-9]*\)}.*/\1/p' "$(dirname "$PUBLISH")/../himmel-update.sh")"
-if [ -n "$UPD_CAP" ] && [ "$PUB_CAP" = "$UPD_CAP" ]; then ok "the publisher and the updater hold the same unpack limit"; else bad "unpack limits differ: publisher '$PUB_CAP', updater '$UPD_CAP'"; fi
 
 echo "the size limit and the warning, set low"
 SIZE_TIP="$(tip)"

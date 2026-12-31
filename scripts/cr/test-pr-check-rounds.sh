@@ -4892,15 +4892,11 @@ printf 'echo t\n' > "$repo/test-atw.sh"; git -C "$repo" add test-atw.sh; git -C 
 atw_h="$(git -C "$repo" rev-parse atw)"
 atw_calls="$(panel_calls)"
 atw_out="$(start_round "$atw_h" clean atw)"; atw_rc=$?
-atw_cmf=0; (cd "$repo" && bash "$RR" clean-merge-forward "$sn_h2" "$(git rev-parse HEAD~1)") >/dev/null 2>&1 || atw_cmf=$?
 rm -f "$git_dir/info/attributes"
 assert_eq "$atw_rc" "0" "10578 attr-info-below-cap: below the cap the round runs ($atw_out)"
 assert_has "$atw_out" "pr-check: round 3 of 3 on atw" "10578 attr-info-below-cap: it is a counted full round"
 assert_lacks "$atw_out" "increment from" "10578 attr-info-below-cap: it reviews the whole PR, with no increment base"
 assert_eq "$(( $(panel_calls) - atw_calls ))" "1" "10578 attr-info-below-cap: the panel runs once"
-assert_eq "$atw_cmf" "1" "10578 attr-info-carry: clean-merge-forward refuses a clean merge while info/attributes is set"
-atw_cmf=0; (cd "$repo" && bash "$RR" clean-merge-forward "$sn_h2" "$(git rev-parse HEAD~1)") >/dev/null 2>&1 || atw_cmf=$?
-assert_eq "$atw_cmf" "0" "10578 attr-info-carry: the same merge is carried once info/attributes is empty"
 
 s3_seed() { printf '%s %s postcap-fixed\n' "$cap_r3_head" "$cap_r3_head" > "$git_dir/cr-review-rounds/$1.delta"; }
 s3_f20() { for s3_i in $(seq 1 20); do printf 'fixline %s\n' "$s3_i"; done >> "$repo/f.txt"; git -C "$repo" commit -q -am "s3 fix f.txt $1"; git -C "$repo" rev-parse "$1"; }

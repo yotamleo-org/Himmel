@@ -26,6 +26,14 @@ test("the account table has a Key column: the last 4 characters, none, or a dash
   expect(rowOf("C")).not.toContain("...");
 });
 
+test("a machine with no keyring says so once, on the Secrets tab only", () => {
+  const line = "This computer has no keyring; keys come from the file";
+  const page = (id: string, keyringAbsent: boolean) => renderConfigure({ rows: [] }, { tile: id, setup: { ...setup, keyringAbsent }, state: { plans: {}, apiRoles: null }, msgs: {} }) as string;
+  expect(page("secrets", true).split(line).length).toBe(2);
+  expect(page("secrets", false)).not.toContain(line);
+  expect(page("tracker", true)).not.toContain(line);
+});
+
 test("the intro names every account letter the page was given", () => {
   expect(text(tile(fixture(data("absent", {}))))).toContain("A run that names its account (A, B, C or D) is not affected");
 });

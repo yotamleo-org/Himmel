@@ -5,12 +5,33 @@
 # shellcheck disable=SC2086  # word-splitting a /proc line and a jq row into positionals is the point
 set -u
 
-usage() { echo "usage: tmp-reap.sh [--dry-run|--apply] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
-APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""; MAX_REAP=""
+usage() { echo "usage: tmp-reap.sh [--dry-run|--apply|--allow|--allowed] [--max-reap <N>] [--judge <pr-number>] [--session <uuid>]" ; }
+GO_FILE="${TMP_REAP_GO_FILE:-${HOME:-}/.himmel/state/tmp-reap.go}"
+PASS_FILE="${GO_FILE%.go}.passes"; ASIDE_PASSES=10; ASIDE_MAX=10; ASIDE=0
+passes_done() { local n; n="$(cat "$PASS_FILE" 2>/dev/null)"; case "$n" in ''|*[!0-9]*|???*) n=0 ;; esac; printf '%d' "$((10#$n))"; }
+machine_number() {
+    local id=""
+    if [ -n "${TMP_REAP_MACHINE_ID+set}" ]; then id="$TMP_REAP_MACHINE_ID"
+    elif [ "$(uname -s 2>/dev/null)" = Darwin ]; then id="$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice 2>/dev/null | awk -F'"' '/IOPlatformUUID/ { print $4 }')"
+    else id="$(cat /etc/machine-id 2>/dev/null)"; fi
+    [ "$id" = uninitialized ] || printf '%s' "$id" | tr -cd 'A-Za-z0-9-'
+}
+allowed() { local id; id="$(machine_number)"; [ -n "$id" ] && [ -f "$GO_FILE" ] && [ "$(cat "$GO_FILE" 2>/dev/null)" = "$id" ]; }
+APPLY=0; SCOPE_JUDGE=""; SCOPE_SESSION=""; MAX_REAP=""; HELD=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --dry-run) ;;
         --apply) APPLY=1 ;;
+        --allowed) allowed; exit ;;
+        --allow) id="$(machine_number)"
+                 [ -n "$id" ] || { echo "tmp-reap: this computer's own number cannot be read, so the clean-up stays off" >&2; exit 2; }
+                 [ -t 0 ] || { echo "tmp-reap: only a person at a terminal can allow the clean-up, so it stays off" >&2; exit 2; }
+                 printf 'Let the clean-up delete old temporary files on this computer? Type yes: '
+                 IFS= read -r answer || answer=""
+                 [ "$answer" = yes ] || { echo; echo "tmp-reap: not allowed, the clean-up stays off" >&2; exit 1; }
+                 if ! { mkdir -p "$(dirname "$GO_FILE")" && rm -f "$PASS_FILE" && printf '%s\n' "$id" > "$GO_FILE"; }; then echo "tmp-reap: cannot write $GO_FILE" >&2; exit 2; fi
+                 echo "tmp-reap: this computer now allows the clean-up; the first $ASIDE_PASSES passes only move entries aside; to take the permission back, remove $GO_FILE"
+                 exit 0 ;;
         --max-reap) shift; MAX_REAP="${1:-}"
                    case "$MAX_REAP" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
                    [ "${#MAX_REAP}" -le 9 ] || { usage >&2; exit 2; }
@@ -25,6 +46,16 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 SCOPED=0; [ -n "$SCOPE_JUDGE$SCOPE_SESSION" ] && SCOPED=1
+if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && ! allowed; then
+    APPLY=0; HELD=1
+    echo "tmp-reap: nobody has allowed the clean-up on this computer yet, so nothing is deleted. The list is what it would remove."
+    echo "tmp-reap: to let it start, a person runs: bash $(cd "$(dirname "$0")" && pwd)/tmp-reap.sh --allow"
+fi
+if [ "$APPLY" = 1 ] && [ "$SCOPED" = 0 ] && [ "$(passes_done)" -lt "$ASIDE_PASSES" ]; then
+    ASIDE=1
+    { [ -n "$MAX_REAP" ] && [ "$MAX_REAP" -lt "$ASIDE_MAX" ]; } || MAX_REAP="$ASIDE_MAX"
+    echo "tmp-reap: move-aside pass $(($(passes_done) + 1)) of $ASIDE_PASSES: nothing is deleted, at most $ASIDE_MAX entries are moved into a tmp-reap-aside folder"
+fi
 command -v jq >/dev/null 2>&1 || { echo "tmp-reap: jq is required" >&2; exit 2; }
 DARWIN=0; case "${TMP_REAP_PLATFORM:-$(uname -s 2>/dev/null)}" in Darwin|darwin) DARWIN=1 ;; esac
 if [ "$APPLY" = 1 ] && [ "$DARWIN" = 0 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is unreadable, refusing --apply" >&2; exit 2; fi
@@ -41,6 +72,7 @@ fi
 DISK_ALIAS="$DISK_ROOT"
 if [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then DISK_ROOT="$(cd "$DISK_ROOT" && pwd -P)" || DISK_ROOT=""; fi
 [ "$DISK_ROOT" != "$TMP_ROOT" ] || DISK_ROOT=""
+case "$DISK_ROOT/" in */session.t3-*/*) DISK_ROOT="" ;; esac
 ARCHIVE="${TMP_REAP_ARCHIVE_ROOT:-$HOME/.himmel/eval/archive}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
 MANIFEST="$ARCHIVE/MANIFEST.jsonl"
@@ -486,6 +518,31 @@ EOF
     grep -qF "\"id\":\"$id\"" "$MANIFEST"
 }
 
+ASIDE_STAMP="$(date +%Y%m%dT%H%M%S)-$$"
+discard() {
+    local base hold dest
+    [ "$ASIDE" = 1 ] || { rm -rf -- "$1"; return; }
+    case "$1" in
+        "${DISK_ROOT:-/nonexistent}"/*) base="$DISK_ROOT" ;;
+        "$TMP_ROOT"/*) base="$TMP_ROOT" ;;
+        *) return 1 ;;
+    esac
+    hold="$base/tmp-reap-aside-$(id -u)"
+    [ -d "$hold" ] || mkdir -m 700 -- "$hold" || return 1
+    [ ! -L "$hold" ] && [ "$(owner "$hold")" = "$(id -u)" ] || return 1
+    dest="$hold/$ASIDE_STAMP/${1#"$base"/}"
+    [ ! -e "$dest" ] && [ ! -L "$dest" ] || return 1
+    mkdir -p -- "${dest%/*}" && mv -- "$1" "$dest" && printf 'MOVED %s -> %s\n' "$1" "$dest"
+}
+discard_list() {
+    [ "$ASIDE" = 1 ] || { printf '%s' "$1" | tr '\n' '\0' | xargs -0 rm -rf --; return; }
+    local p rc=0
+    while IFS= read -r p; do [ -z "$p" ] || discard "$p" || rc=1; done <<EOF
+$1
+EOF
+    return "$rc"
+}
+
 CANDS=""
 note_keep() { KEPT=$((KEPT+1)); printf 'KEEP %-8s %9s %s (%s)\n' "$1" "-" "$2" "$3"; }
 add_reap() { CANDS="$CANDS
@@ -565,7 +622,7 @@ for fam in $FAMILIES; do
     kb="$(printf '%s' "$list" | tr '\n' '\0' | LC_ALL=C xargs -0 du -sck 2>/dev/null | awk -F'\t' '$2 == "total" { s += $1 } END { print s + 0 }')"
     fix_total=$((fix_total + ${kb:-0}))
     if [ "$APPLY" = 1 ]; then
-        if printf '%s' "$list" | tr '\n' '\0' | xargs -0 rm -rf --; then
+        if discard_list "$list"; then
             fix_reaped=$((fix_reaped + n))
             printf 'REAP fixture  %s: %d entr(ies), %sK; %d kept\n' "$fam" "$n" "${kb:-0}" "$kept"
         else
@@ -650,25 +707,56 @@ disk_reap() {
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
     USED=$((USED+1))
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
-    if [ "${3:-}" = empty ]; then
+    if [ "$ASIDE" = 1 ] && [ "${3:-}" = empty ] && [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"; return 0; fi
+    if [ "${3:-}" = empty ] && [ "$ASIDE" = 0 ]; then
         if rmdir -- "$1" 2>/dev/null; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
         elif [ ! -e "$1" ]; then printf 'REAP temp-root %s (already gone)\n' "$1"
         elif [ -n "$(ls -A "$1" 2>/dev/null)" ]; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (no longer empty)\n' "$1"
         else printf 'SKIP temp-root %s (rmdir failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
-    elif rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
+    elif discard "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); STUCK=$((STUCK+1)); fi
 }
 disk_entry() {
     local idle_min="${2:-$DISK_AGE_MIN}"
     if ! budget; then REMAINING=$((REMAINING+1)); return 0; fi
+    if [ "${3:-}" = family ] && wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
+    if [ "${3:-}" = family ] && ticket_held "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a branch, worktree or open PR has its ticket number, or that cannot be read)\n' "$1"; return 0; fi
     if disk_in_use "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
     if disk_named_known "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$1"; return 0; fi
     if young "$1" "$idle_min"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$idle_min"; return 0; fi
-    if [ "${3:-}" = family ] && wt_protected "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (registered git worktree, or the worktree list is unreadable)\n' "$1"; return 0; fi
-    if [ "${3:-}" = family ] && ticket_held "$1"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a branch, worktree or open PR has its ticket number, or that cannot be read)\n' "$1"; return 0; fi
     disk_reap "$1" "unused $idle_min min"
 }
 disk_family_entry() { disk_entry "$1" "${2:-$DISK_AGE_MIN}" family; }
+shim_dead() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(ls -A "$1" 2>/dev/null)" = codex ] && [ -L "$1/codex" ] && [ ! -e "$1/codex" ]; }
+made_by_mktemp() {
+    local LC_ALL=C r="${1##*[.-]}"
+    [ "${#r}" -eq 6 ] || return 1
+    case "$r" in *[!A-Za-z0-9]*) return 1 ;; *[A-Z]*) ;; *) return 1 ;; esac
+    local word='^[A-Z]?[a-z]+([A-Z][a-z]+)?[0-9]*$'
+    if [[ "$r" =~ $word ]]; then return 1; fi
+    case "$r" in *[a-z]*) return 0 ;; esac
+    return 1
+}
+worktree_from_outside() {
+    local list f l d
+    list="$(find "$1" -name .git \( -type f -o -type l \) 2>/dev/null)" || return 0
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        [ ! -L "$f" ] || return 0
+        l="$(cat "$f" 2>/dev/null)" || return 0
+        l="${l%%$'\n'*}"
+        case "$l" in 'gitdir: '*) ;; *) continue ;; esac
+        d="$(unset CDPATH; cd "${f%/*}" 2>/dev/null && cd "${l#gitdir: }" 2>/dev/null && pwd -P)" || return 0
+        case "$d" in "$1"/*) ;; *) return 0 ;; esac
+    done <<EOF
+$list
+EOF
+    return 1
+}
+DISK_FAMS=()
+set -f
+for fam in $FAMILIES; do DISK_FAMS+=(-o -name "$fam"); done
+set +f
 disk_sweep() {
     [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ] || return 0
     while IFS= read -r -d '' e; do
@@ -678,6 +766,7 @@ disk_sweep() {
         case "${e##*/}" in
             session.*)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
+                case "${e##*/}" in session.t3-*) KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a shared session folder, nothing in it is removed)\n' "$e"; continue ;; esac
                 idle="$DISK_SESSION_IDLE_MIN"; how=""
                 kids=("$e"/* "$e"/.[!.]* "$e"/..?*)
                 held=0
@@ -685,17 +774,16 @@ disk_sweep() {
                     if [ -e "$k" ] || [ -L "$k" ]; then held=1; break; fi
                 done
                 if [ "$held" = 0 ]; then idle="$DISK_AGE_MIN"; how=empty; fi
-                case "${e##*/}" in session.t3-*) idle="" ;; esac
-                if [ -n "$idle" ] && ! disk_in_use "$e" && ! disk_named "$e" && ! young "$e" "$idle"; then
+                if ! disk_in_use "$e" && ! disk_named "$e" && ! young "$e" "$idle"; then
                     disk_reap "$e" "idle $idle min" "$how"; continue
                 fi
                 if disk_named_dir "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (named by a scheduled job, unit or runner)\n' "$e"; continue; fi
                 for k in "${kids[@]}"; do
                     [ -e "$k" ] || [ -L "$k" ] || continue
-                    if [ -n "$idle" ]; then disk_entry "$k"; else disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"; fi
+                    disk_entry "$k"
                 done
                 ;;
-            run.*|quiet-run-*) disk_entry "$e" ;;
+            run.*|quiet-run-*.log) disk_entry "$e" ;;
             impacted-suites.*) disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN" ;;
             fast-local|tree-logs)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
@@ -705,12 +793,23 @@ disk_sweep() {
                     disk_family_entry "$k" "$DISK_SESSION_IDLE_MIN"
                 done
                 ;;
-            *) disk_family_entry "$e" ;;
+            codex-shim-*)
+                case "${e##*/codex-shim-}" in ''|*[!0-9]*) continue ;; esac
+                if shim_dead "$e"; then disk_family_entry "$e"
+                else KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (its codex link works, or it holds something else)\n' "$e"; fi
+                ;;
+            chief-route.*|chief-route-*|poller.*|poller-*|codex-shim.*|trace-lint.*|HIMMEL-*) disk_family_entry "$e" ;;
+            *)
+                made_by_mktemp "$e" || continue
+                if worktree_from_outside "$e"; then KEPT=$((KEPT+1)); printf 'KEEP temp-root %s (a linked worktree of a repository outside it, or that cannot be read)\n' "$e"; continue; fi
+                disk_family_entry "$e" "$DISK_SESSION_IDLE_MIN"
+                ;;
         esac
     done < <(find -H "$DISK_ROOT" -mindepth 1 -maxdepth 1 -user "$(id -u)" \( -name 'run.*' -o -name 'quiet-run-*.log' -o -name 'session.*' \
              -o -name 'chief-route.*' -o -name 'chief-route-*' -o -name 'poller.*' -o -name 'poller-*' \
-             -o -name 'codex-shim.*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
-             -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \) -print0 2>/dev/null)
+             -o -name 'codex-shim.*' -o -name 'codex-shim-*' -o -name 'trace-lint.*' -o -name 'HIMMEL-*' \
+             -o -name 'impacted-suites.*' -o -name 'fast-local' -o -name 'tree-logs' \
+             -o -type d \( -perm 700 -o -perm 2700 \) \( -false ${DISK_FAMS[@]+"${DISK_FAMS[@]}"} \) \) -print0 2>/dev/null)
 }
 
 while read -r tier kb kind id path; do
@@ -740,7 +839,7 @@ while read -r tier kb kind id path; do
         note_keep "$kind" "$path" "$why"
         continue
     fi
-    if rm -rf -- "$path"; then
+    if discard "$path"; then
         printf 'REAP %-8s %8sK %s\n' "$kind" "$kb" "$path"; reaped=$((reaped+1))
     else
         printf 'SKIP %-8s %8sK %s (rm failed)\n' "$kind" "$kb" "$path"; failed=$((failed+1)); STUCK=$((STUCK+1))
@@ -787,11 +886,19 @@ if [ "$APPLY" = 1 ]; then
         _tmo="$(command -v timeout || true)"
         if [ -n "$_tmo" ]; then "$_tmo" 20 bash "$_reaper" >/dev/null 2>&1 || true; else bash "$_reaper" >/dev/null 2>&1 || true; fi
     fi
-    printf 'tmp-reap: reaped %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
+    if [ "$ASIDE" = 1 ] && [ "$reaped" -gt 0 ] && [ "$failed" -eq 0 ]; then
+        printf '%s\n' "$(($(passes_done) + 1))" | atomic_write "$PASS_FILE" || echo "WARN tmp-reap: could not write $PASS_FILE, the next pass moves aside again" >&2
+    fi
+    verb=reaped; [ "$ASIDE" = 0 ] || verb="moved aside"
+    printf 'tmp-reap: %s %d dir(s), %d skipped, %dK considered, %d kept, %d remaining\n' "$verb" "$reaped" "$failed" "$total" "$KEPT" "$REMAINING"
     if [ "$SCOPED" = 0 ] && ! write_status; then
         echo "WARN tmp-reap: could not write $STATUS_FILE" >&2
     fi
     [ "$failed" -eq 0 ]
 else
-    printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (re-run with --apply to archive then reap)\n' "$total" "$KEPT" "$REMAINING"
+    if [ "$HELD" = 1 ]; then
+        printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (held until a person runs --allow)\n' "$total" "$KEPT" "$REMAINING"
+    else
+        printf 'tmp-reap: dry-run, %dK reapable, %d kept, %d beyond --max-reap (re-run with --apply to archive then reap)\n' "$total" "$KEPT" "$REMAINING"
+    fi
 fi

@@ -1,14 +1,19 @@
 // The rows of the state database that the Status page needs, in one read-only pass (I6: never opens the database for writing).
 // The database is opened through scripts/state/db.mjs openReader (readOnly + query_only), and its path comes from
 // resolveRoot, so the containment rules of the state store apply here too. What the rows mean is decided in status-model.ts.
-import { openReader, resolveRoot } from "../state/db.mjs";
+import { openReader, resolveRoot, rowLog } from "../state/db.mjs";
 import { pilotLines } from "../state/chief-order.mjs";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(sql: string): void; close(): void };
 export type DbRow = { id: string; type: string; state: string; owner: string | null; changed: string; body: Record<string, unknown> };
+type Placed = { place: string; rank: number };
+/** One write of the order of work: when, why, and each line it changed. */
+export type OrderWrite = { ts: string; why: string; changes: { id: string; before: Placed | null; after: Placed }[] };
 export type DbFacts = {
+  /** null = a file owns the order, so what moved is not in the database. */
+  orderLog?: OrderWrite[] | null;
   enabled: boolean; lastIngest: string | null;
   tickets: { key: string; state: string; malformed: boolean }[];
   prs: { repo: string; number: number; ticket: string | null; branch: string; author: string; head: string; draft: boolean }[];
@@ -18,7 +23,7 @@ export type DbFacts = {
   rows: DbRow[]; orderUnread?: boolean;
   signed: { pr: number; head: string }[];
   parked: { repo: string; name: string }[];
-  gone: { repo: string; branch: string }[];
+  gone: { repo: string; branch: string; number?: number; created?: string }[];
   /** Every recorded merge step, the oldest first: GitHub can list a pull request before the database does. */
   steps?: GoStep[];
   /** When the present head of an open pull request was first seen, by owner/name#12. */
@@ -41,7 +46,7 @@ function signedOf(rows: { number: number; head: string; step: string }[]): DbFac
 
 function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pick<DbFacts, "rows" | "orderUnread"> {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return { rows: [] };
-  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
+  const rows: DbRow[] = db.prepare("SELECT id, type, state, owner, changed, body FROM rows WHERE type IN ('work','need','list','piece','line','heading') AND (state <> 'done' OR json_extract(body,'$.pieces') IS NOT NULL) ORDER BY event_id").all()
     .map((r) => ({ id: r.id, type: r.type, state: r.state, owner: r.owner, changed: r.changed, body: JSON.parse(r.body) }));
   let order;
   try {
@@ -64,6 +69,13 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
       body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next, waits: wait ?? "", ...(stage ? { stage } : {}) } });
   }
   return { rows: visible, orderUnread: !order.length };
+}
+
+/** The writes of the database's lines. While a file owns the order they describe an order that is no longer the live one. */
+function movesOf(db: Db): OrderWrite[] | null {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rows'").all().length) return [];
+  if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) return null;
+  return rowLog(db, { type: "line" }) as OrderWrite[];
 }
 
 export const RECORD_LIMIT = 50;
@@ -101,10 +113,11 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       holds: all("SELECT ticket, kind, review_by FROM ticket_holds WHERE released_event IS NULL ORDER BY ticket, set_at").map((h) => ({ ticket: h.ticket, kind: h.kind, reviewBy: h.review_by })),
       openSubtasks: new Map(all("SELECT ticket, count(*) n FROM slices WHERE state = 'open' GROUP BY ticket").map((s) => [s.ticket, s.n])),
       ...visibleRows(db, root, onFile),
+      orderLog: movesOf(db),
       partial: new Set(all("SELECT DISTINCT ticket FROM v_partial_merges").map((p) => p.ticket)),
       signed: signedOf(all("SELECT json_extract(body,'$.number') AS number, json_extract(body,'$.head_sha') AS head, json_extract(body,'$.step') AS step FROM events WHERE kind = 'pr.go_step' ORDER BY id")),
       parked: all("SELECT d.repo, h.name FROM queue_holds h JOIN queue_docs d ON d.doc = h.doc WHERE d.state = 'active' ORDER BY d.repo, h.name").map((h) => ({ repo: h.repo, name: h.name })),
-      gone: all("SELECT repo, branch FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch })),
+      gone: all("SELECT repo, branch, number, created_at FROM prs WHERE gh_state <> 'open' ORDER BY repo, number").map((p) => ({ repo: p.repo, branch: p.branch, number: p.number, created: p.created_at })),
       steps: all(`SELECT subject, json_extract(body, '$.number') AS number, json_extract(body, '$.step') AS step, json_extract(body, '$.head_sha') AS head, ts FROM events
         WHERE kind = 'pr.go_step' ORDER BY id`)
         .map((e) => ({ ticket: e.subject, number: e.number, step: e.step, head: e.head, at: e.ts })),

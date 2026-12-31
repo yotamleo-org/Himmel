@@ -153,6 +153,7 @@ m1_want() {
 m1_want provenance-ledger state file HIMMEL_PROVENANCE_DIR 8 file
 m1_want cadence-jobs code jobs - 3 job
 m1_want bridge-unit code file - 1 unit,file
+m1_want bridge-launchagent code file HIMMELCTL_LAUNCH_AGENTS_DIR 1 file
 m1_want third-party-caches keep file - - none
 m1_want phi-roots code file - 6 line
 m1_want graphify-wiring code file - 6 mcp,json-elem,symlink
@@ -187,6 +188,7 @@ w1_writer() {
     esac
 }
 w1_writer bridge-unit scripts/himmelctl/lib/bridge-persistence.js
+w1_writer bridge-launchagent scripts/himmelctl/lib/bridge-persistence.js
 w1_writer telegram-channel "PENDING(no writer found; gap predates S6, unfiled)"
 w1_writer telegram-bridge "PENDING(no writer found; gap predates S6, unfiled)"
 w1_writer scheduled-jobs "PENDING(no writer found; gap predates S6, unfiled)"

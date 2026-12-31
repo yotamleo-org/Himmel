@@ -164,7 +164,8 @@ fleet_metadata() (
             root=$(_load_dotenv_primary_for "$root") || exit 1
             if load_policy --root "$root" HIMMEL_FLEET_CAP; then cap="${HIMMEL_FLEET_CAP:-4}"; else cap=4; fi
             case "$cap" in ''|*[!0-9]*) cap=4 ;; esac
-            jq -ne --argjson n "$target" --arg c "$cap" '$n <= ($c | tonumber)' >/dev/null || { echo 'fleet-manifest: target exceeds approved hard cap' >&2; exit 1; }
+            jq -ne --argjson n "$target" --arg c "$cap" '$n <= ($c | tonumber)' >/dev/null ||
+                { [ "$((10#$cap))" -gt 0 ] && env -u USAGE_LIFT_FILE bash "$HERE/../../lib/usage-lift.sh" opted-out; } || { echo 'fleet-manifest: target exceeds approved hard cap' >&2; exit 1; }
         fi
         result=$(printf '%s\n' "$control" | jq --arg m "$mode" --argjson n "$target" --arg t "$now" \
             '.mode=$m | .target=$n | .generation += 1 | .updated=$t | .reason="explicit control set"') || exit 1

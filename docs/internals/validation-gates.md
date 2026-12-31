@@ -254,12 +254,8 @@ dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
-Shell-unit CI runs on every pull request and is a required check (it starts with the push, in the same run as every other job: a PR's CI starts every job at once and the first failing job cancels the rest of the run; the `ci:go` label gate is retired, and the trade-off is that heavy runner minutes are spent beside review; a newer push cancels a PR's older run);
+A pull request starts `pr.yml`: the three required scans, the lints of the changed lines and the tests of its changed files (`scripts/ci/pick-tests.sh`). The full shell-unit run is `ci.yml`, on main, at every tenth merge;
 `ready-check.sh` item 2 reads its verdict.
-
-`ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`pr-policy.yml`) report
-a verdict at least as strict as the required contexts, in two checks. They are shadow checks and
-are not required until the ruleset changes ([the CI and merge flow](ci-merge-flow.md#shadow-aggregate-gates)).
 
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
@@ -445,8 +441,8 @@ A red suite outside the impacted set gets an `unselected` row. When the final ch
 suite that took under 20 seconds and it is no `run` row of `scripts/ci/final-check-scans.txt`,
 `ci-fail-record.sh` prints `add to the list: <suite>`; it changes no list.
 
-`check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
-`macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
+`check-ci.sh` does not gate on a macOS run. Every check run named
+`macos-cadence / <job>`, as older heads still carry, is left out of the
 verdict, so a red macOS run never holds a merge branch protection allows. They print under a
 `not gating` heading before the verdict line. The match is the exact prefix
 `macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
@@ -578,9 +574,6 @@ Each default above is one knob; changing it touches only the named sentence.
 
 ## Not built yet
 
-- **Two-context ruleset and auto-merge:** the ruleset requires the legacy contexts.
-  Requiring only `ci-gate` and `pr-policy-gate`, a signed stamp of the station
-  checks and `gh pr merge --auto` need a signed design and an operator ruleset step.
 - **Gate state on the Fleet page:** the himmel UI's Fleet page
   (see [Jarvis](../jarvis-subsystems.md#the-surface-the-himmel-ui-and-other-views)) shows
   each worker's stage, but not gate verdicts or trust-tier state.

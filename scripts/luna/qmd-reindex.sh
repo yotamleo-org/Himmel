@@ -9,8 +9,7 @@
 # stale index without signalling anything. This script is the RUNNER that fixes
 # that; scripts/luna/qmd-cadence.sh is the scheduler that fires it daily.
 #
-# The split is deliberate and mirrors the graphify precedent:
-# refresh-graph-map.sh is the runner, graphmap-cadence.sh the arm layer. Keeping
+# The split is deliberate: keeping
 # them separate is what lets a ship transport invoke the SAME build
 # step on demand ("ship after a successful local reindex") without re-entering a
 # scheduler.
@@ -19,7 +18,7 @@
 # `qmd embed` are plain CLI calls, so there is no bounded-session shape here — no
 # NUL stdin, no --settings auto-approve fragment, no claude invocation at all.
 # Headless-claude billing therefore does not apply: nothing in this
-# path shells `claude`, unlike refresh-graph-map.sh whose graphify backend does.
+# path shells `claude`.
 # `qmd embed` uses the machine's CONFIGURED embed model, which may be remote
 # (OpenRouter on the station): read it with scripts/luna/qmd-embed-model.sh check;
 # egress is governed by the egress matrix.
@@ -82,8 +81,7 @@
 #
 # CONCURRENCY: no lock. The scheduled task is registered with
 # MultipleInstancesPolicy=IgnoreNew, so the cadence cannot overlap ITSELF; an
-# on-demand run racing a scheduled one is left to qmd's own SQLite locking, the
-# same bet graphmap-cadence makes. Cost basis for why overlap is unlikely: a full
+# on-demand run racing a scheduled one is left to qmd's own SQLite locking. Cost basis for why overlap is unlikely: a full
 # local refresh measured 2026-07-25 took 16s (update) + 24s (embed, 457 chunks /
 # 81 docs) — a daily run has ~24h of headroom.
 #
@@ -640,6 +638,16 @@ if [ "$remote_model" -eq 1 ]; then
     USAGE_BEFORE=$(usage_read)
     USAGE_TRACK=1
     trap 'rc=$?; trap - EXIT; write_usage_row || true; exit "$rc"' EXIT
+fi
+
+if [ "$NO_CLEANUP" -eq 0 ] && [ -z "$INDEX_NAME" ] &&
+    grep -Eq '^  skills:[[:space:]]*$' "$QMD_CFG_FILE" 2>/dev/null; then
+    if ! (script_dir=$(dirname "${BASH_SOURCE[0]}") &&
+          skill_dir=$(python3 -I "$script_dir/../lib/qmd-collection-files.py" --config "$QMD_CFG_FILE" skills --root) &&
+          cd "$script_dir/../.." &&
+          bash scripts/skill-index/build-skill-index.sh --out "$skill_dir"); then
+        echo "WARN qmd-reindex: skill index rebuild failed; continuing with qmd update." >&2
+    fi
 fi
 
 echo "qmd-reindex: [1/3] qmd update"
