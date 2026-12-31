@@ -366,6 +366,9 @@ GH_STUB_MODE=unresolved t merge-with-unresolved-blocks   2 Bash "gh pr merge 42 
 GH_STUB_MODE=clean      t merge-clean-allows             0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 mv "$CRIT_LEDGER" "$CRIT_LEDGER.off"
 GH_STUB_MODE=clean      t armed-no-critic-ledger-holds   2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
+GH_STUB_MODE=clean      t merge-before-the-reviews-holds 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+err_has merge-before-the-reviews-holds "codex (hard) is not-yet-run"
 for _row in "number|gh pr merge 42 --disable-auto" \
             "flag-first|gh pr merge --disable-auto 42" \
             "url|gh pr merge https://github.com/o/r/pull/42 --disable-auto" \
@@ -379,7 +382,7 @@ done
 for _row in "s|-s" "squash|--squash" "m|-m" "merge|--merge" "r|-r" "rebase|--rebase" "d|-d" "delete-branch|--delete-branch" \
             "pin|$PIN" "pin-equals|--match-head-commit=abc123"; do
     GH_STUB_MODE=clean t "disarm-with-${_row%%|*}-refuses" 2 Bash "gh pr merge 42 --disable-auto ${_row#*|}"
-    err_has "disarm-with-${_row%%|*}-refuses" "codex (hard) cannot be read"
+    err_has "disarm-with-${_row%%|*}-refuses" "codex (hard) is not-yet-run"
 done
 for _row in "auto|gh pr merge 42 --disable-auto --auto" \
             "auto-first|gh pr merge 42 --auto --disable-auto" \
