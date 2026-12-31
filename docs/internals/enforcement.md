@@ -119,7 +119,9 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   resolution, `git diff --cc` semantics), so a merge-forward needs no
   bypass; and CI's `unchecked-mktemp-range` job runs `--range --merge-ref`
   over the PR's net diff so a commit made with the hook skipped is still
-  caught).
+  caught). The gate is himmel-only and stays out of `.pre-commit-hooks.yaml`
+  until it has run at least 14 days on main, over at least 20 merged commits
+  touching `*.sh`, with no false positive.
 - **Runtime pin (not a gate — `/himmel-doctor` C20):** the doctor FAILS (exit 1)
   when the running node major ≠ the `.nvmrc` pin, so the drift stops being
   rediscovered per session. Downgraded to a
