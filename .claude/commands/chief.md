@@ -28,8 +28,8 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
 - `--project <dir>` — record an outside project path and derive its handover
   folder while keeping the chief in this Himmel checkout (`--bucket`/`--prefix`
   override).
-- `--dry-run` — print what would be written or launched without touching files
-  or locks.
+- `--dry-run` — print what would be written or launched without writing handover
+  pages or acquiring queue locks.
 
 Record the printed `release-token:` line in the chief's first `## Results`
 bullet; releasing the lock at wrap requires it.

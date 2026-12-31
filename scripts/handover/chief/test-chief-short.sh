@@ -80,10 +80,12 @@ check "2b refused --doc start prints no launch line" "$(printf '%s\n' "$out_dup_
 
 HANDOVER_DIR="$root" bash "$QL" release "$docA" "$tokA" >/dev/null 2>&1
 
+rm -rf "$tmp/dry-work"
 rc_dry=0
-out_dry="$(chief start "$docA" --dry-run 2>&1)" || rc_dry=$?
+out_dry="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/dry-work" bash "$C" start "$docA" --dry-run ) 2>&1 )" || rc_dry=$?
 check "3 start --dry-run succeeds" "$rc_dry" "0"
 check "3 start --dry-run prints would-launch" "$(printf '%s\n' "$out_dry" | grep -c '^would-launch: ')" "1"
+check "3 start --dry-run does not create work dir" "$([ ! -e "$tmp/dry-work" ] && echo clean || echo created)" "clean"
 rc_st_dry=0
 HANDOVER_DIR="$root" bash "$QL" status "$docA" >/dev/null 2>&1 || rc_st_dry=$?
 check "3 start --dry-run leaves lock free" "$rc_st_dry" "0"
@@ -93,6 +95,8 @@ out_start="$(chief start "$docA" 2>&1)" || rc_start=$?
 check "4 start succeeds once lock is free" "$rc_start" "0"
 tokStart="$(token_of "$out_start")"
 check "4 start acquires queue lock and prints release-token" "$([ -n "$tokStart" ] && echo yes)" "yes"
+check "4 start updates release-token inside the handover page" "$(grep -cF "$tokStart" "$docA")" "1"
+check "4 start replaces old release-token inside the handover page" "$(grep -cF "$tokA" "$docA")" "0"
 check "4 start prints handover-dir" "$(printf '%s\n' "$out_start" | grep -cFx "handover-dir: $(dirname "$docA")")" "1"
 check "4 start prints launch line naming the page" "$(printf '%s\n' "$out_start" | grep -c "^launch: .*load $docA and continue")" "1"
 rc_st_held=0
@@ -103,7 +107,31 @@ rc_dup2=0
 out_dup2="$(chief start "$docA" 2>&1)" || rc_dup2=$?
 check "4b another start on the same page is refused while held" "$([ "$rc_dup2" -ne 0 ] && echo refused || echo allowed)" "refused"
 check "4b second start refusal names the held queue lock" "$(printf '%s\n' "$out_dup2" | grep -c 'queue lock is already held')" "1"
+rc_rec_held=0
+out_rec_held="$(chief recover "$docA" 2>&1)" || rc_rec_held=$?
+check "4c recover refuses while predecessor queue lock is still held" "$([ "$rc_rec_held" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "4c recover refusal names the held predecessor lock" "$(printf '%s\n' "$out_rec_held" | grep -c 'queue lock is still held')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$docA" "$tokStart" >/dev/null 2>&1
+
+bus_stub="$tmp/bus-stub"
+prof_stub="$tmp/profiles-stub.mjs"
+cat > "$prof_stub" <<'EOF'
+process.stdout.write('["himmel-bus"]\n');
+EOF
+cat > "$bus_stub" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = status ] && [ "\$2" = "$(basename "$docA" .md)" ]; then
+    echo gone
+    exit 0
+fi
+exit 1
+EOF
+chmod +x "$bus_stub"
+rc_bus_re=0
+out_bus_re="$(CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief start "$docA" --dry-run 2>&1)" || rc_bus_re=$?
+check "4d reopening a previously bound page succeeds" "$rc_bus_re" "0"
+check "4d reopening a previously bound page picks a fresh bus session" "$(printf '%s\n' "$out_bus_re" | grep -cFx "would-session: $(basename "$docA" .md)-r2")" "1"
+check "4d reopening links previous bus identity with --predecessor" "$(printf '%s\n' "$out_bus_re" | grep -c -- "--predecessor $(basename "$docA" .md)")" "1"
 
 foreign="$tmp/outside-app"
 mkdir -p "$foreign"
@@ -139,6 +167,7 @@ cat > "$docP" <<EOF
 ## Live state
 
 workers: \`N1:A-N1-1111aaaa:tok-n1:101\` \`N2:A-N2-2222bbbb:tok-n2:102\`
+lockless: N9 (codex) ${tmp}/n9.md
 queue: APP-42 open PR 99 | APP-43 queued
 last GO: 98:deadbeef
 acked: none
@@ -154,16 +183,18 @@ Keep APP-42 moving and start APP-43 once N1 lands.
 
 ## Results (newest at the bottom)
 EOF
-printf '{"schema":1,"workers":[{"label":"N1","doc":"%s/n1.md"}]}\n' "$tmp" > "${docP%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N1","doc":"%s/n1.md","lane":"claude","added":"2026-12-31T01:00:00Z"},{"label":"N2","doc":"%s/n2.md","lane":"codex","added":"2026-12-31T01:05:00Z"}]}\n' "$tmp" "$tmp" > "${docP%.md}.fleet.json"
 
+rm -rf "$tmp/dry-rec-work"
 rc_rdry=0
-out_rdry="$(chief recover "$docP" --dry-run 2>&1)" || rc_rdry=$?
+out_rdry="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$tmp/dry-rec-work" bash "$C" recover "$docP" --dry-run ) 2>&1 )" || rc_rdry=$?
 check "6 recover --dry-run succeeds" "$rc_rdry" "0"
 docP_next_dry="$(printf '%s\n' "$out_rdry" | sed -n 's/^would-doc: //p')"
 check "6 recover --dry-run does not create next page" "$([ ! -e "$docP_next_dry" ] && echo clean)" "clean"
+check "6 recover --dry-run does not create work dir" "$([ ! -e "$tmp/dry-rec-work" ] && echo clean || echo created)" "clean"
 
 rc_rec=0
-out_rec="$(chief recover "$docP" 2>&1)" || rc_rec=$?
+out_rec="$(CHIEF_BUS_PROFILES_MJS="$prof_stub" CHIEF_BUS_CLI="$bus_stub" chief recover "$docP" 2>&1)" || rc_rec=$?
 check "7 recover succeeds without chief-kit" "$rc_rec" "0"
 docP2="$(printf '%s\n' "$out_rec" | sed -n 's/^doc: //p')"
 tokP2="$(token_of "$out_rec")"
@@ -172,13 +203,25 @@ check "7 recover bumps letter to B" "$(basename "$docP2")" "OUTSIDEAPP-nextleg-$
 bt="$(printf '\140')"
 want_workers="workers: ${bt}N1:A-N1-1111aaaa:tok-n1:101${bt} ${bt}N2:A-N2-2222bbbb:tok-n2:102${bt}"
 check "7 recover carries running workers verbatim" "$(grep -cF "$want_workers" "$docP2")" "1"
+check "7 recover carries lockless row verbatim" "$(grep -cF "lockless: N9 (codex) ${tmp}/n9.md" "$docP2")" "1"
 check "7 recover carries open work queue verbatim" "$(grep -cF 'queue: APP-42 open PR 99 | APP-43 queued' "$docP2")" "1"
 check "7 recover carries epics, decisions, priority" "$(grep -cE '^(epics: APP-10=2|decisions: ship short chief first|priority: APP-42 APP-43)$' "$docP2")" "3"
 check "7 recover carries Current direction" "$(grep -cF 'Keep APP-42 moving and start APP-43 once N1 lands.' "$docP2")" "1"
 check "7 recover preserves outside --project in recovered page" "$(grep -cF "$foreign" "$docP2")" "1"
-check "7 recover carries fleet manifest sidecar" "$([ -f "${docP2%.md}.fleet.json" ] && grep -c '"label":"N1"' "${docP2%.md}.fleet.json")" "1"
+check "7 recover carries both fleet manifest workers with lane and added" "$(jq -r '[.workers[] | "\(.label):\(.lane):\(.added)"] | join(",")' "${docP2%.md}.fleet.json")" "N1:claude:2026-12-31T01:00:00Z,N2:codex:2026-12-31T01:05:00Z"
+check "7 recover links bus predecessor on launch line" "$(printf '%s\n' "$out_rec" | grep -c -- "--predecessor $(basename "$docP" .md)")" "1"
+check "7 recover writes predecessor handover relay file" "$(cat "$BRIDGE_ROOT/consoles/$(basename "$docP" .md).md.handover" 2>/dev/null)" "$(basename "$docP2" .md)"
 check "7 recover acquires queue lock on recovered page" "$([ -n "$tokP2" ] && echo yes)" "yes"
 check "7 recover writes no unresolved placeholders" "$(grep -c '{{' "$docP2")" "0"
+
+rc_rec_twice=0
+out_rec_twice="$(chief recover "$docP" 2>&1)" || rc_rec_twice=$?
+check "7a recovering the same predecessor twice is refused" "$([ "$rc_rec_twice" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "7a double-recovery refusal names already recovered" "$(printf '%s\n' "$out_rec_twice" | grep -c 'already recovered')" "1"
+rc_start_old=0
+out_start_old="$(chief start "$docP" 2>&1)" || rc_start_old=$?
+check "7a starting an already-recovered predecessor is refused" "$([ "$rc_start_old" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "7a starting an already-recovered predecessor names already recovered" "$(printf '%s\n' "$out_start_old" | grep -c 'already recovered')" "1"
 
 rc_rec_dup=0
 out_rec_dup="$(chief start "$docP2" 2>&1)" || rc_rec_dup=$?
@@ -186,13 +229,50 @@ check "7b second start on recovered page is refused while lock is held" "$([ "$r
 check "7b recovered-page duplicate refusal names the held queue lock" "$(printf '%s\n' "$out_rec_dup" | grep -c 'queue lock is already held')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$docP2" "$tokP2" >/dev/null 2>&1
 
+mkdir -p "$(dirname "$docP2")/specs/decisions"
+printf '# Current direction, full text\nRuling 1 verbatim.\n' > "$(dirname "$docP2")/specs/decisions/chief-direction-2026-12-31.md"
+awk '
+    $0 == "## Current direction" { print; print ""; print "Full original text: specs/decisions/chief-direction-2026-12-31.md"; next }
+    { print }
+' "$docP2" > "$docP2.tmp" && mv "$docP2.tmp" "$docP2"
+out_xb="$(chief recover "$docP2" --bucket moved-app 2>&1)"
+rc_xb=$?
+docXB="$(printf '%s\n' "$out_xb" | sed -n 's/^doc: //p')"
+tokXB="$(token_of "$out_xb")"
+check "7c cross-bucket recover succeeds" "$rc_xb" "0"
+check "7c cross-bucket recover copies direction companion file" "$([ -f "$(dirname "$docXB")/specs/decisions/chief-direction-2026-12-31.md" ] && grep -c 'Ruling 1 verbatim.' "$(dirname "$docXB")/specs/decisions/chief-direction-2026-12-31.md")" "1"
+HANDOVER_DIR="$root" bash "$QL" release "$docXB" "$tokXB" >/dev/null 2>&1
+
+reg_file="$tmp/collision-registry.json"
+mkdir -p "$tmp/other/outside-app"
+printf '{"repos":{"outside-app":{"path":"%s/other/outside-app","jira_project":"OTHER"}}}\n' "$tmp" > "$reg_file"
+out_col_new="$(HANDOVER_REGISTRY="$reg_file" chief new --project "$foreign" --bucket custom-app 2>&1)"
+rc_col_new=$?
+docCol="$(printf '%s\n' "$out_col_new" | sed -n 's/^doc: //p')"
+tokCol="$(token_of "$out_col_new")"
+check "7d collision outside-project new with --bucket succeeds" "$rc_col_new" "0"
+HANDOVER_DIR="$root" bash "$QL" release "$docCol" "$tokCol" >/dev/null 2>&1
+out_col_start="$(HANDOVER_REGISTRY="$reg_file" chief start "$docCol" 2>&1)"
+rc_col_start=$?
+tokColS="$(token_of "$out_col_start")"
+check "7d plain start on collision outside-project page inherits recorded bucket" "$rc_col_start" "0"
+HANDOVER_DIR="$root" bash "$QL" release "$docCol" "$tokColS" >/dev/null 2>&1
+out_col_rec="$(HANDOVER_REGISTRY="$reg_file" chief recover "$docCol" 2>&1)"
+rc_col_rec=$?
+docCol2="$(printf '%s\n' "$out_col_rec" | sed -n 's/^doc: //p')"
+tokCol2="$(token_of "$out_col_rec")"
+check "7d plain recover on collision outside-project page inherits recorded bucket" "$rc_col_rec" "0"
+HANDOVER_DIR="$root" bash "$QL" release "$docCol2" "$tokCol2" >/dev/null 2>&1
+
 rc_miss=0
-chief start "$tmp/no-such-page.md" >/dev/null 2>&1 || rc_miss=$?
+out_miss="$(chief start "$tmp/no-such-page.md" 2>&1)" || rc_miss=$?
 check "8 start refuses missing handover page" "$rc_miss" "1"
+check "8 start missing page names missing handover page" "$(printf '%s\n' "$out_miss" | grep -c 'handover page does not exist or is not readable')" "1"
 
 rc_noarg=0
-chief start >/dev/null 2>&1 || rc_noarg=$?
+out_noarg="$(chief start 2>&1)" || rc_noarg=$?
 check "8b start without path exits 1" "$rc_noarg" "1"
+check "8b start without path names missing path argument" "$(printf '%s\n' "$out_noarg" | grep -c 'start requires a handover page path')" "1"
 
 for cmd_verb in new start recover; do
     check "9 .claude/commands/chief.md documents /chief $cmd_verb" "$(grep -cF "/chief $cmd_verb" "$REPO_REAL/.claude/commands/chief.md")" "1"

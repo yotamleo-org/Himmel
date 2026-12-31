@@ -51,7 +51,8 @@ esac
 - `/chief next [--doc <page>]` — successor handover keeping predecessor
   artifacts; inherits the recorded project path unless `--project` is passed.
 - `--project <dir>` / `--bucket <slug>` / `--prefix <P>` / `--dry-run` —
-  override the derived project or naming, or preview without writing.
+  override the derived project or naming, or preview without writing handover
+  pages or acquiring queue locks.
 
 Record the printed `release-token:` line in the chief's first `## Results`
 bullet; releasing the lock at wrap requires it.

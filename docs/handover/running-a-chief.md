@@ -65,7 +65,7 @@ and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
 at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 newer (`bash scripts/himmel-update.sh` brings it current).
 
-When Telegram is configured ([`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief)),
+When Telegram is configured and the chief's inbox is armed or registered in T3 ([`../telegram-bridge.md`](../telegram-bridge.md#messaging-a-running-chief)),
 operator messages arrive via `/chief <session> <text>`. Reply to an ask with
 `bun scripts/telegram/chief-route.ts reply --kind chief-reply <chat_id> <text>`
 and send status updates with
