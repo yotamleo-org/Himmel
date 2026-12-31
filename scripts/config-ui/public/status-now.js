@@ -3,7 +3,7 @@ import { btn, fmt, link, make } from "./status.js";
 import { unreadList } from "./status-notes.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8, PARKED_SHOWN = 5;
-const FRONT_STATES = ["BEING BUILT", "WAITS FOR YOU", "IN REVIEW", "PART ON MAIN", "LET GO", "MERGING", "WAITING", "BLOCKED", "MERGED", "NOBODY", "WAITS", "NEXT"];
+const FRONT_STATES = ["BEING BUILT", "WAITS FOR YOU", "IN REVIEW", "PART ON MAIN", "NOT KNOWN", "LET GO", "MERGING", "WAITING", "BLOCKED", "MERGED", "NOBODY", "WAITS", "NEXT"];
 const FRONT_STATE = new RegExp(`^(${FRONT_STATES.join("|")})(?::\\s*|\\s+[—–-](?:\\s+|$)|$)`);
 const FRONT_PRIO = /^(Highest|High|Medium|Low|Lowest)(?:[,;:]\s*|\.\s+|\s*[·—–]\s*|\s+-\s+|\s+(?=\()|\.?$)/i;
 

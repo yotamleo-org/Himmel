@@ -1108,6 +1108,8 @@ test("14220: front line notes show plain state and priority labels without losin
   expect(parseFrontNote("NEXT: High. Ready to start.")).toEqual({ state: "next", priority: "High", text: "Ready to start." });
   expect(parseFrontNote("WAITS FOR YOU: Medium — needs a pick.")).toEqual({ state: "waits for you", priority: "Medium", text: "needs a pick." });
   expect(parseFrontNote("MERGING: Low, final check.")).toEqual({ state: "merging", priority: "Low", text: "final check." });
+  expect(parseFrontNote("NOT KNOWN: High, waiting on the status check.")).toEqual({ state: "not known", priority: "High", text: "waiting on the status check." });
+  expect(parseFrontNote("NOT KNOWN")).toEqual({ state: "not known", priority: "", text: "" });
   expect(parseFrontNote("BEING BUILT: High traffic slows the month.")).toEqual({ state: "being built", priority: "", text: "High traffic slows the month." });
   expect(parseFrontNote("MERGING: Low-latency path is green.")).toEqual({ state: "merging", priority: "", text: "Low-latency path is green." });
   expect(parseFrontNote("BEING BUILT: Highest")).toEqual({ state: "being built", priority: "Highest", text: "" });
