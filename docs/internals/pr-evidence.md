@@ -71,6 +71,8 @@ record-on-boat.sh --ticket <KEY> --pr <N> --slug <owner/name> --out <dir> [--pin
 compose.mjs build ... --before <dir>/before --after <dir>/after --boat-record <dir>/boat.json [--mutant <dir>/mutant]
 ```
 
+Before the script rents a machine, it asks `boat-pool.sh scan`, the secret scan of every other rented run, about the folder it sends, the command and, for a recording with a pin, the commits that are not on `main`. A finding, or a scan that could not run, ends the recording as `scan-refused`, and nothing is sent.
+
 The machine keeps a record of the one command it ran, and `build` accepts such a recording only with that record and only when it fits both sides (`boat-unproven` otherwise). The script deletes the machine only after the record and the fetched files agree; otherwise it names the machine, which ends on its own, and the record with it.
 
 Before the first side the same command puts Node and Bun on the machine, in the versions and with the checksums that `scripts/vm/ci-runner/check25-tools.sh` names at the `main` commit of the recording. The recorder runs with these, and so does the driver, on every side. It stops before any side with `tool-download`, `tool-checksum`, `tool-unpack`, `tool-version` or `tool-install` and the tool's name; pins that cannot be read refuse as `tool-pin-unreadable`. The bundle's `manifest.json` names both versions under `boat.tools`, or `instabox.tools` for a recording made on InstaBox. A driver that uses `node` needs no `# tools:` line. One that uses `bun` must name it: without the line it gets the machine's own `bun` or none. `npm` and `npx` stay the machine's own.
