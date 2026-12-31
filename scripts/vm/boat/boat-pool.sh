@@ -106,24 +106,26 @@ offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use;
         [[ "$one" == *'"state":"warm"'* && "$one" == *'"busy":null'* && "$one" =~ \"last_used\":([0-9.]+) ]] &&
             OFFERS="$OFFERS${one%%\"*}=${BASH_REMATCH[1]} "
     done
+    [ "$N_ALL" -le "$ALL_MOST" ] || ALL_MOST="$N_ALL"
+    [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
 }
-# $1 is the state before the lease, SEEN_AFTER the one after it. False when the pool has an idle sandbox that both
-# did not have, or fewer places than were kept at any look of this wait (KEPT_MOST). A booking that is taken back does not count: each refused start
-# makes one, and waiting runs would wake each other; the longest sleep covers it.
+# $1 is the state before the lease, SEEN_AFTER the one after it; SAW_NONE says the lease found no idle sandbox.
+# False when the pool has an idle sandbox the waiting run did not pass over, or a kept sandbox and its place are
+# both gone since any look of this wait. A booking that is taken back does not count: each refused start makes
+# one, and waiting runs would wake each other; the longest sleep covers it.
 nothing_new() {
     local had after one
-    [ "$POOL_TEXT" != "$1" ] || [ "$SEEN_AFTER" != "$1" ] || return 0
+    [[ "$POOL_TEXT" != "$1" || "$SEEN_AFTER" != "$1" || (-n "$SAW_NONE" && "$1" == *'"busy":null'*) ]] || return 0
     offers "$SEEN_AFTER"
     after="$OFFERS"
     offers "$1"
     had="$OFFERS"
-    [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
+    [ -z "$SAW_NONE" ] || had=" "
     offers "$POOL_TEXT"
     for one in $OFFERS; do
         [[ "$had" == *" $one "* && "$after" == *" $one "* ]] || return 1
     done
-    [ "$N_ALL" -ge "$KEPT_MOST" ] || return 1
-    [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
+    [ "$N_KEPT" -ge "$KEPT_MOST" ] || [ "$N_ALL" -ge "$ALL_MOST" ]
 }
 wait_change() { # $1 the pool state seen, $2 the pause, $3 the longest sleep, $4 what still counts as no change
     local began="$SECONDS"
@@ -529,7 +531,7 @@ still_allowed() {
 }
 lease() {
     local out old_id old_slot reason rc
-    CAPACITY=""
+    CAPACITY="" SAW_NONE=""
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)
             | select(.id | IN($ready[]) | not)]
@@ -586,7 +588,7 @@ lease() {
             log "deleted idle $old_id of another configuration to make room"
             lease "$@"
             return ;;
-        full) CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
+        full) SAW_NONE=1 CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
         *) return 3 ;;
     esac
     if [ "$verb" = acquire ]; then
@@ -1559,7 +1561,7 @@ cmd_run() {
                 [ "$WAITED" -lt "$WAIT" ] || { log "${CAPACITY:-every sandbox is busy and the pool is full}"; exit 125; }
                 left=$((WAIT - WAITED))
                 pool_text
-                SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0
+                SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0 ALL_MOST=0
                 before_expiry "$seen" $((left < 60 ? left : 60))
                 wait_change "$seen" 5 "$REPLY" nothing_new
                 WAITED=$((WAITED + SLEPT))
@@ -1664,7 +1666,7 @@ cmd_fanout() {
         rc=$?
         if [ "$rc" = 3 ] && [ "$got" = 0 ] && [ "$WAITED" -lt "$WAIT" ]; then
             pool_text
-            SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0
+            SEEN_AFTER="$POOL_TEXT" KEPT_MOST=0 ALL_MOST=0
             before_expiry "$seen" $((WAIT - WAITED < 60 ? WAIT - WAITED : 60))
             wait_change "$seen" 5 "$REPLY" nothing_new
             WAITED=$((WAITED + SLEPT))

@@ -438,7 +438,7 @@ quiet() { # $1 before, $2 after, then each later look
     (
         eval "$(sed -n '/^offers() {/,/^}/p; /^nothing_new() {/,/^}/p' "$POOL_SH")"
         # shellcheck disable=SC2034
-        before="$1" SEEN_AFTER="$2" KEPT_MOST=0
+        before="$1" SEEN_AFTER="$2" KEPT_MOST=0 ALL_MOST=0 SAW_NONE="${SAW:-}"
         shift 2
         # shellcheck disable=SC2034
         for POOL_TEXT in "$@"; do nothing_new "$before" || exit 1; done
@@ -452,6 +452,10 @@ check "an idle sandbox the waiter passed over does not wake it" quiet "$idle" "$
 check "a place that is gone wakes the waiter" wakes "$taken" "$taken" ""
 check "a place that is booked again does not wake the waiter" quiet "$taken" "$taken" "$booked"
 check "a sandbox that was booked, then ran, then is gone wakes the waiter" wakes "$booked" "$booked" "$(box n warm 5 '{"pid":1}')" ""
+SAW=1 check "a reservation taken back before the second look wakes the waiter" wakes "$idle" "$idle" "$idle"
+two="$taken,$(box b warm 5 '{"pid":1}')"
+check "a place freed while another is booked wakes the waiter" wakes "$two,$booked" "$two,$booked" "$taken,$booked"
+check "a sandbox that ran at the second look, then is gone wakes the waiter" wakes "$booked" "$(box n warm 5 '{"pid":1}')" ""
 check "a booking that is taken back does not wake the waiter" quiet "$taken $booked" "$taken $booked" "$taken"
 
 busy_case wait-freed
