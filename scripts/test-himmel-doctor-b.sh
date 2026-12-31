@@ -1708,27 +1708,33 @@ if ! c40_precond stale; then fail "C40 backlog: precondition — stub did not an
 else
     out="$(C40_PENDING=462 c40_run stale)"
     if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '462 docs not embedded, invisible to vec search' && grepq "$out" -F 'qmd-reindex.sh'; then
-        pass "C40 backlog 462 -> WARN naming count and the fix"
+        pass "C40 backlog 462 (above floor 400) -> WARN naming count and the fix"
     else
         fail "C40 backlog 462 -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=50 c40_run stale)"
-    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '50 docs not embedded'; then
-        pass "C40 backlog at the floor (50) -> WARN"
+    out="$(C40_PENDING=400 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '400 docs not embedded'; then
+        pass "C40 backlog at the floor (400) -> WARN"
     else
         fail "C40 backlog at floor -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
-    out="$(C40_PENDING=49 c40_run stale)"
+    out="$(C40_PENDING=399 c40_run stale)"
     if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
-        pass "C40 backlog just under the floor (49) -> INFO only"
+        pass "C40 backlog just under the floor (399) -> INFO only"
     else
-        fail "C40 backlog 49 -> $(printf '%s' "$out" | grep -A1 C40)"
+        fail "C40 backlog 399 -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
     out="$(C40_PENDING=462 HIMMEL_DOCTOR_QMD_PENDING_WARN=1000 c40_run stale)"
     if grepq "$out" 'INFO C40-qmd-vec' && ! grepq "$out" 'WARN C40-qmd-vec'; then
-        pass "C40 HIMMEL_DOCTOR_QMD_PENDING_WARN raises the floor"
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN raises the floor"
     else
-        fail "C40 floor override -> $(printf '%s' "$out" | grep -A1 C40)"
+        fail "C40 floor override raise -> $(printf '%s' "$out" | grep -A1 C40)"
+    fi
+    out="$(C40_PENDING=300 HIMMEL_DOCTOR_QMD_PENDING_WARN=200 c40_run stale)"
+    if grepq "$out" 'WARN C40-qmd-vec' && grepq "$out" -F '300 docs not embedded'; then
+        pass "C40 control: HIMMEL_DOCTOR_QMD_PENDING_WARN lowers the floor below 400"
+    else
+        fail "C40 floor override lower -> $(printf '%s' "$out" | grep -A1 C40)"
     fi
 fi
 rm -rf "$c40_t"

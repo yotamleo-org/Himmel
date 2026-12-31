@@ -221,7 +221,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |
 | `cadence:vault-stall-repair` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall worker repaired a known-benign refusal under handovers/ (to the live chief first, here only when none is live). |
 | `cadence:vm-maintain-cadence` | monitor | `scripts/vm/vm-maintain-cadence.sh` | The vm-maintain-cadence scheduled worker reported a failure. |
-| `cadence:graph-channel-publish` | monitor | `scripts/graphify/publish-graph-channel.sh` | The graph-channel-publish scheduled worker reported a failure. |
 | `cadence:librarian` | monitor | `scripts/handover/librarian-cadence.sh` | The librarian scheduled worker reported a failure. |
 | `cadence:qmd-outage` | monitor | `scripts/himmel-doctor.sh` | The doctor found the qmd server refusing connections where qmd is set up. |
 | `cadence:qmd-reindex` | monitor | `scripts/luna/qmd-cadence.sh` | The qmd-reindex scheduled worker reported a failure. |
@@ -229,7 +228,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:state-feed` | monitor | `scripts/state/state-feed-cadence.sh` | The state-feed scheduled worker reported a failure. |
 | `cadence:state-chores` | monitor | `scripts/state/state-feed-cadence.sh` | The state-chores scheduled worker reported a failure. |
 | `cadence:himmel-update` | monitor | `scripts/himmel-update-cadence.sh` | The himmel-update scheduled worker reported a failure. |
-| `cadence:graph-config-unreadable` | monitor | `scripts/graphify/refresh-graph-map.sh` | The graph-config-unreadable scheduled worker reported a failure. |
 | `cadence:pipeline-harvest` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest scheduled worker reported a failure. |
 | `cadence:pipeline-harvest-enrich-queue` | monitor | `scripts/luna/enrich-queue-alert.sh` | The clip enrichment queue has not fallen for several nights. |
 | `cadence:pipeline-harvest-x-media` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest-x-media scheduled worker reported a failure. |
@@ -242,8 +240,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:security-audit` | escalate | `scripts/security/security-audit-cadence.sh` | security-audit: 2 new high or critical findings. Cause: new-high-critical findings in the dependency audit. Blocks: nothing yet. Do: read the audit log and decide which finding to fix |
 | `cadence:snyk-scan` | escalate | `scripts/security/snyk-scan-cadence.sh` | snyk-scan: the scan found high findings. Cause: high-findings. Blocks: nothing yet. Do: read the scan log and decide which finding to fix |
 | `cadence:api-credit` | escalate | `scripts/handover/morning-report-cadence.sh` | api-credit: prepaid API credit lapses unused on 2030-06-09. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page |
-| `cadence:graph-key-*` | escalate | `scripts/graphify/semantic-update.sh` | graph-key-A: account A API key rejected. Cause: HTTP 401 or 403 from the provider. Blocks: the semantic graph update for that account. Do: rotate that account's key file, or remove the account from the route |
-| `cadence:graph-semantic-*` | monitor | `scripts/graphify/graph-cadence.sh` | Any `cadence:graph-semantic-*` kind: a scheduled worker of that family reported a failure. |
+| `cadence:graph-key-*` | escalate | `scripts/api-lane/claude-api.sh` | graph-key-A: account A API key rejected. Cause: the provider answered invalid api key. Blocks: API calls of the graphify role for that account. Do: rotate that account's key file, or remove the account from the route |
 | `cadence:vm-maintain-login-*` | escalate | `scripts/vm/vm-maintain.sh` | Any `cadence:vm-maintain-login-*` kind: a test VM is signed out of an account, which only the operator can sign back in. |
 | `cadence:grafana-Flow_run_truncated` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run truncated. |
 | `cadence:grafana-Flow_run_error` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Flow run error. |

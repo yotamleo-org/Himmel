@@ -37,7 +37,7 @@ clone the script sits in; set it when you run a copy from elsewhere). This is **
 bootstrap (no node/CLI/vault install — that is a later epic); it wires the
 himmel-specific bits the usage-cap auto-arm chain needs, plus the
 one thing macOS genuinely had no install path for at all: `uv` and `bun`, both
-hard dependencies elsewhere in the harness (graphify; the qmd fork
+hard dependencies elsewhere in the harness (pre-commit; the qmd fork
 updater/jira CLI fallback). Requires **Homebrew** — installs `uv`/`bun` via it
 (never a curl-pipe installer here), and fails loud naming
 [brew.sh](https://brew.sh) if it is absent.

@@ -152,8 +152,7 @@ answer is rarely the root file. When reference detail already exists in a
 
 ## Rule tags — enforced vs prose
 
-Every rule line (a column-0 `-`/`*` bullet) of `CLAUDE.md` (outside the
-upstream-owned `## graphify` section), `docs/handover/worker-preface.md`,
+Every rule line (a column-0 `-`/`*` bullet) of `CLAUDE.md`, `docs/handover/worker-preface.md`,
 `docs/handover/worker-preface-native.md` and `docs/handover/chief-template.md`
 ends with a tag on its last line: `[enforced: <name>]` when a hook or gate backs
 it, else `[prose]`. A `[prose]` rule is the escalation backlog (see the layering

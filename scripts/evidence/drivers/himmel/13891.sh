@@ -18,7 +18,6 @@ echo "claude-pair names $pair, claude_floor names $floor"
 echo "2. every eval runner and smoke test default names its 5.6 model, and none names Opus or Sonnet 5.5"
 for row in \
     "opus 1 scripts/eval/docs-review/run.sh" \
-    "sonnet 1 scripts/eval/graphify-ab/run.sh" \
     "opus 1 scripts/eval/lib/disjoint-graders.sh" \
     "opus 2 scripts/eval/prose-ablation/measure/judge.py" \
     "sonnet 1 scripts/eval/prose-ablation/measure/run_one.py" \

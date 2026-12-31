@@ -90,7 +90,7 @@
     { "path": "t3", "protected": true, "owner": "scripts/hooks/guard-t3-thread-tools.sh", "kind": "record", "explanation": "T3 Code instance settings." },
     { "path": "egress", "protected": true, "owner": "scripts/guardrails/egress-matrix-eval.mjs", "kind": "schema", "explanation": "Egress consents and endpoints." },
     { "path": "egress.openrouter_salus_blocked", "protected": true, "owner": "scripts/lib/salus-model-blocklist.mjs", "kind": "schema", "explanation": "Model vendors, or full vendor/model names, that never see salus content through OpenRouter. Empty by default." },
-    { "path": "graphify", "protected": true, "owner": "scripts/himmelctl/lib/graph-choices.js", "kind": "schema", "explanation": "Graph consents and the station's graph choice." },
+    { "path": "graphify", "protected": true, "owner": "scripts/himmelctl/lib/graph-choices.js", "kind": "schema", "explanation": "Consents and repos the graphify egress fence reads." },
     { "path": "telegram", "protected": true, "owner": "scripts/telegram/routes.ts", "kind": "record", "explanation": "Telegram chats and routing." },
     { "path": "api_lane", "protected": true, "owner": "scripts/api-lane/station-fallback.mjs", "kind": "schema", "explanation": "Station owner's API spend grants." },
     { "path": "models", "protected": true, "owner": "scripts/lib/supported-models.cjs", "kind": "schema", "explanation": "Preferred model per family." },

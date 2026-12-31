@@ -1,6 +1,6 @@
 <svg class="himmel-where" xmlns="http://www.w3.org/2000/svg" width="960" height="368" viewBox="0 0 960 368" role="img" aria-labelledby="himmel-where-t himmel-where-d">
 <title id="himmel-where-t">himmel: what runs where</title>
-<desc id="himmel-where-d">Three places in a himmel setup: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit/push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine (local UI, /pr-check review engine, chief/worker fleet, /afk-shift, and install/upgrade/uninstall); and the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, qmd search, graphify maps, and Telegram mobile alerts.</desc>
+<desc id="himmel-where-d">Three places in a himmel setup: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit/push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine (local UI, /pr-check review engine, chief/worker fleet, /afk-shift, and install/upgrade/uninstall); and the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, qmd search, and Telegram mobile alerts.</desc>
 <defs>
   <pattern id="himmel-where-dots" width="24" height="24" patternUnits="userSpaceOnUse">
     <circle class="dot" cx="2" cy="2" r="1"/>
@@ -123,7 +123,7 @@
 <circle cx="676" cy="190.5" r="2.8" fill="var(--hc-warn)"/>
 <text class="copy" x="688" y="194">Cross-session markdown handovers</text>
 <circle cx="676" cy="212.5" r="2.8" fill="var(--hc-warn)"/>
-<text class="copy" x="688" y="216">Local qmd search &amp; graphify maps</text>
+<text class="copy" x="688" y="216">Local qmd search</text>
 <circle cx="676" cy="234.5" r="2.8" fill="var(--hc-warn)"/>
 <text class="copy" x="688" y="238">Optional Telegram mobile alerts</text>
 <rect x="670" y="262" width="254" height="26" rx="7" fill="var(--hc-panel)" stroke="var(--hc-line)" stroke-width="1"/>

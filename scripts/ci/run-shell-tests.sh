@@ -347,8 +347,6 @@ _suite_timeout_for() {
       printf '1250' ;;
     scripts/himmelctl/test/test-wizard-probes.sh|*/scripts/himmelctl/test/test-wizard-probes.sh)
       printf '1200' ;;
-    scripts/graphify/test-refresh-graph-map.sh|*/scripts/graphify/test-refresh-graph-map.sh)
-      printf '550' ;;
     scripts/hooks/test-block-write-into-main-checkout.sh|*/scripts/hooks/test-block-write-into-main-checkout.sh)
       printf '1200' ;;
     scripts/handover/chief-kit/test-gen-briefs.sh|*/scripts/handover/chief-kit/test-gen-briefs.sh)

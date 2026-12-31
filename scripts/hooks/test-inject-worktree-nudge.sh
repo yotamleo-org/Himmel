@@ -31,6 +31,18 @@ is0() {
 }
 
 SANDBOX=$(mktemp -d)
+mkdir -p "$SANDBOX/lp-home" "$SANDBOX/lp-dir"
+cat > "$SANDBOX/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$SANDBOX/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE -u CLAUDE_CONFIG_DIR -u HIMMEL_INSTALLED_PLUGINS_JSON ${lang_set:+"$lang_set"} HOME="$SANDBOX/lp-home" GIT_CEILING_DIRECTORIES="$SANDBOX" BASH_ENV="$SANDBOX/lang-probe.sh" LANG_SEEN="$SANDBOX/lang-seen" HIMMEL_WORKTREE_NUDGE=off CLAUDE_PROJECT_DIR="$SANDBOX/lp-dir" \
+        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$SANDBOX/lang-seen")|"
+done
+if [ "$lang_seen" = 'C|en_US.UTF-8|unset|' ]; then pass "14303 inject-worktree-nudge starts with a language"; else fail "14303 inject-worktree-nudge starts with a language ($lang_seen)"; fi
 
 mkrepo() {
     mkdir -p "$1"
@@ -213,6 +225,7 @@ case "$(printf '%s' "$out" | grep -c '^</system-reminder>$')" in 1) pass "T24b .
 has "T24c ...the path is withheld, the nudge still fires" "$out" "path withheld"
 SPC="$SANDBOX/sp ace repo"
 mkrepo "$SPC" main
+SPC="$(cd "$SPC" && pwd -P)"
 has "T24d a launched checkout path with a space is shown single-quoted" "$(run 1 "$SPC")" "'$SPC'"
 CDHOOK="$SANDBOX/cdhook"
 mkdir -p "$CDHOOK/scripts/hooks" "$CDHOOK/scripts/setup"

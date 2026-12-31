@@ -141,10 +141,4 @@ bash "$FENCE" "$cmd" 2>"$err_file"
 rc=$?
 cat "$err_file" >&2
 rm -f "$err_file"
-if [ "$rc" -eq 2 ]; then
-    echo "block-graphify-egress: for read-only queries use: (no cd, no relative target)" >&2
-    echo "  bash scripts/graphify/worker-graph.sh query \"<question>\"" >&2
-    echo "  bash scripts/graphify/worker-graph.sh explain \"<symbol>\"" >&2
-    echo "  bash scripts/graphify/worker-graph.sh path \"<A>\" \"<B>\"" >&2
-fi
 exit "$rc"

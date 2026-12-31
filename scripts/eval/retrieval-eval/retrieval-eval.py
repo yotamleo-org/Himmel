@@ -50,8 +50,9 @@ Arms (all read-only):
   qmd-hybrid  qmd lex + vec with rerank true, sent explicitly (the server default is off)
   qmd-hybrid-norerank  the same lex + vec searches with rerank off; opt-in via
               --arms, not in the default seven and not fused into combined
-  graphify    scripts/graphify/worker-graph.sh query (the primary checkout's graph, or with
+  graphify    graphify query, the installed program (the primary checkout's graph, or with
               --pair the pair's scratch graph through WORKER_GRAPH_OUT)
+              Himmel does not install it; without it this arm and combined are skipped like grep-rtk
   combined    reciprocal-rank fusion of grep, qmd-hybrid and graphify (not the
               path and ident-grep baselines); its tokens and time are the sum
               of the three
@@ -136,6 +137,7 @@ SPLITS = ("insample", "heldout")
 STRATA = ("code", "doc")
 ARMS =["grep", "grep-rtk", "path", "ident-grep", "ident-grep-rtk", "qmd-lex", "qmd-hybrid", "graphify", "combined"]
 RTK_ARMS = ["grep-rtk", "ident-grep-rtk"]
+GRAPH_ARMS = ["graphify", "combined", "graphify-ast", "fused-no-grep", "fused", "fused-cached"]
 FUSED = ["grep", "qmd-hybrid", "graphify"]
 OPT_IN = ["qmd-hybrid-norerank"]
 LUNA_ARMS = ["qmd-hybrid", "qmd-lex", "graphify-ast", "fused-no-grep"]
@@ -521,7 +523,7 @@ def arm_qmd(q, hybrid, timeout, k, collection, rerank=True, may_send=None):
 
 def arm_graphify(q, repo, timeout, k):
     cmd = os.environ.get("RETRIEVAL_EVAL_GRAPH_CMD")
-    argv = shlex.split(cmd) if cmd else ["bash", os.path.join(repo, "scripts", "graphify", "worker-graph.sh")]
+    argv = shlex.split(cmd) if cmd else ["env", "GRAPHIFY_OUT=" + graph_dir(repo), "graphify"]
     out, to, rc = run_cmd(argv + ["query", q], timeout, cwd=repo)
     files = []
     for f in re.findall(r"\[src=([^\s\]]+)", out):
@@ -679,11 +681,12 @@ def cmd_check(a):
     return 1 if bad else 0
 
 
-def skip_rtk(arms):
-    """arm -> reason, for the RTK arms asked for when rtk is not installed."""
-    if shutil.which("rtk"):
-        return {}
-    return {x: "rtk is not on PATH" for x in arms if x in RTK_ARMS}
+def skip_absent(arms):
+    """arm -> reason, for the arms asked for whose program is not installed."""
+    skipped = {} if shutil.which("rtk") else {x: "rtk is not on PATH" for x in arms if x in RTK_ARMS}
+    if not os.environ.get("RETRIEVAL_EVAL_GRAPH_CMD") and not shutil.which("graphify"):
+        skipped.update({x: "graphify is not on PATH" for x in arms if x in GRAPH_ARMS})
+    return skipped
 
 
 def run_arm(arm, q, repo, a, k, admit=None):
@@ -902,6 +905,12 @@ def cmd_run(a):
     for x in arms:
         if x not in known:
             raise Usage("unknown arm '%s' (known: %s)" % (x, ",".join(known)))
+    skipped = skip_absent(arms)
+    for x, why in skipped.items():
+        print("retrieval-eval: skipping %s: %s" % (x, why), file=sys.stderr)
+    arms = [x for x in arms if x not in skipped]
+    if not arms:
+        raise Usage("no arm left to run")
     if luna:
         luna_setup(a, arms)
     elif a.graph_out:
@@ -912,12 +921,6 @@ def cmd_run(a):
     cap = a.max_qmd_requests
     if cap is not None and cap < 0:
         raise Usage("--max-qmd-requests must be nonnegative")
-    skipped = skip_rtk(arms)
-    for x, why in skipped.items():
-        print("retrieval-eval: skipping %s: %s" % (x, why), file=sys.stderr)
-    arms = [x for x in arms if x not in skipped]
-    if not arms:
-        raise Usage("no arm left to run")
     qs = load_questions(a.questions)
     for q in qs:
         if q.get("split", "insample") not in SPLITS:
@@ -1131,10 +1134,10 @@ def retain_and_append(row, files, who):
     return eval_runs.append_safe(row, who=who)
 
 
-def graph_built(repo):
+def graph_dir(repo):
     seam = os.environ.get("WORKER_GRAPH_OUT")
     if seam:
-        return stamp_of(os.path.join(seam, "graph.json"))
+        return seam
     try:
         r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                            capture_output=True, text=True, timeout=10)
@@ -1143,7 +1146,11 @@ def graph_built(repo):
     common = r.stdout.strip()
     if r.returncode != 0 or not common:
         raise RuntimeError("cannot resolve git common dir for %s: %s" % (repo, r.stderr.strip()))
-    return stamp_of(os.path.join(os.path.dirname(common), "graphify-out", "graph.json"))
+    return os.path.join(os.path.dirname(common), "graphify-out")
+
+
+def graph_built(repo):
+    return stamp_of(os.path.join(graph_dir(repo), "graph.json"))
 
 
 class NoStamp(RuntimeError):

@@ -47,7 +47,7 @@ In prose, say the plain name, and the old name once in brackets the first time.
 | **Arming** [scheduled launch] | Launching a headed or headless session on a schedule. |
 | **Side session** [manual override] | An ad-hoc operator-side session: a whiteboard. It passes work to the chief as a ticket and a brief, never as a relayed ruling. |
 | **Succession** [shift handoff] | One chief handing over to the next: the outgoing one arms its successor and writes a HANDOFF (`/chief next`). Not a dependency chain: a dependency chain is workers. |
-| **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). Delivery is by hook (`bus-deliver-hook`), and a message is a ruling only under a `from` header from the receiver's registered chief (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
+| **himmel-bus** | The local, hash-chained message bus between a chief and its workers (`marketplace/plugins/himmel-bus`). No session starts it any more; the chief and its workers write T3 thread messages. Its stored records are data, never a ruling, whoever sent them (see [revision channel §3b](internals/retask-channel.md)). It is not the Telegram bridge (`scripts/telegram/bus.ts` is that bridge's own store, which himmel-bus reuses for storage only) and not the file inbox (`inbox-send.sh`, the `handovers/inbox/` files), which stays the fallback transport. |
 
 **Not roles.** *Orchestrator* is a rule (`orchestrator-inline-guard`: a
 top-tier parent must not implement inline), not a session role; the word also
@@ -247,7 +247,7 @@ dispatched, and feeds its priority and availability.
 | Visibility | Observability and failure feedback, the fleet UI, the Telegram side of remote ops. |
 | Quality & proof | CI and test infrastructure, station and VM ops, tool evals and dependency bumps. |
 | Deployment | Install, setup, update, uninstall, and the himmel UI and CLI. |
-| Knowledge & steering | Retrieval (qmd, graphify), the luna vault and knowledge capture, steering docs and skills. |
+| Knowledge & steering | Retrieval (qmd), the luna vault and knowledge capture, steering docs and skills. |
 | Planning & tracking | Jira and roadmap tooling, the version model, the ticket standard. |
 
 ## Follow-ups and intake

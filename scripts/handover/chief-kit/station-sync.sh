@@ -189,7 +189,6 @@ while IFS= read -r p; do
         scripts/jira/*) add jira_cli ;;
         scripts/config-ui/*) cui=1 ;;
         scripts/lib/qmd-bin.sh) add qmd_fork ;;
-        scripts/lib/graphify-bin.sh) add graphify ;;
         templates/luna-second-brain/*) add luna_template ;;
     esac
     case "$p" in
@@ -266,7 +265,7 @@ local_template_diff() {
 }
 
 refused=""; failed=""
-for step in cgroup_watch marketplace jira_cli config_ui qmd_fork graphify luna_template; do
+for step in cgroup_watch marketplace jira_cli config_ui qmd_fork luna_template; do
     case " $want " in *" $step "*) ;; *) continue ;; esac
     if [ "$step" = luna_template ]; then
         diffs="$(local_template_diff)"

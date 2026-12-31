@@ -50,7 +50,7 @@ so the operator runs it.
 |---|---|
 | BLOCKED | ticket not To Do; a touched file is held by an open PR (`gh pr diff --name-only`) or the chief list; or `gh` failed, so freedom is unproven |
 | HOOK-BYPASS | touches `scripts/hooks/`: hooks do not run in the cloud and edits need the integrity bypass |
-| LOCAL-NATIVE | touches a trust path (`scripts/ci/ci-trust-paths.txt`, read as data); hits a run-time need in the capability matrix `scripts/lanes/cloud-capabilities.json` (read as data: each row with a `match` — luna and vaults, handover state, qmd models, semantic graphify, other qmd collections, `~/.himmel` state, live ledgers, cadence arming, test VMs); has more asks than the matrix `max_asks`; or names no file. The reason names the row (`[cloud-matrix: <id>]`) and its local split. AST-only graphify and BM25 search of the `himmel` collection stay cloud: the setup installs both |
+| LOCAL-NATIVE | touches a trust path (`scripts/ci/ci-trust-paths.txt`, read as data); hits a run-time need in the capability matrix `scripts/lanes/cloud-capabilities.json` (read as data: each row with a `match` — luna and vaults, handover state, qmd models, other qmd collections, `~/.himmel` state, live ledgers, cadence arming, test VMs); has more asks than the matrix `max_asks`; or names no file. The reason names the row (`[cloud-matrix: <id>]`) and its local split. BM25 search of the `himmel` collection stays cloud: the setup installs it |
 | CLOUD-OK | none of the above |
 
 Files come from the ticket text (repo paths) unless the spec supplies them.

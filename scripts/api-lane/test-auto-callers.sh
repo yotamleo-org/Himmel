@@ -23,8 +23,6 @@ docs/internals/api-lane.md
 Auto routing is for the himmel repo only. `HIMMEL_API_ACCOUNT=auto` is accepted for any kind (the role map or the
 docs/internals/api-lane.md
 API account (`HIMMEL_API_ACCOUNT=A|B|C|D|auto`; auto only from the himmel repo; any kind, by the role map or the default order) instead of the subscription. It is
-docs/internals/graph-cadence.md
-When `HIMMEL_API_ACCOUNT=auto`, a credit-exhausted submit moves on to the next account of the pick list, each account
 ALLOW
 
 allowed_line() {
@@ -32,7 +30,7 @@ allowed_line() {
 }
 
 EXCLUDES=(':(exclude)*.test.*' ':(exclude)*/test-*.sh')
-DECIDERS=(':(exclude)scripts/api-lane/claude-api.sh' ':(exclude)scripts/graphify/semantic-update.sh')
+DECIDERS=(':(exclude)scripts/api-lane/claude-api.sh')
 
 GREP_FAILED="$TMP_ROOT/grep-failed"
 grep_tree() {
@@ -69,14 +67,13 @@ run_checks() {
     drop_allowed 1-2 "$hits" >>"$out"
 
     grep_tree "$root" -e 'llm_backend_api_ready_graph' -- scripts docs "${EXCLUDES[@]}" \
-        ':(exclude)scripts/lib/llm-backend.sh' ':(exclude)scripts/graphify/graph-cadence.sh' \
-        ':(exclude)scripts/graphify/refresh-graph-map.sh' ':(exclude)scripts/graphify/graph-refresh.sh' | sed 's/^/check3 /' >>"$out"
+        ':(exclude)scripts/lib/llm-backend.sh' | sed 's/^/check3 /' >>"$out"
 
     grep_tree "$root" -e 'rm-run' --and -e 'API lane' --and -e 'always' -- docs "${EXCLUDES[@]}" \
         | sed 's/^/check4 /' >>"$out"
 
     local f line
-    for f in docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md; do
+    for f in docs/internals/api-lane.md docs/internals/enforcement.md; do
         [ -r "$root/$f" ] || echo "check5 $f: not readable" >>"$out"
     done
     f="$root/docs/internals/api-lane.md"
@@ -115,8 +112,7 @@ if [ "$rc" -eq 0 ]; then pass "no hit in scripts/ or docs/"; else fail "hits in 
 
 COPIED="scripts/lib/api-credit-state.mjs scripts/jira/src/commands/release.ts
 scripts/lib/llm-backend.sh scripts/api-lane/claude-api.sh
-scripts/graphify/semantic-update.sh scripts/graphify/graph-cadence.sh scripts/graphify/refresh-graph-map.sh
-docs/internals/api-lane.md docs/internals/graph-cadence.md docs/internals/enforcement.md"
+docs/internals/api-lane.md docs/internals/enforcement.md"
 BASE="$TMP_ROOT/base"
 mkdir -p "$BASE"
 git -C "$BASE" init -q
@@ -170,8 +166,8 @@ fresh; echo '# account A|B|C|auto' >>"$T/scripts/lib/llm-backend.sh"
 expect_hit "A|B|C|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
 fresh; echo '# account A|B|C|D|auto' >>"$T/scripts/lib/llm-backend.sh"
 expect_hit "A|B|C|D|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
-fresh; echo 'HIMMEL_API_ACCOUNT=A\|B\|C\|D\|auto' >>"$T/docs/internals/graph-cadence.md"
-expect_hit "the escaped A..D|auto form in a doc fails" "check1-2 docs/internals/graph-cadence.md:"
+fresh; echo 'HIMMEL_API_ACCOUNT=A\|B\|C\|D\|auto' >>"$T/docs/internals/api-lane.md"
+expect_hit "the escaped A..D|auto form in a doc fails" "check1-2 docs/internals/api-lane.md:"
 fresh; mkdir -p "$T/scripts/new"; echo 'acct="${HIMMEL_API_ACCOUNT:-auto}"' >"$T/scripts/new/caller.sh"
 expect_hit ":-auto beside HIMMEL_API_ACCOUNT in a file off the allowlist fails" "check1-2 scripts/new/caller.sh:"
 

@@ -271,6 +271,17 @@ rc=0; out=$(wrap "$DOC2" "$TOKEN2" "handed to B" 2>&1) || rc=$?
 check "wrap: resumed foreground child that handed back (RB shape) -> rc 0" "$rc" "0"
 
 HOOK_SRC="$HERE/../../hooks/record-subagent-state.sh"
+cat > "$W/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$W/lang-seen"
+    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$W/lang-probe.sh" LANG_SEEN="$W/lang-seen" \
+        bash "$HOOK_SRC" >/dev/null 2>&1 </dev/null || :
+    lang_seen="$lang_seen$(cat "$W/lang-seen")|"
+done
+check "14303 record-subagent-state starts with a language" "$lang_seen" 'C|en_US.UTF-8|unset|'
 FIXPROJ="$W/fixproj"
 FIXHOOK="$FIXPROJ/scripts/hooks/record-subagent-state.sh"
 hash_of() {

@@ -12,7 +12,7 @@ the last one has gone silent) on a very slim profile, and it is never kept alive
 | What | Value |
 |---|---|
 | Plugins | the floor only (`handover`, `himmel-ops`, `qmd`); `lean-skills` dropped, nothing enabled |
-| MCP servers | `himmel-bus` (its `send` and `read` tools) |
+| MCP servers | `qmd` |
 | T3 tools | served by T3 itself to every thread, not by this profile |
 | Spawn tools | `Agent` and `Task` are denied, so the relay cannot start a subagent |
 | Model | the one router rule W9 gives (Haiku); `T3_RELAY_MODEL` overrides it; the launch block names it, and `node` is needed unless the override is set |
@@ -21,7 +21,7 @@ the last one has gone silent) on a very slim profile, and it is never kept alive
 `scripts/t3/provider-instances.sh` turns the entry into the T3 provider instance `claudeAgent_t3-relay`
 ([`t3-provider-instances.md`](t3-provider-instances.md)); `himmel-update --only t3_providers` applies it.
 `scripts/t3/test-relay-launch.sh` pins the allow-list: the resolved profile enables exactly the floor
-plugins and allow-lists exactly `himmel-bus`.
+plugins and allow-lists exactly `qmd`.
 
 ## Launching one
 

@@ -86,7 +86,7 @@ export function writeRoles(env, doc) {
 }
 
 function noteFor(map, kind) {
-  if (map.state === 'invalid') return ROLES.includes(kind) ? `claude-api: role map invalid (${map.errors[0]}); the map is ignored, so auto routing stays limited to the graph pass. Fix or remove roles.json` : '';
+  if (map.state === 'invalid') return ROLES.includes(kind) ? `claude-api: role map invalid (${map.errors[0]}); the map is ignored and every auto call is refused. Fix or remove roles.json` : '';
   if (!ROLES.includes(kind)) return '';
   const own = map.errors.filter((e) => e.split(':')[1] === kind);
   const empty = own.find((e) => e.startsWith('empty-role:'));
