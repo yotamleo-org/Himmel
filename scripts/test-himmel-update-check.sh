@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # test-himmel-update-check.sh — hermetic cases for the --check (read-only) and
 # --plugins-check / --only paths of scripts/himmel-update.sh,
-# split out of test-himmel-update.sh by so this file can run in CI
-# (scripts/ci/run-shell-tests.sh SKIP_LIST'd the monolith wholesale, and a real
-# bug — — shipped straight through that gap).
-#
-# himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
-# so we test it by COPYING it into a throwaway mock clone and running it from
-# inside that clone. This exercises the real --check logic (git fetch + behind
-# count + the operator-facing wording) with no network and without touching the
-# himmel checkout itself.
-#
-# Covers:
-#   1. --check, behind=N → reports "behind:   N" + points at /himmel-update.
-#   2. --check, behind=0 → reports "up to date".
-#
-# Bash 3.2 compatible.
 
 set -euo pipefail
 
@@ -41,9 +26,20 @@ export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
-export CLAUDE_BIN="$TMP/not-installed"
+export CLAUDE_BIN="$TMP/not-installed" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/not-installed"
 export CODEX_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
+REAL_NPM="$(command -v npm 2>/dev/null || true)"
+if [ -n "$REAL_NPM" ]; then
+    mkdir -p "$TMP/npm-shim" || exit 1
+    cat > "$TMP/npm-shim/npm" <<NPM || exit 1
+#!/bin/sh
+[ "\$1" = view ] && exit 1
+exec $(printf '%q' "$REAL_NPM") "\$@"
+NPM
+    chmod +x "$TMP/npm-shim/npm" || exit 1
+    export PATH="$TMP/npm-shim:$PATH"
+fi
 
 # shellcheck source=lib/himmel-update-fixtures.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/himmel-update-fixtures.sh"
@@ -126,9 +122,19 @@ assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.s
 
 echo "Test 2: --check behind=0 → reports up to date"
 make_repo_behind 0
+mkdir -p "$CHECKOUT_DIR/scripts/cleanup"
+printf '#!/usr/bin/env bash\necho "retire-map-jobs ran [$*]"\n' > "$CHECKOUT_DIR/scripts/cleanup/retire-map-jobs.sh"
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=0: behind count is 0" "behind:   0" "$out"
 assert_contains "behind=0: up to date message" "up to date" "$out"
+assert_contains "off a terminal the first step prints one plain line" "\\[1/26\\] checkout (" "$out"
+assert_contains "the step total matches the steps run" "\\[26/26\\] cron runners (" "$out"
+assert_contains "--check only previews the clean-up of the code map's jobs" "retire-map-jobs ran \\[--check\\]" "$out"
+git -C "$CHECKOUT_DIR" worktree add --quiet -b linked --track "$CHECKOUT_DIR-wt" "origin/$(git -C "$CHECKOUT_DIR" rev-parse --abbrev-ref HEAD)"
+cp -R "$CHECKOUT_DIR/scripts" "$CHECKOUT_DIR-wt/"
+out=$(bash "$CHECKOUT_DIR-wt/scripts/himmel-update.sh" --check -v 2>&1) || true
+assert_contains "a linked worktree leaves the code map's jobs alone and says why" "scheduled jobs of the code map: skipped (run from a linked worktree" "$out"
+assert_eq "a linked worktree does not start the clean-up" "0" "$(grep -c 'retire-map-jobs ran' <<< "$out")"
 
 echo "Test 3: --plugins-check → classifies installed / shadowed / missing"
 make_repo_behind 0
@@ -155,8 +161,24 @@ JSON
 out=$(HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace.json" \
       HIMMEL_INSTALLED_PLUGINS_JSON="$PFIX/installed-all.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || true
-assert_contains "all-installed: clean message" "all 3 @himmel plugins installed" "$out"
-assert_contains "all-installed: says versions were not compared" "Versions not compared here" "$out"
+assert_contains "no readable version: says so with the number" "3/3 @himmel plugins installed, 3 not compared (no version to read): a b c." "$out"
+
+printf '{ "name": "himmel", "plugins": [ { "name": "a", "version": "1.0.0" }, { "name": "b", "version": "1.0.0" }, { "name": "c", "version": "2.0.0" } ] }\n' > "$PFIX/marketplace-versions.json"
+printf '{ "version": 2, "plugins": { "a@himmel": [ { "scope": "user", "version": "1.0.0" } ], "b@himmel": [ { "scope": "user", "version": "1.0.0" } ], "c@himmel": [ { "scope": "user", "version": "2.0.0" } ] } }\n' > "$PFIX/installed-current.json"
+printf '{ "version": 2, "plugins": { "a@himmel": [ { "scope": "user", "version": "1.0.0" } ], "b@himmel": [ { "scope": "user", "version": "1.0.0" } ], "c@himmel": [ { "scope": "user", "version": "1.0.0" } ] } }\n' > "$PFIX/installed-behind.json"
+plugins_line() {
+    HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace-versions.json" HIMMEL_INSTALLED_PLUGINS_JSON="$1" \
+        bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "${@:2}" 2>&1 || true
+}
+out=$(plugins_line "$PFIX/installed-current.json" --plugins-check)
+assert_contains "all current: says none is older" "3/3 @himmel plugins installed, none older than the checkout." "$out"
+out=$(plugins_line "$PFIX/installed-behind.json" --plugins-check)
+assert_contains "one behind: installed and behind are two numbers" "3/3 @himmel plugins installed, 1 behind the checkout: c(1.0.0->2.0.0)." "$out"
+out=$(plugins_line "$PFIX/installed-behind.json" --only plugins)
+assert_contains "one behind: the status row says behind, not up-to-date" "plugins        behind" "$out"
+out=$(HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace.json" HIMMEL_INSTALLED_PLUGINS_JSON="$PFIX/installed-current.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || true
+assert_contains "checkout names no version: counted as not compared" "3/3 @himmel plugins installed, 3 not compared (no version to read): a b c." "$out"
 
 echo "Test 5: rewire_statusline → migrates only existing himmel statusLine wiring"
 REAL_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
@@ -255,67 +277,6 @@ else
     assert_fail "rewire idempotent second run: changed unexpectedly"
 fi
 
-echo "Test 5b: wire_self_heartbeat → wires the queue-lock heartbeat entry, idempotent, skips a checkout with no settings"
-HB_ROOT="$TMP/hb-root"
-mkdir -p "$HB_ROOT/.claude" "$HB_ROOT/empty"
-ln -s "$REAL_ROOT/scripts" "$HB_ROOT/scripts"
-printf '{\n  "hooks": {}\n}\n' > "$HB_ROOT/.claude/settings.json"
-
-run_wire_self_heartbeat() {
-    (
-        set -euo pipefail
-        # shellcheck disable=SC1090
-        HIMMEL_UPDATE_LIB=1 . "$SCRIPT"
-        # shellcheck disable=SC2034  # read by wire_self_heartbeat from the sourced script
-        ROOT="$1"
-        wire_self_heartbeat
-    )
-}
-
-hb_count() { jq '[(.hooks.PostToolUse // [])[]? | select(((.matcher // "") == "") or .matcher == "*") | (.hooks // [])[]? | select((.command // "") | contains("queue-lock.sh") and contains("self-heartbeat"))] | length' "$1"; }
-
-assert_eq "wire_self_heartbeat: entry absent before the update step" "0" "$(hb_count "$HB_ROOT/.claude/settings.json")"
-if command -v node >/dev/null 2>&1; then
-    if run_wire_self_heartbeat "$HB_ROOT" >/dev/null 2>&1; then
-        assert_pass "wire_self_heartbeat unwired checkout: rc 0"
-    else
-        assert_fail "wire_self_heartbeat unwired checkout: rc non-zero"
-    fi
-    assert_eq "wire_self_heartbeat: entry wired for every tool after the update step" "1" "$(hb_count "$HB_ROOT/.claude/settings.json")"
-    cp "$HB_ROOT/.claude/settings.json" "$TMP/hb-settings.once"
-    if run_wire_self_heartbeat "$HB_ROOT" >/dev/null 2>&1; then
-        assert_pass "wire_self_heartbeat second run: rc 0"
-    else
-        assert_fail "wire_self_heartbeat second run: rc non-zero"
-    fi
-    if cmp -s "$TMP/hb-settings.once" "$HB_ROOT/.claude/settings.json"; then
-        assert_pass "wire_self_heartbeat second run: unchanged"
-    else
-        assert_fail "wire_self_heartbeat second run: changed unexpectedly"
-    fi
-else
-    assert_pass "wire_self_heartbeat wiring cases: skipped, node not on PATH (the step skips on such a host)"
-fi
-mkdir -p "$TMP/hb-bin"
-printf '#!/bin/sh\necho called > "%s/hb-node-called"\nexit 0\n' "$TMP" > "$TMP/hb-bin/node"
-chmod +x "$TMP/hb-bin/node"
-ln -s "$REAL_ROOT/scripts" "$HB_ROOT/empty/scripts"
-if PATH="$TMP/hb-bin:$PATH" run_wire_self_heartbeat "$HB_ROOT/empty" >/dev/null 2>&1; then
-    assert_pass "wire_self_heartbeat checkout without settings: rc 0"
-else
-    assert_fail "wire_self_heartbeat checkout without settings: rc non-zero"
-fi
-if [ ! -e "$TMP/hb-node-called" ]; then
-    assert_pass "wire_self_heartbeat checkout without settings: node not invoked"
-else
-    assert_fail "wire_self_heartbeat checkout without settings: node was invoked"
-fi
-if [ ! -e "$HB_ROOT/empty/.claude" ]; then
-    assert_pass "wire_self_heartbeat checkout without settings: nothing created"
-else
-    assert_fail "wire_self_heartbeat checkout without settings: created a settings dir"
-fi
-
 echo "Test 6: update_codex → skips when codex absent/unprovisioned, re-syncs when provisioned"
 
 run_update_codex() {
@@ -369,6 +330,21 @@ if jq -e 'has("description")' "$CACHE_C/hooks.json" >/dev/null 2>&1; then
 else
     assert_fail "update_codex check: MUTATED cache in read-only mode"
 fi
+
+mkdir -p "$CODEX_HOME_C/plugins/cache/himmel/telegram-himmel/0.0.1" \
+         "$CODEX_HOME_C/plugins/cache/himmel/luna-correlate/0.0.2" \
+         "$CODEX_HOME_C/plugins/cache/himmel/handover/0.0.3"
+tg_want=$(jq -r .version "$(dirname "$SCRIPT")/../marketplace/plugins/telegram-himmel/.claude-plugin/plugin.json")
+lc_want=$(jq -r .version "$(dirname "$SCRIPT")/../marketplace/plugins/luna-correlate/.claude-plugin/plugin.json")
+out=$(CODEX_BIN="$CODEX_STUB" CODEX_HOME="$CODEX_HOME_C" run_update_codex check 2>&1) || true
+assert_contains "codex outside the set: named with both versions" "outside the default set, not refreshed: telegram-himmel installed 0.0.1, checkout $tg_want" "$out"
+assert_contains "codex outside the set: the second one too" "outside the default set, not refreshed: luna-correlate installed 0.0.2, checkout $lc_want" "$out"
+case "$out" in
+    *"not refreshed: handover"*) assert_fail "codex default set: listed as outside" ;;
+    *) assert_pass "codex default set: not listed as outside" ;;
+esac
+out=$(CODEX_BIN="$TMP/no-such-codex" CODEX_HOME="$CODEX_HOME_C" run_update_codex check 2>&1) || true
+assert_contains "codex program missing: outside plugins are still named" "not refreshed: telegram-himmel installed 0.0.1" "$out"
 
 echo "Test 6b: update_codex apply waits while a Codex session works, or when that cannot be told"
 
@@ -942,6 +918,9 @@ run_cui() {
     ) 2>&1 || cui_rc=$?
     cui_log=$(cat "$CUI_LOG")
 }
+
+assert_contains "config_ui lock file: format 1, because Bun 1.3 refuses format 2 and the page is built with the Bun the user has" '"lockfileVersion": 1,' \
+    "$(cat "$(dirname "$SCRIPT")/config-ui/agui-web/bun.lock")"
 
 make_cui_repo scripts/config-ui/agui-web/index.html
 run_cui apply

@@ -38,11 +38,11 @@
 # Env:
 #   CR_PROFILE - "none" disables the panel (same precedence as step 3.0 - an
 #                explicit claude-only opt-out wins). Otherwise the critic runs
-#                whatever CR_REQUIRE_CROSS_MODEL says: ready-check
-#                item 4 and the merge gate's hard reviewer need its row at the
-#                head, and the inline audit's `avail claude` row cannot be it.
+#                whatever CR_REQUIRE_CROSS_MODEL says: the merge
+#                gate's hard reviewer needs its row at the head, and the
+#                inline audit's `avail claude` row cannot be it.
 #                With CR_PROFILE=none and the policy off, the marker clears and
-#                the merge gate passes, but item 4 still fails that head.
+#                the merge gate passes.
 #
 # stdout/stderr contract (do not merge these streams):
 #   stdout - ONLY the panel's findings text (docs_audit_panel_findings in the
@@ -59,7 +59,7 @@
 #       fail-open-degrade cases - none of those are aborts).
 #   2 - usage error: --head or --branch missing, or --branch is not the branch checked out here.
 #   5 - ABORT: critic-panel.sh exit 5 (findings stay on stdout, no availability row, round counted), or a round or increment error.
-#   8, 10 - ABORT: review-round.sh refused the round, its reason above; nothing was reviewed. 8 is chiefly the cap or the scope-growth breaker (both go to the chief), GitHub not reachable through gh, an unfinished round at another head, or a `real-use:` line (review-packet.md names no real use at the head); 10 is REPEAT-STOP.
+#   8, 10 - ABORT: review-round.sh refused the round, its reason above; nothing was reviewed. 8 is chiefly the cap or the scope-growth breaker (both go to the chief), GitHub not reachable through gh, an unfinished round at another head, or a `real-use:` line (the review note names no real use at the head); 10 is REPEAT-STOP.
 #   7 - ABORT, never a degrade. The --head given here names no commit in this
 #       repo (checked before any git command consumes it); origin/<base> not
 #       fetched or naming no commit; critic-panel.sh's --head/--branch/--base-sha
@@ -196,11 +196,11 @@ PFEOF
 no_panel_tmp() {
     [ -z "$docs_audit_panel_avail_lines" ] || printf '%s\n' "$docs_audit_panel_avail_lines" >&2
     [ "$round_open" -eq 0 ] || close_failed_round 1
-    echo "docs-audit cross-model critic unavailable (mktemp failed - check free space in TMPDIR) - ready-check item 4 and the merge gate hold this head until a re-run records avail ok" >&2
+    echo "docs-audit cross-model critic unavailable (mktemp failed - check free space in TMPDIR) - the merge gate holds this head until a re-run records avail ok" >&2
     exit 0
 }
 if [ "${CR_PROFILE:-}" = "none" ]; then
-    echo "docs-audit: claude-only (CR_PROFILE=none) - cross-model critic not launched; marker stays closed under CR_REQUIRE_CROSS_MODEL until a non-Claude responder exists or CR_PROFILE is unset; with the policy off the marker clears and the merge gate passes, but ready-check item 4 still fails with no non-Claude row at the head" >&2
+    echo "docs-audit: claude-only (CR_PROFILE=none) - cross-model critic not launched; marker stays closed under CR_REQUIRE_CROSS_MODEL until a non-Claude responder exists or CR_PROFILE is unset; with the policy off the marker clears and the merge gate passes" >&2
 else
     # shellcheck source=scripts/cr/base-resolver.sh
     # shellcheck disable=SC1091
@@ -222,9 +222,9 @@ else
     diff_out=$(git diff "$db_sha...$docs_audit_head") || diff_rc=$?
     if [ "$diff_rc" -ne 0 ]; then
         echo "docs-audit cross-model critic unavailable - git diff failed rc=$diff_rc: $diff_out" >&2
-        echo "docs-audit: no critic ok row from this run - ready-check item 4 and the merge gate hold this head until a re-run records avail ok" >&2
+        echo "docs-audit: no critic ok row from this run - the merge gate holds this head until a re-run records avail ok" >&2
     elif [ -z "$diff_out" ]; then
-        echo "docs-audit cross-model critic skipped: empty diff (marker will stay closed under CR_REQUIRE_CROSS_MODEL unless another non-Claude avail-ok row exists; ready-check item 4 fails this head on the same condition)" >&2
+        echo "docs-audit cross-model critic skipped: empty diff (marker will stay closed under CR_REQUIRE_CROSS_MODEL unless another non-Claude avail-ok row exists)" >&2
     else
         panel_tmp=$(mktemp "${TMPDIR:-/tmp}/cr-docs-audit-panel-avail.XXXXXX") || no_panel_tmp
         review_round="$(bash "$round_script" start --branch "$branch" --head "$docs_audit_head" --base-sha "$db_sha")"
@@ -350,7 +350,7 @@ PINABORTRETRY
             else
                 echo "docs-audit cross-model critic unavailable (all critics failed) - record any panel-availability unavailable rows; under CR_REQUIRE_CROSS_MODEL the marker will stay closed until a non-Claude critic records avail ok" >&2
             fi
-            echo "docs-audit: no critic ok row from this run - ready-check item 4 and the merge gate hold this head until a re-run records avail ok" >&2
+            echo "docs-audit: no critic ok row from this run - the merge gate holds this head until a re-run records avail ok" >&2
             close_failed_round "$panel_rc"
             docs_audit_panel_findings=""
         else

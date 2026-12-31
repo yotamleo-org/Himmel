@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+unset T3CODE_THREAD_ID
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"
@@ -210,6 +211,18 @@ for want in "https://github.com/login/device" "ABCD-1234"; do
     esac
     check "R10.$n the follow-up is the second message" "$got" "$exp"
 done
+
+echo "R11: a T3 thread id reaches the queued job"
+mkdir -p "$BRIDGE_ROOT/consoles"
+project="$(basename "$(dirname "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)")" | tr '[:upper:]' '[:lower:]')"
+jq -cn --arg p "$project" '{project:$p, thread:"mcp:launch:live"}' > "$BRIDGE_ROOT/consoles/live-chief.json"
+wait_status 'worker: idle'
+: > "$CALLS"
+fixture t3-sid "Needs you: R11 from a T3 chief." "$TMP/p11.json"
+T3CODE_THREAD_ID=mcp:launch:live run_hook "$TMP/p11.json"
+wait_calls 1
+check "R11 the T3 chief's ask is posted for its thread" "$(head -1 "$CALLS" | cut -d'|' -f1)" \
+    "reply --chief mcp:launch:live --kind chief-ask operator Needs you: R11 from a T3 chief."
 
 printf '\nstop-chief-ask-mirror: %s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

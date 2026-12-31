@@ -1,7 +1,7 @@
 // The Setup page: which secrets are set (presence only, never a value), a form to set or remove one, the commit rules, and the Verify step.
 // A value lives in the password field until the request is sent and the field is cleared at once: it is never kept in
 // page state, localStorage or the markup, and the server answers with the name and the new status only.
-import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderGraphChoices, renderReports, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
+import { category, copyCommand, esc, pg, planHtml, renderFleetCap, renderReports, renderReviewGate, renderSettingsGroups, renderVm } from "./render.js";
 import { TILES, docsHref } from "./nav.js";
 
 const SOURCE = { keyring: "from the OS keyring", store: "from the .env file", "live-env": "from the environment", "mcp-store": "from the MCP store" };
@@ -117,7 +117,7 @@ function setupChoices(c, plans) {
     <p class="sub">Plugin set, Models and tools for handed-out work and Auto-ship steps are toggles on <a href="#/config">the Settings page</a>.</p>`;
 }
 
-function telegramGroups(t, msg) {
+function telegramGroups(t, msg, fold = false) {
   if (!t) return "";
   const rows = t.groups.map((g) => `<div class="srow"><span class="id">${esc(g.label)}</span>
       <span class="det">${g.id ? `${esc(g.id)}${g.valid ? "" : " · not a valid group id"}${g.from && g.from !== "config.json" ? ` · from ${esc(g.from)}` : ""}` : "not set · its lines go to your DM"}</span>
@@ -125,9 +125,11 @@ function telegramGroups(t, msg) {
       <form class="sform" data-tg-form data-group="${esc(g.group)}" autocomplete="off">
         <input type="text" data-tg="${esc(g.group)}" value="${esc(g.id)}" spellcheck="false" placeholder="-1001234567890" aria-label="${esc(g.label)} group id">
         <button class="btn" type="submit">save</button></form></div>`).join("");
+  const feedback = `${t.problem ? `<div class="nodata" role="alert">${esc(t.problem)}</div>` : ""}${msg ? `<p class="sub" role="status">${esc(msg)}</p>` : ""}`;
+  if (fold) return category("telegram", "Telegram groups", `<p class="sub">Log in to save a group chat id for each kind of message. Leave it empty to receive those messages by DM. Restart the bridge after a change. See Routing lines to their own chats in <code>docs/telegram-bridge.md</code>.</p>${feedback}${rows}`);
   return `<h3>Telegram groups</h3>
     <p class="sub">The chat id of each group the bridge bot sends a kind of line to; empty sends it to your DM. Saved to <code>telegram.chats</code> in <code>~/.himmel/config.json</code>; restart the bridge after a change. Steps: <code>docs/telegram-bridge.md</code>, Routing lines to their own chats.</p>
-    ${t.problem ? `<div class="nodata" role="alert">${esc(t.problem)}</div>` : ""}${msg ? `<p class="sub" role="status">${esc(msg)}</p>` : ""}${rows}`;
+    ${feedback}${rows}`;
 }
 
 function account(a, msg, cfg) {
@@ -159,15 +161,15 @@ function verifyStep(v) {
   return `${head}${summary}${rows || `<p class="sub" role="status">Nothing to fix.</p>`}${run("run again")}`;
 }
 
-const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope" };
-const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶" };
+const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope", remote: "Remote setup" };
+const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶", remote: "↔" };
 const isJira = (s) => s.name.startsWith("JIRA_");
 const jiraShown = (setup, s) => (setup.commit.tracker !== "local" && setup.commit.tracker !== "none") || s.status === "set";
 const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" && (!isJira(s) || jiraShown(setup, s)));
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-function tileValue(id, { setup, state }) {
+function tileValue(id, { setup, state, remote }) {
   const ok = setup && !setup.error;
   if (id === "secrets") {
     const own = ok ? savedHere(setup) : [];
@@ -179,11 +181,16 @@ function tileValue(id, { setup, state }) {
     return d ? d.reviewers.filter((r) => r.enabled !== false).map((r) => `${REVIEWER_NAME[r.slug] || r.slug} ${r.required ? "must pass" : "notes"}`).join(" · ") : "";
   }
   if (id === "tracker") return ok ? TRACKER_NAME[setup.commit.tracker] || "not set" : "";
+  if (id === "remote") {
+    const r = remote;
+    return r && r.parts ? `${r.parts.filter((p) => p.state === "ok").length} of ${r.parts.length} ready` : "";
+  }
   const fc = state.fleetCap && state.fleetCap.data, vm = state.vm && state.vm.data, rp = state.reports && state.reports.data;
   return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
 }
 
-function tileChip(id, { state, setup }) {
+function tileChip(id, { state, setup, remote }) {
+  if (id === "remote") return remote && remote.parts && remote.parts.some((p) => p.state === "partial" || p.state === "error") ? `<span class="m diff">check</span>` : "";
   if (id === "secrets") {
     const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
     if (t && t.status !== "set") return `<span class="m diff">Telegram not set</span>`;
@@ -206,7 +213,7 @@ export const SETUP_CHECKS = [
   { id: "C17", reason: "Every enabled skill has the API key it declares, and no ready toolkit is marked disabled in a doc." },
   { id: "C20", reason: "The running Node major matches the one .nvmrc pins; the hooks, the Jira tool and the test suites run on it." },
   { id: "C32", reason: "The hook that refuses a commit or push straight to main is installed, executable and has its target script." },
-  { id: "C39", reason: "On macOS a working timeout or gtimeout is on PATH; graph refresh runs unbounded without it." },
+  { id: "C39", reason: "On macOS a working timeout or gtimeout is on PATH; checks and jobs that need a time limit run unbounded or are skipped without it." },
   { id: "C43", reason: "The user settings carry no bare rtk hook, which bypasses the rtk hook guard." },
   { id: "C46", reason: "Every plugin the settings enable is installed." },
   { id: "C53", reason: "The test VM mode resolves to a VM, and a remote VM answers at its host and port; otherwise every VM-proof hold stays held." },
@@ -219,7 +226,6 @@ export const SETUP_CHECKS = [
   { id: "C75", reason: "The OS keyring answers and himmel-secrets reads it, secrets are not served from .env, and every served credential has its setting." },
   { id: "C78", reason: "shfmt is on PATH; without it the Bash guards deny commands that name a stash, ref-plumbing or graphify verb." },
   { id: "C81", reason: "No hook script is wired from more than one settings layer, so none runs twice per call." },
-  { id: "C85", reason: "The queue lock self-heartbeat hook is wired for every tool and hooks are not disabled; without it a long worker's lock goes stale after one TTL." },
   { id: "C96", reason: "A Jira test project is configured, so a live-test brief can be generated and its writes land there." },
 ];
 const SETUP_IDS = new Set(SETUP_CHECKS.map((c) => c.id));
@@ -248,7 +254,7 @@ function checkStrip(v) {
 const loading = (what) => `<p class="sub" role="status">loading ${what}…</p>`;
 const setupFailed = (setup) => (setup ? `<div class="nodata" role="alert">${esc(setup.error)}</div>` : loading("this install's setup"));
 
-const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only; the graph choices for your repos are on Project scope)", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
+const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only)", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
 const BANK_STYLE = { "not configured": "off", unknown: "warn", "marked exhausted": "fail", "no room": "fail", "last resort": "warn", "no reading": "warn", "stale reading": "warn", room: "ok" };
 const ROLES_FILE = "~/.himmel/state/api-credit/roles.json";
 
@@ -361,6 +367,7 @@ function secretsPanel({ setup, msgs, state }) {
   const jira = setup.secrets.filter((s) => isJira(s) && jiraShown(setup, s)).sort((a, b) => JIRA_ORDER.indexOf(a.name) - JIRA_ORDER.indexOf(b.name));
   return `<p class="sub">A secret you save here goes to this machine over a loopback connection, bound to this launch's token; it is never shown again. This page shows only whether each secret is set, never its value. With no browser available, ${copyCommand("himmelctl install")} asks for secrets in the terminal instead.</p>
     ${account(setup.account, msgs.account, true)}
+    ${setup.keyringAbsent ? `<p class="sub">This computer has no keyring; keys come from the file</p>` : ""}
     ${own.filter((s) => s.collect === "file").sort((a, b) => (a.required !== "required") - (b.required !== "required")).map((s) => secretRow(s, msgs[s.name], true)).join("")}
     ${jira.length ? `<h3>Jira · where tickets live</h3>${jira.map((s) => secretRow(s, msgs[s.name], true)).join("")}
       <p class="sub">Shown while the tracker is Jira; a value already saved stays listed so you can remove it. The tracker itself is chosen in the <a href="#/config?tile=tracker">Tracker tile</a>.</p>` : ""}
@@ -377,7 +384,8 @@ function crFold(c) {
 function reviewPanel({ setup, feed, state }) {
   const lanes = feed ? renderSettingsGroups(feed, state, ["review"], 3) : loading("the station report");
   return `${renderReviewGate(state.reviewGate, crFold(setup && setup.coderabbit))}${lanes}
-    <p class="foot"><b>Saved to</b> <code>~/.claude/himmel/critics.local.json</code> and <code>lanes.local.json</code> · takes effect at the next review, or the next time work is handed out</p>`;
+    <p class="foot"><b>Review gate</b> · <code>critics.local.json</code> · Reviewer changes apply at the next review.
+      <br><b>Models and tools for handed-out work</b> · <code>scripts/lanes/lanes.local.json</code> · Lane changes apply the next time work is handed to a lane.</p>`;
 }
 
 function trackerPanel({ setup, state, msgs }) {
@@ -398,7 +406,7 @@ function trackerPanel({ setup, state, msgs }) {
     <p class="foot"><b>Saved to</b> <code>~/.himmel/himmel.conf</code> (tracker, rule, Team mode) after a dry run you confirm · takes effect on your next commit; Team mode on the next Board read and doctor run</p>`;
 }
 
-function scopePanel({ setup, feed, state }) {
+function scopePanel({ setup, feed, state, msgs }) {
   const plans = state.plans || {};
   const group = (ids, fold) => (feed ? renderSettingsGroups(feed, state, ids, fold, true) : loading("the station report"));
   const choices = setup && setup.choices;
@@ -409,14 +417,38 @@ function scopePanel({ setup, feed, state }) {
   return `<p class="sub">What himmel does on its own in this install, which plugins and jobs it runs, and where its state lives. Each switch shows a dry run before it writes.</p>
     ${category("automation", "Automation: auto-ship, plugins and scheduled jobs", `${group(["auto-ship"])}${group(["plugins"], 3)}${group(["scheduled-jobs"])}`, true)}
     ${category("source-host", "Source code host", host)}
+    ${telegramGroups(setup?.telegram, msgs.telegram, true)}
     ${category("folders", "Folders: handover notes and the luna vault", folders)}
-    ${category("graph", "Code graph: what to graph, who pays and the fallbacks", `<div class="setgroup">${renderGraphChoices(state.graph)}</div>`)}
     ${category("machine", "This machine: worker limit, VM mode and reports", `<div class="setgroup">${renderFleetCap(state.fleetCap, true)}${renderVm(state.vm, true)}${renderReports(state.reports, true)}</div>`)}
     ${category("answers", "Saved answers", group(["install-answers"]))}
     <p class="foot">Each change takes effect as its row says; a switch shows a dry run before it writes.</p>`;
 }
 
-const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel };
+const REMOTE_CHIP = { ok: ["ok", "ready"], partial: ["warn", "partly set up"], "not set": ["warn", "not set"], off: ["off", "off"], skipped: ["off", "later"], error: ["fail", "unreadable"] };
+const REMOTE_UNAVAILABLE = { spawn: "the status helper could not be started", timeout: "the status helper did not answer in time", exit: "the status helper could not read this station", parse: "the status helper's answer could not be read" };
+const REMOTE_STATUS_CMD = "bash scripts/remote-setup/remote-setup.sh status";
+const guideHref = (g) => { const m = /^docs\/(.+)\.md(#.*)?$/.exec(g || ""); return m ? docsHref(`/${m[1]}/${m[2] || ""}`) : ""; };
+
+function remoteRow(p) {
+  const [cls, label] = REMOTE_CHIP[p.state] || ["warn", p.state];
+  const next = p.command ? copyCommand(p.command, "copy next command") : p.state === "ok" || p.state === "skipped" ? "" : `<span class="ro">Finish part 1 first</span>`;
+  const guide = p.guide ? (guideHref(p.guide) ? `<a class="ro" href="${esc(guideHref(p.guide))}" target="_blank" rel="noopener">${esc(p.guide)}</a>` : `<span class="ro">${esc(p.guide)}</span>`) : "";
+  return `<div class="srow" data-remote-part="${p.part}"><span class="id">${p.part}. ${esc(p.name)}</span>
+    <span class="det"><span class="st ${cls}">${esc(label)}</span> ${esc(p.detail)}${p.command ? ` · next: <code>${esc(p.command)}</code>` : ""}</span>
+    <span class="acts">${next}${guide}</span></div>`;
+}
+
+function remotePanel({ remote }) {
+  const head = `<p class="sub">The remote pieces of this station, read live from <code>${REMOTE_STATUS_CMD}</code>. This page changes nothing: copy a command and run it in your own Terminal. No token or secret is shown here.</p>`;
+  const again = `<button class="btn" type="button" data-act="remote-refresh">check again</button>`;
+  if (!remote) return `${head}${loading("the remote setup status")}`;
+  if (remote.error) return `${head}<div class="nodata" role="alert">${esc(remote.error)}</div>${again}`;
+  if (remote.unavailable) return `${head}<div class="nodata" role="alert">${esc(REMOTE_UNAVAILABLE[remote.unavailable.kind] || "the status helper gave no answer")}. Run ${copyCommand(REMOTE_STATUS_CMD)} in your Terminal.</div>${again}`;
+  return `${head}${remote.parts.map(remoteRow).join("")}${again}
+    <p class="foot"><b>Read from</b> <code>${REMOTE_STATUS_CMD} --json</code> · each part's own command in your Terminal sets it up</p>`;
+}
+
+const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel, remote: remotePanel };
 
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic tests for seed-claude-config.sh.
 set -u
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HELPER="$HERE/seed-claude-config.sh"
@@ -8,7 +9,8 @@ FAILS=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS + 1)); }
 
-WS="$(mktemp -d -t graphify-seed-config.XXXXXX)"
+WS="$(mktemp -d -t graphify-seed-config.XXXXXX)" || exit 1
+export HIMMEL_ROUTE_LEDGER="$WS/route-ledger.jsonl"
 trap 'rm -rf "$WS"' EXIT
 
 setup_home() {

@@ -98,20 +98,19 @@ hooks_fail_open() {
 }
 
 UPSTREAM_SLUG='yotamleo-org/Himmel'
+OLDEST='1.1.3-pre.1'
+# shellcheck source=scripts/lib/release-check.sh
+. "$HERE/../../scripts/lib/release-check.sh"
+in_range() { release_tag_parts "$1" >/dev/null && release_tag_parts "$2" >/dev/null && ! release_is_older "$2" "$1" && ! release_is_older "$1" "$OLDEST"; }
 # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines _tag, url and source
 check_static() {
-  local want got urls latest n root="$HERE/../.."
+  local want got urls n
   check_print_only "$HERE/himmel.install"
   want="$(tr -d '[:space:]' < "$HERE/../../VERSION")"; want="${want#v}"
   got="$( . "$HERE/PKGBUILD" && printf '%s' "$_tag" )"
-  latest="$(git -C "$root" -c versionsort.suffix=-pre tag -l 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)"; latest="${latest#v}"
-  if [ -z "$latest" ]; then
-    [[ "$got" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?$ ]] && ok "no v* tags: pkgver ($got) is a valid version" || bad "pkgver is not a valid version" "PKGBUILD tag '$got'"
-  elif git -C "$root" rev-parse -q --verify "refs/tags/v$want" >/dev/null; then
-    [ "$got" = "$want" ] && ok "pkgver ($got) matches the tagged VERSION ($want)" || bad "pkgver does not match VERSION" "PKGBUILD tag '$got', VERSION '$want'"
-  else
-    [ -n "$want" ] && { [ "$got" = "$want" ] || [ "$got" = "$latest" ]; } && ok "pkgver ($got) matches untagged VERSION ($want) or the latest tag ($latest)" || bad "pkgver matches neither VERSION nor the latest tag" "PKGBUILD tag '$got', VERSION '$want', latest tag '$latest'"
-  fi
+  in_range "$got" "$want" && ok "pkgver ($got) is not newer than VERSION ($want) and not older than $OLDEST" || bad "pkgver is newer than VERSION, older than $OLDEST, or no version" "PKGBUILD tag '$got', VERSION '$want'"
+  in_range 1.1.3 1.1.3 && in_range 1.1.3-pre.1 1.1.4 && ! in_range 1.1.2 1.1.4 && ! in_range 1.1.5-pre.1 1.1.4 && ! in_range '' 1.1.4 \
+    && ok "RED: a version older than $OLDEST, one newer than VERSION and an empty one are refused" || bad "the range of accepted versions is wrong"
   n="$( . "$HERE/PKGBUILD" && printf '%s' "${#source[@]}" )"
   [ "${n:-0}" -gt 0 ] && ok "PKGBUILD declares $n source(s)" || bad "PKGBUILD declares no source"
   urls="$( . "$HERE/PKGBUILD" && printf '%s\n' "$url/" "${source[@]}" )"
@@ -200,9 +199,9 @@ PY
   cron0="$(crontab -l 2>/dev/null | sha256sum)"; units0="$(units)"
   mapfile -t envv < "$tmp/env"
   tree0="$( cd "$pre" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum )"
-  ( cd "$home" && env -i "${envv[@]}" HIMMEL_USER_SCOPE_INSTALL=1 node "$pre/scripts/himmelctl/bin.js" install --scope user </dev/null >"$tmp/install.log" 2>&1 ) \
+  ( cd "$home" && env -i "${envv[@]}" HIMMEL_USER_SCOPE_INSTALL=1 node "$pre/scripts/himmelctl/bin.js" install --scope user --without-search </dev/null >"$tmp/install.log" 2>&1 ) \
     && ok "himmelctl install --scope user from a read-only packaged prefix exits 0" || bad "himmelctl install from the packaged prefix failed" "$(tail -4 "$tmp/install.log" | tr '\n' '|')"
-  ( cd "$target" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope project </dev/null >"$tmp/install-project.log" 2>&1 ) \
+  ( cd "$target" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope project --without-search </dev/null >"$tmp/install-project.log" 2>&1 ) \
     && ok "himmelctl install --scope project into a scratch repo exits 0" || bad "himmelctl install --scope project failed" "$(tail -4 "$tmp/install-project.log" | tr '\n' '|')"
   jq -e --arg p "$pre" '.env.HIMMEL_REPO == $p' "$home/.claude/settings.json" >/dev/null 2>&1 \
     && ok "HIMMEL_REPO is the flat packaged prefix (§1.4: stable across pacman upgrades)" || bad "HIMMEL_REPO is not the packaged prefix" "$(jq -c '.env.HIMMEL_REPO' "$home/.claude/settings.json" 2>&1)"
@@ -239,18 +238,19 @@ if [ "$mode" = in-container ]; then
   [ "$(pacman -Qq himmel)" = himmel ] && [ -x /usr/bin/himmelctl ] && ok "pacman owns himmel; /usr/bin/himmelctl is on PATH" || bad "package not installed"
 
   w=/build/w; install -d -o builder "$w"
-  su builder -c "set -e; cd $w; git clone -q /art/himmel.bundle clone; mkdir -p tarball && tar -xzf '$tgz' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
+  install -o builder -m 600 /art/himmel.bundle "$w/himmel.bundle" &&
+    su builder -c "set -e; cd $w; git clone -q ./himmel.bundle clone; mkdir -p tarball && tar -xzf '$b/$name' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
     || bad "could not stage the clone and tarball trees"
   inst() {
     local s="$1"; shift
-    su builder -c "cd $w/\$0 && HOME=$w/home-$s HIMMEL_USER_SCOPE_INSTALL=1 $* install --scope user </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
+    su builder -c "cd $w/\$0 && HOME=$w/home-$s HIMMEL_USER_SCOPE_INSTALL=1 $* install --scope user --without-search </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project --without-search </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
       && ok "$s: himmelctl install (user + project) exits 0" || bad "$s: install failed" "$(tail -3 "/tmp/install-$s.log" | tr '\n' '|')"
   }
   inst clone "node $w/clone/scripts/himmelctl/bin.js"
   inst tarball "node $w/tarball/scripts/himmelctl/bin.js"
   inst aur /usr/bin/himmelctl
   su builder -c "for s in clone tarball aur; do mkdir -p $w/target-\$s/.git/hooks; printf '#!/bin/sh\nexit 0\n' > $w/target-\$s/.git/hooks/commit-msg; chmod 755 $w/target-\$s/.git/hooks/commit-msg; done"
-  su builder -c "bash /src/scripts/release/converge-check.sh \
+  su builder -c "bash $w/clone/scripts/release/converge-check.sh \
     --a-home $w/home-clone --a-prefix $w/clone --a-target $w/target-clone \
     --b-home $w/home-tarball --b-prefix $w/tarball --b-target $w/target-tarball \
     --c-home $w/home-aur --c-prefix /opt/himmel --c-target $w/target-aur" >/tmp/converge.log 2>&1; crc=$?

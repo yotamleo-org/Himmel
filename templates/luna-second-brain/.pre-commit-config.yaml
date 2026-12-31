@@ -1,11 +1,9 @@
-# Vendored Obsidian plugin binaries + per-operator workspace state churn on
-# every save. Excluded globally so the basic hooks don't rewrite them on
-# every operator's machine. Tracked separately if/when we move to plugin
-# installer + community-plugins.json driven setup.
-# optional/plugins/: the opt-in github-sync plugin is vendored
-# here instead of under .obsidian/plugins/ — same vendored-binary rationale,
-# so it needs the same exclusion (a fixer rewriting its main.js/styles.css
-# would drift the vendored copy from upstream bytes for no reason).
+# Older vaults may still hold Obsidian plugin binaries and per-operator
+# workspace state, which churn on every save. Excluded globally so the basic
+# hooks don't rewrite them.
+# optional/plugins/: older vaults may still hold the once opt-in github-sync
+# plugin here instead of under .obsidian/plugins/, so it needs the same
+# exclusion (a fixer must not rewrite its main.js/styles.css).
 exclude: '^(\.obsidian/|optional/plugins/)'
 
 repos:

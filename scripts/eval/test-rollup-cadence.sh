@@ -41,6 +41,19 @@ check "arm defaults to Monday 06:00" '[ "$(grep -c "# HIMMEL-WeeklyRollup" "$TMP
 check "arm writes an executable runner that runs the primary checkout" '[ -x "$TMP/runner/rollup-cadence.sh" ] && grep -q " run --repo " "$TMP/runner/rollup-cadence.sh" && grep -q "\[exit rc=" "$TMP/runner/rollup-cadence.sh"'
 bash "$CAD" status >"$TMP/st1.out" 2>&1
 check "status after arming reads ARMED with the cron fields" 'grep -q "^ARMED      HIMMEL-WeeklyRollup (00 06 \* \* 1)" "$TMP/st1.out"'
+cp "$TMP/tab" "$TMP/live"
+printf '# paused # HIMMEL-WeeklyRollup\n \t# 30 04 * * 2 other # HIMMEL-WeeklyRollup\n' >"$TMP/paused"
+cat "$TMP/paused" "$TMP/live" >"$TMP/tab"
+bash "$CAD" status >"$TMP/mixed.out" 2>&1
+check "status reports only the live schedule beside paused rows" 'cmp -s "$TMP/st1.out" "$TMP/mixed.out"'
+cp "$TMP/paused" "$TMP/tab"
+bash "$CAD" status >"$TMP/paused.out" 2>&1
+check "status ignores comments even after whitespace" 'cmp -s "$TMP/st0.out" "$TMP/paused.out"'
+bash "$CAD" arm >"$TMP/paused-arm.out" 2>&1; rc=$?
+check "arm leaves a paused job off without force" '[ "$rc" = 3 ] && cmp -s "$TMP/paused" "$TMP/tab"'
+bash "$CAD" disarm >"$TMP/paused-disarm.out" 2>&1; rc=$?
+check "disarm removes paused rows" '[ "$rc" = 0 ] && [ ! -s "$TMP/tab" ]'
+bash "$CAD" arm >"$TMP/rearm.out" 2>&1 || fail "arm after removing paused rows"
 bash "$CAD" arm >"$TMP/arm1.out" 2>&1; rc=$?
 check "a second arm exits 3 and leaves one entry" '[ "$rc" = 3 ] && [ "$(grep -c "# HIMMEL-WeeklyRollup" "$TMP/tab")" = 1 ]'
 bash "$CAD" arm --force --day 3 --time 07:30 >"$TMP/arm2.out" 2>&1
@@ -82,6 +95,21 @@ EOF
 chmod +x "$STUB/crontab-race"
 ROLLUP_CRONTAB="$STUB/crontab-race" bash "$CAD" arm >"$TMP/race.out" 2>&1; rc=$?
 check "an arm that loses a race to another arm exits 3 and keeps the runner the winner's entry names" '[ "$rc" = 3 ] && [ -x "$TMP/runner/rollup-cadence.sh" ]'
+
+printf '0 1 * * * /other/job\n' >"$TMP/tab"
+cat "$TMP/live" >>"$TMP/tab"
+cp "$TMP/tab" "$TMP/before-error"
+cat >"$STUB/grep" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = -vF ]; then echo partial; exit 2; fi
+exec "$(command -v grep)" "\$@"
+EOF
+chmod +x "$STUB/grep"
+PATH="$STUB:$PATH" bash "$CAD" arm --force >"$TMP/force-error.out" 2>&1; rc=$?
+check "failed filtering on force leaves the whole table intact" '[ "$rc" = 4 ] && cmp -s "$TMP/before-error" "$TMP/tab"'
+cp "$TMP/before-error" "$TMP/tab"
+PATH="$STUB:$PATH" bash "$CAD" disarm >"$TMP/disarm-error.out" 2>&1; rc=$?
+check "failed filtering on disarm leaves the whole table intact" '[ "$rc" = 4 ] && cmp -s "$TMP/before-error" "$TMP/tab"'
 bash "$CAD" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
 

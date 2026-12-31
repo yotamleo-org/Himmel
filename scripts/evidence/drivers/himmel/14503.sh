@@ -12,14 +12,14 @@ w="$(TMPDIR="${TMPDIR:?}" tmpdir)" || { echo "setup: no scratch directory"; exit
 trap 'rm -rf "$w"' EXIT
 
 t="$w/tree"
-mkdir -p "$t/scripts/ci" "$t/scripts/lib" "$t/scripts/ci-orchestrator/tests" "$t/scripts/ci-orchestrator/node_modules/.bin" || exit 2
+mkdir -p "$t/scripts/ci" "$t/scripts/lib" "$t/scripts/jira/tests" "$t/scripts/jira/node_modules/.bin" || exit 2
 cp scripts/ci/run-tree-invariant-suites.sh "$t/scripts/ci/" || exit 2
 cp scripts/lib/prim.sh "$t/scripts/lib/" || exit 2
-printf '#!/usr/bin/env bash\necho "$*" > "%s/vitest-ran"\n' "$w" > "$t/scripts/ci-orchestrator/node_modules/.bin/vitest"
-chmod +x "$t/scripts/ci-orchestrator/node_modules/.bin/vitest"
-printf 'touch "%s/ts-shelled"\n' "$w" > "$t/scripts/ci-orchestrator/tests/a.test.ts"
+printf '#!/usr/bin/env bash\necho "$*" > "%s/vitest-ran"\n' "$w" > "$t/scripts/jira/node_modules/.bin/vitest"
+chmod +x "$t/scripts/jira/node_modules/.bin/vitest"
+printf 'touch "%s/ts-shelled"\n' "$w" > "$t/scripts/jira/tests/a.test.ts"
 printf 'touch "%s/unknown-shelled"\n' "$w" > "$t/scripts/ci/probe.py"
-printf '%s\t^x$\n' scripts/ci-orchestrator/tests/a.test.ts scripts/ci/probe.py > "$t/list.txt"
+printf '%s\t^x$\n' scripts/jira/tests/a.test.ts scripts/ci/probe.py > "$t/list.txt"
 
 ( cd "$t" && TMPDIR="$w" bash scripts/ci/run-tree-invariant-suites.sh list.txt ) > "$w/out" 2>&1; rc=$?
 echo "runner exit $rc"

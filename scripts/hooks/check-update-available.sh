@@ -37,7 +37,7 @@
 #     hung job from the previous run holds the interval open).
 #
 # Env knobs (all optional):
-#   UPDATE_CHECK_DISABLE=1           kill switch
+#   UPDATE_CHECK_DISABLE=1           kill switch of the update check, not of the core.bare warning
 #   UPDATE_CHECK_INTERVAL            seconds between checks (default 14400)
 #   UPDATE_CHECK_STATE_DIR           state dir override (test seam; default
 #                                    $HIMMELCTL_CACHE_DIR or ~/.claude/himmel)
@@ -49,6 +49,26 @@
 #   Exit non-zero → blocks the session (we never do this; always exit 0).
 #
 # Bash 3.2 compatible.
+
+# The core.bare warning is no update check: it stands before the off switch and the error trap, so it always speaks.
+# Only for the repository this script lies in: this hook also runs in other projects, where a bare clone with worktrees is a choice.
+_cb_dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+_cb_git() ( unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_CONFIG; git -C "$@" 2>/dev/null )
+_cb_common() { _cb_git "$1" rev-parse --path-format=absolute --git-common-dir; }
+if [ "$(_cb_git "$_cb_dir" config --local --type=bool --get core.bare)" = true ] &&
+    [ "$(_cb_common "$_cb_dir")" = "$(_cb_common "$(dirname "${BASH_SOURCE[0]}")")" ]; then
+    _cb_file="$(_cb_common "$_cb_dir")/config"
+    printf '<system-reminder>\n'
+    printf 'core.bare=true is set on the shared git config (%s). Reads still work but\n' "$_cb_file"
+    printf 'writes misbehave in every worktree, and a worktree created while it is set\n'
+    printf 'stages mass deletions on its first git add (git status --short then looks\n'
+    printf 'like the tree is being wiped). Fix: git config --local --unset core.bare\n'
+    printf '(leave extensions.worktreeConfig SET; it is unrelated and load-bearing).\n'
+    printf 'If a worktree already shows the bogus deletions, recover with\n'
+    printf 'a plain git reset and NEVER the hard form (it destroys real working-tree content).\n'
+    printf 'Tell the operator in your first reply.\n'
+    printf '</system-reminder>\n'
+fi
 
 set -euo pipefail
 

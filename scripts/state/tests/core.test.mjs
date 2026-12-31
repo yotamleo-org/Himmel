@@ -69,7 +69,7 @@ function done(proc) {
     let out = '', err = '';
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
-    proc.on('exit', (code, sig) => res({ code, sig, out, err }));
+    proc.on('close', (code, sig) => res({ code, sig, out, err }));
   });
 }
 const run = (script, env) => done(child(script, env));
@@ -87,9 +87,9 @@ function release(root, point) {
   fs.writeFileSync(path.join(root, 'test-release', point), '');
 }
 
-const TABLES = ['meta', 'event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'merges', 'slices', 'config_files', 'tracks', 'directives', 'merge_queue', 'chief_leases', 'cache_meta', 'ingest_runs', 'ingest_obs', 'scope_obs', 'skip_seen', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'rows'];
+const TABLES = ['meta', 'event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'merges', 'slices', 'config_files', 'tracks', 'directives', 'merge_queue', 'chief_leases', 'cache_meta', 'ingest_runs', 'ingest_obs', 'scope_obs', 'skip_seen', 'pending_assess', 'cursor', 'assessment', 'pr_seen', 'rows', 'verdicts'];
 const VIEWS = ['v_dispatch_blocked', 'v_hold_review_due', 'v_partial_merges', 'v_pr_owner', 'v_unowned_open_prs'];
-const INDEXES = ['events_kind', 'events_subject', 'ingest_obs_scope', 'merges_ticket', 'prs_open', 'rows_state', 'slices_state', 'ticket_holds_open'];
+const INDEXES = ['events_kind', 'events_subject', 'ingest_obs_scope', 'merges_ticket', 'prs_open', 'rows_state', 'slices_state', 'ticket_holds_open', 'verdicts_head', 'verdicts_pr'];
 const KINDS = ['state.enable', 'state.disable', 'state.migrate', 'state.cache-reset', 'ticket.record', 'ticket.proof_meta.set', 'pr.go_step', 'ticket.held', 'ticket.hold-released', 'pr.seen', 'pr.gone', 'hold.row', 'hold.gone', 'queue.doc', 'queue.held', 'queue.unheld', 'ingest.cursor-generation', 'ingest.discontinuity', 'ingest.rebase', 'ingest.dropped', 'shadow.scope-add', 'shadow.scope-retire', 'shadow.roster-confirm', 'shadow.pending', 'shadow.diff', 'shadow.clear', 'shadow.explain', 'shadow.gap-open', 'shadow.gap-close', 'shadow.clock-start', 'row.open', 'row.claim', 'row.set', 'row.close', 'merge.recorded', 'slice.added'];
 const prRow = (repo, number, branch, extra = {}) => ({ repo, number, branch, author: 'human', is_draft: 0, is_fork: 0, created_at: '2026-12-01T00:00:00Z', ...extra });
 
@@ -100,10 +100,10 @@ test('SC1 migrate creates every table, view, index and kind once', () => {
   assert.deepEqual(names('view'), VIEWS);
   assert.deepEqual(names('index'), INDEXES);
   assert.deepEqual(names('trigger'), ['events_no_delete', 'events_no_update']);
-  assert.equal(meta(db, 'schema_version'), '3');
+  assert.equal(meta(db, 'schema_version'), '4');
   assert.equal(meta(db, 'writer_min_version'), '1');
   assert.deepEqual(rows(db, 'SELECT kind FROM event_kinds ORDER BY kind').map((r) => r.kind), [...KINDS].sort());
-  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 3);
+  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 4);
   const before = count(db, 'SELECT count(*) c FROM events');
   M.migrate(db);
   assert.equal(count(db, 'SELECT count(*) c FROM events'), before);
@@ -177,7 +177,7 @@ test('SC5 verifyChain names the first bad row', () => {
   const { db } = opened();
   const fence = enable(db);
   M.write(db, Array.from({ length: 8 }, (_, i) => ev('ticket.record', `PROJ-${i}`, { key: `PROJ-${i}`, state: 'live', record_present: 1 })), { fence });
-  assert.equal(count(db, 'SELECT count(*) c FROM events'), 12);
+  assert.equal(count(db, 'SELECT count(*) c FROM events'), 13);
   const clean = M.verifyChain(db);
   assert.equal(clean.ok, true);
   assert.equal(clean.firstBad, null);
@@ -240,6 +240,7 @@ function buildAllKinds(db) {
       ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', leg: 'L', doc: '/d', record_present: 1 }, { ts: at(9) }),
       ev('ticket.proof_meta.set', 'PROJ-1', { needs_model_call: true }),
       ev('pr.go_step', 'PROJ-1', { number: 7, head_sha: 'a'.repeat(40), step: 'ready' }),
+      ev('version.count', 'v1.0.0', { version: 'v1.0.0', at: T0, came_in: 3, done: 1, open: 2 }),
       hold('r1', 10), hold('r2', 9), ev('ticket.hold-released', 'PROJ-1', { ticket: 'PROJ-1' }, { ts: at(11) }),
       { ...hold('r3', 12), subject: 'PROJ-2', body: { ticket: 'PROJ-2', kind: 'gate', reason: 'r3', owner: 'o', set_at: at(12), review_by: at(23), review_synthetic: 1, on: 'PROJ-1', thread: 't', until_date: '2026-12-02' } },
       ev('pr.seen', 'o/n#7', prRow('o/n', 7, 'proj-1-x', { head: 'a'.repeat(40) }), { ts: at(9, 5) }),
@@ -301,11 +302,11 @@ function buildAllKinds(db) {
     tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',2,'t',1)");
   }, { fence: { generation: 2, run: 'run-2' } });
 }
-test('SC8 all 39 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
+test('SC8 all 40 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
   const src = opened();
   buildAllKinds(src.db);
   const kinds = new Set(rows(src.db, 'SELECT DISTINCT kind FROM events').map((r) => r.kind));
-  assert.deepEqual([...kinds].sort(), [...KINDS, 'config.write', 'config.drift', 'config.ack'].sort());
+  assert.deepEqual([...kinds].sort(), [...KINDS, 'version.count', 'config.write', 'config.drift', 'config.ack'].sort());
   const dstRoot = newRoot();
   const dst = M.openWriter(dstRoot.dbPath, { create: true });
   dst.exec('BEGIN');
@@ -318,7 +319,7 @@ test('SC8 all 39 kinds, replay: owned tables and meta byte-equal, caches empty',
   for (const t of ['ticket_holds', 'holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'queue_holds', 'prs']) assert.ok(dump(src.db, t).length > 0, `${t} is exercised`);
   for (const k of M.META_EVENT_KEYS) assert.equal(meta(dst, k), meta(src.db, k), k);
   for (const k of ['lifecycle_seq', 'roster_confirmed', 'roster_dirty', 'generation', 'enabled', 'clock_start', 'clean_since']) assert.notEqual(meta(src.db, k), undefined, k);
-  assert.equal(meta(dst, 'schema_version'), '3');
+  assert.equal(meta(dst, 'schema_version'), '4');
   for (const t of M.CACHE_TABLES) assert.equal(count(dst, `SELECT count(*) c FROM ${t}`), 0, t);
   assert.equal(M.verifyChain(dst).ok, true);
   const holds = rows(src.db, "SELECT released_event, review_by FROM ticket_holds WHERE ticket='PROJ-1' ORDER BY event_id");
@@ -438,7 +439,7 @@ test('SC13 disabled, wrong generation, bad-call; nothing created without a file'
   assert.throws(() => M.openWriter(nofile));
   assert.equal(fs.existsSync(nofile), false);
   const { db: wdb } = opened();
-  wdb.exec("UPDATE meta SET value='4' WHERE key='writer_min_version'");
+  wdb.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(String(M.SCHEMA_MAX + 1));
   assert.throws(() => lifecycle(wdb, ev('state.cache-reset', 'state', { reason: 'x' })), codeOf('schema-too-new'));
 });
 
@@ -448,7 +449,7 @@ test('SC14 schema floor and pending migration', () => {
   const w = () => M.write(db, [ev('ticket.record', 'PROJ-1', { key: 'PROJ-1', state: 'live', record_present: 1 })], { fence });
   db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(M.SCHEMA_MAX + 1));
   assert.equal(w().skipped, undefined);
-  db.exec("UPDATE meta SET value='4' WHERE key='writer_min_version'");
+  db.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(String(M.SCHEMA_MAX + 1));
   assert.throws(w, codeOf('schema-too-new'));
   db.exec("UPDATE meta SET value='1' WHERE key IN ('schema_version','writer_min_version')");
   const dir = fs.mkdtempSync(path.join(SCRATCH, 'mig.'));
@@ -470,8 +471,8 @@ test('SC15 two processes migrate one empty file', async () => {
   assert.match(a.out, /ok/, a.err);
   assert.match(b.out, /ok/, b.err);
   const db = M.openWriter(r.dbPath);
-  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 3);
-  assert.equal(meta(db, 'schema_version'), '3');
+  assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='state.migrate'"), 4);
+  assert.equal(meta(db, 'schema_version'), '4');
 });
 
 test('SC16 a routine transaction queued behind a disabling lifecycle one is skipped', async () => {

@@ -37,6 +37,10 @@ assert_rc() {
 j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
 assert_rc "bare git stash"            2 "$(run_case "$(j_bash 'git stash')")"
+for w in 'rtk' 'rtk proxy' 'rtk run' 'rtk bypass'; do
+    assert_rc "13321 $w git stash pop" 2 "$(run_case "$(j_bash "$w git stash pop")")"
+done
+assert_rc "13321 rtk git stash list" 0 "$(run_case "$(j_bash 'rtk git stash list')")"
 assert_rc "git stash push"            2 "$(run_case "$(j_bash 'git stash push -m wip')")"
 assert_rc "git stash save"            2 "$(run_case "$(j_bash 'git stash save wip')")"
 assert_rc "git stash pop"             2 "$(run_case "$(j_bash 'git stash pop')")"

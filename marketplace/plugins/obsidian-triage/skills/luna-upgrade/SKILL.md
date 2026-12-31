@@ -107,8 +107,7 @@ bash "$UPGRADE" --template-dir "$TEMPLATE" --vault-dir "$VAULT" --dry-run
 Show the operator the engine's plan output verbatim (which files WRITE /
 WRITE-NEW / MERGE-JSON / MERGE-3WAY / REPORT, and the template-vs-vault
 versions). Call out explicitly if the plan includes:
-- a `MERGE-3WAY _CLAUDE.md` line (their operating manual may merge or conflict), or
-- a changed `.obsidian/PLUGINS-SETUP.md` (the manual-install list reprints on apply).
+- a `MERGE-3WAY _CLAUDE.md` line (their operating manual may merge or conflict).
 
 If the dry-run reports the vault is already current (exit 0, "already current"),
 say so and stop — nothing to do.
@@ -138,9 +137,6 @@ Report the engine's outcome, preserving its loud signals:
   loud alert verbatim — on a `_CLAUDE.md` conflict the original is kept and the
   conflicted 3-way merge is in `_CLAUDE.md.template-merge`; the operator
   resolves it by hand, deletes the sidecar, and re-runs (writes are idempotent).
-- **PLUGINS-SETUP reprint:** if the engine reprinted the manual-install table,
-  pass it through so the operator can install/update the AGPL/proprietary
-  plugins (Charts, Templater, …) that cannot be bundled.
 
 Do not attempt to resolve a conflict or re-run automatically — the
 content-preserving contract is the engine's; your job is to surface its result.
@@ -166,15 +162,16 @@ commit on a branch. Stage only the paths the plan wrote or merged, plus
 on `main`.
 
 ```bash
-git -C "$VAULT" diff --cached --quiet \
+git -C "$VAULT" diff --cached --quiet -- :/ ':(exclude)scripts/'{setup,upgrade,test-upgrade,test-vault-git,test-vault-sweeper,vault-autosync,Test-SalusOverlay,lib/Salus-Overlay}.ps1 \
+  && git -C "$VAULT" diff --cached --quiet --diff-filter=d -- scripts/{setup,upgrade,test-upgrade,test-vault-git,test-vault-sweeper,vault-autosync,Test-SalusOverlay,lib/Salus-Overlay}.ps1 \
   && git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
   && git -C "$VAULT" add -- .vault-template.json <each path the plan wrote or merged> \
   && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z" \
   && git -C "$VAULT" switch main
 ```
 
-A non-zero first command means something is already staged and would join this
-commit: stop and tell the operator. If a later command fails, switch back to
+A non-zero result of the first two commands means something other than the retired
+`.ps1` removals is already staged and would join this commit: stop and tell the operator. If a later command fails, switch back to
 `main` before anything else.
 
 Run it in one go: the autosync commits whatever branch is checked out, so the

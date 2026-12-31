@@ -2,6 +2,7 @@
 # selector: tree-scan
 # shellcheck disable=SC2016,SC2034
 set -u
+unset STUB_EFFORT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 CAD="$HERE/clip-relevance-cadence.sh"
@@ -16,6 +17,7 @@ echo "0. RED guard: the cadence exists"
 check "clip-relevance-cadence.sh is present" '[ -f "$CAD" ]'
 
 STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/cron"
+export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl" ROUTE_ASK_LOG="$TMP/route-asks"
 CR="$TMP/cron"
 cat >"$STUB/crontab" <<EOF
 #!/usr/bin/env bash
@@ -51,7 +53,11 @@ export TZ=UTC HOME="$TMP/home"; mkdir -p "$HOME"
 export CLIP_RELEVANCE_CRONTAB="$STUB/crontab" CLIP_RELEVANCE_RUNNER_DIR="$TMP/runner" CLIP_RELEVANCE_NOTE_DIR="$TMP/notes"
 export CLIP_RELEVANCE_SEND_CMD="$STUB/send" CLIP_RELEVANCE_TODAY=2026-11-20 CLIP_RELEVANCE_PREFLIGHT="$STUB/preflight"
 export CLIP_RELEVANCE_ROOT="$REPO" CLIP_RELEVANCE_CLAUDE="$STUB/claude" JIRA_PROJECT_KEY=HIMMEL
-printf 'process.stdout.write(JSON.stringify({ model: "stub-routed-model" }));\n' >"$STUB/route-ok.mjs"
+cat > "$STUB/route-ok.mjs" <<'JS'
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(JSON.stringify({ model: 'stub-routed-model', effort_sent: process.env.STUB_EFFORT ?? null }));
+JS
 printf 'process.exit(3);\n' >"$STUB/route-fail.mjs"
 export CLIP_RELEVANCE_ROUTE_MJS="$STUB/route-ok.mjs"
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/send" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
@@ -72,6 +78,7 @@ reset_run() { rm -f "$TMP/send.log" "$TMP/alerts.log" "$TMP/notes/2026-11-20"*.m
 echo "1. arm, status, disarm"
 bash "$CAD" arm --dry-run >"$TMP/arm-dry.out" 2>&1
 check "arm --dry-run writes nothing" '[ ! -f "$CR/tab" ] && [ ! -e "$RUNNER" ] && grep -q "^DRY clip-relevance-cadence" "$TMP/arm-dry.out"'
+check "arm --dry-run asks for its own kind and records no ask" '[ "$(cat "$ROUTE_ASK_LOG")" = "ask --kind clip-relevance --no-lanes" ]'
 env -u JIRA_PROJECT_KEY bash "$CAD" arm >"$TMP/arm-nokey.out" 2>&1; rc=$?
 check "arm with no JIRA_PROJECT_KEY refuses (rc 2) and changes nothing" '[ "$rc" = 2 ] && grep -q JIRA_PROJECT_KEY "$TMP/arm-nokey.out" && [ ! -f "$CR/tab" ]'
 CLIP_RELEVANCE_ROUTE_MJS="$STUB/route-fail.mjs" bash "$CAD" arm >"$TMP/arm-noroute.out" 2>&1; rc=$?
@@ -79,6 +86,7 @@ check "arm with a failing router refuses (rc 2), names route.mjs and changes not
 bash "$CAD" arm >"$TMP/arm.out" 2>&1; rc=$?
 check "arm exits 0 and installs one tagged weekly row (Monday 08:15)" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-ClipRelevance$" "$CR/tab")" = 1 ] && grep -q "^15 08 \* \* 1 " "$CR/tab"'
 check "the runner is executable" '[ -x "$RUNNER" ]'
+check "the runner carries the runner-format stamp, so an update can tell an old one" 'grep -q "^# himmel-cadence-runner-format: [0-9][0-9]*$" "$RUNNER"'
 bash "$CAD" arm >/dev/null 2>&1; rc=$?
 check "a second arm without --force refuses (rc 3)" '[ "$rc" = 3 ]'
 bash "$CAD" arm --force --day 3 --time 21:05 >/dev/null 2>&1
@@ -106,7 +114,17 @@ check "status then says not armed" 'bash "$CAD" status | grep -q "^not armed  HI
 rm -f "$CR/tab"
 
 echo "2. the generated runner"
+: >"$ROUTE_ASK_LOG"
 bash "$CAD" arm >/dev/null 2>&1
+check "a real arm records its ask" '[ "$(cat "$ROUTE_ASK_LOG")" = "ask --kind clip-relevance --no-lanes --record" ]'
+STUB_EFFORT=stub-effort bash "$CAD" arm --force >/dev/null 2>&1
+check "the runner carries the routed effort" 'grep -qF -- "--model stub-routed-model --effort stub-effort --permission-mode" "$RUNNER"'
+STUB_EFFORT='two words' bash "$CAD" arm --force >/dev/null 2>&1
+check "effort stays one argument in the generated runner" 'grep -qF -- "--effort two\ words --permission-mode" "$RUNNER"'
+CLIP_RELEVANCE_ROUTE_MJS="$REPO/scripts/lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP/no-lane-policy.json" bash "$CAD" arm --force >/dev/null 2>&1
+SITE_MODEL="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["alias"]["sonnet"])' "$REPO/scripts/lanes/routing-table.json")"
+check "the real row gives the model the site used before the row, and no effort" 'grep -qF -- "--model $SITE_MODEL --permission-mode" "$RUNNER"'
+check "the ledger names the site's row" 'grep -qF "\"rule\":\"O5\"" "$HIMMEL_ROUTE_LEDGER"'
 REAL_PF="$TMP/real-pf-runner"
 env -u CLIP_RELEVANCE_PREFLIGHT bash "$CAD" arm --force >/dev/null 2>&1; cp "$RUNNER" "$REAL_PF"
 check "it asks scripts/lib/usage-preflight.sh before it spends" 'grep -q "scripts/lib/usage-preflight.sh" "$REAL_PF"'
@@ -162,7 +180,27 @@ reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire SKIPPED-BANK
 check "a skipped run writes status SKIPPED-BANK with exit 0 to the job file" 'grep -q "\"status\": \"SKIPPED-BANK\"" "$HIMMEL_JOBS_DIR/clip-relevance.json" && grep -q "\"exit_code\": 0" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
 reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire BANK-STALE
 check "a BANK-STALE verdict records BANK-STALE before the run, so a run that dies leaves it for doctor" 'grep -q "BANK-STALE" "$TMP/runner/clip-relevance-cadence.log" && [ -f "$HIMMEL_JOBS_DIR/clip-relevance.json" ]'
-for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+export CADENCE_PREFLIGHT_RETRY_SECS=0
+cp "$STUB/preflight" "$TMP/preflight.keep"
+{
+    printf '#!/usr/bin/env bash\nn=$(cat "%s/pf.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "%s/pf.n"\n' "$TMP" "$TMP"
+    printf '[ "$n" -ge "$(cat "%s/pf.answer-at")" ] && { echo PROCEED; exit 0; }\necho "usage-preflight.sh: seam refused" >&2; exit 96\n' "$TMP"
+} >"$STUB/preflight"
+silent_fire() {
+    reset_run
+    rm -rf "$TMP/skip-streak"
+    rm -f "$TMP/pf.n" "$TMP/claude.calls"
+    echo "$1" >"$TMP/pf.answer-at"
+    bash "$RUNNER" >/dev/null 2>&1
+}
+silent_fire 9; rc=$?
+check "a silent check skips with rc 0 and claude is never called" '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ]'
+check "a silent check logs its exit code and error line" 'grep -q "exit 96, usage-preflight.sh: seam refused" "$TMP/runner/clip-relevance-cadence.log"'
+check "a silent check alerts the first time" 'grep -q "clip-relevance-skip bank preflight gave no answer twice" "$TMP/alerts.log" && [ "$(skip_sends)" = 1 ]'
+silent_fire 2
+check "one silent answer then PROCEED runs claude and writes no alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+cp "$TMP/preflight.keep" "$STUB/preflight"; rm -f "$TMP/alerts.log" "$TMP/send.log"; rm -rf "$TMP/alert-sent"
+for v in SKIPPED-BANK SKIPPED-FLEET; do
     reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?
     check "verdict '${v:-<empty>}': rc 0, claude never called, one skip alert row, nothing sent to the chief" \
         '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 1 ] && [ "$(skip_sends)" = 0 ] && grep -q "skipped, no run this week" "$TMP/runner/clip-relevance-cadence.log"'

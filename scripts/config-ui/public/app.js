@@ -6,21 +6,30 @@ import { boardRefreshDue, driftSince, pinsFromSearch, placeRows, renderBoard, se
 import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
+import { renderJudges } from "/judges.js";
 import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
 import { renderReport, reportBar } from "/report.js";
-import { applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
+import { STALE_LINK, applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
 const plainFetch = typeof window === "undefined" ? null : window.fetch;
 if (plainFetch) window.fetch = async (...args) => {
   const r = await plainFetch(...args);
   if (r && r.status === 503) r.clone().json().then((j) => showNotReady(j && j.error), () => {});
+  showKeyStore(r && r.headers && r.headers.get("x-himmel-key-store"));
   return r;
 };
+function showKeyStore(state) {
+  if (state !== "unread" || $("#key-store-unread")) return;
+  const el = document.createElement("div");
+  el.id = "key-store-unread"; el.className = "nodata"; el.textContent = "The key store or another secret source could not be read. Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 function showNotReady(text) {
   if (typeof text !== "string" || !text.startsWith("not ready yet") || $("#not-ready")) return;
   const el = document.createElement("div");
@@ -31,7 +40,7 @@ function showNotReady(text) {
 const themeStore = themeStorage();
 let theme = applyTheme(document.documentElement, storedTheme(themeStore));
 let layers, layersGen = 0;
-const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, graph: null, tile: null };
+const state = { open: new Set(), bundles: {}, filt: { health: null, kind: null, q: "", problems: false }, plans: {}, vm: null, reviewGate: null, apiRoles: null, fleetCap: null, tile: null };
 let feed = null;
 let lastProbe = null;
 
@@ -68,7 +77,6 @@ let healthGen = 0;
 let reviewGateLoadGen = 0, reviewGateSaving = false;
 let apiRolesLoadGen = 0, apiRolesSaving = false;
 let fleetCapLoadGen = 0, fleetCapSaving = false;
-let graphLoadGen = 0, graphSaving = false;
 const thGet = (path) => async (q) => {
   const r = await fetch(path + (q ? "?" + q : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
   if (!r.ok) throw new Error(`${path} failed (${r.status})`);
@@ -81,6 +89,7 @@ const thUi = { tab: "overview", filters: {}, tool: null, guard: null, sort: "fai
 const TH_TABS = ["overview", "station", "map", "hooks", "reviewers"];
 let thQuery = null, thReturn = null;
 let setup = null, setupGen = 0;
+let remote = null, remoteGen = 0;
 const setupMsgs = {};
 let session = null;
 let sawSession = false;
@@ -104,9 +113,11 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
+let judgesModel = null, judgesGen = 0;
+const judgesView = { err: false, numbers: false, open: new Set(), texts: new Map() };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
-  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify })), onVisit: () => { if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
+  { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
   { id: "toolhealth", label: "Tool health", needsFeed: false, render: () => toolHealthPage(), onVisit: () => loadToolHealth(), afterPaint: () => thFocusBack() },
   { id: "agentsetup", label: "Agent setup", needsFeed: false, render: () => (agentSetupErr && !agentSetup ? renderAgentSetup({ state: "error", rows: [], sources: [] }) : (agentSetupErr ? `<p class="sub">The scan could not be read just now; this is the last good read.</p>` : "") + renderAgentSetup(agentSetup)), onVisit: () => loadAgentSetup() },
@@ -115,6 +126,7 @@ const PAGES = [
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
+  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
@@ -123,7 +135,7 @@ let currentPage = PAGES[0];
 const probeStatus = () => (lastProbe ? renderProbe(lastProbe) : `<p class="sub" id="status">loading…</p>`);
 
 const OLD_ROUTES = { setup: "secrets", configure: null };
-const TILE_IDS = ["secrets", "review", "tracker", "scope"];
+const TILE_IDS = ["secrets", "review", "tracker", "scope", "remote"];
 
 function route() {
   if (/^#s-/.test(location.hash) || (!location.hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
@@ -287,7 +299,7 @@ async function loadSources() {
 async function loadFleet() {
   try {
     const r = await fetch("/api/agui/fleet", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? "the token was refused" : `the server answered ${r.status}` };
+    fleet = r.ok ? { data: await r.json(), error: null } : { data: null, error: r.status === 401 ? (token ? STALE_LINK : "the token was refused") : `the server answered ${r.status}` };
   } catch (_) { fleet = { data: null, error: "server unreachable" }; }
   renderPages();
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
@@ -336,9 +348,9 @@ function toast(t) {
 
 let readOnly = false;
 const WRITE_CONTROLS = [
-  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]', '[data-act="gc-save"]',
-  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]',
-  '[data-vm]', '[data-gc]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
+  '[data-act="plan"]', '[data-act="run"]', '[data-act="consent"]', '[data-act="vm-save"]', '[data-act="reports-save"]', '[data-act="review-gate-save"]', '[data-act="role-toggle"]', '[data-act="roles-save"]',
+  '[data-act="setup-remove"]', '[data-act="setup-verify"]', '[data-act="drift-refresh"]', '[data-act="rebuild-stale"]',
+  '[data-vm]', '[data-rs]', '[data-fc]', '[data-rg]', 'select.rm-theme',
   'form[data-setup-form] :is(input,button)', 'form[data-path-form] :is(input,button)', 'form[data-account-form] :is(input,button)', 'form[data-tg-form] :is(input,button)',
 ].join(",");
 function lockWrites() {
@@ -374,13 +386,12 @@ function loginBadge() {
   return `<div id="login-state"><span class="k">login</span> ${session ? `logged in · <button class="btn" type="button" data-act="logout">Log out</button>` : `not logged in · <a class="btn" href="${loginHref()}" target="_blank" rel="noopener">Log in</a>`}</div>`;
 }
 async function logout() {
-  const { ok } = await post("/api/logout", {});
-  if (ok) {
-    session = false;
-    token = "";
-    try { sessionStorage.removeItem(TAB_KEY); } catch (_) {}
-    repaintForToken();
-  }
+  const { ok, j } = await post("/api/logout", {});
+  session = false;
+  token = "";
+  try { sessionStorage.removeItem(TAB_KEY); } catch (_) {}
+  repaintForToken();
+  if (!ok) setStatus(j.error);
   loadMode();
 }
 function withLoginButton(html) { return [NEEDS_LOGIN, NEEDS_LOGIN_REMOVE].reduce((h, m) => h.split(`role="status">${m}</span>`).join(`role="status">${m} <a class="btn primary" href="${loginHref()}" target="_blank" rel="noopener">Log in</a></span>`), html); }
@@ -461,36 +472,6 @@ async function saveVm() {
   const { ok, j } = res;
   const edited = state.vm.draft && JSON.stringify(state.vm.draft) !== sent;
   state.vm = ok ? { data: j, error: null, draft: edited ? state.vm.draft : vmDraft(j), msg: { ok: true, text: "saved" } } : { ...state.vm, msg: { ok: false, text: j.error || "save failed" } };
-  paint();
-}
-
-const graphDraft = (d) => ({ roots: d.corpora.map((c) => c.root).join("\n"), primary: d.primary || "none", fallbacks: d.fallbacks.join(", "), cap: d.max_usd_per_pass == null ? "5.00" : String(d.max_usd_per_pass) });
-async function loadGraphChoices() {
-  const gen = ++graphLoadGen;
-  state.graph = { data: null, error: null };
-  try {
-    const r = await fetch("/api/graph-choices", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    const j = await r.json();
-    if (gen !== graphLoadGen) return;
-    state.graph = r.ok ? { data: j, error: null, draft: graphDraft(j) } : { data: null, error: j.error || `graph choices failed (${r.status})` };
-  } catch (_) { if (gen !== graphLoadGen) return; state.graph = { data: null, error: "graph choices: server unreachable" }; }
-  if (currentPage.id === "config") paint();
-}
-async function saveGraphChoices() {
-  const g = state.graph, d = g && g.draft;
-  if (!d || graphSaving) return;
-  graphSaving = true;
-  const named = Object.fromEntries(g.data.corpora.map((c) => [c.root, c.name]));
-  const corpora = d.roots.split("\n").map((r) => r.trim()).filter(Boolean).map((root) => (named[root] ? { name: named[root], root } : { root }));
-  const fallbacks = d.primary === "none" ? [] : d.fallbacks.split(",").map((v) => v.trim()).filter(Boolean);
-  const body = { corpora, primary: d.primary, fallbacks };
-  if ([d.primary, ...fallbacks].some((v) => /^[A-Z]$/.test(v))) body.max_usd_per_pass = d.cap.trim() === "" ? null : Number(d.cap);
-  const sent = JSON.stringify(d);
-  let res;
-  try { res = await post("/api/graph-choices", body); } finally { graphSaving = false; }
-  const { ok, j } = res;
-  const edited = state.graph.draft && JSON.stringify(state.graph.draft) !== sent;
-  state.graph = ok ? { data: j, error: null, draft: edited ? state.graph.draft : graphDraft(j), msg: { ok: true, text: "saved" } } : { ...state.graph, msg: { ok: false, text: j.error || "save failed" } };
   paint();
 }
 
@@ -633,6 +614,17 @@ async function loadSetup() {
   if (currentPage.id === "config") paint();
   if (stale && currentPage.id === "config") toast(`${data.error}: showing the last read, change a setting or reopen the page to retry`);
 }
+async function loadRemote() {
+  const gen = ++remoteGen;
+  let data;
+  try {
+    const r = await fetch("/api/setup/remote", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    data = r.ok ? await r.json() : { error: `remote setup failed (${r.status})` };
+  } catch (_) { data = { error: "server unreachable" }; }
+  if (gen !== remoteGen) return;
+  remote = data;
+  if (currentPage.id === "config") paint();
+}
 async function runVerify() {
   if (verify && verify.state === "running") return;
   verify = { state: "running" };
@@ -742,6 +734,44 @@ async function loadSoaks() {
   } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
   if (currentPage.id === "soaks") paint();
 }
+async function loadJudges() {
+  const gen = ++judgesGen;
+  try {
+    const r = await fetch("/api/judges", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`the server answered ${r.status}`);
+    const m = await r.json();
+    if (gen !== judgesGen) return;
+    judgesModel = m; judgesView.err = false;
+    judgesView.texts.clear();
+    for (const id of judgesView.open) void loadPaper(id);
+  } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
+  if (currentPage.id === "judges") paint();
+}
+async function loadPaper(id) {
+  let text = null;
+  try {
+    const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
+    if (r.ok) text = (await r.json()).text;
+  } catch (_) {}
+  if (text !== null) judgesView.texts.set(id, text);
+  const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
+  if (pre) pre.textContent = text ?? "The paper could not be read.";
+}
+document.addEventListener("click", (e) => {
+  const d = e.target.closest?.("details[data-paper] > summary, details[data-numbers] > summary")?.parentNode;
+  if (!d) return;
+  if ("numbers" in d.dataset) judgesView.numbers = !d.open;
+  else judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
+});
+document.addEventListener("toggle", (e) => {
+  if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
+  const id = e.target.dataset && e.target.dataset.paper;
+  if (!id) return;
+  if (!e.target.open) { judgesView.open.delete(id); return; }
+  judgesView.open.add(id);
+  if (judgesView.texts.has(id)) e.target.querySelector("pre").textContent = judgesView.texts.get(id);
+  else void loadPaper(id);
+}, true);
 function costMount() {
   const main = $("#main");
   sizeBars(main);
@@ -860,7 +890,7 @@ async function writeRoadmap(t, change) {
     t.theme = i;
   }
   paint();
-  if (j.mirror === "refreshed" || local) loadRoadmap();
+  if (j.mirror === "refreshed" || local) { loadRoadmap(); loadBoard(); }
 }
 const COLS_BY_ID = { todo: "To Do", prog: "In Progress", rev: "In Review", ci: "IN CI", done: "Done", wont: "wont do" };
 let rmDrag = null;
@@ -977,7 +1007,6 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.vm === "mode" && state.vm && state.vm.draft) { state.vm.draft.mode = e.target.value; state.vm.msg = null; return paint(); }
-  if (e.target.dataset.gc === "primary" && state.graph && state.graph.draft) { state.graph.draft.primary = e.target.value; state.graph.msg = null; return paint(); }
   if (e.target.dataset.rs === "report_day" && state.reports && state.reports.draft) { state.reports.draft.report_day = e.target.value; state.reports.msg = null; return paint(); }
   if (e.target.dataset.rmHideDone !== undefined) { roadmapUi.hideDone = e.target.checked; return paint(); }
   if (e.target.dataset.rmHidePrev !== undefined) { roadmapUi.hidePrev = e.target.checked; return paint(); }
@@ -985,7 +1014,7 @@ document.addEventListener("change", (e) => {
   if (e.target.dataset.rmChain !== undefined) { roadmapUi.chain = e.target.value || null; return paint(); }
   if (e.target.dataset.rmFind !== undefined) { roadmapUi.find = e.target.value.trim() || null; return paint(); }
   const f = e.target.dataset.rmFilter;
-  if (f) { roadmapUi[f] = e.target.value === "" ? null : Number(e.target.value); return paint(); }
+  if (f) { roadmapUi[f] = e.target.value === "" ? null : f === "project" ? e.target.value : Number(e.target.value); return paint(); }
   const th = e.target.dataset.th;
   if (th === "src" || th === "sort") { thUi[th] = e.target.value || (th === "sort" ? "failed" : null); return paint(); }
   const name = e.target.dataset.toolFilter;
@@ -1093,7 +1122,6 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "drift-refresh") return void refreshDriftRun();
   if (b.dataset.act === "refresh-shift") return void loadShift();
   if (b.dataset.act === "vm-save") return void saveVm();
-  if (b.dataset.act === "gc-save") return void saveGraphChoices();
   if (b.dataset.act === "reports-save") return void saveReportSettings();
   if (b.dataset.act === "refresh-report") return void loadReport();
   if (b.dataset.act === "review-gate-save") return void saveReviewGate();
@@ -1119,6 +1147,15 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.act === "logout") return void logout();
   if (b.dataset.act === "setup-verify") return void runVerify();
+  if (b.dataset.act === "rebuild-stale") {
+    b.disabled = true;
+    return void post("/api/rebuild-stale", {}).then((r) => {
+      toast(r.ok ? r.j.note : r.j.error);
+      if (r.ok) setTimeout(loadHealth, 15000);
+      else b.disabled = readOnly;
+    });
+  }
+  if (b.dataset.act === "remote-refresh") { remote = null; paint(); return void loadRemote(); }
   if (b.dataset.act === "refresh-health") { loadHealth(); loadFleet(); return void loadFeed(true); }
   if (b.dataset.act === "open-config") return void (location.hash = "#/health?row=" + encodeURIComponent(b.dataset.id));
   if (b.dataset.act === "health-tab" || b.dataset.act === "health-row" || b.dataset.act === "health-tile") {
@@ -1131,6 +1168,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act === "report-refresh") return loadReport();
   if (b.dataset.act === "tile") {
     state.tile = state.tile === b.dataset.tile ? null : b.dataset.tile;
+    if (state.tile === "remote") loadRemote();
     history.replaceState(null, "", location.pathname + location.search + "#/config" + (state.tile ? "?tile=" + state.tile : ""));
     return paint();
   }
@@ -1158,8 +1196,6 @@ document.addEventListener("input", (e) => {
   const rf = e.target.dataset.rs;
   if (rf && rf !== "report_day" && state.reports && state.reports.draft) { state.reports.draft[rf] = e.target.value; return; }
   if (vf && vf !== "mode" && state.vm && state.vm.draft) { state.vm.draft[vf] = e.target.value; return; }
-  const gf = e.target.dataset.gc;
-  if (gf && gf !== "primary" && state.graph && state.graph.draft) { state.graph.draft[gf] = e.target.value; return; }
   if (e.target.dataset.fc === "cap" && state.fleetCap && state.fleetCap.data) { state.fleetCap.draft = e.target.value; state.fleetCap.msg = null; return; }
   if (e.target.dataset.rg === "model" && state.reviewGate && state.reviewGate.draft) {
     const x = state.reviewGate.draft.find((y) => y.slug === e.target.dataset.slug);
@@ -1200,7 +1236,8 @@ document.addEventListener("keydown", (e) => {
 (async () => {
   try {
     const r = await fetchFeed((j) => { const el = $("#status"); if (el) el.outerHTML = renderProbe(j); });
-    if (r.status === 401) { setStatus("Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
+    if (r.status === 401 && token) { const el = $("#stale-link-banner"); el.textContent = `${STALE_LINK}.`; el.hidden = false; }
+    if (r.status === 401) { setStatus(token ? `${STALE_LINK}.` : "Not authorised: open the URL printed by `himmelctl ui` (it carries the session token), or log in at /login."); return; }
     if (!r.ok) {
       let why = "";
       try { why = (await r.json()).reason || ""; } catch (_) { }

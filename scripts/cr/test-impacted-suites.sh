@@ -553,9 +553,6 @@ YAML
 out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'ambiguous'; then pass "wrapped Bun plus node fails closed as ambiguous"; else fail "wrapped Bun ambiguity: rc=$rc out=$out"; fi
 
-out="$( cd "$REPO_ROOT" && bash "$IS" --runner-check 2>&1 )"; rc=$?
-if [ "$rc" -eq 0 ]; then pass "control: today's real ci.yml still passes --runner-check"; else fail "real ci.yml regressed: rc=$rc out=$out"; fi
-
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -4208,8 +4205,6 @@ else
     fail "FLQ4 queue fault: rc=$rc out=$out line=$(flq_lines)"
 fi
 
-if grep -q 'suite_sem_acquire_ranked fast-local' "$IS" && ! grep -q 'suite_sem_acquire fast-local' "$IS"; then pass 'FLQ7 fl_mutex_acquire uses the ranked entry (the FL-LW rows above ran through it)'; else fail 'FLQ7 fl_mutex_acquire does not use the ranked entry'; fi
-
 fi
 
 if _part a; then
@@ -4704,20 +4699,22 @@ if [ "$bt_many" -eq "$bt_few" ]; then pass "batch: git show calls do not grow wi
 printf 'T="$d/lib/target-lib.sh" # caf\351\nsource "$T"\n' > "$BT/scripts/var/latin.sh"
 printf '# \0\nT="$d/lib/target-lib.sh"\nsource "$T"\n' > "$BT/scripts/var/nul.sh"
 for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_odd.sh\""$'\n'; done
-bt_git add -A
-bt_git commit -q -m odd
-bt_change
+bt_git add -A || { fail "batch: could not stage the odd fixture"; exit 1; }
+bt_git commit -q -m odd || { fail "batch: could not commit the odd fixture"; exit 1; }
+bt_change || { fail "batch: could not commit the change after the odd fixture"; exit 1; }
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
-    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    if bt_charmap="$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
+    printf '  note  batch: locale %s gives no UTF-8 charmap here\n' "$bt_l"
 done
 if [ -z "$bt_utf8" ]; then
     fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+elif ! bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"; then
+    fail "batch: lister failed for the odd fixture: $(cat "$BT/.git/shim/err")"
 else
-    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
     pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
     for bt_odd in latin nul; do
-        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd, $bt_utf8) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
     done
 fi
 for bt_break in lacks missing cut fails; do

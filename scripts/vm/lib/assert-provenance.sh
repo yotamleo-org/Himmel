@@ -263,11 +263,11 @@ if [ "$PROFILE" = all ]; then
     done
     CB="$D/crontab-B.txt"
     missing=""
-    for fam in Pipeline Qmd GraphMap; do
+    for fam in Pipeline Qmd; do
         [ -f "$CB" ] && grep -q "# HIMMEL-$fam" "$CB" || missing="$missing $fam"
     done
     if [ -z "$missing" ]; then
-        check precondition precondition PASS cadence-crontab-armed-at-B "a HIMMEL-{Pipeline,Qmd,GraphMap}* line is armed after install"
+        check precondition precondition PASS cadence-crontab-armed-at-B "a HIMMEL-{Pipeline,Qmd}* line is armed after install"
     else
         check precondition precondition FAIL cadence-crontab-armed-at-B "no armed line for:$missing (crontab-B.txt $([ -f "$CB" ] && echo "read" || echo absent)): cadence-crontab-removed cannot observe a leftover"
     fi
@@ -275,7 +275,21 @@ fi
 
 allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel|$H/\\.cache/uv|$H/\\.cache/pre-commit|$H/\\.local/share/uv|$H/\\.local/state/gh"
 [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/provenance(\\.jsonl)?|$H/\\.himmel/uninstall|$H/\\.himmel/provenance-backups"
-[ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/qmd-fork|$H/\\.bun/install/global/node_modules/@tobilu/qmd"
+parents=""
+if [ "$QMD" = 1 ]; then
+    fork="$H/.himmel/qmd-fork" link="$H/.bun/install/global/node_modules/@tobilu/qmd"
+    if [ "$PURGE" != 1 ] || grep -qF -- "kept: $fork (" "$D/uninstall.log" 2>/dev/null; then allow="$allow|$H/\\.himmel/qmd-fork"; fi
+    if [ "$PURGE" != 1 ] || { grep -qF -- "kept: $fork (" "$D/uninstall.log" && grep -qF -- "kept: $link (" "$D/uninstall.log" \
+        && awk -F'\t' -v p="$link" -v t="$fork" '$1 == "l" && $4 == p && ($5 == t || $5 == t "/") { found = 1 } END { exit !found }' "$INV/inv-C/home.meta"; } 2>/dev/null; then
+        allow="$allow|$H/\\.bun/install/global/node_modules/@tobilu/qmd"
+        dir="$link"
+        while [ "$PURGE" = 1 ] && [ "${dir%/*}" != "$H" ]; do
+            child="$dir" dir="${dir%/*}"
+            awk -F'\t' -v d="$dir/" -v c="$child" 'index($4, d) == 1 && $4 != c && index($4, c "/") != 1 { more = 1 } END { exit more }' "$INV/inv-C/home.meta" || break
+            parents="$parents|${dir//./\\.}"
+        done
+    fi
+fi
 [ "$PROFILE" = all ] && allow="$allow|$H/luna"
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
@@ -286,6 +300,8 @@ allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?\$"
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
 [ "$PURGE" = 1 ] || [ "$UPDATE" != 1 ] || allow="$allow|^($H/\\.himmel/logs|$H/\\.himmel/logs/himmel-update-([0-9]{8}-[0-9]{6}(-[0-9]+)?|latest)\\.log)\$"
+after="$allow"
+[ -z "$parents" ] || after="$allow|^(${parents#|})\$"
 paths() {
     case "$3" in
         new|gone)
@@ -301,7 +317,7 @@ paths() {
 group() { awk -v h="$H/" '{ r = substr($0, length(h) + 1); n = split(r, a, "/"); k = a[1]; for (i = 2; i <= 3 && i <= n; i++) k = k "/" a[i]; if (!(k in c)) { order[++m] = k; s[k] = $0 } c[k]++ } END { for (i = 1; i <= m; i++) print c[order[i]] "\t~/" order[i] "\t" s[order[i]] }'; }
 report_groups() {
     local dir="$1" pre="$2" verb="$3" any=0 cnt key sample all p
-    all=$(grep -vE "$allow" | grep -vxF -f "$D/seeded.list" -f "$D/state.list")
+    all=$(grep -vE "$after" | grep -vxF -f "$D/seeded.list" -f "$D/state.list")
     while IFS=$'\t' read -r cnt key sample; do
         any=1
         check residue "$dir" FAIL "$pre:$key" "$cnt path(s) $verb, e.g. $(rel "$sample")"

@@ -6,6 +6,7 @@
 # not-shown: the real limit of 2000 rows (the driver passes a limit of 2), the commander wiring of the verb, and two stations writing one synced release root (https://github.com/yotamleo-org/Himmel)
 # billed-exempt: runs the local allowance verb over a scratch release root; no model call and no network
 set -u
+export HIMMEL_SECRETS_KEYRING=off
 umask 077
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
