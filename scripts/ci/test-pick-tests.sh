@@ -149,6 +149,10 @@ scripts/handover/wrap-subtree-check.sh scripts/docs/test-dev-graph.sh
 docs/handover/worker-preface.md scripts/docs/test-dev-graph.sh
 scripts/handover/chief-kit/vm-runner.sh scripts/lib/test-chokepoint-seam-guard.sh
 scripts/codex/codex-profiles.sh scripts/lib/test-chokepoint-seam-guard.sh
+.claude/commands/cr-learnings-refresh.md scripts/agents-md/test-skills.sh
+.agents/skills/cr-learnings-refresh/SKILL.md scripts/agents-md/test-skills.sh
+scripts/ci/test-pick-tests.sh scripts/ci/test-check-double-start.sh
+scripts/hooks/run-hook-with-bash.test.mjs scripts/ci/test-check-double-start.sh
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
