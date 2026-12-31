@@ -4,6 +4,8 @@ set -uo pipefail
 
 TASK_NAME="HIMMEL-Qmd-Quality"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../cadence-cron.sh
+. "$SCRIPT_DIR/../../cadence-cron.sh" || exit 2
 ALERT="$SCRIPT_DIR/../../luna/cadence-alert.sh"
 STATE_DIR="${QMD_QUALITY_STATE_DIR:-${HOME:-}/.himmel/state/qmd-quality}"
 CRONTAB_BIN="${QMDQUAL_CRONTAB:-crontab}"
@@ -159,9 +161,11 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local last
+    local entries entry last
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
+    if [ -n "$entry" ]; then echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
     else echo "not armed  $TASK_NAME"; fi
     if [ -f "$STATE_DIR/metrics.tsv" ]; then
         last="$(awk -F'\t' 'NR > 1 { t = $1 } END { print t }' "$STATE_DIR/metrics.tsv")"

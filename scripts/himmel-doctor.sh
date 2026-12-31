@@ -580,12 +580,13 @@ check_c12() {
 }
 
 check_c13() {
-    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" served="" served_ver=""
+    local hooks_files=() hooks_json f unverified="" stale="" stale_fix="" stale_user=0 stale_nonuser=0 served="" served_ver="" installed=""
     if [ -n "${DOCTOR_HIMMEL_OPS_HOOKS_JSON:-}" ]; then
         hooks_files=("$DOCTOR_HIMMEL_OPS_HOOKS_JSON")
     else
-        local installed="$CLAUDE_DIR_R/plugins/installed_plugins.json" pins="" cache_hooks=()
-        local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj pin_fix
+        local pins="" cache_hooks=()
+        installed="$CLAUDE_DIR_R/plugins/installed_plugins.json"
+        local known="$CLAUDE_DIR_R/plugins/known_marketplaces.json" pin_ver pin_scope pin_proj
         if [ -r "$known" ]; then
             served="$(jq -r '.himmel.source | select(.source == "directory") | .path // empty' "$known" 2>/dev/null)"
             [ -n "$served" ] && served="$served/plugins/himmel-ops"
@@ -599,8 +600,11 @@ check_c13() {
                 if [ -n "$served_ver" ] && [ "$pin_ver" != "$served_ver" ] \
                    && [ "$(printf '%s\n%s\n' "$pin_ver" "$served_ver" | sort -V | head -n1)" = "$pin_ver" ]; then
                     stale="$stale $pin_ver${pin_proj:+@$pin_proj}"
-                    pin_fix="claude plugin uninstall himmel-ops@himmel --scope ${pin_scope:-user}"
-                    stale_fix="$stale_fix${stale_fix:+; }${pin_proj:+cd $(printf '%q' "$pin_proj") && }$pin_fix"
+                    if [ "${pin_scope:-user}" = user ] && [ -z "$pin_proj" ]; then
+                        stale_user=1
+                    else
+                        stale_nonuser=1
+                    fi
                     continue
                 fi
                 if [ -f "$f/hooks/hooks.json" ]; then cache_hooks+=("$f/hooks/hooks.json"); else unverified="$unverified $f"; fi
@@ -636,6 +640,14 @@ EOF_CMDS
     elif [ -n "$unverified" ]; then
         emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
+        if [ "$stale_user" -ne 0 ]; then
+            if [ "$CLAUDE_DIR_R" = "$HOME/.claude" ] && [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then
+                stale_fix="claude plugin uninstall himmel-ops@himmel --scope user"
+            else
+                stale_fix="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_DIR_R") claude plugin uninstall himmel-ops@himmel --scope user"
+            fi
+        fi
+        [ "$stale_nonuser" -eq 0 ] || stale_fix="${stale_fix:+$stale_fix; }prune gone-path himmel pins (dry-run, then add --apply): HIMMEL_INSTALLED_PLUGINS_JSON=$(printf '%q' "$installed") bash $(printf '%q' "$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh") --prune-gone --marketplace himmel (and remove any remaining stale himmel-ops@himmel entries directly from $(printf '%q' "$installed"))"
         emit WARN C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
         emit OK C13-plugin-hooks "himmel-ops plugin hooks resolve in this checkout"

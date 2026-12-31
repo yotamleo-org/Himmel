@@ -4270,7 +4270,9 @@ set (`-s -m -r -d --squash --merge --rebase --delete-branch
 --disable-auto`; `--auto` (the pin binds at enable time, a later push changes the head) and `--admin` (merges past required checks) deny, `-R`/`--repo <v>`, `--match-head-commit <v>`, at most one
 selector); grouped short flags (`-dt`), attached `-Rrepo`, `-b/-t/-F/-A`, unknown
 flags and a second positional deny, because gh's pflag reads those differently
-from the hook (`-dt 5` is `-d -t 5`). A custom subject/body
+from the hook (`-dt 5` is `-d -t 5`). `--disable-auto` with nothing beside it but
+a selector and `-R`/`--repo <v>` takes an armed merge back and merges nothing, so
+it passes before the gates; beside a merging flag it is gated like a merge. A custom subject/body
 goes through `scripts/handover/merge-on-green.sh`. Quoted mentions of `gh pr
 merge` (e.g. `echo "gh pr merge"`) are over-denied by design. That one rule replaces the
 earlier cd/pushd, prefix (`env`/`command`/`builtin`/`exec`/`NAME=value`) and
