@@ -3705,6 +3705,12 @@ one_answer() {
     check "one answer: scan, commits without the binary file" rc_is 0
     PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
     refused_early "scan, a finding in a binary file that a later commit takes back"
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$1" != stdin ] || ! grep -q planted-finding' >"$CASE/bin/gitleaks"
+    PATH="$CASE/bin:$PATH" asked --commits "$base..$commit" -- true
+    check "one answer: scan, commits with clean texts" rc_is 0
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m planted-finding || exit 1
+    PATH="$CASE/bin:$PATH" asked --commits "$commit..$(git -C "$WT" rev-parse HEAD)" -- true
+    refused_early "scan, a finding in a commit message"
     (cd "$WT" && pool run --billed --payload "$CASE/payload" --commits "$base..$commit" -- true)
     rc=$?
     check "one answer: only scan takes commits" rc_is 2

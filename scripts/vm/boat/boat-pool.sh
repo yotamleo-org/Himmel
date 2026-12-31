@@ -1395,8 +1395,8 @@ scan_commits() {
 }
 
 scan_range() {
-    local head list
-    list=$(git rev-list "$1") || return 1
+    local head list texts
+    list=$(git rev-list "$1") && texts=$(git log -m --name-only --format='%an <%ae>%n%cn <%ce>%n%B' "$1" --) && scan_words "$texts" || return 1
     for head in $list; do instabox_scan_tree || return 1; done
     scan_commits "$1"
 }
