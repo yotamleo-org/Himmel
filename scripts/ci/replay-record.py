@@ -4,14 +4,20 @@
 DIR holds one night's records-*.jsonl (record-reads.py) and manifest-*.txt
 (the shell runner's SUITE_MANIFEST). For each first-parent commit of
 --merges A..B, and each row "<range-or-commit><TAB><test> [<test>...]" of
---reds FILE, it prints what the record would have chosen and what
-scripts/cr/impacted-suites.sh chooses. It runs no test and chooses nothing.
+--reds FILE, it prints what the record would have chosen and what CI chooses
+today. "full" names the list, record or today, that is the full run. It runs no
+test and chooses nothing.
+
+Today's list is scripts/ci/impacted-selection.sh asked as a pull request asks it,
+with the tiers of scripts/ci/suite-tiers.tsv applied as run-shell-tests.sh does.
+The runner's own fixed skip list is not applied.
 
 A test is chosen when: it changed; a changed file is one it opened; a removed
-file is one it saw; a new file is one it looked for or appears in a folder it
-listed; it read the repository through git or opened most of it; it is in the
-fixed set (--fixed, default the tree-check list); it has no usable record (none,
-two runs, red, or cut off); or the change needs the full run.
+file is one it saw, or was the last one in a folder it saw; a new file is one it
+looked for or appears in a folder it listed; it read the repository through git
+or opened most of it; it is in the fixed set (--fixed, default the tree-check
+list); it has no usable record (none, two runs, red, or cut off); or the change
+needs the full run.
 """
 import argparse
 import glob
@@ -22,6 +28,7 @@ import statistics
 import subprocess
 import sys
 
+TIERS = "scripts/ci/suite-tiers.tsv"
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 SUITE = re.compile(r"^(scripts|templates|marketplace|packaging)/(.*/)?test-[^/]*\.sh$")
 FULL_RUN = re.compile(
@@ -96,6 +103,7 @@ def reads(row, change, old_dirs, new_dirs):
         return True
     if status == "D":
         return (path in row["seen"] or next(parents(path)) in row["listed"]
+                or any(p in row["seen"] for p in parents(path) if p not in new_dirs)
                 or next(p for p in parents(path) if p in new_dirs) in row["listed"])
     if status == "A":
         if path in row["absent"] or any(p in row["absent"] for p in parents(path) if p != "."):
@@ -131,26 +139,28 @@ def select(repo, commit, records, fixed):
     return chosen, changed, False
 
 
-def primary_repo(repo):
-    try:
-        common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")[0]
-        if os.path.basename(common) == ".git":
-            return os.path.dirname(common)
-    except (subprocess.CalledProcessError, IndexError):
-        pass
-    return os.path.abspath(repo)
-
-
 def today(repo, commit):
+    """The tests the shell shards of a pull request run, and whether that is the full run."""
     run = subprocess.run(
-        ["bash", "scripts/cr/impacted-suites.sh", "%s^..%s" % (commit, commit), "--shell"],
+        ["bash", "scripts/ci/impacted-selection.sh", commit + "^", commit],
         cwd=repo, capture_output=True, text=True,
-        env={**clean_env(), "HIMMEL_REPO": os.environ.get("HIMMEL_REPO") or primary_repo(repo)})
-    if run.returncode != 0:
-        sys.stderr.write("replay-record: impacted-suites.sh failed on %s (rc %d): %s\n"
+        env={**clean_env(), "SUITE_TIER_MODE": "impacted", "IMPSEL_DEFAULT_REF": commit})
+    lines = run.stdout.splitlines()
+    if run.returncode != 0 or not lines:
+        sys.stderr.write("replay-record: impacted-selection.sh failed on %s (rc %d): %s\n"
                          % (commit, run.returncode, run.stderr.strip()[-300:]))
-        return None
-    return {line.strip() for line in run.stdout.splitlines() if SUITE.match(line.strip())}
+        return None, False
+    tree = tree_of(repo, commit)
+    rows = git(repo, "show", "%s:%s" % (commit, TIERS)) if TIERS in tree else []
+    tiers = dict(row.split("\t")[:2] for row in rows if "\t" in row and not row.startswith("#"))
+    suites = {p for p in tree if SUITE.match(p) and tiers.get(p) != "daily"}
+    if lines[0] == "mode full":
+        sys.stderr.write("replay-record: today is the full run on %s: %s\n" % (commit, lines[1]))
+        return suites, True
+    chosen = {line[len("suite "):] for line in lines if line.startswith("suite ")}
+    if "tier pr" in lines:
+        chosen |= {p for p in suites if tiers.get(p) not in ("local", "quarantine")}
+    return chosen & suites, False
 
 
 def main():
@@ -173,36 +183,39 @@ def main():
     def lists(commit):
         if commit not in cache:
             chosen, changed, full = select(args.repo, commit, records, fixed)
-            old = None if args.no_today else today(args.repo, commit)
-            cache[commit] = (chosen, old, changed, full)
+            old, old_full = (None, False) if args.no_today else today(args.repo, commit)
+            marks = {name for name, is_full in (("record", full), ("today", old_full)) if is_full}
+            cache[commit] = (chosen, old, changed, marks)
         return cache[commit]
 
     sizes, old_sizes = [], []
     if args.merges:
         print("merge\tchanged\trecord\ttoday\tfull")
         for commit in git(args.repo, "rev-list", "--first-parent", "--reverse", args.merges):
-            chosen, old, changed, full = lists(commit)
+            chosen, old, changed, marks = lists(commit)
             sizes.append(len(chosen))
             if old is not None:
                 old_sizes.append(len(old))
             print("%s\t%d\t%d\t%s\t%s" % (commit[:10], len(changed), len(chosen),
-                                          "-" if old is None else len(old), "full" if full else ""))
+                                          "-" if old is None else len(old), ",".join(sorted(marks))))
     if args.reds:
-        print("red\ttest\trecord\ttoday")
+        print("red\ttest\trecord\ttoday\tfull")
         for line in open(args.reds, encoding="utf-8"):
             if not line.strip() or line.startswith("#"):
                 continue
             where, tests = line.rstrip("\n").split("\t")
             commits = git(args.repo, "rev-list", "--first-parent", where) if ".." in where \
                 else git(args.repo, "rev-parse", where)
-            chosen, old = set(), set()
+            chosen, old, marks = set(), set(), set()
             for commit in commits:
                 got = lists(commit)
                 chosen |= got[0]
+                marks |= got[3]
                 old = None if old is None or got[1] is None else old | got[1]
             for test in tests.split():
-                print("%s\t%s\t%s\t%s" % (where, test, "chosen" if test in chosen else "MISSED",
-                                          "-" if old is None else "chosen" if test in old else "MISSED"))
+                print("%s\t%s\t%s\t%s\t%s" % (where, test, "chosen" if test in chosen else "MISSED",
+                                              "-" if old is None else "chosen" if test in old else "MISSED",
+                                              ",".join(sorted(marks))))
     last = git(args.repo, "rev-parse", args.merges.split("..")[-1] if args.merges else "HEAD")[0]
     suites = [p for p in tree_of(args.repo, last) if SUITE.match(p)]
     unusable = sorted(p for p in suites if p not in records)

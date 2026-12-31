@@ -9,16 +9,22 @@ git ("git"). Paths only, no file content. It chooses nothing.
 
 A test run is the first `bash .../test-*.sh` in a chain of processes; anything
 that test starts, another test file included, belongs to it. A run still going
-when the trace ends is marked "overflow". The exit code is CMD's. Linux with
-strace 5.9 or newer.
+when the trace ends is marked "overflow". The trace ends when every process has
+ended, or GRACE seconds after CMD itself did: what a test left in the background
+does not hold the recording. The exit code is CMD's. Linux with strace 5.9 or
+newer.
 """
 import json
 import os
 import re
+import select
+import signal
 import subprocess
 import sys
+import time
 
 CAP = 100000
+GRACE = 10
 OUT_FD = 200
 KINDS = ("opened", "seen", "absent", "listed")
 OPENS = ("open", "openat", "openat2", "creat", "execve", "execveat")
@@ -72,6 +78,8 @@ class Trace:
         self.runs = set()
         self.seen_suites = set()
         self.first_cwd = cwd
+        self.first = None
+        self.ended = None
 
     def rel(self, path):
         if path == self.root:
@@ -97,6 +105,7 @@ class Trace:
         pid, body = int(m.group(1)), m.group(2)
         if not self.procs and not self.seen_suites:
             self.procs[pid] = [[self.first_cwd], None]
+            self.first = pid
         if pid not in self.procs:
             self.early.setdefault(pid, []).append(line)
             return
@@ -106,6 +115,9 @@ class Trace:
                 self.unfinished[pid] = self.unfinished.pop(other)
             self.gone(other)
         elif body.startswith("+++"):
+            if pid == self.first and self.ended is None:
+                how = body.split()[3]
+                self.ended = int(how) if how.isdigit() else 128 + getattr(signal, how, 0)
             self.gone(pid)
         elif body.endswith("<unfinished ...>"):
             self.unfinished[pid] = body[:-len("<unfinished ...>")].rstrip()
@@ -231,6 +243,24 @@ class Trace:
             self.write(run)
 
 
+def follow(trace, read_end):
+    """Feeds the trace until it ends (True) or CMD ended GRACE seconds ago (False)."""
+    rest, deadline = b"", None
+    while deadline is None or time.monotonic() < deadline:
+        wait = None if deadline is None else max(0, deadline - time.monotonic())
+        if not select.select([read_end], [], [], wait)[0]:
+            break
+        chunk = os.read(read_end, 1 << 16)
+        if not chunk:
+            return True
+        *lines, rest = (rest + chunk).split(b"\n")
+        for line in lines:
+            trace.feed(line.decode("utf-8", "replace"))
+        if deadline is None and trace.ended is not None:
+            deadline = time.monotonic() + GRACE
+    return False
+
+
 def main(argv):
     if len(argv) < 6 or argv[0] != "--root" or argv[2] != "--out" or argv[4] != "--":
         sys.stderr.write("usage: record-reads.py --root DIR --out FILE -- CMD...\n")
@@ -247,11 +277,14 @@ def main(argv):
             pass_fds=(OUT_FD,))
         os.close(OUT_FD)
         trace = Trace(root, out, os.getcwd())
-        with open(read_end, encoding="utf-8", errors="replace") as lines:
-            for line in lines:
-                trace.feed(line)
+        if follow(trace, read_end):
+            rc = strace.wait()
+        else:
+            sys.stderr.write("record-reads: the command ended, a process it left behind did not; stopped waiting\n")
+            strace.kill()
+            strace.wait()
+            rc = trace.ended
         trace.close()
-        rc = strace.wait()
     if trace.early:
         sys.stderr.write("record-reads: %d processes had no known parent\n" % len(trace.early))
     sys.stderr.write("record-reads: %d test files recorded\n" % len(trace.seen_suites))

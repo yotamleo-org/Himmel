@@ -27,13 +27,14 @@ TMP="$(tmpdir)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 repo="$TMP/repo"
 out="$TMP/records"
-mkdir -p "$repo/scripts/lib" "$repo/scripts/copied" "$repo/scripts/listed" "$out" || exit 2
+mkdir -p "$repo/scripts/lib" "$repo/scripts/copied" "$repo/scripts/listed" "$repo/scripts/only-seen" "$out" || exit 2
 g() { git -C "$repo" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 
 echo 'helper=1' > "$repo/scripts/lib/helper.sh"
 echo 'echo started' > "$repo/scripts/lib/started.sh"
 echo 'echo copied' > "$repo/scripts/copied/in-copy.sh"
 echo 'x' > "$repo/scripts/listed/one"
+echo 'x' > "$repo/scripts/only-seen/one"
 echo 'x' > "$repo/scripts/lib/modecheck.sh"
 : > "$repo/scripts/lib/empty.sh"
 printf 'git rev-parse HEAD\n' > "$repo/scripts/test-head.sh"
@@ -50,6 +51,7 @@ bash "scripts/lib/$name.sh"
 [ ! -f scripts/looked-for.sh ]
 [ ! -x scripts/lib/modecheck.sh ]
 [ ! -s scripts/lib/empty.sh ]
+[ -d scripts/only-seen ]
 sleep 30 &
 kill -KILL "$!"
 wait "$!" || true
@@ -110,6 +112,23 @@ g worktree add -q --detach "$TMP/linked" HEAD || exit 2
     bash -c 'bash scripts/test-git.sh' ) > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; bad "the linked worktree run failed"; }
 if grep -q '"git": true' "$TMP/linked.jsonl"; then ok "a read through git is recorded in a linked worktree"; else bad "a read through git is recorded in a linked worktree"; fi
 
+cat > "$TMP/linked/scripts/test-leftover.sh" <<'EOF'
+sleep 90 &
+echo "$!" > "$PLANT_TMP/left.pid"
+EOF
+( cd "$TMP/linked" && timeout 60 python3 -I "$REC" --root "$TMP/linked" --out "$TMP/left.jsonl" -- \
+    bash -c 'bash scripts/test-leftover.sh; bash scripts/test-head.sh; exit 3' ) > "$TMP/log" 2>&1
+rc=$?
+kill "$(cat "$TMP/left.pid")" 2>/dev/null
+if [ "$rc" = 3 ] &&
+    grep -qE '"suite": "scripts/test-head\.sh", "git": [a-z]+, "overflow": false' "$TMP/left.jsonl" &&
+    grep -qE '"suite": "scripts/test-leftover\.sh", "git": [a-z]+, "overflow": true' "$TMP/left.jsonl"; then
+    ok "a process left in the background does not hold the recording, and only its own test is cut off"
+else
+    cat "$TMP/log" "$TMP/left.jsonl" >&2
+    bad "a process left in the background does not hold the recording, and only its own test is cut off (exit $rc)"
+fi
+
 mkdir "$TMP/empty" || exit 2
 if ! python3 -I "$REPLAY" --records "$TMP/empty" --repo "$repo" --no-today > "$TMP/replay" 2>&1 &&
     grep -q 'no record under' "$TMP/replay"; then
@@ -147,7 +166,9 @@ chmod +x "$repo/scripts/lib/modecheck.sh"
 says mode chosen "replay chooses a test for a new mode of a file it only saw"
 echo 'x' > "$repo/scripts/lib/empty.sh"
 says filled chosen "replay chooses a test for an empty file it only saw that gets content"
-printf './scripts/test-plant.sh\n' > "$out/skips-1.txt"
+rm -r "$repo/scripts/only-seen"
+says emptied chosen "replay chooses a test for a removal that empties a folder it only saw"
+printf 'scripts/test-plant.sh\n' > "$out/skips-1.txt"
 echo 's' >> "$repo/scripts/never-touched.txt"
 says skipped chosen "replay chooses a test whose recorded run printed a skip"
 rm "$out/skips-1.txt"
@@ -158,28 +179,41 @@ if grep -qx '# no usable record: scripts/test-plant.sh' "$TMP/replay"; then ok "
 if python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null &&
     grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
 
-mkdir -p "$repo/scripts/cr" || exit 2
+mkdir -p "$repo/scripts/ci" "$repo/scripts/cr" || exit 2
+cp "$ROOT/scripts/ci/impacted-selection.sh" "$repo/scripts/ci/" || exit 2
+printf '%s\n' '^scripts/trusted\.txt$' > "$repo/scripts/ci/ci-trust-paths.txt"
+printf 'scripts/test-git.sh\tlocal\tplanted\nscripts/test-top.sh\tdaily\tplanted\n' > "$repo/scripts/ci/suite-tiers.tsv"
+: > "$repo/scripts/cr/anchor-handoff.sh"
 cat > "$repo/scripts/cr/impacted-suites.sh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$HIMMEL_REPO" > "$PLANT_TMP/seen-himmel-repo"
 [ "$#" = 2 ] && [ "$2" = "--shell" ] || { echo "unexpected args: $*" >&2; exit 2; }
 printf 'scripts/test-plant.sh\n'
 EOF
-g add scripts/cr/impacted-suites.sh && g commit -qm "add stub selector" || exit 2
-echo 't' >> "$repo/scripts/never-touched.txt"
-g add scripts/never-touched.txt && g commit -qm "unrelated after stub selector" || exit 2
-g worktree add -q --detach "$TMP/linked-replay" HEAD || exit 2
+g add -A && g commit -qm "add stub selector" || exit 2
 printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
-if env -u HIMMEL_REPO python3 -I "$REPLAY" --records "$out" --repo "$TMP/linked-replay" --fixed "$TMP/fixed" \
-    --merges "HEAD^..HEAD" --reds "$TMP/reds" > "$TMP/replay" 2>"$TMP/replay.err" &&
-    grep -q "scripts/test-plant.sh	MISSED	chosen" "$TMP/replay" &&
-    grep -qE '^# middle list: record [0-9]+, today 1$' "$TMP/replay" &&
-    [ "$(cd "$(cat "$TMP/seen-himmel-repo")" && pwd -P)" = "$(cd "$repo" && pwd -P)" ]; then
-    ok "replay prints today's list beside the record's list from a linked worktree"
-else
-    cat "$TMP/replay" "$TMP/replay.err" >&2
-    bad "replay prints today's list beside the record's list from a linked worktree"
-fi
+today() { # <work tree> <tests> <size of today's list> <name> <wanted --reds row>...
+    local tree="$1" size="$3" name="$4" row good=1
+    printf 'HEAD\t%s\n' "$2" > "$TMP/reds"
+    shift 4
+    python3 -I "$REPLAY" --records "$out" --repo "$tree" --fixed "$TMP/fixed" \
+        --merges "HEAD^..HEAD" --reds "$TMP/reds" > "$TMP/replay" 2>"$TMP/replay.err" || good=0
+    grep -qE "^# middle list: record [0-9]+, today $size\$" "$TMP/replay" || good=0
+    for row in "$@"; do grep -qxF "HEAD	$row" "$TMP/replay" || good=0; done
+    if [ "$good" = 1 ]; then ok "$name"; else cat "$TMP/replay" "$TMP/replay.err" >&2; bad "$name"; fi
+}
+echo 't' >> "$repo/scripts/never-touched.txt"
+g add -A && g commit -qm "unrelated after stub selector" || exit 2
+g worktree add -q --detach "$TMP/linked-replay" HEAD || exit 2
+today "$TMP/linked-replay" scripts/test-plant.sh 1 "replay prints today's list beside the record's list from a linked worktree" \
+    "scripts/test-plant.sh	MISSED	chosen	"
+echo 't' > "$repo/scripts/trusted.txt"
+g add -A && g commit -qm "a trust path" || exit 2
+today "$repo" "scripts/test-head.sh scripts/test-git.sh" 2 "today's list has the pr tier for a trust path" \
+    "scripts/test-head.sh	chosen	chosen	" "scripts/test-git.sh	chosen	MISSED	"
+echo '# t' >> "$repo/scripts/ci/suite-tiers.tsv"
+g add -A && g commit -qm "a selector path" || exit 2
+today "$repo" "scripts/test-git.sh scripts/test-top.sh" 3 "today's list is the full run without the daily tier for a selector path, and the red rows say so" \
+    "scripts/test-git.sh	chosen	chosen	record,today" "scripts/test-top.sh	chosen	MISSED	record,today"
 
 [ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
 echo "test-record-reads: all passed"
