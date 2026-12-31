@@ -13,6 +13,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/himmel-adopt-merge.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 export HIMMEL_PROVENANCE_DIR="$work/prov"
 export CLAUDE_CONFIG_DIR="$work/claude-config"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
 saved_path="$PATH"
 mkdir -p "$work/bin" || exit 1
 cat > "$work/bin/claude" <<STUB || exit 1

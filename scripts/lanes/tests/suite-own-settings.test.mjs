@@ -1,5 +1,7 @@
 // Check direct calls and simple path variables. Wrappers, computed paths, named
 // env objects, nested expressions and control flow need separate coverage.
+// Also unseen: a script run directly or via exec or /usr/bin/env, a quoted env
+// value with a space, joined or long env flags, and a variable behind flags.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
