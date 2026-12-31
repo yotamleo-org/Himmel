@@ -647,13 +647,11 @@ test("failed main-CI refresh clears stale running and failed runs instead of kee
   ]));
   writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then cat '${runRows}'; else cat '${prRows}'; fi\n`, { mode: 0o755 });
 
-  const { m: initial } = await waitMainCi(b);
+  const { m: initial } = await waitMainCi(b, (x) => x.mainCi !== null && x.sources.github.state !== "reading");
   expect(initial.sources.github.state).toBe("ok");
   expect(initial.mainCi?.running).toEqual([{ id: 9200, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
   expect(initial.mainCi?.red).toEqual([{ id: "run-9190", runId: 9190, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["failure"] }]);
 
-  // Two minutes is past the one-minute refresh but inside the window where a pending read still answers with the last good runs,
-  // so mainCi turns null only once the failed run lookup has settled, never while it is still pending.
   const failed = join(b.dir, "run-lookup-failed");
   writeFileSync(b.db.env.GH_CMD, `#!/bin/sh\nif [ "$1" = "run" ]; then touch '${failed}'; echo 'HTTP 502: bad gateway' >&2; exit 1; fi\ncat '${prRows}'\n`, { mode: 0o755 });
   b.clock.ahead = 2 * 60_000;
@@ -703,27 +701,16 @@ test("slow main-CI run polling does not delay publishing GitHub pull requests", 
     `#!/bin/sh\nif [ "$1" = "run" ]; then\n  while [ ! -e '${gate}' ]; do [ -d '${b.dir}' ] || exit 1; sleep 0.05; done\n  cat '${runRows}'\nelse\n  cat '${prRows}'\nfi\n`,
     { mode: 0o755 },
   );
-  const fetchStatus = async () => (await fetch(`http://127.0.0.1:${b.port}/api/status`, { headers: { "x-himmel-token": TOKEN } })).json() as Promise<StatusModel>;
-  let published: StatusModel | null = null;
-  for (const end = performance.now() + 1500; performance.now() < end;) {
-    const m = await fetchStatus();
-    if (m.sources.github.state === "ok") { published = m; break; }
-    await Bun.sleep(25);
-  }
-  expect(published).not.toBeNull();
-  expect(published!.openPullRequests?.map((p) => p.number)).toEqual([12]);
-  expect(typeof published!.sources.github.at).toBe("string");
-  expect(published!.mainCi).toBeNull();
+  const { m: published } = await waitMainCi(b, (x) => x.sources.github.state === "ok");
+  expect(published.sources.github.state).toBe("ok");
+  expect(published.openPullRequests?.map((p) => p.number)).toEqual([12]);
+  expect(typeof published.sources.github.at).toBe("string");
+  expect(published.mainCi).toBeNull();
 
-  const ghAt = published!.sources.github.at;
+  const ghAt = published.sources.github.at;
   writeFileSync(gate, "");
-  let withMainCi: StatusModel | null = null;
-  for (const end = performance.now() + 2000; performance.now() < end;) {
-    const m = await fetchStatus();
-    if (m.mainCi !== null) { withMainCi = m; break; }
-    await Bun.sleep(25);
-  }
-  expect(withMainCi).not.toBeNull();
-  expect(withMainCi!.mainCi?.running).toEqual([{ id: 9301, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
-  expect(withMainCi!.sources.github.at).toBe(ghAt);
+  const { m: withMainCi } = await waitMainCi(b);
+  expect(withMainCi.mainCi).not.toBeNull();
+  expect(withMainCi.mainCi?.running).toEqual([{ id: 9301, workflow: "ci.yml", status: "in_progress", at: "2026-01-15T11:55:00.000Z" }]);
+  expect(withMainCi.sources.github.at).toBe(ghAt);
 });
