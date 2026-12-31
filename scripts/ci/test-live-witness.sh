@@ -93,6 +93,13 @@ if [ "$rc" -eq 86 ]; then pass "W7: exit 86"; else fail "W7: expected 86, got $r
 if grepq "$out" -E '\[LIVE-STATE\] x — .*\.local/state/himmel/x'; then pass "W7: the line names .local/state/himmel/x"; else fail "W7: no line naming .local/state/himmel/x; out: $out"; fi
 if [ -z "$(ls -A "$sb/xdg")" ]; then pass "W7: the host XDG_STATE_HOME stays empty"; else fail "W7: the command wrote the host XDG_STATE_HOME: $(ls -A "$sb/xdg")"; fi
 
+echo "== W7b: an exported HANDOVER_DIR is replaced by the decoy notes root =="
+mkdir -p "$sb/notes"
+out=$(env HANDOVER_DIR="$sb/notes" bash "$LW" run --label x -- bash -c ': > "$HANDOVER_DIR/x"' 2>&1)
+rc=$?
+if [ "$rc" -eq 86 ]; then pass "W7b: exit 86"; else fail "W7b: expected 86, got $rc; out: $out"; fi
+if [ -z "$(ls -A "$sb/notes")" ]; then pass "W7b: the caller's HANDOVER_DIR stays empty"; else fail "W7b: the command wrote the caller's HANDOVER_DIR: $(ls -A "$sb/notes")"; fi
+
 echo "== W8: an existing .claude.json does not make an absent .claude look removed =="
 mkdir -p "$sb/acct8"
 printf '{}\n' > "$sb/acct8/.claude.json"

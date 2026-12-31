@@ -287,7 +287,7 @@ _lw_cli_run() {
   fi
   live_witness_seed "$_lane" "$_home" "$_hroot" || { echo "live-witness: cannot seed the decoy home" >&2; return 2; }
   live_witness_account_begin "$_lane/acct" live-witness "$_lw_name" || return 2
-  ( live_witness_env "$_home"; exec "$@" )
+  ( live_witness_env "$_home"; [ -z "${HANDOVER_DIR:-}" ] || export HANDOVER_DIR="$_hroot"; exec "$@" )
   _lw_cmdrc=$?
   witness_msgs=""
   live_witness_check "$_lane" "$_home" "$_hroot"
