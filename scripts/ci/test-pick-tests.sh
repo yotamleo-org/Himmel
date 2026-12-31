@@ -97,7 +97,7 @@ tree=$(git -C "$fx" write-tree)
 : > "$fx/scripts/pkg/other.test.mjs"
 is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
 if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
-    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\nscripts/pkg/other.test.mjs\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason"; else fail "named tree gave '$got'"; fi
+    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\npackage:scripts/pkg\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason, and a reader inside a package picks the package"; else fail "named tree gave '$got'"; fi
 cat > "$fx/no-grep" <<'STUB'
 git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
 STUB
@@ -149,8 +149,8 @@ cat > "$fx/bin/bun" << 'STUB'
 #!/usr/bin/env bash
 echo "${0##*/} $*" >> "$CALLS"
 STUB
-cp "$fx/bin/bun" "$fx/bin/node"
-chmod +x "$fx/bin/bun" "$fx/bin/node"
+cp "$fx/bin/bun" "$fx/bin/node"; cp "$fx/bin/bun" "$fx/bin/npm"
+chmod +x "$fx/bin/"*
 cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
 echo deps >> "$CALLS"
 STUB
@@ -167,6 +167,8 @@ echo "folder $1 $2" >> "$CALLS"
 STUB
 starts "a folder of Bun tests starts with the program of the full run" 'folder scripts/ui scripts/ui|' bun:scripts/ui
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
+mkdir -p "$fx/scripts/jira"
+starts "the Jira program is built before a test that starts it" 'npm ci --ignore-scripts|npm run build|node --test scripts/k/readiness-tools.test.mjs|' scripts/k/readiness-tools.test.mjs
 
 if awk '/^  [a-z-]+:$/ { job = $1 } job != "go:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
