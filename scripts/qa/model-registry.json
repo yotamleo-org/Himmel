@@ -229,14 +229,6 @@
             "blob": "83df2ad3bffde3544b18387fe04128b3aacc6a3e"
           },
           {
-            "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
-            "blob": "acfdc7bbba9f9fb2e47eba31be25f5ad138b6ff2"
-          },
-          {
-            "path": "scripts/handover/headed-arm.sh",
-            "blob": "df07cdfcaca8466b55ca95e4ddd61c5378c48cc0"
-          },
-          {
             "path": "scripts/hooks/stop-chief-idle-guard.sh",
             "blob": "50ff3baa02342cdfb7a40076a69109645b091958"
           }
@@ -738,55 +730,6 @@
       ]
     },
     {
-      "id": "launch-attempt",
-      "spec": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.tla",
-      "config": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.cfg",
-      "sha256": [
-        {
-          "path": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.tla",
-          "sha256": "5a392cd1a6e88a912bed3d1b2e0541355eb8bdb50ea584481280e9b22689acef"
-        },
-        {
-          "path": "specs/audits/2026-11-18-recovery-statechart/LaunchAttempt093.cfg",
-          "sha256": "5ed3d549553bac7a06c9169b1c703bb4080dec70564764715504b1caa69c90a2"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [],
-      "synced": {
-        "commit": "093b52d47058a03475d4e61e1144885a4c173f99",
-        "blobs": [
-          {
-            "path": "scripts/lib/fleet_runtime.py",
-            "blob": "2d5bd7215fd59239f1698e5fdb8e70a415d0045f"
-          },
-          {
-            "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
-            "blob": "2a58dda798d7efecbe74aae8be9686059e081e42"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-launch-confirm.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-headed-arm-worker-env.sh"
-          ]
-        }
-      ],
-      "flags": [
-        "-deadlock"
-      ]
-    },
-    {
       "id": "merge-and-go-gates",
       "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
       "config": "specs/models/merge-and-go-gates/design.cfg",
@@ -1174,125 +1117,6 @@
         ]
       },
       "replay": []
-    },
-    {
-      "id": "bypass-dispatch-checkout",
-      "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-      "config": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-          "sha256": "4bb74b496e54edf21d9407d587f309ee55b7e904c30c4a60b80b37db857c2005"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.cfg",
-          "sha256": "f85e16165cc62af7a1d818de76ce9a39939daf08aea41c96e03d3050b1c8480f"
-        },
-        {
-          "path": "specs/designs/*-10717-model-controls/red-I1-no-check.cfg",
-          "sha256": "ba7b2c163d1ade801844a410fc48182124e7736bfb0f05baa1dd093c65b99826"
-        },
-        {
-          "path": "specs/designs/*-10717-model-controls/red-I2-no-check-after-go.cfg",
-          "sha256": "a3c72426faf673759a8ae22ffafe82e1b805f26a80040c02474e3a7a3d843c1b"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-          "config": "specs/designs/*-10717-model-controls/red-I1-no-check.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
-          "config": "specs/designs/*-10717-model-controls/red-I2-no-check-after-go.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "8e63c8e13c5a806366480606397ea2ebfbc8af15",
-        "blobs": [
-          {
-            "path": "scripts/station-ops/bypass-launchd.sh",
-            "blob": "93da371fb330d8fdcc91269cc7aa146ad28618f7"
-          }
-        ]
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/station-ops/test-bypass-launchd.sh"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "worker-start-signal",
-      "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
-      "config": "specs/designs/HIMMEL_10718_start_signal.cfg",
-      "sha256": [
-        {
-          "path": "specs/designs/HIMMEL_10718_start_signal.tla",
-          "sha256": "62c0324d701e15cbd5c97e811147f4805b4fb6005770d1118fcf6300a0c8b702"
-        },
-        {
-          "path": "specs/designs/HIMMEL_10718_start_signal.cfg",
-          "sha256": "9d059571ece5864117203461076d93e51b1ced76bcb076a35a756ced2d21bf80"
-        },
-        {
-          "path": "specs/designs/*-10718-model-controls/red-R1-main.cfg",
-          "sha256": "943c1f57f09004a4a9474cd9c42c130832e88b82b9852aee733131b7922d46f3"
-        },
-        {
-          "path": "specs/designs/*-10718-model-controls/red-R2-ignorefail.cfg",
-          "sha256": "ad60f618b91eeba3e25d2bf1b648c0b76fc4859b34b2147b8f122cdee0c89bfa"
-        }
-      ],
-      "expect": "holds",
-      "violates": [],
-      "controls": [
-        {
-          "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
-          "config": "specs/designs/*-10718-model-controls/red-R1-main.cfg"
-        },
-        {
-          "spec": "specs/designs/HIMMEL_10718_start_signal.tla",
-          "config": "specs/designs/*-10718-model-controls/red-R2-ignorefail.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "692ea64ca7c8347da3552300fc7fde7a0531ba61",
-        "blobs": [
-          {
-            "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
-            "blob": "69127deb99e8e13266380c89be4bf8600d7a9aea"
-          },
-          {
-            "path": "scripts/handover/headed-arm.sh",
-            "blob": "182e1b450edf0bd22c38236b77f370b60575ccfe"
-          },
-          {
-            "path": "scripts/handover/chief-kit/launch-confirm.sh",
-            "blob": "c8ef476ed2b9cd268bb60bc607f15db044079105"
-          }
-        ],
-        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
-      },
-      "replay": [
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-launch-confirm.sh"
-          ]
-        },
-        {
-          "cmd": [
-            "bash",
-            "scripts/handover/chief-kit/test-headed-arm-worker-env.sh"
-          ]
-        }
-      ]
     },
     {
       "id": "fleet-fill",

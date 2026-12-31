@@ -133,7 +133,7 @@ lst "$SRC" \
     "# why ACME-130 listed LOCAL tier 1" "# why ACME-131 listed LOCAL tier 1" "$FO"
 rdr
 for k in 130 131 132 133 134; do
-    check "FP-proof-none: one PROOF line for ACME-$k" "1" "$(printf '%s\n' "$out" | grep -c "^PROOF ACME-$k proof-launch.sh\$")"
+    check "FP-proof-none: one PROOF line for ACME-$k" "1" "$(printf '%s\n' "$out" | grep -c "^PROOF ACME-$k start a proof worker in T3\$")"
 done
 check "FP-proof-none: no candidate" "0" "$(ncand)"
 check "FP-proof-none: the reader names no owe.sh to start" "0" "$(grep -c 'owe\.sh' "$PY")"
@@ -292,7 +292,7 @@ lst "$SRC" \
     "# why ACME-12408 listed RESUME tier 1" "$FO"
 rdr
 for k in 12467 12468 11978 11800 10497; do
-    has "FP-six: PROOF for ACME-$k" "$out" "PROOF ACME-$k proof-launch.sh"
+    has "FP-six: PROOF for ACME-$k" "$out" "PROOF ACME-$k start a proof worker in T3"
 done
 has "FP-six: ACME-12408 is a build on a new branch" "$out" "CAND ACME-12408 build new-branch row=RESUME"
 check "FP-six: and the only candidate" "1" "$(ncand)"
@@ -358,7 +358,7 @@ lacks "FP-real: no stop" "$real" "STOP"
 has "FP-real: a fresh row is a build candidate (as FP-kinds)" "$real" "CAND ${KP}-31 build fresh row=LOCAL"
 has "FP-real: the fresh row's track comes from the fixture record found by default discovery" "$real" "track=open-track wave=0 pos=0"
 has "FP-real: the To Do RESUME row with its partial= is a build on a new branch (as FP-kinds)" "$real" "CAND ${KP}-60 build new-branch row=RESUME"
-has "FP-real: the merged-slice proof row is a PROOF line" "$real" "PROOF ${KP}-40 proof-launch.sh"
+has "FP-real: the merged-slice proof row is a PROOF line" "$real" "PROOF ${KP}-40 start a proof worker in T3"
 has "FP-real: a worker-less In Progress row is RESUME-DOC (as FP-resume-worker)" "$real" "RESUME-DOC ${KP}-70 - status=In Progress"
 has "FP-real: the held plan track's key is SKIP track-held, parsed from the dispatcher's own line" "$real" "SKIP ${KP}-33 track-held held-track waits on operator"
 lacks "FP-real: and is no candidate" "$real" "CAND ${KP}-33"
