@@ -809,13 +809,16 @@ unknown_day() {
     contains "35 $1: it says unknown" "$out" "$2 rc=3 unknown"
     contains "35 $1: the record says unknown" "$(cat "$H/$2.json" 2>/dev/null)" "unknown: "
     check "35 $1: no result is written" "$([ -e "$D/$2.txt" ] && echo yes || echo no)" no
-    check "35 $1: the day is not used up" "$([ -e "$D/$2.day" ] && echo yes || echo no)" no
+    check "35 $1: whether the day is used up" "$([ -e "$D/$2.day" ] && echo yes || echo no)" "$3"
 }
-fresh; DRIFT_RC=3 run_pulse; unknown_day "a ticket check that could not read" ticket_drift
-again; check "35 the next pulse tries again and is clean" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes)" "0:yes"
-fresh; DRIFT_RC=124 run_pulse; unknown_day "a ticket check cut off by its time limit" ticket_drift
-fresh; DRIFT_RC=1 run_pulse; unknown_day "a ticket check that died without rows" ticket_drift
-fresh; PULSE_RUN_LIMIT=0 run_pulse; unknown_day "a run with too little time left" ticket_drift
+fresh; DRIFT_RC=3 run_pulse; unknown_day "a ticket check that could not read" ticket_drift yes
+again; lacks "35 the next pulse of that day does not try again" "$calls" "run-drift "
+echo 2020-01-01 > "$D/ticket_drift.day"; again
+contains "35 the next day tries again" "$calls" "run-drift "
+check "35 and is clean" "$rc" 0
+fresh; DRIFT_RC=124 run_pulse; unknown_day "a ticket check cut off by its time limit" ticket_drift yes
+fresh; DRIFT_RC=1 run_pulse; unknown_day "a ticket check that died without rows" ticket_drift yes
+fresh; PULSE_RUN_LIMIT=0 run_pulse; unknown_day "a run with too little time left" ticket_drift no
 lacks "35 and that run starts no ticket check" "$calls" "run-drift "
 fresh; ALERT_RC=1 DRIFT_RC=1 DRIFT_OUT="$WRONG" run_pulse
 check "35 a finding that was not delivered does not use up the day" "$rc:$([ -e "$D/ticket_drift.day" ] && echo yes || echo no)" "1:no"

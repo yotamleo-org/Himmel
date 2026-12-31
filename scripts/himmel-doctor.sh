@@ -4751,7 +4751,7 @@ check_c80_status_drift() {
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
-        emit WARN C80-status-drift "file $hm is stale: older than one focus refresh" "$refresh"
+        emit INFO C80-status-drift "the last list is from $hm; for a new one use the check button on the Board page"
         return 0
     fi
     parts=""

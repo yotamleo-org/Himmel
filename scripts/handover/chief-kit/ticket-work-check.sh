@@ -14,7 +14,7 @@ usage() {
     cat >&2 <<'TXT'
 usage: ticket-work-check.sh [--repo <path>]
 Reads the local Jira copy, the T3 threads and one list of open pull requests, and changes nothing. Prints
-  NOBODY <KEY> <status> since <day>    in work for a day or more, with no open pull request and no live thread that names it
+  NOBODY <KEY> <status> since <day>    in work and unchanged for a day or more, with no open pull request and no live thread that names it
   DONE-WITH-OPEN-PR <KEY> #<number>    done for a day or more, while an open pull request names it in its title
 exit 0: nothing; 1: rows; 2: usage; 3: something could not be read
 TXT

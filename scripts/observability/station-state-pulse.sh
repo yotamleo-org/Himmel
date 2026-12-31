@@ -436,9 +436,13 @@ daily_fits() {
     return 1
 }
 
+daily_spend() {
+    { mkdir -p "$DAILY_DIR" && printf '%s\n' "$DAILY_DAY" | atomic_write "$DAILY_DIR/$1.day"; } || FAILED="${FAILED:+$FAILED; }$1 day-unwritable"
+}
+
 daily_close() {
     step_done "$1" 0 "$2"
-    { mkdir -p "$DAILY_DIR" && printf '%s\n' "$DAILY_DAY" | atomic_write "$DAILY_DIR/$1.day"; } || FAILED="${FAILED:+$FAILED; }$1 day-unwritable"
+    daily_spend "$1"
 }
 
 daily_clean() {
@@ -472,7 +476,7 @@ step_ticket_drift() {
     out="$("$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
     age="$(jira_copy_age "$repo")"
     if [ "$rc" -eq 0 ] && [ -z "$out" ]; then daily_clean "$id" "$age"; return 0; fi
-    if [ "$rc" -ne 1 ] || [ -z "$out" ]; then daily_unknown "$id" "the ticket check did not finish, rc=$rc"; return 0; fi
+    if [ "$rc" -ne 1 ] || [ -z "$out" ]; then daily_unknown "$id" "the ticket check did not finish, rc=$rc"; daily_spend "$id"; return 0; fi
     daily_finding "$id" "ticket list owner" "ticket states to correct: $(printf '%s\n' "$out" | grep -c .)" "$age" "$out" \
         "$(printf '%s\n' "$out" | awk 'NR <= 5 { printf "%s%s %s", (NR > 1 ? ", " : ""), $2, $1 } END { if (NR > 5) printf " and %d more", NR - 5 }')"
 }
