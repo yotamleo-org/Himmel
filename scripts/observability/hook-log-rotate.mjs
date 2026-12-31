@@ -45,7 +45,7 @@ export function parseHookLogPiece(fileName, stem = 'hook-runs') {
 function listAllPieces(livePath) {
   const stem = hookLogStem(livePath);
   let names;
-  try { names = readdirSync(dirname(livePath)); } catch { return []; }
+  try { names = readdirSync(dirname(livePath)); } catch (e) { if (e?.code === 'ENOENT') return []; throw e; }
   return names.map((n) => parseHookLogPiece(n, stem)).filter(Boolean);
 }
 
@@ -54,7 +54,9 @@ const comparePieces = (a, b) =>
     : a.cutDay < b.cutDay ? -1 : a.cutDay > b.cutDay ? 1
       : a.unique < b.unique ? -1 : a.unique > b.unique ? 1 : (a.part ?? 0) - (b.part ?? 0));
 
-export const hasHookLogPieces = (livePath) => listAllPieces(livePath).length > 0;
+export function hasHookLogPieces(livePath) {
+  try { return listAllPieces(livePath).length > 0; } catch { return false; }
+}
 
 function readablePieces(livePath) {
   const dir = dirname(livePath);
@@ -237,11 +239,12 @@ export async function rotateHookLog(livePath, options) {
 }
 
 export async function rotateAllHookLogs(env = process.env, repoRoot = null, options = undefined) {
-  const livePaths = [...chainLogPaths(env, repoRoot).run];
+  const paths = chainLogPaths(env, repoRoot), livePaths = [...paths.run];
   if (!(env.RUN_HOOK_CHAIN_RUN_LOG || '').trim()) {
     for (const dir of options?.projects ?? []) if (dir) livePaths.push(join(dir, '.claude', 'logs', 'hook-runs.jsonl'));
   }
   const seen = new Set(), results = [], errors = [];
+  if (paths.worktreesUnreadable) errors.push({ path: repoRoot, error: 'a worktree folder could not be read' });
   for (const livePath of livePaths) {
     const key = resolve(livePath);
     if (seen.has(key)) continue;

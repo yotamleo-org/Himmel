@@ -127,9 +127,14 @@ export function eachRunLogLineSync(livePaths, window, take, opts) {
       onPhase?.('after-open-live', livePath);
       const donePaths = new Set(), doneKeys = new Set(), gone = new Set();
       for (let retry = true; retry;) {
-        const pieces = listWindowPieces(livePath, window);
-        onPhase?.('after-list', livePath, gone.size);
         retry = false;
+        let pieces;
+        try { pieces = listWindowPieces(livePath, window); } catch (e) {
+          if (strict) throw e;
+          unreadable++;
+          break;
+        }
+        onPhase?.('after-list', livePath, gone.size);
         for (const piece of pieces) {
           if (donePaths.has(piece.path) || doneKeys.has(piece.baseKey)) continue;
           let fd;
@@ -310,7 +315,9 @@ function startBeforeWindow(livePath, window) {
   let start = null;
   for (let retry = true; retry;) {
     retry = false;
-    for (const piece of listOlderPieces(livePath, window)) {
+    let pieces;
+    try { pieces = listOlderPieces(livePath, window); } catch { return start; }
+    for (const piece of pieces) {
       if (start !== null && piece.earliestMs >= start) break;
       try {
         start = earliest(start, startOfPiece(piece.path));
@@ -650,8 +657,14 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         const live = statEntry(file, false);
         if (live) { present.add(file); files[name].push(live); seen.delete(file); seen.set(file, name); }
         if (name !== 'run') continue;
-        older.logs.push(listOlderPieces(file, span).map(pieceEntry));
-        const pieces = listWindowPieces(file, span);
+        let pieces;
+        try {
+          older.logs.push(listOlderPieces(file, span).map(pieceEntry));
+          pieces = listWindowPieces(file, span);
+        } catch {
+          files.run.push({ file, identity: null, dev: null, ino: null, isPiece: true });
+          continue;
+        }
         if (!live && !pieces.length && hasHookLogPieces(file)) older.only++;
         for (const piece of pieces) {
           const entry = pieceEntry(piece);

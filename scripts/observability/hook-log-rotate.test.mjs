@@ -419,6 +419,27 @@ test('rows in pieces before the window still give the start of the log and keep 
   assert.deepEqual(await read(), twice([1, 0, newRow.ts]));
 });
 
+test('a log folder that cannot be listed is an error for both readers and for the rotation, not an empty folder', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root reads every folder');
+  const window = { firstDay: '2026-12-25', lastDay: '2026-12-31' };
+  const repo = makeTmpDir('hlog-unlistable-');
+  const logs = join(repo, '.claude', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const live = join(logs, 'hook-runs.jsonl');
+  writeFileSync(join(logs, 'hook-runs.2026-12-29_2026-12-30.un-1-1.jsonl'), toJsonl([makeRunRow('2026-12-29', 1)]));
+  writeFileSync(live, toJsonl([makeRunRow('2026-12-31', 2)]));
+  chmodSync(logs, 0o300);
+  try {
+    assert.equal(rollupChain(readChainLogs({ HOME: repo }, repo, window), window).sources.run.state, 'error');
+    assert.equal(rollupChain(await createChainReader().read({ HOME: repo }, repo, window), window).sources.run.state, 'error');
+    assert.throws(() => eachRunLogLineSync([live], window, () => {}, { strict: true }), /EACCES/);
+    const { errors } = await rotateAllHookLogs({ HOME: repo }, repo, { now: '2026-12-31T10:00:00Z' });
+    assert.deepEqual(errors.map((e) => e.path), [live]);
+  } finally {
+    chmodSync(logs, 0o700);
+  }
+});
+
 test('stop between pack and remove, and broken packed parts, lose nothing and double-count nothing', async () => {
   const dir = makeTmpDir('hlog-recover-');
   const logs = join(dir, '.claude', 'logs');
