@@ -70,12 +70,12 @@ async function problems(page: Page, sections: string[]) {
       }
       return out;
     };
-    const q = sel.map((s) => `${s} table.data, ${s} table.wf-sum, ${s} table.wf-rev, ${s} table.wf-out`).join(", ");
+    const q = sel.map((s) => `${s} table.data`).join(", ");
     for (const t of document.querySelectorAll(q)) {
       if (!t.getClientRects().length) continue;
       const where = t.closest("section")?.id || t.closest("section")?.querySelector("h2")?.textContent?.trim() || "table";
       for (const c of t.querySelectorAll("th, td:not(.wrap)")) for (const w of broken(c)) out.push(`${where}: ${c.tagName === "TH" ? "header" : "value"} word "${w}" breaks`);
-      const scroll = t.closest(".scroll, .tw, .wf-wrapx");
+      const scroll = t.closest(".scroll, .tw");
       if (!scroll) {
         if (t.getBoundingClientRect().right > window.innerWidth + 1) out.push(`${where}: wider than its box and not scrollable`);
       } else {
@@ -173,15 +173,3 @@ test("Morning report Spend per shift reports a squeezed column at 390px", async 
   await squeeze(page, "table.data.wide :is(th, td):nth-child(4)");
   expect((await problems(page, ["#main"])).some((p) => /header word "Chiefs" breaks/.test(p))).toBe(true);
 });
-
-for (const width of [1280, 390]) {
-  test(`Workflow Eval tables keep every word whole at ${width}px`, async ({ page }) => {
-    h = await boot();
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${h.url}&page=workflow`);
-    await page.evaluate(() => { location.hash = "#/workflow/eval"; });
-    await page.locator("table.wf-sum").waitFor();
-    await page.waitForLoadState("networkidle");
-    expect(await problems(page, ["#main"])).toEqual([]);
-  });
-}

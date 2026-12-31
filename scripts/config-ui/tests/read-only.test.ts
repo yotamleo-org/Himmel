@@ -107,7 +107,7 @@ test("--read-only: GET and HEAD still work and GET /api/mode says readOnly", asy
   expect((await get(port, "/api/fleet-cap", "HEAD")).status).not.toBe(403);
 });
 
-const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode", "/api/phase-stats", "/api/report",
+const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode", "/api/report",
   "/api/reports", "/api/report-settings", "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/shift", "/api/sources", "/api/layers",
   "/api/tool-health", "/api/tool-inventory", "/api/vm"];
 

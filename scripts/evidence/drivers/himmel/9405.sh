@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: Morning report wide tables inside .tw prevent mid-word cell and header breaks in app.css, and tool-health-tables.e2e.ts covers Morning report Spend per shift and Chiefs at 390 px and 1280 px plus Workflow Eval (https://github.com/yotamleo-org/Himmel).
+# evidence: Morning report wide tables inside .tw prevent mid-word cell and header breaks in app.css, and tool-health-tables.e2e.ts covers Morning report Spend per shift and Chiefs at 390 px and 1280 px (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/config-ui/public/app.css::.tw th,.tw td{overflow-wrap:normal}
 # tools: bun
@@ -16,7 +16,6 @@ command -v bun >/dev/null || fail "bun is not installed"
 grep -Fq '.tw th,.tw td{overflow-wrap:normal}' scripts/config-ui/public/app.css || fail "app.css missing .tw th,.tw td overflow-wrap:normal"
 grep -Fq '.tw th{white-space:nowrap}' scripts/config-ui/public/app.css || fail "app.css missing .tw th white-space:nowrap"
 grep -Fq '#/report' scripts/config-ui/tests/e2e/tool-health-tables.e2e.ts || fail "e2e missing #/report"
-grep -Fq '#/workflow/eval' scripts/config-ui/tests/e2e/tool-health-tables.e2e.ts || fail "e2e missing #/workflow/eval"
 grep -Fq 'Spend per shift' scripts/config-ui/tests/e2e/tool-health-tables.e2e.ts || fail "e2e missing Spend per shift"
 
 w="$(mktemp -d "${TMPDIR:?}/ev-9405.XXXXXX")" || fail "no scratch" # prim-ok: the driver runs alone in the sandbox, without the shared lib

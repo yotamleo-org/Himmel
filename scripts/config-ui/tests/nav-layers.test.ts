@@ -24,8 +24,8 @@ const n = nav as any;
 const areasOf = (html: string) => [...html.matchAll(/data-open-area="([^"]+)"/g)].map((m) => m[1]);
 const AREA_IDS = ["status", "configuration", "telemetry"];
 const idsOf = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
-const ABSENT = { shift: false, report: false, fleet: false, toolhealth: false, workflow: false, cost: false };
-const PRESENT = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
+const ABSENT = { shift: false, report: false, fleet: false, toolhealth: false, cost: false };
+const PRESENT = { shift: true, report: true, fleet: true, toolhealth: true, cost: true };
 
 function machine(maintainer: boolean, extra?: (dir: string, env: Record<string, string | undefined>) => void) {
   const dir = mkdtempSync(join(tmpdir(), "nav-layers-"));
@@ -71,7 +71,7 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "shift", "report", "fleet", "toolhealth", "cost", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
@@ -116,7 +116,7 @@ describe("test-nav-layers", () => {
   test("Cost shows for the sources the Cost page reads: a rotated records segment or T3 turns, else it is hidden", () => {
     const dir = mkdtempSync(join(tmpdir(), "nav-layers-cost-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const cost = (env: Record<string, string>) => layersOf({ HOME: join(dir, "home"), ...env }, join(dir, "rounds")).cost;
+    const cost = (env: Record<string, string>) => layersOf({ HOME: join(dir, "home"), ...env }).cost;
     const store = join(dir, "usage"), t3 = join(dir, "t3", "userdata");
     mkdirSync(store); mkdirSync(t3, { recursive: true });
     expect(cost({ HIMMEL_USAGE_STORE: store, T3CODE_HOME: join(dir, "t3") })).toBe(false);
@@ -159,7 +159,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
