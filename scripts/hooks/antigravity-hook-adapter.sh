@@ -738,6 +738,15 @@ case "$HOOK_EVENT" in
                 cwd: ($in.cwd // ""),
                 transcript_path: ($in.transcriptPath // "")
             }')" || exit 0
+        STOP_TR="$(printf '%s' "$STOP_PAYLOAD" | jq -r '.transcript_path | strings')" || STOP_TR=""
+        if [ -f "$STOP_TR" ] && [ -r "$STOP_TR" ]; then
+            # shellcheck disable=SC2016
+            STOP_REPLY="$(tail -c 1048576 "$STOP_TR" | jq -Rn '
+                reduce (inputs | fromjson? | objects) as $r (""; if $r.type == "USER_INPUT" then ""
+                    elif $r.type == "PLANNER_RESPONSE" and ($r.content | type) == "string" and $r.content != "" then $r.content else . end)')" || STOP_REPLY='""'
+            ASK_PAYLOAD="$(printf '%s' "$STOP_PAYLOAD" | jq -c --argjson m "$STOP_REPLY" '.last_assistant_message = $m')" \
+                && run_chain_with_payload lifecycle "$ASK_PAYLOAD" stop-chief-ask-mirror.sh
+        fi
         run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
         exit 0
         ;;

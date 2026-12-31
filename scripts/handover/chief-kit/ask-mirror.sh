@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: ask-mirror.sh < <Stop hook payload JSON>
 # Test seams: ASK_MIRROR_ROUTE replaces `bun <repo>/scripts/telegram/chief-route.ts`;
-# ASK_MIRROR_OWE replaces owe.sh. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
+# ASK_MIRROR_OWE replaces owe.sh; ASK_MIRROR_ADD replaces `bun <repo>/scripts/telegram/needs-you.ts add`. ASK_MIRROR_BUDGET_SEC (default 80) bounds the whole run.
 set -u
 SECONDS=0
 
@@ -122,6 +122,7 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
+nothing = re.compile(r"Needs you:\s*(?:nothing|none)\b", re.I)
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
 span = re.compile(r"^\s*`([^`]+)`\s*$")
@@ -176,7 +177,6 @@ while i < n:
             more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
     last_bare = False
-    prose = False
     for _ in range(n + 1):
         k = j
         while k < n and not lines[k].strip():
@@ -192,12 +192,12 @@ while i < n:
             continue
         c = cmd(l, bool(cur) and not last_bare, gap)
         if c is None:
-            if not prose and not cur and not groups:
-                k2 = k + 1
-                while k2 < n and not lines[k2].strip():
-                    k2 += 1
-                if k2 < n and (lines[k2].lstrip().startswith("```") or bang.match(lines[k2]) or span.match(lines[k2])):
-                    prose = True; more.append(squeeze(l)); j = k + 1
+            if not cur and not groups:
+                skipped, k2 = 0, k
+                while k2 < n and not mark.match(lines[k2]) and not lines[k2].lstrip().startswith("```") and not (skipped == 1 and (bang.match(lines[k2]) or span.match(lines[k2]))):
+                    skipped += bool(lines[k2].strip()); k2 += 1
+                if k2 < n and not mark.match(lines[k2]):
+                    more += [squeeze(x) for x in lines[k:k2] if x.strip()]; j = k2
                     continue
             break
         if not (bang.match(l) or span.match(l) or re.match(r"^(?: {4}|\t)[ \t]*\S", l)):
@@ -218,6 +218,8 @@ while i < n:
     groups = [re.sub(r"\A(?:[ \t]*\n)+", "", g).rstrip() for g in groups]
     groups = [g for g in groups if g]
     c = "\n".join(groups)
+    if nothing.match(first_n) and not c:
+        continue
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
                    "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msgs": [wrap(g) for g in groups]})
 for b in blocks:
@@ -246,6 +248,20 @@ post() {
     fi
 }
 
+put_on_list() {
+    [ -n "$own" ] || return 1
+    grep -qxF "list-$okey" "$sent" 2>/dev/null && return 0
+    local text t=$((budget - SECONDS))
+    [ "$t" -lt 1 ] && t=1
+    text="$(printf '%s' "${ask#*Needs you:}" | tr '\n\t' '  ')"
+    if [ -n "${ASK_MIRROR_ADD:-}" ]; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ADD" "$text" >/dev/null </dev/null || return 1
+    else
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/needs-you.ts" add "$text" >/dev/null </dev/null || return 1
+    fi
+    printf 'list-%s\n' "$okey" >> "$sent"
+}
+
 post_codes() {
     local m=0 id
     while [ "$m" -lt "$nmsg" ]; do
@@ -265,10 +281,12 @@ owed_bucket() {
 }
 
 owe() {
-    local bucket
+    local bucket about
+    about="$(jq -cn --arg a "$line" --arg d "$(date +%F)" --arg s "ask-mirror:$chief" \
+        '{actor:"operator",action:"next-step",next_action:$a,capability:"your-decision",due:$d,source_id:$s}')"
     bucket="$(owed_bucket)" && [ -d "$bucket" ] || { echo "ask-mirror: no owed bucket, owed row not written for key $key" >&2; return; }
     bash "$OWE_SH" add --bucket "$bucket" --chief "$chief" --kind step \
-        --text "$1: $line" --identity "$key" >/dev/null 2>&1 </dev/null \
+        --text "$1: $line" --identity "$key" --metadata "$about" >/dev/null 2>&1 </dev/null \
         || echo "ask-mirror: owed row not written for key $key" >&2
 }
 
@@ -294,7 +312,7 @@ while IFS= read -r row; do
     elif mkdir -p "$posted_dir" 2>/dev/null; then
         printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
     fi
-    if post "$okey" "$ask" && post_codes; then
+    if { put_on_list || post "$okey" "$ask"; } && post_codes; then
         printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
         export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0
