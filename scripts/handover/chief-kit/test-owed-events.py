@@ -18,6 +18,8 @@ import unittest
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+MOVED = HERE.parent / 'owed-events.py'
+OLD_TOOL = HERE / 'owed-events.py'
 KP = 'HIMMEL'
 
 
@@ -36,7 +38,7 @@ class DueEvents(unittest.TestCase):
                         '--text', 'run the accepted action' + ((' by ' + due) if due else ''))
 
     def run_events(self, readiness=(), now=None):
-        r = subprocess.run(['python3', str(HERE / 'owed-events.py'), '--bucket', str(self.b), '--now', str(now or self.now)],
+        r = subprocess.run(['python3', str(MOVED), '--bucket', str(self.b), '--now', str(now or self.now)],
             input=json.dumps(list(readiness)), text=True, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
@@ -168,7 +170,7 @@ class SpoolDrain(unittest.TestCase):
             d.mkdir(parents=True)
         self.spool = t / 'state dir' / 'owe-spool.jsonl'
         self.now = 1794873600
-        self.tool = HERE / 'owed-events.py'
+        self.tool = MOVED
 
     def owe(self, bucket, *args):
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), *args, '--bucket', str(bucket)], text=True).strip()
@@ -732,7 +734,7 @@ class ProofNotices(unittest.TestCase):
                         '--since-ts', SINCE_TS, now=now)
 
     def run_events(self, now=None, repo=None):
-        cmd = ['python3', str(HERE / 'owed-events.py'), '--bucket', str(self.b), '--now', str(now or self.now)] + (['--repo', repo] if repo else [])
+        cmd = ['python3', str(MOVED), '--bucket', str(self.b), '--now', str(now or self.now)] + (['--repo', repo] if repo else [])
         r = subprocess.run(cmd, input='[]', text=True, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
@@ -873,6 +875,79 @@ class ProofNotices(unittest.TestCase):
 
     def close_proof(self, rid):
         self.owe('close', '--id', rid, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
+
+
+class OldPathForwarder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.t = Path(self.tmp.name)
+
+    def test_old_path_cli_forwards_arguments_and_exit_code_to_moved_file(self):
+        handover = self.t / 'scripts' / 'handover'
+        kit = handover / 'chief-kit'
+        kit.mkdir(parents=True)
+        shutil.copy(OLD_TOOL, kit / 'owed-events.py')
+        (handover / 'owed-events.py').write_text(
+            'import sys\nprint("forwarded:" + "|".join(sys.argv[1:]))\nsys.exit(7)\n'
+        )
+        r = subprocess.run(['python3', '-I', str(kit / 'owed-events.py'), 'spool', '--key', 'ACME 1', '--pr', '9'],
+                           text=True, capture_output=True)
+        self.assertEqual(r.returncode, 7, r.stderr)
+        self.assertEqual(r.stdout.strip(), 'forwarded:spool|--key|ACME 1|--pr|9')
+
+    def test_old_path_module_import_forwards_to_moved_file(self):
+        handover = self.t / 'scripts' / 'handover'
+        kit = handover / 'chief-kit'
+        kit.mkdir(parents=True)
+        shutil.copy(OLD_TOOL, kit / 'owed-events.py')
+        (handover / 'owed-events.py').write_text(
+            'SENTINEL = "from-moved"\ndef drain(*args, **kwargs):\n    return ["moved", args, kwargs]\n'
+        )
+        spec = importlib.util.spec_from_file_location('owed_events_fwd_probe', kit / 'owed-events.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(getattr(mod, 'SENTINEL', None), 'from-moved')
+        self.assertEqual(mod.drain(1, key='ACME-1'), ['moved', (1,), {'key': 'ACME-1'}])
+
+    def test_old_path_refuses_symlink_escape(self):
+        handover = self.t / 'scripts' / 'handover'
+        kit = handover / 'chief-kit'
+        kit.mkdir(parents=True)
+        shutil.copy(OLD_TOOL, kit / 'owed-events.py')
+        outside = self.t / 'outside.py'
+        outside.write_text('print("escaped")\n')
+        (handover / 'owed-events.py').symlink_to(outside)
+        r = subprocess.run(['python3', '-I', str(kit / 'owed-events.py'), '--help'],
+                           text=True, capture_output=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('is not a file beside chief-kit', r.stderr)
+        self.assertNotIn('escaped', r.stdout)
+
+    def test_old_path_runs_live_cli_and_proof_wake_import(self):
+        r = subprocess.run(
+            ['python3', '-I', str(OLD_TOOL), 'spool', '--identities', '--key', KP + '-10441', '--pr', '5614'],
+            input=C1_LINE + '\n', text=True, capture_output=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), C1_IDENTITY)
+
+        bucket = self.t / 'bucket'
+        bucket.mkdir()
+        r = subprocess.run(
+            ['python3', '-I', str(OLD_TOOL), '--bucket', str(bucket), '--now', '1794873600'],
+            input='[]', text=True, capture_output=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)['pending'], [])
+
+        spec = importlib.util.spec_from_file_location('proof_wake_load_check', HERE / 'proof_wake.py')
+        pw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pw)
+        events = pw.load_events()
+        self.assertTrue(callable(events.drain))
+        self.assertTrue(callable(events.spool_lines))
+        self.assertTrue(callable(events.spool_row))
 
 
 if __name__ == '__main__':

@@ -34,6 +34,14 @@ class Gates(unittest.TestCase):
             (self.root / path).write_text(source(path))
         owed = 'scripts/handover/chief-kit/owed-events.py'
         (self.root / owed).write_text(source(owed))
+        moved_owed = 'scripts/handover/owed-events.py'
+        if BASE:
+            try:
+                (self.root / moved_owed).write_text(source(moved_owed))
+            except subprocess.CalledProcessError:
+                pass
+        elif (ROOT / moved_owed).is_file():
+            (self.root / moved_owed).write_text(source(moved_owed))
         (self.root / 'state').mkdir()
         gh = self.root / 'gh'
         gh.write_text('#!/bin/sh\nprintf "%s" "$TEST_BODY"\n')

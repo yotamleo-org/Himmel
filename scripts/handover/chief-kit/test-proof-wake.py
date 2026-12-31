@@ -939,7 +939,7 @@ class OneRule(unittest.TestCase):
         kit, handover = HERE, HERE.parent
         forbidden = {
             handover / 'wrap-subtree-check.sh': ['def dated:', 'has("actor") | not'],
-            kit / 'owed-events.py': ["'actor' not in row", "row.get('actor') == 'proof'"],
+            handover / 'owed-events.py': ["'actor' not in row", "row.get('actor') == 'proof'"],
             kit / 'owe.sh': ['pkind', '"$pkind" = proof'],
             kit / 'proof-validate.py': ["old.get('actor') == 'proof'", "r.get('actor') == 'proof'"],
         }
@@ -947,7 +947,7 @@ class OneRule(unittest.TestCase):
             text = path.read_text()
             for pattern in patterns:
                 self.assertNotIn(pattern, text, '%s carries its own proof-row predicate: %s' % (path.name, pattern))
-        for path in (kit / 'owed-events.py', kit / 'proof-validate.py'):
+        for path in (handover / 'owed-events.py', kit / 'proof-validate.py'):
             self.assertIn('is_proof_row', path.read_text(), path.name)
         self.assertIn('proof_wake.py" is-proof-row', (kit / 'owe.sh').read_text())
         self.assertIn('proof_wake.py" check', (handover / 'wrap-subtree-check.sh').read_text())
