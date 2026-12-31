@@ -449,11 +449,25 @@ cmd_arm_locked() {
     if ! mv -f "$tmp_runner" "$runner"; then
         rm -f "$tmp_runner" 2>/dev/null || true
         if [ ! -e "$runner" ]; then
-            # shellcheck disable=SC2329
-            rb_drop_entry() {
-                [ -z "$CRON_TAB" ] || printf '%s\n' "$CRON_TAB" | awk -v tag="# $TASK_NAME" 'index($0, tag) == 0'
+            rb_locked_drop() {
+                local rb_cur rb_tab
+                rb_cur=$(LC_ALL=C "$CRONTAB_BIN" -l 2>/dev/null) || return 1
+                rb_tab=$(mktemp -t upstream-watch-cadence.cron.XXXXXX) || return 1
+                if [ -n "$rb_cur" ] && ! printf '%s\n' "$rb_cur" | awk -v tag="# $TASK_NAME" 'index($0, tag) == 0' > "$rb_tab"; then
+                    rm -f "$rb_tab" 2>/dev/null || true
+                    return 1
+                fi
+                cron_install "$rb_tab"
             }
-            if crontab_locked_rmw "$CRONTAB_BIN" rb_drop_entry; then
+            local rb_ok=0
+            local rb_lock="${HIMMEL_CRONTAB_LOCK:-${HOME:-/tmp}/.himmel-crontab.lock}"
+            if command -v himmel_flock >/dev/null 2>&1; then
+                mkdir -p "$(dirname "$rb_lock")" 2>/dev/null || true
+                if ( exec 8>"$rb_lock"; himmel_flock 8; rb_locked_drop ); then rb_ok=1; fi
+            elif rb_locked_drop; then
+                rb_ok=1
+            fi
+            if [ "$rb_ok" -eq 1 ]; then
                 observability_unregister_cadence upstream-watch "$TASK_NAME" || true
                 echo "ERR upstream-watch-cadence: failed to publish runner to $runner — cadence NOT armed" >&2
             else
