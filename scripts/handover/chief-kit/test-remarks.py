@@ -86,6 +86,19 @@ class Remarks(unittest.TestCase):
             ["bash", str(self.work / "main" / WIRED)], input=json.dumps({"session_id": session}), capture_output=True,
             text=True, timeout=60, env={**os.environ, "T3_USERDATA": str(self.work), "HANDOVER_DIR": str(self.work), **env})
 
+    def other_titles(self, *threads):
+        self.sessions()
+        for thread in threads:
+            self.store.execute("insert into orchestration_v2_projection_threads values(?,'Chief epoch 20 handover')", (thread,))
+            self.store.execute("insert into orchestration_v2_projection_provider_threads values(?,?)",
+                               (thread, json.dumps({"nativeThreadRef": {"nativeId": f"session of {thread}"}})))
+        self.store.commit()
+        records = self.work / "home" / ".himmel" / "state" / "thread-docs"
+        records.mkdir(parents=True)
+        bucket = self.work / "someone" / "project"
+        bucket.mkdir(parents=True)
+        return records, bucket, {"HOME": str(self.work / "home")}
+
     def silent_git(self):
         folder = self.work / "bin"
         folder.mkdir()
@@ -93,6 +106,60 @@ class Remarks(unittest.TestCase):
         stub.write_text("#!/bin/sh\nexit 1\n")
         stub.chmod(0o755)
         return f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+    def test_a_thread_with_a_record_is_a_chief(self):
+        records, bucket, env = self.other_titles("t5")
+        (records / "t5").write_text("/made-up/state.md\n")
+        self.say("a", "made-up remark", thread="t5")
+        self.say("b", "typed under the old title", at="2030-01-02T11:00:00Z")
+        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([(m["id"], m["thread"]) for m in self.stored(bucket)], [("a", "t5"), ("b", "t1")])
+        self.say("c", "a later made-up remark", thread="t5", at="2030-01-02T12:00:00Z")
+        started = self.start("session of t5", **env)
+        self.assertIn("3 not handled", started.stdout, started.stderr)
+        self.assertIn("a later made-up remark", started.stdout)
+
+    def test_the_same_thread_without_a_record_is_none(self):
+        records, bucket, env = self.other_titles("t5")
+        self.say("a", "made-up remark", thread="t5")
+        for name in ("an empty folder", "no folder"):
+            with self.subTest(name):
+                done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("0 new; 0 remarks", done.stdout)
+                started = self.start("session of t5", **env)
+                self.assertEqual((started.returncode, started.stdout), (0, ""))
+            if records.exists():
+                records.rmdir()
+
+    def test_an_agent_in_a_thread_with_a_record_is_not_stored(self):
+        records, bucket, env = self.other_titles("t5")
+        (records / "t5").write_text("/made-up/state.md\n")
+        self.say("a", "made-up remark", thread="t5")
+        self.say("b", "from an agent", thread="t5", by="agent")
+        self.say("c", "relayed", thread="t5", sender="t2")
+        self.say("d", "a launch brief", thread="t5", source="server")
+        self.say("e", "a scheduled prompt", thread="t5", scheduledTaskId="s1")
+        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([m["id"] for m in self.stored(bucket)], ["a"], done.stdout)
+
+    def test_a_record_the_restore_would_refuse_is_ignored(self):
+        refused = ("linked", ".hidden", "a space", "x" * 201)
+        records, bucket, env = self.other_titles("t5", *refused)
+        for thread in ("t5", *refused[1:]):
+            (records / thread).write_text("/made-up/state.md\n")
+        (records / "linked").symlink_to(records / "t5")
+        for number, thread in enumerate(("t5", *refused)):
+            self.say(f"a{number}", f"made-up remark {number}", thread=thread)
+        done = self.run_tool_at(bucket, "collect", "--since", "2030-01-01T00:00", **env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([m["thread"] for m in self.stored(bucket)], ["t5"], done.stdout)
+        for thread in refused:
+            with self.subTest(thread[:10]):
+                started = self.start(f"session of {thread}", **env)
+                self.assertEqual((started.returncode, started.stdout), (0, ""))
 
     def test_no_answer_from_git_stores_nothing(self):
         self.sessions()
