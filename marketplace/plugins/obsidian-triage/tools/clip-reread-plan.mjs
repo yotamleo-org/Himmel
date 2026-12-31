@@ -36,7 +36,7 @@
  * The counts are a PLAN: this tool runs no synthesis. The printed command is paid
  * and held by the ticket that owns the paid rerun; nothing here runs it.
  */
-import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const SKIP_DIRS = new Set(["_media", "_synthesis", "_done"]);
@@ -70,15 +70,26 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "-h" || a === "--help") usage(0);
   else { console.error(`unknown arg: ${a}`); usage(1); }
 }
-function canonicalPath(p) {
+function lstatOrNull(p) {
+  try { return lstatSync(p); } catch { return null; }
+}
+
+function canonicalPath(p, depth = 0) {
+  if (depth > 40) return resolve(p);
   const abs = resolve(p);
   const tail = [];
   let cur = abs;
-  while (!existsSync(cur)) {
+  let st = lstatOrNull(cur);
+  while (!st) {
     const parent = dirname(cur);
     if (parent === cur) break;
     tail.unshift(basename(cur));
     cur = parent;
+    st = lstatOrNull(cur);
+  }
+  if (st && st.isSymbolicLink() && !existsSync(cur)) {
+    const resolved = canonicalPath(resolve(dirname(cur), readlinkSync(cur)), depth + 1);
+    return tail.length ? join(resolved, ...tail) : resolved;
   }
   let base = cur;
   try { base = realpathSync(cur); } catch {}
@@ -229,7 +240,7 @@ function withoutDerived(fmRaw) {
   for (const line of fmRaw.split("\n")) {
     const key = (line.match(/^([a-zA-Z_][a-zA-Z0-9_]*):/) || [])[1];
     if (key) skipping = DERIVED_KEYS.includes(key);
-    else if (skipping && /^\s*-(?:\s|$)|^\s*$/.test(line)) continue;
+    else if (skipping && /^\s*-(?:\s|$)|^\s*(?:#.*)?$/.test(line)) continue;
     else skipping = false;
     if (!skipping) kept.push(line);
   }
