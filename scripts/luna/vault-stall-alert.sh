@@ -31,19 +31,19 @@ Environment:
                            (default: $HOME/.himmel/state/vault-stall-alert-last).
   TELEGRAM_ACCESS_PATH     Path to access.json holding the operator chat id
                            (honored by merge-block-alert.sh).
-  MERGE_BLOCK_ALERT_CMD    Optional sender command override (receives chat id
-                           and text; honored by merge-block-alert.sh).
+  MERGE_BLOCK_ALERT_CMD    Optional sender command override (receives chat id,
+                           text and alert kind; honored by merge-block-alert.sh).
 
 Exit codes:
-  0    Delivered, or skipped as a duplicate cadence:vault-stall finding within
-       7 days (or --help).
-  2    No message argument given.
+  0    Accepted by the sender (sent, queued or filed as silent), or skipped as
+       a duplicate cadence:vault-stall finding within 7 days.
+  2    No message, an empty message, or --help.
   77   Refused by the test guard; nothing sent and nothing recorded.
   1 or other non-zero
        Not delivered (helper load error, unreadable operator chat id, delivery
        failure, or lock error).
 EOF
-            exit 0
+            exit 2
             ;;
     esac
 fi

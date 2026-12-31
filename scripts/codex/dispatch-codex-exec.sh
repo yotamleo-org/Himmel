@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: the codex lane launcher; a chief or worker dispatches it as the billed act
 # scripts/codex/dispatch-codex-exec.sh — the codex-exec lane's dispatch chokepoint.
-# Exit: 0 ok, 1 worktree vanished, 2 usage/refusal/probe/setup, 4 lock, 96 seam guard, 124 timeout, 127 no codex, or codex/relay/signal rc.
+# Exit: 0 ok, 1 worktree vanished, 2 usage/refusal/probe/setup, 4 lock, 96 seam guard, 124 timeout or no budget left, 127 no codex, or codex/relay/signal rc.
 set -uo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -26,9 +26,9 @@ Usage:
 
 Modes and options (leading wrapper flags must appear in the order shown):
   --worktree <path>            Existing git worktree under .claude/worktrees/.
-                               Verifies all hooks in .codex/hooks.json are
-                               trusted in $CODEX_HOME/config.toml (refuses on
-                               missing/stale trust; no bypass).
+                               Its .codex/hooks.json must match the primary
+                               checkout's, and those hooks must be trusted in
+                               $CODEX_HOME/config.toml, else it refuses.
   --review-scratch <empty-dir> Empty directory for confined read-only review
                                mode (himmel-review sandbox profile, isolated
                                CODEX_HOME, skips worktree hook-trust check,
@@ -37,8 +37,9 @@ Modes and options (leading wrapper flags must appear in the order shown):
   --shared-branch <branch>     Opt-in shared-branch mode (--worktree only;
                                refuses main/master, branch mismatch, or
                                uncommitted changes). Holds the single-writer
-                               lock for the run and releases it on catchable
-                               exits; a hard kill requires manual release via
+                               lock for the run and tries to release it on
+                               exit; after a hard kill or a failed release,
+                               release it by hand via
                                scripts/lib/shared-branch-lock.sh.
   --stdin-brief                Pass caller stdin through to codex. Without this
                                flag, stdin is redirected from /dev/null so codex
@@ -53,7 +54,9 @@ Modes and options (leading wrapper flags must appear in the order shown):
 Allowed codex passthrough flags:
   --model / -m                 Explicit model (warns on *-codex names, which may
                                return 400 on ChatGPT auth). When omitted, uses
-                               the codex row in scripts/cr/critics.json
+                               model and effort of the codex row in
+                               scripts/cr/critics.json; a row without a valid
+                               effort is refused unless --reasoning-effort is given
                                (requires node; fallback gpt-6.2-sol if unreadable).
   --sandbox / -s               Safe sandbox mode (defaults to workspace-write
                                under --worktree; refused under --review-scratch).
@@ -70,11 +73,12 @@ Behavior:
   Runs codex as a child process under a watchdog, logs start/end rows to the
   flow-runs ledger, records the child PID under CODEX_JOBS_DIR, reaps remaining
   descendants on exit, and moves the job entry to $CODEX_JOBS_DIR/failed/ on
-  timeout or non-zero exit (if movable).
+  timeout or non-zero exit. All of this is best effort: a failed ledger write,
+  PID record or reap does not change the exit code.
 
 Environment:
-  CODEX_EXEC_TIMEOUT       Watchdog budget in seconds (positive integer,
-                           default 1800, ceiling 86400).
+  CODEX_EXEC_TIMEOUT       Watchdog budget in seconds, 1 to 86400 (default
+                           1800), written without leading zeros.
   CODEX_HOME               Codex config/auth dir (default: $HOME/.codex).
   CODEX_JOBS_DIR           Job registry dir (default:
                            $HOME/.himmel/state/codex-exec-jobs).
@@ -82,6 +86,7 @@ Environment:
                            flow-run-ledger.sh).
   CR_FLOOR_KEY_DIR         Key dir denied to --review-scratch (default:
                            $HOME/.himmel/cr-floor-key).
+  CODEX_CRITICS_FILE       Other registry file for the default model and effort.
   CODEX_BIN                Codex CLI path override (default: codex; subject to
                            the chokepoint seam guard).
 
@@ -91,13 +96,14 @@ Exit codes:
   2    Usage error, invalid env/flag, refused argument, untrusted hooks,
        critics registry parse error, failed review sandbox probe, or
        watchdog/fifo setup failure.
-  4    Shared-branch lock held by another worker or lock helper error.
-  96   Chokepoint seam guard load failure or forbidden seam env var.
+  4    Shared-branch lock not acquired (held by another worker, or helper error).
+  96   Chokepoint seam guard did not load, could not read its input, or found a
+       forbidden seam variable.
   124  Watchdog timeout, or review sandbox probe left too little budget.
   127  Codex CLI not found.
   other
        Codex exit code, stdout-relay exit code if codex exited 0, or signal
-       exit code (129/130/143); watchdog timeout (124) wins.
+       exit code (129/130/143) when the dispatcher itself is signalled.
 EOF
         exit 0
         ;;
