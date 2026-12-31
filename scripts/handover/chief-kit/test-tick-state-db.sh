@@ -56,7 +56,20 @@ BASE_SUT="$BASE/scripts/handover/chief-kit/tick.sh"
 if [ "$HAVE_BASE" = 1 ]; then
     sed -n '/^tick_title_index() {$/,/^}$/p' "$WT/scripts/handover/chief-kit/tick.sh" > "$BASE_SUT.title"
     awk -v repl="$BASE_SUT.title" '/^tick_title_index\(\) \{$/ { while ((getline l < repl) > 0) print l; skip = 1; next } skip { if ($0 == "}") skip = 0; next } { print }' "$BASE_SUT" > "$BASE_SUT.spliced" && [ -s "$BASE_SUT.title" ] && cat "$BASE_SUT.spliced" > "$BASE_SUT" || { echo "FAIL - TK8 base splice found no tick_title_index function"; exit 1; }
-    { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT" | sed -e 's/ and close-wrapped-worker.sh --fleet %q <doc> (chief-wait wakes you as WAKE pr-watch)/, then bash %q remove %q <doc> and settle its thread/' -e 's/^\( *"$holdout_summary" "$HERE\/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}"\) \("${WORKERS_FROM:-<manifest>}"\)$/\1 "$HERE\/fleet-manifest.sh" \2/' -e 's/^<pr> ..., then close the window); chief-wait.sh wakes `WAKE pr-watch <pr>` when the watched PR moves\.$/<pr> ..., then fleet-manifest.sh remove and a thread settle)./'; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
+    cat > "$BASE_SUT.gone" <<'SED'
+s/ and close-wrapped-worker.sh --fleet %q <doc> (chief-wait wakes you as WAKE pr-watch)/, then bash %q remove %q <doc> and settle its thread/
+s/^\( *"$holdout_summary" "$HERE\/fleet-manifest.sh" "${WORKERS_FROM:-<manifest>}"\) \("${WORKERS_FROM:-<manifest>}"\)$/\1 "$HERE\/fleet-manifest.sh" \2/
+s/^<pr> ..., then close the window); chief-wait.sh wakes `WAKE pr-watch <pr>` when the watched PR moves\.$/<pr> ..., then fleet-manifest.sh remove and a thread settle)./
+/^tick_read_text() {$/,/^$/d
+/^busedge_tail=""$/,/^fi$/d
+/^inbox_summary=""$/,/^\[ -n "\$inbox_summary" \] || inbox_summary=none$/d
+/^    printf 'inbox size\/cursor: /d
+/^    \[ -z "\$busedge_tail" \] || printf 'bus edges: /d
+/^    compact_field inbox "\$inbox_summary"$/d
+s/|acts=none|inbox=none|tick=UNKNOWN|/|acts=none|tick=UNKNOWN|/
+s/\$holdout_tail\$busedge_tail\$wakerstate_tail/$holdout_tail$wakerstate_tail/
+SED
+    { sed -n 1p "$BASE_SUT"; echo "# shellcheck shell=bash extended-analysis=false"; sed -n '2,$p' "$BASE_SUT" | sed -f "$BASE_SUT.gone"; } > "$BASE_SUT.directive" && cat "$BASE_SUT.directive" > "$BASE_SUT"
 fi
 
 GHLOG="$W/gh.calls"
