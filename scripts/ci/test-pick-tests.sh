@@ -38,13 +38,13 @@ is "a package file picks the package once, its JS test not apart" \
     "package:scripts/pkg " scripts/pkg/src/x.ts scripts/pkg/src/x.test.ts
 is "go code picks go test for its module" "go:core " core/main.go
 is "the table reaches what a name does not" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
-mk scripts/ui/public/app.js; mk scripts/ui/tests/x.test.ts; mk scripts/ui/README.md
-echo scripts/ui/public/app.js > "$fx/scripts/ui/tests/x.test.ts"
+mk scripts/ui/public/app.js; mk scripts/ui/tests/x.test.ts; mk scripts/ui/tests/node.test.mjs; mk scripts/ui/README.md
+echo scripts/ui/public/app.js | tee "$fx/scripts/ui/tests/x.test.ts" > "$fx/scripts/ui/tests/node.test.mjs"
 git -C "$fx" add -A
 printf '^scripts/ui/\tbun:scripts/ui\n' >> "$fx/table.tsv"
-is "a program in a folder of Bun tests picks the folder" "bun:scripts/ui " scripts/ui/public/app.js
+is "a program in a folder of Bun tests picks the folder, and its .mjs reader, which that run may leave out" "bun:scripts/ui scripts/ui/tests/node.test.mjs " scripts/ui/public/app.js
 is "a changed test there picks itself alone" "scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts
-is "both together pick the folder and the test, which the check before the upload runs alone" "bun:scripts/ui scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
+is "both together pick the folder and the test, which the check before the upload runs alone" "bun:scripts/ui scripts/ui/tests/node.test.mjs scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
 is "a README there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
@@ -192,7 +192,8 @@ for suite in scripts/hooks/run-hook-with-bash.test.mjs scripts/state/tests/rows.
     name=$(sed -n "s|.*--test-name-pattern '\([^']*\)' $suite\$|\1|p" "$fx/cheap")
     if [ -n "$name" ] && grep -F "test('$name" "$repo/$suite" > /dev/null; then pass "the case picked by its name exists in $suite"; else fail "no test case is named '$name' in $suite"; fi
 done
-if grep -qxF 'if want_row TK5; then' "$repo/scripts/handover/chief-kit/test-tick-state-db.sh"; then pass "the tick suite has row TK5"; else fail "the tick suite has no row TK5"; fi
+row=$(sed -n 's|.* TK_ROWS=\([A-Z0-9]*\) bash scripts/handover/chief-kit/test-tick-state-db\.sh$|\1|p' "$fx/cheap")
+if [ -n "$row" ] && grep -qxF "if want_row $row; then" "$repo/scripts/handover/chief-kit/test-tick-state-db.sh"; then pass "the tick suite has the row that is asked for"; else fail "the tick suite has no row '$row'"; fi
 printf 'scripts/a/test-run.sh\trun\t1\n' > "$fx/scripts/ci/final-check-scans.txt"
 shell=$(command -v bash)
 cheap_run() { ( cd "$fx" && BREAK="$1" RUNNER_TEMP="$fx/temp" PATH="$fx/stubs:$PATH" "$shell" -e "$fx/cheap" ) > "$fx/log" 2>&1; }

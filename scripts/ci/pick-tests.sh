@@ -34,7 +34,7 @@ NO_TESTS=$no_tests awk -v tree="${PICK_TREE:-}" '
     function covered(test,    d) {
         if (test !~ /\.(mjs|js|ts|tsx)$/) return 0
         for (d = dir(test); d != "."; d = dir(d))
-            if (("package:" d) in reason || ("bun:" d) in reason) return 1
+            if (("package:" d) in reason || (test ~ /\.tsx?$/ && ("bun:" d) in reason)) return 1
         return 0
     }
     function package_of(p,    d) {
