@@ -127,7 +127,7 @@ merged() {
 check() {
     local root
     root="$(cd "$MUH_ROOT" && pwd -P)" || return 1
-    (cd "$MUH_REPO" && muh_run env HIMMEL_TMP_ROOT="$root" HIMMEL_STATE_DB_DIR="$root/state-db" HIMMEL_REPO="$MUH_REPO" HANDOVER_DIR="$MUH_HOME/handovers" JIRA_PROJECT_KEY=MADE GH_REPO=made-up/repo \
+    (cd "$MUH_REPO" && muh_run env HIMMEL_SECRETS_KEYRING=off HIMMEL_TMP_ROOT="$root" HIMMEL_STATE_DB_DIR="$root/state-db" HIMMEL_REPO="$MUH_REPO" HANDOVER_DIR="$MUH_HOME/handovers" JIRA_PROJECT_KEY=MADE GH_REPO=made-up/repo \
         bun "$MUH_ROOT/check.ts" "$1" "$MUH_SRC/scripts/config-ui/server.ts")
 }
 
@@ -137,5 +137,6 @@ merged || { echo "  FAIL  setup: no merged commit"; exit 1; }
 check full || rc=1
 check mask || rc=1
 check broken || rc=1
+muh_no_calls secret-tool busctl security && echo "  PASS  the key store is not asked" || { echo "  FAIL  the key store is not asked"; rc=1; }
 muh_fenced && echo "  PASS  the real home is untouched" || { echo "  FAIL  the real home is untouched"; rc=1; }
 exit "$rc"

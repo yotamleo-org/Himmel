@@ -101,6 +101,8 @@ MUTANT="$STUBDIR/mutant/scripts/check-ci.mutant.sh"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
 if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
+if [ "$*" = "api -i user" ] && [ "${GH_TOKEN:-}" = ghp_CHECKCILOSTTOKEN ]; then exit 1; fi
+if [ "$*" = "api -i user" ] && [ -n "${GH_STUB_ACCOUNTS:-}" ]; then printf '\n{"id":%s}\n' "$([ "${GH_TOKEN:-}" = ghp_CHECKCIREADTOKEN ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci.sh — checks behavior via GH_STUB_MODE, probe/watch/
 # api/review/comment counters via GH_STUB_COUNT / GH_STUB_WATCH / GH_STUB_API /
 # GH_STUB_STATUSES / GH_STUB_REVIEWS / GH_STUB_FRESHNESS_READS /
@@ -1258,12 +1260,12 @@ run never-register --grace 0
 assert_rc 2 "4b older-head rc 2"
 assert_err_has "older head oldoldol" "4b names the older head the newest run is on"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4b names the remedy with the diagnosed repository"
-assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no ci.yml run exists"
+assert_err_lacks "4b is not also reported as a missing run" "contradictory diagnosis" -iF -- "no run of the checks exists"
 
 RUNS_OVERRIDE='json:{"workflow_runs":[]}'
 run never-register --grace 0
 assert_rc 2 "4c no-run rc 2"
-assert_err_has "no ci.yml run exists for PR 42" "4c names the missing run"
+assert_err_has "no run of the checks exists for PR 42" "4c names the missing run"
 assert_err_has "GH_REPO=octo/demo bash scripts/cr/retrigger-ci.sh 42" "4c names the remedy with the diagnosed repository"
 assert_err_lacks "4c is not also reported as an older head" "contradictory diagnosis" -iF -- "older head"
 
@@ -2853,6 +2855,22 @@ run cr-completed --grace 30
 _s9_off
 assert_rc 0 "S9-1b working read token: the run ends green"
 check_eq "S9-1b working read token: the --watch logs tok=read" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && echo yes || echo no)"
+mkdir -p "$STUBDIR/ghr-two"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCIOWNTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+rm -rf "$STUBDIR/quota"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token on the main account: the run ends green"
+check_eq "first read token on the main account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_CHECKCILOSTTOKEN ghp_CHECKCIREADTOKEN > "$STUBDIR/ghr-two/.env"
+_s9_on; export GH_READ_ENV_ROOT="$STUBDIR/ghr-two" GH_STUB_ACCOUNTS=1
+run cr-completed --grace 30
+_s9_off; unset GH_STUB_ACCOUNTS
+rm -rf "$STUBDIR/quota"
+assert_rc 0 "first read token of unknown account: the run ends green"
+check_eq "first read token of unknown account: the --watch rides the other one" "yes" "$([ "$(tok_count '^read pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^main pr checks .*--watch')" -eq 0 ] && echo yes || echo no)"
 _s9_main_watch_ok() { if [ "$(tok_count '^main pr checks .*--watch')" -ge 1 ] && [ "$(tok_count '^read pr checks .*--watch')" -eq 0 ]; then echo yes; else echo no; fi; }
 for _s9_rl in 0 not-a-number; do
     _s9_on; export GH_STUB_RL_REMAINING="$_s9_rl"
@@ -3558,5 +3576,5 @@ rm -rf "$STUBDIR/quota"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
+if [ "$COUNT" -ne 373 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 373"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

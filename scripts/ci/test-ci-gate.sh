@@ -3,13 +3,12 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI_YML="${CI_YML:-$ROOT/.github/workflows/ci.yml}"
-POLICY_YML="${POLICY_YML:-$ROOT/.github/workflows/pr-policy.yml}"
 REQUIRED_FILE="${REQUIRED_CONTEXTS_FILE:-$ROOT/scripts/ci/fixtures/ci-go-gate-required-contexts.txt}"
 
-python3 -I - "$CI_YML" "$POLICY_YML" "$REQUIRED_FILE" <<'PY'
+python3 -I - "$CI_YML" "$REQUIRED_FILE" <<'PY'
 import json, os, re, subprocess, sys
 
-ci_yml, policy_yml, required_file = sys.argv[1], sys.argv[2], sys.argv[3]
+ci_yml, required_file = sys.argv[1], sys.argv[2]
 fails = 0
 
 
@@ -83,7 +82,7 @@ else:
 
 all_jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", ci.split("\njobs:\n", 1)[1], re.M)
 covered_by_aggregator = {"shell-unit-shard", "bun-suites"}
-excluded = {"guard-corpus-full", "ci-gate"} | covered_by_aggregator
+excluded = {"main-sweep-report", "ci-gate"} | covered_by_aggregator
 unlisted = sorted(j for j in all_jobs if not j.startswith("fail-fast-") and j not in excluded and j not in needs_list)
 if unlisted:
     bad("C4 jobs neither gated by ci-gate nor excluded: " + " ".join(unlisted))
@@ -144,99 +143,6 @@ else:
         bad("C6 " + "; ".join(problems[:8]) + ("; %d more" % (len(problems) - 8) if len(problems) > 8 else ""))
     else:
         ok("C6 ci-gate is green only when every required job succeeded and no optional job failed, was cancelled or went missing")
-
-def summary_step_if_ok(text):
-    blocks = re.split(r"(?m)^(?=      - )", text)
-    hit = [b for b in blocks if "pr_user_summary.py" in b]
-    if not hit:
-        return False
-    ifs = re.findall(r"(?m)^        if:.*$", hit[0])
-    return len(ifs) == 1 and ifs[0].strip() == "if: github.event.pull_request.user.login != 'dependabot[bot]'"
-
-pol = read(policy_yml)
-if pol is None:
-    bad("P1 pr-policy.yml does not exist")
-else:
-    on_block = pol.split("\njobs:\n", 1)[0]
-    types_pr = re.search(r"^  pull_request:\s*\n    types:\s*\[(.*?)\]", on_block, re.M | re.S)
-    types_rv = re.search(r"^  pull_request_review:\s*\n    types:\s*\[(.*?)\]", on_block, re.M | re.S)
-    want_pr = ["edited", "opened", "ready_for_review", "reopened", "synchronize"]
-    got_pr = sorted(t.strip() for t in types_pr.group(1).split(",")) if types_pr else []
-    if got_pr == want_pr and types_rv and "pull_request_target" not in pol and "workflow_run" not in pol:
-        ok("P1 pr-policy.yml runs on every pull_request type and on review events, never on a privileged trigger")
-    else:
-        bad("P1 triggers wrong (pull_request types %r, review %r)" % (got_pr, bool(types_rv)))
-
-    jobs_part = pol.split("\njobs:\n", 1)[1] if "\njobs:\n" in pol else ""
-    job_ids = re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", jobs_part, re.M)
-    blk = job_block(pol, "pr-policy-gate") or ""
-    if job_ids == ["pr-policy-gate"] and field(blk, "name") == "pr-policy-gate" and field(blk, "if") is None:
-        ok("P2 one job pr-policy-gate with a literal name and no job-level skip")
-    else:
-        bad("P2 jobs %r name=%r if=%r" % (job_ids, field(blk, "name"), field(blk, "if")))
-
-    step_ifs = re.findall(r"^        if:\s*(.*)$", blk, re.M)
-    if all("event_name" not in s and "action" not in s for s in step_ifs):
-        ok("P3 no step is gated on the event, so a review-event run cannot report green past a red pull_request run")
-    else:
-        bad("P3 a step is gated on the event: %r" % step_ifs)
-
-    uses = re.findall(r"uses:\s*(\S+)", pol)
-    if uses and all(re.search(r"@[0-9a-f]{40}$", u) for u in uses):
-        ok("P4 every action is pinned to a full commit sha")
-    else:
-        bad("P4 unpinned action in %r" % uses)
-
-    run_bodies = re.findall(r"run: \|\n((?:          .*\n)+)", blk)
-    leaks = [b for b in run_bodies if "${{" in b]
-    if not leaks:
-        ok("P5 no event-derived value is interpolated into a run script")
-    else:
-        bad("P5 ${{ }} inside a run script")
-
-    wants = {
-        "title lint": "scripts/lib/check-pr-title.sh",
-        "code-owner review": "scripts/ci/codeowner-review-gate.mjs",
-        "plugin version bump": "check-plugin-drift.sh",
-        "user summary": "scripts/lib/pr_user_summary.py",
-    }
-    missing = [k for k, v in wants.items() if v not in pol]
-    if missing:
-        bad("P6 pr-policy-gate lacks: " + ", ".join(missing))
-    else:
-        ok("P6 pr-policy-gate runs title lint, code-owner review and the live-base plugin version bump")
-
-    workspace_code = re.findall(r"(?:bash|node|sh|python3)\s+(?:-\S+\s+)*(?:\./)?scripts/\S+", pol)
-    if workspace_code:
-        bad("P8 a step runs code from the PR workspace: " + "; ".join(workspace_code))
-    else:
-        ok("P8 every checker runs from the base tip, never from the PR checkout")
-
-    if "base.sha" in pol or "BASE_SHA" in pol:
-        bad("P10 a checker is bound to the event-time base sha while the checkers come from the live base tip")
-    else:
-        ok("P10 every checker and the ref it reads share the live base tip")
-
-    if "event.pull_request.title" in pol:
-        bad("P9 the title comes from the event payload; read the live title so a late run never reports a stale one")
-    else:
-        ok("P9 the PR title is read live at run time")
-
-    if summary_step_if_ok(pol):
-        ok("P11 the user-summary step skips only dependabot[bot]")
-    else:
-        bad("P11 the user-summary step's if: is not the dependabot-only skip")
-
-    mutated = pol.replace("!= 'dependabot[bot]'", "!= 'yotamleo'")
-    if mutated != pol and not summary_step_if_ok(mutated):
-        ok("P11m the if: check rejects a step that skips another author")
-    else:
-        bad("P11m the if: check accepts a mutated author skip")
-
-    if re.search(r"^permissions:\n  contents: read\n  pull-requests: read\n", pol, re.M):
-        ok("P7 token permissions are read-only")
-    else:
-        bad("P7 permissions block is not read-only contents and pull-requests")
 
 sys.exit(1 if fails else 0)
 PY

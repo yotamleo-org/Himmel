@@ -84,7 +84,7 @@
 #       record the pass (the message names both commands), then re-run.
 #   9 - that preflight could not be run or recorded: no round was started.
 #   8 - review-round.sh refused another round: the three-round cap, the real-use
-#       check (a `real-use:` line: write review-packet.md), or, with --full, an
+#       check (a `real-use:` line: write the note it names), or, with --full, an
 #       outside PR past its three full rounds (takeover line). Nothing was reviewed.
 #   7 - input-pin failure. Causes, all ABORT: (a) the
 #       --head this script was given names no commit in this repo, detected
@@ -512,7 +512,7 @@ else
         review_round="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" start --branch "$BRANCH" --head "$HEAD_SHA" --base-sha "$db_sha" ${rr_full[@]+"${rr_full[@]}"})"
         round_rc=$?
     fi
-    full_takeover="panel-first-pass ABORT - outside PR past its three full rounds: hand it to a maintainer takeover. Nothing was reviewed. A real-use: line above instead means write review-packet.md."
+    full_takeover="panel-first-pass ABORT - outside PR past its three full rounds: hand it to a maintainer takeover. Nothing was reviewed. A real-use: line above instead means write the note it names."
     if [ "$round_rc" -eq 8 ] && [ "$FULL" -eq 1 ]; then
         echo "$full_takeover" >&2
         exit 8

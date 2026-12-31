@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# billed-opt-in: arming
+# billed-opt-in: HIMMEL_BILLED_OK
 # graph-choices-pass.sh -- the daily graph pass: runs each corpus the user chose, on the accounts the user chose, under a spend cap; a failed or rejected account never falls through to the subscription.
-# No args; arming the HIMMEL-GraphChoices runner is the only opt-in. One `graph-choices-pass: <corpus> <word> [reason]` line per corpus; exit 0 unless it crashes. Seams: GRAPH_CHOICES_AST_UPDATE, GRAPH_CHOICES_SEMANTIC_UPDATE.
+# No args; HIMMEL_BILLED_OK=1 is the only opt-in. One `graph-choices-pass: <corpus> <word> [reason]` line per corpus; exit 0 unless it crashes. Seams: GRAPH_CHOICES_AST_UPDATE, GRAPH_CHOICES_SEMANTIC_UPDATE.
 set -u
+[ "${HIMMEL_BILLED_OK:-}" = 1 ] || {
+  echo "graph-choices-pass: - no schedule runs this any more, and it costs model usage: start it by hand with HIMMEL_BILLED_OK=1"
+  exit 0
+}
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"

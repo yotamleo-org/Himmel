@@ -273,9 +273,9 @@ not_contains "ci-cancelled: never writes the tag" "$(cat "$CALLS")" "git/refs -f
 
 for state in success failure; do
     reset_calls
-    rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_CI_RUNS_JSON='{"workflow_runs":[{"name":"Full","path":".github/workflows/main-full.yml","status":"completed","conclusion":"'$state'","created_at":"2026-12-31T00:00:00Z","run_number":2},{"name":"CI","status":"completed","conclusion":"success","created_at":"2026-12-30T00:00:00Z","run_number":900}]}' run "$CLEAN_VERSION" "$SHA" --dry-run 2>&1) || rc=$?
+    rc=0; out=$(CT_SERIES_TAGS="$CT_SERIES_TAGS_DEFAULT" CT_CI_RUNS_JSON='{"workflow_runs":[{"name":"main-full","path":".github/workflows/main-full.yml","status":"completed","conclusion":"success","created_at":"2026-12-31T00:00:00Z","run_number":2},{"name":"CI","status":"completed","conclusion":"'$state'","created_at":"2026-12-30T00:00:00Z","run_number":900}]}' run "$CLEAN_VERSION" "$SHA" --dry-run 2>&1) || rc=$?
     want=0; [ "$state" = success ] || want=4
-    check "full run of main, newest, $state: rc $want" "$rc" "$want"
+    check "a green count of merges beside a full run that is $state: rc $want" "$rc" "$want"
 done
 
 reset_calls

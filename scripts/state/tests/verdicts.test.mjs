@@ -130,7 +130,39 @@ test('without a database the writer call is quiet and the import says so', (t) =
   assert.deepEqual([added.status, added.stdout, added.stderr], [0, '', '']);
   assert.equal(fs.existsSync(path.join(f.root, 'himmel-state.db')), false);
   assert.equal(f.ok('verdicts.mjs', 'list'), 'null\n');
+  assert.equal(f.ok('verdicts.mjs', 'numbers'), 'null\n');
   const imported = f.run('verdicts.mjs', 'import', f.store);
   assert.notEqual(imported.status, 0);
   assert.match(imported.stderr, /himmel-state migrate/);
+});
+
+test('the numbers count each judge answer once, by week, reason and model', (t) => {
+  const f = fixture(t);
+  f.ok('himmel-state.mjs', 'enable');
+  const no = (cause, model = 'claude-opus-5-5') => ({ header: ['pr: 7', `model: ${model}`, ...(cause ? [`nogo-cause: ${cause}`] : [])] });
+  const yes = (model) => ({ answer: 'GO', header: ['pr: 7', `model: ${model}`] });
+  paper(f.store, 'q1', 'judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'q2', 'judge', { at: '2026-01-06T10:00:00Z', ...yes('chief:claude-opus-5-5 (read the diff)') });
+  paper(f.store, 'q3', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
+  paper(f.store, 'q1', 'import-pr7-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'lane-pr7', 'import-pr7-q1-judge', { at: '2026-01-05T10:00:00Z', ...no('defect') });
+  paper(f.store, 'q7', 'lane', { at: '2026-01-05T11:00:00Z', ...no('defect') });
+  paper(f.store, 'lane-pr7', 'import-pr7-q7', { at: '2026-01-05T11:00:00Z', ...no('defect') });
+  paper(f.store, 'q2', 'bind-pr7-made-up', { at: '2026-01-07T10:00:00Z', ...yes('claude-opus-5-5') });
+  paper(f.store, 'q2', 'delta-noop-made-up', { at: '2026-01-08T10:00:00Z', ...yes('claude-opus-5-5') });
+  paper(f.store, 'q8', 'import-pr7-judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
+  paper(f.store, 'q6', 'judge', { at: '2026-01-12T10:00:00Z', head: NEXT, ...no(null, 'unknown') });
+  paper(f.store, 'go-pr-7', 'chief', { at: '2026-01-13T10:00:00Z', head: NEXT, ...yes('claude-opus-5-5') });
+  paper(f.store, 'q5', 'judge', { at: '2026-01-14T10:00:00Z', head: NEXT, ...yes('auto-go') });
+  const second = path.join(f.scratch, 'second');
+  paper(second, 'q9', 'judge', { at: '2026-01-14T11:00:00Z', ...no(null, 'unknown') });
+  paper(f.store, 'q9', 'import-pr7-judge', { at: '2026-01-14T11:00:00Z', ...no(null, 'unknown') });
+  f.ok('verdicts.mjs', 'import', second);
+  f.ok('verdicts.mjs', 'import', f.store);
+  assert.deepEqual(JSON.parse(f.ok('verdicts.mjs', 'numbers')), {
+    go: 1, nogo: 7,
+    weeks: [{ from: '2026-01-12', go: 0, nogo: 5 }, { from: '2026-01-05', go: 1, nogo: 2 }],
+    reasons: [{ cause: null, nogo: 5, flipped: 0 }, { cause: 'defect', nogo: 2, flipped: 2 }],
+    models: [{ model: null, go: 0, nogo: 5 }, { model: 'claude-opus-5-5', go: 1, nogo: 2 }],
+  });
 });

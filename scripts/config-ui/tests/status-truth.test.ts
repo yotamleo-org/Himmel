@@ -34,7 +34,7 @@ const PRS: DbFacts["prs"] = [["feat/proj-1-month", "PROJ-1"], ["fix/proj-2-impor
 const thread = (title: string, prs: number[], state: T3Node["state"] = "waiting"): T3Node => ({ threadId: title, parent: null, title, role: "builder", state, instance: null, model: null, createdAt: 1, updatedAt: null, ticket: null, prs: prs.map((number) => ({ number, url: null, open: true })) });
 const facts = (x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(TITLES.map((_, i) => [`PROJ-${i + 1}`, issue(i + 1)])), current: "v0.9.1", versions: [{ n: "v0.9.1", rel: false, date: "" }] },
-  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], signed: [], parked: [], gone: [] },
+  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], orderLog: [], signed: [], parked: [], gone: [] },
   git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: GH, sources: SOURCES, slug: "Example/Repo", ...x,
 });
 const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model;
@@ -294,6 +294,19 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   const parsed = parsePrs(JSON.stringify([{ number: 7, headRefName: "b", headRefOid: HEAD, title: "t" }, { number: 8, headRefName: "c", title: "u" }]));
   expect(parsed.get(7)?.head).toBe(HEAD);
   expect(parsed.get(8)?.head).toBeUndefined();
+});
+
+test("the page asks through gh-read.sh, and a refused or slow answer reads as before", async () => {
+  const dir = scratch(), used = join(dir, "used");
+  writeFileSync(used, "");
+  const gh = (body: string) => { writeFileSync(join(dir, "gh"), `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return { PATH: `${dir}:${process.env.PATH}`, HOME: dir, GH_READ_ENV_ROOT: dir, GH_READ_USED_FILE: used }; };
+  expect(await readGithub(gh("echo '[]'"), "o/n")).toEqual({ prs: new Map() });
+  expect(readFileSync(used, "utf8")).toStartWith("main graphql");
+  await expect(readGithub(gh("echo 'API rate limit exceeded' >&2; exit 1"), "o/n")).rejects.toThrow("API rate limit exceeded");
+  await expect(readGithub(gh("exit 1"), "o/n")).rejects.toThrow("gh pr list failed");
+  await expect(readGithub({ ...gh("exec sleep 4"), GH_READ_TIMEOUT: "1" }, "o/n")).rejects.toThrow("GitHub did not answer in time");
+  expect(await readGithub(gh("exit 4"), "o/n")).toEqual({ absent: "gh is not logged in to GitHub" });
+  expect(await readGithub(gh("exit 127"), "o/n")).toEqual({ absent: "the gh program is not on this machine" });
 });
 
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {

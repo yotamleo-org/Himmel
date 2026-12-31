@@ -7,9 +7,13 @@ export function registerLiveTest(program: Command): void {
     .command('live-test')
     .description('Print the live-test context and the configured Jira test project (read only)')
     .option('--json', 'Print JSON (the only output form)')
+    .option('--require', 'Exit 1 unless this session carries the live-test mark; a live test runs it first')
     .option('--candidate <key>', 'Validate this key as the test project instead of JIRA_TEST_PROJECT')
-    .action((options: { json?: boolean; candidate?: string }) => {
+    .action((options: { json?: boolean; candidate?: string; require?: boolean }) => {
       const ctx = liveTestContext();
+      if (options.require && !ctx.set) {
+        throw new Error('jira: live test refused: this session does not carry the live-test mark, so nothing may be written. Report it and stop.');
+      }
       const dir = testProjectConfigDir();
       const resolved = dir
         ? resolveTestProject(dir, options.candidate)

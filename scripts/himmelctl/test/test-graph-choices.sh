@@ -30,10 +30,9 @@ mkrepo() { mkdir -p "$1/.git"; }
 
 NO_CHOICE='Without a graph choice, graphify builds the code structure from a local parse for free, and a semantic pass that runs on a repo other than himmel describes its markdown on this machine'"'"'s Claude subscription, only after a usage check and never on an API key; choose none to keep the structure only.'
 NONE_S='With the graph choice none, graphify builds only the code structure from a local parse, with no model calls and no cost.'
-SET_S='This station'"'"'s graph choice runs through its daily graph job on the repos it lists; this run makes no semantic call.'
-INVALID_S='The graph choice in ~/.himmel/config.json is not valid, so no semantic call runs; the doctor (C88) names the problem.'
+SET_S='This station'"'"'s graph choice runs through bash scripts/graphify/graph-choices-pass.sh on the repos it lists; this run makes no semantic call.'
+INVALID_S='The graph choice in ~/.himmel/config.json is not valid, so no semantic call runs; node scripts/himmelctl/lib/graph-choices.js check names the problem.'
 CHECK_DEFAULT='no graph choice: a semantic pass on a repo other than himmel uses this machine'"'"'s Claude subscription after the usage check, never an API key'
-WORST_DEFAULT='With no graph choice: a semantic pass that runs uses this machine'"'"'s Claude subscription; usage is checked once, before the run starts, and the run does not stop if the budget runs out while it works.'
 FIX_P='sign the claude CLI in on this machine; or, to stop semantic passes here, set graphify.choices to {"version":1,"corpora":[],"primary":"none"} in ~/.himmel/config.json and run bash scripts/lib/config-audit.sh accept'
 FIX_C='remove the variable from this job'"'"'s environment (crontab or shell profile); or stop semantic passes here as FIX_PREFLIGHT says'
 FIX_H='remove apiKeyHelper from ~/.claude/settings.json, or set GRAPHIFY_CLAUDE_SOURCE_CONFIG_DIR to a Claude config without it; or stop semantic passes here as FIX_PREFLIGHT says'
@@ -172,20 +171,11 @@ expect_eq "C13 no batch prints nothing" "$(gc pending acme)" ""
 mkdir -p "$o/semantic-batch"; printf '{}\n' > "$o/semantic-batch/batch.json"
 expect_eq "C13 pending prints the waiting batch's path" "$(gc pending acme)" "$o/semantic-batch"
 
-echo "C15: worst-case lines"
-fresh_home c15; expect_eq "C15 default prints WORST_DEFAULT_LINE exactly" "$(gc worst-case)" "$WORST_DEFAULT"
-cfg '{"graphify":{"choices":{"version":1,"primary":"A","fallbacks":["subscription"],"max_usd_per_pass":5}}}'
-out="$(gc worst-case)"
-has "C15 a route with a letter names its cap" "$out" "up to 5.00 USD a day, as an estimate"
-has "C15 a route with the subscription names its step" "$out" "up to 150 markdown files a fire; usage is checked once, before the run starts, and the run does not stop if the budget runs out while it works."
-
 echo "C16: a release install says there is no himmel graph"
 REL="$WS/c16-release"; mkdir -p "$REL/scripts/himmelctl/lib" "$REL/scripts/lib"
 cp "$GC" "$REL/scripts/himmelctl/lib/"; cp "$repo_root/scripts/lib/api-credit-state.mjs" "$REL/scripts/lib/"
 fresh_home c16
 has "C16 remedy on a release install" "$(node "$REL/scripts/himmelctl/lib/graph-choices.js" remedy)" "this release install has no himmel graph"
-expect_eq "C16 first-question on a release install" "$(node "$REL/scripts/himmelctl/lib/graph-choices.js" first-question)" "This release install has no himmel graph; a git install pulls it from us."
-expect_eq "C16 first-question on a git install" "$(gc first-question)" "The himmel code graph comes from us with each update; you do not build it."
 hasnt "C16 remedy on an adopter names no refresh-graph-map.sh" "$(gc remedy)" "refresh-graph-map.sh"
 
 echo "C17: check over a fixture pass log"
@@ -234,7 +224,6 @@ fresh_home c19g; mkdir -p "$HOME/.himmel/config.json"; has "C19 not-a-file cause
 echo "C21: decision 780 routes over any subset of letters"
 fresh_home c21; cfg '{"graphify":{"choices":{"version":1,"primary":"A","max_usd_per_pass":5}}}'
 expect_eq "C21 primary A alone reads set" "$(gc route --state)" set
-out="$(gc worst-case)"; has "C21 worst-case names A alone" "$out" "The API steps (A):"
 cfg '{"graphify":{"choices":{"version":1,"primary":"C","fallbacks":["A"],"max_usd_per_pass":5}}}'
 has "C21 C then A keeps that order" "$(gc route)" '"order":["C","A"]'
 cfg '{"graphify":{"choices":{"version":1,"primary":"AB","max_usd_per_pass":5}}}'
@@ -286,38 +275,23 @@ expect_eq "C26 --fix credential" "$(gc sentence --fix credential)" "$FIX_C"
 expect_eq "C26 --fix helper" "$(gc sentence --fix helper)" "$FIX_H"
 gc sentence --fix other >/dev/null 2>&1 && fail "C26 an unknown --fix word passes" || pass "C26 an unknown --fix word refuses"
 
-echo "S1b setup: stub CLIs, a fixture .env with a planted key, and the real config-audit under its test seams"
-SB="$WS/s1b"; mkdir -p "$SB/stubs" "$SB/vault" "$SB/dotenv"
-printf '#!/bin/sh\nexit 0\n' > "$SB/stubs/graphify"; cp "$SB/stubs/graphify" "$SB/stubs/claude"; chmod +x "$SB/stubs/graphify" "$SB/stubs/claude"
+echo "S1b setup: a fixture .env with a planted key, and the real config-audit under its test seams"
+SB="$WS/s1b"; mkdir -p "$SB"
 PLANT='sk-ant-api03-planted-by-c19b'
 printf 'ANTHROPIC_API_KEY=%s\n' "$PLANT" > "$SB/fixture.env"
 # shellcheck disable=SC2016  # the stub body expands at its own run time
 printf '#!/bin/sh\necho "$1" >> "%s/alerts.log"\n' "$SB" > "$SB/alert-stub.sh"; chmod +x "$SB/alert-stub.sh"
-printf 'ZAI_API_KEY=dummy-not-a-real-key\n' > "$SB/dotenv/.env"
 CA="$repo_root/scripts/lib/config-audit.sh"
 sfresh() {
     fresh_home "$1"
     AUD="$HOME/.himmel/state/config-audit"
     export HIMMEL_CONFIG_AUDIT_ENV_FILE="$SB/fixture-$1.env" HIMMEL_CONFIG_ALERT_CMD="$SB/alert-stub.sh" HIMMEL_TEST_FIXTURE=1
-    export GRAPHMAP_BAT_DIR="$HOME/bat" GRAPHMAP_CRONTAB="$HOME/crontab-fake.sh" HIMMEL_OBSERVABILITY_CONFIG="$HOME/obs.json"
+    export GRAPHMAP_BAT_DIR="$HOME/bat" HIMMEL_OBSERVABILITY_CONFIG="$HOME/obs.json"
     cp "$SB/fixture.env" "$HIMMEL_CONFIG_AUDIT_ENV_FILE"
-    mkdir -p "$HOME/cron-state" "$GRAPHMAP_BAT_DIR"
-    cat > "$HOME/crontab-fake.sh" <<FAKE
-#!/bin/sh
-CSTATE="$HOME/cron-state"
-case "\${1:-}" in
-    -l) if [ -f "\$CSTATE/crontab" ]; then cat "\$CSTATE/crontab"; else echo "no crontab" >&2; exit 1; fi ;;
-    -) cat > "\$CSTATE/crontab" ;;
-    *) exit 64 ;;
-esac
-FAKE
-    chmod +x "$HOME/crontab-fake.sh"
+    mkdir -p "$GRAPHMAP_BAT_DIR"
 }
-arm_cadence() {
-    env OSTYPE=linux-gnu GRAPHMAP_TEST_MODE=1 GRAPHMAP_DOTENV_ROOT="$SB/dotenv" PATH="$SB/stubs:$PATH" \
-        bash "$repo_root/scripts/luna/graphmap-cadence.sh" arm --vault "$SB/vault" "$@" >"$HOME/arm.out" 2>"$HOME/arm.err"
-}
-arm_publisher() { arm_cadence --ast-only --with-publish --publish-semantic --semantic-active; }
+runner() { printf '#!/bin/sh\n%s bash refresh.sh\n' "$2" > "$GRAPHMAP_BAT_DIR/$1"; }
+publish_runner() { runner graphmap-publish-himmel.sh 'HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto'; }
 publisher_cfg() { cfg '{"graphify":{"semantic_api_ok":true}}'; }
 watch() { bash "$CA" watch >/dev/null 2>&1; }
 backup_ids() { local d; for d in "$AUD/backups"/*; do [ -d "$d" ] && printf '%s\n' "${d##*/}"; done | sort; }
@@ -386,7 +360,7 @@ printf 'not json {\n' > "$HOME/.himmel/config.json"
 out="$(gc check)"
 has "C19b with no footprint a newer backup holding true is passed over for an older one" "$out" "backup=$w1 kind=watch"
 hasnt "C19b the backup holding true is not named" "$out" "backup=$w2"
-sfresh_ids c19b-g; publisher_cfg; arm_publisher; mark_ids; w1="$(bash "$CA" pre "$HOME/.himmel/config.json" --script watch)"
+sfresh_ids c19b-g; publisher_cfg; publish_runner; mark_ids; w1="$(bash "$CA" pre "$HOME/.himmel/config.json" --script watch)"
 cfg '{"graphify":{"salus_ollama_cloud_ok":false}}'; w2="$(bash "$CA" pre "$HOME/.himmel/config.json" --script watch)"
 rm -f "$HOME/.himmel/config.json"; out="$(gc check)"
 has "C19b cause missing with footprint (a): the file reads missing" "$out" "cause=missing"
@@ -394,18 +368,18 @@ has "C19b only a backup holding semantic_api_ok true is named" "$out" "backup=$w
 hasnt "C19b a newer backup without the key is not named" "$out" "backup=$w2"
 
 echo "C19b: with a publisher footprint every cause names only a backup holding semantic_api_ok true"
-sfresh_ids c19b-j; publisher_cfg; arm_publisher; w1="$(bash "$CA" pre "$HOME/.himmel/config.json" --script watch)"
+sfresh_ids c19b-j; publisher_cfg; publish_runner; w1="$(bash "$CA" pre "$HOME/.himmel/config.json" --script watch)"
 cfg '{"graphify":{"salus_ollama_cloud_ok":false}}'; w2="$(bash "$CA" pre "$HOME/.himmel/config.json" --script watch)"
 printf 'not json {\n' > "$HOME/.himmel/config.json"; out="$(gc check)"
 has "C19b footprint (a) with cause not-json names the older backup that holds the key" "$out" "backup=$w1 kind=watch"
 hasnt "C19b the newer backup without the key is not named" "$out" "backup=$w2"
-sfresh_ids c19b-k; publisher_cfg; arm_publisher; cfg '{"graphify":{"salus_ollama_cloud_ok":false}}'; bash "$CA" pre "$HOME/.himmel/config.json" --script watch >/dev/null
+sfresh_ids c19b-k; publisher_cfg; publish_runner; cfg '{"graphify":{"salus_ollama_cloud_ok":false}}'; bash "$CA" pre "$HOME/.himmel/config.json" --script watch >/dev/null
 printf 'not json {\n' > "$HOME/.himmel/config.json"; out="$(gc check)"
 has "C19b footprint (a) and no backup holding the key reads by-hand" "$out" "fix=by-hand"
 has "C19b by-hand with no usable backup says to write the file" "$out" "no usable config backup exists"
 
 echo "C19b: a rename-shaped edit keeps footprint (a)"
-sfresh_ids c19b-h; publisher_cfg; arm_publisher; watch
+sfresh_ids c19b-h; publisher_cfg; publish_runner; watch
 cfg '{"graphify":{"salus_ollama_cloud_ok":true}}'; : > "$SB/alerts.log"; watch
 expect_eq "C19b the rename-shaped edit raises no alert" "$(wc -c < "$SB/alerts.log" | tr -d ' ')" 0
 expect_eq "C19b role reads unreadable through footprint (a)" "$(gc role)" unreadable
@@ -433,36 +407,33 @@ for rl in RESTORE_TELEGRAM_LINE RESTORE_TERMINAL_LINE; do
 done
 
 echo "C22: role with no file or no key, by publisher footprint"
-sfresh_ids c22-a; publisher_cfg; arm_publisher; rm -f "$HOME/.himmel/config.json"
-expect_eq "C22 no file with an armed publish runner (a real render): unreadable" "$(gc role)" unreadable
+sfresh_ids c22-a; publisher_cfg; publish_runner; rm -f "$HOME/.himmel/config.json"
+expect_eq "C22 no file with a publish runner: unreadable" "$(gc role)" unreadable
 has "C22 its cause is missing" "$(gc check)" "cause=missing"
 printf '{}\n' > "$HOME/.himmel/config.json"
 has "C22 a file lacking the key with footprint (a): publisher-key-lost" "$(gc check)" "cause=publisher-key-lost"
 cfg '{"graphify":{"semantic_api_ok":false}}'; has "C22 a present false with footprint (a): publisher-key-lost" "$(gc check)" "cause=publisher-key-lost"
 cfg '{"graphify":{"semantic_api_ok":"true"}}'; has "C22 a present \"true\" string with footprint (a): graphify-shape" "$(gc check)" "cause=graphify-shape"
-sfresh_ids c22-b; publisher_cfg; arm_cadence --ast-only --with-publish --publish-semantic; rm -f "$HOME/.himmel/config.json"
-if [ -e "$GRAPHMAP_BAT_DIR/semantic.paused" ]; then pass "C22 fixture: the real arm wrote the pause marker"; else fail "C22 fixture: no pause marker"; fi
-expect_eq "C22 a paused-branch render (the pause marker present) is footprint (a)" "$(gc role)" unreadable
-sfresh_ids c22-c; cfg '{}'; arm_cadence --ast-only --with-publish --publish-semantic --semantic-active; rm -f "$HOME/.himmel/config.json"
-expect_eq "C22 a skip render (no opt-in at arm time) is no footprint" "$(gc role)" adopter
-expect_eq "C22 lane-runners lists the first and not the second" "$(gc lane-runners)" ""
+sfresh_ids c22-c; cfg '{}'; runner graphmap-publish-himmel.sh 'HIMMEL_GRAPHIFY_SEMANTIC=skip'; rm -f "$HOME/.himmel/config.json"
+expect_eq "C22 a publish runner with no API lane is no footprint" "$(gc role)" adopter
+expect_eq "C22 lane-runners does not list it" "$(gc lane-runners)" ""
 sfresh_ids c22-d; publisher_cfg; watch; rm -f "$HOME/.himmel/config.json"
 expect_eq "C22 only a real watch.json whose baseline held true: unreadable" "$(gc role)" unreadable
 sfresh_ids c22-e; cfg '{"graphify":{"semantic_api_ok":false}}'; watch; cfg '{}'
 expect_eq "C22 a baseline that held false, then the key removed: adopter, no footprint" "$(gc role)" adopter
 sfresh_ids c22-f; expect_eq "C22 no file and no footprint: adopter" "$(gc role)" adopter
 
-echo "C22: the runner directory is the one the writer uses"
-sfresh_ids c22-g; publisher_cfg; arm_publisher; mkdir -p "$HOME/.claude/graphmap-cadence"; mv "$GRAPHMAP_BAT_DIR/graphmap-publish-himmel.sh" "$HOME/.claude/graphmap-cadence/"
+echo "C22: the runner directory"
+sfresh_ids c22-g; publisher_cfg; publish_runner; mkdir -p "$HOME/.claude/graphmap-cadence"; mv "$GRAPHMAP_BAT_DIR/graphmap-publish-himmel.sh" "$HOME/.claude/graphmap-cadence/"
 rm -f "$HOME/.himmel/config.json"
 expect_eq "C22 a runner under the default dir is not footprint while GRAPHMAP_BAT_DIR is set" "$(gc role)" adopter
 unset GRAPHMAP_BAT_DIR
 expect_eq "C22 with GRAPHMAP_BAT_DIR unset the default dir counts" "$(gc role)" unreadable
 
-echo "C22: lane-runners names each armed lane runner and the letter it pins"
-sfresh_ids c22-h; publisher_cfg; arm_publisher
+echo "C22: lane-runners names each lane runner and the letter it pins"
+sfresh_ids c22-h; publisher_cfg; publish_runner
 out="$(gc lane-runners)"; has "C22 the publish runner lists with auto" "$out" "graphmap-publish-himmel.sh auto"
-arm_cadence --luna-only --ast-only --with-luna-semantic --api-account A; out="$(gc lane-runners)"
+runner graphmap-semantic-luna.sh 'HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A'; out="$(gc lane-runners)"
 has "C22 a pinned luna semantic runner lists with letter A" "$out" "graphmap-semantic-luna.sh A"
 printf '#!/bin/sh\necho HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=sk-ant-xx\n' > "$GRAPHMAP_BAT_DIR/graphmap-odd.sh"; out="$(gc lane-runners)"
 hasnt "C22 a pinned value that is not a capital letter or auto is never echoed" "$out" "sk-ant"

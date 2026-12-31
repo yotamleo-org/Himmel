@@ -76,4 +76,87 @@ while IFS=$'\t' read -r pattern targets _; do
 done < "$here/pick-tests.tsv"
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
+wrong=""
+while IFS= read -r manifest; do
+    case "$(cd "$repo" && bash "$pick" "$manifest" 2> /dev/null)" in *package:*) ;; *) continue ;; esac
+    folder=${manifest%/package.json}
+    command=$(jq -r '.scripts.test // ""' "$repo/$manifest")
+    if [ -f "$repo/$folder/bun.lock" ]; then
+        case "$command" in '' | 'bun test'*) ;; *) wrong="$wrong $folder($command)" ;; esac
+        case "$tree" in *$'\n'"$folder/"*.test.ts$'\n'*) ;; *) wrong="$wrong $folder(no tests)" ;; esac
+    elif [ -z "$command" ]; then
+        wrong="$wrong $folder(no test command)"
+    fi
+done < <(git -C "$repo" ls-files -- '*package.json' ':!*/fixtures/*')
+if [ -z "$wrong" ]; then pass "every package the pick names has tests that bun test or npm test runs"; else fail "the pick names packages it cannot test:$wrong"; fi
+
+mkdir -p "$fx/bin" "$fx/scripts/ci" "$fx/marketplace/plugins/obsidian-triage/tools"
+awk '/^      - name: Run them$/ { on = 1; next } on && /^      - / { exit } on && body { print } on && /^        run: \|$/ { body = 1 }' "$repo/.github/workflows/pr.yml" | sed 's/^          //' > "$fx/step"
+cat > "$fx/bin/bun" << 'STUB'
+#!/usr/bin/env bash
+echo "${0##*/} $*" >> "$CALLS"
+STUB
+cp "$fx/bin/bun" "$fx/bin/node"
+chmod +x "$fx/bin/bun" "$fx/bin/node"
+cat > "$fx/marketplace/plugins/obsidian-triage/tools/ensure-deps.sh" << 'STUB'
+echo deps >> "$CALLS"
+STUB
+cat > "$fx/scripts/ci/run-shell-tests.sh" << 'STUB'
+echo "shell $(cat "$2")" >> "$CALLS"
+STUB
+cp "$here/suite-reasons.tsv" "$here/suite-tiers.tsv" "$fx/scripts/ci/"
+echo 'import { test } from "bun:test";' > "$fx/b.test.mjs"; echo "import { test } from 'bun:test';" > "$fx/c.test.mjs"; echo 'import test from "node:test";' > "$fx/n.test.mjs"
+starts() {
+    local label="$1" expected="$2" got
+    shift 2
+    printf '%s\n' "$@" > "$fx/picked"; : > "$fx/calls"
+    if ( cd "$fx" && CALLS="$fx/calls" RUNNER_TEMP="$fx" PATH="$fx/bin:$PATH" bash -eo pipefail "$fx/step" ) > "$fx/log" 2>&1 && got=$(tr '\n' '|' < "$fx/calls") && [ "$got" = "$expected" ]; then pass "$label"; else fail "$label: started '$(cat "$fx/calls")', $(tail -n 1 "$fx/log")"; fi
+}
+starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
+starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
+starts "a suite that never runs on GitHub, alone, is green" '' packaging/aur/test-pkgbuild.sh
+if grep -q '^not run here: packaging/aur/test-pkgbuild.sh (not run in CI' "$fx/log"; then pass "and the log names it with its reason"; else fail "the log does not name it"; fi
+starts "beside another test it is left out, like a daily one" 'shell scripts/ci/test-pick-tests.sh|' packaging/aur/test-pkgbuild.sh scripts/handover/chief-kit/test-chief-wait-c.sh scripts/ci/test-pick-tests.sh
+
+if grep -q 'go test' "$repo/.github/workflows/pr.yml"; then
+    fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
+else
+    pass "pr.yml leaves the Go tests to their own workflow"
+fi
+cheap=$(awk '/^      - name: cheap checks of the whole tree$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
+cat > "$fx/condition" << 'TEXT'
+${{ !cancelled() }}
+TEXT
+if [ "$(sed -n 's/^        if: //p' <<< "$cheap")" = "$(cat "$fx/condition")" ]; then pass "the short checks of the whole tree run on every pull request"; else fail "the short checks have another condition, or are gone"; fi
+sed '1,/^        run: |$/d; s/^          //' <<< "$cheap" > "$fx/cheap"
+mkdir -p "$fx/stubs" "$fx/temp"
+cat > "$fx/stubs/bash" << 'STUB'
+#!/bin/sh
+case "${0##*/} $*" in
+    *"$BREAK"*) echo broken; exit 1 ;;
+    *version-write-lists*) echo '[]' ;;
+esac
+STUB
+cp "$fx/stubs/bash" "$fx/stubs/node"; cp "$fx/stubs/bash" "$fx/stubs/bun"; chmod +x "$fx/stubs/"*
+name=$(sed -n "s/.*--test-name-pattern '\([^']*\)' .*/\1/p" "$fx/cheap")
+if [ -n "$name" ] && grep -F "test('$name" "$repo/scripts/hooks/run-hook-with-bash.test.mjs" > /dev/null; then pass "the case picked by its name exists"; else fail "no test case is named '$name'"; fi
+printf 'scripts/a/test-run.sh\trun\t1\n' > "$fx/scripts/ci/final-check-scans.txt"
+shell=$(command -v bash)
+cheap_run() { ( cd "$fx" && BREAK="$1" RUNNER_TEMP="$fx/temp" PATH="$fx/stubs:$PATH" "$shell" -e "$fx/cheap" ) > "$fx/log" 2>&1; }
+if cheap_run nothing-breaks && [ "$(cat "$fx/temp/scans")" = scripts/a/test-run.sh ]; then pass "they are green when each of them is, and take the scans of the list"; else fail "the short checks are red without a reason: $(tail -n 3 "$fx/log")"; fi
+for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs run-hook-with-bash.test.mjs check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
+    named=$broken; [ "$broken" != version-write-lists.ts ] || named=writers_are_listed
+    if cheap_run "$broken"; then fail "the short checks are green although $broken is red"
+    elif [ "$(grep -c '^FAIL ' "$fx/log")" = 1 ] && grep '^FAIL ' "$fx/log" | grep -F "$named" > /dev/null; then pass "red when $broken is, and only for it"
+    else fail "red, but not for $broken alone: $(grep '^FAIL ' "$fx/log")"; fi
+done
+for module in core controlplane; do
+    if awk '/^[a-z]/ { on = 0 } /^on:/ { on = 1 } on && /^  [a-z_]+:/ { pr = ($1 == "pull_request:") } on && pr && $0 == "      - \047" m "/**\047" { found = 1 } END { exit !found }' m="$module" "$repo/.github/workflows/$module.yml" \
+        && grep -q 'go test' "$repo/.github/workflows/$module.yml"; then
+        pass "$module.yml runs go test for a pull request that changes $module/"
+    else
+        fail "nothing runs go test for a pull request that changes $module/"
+    fi
+done
+
 [ "$failures" -eq 0 ] || { echo "FAIL: $failures case(s) failed"; exit 1; }

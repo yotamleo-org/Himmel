@@ -44,12 +44,10 @@ scripts/handover/test-queue-lock.sh	5	undocumented
 scripts/handover/test-queue-lock.sh	9	undocumented
 scripts/himmel-doctor.sh	2	undocumented
 scripts/hooks/block-terminal-write-fence.sh	1	undocumented
-scripts/hooks/test-block-backend-tier.sh	99	undocumented
 scripts/hooks/test-block-read-secrets.sh	9	undocumented
 scripts/hooks/test-check-commit-msg-precommit.sh	1	undocumented
 scripts/lint/test-check-new-comments.sh	2	undocumented
 scripts/lint/test-flag-parity.sh	2	undocumented
-scripts/luna/graphmap-cadence.sh	5	undocumented
 scripts/roadmap/plan-index.sh	77	undocumented
 scripts/security/snyk-scan-cadence.sh	2	undocumented
 scripts/station-ops/bypass-launchd.sh	5	undocumented

@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { request, projectKey, myself, fleetAssignees } from '../client.js';
 import { adfToPlainText } from '../adf-render.js';
+import { namesProofTarget, readProofMeta } from '../proof-meta.js';
 import type { ADFDocument } from '../adf-render.js';
 import { fetchAllComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
@@ -141,6 +142,9 @@ export function renderIssue(
   const f = issue.fields;
   const links = linkGroups(issue);
   const holder = holderOf(f.assignee?.accountId, prior, ctx);
+  const proof = readProofMeta(f.description);
+  const badTarget = proof.invalid.some((i) => i.startsWith('proof_target'));
+  const hasProof = !badTarget && (proof.needs_model_call !== null || namesProofTarget(f.description));
   const fm = [
     '---',
     `key: ${q(issue.key)}`,
@@ -155,6 +159,8 @@ export function renderIssue(
     `updated: ${q(f.updated)}`,
     `resolution: ${q(f.resolution?.name)}`,
     `resolved: ${q(f.resolutiondate)}`,
+    `proofTarget: ${q(hasProof ? proof.proof_target : null)}`,
+    `needsModelCall: ${proof.needs_model_call}`,
     ...(sectorField() ? [`sector: ${q(sectorOf(f as Record<string, unknown>))}`] : []),
     ...(holder ? [`holder: ${q(holder)}`] : []),
     'links:',
