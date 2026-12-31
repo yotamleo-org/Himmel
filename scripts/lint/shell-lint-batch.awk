@@ -652,7 +652,7 @@ function has_param_default_path(tok, pat,   n, i, c, q, endp, expr) {
 
 function is_hardcoded_bash_rhs(tok, rhs) {
     if (rhs == "/usr/bin/bash" || rhs ~ /^\/usr\/bin\/bash[[:space:]]/) return 1
-    return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?][\"\047]?/usr/bin/bash([[:space:]}\"\047]|$)")
+    return has_param_default_path(tok, "^\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+?]((\"/usr/bin/bash\"|\047/usr/bin/bash\047|/usr/bin/bash)([[:space:]}]|$)|\"/usr/bin/bash[[:space:]]|\047/usr/bin/bash[[:space:]])")
 }
 
 function is_proc_token(tok, u) {
@@ -757,13 +757,16 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
             j = i
             while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
             op_start = j
-            while (j <= n && substr(s, j, 1) ~ /[><&-]/) j++
+            if (substr(s, j, 3) == "<<<" || substr(s, j, 3) == "<<-") j += 3
+            else if (substr(s, j, 2) == "<<" || substr(s, j, 2) == ">>" || substr(s, j, 2) == "<&" || substr(s, j, 2) == ">&" || substr(s, j, 2) == "<>" || substr(s, j, 2) == ">|") j += 2
+            else j++
             rop = substr(s, op_start, j - op_start)
             is_heredoc = (rop == "<<" || rop == "<<-")
-            if (j - i >= 2 && (substr(s, j - 2, 2) == ">&" || substr(s, j - 2, 2) == "<&")) {
-                while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            if (rop == ">&" || rop == "<&") {
+                if (substr(s, j, 1) == "-") j++
+                else while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
             }
-            if (substr(s, j - 1, 1) ~ /[><]/ || is_heredoc) {
+            if (rop != ">&" && rop != "<&") {
                 while (j <= n && substr(s, j, 1) ~ /[ \t]/) j++
                 rtok = ""
                 while (j <= n) {
@@ -782,10 +785,12 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                         }
                         continue
                     }
-                    if (!is_heredoc && c == "$" && substr(s, j + 1, 1) == "{") {
+                    if (c == "$" && substr(s, j + 1, 1) == "{") {
                         endp = scan_param_exp(s, j, n)
-                        sub_s = extract_param_subs(s, j, endp, 1)
-                        if (sub_s != "" && has_gnu_cmd_construct(sub_s, depth + 1)) return 1
+                        if (!is_heredoc) {
+                            sub_s = extract_param_subs(s, j, endp, 1)
+                            if (sub_s != "" && has_gnu_cmd_construct(sub_s, depth + 1)) return 1
+                        }
                         rtok = rtok substr(s, j, endp - j + 1)
                         j = endp + 1
                         continue
@@ -833,18 +838,22 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                         if (j <= n) { rtok = rtok "\""; j++ }
                         continue
                     }
-                    if (!is_heredoc && c == "$" && substr(s, j + 1, 1) == "(") {
+                    if (c == "$" && substr(s, j + 1, 1) == "(") {
                         endp = scan_cmdsub(s, j, n)
-                        inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
-                        if (has_gnu_cmd_construct(inner, depth + 1)) return 1
+                        if (!is_heredoc) {
+                            inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
+                            if (has_gnu_cmd_construct(inner, depth + 1)) return 1
+                        }
                         rtok = rtok substr(s, j, endp - j + 1)
                         j = endp + 1
                         continue
                     }
-                    if (!is_heredoc && c == "`") {
+                    if (c == "`") {
                         endp = scan_backtick(s, j, n)
-                        inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
-                        if (has_gnu_cmd_construct(unescape_backtick(inner), depth + 1)) return 1
+                        if (!is_heredoc) {
+                            inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
+                            if (has_gnu_cmd_construct(unescape_backtick(inner), depth + 1)) return 1
+                        }
                         rtok = rtok substr(s, j, endp - j + 1)
                         j = endp + 1
                         continue
@@ -852,9 +861,14 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                     rtok = rtok c
                     j++
                 }
-                if (!is_heredoc && rtok != "") {
+                if (rtok != "") {
                     ru = unquote_shell_word(rtok)
-                    if (is_proc_token(rtok, ru)) return 1
+                    if (is_heredoc) {
+                        if (depth == 0) {
+                            hd_delim = ru
+                            hd_strip = (rop == "<<-")
+                        }
+                    } else if (is_proc_token(rtok, ru)) return 1
                 }
             }
             i = j
@@ -1116,6 +1130,8 @@ FNR == 1 {
     gnu_start_ln = 0
     gnu_prev_ok = 0
     gnu_has_ok = 0
+    hd_delim = ""
+    hd_strip = 0
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
     testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
@@ -1129,6 +1145,15 @@ FNR == 1 {
     if (FNR == 1 && ENVIRON["GNU_SHEBANG_BASH_PAT"] != "" && $0 ~ ENVIRON["GNU_SHEBANG_BASH_PAT"] && $0 !~ /gnu-ok/) {
         finding("gnu-flag", FNR, $0)
         next
+    }
+    if (hd_delim != "") {
+        hd_cmp = $0
+        if (hd_strip) sub(/^\t+/, "", hd_cmp)
+        if (hd_cmp == hd_delim) {
+            hd_delim = ""
+            hd_strip = 0
+            next
+        }
     }
     if (gnu_buf == "" && /^[[:space:]]*#/) next
     if (gnu_buf == "") {

@@ -619,12 +619,22 @@ cat /process/status
 cat "$d/proc/1/stat"
 cat "$d"/proc/1/stat
 /bin/bash "$f"
+BASH_BIN=${BASH_BIN:-"/usr/bin/bash"-debug}
 for b in /usr/bin/bash /bin/bash; do [ -x "$b" ] && break; done
 expect tst-no-touch-d "$tst" 0 'touch -d'
 expect literal '${PROC_ROOT:-/proc/self}/stat'
 neg proc-environ driver-secret-path 'cat /proc/1/environ'
 echo hello \
   touch -d yesterday "$f"
+cat <<"$(touch -d yesterday f)"
+body
+$(touch -d yesterday f)
+cat <<$(touch -d yesterday f)
+body
+$(touch -d yesterday f)
+cat <<--"$(touch -d yesterday f)"
+	body
+	-$(touch -d yesterday f)
 cat <<'DOC'
 #!/usr/bin/bash
 DOC
@@ -635,16 +645,6 @@ cat /proc/self/stat
 EOF
 OUT15_SIX_CLEAN="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SIX_CLEAN" 2>&1)"
 assert_not_contains "15b clean fixture produces no [gnu-flag] false alarms" "[gnu-flag]" "$OUT15_SIX_CLEAN"
-GF_HD_DELIM="$TMP_ROOT/gf_hd_delim.sh"
-cat > "$GF_HD_DELIM" <<'EOF'
-#!/usr/bin/env bash
-set -uo pipefail
-cat <<"$(touch -d yesterday f)"
-body
-$(touch -d yesterday f)
-EOF
-OUT15_HD_DELIM="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_HD_DELIM" 2>&1)"
-assert_not_contains "15b heredoc delimiter line does not trigger [gnu-flag]" "[gnu-flag] line 3:" "$OUT15_HD_DELIM"
 GF_SHB_OK="$TMP_ROOT/gf_shb_ok.sh"
 printf '#!/usr/bin/bash # gnu-ok: Linux-only\nset -uo pipefail\nprintf ok\n' > "$GF_SHB_OK"
 OUT15_SHB_OK="$(SHELL_LINT_SKIP_SHELLCHECK=1 bash "$LINT" "$GF_SHB_OK" 2>&1)"
