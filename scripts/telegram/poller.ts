@@ -871,6 +871,21 @@ async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_i
   } catch (e) { logRedacted(`[poller] reaction not sent for chat ${redactChatId(chat)}: ${e}`); }
 }
 
+async function dropOldMarkers(root: string, s: string, start: number): Promise<string[] | null> {
+  const listed = await readdir(sessionDir(root, s)).catch((e: unknown) => { logRedacted("[poller] outbox markers unreadable, reclaim skipped for " + s + ": " + e); return null; });
+  for (const n of listed ?? []) {
+    const marker = /^outbox\.jsonl\.sent-(\d+)$/.exec(n);
+    if (marker && Number(marker[1]) < start) await unlink(join(sessionDir(root, s), n)).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+  }
+  return listed;
+}
+
+async function sendIfAllowed(out: { fallback_chat?: unknown } | null, chat: number, toChat: SendFn, react?: ReactDeps): Promise<SendFn | null> {
+  if (!out || !react?.mayReceive || await react.mayReceive(chat)) return toChat;
+  if (typeof out.fallback_chat !== "number" || !react.allowed(out.fallback_chat)) return null;
+  return async (to, ...rest) => to === chat ? undefined : toChat(to, ...rest);
+}
+
 export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {
   let names: string[] = [];
   try { names = await readdir(join(root, "sessions")); } catch { return; }
@@ -882,11 +897,7 @@ export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: Send
       const curFile = file + ".cursor";
       let start = 0; try { start = Number(await readFile(curFile, "utf8")) || 0; } catch {}
       let buf = ""; try { buf = await readFile(file, "utf8"); } catch { continue; }
-      const listed = await readdir(sessionDir(root, s)).catch((e: unknown) => { logRedacted("[poller] outbox markers unreadable, reclaim skipped for " + s + ": " + e); return null; });
-      for (const n of listed ?? []) {
-        const marker = /^outbox\.jsonl\.sent-(\d+)$/.exec(n);
-        if (marker && Number(marker[1]) < start) await unlink(join(sessionDir(root, s), n)).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-      }
+      const listed = await dropOldMarkers(root, s, start);
       if (start >= Buffer.byteLength(buf, "utf8")) { if (listed) await withOwedOutboxLock(root, () => truncateFullyConsumed(file, curFile)); continue; }
       const slice = Buffer.from(buf, "utf8").subarray(start).toString("utf8");
       const lastNl = slice.lastIndexOf("\n");
@@ -903,9 +914,8 @@ export async function flushOutboxes(root: string, toChat: SendFn, sendDoc?: Send
         const rowStart = pos;
         if (ln.trim()) {
           const out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = parseOutboxRow(ln, pos, file);
-          const may = !out || !react?.mayReceive || await react.mayReceive(meta.chat_id);
-          if (!may && !(typeof out?.fallback_chat === "number" && react?.allowed(out.fallback_chat))) { noteHeld(file, pos, s); break; }
-          const send: SendFn = async (chat, ...rest) => may || chat !== meta.chat_id ? toChat(chat, ...rest) : undefined;
+          const send = await sendIfAllowed(out, meta.chat_id, toChat, react);
+          if (!send) { noteHeld(file, pos, s); break; }
           if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
             if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
                 && typeof out.request_hash === "string" && /^[a-f0-9]{64}$/.test(out.request_hash) && typeof out.text === "string")) {
