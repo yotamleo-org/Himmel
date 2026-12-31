@@ -126,8 +126,11 @@ scripts/config-ui/agui-web/src/poll.ts scripts/config-ui
 scripts/telegram/run.ts scripts/telegram
 scripts/telegram/run-prompt.md scripts/telegram
 ROWS
-while read -r path want; do
-    if (cd "$repo" && bash "$pick" "$path" 2> /dev/null) | cut -f1 | grep -xF "$want" > /dev/null; then pass "$path starts $want"; else fail "$path does not start $want"; fi
+while read -r path wants; do
+    got=$(cd "$repo" && bash "$pick" "$path" 2> /dev/null | cut -f1)
+    for want in $wants; do
+        if grep -qxF "$want" <<< "$got"; then pass "$path starts $want"; else fail "$path does not start $want"; fi
+    done
 done << 'ROWS'
 .claude/settings.json scripts/guardrails/test-hook-probe.sh
 .claude/settings.json scripts/hermes/test-parity-measure.sh
@@ -144,6 +147,20 @@ scripts/jira/src/release/chief-thread.ts scripts/cr/test-cr-guarded-closure.sh
 scripts/luna/qmd-reindex.sh scripts/cr/test-cr-guarded-closure.sh
 scripts/jira/src/client.ts scripts/handover/chief-kit/test-proof-transition.py
 scripts/ci/pick-tests.tsv scripts/cr/test-pr-check-prepublish.sh
+scripts/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/himmel-ops/hooks/zz-new-hook.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+.claude/settings.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+.codex/hooks.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+docs/setup/settings-template.json scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/lib/wire-pretooluse-hooks.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/luna/pipeline-cadence.sh scripts/hooks/test-crlf-boundary.sh scripts/hooks/bench-hook-stack.test.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/cr/pr-check-prepublish.sh scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/hooks/hook-integrity.js scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/himmel-ops/hooks/peer-marker.mjs scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/guardrails/mcp-policy.json scripts/hooks/test-hook-jq-no-user-library.sh
+scripts/guardrails/egress-matrix.json scripts/hooks/test-hook-jq-no-user-library.sh
+marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
+marketplace/plugins/obsidian-triage/tools/requirements-whisper-cuda.txt marketplace/plugins/obsidian-triage/tests/test-requirements-resolve.sh
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 
