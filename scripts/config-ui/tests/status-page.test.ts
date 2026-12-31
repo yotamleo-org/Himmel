@@ -1148,27 +1148,46 @@ test("12972: the line about API credit that will lapse stands above every view",
   }
 });
 
-test("Workflow drill-downs navigate through the Status page without remounting or re-fetching /api/status", async () => {
-  let statusReads = 0;
-  await onPage("#/status?view=workflow&v=v0.9.1", async (url) => {
-    if (url.includes("/api/status")) statusReads++;
-    return Response.json({ ...fixture.model, openPullRequests: [{ repo: "example/repo", number: 122, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" }] });
-  }, async (host) => {
-    const pushed: string[] = [];
-    (globalThis as any).history.pushState = (_s: unknown, _t: string, to: string) => { pushed.push(to); };
-    const status = statusPage({ token: "t", onNeeds: () => {} });
-    const unmount = status.mount();
-    try {
-      await status.load();
-      expect(statusReads).toBe(1);
-      const readsBefore = statusReads;
-      const hashBefore = (globalThis as any).location.hash;
-      host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0].onclick!();
-      expect(host.dataset.view).toBe("breakdown");
-      expect(statusReads).toBe(readsBefore);
-      expect((globalThis as any).location.hash).toBe(hashBefore);
-      expect(pushed.at(-1)).toContain("view=breakdown");
-      expect(pushed.at(-1)).toContain("step=");
-    } finally { unmount(); }
+test("Workflow load, look switches, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
+  const callsFor = async (startHash: string, interact: (host: El) => void) => {
+    const urls: string[] = [];
+    const m = {
+      ...fixture.model,
+      openPullRequests: [
+        { repo: "example/repo", number: 122, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+        { repo: "example/repo", number: 199, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked" },
+      ],
+      reviewFindings: [],
+      mainCi: { running: [], red: [] },
+    };
+    await onPage(startHash, async (url) => {
+      urls.push(url);
+      return Response.json(url.includes("part=closed") ? fixture.closed : m);
+    }, async (host) => {
+      const pushed: string[] = [];
+      (globalThis as any).history.pushState = (_s: unknown, _t: string, to: string) => { pushed.push(to); };
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        const statusReadsAfterLoad = urls.filter((u) => u.includes("/api/status")).length;
+        interact(host);
+        expect(urls.filter((u) => u.includes("/api/status")).length).toBe(statusReadsAfterLoad);
+      } finally { unmount(); }
+    });
+    return urls;
+  };
+
+  const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
+  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1", (host) => {
+    for (const label of ["Main line", "By short step", "How built", "Whole chain"]) {
+      host.find((e) => e.tag === "button" && e.textContent === label)[0].onclick!();
+    }
+    const checksStage = host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0];
+    checksStage.onclick!();
+    expect(host.dataset.view).toBe("breakdown");
+    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
   });
+  expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));
+  expect(workflowUrls.filter((u) => !u.includes("/api/status") && !u.includes("/chain-w21.json"))).toEqual([]);
 });

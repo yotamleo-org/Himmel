@@ -115,14 +115,27 @@ export const daysOld = (iso, now) => {
 export const DROPPED = "done/dropped";
 export const STOP = new Set(["todo/waits", "todo/held", "todo/locked", "todo/sign", "agent/blocked", "checks/parked", "built/vm", "built/held", "review/conflict", "checks/failing"]);
 export const RUNNING = ["agent", "built", "review", "checks", "go"];
+export const isQueuedPr = (p) => Boolean(p.autoMerge || p.inQueue || p.step === "go/queue" || p.note === "Also in the merge queue");
 export function prBucket(p) {
   if (p.draft) return "upload";
   if (p.step === "review/conflict") return "conflict";
   if (p.step === "checks/parked") return "hold";
+  if (p.awaitingApproval) return "operator";
   if (p.ci === "red" || p.step === "checks/failing") return "red-check";
-  if (p.ci === "green") return "queue";
+  if (isQueuedPr(p)) return "queue";
+  if (p.ci === "green") return "passed";
   if (p.ci === "none" || p.step === "review/open") return "upload";
   return "checks";
+}
+export function collectOpenPrs(model) {
+  if (model.openPullRequests === null || (model.sources?.github && model.sources.github.state !== "ok")) return null;
+  if (Array.isArray(model.openPullRequests)) return model.openPullRequests;
+  const seen = new Map();
+  for (const t of model.tickets ?? []) {
+    for (const p of t.prs ?? []) seen.set(`${p.repo}#${p.number}`, p);
+  }
+  for (const p of model.loosePrs ?? []) seen.set(`${p.repo}#${p.number}`, p);
+  return [...seen.values()];
 }
 
 const INDEX = new WeakMap();

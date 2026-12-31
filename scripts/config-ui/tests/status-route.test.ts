@@ -448,3 +448,28 @@ test("GET /ui-names.json serves the shared glossary from scripts/lib/ui-names.js
   expect(await res.json()).toEqual(canonical);
 });
 
+test("14220: GET /api/status reads mainCi from cached local state without leaking full SHAs or file paths", async () => {
+  const b = boot();
+  const cpDir = join(b.db.home, ".himmel/state/cp");
+  const cadence = join(b.db.home, ".himmel/state/ci-cadence.cache");
+  mkdirSync(cpDir, { recursive: true });
+  writeFileSync(cadence, "1768478400\nmain-full.yml\tin_progress\t-\t1768478000\t9001\n");
+  writeFileSync(join(cpDir, "red-main.json"), JSON.stringify({
+    v: 1, seq: 2, repo: "o/n",
+    episodes: [
+      { id: "e1", first: HEAD, runs: [{ id: 8800, attempt: 1, wf: "ci.yml" }], checks: ["old"], state: "past" },
+      { id: "e2", first: HEAD, runs: [{ id: 8810, attempt: 1, wf: "ci.yml" }], checks: [`fail at ${b.dir}/secret.sh`], state: "open" },
+    ],
+  }));
+  const raw = await (await b.ask()).text();
+  const m = JSON.parse(raw) as StatusModel;
+  expect(m.mainCi?.running).toEqual([{ id: 9001, workflow: "main-full.yml", status: "in_progress", at: new Date(1768478000 * 1000).toISOString() }]);
+  expect(m.mainCi?.red).toEqual([{ id: "e2", runId: 8810, workflow: "ci.yml", commit: HEAD.slice(0, 9), checks: ["fail at (file)"] }]);
+  expect(raw).not.toContain(HEAD);
+  expect(raw).not.toContain(b.dir);
+
+  writeFileSync(join(cpDir, "red-main.json"), "{ bad json");
+  const corrupt = await b.model();
+  expect(corrupt.mainCi).toBeNull();
+});
+

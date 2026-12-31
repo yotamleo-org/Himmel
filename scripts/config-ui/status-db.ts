@@ -32,6 +32,7 @@ export type DbFacts = {
   heads?: Map<string, Set<string>>;
   /** The pull request numbers that more than one repository has, open or not. */
   shared?: Set<number>;
+  verdicts?: { repo: string | null; pr: number | null; branch: string | null; head: string | null; verdict: "GO" | "NO-GO"; cause: string | null; at: string | null }[];
   record?: DbRecord;
 };
 export type GoStep = { ticket: string; number: number; step: string; head: string; at: string };
@@ -98,6 +99,17 @@ function recordOf(all: (sql: string, ...p: unknown[]) => any[], about: string): 
   return { about, events, cut: rows.length > RECORD_LIMIT };
 }
 
+function openVerdicts(db: Db): NonNullable<DbFacts["verdicts"]> {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'verdicts'").all().length) return [];
+  return db.prepare(`SELECT repo, pr, branch, head, verdict, cause, written_at FROM verdicts
+    WHERE verdict IS NOT NULL AND qid NOT LIKE 'go-pr-%' AND qid NOT GLOB 'dsk[0-9]*'
+      AND (pr IN (SELECT number FROM prs WHERE gh_state = 'open')
+        OR (head IS NOT NULL AND head <> '' AND head IN (SELECT head FROM prs WHERE gh_state = 'open' AND head <> ''))
+        OR (branch IS NOT NULL AND (branch IN (SELECT key FROM tickets WHERE state <> 'wrapped') OR branch IN (SELECT branch FROM prs WHERE gh_state = 'open'))))
+    ORDER BY written_at DESC, path`).all()
+    .map((v) => ({ repo: v.repo ?? null, pr: v.pr ?? null, branch: v.branch ?? null, head: v.head ?? null, verdict: v.verdict, cause: v.cause ?? null, at: v.written_at ?? null }));
+}
+
 /** `about` asks for the record of one ticket or pull request in the same pass. */
 export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, about?: string): DbFacts {
   const all = (sql: string, ...p: unknown[]) => db.prepare(sql).all(...p);
@@ -126,6 +138,7 @@ export function factsOf(db: Db, root?: string, onFile?: (file: string) => void, 
       heads: all(`SELECT e.subject, json_extract(e.body, '$.head') AS head FROM events e JOIN prs p ON e.subject = p.repo || '#' || p.number
         WHERE p.gh_state = 'open' AND e.kind = 'pr.seen'`).reduce((m: Map<string, Set<string>>, e) => m.set(e.subject, (m.get(e.subject) ?? new Set()).add(e.head)), new Map()),
       shared: new Set(all("SELECT number FROM prs GROUP BY number HAVING count(DISTINCT repo) > 1").map((p) => p.number)),
+      verdicts: openVerdicts(db),
       ...(about ? { record: recordOf(all, about) } : {}),
     };
   } finally {

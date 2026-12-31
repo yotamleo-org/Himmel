@@ -1,6 +1,6 @@
 // The Breakdown view, and the filter bar and ticket row that every view shares.
 import {
-  DROPPED, STOP, RUNNING, ago, btn, cap, chev, dayOf, daysOld, dbWords, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
+  DROPPED, STOP, RUNNING, ago, btn, cap, chev, collectOpenPrs, dayOf, daysOld, dbWords, fmt, has, indexOf, isQueuedPr, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prBucket, prLink, press, seg, stageOf, stageSum, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
 import { droppedCounts, droppedRows, listsDropped } from "./status-dropped.js";
@@ -26,8 +26,23 @@ function kept(t, ui) {
 }
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
-const WF_STEPS = { "wf/upload": ["Pull request opened", "review"], "wf/checks": ["PR checks", "checks"] };
-const stepMatch = (ticket, id) => (id.startsWith("wf/") ? (ticket.prs ?? []).some((p) => prBucket(p) === id.slice(3)) : ticket.step === id);
+const WF_STEPS = {
+  "wf/upload": ["Pull request opened", "review"],
+  "wf/conflict": ["Conflict with main", "review"],
+  "wf/checks": ["PR checks", "checks"],
+  "wf/red-check": ["Red check", "checks"],
+  "wf/passed": ["Checks passed", "go"],
+  "wf/operator": ["Waiting for the operator", "go"],
+  "wf/queue": ["Merge queue", "go"],
+  "wf/hold": ["Held pull request", "checks"],
+};
+const PR_BUCKETS = new Set(["upload", "conflict", "checks", "red-check", "passed", "operator", "queue"]);
+const wfPrBuckets = (ui) => {
+  const steps = list(ui.step);
+  if (!steps.length || !steps.every((id) => id.startsWith("wf/") && PR_BUCKETS.has(id.slice(3)))) return null;
+  return new Set(steps.map((id) => id.slice(3)));
+};
+const stepMatch = (ticket, id) => (id === "wf/hold" ? false : id.startsWith("wf/") ? (ticket.prs ?? []).some((p) => prBucket(p) === id.slice(3)) : ticket.step === id);
 export function match(ticket, ui) {
   const steps = list(ui.step);
   return (steps.length ? steps.some((id) => stepMatch(ticket, id)) : ticket.step !== DROPPED) && kept(ticket, ui);
@@ -400,24 +415,76 @@ function groups(model, ui, go, board, tickets, opts) {
   }) };
 }
 
-export function ticketList(model, ui, go, label, tickets, board) {
+function prMatchesSearch(model, p, q) {
+  if (!q) return true;
+  const title = p.ticket ? (indexOf(model).by.get(p.ticket)?.title ?? outsideOf(model, p.ticket)?.title ?? "") : "";
+  return `#${p.number} ${p.repo}#${p.number} ${p.ticket ?? ""} ${title}`.toLowerCase().includes(q);
+}
+
+function prRow(model, p, go) {
+  const bucket = prBucket(p);
+  const stage = WF_STEPS[`wf/${bucket}`]?.[1] ?? "review";
+  const label = WF_STEPS[`wf/${bucket}`]?.[0] ?? stepLabel(model, p.step);
+  const row = make("div", "w21-tk w21-pr-row");
+  row.dataset.pr = `${p.repo}#${p.number}`;
+  row.dataset.bucket = bucket;
+  if (p.ticket) row.dataset.ticket = p.ticket;
+  const lead = make("span", "w21-prs");
+  lead.append(sw(stage), prLink(model, p));
+  const name = make("span", "w21-nm");
+  const title = p.ticket ? (indexOf(model).by.get(p.ticket)?.title ?? outsideOf(model, p.ticket)?.title ?? p.ticket) : "No linked ticket";
+  if (p.ticket) name.append(btn("w21-lnk", `${p.ticket} · ${title}`, () => go({ t: p.ticket })));
+  else name.append(make("span", "w21-dim", title));
+  const tags = [];
+  if (p.draft) tags.push("Draft");
+  if (p.awaitingApproval) tags.push("Waiting for your approval");
+  if (isQueuedPr(p) && bucket !== "queue") tags.push("In merge queue");
+  if (p.scope === "elsewhere") tags.push("Other version");
+  else if (p.scope === "unlinked") tags.push("Unlinked");
+  for (const tag of tags) name.append(make("small", "w21-wh", tag));
+  const stop = bucket === "conflict" || bucket === "red-check" ? " w21-stop" : "";
+  row.append(lead, name, make("span", `w21-stp${stop}`, label));
+  return row;
+}
+
+function prBucketList(model, ui, go, buckets) {
+  const f = make("section", "w21-list");
+  const allPrs = collectOpenPrs(model);
+  if (allPrs === null) {
+    f.append(cap("In these steps", null), make("div", "w21-none", "The open pull requests are still being read."));
+    return f;
+  }
+  const q = (ui.q ?? "").trim().toLowerCase();
+  const prs = allPrs.filter((p) => buckets.has(prBucket(p)) && prMatchesSearch(model, p, q));
+  f.append(cap("In these steps", prs.length));
+  if (!prs.length) {
+    f.append(emptyNote(model, ui, go));
+    return f;
+  }
+  f.append(...prs.map((p) => prRow(model, p, go)));
+  return f;
+}
+
+export function ticketList(model, ui, go, label, tickets, board, extraPrs = []) {
   const f = make("section", "w21-list"), right = make("span", "w21-right"), sort = Object.hasOwn(SORTS, ui.sort ?? "") ? ui.sort : "step", per = ui.prefs?.per ?? 0;
   right.append(make("span", "w21-lbl", "Sort"), pick("Sort", SORT_NAMES, sort, (v) => go({ sort: v, page: 0 })));
-  if (!tickets.length) {
+  const total = tickets.length + extraPrs.length;
+  if (!total) {
     f.append(cap(label, asksUnread(model, ui) ? null : 0, right), emptyNote(model, ui, go));
     return f;
   }
   const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
-  if (board) {
+  if (board && rows.length) {
     const { gone, top, list: parts } = groups(model, ui, go, board, rows, opts);
-    f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, ...top, right));
+    f.append(cap(label, asksUnread(model, ui) ? null : total, ...top, right));
     if (gone.length) f.style.setProperty("--tk", widths(gone));
-    f.append(listHead(gone), ...parts);
+    f.append(listHead(gone), ...parts, ...extraPrs.map((p) => prRow(model, p, go)));
     return f;
   }
-  f.append(cap(label, asksUnread(model, ui) ? null : tickets.length, right));
+  f.append(cap(label, asksUnread(model, ui) ? null : total, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
-  f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
+  if (rows.length) f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
+  f.append(...extraPrs.map((p) => prRow(model, p, go)));
   if (!per && rows.length > shown) f.append(btn("w21-more", asksUnread(model, ui) ? "Show more" : `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
   if (pages > 1) {
     const pager = make("div", "w21-pager"), back = btn("", "Previous", () => go({ page: page - 1 })), next = btn("", "Next", () => go({ page: page + 1 }));
@@ -662,7 +729,20 @@ export function breakdown(model, given, go) {
   el.append(filters(model, ui, go), board(model, ui, go, rows, unread));
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
   const split = ui.step && depth(ui) < 2 ? rows : null;
-  if (ui.step || !rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui)), split));
+  const buckets = wfPrBuckets(ui);
+  if (buckets) {
+    el.append(prBucketList(model, ui, go, buckets));
+  } else if (ui.step || !rows.length) {
+    const matched = indexOf(model).all.filter((t) => match(t, ui));
+    let extraPrs = [];
+    if (list(ui.step).includes("wf/hold")) {
+      const allPrs = collectOpenPrs(model) ?? [];
+      const matchedKeys = new Set(matched.map((t) => t.key));
+      const q = (ui.q ?? "").trim().toLowerCase();
+      extraPrs = allPrs.filter((p) => prBucket(p) === "hold" && (!p.ticket || !matchedKeys.has(p.ticket)) && prMatchesSearch(model, p, q));
+    }
+    el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", matched, split, extraPrs));
+  }
   el.append(...droppedRows(model, ui, go, !depth(ui) && listsDropped(model, ui)));
   return el;
 }

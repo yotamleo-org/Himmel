@@ -16,7 +16,7 @@ import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, ticketSessions, type Facts } from "./status-model";
 import { RUNS_SHOWN, ticketRuns } from "./status-runs";
-import type { Closed, MergedPr, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
+import type { Closed, MainCi, MainCiRun, MergedPr, RedMainItem, Src, SrcId, StatusModel, TicketMore, TicketRuns } from "./status-types";
 import { readWaits } from "./status-waits";
 import { jiraMirrorDir } from "./tracker-sources";
 
@@ -159,6 +159,81 @@ export function auditNotes(dir: string, now: number, workers = join(import.meta.
     notes.push({ id: "audit-" + name, kind: "audit", tone, text: title + " — " + text, n: 1, refs: [] });
   }
   return notes;
+}
+
+const RUNNING_STATUS = new Set(["in_progress", "queued", "waiting", "pending", "requested"]);
+
+function mainCiFiles(env: Env) {
+  const home = env.HOME || homedir();
+  const state = env.TICK_STATE_DIR || join(home, ".himmel/state");
+  return {
+    cadence: env.CI_CADENCE_STATE || join(state, "ci-cadence.cache"),
+    redJson: join(env.CP_STATE_DIR || join(home, ".himmel/state/cp"), "red-main.json"),
+    redTsv: join(env.STATION_CHECK_STATE_DIR || join(home, ".himmel/state/station-checks"), "red-main.tsv"),
+  };
+}
+
+function readMainCi(env: Env, slug: string | null, plain: (s: unknown) => string): MainCi | null {
+  const files = mainCiFiles(env);
+  const running: MainCiRun[] = [];
+  const red: RedMainItem[] = [];
+  let last: MainCiRun | undefined;
+  if (existsSync(files.cadence)) {
+    try {
+      const lines = readFileSync(files.cadence, "utf8").split("\n").slice(1);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const [wf, status = "", concl = "-", epochStr = "0", idStr = "0"] = line.split("\t");
+        if (wf !== "main-full.yml") continue;
+        const epoch = Number(epochStr), id = Number(idStr) || 0;
+        const at = Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000).toISOString() : null;
+        if (RUNNING_STATUS.has(status)) running.push({ id, workflow: wf, status, at });
+        if (status && status !== "none") last = { id, workflow: wf, status, conclusion: concl === "-" ? null : concl, at };
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (existsSync(files.redJson)) {
+    try {
+      const data = JSON.parse(readFileSync(files.redJson, "utf8")) as { v?: number; repo?: string; episodes?: { id?: string; first?: string; state?: string; checks?: unknown[]; runs?: { id?: number; wf?: string }[] }[] };
+      if (data.v !== 1 || !Array.isArray(data.episodes)) return null;
+      if (!data.repo || !slug || data.repo.toLowerCase() === slug.toLowerCase()) {
+        for (const ep of data.episodes) {
+          if (ep.state === "past") continue;
+          const lastRun = Array.isArray(ep.runs) ? ep.runs.at(-1) : undefined;
+          red.push({
+            id: String(ep.id ?? ""),
+            runId: Number.isSafeInteger(lastRun?.id) ? Number(lastRun!.id) : null,
+            workflow: String(lastRun?.wf ?? "ci.yml"),
+            commit: String(ep.first ?? "").slice(0, 9),
+            checks: (Array.isArray(ep.checks) ? ep.checks : []).map(plain),
+          });
+        }
+      }
+    } catch {
+      return null;
+    }
+  } else if (existsSync(files.redTsv)) {
+    try {
+      for (const line of readFileSync(files.redTsv, "utf8").split("\n")) {
+        if (!line.trim()) continue;
+        const cols = line.split("\t");
+        if (cols[1] !== "red" || (cols[0] !== "main" && !/^run-\d+$/.test(cols[0]))) continue;
+        const m = /\bCI run (\d+)\b/.exec(cols[7] ?? "");
+        red.push({
+          id: cols[0],
+          runId: m ? Number(m[1]) : null,
+          workflow: "ci.yml",
+          commit: "",
+          checks: cols[7] ? [plain(cols[7])] : [],
+        });
+      }
+    } catch {
+      return null;
+    }
+  }
+  return { running, red, ...(last ? { last } : {}) };
 }
 
 export function createStatusReader(o: ReaderOpts): StatusReader {
@@ -307,7 +382,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { ...early, db: db.src(), t3: t3.src(), workers: workers.src(), promises: promised.src() };
-    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
+    const mainCi = readMainCi(env, slug, plain);
+    return { f: { jira: j, db: d, git: g?.of ?? null, recent: g?.recent, mainCi, redact: o.redact, plain, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, outsideReading: l?.outsideReading, specsRead: l?.specsRead, waits, github: h, order, sources, slug }, version, reading: ordered.state === "reading" || !!l?.outsideReading || Object.values(sources).some((x) => x.state === "reading") };
   }
   const runsOf = (key: string): TicketRuns | null => {
     try {
@@ -321,8 +397,9 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
+    const ciFiles = mainCiFiles(env);
     return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
-      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers")]);
+      join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers"), ciFiles.cadence, ciFiles.redJson, ciFiles.redTsv]);
   }
   const build = (asked?: string) => {
     const key = JSON.stringify([asked ?? null, stamps()]);

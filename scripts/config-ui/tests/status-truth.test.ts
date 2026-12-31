@@ -13,7 +13,7 @@ import { startServer } from "../server";
 import { newAsks } from "../public/status-notes.js";
 import { liveRows, operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
-import { ciOf, parsePrs, readGithub } from "../status-github";
+import { awaitingApprovalOf, ciOf, parsePrs, readGithub } from "../status-github";
 import { buildStatus, type Facts, type Issue } from "../status-model";
 import type { Src, SrcId, StatusModel } from "../status-types";
 // @ts-ignore the fixture is plain ESM
@@ -344,4 +344,42 @@ test("a ticket a row of the list waits for comes with its title, its version and
   ];
   const m = build({ jira: { ...facts().jira!, issues }, db: { ...facts().db!, rows } });
   expect([m.outside["PROJ-90"]?.title, m.outside["PROJ-90"]?.done]).toEqual(["Read an old file", true]);
+});
+
+test("14220: approval-only checks, auto-merge state and open review findings flow into the status model", () => {
+  const ok = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "SUCCESS", startedAt: "2026-01-15T10:00:00Z" };
+  const gateFail = { name: "codeowner-review-gate", workflowName: "codeowner-review-gate", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-01-15T10:00:00Z" };
+  const unitFail = { name: "unit", workflowName: "CI", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-01-15T10:00:00Z" };
+  expect(awaitingApprovalOf([ok, gateFail], "red", null)).toBe(true);
+  expect(awaitingApprovalOf([unitFail, gateFail], "red", null)).toBe(false);
+  expect(awaitingApprovalOf([ok], "green", "REVIEW_REQUIRED")).toBe(true);
+  expect(awaitingApprovalOf([ok], "green", "APPROVED")).toBe(false);
+
+  const github = parsePrs(JSON.stringify([
+    { number: 61, headRefName: "feat/proj-1-outside", headRefOid: HEAD, title: "[PROJ-1] outside PR", statusCheckRollup: [ok, gateFail] },
+    { number: 62, headRefName: "feat/proj-2-both", headRefOid: HEAD, title: "[PROJ-2] red + gate", statusCheckRollup: [unitFail, gateFail] },
+    { number: 63, headRefName: "feat/proj-3-auto", headRefOid: HEAD, title: "[PROJ-3] auto merge", statusCheckRollup: [ok], autoMergeRequest: { enabledAt: "2026-01-15T10:00:00Z" } },
+    { number: 64, headRefName: "feat/proj-4-review-req", headRefOid: HEAD, title: "[PROJ-4] review required", statusCheckRollup: [ok], reviewDecision: "REVIEW_REQUIRED" },
+  ]));
+  const db = {
+    ...facts().db!,
+    prs: [],
+    verdicts: [
+      { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: HEAD, verdict: "GO" as const, cause: null, at: "2026-01-15T11:00:00Z" },
+      { repo: "example/repo", pr: 63, branch: "feat/proj-3-auto", head: HEAD, verdict: "NO-GO" as const, cause: "old finding", at: "2026-01-15T10:00:00Z" },
+      { repo: "example/repo", pr: 62, branch: "feat/proj-2-both", head: HEAD, verdict: "NO-GO" as const, cause: "missing proof", at: "2026-01-15T11:00:00Z" },
+      { repo: "example/repo", pr: 61, branch: "feat/proj-1-outside", head: "b".repeat(40), verdict: "NO-GO" as const, cause: "stale head", at: "2026-01-15T11:00:00Z" },
+      { repo: "repo", pr: null, branch: "PROJ-5", head: null, verdict: "NO-GO" as const, cause: "scope mismatch", at: "2026-01-15T11:00:00Z" },
+    ],
+  };
+  const m = build({ github, db });
+  const byNum = new Map(m.openPullRequests!.map((p) => [p.number, p]));
+  expect(byNum.get(61)!.awaitingApproval).toBe(true);
+  expect(byNum.get(62)!.awaitingApproval).toBeUndefined();
+  expect(byNum.get(63)!.autoMerge).toBe(true);
+  expect(byNum.get(64)!.awaitingApproval).toBe(true);
+  expect(m.reviewFindings).toEqual([
+    { pr: 62, repo: "Example/Repo", ticket: "PROJ-2", cause: "missing proof" },
+    { pr: null, repo: "Example/Repo", ticket: "PROJ-5", cause: "scope mismatch" },
+  ]);
 });

@@ -5,33 +5,54 @@ import { fileURLToPath } from "node:url";
 type Env = Record<string, string | undefined>;
 type Check = { name?: string; context?: string; workflowName?: string; status?: string; conclusion?: string; state?: string; startedAt?: string };
 /** ci "none" = GitHub was read and the pull request has no checks. */
-export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string };
+export type GhPr = { ci: "green" | "running" | "red" | "none"; conflict: boolean; branch: string; title: string; bot: boolean; draft: boolean; head?: string; awaitingApproval?: true; autoMerge?: true };
 export type GhRead = { prs: Map<number, GhPr> } | { absent: string };
 
-const FIELDS = "number,headRefName,headRefOid,title,isDraft,author,mergeable,statusCheckRollup";
+const FIELDS = "number,headRefName,headRefOid,title,isDraft,author,mergeable,statusCheckRollup,reviewDecision,autoMergeRequest";
 const LIMIT = 200, TIMEOUT_MS = 15_000, NOT_LOGGED_IN = 4;
 const GH_READ = fileURLToPath(new URL("../lib/gh-read.sh", import.meta.url));
 const RED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED", "STALE"]), GREEN = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const APPROVAL_CHECK = /(?:^|\/)codeowner-review-gate$/;
 
 /** GitHub keeps the check of an earlier run beside its re-run; only the newest of a name counts. */
 export function ciOf(checks: Check[]): GhPr["ci"] {
+  const words = latestChecks(checks).map(([, word]) => word);
+  if (!words.length) return "none";
+  return words.some((w) => RED.has(w)) ? "red" : words.every((w) => GREEN.has(w)) ? "green" : "running";
+}
+
+function latestChecks(checks: Check[]): [string, string][] {
   const newest = new Map<string, { at: string; word: string }>();
   for (const c of checks) {
     const word = (c.state ?? (c.status === "COMPLETED" ? c.conclusion : "")) || "PENDING", done = RED.has(word) || GREEN.has(word);
     const id = `${c.workflowName ?? ""}/${c.name ?? c.context ?? ""}`, at = done ? c.startedAt ?? "" : "9", old = newest.get(id);
     if (!old || at >= old.at) newest.set(id, { at, word });
   }
-  const words = [...newest.values()].map((x) => x.word);
-  if (!words.length) return "none";
-  return words.some((w) => RED.has(w)) ? "red" : words.every((w) => GREEN.has(w)) ? "green" : "running";
+  return [...newest.entries()].map(([id, x]) => [id, x.word]);
+}
+
+export function awaitingApprovalOf(checks: Check[], ci: GhPr["ci"], reviewDecision?: string | null): boolean {
+  if (ci === "green" && reviewDecision === "REVIEW_REQUIRED") return true;
+  if (ci !== "red") return false;
+  const newest = latestChecks(checks);
+  const red = newest.filter(([, word]) => RED.has(word));
+  if (!red.length || !red.every(([id]) => APPROVAL_CHECK.test(id))) return false;
+  return newest.filter(([id]) => !APPROVAL_CHECK.test(id)).every(([, word]) => GREEN.has(word));
 }
 
 function pageOf(text: string) {
-  const rows = JSON.parse(text) as { number: number; headRefName?: string; headRefOid?: string; title?: string; isDraft?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null }[];
+  const rows = JSON.parse(text) as { number: number; headRefName?: string; headRefOid?: string; title?: string; isDraft?: boolean; author?: { login?: string; is_bot?: boolean } | null; mergeable?: string; statusCheckRollup?: Check[] | null; reviewDecision?: string | null; autoMergeRequest?: unknown }[];
   if (rows.some((p) => !Number.isSafeInteger(p.number) || p.number < 1)) throw new Error("Missing pull request number");
-  const prs = new Map<number, GhPr>(rows.map((p) => [p.number, {
-    ci: ciOf(p.statusCheckRollup ?? []), conflict: p.mergeable === "CONFLICTING", branch: p.headRefName ?? "", title: p.title ?? "", bot: !!p.author?.is_bot, draft: !!p.isDraft, ...(p.headRefOid ? { head: p.headRefOid } : {}),
-  }]));
+  const prs = new Map<number, GhPr>(rows.map((p) => {
+    const checks = p.statusCheckRollup ?? [];
+    const ci = ciOf(checks);
+    return [p.number, {
+      ci, conflict: p.mergeable === "CONFLICTING", branch: p.headRefName ?? "", title: p.title ?? "", bot: !!p.author?.is_bot, draft: !!p.isDraft,
+      ...(p.headRefOid ? { head: p.headRefOid } : {}),
+      ...(awaitingApprovalOf(checks, ci, p.reviewDecision) ? { awaitingApproval: true as const } : {}),
+      ...(p.autoMergeRequest ? { autoMerge: true as const } : {}),
+    }];
+  }));
   return { prs, length: rows.length };
 }
 

@@ -11,7 +11,7 @@ import type { GhPr } from "./status-github";
 import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, Outside, Pr, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { recordLines, wayOf } from "./status-way";
 
@@ -43,6 +43,7 @@ export type Facts = {
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
+  mainCi?: MainCi | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -145,7 +146,10 @@ function openPrs(f: Facts, known: (key: string) => boolean): Pr[] {
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
     const step: StepId = !REPLACEABLE.has(seen) || inQueue ? seen : held ? "checks/parked" : go ? "go/signed" : seen;
     return {
-      repo: p.repo, number: p.number, draft: p.draft, step, ci: word, ...(inQueue && step !== "go/queue" ? { note: "Also in the merge queue" } : {}),
+      repo: p.repo, number: p.number, draft: p.draft, step, ci: word,
+      ...(inQueue && step !== "go/queue" ? { note: "Also in the merge queue" } : {}),
+      ...(live?.awaitingApproval ? { awaitingApproval: true as const } : {}),
+      ...(live?.autoMerge ? { autoMerge: true as const } : {}),
       ticket,
     };
   });
@@ -230,6 +234,42 @@ function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: 
   const [, kind, rest] = /^(merged|ended|word):(.+)$/.exec(wait ?? "") ?? [];
   const words = kind === "merged" ? `${rest} to be on main` : kind === "ended" ? "another session to end" : kind === "word" ? `word from ${rest}` : wait;
   return { ...(words ? { wait: plain(words) } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
+}
+
+function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) => string): ReviewFinding[] | null {
+  if (f.sources.db.state === "error") return null;
+  const verdicts = f.db?.verdicts ?? [];
+  if (!verdicts.length) return [];
+  const dbPrs = new Map((f.db?.prs ?? []).map((p) => [`${p.repo.toLowerCase()}#${p.number}`, p]));
+  const repoMatches = (vRepo: string | null, prRepo: string) => !vRepo || same(vRepo, prRepo) || same(vRepo, prRepo.split("/").pop() ?? "");
+  const out: ReviewFinding[] = [];
+  const seenTickets = new Set<string>();
+  for (const p of prs) {
+    const dbPr = dbPrs.get(`${p.repo.toLowerCase()}#${p.number}`);
+    const live = same(p.repo, f.slug) ? f.github?.get(p.number) : undefined;
+    const head = live?.head || dbPr?.head || "";
+    const branch = live?.branch || dbPr?.branch || "";
+    const latest = verdicts.find((v) => {
+      if (!repoMatches(v.repo, p.repo)) return false;
+      if (head && v.head && v.head !== head) return false;
+      if (v.pr !== null) return v.pr === p.number;
+      return (Boolean(head) && v.head === head)
+        || (Boolean(v.branch) && (v.branch === branch || (Boolean(p.ticket) && v.branch === p.ticket)));
+    });
+    if (latest?.verdict === "NO-GO") {
+      out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: latest.cause ? plain(latest.cause) : null });
+      if (p.ticket) seenTickets.add(p.ticket);
+    }
+  }
+  for (const t of tickets) {
+    if (seenTickets.has(t.key)) continue;
+    const latest = verdicts.find((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
+    if (latest?.verdict === "NO-GO") {
+      out.push({ pr: null, repo: f.slug ?? "", ticket: t.key, cause: latest.cause ? plain(latest.cause) : null });
+      seenTickets.add(t.key);
+    }
+  }
+  return out;
 }
 
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
@@ -402,6 +442,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
+    reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
+    mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
     shipped: shippedOf(f, now),
     way: db && wayOf(db, prs, (key) => issues.get(key)?.title ?? null),
     promises: f.promises?.list ?? [], tickets, outside,
