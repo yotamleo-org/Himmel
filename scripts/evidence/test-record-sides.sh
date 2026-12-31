@@ -45,7 +45,7 @@ if [ -n "${STUB_PEERS:-}" ]; then
     done
     echo "peers=$seen"
 fi
-if [ -n "${STUB_HOLD:-}" ] && [ "$side" = mutant ]; then (echo held >&9; read -r -t 30 <> "$TMP/hold"; : > "$TMP/survived"); fi
+if [ -n "${STUB_HOLD:-}" ] && [ "$side" = mutant ]; then (echo held >&9; read -r -t 30 <> "$TMP/hold"; : > "$TMP/survived"); : > "$TMP/survived"; fi
 [ "${STUB_NORECEIPT:-}" = "$side" ] || echo "{\"side\":\"$side\"}" > "$out/side.json"
 if [ "${STUB_FAIL:-}" = "$side" ]; then
     echo "EVIDENCE-REFUSED claim-mismatch side=$side exit=1" >&2

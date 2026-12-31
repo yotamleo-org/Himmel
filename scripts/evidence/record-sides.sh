@@ -36,9 +36,10 @@ sides=()
 pids=()
 # shellcheck disable=SC2329
 kill_tree() {
-    local c
-    for c in $(pgrep -P "$1"); do kill_tree "$c"; done
+    local c children
+    children=$(pgrep -P "$1")
     kill "$1" 2>/dev/null
+    for c in $children; do kill_tree "$c"; done
 }
 # shellcheck disable=SC2329
 reap() {
