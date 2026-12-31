@@ -1752,7 +1752,7 @@ echo "== C24: runner shapes the cadence generators write =="
 c24_runner_case 'a $( ) capture whose assignment opens the command' ok '' \
     '_bank=$(CADENCE_USAGE_WORKER=x @T@/scripts/lib/usage-preflight.sh) || _bank='
 # shellcheck disable=SC2016
-c24_runner_case 'a brace group around a script' ok '' \
+c24_runner_case 'a brace group around a script (control: existing script)' ok '' \
     '{ [ "$_o" = complete ] && @T@/scripts/lib/usage-preflight.sh --stamp .; } || true'
 # shellcheck disable=SC2016
 c24_runner_case 'a missing script after an opening parenthesis' fail '@T@/missing/q.sh' \
@@ -1760,6 +1760,143 @@ c24_runner_case 'a missing script after an opening parenthesis' fail '@T@/missin
 # shellcheck disable=SC2016
 c24_runner_case 'a missing script after unset' fail '@T@/missing/a.sh' \
     '_rc=0; unset X; /usr/bin/bash @T@/missing/a.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after --qmd-js' fail '@T@/missing/qmd.js' \
+    '/usr/bin/bash @T@/scripts/lib/usage-preflight.sh --qmd-bin /usr/bin/qmd --qmd-js @T@/missing/qmd.js'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script in --qmd-js= form' fail '@T@/missing/qmd-eq.js' \
+    '/usr/bin/bash @T@/scripts/lib/usage-preflight.sh --qmd-bin /usr/bin/qmd --qmd-js=@T@/missing/qmd-eq.js'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script inside x=$(...)' fail '@T@/missing/sub.sh' \
+    'x=$(@T@/missing/sub.sh)'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script inside quoted x="$(...)"' fail '@T@/missing/sub-quoted.sh' \
+    'x="$(@T@/missing/sub-quoted.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script with arguments inside quoted x="$(... --flag)"' fail '@T@/missing/sub-args.sh' \
+    'x="$(@T@/missing/sub-args.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script via bash inside quoted x="$(bash ... --flag)"' fail '@T@/missing/sub-bash.sh' \
+    'x="$(bash @T@/missing/sub-bash.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after -- inside quoted x="$(bash -- ...)"' fail '@T@/missing/sub-dash.sh' \
+    'x="$(bash -- @T@/missing/sub-dash.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script printed by echo inside quoted x="$(echo ... --flag)" is ignored' ok '' \
+    'x="$(echo @T@/missing/sub-echo.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script glued after ; following echo inside quoted x="$(echo hello;...)" fails' fail '@T@/missing/sub-semi.sh' \
+    'x="$(echo hello;@T@/missing/sub-semi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script printed by echo after a space inside quoted x="$( echo ... --flag)" is ignored' ok '' \
+    'x="$( echo @T@/missing/sub-echo-sp.sh --flag)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after a quoted echo arg and ; inside x="$(echo '\''hello'\'';...)" fails' fail '@T@/missing/sub-qsemi.sh' \
+    "x=\"\$(echo 'hello';@T@/missing/sub-qsemi.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'an escaped semicolon inside echo does not split a command in x="$(echo hello\;...)"' ok '' \
+    'x="$(echo hello\;@T@/missing/sub-escsemi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after echo --flag ;... inside x="$(...)" fails' fail '@T@/missing/sub-flagsemi.sh' \
+    'x="$(echo --flag ;@T@/missing/sub-flagsemi.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after a multi-word quoted echo arg and ; inside x="$(echo '\''hello world'\'';...)" fails' fail '@T@/missing/sub-qspace.sh' \
+    "x=\"\$(echo 'hello world';@T@/missing/sub-qspace.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'a literal } inside an echo argument does not split a command in x="$(echo hello}...)"' ok '' \
+    'x="$(echo hello}@T@/missing/sub-brace.sh)"'
+# shellcheck disable=SC2016
+c24_runner_case 'a literal double quote inside a single-quoted echo arg does not hide a following ; command' fail '@T@/missing/sub-mixq.sh' \
+    "x=\"\$(echo 'say\" hello';@T@/missing/sub-mixq.sh)\""
+# shellcheck disable=SC2016
+c24_runner_case 'an unclosed quote opened after ; in the same token still quotes following words' ok '' \
+    "true;printf>'prefix @T@/missing/decoy.sh suffix'"
+# shellcheck disable=SC2016
+c24_runner_case 'an unclosed quote opened in an assignment after ; still quotes following words' ok '' \
+    "true;FOO='prefix @T@/missing/decoy-assign.sh suffix'"
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
+    '@T@/missing/redir.sh>@T@/out.log'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script glued to a pipe' fail '@T@/missing/pipe.sh' \
+    '@T@/missing/pipe.sh|cat'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script mentioned in echo text is ignored' ok '' \
+    'echo "would run @T@/missing/echoed.sh now"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script mentioned in env echo text is ignored' ok '' \
+    'env echo "would run @T@/missing/echoed-env.sh now"'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script in an inline comment is ignored' ok '' \
+    'true # replaced @T@/missing/commented.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a quoted hash does not hide a following missing script' fail '@T@/missing/after-hash.sh' \
+    'printf "%s\n" "issue #123"; @T@/missing/after-hash.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script behind a same-line [ -x ... ] && gate is ignored' ok '' \
+    '[ -x @T@/missing/gated.sh ] && @T@/missing/gated.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script behind a multi-line if [ -x ... ] gate is ignored' ok '' \
+    'if [ -x @T@/missing/gated2.sh ]; then' \
+    '  @T@/missing/gated2.sh' \
+    'fi'
+# shellcheck disable=SC2016
+c24_runner_case 'control: a missing script after [ -x ... ] || still fails' fail '@T@/missing/or-gated.sh' \
+    '[ -x @T@/missing/or-gated.sh ] || @T@/missing/or-gated.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'control: a missing script after [ ! -x ... ] && still fails' fail '@T@/missing/neg-gated.sh' \
+    '[ ! -x @T@/missing/neg-gated.sh ] && @T@/missing/neg-gated.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'control: a missing script in the else branch of if [ -x ... ] still fails' fail '@T@/missing/else-gated.sh' \
+    'if [ -x @T@/missing/else-gated.sh ]; then' \
+    '  true' \
+    'else' \
+    '  @T@/missing/else-gated.sh' \
+    'fi'
+# shellcheck disable=SC2016
+c24_runner_case 'a missing script after glued ]&& still fails' fail '@T@/missing/glued.sh' \
+    '[ -x @T@/scripts/lib/usage-preflight.sh ]&& @T@/missing/glued.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'an unconditional second call after a semicolon is not suppressed by an earlier [ -x ... ] && gate' fail '@T@/missing/semi.sh' \
+    '[ -x @T@/missing/semi.sh ] && @T@/missing/semi.sh; @T@/missing/semi.sh'
+# shellcheck disable=SC2016
+c24_runner_case 'an OR fallback after a gated command is not suppressed by the earlier [ -x ... ] && gate' fail '@T@/missing/or-after.sh' \
+    '[ -x @T@/missing/or-after.sh ] && @T@/missing/or-after.sh || @T@/missing/or-after.sh'
+
+echo "== C24: gated path is skipped while ungated sibling fails =="
+t="$(mktemp -d "$(dirname "$HIMMEL_DOCTOR_NOOP_HANDOVER")/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 gated sibling: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/usr/bin/env bash\n[ -x %s/missing/gated.sh ] && %s/missing/other.sh\n' "$t" "$t" > "$t/runner/r.sh"
+chmod +x "$t/runner/r.sh"
+fake_cron_lines "$t/probe" "15 06 * * * \"$t/runner/r.sh\" # HIMMEL-FailureReview"
+out="$(c24_run "$t")"
+if grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F "$t/missing/other.sh" && ! grepq "$out" -F "$t/missing/gated.sh"; then
+    pass "C24 gated sibling -> FAIL names only the ungated path"
+else
+    fail "C24 gated sibling -> $(printf '%s' "$out" | grep C24)"
+fi
+rm -rf "$t"
+
+echo "== C24: /bin/sh /runner.sh and bash --norc /runner.sh walk into the runner script =="
+t="$(mktemp -d "$(dirname "$HIMMEL_DOCTOR_NOOP_HANDOVER")/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 /bin/sh runner: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home" "$t/probe" "$t/runner"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/bin/sh\n%s/missing/inside-sh.sh\n' "$t" > "$t/runner/r.sh"
+chmod +x "$t/runner/r.sh"
+fake_cron_lines "$t/probe" "15 06 * * * /bin/sh \"$t/runner/r.sh\" # HIMMEL-FailureReview"
+out="$(c24_run "$t")"
+if grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F "$t/missing/inside-sh.sh"; then
+    pass "C24 /bin/sh runner -> FAIL naming the dead script inside the runner"
+else
+    fail "C24 /bin/sh runner -> $(printf '%s' "$out" | grep C24)"
+fi
+fake_cron_lines "$t/probe" "15 06 * * * bash --norc \"$t/runner/r.sh\" # HIMMEL-FailureReview"
+out="$(c24_run "$t")"
+if grepq "$out" 'FAIL C24-cadence-registry' && grepq "$out" -F "$t/missing/inside-sh.sh"; then
+    pass "C24 bash --norc runner -> FAIL naming the dead script inside the runner"
+else
+    fail "C24 bash --norc runner -> $(printf '%s' "$out" | grep C24)"
+fi
+rm -rf "$t"
 
 echo "== C24: the runners the real pipeline-cadence.sh arm writes walk clean =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c24-dead.XXXXXX")" || { fail "C24 real arm: mktemp -d failed"; exit 1; }

@@ -5239,9 +5239,27 @@ if [ "${1:-}" = "--only" ]; then
     exit "$only_rc"
 fi
 
+rotate_hook_logs() {
+    local script="$ROOT/scripts/observability/hook-log-rotate.mjs" err="" dir
+    local dirs=("$ROOT")
+    [ -f "$script" ] && command -v node >/dev/null 2>&1 || return 0
+    if command -v jq >/dev/null 2>&1; then
+        while IFS= read -r dir; do
+            [ -z "$dir" ] || [ "$dir" -ef "$ROOT" ] || dirs+=("$dir")
+        done <<EOF
+$(_listed_projects 2>/dev/null || true)
+EOF
+    fi
+    if ! err="$(node "$script" "${dirs[@]}" 2>&1 >/dev/null)"; then
+        printf '    warn: hook log rotation failed (non-fatal): %s\n' "${err%%$'\n'*}" >&2
+    fi
+    return 0
+}
+
 if [ "${1:-}" = "--rebuild-stale" ]; then
     rebuild_rc=0
     rebuild_stale || rebuild_rc=$?
+    rotate_hook_logs
     exit "$rebuild_rc"
 fi
 
@@ -5321,6 +5339,7 @@ UPD_TAIL=(
     "soft|t3_providers|sync_t3_providers|T3 provider instances"
     "soft|harness_links|sync_harness_links|skill links for other agents"
     "soft|tmp_reap|sync_tmp_reap|disk temp cleaner (hourly job)"
+    "soft|-|rotate_hook_logs|hook run log rotation"
 )
 
 update_station_facts() {

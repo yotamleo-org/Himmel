@@ -59,6 +59,20 @@ make_pkg() {
     echo "$dir"
 }
 
+_lp_dir=$(mktemp -d -t cr-npmsig-lang.XXXXXX) || exit 1
+cat > "$_lp_dir/lang-probe.sh" <<'PROBE'
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+PROBE
+lang_seen=''
+for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
+    : > "$_lp_dir/lang-seen"
+    (cd "$_lp_dir" && env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$_lp_dir/lang-probe.sh" LANG_SEEN="$_lp_dir/lang-seen" \
+        bash "$SIG_SH" >/dev/null 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(cat "$_lp_dir/lang-seen")|"
+done
+assert_eq "14303 check-npm-audit-signatures starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
+rm -rf "$_lp_dir"
+
 for outside in marketplace/plugins/demo plugins/demo scripts/a/b/c/d; do
     d0=$(make_pkg '{"name":"z"}') || exit 1
     mkdir -p "$d0/$outside"
