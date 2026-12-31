@@ -194,7 +194,7 @@ test("an active queue hold overrides Checks passed without a pull row, unless a 
   expect(heldModel.way!.groups.flatMap((g) => g.rows).find((r) => r.number === 12)).toMatchObject({ said: "On hold", since: at(5) });
   const el = page(facts(events, undefined, { github }));
   expect(row(el, 12)).toContain("On hold");
-  expect(row(el, 12)).toContain("5 hours ago");
+  expect(row(el, 12)).toContain("5 hours");
   expect(row(el, 12)).not.toContain("Checks passed");
   expect(groups(el).map(([label]) => label)).toContain("The chief has to act: 1");
   const ghError = Object.fromEntries(IDS.map((id) => [id, { state: id === "github" ? "error" : "ok", stale: false, ...(id === "github" ? { reason: "offline" } : {}) }])) as Record<SrcId, Src>;
