@@ -316,6 +316,18 @@ else
     assert_fail "not written in one step, or the mode was lost"
 fi
 
+echo "Test 20: a linked settings file is left as it is"
+real="$work/linked-real.json"; f="$work/linked.json"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rtk hook claude"}]}]}}\n' > "$real"
+cp "$real" "$work/linked-real.pre"; ln -s "$real" "$f"
+rc20=0; err20="$(bash "$helper" "$f" "$HIMMEL" 2>&1)" || rc20=$?
+if [ "$rc20" -ne 0 ] && [ -L "$f" ] && cmp -s "$work/linked-real.pre" "$real" \
+    && case "$err20" in *"Run this step against $real instead"*) true ;; *) false ;; esac; then
+    assert_pass "left as it is, and the message says what to do"
+else
+    assert_fail "a linked settings file: rc=$rc20 $err20"
+fi
+
 echo ""
 echo "reconcile-rtk-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

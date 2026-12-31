@@ -40,6 +40,15 @@ else
     fail "not written in one step, or the mode was lost"
 fi
 
-rm -rf "$t" "$t2" "$t3"
+t4="$(fixture_mktemp_dir)" || exit 1; echo '{}' > "$t4/real.json"; ln -s "$t4/real.json" "$t4/settings.json"
+rc4=0; err4="$(bash "$REG" "$t4/settings.json" "$HOOK" --assume-yes 2>&1)" || rc4=$?
+if [ "$rc4" -ne 0 ] && [ -L "$t4/settings.json" ] && [ "$(cat "$t4/real.json")" = '{}' ] \
+    && case "$err4" in *"Run this step against $t4/real.json instead"*) true ;; *) false ;; esac; then
+    pass "a linked settings file is left as it is and the message says what to do"
+else
+    fail "a linked settings file: rc=$rc4 $err4"
+fi
+
+rm -rf "$t" "$t2" "$t3" "$t4"
 echo
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; else echo "$failures FAILED"; exit 1; fi
