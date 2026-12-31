@@ -5836,7 +5836,7 @@ if [ "$emit_fp" -eq 1 ]; then
     [ "$tick_progress" = 1 ] || printf '%s\n' "$queue_lines"
 fi
 tick_rc=$?
-tick_part end
+tick_part observe
 if [ -n "${pr_list_rc:-}" ] && [ $((tick_deadline - SECONDS)) -ge 5 ]; then
     # shellcheck disable=SC2016
     { printf '%s' "$pr_out" | timeout -k 1 2 bash -c '. "$1/../../lib/git-clean.sh" && git_env_scrub &&
