@@ -920,6 +920,9 @@ eq "the luna rows carry the question's source, the corpus and a degraded flag" "
 r = [json.loads(x) for x in open(sys.argv[1])]; print(r[0]["source"], r[1]["source"], r[0]["corpus"], r[0]["degraded"])' "$W/lout-lex/results.jsonl")"
 lr "gr" -- --arms graphify-ast
 eq "graphify-ast reads the scratch graph through WORKER_GRAPH_OUT and needs no billed opt-in" "0 $W/lgraph-out" "$? $(sort -u "$W/lgraph-gr.log")"
+env -u HIMMEL_BILLED_OK -u RETRIEVAL_EVAL_GRAPH_CMD PATH="$W/nortk" QMD_URL="$SU" HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-nogr.jsonl" RETRIEVAL_EVAL_QMD_CMD="$W/lqmd" LQMD_LOG="$W/lqmd-nogr.log" \
+    python3 -I "$EV" run --corpus luna --repo "$R" --questions "$W/lbank.jsonl" --out "$W/lout-nogr" --arms qmd-lex,graphify-ast > "$W/lr-nogr.txt" 2>&1
+eq "without graphify a luna run asks for no graph and scores the other arm" "0 qmd-lex" "$? $(awk -F'\t' 'NR>1{print $1}' "$W/lout-nogr/scores.tsv" | tr '\n' ' ' | sed 's/ $//')"
 mkdir -p "$W/copy/luna/notes" "$W/copy/other"
 echo "the halt rule stops relay work" > "$W/copy/luna/notes/alpha.md"; echo "relay batches" > "$W/copy/other/gamma.md"
 printf '%s\n' '{"id":"c1","q":"halt rule","gold":["notes/alpha.md"],"reason":[]}' '{"id":"c2","q":"relay batches","gold":["gamma.md"],"reason":[],"collection":"other"}' > "$W/lbank-copy.jsonl"

@@ -298,6 +298,10 @@ eq "::graph_build_refuses_primary_out (the primary keeps its bytes, graphify nev
 reset_logs
 mkdir -p "$W/seed/sub"; printf 'a\n' > "$W/seed/a.json"; printf 'b\n' > "$W/seed/sub/b.json"
 GOUT="$W/scratch-g"
+FX_EXTRA=("PATH=$W/bin:$PATH")
+fx graph --commit "$C2" --out "$GOUT" > /dev/null 2>&1; rc=$?
+FX_EXTRA=()
+eq "::graph_build_without_graphify (exit 1, and nothing is left that a second try would meet)" "1 absent" "$rc $([ -e "$GOUT" ] && echo present || echo absent)"
 before="$(manifest "$W" "$GOUT" "$LOGDIR" "$W/seed")"
 seed_before="$(manifest "$W/seed")"
 FX_EXTRA=("GRAPHIFY_OUT=$W/cache-only-override")

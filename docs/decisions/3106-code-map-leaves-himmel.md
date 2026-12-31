@@ -10,7 +10,7 @@ Himmel installed the graphify program, kept a map of its own code and of the not
 - The scripts, commands, tests and docs of the map leave the repository.
 - An update takes the scheduled jobs of an older install off the computer, together with the entries that are still exactly as Himmel wrote them. An entry somebody changed stays.
 - An update leaves the installed program, an MCP entry the user made and every `graphify-out` folder. Where it takes an entry out, it says in one line which files it changed, where the copies are and how to remove the program.
-- `uninstall.sh` still removes what an older Himmel installed.
+- `uninstall.sh` still removes from an older install what it removed before.
 - The guard `block-graphify-egress`, its fence and its tests stay. The guard answers every command as before; only its advice text is gone, because it named scripts that no longer exist. The guard keeps private notes from being sent out by a graphify program that is still on a computer.
 
 ## Consequences

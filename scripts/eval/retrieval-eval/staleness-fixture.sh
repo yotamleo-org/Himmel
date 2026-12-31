@@ -335,6 +335,7 @@ cmd_graph() {
         esac
     done
     [ -n "$commit" ] && [ -n "$out" ] || usage
+    command -v graphify >/dev/null 2>&1 || die "graph needs the graphify program, and it is not on PATH" 1
     case "$corpus" in
     himmel) [ -z "$vault" ] || usage ;;
     luna) luna_corpus "$vault" ;;

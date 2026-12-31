@@ -360,7 +360,7 @@ chmod +x "$BIN15/graphify" "$BIN15/uv"
 echo map > "$FH15/graphify-out/graph.json"
 echo map > "$PROJ15/graphify-out/graph.json"
 echo '{"mcpServers":{"graphify":{"type":"stdio","command":"graphify-mcp"}}}' > "$FH15/.claude.json"
-echo "{\"mcpServers\":{\"graphify\":{\"type\":\"stdio\",\"command\":\"$BIN15/graphify-mcp\",\"args\":[],\"env\":{}},\"mine\":{\"command\":\"mine\"}}}" > "$FH15/.config/himmel/mcp-on-demand.json"
+echo "{\"mcpServers\":{\"graphify\":{\"type\":\"stdio\",\"command\":\"$FH15/.local/bin/graphify-mcp\",\"args\":[],\"env\":{}},\"mine\":{\"command\":\"mine\"}}}" > "$FH15/.config/himmel/mcp-on-demand.json"
 cat > "$PROJ15/.claude/settings.json" <<'JSON'
 {"hooks":{"PreToolUse":[
  {"matcher":"Grep|Glob","hooks":[{"type":"command","command":"command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0","timeout":3}]},

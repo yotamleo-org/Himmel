@@ -4,7 +4,7 @@
 // settings and the projects Himmel knows, and keeps a copy of each file it changes. No other value in a file changes.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withSettingsLock } from '../lib/settings-lock.mjs';
 
@@ -17,8 +17,8 @@ const HOOK_GROUP = {
   matcher: 'Grep|Glob',
   hooks: [{ type: 'command', command: 'command -v graphify >/dev/null 2>&1 && exec graphify hook-guard search; exit 0', timeout: 3 }],
 };
-const { UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME, PATH = '' } = process.env;
-const binDirs = [UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME && join(XDG_DATA_HOME, '..', 'bin'), join(home, '.local', 'bin'), ...PATH.split(delimiter)];
+const { UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME } = process.env;
+const binDirs = [UV_TOOL_BIN_DIR, XDG_BIN_HOME, XDG_DATA_HOME && join(XDG_DATA_HOME, '..', 'bin'), join(home, '.local', 'bin')];
 const serverPrograms = new Set(binDirs.filter(Boolean).map((dir) => resolve(dir, 'graphify-mcp')));
 const himmelServer = (s) => typeof s?.command === 'string' && serverPrograms.has(resolve(s.command))
   && isDeepStrictEqual(s, { type: 'stdio', command: s.command, args: [], env: {} });

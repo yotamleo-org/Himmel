@@ -905,6 +905,12 @@ def cmd_run(a):
     for x in arms:
         if x not in known:
             raise Usage("unknown arm '%s' (known: %s)" % (x, ",".join(known)))
+    skipped = skip_absent(arms)
+    for x, why in skipped.items():
+        print("retrieval-eval: skipping %s: %s" % (x, why), file=sys.stderr)
+    arms = [x for x in arms if x not in skipped]
+    if not arms:
+        raise Usage("no arm left to run")
     if luna:
         luna_setup(a, arms)
     elif a.graph_out:
@@ -915,12 +921,6 @@ def cmd_run(a):
     cap = a.max_qmd_requests
     if cap is not None and cap < 0:
         raise Usage("--max-qmd-requests must be nonnegative")
-    skipped = skip_absent(arms)
-    for x, why in skipped.items():
-        print("retrieval-eval: skipping %s: %s" % (x, why), file=sys.stderr)
-    arms = [x for x in arms if x not in skipped]
-    if not arms:
-        raise Usage("no arm left to run")
     qs = load_questions(a.questions)
     for q in qs:
         if q.get("split", "insample") not in SPLITS:
