@@ -638,3 +638,27 @@ test('T37 a merged head that this checkout does not have closes nothing and says
   assert.match(r.stderr, /merged head is not in this checkout/);
   assert.equal(s.branch('feat/x').state, 'underway');
 });
+
+test('T38 a pass that writes while the close reads git makes the close give up, not close the newer rows', () => {
+  const s = sandbox();
+  const head = s.work('feat/x');
+  s.pass();
+  const real = execFileSync('bash', ['-c', 'command -v git'], { env: s.env, encoding: 'utf8' }).trim();
+  const bin = s.env.PATH.split(':')[0];
+  const armed = path.join(s.root, 'armed');
+  const shim = [
+    '#!/usr/bin/env bash',
+    `if [ -e '${armed}' ] && [[ " $* " == *" worktree list "* ]]; then`,
+    `  mv '${armed}' '${armed}.used'`,
+    `  '${real}' -C '${s.repo}' branch late`,
+    `  '${process.execPath}' '${path.join(STATE, 'tree-rows.mjs')}' sync --repo '${s.repo}' >/dev/null`,
+    'fi',
+    `exec '${real}' "$@"`,
+  ];
+  fs.writeFileSync(path.join(bin, 'git'), `${shim.join('\n')}\n`, { mode: 0o755 });
+  fs.writeFileSync(armed, '');
+  const r = s.tree('merged', '--repo', s.repo, '--branch', 'feat/x', '--head', head);
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.match(r.stderr, /another pass wrote meanwhile/);
+  assert.equal(s.branch('feat/x').state, 'underway');
+});

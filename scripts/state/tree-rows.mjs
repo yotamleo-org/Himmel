@@ -286,6 +286,7 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
   if (!branch || !/^[0-9a-f]{40}$/.test(head ?? '')) throw new StateDbError('bad-call', 'merged needs --branch and --head (40 characters)');
   const R = D.resolveRoot();
   if (!fs.existsSync(R.dbPath)) return 0;
+  const { rows } = readState(R, false);
   const env = { ...process.env };
   for (const k of GIT_REDIRECTS) delete env[k];
   const git = (...args) => spawnSync('git', ['-C', repo, ...args], { env, encoding: 'utf8', timeout: 30000 });
@@ -308,7 +309,6 @@ export function closeMerged({ repo, branch, head, pr = '', scan = L.leakCheck })
     const at = (k) => lines.find((l) => l.startsWith(`${k} `))?.slice(k.length + 1) ?? '';
     return [at('worktree'), at('branch').replace(/^refs\/heads\//, '')];
   }));
-  const { rows } = readState(R, false);
   const mine = (r) => r.body.host === os.hostname();
   const ours = rows.some((r) => mine(r) && r.body.repo === common);
   const shut = rows.filter((r) => r.type === 'branch' && r.state !== 'gone' && r.body.name === branch
