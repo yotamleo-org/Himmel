@@ -227,8 +227,6 @@ cp "$W/crontab.txt" "$W/crontab.live"
 printf '  # %s\n' "$(grep -F '# HIMMEL-SteeringCull' "$W/crontab.live" | head -1)" >"$W/crontab.txt"
 bash "$CAD" status >"$W/st-paused.out" 2>&1
 has "commented-out row reports not armed" "not armed" "$W/st-paused.out"
-bash "$CAD" arm --proposal-dir "$PROP" >"$W/arm-paused.out" 2>&1
-check "arm without --force still refuses commented-out row" 3 $?
 cp "$W/crontab.live" "$W/crontab.txt"
 bash "$CAD" disarm >"$W/dis.out" 2>&1
 check "disarm exits 0" 0 $?

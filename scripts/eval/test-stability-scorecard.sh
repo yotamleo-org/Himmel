@@ -175,6 +175,7 @@ check "disarm two writers: the entry is removed" "$(grep -c 'HIMMEL-StabilitySco
 FX="$td/fx"; mkdir -p "$FX/scripts/eval" "$FX/scripts/lib" "$td/pbin" "$td/noenv" "$td/quota"
 git -C "$FX" init -q
 cp "$tool" "$FX/scripts/eval/stability-scorecard.sh"
+ln -s "$here/../cadence-cron.sh" "$FX/scripts/cadence-cron.sh"
 for lib in "$here"/../lib/*.sh; do
   [ "${lib##*/}" != gh-read.sh ] || continue
   ln -s "$lib" "$FX/scripts/lib/${lib##*/}"
