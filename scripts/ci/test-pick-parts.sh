@@ -62,9 +62,9 @@ echo 'echo "[RUN ] test-x.sh"' > "$fx/ci/run-shell-tests.sh"
 twins
 is "a wrapper that runs covers its Python twin" 'picked=["test-x.sh"] parts=["1/1"] go= '
 if [ "$(cat "$fx/err")" = 'covered by test-x.sh: test-x.py' ]; then pass "the log names both files once"; else fail "wrong log: $(cat "$fx/err")"; fi
-echo 'python3 test-y.py' > "$fx/test-x.sh"
+printf '# test-x.py\npython3 test-y.py\n' > "$fx/test-x.sh"
 twins
-is "a matching stem alone does not cover Python" 'picked=["test-x.sh","test-x.py"] parts=["1/1","others 1/1"] go= '
+is "a shell test that names its Python twin only in a comment does not cover it" 'picked=["test-x.sh","test-x.py"] parts=["1/1","others 1/1"] go= '
 : > "$fx/picked"; got=$(cd "$repo" && bash "$here/pick-parts.sh" "$fx/picked" | tr '\n' ' ')
 is "nothing picked, no runner" 'picked=[] parts=[] go= '
 parts packaging/aur/test-pkgbuild.sh
@@ -108,7 +108,6 @@ if [ "$(job tests | sed -n 's/^    if: //p')" = "\${{ always() }}" ]; then pass 
 gate=$(job tests | sed -n 's/^          \(\[ .*\)$/\1/p')
 verdict() { PICK=$1 PART=$2 PARTS=$3 GO=${4:-skipped} MODULES=${5:-} bash -e -c "$gate"; }
 if verdict success success '["1/1"]' && verdict success skipped '[]' && verdict success skipped '[]' success core; then pass "the job tests is green when all parts are, or nothing is picked"; else fail "the job tests is red without a reason"; fi
-if verdict success failure "$labels"; then fail "tests accepted a failed numbered part"; else pass "a failed numbered part turns tests red"; fi
 for bad in 'failure skipped []' 'cancelled skipped []' 'success failure ["1/1"]' 'success cancelled ["1/1"]' 'success skipped ["1/1"]' 'success skipped [] failure core' 'success skipped [] cancelled core' 'success skipped [] skipped core'; do
     read -r a b c d e <<< "$bad"
     if verdict "$a" "$b" "$c" "$d" "$e"; then fail "the job tests is green with: $bad"; else pass "the job tests is red with: $bad"; fi

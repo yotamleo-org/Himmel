@@ -93,7 +93,8 @@ while IFS= read -r entry || [ -n "$entry" ]; do
         '' | *.sh | go:*) continue ;;
         *.py)
             wrapper=${entry%.py}.sh
-            if [ -s "$tmp/plan" ] && grep -qxF "[RUN ] $wrapper" "$tmp/plan" && grep -qF -- "${entry##*/}" "$wrapper"; then
+            name=${entry##*/}
+            if [ -s "$tmp/plan" ] && grep -qxF "[RUN ] $wrapper" "$tmp/plan" && grep -qE "^[^#]*${name//./[.]}" "$wrapper"; then
                 echo "covered by $wrapper: $entry" >&2
                 continue
             fi ;;
