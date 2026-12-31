@@ -4,15 +4,15 @@
 # symmetry). Acts only on a himmel statusLine; a user's own custom statusLine is left untouched.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
+
 _UNWIRE_SL_PAT='marketplace/plugins/claude-hud/dist/index[.]js|scripts/(statusline/bin/statusline|where-are-we/statusline)[.]sh'
 
 unwire_statusline() {
   local settings="$1" himmel="${2:-}" hud_gate="${3:-0}"
   command -v jq >/dev/null 2>&1 || { echo "unwire-statusline: jq required" >&2; return 1; }
-  if [ -L "$settings" ]; then
-    echo "unwire-statusline: $settings is a symlink -- refusing to modify" >&2
-    return 1
-  fi
+  settings_link_refused "$settings" && return 1
   [ -f "$settings" ] || return 0
   local base tmp
   base=$(cat "$settings")

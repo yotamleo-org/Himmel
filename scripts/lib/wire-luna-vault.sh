@@ -3,6 +3,8 @@
 # the scaffolded luna vault path.
 set -euo pipefail
 
+# shellcheck source=scripts/lib/settings-write.sh
+. "$(dirname "${BASH_SOURCE[0]}")/settings-write.sh"
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
@@ -46,6 +48,7 @@ wire_luna_vault() {
 
   local vault_fwd="$vault"
 
+  settings_link_refused "$settings" && return 1
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   if [ -s "$settings" ]; then
@@ -60,7 +63,7 @@ wire_luna_vault() {
 
   if printf '%s' "$base" | jq --arg vault "$vault_fwd" \
     '.env = ((.env // {}) + { LUNA_VAULT_PATH: $vault })' \
-    > "$settings.lunavault.tmp" && mv "$settings.lunavault.tmp" "$settings"; then
+    | atomic_settings_write "$settings"; then
     _wire_luna_vault_record "$settings" "$base" LUNA_VAULT_PATH "$vault_fwd" \
       || echo "wire-luna-vault: warning: provenance record failed (env.LUNA_VAULT_PATH is wired; uninstall will keep it)" >&2
   else
