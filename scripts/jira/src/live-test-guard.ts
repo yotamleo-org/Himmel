@@ -71,7 +71,7 @@ export function isClaudeProc(procRoot: string, pid: number): boolean {
 const homeDirOf = (env: NodeJS.ProcessEnv): string | null => (env.HOME ? join(env.HOME, '.himmel') : null);
 const dirOf = (env: NodeJS.ProcessEnv): string | null => env.HIMMEL_CONFIG_DIR || homeDirOf(env);
 const recordDirs = (env: NodeJS.ProcessEnv): Set<string> =>
-  new Set([homeDirOf(env), dirOf(env)].filter((d): d is string => !!d));
+  new Set([homeDirOf(env), dirOf(env)].filter((d): d is string => !!d && isAbsolute(d)));
 
 function parentOf(procRoot: string, pid: number): number | 'gone' | 'malformed' {
   let status: string;
@@ -181,11 +181,11 @@ export function markSession(value: string, opts: { env?: NodeJS.ProcessEnv; proc
   const id = ownSessionId(env, procRoot, pid);
   const existing = liveTestContext({ env, procRoot, pid });
   const target = existing.set ? existing.configDir : dirOf(env);
-  const dirs = recordDirs(env);
-  if (!id || !target || !isAbsolute(target) || dirs.size === 0) {
+  if (!id || !target || !isAbsolute(target)) {
     throw new Error('jira: live test mark refused: no session id or config dir is known, so nothing may be written. Report it and stop.');
   }
   const markedDir = resolve(target);
+  const dirs = new Set([...recordDirs(env), markedDir]);
   if (!ancestorEnvDirsAgree(env, procRoot, pid, markedDir)) {
     throw new Error('jira: live test mark refused: marked claude ancestors disagree on config dir, so nothing may be written. Report it and stop.');
   }

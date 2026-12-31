@@ -347,6 +347,17 @@ describe('the session record a T3 start writes', () => {
     expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-rel'), 'utf8')).toThrow(/ENOENT/);
   });
 
+  it('writes the mark to the marked claude ancestor absolute config dir when the worker has only a relative HIMMEL_CONFIG_DIR', () => {
+    const ancDir = station({});
+    const anc = claude(10, 1, [`HIMMEL_CONFIG_DIR=${ancDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1,ACME-2']);
+    const root = fakeProc([init, anc, self(30, 10)]);
+    const env = { HIMMEL_CONFIG_DIR: 'relative-worker-cfg', CLAUDE_CODE_SESSION_ID: 'worker-rel' };
+    markSession('own=ACME-1', { procRoot: root, pid: 30, env });
+    expect(readFileSync(join(ancDir, 'state', 'live-test', 'worker-rel'), 'utf8')).toBe(`ACME-1\t${ancDir}\n`);
+    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_CONFIG_DIR: 'elsewhere', CLAUDE_CODE_SESSION_ID: 'worker-rel' } }))
+      .toEqual({ set: true, ownKeys: ['ACME-1'], configDir: ancDir });
+  });
+
   it('refuses a recorded session a write outside the test project, and lets an ordinary one write', async () => {
     const url = 'https://station.atlassian.net';
     const dir = marked('s-1', 'ACME-1\n');
