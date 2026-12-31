@@ -40,6 +40,12 @@ mkdir "$TMP/a,b:c=d" && cp "$TMP/brief.md" "$TMP/a,b:c=d/"
 submit s-punct "Read $TMP/a,b:c=d/brief.md in full."
 check "an absolute path with punctuation marks the session" "$(record s-punct)" "ACME-1,ACME-2"
 
+submit s-key "Read brief=$TMP/brief.md in full."
+check "an absolute path after an equals sign marks the session" "$(record s-key)" "ACME-1,ACME-2"
+
+submit s-dot "Read .$TMP/brief.md in full."
+check "a relative path does not mark through the absolute file it spells" "$(record s-dot)" ""
+
 submit s-plain "Now review $TMP/brief.md"
 check "a later prompt that only names a brief does not mark" "$(record s-plain)" ""
 
