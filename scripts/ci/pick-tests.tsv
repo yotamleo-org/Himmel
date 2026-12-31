@@ -1,5 +1,5 @@
 # changed path (regex)<TAB>suites, space apart (* stays in one folder; package:<dir>, go:<dir>, bun:<dir> = a folder of Bun tests that is no package)<TAB>wide = a repo-wide check, not a test of that file
-^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh scripts/hermes/test-parity-measure.sh scripts/lint/test-list-enforced-rules.sh
+^(\.claude/settings\.json|\.(codex|agents)/hooks\.json|marketplace/plugins/[^/]+/hooks/hooks\.json)$	scripts/parity/test-hook-inventory.sh scripts/hooks/test-plugin-hook-bash-wiring.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh scripts/guardrails/test-hook-probe.sh scripts/hermes/test-parity-measure.sh scripts/lint/test-list-enforced-rules.sh go:core
 ^scripts/himmel/phase/(live|speaks-once)$	scripts/himmel/test-phase-twice.sh
 ^scripts/hooks/initiative-runbook\.md$	scripts/hooks/test-inject-initiative.sh
 ^(\.claude|marketplace/plugins/[^/]+)/agents/[^/]+\.md$	scripts/test-agent-web-tools.sh
@@ -40,4 +40,5 @@
 ^scripts/telegram/	bun:scripts/telegram
 ^scripts/vault/	bun:scripts/vault/tests
 ^scripts/observability/	bun:scripts/observability
-^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py scripts/cr/test-cr-guarded-closure.sh
+^scripts/jira/src/	scripts/handover/chief-kit/test-proof-transition.py
+^scripts/.*\.(sh|mjs|js|ts|py)$	scripts/cr/test-cr-guarded-closure.sh	wide
