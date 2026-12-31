@@ -30,6 +30,11 @@ check "config version recorded" "$(jget "$td/ss.json" "d['config_version']")" "B
 check "alternatives carried" "$(jget "$td/ss.json" "d['alternatives']")" "['keep midpoint']"
 check "goal carried" "$(jget "$td/ss.json" "d['goal']")" "G2"
 
+python3 -c 'import json,sys; print(json.dumps(dict(json.load(open(sys.argv[1])), usage_per_seq=0.018)))' \
+  "$here/../skills/effort-assess/effort-model.json" >"$td/both.json"
+python3 "$tool" --config "$td/both.json" ticket "${full[@]}" >"$td/both-ticket.json"
+near "usage_per_seq wins over bank_per_seq" "$(jget "$td/both-ticket.json" "d['bank']['median']")" 0.024516
+
 python3 "$tool" ticket --low M --high M --g1 yes --deps none --scope-file a.sh --red r --goal G1 >"$td/g1.json" 2>/dev/null; rc=$?
 check "M..M G1 exits 0" "$rc" 0
 near "M..M G1 median" "$(jget "$td/g1.json" "d['median_seq']")" 2.61504
@@ -71,6 +76,9 @@ python3 "$tool" version --in "$td/ver.json" >"$td/v2.json" 2>/dev/null
 cmp -s "$td/v1.json" "$td/v2.json" && ok "version mode deterministic across runs" || bad "version output differs between runs"
 check "FW and MC agree" "$(jget "$td/v1.json" "d['agree']")" True
 near "version sum of means (bank)" "$(jget "$td/v1.json" "d['mean_bank']")" 0.126572 0.00001
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); del d["bank_per_seq"]; print(json.dumps(d))' "$td/both.json" >"$td/usage.json"
+python3 "$tool" --config "$td/usage.json" version --in "$td/ver.json" >"$td/usage-version.json"
+near "version accepts usage_per_seq alone" "$(jget "$td/usage-version.json" "d['mean_bank']")" 0.253144 0.00001
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["fw_p90_bank"]>d["fw_p80_bank"]>d["mean_bank"]*0.9 and d["mc_p90_bank"]>d["mc_p80_bank"] else 1)' "$td/v1.json" \
   && ok "P90 above P80 above mean" || bad "percentile ordering"
 

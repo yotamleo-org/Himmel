@@ -76,7 +76,7 @@ wait "$relative_pid"
 eq "relative --out: raw runs land under it" "2" "$(find "$W/rel-out/raw" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
 
 OUT2="$W/out2"
-CLAUDE_BIN="$W/claude" BANK_PREFLIGHT="$W/pf-no" bash "$HERE/run.sh" run --reps 1 --tasks t5-qmd-only-profiles --out "$OUT2" > "$W/run2.log" 2>&1 &
+CLAUDE_BIN="$W/claude" USAGE_PREFLIGHT="$W/pf-no" BANK_PREFLIGHT="$W/pf-ok" bash "$HERE/run.sh" run --reps 1 --tasks t5-qmd-only-profiles --out "$OUT2" > "$W/run2.log" 2>&1 &
 refused_pid=$!
 printf '#!/usr/bin/env bash\nexit 3\n' > "$W/claude-fail"
 chmod +x "$W/claude-fail"

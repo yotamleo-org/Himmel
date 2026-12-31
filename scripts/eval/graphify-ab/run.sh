@@ -104,7 +104,7 @@ for rep in $(seq 1 "$REPS"); do
     if [ $(((rep + i) % 2)) -eq 0 ]; then order="A B"; else order="B A"; fi
     i=$((i + 1))
     for arm in $order; do
-      if ! pf="$(bash "$BANK_PREFLIGHT" 2>&1)" || ! printf '%s\n' "$pf" | grep -qx 'PROCEED'; then
+      if ! pf="$(bash "${USAGE_PREFLIGHT:-${BANK_PREFLIGHT}}" 2>&1)" || ! printf '%s\n' "$pf" | grep -qx 'PROCEED'; then
         stopped="bank-preflight refused before $t/$arm/rep$rep"
         break 3
       fi

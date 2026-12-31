@@ -130,7 +130,8 @@ assert_contains "S2 it reports load" "load " "$out"
 assert_contains "S3 it relays the bank preflight" "BANK-STUB" "$out"
 mkdir -p "$TMP/hd/.ledger"
 printf '{"ticket":"H-9","vm":"v","account":"decoy","seconds":1,"usd":1,"usd_source":"x","ts":"%sT00:00:01Z"}\n' "$(date -u +%Y-%m-%d)" > "$TMP/hd/.ledger/vm-cost.jsonl"
-out=$(HANDOVER_DIR="$TMP/hd" bg station-status - -)
+out=$(HANDOVER_DIR="$TMP/hd" BREAK_GLASS_USAGE_CMD="echo USAGE-STUB" bg station-status - -)
+assert_contains "station-status prefers BREAK_GLASS_USAGE_CMD" "USAGE-STUB" "$out"
 assert_not_contains "S3b station-status reads no ledger but the suite's fixture" "decoy" "$out"
 assert_contains "S4 it reports the primary branch and cleanliness" "primary main" "$out"
 assert_contains "S5 it reports the last tick age" "last tick:" "$out"
