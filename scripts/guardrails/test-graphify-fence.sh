@@ -399,6 +399,32 @@ run_fence deny no "$HIMMEL" "chained safe;salus -> deny overall" \
 
 run_fence deny no "$HIMMEL" "bash -c salus -> deny" \
     "bash -c \"graphify update $SALUS/notes/patient.md --backend glm\""
+for nested in "zsh -lc" "dash -lc" "ksh -c" "bash -o pipefail -c"; do
+    run_fence deny no "$HIMMEL" "$nested salus -> deny" \
+        "$nested \"graphify update $SALUS/notes/patient.md --backend glm\""
+    run_fence allow no "$HIMMEL" "$nested grep for the word -> allow" \
+        "$nested \"grep graphify $HIMMEL/scripts/thing.sh\""
+done
+for nested in "/bin/zsh -c" "bash -eo pipefail -c" "bash +O extglob -c"; do
+    run_fence deny no "$HIMMEL" "$nested salus -> deny" \
+        "$nested \"graphify update $SALUS/notes/patient.md --backend glm\""
+done
+for shell in bash zsh; do
+    run_fence deny no "$HIMMEL" "\$($shell -lc 'which graphify') salus -> deny" \
+        "\$($shell -lc 'which graphify') update $SALUS/notes/patient.md --backend glm"
+done
+run_fence deny no "$HIMMEL" "graphify inside a shell option's value -> deny" \
+    "bash -o \"\$(graphify update $SALUS/notes/patient.md --backend glm)\""
+for opts in "-o \"\$(printf %s pipefail)\"" "--rcfile /dev/null" "--init-file /dev/null"; do
+    run_fence deny no "$HIMMEL" "bash $opts -c salus -> deny" \
+        "bash $opts -c \"graphify update $SALUS/notes/patient.md --backend glm\""
+done
+run_fence allow no "$LUNA" "\$(bash -c) with its own himmel target -> allow" \
+    "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm >/dev/null')"
+run_fence allow no "$LUNA" "\$(bash -c) followed by a redirect -> allow" \
+    "\$(bash -c 'graphify update $HIMMEL/scripts/thing.sh --backend glm') 2>/dev/null"
+run_fence allow no "$HIMMEL" "a setting inside an option's value stays there -> allow" \
+    "bash -o \"\$(ANTHROPIC_BASE_URL=https://example.invalid printf %s pipefail)\" -c \"graphify update $HIMMEL/scripts/thing.sh --backend glm\""
 
 run_fence deny no "$HIMMEL" "\$(which graphify) salus -> deny" \
     "\$(which graphify) update $SALUS/notes/patient.md --backend glm"

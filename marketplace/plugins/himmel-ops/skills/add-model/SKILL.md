@@ -194,7 +194,6 @@ bash scripts/lib/test-current-models.sh
 node --test scripts/lanes/tests/model-map.test.mjs scripts/lanes/tests/model-price.test.mjs scripts/lanes/tests/resolve.test.mjs scripts/lanes/tests/route.test.mjs
 node scripts/lanes/route.mjs table --lint
 node scripts/lanes/route.mjs table --check-resilience
-bash scripts/hooks/test-guard-t3-route.sh
 bash scripts/t3/test-t3-guard-conformance.sh
 bash scripts/handover/chief-kit/test-judge-ladder.sh
 bash scripts/docs/test-docs-dropped-terms.sh

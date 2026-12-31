@@ -1260,6 +1260,7 @@ async function askLanes(ask, defaultLanes) {
 
 function offeredCadenceRows(vaultMode, registry) {
   return (registry || CADENCE_REGISTRY).filter((r) => {
+    if (r.needs_git && !fs.existsSync(path.join(repoRoot(), '.git'))) return false;
     if (r.requires === 'vault') return vaultMode !== 'none';
     if (typeof r.requires === 'string' && r.requires.indexOf('env:') === 0) {
       return readEnvVarFile(r.requires.slice(4)) !== '';

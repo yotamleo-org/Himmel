@@ -211,6 +211,32 @@ jobs:
             lint="$RUNNER_TEMP/lint-changed.sh"
           fi
           bash "$lint" "$RUNNER_TEMP/lint-changed" HEAD^1
+      - name: cheap checks of the whole tree
+        if: ${{ !cancelled() }}
+        run: |
+          red=0
+          check() {
+            local from=$SECONDS verdict=PASS
+            "$@" > "$RUNNER_TEMP/check.log" 2>&1 || { verdict=FAIL; red=1; }
+            echo "$verdict $((SECONDS - from)) s: $*"
+            if [ "$verdict" = PASS ]; then grep -a '^\[FLAKE' "$RUNNER_TEMP/check.log" || true; else tail -n 60 "$RUNNER_TEMP/check.log"; fi
+          }
+          git ls-files scripts > "$RUNNER_TEMP/scripts"
+          [ -s "$RUNNER_TEMP/scripts" ]
+          writers_are_listed() { [ "$(bun scripts/jira/src/release/version-write-lists.ts --list-new-files . < "$RUNNER_TEMP/scripts" | tee /dev/stderr)" = '[]' ]; }
+          awk -F '\t' '$2 == "run" { print $1 }' scripts/ci/final-check-scans.txt > "$RUNNER_TEMP/scans"
+          check bash scripts/ci/run-shell-tests.sh --only-list "$RUNNER_TEMP/scans" .
+          check node scripts/lib/gen-commands-catalog.mjs check
+          check node scripts/lib/gen-secrets-doc.mjs check
+          check bash scripts/docs/gen-tooling-catalog.sh --check
+          check bash scripts/docs/gen-profiles-catalog.sh --check
+          check node --test scripts/lanes/tests/skill-listing.test.mjs
+          check node --test --test-name-pattern 'no covered call site spawns a bare' scripts/hooks/run-hook-with-bash.test.mjs
+          check bash scripts/lint/check-test-honesty.sh
+          check bash scripts/cr/test-pr-check-offbox.sh rows-are-sound
+          check bash marketplace/plugins/himmel-ops/scripts/test-minerva-brainstorming-anchors.sh
+          check writers_are_listed
+          exit "$red"
 
   tests:
     name: tests
