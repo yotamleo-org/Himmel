@@ -103,9 +103,11 @@ in place without replacing a dead or full thread.
 revert PR. It is operator-initiated, confirm-coded and audited, and it reverts
 only the merged PR that is the default branch's HEAD (re-checked before every
 merge attempt: if the default branch moved first or the merge fails, the revert
-PR stays open; once the revert merges, a retry of `/revert-main <pr>` never
-reverts again and only syncs the primary checkout, reporting `already reverted
-..., sync failed` if sync fails).
+PR stays open; once the revert merges and its receipt is saved, a retry of
+`/revert-main <pr>` never reverts again and only syncs the primary checkout,
+reporting `already reverted ..., sync failed` if sync fails — if the receipt
+could not be saved, the command tells you not to run `/revert-main` again and
+to use `/repin-hooks`).
 
 **`--hook-bypass` narrowly reverses the earlier bypass retirement for workers.** `/launch-worker` with
 `--hook-bypass` exports only `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1`. Every other
