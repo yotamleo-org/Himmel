@@ -444,7 +444,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
   const absorb = (values: string[]): void => {
-    for (const v of values) {
+    for (const v of values.flatMap((x) => [x, ...x.split(/\r?\n/).map((line) => line.trim())])) {
       seen.add(v);
       seen.add(JSON.stringify(v).slice(1, -1));
     }

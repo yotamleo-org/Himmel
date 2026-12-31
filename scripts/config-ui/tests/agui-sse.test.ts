@@ -569,6 +569,25 @@ test("a keyring value holding a quote and a backslash is masked in a tool call's
   expect(text).not.toContain("q7x2");
 });
 
+test.each(process.platform === "darwin" ? ["credentials file"] : ["keyring", "credentials file"])("a %s value on two lines is masked whole and line by line", async (from) => {
+  const h = home(), creds = join(h, "creds");
+  const lines = ["kr-first-q7x2", "kr-second-q7x2"], kr = lines.join("\n");
+  const k = stubKeyring(h);
+  stubKeychain(h);
+  mkdirSync(creds);
+  if (from === "keyring") k.put("FIRECRAWL_API_KEY", kr);
+  else writeFileSync(join(creds, "FIRECRAWL_API_KEY"), kr);
+  const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${lines[1]} files.`)
+    .replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
+  journal(h, "-proj", RUN, body);
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", CREDENTIALS_DIRECTORY: creds, HOME: h } });
+  const text = await (await get(port, RUN)).text();
+  const args = parse(text).find((e) => e.type === "TOOL_CALL_ARGS" && (e as any).toolCallId === "toolu_ls") as any;
+  expect(JSON.parse(args.delta).command).toBe("echo ‹redacted›");
+  expect(text).toContain("List ‹redacted› files.");
+  expect(text).not.toContain("q7x2");
+});
+
 test("a server env secret holding a quote, a backslash and a newline is masked in a tool call's arguments", async () => {
   const h = home();
   const kr = 'kr"only\\q7x2\nq7x2-tail';
