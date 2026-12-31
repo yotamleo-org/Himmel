@@ -149,11 +149,12 @@ function has_prim_ok(s,   r) {
     return 0
 }
 
-function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in_pat, base_d, k_cs) {
+function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in_pat, base_d, k_cs, cpos) {
     depth = 1
     q = ""
     bq = 0
     case_d = 0
+    cpos = 1
     for (i = start + 2; i <= n; i++) {
         c = substr(s, i, 1)
         if (q == "'") {
@@ -169,35 +170,41 @@ function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in
             if (c == "\\") { i++; continue }
             if (c == "`") bq = 0
         } else {
+            if (c == " " || c == "\t") continue
             if (c == "#" && (i == start + 2 || substr(s, i - 1, 1) ~ /[ \t;|&(){}]/)) break
-            if (c == "\\") { i++; continue }
-            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; i++; continue }
-            if (c == "'" || c == "\"") { q = c; continue }
-            if (c == "`") { bq = 1; continue }
-            if (c == ";" && substr(s, i + 1, 1) == ";") {
+            if (c == "\\") { cpos = 0; i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; cpos = 0; i++; continue }
+            if (c == "'" || c == "\"") { q = c; cpos = 0; continue }
+            if (c == "`") { bq = 1; cpos = 0; continue }
+            if (c == ";" && (substr(s, i + 1, 1) == ";" || substr(s, i + 1, 1) == "&")) {
                 if (case_d > 0 && depth == base_d[case_d]) in_pat[case_d] = 1
-                i++
-                continue
+                cpos = 1; i++; continue
             }
-            if (c == ";" && substr(s, i + 1, 1) == "&") {
-                if (case_d > 0 && depth == base_d[case_d]) in_pat[case_d] = 1
-                i++
-                continue
-            }
+            if (c == ";" || c == "|" || c == "&" || c == "{") { cpos = 1; continue }
+            if (c == "}") { cpos = 0; continue }
             if (c ~ /[A-Za-z_]/ && (i == start + 2 || substr(s, i - 1, 1) ~ /[ \t;|&(){}]/)) {
                 wstart = i
                 while (i <= n && substr(s, i, 1) ~ /[A-Za-z0-9_]/) i++
                 word = substr(s, wstart, i - wstart)
                 if (i > n || substr(s, i, 1) ~ /[ \t;|&(){}<>]/) {
-                    if (word == "case") {
+                    if (word == "case" && cpos) {
                         case_d++
                         base_d[case_d] = depth
                         in_pat[case_d] = 0
+                        cpos = 0
                     } else if (word == "in" && case_d > 0 && depth == base_d[case_d] && !in_pat[case_d]) {
                         in_pat[case_d] = 1
-                    } else if (word == "esac" && case_d > 0 && depth == base_d[case_d]) {
+                        cpos = 1
+                    } else if (word == "esac" && cpos && case_d > 0 && depth == base_d[case_d]) {
                         case_d--
+                        cpos = 0
+                    } else if (cpos && (word == "if" || word == "then" || word == "elif" || word == "else" || word == "while" || word == "until" || word == "do" || word == "time")) {
+                        cpos = 1
+                    } else {
+                        cpos = 0
                     }
+                } else {
+                    cpos = 0
                 }
                 i--
                 continue
@@ -207,13 +214,20 @@ function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in
                     continue
                 }
                 depth++
+                cpos = 1
             } else if (c == ")") {
                 if (case_d > 0 && depth == base_d[case_d] && in_pat[case_d]) {
                     in_pat[case_d] = 0
+                    cpos = 1
                     continue
                 }
                 depth--
                 if (depth == 0) return i
+                cpos = 0
+            } else if (c == "!" && cpos) {
+                cpos = 1
+            } else {
+                cpos = 0
             }
         }
     }
@@ -672,13 +686,27 @@ function is_bash_var_lhs(lhs,   l) {
     return (l ~ /(bash|shell|cmd|interp|execstart|^sh$|^sh_)/)
 }
 
-function is_tracked_bash_var_cmd(tok, u,   v) {
+function is_tracked_bash_var_cmd(tok, u, st,   v) {
     if (tok ~ /^\047/) return 0
     if (u !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) return 0
     v = u
     sub(/^\$\{?/, "", v)
     sub(/\}$/, "", v)
+    if (("lv_" v) in st) return st["lv_" v]
     return (v in bash_var)
+}
+
+function commit_bash_assigns(st, depth,   p, nm, val) {
+    for (p = 1; p <= st["pa_n"]; p++) {
+        nm = st["pa_k_" p]; val = st["pa_v_" p]
+        if (depth == 0 && st["sub_d"] == 0) {
+            if (val) { bash_var[nm] = 1; has_bash_var = 1 }
+            else delete bash_var[nm]
+        } else {
+            st["lv_" nm] = val
+        }
+    }
+    st["pa_n"] = 0
 }
 
 function is_hardcoded_bash_rhs(tok, rhs) {
@@ -1089,7 +1117,7 @@ function scan_multiline_quote(s,   n, i, c, j, tok, cmd_pos, in_msg, in_decl, is
     ml_resume_skip = 0
 }
 
-function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_code, wstart, word, k_cs) {
+function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_code, wstart, word, k_cs, cpos) {
     n = length(s)
     subs = ""
     pre_code = ""
@@ -1110,6 +1138,7 @@ function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_co
     } else if (ml_in_cs) {
         iq = ml_cs_q
         ws = 1
+        cpos = 1
         for (i = 1; i <= n; i++) {
             c = substr(s, i, 1)
             if (iq == "\"") {
@@ -1122,26 +1151,37 @@ function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_co
             } else {
                 if (c == " " || c == "\t") { ws = 1; continue }
                 if (c == "#" && ws) break
-                if (c == "\\") { ws = 0; i++; continue }
-                if (c == "'" || c == "\"") { iq = c; ws = 0; continue }
+                if (c == "\\") { ws = 0; cpos = 0; i++; continue }
+                if (c == "'" || c == "\"") { iq = c; ws = 0; cpos = 0; continue }
                 if (c == ";" && (substr(s, i + 1, 1) == ";" || substr(s, i + 1, 1) == "&")) {
                     if (ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d]) ml_cs_in_pat[ml_cs_case_d] = 1
-                    ws = 1; i++; continue
+                    ws = 1; cpos = 1; i++; continue
                 }
+                if (c == ";" || c == "|" || c == "&" || c == "{") { ws = 1; cpos = 1; continue }
+                if (c == "}") { ws = 1; cpos = 0; continue }
                 if (c ~ /[A-Za-z_]/ && ws) {
                     wstart = i
                     while (i <= n && substr(s, i, 1) ~ /[A-Za-z0-9_]/) i++
                     word = substr(s, wstart, i - wstart)
                     if (i > n || substr(s, i, 1) ~ /[ \t;|&(){}<>]/) {
-                        if (word == "case") {
+                        if (word == "case" && cpos) {
                             ml_cs_case_d++
                             ml_cs_base_d[ml_cs_case_d] = ml_cs_depth
                             ml_cs_in_pat[ml_cs_case_d] = 0
+                            cpos = 0
                         } else if (word == "in" && ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d] && !ml_cs_in_pat[ml_cs_case_d]) {
                             ml_cs_in_pat[ml_cs_case_d] = 1
-                        } else if (word == "esac" && ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d]) {
+                            cpos = 1
+                        } else if (word == "esac" && cpos && ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d]) {
                             ml_cs_case_d--
+                            cpos = 0
+                        } else if (cpos && (word == "if" || word == "then" || word == "elif" || word == "else" || word == "while" || word == "until" || word == "do" || word == "time")) {
+                            cpos = 1
+                        } else {
+                            cpos = 0
                         }
+                    } else {
+                        cpos = 0
                     }
                     ws = 0; i--; continue
                 }
@@ -1149,12 +1189,12 @@ function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_co
                     if (ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d] && ml_cs_in_pat[ml_cs_case_d] && (i == 1 || substr(s, i - 1, 1) != "$")) {
                         ws = 1; continue
                     }
-                    ml_cs_depth++; ws = 1; continue
+                    ml_cs_depth++; ws = 1; cpos = 1; continue
                 }
                 if (c == ")") {
                     if (ml_cs_case_d > 0 && ml_cs_depth == ml_cs_base_d[ml_cs_case_d] && ml_cs_in_pat[ml_cs_case_d]) {
                         ml_cs_in_pat[ml_cs_case_d] = 0
-                        ws = 1; continue
+                        ws = 1; cpos = 1; continue
                     }
                     ml_cs_depth--
                     if (ml_cs_depth <= 0) {
@@ -1170,9 +1210,11 @@ function advance_ml_quote(s,   n, i, c, endp, subs, rem, iq, start_i, ws, pre_co
                         start_i = i + 1
                         break
                     }
-                    ws = 1; continue
+                    ws = 1; cpos = 0; continue
                 }
-                ws = (c ~ /[;|&{}]/)
+                if (c == "!" && cpos) cpos = 1
+                else cpos = 0
+                ws = 0
             }
         }
         if (ml_in_cs) {
@@ -1324,51 +1366,18 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
     st["probe"] = 0; st["skip"] = 0; st["sh_c"] = 0; st["eval"] = 0; st["arg_bash"] = 0
     st["decl"] = 0; st["to"] = 0; st["wrap"] = 0; st["envs"] = 0; st["find"] = 0
     st["ssh"] = 0; st["ssh_cmd"] = ""; st["docker"] = 0; st["dk_ep"] = 0; st["msg"] = 0
+    st["sub_d"] = 0; st["pa_n"] = 0
     st["grep"] = 0; st["grep_od"] = 0; st["grep_e"] = 0; st["grep_ep"] = 0; st["grep_pat"] = 0
     while (i <= n) {
         c = substr(s, i, 1)
         if (c == " " || c == "\t") { i++; continue }
         if (c == "#") break
-        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
-            if (st["for_u"] && !st["for_b"]) return 1
-            if (st["ssh"] == 3 && st["ssh_cmd"] != "" && has_gnu_cmd_construct(strip_prim_messages(st["ssh_cmd"], 1), depth + 1)) return 1
-            is_or = (c == "|" && substr(s, i + 1, 1) == "|")
-            if (is_or) {
-                if (st["ptd"] && !(st["tt"] && same_touch_args(st["targs"], st["ptargs"]))) return 1
-                if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) { st["ptd"] = 0; st["ptargs"] = "" }
-                if (st["td"]) { st["ptd"] = 1; st["ptargs"] = st["targs"] }
-                i += 2
-            } else if (c == "&" && substr(s, i + 1, 1) == "&") {
-                if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) { st["ptd"] = 0; st["ptargs"] = "" }
-                else if (st["ptd"] || st["td"]) return 1
-                i += 2
-            } else if (c == "{" || c == "(") {
-                if (st["td"]) return 1
-                i++
-            } else {
-                if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) { st["ptd"] = 0; st["ptargs"] = "" }
-                else if (st["ptd"] || st["td"]) return 1
-                i++
-            }
-            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") st["cmd_pos"] = 1
-            else st["cmd_pos"] = 0
-            st["sed"] = 0; st["sed_ef"] = 0; st["sed_ex"] = 0; st["sed_sc"] = 0; st["sed_od"] = 0; st["sed_ai"] = 0
-            st["touch"] = 0; st["touch_od"] = 0; st["td"] = 0; st["tt"] = 0; st["targs"] = ""
-            st["seq"] = 0; st["seq_od"] = 0
-            st["rp"] = 0; st["rp_od"] = 0
-            st["for"] = 0; st["for_u"] = 0; st["for_b"] = 0
-            st["probe"] = 0; st["skip"] = 0; st["sh_c"] = 0; st["eval"] = 0; st["arg_bash"] = 0
-            st["decl"] = 0; st["to"] = 0; st["wrap"] = 0; st["envs"] = 0; st["find"] = 0
-            st["ssh"] = 0; st["ssh_cmd"] = ""; st["docker"] = 0; st["dk_ep"] = 0; st["msg"] = 0
-            st["grep"] = 0; st["grep_od"] = 0; st["grep_e"] = 0; st["grep_ep"] = 0; st["grep_pat"] = 0
-            continue
-        }
-        if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
+        if (c == ">" || c == "<" || (c == "&" && substr(s, i + 1, 1) == ">") || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
             j = i
             while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
             op_start = j
-            if (substr(s, j, 3) == "<<<" || substr(s, j, 3) == "<<-") j += 3
-            else if (substr(s, j, 2) == "<<" || substr(s, j, 2) == ">>" || substr(s, j, 2) == "<&" || substr(s, j, 2) == ">&" || substr(s, j, 2) == "<>" || substr(s, j, 2) == ">|") j += 2
+            if (substr(s, j, 3) == "<<<" || substr(s, j, 3) == "<<-" || substr(s, j, 3) == "&>>") j += 3
+            else if (substr(s, j, 2) == "<<" || substr(s, j, 2) == ">>" || substr(s, j, 2) == "<&" || substr(s, j, 2) == ">&" || substr(s, j, 2) == "&>" || substr(s, j, 2) == "<>" || substr(s, j, 2) == ">|") j += 2
             else j++
             rop = substr(s, op_start, j - op_start)
             is_heredoc = (rop == "<<" || rop == "<<-")
@@ -1479,6 +1488,49 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
             i = j
             continue
         }
+        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            if (st["cmd_pos"] && st["pa_n"] > 0) commit_bash_assigns(st, depth)
+            else st["pa_n"] = 0
+            if (st["for_u"] && !st["for_b"]) return 1
+            if (st["ssh"] == 3 && st["ssh_cmd"] != "" && has_gnu_cmd_construct(strip_prim_messages(st["ssh_cmd"], 1), depth + 1)) return 1
+            is_or = (c == "|" && substr(s, i + 1, 1) == "|")
+            if (is_or) {
+                if (st["ptd"] && !(st["tt"] && same_touch_args(st["targs"], st["ptargs"]))) return 1
+                if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) { st["ptd"] = 0; st["ptargs"] = "" }
+                if (st["td"]) { st["ptd"] = 1; st["ptargs"] = st["targs"] }
+                i += 2
+            } else if (c == "&" && substr(s, i + 1, 1) == "&") {
+                if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) { st["ptd"] = 0; st["ptargs"] = "" }
+                else if (st["ptd"] || st["td"]) return 1
+                i += 2
+            } else if (c == "{" || c == "(") {
+                if (st["td"]) return 1
+                if (c == "(") st["sub_d"]++
+                i++
+            } else {
+                if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) { st["ptd"] = 0; st["ptargs"] = "" }
+                else if (st["ptd"] || st["td"]) return 1
+                if (c == ")" && st["sub_d"] > 0) {
+                    st["sub_d"]--
+                    if (st["sub_d"] == 0) {
+                        for (k in st) if (substr(k, 1, 3) == "lv_") delete st[k]
+                    }
+                }
+                i++
+            }
+            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") st["cmd_pos"] = 1
+            else st["cmd_pos"] = 0
+            st["sed"] = 0; st["sed_ef"] = 0; st["sed_ex"] = 0; st["sed_sc"] = 0; st["sed_od"] = 0; st["sed_ai"] = 0
+            st["touch"] = 0; st["touch_od"] = 0; st["td"] = 0; st["tt"] = 0; st["targs"] = ""
+            st["seq"] = 0; st["seq_od"] = 0
+            st["rp"] = 0; st["rp_od"] = 0
+            st["for"] = 0; st["for_u"] = 0; st["for_b"] = 0
+            st["probe"] = 0; st["skip"] = 0; st["sh_c"] = 0; st["eval"] = 0; st["arg_bash"] = 0
+            st["decl"] = 0; st["to"] = 0; st["wrap"] = 0; st["envs"] = 0; st["find"] = 0
+            st["ssh"] = 0; st["ssh_cmd"] = ""; st["docker"] = 0; st["dk_ep"] = 0; st["msg"] = 0
+            st["grep"] = 0; st["grep_od"] = 0; st["grep_e"] = 0; st["grep_ep"] = 0; st["grep_pat"] = 0
+            continue
+        }
         tok = ""
         j = i
         while (j <= n) {
@@ -1586,7 +1638,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                 if (u ~ /^--fi(l(e)?)?=/) { st["grep_e"] = 1; if (is_proc_token(tok, substr(u, index(u, "=") + 1))) return 1; continue }
                 if (u ~ /^--(exclude-f(r(o(m)?)?)?|ignore-file|pre)$/) { st["skip"] = 1; continue }
                 if (u ~ /^--(inc(l(u(d(e)?)?)?)?|exc(l(u(d(e)?)?)?)?|exclude-d(i(r)?)?|gl(o(b)?)?|ig(l(o(b)?)?)?|lab(e(l)?)?|rep(l(a(c(e)?)?)?)?|pre-g(l(o(b)?)?)?|type|type-not|type-add|type-clear)$/) { st["grep_ep"] = 1; continue }
-                if (u ~ /^--(inc(l(u(d(e)?)?)?)?|exc(l(u(d(e)?)?)?)?|exclude-d(i(r)?)?|gl(o(b)?)?|ig(l(o(b)?)?)?|lab(e(l)?)?|rep(l(a(c(e)?)?)?)?|pre-g(l(o(b)?)?)?|type|type-not|type-add|type-clear)=/) { continue }
+                if (u ~ /^--(inc(l(u(d(e)?)?)?)?|exc(l(u(d(e)?)?)?)?|exclude-d(i(r)?)?|gl(o(b)?)?|ig(l(o(b)?)?)?|lab(e(l)?)?|rep(l(a(c(e)?)?)?)?|pre-g(l(o(b)?)?)?|type|type-not|type-add|type-clear|max-count|after-context|before-context|context|binary-files|directories|devices|max-depth|max-filesize|max-columns|threads|encoding|field-context-separator|field-match-separator|path-separator|sort|sortr|engine|colors|context-separator|group-separator|hyperlink-format|hostname-bin|color|colour)=/) { continue }
                 if (st["grep"] == 2 && (u == "--color" || u == "--colour")) { st["grep_ep"] = 1; continue }
                 if (u ~ /^--(max-count|after-context|before-context|context|binary-files|directories|devices|max-depth|max-filesize|max-columns|threads|encoding|field-context-separator|field-match-separator|path-separator|sort|sortr|engine|colors|context-separator|group-separator|hyperlink-format|hostname-bin)$/) { st["grep_ep"] = 1; continue }
                 if (u ~ /^--/) { if (is_proc_token(tok, u)) return 1; continue }
@@ -1659,12 +1711,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
             if (u ~ /^-/) continue
             if ((st["wrap"] == 1 || st["wrap"] == 3) && u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                 rhs = substr(u, index(u, "=") + 1)
-                if (is_hardcoded_bash_rhs(tok, rhs)) {
-                    if (is_bash_var_lhs(substr(u, 1, index(u, "=") - 1))) return 1
-                    bash_var[substr(u, 1, index(u, "=") - 1)] = 1; has_bash_var = 1
-                } else {
-                    delete bash_var[substr(u, 1, index(u, "=") - 1)]
-                }
+                if (is_bash_var_lhs(substr(u, 1, index(u, "=") - 1)) && is_hardcoded_bash_rhs(tok, rhs)) return 1
                 continue
             }
             st["wrap"] = 0
@@ -1673,15 +1720,18 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
         if (st["cmd_pos"]) {
             if (u ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
                 rhs = substr(u, index(u, "=") + 1)
+                st["pa_n"]++
+                st["pa_k_" st["pa_n"]] = substr(u, 1, index(u, "=") - 1)
                 if (is_hardcoded_bash_rhs(tok, rhs)) {
                     if (is_bash_var_lhs(substr(u, 1, index(u, "=") - 1))) return 1
-                    bash_var[substr(u, 1, index(u, "=") - 1)] = 1; has_bash_var = 1
+                    st["pa_v_" st["pa_n"]] = 1
                 } else {
-                    delete bash_var[substr(u, 1, index(u, "=") - 1)]
+                    st["pa_v_" st["pa_n"]] = 0
                 }
                 continue
             }
-            if (is_hardcoded_bash_token(tok, u) || is_tracked_bash_var_cmd(tok, u)) return 1
+            st["pa_n"] = 0
+            if (is_hardcoded_bash_token(tok, u) || is_tracked_bash_var_cmd(tok, u, st)) return 1
             base = u
             sub(/^.*\//, "", base)
             if (base == "if" || base == "then" || base == "elif" || base == "else" || base == "while" || base == "until" || base == "do" || base == "!" || base == "time") {
@@ -1734,9 +1784,11 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
                 rhs = substr(u, index(u, "=") + 1)
                 if (is_hardcoded_bash_rhs(tok, rhs)) {
                     if (is_bash_var_lhs(substr(u, 1, index(u, "=") - 1))) return 1
-                    bash_var[substr(u, 1, index(u, "=") - 1)] = 1; has_bash_var = 1
+                    if (depth == 0 && st["sub_d"] == 0) { bash_var[substr(u, 1, index(u, "=") - 1)] = 1; has_bash_var = 1 }
+                    else st["lv_" substr(u, 1, index(u, "=") - 1)] = 1
                 } else {
-                    delete bash_var[substr(u, 1, index(u, "=") - 1)]
+                    if (depth == 0 && st["sub_d"] == 0) delete bash_var[substr(u, 1, index(u, "=") - 1)]
+                    else st["lv_" substr(u, 1, index(u, "=") - 1)] = 0
                 }
             }
         } else if (st["find"]) {
@@ -1758,7 +1810,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
             if (st["dk_ep"]) { st["dk_ep"] = 0; if (is_hardcoded_bash_token(tok, u)) return 1; continue }
             if (u == "--entrypoint") { st["dk_ep"] = 1; continue }
             if (u ~ /^--entrypoint=/) { if (is_hardcoded_bash_rhs(tok, substr(u, 14))) return 1; continue }
-            if (u ~ /^(-[elvwupmh]|--(env|env-file|label|label-file|build-arg|volume|mount|workdir|name|user|publish|network|net|hostname|platform|dns|dns-opt|dns-search|domainname|expose|group-add|ip|ip6|link|mac-address|pids-limit|cidfile|shm-size|cpus|memory|restart|pull|add-host|device|cap-add|cap-drop|security-opt|log-driver|log-opt|ulimit|tmpfs|userns|pid|ipc|uts|cgroupns|stop-signal|stop-timeout|health-cmd|runtime|gpus|sysctl|storage-opt|volumes-from|volume-driver|detach-keys|isolation))$/) { st["skip"] = 1; continue }
+            if (u ~ /^-[A-Za-z]*[elvwupmh]$/ || u ~ /^--(env|env-file|label|label-file|build-arg|volume|volume-driver|volumes-from|mount|workdir|name|user|publish|network|network-alias|net|hostname|domainname|platform|dns|dns-opt|dns-search|expose|group-add|ip|ip6|link|link-local-ip|mac-address|pids-limit|cidfile|shm-size|cpus|cpu-[a-z-]+|cpuset-[a-z-]+|blkio-[a-z-]+|memory|memory-[a-z-]+|kernel-memory|oom-score-adj|restart|pull|add-host|device|device-[a-z-]+|cap-add|cap-drop|security-opt|log-driver|log-opt|ulimit|tmpfs|userns|pid|ipc|uts|cgroupns|cgroup-parent|stop-signal|stop-timeout|health-[a-z-]+|runtime|gpus|sysctl|storage-opt|detach-keys|isolation|annotation|attach)$/) { st["skip"] = 1; continue }
             if (u ~ /^-/) continue
             st["docker"] = 0; st["cmd_pos"] = 1
         } else if (st["eval"]) {
@@ -1852,6 +1904,7 @@ function has_gnu_cmd_construct(s, depth,   n, i, c, j, k, ch, tok, u, base, rhs,
             return 1
         }
     }
+    if (st["cmd_pos"] && st["pa_n"] > 0) commit_bash_assigns(st, depth)
     if (st["for_u"] && !st["for_b"]) return 1
     if (st["ssh"] == 3 && st["ssh_cmd"] != "" && has_gnu_cmd_construct(strip_prim_messages(st["ssh_cmd"], 1), depth + 1)) return 1
     if (st["ptd"] && st["tt"] && same_touch_args(st["targs"], st["ptargs"])) st["ptd"] = 0
