@@ -81,6 +81,30 @@ export function readGit(repo, ssh = null) {
   return { machine, common, slug: parseRepo(origin), branches, worktrees, merged: new Set(merged.split('\n')) };
 }
 
+const GIT_REDIRECTS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
+
+export function readSquashed(repo, open = new Set()) {
+  const env = Object.assign({ GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=10' }, process.env, { GIT_TERMINAL_PROMPT: '0' });
+  for (const k of GIT_REDIRECTS) delete env[k];
+  const git = (...args) => spawnSync('git', ['-C', repo, ...args], { env, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 60000 });
+  const tip = git('rev-parse', '-q', '--verify', 'refs/remotes/origin/main');
+  const base = tip.status === 0 ? tip.stdout.trim() : 'refs/heads/main';
+  const log = git('log', '--format=%s', base);
+  const remote = git('ls-remote', 'origin', 'refs/heads/main', 'refs/pull/*/head');
+  if (log.status !== 0 || remote.status !== 0) return null;
+  const numbers = new Set(log.stdout.split('\n').map((l) => l.match(/ \(#([0-9]+)\)$/)?.[1]).filter(Boolean));
+  const theirs = remote.stdout.match(/^([0-9a-f]+)\trefs\/heads\/main$/m)?.[1];
+  const behind = theirs !== undefined && git('merge-base', '--is-ancestor', theirs, base).status !== 0;
+  const landed = new Set(), wait = new Set();
+  for (const l of remote.stdout.split('\n')) {
+    const m = l.match(/^([0-9a-f]+)\trefs\/pull\/([0-9]+)\/head$/);
+    if (!m) continue;
+    const into = numbers.has(m[2]) && !open.has(m[2]) ? landed : numbers.has(m[2]) || behind ? wait : null;
+    into?.add(m[1]).add(`#${m[2]}`);
+  }
+  return { landed, wait };
+}
+
 const ticketOf = (name, key) => {
   const m = name.match(new RegExp(`(?:^|[^a-z0-9])${key}-([0-9]+)`, 'i'));
   return m ? `${key}-${m[1]}` : '';
@@ -97,7 +121,7 @@ export function readSeed(file) {
   }));
 }
 
-export function diff({ host, git, rows, main, prs, seed, key }) {
+export function diff({ host, git, rows, main, prs, seed, key, blind = false, wait = new Set() }) {
   const changes = [];
   const repo = git.common;
   const ofRepo = (list) => (list ?? []).filter((p) => p.repo.toLowerCase() === git.slug);
@@ -146,7 +170,9 @@ export function diff({ host, git, rows, main, prs, seed, key }) {
   }
   for (const [name, cur] of branchRows) {
     if (git.branches.has(name)) continue;
-    const landed = onIt(cur.body.head) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
+    const seen = [cur.body.head, `#${cur.body.pr}`];
+    const landed = seen.some(onIt) || cur.state === 'merged' || ofRepo(prs.merged.get(name)).some((p) => p.head === cur.body.head || String(p.number) === cur.body.pr);
+    if (!landed && (blind || seen.some((x) => wait.has(x)))) continue;
     close(cur, { end: landed ? 'merged' : cur.state === 'letgo' ? 'letgo' : 'lost' });
   }
 
@@ -224,17 +250,26 @@ export function sync({ repo, ssh, sshRepo, seed = null, kept = false, key = proc
   const sources = [{ host: os.hostname(), repo, seed }];
   if (ssh) sources.push({ host: ssh, repo: sshRepo ?? path.relative(os.homedir(), path.resolve(repo)), ssh, seed: null });
   const changes = [], failed = [];
-  let main = new Set();
-  for (const s of sources) {
-    let git;
-    try { git = readGit(s.repo, s.ssh); } catch (e) { failed.push(e.message); continue; }
+  let main = new Set(), blind = true, wait = new Set();
+  const reads = sources.flatMap((s) => {
+    try { return [{ s, git: readGit(s.repo, s.ssh) }]; } catch (e) { failed.push(e.message); return []; }
+  });
+  for (const { s, git } of reads) {
     if (s.ssh && git.machine === os.hostname()) { failed.push(`${s.host} is this computer; its rows would be written twice`); continue; }
     if (state.rows.some((r) => r.body.host === s.host && r.state !== 'gone' && r.body.repo !== git.common)) { failed.push(`the rows of ${s.host} are of another checkout than the one read`); continue; }
     if (state.rows.some((r) => r.state !== 'gone' && r.body.host !== s.host && r.body.machine === git.machine && r.body.repo === git.common)) {
       failed.push(`the checkout read as ${s.host} has its rows under another name`); continue;
     }
-    if (!s.ssh) main = git.merged;
-    changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key }));
+    if (!s.ssh) {
+      const open = new Set([...state.prs.open.values()].flat().filter((p) => p.repo.toLowerCase() === git.slug).map((p) => String(p.number)));
+      const squashed = git.slug ? readSquashed(s.repo, open) : { landed: [], wait: new Set() };
+      blind = !squashed;
+      if (!squashed) process.stderr.write('tree-rows: the pull request heads were not read; a squash merge without a record stays open this pass\n');
+      else wait = squashed.wait;
+      for (const head of squashed?.landed ?? []) git.merged.add(head);
+      main = git.merged;
+    }
+    changes.push(...diff({ host: s.host, git, rows: state.rows, main, prs: state.prs, seed: s.seed, key, blind, wait }));
   }
   const skipped = leftOut(R, changes, scan);
   const events = write(R, changes.filter((c) => !skipped.includes(c)), newest(state.rows), scan);
