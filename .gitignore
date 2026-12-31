@@ -109,6 +109,7 @@ handovers/overnight-recovery-*.md
 !.codex/hooks.json
 !.codex/run-hook.sh
 !.codex/codex-hook-adapter.sh
+!.codex/verify-hooks.js
 !.codex/README.md
 .agents/skills/source-command-*/
 # himmel-contributor marker (opt-in; enables doc-guard gate) — never commit it
