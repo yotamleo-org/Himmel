@@ -3439,7 +3439,7 @@ l_lock() {
 }
 L_TR="$TMPDIR_ROOT/lease-10367.jsonl"; : > "$L_TR"
 _t_touch_at "$(( $(date -u +%s) - 30000 ))" "$L_TR"
-for l_name in HIMMEL-1-N1-worker readiness-v9.9.9; do
+for l_name in N1-ordinary-worker readiness-v9.9.9; do
     for l_host in "$DEAD_HOST" foreign-host; do
         l_lock "$l_name" 0f1e2d3c-aaaa-bbbb-cccc-000000000001 "$l_host"
         printf 'host=%s\ntranscript=%s\n' "$l_host" "$L_TR" > "$L_LK/liveness"
@@ -3469,7 +3469,7 @@ else
 fi
 bash "$LIB" release "$L_DOC" second >/dev/null 2>&1
 
-l_lock HIMMEL-1-N1-worker "$DEAD_TOKEN" "$DEAD_HOST"
+l_lock N1-ordinary-worker "$DEAD_TOKEN" "$DEAD_HOST"
 tail -f "$L_DOC" >/dev/null 2>&1 & l_pid=$!
 out="$(bash "$LIB" acquire "$L_DOC" second 2>&1)"; rc=$?
 kill "$l_pid" 2>/dev/null; wait "$l_pid" 2>/dev/null

@@ -78,20 +78,9 @@
 # script -- its owner releases it by token as before. See the ONE DOC, ONE KEY
 # block below for the derivation.
 #
-# TTL / STALE TAKEOVER: a lock whose heartbeat is older than
-# QUEUE_LOCK_TTL_SECONDS (default 21600 = 6 h -- sized to cover the 3-4 h
-# overnight-run budget with margin) is STALE. No lock is ever taken by its age
-# alone: `acquire` supersedes a STALE lock only when its owner is provably dead
-# (this host only, see _ql_owner_provably_dead). Any other foreign lock, one held
-# on another host included, refuses (rc=2) unless QUEUE_LOCK_TAKEOVER=1 forces
-# the takeover. Every takeover (stale or forced) appends one line to the lock's takeovers.log (to the queue's own for a mis-keyed lock) naming
-# the previous and new holder, so the next reader sees the trail. `status`,
-# `heartbeat` and `release` warn when a lock's heartbeat age exceeds half the
-# TTL (aging).
-#
 # SELF-HEARTBEAT + LIVENESS PROBE: a long worker acquires at step 0
 # and releases at wrap and never heartbeats in between, so after one TTL its
-# lock was silently STALE under a LIVE holder. Two closures, both
+# lock was silently STALE and takeable under a LIVE holder. Two closures, both
 # driven by the harness rather than by the worker remembering anything:
 #   - `self-heartbeat` runs as a PostToolUse hook (wired by
 #     scripts/observability/wire-session-telemetry-hooks.mjs). It finds the
@@ -129,18 +118,13 @@
 # reclaimer.
 #
 # EXIT CODES:
-#   acquire:   0  lock acquired (fresh dir, takeover from a provably dead
-#                 owner, or forced takeover -- stderr says which); the last stdout line is
+#   acquire:   0  lock acquired (fresh dir, stale takeover, or forced
+#                 takeover -- stderr says which); the last stdout line is
 #                 "release-token: `<token>`"
 #              1  usage error, OR a genuine environment failure (handover
 #                 root unresolvable, mkdir failed for a reason other than
-#                 "already held", or the lock could not be written and
-#                 published -- nothing is acquired)
-#              2  refused -- held by a foreign lock whose owner is not
-#                 provably dead, whatever its age; holder info
-#                 printed to stderr. Callers (arm-resume.sh, the overnight
-#                 pipeline) treat rc=2 as "work is owned elsewhere: pick a
-#                 different queue, or set QUEUE_LOCK_TAKEOVER=1."
+#                 "already held", owner.json could not be written -- the
+#                 lock dir is removed again, nothing is acquired)
 #   heartbeat: 0  heartbeat refreshed
 #              1  usage error / environment failure (incl. a failed
 #                 owner.json rewrite)
@@ -168,9 +152,6 @@
 #              11 held, FRESH (owner.json printed to stdout; a CORRUPT
 #                 lock dir -- owner.json missing/unreadable -- also
 #                 reports 11, fail-closed, and SAYS it is corrupt)
-#              12 held, STALE -- its heartbeat is past the TTL (owner.json printed);
-#                 `status: STALE-DEAD` is the same rc 12 when
-#                 the owner is PROVABLY dead (see _ql_owner_provably_dead)
 #   adopt:     0  registered: this session's self-heartbeat now keeps the
 #                 lock fresh (token, sidecar and liveness marker written)
 #              1  usage error / environment failure (incl. the token dir or
@@ -251,6 +232,12 @@ slugs is read-only: it prints `<slug><TAB><path>` for each path, the slug being
 the one acquire names its lock dir with under <root>, so a caller can map docs to
 the dirs `status --sweep` lists without its own copy of the slug rule. rc 1 on a
 usage error.
+
+acquire never takes a held lock by its age. Past QUEUE_LOCK_TTL_SECONDS
+(default 21600) it takes the lock only from an owner that is provably dead (see
+STALE-DEAD below); any other held lock, one held on another host included, is
+refused with rc 2. QUEUE_LOCK_TAKEOVER=1 takes it anyway and logs reason=forced
+in takeovers.log.
 
 preflight is read-only: it prints `COLLISION file=<f> slug=<s>
 session=<id>` for each file you declare (or have changed) that another live
