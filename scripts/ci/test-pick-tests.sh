@@ -38,11 +38,13 @@ is "a package file picks the package once, its JS test not apart" \
     "package:scripts/pkg " scripts/pkg/src/x.ts scripts/pkg/src/x.test.ts
 is "go code picks go test for its module" "go:core " core/main.go
 is "the table reaches what a name does not" "scripts/h/test-shared-user.sh " scripts/lib/shared.sh
-mk scripts/ui/public/app.js; mk scripts/ui/tests/x.test.ts; mk scripts/ui/README.md; git -C "$fx" add -A
+mk scripts/ui/public/app.js; mk scripts/ui/tests/x.test.ts; mk scripts/ui/tests/node.test.mjs; mk scripts/ui/README.md
+echo scripts/ui/public/app.js | tee "$fx/scripts/ui/tests/x.test.ts" > "$fx/scripts/ui/tests/node.test.mjs"
+git -C "$fx" add -A
 printf '^scripts/ui/\tbun:scripts/ui\n' >> "$fx/table.tsv"
-is "a program in a folder of Bun tests picks the folder" "bun:scripts/ui " scripts/ui/public/app.js
+is "a program in a folder of Bun tests picks the folder, and its .mjs reader, which that run may leave out" "bun:scripts/ui scripts/ui/tests/node.test.mjs " scripts/ui/public/app.js
 is "a changed test there picks itself alone" "scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts
-is "both together pick the folder and the test, which the check before the upload runs alone" "bun:scripts/ui scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
+is "both together pick the folder and the test, which the check before the upload runs alone" "bun:scripts/ui scripts/ui/tests/node.test.mjs scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
 is "a README there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
@@ -61,14 +63,44 @@ is "a wide row still adds its suite" "scripts/h/test-shared-user.sh " scripts/li
 if grep -qxF 'no test of its own: scripts/lib/shared.sh' "$fx/err"; then pass "and does not count as a test of the file"; else fail "a wide row hid an unreached file"; fi
 is "a package without a test command is no package" "scripts/h/test-shared-user.sh scripts/pkg/src/x.test.ts " scripts/pkg/src/x.sh scripts/pkg/src/x.ts
 
-( cd "$repo/scripts" && bash "$pick" scripts/lib/zz-no-such-program.sh > /dev/null 2> "$fx/err" )
-if grep -qxF 'no test of its own: scripts/lib/zz-no-such-program.sh' "$fx/err"; then pass "the shipped table names a script with no test, from a subfolder too"; else fail "shipped table hides an unreached script"; fi
+absent=zz-no-such-program.sh
+( cd "$repo/scripts" && bash "$pick" "scripts/lib/$absent" > /dev/null 2> "$fx/err" )
+if grep -qxF "no test of its own: scripts/lib/$absent" "$fx/err"; then pass "the shipped table names a script with no test, from a subfolder too"; else fail "shipped table hides an unreached script"; fi
 ( cd "$repo/scripts" && bash "$pick" scripts/ci/run-shell-tests.sh 2> "$fx/err" ) > "$fx/out"
 if grep -q '^scripts/ci/test-run-shell-tests\.sh' "$fx/out"; then pass "picks from a subfolder"; else fail "nothing picked from a subfolder"; fi
+if grep -qxF $'scripts/ci/test-pick-tests.sh\tnames scripts/ci/run-shell-tests.sh' "$fx/out"; then pass "finds readers from a subfolder"; else fail "missed a reader from a subfolder"; fi
 
 printf '^docs/note\\.md$\tscripts/h/test-gone.sh\n' > "$fx/table.tsv"
 is "a row whose suite is gone picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and the file is named"; else fail "a row with no suite hid an unreached file"; fi
+
+for f in docs/page.md docs/test-local.py docs/test/a.spec.ts docs/tests/test_reader.js scripts/b/test-ref.sh scripts/b/test-prefix.sh scripts/b/test-part.sh scripts/pkg/other.test.mjs README.md; do mk "$f"; done
+echo 'docs/page.md old/gone.sh README.md scripts/a/test-runner.sh scripts/a/test-run.sh' > "$fx/scripts/b/test-ref.sh"
+echo "\"\$ROOT/docs/page.md\" ../old/gone.sh \"\$repo\"/data/set.json" > "$fx/scripts/b/test-prefix.sh"
+echo 'docs/page.md.bak xdocs/page.md docs/page.mdx docs/pageXmd page.md' > "$fx/scripts/b/test-part.sh"
+for f in docs/test-local.py docs/test/a.spec.ts docs/tests/test_reader.js; do echo page.md > "$fx/$f"; done
+echo docs/page.md > "$fx/scripts/a/fixtures/test-reader.mjs"
+echo docs/page.md > "$fx/scripts/a/test-run.sh"
+echo README.md > "$fx/test-root.sh"
+echo data/set.json > "$fx/scripts/pkg/other.test.mjs"
+git -C "$fx" add -A
+is "a page picks whole paths anywhere and bare names only nearby, skipping fixtures and helpers" \
+    "docs/test-local.py docs/test/a.spec.ts docs/tests/test_reader.js scripts/b/test-prefix.sh scripts/b/test-ref.sh " docs/page.md
+if [ ! -s "$fx/err" ]; then pass "a named page has a test of its own"; else fail "the named page was missed: $(cat "$fx/err")"; fi
+is "a deleted file still picks its readers" "scripts/b/test-prefix.sh scripts/b/test-ref.sh " old/gone.sh
+is "a root file picks only nearby readers" "test-root.sh " README.md
+is "a changed test does not start its readers" "scripts/a/test-runner.sh " scripts/a/test-runner.sh
+is "a helper named like a test still starts its readers" "scripts/b/test-ref.sh " scripts/a/test-run.sh
+is "a package picked later already runs its reader" "package:scripts/pkg scripts/b/test-prefix.sh " data/set.json scripts/pkg/src/x.ts
+tree=$(git -C "$fx" write-tree)
+: > "$fx/scripts/pkg/other.test.mjs"
+is "the checkout supplies the text by default" "scripts/b/test-prefix.sh " data/set.json
+if got=$(cd "$fx" && PICK_TREE="$tree" PICK_TABLE="$fx/table.tsv" bash "$pick" data/set.json) &&
+    [ "$got" = $'scripts/b/test-prefix.sh\tnames data/set.json\nscripts/pkg/other.test.mjs\tnames data/set.json' ]; then pass "the named tree supplies the text and the reason"; else fail "named tree gave '$got'"; fi
+cat > "$fx/no-grep" <<'STUB'
+git() { case " $* " in *" grep "*) return 2 ;; *) command git "$@" ;; esac; }
+STUB
+if BASH_ENV="$fx/no-grep" run docs/page.md > /dev/null; then fail "a failed search went green"; else pass "a failed search stops the pick"; fi
 
 missing=""
 tree=$'\n'$(git -C "$repo" ls-files)$'\n'
@@ -151,17 +183,22 @@ cat > "$fx/stubs/bash" << 'STUB'
 #!/bin/sh
 case "${0##*/} $*" in
     *"$BREAK"*) echo broken; exit 1 ;;
+    *test-tick-state-db.sh*) [ "${TK_ROWS:-}" = TK5 ] ;;
     *version-write-lists*) echo '[]' ;;
 esac
 STUB
-cp "$fx/stubs/bash" "$fx/stubs/node"; cp "$fx/stubs/bash" "$fx/stubs/bun"; chmod +x "$fx/stubs/"*
-name=$(sed -n "s/.*--test-name-pattern '\([^']*\)' .*/\1/p" "$fx/cheap")
-if [ -n "$name" ] && grep -F "test('$name" "$repo/scripts/hooks/run-hook-with-bash.test.mjs" > /dev/null; then pass "the case picked by its name exists"; else fail "no test case is named '$name'"; fi
+for program in node bun python3; do cp "$fx/stubs/bash" "$fx/stubs/$program"; done; chmod +x "$fx/stubs/"*
+for suite in scripts/hooks/run-hook-with-bash.test.mjs scripts/state/tests/rows.test.mjs; do
+    name=$(sed -n "s|.*--test-name-pattern '\([^']*\)' $suite\$|\1|p" "$fx/cheap")
+    if [ -n "$name" ] && grep -F "test('$name" "$repo/$suite" > /dev/null; then pass "the case picked by its name exists in $suite"; else fail "no test case is named '$name' in $suite"; fi
+done
+row=$(sed -n 's|.* TK_ROWS=\([A-Z0-9]*\) bash scripts/handover/chief-kit/test-tick-state-db\.sh$|\1|p' "$fx/cheap")
+if [ -n "$row" ] && grep -qxF "if want_row $row; then" "$repo/scripts/handover/chief-kit/test-tick-state-db.sh"; then pass "the tick suite has the row that is asked for"; else fail "the tick suite has no row '$row'"; fi
 printf 'scripts/a/test-run.sh\trun\t1\n' > "$fx/scripts/ci/final-check-scans.txt"
 shell=$(command -v bash)
 cheap_run() { ( cd "$fx" && BREAK="$1" RUNNER_TEMP="$fx/temp" PATH="$fx/stubs:$PATH" "$shell" -e "$fx/cheap" ) > "$fx/log" 2>&1; }
 if cheap_run nothing-breaks && [ "$(cat "$fx/temp/scans")" = scripts/a/test-run.sh ]; then pass "they are green when each of them is, and take the scans of the list"; else fail "the short checks are red without a reason: $(tail -n 3 "$fx/log")"; fi
-for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs run-hook-with-bash.test.mjs check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
+for broken in run-shell-tests.sh gen-commands-catalog.mjs gen-secrets-doc.mjs gen-tooling-catalog.sh gen-profiles-catalog.sh skill-listing.test.mjs run-hook-with-bash.test.mjs rows.test.mjs test-tick-state-db.sh retrieval-eval.py check-test-honesty.sh rows-are-sound test-minerva-brainstorming-anchors.sh version-write-lists.ts; do
     named=$broken; [ "$broken" != version-write-lists.ts ] || named=writers_are_listed
     if cheap_run "$broken"; then fail "the short checks are green although $broken is red"
     elif [ "$(grep -c '^FAIL ' "$fx/log")" = 1 ] && grep '^FAIL ' "$fx/log" | grep -F "$named" > /dev/null; then pass "red when $broken is, and only for it"
