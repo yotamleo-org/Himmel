@@ -1241,8 +1241,12 @@ install_native_hooks() {
     echo "  git gate hooks — core.hooksPath is set: packs staged in the git directory ($packs_dir), not in the tracked hooks directory"
   fi
   if [[ $payload_pre == absent ]]; then hpre=(--pre-absent); hop=create; else hpre=(--pre-text present); hop=replace; fi
-  _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" --field payload_checksums=true \
-    --post-text "$(cd "$packs_dir" && find . -type f -exec cksum {} + | LC_ALL=C sort)"
+  local sums
+  sums="$(cd "$packs_dir" && find . -type f -print0 | while IFS= read -r -d '' file; do
+      digest=$(prov_sha_file "$file") || exit 1
+      printf '%s  %s\n' "$digest" "$file"
+    done | LC_ALL=C sort)" || return 1
+  _native_hook_rec "$hop" tree "$packs_dir" git-hooks "${hpre[@]}" --field payload_checksums=true --post-text "$sums"
   if [[ $hooks_path_configured -eq 1 && ! "$TARGET" -ef "$HIMMEL_ROOT" ]]; then
     for script in scripts/precommit-packs/run.sh scripts/precommit-packs/canon.sh scripts/precommit-packs/gitleaks-default.toml scripts/guardrails/leak-classes.sh scripts/lib/staged-net-diff.sh; do
       if ! copy_recorded "$script"; then

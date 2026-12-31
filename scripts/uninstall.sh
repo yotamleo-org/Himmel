@@ -810,7 +810,10 @@ edited_since_install() {
   [ -n "$post" ] || return 1
   if [ "$2" = tree ]; then
     printf '%s' "$_edited_unit" | jq -e '.fields.payload_checksums' >/dev/null || return 1
-    sums="$(cd "$1" && find . -type f -exec cksum {} + | LC_ALL=C sort)" || return 0
+    sums="$(cd "$1" && find . -type f -print0 | while IFS= read -r -d '' file; do
+        digest=$(prov_sha_file "$file") || exit 1
+        printf '%s  %s\n' "$digest" "$file"
+      done | LC_ALL=C sort)" || return 0
     current="$(prov_sha_text "$sums")" || return 0
   else
     current="$(prov_sha_file "$1")" || return 0
