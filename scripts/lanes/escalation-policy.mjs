@@ -1,13 +1,6 @@
 // scripts/lanes/escalation-policy.mjs
 // Evaluates one escalation request against scripts/lanes/escalation-policy.json
 // (first matching rule wins) and appends the decision to the audit ledger.
-//
-//   node escalation-policy.mjs request.json
-//
-// Request: { threadId, ticket, caller, harness, trigger, from, to, touches[], writeState, stepsTaken }
-// Exit: 0 auto_escalate · 3 ask · 4 fail_closed · 2 bad input
-// The ledger is audit only. Its rows are counted to enforce the step cap, which can only
-// refuse more; no row is ever read as a grant.
 import { appendFileSync, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -213,6 +206,17 @@ function decideAndRecord(request, opts, ledgerPath, closed, locked) {
 }
 
 if (process.argv[1] && basename(process.argv[1]) === 'escalation-policy.mjs') {
+  if (process.argv[2] === '-h' || process.argv[2] === '--help') {
+    process.stdout.write(`escalation-policy.mjs - judge one escalation request against escalation-policy.json.
+
+Usage: node escalation-policy.mjs <request.json>
+Request: { threadId, ticket, caller, harness, trigger, from, to, touches[], writeState, stepsTaken }
+Prints the decision as JSON and records it in the audit ledger
+(HIMMEL_ESCALATION_LEDGER, default ~/.himmel/state/usage/escalation-ledger.jsonl).
+Exit codes: 0 auto_escalate, 2 unreadable request, 3 ask, 4 fail_closed.
+`);
+    process.exit(0);
+  }
   let request;
   try {
     request = JSON.parse(readFileSync(process.argv[2], 'utf8'));

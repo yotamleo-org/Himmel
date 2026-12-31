@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Run any noisy command, suppress output, print one OK/ERR line + log path.
-# Use to wrap verbose commands (npm install, build, test) so they don't spam
-# the session context. Caller can grep the log if more detail is needed.
-#
-# Usage:
-#   ./scripts/quiet-run.sh <label> -- <command...>
-#
-# Examples:
-#   ./scripts/quiet-run.sh npm-install -- npm install
-#   ./scripts/quiet-run.sh suite -- bash scripts/test-quiet-run.sh
-#
-# A third-party tool on another checkout runs directly, not through here:
-# label `suite` refuses a directory option aimed outside the worktree.
 set -euo pipefail
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/lib/chokepoint-seam-guard.sh"
@@ -90,6 +78,21 @@ while [ $# -gt 0 ]; do
             QR_MAX_BYTES="$2"; shift 2 ;;
         --max-bytes=*) QR_MAX_BYTES="${1#--max-bytes=}"; shift ;;
         --uncut) QR_UNCUT=1; shift ;;
+        -h|--help)
+            cat <<'USAGE'
+quiet-run.sh - run a noisy command, keep its output in a log and print one OK or ERR line.
+
+Usage: quiet-run.sh [--max-bytes N] [--uncut] <label> -- <command...>
+  --max-bytes N  size of the excerpt printed on a failure (default 16384)
+  --uncut        print the whole log
+Label `suite` is for test suites: it takes the station's suite lock and accepts only
+suites of this worktree.
+
+Environment: QUIET_RUN_MAX_BYTES, QUIET_RUN_UNCUT=1, SUITE_LOCK_WAIT (seconds to wait for the lock).
+Exit codes: the command's own, 2 usage or refusal, 96 seam guard refusal, 129, 130 or 143 on a signal;
+label suite also exits with the suite lock's code when the lock is not free.
+USAGE
+            exit 0 ;;
         *) break ;;
     esac
 done
