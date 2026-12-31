@@ -470,3 +470,4 @@ export async function resolveSpaceId(spaceKey: string): Promise<string> {
   if (!r.results?.length) throw new Error(`no Confluence space with key "${spaceKey}"`);
   return r.results[0].id;
 }
+
