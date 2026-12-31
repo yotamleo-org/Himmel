@@ -20,7 +20,6 @@ ENFORCED = (
 )
 FOLLOW_UPS = (
     "scripts/hooks/test-hook-chain-latency.sh",
-    "scripts/hooks/test-block-chokepoint-env-prefix.sh",
     "scripts/codex/hook-smoke-demo.sh",
     "scripts/hooks/bench-hook-stack.mjs",
 )

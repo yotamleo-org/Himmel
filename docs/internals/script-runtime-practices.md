@@ -132,7 +132,7 @@ on a slow host, capped inside that ceiling. Every deny path stays. Detail:
   pass's `ok - ` prefix). A fleet audit found 13 such sites across
   8 suites, 2 firing every run (#2029: a `.env` shield skipped 7
   cases on every primary checkout). Give a legitimate capability skip its own
-  counter in the summary line instead (`test-check-hud-drift.sh`'s `_skips`,
+  counter in the summary line instead (`_skips`,
   exit 77) — and don't let a setup shield "skip if it already exists": prefer
   `mktemp -d` per-run fixtures, and assert the shield engaged, not just that
   the suite passed.

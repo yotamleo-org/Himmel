@@ -2,7 +2,7 @@
 # evidence: keep-floor runs a safety suite that is in quarantine itself, although the CI matrix lists it, and with none in quarantine runs none of them again
 # verify: fix
 # mutate: scripts/lanes/test-keep-floor.sh::quarantined=$(awk -F'\t'
-# not-shown: GitHub Actions and its shard matrix (https://docs.github.com/en/actions), a stand-in runner answers the plan here; the 18 real suites (stand-ins that record their name) and macOS
+# not-shown: GitHub Actions and its shard matrix (https://docs.github.com/en/actions), a stand-in runner answers the plan here; the real safety suites (stand-ins that record their name) and macOS
 set -u
 
 ROOT="${EVIDENCE_REPO:-$PWD}"
@@ -28,12 +28,12 @@ group2() (
     done
     printf '[RUN ] %s\n' "${KF_G2_SUITES[@]}" > "$KF_REPO/plan"
     : > "$KF_REPO/scripts/ci/suite-tiers.tsv"
-    [ "$1" = none ] || printf '%s\tquarantine\tdemo\n' "${KF_G2_SUITES[9]}" > "$KF_REPO/scripts/ci/suite-tiers.tsv"
+    [ "$1" = none ] || printf '%s\tquarantine\tdemo\n' scripts/cr/test-blast-scope.sh > "$KF_REPO/scripts/ci/suite-tiers.tsv"
     : > "$work/ran"
     KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$work/manifest" kf_group2
 )
 
-echo "1. one of the 18 is in quarantine; the CI plan still lists it"
+echo "1. one of the safety suites is in quarantine; the CI plan still lists it"
 out=$(group2 one)
 printf '%s\n' "$out" | sed 's|scripts/.*/||; s/^/   | /' | cut -c1-150
 echo "   suites run by keep-floor itself:"
@@ -41,7 +41,7 @@ sed 's|.*/||; s/^/   | /' "$work/ran"
 [ "$(cat "$work/ran")" = scripts/cr/test-blast-scope.sh ] || no "the quarantined suite was counted as covered"
 echo "2. none is in quarantine"
 out=$(group2 none) || no "the all-covered check failed"
-grep -qF 'group 2 all 18 named suites exist' <<< "$out" || no "the check did not confirm full coverage"
+grep -qE 'group 2 all [0-9]+ named suites exist' <<< "$out" || no "the check did not confirm full coverage"
 printf '%s\n' "$out" | sed 's|scripts/.*/||; s/^/   | /' | cut -c1-150
 [ ! -s "$work/ran" ] || no "a suite without quarantine ran again"
 
