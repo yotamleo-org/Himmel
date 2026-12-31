@@ -16,7 +16,7 @@ vi.mock('node:child_process', async (orig) => {
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   isClaudeProc, jiraIsLoopback, jiraIsUnreachable, liveTestContext, liveTestGuard, markSession, parseOwnKeys, resolveTestProject,
@@ -347,13 +347,15 @@ describe('the session record a T3 start writes', () => {
     expect(() => readFileSync(join(home, '.himmel', 'state', 'live-test', 'claude-rel'), 'utf8')).toThrow(/ENOENT/);
   });
 
-  it('writes the mark to the marked claude ancestor absolute config dir when the worker has only a relative HIMMEL_CONFIG_DIR', () => {
+  it('writes the mark to the marked claude ancestor absolute config dir and skips a relative worker HIMMEL_CONFIG_DIR', () => {
     const ancDir = station({});
     const anc = claude(10, 1, [`HIMMEL_CONFIG_DIR=${ancDir}`, 'HIMMEL_JIRA_LIVE_TEST=ACME-1,ACME-2']);
     const root = fakeProc([init, anc, self(30, 10)]);
-    const env = { HIMMEL_CONFIG_DIR: 'relative-worker-cfg', CLAUDE_CODE_SESSION_ID: 'worker-rel' };
+    const rel = relative(process.cwd(), temp('live-test-rel-'));
+    const env = { HIMMEL_CONFIG_DIR: rel, CLAUDE_CODE_SESSION_ID: 'worker-rel' };
     markSession('own=ACME-1', { procRoot: root, pid: 30, env });
     expect(readFileSync(join(ancDir, 'state', 'live-test', 'worker-rel'), 'utf8')).toBe(`ACME-1\t${ancDir}\n`);
+    expect(() => readFileSync(join(rel, 'state', 'live-test', 'worker-rel'), 'utf8')).toThrow(/ENOENT/);
     expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_CONFIG_DIR: 'elsewhere', CLAUDE_CODE_SESSION_ID: 'worker-rel' } }))
       .toEqual({ set: true, ownKeys: ['ACME-1'], configDir: ancDir });
   });
