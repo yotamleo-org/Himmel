@@ -633,13 +633,21 @@ class ProofValidateMoveAndForwarder(unittest.TestCase):
             moved.write_text(target_body, encoding='utf-8')
         return handover, kit, moved, old
 
-    def test_moved_live_remainder_without_home_returns_empty(self):
+    def test_moved_live_remainder_without_home_resolves_path_home_and_fails_closed(self):
         spec = importlib.util.spec_from_file_location('proof_validate_moved', MOVED_VALIDATE)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         env = {k: v for k, v in os.environ.items() if k not in ('HOME', 'TICKET_STATUS_STATE_DIR')}
-        with mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(mod.live_remainder(KP + '-9848'), ([], []))
+        fake_home = self.t / 'pw-home'
+        (fake_home / '.himmel' / 'state' / 'status-events.jsonl').mkdir(parents=True)
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(mod.Path, 'home', return_value=fake_home):
+            blocking, unreadable = mod.live_remainder(KP + '-9848')
+        self.assertEqual(blocking, [])
+        self.assertTrue(unreadable and str(fake_home) in unreadable[0], unreadable)
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(mod.Path, 'home', side_effect=RuntimeError('no home')):
+            blocking2, unreadable2 = mod.live_remainder(KP + '-9848')
+        self.assertEqual(blocking2, [])
+        self.assertEqual(unreadable2, ['status log unreadable (HOME is unset and no home directory could be resolved)'])
 
     def test_old_path_forwards_cli_args_exit_code_and_symlinked_kit(self):
         standin = 'import json, sys\nprint(json.dumps(sys.argv[1:]))\nsys.exit(42)\n'

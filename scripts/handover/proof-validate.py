@@ -148,9 +148,16 @@ def live_remainder(key):
     default 90 s), under the 100 s the Jira CLI waits for the validator; what it cannot finish is unreadable, never nothing.
     Returns (blocking, unreadable): what stops a CLOSE (open code work, an owed chief or operator line, a body that records no
     remainder) and what could not be read."""
-    home = os.environ.get('HOME')
-    state = os.environ.get('TICKET_STATUS_STATE_DIR') or (os.path.join(home, '.himmel', 'state') if home else '')
-    log = os.path.join(state, 'status-events.jsonl') if state else ''
+    state = os.environ.get('TICKET_STATUS_STATE_DIR')
+    if not state:
+        home = os.environ.get('HOME')
+        if not home:
+            try:
+                home = str(Path.home())
+            except RuntimeError:
+                return [], ['status log unreadable (HOME is unset and no home directory could be resolved)']
+        state = os.path.join(home, '.himmel', 'state')
+    log = os.path.join(state, 'status-events.jsonl')
     budget = float(os.environ.get('PROOF_REMAINDER_BUDGET_SECS') or '90')
     deadline = time.monotonic() + budget
     try:
