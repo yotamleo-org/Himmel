@@ -39,13 +39,15 @@ const SETTINGS_SKIP = existsSync(SETTINGS)
   : '.claude/settings.json (PRIVATE_PATHS) is absent — public mirror / adopter checkout lacks the private fixture this suite is the spec for';
 const test = (name, fn) => baseTest(name, SETTINGS_SKIP ? { skip: SETTINGS_SKIP } : {}, fn);
 
+const ungate = (command) => Object.values(ENTRY_GATES).reduce((text, gate) => text.replace(gate, ''), command);
+
 function unwire(text) {
   const settings = JSON.parse(text);
   for (const groups of Object.values(settings.hooks)) {
     for (const group of groups) {
       group.hooks = group.hooks.flatMap((hook) => {
         const whole = readPhaseEntry(hook.command)?.today ?? String(hook.command || '');
-        const command = Object.values(ENTRY_GATES).reduce((text, gate) => text.replace(gate, ''), whole);
+        const command = ungate(whole);
         if (!command.startsWith(WIRED_LAUNCHER)) return [hook];
         const scripts = [...new Set(
           [...command.matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((m) => m[1])
@@ -512,7 +514,7 @@ test('accepts a known hook script under a foreign event key (appended)', () => {
 
     const after = JSON.parse(readFileSync(fixture, 'utf8'));
     const wired = commands(after).filter((c) =>
-      c.startsWith(WIRED_LAUNCHER));
+      ungate(c).startsWith(WIRED_LAUNCHER));
     assert.equal(wired.length, SCRIPT_COUNT);
     const stopCommands = after.hooks.Stop.flatMap((g) => g.hooks).map((h) => h.command);
     assert.ok(stopCommands.includes(planted),
