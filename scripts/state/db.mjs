@@ -697,6 +697,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
       if (type === 'heading') throw new StateDbError('bad-call', 'the heading is written with row heading');
       if (type === 'run') throw new StateDbError('bad-call', 'only scripts/state/import-runs.mjs can write run rows');
       if (type === 'branch' || type === 'worktree') throw new StateDbError('bad-call', 'only scripts/state/tree-rows.mjs can write branch and worktree rows');
+      if (type === 'pull') throw new StateDbError('bad-call', 'only the state feed can write pull rows');
       if (['answer', 'answered_by', 'tries'].some((k) => Object.hasOwn(data, k))) throw new StateDbError('bad-call', 'a new row cannot carry an answer or attempts');
       if (typeof type !== 'string' || !/^[a-z]{1,64}$/.test(type) || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
       const same = tx.get(`SELECT id FROM rows WHERE type=? AND state IN ('open','claimed')
@@ -714,6 +715,7 @@ export function writeRow(db, op, { actor, role, id, prev, type, level, data = {}
     if (!cur) throw new StateDbError('row-conflict', `no row ${id}`);
     if (cur.type === 'run') throw new StateDbError('bad-call', 'only scripts/state/import-runs.mjs can write run rows');
     if (cur.type === 'branch' || cur.type === 'worktree') throw new StateDbError('bad-call', 'only scripts/state/tree-rows.mjs can write branch and worktree rows');
+    if (cur.type === 'pull') throw new StateDbError('bad-call', 'only the state feed can write pull rows');
     if (type && cur.type !== type) throw new StateDbError('bad-call', 'wrong row type');
     const refuse = (why) => { throw new StateDbError('row-conflict', `row ${id} is ${why}`); };
     if (cur.type === 'chieforder') throw new StateDbError('bad-call', 'use lines.mjs rollback');
