@@ -218,10 +218,13 @@ mkdir -p "$di/plugins" && mv "$di/scripts/testpkg" "$di/plugins/" && git -C "$di
 rc=0
 ( cd "$di" && GIT_INDEX_FILE="$di/other-index" bash "$SIG_SH" >/dev/null 2>&1 ) || rc=$?
 assert_eq "a caller's GIT_INDEX_FILE does not hide a package (exit 1)" "1" "$rc"
+mkdir -p "$di/scripts/lanes/bench/fixtures/x" "$di/plugins/upper"
+printf '%s\n' '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' | tee "$di/scripts/lanes/bench/fixtures/x/package.json" "$di/plugins/upper/PACKAGE.JSON" >/dev/null
+git -C "$di" add -A || exit 1
 for v in LITERAL GLOB NOGLOB ICASE; do
     rc=0
-    outv=$( cd "$di" && env "GIT_${v}_PATHSPECS=1" bash "$SIG_SH" 2>&1 ) || rc=$?
-    assert_eq "a caller's GIT_${v}_PATHSPECS does not change the answer" "1 yes" "$rc $(grepq "$outv" 'cannot run in plugins/testpkg' && echo yes || echo no)"
+    outv=$( cd "$di" && env "GIT_${v}_PATHSPECS=1" bash "$SIG_SH" 2>/dev/null ) || rc=$?
+    assert_eq "a caller's GIT_${v}_PATHSPECS does not change the folders read" "1      plugins/testpkg" "$rc $(grep '^     ' <<< "$outv")"
 done
 rm -rf "$di"
 
