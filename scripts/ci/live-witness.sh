@@ -290,6 +290,7 @@ _lw_cli_run() {
   (
     live_witness_env "$_home"
     if [ "${HANDOVER_DIR+x}" = x ]; then export HANDOVER_DIR="$_hroot"; fi
+    unset HIMMEL_CONFIG_DIR HIMMEL_BUCKET_DIR
     exec "$@"
   )
   _lw_cmdrc=$?

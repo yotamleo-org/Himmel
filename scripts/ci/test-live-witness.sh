@@ -112,6 +112,15 @@ else
   fail "W7d: the command inherited an unexpected HANDOVER_DIR"
 fi
 
+echo "== W7e: exported config and bucket folders do not lead out of the decoy =="
+for seam in HIMMEL_CONFIG_DIR HIMMEL_BUCKET_DIR; do
+  mkdir -p "$sb/$seam"
+  out=$(env "$seam=$sb/$seam" bash "$LW" run --label x -- bash -c ': > "${!1:-$HOME/.himmel}/x"' _ "$seam" 2>&1)
+  rc=$?
+  if [ "$rc" -eq 86 ]; then pass "W7e $seam: exit 86"; else fail "W7e $seam: expected 86, got $rc; out: $out"; fi
+  if [ -z "$(ls -A "$sb/$seam")" ]; then pass "W7e $seam: the caller's folder stays empty"; else fail "W7e $seam: the command wrote the caller's folder"; fi
+done
+
 echo "== W8: an existing .claude.json does not make an absent .claude look removed =="
 mkdir -p "$sb/acct8"
 printf '{}\n' > "$sb/acct8/.claude.json"
