@@ -78,7 +78,7 @@ awk '
             early = action ~ /^"/; registered = FNR; trapbody = bodyword
         }
         rest = code
-        while (match(rest, /(^|[;&|]|[$]\(|\140)[[:space:]]*((command|env|--|[[:alpha:]_][[:alnum:]_]*=("[^"]*"|\047[^\047]*\047|[^[:space:]]+))[[:space:]]+)*mktemp[[:space:]]+[^);&|\140]*/)) {
+        while (match(rest, /(^|[;&|]|[$]\(|\140)[[:space:]]*((command|env|--|[[:alpha:]_][[:alnum:]_]*=("[^"(\140]*"|\047[^\047]*\047|[^"(\047\140[:space:]]*))[[:space:]]+)*mktemp[[:space:]]+[^);&|\140]*/)) {
             call = substr(rest, RSTART, RLENGTH); lhs = substr(rest, 1, RSTART - 1)
             rest = substr(rest, RSTART + RLENGTH)
             substitution = call ~ /^([$]\(|\140)/
