@@ -170,8 +170,8 @@ test("a record over the limit says that it is cut, and one at the limit does not
 });
 
 test("every pull step renders through the way view and legacy merge steps keep words for the record", () => {
-  const github: Facts["github"] = new Map([[12, { ci: "none", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }]]);
   for (const name of PULL_STEPS) {
+    const github: Facts["github"] = new Map([[12, { ci: "none", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: name === "Draft", head: HEAD, updatedAt: at(1) }]]);
     const el = page(facts([pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: name, since: at(1), waits_for: "", hold_reason: "", checks: "none", conflict: "no", queued: name === "Queued to merge" ? "yes" : "no", merged_at: name === "Merged" ? at(1) : "" })], undefined, { github }));
     if (name === "Merged") expect(sentence(el)).toContain("1 pull request is recorded as merged");
     else expect(row(el, 12)).toContain(name);
@@ -318,6 +318,36 @@ test("a fresh GitHub failure, conflict, pass or merge overrides a saved Checks r
   expect(sentence(el)).toContain("1 pull request is recorded as merged and still listed as open.");
   expect(row(el, 16)).toContain("A check failed");
   expect(row(el, 16)).toContain("Also queued to merge");
+});
+
+test("stale cached GitHub errors, offline worker CI, ready-for-review Draft clearing, and agreeing check timestamps follow precedence", () => {
+  const ghError = Object.fromEntries(IDS.map((id) => [id, { state: id === "github" ? "error" : "ok", stale: false, ...(id === "github" ? { reason: "offline" } : {}) }])) as Record<SrcId, Src>;
+  const cachedGh: Facts["github"] = new Map([
+    [12, { ci: "red", conflict: true, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(2) }],
+  ]);
+  const clearedRow = page(facts([
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Checks passed", since: at(1), waits_for: "merge program", hold_reason: "", checks: "passed", conflict: "no", queued: "no", merged_at: "" }),
+  ], undefined, { github: cachedGh, sources: ghError }));
+  expect(row(clearedRow, 12)).toContain("Checks passed");
+  expect(row(clearedRow, 12)).not.toContain("Clashes with main");
+
+  const offlineHeld = page(facts([
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "On hold", since: at(2), waits_for: "chief", hold_reason: "Paused", checks: "none", conflict: "no", queued: "no", merged_at: "" }),
+  ], undefined, { github: null, sources: ghError, workers: { "PROJ-2": [{ pr: 12, head: HEAD, ci: "red" }] } }));
+  expect(row(offlineHeld, 12)).toContain("On hold");
+  expect(groups(offlineHeld).map(([label]) => label)).toContain("The chief has to act: 1");
+
+  const readyGh: Facts["github"] = new Map([
+    [12, { ci: "none", conflict: false, branch: "proj-2-review", title: "Count", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+    [13, { ci: "running", conflict: false, branch: "proj-3-draft", title: "Repeat", bot: false, draft: false, head: HEAD, updatedAt: at(1) }],
+  ]);
+  const readyAndWait = page(facts([
+    pullOpen("p12", { repo: "o/n", number: 12, ticket: "PROJ-2", head: HEAD, step: "Draft", since: at(5), waits_for: "agent", hold_reason: "", checks: "none", conflict: "no", queued: "no", merged_at: "" }),
+    pullOpen("p13", { repo: "o/n", number: 13, ticket: "PROJ-3", head: HEAD, step: "Checks running", since: at(6), waits_for: "", hold_reason: "", checks: "running", conflict: "no", queued: "no", merged_at: "" }),
+  ], undefined, { github: readyGh }));
+  expect(row(readyAndWait, 12)).toContain("No step recorded yet");
+  expect(row(readyAndWait, 12)).not.toContain("Draft");
+  expect(row(readyAndWait, 13)).toMatch(/Checks runningWaiting since .*, 6 hours/);
 });
 
 test("a later update to a pull row for an older head does not displace the current head row", () => {

@@ -117,6 +117,7 @@ const same = (a: string | null, b: string | null) => !!a && !!b && a.toLowerCase
 const keysIn = (text: string, any = false) => (text.match(any ? /\b[a-z][a-z0-9]*-\d+/gi : /\b[A-Z][A-Z0-9]*-\d+\b/g) ?? []).map((k) => k.toUpperCase());
 
 const ROW_STEP: Partial<Record<NonNullable<Pr["pullStep"]>, StepId>> = {
+  Draft: "review/open",
   "Clashes with main": "review/conflict",
   "A check failed": "checks/failing",
   "Checks running": "checks/running",
@@ -154,7 +155,7 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
     const ticket = [p.ticket ?? "", pRow?.ticket ?? "", ...keysIn(p.branch, true), ...keysIn(live?.title ?? "")].find(known) ?? null;
     const held = [p.number, p.ticket, ticket].some((name) => name != null && name !== "" && parked.has(`${p.repo}#${name}`.toLowerCase()));
     const prDraft = live ? live.draft : p.draft;
-    const derived = pullStepOf({ row: pRow, gh: live, head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: prDraft, workerCi: word, plain });
+    const derived = pullStepOf({ row: pRow, gh: live, ghFresh: f.sources.github.state === "ok", head: prHead, headSince: f.db?.headSince?.get(ref), mergedInGit: mine && !!merged?.has(p.number), held: held && REPLACEABLE.has(seen), draft: prDraft, workerCi: word, plain });
     const go = mine && !!p.head && (!live?.head || live.head === p.head) && signed.has(`${p.number}@${p.head}`);
     const isDraft = derived && !("merged" in derived) && derived.step === "Draft";
     const baseStep: StepId = !REPLACEABLE.has(seen) ? seen : held ? "checks/parked" : isDraft ? "review/open" : go && !prDraft ? "go/signed" : seen;
@@ -455,7 +456,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     openPullRequests,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
-    way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, merged: mergedPrs, plain }) : null,
+    way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", merged: mergedPrs, plain }) : null,
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, owing.noCause, now),
