@@ -15,9 +15,9 @@ const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding:
 
 test('canonical glossary loads and validates', () => {
   const g = loadGlossary();
-  assert.equal(g.steps.length, 11);
+  assert.equal(g.steps.length, 10);
   assert.equal(g.words.length, 15);
-  assert.equal(loadGlossary(DEFAULT_GLOSSARY_PATH).steps.length, 11);
+  assert.equal(loadGlossary(DEFAULT_GLOSSARY_PATH).steps.length, 10);
 });
 
 test('unknown keys resolve to undefined', () => {
@@ -56,7 +56,7 @@ test('CLI', () => {
 
     const v = run('validate');
     assert.equal(v.status, 0);
-    assert.match(v.stdout, /11 steps, 15 words/);
+    assert.match(v.stdout, /10 steps, 15 words/);
     assert.equal(run('validate', '--file', bad).status, 2);
     assert.match(run('validate', '--file', noSteps).stderr, /"steps"/);
     assert.match(run('validate', '--file', dup).stderr, /duplicate/);

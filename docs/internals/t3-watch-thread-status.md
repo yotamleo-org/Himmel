@@ -225,7 +225,7 @@ question gives no row:
   is running. It also comes when an update renamed an index or a field of a thread, a turn or a run that the script
   needs, added a field to a run, a loss note or a linked pull request, or uses a new kind of request in a child thread.
   A Claude thread whose last turn completed has a list of runs (`pendingBackgroundTasks`), so a missing one counts as
-  renamed there. A thread whose turns all failed, and a thread of another agent, may have none. If T3 renames the whole
-  loss note (`restartCancelledBackgroundWork`), the script cannot tell that from a turn without a loss. One single
-  thread in such a form stops the look for all threads. Nobody is woken after that point. When a list is printed all the
-  same, the threads marked `woken` in it did get their message.
+  renamed there. A thread whose turns all failed, and a thread of another agent, may have none. It also comes when a turn
+  holds a list shaped like the loss note under another name than `restartCancelledBackgroundWork`. One single thread in
+  such a form stops the look for all threads. Nobody is woken after that point. When a list is printed all the same, the
+  threads marked `woken` in it did get their message.

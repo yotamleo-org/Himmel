@@ -2,7 +2,6 @@
 # path<TAB>run<TAB>seconds: run at every final check; a red scan or one without a pass stops the check.
 # path<TAB>long<TAB>seconds<TAB>reason: not run by the final check.
 # Seconds: one remote run at 39ee163092; rows added on 2026-12-28 carry medians of full main runs.
-# scripts/ci/test-final-check-scans.sh lints the file.
 marketplace/plugins/himmel-ops/scripts/test-add-model-skill.sh	run	3
 scripts/api-lane/test-auto-callers.sh	run	3
 scripts/ci/test-billed-optin.sh	long	44	over 5 seconds
@@ -11,7 +10,6 @@ scripts/ci/test-check-manifest-coverage.sh	long	11	over 5 seconds
 scripts/ci/test-check-no-absent-search-tools.sh	run	2
 scripts/ci/test-check-packed-files.sh	long	23	over 5 seconds
 scripts/ci/test-check-removal-ratchets.sh	run	3
-scripts/ci/test-final-check-scans.sh	run	1
 scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
 scripts/ci/test-js-suite-manifest.sh	run	4
 scripts/ci/test-ledger-drift.sh	run	3

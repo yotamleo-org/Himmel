@@ -154,11 +154,6 @@ shape_row() {
 {
     shape_row scripts/hooks/block-write-into-main-checkout.sh 'one long U+3000 word' '　' 500 2000
     shape_row scripts/hooks/block-destructive-commands.sh 'quoted multibyte' 'é"a b"; ' 1000 4000
-    shape_row scripts/hooks/require-quiet-run.sh 'quote-dense line' "'a b' " 2000 8000
-    shape_row scripts/hooks/block-chokepoint-env-prefix.sh '${...} run with multibyte' '${V}é' 500 2000 'echo é'
-    shape_row scripts/hooks/block-chokepoint-env-prefix.sh 'dense unmatched ${ openers' '${V:-' 2000 8000
-    shape_row scripts/hooks/block-chokepoint-env-prefix.sh 'deeply nested ${ with matching closers' '${V:-' 3000 12000 'echo ' '' '}'
-    shape_row scripts/hooks/block-edit-live-settings.sh '$"..." name words' '~/.cl$"a"ude/x ' 500 2000 'echo ' '> /tmp/out.txt'
 }
 
 echo

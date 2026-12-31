@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openWriter, migrate, transact, acquireLease } from '../db.mjs';
+import { openWriter, migrate, transact, acquireLease, writeHeading, writeLine } from '../db.mjs';
 import { apply, changes, ledgerRows, needRows, orderRows, wanted } from '../import-work.mjs';
 
 const ev = (kind, subject, body, ts) => ({ ts, kind, subject, actor: 'seed', actor_role: 'ingest', trust: 'claim', source: 'status-fixture', pid: 1, host: 'h', body });
@@ -68,8 +68,21 @@ export function wayEvents(now = new Date()) {
   return [seen(21, 'proj-1-month', B, 90), step('PROJ-1', 21, B, 'go-signed', 72), seen(22, 'proj-7-print', C, 60), step('PROJ-7', 22, C, 'go-signed', 50), seen(22, 'proj-7-print', D, 26), step('PROJ-2', 12, HEAD, 'judge', 5)];
 }
 
+function seedOrder(db) {
+  const by = { actor: 'seed', role: 'chief' }, check = { check: () => {} };
+  const line = (what, place, sentence, x = {}) => writeLine(db, { ...by, data: { what, place, owner: 'seed', why: 'the first order', ...(sentence ? { sentence } : {}), ...x } }, check).id;
+  const back = ['Add a dark colour set', 'Translate the menu'].map((what) => line(what, 'front'));
+  for (const id of back) writeLine(db, { ...by, id, data: { place: 'behind', why: 'the import is needed first' } }, check);
+  line('Draw the month faster', 'front', 'Done and checked. It goes in tonight.');
+  line('Mail the weekly report', 'front', 'The mail is written. Sending it at the right hour is still missing.');
+  line('Share a month', 'front', 'Begins when the import is in.');
+  line('A calendar for a whole team', 'parked');
+  writeHeading(db, { ...by, data: { text: "Get the calendar onto everybody's phone", why: 'the first order' } }, check);
+  line('Import events from a phone', 'front', 'Two of three kinds of event file work. The third is being tested.', { rank: '1', why: 'phones first' });
+}
+
 /** events = more rows of [kind, subject, body, ts], in the order they are written. */
-export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, waves = false, pieces = false, events = [], now = new Date() } = {}) {
+export function seedStatusDb(scratch, { populated = true, enabled = true, absent = false, multi = false, work = false, top = false, waves = false, pieces = false, events = [], now = new Date() } = {}) {
   const d = dirs(scratch);
   fs.chmodSync(scratch, 0o700);
   fs.mkdirSync(d.home, { recursive: true, mode: 0o700 });
@@ -115,6 +128,7 @@ export function seedStatusDb(scratch, { populated = true, enabled = true, absent
   }
   if (work) apply(null, db, changes([], { rows: workRows(now, waves), read: [] }), () => {});
   if (pieces) apply(null, db, changes([], pieceRows(scratch, now)), () => {});
+  if (top) seedOrder(db);
   if (enabled) transact(db, (tx) => tx.cache("UPDATE ingest_runs SET ended=?, outcome='complete' WHERE run='seed-run'", [ts]), { fence: { generation: 1, run: 'seed-run' } });
   db.close();
   return { ...d, env: { HOME: d.home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: d.root, GH_CMD: seedGithub(scratch) } };
@@ -202,5 +216,5 @@ export function seedSources(scratch, { now = new Date() } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [scratch, mode] = process.argv.slice(2);
-  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' || mode === 'waves', waves: mode === 'waves', pieces: mode === 'pieces', events: mode === 'way' ? wayEvents() : [] })));
+  process.stdout.write(JSON.stringify(mode === 'sources' ? seedSources(scratch) : seedStatusDb(scratch, { populated: mode !== 'empty' && mode !== 'absent', enabled: mode !== 'disabled', absent: mode === 'absent', multi: mode === 'multi', work: mode === 'work' || mode === 'waves' || mode === 'top', top: mode === 'top', waves: mode === 'waves', pieces: mode === 'pieces', events: mode === 'way' ? wayEvents() : [] })));
 }

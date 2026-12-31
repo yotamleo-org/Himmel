@@ -26,10 +26,6 @@
       "ui": "Waiting for another change to merge"
     },
     {
-      "internal": "Review not settled after three rounds",
-      "ui": "Waiting for a review decision (limit reached)"
-    },
-    {
       "internal": "Launch refused, chief must answer",
       "ui": "Start blocked, awaiting chief"
     },
@@ -151,7 +147,6 @@
     "built/vm": "Waiting for test machine",
     "built/local": "Agents reviewing",
     "built/fix": "Fixing review findings",
-    "built/limit": "Waiting for a review decision (limit reached)",
     "built/prepush": "Ready to open pull request",
     "built/rebase": "Needs the latest code",
     "built/held": "Waiting for another change to merge",

@@ -329,13 +329,47 @@ def unusable_fetch_reason(text: str, cut: bool = True) -> str | None:
 
 
 _HARVESTED_SECTION_RE = re.compile(r"(?ms)^## Harvested content[ \t]*\r?\n(?:<!--.*?-->[ \t]*\r?\n)?(.*?)(?=^## |\Z)")
+_FETCH_HEADING_RE = re.compile(r"(?m)^## Harvested content[ \t]*\n")
+_FETCH_STAMP_RE = re.compile(
+    r"<!-- harvest-clips \S+ via \S+ (?:chars=(\d{1,12}) sha256=([0-9a-f]{64}) )?\(.*\) -->\n\n"
+)
 
 
-def junk_fetch_section(fm: dict, body: str):
+def junk_fetch_section(fm: dict, body: str) -> tuple[int, int] | None:
+    """Return the bounds that can be replaced when a stored fetch needs a retry.
+
+    A legacy stamp cannot tell whether lines after the first notice line came
+    from the fetch, so leave those lines in the clip.
+    """
     if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
         return None
-    m = _HARVESTED_SECTION_RE.search(body)
-    return m if m and unusable_fetch_reason(m.group(1), cut=False) else None
+    heading = _FETCH_HEADING_RE.search(body)
+    if not heading:
+        return None
+    stamp = _FETCH_STAMP_RE.match(body, heading.end())
+    if not stamp:
+        return None
+    start = stamp.end()
+    if stamp[1]:
+        end = start + int(stamp[1])
+        article = body[start:end]
+        if body[end:end + 2] != "\n\n" or hashlib.sha256(article.encode()).hexdigest() != stamp[2]:
+            return None
+        if flagged_thin_article(fm) or unusable_fetch_reason(article, cut=False):
+            return heading.start(), end + 2
+        return None
+
+    span = fetched_span(body)
+    if not span or span[2]:
+        return None
+    notice = body[start:span[1]].rstrip()
+    first_line, _, rest = notice.partition("\n")
+    if re.search(r"(?m)^## |\n[ \t]*\n", notice) or len(re.findall(r"\w+", notice)) > BOT_CHECK_MAX_WORDS:
+        return None
+    if _BOT_CHECK_RE.search(first_line):
+        end = start + len(first_line) + 1 if rest else span[1]
+        return heading.start(), end
+    return None
 
 
 def _source_text(body: str) -> str:
@@ -1585,8 +1619,10 @@ def flagged_thin_article(fm: dict) -> bool:
 
 
 def reharvest_due(fm_raw: str, fm: dict, body: str) -> bool:
+    if fm.get("harvest_skill") in BACKEND_REGISTRY and _FETCH_HEADING_RE.search(body):
+        return junk_fetch_section(fm, body) is not None
     return (not already_harvested(fm_raw) or stamped_thin(fm, body) or flagged_thin_article(fm)
-            or junk_fetch_section(fm, body) is not None or stamped_youtube_partial(fm))
+            or stamped_youtube_partial(fm))
 
 
 ARTICLE_RETRY_MAX_AGE_DAYS = 2
@@ -1774,19 +1810,22 @@ def write_pending_report(vault: Path, clips: list) -> tuple[int, int]:
     deferred, attention = [], []
     for p in clips:
         try:
-            fm, fm_raw, _b, ok = parse_frontmatter(p.read_text(encoding="utf-8"))
+            fm, fm_raw, body, ok = parse_frontmatter(p.read_text(encoding="utf-8"))
         except Exception:
             continue
         if not ok or fm.get("harvest_status") != "partial":
             continue
         rel = p.relative_to(vault).with_suffix("").as_posix()
         line = f"- [[{rel}]] — {pending_reason(fm)}, deferred {fm.get('harvest_defer_count') or 0}/{DEFER_ATTENTION_AFTER}"
-        (attention if fm.get("harvest_needs_attention") == "true" else deferred).append(line)
+        if fm.get("harvest_skill") in BACKEND_REGISTRY and not reharvest_due(fm_raw, fm, body):
+            attention.append(line + "; stored fetch needs manual review")
+        else:
+            (attention if fm.get("harvest_needs_attention") == "true" else deferred).append(line)
     out = [f"# Harvest pending — {TODAY}", "",
            "Deferred partials do not block .harvest.done; they are retried each run.", "",
            "## Deferred", ""] + (deferred or ["(none)"]) + [
            "", "## Needs attention", "",
-           f"Deferred {DEFER_ATTENTION_AFTER}+ times; no longer retried. Fix the source or the clip, then remove harvest_needs_attention.", ""
+           f"Deferred {DEFER_ATTENTION_AFTER}+ times or needs manual review. Fix the source or the clip, then remove harvest_needs_attention if present.", ""
            ] + (attention or ["(none)"])
     (vault / PENDING_REPORT).write_text("\n".join(out) + "\n", encoding="utf-8")
     return len(deferred), len(attention)
@@ -1993,15 +2032,20 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         if on_disk != text:
             return ("~", "partial (thin-body): the clip changed while it was fetched; nothing written (credit spent), re-run to retry", injection_hits)
         served_by = getattr(chain, "last_backend", None) or "firecrawl"
+        article = md.replace("\r\n", "\n").replace("\r", "\n").strip()
+        digest = hashlib.sha256(article.encode()).hexdigest()
         section = (
             f"## Harvested content\n"
-            f"<!-- harvest-clips {TODAY} via {served_by} ({canonical}) -->\n\n"
-            f"{md.strip()}\n\n"
+            f"<!-- harvest-clips {TODAY} via {served_by} chars={len(article)} sha256={digest} ({canonical}) -->\n\n"
+            f"{article}\n\n"
         )
-        base = body[:junk.start()] + body[junk.end():] if junk else body
-        new_body, insert_ok = insert_harvested_section(base, section)
-        if not insert_ok:
-            return ("x", "failed (G-3, credit spent): firecrawl insert altered original body content", injection_hits)
+        if junk:
+            start, end = junk
+            new_body = body[:start] + section + body[end:]
+        else:
+            new_body, insert_ok = insert_harvested_section(body, section)
+            if not insert_ok:
+                return ("x", "failed (G-3, credit spent): firecrawl insert altered original body content", injection_hits)
         fc_hits = scan_injection(md)
         merged_hits = injection_hits + [h for h in fc_hits if h not in injection_hits]
         markers = {

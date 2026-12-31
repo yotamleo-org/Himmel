@@ -4,6 +4,7 @@
 # controls show a truly absent list is still a miss. bash 3.2-safe.
 # shellcheck disable=SC2329  # the reader functions are called by name
 set -u
+export HIMMEL_BILLED_OK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ "$(id -u)" -eq 0 ]; then

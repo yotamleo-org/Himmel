@@ -104,7 +104,7 @@ test("settingsCommand spells exactly the argv the server runs, for every action 
     ["config.commitRules", "tracker", "jira"], ["config.commitRules", "ticket-id-required", "off"],
     ["config.tracker", "team-mode", "on"], ["config.tracker", "team-mode", "off"],
     ["config.paths", "handover-root", "/srv/state/handovers"], ["config.paths", "luna-vault", "/srv/My Vault"],
-    ...["pipeline", "graphmap", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
+    ...["pipeline", "qmd", "doctor"].flatMap((t) => [["cadence.arm", t, undefined], ["cadence.disarm", t, undefined]] as [string, string, undefined][]),
   ];
   expect(new Set(cases.map((c) => c[0]))).toEqual(new Set(table.keys()));
   for (const [action, target, value] of cases) {

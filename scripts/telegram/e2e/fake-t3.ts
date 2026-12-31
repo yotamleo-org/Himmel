@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 const dir = process.env.E2E_T3_DIR!;
 const argv = process.argv.slice(2);
-const state = JSON.parse(readFileSync(join(dir, "threads.json"), "utf8")) as { threads: any[]; real?: { bin: string; home: string; thread: string; alias: string }; sendDelayMs?: number };
+const state = JSON.parse(readFileSync(join(dir, "threads.json"), "utf8")) as { threads: any[]; real?: { bin: string; home: string; thread: string; alias: string }; sendDelayMs?: number; listDelayMs?: number };
 const verb = argv[1];
 const id = argv[2];
 const stdin = verb === "send" && argv.includes("-") ? await Bun.stdin.text() : "";
@@ -26,6 +26,7 @@ if (state.real) {
 }
 
 const found = state.threads.find((t) => t.threadId === id);
+if (verb === "list") await Bun.sleep(state.listDelayMs ?? 0);
 if (verb === "list") done(0, JSON.stringify(state.threads.map(({ reply, ...t }) => t)));
 if (!found) { process.stderr.write(`fake-t3: no thread ${id}\n`); done(1); }
 if (verb === "show") {
