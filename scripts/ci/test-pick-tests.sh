@@ -43,7 +43,7 @@ printf '^scripts/ui/\tbun:scripts/ui\n' >> "$fx/table.tsv"
 is "a program in a folder of Bun tests picks the folder" "bun:scripts/ui " scripts/ui/public/app.js
 is "a changed test there picks itself alone" "scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts
 is "both together pick the folder and the test, which the check before the upload runs alone" "bun:scripts/ui scripts/ui/tests/x.test.ts " scripts/ui/tests/x.test.ts scripts/ui/public/app.js
-is "a page of text there starts nothing" "" scripts/ui/README.md
+is "a README there starts nothing" "" scripts/ui/README.md
 is "a file no rule reaches picks nothing" "" docs/note.md
 if grep -qxF 'no test of its own: docs/note.md' "$fx/err"; then pass "and is named"; else fail "unreached file not named"; fi
 
@@ -92,6 +92,7 @@ done << 'ROWS'
 scripts/config-ui/public/app.js scripts/config-ui
 scripts/config-ui/agui-web/src/poll.ts scripts/config-ui
 scripts/telegram/run.ts scripts/telegram
+scripts/telegram/run-prompt.md scripts/telegram
 ROWS
 if [ -z "$missing" ]; then pass "every suite the table names exists"; else fail "table names missing suites:$missing"; fi
 

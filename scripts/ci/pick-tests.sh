@@ -74,7 +74,7 @@ NO_TESTS=$no_tests awk '
             hit = 0
             many = split(targets[r], want, " ")
             for (w = 1; w <= many; w++) {
-                if (want[w] ~ /^bun:/ && (is_test(path) || path ~ /\.md$/)) continue
+                if (want[w] ~ /^bun:/ && (is_test(path) || name == "README.md")) continue
                 if (want[w] ~ /^(package|go|bun):/) { pick(want[w], "table: " path); continue }
                 re = glob(want[w])
                 for (file in in_tree) if (file ~ re) pick(file, "table: " path)
