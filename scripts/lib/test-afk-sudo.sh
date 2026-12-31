@@ -1933,7 +1933,7 @@ expect_ask "a results bullet for a doc that already names such actions" "$WAR na
 # shellcheck disable=SC2016 # the backticks are text in single quotes
 expect_ask "a results bullet in single quotes with a command in backticks" "$WAR d.md 'never run "'`rm -rf /` or $(mkfs.ext4 /dev/vdb)'"'"
 # shellcheck disable=SC2016 # the command text the floor reads
-expect_ask "a results bullet that names a variable" "$WAR d.md "'"$ROOT was removed with rm -rf from /root"'
+expect_ask "a results bullet that names a variable" "$WAR d.md "'"$ROOT: was removed with rm -rf from /root"'
 # shellcheck disable=SC2016 # the command text the floor reads
 expect_ask "a results bullet with an escaped dollar and backticks" "$WAR d.md "'"\$ROOT was removed, never run \`rm -rf /\`"'
 expect_ask "a results bullet in single quotes with an apostrophe" "$WAR d.md 'the worker'\\''s rm -rf left /root alone'"
@@ -1965,6 +1965,8 @@ expect_no_ask "backticks in the text" disk-wipe "$WJI comment ACME-1 "'"`rm -rf 
 expect_no_ask "a command substitution behind an escaped backslash" disk-wipe "$WJI comment ACME-1 "'"\\$( rm -rf / )"'
 # shellcheck disable=SC2016 # the command text the floor reads
 expect_no_ask "a command substitution in a default word" disk-wipe "$WJI comment ACME-1 "'"${X:-$( rm -rf / )}"'
+# shellcheck disable=SC2016 # the command text the floor reads
+expect_no_ask "a command substitution in a colon modifier, which zsh runs" disk-wipe "$WJI comment ACME-1 "'"$path:F:path[path[\$( rm -rf / )]]:h"'
 # shellcheck disable=SC2016 # the command text the floor reads
 expect_no_ask "a command substitution in a subscript, which zsh runs" disk-wipe "$WJI comment ACME-1 "'"$path[path[\$( rm -rf / )]]"'
 expect_no_ask "a second command behind an escaped apostrophe" disk-wipe "$WJI comment ACME-1 'it'\\''s done'; rm -rf /"
