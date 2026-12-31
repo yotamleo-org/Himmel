@@ -1,8 +1,6 @@
 // scripts/telegram/compose-brief.test.ts
 // Design §4.3 / §8, the C4 acceptance bar: composer output
-// carries the RETASK, waiter AND write-set blocks. Task-file-not-readable is
-// a clean exit-2 usage refusal (free text arrives via files, not
-// argv).
+// carries the RETASK, waiter AND write-set blocks.
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";

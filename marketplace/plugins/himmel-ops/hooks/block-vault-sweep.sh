@@ -59,6 +59,7 @@ set -uo pipefail
 
 [ "${HIMMEL_VAULT_SWEEP_DENY:-0}" = "1" ] || exit 0
 [ "${HIMMEL_VAULT_SWEEP_BYPASS:-0}" = "1" ] && exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-vault-sweep.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat 2>/dev/null) || exit 0
 [ -n "$input" ] || exit 0

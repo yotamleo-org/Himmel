@@ -58,14 +58,22 @@ targets="$(list | sort -u)" || exit 2
 rc=0
 
 if [ "$names" -eq 1 ]; then
+    name_targets=()
+    unreadable=""
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         case "$rel" in scripts/state/*|scripts/*/test-*|scripts/test-*|scripts/evidence/drivers/*) continue ;; esac
-        [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
-        grep -qE "$NAME_RE" "$root/$rel" && printf '%s\n' "$rel"
+        [ -r "$root/$rel" ] || { unreadable="$rel"; break; }
+        name_targets+=("$rel")
     done <<EOF
 $targets
 EOF
+    if [ "${#name_targets[@]}" -gt 0 ]; then
+        (cd "$root" && printf '%s\0' "${name_targets[@]}" |
+            xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE") ||
+            { echo "check-state-db-writes: cannot search the targets" >&2; exit 2; }
+    fi
+    [ -z "$unreadable" ] || { echo "check-state-db-writes: cannot read $unreadable" >&2; exit 2; }
     exit 0
 fi
 
