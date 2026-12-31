@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # test-operator-profile-staleness.sh — CI staleness gate.
-#
-# Operator-machine only: runs a fresh capture-operator-profile.mjs against
-# THIS machine and --checks it against the committed
-# docs/setup/profiles/operator.install-profile.json, so drift between the
-# operator's real setup and the committed reference fails loudly instead of
-# silently going stale.
-#
-# Self-skips (SKIP contract below) everywhere except the operator's own
-# machine — gated on HIMMEL_OPERATOR_MACHINE=1 in the PRIMARY checkout's
-# .env (never hardcode a machine name/hostname check; the .env flag is the
-# single opt-in, same shape as every other operator-only knob in this repo).
-#
-# NOTE: this does NOT validate the profile's SCHEMA (schemaVersion, field
-# shapes, etc.) — that is a separate CI check over every
-# docs/setup/profiles/*.install-profile.json file. This gate only asks "does
-# a fresh capture on this machine still match the committed one".
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)

@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Hermetic tests for sanitize-plugin-hooks.sh.
-# No real Codex install needed: a temp CODEX_HOME holds fixture plugin-cache
-# hooks.json files (one WITH a top-level `description`, one already clean, one
-# malformed). Asserts the sanitizer strips only the `description` key, preserves
-# the `hooks` block, honours --dry-run, is idempotent, leaves clean/malformed
-# files untouched, and exits 0 when there is no cache dir.
 set -euo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

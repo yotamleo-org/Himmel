@@ -946,6 +946,58 @@ async function cardsKeepTheirShape(page: Page, width: number) {
   expect(seen, `at ${width} px`).toEqual({ sizes: ["224x86"], bad: [], sideways: 0 });
 }
 
+if (!OWN) test("74 front lines wrap, keep their numbers and fit with all 108 lines in Breakdown", async ({ page }) => {
+  const active = [1, 3, 5, 7, 9, 12, 74];
+  const lines = Array.from({ length: 108 }, (_, i) => ({
+    title: `Calendar for school ${i + 1}`, note: "Check the month on a phone and print two weeks together.", now: active.includes(i + 1),
+    place: i < 74 ? "front" : i < 91 ? "behind" : "parked", state: "in review", keys: [],
+  }));
+  await page.route("**/api/status", async (route) => {
+    const response = await route.fetch();
+    if (response.status() === 304) return route.fulfill({ response });
+    const json = await response.json();
+    if (!json.top) return route.fulfill({ response });
+    json.top.front = lines.slice(0, 74);
+    json.top.parked = lines.slice(91).map((r) => r.title);
+    json.order.rows = lines;
+    await route.fulfill({ response, json });
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "top");
+  await settled(page);
+  const front = page.locator('[data-top="front"]'), cards = front.locator(":scope > ol > li"), next = front.locator("details");
+  await expect(front.locator("li")).toHaveCount(74);
+  for (const width of [390, 2000]) {
+    await page.setViewportSize({ width, height: 1150 });
+    await front.evaluate((e) => e.scrollIntoView());
+    await page.screenshot({ path: join(__dirname, `../../test-results/front-${width}.png`) });
+  }
+  expect(await cards.first().evaluate((e) => e.clientWidth)).toBeGreaterThanOrEqual(298);
+  await expect(cards.locator("b")).toHaveText(active.map((n) => lines[n - 1].title));
+  await expect(next.locator("li").first()).toBeHidden();
+  await next.getByText("Next: 67 more").click();
+  await expect(next.locator("li").first()).toBeVisible();
+  await expect(next.locator("li").first().locator("p")).toHaveText(lines[1].note);
+  const numbers = (rows: Locator) => rows.evaluateAll((els) => els.map((e) => (e as HTMLLIElement).value));
+  expect(await numbers(cards)).toEqual(active);
+  expect(await numbers(next.locator("li"))).toEqual(lines.slice(0, 74).flatMap((r, i) => r.now ? [] : [i + 1]));
+  const fits = async (area: Locator) => {
+    for (const width of [390, 900, 2000]) {
+      await page.setViewportSize({ width, height: 900 });
+      const bad = await area.locator("li, li b, li p").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth + 1 || e.closest("li")!.clientWidth < 200).map((e) => e.textContent));
+      expect(bad, `at ${width} px`).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  };
+  await fits(page.locator(".w21-plan"));
+  await view(page, "breakdown");
+  const order = page.locator(".w21-order");
+  await expect(order.locator("li")).toHaveCount(108);
+  await expect(order.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
+  await fits(order);
+  expect(problems).toEqual([]);
+});
+
 if (!OWN) test("Now opens with the goal and the order of work in words, on a wide window and on a phone", async ({ page }) => {
   await open(page, "top");
   await expect(status(page).locator("h1")).toHaveText("Get the calendar onto everybody's phone");
