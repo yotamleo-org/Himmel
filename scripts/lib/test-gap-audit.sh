@@ -63,6 +63,8 @@ has "offer printed" "$out" "Run the full audit"
 lacks "non-green is not all clear" "$out" "all clear"
 
 printf 'Pending:  2454 need embedding (run qmd embed)\n  luna (qmd://luna/)\n    Files:    9 (updated 4d ago)\n  himmel (qmd://himmel/)\n    Files:    9 (updated 29m ago)\n' > "$TMP/qmd-red.txt"
+out="$(run QMD_DAEMON_OFF_FLAG="$0" GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-red.txt")"
+lacks "a notes search switched off on purpose is no gap" "$out" "need embedding"
 out="$(run GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-red.txt")"
 has "qmd embed backlog" "$out" "2454"
 lacks "a fresh refresh stamp: old collection mtimes give no qmd reindex row" "$out" "qmd reindex"

@@ -283,7 +283,9 @@ merged pull requests. `gh` tells, at most once a minute, whether the checks of a
 it conflicts; without it the page says "CI not known" instead of a zero.
 
 Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
-going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has, work that has an
+going on, what needs you, and what is stuck or dropped. Under them stand the alerts of the scheduled jobs, one
+row per cause with how often and since when, those that need you first; what ended within a day is folded
+([how alerts are told](cadences.md#when-a-cadence-fails)). Below that are the lists: work that nobody has, work that has an
 owner and is not started, what makes the work itself faster, what runs, what waits, and what was merged today. Running
 work whose owner has been silent for over three hours is marked and counted as stuck, and its list is sorted by place
 first. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last

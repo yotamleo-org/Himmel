@@ -172,7 +172,7 @@ test("a drop is refused when the project is a git worktree of the repo whose top
 test("the Jira child gets the card's own project key, not the .env's, and no other .env value", async () => {
   const log = join(mkdtempSync(join(tmpdir(), "jira-env-")), "env.log");
   cleanups.push(() => rmSync(join(log, ".."), { recursive: true, force: true }));
-  const b = boot({ STUB_JIRA_ENV_LOG: log }, checkoutWith(["JIRA_PROJECT_KEY=ZED", "PLANTED_SECRET=hunter2-planted"])); // a planted fake, not a credential gitleaks:allow
+  const b = boot({ STUB_JIRA_ENV_LOG: log }, checkoutWith(["JIRA_PROJECT_KEY=ZED", "PLANTED_SECRET=hunter2-planted"])); // gitleaks:allow
   expect((await b.post({ key: `${KP}-7`, status: "rev" })).status).toBe(200);
   const seen = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   expect(seen.length).toBeGreaterThan(0);
