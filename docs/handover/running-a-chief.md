@@ -198,9 +198,6 @@ Without `--arm`, paste the printed `launch:` line **verbatim, including its `env
 
 The printed line is built by `launch_cmd` in `scripts/handover/chief/chief.sh` and is authoritative.
 
-When the `console` profile opts into the bus, the `claude` call runs through
-`chief-bus-exec.sh`, which registers and binds the session on the bus first.
-
 `[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 `claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it

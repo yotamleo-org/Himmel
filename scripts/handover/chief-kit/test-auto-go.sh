@@ -150,17 +150,16 @@ export STUB_GC="$tmp/gc" CHAIN_PLAN_JIRA_CMD="$tmp/cpjira"
 cat > "$tmp/bus" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_BUS_FAIL:-0}" = 1 ] && { echo "bus: no such peer" >&2; exit 1; }
-[ "$1" = send ] || exit 2
 [ -z "${STUB_BUS_LAND_FROM:-}" ] || { mkdir -p "$STUB_BUS_LAND_TO" && cp -R "$STUB_BUS_LAND_FROM"/. "$STUB_BUS_LAND_TO"/; } || exit 1
 if [ "${STUB_BUS_TOKFAIL:-0}" = 1 ]; then
     echo send >> "$STUB_BUS_DIR/sends"
-    case "$3" in "${TMPDIR:-/tmp}"/*) ;; *) exit 2 ;; esac
-    printf 'bus: rejected token %s: %s\n' "$(sed -n 's/^Your token `\(.*\)`\.$/\1/p' "$3")" "$(tr '\n' ' ' < "$3")" >&2; exit 1
+    case "$2" in "${TMPDIR:-/tmp}"/*) ;; *) exit 2 ;; esac
+    printf 'bus: rejected token %s: %s\n' "$(sed -n 's/^Your token `\(.*\)`\.$/\1/p' "$2")" "$(tr '\n' ' ' < "$2")" >&2; exit 1
 fi
-printf '%s\n' "$2" > "$STUB_BUS_DIR/to"
-cp "$3" "$STUB_BUS_DIR/body"
+printf '%s\n' "$1" > "$STUB_BUS_DIR/to"
+cp "$2" "$STUB_BUS_DIR/body"
 echo send >> "$STUB_BUS_DIR/sends"
-echo "sent #7 to $2"
+echo "sent thr-7 (worker)"
 STUB
 cat > "$tmp/census" <<'STUB'
 #!/usr/bin/env bash
@@ -170,7 +169,7 @@ STUB
 sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/census"; rm -f "$tmp/census".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bus" "$tmp/census"
 mkdir -p "$tmp/busdir"
-export AUTO_GO_BUS="$tmp/bus" AUTO_GO_CENSUS="$tmp/census" STUB_BUS_DIR="$tmp/busdir"
+export AUTO_GO_SEND="$tmp/bus" AUTO_GO_CENSUS="$tmp/census" STUB_BUS_DIR="$tmp/busdir"
 
 VSCOPE="u/$VBUCKET"
 mkdir -p "$HOME/.config/himmel"
@@ -320,16 +319,16 @@ check    "usage errors write no audit row" "$(audit_rows)" "0"
 
 HIMMEL_CONSOLE_RELAY=1 run --dry-run 77 "$SHA"
 check "relay: exit 3" "$RC" "3"
-OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_SEND -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 --dry-run 77 "$SHA" 2>&1); RC=$?
 check "chief-spawned worker: exit 3" "$RC" "3"
 check "exit 3 writes no audit row" "$(audit_rows)" "0"
 nogo  "exit 3"
-OUT=$(env -u HIMMEL_CONSOLE_LEG -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u AUTO_GO_ANCHOR -u AUTO_GO_SEND -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE_NOVERDICT=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "desk (LEG unset, marker set): exit 3" "$RC" "3"
 contains "desk (LEG unset, marker set): the chief-worker refusal" "$OUT" "chief-spawned worker"
 check    "desk (LEG unset, marker set): no audit row" "$(audit_rows)" "0"
 nogo     "desk (LEG unset, marker set)"
-OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u AUTO_GO_ANCHOR -u AUTO_GO_SEND -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD HIMMEL_CONSOLE_JUDGE=1 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "judge (LEG and marker unset, JUDGE=1): exit 3" "$RC" "3"
 contains "judge (LEG and marker unset, JUDGE=1): the chief-worker refusal" "$OUT" "chief-spawned worker"
 check    "judge (LEG and marker unset, JUDGE=1): no audit row" "$(audit_rows)" "0"
@@ -565,7 +564,7 @@ if _part a; then
 
 gofresh; run 77 "$SHA"
 check    "A1b ordinary: exit 0" "$RC" "0"
-check    "A1b ordinary: GO-SENT <pr> <head> to <label> bus=<#n> qid=none" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=none"
+check    "A1b ordinary: GO-SENT <pr> <head> to <label> thread=<id> qid=none" "$OUT" "GO-SENT 77 $SHA to N1 thread=thr-7 qid=none"
 check    "A1b ordinary: the GO file exists" "$(gofile)" "yes"
 contains "A1b ordinary: the GO file binds the head" "$(cat "$GOF" 2>/dev/null)" "head=$SHA"
 contains "A1b ordinary: the GO file is signed" "$(cat "$GOF" 2>/dev/null)" "mac="
@@ -585,7 +584,7 @@ contains "A1b ordinary: bus message quotes the worker's token" "$BODY" "\`CS-N1-
 lacks    "A1b ordinary: completes-ticket no leaves the Jira transition off" "$BODY" "--jira-transition"
 check    "A1b ordinary: audit outcome go" "$(q .outcome)" "go"
 check    "A1b ordinary: audit go_file" "$(q .go_file)" "$GOF"
-check    "A1b ordinary: audit bus" "$(q .bus)" "#7"
+check    "A1b ordinary: audit bus" "$(q .bus)" "thr-7"
 check    "A1b ordinary: audit qid and delta are null" "$(q '[.qid, .delta] | map(tostring) | join(",")')" "null,null"
 check    "A1b ordinary: audit checks 1-6 and 8 pass" "$(q '[.checks[] | select(.result != "pred-at-go" and .result != "pass") | .n] | length')" "0"
 check    "A1b ordinary: the signed GO record names auto-go and script" "$(grep -l -x 'model: auto-go' "$VDIR"/go-pr-77/*.md 2>/dev/null | xargs grep -l -x 'effort: script' 2>/dev/null | wc -l | tr -d ' ')" "1"
@@ -716,7 +715,7 @@ dry_nothing "A1b dry-run"
 gofresh; verdict q1 "**GO** for head \`$SHA\`."
 STUB_FILE=scripts/ci/x.sh run 77 "$SHA"
 check    "A1b trust hit + judge GO: exit 0" "$RC" "0"
-check    "A1b trust hit + judge GO: GO-SENT names the qid" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=q1"
+check    "A1b trust hit + judge GO: GO-SENT names the qid" "$OUT" "GO-SENT 77 $SHA to N1 thread=thr-7 qid=q1"
 contains "A1b trust hit + judge GO: the GO file is trust-reviewed by the judge's qid" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed=q1"
 check    "A1b trust hit + judge GO: audit qid" "$(q .qid)" "q1"
 check    "A1b trust hit + judge GO: audit delta stays null (a GO at the head itself)" "$(q .delta)" "null"
@@ -900,7 +899,7 @@ fi
 hrun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run 77 "$1"; }
 sent() {
     check "$1: exit 0" "$RC" "0"
-    check "$1: GO-SENT" "$OUT" "GO-SENT 77 $2 to N1 bus=#7 qid=$3"
+    check "$1: GO-SENT" "$OUT" "GO-SENT 77 $2 to N1 thread=thr-7 qid=$3"
 }
 drun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run --dry-run 77 "$1"; }
 would() {
@@ -981,7 +980,7 @@ check    "A1b go.sh refuses: audit names check 9" "$(q '[.checks[] | select(.res
 check    "A1b go.sh refuses: nothing sent" "$(bust)" "none"
 gofresh; STUB_BUS_FAIL=1 run 77 "$SHA"
 check    "A1b bus fails: exit 11, the GO stands" "$RC" "11"
-contains "A1b bus fails: GO-WRITTEN names the qid" "$OUT" "GO-WRITTEN 77 $SHA qid=none bus-failed: "
+contains "A1b bus fails: GO-WRITTEN names the qid" "$OUT" "GO-WRITTEN 77 $SHA qid=none send-failed: "
 contains "A1b bus fails: the message for the chief to send" "$OUT" "SENDMESSAGE to=$KP-1-N1-feature-2026-10-31 :: GO 77 $SHA - merge with: bash "
 check    "A1b bus fails: the GO file stands" "$(gofile)" "yes"
 check    "A1b bus fails: audit outcome go, no bus record" "$(q '[.outcome, .bus] | map(tostring) | join(",")')" "go,null"
@@ -1064,7 +1063,7 @@ rmdir "$AUDIT"
 AG="$HERE/auto-go.sh"
 check    "A1b auto-go.sh calls the chokepoint seam guard with its registry key" "$(grep -cx 'chokepoint_seam_guard scripts/handover/chief-kit/auto-go.sh || exit 96' "$AG")" "1"
 check    "A1b auto-go.sh hands a relative entry off to the anchor" "$(grep -cE '^\. .*anchor-handoff\.sh' "$AG")" "1"
-check    "A1b the registry names every seam auto-go.sh reads" "$(jq -r '."scripts/handover/chief-kit/auto-go.sh".seam_env_vars // [] | sort | join(",")' "$HERE/../../chokepoints.json")" "AUTO_GO_ANCHOR,AUTO_GO_BUS,AUTO_GO_CENSUS,GH_CMD,JIRA_CMD"
+check    "A1b the registry names every seam auto-go.sh reads" "$(jq -r '."scripts/handover/chief-kit/auto-go.sh".seam_env_vars // [] | sort | join(",")' "$HERE/../../chokepoints.json")" "AUTO_GO_ANCHOR,AUTO_GO_CENSUS,AUTO_GO_SEND,GH_CMD,JIRA_CMD"
 
 reset
 TTREAD=ghp_READTOKEN0123456789
@@ -1263,13 +1262,13 @@ contains "AG1 go.sh runs with --no-deliver" "$(cat "$tmp/ag-argv.log" 2>/dev/nul
 gofresh; write_fixtures native "" "- 10:00 READY 77 $SHA GREEN"
 mkdir -p "$HANDOVER_DIR/u/$VBUCKET"; cp "$CHIEF" "$HANDOVER_DIR/u/$VBUCKET/chief-ag.md"; cp "$FLEET" "$HANDOVER_DIR/u/$VBUCKET/chief-ag.fleet.json"
 : > "$tmp/busdir/sends"
-OUT=$(HIMMEL_BUS_NAME=chief-ag GO_DELIVER_BUS="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
-check "AG1c the real go.sh behind auto-go: GO-SENT" "$OUT" "GO-SENT 77 $SHA to N1 bus=#7 qid=none"
+OUT=$(HIMMEL_BUS_NAME=chief-ag GO_DELIVER_SEND="$tmp/bus" GO_DELIVER_CENSUS="$tmp/census" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+check "AG1c the real go.sh behind auto-go: GO-SENT" "$OUT" "GO-SENT 77 $SHA to N1 thread=thr-7 qid=none"
 check "AG1c exactly one bus record" "$(wc -l < "$tmp/busdir/sends" | tr -d ' ')" "1"
 
 gofresh; STUB_BUS_TOKFAIL=1 run 77 "$SHA"
 check    "AG1d exit 11" "$RC" "11"
-contains "AG1d GO-WRITTEN names the redacted bus error" "$(grep '^GO-WRITTEN ' <<< "$OUT")" "bus-failed: bus send exit 1: bus: rejected token <token>: GO 77"
+contains "AG1d GO-WRITTEN names the redacted bus error" "$(grep '^GO-WRITTEN ' <<< "$OUT")" "send-failed: T3 send exit 1: bus: rejected token <token>: GO 77"
 check    "AG1d no token outside the SENDMESSAGE line" "$(grep -v '^SENDMESSAGE to=' <<< "$OUT" | grep -c 'CS-N1-tok1')" "0"
 check    "AG1d no token in the audit row" "$(last_row | grep -c 'CS-N1-tok1')" "0"
 contains "AG1d the audit row carries the redacted error" "$(last_row)" "rejected token <token>"
@@ -1302,7 +1301,7 @@ contains "11407 AG2 check 9 names the record" "$OUT" "the token record for N1 is
 check    "11407 AG2 nothing sent" "$(bust)" "none"
 recworker ag3; bash "$WT" mint "$WORKER" CJ-N1 >/dev/null 2>&1; REC3=$(recrows ag3)
 gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN
-OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_BUS -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
+OUT=$(HIMMEL_CONSOLE_LEG=1 env -u AUTO_GO_ANCHOR -u AUTO_GO_SEND -u AUTO_GO_CENSUS -u GH_CMD -u JIRA_CMD bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" 2>&1); RC=$?
 check    "11407 AG3 HIMMEL_CONSOLE_LEG=1 with a record: exit 3 as today, the record untouched" "$RC $(recrows ag3)|$([ -n "$REC3" ] && echo minted)" "3 $REC3|minted"
 WORKER="$WORKER_KEEP"
 gofresh
@@ -1509,7 +1508,7 @@ check    "12288-R6 the re-read is logged" "$(q '.checks[] | select(.n == 9) | .r
 
 gofresh; STUB_BUS_TOKFAIL=1 run 77 "$SHA"
 check    "12288-R6b bus failed: exit 11" "$RC" "11"
-contains "12288-R6b the check-9 reason starts with the re-read" "$(q '.checks[] | select(.n == 9) | .reason')" "judge-pending re-read after the GO write: none open; GO written; bus: "
+contains "12288-R6b the check-9 reason starts with the re-read" "$(q '.checks[] | select(.n == 9) | .reason')" "judge-pending re-read after the GO write: none open; GO written; send: "
 
 gofresh; rm -rf "$tmp/goland"; pending qw "$SHA" "$((PNOW - 60))" "$tmp/goland"
 STUB_GOLAND_FROM="$tmp/goland" STUB_GOLAND_TO="$PDIR" wrun 77 "$SHA"

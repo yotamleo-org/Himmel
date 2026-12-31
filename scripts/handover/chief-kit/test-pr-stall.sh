@@ -46,7 +46,7 @@ chmod +x "$WORK/bin/gh"
 cat > "$WORK/inbox-send" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
-printf '%s\n' "$*" >> "$STUB_SENT_LOG"
+printf '%s %s\n' "$1" "$(cat)" >> "$STUB_SENT_LOG"
 STUB
 chmod +x "$WORK/inbox-send"
 
@@ -59,7 +59,7 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N2362"}]}\n' "$DOC" > "$MAN"
 export PATH="$WORK/bin:$PATH"
 export STUB_FIX="$FIX" STUB_SENT_LOG="$WORK/sent.log"
 export PR_STALL_NOW="2026-10-17T01:10:00Z"
-export PR_STALL_INBOX_SEND="$WORK/inbox-send"
+export PR_STALL_SEND="$WORK/inbox-send"
 export XDG_RUNTIME_DIR="$WORK/run"
 mkdir -p "$XDG_RUNTIME_DIR"
 export HIMMEL_QUOTA_DIR="$WORK/quota"

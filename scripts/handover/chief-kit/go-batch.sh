@@ -231,15 +231,15 @@ while IFS=$'\t' read -r pr head _label _doc contract _tok _cwhy qid; do
 done < "$WORK/golist"
 wait
 
-send_bus() {
+send_go() {
     SESSION=""; BUS_REF=""; BUS_ERR=""; BUS_CLASS=""
-    gd_session "$1" "$(gd_census "${GO_BATCH_CENSUS:-}")"
+    gd_session "$1" "$(gd_census "${GO_BATCH_CENSUS:-}")" "$FLEET"
     if [ "$GD_HITS" -ne 1 ]; then BUS_ERR="$GD_HITS live session(s) match the worker"; BUS_CLASS=no-session; return 0; fi
     SESSION="$GD_SESSION"
-    if gd_send "$SESSION" "$2" "${GO_BATCH_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}" "$3"; then
+    if gd_send "$SESSION" "$2" "${GO_BATCH_SEND:-$ANCHOR/scripts/t3/t3-send.sh}" "$3"; then
         BUS_REF="$GD_REF"
     else
-        BUS_ERR="$GD_ERR"; BUS_CLASS=bus-failed
+        BUS_ERR="$GD_ERR"; BUS_CLASS=send-failed
     fi
 }
 while IFS=$'\t' read -r pr head label wdoc contract tok cwhy _qid; do
@@ -262,12 +262,12 @@ while IFS=$'\t' read -r pr head label wdoc contract tok cwhy _qid; do
     WRITTEN=$((WRITTEN + 1))
     why="-"; [ "$cwhy" = - ] || why="${cwhy//-/ }"
     MSG=$(gd_message "$pr" "$head" "$GOFILE" "$ANCHOR" "$contract" "$why" "$tok")
-    send_bus "$wdoc" "$MSG" "$tok"
+    send_go "$wdoc" "$MSG" "$tok"
     if [ -z "$BUS_ERR" ]; then
-        printf 'GO-SENT %s %s to %s bus=%s contract=%s%s qid=%s\n' "$pr" "$h8" "$label" "$BUS_REF" "$contract" "$(cwhy_field "$cwhy")" "$qid"
+        printf 'GO-SENT %s %s to %s thread=%s contract=%s%s qid=%s\n' "$pr" "$h8" "$label" "$BUS_REF" "$contract" "$(cwhy_field "$cwhy")" "$qid"
     else
         UNDELIVERED=$((UNDELIVERED + 1))
-        printf 'GO-WRITTEN %s %s contract=%s qid=%s%s bus-failed: %s\n' "$pr" "$h8" "$contract" "$qid" "$(cwhy_field "$cwhy")" "$BUS_ERR"
+        printf 'GO-WRITTEN %s %s contract=%s qid=%s%s send-failed: %s\n' "$pr" "$h8" "$contract" "$qid" "$(cwhy_field "$cwhy")" "$BUS_ERR"
         if gd_fallback_due "$BUS_CLASS"; then gd_sendmessage_line "${SESSION:-$(basename "$wdoc" .md)}" "$MSG"; fi
     fi
 done < "$WORK/golist"

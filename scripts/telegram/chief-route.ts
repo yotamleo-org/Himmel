@@ -924,6 +924,11 @@ async function threadLabel(root: string, thread: string): Promise<string> {
   return pointer?.thread === thread ? pointer.name : thread.slice(0, 8);
 }
 
+async function isRead(root: string, name: string): Promise<boolean> {
+  const last = (await handoverPath(root, name)).at(-1)!;
+  return (await armedConsoles(root)).some(c => c.name === last);
+}
+
 export async function routeToConsole(
   root: string,
   msg: { from: number; chat_id: number; ts?: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string },
@@ -950,10 +955,16 @@ export async function routeToConsole(
 
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
-  const { target, registered } = named ? NO_THREAD : await threadTarget(root, name);
+  const read = named && await isRead(root, name);
+  const { target, registered } = read ? NO_THREAD : await threadTarget(root, name);
   if (target) {
     const label = registered ? name : await threadLabel(root, target);
     return hold(courier, { msg: line, key, body: text, project: projectPath(), thread: target, label, alias: registered ? name : undefined }, null, true);
+  }
+  if (named && !read) {
+    if (cli) return toLive(route.thread ? text : `${name} ${text}`.trim());
+    await say(`⚠️ nothing reads the inbox file of chief "${name}" (no waiter is armed on it) — nothing was sent.`);
+    return;
   }
   if (!named) {
     if (route.thread && cli) return toLive(text);

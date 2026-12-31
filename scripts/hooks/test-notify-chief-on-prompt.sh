@@ -19,13 +19,13 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/notify-prompt.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 CALLS="$T/calls"
-mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/handover/chief-kit"
+mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/t3"
 cp "$SRC_HOOK" "$T/inst/scripts/hooks/notify-chief-on-prompt.sh" || exit 1
 HOOK="$T/inst/scripts/hooks/notify-chief-on-prompt.sh"
-SEND="$T/inst/scripts/handover/chief-kit/inbox-send.sh"
+SEND="$T/inst/scripts/t3/t3-send.sh"
 cat > "$SEND" <<'EOS'
 #!/usr/bin/env bash
-printf '%s\t%s\n' "$1" "$2" >> "$CALLS_FILE"
+printf '%s\t%s\n' "$1" "$(cat)" >> "$CALLS_FILE"
 EOS
 export CALLS_FILE="$CALLS"
 
@@ -60,8 +60,8 @@ fire permission_prompt aaaa1111-2222 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my
 [ "$(count)" = 3 ] && ok "debounce 0 re-sends" || bad "debounce 0 re-sends"
 
 printf '#!/usr/bin/env bash\ntouch "%s/canary"\n' "$T" > "$T/canary-send.sh"
-fire permission_prompt gggg2222-3333 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief "HIMMEL_INBOX_SEND=$T/canary-send.sh"
-[ ! -e "$T/canary" ] && [ "$(count)" = 4 ] && ok "HIMMEL_INBOX_SEND is not honoured" || bad "HIMMEL_INBOX_SEND is not honoured"
+fire permission_prompt gggg2222-3333 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief "HIMMEL_T3_SEND=$T/canary-send.sh"
+[ ! -e "$T/canary" ] && [ "$(count)" = 4 ] && ok "HIMMEL_T3_SEND is not honoured" || bad "HIMMEL_T3_SEND is not honoured"
 
 jq -n '{notification_type:"permission_prompt",session_id:"hhhh4444-5555",cwd:"/w/le g;$(id)"}' \
     | env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief HIMMEL_PROMPT_ALERT_DIR="$T/state" bash "$HOOK" >/dev/null 2>&1

@@ -226,49 +226,6 @@ fi
 stamp="$(date +%H:%M)"
 bullet="- ${stamp} ${TEXT}"
 
-succ_re='^SUCCESSION accepted: ([A-Za-z0-9][A-Za-z0-9._-]*) replaces [A-Za-z0-9][A-Za-z0-9._-]*$'
-adopt_to=""; readopt=0
-if [ "$is_worker" -eq 1 ] && [ -n "${HIMMEL_BUS_NAME:-}" ]; then
-    if [[ $TEXT =~ $succ_re ]]; then
-        adopt_to="${BASH_REMATCH[1]}"
-    else
-        case "$lead" in
-            LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-USAGE|RESUMED)
-                accepted="$(sed -n 's/^- [0-9][0-9]:[0-9][0-9] //p' "$DOC" | grep -E "$succ_re" | tail -n 1)"
-                [[ $accepted =~ $succ_re ]] && { adopt_to="${BASH_REMATCH[1]}"; readopt=1; } ;;
-        esac
-    fi
-fi
-if [ -n "$adopt_to" ]; then
-    via=""
-    if [ -n "${APPEND_RESULTS_BUS:-}" ]; then
-        bus="$APPEND_RESULTS_BUS"
-    else
-        kit="$(dirname "${BASH_SOURCE[0]}")"
-        bus="$kit/../../../marketplace/plugins/himmel-bus/bin/bus"; via="worktree"
-        primary=""
-        # shellcheck source=scripts/lib/jira-cli-path.sh
-        if . "$kit/../../lib/jira-cli-path.sh" 2>/dev/null; then
-            primary="$(himmel_primary_root)" || primary=""
-        fi
-        if [ -n "$primary" ] && [ -x "$primary/marketplace/plugins/himmel-bus/bin/bus" ]; then
-            bus="$primary/marketplace/plugins/himmel-bus/bin/bus"; via="anchor"
-        fi
-    fi
-    limit="${APPEND_RESULTS_BUS_TIMEOUT:-15}"
-    wait_for=""; command -v timeout >/dev/null 2>&1 && wait_for="timeout $limit"
-    if adopted="$($wait_for "$bus" adopt "$adopt_to" 2>&1)"; then
-        adopted="${adopted%%$'\n'*}"
-        [[ $adopted =~ ^adopted:\ [^\ ]+\ chief\ ([^\ ]+)\ -\>\ ([^\ ]+)$ ]] \
-            && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] && adopted=""
-    else
-        [ "$?" -eq 124 ] && [ -n "$wait_for" ] && adopted="timed out after ${limit}s"
-        adopted="refused (${adopted%%$'\n'*})"
-        [ "$readopt" -eq 1 ] && adopted=""
-    fi
-    [ -z "$adopted" ] || bullet="- ${stamp} bus-adopt: ${adopted//->/→}${via:+ [via $via]}"$'\n'"$bullet"
-fi
-
 kit="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/lib/prim.sh
 . "$kit/../../lib/prim.sh" || { echo "append-results: cannot load prim.sh - nothing written" >&2; exit 13; }

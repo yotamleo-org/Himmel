@@ -57,24 +57,24 @@ non-zero is not `MERGED`: send the worker the exit and reason instead, and it
 stays held. Native workers merge themselves on your GO.
 
 **Native workers: `go.sh` delivers the GO.** A himmel merge GO (plain or
-`--trust-reviewed`) is sent to the PR's worker as a himmel-bus record,
+`--trust-reviewed`) is sent to the PR's worker's T3 thread,
 `GO <pr> <head> - merge with: bash <merge script> --jira-transition --go <GO file>`
 quoting the worker's token (your `workers:` span when usable, else its brief's RETASK line),
 through `chief-kit/go-deliver.sh`.
 Run `go.sh --doc <this chief doc>` (without it, the doc
-named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one line:
-`SENT <pr> <head8> to <label> bus=#<n>` (nothing more to do), or `NOT-SENT <pr> <head8> reason=<slug>`:
+named by your `HIMMEL_BUS_NAME`, your chief's session name, is read). Before the GO path, `go.sh` prints one line:
+`SENT <pr> <head8> to <label> thread=<id>` (nothing more to do), or `NOT-SENT <pr> <head8> reason=<slug>`:
 - `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
   row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
   re-run `go.sh`, or send the GO by hand.
-- `lane-<lane>`: a non-native or unknown-lane worker; you merge for it (above).
+- `lane-<lane>`: a worker that is neither native nor T3, or an unknown lane; you merge for it (above).
 - `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
-- `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
+- `no-session <label> (<n> live matches)` or `send-failed <why>`: `go.sh` then prints a
   `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
 - `no-library`: `go-deliver.sh` did not load; the GO stands, send it by hand.
 
 A brief marked `Merge: chief` is GOed by hand through `go.sh`, which delivers it.
-`chief-kit/verdict-go.sh` forwards `--doc` and prints `worker message: delivered (bus #<n>)`
+`chief-kit/verdict-go.sh` forwards `--doc` and prints `worker message: delivered (thread <id>)`
 after a `SENT`; otherwise it prints the worker message without a token: send it with
 the token. Re-running `go.sh` sends again. A chief worker's
 `merge-on-green.sh`, and for a himmel change anyone's, exits 17 without `--go`, or with the file of another PR or
@@ -103,7 +103,7 @@ escalates at check 9 when no source is usable or the record cannot be read, and 
 contract-yes merge (a PR body that owes proof or lists `Remaining:` is contract no, and the GO message
 says `contract no: <why>`). It never writes a
 GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. A `GO-WRITTEN` row
-with `bus-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
+with `send-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
 It does not read Jira labels. Check 7 records `pred-at-go` when no graph is passed (or the graph does not list the PR):
 `go.sh` reads the ticket's predecessors at every merge GO (below), and a `go.sh` exit 12 escalates as
 `ESCALATE auto-go 7 <the REFUSE-PAIR line>`. Neither scripted path can override the refusal.

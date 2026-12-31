@@ -19,20 +19,20 @@
 # Delivery (a himmel merge GO, plain or --trust-reviewed; never a fork GO, a FIX-GO or
 # --no-deliver): after the GO file and its verdict record are written, go-deliver.sh finds the
 # PR's worker in the chief's fleet manifest and sends it `GO <pr> <sha> - merge with: ...`
-# quoting its token by himmel-bus record. The chief doc is --doc, else
+# quoting its token by T3 thread message (t3-send.sh). The chief doc is --doc, else
 # <root>/<user>/<bucket>/$HIMMEL_BUS_NAME.md; its manifest is <doc minus .md>.fleet.json; the
 # worker is the last manifest row whose doc's newest READY or MERGED bullet names the PR; only
-# a native worker is sent to; the token is the chief doc's Live state span when usable, else
+# a native or t3 worker is sent to (a t3 row's t3_thread, else the live session's name); the token is the chief doc's Live state span when usable, else
 # the brief's RETASK line. Before the path, stdout carries one line:
-#   SENT <pr> <head8> to <label> bus=#<n>
+#   SENT <pr> <head8> to <label> thread=<threadId>
 #   NOT-SENT <pr> <head8> reason=<no-library|no-chief-doc|no-manifest|no-manifest-worker|
-#            lane-<lane>|no-token <label>|no-session <label> (<n> live matches)|bus-failed <why>>
+#            lane-<lane>|no-token <label>|no-session <label> (<n> live matches)|send-failed <why>>
 # and after a no-session or bus-failed line, `SENDMESSAGE to=<session or worker doc stem> :: <msg>`
 # for the chief to send by hand (the only printed line that carries the token). Delivery never
 # changes the exit code and never refuses or undoes the GO: the file is written first.
 # --doc and --no-deliver belong to a himmel merge GO: either with --repo or --fix-main-red is
 # exit 2. go-batch.sh and auto-go.sh pass --no-deliver: they send themselves.
-# Seams (tests): GO_DELIVER_BUS replaces the himmel-bus CLI, GO_DELIVER_CENSUS the process census
+# Seams (tests): GO_DELIVER_SEND replaces t3-send.sh, GO_DELIVER_CENSUS the process census
 # (a script printing claude_sessions rows).
 #
 # Every merge GO (not --fix-main-red) is also persisted as a signed verdict record
@@ -1252,20 +1252,20 @@ _go_deliver() {
     [ -f "$manifest" ] && [ -r "$manifest" ] || { echo "NOT-SENT $PR $h8 reason=no-manifest"; return 0; }
     row=$(gd_pr_worker "$manifest" "$PR") || { echo "NOT-SENT $PR $h8 reason=no-manifest-worker"; return 0; }
     IFS=$'\t' read -r label wdoc lane <<< "$row"
-    [ "$lane" = native ] || { echo "NOT-SENT $PR $h8 reason=lane-$lane"; return 0; }
+    [ "$lane" = native ] || [ "$lane" = t3 ] || { echo "NOT-SENT $PR $h8 reason=lane-$lane"; return 0; }
     tok=$(gd_worker_token "$cdoc" "$label" "$wdoc" "$ROOT") || { echo "NOT-SENT $PR $h8 reason=no-token $label"; return 0; }
     msg=$(gd_message "$PR" "$SHA" "$DEST" "$ANCHOR" "${CONTRACT:--}" - "$tok")
     census=$(gd_census "${GO_DELIVER_CENSUS:-}")
-    gd_session "$wdoc" "$census"
+    gd_session "$wdoc" "$census" "$manifest"
     if [ "$GD_HITS" -ne 1 ]; then
         echo "NOT-SENT $PR $h8 reason=no-session $label ($GD_HITS live matches)"
         GD_SESSION=""; cls=no-session
-    elif gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$tok"; then
-        echo "SENT $PR $h8 to $label bus=$GD_REF"
+    elif gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_SEND:-$ANCHOR/scripts/t3/t3-send.sh}" "$tok"; then
+        echo "SENT $PR $h8 to $label thread=$GD_REF"
         return 0
     else
-        echo "NOT-SENT $PR $h8 reason=bus-failed $(printf '%s' "$GD_ERR" | tr '\r\n\t' '   ')"
-        cls=bus-failed
+        echo "NOT-SENT $PR $h8 reason=send-failed $(printf '%s' "$GD_ERR" | tr '\r\n\t' '   ')"
+        cls=send-failed
     fi
     if gd_fallback_due "$cls"; then gd_sendmessage_line "${GD_SESSION:-$(basename "$wdoc" .md)}" "$msg"; fi
     return 0

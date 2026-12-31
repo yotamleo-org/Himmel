@@ -188,9 +188,6 @@ for _e in "$ROOT"/scripts/* "$ROOT"/docs/*; do
         *) ln -s "$_e" "$CFX/docs/${_e##*/}" ;;
     esac
 done
-mkdir -p "$CFX/marketplace/plugins/himmel-bus/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$CFX/marketplace/plugins/himmel-bus/bin/bus"
-chmod +x "$CFX/marketplace/plugins/himmel-bus/bin/bus"
 mkdir -p "$TMP/chief-home"
 _anc_ok=1; _d="$TMP/chief-work"
 while :; do
@@ -205,8 +202,8 @@ cline="$( cd "$CFX" && env -u CHIEF_CONTEXT HOME="$TMP/chief-home" HANDOVER_DIR=
     CHIEF_WORK_DIR="$TMP/chief-work" bash "$CFX/scripts/handover/chief/chief.sh" new --bucket capsrepo --dry-run 2>&1 | grep -E '^(would-)?launch: ' )"
 has "chief: the printed launch line exports the spawn depth" "$cline" "$DEPTH"
 has "chief: the printed launch line exports the concurrency cap" "$cline" "$CONC"
-check "chief: both claude commands (bus-exec and direct) carry the caps in their env prefix" \
-    "$(printf '%s\n' "$cline" | grep -oE -- "-u NO_COLOR $DEPTH $CONC $BACK ${SESS}[A-Za-z0-9]+ $CCTMP CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude " | wc -l | tr -d ' ')" "2"
+check "chief: the claude command carries the caps in its env prefix" \
+    "$(printf '%s\n' "$cline" | grep -oE -- "-u NO_COLOR $DEPTH $CONC $BACK ${SESS}[A-Za-z0-9]+ $CCTMP CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_BUS_NAME=[^ ]+ claude " | wc -l | tr -d ' ')" "1"
 CROOT="$TMP/chief-croot"; mkdir -p "$CROOT"
 ( cd "$CFX" && env -u CHIEF_CONTEXT HOME="$TMP/chief-home" HANDOVER_DIR="$TMP/chief-root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     HIMMEL_TMP_ROOT="$CROOT" CHIEF_WORK_DIR="$TMP/chief-work" bash "$CFX/scripts/handover/chief/chief.sh" new --bucket capsrepo --name 'ran --dry-run first' >/dev/null 2>&1 )

@@ -24,7 +24,7 @@
 # ACTION_ZERO_SECS (its bound, default 300),
 # CHIEF_ARM_FOREGROUND (test seam: run the arm in the foreground instead of
 # detaching it).
-# Each CHIEF_* env seam above, and CHIEF_CONTEXT and CHIEF_BUS_*, still reads
+# Each CHIEF_* env seam above, and CHIEF_CONTEXT, still reads
 # its old name, CONSOLE_*.
 # Flag seams: --name (both commands; on next it selects which chief
 # succession to continue) --arm --dry-run --model --bucket --prefix --project
@@ -270,63 +270,6 @@ console_metadata() {
     bun "$repo/scripts/telegram/chief-route.ts" register "$1" "$bucket" "${project_dir:-$repo}" >/dev/null 2>&1 || true
 }
 
-CHIEF_BUS_PREDECESSOR=""
-
-bus_probe_out=""
-console_bus_opted_in() {
-    local bus_names
-    bus_probe_out=""
-    bus_names="$(node "${CHIEF_BUS_PROFILES_MJS:-$HERE/../../lanes/plugin-profiles.mjs}" chief --mcp-servers 2>&1)" || { bus_probe_out="$bus_names"; return 2; }
-    case "$bus_names" in
-        *'"himmel-bus"'*) return 0 ;;
-    esac
-    return 1
-}
-
-bus_warn() {
-    echo "chief.sh: WARN $2" >&2
-    printf '%s WARN: %s\n' "$(date +%F_%T)" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$1"
-}
-
-bus_bounded() {
-    local cli="$1" secs="${BUS_EXEC_SECS:-15}" tmp pid ticks=0 rc=0
-    shift
-    case "$secs" in ''|*[!0-9]*) secs=15 ;; esac
-    secs=$((10#$secs))
-    bus_captured=1
-    tmp="$(mktemp "${TMPDIR:-/tmp}/chief-bus.XXXXXX")" || { tmp=/dev/null; bus_captured=0; }  # swallow-ok: the output only feeds the refusal text
-    "$cli" "$@" >"$tmp" 2>&1 &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-        if [ "$ticks" -ge $((secs * 10)) ]; then
-            kill "$pid" 2>/dev/null || true
-            ticks=0
-            while kill -0 "$pid" 2>/dev/null && [ "$ticks" -lt 10 ]; do
-                sleep 0.1
-                ticks=$((ticks + 1))
-            done
-            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
-            rc=124
-            break
-        fi
-        sleep 0.1
-        ticks=$((ticks + 1))
-    done
-    if [ "$rc" -eq 124 ]; then
-        wait "$pid" 2>/dev/null || true
-        bus_out="timed out after ${secs}s: $(cat "$tmp" 2>/dev/null || true)"  # swallow-ok: refusal detail only
-    else
-        wait "$pid" 2>/dev/null || rc=$?
-        bus_out="$(cat "$tmp" 2>/dev/null || true)"  # swallow-ok: refusal detail only
-    fi
-    [ "$tmp" = /dev/null ] || rm -f "$tmp"
-    return "$rc"
-}
-
-bus_note() {
-    printf '%s bus: %s\n' "$(date +%F_%T)" "$2" >> "$1"
-}
-
 do_arm() {
     local session="$1" doc="$2" fill_signal="$3" log="$4" handoff="${5:-}" arm
     mkdir -p "$(dirname "$log")"
@@ -337,42 +280,9 @@ do_arm() {
         leg_env_names+=("$leg_env_name")
     done
     unset "${leg_env_names[@]}"
-    local bus_var bus_cli bus_args
+    local bus_var
     for bus_var in $(compgen -v HIMMEL_BUS_); do unset "$bus_var"; done
-    unset HEADED_ARM_BUS HEADED_ARM_BUS_CLI HIMMEL_CHIEF_PREDECESSOR
-    unset HEADED_ARM_REPO
-    [ -z "$CHIEF_BUS_PREDECESSOR" ] || export HIMMEL_CHIEF_PREDECESSOR="$CHIEF_BUS_PREDECESSOR"
-    bus_cli="${CHIEF_BUS_CLI:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
-    local bus_opt=0 bus_stamp=""
-    console_bus_opted_in || bus_opt=$?
-    if [ "$bus_opt" -eq 2 ]; then
-        bus_warn "$log" "bus profile probe failed for $session - launching unbound: $bus_probe_out"
-    elif [ "$bus_opt" -eq 0 ]; then
-        bus_args=(register "$session" --role console)
-        [ -n "$CHIEF_BUS_PREDECESSOR" ] && bus_args+=(--predecessor "$CHIEF_BUS_PREDECESSOR")
-        if bus_bounded "$bus_cli" "${bus_args[@]}"; then
-            export HIMMEL_BUS_NAME="$session" HEADED_ARM_BUS=1 HEADED_ARM_BUS_CLI="$bus_cli"
-            if [ -n "$CHIEF_BUS_PREDECESSOR" ]; then
-                if bus_out="$("$bus_cli" succeed "$session" 2>&1)"; then
-                    bus_stamp=", stamped successor of $CHIEF_BUS_PREDECESSOR"
-                else
-                    bus_warn "$log" "bus succeed failed for $session - workers adopt only once $CHIEF_BUS_PREDECESSOR is gone: $bus_out"
-                fi
-            fi
-            bus_note "$log" "registered $session as chief$bus_stamp"
-        elif [ "${HIMMEL_LAUNCH_UNBOUND_OK:-}" = 1 ] && [ "$bus_captured" = 1 ] && [[ "$bus_out" != *"name already registered"* ]]; then
-            bus_warn "$log" "bus register failed for $session - launching unbound (HIMMEL_LAUNCH_UNBOUND_OK=1): $bus_out"
-        else
-            if [ "$bus_captured" != 1 ]; then
-                bus_out="output lost (mktemp failed) - fix the temp dir and relaunch"
-            elif [[ "$bus_out" != *"name already registered"* ]]; then
-                bus_out="${bus_out:-no output} - the bus is broken: fix it, or set HIMMEL_LAUNCH_UNBOUND_OK=1 in the launching shell to launch unbound"
-            fi
-            bus_warn "$log" "bus register failed for $session - refusing to launch: $bus_out"
-            return 2
-        fi
-    fi
-    unset HIMMEL_LAUNCH_UNBOUND_OK
+    export HIMMEL_BUS_NAME="$session"
     if [ "$CONTEXT_GIVEN" -eq 1 ]; then
         export CHIEF_CONTEXT="$CHIEF_CONTEXT_RESOLVED_MODE"
     fi
@@ -1029,17 +939,8 @@ launch_cmd() {
     [ -f "$chief_brief" ] || { err "the chief brief $chief_brief is missing; refusing to print a chief launch without it"; exit 2; }
     local claude_cmd
     # launch-guard-ok: printed hint, not an exec
-    claude_cmd="$(printf '%s claude --settings %q --model %q %s--append-system-prompt-file %q --autocompact %s -n %s "load %s and continue"' \
-        "$CHIEF_LAUNCH_ENV" "$console_settings" "$launch_model" "$mcp_flags" "$chief_brief" "$console_autocompact" "$1" "$2")"
-    local bus_opt=0
-    console_bus_opted_in || bus_opt=$?
-    [ "$bus_opt" -ne 2 ] || err "WARN the console bus profile probe failed ($bus_probe_out); the printed console line runs claude unbound"
-    if [ "$bus_opt" -eq 0 ]; then
-        local bus_exec
-        bus_exec="$(printf 'bash %q %q ' "$HERE/chief-bus-exec.sh" "$1")"
-        [ -z "$CHIEF_BUS_PREDECESSOR" ] || bus_exec+="$(printf -- '--predecessor %q ' "$CHIEF_BUS_PREDECESSOR")"
-        claude_cmd="$(printf 'if [ -f %q ]; then %s-- %s; else %s; fi' "$HERE/chief-bus-exec.sh" "$bus_exec" "$claude_cmd" "$claude_cmd")"
-    fi
+    claude_cmd="$(printf '%s HIMMEL_BUS_NAME=%q claude --settings %q --model %q %s--append-system-prompt-file %q --autocompact %s -n %s "load %s and continue"' \
+        "$CHIEF_LAUNCH_ENV" "$1" "$console_settings" "$launch_model" "$mcp_flags" "$chief_brief" "$console_autocompact" "$1" "$2")"
     printf 'cd %q && { bash %q %s %s %s %s; %s; }' \
         "$repo" "$HERE/record-launch.sh" "$1" "$CHIEF_CONTEXT_RESOLVED_MODE" "$(chief_context_source_label "$CONTEXT_GIVEN")" "$console_autocompact" \
         "$claude_cmd"
@@ -3008,7 +2909,6 @@ cmd_next() {
     [ -n "$predecessor_tracker" ] || predecessor_tracker="none"
     predecessor_base="$(basename "$predecessor_doc")"
     predecessor_stem="${predecessor_base%.md}"
-    CHIEF_BUS_PREDECESSOR="$predecessor_stem"
     if [[ "$predecessor_stem" =~ ^[A-Z0-9]+-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})-(.+)$ ]]; then
         predecessor_letter="${BASH_REMATCH[1]}"
         [ "${BASH_REMATCH[2]}" = "$name" ] || CHAIN_RENAMED=1

@@ -37,7 +37,7 @@ esac
 EOS
 cat >"$tmp/park-stub.sh" <<'EOS'
 #!/usr/bin/env bash
-echo "$1|$2" >> "$FX/park.log"
+echo "$1|$(cat)" >> "$FX/park.log"
 [ ! -e "$FX/park.fail" ]
 EOS
 cat >"$tmp/lock-stub.sh" <<'EOS'
@@ -313,28 +313,6 @@ hold $K --reason r --owner op --park-worker --thread th-9001; rc=$?
 check "park 29: a running --thread with an unreadable worker record is exit 1" "$rc" 1
 check "park 29: no label is written" "$(cat "$FX/labels.$K" 2>/dev/null)" ""
 check "park 29: nothing is sent" "$(cat "$FX/t3.log" 2>/dev/null)" ""
-
-if command -v flock >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
-    REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
-    held_worker LIVE live 11
-    ho="$tmp/ho"; mkdir -p "$ho" "$tmp/xdg" "$tmp/rundir" "$tmp/t"
-    chmod 700 "$tmp/xdg"
-    (
-        unset TICKET_HOLD_PARK_CMD
-        export HANDOVER_DIR="$ho" XDG_RUNTIME_DIR="$tmp/xdg" HIMMEL_CONSOLE_RUNDIR="$tmp/rundir" TMPDIR="$tmp/t"
-        bash "$HOLD" $K --reason r --owner op --park-worker >"$tmp/out" 2>&1
-    ); rc=$?
-    check "park 16: the default send delivers through inbox-send.sh" "$rc" 0
-    check "park 16: the inbox is named for the full session" "$(ls "$ho/inbox")" "$S1.md"
-    hook_out() {
-        printf 'claude\0-n\0%s\0' "$1" > "$tmp/cmdline"
-        CLAUDE_PROJECT_DIR="$REPO_ROOT" CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$tmp/cmdline" HANDOVER_DIR="$ho" \
-            HIMMEL_CONSOLE_RUNDIR="$tmp/rundir" XDG_RUNTIME_DIR="$tmp/xdg" TMPDIR="$tmp/t" \
-            bash "$REPO_ROOT/scripts/hooks/claudex-inbox-hook.sh" </dev/null 2>/dev/null
-    }
-    check "park 16: the worker named by the short leg id receives nothing" "$(hook_out N4207)" ""
-    check "park 16: the worker named by its full session receives the stop notice through the real hook" "$(hook_out "$S1" | grep -c "HOLD on $K by op: stop work")" 1
-fi
 
 reset
 hold $K --reason r --owner op --kind date --until 2026-12-30

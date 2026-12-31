@@ -40,7 +40,7 @@ usage() {
     echo "usage: ticket-hold.sh <KEY> --reason <text> --owner <who> [--until <YYYY-MM-DD>] [--kind <kind>] [--on <KEY>] [--thread <id>] [--park-worker]" >&2
     echo "       --park-worker: a hold on a ticket with a running worker (live, idle, idle-held, an unreadable lock) is refused (exit 3, no label) unless it is given;" >&2
     echo "       with it the worker is told to stop and its record is set to parked before the label, and a park that fails is exit 1 with no hold" >&2
-    echo "       seam: TICKET_HOLD_PARK_CMD (default bash <here>/inbox-send.sh), called as <cmd> <session name> <text>; a T3 thread is sent the text on stdin by t3-send.sh <thread> -" >&2
+    echo "       the worker is sent the text on stdin by t3-send.sh <session name, else thread> - (seams: TICKET_HOLD_PARK_CMD for a session name, TICKET_HOLD_T3_SEND for a thread)" >&2
     echo "       a --thread (or the record's t3_thread) that thread-list.sh shows running, or cannot read, counts as a running worker; a T3 worker with no thread in the record or on the command line is not found;" >&2
     echo "       with --park-worker a --thread the list lacks is refused (exit 1, no hold); only a thread the list shows settled holds without a send" >&2
     echo "       kind: chain-order | gate | file-collision | operator | date" >&2
@@ -202,9 +202,9 @@ park_worker() {
     sent=0
     if [ -n "$session" ]; then
         target=$session
-        parkcmd="${TICKET_HOLD_PARK_CMD:-bash $HERE/inbox-send.sh}"
+        parkcmd="${TICKET_HOLD_PARK_CMD:-bash $HERE/../../t3/t3-send.sh}"
         # shellcheck disable=SC2086  # the seam is a command line
-        if $parkcmd "$target" "$msg" >/dev/null 2>&1; then sent=1; fi
+        if printf '%s\n' "$msg" | $parkcmd "$target" - >/dev/null 2>&1; then sent=1; fi
     elif [ -n "$thread" ]; then
         target=$thread
         parkcmd="${TICKET_HOLD_T3_SEND:-bash $HERE/../../t3/t3-send.sh}"

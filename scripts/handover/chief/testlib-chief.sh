@@ -67,9 +67,6 @@ for _e in "$REPO_REAL"/scripts/* "$REPO_REAL"/docs/*; do
     esac
 done
 C="$fixture_repo/scripts/handover/chief/chief.sh"
-mkdir -p "$fixture_repo/marketplace/plugins/himmel-bus/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
-chmod +x "$fixture_repo/marketplace/plugins/himmel-bus/bin/bus"
 
 root="$tmp/handovers"
 mkdir -p "$root"

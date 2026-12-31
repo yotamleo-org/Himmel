@@ -100,7 +100,7 @@ TAB="$(printf '\t')"
 stuck=0
 sent_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-chief"
 sent_file="$sent_dir/pr-stall.sent"
-send="${PR_STALL_INBOX_SEND:-$HERE/inbox-send.sh}"
+send="${PR_STALL_SEND:-$HERE/../../t3/t3-send.sh}"
 lock_dir="$sent_dir/pr-stall.lock.d"
 lock_owner=""
 release_mkdir_lock() {
@@ -182,7 +182,7 @@ for n in $numbers; do
     key="$repo $n $class $head"
     grep -qxF -- "$key" "$sent_file" 2>/dev/null && continue
     action="${detail#*action=}"
-    if "$send" "$session" "PR $n is stuck ($class): $action" >/dev/null 2>&1; then
+    if printf '%s\n' "PR $n is stuck ($class): $action" | bash "$send" "$session" - >/dev/null 2>&1; then
         mkdir -p "$sent_dir" && printf '%s\n' "$key" >> "$sent_file"
     else
         printf 'pr-stall: notify of PR %s (%s) failed, will retry next run\n' "$n" "$class" >&2

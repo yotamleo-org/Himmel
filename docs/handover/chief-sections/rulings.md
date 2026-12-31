@@ -31,10 +31,9 @@ consent. Narrow the ask instead (run each suite on its own, with no runner
 flags), or do the step from the chief, for example push the worker's verified
 head yourself and then tell it to continue.
 
-**Address `inbox-send.sh` by the worker's real session name**, the `-n` it was
-launched with (see its launch log). That name may lack the doc's date suffix.
-A ruling sent to the wrong name is never delivered and raises no error, so run
-`inbox-send.sh --pending` after sending.
+**Send a ruling to the worker's T3 thread** (`t3_thread_send`). Take the thread
+id from its manifest row (`t3_thread`), or find the thread by the worker's session
+name. A send that fails says so: send it again, or say that it did not arrive.
 
 **A PR parked at the round-3 review cap gets one more review round from the chief,
 never from the worker**. Run

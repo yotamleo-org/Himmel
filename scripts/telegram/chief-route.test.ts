@@ -224,8 +224,17 @@ function armInbox(r: string, name = NAME): string {
   mkdirSync(join(r, "consoles"), { recursive: true });
   const f = join(r, "consoles", `${name}.md`);
   writeFileSync(f, "");
+  writeFileSync(f + ".wait", `hb=${Math.floor(Date.now() / 1000)} pid=123 key=- tick=- state=waiting\n`);
   return f;
 }
+
+test("a console file no waiter is armed on takes nothing: the operator is told", async () => {
+  const r = root(); const f = armInbox(r); rmSync(f + ".wait");
+  const replies: string[] = [];
+  await routeToConsole(r, say("halt"), { kind: "console", name: NAME, text: "halt" }, gate(replies).reply, async () => ({ ok: true, detail: "" }), {});
+  expect(readFileSync(f, "utf8")).toBe("");
+  expect(replies.join("\n")).toContain("nothing reads the inbox file");
+});
 
 function gate(replies: string[], authorize = (from: number) => from === 1): ConsoleRouteGate {
   return { authorize: (from) => authorize(from), reply: async (_chat, text) => { replies.push(text); } };

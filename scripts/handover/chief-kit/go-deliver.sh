@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/handover/chief-kit/go-deliver.sh - SOURCED, never run. The one owner of every fact a GO
 # delivery computes: the worker's token, the PR's worker, the worker's live session, the GO
-# message's wording, the bus send and when the token-bearing fallback line prints.
+# message's wording, the T3 send and when the token-bearing fallback line prints.
 # go.sh delivers its GO through it; go-batch.sh, auto-go.sh and relay-batch.sh call it too.
 #
 #   gd_token_usable <token>                       dash-joined parts, never NONCE-UNKNOWN
@@ -17,15 +17,16 @@
 #                                                 any other rc when the brief cannot be read
 #   gd_census [<census script>]                   the live-session census rows, comment lines dropped,
 #                                                 bounded at 10 s
-#   gd_session <worker doc> <census rows>         sets GD_SESSION, GD_HITS, GD_CANDS (stem first)
+#   gd_session <worker doc> <census rows> [<manifest>]  sets GD_SESSION, GD_HITS, GD_CANDS (stem first);
+#                                                 a t3_thread in the manifest's row for the doc wins
 #   gd_message <pr> <sha> <go file|''> <anchor> <contract yes|no|-> <why|-> [<token>]
-#   gd_send <session> <message> <bus cli> <token> sets GD_REF (#<n>) or GD_ERR (token redacted);
-#                                                 rc 0 only when the record was sent, bounded at 15 s
-#   gd_fallback_due <class>                       true for bus-failed and no-session
+#   gd_send <target> <message> <send cli> <token> sets GD_REF (threadId) or GD_ERR (token redacted);
+#                                                 rc 0 only when T3 took the message, bounded at 25 s
+#   gd_fallback_due <class>                       true for send-failed and no-session
 #   gd_sendmessage_line <target> <message>        SENDMESSAGE to=<target> :: <message on one line>
 #   gd_chief_doc <root> <scope>                   <root>/<scope>/$HIMMEL_BUS_NAME.md when readable
 #
-# The library reads no seam variable: each caller passes its own census script and bus CLI.
+# The library reads no seam variable: each caller passes its own census script and send CLI.
 # Loading fails (rc 1) when close-facts.sh cannot be sourced.
 # Platform guard: bash 3.2+, jq.
 # shellcheck disable=SC2034  # GD_SESSION, GD_HITS, GD_CANDS, GD_REF and GD_ERR are read by the callers
@@ -117,11 +118,13 @@ gd_census() {
 }
 
 gd_session() {
-    local stem names cname _cpid _crest dlabel clabel back
+    local stem names cname _cpid _crest dlabel clabel back thread=""
     stem="$(basename "$1" .md)"
     names="$(worker_identity "$1")"; names="${names#*$'\t'}"
     GD_CANDS=",$stem,$names,"
     GD_HITS=0; GD_SESSION=""
+    [ -z "${3:-}" ] || thread=$(jq -r --arg d "$1" '[(.workers // [])[]? | select(.doc == $d) | .t3_thread // ""] | last // ""' "$3" 2>/dev/null) || thread=""  # swallow-ok: no thread falls to the session census
+    if [ -n "$thread" ] && [ "$thread" != pending ]; then GD_HITS=1; GD_SESSION=$thread; return 0; fi
     while IFS=$'\t' read -r _cpid cname _crest; do
         [ -n "$cname" ] || continue
         case "$GD_CANDS" in *",$cname,"*) GD_HITS=$((GD_HITS + 1)); GD_SESSION="$cname" ;; esac
@@ -163,19 +166,19 @@ gd_send() {
     GD_REF=""; GD_ERR=""
     dir=$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/go-deliver.XXXXXX") || { GD_ERR="mktemp failed"; return 1; }  # prim-ok: holds one message file and is removed right after the send
     if ! (umask 077 && printf '%s\n' "$2" > "$dir/msg"); then
-        rm -rf "$dir"; GD_ERR="cannot write the bus message file"; return 1
+        rm -rf "$dir"; GD_ERR="cannot write the message file"; return 1
     fi
-    out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 15} "$3" send "$1" "$dir/msg" 2>&1 < /dev/null) || rc=$?
+    out=$(${_GD_TIMEOUT:+"$_GD_TIMEOUT" -k 2 25} bash "$3" "$1" "$dir/msg" 2>&1 < /dev/null) || rc=$?
     rm -rf "$dir"
-    GD_REF=$(printf '%s\n' "$out" | sed -nE 's/^sent (#[0-9]+) to .*/\1/p' | head -n 1)
+    GD_REF=$(printf '%s\n' "$out" | sed -nE 's/^(sent|ALREADY_SENT) ([^ ]+) .*/\2/p' | head -n 1)
     first=$(printf '%s\n' "$out" | awk 'NF { print; exit }')
     first=$(_gd_redact "$first" "${4:-}")
-    if [ "$rc" -ne 0 ]; then GD_REF=""; GD_ERR="bus send exit $rc: $first"; return 1; fi
-    if [ -z "$GD_REF" ]; then GD_ERR="bus send printed no record number: $first"; return 1; fi
+    if [ "$rc" -ne 0 ]; then GD_REF=""; GD_ERR="T3 send exit $rc: $first"; return 1; fi
+    if [ -z "$GD_REF" ]; then GD_ERR="T3 send printed no thread: $first"; return 1; fi
     return 0
 }
 
-gd_fallback_due() { case "$1" in bus-failed|no-session) return 0 ;; esac; return 1; }
+gd_fallback_due() { case "$1" in send-failed|no-session) return 0 ;; esac; return 1; }
 
 gd_sendmessage_line() { printf 'SENDMESSAGE to=%s :: %s\n' "$1" "$(printf '%s' "$2" | tr '\n' ' ')"; }
 

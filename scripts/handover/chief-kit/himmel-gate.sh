@@ -21,7 +21,7 @@
 #     go: scripts/lib/go-gate.sh, handover-path.sh and timeout-bin.sh, its delivery
 #     library go-deliver.sh with what that sources (close-facts.sh, git-clean.sh,
 #     worker-identity.sh, scripts/lanes/lib/claude-sessions.sh, scripts/lib/session-name.sh) and
-#     the himmel-bus CLI it runs (bin/bus, all of its lib/, scripts/telegram/bus.ts).
+#     the T3 sender it runs (scripts/t3/t3-send.sh with what that sources).
 #   - stdout is not a pipe: `| tail` would hide the rc and part of the output.
 #     A lone --help / -h is exempt (a read-only usage print).
 # Then it execs the anchor's copy with argv from the caller's cwd, so the
@@ -81,12 +81,11 @@ if ! (
             ;;
         go)
             # git-env-ok: git_env_scrub from the anchor's git-clean.sh ran above, in this subshell
-            deps=$(git -C "$repo" ls-tree -r --name-only --full-tree refs/heads/main -- marketplace/plugins/himmel-bus/lib) || exit 1
-            deps="$deps scripts/lib/go-gate.sh scripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
+            deps="scripts/lib/go-gate.sh scripts/lib/handover-path.sh scripts/lib/timeout-bin.sh"
             deps="$deps scripts/handover/chief-kit/go-deliver.sh scripts/handover/chief-kit/close-facts.sh"
             deps="$deps scripts/lib/git-clean.sh scripts/lib/worker-identity.sh"
-            deps="$deps scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh marketplace/plugins/himmel-bus/bin/bus"
-            deps="$deps scripts/telegram/bus.ts"
+            deps="$deps scripts/lanes/lib/claude-sessions.sh scripts/lib/session-name.sh scripts/t3/t3-send.sh"
+            deps="$deps scripts/lib/chokepoint-seam-guard.sh scripts/lib/prim.sh scripts/lib/canon-path.sh scripts/lib/redact.sh scripts/hooks/t3-maintainer-lib.sh"
             ;;
     esac
     # shellcheck disable=SC2086 # deps is a space-free path list
