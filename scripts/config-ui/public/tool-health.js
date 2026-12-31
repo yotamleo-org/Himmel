@@ -205,13 +205,6 @@ function dailyRows(data) {
   }
   return windowDays(data).map((day) => { const r = by.get(day); return { day, calls: r ? r.calls : null, failures: r ? r.failures : null, copied: r ? r.copied : 0, rate: r ? ratio(booked(r), r.calls) : null, gap: !r }; });
 }
-function shiftDays(shift) {
-  const s = shift && shift.shift;
-  if (!s || !s.opened) return new Set();
-  const a = Date.parse(s.opened), b = s.closed ? Date.parse(s.closed) : Date.now(), out = new Set();
-  for (let t = Date.UTC(new Date(a).getUTCFullYear(), new Date(a).getUTCMonth(), new Date(a).getUTCDate()); t <= b; t += 86400000) out.add(new Date(t).toISOString().slice(0, 10));
-  return out;
-}
 function chartTop(max, kind) {
   if (kind === "bar") return max <= 4 ? 4 : Math.ceil(max / 10) * 10;
   if (!(max > 0)) return 0.02;
@@ -224,7 +217,6 @@ function chart(rows, value, max, label, kind) {
   const X = (i) => left + (i + 0.5) * step, Y = (v) => base - (v / top) * plot;
   const tick = (v) => (bar ? label(v) : `${(v * 100).toFixed(Math.max(1, Math.ceil(-Math.log10(top * 50))))}%`);
   const grid = [0, 1, 2].map((i) => `<line x1="${left}" y1="${base - (plot * i) / 2}" x2="${right}" y2="${base - (plot * i) / 2}" class="grid"/><text class="ax" x="${left - 6}" y="${base - (plot * i) / 2 + 4}" text-anchor="end">${esc(tick((top * i) / 2))}</text>`).join("");
-  const band = rows.map((r, i) => (r.shift ? `<rect x="${left + i * step}" y="${base - plot}" width="${step}" height="${plot}" class="shiftband"><title>AFK shift</title></rect>` : "")).join("");
   const dl = rows.map((r, i) => `<text class="dl" x="${X(i)}" y="168" text-anchor="middle"${rows.length > 14 ? " data-dense" : ""}>${esc(String(Number(r.day.slice(8, 10))))}</text>`).join("");
   let marks = "", line = "", prev = null;
   rows.forEach((r, i) => {
@@ -236,13 +228,12 @@ function chart(rows, value, max, label, kind) {
     marks += `<circle cx="${x}" cy="${y}" r="4" class="dot">${tip}</circle>`;
     prev = [x, y];
   });
-  return `<svg class="thchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(bar ? "Failures per day; exact values in the table" : "Failure rate per day; gaps have no calls recorded")}">${band}${grid}${line}${marks}${dl}</svg>`;
+  return `<svg class="thchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(bar ? "Failures per day; exact values in the table" : "Failure rate per day; gaps have no calls recorded")}">${grid}${line}${marks}${dl}</svg>`;
 }
 function dailyPanel(data, st) {
-  const rows = dailyRows(data), today = new Date(st.loadedAt || Date.now()).toISOString().slice(0, 10), shift = shiftDays(st.shift);
-  rows.forEach((r) => { r.shift = shift.has(r.day); });
+  const rows = dailyRows(data), today = new Date(st.loadedAt || Date.now()).toISOString().slice(0, 10);
   const maxF = Math.max(0, ...rows.map((r) => r.failures || 0)), maxR = Math.max(0, ...rows.map((r) => r.rate || 0));
-  const table_ = table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((r) => `<tr data-day="${r.day}">${td(`${esc(dayLabel(r.day))}${r.day === today ? " (still accumulating)" : ""}${r.shift ? ' <span class="tag">AFK shift</span>' : ""}`)}${td(num(r.calls))}${td(plus(r.failures, r.copied))}${td(pct(r.rate))}</tr>`));
+  const table_ = table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((r) => `<tr data-day="${r.day}">${td(`${esc(dayLabel(r.day))}${r.day === today ? " (still accumulating)" : ""}`)}${td(num(r.calls))}${td(plus(r.failures, r.copied))}${td(pct(r.rate))}</tr>`));
   return `<div class="th-charts"><figure class="card"><h3>Failures per day <span class="tag">failed calls</span></h3>${sub("A tall bar is the first thing to look into.")}${chart(rows, (r) => r.failures, maxF, String, "bar")}</figure><figure class="card"><h3>Failure rate per day <span class="tag">failed ÷ calls</span></h3>${sub("Tells a bad day from a busy one. A gap is a day with no calls recorded, not a healthy day.")}${chart(rows, (r) => r.rate, maxR, pct, "line")}</figure></div><details><summary>Exact values per day</summary>${table_}</details>`;
 }
 

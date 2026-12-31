@@ -8,7 +8,7 @@ import { LANDING, launchUrl, startServer } from "../server";
 
 const TOKEN = "a".repeat(64);
 const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
-const LAYERS = { shift: true, report: true, fleet: true, toolhealth: true, cost: true };
+const LAYERS = { report: true, fleet: true, toolhealth: true, cost: true };
 const BASE = "http://127.0.0.1:4242";
 
 const tokenOnlyInFragment = (href: string) => {
@@ -17,10 +17,10 @@ const tokenOnlyInFragment = (href: string) => {
 };
 
 test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
-  const rail = ["Status", "Configure", "Board", "Judges", "Shift", "Morning report", "Fleet", "Tool health", "Cost", "Health", "Agent setup", "Docs"];
+  const rail = ["Status", "Configure", "Board", "Judges", "Morning report", "Fleet", "Tool health", "Cost", "Health", "Agent setup", "Docs"];
   expect(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
   expect(navLinks({ here: "agui", token: TOKEN, current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
-  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 7), "Run", ...rail.slice(7)]);
+  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 6), "Run", ...rail.slice(6)]);
 });
 
 test("the rail has one Board entry and no separate Roadmap or Kanban entry", () => {
@@ -62,7 +62,6 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
   renderCost: () => "", renderSoaks: () => "", renderJudges: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
-  renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
   STALE_LINK: "", applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
@@ -110,6 +109,15 @@ test("the old #/workflow routes land on the Status page's Workflow view", async 
   expect((await landedOn("", "?phase=build")).urls).toEqual(["/?phase=build#/status?view=workflow"]);
   expect((await landedOn("#/workflow", "?pins=PROJ-1")).urls).toEqual(["/?pins=PROJ-1#/status?view=workflow"]);
   expect(parseLanding(`#t=${TOKEN}&page=workflow`)).toEqual({ token: TOKEN, page: "status", q: "view=workflow" });
+});
+
+test("the retired Shift page is off the rail and its routes redirect to Status Live", async () => {
+  expect(PAGES.map((p) => p.id)).not.toContain("shift");
+  for (const hash of ["#/shift", "#/shift/2026-10-27T08%3A00%2B01%3A00", "#/shift?all=1"]) {
+    expect((await landedOn(hash)).urls).toEqual(["/#/status?view=live"]);
+  }
+  expect((await landedOn("#/shift", "?pins=PROJ-1")).urls).toEqual(["/?pins=PROJ-1#/status?view=live"]);
+  expect(parseLanding(`#t=${TOKEN}&page=shift`)).toEqual({ token: TOKEN, page: "status", q: "view=live" });
 });
 
 test("from the AG-UI pages the Configure link carries the token in the fragment", () => {
@@ -196,14 +204,14 @@ test("the console rail markup holds the same child ids on Health as on Board, an
 test("railItems(p) is the page ids plus the docs link for every page", () => {
   const ids = PAGES.map((x) => x.id);
   for (const p of PAGES) expect((nav as any).railItems(p.id, undefined, LAYERS)).toEqual([...ids, "docs"]);
-  expect((nav as any).railItems("run", undefined, LAYERS)).toEqual([...ids.slice(0, 7), "run", ...ids.slice(7), "docs"]);
+  expect((nav as any).railItems("run", undefined, LAYERS)).toEqual([...ids.slice(0, 6), "run", ...ids.slice(6), "docs"]);
   for (const p of PAGES) expect(railIds(railOf(p.id))).toEqual((nav as any).railItems(p.id, undefined, LAYERS));
 });
 
 const AREA_PAGES = {
   status: ["status", "board", "judges"],
   configuration: ["config", "agentsetup"],
-  telemetry: ["shift", "report", "fleet", "toolhealth", "cost", "health"],
+  telemetry: ["report", "fleet", "toolhealth", "cost", "health"],
 };
 const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
 const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
@@ -222,7 +230,7 @@ test("three areas hold every page, only the links of the open one show, and Docs
     }
   }
   const run = n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
-  expect(shownOf(run)).toEqual(["shift", "report", "fleet", "run", "toolhealth", "cost", "health", "docs"]);
+  expect(shownOf(run)).toEqual(["report", "fleet", "run", "toolhealth", "cost", "health", "docs"]);
   for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ token: TOKEN, current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
 });
 

@@ -3,7 +3,25 @@
 // plus the "so far" view (today's closed shifts, read live from shifts.jsonl; never a report and never saved).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { iso, readShifts, type Row } from "./shift";
+
+type ShiftRow = { id: string; name: string; opened: string; closed: string; why: string; chiefs: { prs: number[] }[]; shipped?: number };
+const MIN = 60_000;
+const p2 = (n: number) => String(n).padStart(2, "0");
+const zoneOf = (offMin: number) => `${offMin < 0 ? "-" : "+"}${p2(Math.floor(Math.abs(offMin) / 60))}:${p2(Math.abs(offMin) % 60)}`;
+function iso(ms: number, offMin: number): string {
+  const d = new Date(Math.floor(ms / MIN) * MIN + offMin * MIN);
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}${zoneOf(offMin)}`;
+}
+export const shiftsFile = (env: Record<string, string | undefined>) => env.SHIFTS_FILE || join(env.HANDOVER_DIR || "", "shifts.jsonl");
+function readShifts(file: string): ShiftRow[] {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const seen = new Map<string, ShiftRow>();
+  for (const line of text.split("\n")) {
+    try { const r = JSON.parse(line); if (r && typeof r.id === "string" && !seen.has(r.id)) seen.set(r.id, r); } catch { }
+  }
+  return [...seen.values()].sort((a, b) => Date.parse(a.opened) - Date.parse(b.opened));
+}
 
 export type Block = { t: "p"; text: string } | { t: "ul"; items: string[] } | { t: "table"; head: string[]; rows: string[][] } | { t: "code"; text: string };
 export type Section = { title: string; blocks: Block[] };
@@ -83,7 +101,7 @@ export function readReport(dir: string, day: string, now = Date.now()): ReportVi
 }
 
 export function soFar(shiftsFile: string, day: string, utc = false): SoFar {
-  let rows: Row[] = [];
+  let rows: ShiftRow[] = [];
   try { rows = readShifts(shiftsFile); } catch { }
   const dayOf = (closed: string) => { const t = Date.parse(closed); return utc && !Number.isNaN(t) ? new Date(t).toISOString().slice(0, 10) : closed.slice(0, 10); };
   return { day, shifts: rows.filter((r) => dayOf(r.closed) === day).map((r) => {

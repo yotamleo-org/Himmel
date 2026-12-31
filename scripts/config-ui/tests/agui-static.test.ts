@@ -123,6 +123,12 @@ test("the old maintainer Workflow page is gone: its script and its data answer 4
   }
 });
 
+test("the retired Shift page is gone: its script and API answer 404", async () => {
+  const base = boot(dist().dir);
+  expect((await fetch(`${base}/shift.js`)).status).toBe(404);
+  expect((await fetch(`${base}/api/shift`, { headers: { "X-Himmel-Token": TOKEN } })).status).toBe(404);
+});
+
 test("a missing dist answers 404 with the build steps", async () => {
   const base = boot(join(tmp("agui-nodist-"), "dist"));
   const r = await fetch(`${base}/agui/`);

@@ -130,6 +130,7 @@ test("the Shift page bar stays empty after the report list has loaded", async ({
   await expect(page.locator("#pagebar .rp-days")).toBeVisible();
   await page.evaluate(() => { location.hash = "#/shift"; });
   await page.locator("h1").first().waitFor();
+  expect(await page.evaluate(() => location.hash)).toBe("#/status?view=live");
   await expect(page.locator(".rp-days")).toHaveCount(0);
   await expect(page.locator("[data-act=report-refresh]")).toHaveCount(0);
 });

@@ -10,7 +10,6 @@ import { statusPage } from "/status-page.js";
 import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
-import { renderShift } from "/shift.js";
 import { renderReport, reportBar } from "/report.js";
 import { STALE_LINK, applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
@@ -104,8 +103,6 @@ const roadmapUi = { version: null, theme: null, ver: null, hideDone: false, writ
 let sources;
 const noTracker = () => `<div class="nodata">No tracker the UI can read is configured, so there is no board to show. The Board reads the local tracker store (TRACKER=local, once it holds an item), a Jira mirror, or GitHub issues when TRACKER=github and gh is signed in.</div>`;
 const trackerPage = (draw) => () => (sources && sources.length === 0 ? noTracker() : draw());
-let shift = null, shiftGen = 0, shiftAt = 0;
-const shiftUi = { id: null, all: false };
 let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
@@ -125,8 +122,7 @@ const PAGES = [
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
   { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
-  { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
-  { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
+  { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, reportUi), onVisit: () => loadReport() },
 ];
 let unmountPage = null;
 let currentPage = PAGES[0];
@@ -146,6 +142,10 @@ function route() {
   }
   if (/^#\/workflow(?![\w-])|^#s-/.test(hash) || (!hash.startsWith("#/") && new URLSearchParams(location.search).has("phase"))) {
     hash = "#/status?view=workflow";
+    history.replaceState(null, "", location.pathname + location.search + hash);
+  }
+  if (/^#\/shift(?![\w-])/.test(hash)) {
+    hash = "#/status?view=live";
     history.replaceState(null, "", location.pathname + location.search + hash);
   }
   const m = /^#\/(\w+)(?:\/([^/?#]+))?(?:\?([^#]*))?/.exec(hash) || [];
@@ -173,11 +173,8 @@ function route() {
   if (currentPage.id === "board" && boardExtras && askedVersion() !== boardAsked) loadBoard();
   const wasWhy = roadmapUi.why;
   roadmapUi.why = bq.get("why");
-  shiftUi.id = null;
-  shiftUi.all = new URLSearchParams(m[3] || "").get("all") === "1";
   const asked_day = new URLSearchParams(m[3] || "").get("day");
   reportUi.day = currentPage.id === "report" && /^\d{4}-\d{2}-\d{2}$/.test(asked_day || "") ? asked_day : null;
-  if (currentPage.id === "shift" && m[2]) { try { shiftUi.id = decodeURIComponent(m[2]); } catch (_) { shiftUi.id = m[2]; } }
   if (unmountPage) { unmountPage(); unmountPage = null; }
   renderPages();
   loadFleet();
@@ -220,7 +217,7 @@ async function loadLayers(landedPage) {
   const land = landingPage(currentPage.id, layers);
   if (currentPage.id === landedPage && land !== landedPage) { history.replaceState(null, "", location.pathname + location.search + "#/" + land); route(); return; }
   renderPages();
-  if (currentPage.id === "health" || currentPage.id === "shift") paint();
+  if (currentPage.id === "health") paint();
 }
 
 function pageBar() {
@@ -299,7 +296,6 @@ async function loadFleet() {
   } catch (_) { fleet = { data: null, error: "server unreachable" }; }
   renderPages();
   if (currentPage.id === "health" && (feed || otherFeed)) paint();
-  if (fleet.data && currentPage.id !== "shift" && Date.now() - shiftAt > 60_000) loadShift();
 }
 
 function paint() {
@@ -665,21 +661,7 @@ function toolHealthPage() {
     ...l.health.state,
     inventory: inv.data ? (inv.error ? { ...inv.data, stale: inv.error } : inv.data) : inv.error ? { state: "error", reason: inv.error } : null,
     reviewers: rv.data ? (rv.error ? { ...rv.data, stale: rv.error } : rv.data) : rv.error ? { state: "error", reason: rv.error } : undefined,
-    shift,
   }, token, thUi);
-}
-async function loadShift() {
-  const gen = ++shiftGen;
-  shiftAt = Date.now();
-  let data;
-  try {
-    const r = await fetch("/api/shift" + (shiftUi.id ? "?id=" + encodeURIComponent(shiftUi.id) : ""), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    data = r.ok ? await r.json() : { reason: `shift failed (${r.status})` };
-  } catch (_) { data = { reason: "server unreachable" }; }
-  if (gen !== shiftGen) return;
-  shift = data;
-  renderPages();
-  if (currentPage.id === "shift") paint();
 }
 async function loadAgentSetup() {
   const gen = ++agentSetupGen;
@@ -1197,7 +1179,6 @@ document.addEventListener("click", (e) => {
   if (b.dataset.act && b.dataset.act.startsWith("th-")) return void toolHealthClick(b);
   if (b.dataset.act === "refresh-roadmap") { roadmapUi.nv = null; if (roadmapUi.tab === "nv") loadNoVersion(); return void (loadRoadmap(), loadBoard()); }
   if (b.dataset.act === "drift-refresh") return void refreshDriftRun();
-  if (b.dataset.act === "refresh-shift") return void loadShift();
   if (b.dataset.act === "vm-save") return void saveVm();
   if (b.dataset.act === "reports-save") return void saveReportSettings();
   if (b.dataset.act === "refresh-report") return void loadReport();

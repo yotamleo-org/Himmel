@@ -24,8 +24,8 @@ const n = nav as any;
 const areasOf = (html: string) => [...html.matchAll(/data-open-area="([^"]+)"/g)].map((m) => m[1]);
 const AREA_IDS = ["status", "configuration", "telemetry"];
 const idsOf = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
-const ABSENT = { shift: false, report: false, fleet: false, toolhealth: false, cost: false };
-const PRESENT = { shift: true, report: true, fleet: true, toolhealth: true, cost: true };
+const ABSENT = { report: false, fleet: false, toolhealth: false, cost: false };
+const PRESENT = { report: true, fleet: true, toolhealth: true, cost: true };
 
 function machine(maintainer: boolean, extra?: (dir: string, env: Record<string, string | undefined>) => void) {
   const dir = mkdtempSync(join(tmpdir(), "nav-layers-"));
@@ -71,7 +71,7 @@ describe("test-nav-layers", () => {
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
     expect(areasOf(html)).toEqual(AREA_IDS);
-    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "shift", "report", "fleet", "toolhealth", "cost", "health", "agentsetup", "docs"]);
+    expect(idsOf(html)).toEqual(["status", "config", "board", "judges", "report", "fleet", "toolhealth", "cost", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
@@ -93,10 +93,10 @@ describe("test-nav-layers", () => {
   });
 
   test("the landing follows the layers: a hidden page lands on Configure", () => {
-    expect(n.landingPage("shift", ABSENT)).toBe("config");
+    expect(n.landingPage("report", ABSENT)).toBe("config");
     expect(n.landingPage("cost", ABSENT)).toBe("config");
     expect(n.landingPage("health", ABSENT)).toBe("health");
-    expect(n.landingPage("shift", PRESENT)).toBe("shift");
+    expect(n.landingPage("report", PRESENT)).toBe("report");
   });
 
   test("GET /api/layers only tests that each page's files exist: it scans no route ledger and no T3 store", async () => {
@@ -137,9 +137,9 @@ describe("test-nav-layers", () => {
 
   test("the current page stays on the rail while the layers are unknown or say absent", () => {
     for (const layers of [undefined, ABSENT]) {
-      expect(idsOf(n.railMarkup({ token: TOKEN, current: "shift", layers }))).toContain("shift");
+      expect(idsOf(n.railMarkup({ token: TOKEN, current: "report", layers }))).toContain("report");
       expect(idsOf(n.railMarkup({ here: "agui", token: TOKEN, current: "fleet", layers }))).toContain("fleet");
-      expect(idsOf(n.railMarkup({ token: TOKEN, current: "config", layers }))).not.toContain("shift");
+      expect(idsOf(n.railMarkup({ token: TOKEN, current: "config", layers }))).not.toContain("report");
     }
   });
 
@@ -161,7 +161,6 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
   renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
-  renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: n.parseLanding, railMarkup: () => "",
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: n.landingPage,
@@ -196,15 +195,15 @@ function landed(page: string) {
 
 describe("test-nav-layers landing", () => {
   test("a page= landing on a hidden page opens Configure once the layers answer", async () => {
-    const app = landed("shift");
-    expect(app.page()).toBe("shift");
+    const app = landed("report");
+    expect(app.page()).toBe("report");
     await app.answer(ABSENT);
     expect(app.page()).toBe("config");
     expect(app.urls.at(-1)).toBe("/#/config");
   });
 
   test("a user who moved to another page before GET /api/layers answered is never bounced to Configure", async () => {
-    const app = landed("shift");
+    const app = landed("report");
     app.go("#/cost");
     const seen = app.urls.length;
     await app.answer(ABSENT);
@@ -242,7 +241,7 @@ describe("test-nav-layers login", () => {
     for (const fn of clicks) fn({ type: "click", preventDefault() {}, target: { closest: (s: string) => (s === 'a[href^="/agui/"]' ? link : null) } });
     await settle();
     expect(idsOf(el("#pages").innerHTML)).toContain("cost");
-    expect(idsOf(el("#pages").innerHTML)).toContain("shift");
+    expect(idsOf(el("#pages").innerHTML)).toContain("report");
   });
 
   test("a slow signed-out 401 that lands after the signed-in 200 does not overwrite it", async () => {
@@ -278,6 +277,6 @@ describe("test-nav-layers login", () => {
     release();
     await settle();
     expect(idsOf(el("#pages").innerHTML)).toContain("cost");
-    expect(idsOf(el("#pages").innerHTML)).toContain("shift");
+    expect(idsOf(el("#pages").innerHTML)).toContain("report");
   });
 });

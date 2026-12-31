@@ -21,6 +21,7 @@ class El {
   append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
   replaceChildren(...kids: (El | string)[]) { this.children = kids; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  addEventListener() {}
   get lastChild() { return this.children.at(-1); }
   querySelector(tag: string) { return this.find((e) => e.tag === tag)[0] ?? null; }
   set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
@@ -140,6 +141,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
     contains() { return false; }
     querySelector() { return null; }
     querySelectorAll() { return []; }
+    getBoundingClientRect() { return { top: 0 }; }
   }
   const names = ["location", "history", "localStorage", "scrollX", "scrollY", "scrollTo", "addEventListener", "removeEventListener", "fetch"] as const;
   const world = globalThis as unknown as Record<string, unknown>, was = names.map((n) => [n, Object.getOwnPropertyDescriptor(world, n)] as const);
@@ -150,7 +152,7 @@ async function onPage(hash: string, reply: (url: string) => Promise<Response>, b
   put("localStorage", { getItem: () => null, setItem() {} });
   put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
   put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply(url)));
-  page.document = { createElement: (tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
+  page.document = { createElement: (tag: string) => new El(tag), createElementNS: (_: string, tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
   try {
     await body(host, (next) => { reply = next; });
   } finally {
@@ -1144,6 +1146,51 @@ test("12972: the line about API credit that will lapse stands above every view",
       } finally { unmount(); }
     });
   }
+});
+
+test("Workflow load, look switches, state clicks and drill-downs add zero extra /api/status reads vs Breakdown", async () => {
+  const callsFor = async (startHash: string, interact: (host: El) => void) => {
+    const urls: string[] = [];
+    const m = {
+      ...fixture.model,
+      openPullRequests: [
+        { repo: "example/repo", number: 122, draft: false, step: "checks/failing", ci: "red", ticket: "PROJ-11", scope: "here" },
+        { repo: "example/repo", number: 199, draft: false, step: "checks/running", ci: "running", ticket: null, scope: "unlinked" },
+      ],
+      reviewFindings: [],
+      mainCi: { running: [], red: [] },
+    };
+    await onPage(startHash, async (url) => {
+      urls.push(url);
+      return Response.json(url.includes("part=closed") ? fixture.closed : m);
+    }, async (host) => {
+      const pushed: string[] = [];
+      (globalThis as any).history.pushState = (_s: unknown, _t: string, to: string) => { pushed.push(to); };
+      const status = statusPage({ token: "t", onNeeds: () => {} });
+      const unmount = status.mount();
+      try {
+        await status.load();
+        const statusReadsAfterLoad = urls.filter((u) => u.includes("/api/status")).length;
+        interact(host);
+        expect(urls.filter((u) => u.includes("/api/status")).length).toBe(statusReadsAfterLoad);
+      } finally { unmount(); }
+    });
+    return urls;
+  };
+
+  const breakdownUrls = await callsFor("#/status?view=breakdown&v=v0.9.1", () => {});
+  const workflowUrls = await callsFor("#/status?view=workflow&v=v0.9.1&q=zzz&prio=Highest&type=Bug&blocked=1&owed=1", (host) => {
+    for (const label of ["Main line", "By short step", "How built", "Whole chain"]) {
+      host.find((e) => e.tag === "button" && e.textContent === label)[0].onclick!();
+    }
+    const checksStage = host.find((e) => e.className.includes("w21-st") && e.dataset.stage === "checks")[0];
+    checksStage.onclick!();
+    expect(host.dataset.view).toBe("breakdown");
+    expect(host.find((e) => e.className.includes("w21-pr-row"))).toHaveLength(2);
+    expect(host.textContent).not.toContain("Jira priority");
+  });
+  expect(workflowUrls.filter((u) => u.includes("/api/status"))).toEqual(breakdownUrls.filter((u) => u.includes("/api/status")));
+  expect(workflowUrls.filter((u) => !u.includes("/api/status") && !u.includes("/chain-w21.json"))).toEqual([]);
 });
 
 test("14220: front line notes show plain state and priority labels without losing text", () => {

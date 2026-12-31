@@ -12,7 +12,7 @@ import { topOf } from "./status-top";
 import { needsOf, workOf } from "./status-work";
 import { alertsOf } from "./status-alerts";
 import { stageOf, waitOf } from "../state/order-tables.mjs";
-import type { Base, Closed, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
+import type { Base, Closed, MainCi, MergedPr, Note, Order, OrderPlace, OrderState, OtherLive, Outside, Pr, ReviewFinding, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
 import type { Read, Waits } from "./status-waits";
 import { holdMatch, parkedMap, pullRowFor, pullRowsOf, pullStepOf, recordLines, resolveHead, wayOf } from "./status-way";
 
@@ -44,6 +44,7 @@ export type Facts = {
   order?: { title: string; rows: { title: string; keys: string[] }[]; unread?: true } | null;
   /** The newest merged pull requests, newest first, each with its local day. */
   recent?: MergedPr[];
+  mainCi?: MainCi | null;
   redact?: (s: string) => string;
   /** redact, and no file path. */
   plain?: (s: string) => string;
@@ -94,7 +95,7 @@ export function stepOf(issue: Issue, facts: StepFacts): StepId {
 
 const KIND_WORDS: [Session["kind"], string[]][] = [
   ["build", ["build", "builder", "ship", "shipper", "fix", "implement", "implementer", "execute", "unblock", "merge"]],
-  ["review", ["critic", "judge", "review", "reviewer"]],
+  ["review", ["critic", "judge", "reader", "review", "reviewer"]],
   ["design", ["spec", "design", "plan", "minerva", "research"]],
 ];
 const KIND_OF = new Map(KIND_WORDS.flatMap(([kind, words]) => words.map((w) => [w, kind] as const)));
@@ -186,6 +187,8 @@ function openPrs(f: Facts, known: (key: string) => boolean, merged?: Set<number>
       ...(since ? { since } : {}),
       ...(who ? { who } : {}),
       ...(pullStep ? { pullStep } : {}),
+      ...(live?.awaitingApproval ? { awaitingApproval: true as const } : {}),
+      ...(live?.autoMerge ? { autoMerge: true as const } : {}),
       ticket,
     };
   });
@@ -270,6 +273,78 @@ function waitWords(body: DbRow["body"], plain: (s: string) => string): { wait?: 
   const [, kind, rest] = /^(merged|ended|word):(.+)$/.exec(wait ?? "") ?? [];
   const words = kind === "merged" ? `${rest} to be on main` : kind === "ended" ? "another session to end" : kind === "word" ? `word from ${rest}` : wait;
   return { ...(words ? { wait: plain(words) } : {}), ...(stage && TYPED[stage] ? { typed: TYPED[stage] } : {}) };
+}
+
+type Verdict = NonNullable<DbFacts["verdicts"]>[number];
+
+function reviewerRoleOf(v: Pick<Verdict, "role" | "name" | "qid">): string {
+  const explicit = (v.role ?? "").trim().toLowerCase();
+  if (explicit) return explicit;
+  const text = `${v.name ?? ""} ${v.qid ?? ""}`.toLowerCase();
+  if (/\breader\b|(?:^|[-_])reader(?:$|[-_0-9])/.test(text)) return "reader";
+  return "judge";
+}
+
+function unresolvedVerdicts(matching: Verdict[]): Verdict[] {
+  const latestByRole = new Map<string, Verdict>();
+  for (const v of matching) {
+    const role = reviewerRoleOf(v);
+    const prev = latestByRole.get(role);
+    if (!prev || (v.at ?? "") > (prev.at ?? "")) latestByRole.set(role, v);
+  }
+  return [...latestByRole.values()].filter((v) => v.verdict === "NO-GO");
+}
+
+function causesOf(unresolved: Verdict[], plain: (s: string) => string): string | null {
+  const causes = [...new Set(unresolved.map((v) => v.cause).filter((c): c is string => Boolean(c)).map(plain))];
+  return causes.length ? causes.join("; ") : null;
+}
+
+function findingsOf(f: Facts, prs: Pr[], tickets: Ticket[], plain: (s: string) => string): ReviewFinding[] | null {
+  if (f.sources.db.state === "error") return null;
+  const verdicts = f.db?.verdicts ?? [];
+  if (!verdicts.length) return [];
+  const dbPrs = new Map((f.db?.prs ?? []).map((p) => [`${p.repo.toLowerCase()}#${p.number}`, p]));
+  const repoMatches = (vRepo: string | null, prRepo: string) => !vRepo || same(vRepo, prRepo) || same(vRepo, prRepo.split("/").pop() ?? "");
+  const out: ReviewFinding[] = [];
+  const seenTickets = new Set<string>();
+  const prVerdictsByTicket = new Map<string, Verdict[]>();
+  for (const p of prs) {
+    const dbPr = dbPrs.get(`${p.repo.toLowerCase()}#${p.number}`);
+    const live = same(p.repo, f.slug) ? f.github?.get(p.number) : undefined;
+    const head = live?.head || dbPr?.head || "";
+    const branch = live?.branch || dbPr?.branch || "";
+    const matching = verdicts.filter((v) => {
+      if (!repoMatches(v.repo, p.repo)) return false;
+      if (head && v.head && v.head !== head) return false;
+      if (v.pr !== null) return v.pr === p.number;
+      return (Boolean(head) && v.head === head)
+        || (Boolean(v.branch) && (v.branch === branch || (Boolean(p.ticket) && v.branch === p.ticket)));
+    });
+    const sameDashboardRepo = !f.slug || repoMatches(p.repo, f.slug);
+    if (p.ticket && matching.length && sameDashboardRepo) {
+      const list = prVerdictsByTicket.get(p.ticket) ?? [];
+      list.push(...matching);
+      prVerdictsByTicket.set(p.ticket, list);
+    }
+    const unresolved = unresolvedVerdicts(matching);
+    if (unresolved.length) {
+      out.push({ pr: p.number, repo: p.repo, ticket: p.ticket, cause: causesOf(unresolved, plain) });
+      if (p.ticket && sameDashboardRepo) seenTickets.add(p.ticket);
+    }
+  }
+  for (const t of tickets) {
+    if (seenTickets.has(t.key)) continue;
+    const ticketOnly = verdicts.filter((v) => v.pr === null && v.branch === t.key && (!v.repo || !f.slug || repoMatches(v.repo, f.slug)));
+    if (!ticketOnly.length) continue;
+    const unresolved = unresolvedVerdicts([...(prVerdictsByTicket.get(t.key) ?? []), ...ticketOnly])
+      .filter((v) => v.pr === null);
+    if (unresolved.length) {
+      out.push({ pr: null, repo: f.slug ?? "", ticket: t.key, cause: causesOf(unresolved, plain) });
+      seenTickets.add(t.key);
+    }
+  }
+  return out;
 }
 
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
@@ -470,6 +545,8 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
       elsewhere: { prs: prs.filter((p) => p.ticket && !shown.has(p.ticket)).length, sessions: new Set(outsideSessions.map((s) => s.threadId)).size },
     },
     openPullRequests,
+    reviewFindings: findingsOf(f, openPullRequests ?? prs, tickets, plain),
+    mainCi: f.mainCi === undefined ? { running: [], red: [] } : f.mainCi,
     ...(f.jira ? { otherLive } : {}),
     shipped: shippedOf(f, now),
     way: db || f.github ? wayOf(db, prs, (key) => issues.get(key)?.title ?? null, { slug: f.slug, github: f.github, ghFresh: f.sources.github.state === "ok", ghAt: f.sources.github.at, merged: mergedPrs, plain }) : null,

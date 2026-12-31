@@ -1,8 +1,10 @@
 // the config UI's read and write of the `reports` section of ~/.himmel/config.json: the four numbers that shape the
 // Morning report and the shifts it counts. report_day is the zone the report day is cut in (local midnight on the
-// station, or UTC); the other three are the shift cut rule (shift.ts's Opts).
+// station, or UTC); the other three are the shift cut rule.
 import { inspect, save } from "../himmelctl/lib/luna-config.js";
-import { DEFAULTS, type Opts } from "./shift";
+
+export type Opts = { idleMin: number; cuts: string[]; minHours: number };
+export const DEFAULTS: Opts = { idleMin: 60, cuts: ["08:00", "20:00"], minHours: 4 };
 
 export type Reports = { report_day: "local" | "utc"; shift_idle_min: number; shift_cuts: [string, string]; shift_min_run_h: number };
 export type ReportsResult = { status: number; body: Reports | { error: string } };

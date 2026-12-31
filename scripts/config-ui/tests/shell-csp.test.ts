@@ -43,7 +43,7 @@ test("the policy header is unchanged and nothing served needs more", async () =>
   expect(files.flatMap((f) => breaks(read(f)).map((what) => `${f}: ${what}`))).toEqual([]);
 
   const n = nav as any;
-  const layers = { shift: true, report: true, fleet: true, toolhealth: true, cost: true };
+  const layers = { report: true, fleet: true, toolhealth: true, cost: true };
   const cost = costHtml();
   expect(cost).toContain('class="bar" data-w="100.0"');
   expect(breaks(cost)).toEqual([]);
