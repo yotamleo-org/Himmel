@@ -405,6 +405,15 @@ test('rows in pieces before the window still give the start of the log and keep 
   assert.deepEqual(await read(), before);
 
   for (const part of parts) unlinkSync(part);
+  const overMidnight = [
+    [oldPiece, [makeRunRow('2026-12-02', 3)]],
+    [join(logs, 'hook-runs.2026-12-03_2026-12-04.nx-1-1.jsonl'),
+      [makeRunRow('2026-12-03', 4), makeRunRow('2026-12-02', 5, { ts: '2026-12-02T10:00:00.000Z' })]],
+  ];
+  for (const [file, rows] of overMidnight) writeFileSync(file, toJsonl(rows));
+  assert.deepEqual(await read(), twice([0, 1, '2026-12-02T10:00:00.000Z']));
+
+  for (const [file] of overMidnight) unlinkSync(file);
   writeFileSync(join(logs, 'hook-runs.2026-12-01_2026-12-02.te-1-1.jsonl'), toJsonl([{ ...oldRow, origin: 'test' }]));
   writeFileSync(live, toJsonl([newRow]));
   assert.deepEqual(await read(), twice([1, 0, newRow.ts]));

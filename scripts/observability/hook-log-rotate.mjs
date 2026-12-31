@@ -63,7 +63,7 @@ function readablePieces(livePath) {
   return all
     .filter((p) => !p.compressed || !plainKeys.has(p.baseKey))
     .sort(comparePieces)
-    .map((p) => ({ ...p, path: join(dir, p.name) }));
+    .map((p) => ({ ...p, path: join(dir, p.name), earliestMs: dayMs(p.firstDay) - DAY_MS }));
 }
 
 export function listWindowPieces(livePath, window) {

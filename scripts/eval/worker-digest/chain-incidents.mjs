@@ -310,12 +310,10 @@ function startBeforeWindow(livePath, window) {
   let start = null;
   for (let retry = true; retry;) {
     retry = false;
-    let from = null;
     for (const piece of listOlderPieces(livePath, window)) {
-      if (start !== null && piece.baseKey !== from) break;
+      if (start !== null && piece.earliestMs >= start) break;
       try {
         start = earliest(start, startOfPiece(piece.path));
-        from = piece.baseKey;
       } catch (e) {
         if (e?.code === 'ENOENT' && !piece.compressed && !gone.has(piece.path)) { gone.add(piece.path); retry = true; break; }
       }
@@ -592,13 +590,12 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
   async function merge(files, missing, older, worktreesUnreadable, window, gone) {
     const tally = createTally(window.firstDay, window.lastDay);
     for (const pieces of older.logs) {
-      let start = null, from = null;
+      let start = null;
       for (const f of pieces) {
-        if (start !== null && f.baseKey !== from) break;
+        if (start !== null && f.earliestMs >= start) break;
         const s = await summaryOf(f, 'run', window);
         if (s.changed && !gone.has(f.file)) return { changed: f.file, cacheable: false };
         start = earliest(start, s.start ?? null);
-        from = f.baseKey;
       }
       tally.addCounted({}, start);
     }
@@ -645,7 +642,7 @@ export function createChainReader({ maxEntries = CACHE_ENTRY_CAP, maxBytes = CAC
         return e?.code === 'ENOENT' ? null : { file, identity: null, dev: null, ino: null, isPiece };
       }
     };
-    const pieceEntry = ({ path, baseKey }) => ({ ...(statEntry(path, true) ?? { file: path, identity: 'gone', dev: null, ino: null, isPiece: true }), baseKey });
+    const pieceEntry = ({ path, earliestMs }) => ({ ...(statEntry(path, true) ?? { file: path, identity: 'gone', dev: null, ino: null, isPiece: true }), earliestMs });
     const files = { skip: [], run: [] }, missing = { skip: 0, run: 0 }, present = new Set();
     const older = { logs: [], only: 0 };
     for (const name of ['skip', 'run']) {
