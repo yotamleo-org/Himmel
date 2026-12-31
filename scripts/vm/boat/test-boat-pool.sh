@@ -383,7 +383,6 @@ check "a lease that ends while a run waits: the run takes its sandbox" said "reu
 check "a lease that ends while a run waits: it does not sit out the minute" test "$(cat "$CASE/clock")" -le $((T0 + 20))
 
 echo "== a waiting run sleeps through a busy pool =="
-# every look at the clock, so every pause of a waiting run, rewrites the pool state: with $1, and from time $2 on with $3
 pool_changes() {
     cat >"$CASE/bin/cat" <<HOOK
 #!/usr/bin/env bash
@@ -402,7 +401,6 @@ busy_case() {
     jq -c --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t + 5000)}' "$CASE/pool/default/pool.json" >"$CASE/held" && mv "$CASE/held" "$CASE/pool/default/pool.json"
     printf 'scripts/t/test-ok.sh\n' >"$CASE/suites"
 }
-# the other runs extend their lease, and a start is booked and taken back
 others='.sandboxes[0].busy.until += 1 | .sandboxes |= (if length == 1 then . + [.[0] | .id = null | .slot = "s-claim" | .state = "starting"] else .[:1] end)'
 for verb in run fanout; do
     busy_case "wait-busy-$verb"
@@ -427,14 +425,12 @@ printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
 once=$(grep -c x "$CASE/jq.log")
 clock "$T0"; : >"$CASE/jq.log"
-# a busy sandbox is replaced by another busy one
 pool_changes '.sandboxes[0] |= (.slot = "s\(.busy.until)" | .busy.until += 1)' 9999999999 .
 PATH="$CASE/bin:$PATH" run --max-sandboxes 1 --wait-secs 55 -- true
 check "a waiting run sees busy sandboxes replaced: it does not wake" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 
-# the test of "nothing new" on its own: state before the lease, after it, and now
 box() { printf '{"id":"bx_%s","slot":"%s","state":"%s","type":"small","last_used":%s,"worktree":"","busy":%s}' "$1" "$1" "$2" "$3" "$4"; }
-quiet() { # $1 before, $2 after, then each later look
+quiet() {
     (
         eval "$(sed -n '/^offers() {/,/^}/p; /^nothing_new() {/,/^}/p' "$POOL_SH")"
         # shellcheck disable=SC2034
@@ -459,7 +455,7 @@ check "a sandbox that ran at the second look, then is gone wakes the waiter" wak
 check "a booking that is taken back does not wake the waiter" quiet "$taken $booked" "$taken $booked" "$taken"
 
 busy_case wait-asleep
-pool acquire --billed --count 2
+pool acquire --billed --count 1
 jq -c '.state = "stopped"' "$F/sandboxes/bx_fake2/meta.json" >"$CASE/meta" && cp "$CASE/meta" "$F/sandboxes/bx_fake2/meta.json"
 fake '.activeSandboxes = 100'
 printf '#!/usr/bin/env bash\necho x >>"%s"\nexec "%s" "$@"\n' "$CASE/jq.log" "$(command -v jq)" >"$CASE/bin/jq" && chmod +x "$CASE/bin/jq"
@@ -467,8 +463,12 @@ clock "$T0"; : >"$CASE/jq.log"
 PATH="$CASE/bin:$PATH" run --max-sandboxes 2 -- true
 once=$(grep -c x "$CASE/jq.log")
 check "a sleeping sandbox that may not wake: the wake is refused" said "admission refused: active-cap"
+check "a sleeping sandbox that may not wake: exit 125" rc_is 125
 clock "$T0"; : >"$CASE/jq.log"
+pool_changes '.sandboxes[0].busy.until += 1' 9999999999 .
 PATH="$CASE/bin:$PATH" run --max-sandboxes 2 --wait-secs 55 -- true
+check "a waiting run passed a sleeping sandbox over: exit 125" rc_is 125
+check "a waiting run passed a sleeping sandbox over: it waited its time" test "$(command cat "$CASE/clock")" -ge $((T0 + 55))
 check "a waiting run passed a sleeping sandbox over: it does not wake for it" test "$(grep -c x "$CASE/jq.log")" -le $((once * 2 + 5))
 
 busy_case wait-freed

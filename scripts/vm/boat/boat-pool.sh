@@ -96,7 +96,7 @@ before_expiry() {
     done
 }
 same_pool() { [ "$POOL_TEXT" = "$1" ]; }
-offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use; N_ALL: its places; N_KEPT: those that are not just booked
+offers() {
     local rest="$1" one
     OFFERS=" " N_ALL=0 N_KEPT=0
     while [[ "$rest" == *'"slot":"'* ]]; do
@@ -110,11 +110,6 @@ offers() { # OFFERS: the idle sandboxes of a pool state, each with its last use;
     [ "$N_ALL" -le "$ALL_MOST" ] || ALL_MOST="$N_ALL"
     [ "$N_KEPT" -le "$KEPT_MOST" ] || KEPT_MOST="$N_KEPT"
 }
-# $1 is the state before the lease, SEEN_AFTER the one after it; SAW_NONE says the lease found no idle sandbox
-# and passed none over.
-# False when the pool has an idle sandbox the waiting run did not pass over, or a kept sandbox and its place are
-# both gone since any look of this wait. A booking that is taken back does not count: each refused start makes
-# one, and waiting runs would wake each other; the longest sleep covers it.
 nothing_new() {
     local had after one
     [[ "$POOL_TEXT" != "$1" || "$SEEN_AFTER" != "$1" || (-n "$SAW_NONE" && "$1" == *'"busy":null'*) ]] || return 0
@@ -129,7 +124,7 @@ nothing_new() {
     done
     [ "$N_KEPT" -ge "$KEPT_MOST" ] || [ "$N_ALL" -ge "$ALL_MOST" ]
 }
-wait_change() { # $1 the pool state seen, $2 the pause, $3 the longest sleep, $4 what still counts as no change
+wait_change() {
     local began="$SECONDS"
     SLEPT=0
     while :; do
