@@ -663,6 +663,7 @@ ask() {
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
         pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-sandboxes 100 --max-starts-per-day place --type default)
+        [ "$order" != boat ] || pool+=(--boat-only)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
@@ -709,7 +710,7 @@ ask() {
 if [ "$mode" = all ]; then
     write_payload
     until_secs=1200 told=""
-    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=2400 ;; *) places="boat google" ;; esac
+    case "$order" in google) places="google boat" ;; boat) places=boat until_secs=0 ;; *) places="boat google" ;; esac
     if [ -n "$no_boat" ]; then
         printf 'OFFBOX not run at boat: %s\n' "$no_boat" >&2
         places=${places//boat/} until_secs=2400

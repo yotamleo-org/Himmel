@@ -23,7 +23,7 @@ SELF="$HERE/boat-pool.sh"
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
-    --type small|default --environment <name> | --from <snapshot> --no-watch
+    --type small|default --environment <name> | --from <snapshot> --no-watch --boat-only (run stays off InstaBox)
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     scan asks a run's secret scan about <dir>, the words and the commits, sends nothing, and exits 125 on a finding or when it could not look;
@@ -1457,7 +1457,7 @@ instabox_eligible() {
     if ! published_head "$repo" "$head"; then
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
-        [ "${GUARD_CHANGE-}" = open ] || ! instabox_guarded ||
+        ! instabox_guarded ||
             { log "instabox refused: unpublished change to guard or trust files"; return 1; }
         if [ -n "$WT" ]; then
             changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
@@ -1525,6 +1525,7 @@ cmd_run() {
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
+    [ "$BOAT_ONLY" = 0 ] || [ "$PLACED" = 0 ] || { boat_listed; PLACES=boat; }
     if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
@@ -1786,6 +1787,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=default MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
+BOAT_ONLY=0
 WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
@@ -1797,6 +1799,7 @@ while [ "$#" -gt 0 ]; do
         --json) JSON=1; shift; continue ;;
         --watch) WATCH=1; shift; continue ;;
         --no-watch) NOWATCH=1; shift; continue ;;
+        --boat-only) BOAT_ONLY=1; shift; continue ;;
     esac
     [ "$#" -ge 2 ] || die 2 "$USAGE"
     case "$1" in

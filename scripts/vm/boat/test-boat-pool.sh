@@ -3644,13 +3644,16 @@ SH
     places instabox
     mkdir -p "$WT/scripts/hooks" && echo probe >"$WT/scripts/hooks/probe.sh"
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
-    for why in "" gap; do
+    for why in "" gap open; do
         EXTRA_ENV="GUARD_CHANGE=$why" run --pool word -- true
         check "unpublished guard file, word '$why': refused" rc_is 125
         check "unpublished guard file, word '$why': reason" said "unpublished change to guard or trust files"
     done
+    git -C "$WT" reset -q --hard "$head"
+    echo probe >"$WT/probe.txt"
+    git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
     EXTRA_ENV="GUARD_CHANGE=open" run --pool word -- true
-    check "unpublished guard file, word open: runs" said "provider=instabox"
+    check "an ordinary unpublished change still runs there" said "provider=instabox"
     check "the caller's word reaches the policy" grep -qx open "$CASE/policy/word"
     git -C "$WT" reset -q --hard "$head"
     mkdir -p "$WT/scripts/ci" && echo '^listed/' >"$WT/scripts/ci/ci-trust-paths.txt"
@@ -3662,6 +3665,21 @@ SH
     git -C "$WT" add -A && git -C "$WT" -c user.name=t -c user.email=t@localhost commit -qm probe || exit 1
     run --pool word -- true
     check "unpublished file of the trust list: refused" said "unpublished change to guard or trust files"
+    git -C "$WT" reset -q --hard "$head"
+    places instabox boat
+    fake '.nextStartDollars = 0 | .activeSandboxes = 0'
+    : >"$F/second"
+    run --pool only --boat-only -- true
+    check "boat only: Boat takes it" said "provider=boat"
+    check "boat only: the second service is not asked" test ! -s "$F/second"
+    fake '.nextStartDollars = 1'
+    run --pool only-none --boat-only -- true
+    check "boat only, no start: no result" rc_is 125
+    check "boat only, no start: said" said "admission refused: next-start-paid"
+    check "boat only, no start: the second service is not asked" test ! -s "$F/second"
+    places instabox
+    run --pool only-none --boat-only -- true
+    check "boat only, Boat left out of the list: refused" said "vm.places leaves Boat out"
 }
 
 one_answer() {

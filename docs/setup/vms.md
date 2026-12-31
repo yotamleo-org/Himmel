@@ -250,8 +250,9 @@ itself. Internal changes (`INTERNAL` in a
 branch name or message) and changes
 that the runner flags as guard code stay off InstaBox. An unpublished change to
 a file of `scripts/ci/ci-trust-paths.txt` on main, or under a `hooks` or
-`guardrails` folder, runs on Boat unless the caller says `GUARD_CHANGE=open`;
-the pool passes that word to your policy. The snapshot must run
+`guardrails` folder, runs on Boat only. The pool passes the caller's
+`GUARD_CHANGE` word to your policy. A `run` with `--boat-only` never goes to
+InstaBox; the last check's order `boat` uses it and waits for no machine. The snapshot must run
 Ubuntu 24.04 or 26.04 and meet the upload check's package pins for that
 release. A failed transfer, uncertain start or failed
 command never switches services.
