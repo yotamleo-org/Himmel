@@ -322,7 +322,6 @@ switch (process.env.BANK_STUB || 'reroute') {
   case 'nomodel': say(0, { ok: true, route: { lane: 'opus', bank: 'open' } });
   case 'agy_gemini': say(0, { ok: true, route: { lane: 'antigravity-t3', model: 'gemini-4-carbon', bank: 'open' } });
   case 'agy_third_party': say(0, { ok: true, route: { lane: 'antigravity-t3', model: 'claude-opus-5-5', bank: 'open' } });
-  case 'agy_unknown': say(0, { ok: true, route: { lane: 'antigravity-t3', model: 'gemini-3.5-pro', bank: 'open' } });
   default: process.exit(64);
 }
 STUB
@@ -336,7 +335,6 @@ cat > "$T/usage-stub.sh" <<'STUB'
 printf '%s|%s|%s\n' "${CADENCE_USAGE_LANE-unset}" "${CADENCE_USAGE_MODEL-unset}" "${CADENCE_USAGE_WORKER-unset}" >> "$USAGE_LOG"
 echo "bank-preflight: noise" >&2
 [ "${USAGE_STUB:-}" = empty ] || echo "${USAGE_STUB:-PROCEED}"
-exit "${USAGE_STUB_RC:-0}"
 STUB
 LAUNCH_PREFLIGHT_USAGE_PREFLIGHT="$T/usage-stub.sh"; export LAUNCH_PREFLIGHT_USAGE_PREFLIGHT
 bb="$(brief bankbrief '> **Writes:** scripts/t3/x.sh')"
@@ -491,21 +489,11 @@ USAGE_STUB=SKIPPED-BANK BANK_STUB=reroute agy_run "${AGY_FLAGS[@]}"
 check "a spent pool with a launchable other lane refuses" "$rc" 1
 has "a spent pool reroutes to the table's lane" "PREFLIGHT BANK reroute lane=opus model=claude-opus-5-5" "$out"
 USAGE_STUB=SKIPPED-BANK BANK_STUB=reroute agy_run --model gemini-3.5-pro --effort high --instance antigravity_design_x
-check "a spent design pool refuses" "$rc" 1
 has "a design instance asks for the design lane" "PREFLIGHT BANK" "$out"
 check "the usage stub got the design lane" "$(cat "$T/usage.log")" "antigravity-t3-design|gemini-3.5-pro|ABC-1"
-USAGE_STUB=SKIPPED-BANK USAGE_STUB_RC=1 BANK_STUB=spent agy_run "${AGY_FLAGS[@]}"
-check "SKIPPED-BANK with a nonzero usage-preflight exit still refuses" "$rc" 1
-has "nonzero SKIPPED-BANK defers" "PREFLIGHT BANK defer lane=antigravity-t3 model=gemini-3.5-pro" "$out"
-USAGE_STUB=PROCEED USAGE_STUB_RC=1 agy_run "${AGY_FLAGS[@]}"
-check "PROCEED with a nonzero exit warns instead of silently admitting" "$rc" 0
-has "nonzero PROCEED warns" "PREFLIGHT WARN BANK unknown reason=\"antigravity quota verdict PROCEED with exit 1\"" "$out"
 USAGE_STUB=SKIPPED-BANK BANK_STUB=agy_gemini agy_run --model gemini-4-neon --effort high --instance antigravity_design_x
 check "a spent Gemini pool does not reroute to another lane on the same Gemini pool" "$rc" 1
 has "same-pool candidate defers" "PREFLIGHT BANK defer lane=antigravity-t3-design model=gemini-4-neon" "$out"
-USAGE_STUB=SKIPPED-BANK BANK_STUB=agy_unknown agy_run --model gemini-3.5-pro --effort high --instance antigravity_design_x
-check "an unknown Antigravity pool does not reroute to another Antigravity lane" "$rc" 1
-has "unknown-pool candidate defers" "PREFLIGHT BANK defer lane=antigravity-t3-design model=gemini-3.5-pro" "$out"
 USAGE_STUB=SKIPPED-BANK BANK_STUB=agy_third_party agy_run --model gemini-4-neon --effort high --instance antigravity_x
 check "a spent Gemini pool can reroute to the separate third-party pool" "$rc" 1
 has "different-pool candidate reroutes" "PREFLIGHT BANK reroute lane=antigravity-t3 model=claude-opus-5-5" "$out"

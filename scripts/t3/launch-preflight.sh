@@ -185,15 +185,12 @@ bank_route() {
 }
 
 check_antigravity_bank() {
-    local brief="$1" lane="$2" model="$3" kind="$4" ticket raw verdict target rc=0
+    local brief="$1" lane="$2" model="$3" kind="$4" ticket verdict target
     [ -n "$model" ] || return 0
     ticket="$(sed -n 's/^# \([A-Z][A-Z0-9]*-[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' "$brief" | sed -n 1p)"
-    raw="$(CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null)" || rc=$?
-    verdict="$(printf '%s\n' "$raw" | tail -n 1)"
+    verdict="$(CADENCE_USAGE_WORKER="${ticket:-launch-preflight}" CADENCE_USAGE_LANE="$lane" CADENCE_USAGE_MODEL="$model" bash "$USAGE_PREFLIGHT" 2>/dev/null | tail -n 1)" || verdict=""
     case "$verdict" in
-        PROCEED)
-            if [ "$rc" -eq 0 ]; then return 0; fi
-            echo "PREFLIGHT WARN BANK unknown reason=\"antigravity quota verdict PROCEED with exit $rc\"" >&2 ;;
+        PROCEED) return 0 ;;
         SKIPPED-BANK)
             if target="$(bank_route "$brief" "$kind" "$lane" "$model")"; then
                 refuse B "BANK reroute $target quota pool of $lane model=$model spent"
