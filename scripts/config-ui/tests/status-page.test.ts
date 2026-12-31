@@ -1102,6 +1102,9 @@ test("12972: the line about API credit that will lapse stands above every view",
 
 test("14220: front line notes show plain state and priority labels without losing text", () => {
   expect(parseFrontNote("BEING BUILT: Highest, for users. Two checks run.")).toEqual({ state: "being built", priority: "Highest", text: "for users. Two checks run." });
+  expect(parseFrontNote("BEING BUILT — High, final checks are running")).toEqual({ state: "being built", priority: "High", text: "final checks are running" });
+  expect(parseFrontNote("MERGING – Medium, checks run.")).toEqual({ state: "merging", priority: "Medium", text: "checks run." });
+  expect(parseFrontNote("NEXT - Low, queued.")).toEqual({ state: "next", priority: "Low", text: "queued." });
   expect(parseFrontNote("NEXT: High. Ready to start.")).toEqual({ state: "next", priority: "High", text: "Ready to start." });
   expect(parseFrontNote("WAITS FOR YOU: Medium — needs a pick.")).toEqual({ state: "waits for you", priority: "Medium", text: "needs a pick." });
   expect(parseFrontNote("MERGING: Low, final check.")).toEqual({ state: "merging", priority: "Low", text: "final check." });
@@ -1110,6 +1113,9 @@ test("14220: front line notes show plain state and priority labels without losin
   expect(parseFrontNote("BEING BUILT: Highest")).toEqual({ state: "being built", priority: "Highest", text: "" });
   expect(parseFrontNote("Two of three work.")).toEqual({ state: "", priority: "", text: "Two of three work." });
   expect(parseFrontNote("API: returns rows.")).toEqual({ state: "", priority: "", text: "API: returns rows." });
+  expect(parseFrontNote("API — returns rows.")).toEqual({ state: "", priority: "", text: "API — returns rows." });
+  expect(parseFrontNote("NEXT-DAY — ships tomorrow.")).toEqual({ state: "", priority: "", text: "NEXT-DAY — ships tomorrow." });
+  expect(parseFrontNote("NEXT week we ship.")).toEqual({ state: "", priority: "", text: "NEXT week we ship." });
 
   const front = [
     { title: "Card one", note: "BEING BUILT: Highest, for users. Two checks run.", now: true },
