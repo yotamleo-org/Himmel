@@ -2,7 +2,7 @@
 # Promise: a red main would go unnoticed, wake the chief twice for the same failures, or close without a lesson
 # shellcheck disable=SC2016
 set -uo pipefail
-unset WF
+unset WF EVENT
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SCRIPT="${RED_MAIN_SH:-$HERE/red-main.sh}"
 . "$HERE/../../lib/prim.sh" || exit 1
@@ -49,12 +49,12 @@ listed() {
     for id in "$@"; do rows="$rows${rows:+,}$(jq -c --argjson id "$id" '. + {id: $id}' "$W/gh/actions_runs_$id")"; done
     printf '{"workflow_runs":[%s]}\n' "$rows" > "$W/gh/actions_workflows_${wf}_runs_branch_main_status_completed_per_page_50"
 }
-green_one() { printf '{"workflow_runs":[%s]}\n' "${2:+{\"id\":$2,\"event\":\"push\",\"head_sha\":\"${3:-$GOOD}\"\}}" > "$(runs_file "$1")"; }
+green_one() { printf '{"workflow_runs":[%s]}\n' "${2:+{\"id\":$2,\"event\":\"${EVENT:-push}\",\"head_sha\":\"${3:-$GOOD}\"\}}" > "$(runs_file "$1")"; }
 green() { green_one ci_yml "${1:-}" "${2:-}"; green_one main-tree-checks_yml "${1:-}" "${2:-}"; }
 run() {
     local id="$1" n=0 jobs="" j
     shift
-    printf '{"repository":{"full_name":"o/r"},"head_repository":{"full_name":"o/r"},"head_branch":"main","event":"push","path":".github/workflows/%s","run_attempt":1,"conclusion":"failure","head_sha":"%s"}\n' "${WF:-ci.yml}" "$SHA" > "$W/gh/actions_runs_$id"
+    printf '{"repository":{"full_name":"o/r"},"head_repository":{"full_name":"o/r"},"head_branch":"main","event":"%s","path":".github/workflows/%s","run_attempt":1,"conclusion":"failure","head_sha":"%s"}\n' "${EVENT:-push}" "${WF:-ci.yml}" "$SHA" > "$W/gh/actions_runs_$id"
     for j in "$@"; do
         n=$((n + 1))
         jobs="$jobs${jobs:+,}{\"conclusion\":\"failure\",\"name\":\"$j\",\"id\":$id$n}"
@@ -263,16 +263,16 @@ close e1 defect
 if [ "$rc" = 0 ]; then ok "a later run that passed the replay ends it, main may stand still"; else bad "a later run that passed the replay ends it, main may stand still"; fi
 
 fresh
-WF=knockout-gate.yml run 55 knockout
+WF=knockout-gate.yml EVENT=schedule run 55 knockout
 listed knockout-gate_yml 55
 green 56
 red look
-yes "a red Knockout gate run opens an episode and notifies the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "Failing: knockout."'
+yes "a red scheduled Knockout gate run opens an episode and notifies the chief" '[ "$rc" = 0 ] && [ "$(sends)" = 1 ] && says "Failing: knockout."'
 close e1 defect
 yes "a green push does not close a red Knockout gate episode" '[ "$rc" = 2 ]'
-green_one knockout-gate_yml 57
+EVENT=schedule green_one knockout-gate_yml 57
 close e1 defect
-yes "a later green Knockout gate run allows closing the episode" '[ "$rc" = 0 ]'
+yes "a later green scheduled Knockout gate run allows closing the episode" '[ "$rc" = 0 ]'
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"

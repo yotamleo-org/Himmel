@@ -75,7 +75,7 @@ refresh() {
         epoch="$(date -d "$created" +%s 2>/dev/null)" || epoch=0  # gnu-ok: Linux-only kit; swallow-ok: an unparsable time reads as age unknown
         printf '%s\t%s\t%s\t%s\t%s\n' "$wf" "$status" "$concl" "$epoch" "$id" >> "$tmp"
     done
-    mv -f "$tmp" "$STATE_FILE"  # prim-ok: the temp file sits beside the cache, so the rename is atomic
+    mv -f "$tmp" "$STATE_FILE" || return 1  # prim-ok: the temp file sits beside the cache, so the rename is atomic
     _CI_CADENCE_TMP=""
 }
 
