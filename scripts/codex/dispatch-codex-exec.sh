@@ -860,7 +860,19 @@ _resolve_native_dir() {
 _probe_fail() {
     local reason=""
     if [ -n "${REVIEW_HOME:-}" ] && [ -s "$REVIEW_HOME/probe.err" ]; then
-        reason="$(awk '{ a[NR % 5] = $0 } END { s = NR > 5 ? NR - 4 : 1; for (i = s; i <= NR; i++) print a[i % 5] }' "$REVIEW_HOME/probe.err" 2>/dev/null | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
+        reason="$(awk '
+            /bwrap|Operation not permitted|Permission denied|[Ee]rror|[Ff]ailed|sandbox/ { hit[++nh] = $0; next }
+            NF && n < 5 { first[++n] = $0 }
+            END {
+                if (nh > 0) { for (i = 1; i <= nh && i <= 5; i++) print hit[i] }
+                else { for (i = 1; i <= n; i++) print first[i] }
+            }
+        ' "$REVIEW_HOME/probe.err" 2>/dev/null | tr '\r\n' '  ' | sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //; s/ $//' | cut -c1-300)"
+        [ -z "${PROBE_TOK_S:-}" ] || reason="${reason//"$PROBE_TOK_S"/<redacted>}"
+        [ -z "${PROBE_TOK_C:-}" ] || reason="${reason//"$PROBE_TOK_C"/<redacted>}"
+        [ -z "${REVIEW_HOME:-}" ] || reason="${reason//"$REVIEW_HOME"/<review-home>}"
+        [ -z "${WORKTREE:-}" ] || reason="${reason//"$WORKTREE"/<workspace>}"
+        [ -z "${HOME:-}" ] || reason="${reason//"$HOME"/~}"
     fi
     if [ -n "$reason" ]; then
         echo "dispatch-codex-exec.sh: the review sandbox probe failed ($1) - refusing: $reason" >&2
