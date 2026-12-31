@@ -113,8 +113,10 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
-let judgesModel = null, judgesGen = 0;
-const judgesView = { err: false, numbers: false, open: new Set(), texts: new Map() };
+let judgesModel = null, judgesGen = 0, judgesEtag = "", judgesReading = false;
+const JUDGES_REFRESH_MS = 10_000;
+const JUDGES_STEP = 10;
+const judgesView = { err: false, open: new Set(), texts: new Map(), shown: { no: 5, yes: 5 }, focused: null };
 let statusPageOf = null, linksOf = null;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify, remote })), onVisit: () => { if (state.tile === "remote") loadRemote(); if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
@@ -126,7 +128,7 @@ const PAGES = [
   { id: "cost", label: "Cost", needsFeed: false, render: () => (costErr ? `<p class="sub">The cost could not be read just now${costModel ? "; this is the last good read" : ""}.</p>` : "") + renderCost(costModel, { ...costView, err: costErr }), onVisit: () => loadCost(), afterPaint: () => costMount() },
   { id: "status", label: "Status", needsFeed: false, render: () => statusView().render(), onVisit: () => statusView().load(), afterPaint: () => statusMount() },
   { id: "soaks", label: "Soaks & Rollouts", needsFeed: false, render: () => (soaksErr ? `<p class="sub">The soaks could not be read just now${soaksModel ? "; this is the last good read" : ""}.</p>` : "") + renderSoaks(soaksModel, { err: soaksErr }), onVisit: () => loadSoaks() },
-  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges() },
+  { id: "judges", label: "Judges", needsFeed: false, render: () => renderJudges(judgesModel, judgesView), onVisit: () => loadJudges(), afterPaint: () => judgesMount() },
   { id: "shift", label: "Shift", needsFeed: false, render: () => renderShift(shift, { ...shiftUi, fleet: (navLinks({ here: "console", token, current: "shift", sources, layers }).find((l) => l.id === "fleet") || {}).href }), onVisit: () => loadShift() },
   { id: "report", label: "Morning report", needsFeed: false, render: () => pageBar() + renderReport(reportList, reportView, { ...reportUi, shiftHref: "#/shift" }), onVisit: () => loadReport() },
 ];
@@ -316,9 +318,11 @@ function paint() {
   const focusT = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.tile") ? document.activeElement.dataset.tile : null;
   const focusP = document.activeElement && document.activeElement.matches && document.activeElement.matches("button.dr") ? document.activeElement.dataset.phase : null;
   const focusD = document.activeElement && document.activeElement.closest && document.activeElement.closest(".drawer") ? { act: document.activeElement.dataset.act, cmd: document.activeElement.dataset.cmd } : null;
+  const focusJ = currentPage.id === "judges" ? captureJudgesFocus() : null;
+  if (currentPage.id === "judges") judgesView.focused = focusJ?.id ?? null;
   const typing = [...document.querySelectorAll("input[data-secret],input[data-path],input[data-account]")].map((i) => ({ sel: ["secret", "path", "account"].map((a) => (i.dataset[a] !== undefined ? `input[data-${a}="${i.dataset[a]}"]` : "")).find(Boolean), value: i.value, edited: i.value !== i.defaultValue, had: i === document.activeElement, from: i.selectionStart, to: i.selectionEnd }));
   if (unmountPage) { unmountPage(); unmountPage = null; }
-  $("#main").innerHTML = currentPage.render(feed);
+  try { $("#main").innerHTML = currentPage.render(feed); } finally { if (currentPage.id === "judges") judgesView.focused = null; }
   if (currentPage.afterPaint) unmountPage = currentPage.afterPaint();
   for (const t of typing) { const i = document.querySelector(t.sel); if (i) { if (t.edited) i.value = t.value; if (t.had) { i.focus(); i.setSelectionRange(t.from, t.to); } } }
   $("#nav").innerHTML = "";
@@ -334,6 +338,7 @@ function paint() {
   if (focusT !== null) { for (const t of document.querySelectorAll("button.tile")) if (t.dataset.tile === focusT) { t.focus(); break; } }
   if (focusP !== null) { for (const b of document.querySelectorAll("button.dr")) if (b.dataset.phase === focusP) { b.focus(); break; } }
   if (focusD) { const c =[...document.querySelectorAll(".drawer [data-act]")].find((x) => x.dataset.act === focusD.act && x.dataset.cmd === focusD.cmd); if (c) c.focus(); }
+  if (focusJ) restoreJudgesFocus(focusJ);
   if (keep !== null) { const q = $("#q"); q.focus(); q.setSelectionRange(keep, keep); }
 }
 
@@ -734,37 +739,134 @@ async function loadSoaks() {
   } catch (_) { if (gen !== soaksGen) return; soaksErr = true; }
   if (currentPage.id === "soaks") paint();
 }
+const escSel = (v) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
+const paperSig = (p) => JSON.stringify(p);
+let judgesPaperSeq = 0;
+const judgesPaperGen = new Map();
+const hasJudgePaper = (id) => (judgesModel?.papers ?? []).some((p) => p.id === id);
+function captureJudgesFocus() {
+  const a = document.activeElement;
+  if (!a || !a.matches) return null;
+  if (a.matches("details[data-paper] > summary")) {
+    const id = a.closest?.("details[data-paper]")?.dataset?.paper ?? a.parentNode?.dataset?.paper;
+    return id ? { kind: "summary", id } : null;
+  }
+  if (a.matches("a[data-jp-board], a[data-jp-jira]")) {
+    const id = a.closest?.("article[data-paper-id]")?.dataset?.paperId;
+    const attr = a.matches("a[data-jp-board]") ? "data-jp-board" : "data-jp-jira";
+    return id ? { kind: "link", id, attr } : null;
+  }
+  if (a.matches("button[data-jp-more]")) {
+    const col = a.dataset?.jpMore;
+    return col ? { kind: "more", col } : null;
+  }
+  return null;
+}
+function restoreJudgesFocus(f) {
+  const sel = f.kind === "summary"
+    ? `details[data-paper="${escSel(f.id)}"] > summary`
+    : f.kind === "link"
+      ? `article[data-paper-id="${escSel(f.id)}"] a[${f.attr}]`
+      : `button[data-jp-more="${escSel(f.col)}"]`;
+  document.querySelector(sel)?.focus?.({ preventScroll: true });
+}
+function syncJudgesStatus() {
+  if (currentPage.id !== "judges") return;
+  const status = document.querySelector("[data-jp-status]");
+  if (status) status.textContent = judgesView.err ? "Last good read · retrying" : "Auto-refreshes";
+  else paint();
+}
 async function loadJudges() {
   const gen = ++judgesGen;
+  judgesReading = true;
+  let needPaint = false, needStatus = false;
+  const refetch = [];
   try {
-    const r = await fetch("/api/judges", { headers: { "X-Himmel-Token": token }, cache: "no-store" });
-    if (!r.ok) throw new Error(`the server answered ${r.status}`);
-    const m = await r.json();
+    const headers = { "X-Himmel-Token": token };
+    if (judgesModel && judgesEtag) headers["If-None-Match"] = judgesEtag;
+    const r = await fetch("/api/judges", { headers, cache: "no-store" });
     if (gen !== judgesGen) return;
-    judgesModel = m; judgesView.err = false;
-    judgesView.texts.clear();
-    for (const id of judgesView.open) void loadPaper(id);
-  } catch (_) { if (gen !== judgesGen) return; judgesView.err = true; }
-  if (currentPage.id === "judges") paint();
+    if (r.status === 304) {
+      if (judgesView.err) { judgesView.err = false; needStatus = true; }
+      const ids = new Set((judgesModel?.papers ?? []).map((p) => p.id));
+      for (const id of judgesView.open) if (ids.has(id) && !judgesView.texts.has(id)) refetch.push(id);
+    } else {
+      if (!r.ok) throw new Error(`the server answered ${r.status}`);
+      const m = await r.json();
+      if (gen !== judgesGen) return;
+      if (m.state === "error") {
+        judgesView.err = true;
+        if (judgesModel?.state === "ok") { needStatus = true; }
+        else { judgesEtag = ""; judgesModel = m; needPaint = true; }
+      } else {
+        const prevSig = new Map((judgesModel?.papers ?? []).map((p) => [p.id, paperSig(p)]));
+        judgesEtag = r.headers?.get?.("ETag") || "";
+        judgesModel = m; judgesView.err = false;
+        const nextSig = new Map((m.papers ?? []).map((p) => [p.id, paperSig(p)]));
+        for (const id of new Set([...judgesView.texts.keys(), ...judgesPaperGen.keys()])) {
+          if (!nextSig.has(id) || nextSig.get(id) !== prevSig.get(id)) {
+            judgesView.texts.delete(id);
+            judgesPaperGen.delete(id);
+          }
+        }
+        for (const id of [...judgesView.open]) {
+          if (!nextSig.has(id)) judgesView.open.delete(id);
+          else if (!judgesView.texts.has(id)) refetch.push(id);
+        }
+        needPaint = true;
+      }
+    }
+  } catch (_) {
+    if (gen !== judgesGen) return;
+    judgesView.err = true;
+    if (judgesModel?.state === "ok") needStatus = true;
+    else needPaint = true;
+  } finally {
+    if (gen === judgesGen) judgesReading = false;
+  }
+  if (needPaint && currentPage.id === "judges") paint();
+  else if (needStatus) syncJudgesStatus();
+  for (const id of refetch) void loadPaper(id);
+}
+function judgesMount() {
+  const tick = () => { if (document.visibilityState === "visible" && currentPage.id === "judges" && !judgesReading) void loadJudges(); };
+  document.addEventListener("visibilitychange", tick);
+  const timer = setInterval(tick, JUDGES_REFRESH_MS);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", tick);
+  };
 }
 async function loadPaper(id) {
+  const gen = ++judgesPaperSeq;
+  judgesPaperGen.set(id, gen);
   let text = null;
   try {
     const r = await fetch("/api/judges/paper?id=" + encodeURIComponent(id), { headers: { "X-Himmel-Token": token }, cache: "no-store" });
     if (r.ok) text = (await r.json()).text;
   } catch (_) {}
+  if (judgesPaperGen.get(id) !== gen) return;
+  judgesPaperGen.delete(id);
+  if (!hasJudgePaper(id)) return;
   if (text !== null) judgesView.texts.set(id, text);
-  const pre = document.querySelector(`details[data-paper="${CSS.escape(id)}"] pre`);
+  const pre = document.querySelector(`details[data-paper="${escSel(id)}"][open] pre`);
   if (pre) pre.textContent = text ?? "The paper could not be read.";
 }
 document.addEventListener("click", (e) => {
-  const d = e.target.closest?.("details[data-paper] > summary, details[data-numbers] > summary")?.parentNode;
+  const more = e.target.closest?.("[data-jp-more]");
+  if (more) {
+    const col = more.dataset.jpMore;
+    if (col === "no" || col === "yes") {
+      judgesView.shown[col] = Math.max(judgesView.shown[col] || 5, Number(more.dataset.jpShown) || 0) + JUDGES_STEP;
+      paint();
+    }
+    return;
+  }
+  const d = e.target.closest?.("details[data-paper] > summary")?.parentNode;
   if (!d) return;
-  if ("numbers" in d.dataset) judgesView.numbers = !d.open;
-  else judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
+  judgesView.open[d.open ? "delete" : "add"](d.dataset.paper);
 });
 document.addEventListener("toggle", (e) => {
-  if (e.target.dataset && "numbers" in e.target.dataset) { judgesView.numbers = e.target.open; return; }
   const id = e.target.dataset && e.target.dataset.paper;
   if (!id) return;
   if (!e.target.open) { judgesView.open.delete(id); return; }

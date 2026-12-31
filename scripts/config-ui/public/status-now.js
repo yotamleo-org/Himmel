@@ -3,7 +3,32 @@ import { btn, fmt, link, make } from "./status.js";
 import { unreadList } from "./status-notes.js";
 import { alertBlock } from "./status-alerts.js";
 
-const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8;
+const MIN = 60_000, HOUR = 60 * MIN, SHOWN = 8, PARKED_SHOWN = 5;
+const FRONT_STATES = ["BEING BUILT", "WAITS FOR YOU", "IN REVIEW", "PART ON MAIN", "NOT KNOWN", "LET GO", "MERGING", "WAITING", "BLOCKED", "MERGED", "NOBODY", "WAITS", "NEXT"];
+const FRONT_STATE = new RegExp(`^(${FRONT_STATES.join("|")})(?::\\s*|\\s+[—–-](?:\\s+|$)|$)`);
+const FRONT_PRIO = /^(Highest|High|Medium|Low|Lowest)(?:[,;:]\s*|\.\s+|\s*[·—–]\s*|\s+-\s+|\s+(?=\()|\.?$)/i;
+
+export function parseFrontNote(note) {
+  const m = FRONT_STATE.exec(note);
+  if (!m) return { state: "", priority: "", text: note };
+  const after = note.slice(m[0].length), p = FRONT_PRIO.exec(after);
+  if (!p) return { state: m[1].toLowerCase(), priority: "", text: after };
+  return { state: m[1].toLowerCase(), priority: p[1][0].toUpperCase() + p[1].slice(1).toLowerCase(), text: after.slice(p[0].length) };
+}
+
+function frontNote(note) {
+  const { state, priority, text } = parseFrontNote(note);
+  if (!state) return [make("p", "", note)];
+  const tags = make("div", "w21-tags"), label = make("span", "w21-tag", state);
+  label.dataset.state = state;
+  tags.append(label);
+  if (priority) {
+    const prio = make("span", "w21-prio", priority);
+    prio.dataset.prio = priority;
+    tags.append(prio);
+  }
+  return text ? [tags, make("p", "", text)] : [tags];
+}
 const OLD = { ledger: 2 * HOUR, needs: 24 * HOUR, order: 24 * HOUR, merged: 24 * HOUR };
 const NAMES = { ledger: "The list of open work", needs: "Your own list", order: "The order of work", merged: "The list of merged changes" };
 
@@ -208,7 +233,7 @@ function topBlock(m, go, now) {
     const li = make("li");
     li.value = i + 1;
     li.append(make("b", "", line.title));
-    if (line.note) li.append(make("p", "", line.note));
+    if (line.note) li.append(...frontNote(line.note));
     (line.now ? cards : later).append(li);
   }
   if (!top.front.length) front.append(make("p", "", "Nothing is in front."));
@@ -223,7 +248,14 @@ function topBlock(m, go, now) {
     ...(old?.className.includes("w21-warn") ? [old] : []), ...(m.asks.length ? [openList(go)] : []));
   if (asked.ready) you.dataset.waits = "1";
   part("moved", "Moved back in the last two days", ...(!top.moved ? [make("p", "", "Not known: a file owns the order of work, so what moved is not recorded here.")] : top.moved.length ? [names(top.moved), make("small", "", "Nothing is lost. They come after what is in front.")] : [make("p", "", "Nothing.")]));
-  if (top.parked.length) part("parked", "Parked", names(top.parked));
+  if (top.parked.length) {
+    const shown = top.parked.slice(0, PARKED_SHOWN), rest = top.parked.slice(PARKED_SHOWN);
+    if (rest.length) {
+      const more = make("details", "w21-parked-more");
+      more.append(make("summary", "", `${rest.length} more`), names(rest));
+      part("parked", "Parked", names(shown), more);
+    } else part("parked", "Parked", names(shown));
+  }
   return box;
 }
 

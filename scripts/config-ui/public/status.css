@@ -256,11 +256,23 @@
 .w21-plan section>ol b{display:block;font-size:17px;font-weight:600;line-height:1.35}
 .w21-plan ol li{overflow-wrap:anywhere}
 .w21-plan ol p{margin:2px 0 0;color:var(--muted)}
+.w21-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 4px}
+.w21-tag{display:inline-block;padding:1px 7px;border:1px solid var(--line-2);border-radius:999px;font-size:12px;font-weight:500;line-height:1.4;color:var(--muted);background:var(--surface-2);max-width:100%;overflow-wrap:anywhere}
+.w21-tag[data-state="being built"]{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.w21-tag[data-state="merging"],.w21-tag[data-state="in review"]{color:var(--ship);background:var(--ship-soft);border-color:color-mix(in srgb,var(--ship) 40%,transparent)}
+.w21-tag[data-state="waits for you"]{color:var(--beta);background:var(--beta-soft);border-color:color-mix(in srgb,var(--beta) 45%,transparent)}
+.w21-prio{font-size:12px;font-weight:500;line-height:1.4;color:var(--muted)}
+.w21-prio[data-prio="Highest"]{color:var(--crit);font-weight:600}
+.w21-prio[data-prio="High"]{color:var(--beta)}
 .w21-next{margin-top:12px}
 .w21-next summary{cursor:pointer;color:var(--accent);font-weight:500}
 .w21-next ol{margin:8px 0 0;padding-left:4ch}
 .w21-next li{padding:5px 0}
+.w21-next li .w21-tags{margin:4px 0 2px}
 .w21-next li p{font-size:13px}
+.w21-parked-more{margin-top:6px}
+.w21-parked-more summary{cursor:pointer;color:var(--accent);font-weight:500}
+.w21-parked-more ul{margin:4px 0 0}
 @media (min-width:901px){.w21-plan section[data-top="you"]{order:1}}
 .w21-block{padding:22px 0 0}
 .w21-head+.w21-block{padding:22px 20px 14px;border-bottom:1px solid var(--rule)}
