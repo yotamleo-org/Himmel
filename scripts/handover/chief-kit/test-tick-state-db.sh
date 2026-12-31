@@ -1332,43 +1332,39 @@ if want_row TK11; then
     fresh_db
     export TICK_DEADLINE_SEC=90
     run_tick "$W/tk11-cal"
+    read -r cal_start cal_end < "$W/tk11-cal.times"
+    ok "TK11 the real tick exits before the calibration deadline" "$([ $(( $(ms_of "$cal_end") - $(ms_of "$cal_start") )) -lt $((TICK_DEADLINE_SEC * 1000)) ] && echo 1 || echo 0)"
     e0="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-cal.mark.args")"
     ok 'TK11 the calibration run reached the hook' "$([ -n "$e0" ] && echo 1 || echo 0)"
     sweep() {
-        local lbl="$1" ph="$2" d ran_n=0 absent_n=0 left_ok=1 tstart e hook_ms t1_ms
-        for d in 5 6 7 8 9 10 11 12 13 14; do
-            [ "$d" -le 8 ] || [ "$ran_n" -eq 0 ] || break
+        local lbl="$1" elapsed="$2" d ran_n=0 absent_n=0 left_ok=1 e hook_ms t1_ms
+        for d in 5 6 7 8; do
             rm -f "$W/tk11-$lbl-$d.mark" "$W/tk11-$lbl-$d.mark.args"
             export TICK_DEADLINE_SEC="$d"
-            [ -z "$ph" ] || phase_wait "$ph"
-            tstart="$(nowms)"
-            run_tick "$W/tk11-$lbl-$d"
+            TK_SCRIPT="$SUT" TK_ELAPSED="$elapsed" BASH_ENV="$W/tk11-clock" run_tick "$W/tk11-$lbl-$d"
             if [ -f "$W/tk11-$lbl-$d.mark" ]; then
                 ran_n=$((ran_n + 1))
                 e="$(sed -n 's/.*--tick-elapsed \([0-9]*\).*/\1/p' "$W/tk11-$lbl-$d.mark.args")"
-                [ "$lbl" != fixed ] || same "TK11 D=$d: the fixed clock reached the hook" "$e" 2
+                same "TK11 $lbl D=$d: the fixed clock reached the hook" "$e" "$elapsed"
                 [ $((d - e)) -ge 5 ] || left_ok=0
                 hook_ms="$(hook_started_ms "$W/tk11-$lbl-$d")"
                 read -r _ t1 < "$W/tk11-$lbl-$d.times"; t1_ms="$(ms_of "$t1")"
                 ok "TK11 $lbl D=$d: from hook entry to the tick's exit is at most 3.5 s (with the TERM-deaf child killed by its 1 s grace)" "$([ $((t1_ms - hook_ms)) -le 3500 ] && echo 1 || echo 0)"
-                if [ "$lbl" = fixed ]; then
-                    tstart=$((hook_ms - e * 1000))
-                fi
-                ok "TK11 $lbl D=$d: the tick exits before its deadline" "$([ "$t1_ms" -lt $((tstart + d * 1000)) ] && echo 1 || echo 0)"
+                ok "TK11 $lbl D=$d: the tick exits before its deadline" "$([ "$((t1_ms - hook_ms))" -lt $(((d - elapsed) * 1000)) ] && echo 1 || echo 0)"
                 ok "TK11 $lbl D=$d: the streams were final at hook entry" "$(streams_final_equal "$W/tk11-$lbl-$d" && echo 1 || echo 0)"
             else
                 absent_n=$((absent_n + 1))
             fi
             same "TK11 $lbl D=$d: exit status equals the no-DB run" "$(cat "$W/tk11-$lbl-$d.rc")" "$ref_rc"
         done
-        [ "$lbl" != fixed ] || same "TK11 fixed: D=5,6 skip and D=7,8 run" "$absent_n:$ran_n" "2:2"
+        same "TK11 $lbl: only deadlines with at least 5 s left run" "$absent_n:$ran_n" "$elapsed:$((4 - elapsed))"
         ok "TK11 $lbl: whenever the hook ran, at least 5 s of the deadline remained" "$([ "$left_ok" = 1 ] && echo 1 || echo 0)"
         ok "TK11 $lbl: with less than 5 s left the hook did not run (some deadline in the sweep skipped it)" "$([ "$absent_n" -ge 1 ] && echo 1 || echo 0)"
         ok "TK11 $lbl: some deadline in the sweep ran the hook" "$([ "$ran_n" -ge 1 ] && echo 1 || echo 0)"
     }
-    printf '%s\n' 'if [ "$0" = "$TK_SCRIPT" ]; then unset SECONDS; SECONDS=2; fi' > "$W/tk11-clock"
-    TK_SCRIPT="$SUT" BASH_ENV="$W/tk11-clock" sweep fixed ''
-    sweep adverse 95
+    printf '%s\n' 'if [ "$0" = "$TK_SCRIPT" ]; then unset SECONDS; SECONDS="$TK_ELAPSED"; fi' > "$W/tk11-clock"
+    sweep fixed 2
+    sweep adverse 3
     unset STUB_PR_SLEEP TICK_DEADLINE_SEC
     set_observe real
     drained

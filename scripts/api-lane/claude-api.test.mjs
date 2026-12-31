@@ -656,10 +656,10 @@ test('a stdin prompt whose API call failed is replayed byte for byte on the subs
 });
 
 async function stopCall(first, done, stub) {
-  const deadline = Date.now() + 10000;
   first.kill('SIGTERM');
   assert.equal(await closeWithin(first, done, 10000), 143, 'the launcher did not exit on TERM');
-  while (alive(stub) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+  const deadline = performance.now() + 1000;
+  while (alive(stub) && performance.now() < deadline) await new Promise(r => setTimeout(r, 20));
   assert.equal(alive(stub), false, 'the call outlived its terminated launcher');
 }
 
