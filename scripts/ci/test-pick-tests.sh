@@ -111,10 +111,10 @@ starts() {
 starts "a .mjs test written for bun starts with bun, the others with node" 'bun test ./b.test.mjs|bun test ./c.test.mjs|node --test n.test.mjs|' b.test.mjs c.test.mjs n.test.mjs
 starts "the notes plugin gets its packages before a .mjs test too" 'deps|node --test marketplace/plugins/obsidian-triage/tests/test-x.mjs|' marketplace/plugins/obsidian-triage/tests/test-x.mjs
 
-if awk '/^  [a-z-]+:$/ { job = $1 } job != "pick:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
+if awk '/^  [a-z-]+:$/ { job = $1 } job != "go:" && /go test/ { found = 1 } END { exit !found }' "$repo/.github/workflows/pr.yml"; then
     fail "pr.yml runs Go tests in the CI image, which has no en_US.UTF-8"
 else
-    pass "pr.yml leaves the Go tests to their own workflow"
+    pass "pr.yml keeps the Go tests out of the CI image"
 fi
 cheap=$(awk '/^      - name: cheap checks of the whole tree$/ { on = 1; next } on && /^(      - |  [a-z])/ { exit } on' "$repo/.github/workflows/pr.yml")
 cat > "$fx/condition" << 'TEXT'

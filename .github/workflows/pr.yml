@@ -310,19 +310,29 @@ jobs:
         id: pick
         env:
           CI_MAX_SHARDS: ${{ vars.CI_MAX_SHARDS }}
-          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | bash scripts/ci/pick-tests.sh | tee /dev/stderr | cut -f1 > "$RUNNER_TEMP/picked"
-          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" "$CHANGED_FILES" >> "$GITHUB_OUTPUT"
+          bash scripts/ci/pick-parts.sh "$RUNNER_TEMP/picked" >> "$GITHUB_OUTPUT"
+
+  go:
+    name: tests go
+    needs: pick
+    if: ${{ needs.pick.outputs.go != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ steps.pick.outputs.go_here }}
         with:
           go-version-file: core/go.mod
-          cache: false
-      - name: Go tests, when GitHub may not start their own workflow
-        if: ${{ steps.pick.outputs.go_here }}
+          cache-dependency-path: '*/go.sum'
+      - name: Go tests of the changed modules
         env:
-          MODULES: ${{ steps.pick.outputs.go_here }}
+          MODULES: ${{ needs.pick.outputs.go }}
         run: |
           for module in $MODULES; do (cd "$module" && go test ./...); done
 
@@ -426,7 +436,7 @@ jobs:
 
   tests:
     name: tests
-    needs: [pick, part]
+    needs: [pick, part, go]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -437,7 +447,10 @@ jobs:
           PICK: ${{ needs.pick.result }}
           PART: ${{ needs.part.result }}
           PARTS: ${{ needs.pick.outputs.parts }}
+          GO: ${{ needs.go.result }}
+          MODULES: ${{ needs.pick.outputs.go }}
         run: |
-          echo "pick: $PICK, parts: $PART $PARTS"
+          echo "pick: $PICK, parts: $PART $PARTS, go: $GO $MODULES"
           [ "$PICK" = success ]
           [ "$PART" = success ] || { [ "$PART" = skipped ] && [ "$PARTS" = '[]' ]; }
+          [ "$GO" = success ] || { [ "$GO" = skipped ] && [ -z "$MODULES" ]; }

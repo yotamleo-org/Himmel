@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Splits the picked tests of a pull request over runners, sized by plan-shards.sh.
-# Usage, from the top of a checkout: pick-parts.sh <picked list> <number of changed files>; pick-parts.sh --all-run-here <list of shell tests> (exit 1 when the runner leaves one out on this machine)
-# Prints for GITHUB_OUTPUT: picked= and parts= (JSON; "<k>/<n>" for shell tests, "others" for the rest), go= (picked modules), go_here= (those GitHub may start no workflow for).
+# Usage, from the top of a checkout: pick-parts.sh <picked list>; pick-parts.sh --all-run-here <list of shell tests> (exit 1 when the runner leaves one out on this machine)
+# Prints for GITHUB_OUTPUT: picked= and parts= (JSON; "<k>/<n>" for shell tests, "others" for the rest), go= (picked modules).
 set -uo pipefail
-[ "$#" = 2 ] || { echo "usage: pick-parts.sh <picked list> <number of changed files> | --all-run-here <list>" >&2; exit 2; }
+case "$#:${1:-}" in 2:--all-run-here | 1:[!-]*) ;; *) echo "usage: pick-parts.sh <picked list> | --all-run-here <list>" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 2
 if [ "$1" = --all-run-here ]; then
     runs=$(bash "$here/run-shell-tests.sh" --list --only-list "$2" . | sed -n 's/^\[RUN \] //p')
@@ -11,9 +11,6 @@ if [ "$1" = --all-run-here ]; then
     [ -z "$left" ] || { printf 'red: picked, but the runner leaves it out on this machine: %s\n' "$left" >&2; exit 1; }
     exit 0
 fi
-# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons
-path_filter_reads=3000
-
 # shellcheck source=../lib/prim.sh
 . "$here/../lib/prim.sh" || exit 2
 tmp=$(tmpdir) || exit 2
@@ -34,7 +31,7 @@ awk -F '\t' '
     }
     $0 in left_out_by_decision { print "not run here: " $0 " (" left_out_by_decision[$0] ")" > "/dev/stderr"; next }
     { print }
-' "$here/suite-reasons.tsv" "$([ -s "$tmp/plan" ] && echo "$tmp/plan" || echo /dev/null)" "$tmp/shell" > "$list"
+' "$here/suite-reasons.tsv" "$([ -s "$tmp/plan" ] && echo "$tmp/plan" || echo /dev/null)" "$tmp/shell" > "$list" || { echo "pick-parts: the table of skipped suites cannot be read" >&2; exit 1; }
 shards="" shard_total=1
 if [ -s "$list" ]; then
     plan=$(bash "$here/plan-shards.sh" "${CI_MAX_SHARDS:-32}" . -- --only-list "$list") || exit 1
@@ -46,12 +43,7 @@ for k in $shards; do parts+=("$k/$shard_total"); done
 if grep -qvE '\.sh$|^go:' "$1"; then parts+=(others); fi
 
 go=$(sed -n 's/^go://p' "$1" | tr '\n' ' ')
-for module in $go; do
-    grep -qxF "      - '$module/**'" ".github/workflows/$module.yml" || { echo "pick-parts: no workflow runs the Go tests of $module" >&2; exit 1; }
-done
-go_here=""
-if [ "$2" -gt "$path_filter_reads" ]; then go_here=$go; fi
 
 printf 'picked=%s\n' "$( { cat "$list"; grep -vE '\.sh$|^go:' "$1"; } | jq -Rnc '[inputs]')"
 printf 'parts=%s\n' "$(printf '%s\n' ${parts[@]+"${parts[@]}"} | jq -Rnc '[inputs | select(. != "")]')"
-printf 'go=%s\ngo_here=%s\n' "${go% }" "${go_here% }"
+printf 'go=%s\n' "${go% }"
