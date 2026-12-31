@@ -32,7 +32,6 @@ else
     . "$REPO_ROOT/scripts/vm/vm-lock.sh"
     # shellcheck source=scripts/lib/vm-guest-excludes.sh
     . "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh"
-    # The NAT setting that hides the station's loopback (10.0.2.2) is applied  # leak-allow: private-lan-ip VBox NAT address
     nat_localhost_off() {
         (cd "$HOME" && "$VBOXMANAGE" modifyvm "$CLONE_NAME" --nat-localhostreachable1 off)
     }

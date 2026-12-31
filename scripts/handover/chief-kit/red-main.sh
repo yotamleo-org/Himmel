@@ -107,28 +107,35 @@ guard_passed() {
     return 1
 }
 
+knockout_passed() {
+    local shas
+    shas="$(green_shas knockout-gate.yml "$1")" || return 2
+    [ -n "$shas" ]
+}
+
 green_and_guard() {
     green_commit "$1" "$2" || return
-    [ "$3" = 0 ] || guard_passed "$3"
+    [ "$3" = 0 ] || guard_passed "$3" || return
+    [ "${4:-0}" = 0 ] || knockout_passed "$4"
 }
 
 green_after() {
     case "$1" in
-        ci.yml) green_and_guard "$2" 0 "$3" ;;
-        proofs-nightly.yml) green_and_guard 0 0 "$3" ;;
-        *) green_and_guard 0 "$2" "$3" ;;
+        ci.yml) green_and_guard "$2" 0 "$3" "$4" ;;
+        proofs-nightly.yml|knockout-gate.yml) green_and_guard 0 0 "$3" "$4" ;;
+        *) green_and_guard 0 "$2" "$3" "$4" ;;
     esac
 }
 
 green_since() {
-    local ci tree guard
-    read -r ci tree guard <<< "$(get --arg e "$1" '.episodes[] | select(.id == $e)
-        | "\([.runs[] | select(.wf == "ci.yml") | .id] | max // 0) \([.runs[] | select(.wf == "main-tree-checks.yml") | .id] | max // 0) \(.guard // 0)"')"
-    green_and_guard "$ci" "$tree" "$guard"
+    local ci tree guard knockout
+    read -r ci tree guard knockout <<< "$(get --arg e "$1" '.episodes[] | select(.id == $e)
+        | "\([.runs[] | select(.wf == "ci.yml") | .id] | max // 0) \([.runs[] | select(.wf == "main-tree-checks.yml") | .id] | max // 0) \(.guard // 0) \(.knockout // 0)"')"
+    green_and_guard "$ci" "$tree" "$guard" "$knockout"
 }
 
 do_event() {
-    local run="$1" info repo head branch event path attempt concl sha workflow checks check cur rc guard=0 new='[]'
+    local run="$1" info repo head branch event path attempt concl sha workflow checks check cur rc guard=0 knockout=0 new='[]'
     info="$("$GH_READ_BIN" api "repos/$REPO/actions/runs/$run" --jq '[(.repository.full_name // "-" | ascii_downcase),
         (.head_repository.full_name // "-" | ascii_downcase), .head_branch // "-", .event // "-", .path // "-",
         .run_attempt, .conclusion // "none", .head_sha // "-"] | @tsv')" || { no 1 "cannot read run $run"; return; }
@@ -136,7 +143,7 @@ do_event() {
     [ "$repo" = "$(lower "$REPO")" ] && [ "$head" = "$(lower "$REPO")" ] && [ "$branch" = main ] || { no 2 "run $run is not a run of $REPO's main"; return; }
     case "$event" in push|schedule|workflow_dispatch) ;; *) no 2 "run $run is a $event run"; return ;; esac
     workflow="${path##*/}"
-    case "$workflow" in ci.yml|main-tree-checks.yml|proofs-nightly.yml) ;; *) no 2 "run $run is of another workflow"; return ;; esac
+    case "$workflow" in ci.yml|main-tree-checks.yml|proofs-nightly.yml|knockout-gate.yml) ;; *) no 2 "run $run is of another workflow"; return ;; esac
     case "$concl" in failure|timed_out|startup_failure) ;; *) no 2 "run $run is not red ($concl)"; return ;; esac
     checks="$(failed_checks "$run" "$attempt")" || { no 1 "cannot read the jobs of run $run"; return; }
     if [ "$workflow" = proofs-nightly.yml ]; then
@@ -148,7 +155,8 @@ do_event() {
     done <<< "$checks"
 
     ! grep -Fxq guard-corpus-full <<< "$checks" || guard="$run"
-    green_after "$workflow" "$run" "$guard"; rc=$?
+    [ "$workflow" != knockout-gate.yml ] || knockout="$run"
+    green_after "$workflow" "$run" "$guard" "$knockout"; rc=$?
     [ "$rc" != 2 ] || { no 1 "cannot read main's runs"; return; }
     [ "$rc" != 0 ] || { echo "main has been green since run $run; ignored"; return 0; }
     cur="$(get '[.episodes[] | select(.state != "past") | .id] | last // empty')"
@@ -166,14 +174,14 @@ do_event() {
     elif [ "$(get --arg e "$cur" --arg r "$run/$attempt" '.episodes[] | select(.id == $e) | any(.runs[]; "\(.id)/\(.attempt)" == $r)')" = true ]; then
         return 0
     fi
-    upd --arg e "$cur" --argjson new "$new" --argjson id "$run" --argjson att "$attempt" --arg wf "$workflow" --argjson g "$guard" \
-        '.episodes |= map(if .id == $e then .guard = ([.guard // 0, $g] | max) | .tell = ((.tell // []) + ($new - .checks)) | .checks = (.checks + $new | unique)
+    upd --arg e "$cur" --argjson new "$new" --argjson id "$run" --argjson att "$attempt" --arg wf "$workflow" --argjson g "$guard" --argjson ko "$knockout" \
+        '.episodes |= map(if .id == $e then .guard = ([.guard // 0, $g] | max) | .knockout = ([.knockout // 0, $ko] | max) | .tell = ((.tell // []) + ($new - .checks)) | .checks = (.checks + $new | unique)
             | .runs += [{id: $id, attempt: $att, wf: $wf}] else . end)'
 }
 
 do_look() {
     local wf rows="" key rc=0
-    for wf in ci.yml main-tree-checks.yml proofs-nightly.yml; do
+    for wf in ci.yml main-tree-checks.yml proofs-nightly.yml knockout-gate.yml; do
         rows="$rows$("$GH_READ_BIN" api "repos/$REPO/actions/workflows/$wf/runs?branch=main&status=completed&per_page=50" \
             --jq '.workflow_runs[] | select((.event | IN("push", "schedule", "workflow_dispatch")) and (.conclusion | IN("failure", "timed_out", "startup_failure")))
                 | "\(.id)/\(.run_attempt)"')"$'\n' || { no 1 "cannot read the finished runs of $wf"; return; }

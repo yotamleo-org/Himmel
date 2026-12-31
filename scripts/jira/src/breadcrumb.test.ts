@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   sanitizeBreadcrumbToken,
   deriveRepoKey,
@@ -83,5 +84,62 @@ describe('writeJiraBreadcrumb (integration)', () => {
     process.env.HOME = home;
     process.env.USERPROFILE = home;
     expect(() => writeJiraBreadcrumb('')).not.toThrow();
+  });
+
+  function runBreadcrumbChild(cwd: string, home: string, ticket: string) {
+    const jiraDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const mod = process.versions.bun
+      ? join(jiraDir, 'src', 'breadcrumb.ts')
+      : join(jiraDir, 'dist', 'breadcrumb.js');
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      BC_MOD: pathToFileURL(mod).href,
+      BC_TICKET: ticket,
+    };
+    delete env.GIT_DIR;
+    delete env.GIT_WORK_TREE;
+    delete env.GIT_COMMON_DIR;
+    delete env.GIT_INDEX_FILE;
+    if (process.platform !== 'win32') env.GIT_CEILING_DIRECTORIES = realpathSync(dirname(cwd));
+    return spawnSync(
+      process.execPath,
+      ['-e', 'import(process.env.BC_MOD).then((m) => m.writeJiraBreadcrumb(process.env.BC_TICKET)).catch((e) => { console.error(e); process.exit(1); })'],
+      { cwd, env, encoding: 'utf8', timeout: 30000 },
+    );
+  }
+
+  it('prints nothing to stderr when run outside a git repository', () => {
+    const home = mkdtempSync(join(tmpdir(), 'bc-home-'));
+    const nonGit = mkdtempSync(join(tmpdir(), 'bc-nongit-'));
+    tmps.push(home, nonGit);
+
+    const run = runBreadcrumbChild(nonGit, home, 'ACME-9594');
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe('');
+
+    const file = join(breadcrumbDir(home), 'unknown-repo__detached.log');
+    expect(readFileSync(file, 'utf8')).toMatch(/^\d+\tACME-9594\n$/);
+  });
+
+  it('prints nothing to stderr in a git repository with no origin remote', () => {
+    const home = mkdtempSync(join(tmpdir(), 'bc-home-'));
+    const repo = mkdtempSync(join(tmpdir(), 'bc-noorigin-'));
+    tmps.push(home, repo);
+
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+    git('init', '-q');
+    git('checkout', '-q', '-b', 'feat/no-origin');
+
+    const run = runBreadcrumbChild(repo, home, 'ACME-9595');
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe('');
+
+    const file = join(breadcrumbDir(home), breadcrumbFileName(basename(repo), 'feat/no-origin'));
+    expect(readFileSync(file, 'utf8')).toMatch(/^\d+\tACME-9595\n$/);
   });
 });

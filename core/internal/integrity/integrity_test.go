@@ -507,6 +507,9 @@ func TestNodeVerdictParity(t *testing.T) {
 	f := newFixture(t)
 	f.write("scripts/lib/common.sh", "source\u00a0\"$(dirname \"$0\")/../lib/nested.sh\"\n")
 	f.write("scripts/lib/nested.sh", "echo nested\n")
+	f.write("scripts/hooks/starter.sh", "here=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\nlib=\"$here/../lib\"\nbash \"$lib/start.sh\"\n")
+	f.write("scripts/lib/start.sh", "node \"$(dirname \"$0\")/tool.js\"\n")
+	f.write("scripts/lib/tool.js", "process.exit(0);\n")
 	f.commitAndPush("nested")
 	c := f.pinned("parity")
 	script := filepath.Join(f.project, "scripts", "hooks", "guard.sh")
@@ -529,6 +532,10 @@ func TestNodeVerdictParity(t *testing.T) {
 			t.Fatalf("node %s, core %+v, want %v", out, got, want)
 		}
 	}
+	starter := filepath.Join(f.project, "scripts", "hooks", "starter.sh")
+	oracle(starter, true)
+	f.write("scripts/lib/tool.js", "process.exit(1);\n")
+	oracle(starter, false)
 	oracle(script, true)
 	f.write("scripts/lib/nested.sh", "echo tampered\n")
 	oracle(script, false)

@@ -22,6 +22,14 @@ export MORNINGREPORT_CRONTAB="$W/crontab"
 export MORNINGREPORT_GENERATOR="$W/gen.sh"
 TAB="$W/tab"; : > "$TAB"
 export TAB
+export HIMMEL_API_CREDIT_CONFIG="$W/credit-config.json" HIMMEL_API_CREDIT_SNAPSHOT="$W/credit-snapshot.json"
+export CADENCE_ALERT_SEND_CMD="$W/send" CADENCE_ALERT_DEDUPE_DIR="$W/alert-sent" CADENCE_ALERT_SEND_FAILED_MARK="$W/send-failed"
+export W
+cat > "$W/send" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$HIMMEL_ALERT_KIND" "$1" >>"$W/sent"
+SH
+chmod +x "$W/send"
 cat > "$W/crontab" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = "-l" ]; then cat "$TAB"; else cat > "$TAB"; fi
@@ -48,6 +56,13 @@ st="$(bash "$CAD" arm --auto)"; grep -q 'already armed' <<< "$st" && pass "arm -
 check "arm --auto adds no entry" 1 "$(n_entries)"
 
 st="$(bash "$CAD" status)"; grep -q '^ARMED' <<< "$st" && pass "status says ARMED" || fail "status says ARMED"
+cp "$TAB" "$W/tab.live"
+printf '  # %s\n' "$(grep -F '# HIMMEL-MorningReport' "$W/tab.live" | head -1)" >> "$TAB"
+st="$(bash "$CAD" status)"
+grep -q '^ARMED' <<< "$st" && ! grep -q 'DUPLICATE' <<< "$st" && pass "commented copy beside live row stays ARMED without DUPLICATE" || fail "commented copy beside live row -> $st"
+printf '  # %s\n' "$(grep -F '# HIMMEL-MorningReport' "$W/tab.live" | head -1)" > "$TAB"
+st="$(bash "$CAD" status)"; grep -q '^not armed' <<< "$st" && pass "commented-out row alone says not armed" || fail "commented-out row alone -> $st"
+cp "$W/tab.live" "$TAB"
 
 bash "$CAD" run; check "run rc 0 with the stub generator" 0 "$?"
 [ -f "$HANDOVER_DIR/morning-report-2026-11-04.md" ] && pass "run wrote the report into the temp root" || fail "run wrote the report into the temp root"
@@ -55,6 +70,25 @@ st="$(bash "$CAD" status)"; grep -q 'morning-report-2026-11-04.md' <<< "$st" && 
 rm -f "$HANDOVER_DIR"/morning-report-*.md
 (unset HANDOVER_DIR; bash "$CAD" run >/dev/null 2>&1); check "run with no root fails loud (rc 2)" 2 "$?"
 ls "$HANDOVER_DIR"/morning-report-*.md >/dev/null 2>&1 && fail "run with no root wrote nothing" || pass "run with no root wrote nothing"
+
+now="$(date +%s)"
+DAY=86400
+midnight=$((now - now % DAY))
+acct() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","cap_usd":"50.00","reset_at":"2099-01-01T00:00:00Z"}' "$1" "$1"; }
+reading() { printf '"%s":{"organization_id":"org-%s","cycle_id":"c","grant_usd":"50.00","remaining_usd":"%s","starts_at":%s,"expires_at":%s,"observed_at":%s,"reconciled_spent_usd":"0","exclusive_org":true,"discrepancy":false,"source":"operator-console-snapshot"}' "$1" "$1" "$2" "$((midnight - 21 * DAY))" "$((midnight + $3 * DAY))" "$now"; }
+{ printf '{"version":1,"ledger_path":"%s/credit-ledger.json","accounts":{' "$W"; acct A; printf ','; acct B; printf ','; acct C; printf ','; acct D; printf '}}\n'; } > "$HIMMEL_API_CREDIT_CONFIG"
+{ printf '{"version":1,"accounts":{'; reading A 0 9; printf ','; reading B 20.00 9; printf ','; reading C 40.00 5; printf ','; reading D 30.00 9; printf '}}\n'; } > "$HIMMEL_API_CREDIT_SNAPSHOT"
+alert() { printf 'cadence:api-credit|api-credit: prepaid API credit lapses unused on %s. Cause: at the present pace it will not be spent in time. Blocks: nothing. Do: open the Status page. Log: the Status page\n' "$(node -e 'console.log(new Date(process.argv[1] * 1000).toISOString().slice(0, 10))' "$((midnight + $1 * DAY))")"; }
+
+printf '#!/usr/bin/env bash\nexit 1\n' >"$W/send-fails"; chmod +x "$W/send-fails"
+CADENCE_ALERT_SEND_CMD="$W/send-fails" bash "$CAD" run >/dev/null 2>&1; check "run rc 0 when the send fails" 0 "$?"
+rm -f "$HANDOVER_DIR"/morning-report-*.md
+MORNINGREPORT_GENERATOR="$W/no-such-generator.sh" bash "$CAD" run >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 0 ] && pass "a failing report still fails the run" || fail "a failing report still fails the run"
+check "a failed send is tried again: one alert for each expiry date, no amount and no account, even when the report fails" "$(alert 5; alert 9)" "$(cat "$W/sent" 2>/dev/null)"
+bash "$CAD" run >/dev/null 2>&1; check "run rc 0 with credit about to lapse" 0 "$?"
+check "a later run sends nothing again" "$(alert 5; alert 9)" "$(cat "$W/sent" 2>/dev/null)"
+rm -f "$HANDOVER_DIR"/morning-report-*.md
 
 bash "$CAD" disarm --dry-run >/dev/null; check "disarm --dry-run keeps the entry" 1 "$(n_entries)"
 bash "$CAD" disarm >/dev/null; check "disarm removes only its entry" 0 "$(n_entries)"

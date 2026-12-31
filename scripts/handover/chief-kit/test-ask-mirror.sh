@@ -44,6 +44,7 @@ printf '%s\n' "${out#|}" | sed -E 's/\|ask-[0-9a-f]{16}/|ask-K/' >> "$ASK_MIRROR
 printf '%s\n' "$5" >> "$ASK_MIRROR_TEST_IDS"
 printf '%s\n' "${CHIEF_ROUTE_RECEIPT_WAIT_SEC:-unset}" >> "$ASK_MIRROR_TEST_WAIT"
 [ -n "${STUB_SLEEP:-}" ] && sleep "$STUB_SLEEP"
+[ "${ASK_MIRROR_TEST_FAIL_CODE:-0}" = 1 ] && [ "$(wc -l < "$ASK_MIRROR_TEST_CALLS" | tr -d ' ')" -eq 2 ] && { echo "stub: the command failed" >&2; exit 1; }
 [ "${ASK_MIRROR_TEST_FAIL:-0}" = 1 ] && { echo "stub: send failed" >&2; exit 1; }
 [ "${ASK_MIRROR_TEST_FAIL_FIRST:-0}" = 1 ] && [ "$(wc -l < "$ASK_MIRROR_TEST_CALLS" | tr -d ' ')" -eq 1 ] && { echo "stub: first send failed" >&2; exit 1; }
 printf '%s\n' "${T3CODE_THREAD_ID:-unset}" >> "$ASK_MIRROR_TEST_THREAD"
@@ -331,8 +332,33 @@ check "R30 a bang command after the prose line also goes alone" "$(sed -n 2p "$C
 run chief-sid $'Needs you: R30 negative.\n\nReply yes to run it.\n\nDone for now.'
 check "R30 a prose line with no command after it posts only the ask" "$(ncalls)" "1"
 check "R30 the ask does not take the unrelated prose" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R30 negative.'
-run chief-sid $'Needs you: R30 two prose lines.\n\nReply yes to run it.\n\nThen wait for me.\n\n```\n! bash /home/u/r30c.sh\n```'
-check "R30 two prose lines before a command post only the ask" "$(ncalls)" "1"
+run chief-sid $'1. Needs you: R30 two prose lines.\n\nReply yes to run it.\n\nThen wait for me.\n\n```\n! bash /home/u/r30c.sh\n```\n\n2. Needs you: R30 the next one.\n\n```\n! bash /home/u/r30d.sh\n```'
+check "R30 two prose lines before a command: both asks and both commands go out" "$(ncalls)" "4"
+check "R30 the prose stays with its ask" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" '1. Needs you: R30 two prose lines.\nReply yes to run it.\nThen wait for me.'
+check "R30 its command goes alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r30c.sh\n```'
+check "R30 the second ask keeps its own command" "$(sed -n 4p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r30d.sh\n```'
+run chief-sid $'Needs you: R30 no command of its own.\n\nFirst line.\n\nSecond line.\n\nNeeds you: R30 with one.\n\n```\n! bash /home/u/r30e.sh\n```'
+check "R30 prose with no command before the next ask stays out" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R30 no command of its own.'
+run chief-sid $'All merged.\n\nNeeds you: nothing.'
+check "R30 a reply that needs nothing posts nothing" "$(ncalls)" "0"
+run chief-sid $'Needs you: nothing.\n\nThe log:\n\n```\nall green\n```'
+check "R30 a log below a reply that needs nothing is no ask" "$(ncalls)" "0"
+run chief-sid 'Needs you: Nothing further from me. Can you approve the restart?'
+check "R30 a question that begins with nothing is an ask" "$(ncalls)" "1"
+run chief-sid 'Needs you: Nothing further from me. Please approve the merge.'
+check "R30 so is a request that begins with nothing" "$(ncalls)" "1"
+run chief-sid 'Needs you: nothing now, but please approve the merge before noon.'
+check "R30 a request behind nothing in the same sentence is an ask" "$(ncalls)" "1"
+run chief-sid 'Needs you: nothing now, approve the merge before noon.'
+check "R30 so is an order behind it" "$(ncalls)" "1"
+run chief-sid 'Needs you: none of the three workers can start until you sign in.'
+check "R30 none of something is an ask" "$(ncalls)" "1"
+run chief-sid $'Needs you: nothing.\nCan you approve the restart?'
+check "R30 a question on the line below nothing is an ask" "$(ncalls)" "1"
+run chief-sid 'Needs you: nothing now. All three are merged.'
+check "R30 a report after nothing is no ask" "$(ncalls)" "0"
+run chief-sid $'Needs you: R30 sign in.\n\nhttps://example.com/r30\n\nThen run this:\n\n```\n! bash /home/u/r30f.sh\n```'
+check "R30 a link, then prose, then the command: the command goes too" "$(ncalls) $(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '3 ```\n! bash /home/u/r30f.sh\n```'
 
 export BRIDGE_ROOT="$TMP/bridge" USER_SLUG=fix
 mkdir -p "$BRIDGE_ROOT/consoles"
@@ -352,6 +378,7 @@ exit "${STUB_REFRESH_RC:-0}"
 EOF
 chmod +x "$REFRESH"
 export ASK_MIRROR_REFRESH="$REFRESH" ASK_MIRROR_TEST_REFRESHES="$REFRESHES"
+export ASK_MIRROR_ADD=false
 t3run() { : > "$REFRESHES"; : > "$ASK_MIRROR_TEST_THREAD"; T3CODE_THREAD_ID="$1" run "t3-sid" "$2" 2> "$TMP/err"; }
 nrefresh() { wc -l < "$REFRESHES" | tr -d ' '; }
 said_stale() { grep -c 'no current live-chief pointer' "$TMP/err" || true; }
@@ -414,10 +441,37 @@ ASK_MIRROR_TEST_FAIL=1 t3run "$LIVE" 'Needs you: T6 sign.'
 check "T6 owed row in the project bucket" \
     "$(jq -r 'select(.op=="add") | .text' "$HANDOVER_DIR/fix/$PRIMARY_NAME/owed.jsonl" 2>/dev/null)" \
     "Telegram ask not delivered, check the bridge: Needs you: T6 sign."
+check "T6 the owed row has every field the Status page asks for" \
+    "$(jq -r 'select(.op=="add") | [.actor, .kind, .action, .next_action, .capability, (.due | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")), (.source_id | startswith("ask-mirror:"))] | join("|")' "$HANDOVER_DIR/fix/$PRIMARY_NAME/owed.jsonl" 2>/dev/null)" \
+    "operator|step|next-step|Needs you: T6 sign.|your-decision|true|true"
 t3run "$LIVE" 'Needs you: T6 sign.'
 check "T6 posts on the next try" "$(ncalls)" "1"
 USER_SLUG=nobody ASK_MIRROR_TEST_FAIL=1 t3run "$LIVE" 'Needs you: T6 no bucket.'
 check "T6 no owed bucket is said once" "$(grep -c 'no owed bucket' "$TMP/err")" "1"
+
+echo "T7: a T3 chief's ask goes on the Needs you list, which sends it, and its command follows alone"
+ADDS="$TMP/adds.log"; : > "$ADDS"
+ADD="$TMP/add-stub.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "%s"\n' "$ADDS" > "$ADD"; chmod +x "$ADD"
+export ASK_MIRROR_ADD="$ADD"
+t3run "$LIVE" $'1. Needs you: T7 approve.\nReply yes.\n\n```\n! bash /home/u/t7.sh\n```'
+check "T7 one point on the list" "$(cat "$ADDS")" " T7 approve. Reply yes."
+check "T7 only the command is posted beside it" "$(sed -E 's/^.*\|operator\|//' "$CALLS")" '```\n! bash /home/u/t7.sh\n```'
+ASK_MIRROR_TEST_FAIL=1 t3run "$LIVE" $'Needs you: T7 retry.\n\n```\n! bash /home/u/t7b.sh\n```'
+t3run "$LIVE" $'Needs you: T7 retry.\n\n```\n! bash /home/u/t7b.sh\n```'
+check "T7 a command that is sent again leaves one point" "$(grep -c 'T7 retry' "$ADDS")" "1"
+check "T7 the command went out the second time" "$(ncalls)" "1"
+ADD_UP="$ASK_MIRROR_ADD"; export ASK_MIRROR_ADD=false
+ASK_MIRROR_TEST_FAIL_CODE=1 t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! bash /home/u/t7c.sh\n```'
+export ASK_MIRROR_ADD="$ADD_UP"
+t3run "$LIVE" $'Needs you: T7 list down.\n\n```\n! bash /home/u/t7c.sh\n```'
+check "T7 a question that went out without the list is not sent again" "$(ncalls) $(grep -c 'T7 list down' "$ADDS")" "1 0"
+printf '["%s"]' "$LIVE" > "${POINTER%/*}/retired-chiefs.json"
+t3run "$LIVE" 'Needs you: T7 retired.'
+check "T7 a chief that handed over posts nothing" "$(ncalls) $(grep -c 'T7 retired' "$ADDS")" "0 0"
+rm -f "${POINTER%/*}/retired-chiefs.json"
+run chief-sid 'Needs you: T7 terminal chief.'
+check "T7 a terminal chief posts as before" "$(ncalls) $(grep -c 'terminal chief' "$ADDS")" "1 0"
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

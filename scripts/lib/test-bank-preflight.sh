@@ -1211,34 +1211,26 @@ check "spare: the ledger row carries account, resets and Fable use" \
 rm -f "$W/normal.jsonl"
 STAMP=$real spare_cache 40 $((real+96*H)) 9 $((real+96*H)); cp "$W/sc.json" "$W/sc-next.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H))
-(
+normal_with_rewrite() (
   export W
   # shellcheck disable=SC2329
   jq() {
-    command jq "$@"; local rc=$?
-    case "$*" in *extra_usage.utilization*) cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
-    return "$rc"
+    if [[ "$*" != *extra_usage.utilization* ]]; then command jq "$@"; return; fi
+    command jq "$@" > "$W/sc.read" &&
+      cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" &&
+      cat "$W/sc.read"
   }
   export -f jq
-  normal >/dev/null
+  normal
 )
+normal_with_rewrite >/dev/null
 check "spare: a cache rewritten mid-run does not mix its fields into the ledger row" \
   "40 $(iso $((real+72*H))) 5" "$(command jq -r '"\(.seven_day) \(.seven_day_reset) \(.fable_used)"' "$W/normal.jsonl")"
 check "spare: ... and the rewrite did happen" "$(iso $((real+96*H)))" "$(command jq -r .seven_day.resets_at "$W/sc.json")"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef STAMP=$real spare_cache 11 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-other.json"
 STAMP=$real spare_cache 40 $((real+72*H)) 5 $((real+48*H)); cp "$W/sc.json" "$W/sc-next.json"; cp "$W/sc-other.json" "$W/sc.json"
-raced="$(
-  export W
-  # shellcheck disable=SC2329
-  jq() {
-    command jq "$@"; local rc=$?
-    if [[ "$*" == *extra_usage.utilization* ]]; then cp "$W/sc-next.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json"; fi
-    return "$rc"
-  }
-  export -f jq
-  normal
-)"
+raced="$(normal_with_rewrite)"
 check "spare: another login's reading followed by this login's cache is BANK-UNKNOWN" BANK-UNKNOWN "$raced"
 rm -f "$W/normal.jsonl"
 A=deadbeefdeadbeef spare_cache 11 $((T+72*H)) 0 $((T+72*H)); cp "$W/sc.json" "$W/sc-other.json"
@@ -1300,6 +1292,17 @@ check "account swap -> producer saw USAGE_FORCE_REFRESH=1" 1 "$(cat "$W/swap-see
 check "account swap, probe fails -> BANK-UNKNOWN" BANK-UNKNOWN "$(swap_run deadbeefdeadbeef "")"
 check "same account -> PROCEED" PROCEED "$(swap_run "$ACCT" "")"
 check "same account -> refresh not forced" "" "$(cat "$W/swap-seen")"
+
+printf '%s\n' '#!/usr/bin/env bash' "echo '$(fx 12 34 "" "")'" > "$W/fetch-ok.sh"
+chmod +x "$W/fetch-ok.sh"
+stamp_account "$(fx 95 95 "$((NOW-900))" "")" | jq '.oauth_checked_at = .primaries_refreshed_at' > "$W/aged.json"
+check "same account: the old reading refuses without refresh" BANK-STALE \
+  "$(CADENCE_USAGE_CACHE="$W/aged.json" CADENCE_USAGE_LEDGER="$W/aged.jsonl" CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/aged.err")"
+aged_verdict="$(CADENCE_USAGE_CACHE="$W/aged.json" CADENCE_USAGE_LEDGER="$W/aged.jsonl" HUD_USAGE_SNAPSHOT="$W/aged-hud.json" \
+  USAGE_OAUTH_TTL=3540 USAGE_OAUTH_CMD="$W/fetch-ok.sh" FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/aged.err")"
+check "same account: the refreshed reading replaces a stale refusal" PROCEED "$aged_verdict"
+check "same account: both windows and the timestamp are refreshed together" true \
+  "$(jq --arg a "$ACCT" --argjson now "$NOW" '.account == $a and .primaries_refreshed_at >= $now and .five_hour.utilization == 12 and .seven_day.utilization == 34' "$W/aged.json")"
 
 NULL_CLAUDE="$W/null-claude.js"
 cat > "$NULL_CLAUDE" <<'NULL_EOF'

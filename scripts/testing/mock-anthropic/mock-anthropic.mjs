@@ -1,20 +1,6 @@
 #!/usr/bin/env node
 // mock-anthropic.mjs — scripted local Anthropic API for zero-cost Claude turn tests
 // Loopback only, no dependencies.
-//
-//   node mock-anthropic.mjs --fixture <file.json> --port-file <file> [--log <file>]
-//
-// Serves POST /v1/messages (SSE: message_start, content_block_start/delta/stop,
-// message_delta with stop_reason, message_stop) and POST /v1/messages/count_tokens.
-// Every other path gets a 404; EVERY request is appended to --log as one JSON
-// line {method, path, status, turn, body}. The port is ephemeral (listen on 0)
-// and written to --port-file once the socket is bound, so a reader that sees the
-// file knows the server is up.
-//
-// Fixture: {"turns":[{"match"?: "<substring of the request body>", "reply": <block|[blocks]>}]}
-//   block = {"type":"text","text":"…"} | {"type":"tool_use","name":"Bash","input":{…}}
-// A request takes the first UNUSED turn whose match (if any) occurs in its body;
-// when none is left it gets a plain-text reply and is logged turn:null.
 import http from "node:http";
 import fs from "node:fs";
 

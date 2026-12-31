@@ -1,32 +1,5 @@
 #!/usr/bin/env node
-// chain-state.mjs — the chain read that board v4's Chains tab and chain badges share
-// (board v4 rulings L1 to L5). READ-ONLY: it prints one JSON document and writes nothing.
-//
-//   node chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO]
-//   node chain-state.mjs --holds KEY[,KEY...] [--mirror DIR] [--state DIR] [--now ISO]
-//     prints {"<KEY>": [{on, until, reason, owner, clears, status, added}]}: each key's hold entries of the fold below
-//     (never its Jira links), status open, released, cleared or unknown; no registry is read.
-//
-// Sources:
-//   --registry names every chain's goal and members (himmel.chain-registry/1).
-//   the Jira mirror (one <KEY>.md per issue, default: the project resolver's mirror dir, ~/.himmel/state/jira-mirror/<project key>):
-//     current status decides readiness; `links.blocked_by` are hard links.
-//   chain-log.jsonl in the state dir (L4, append-only): `hold` rows (kind, on, who, reason, until)
-//     and `release` rows, written by ticket-hold.sh; every row naming a chain or one of its
-//     tickets is listed in that chain's change log.
-//   status-events.jsonl beside it: merge rows (contract=yes that moved Jira completes a ticket, L5; the others
-//     are partial PR ticks), hold-release rows, and hold rows that have no chain-log row.
-// --version keeps only tickets in that fixVersion; an open blocker outside it is a real block.
-// `cycles` (each loop's keys, sorted) and `unknown` ({key, on}: a link whose status cannot be read) are the integrity lists.
-//
-// Per chain: steps (L1: a topological layer over the chain's links, so tickets that can run
-// side by side share a step), done/total, next, and links across other work (L2).
-// Per ticket: the state word, its step in each chain, badges (L3: two, then `more`), partial PR
-// ticks, the order check and the Why fields of each link. The order check (L5) reads the
-// completing merge (contract=yes; for a ticket closed by hand, its last PR merged before Jira
-// went Done) against the holds as they stood at that merge, so a later reorder never rewrites it.
-//
-//
+// chain-state.mjs — the chain read that board v4's Chains tab and chain badges share.
 // PLATFORM GUARD: the chief kit is Linux-only. Node ESM, no dependencies.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { writeSync } from 'node:fs';
@@ -45,6 +18,26 @@ function usage() {
 }
 
 const opt = { json: false, holds: null, registry: null, mirror: null, state: null, version: null, now: null, 'done-days': '30' };
+if (['-h', '--help'].includes(process.argv[2])) {
+    process.stdout.write(`chain-state.mjs - the state of the ticket chains, as one JSON document. It writes nothing.
+
+usage: chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO]
+                       [--done-days N]
+       chain-state.mjs --holds KEY[,KEY...] [--mirror DIR] [--state DIR] [--now ISO]
+
+  --registry   the chains: their goals and members
+  --mirror     the Jira mirror (default: the project's; with --state or TICKET_STATUS_STATE_DIR,
+               jira-mirror/<project> in that folder)
+  --state      the directory with chain-log.jsonl and status-events.jsonl (default ~/.himmel/state)
+  --version    only the tickets of this version; an open blocker outside it still blocks
+  --done-days  how long a finished chain stays (default 30)
+  --holds      only the hold entries of these tickets, not their Jira links; reads no registry
+
+env:  TICKET_STATUS_STATE_DIR  the default of --state
+exit: 0; 2 usage or an unreadable source
+`);
+    process.exit(0);
+}
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
     const a = argv[i];

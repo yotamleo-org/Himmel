@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # Probe 1b: the SDK docs show /compact
-# dispatched with --continue (same cwd, no session id), not --resume. Does
-# --continue expand slash commands where --resume (probe 1) did not? Verify
-# by ARTIFACT: session JSONL compact_boundary count, same as probe 1.
+# dispatched with --continue (same cwd, no session id), not --resume.
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

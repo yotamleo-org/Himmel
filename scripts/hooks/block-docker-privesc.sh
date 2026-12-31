@@ -50,6 +50,7 @@
 #
 # Bypass: set DOCKER_PRIVESC_OK=1 in the shell that launched Claude Code (Claude
 # cannot inject env vars into hooks). Session-sticky; restart to re-enable.
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 set -euo pipefail
 set -f
 

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # scripts/lanes/tests/test-cache-read-weights.sh - cache reads are priced per model.
-# One table (scripts/lanes/lib/cache-read-weights.tsv) feeds the bash, python and JS readers; the
-# unknown-model default is the 0.1 row in lib/burn-weights.sh. Drift check: no listed copy
-# may carry a flat 0.1 cache-read price of its own.
 # Platform guard: bash 3.2+, jq, python3, node; drives worker-burn.sh and the readers.
 set -u
 

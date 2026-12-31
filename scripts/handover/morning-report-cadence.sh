@@ -1,32 +1,7 @@
 #!/usr/bin/env bash
 # morning-report-cadence.sh — write the morning report every morning.
-#
-# WHY: nothing ever scheduled scripts/handover/generate-morning-briefing.sh,
-# so a report existed only when a session ran it by hand. himmel-update arms
-# this cadence.
-#
-#   morning-report-cadence.sh run
-#   morning-report-cadence.sh arm [--time HH:MM] [--force] [--dry-run] [--auto]
-#   morning-report-cadence.sh status
-#   morning-report-cadence.sh disarm [--dry-run]
-#
-# `run` calls the generator with no flags: it writes
-# $HANDOVER_DIR/morning-report-<local date>.md. That default run starts no
-# Claude session (no --llm), so a run costs 0 Claude tokens; it only calls gh
-# and the Jira CLI through the generator. A cron job has neither the shell's
-# HANDOVER_DIR nor its PATH, so `arm` bakes both into the runner.
-#
-# `disarm` leaves a marker; `arm --auto` (what himmel-update runs) is a quiet no-op
-# when already armed or when the operator disarmed, so an update never re-arms what
-# the operator turned off. A plain `arm` clears the marker.
-#
-# Exit: 0 ok (arm --auto also 0 when already armed or operator-disarmed);
-# 1 usage or bad --time; 2 run: HANDOVER_DIR unset, or no cron / no checkout;
-# 3 arm: already armed (use --force); 4 crontab or runner write failed;
-# 5 arm: no handover root from the shell or the primary .env; 77 test-run guard refusal.
-#
-# Seams (tests): MORNINGREPORT_CRONTAB, MORNINGREPORT_RUNNER_DIR, MORNINGREPORT_GENERATOR.
 # Platform: cron (Linux, macOS).
+# Exit: 0 ok, 1 usage or bad --time, 2 missing HANDOVER_DIR/crontab/checkout, 3 already armed, 4 crontab/runner write failed, 5 no handover root, 77 test-run guard.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-MorningReport"
@@ -43,6 +18,8 @@ git_env_scrub
 # shellcheck source=../lib/crontab-locked-rmw.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh"
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 
 resolve_primary() {
     local common
@@ -56,12 +33,20 @@ resolve_root() {
     [ -n "${HANDOVER_DIR:-}" ] && printf '%s\n' "$HANDOVER_DIR"
 }
 
+alert_credit_lapse() {
+    local day
+    for day in $(node "$SCRIPT_DIR/../lib/api-credit-state.mjs" expiry --due); do
+        CADENCE_ALERT_FILE=/dev/null bash "$SCRIPT_DIR/../luna/cadence-alert.sh" fail api-credit "prepaid API credit lapses unused on $day" "the Status page" "at the present pace it will not be spent in time. Blocks: nothing" "open the Status page"
+    done
+}
+
 cmd_run() {
     local root gen
     if [ -z "${HANDOVER_DIR:-}" ]; then
         echo "ERR morning-report-cadence: HANDOVER_DIR is not set; nothing written" >&2
         return 2
     fi
+    alert_credit_lapse
     root="$(resolve_primary)" || { echo "ERR morning-report-cadence: cannot resolve the primary checkout" >&2; return 2; }
     gen="${MORNINGREPORT_GENERATOR:-$root/scripts/handover/generate-morning-briefing.sh}"
     (cd "$root" && bash "$gen" </dev/null)
@@ -142,11 +127,12 @@ cmd_arm() {
 }
 
 cmd_status() {
-    local entry n dup="" root ho newest log mtime last
+    local entries entry n dup="" root ho newest log mtime last
     cron_read || return 1
-    entry="$(cron_entry | head -1)"
+    entries="$(printf '%s\n' "$CRON_TAB" | cadence_live_entries "# $TASK_NAME")"
+    entry=${entries%%$'\n'*}
     if [ -n "$entry" ]; then
-        n="$(cron_entry | grep -c . || true)" # swallow-ok: no match means zero entries
+        n="$(printf '%s\n' "$entries" | grep -c .)"
         [ "$n" -gt 1 ] && dup=" [DUPLICATE: $n cron entries]"
         echo "ARMED      $TASK_NAME ($(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))$dup"
         log="$RUNNER_DIR/morning-report-cadence.log"
@@ -188,6 +174,50 @@ cmd_disarm() {
 
 sub="${1:-}"; [ $# -gt 0 ] && shift
 case "$sub" in
+    -h|--help)
+        cat <<'EOF'
+morning-report-cadence.sh — schedule and run the daily morning report.
+
+Usage:
+  morning-report-cadence.sh run
+  morning-report-cadence.sh arm [--time HH:MM] [--force] [--dry-run] [--auto]
+  morning-report-cadence.sh status
+  morning-report-cadence.sh disarm [--dry-run]
+  morning-report-cadence.sh -h | --help
+
+Actions:
+  run      Check prepaid API credit expiry alerts and run generate-morning-briefing.sh
+           (no --llm: calls gh and the Jira CLI without starting a Claude session),
+           writing $HANDOVER_DIR/morning-report-<YYYY-MM-DD>.md.
+  arm      Write a wrapper runner baking in PATH and HANDOVER_DIR, clear any
+           disarm marker, and install the daily crontab entry.
+  status   Show crontab arm state, latest runner log line, and newest report.
+  disarm   Remove the crontab entry with its runner, if armed, and write .operator-disarmed so
+           "arm --auto" will not re-arm it.
+
+Options:
+  --time HH:MM   Daily run time in 24-hour local time for arm (default: 07:10)
+  --force        Replace an existing crontab entry (arm)
+  --dry-run      Print planned changes without writing (arm, disarm)
+  --auto         Change nothing if already armed or operator-disarmed (arm)
+  -h, --help     Show this help and exit
+
+Environment:
+  HANDOVER_DIR   Handover root directory (required for run; resolved from the
+                 shell or the primary checkout's .env for arm)
+
+Exit codes:
+  0   ok (arm --auto also 0 when already armed or operator-disarmed; disarm also
+      0 when nothing is armed)
+  1   usage error, bad --time, or status crontab read error
+  2   HANDOVER_DIR unset (run), crontab missing (arm), or primary checkout unresolved
+  3   already armed without --force (arm)
+  4   crontab read/write or runner/marker write failed
+  5   no HANDOVER_DIR from shell or primary .env (arm)
+  77  test-run guard refusal
+  (On run, exits with generate-morning-briefing.sh's own exit code.)
+EOF
+        exit 0 ;;
     run) cmd_run ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;

@@ -1,73 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: no model call of its own; it sources the backend resolver to decide whether crystallize-note.sh can run, and that script makes the billed call
 # backfill-sessions.sh — Render past Claude, Codex, and Antigravity transcripts into the luna vault.
-#
-# Usage: bash scripts/luna/backfill-sessions.sh [OPTIONS]
-#
-# Source flags (default = claude):
-#   --source <list>                Harnesses: claude, codex, antigravity, or all
-#                                  (comma-separated or repeatable; default: claude)
-#   --codex-sessions-dir <dir>     Override Codex sessions root (default: ${CODEX_HOME:-~/.codex}/sessions)
-#   --antigravity-dir <dir>        Override Antigravity homes root
-#                                  (default: ${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity)
-#   --antigravity-profiles <file>  Override Antigravity profile registry JSON
-#
-# Scope flags (default = current project):
-#   --all                  Process every project under the selected source roots
-#   --project <path>       Process the project for the given repo path (repeatable)
-#   --projects-dir <dir>   Override the Claude projects root (default: ~/.claude/projects)
-#
-# Filter flags:
-#   --include-orphaned     Also import sessions whose cwd no longer exists on disk
-#   --only <glob>          Only process projects matching glob (repo path)
-#   --exclude <glob>       Exclude projects matching glob (repo path)
-#
-# Output flags:
-#   --dry-run              Print counts only; write nothing (no note, no ledger update)
-#   --state-file <path>    Override ledger path (default: ~/.claude/luna-backfill-state.json)
-#   --vault-registry <path>  Override vault registry (default: ~/.claude/luna-vaults.json)
-#   --luna-vault-path <dir>  Override default vault path (sets LUNA_VAULT_PATH)
-#
-# Reheal mode:
-#   --reheal               Instead of importing transcripts, scan the resolved
-#                          vault's sessions/**/*.md for husk notes (crystallized
-#                          != true AND "_Transcript unavailable._" AND Files
-#                          Touched "_None._"), locate the matching transcript by
-#                          session_id, and overwrite the note in place via the
-#                          crystallizer (or a mechanical re-render when `claude`
-#                          is unavailable). Inert husks (contentless / missing
-#                          transcript) are left as-is. Idempotent. Honours
-#                          --dry-run and --vault-registry/--luna-vault-path.
-#
-# Recrystallize mode:
-#   --recrystallize        Like --reheal, but the broader predicate: crystallize
-#                          ANY note with crystallized != true that has a
-#                          recoverable (content-bearing) transcript — NOT just
-#                          husks. Covers content-bearing-but-uncrystallized notes
-#                          that --reheal skips (an F1-affected live note, or a
-#                          backfilled prose-session note). LLM-only (no claude ->
-#                          skip; a mechanical re-render does not crystallize).
-#                          Idempotent; honours --dry-run + the vault flags.
-#   --limit <N>            Cap real crystallizations per run (token-cost guard;
-#                          0 = unbounded). --dry-run reports the FULL count so you
-#                          can size batches. Remaining notes recover on a later run.
-#                          RUN --recrystallize --dry-run FIRST to see the scale —
-#                          it is one real `claude` run per note.
-#   --refresh              (with --recrystallize ONLY; errors otherwise) Re-
-#                          consolidate ALREADY-crystallized notes: bypass the
-#                          crystallized:true skip and re-run the crystallizer in
-#                          CONSOLIDATE mode (preserves prior synthesis, updates/
-#                          extends the four sections). Success is counted by a
-#                          note-content change (the flag is already true).
-#                          --dry-run reports refresh-eligible notes (any note with
-#                          a content-bearing transcript, crystallized or not).
-#
-# Rules injection:
-#   --rules <file>         Operator rules/context file appended to the crystallizer
-#                          prompt (applies to --reheal + --recrystallize). Validated
-#                          readable; exported as CRYSTALLIZE_RULES_FILE.
-#
-# bash 3.2-safe; shellcheck-clean; cross-platform (Windows Git Bash / macOS / Linux).
+# Exit: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).
 
 set -uo pipefail
 
@@ -218,17 +152,82 @@ while [ $# -gt 0 ]; do
         --luna-vault-path)
             shift; LUNA_VAULT_PATH="$1"; export LUNA_VAULT_PATH; shift ;;
         --help|-h)
-            grep '^#' "$0" | grep -v '^#!/' | sed 's/^# *//'
-            printf '\nTime box:\n'
-            printf '  --time-box <SECONDS>   Stop cleanly between sessions once SECONDS have elapsed\n'
-            printf '                         (env BACKFILL_TIME_BOX; the flag wins; 0 or unset = no limit;\n'
-            printf '                         anything but a non-negative integer exits 2). The clock is read\n'
-            printf '                         only between sessions, and at least one session runs per run.\n'
-            printf '                         On expiry the counts are saved beside --state-file, a\n'
-            printf '                         "backfill: partial" line is printed and the run exits 3; the\n'
-            printf '                         same command resumes ("resumed after N") and skips counted sessions.\n'
-            printf '                         Ignored by --dry-run, --reheal, --recrystallize, --hermes-finalize.\n'
-            printf 'Exit codes: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).\n'
+            cat <<'EOF'
+backfill-sessions.sh — Render past Claude, Codex, and Antigravity transcripts into the luna vault.
+
+Usage: bash scripts/luna/backfill-sessions.sh [OPTIONS]
+
+Source flags (default = claude):
+  --source <list>                Harnesses: claude, codex, antigravity, or all
+                                 (comma-separated or repeatable; default: claude)
+  --codex-sessions-dir <dir>     Override Codex sessions root (default: ${CODEX_HOME:-~/.codex}/sessions)
+  --antigravity-dir <dir>        Override Antigravity homes root
+                                 (default: ${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity)
+  --antigravity-profiles <file>  Override Antigravity profile registry JSON
+
+Scope flags (default = current project):
+  --all                  Process every project under the selected source roots
+  --project <path>       Process the project for the given repo path (repeatable)
+  --projects-dir <dir>   Override the Claude projects root (default: ~/.claude/projects)
+
+Filter flags:
+  --include-orphaned     Also import sessions whose cwd no longer exists on disk
+                         (--only and --exclude do not apply to these)
+  --only <glob>          Only process projects matching glob (repo path)
+  --exclude <glob>       Exclude projects matching glob (repo path)
+
+Output flags:
+  --dry-run              Print counts only; do not write notes or update the ledger
+  --state-file <path>    Override ledger path (default: ~/.claude/luna-backfill-state.json)
+  --vault-registry <path>  Override vault registry (default: ~/.claude/luna-vaults.json)
+  --luna-vault-path <dir>  Override default vault path (sets LUNA_VAULT_PATH)
+
+Reheal mode:
+  --reheal               Instead of importing transcripts, scan the resolved
+                         vault's sessions/**/*.md for husk notes (crystallized
+                         != true AND "_Transcript unavailable._" AND Files
+                         Touched "_None._"), locate the matching transcript by
+                         session_id, and overwrite the note in place via the
+                         crystallizer (or a mechanical re-render when `claude`
+                         is unavailable). Inert husks (contentless / missing
+                         transcript) are left as-is. Idempotent. Honours
+                         --dry-run and --vault-registry/--luna-vault-path.
+
+Recrystallize mode:
+  --recrystallize        Like --reheal, but the broader predicate: crystallize
+                         ANY note with crystallized != true that has a
+                         recoverable (content-bearing) transcript — NOT just
+                         husks. LLM-only (no claude -> skip; a mechanical
+                         re-render does not crystallize). Idempotent; honours
+                         --dry-run and the vault flags.
+  --limit <N>            Cap successful crystallizations per run (0 = unbounded).
+                         Failed crystallizer calls also cost tokens but do not count. --dry-run reports the FULL count so you
+                         can size batches. Remaining notes recover on a later run.
+                         RUN --recrystallize --dry-run FIRST to see the scale —
+                         it is one real `claude` run per note.
+  --refresh              (with --recrystallize ONLY; errors otherwise) Re-
+                         consolidate ALREADY-crystallized notes: bypass the
+                         crystallized:true skip and re-run the crystallizer in
+                         CONSOLIDATE mode. Success is counted by a note-content
+                         change. --dry-run reports refresh-eligible notes.
+
+Rules injection:
+  --rules <file>         Operator rules/context file appended to the crystallizer
+                         prompt (applies to --reheal + --recrystallize). Validated
+                         readable; exported as CRYSTALLIZE_RULES_FILE.
+
+Time box:
+  --time-box <SECONDS>   Stop cleanly between sessions once SECONDS have elapsed
+                         (env BACKFILL_TIME_BOX; the flag wins; 0 or unset = no limit;
+                         anything but a non-negative integer exits 2). The clock is read
+                         only between sessions, and at least one session runs per run.
+                         On expiry the counts are saved beside --state-file, a
+                         "backfill: partial" line is printed and the run exits 3; the
+                         same command resumes ("resumed after N") and skips counted sessions.
+                         No effect with --dry-run, --reheal, --recrystallize, --hermes-finalize
+                         (a bad value still exits 2, except with --hermes-finalize).
+Exit codes: 0 complete, 1 error, 2 bad --time-box, 3 partial (time box expired).
+EOF
             exit 0
             ;;
         *)
