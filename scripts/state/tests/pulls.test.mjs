@@ -664,38 +664,6 @@ test('paginates over 200 open PRs and over 100 merges inside one 90-minute slice
   assert.equal(f.pullRows().filter((row) => row.state === 'open').length, 205);
   assert.equal(f.pullRows().filter((row) => row.state === 'merged').length, 120);
 
-  const callsBeforeMany = f.asked().length;
-  const manyOpen = Array.from({ length: 22 }, (_, i) => openPr(3000 + i, `feat: [ACME-${3000 + i}] page ${i}`, H2));
-  f.env.HIMMEL_STATE_NOW = T1;
-  f.answerSequence([
-    {
-      payload: answerBody([manyOpen[0]], [], {
-        openOld: [],
-        openTotal: 22,
-        openHasNext: true,
-        openCursor: 'many-c1',
-        recentClosed: Array.from({ length: 205 }, (_, i) => 1001 + i),
-      }),
-    },
-    ...Array.from({ length: 21 }, (_, i) => ({
-      payload: {
-        data: {
-          repository: {
-            open: {
-              totalCount: 22,
-              pageInfo: { hasNextPage: i < 20, endCursor: `many-c${i + 2}` },
-              nodes: [manyOpen[i + 1]],
-            },
-          },
-        },
-      },
-    })),
-  ]);
-  const rMany = f.sync();
-  assert.equal(rMany.status, 0, rMany.stderr + rMany.stdout);
-  assert.equal(f.asked().length - callsBeforeMany, 22);
-  assert.equal(f.pullRows().filter((row) => row.state === 'open').length, 22);
-
   const callsBeforeLoop = f.asked().length;
   f.answerSequence([
     {
@@ -728,6 +696,43 @@ test('paginates over 200 open PRs and over 100 merges inside one 90-minute slice
   assert.notEqual(f.sync().status, 0);
   assert.equal(f.asked().length - callsBeforeLoop, 2);
   f.replay();
+
+  const fMany = fixture(t);
+  const totalMany = 2101;
+  const descPr = (idx) => openPr(1000 + totalMany - idx, `feat: [ACME-${1000 + totalMany - idx}] open`, H2);
+  const manyOpenPage1 = Array.from({ length: 100 }, (_, i) => descPr(i));
+  const manyOpenOld = Array.from({ length: 100 }, (_, i) => openPr(1001 + i, `feat: [ACME-${1001 + i}] open`, H2));
+  fMany.answerSequence([
+    {
+      payload: answerBody(manyOpenPage1, [], {
+        openOld: manyOpenOld,
+        openTotal: totalMany,
+        openHasNext: true,
+        openCursor: 'many-c1',
+      }),
+    },
+    ...Array.from({ length: 21 }, (_, page) => {
+      const start = (page + 1) * 100;
+      const count = Math.min(100, totalMany - start);
+      return {
+        payload: {
+          data: {
+            repository: {
+              open: {
+                totalCount: totalMany,
+                pageInfo: { hasNextPage: page < 20, endCursor: `many-c${page + 2}` },
+                nodes: Array.from({ length: count }, (_, j) => descPr(start + j)),
+              },
+            },
+          },
+        },
+      };
+    }),
+  ]);
+  const rMany = fMany.sync();
+  assert.equal(rMany.status, 0, rMany.stderr + rMany.stdout);
+  assert.equal(fMany.asked().length, 22);
+  assert.equal(fMany.pullRows().filter((row) => row.state === 'open').length, totalMany);
 });
 
 test('held drafts keep hold status and reason, prs.ticket matches holds, and active merge_queue marks queued without env dir', (t) => {
