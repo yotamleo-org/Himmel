@@ -13,10 +13,10 @@ import { jiraMirrorDir } from "../config-ui/tracker-sources";
 import { redact } from "../himmelctl/lib/redact.js";
 import { resolveRoot } from "../state/db.mjs";
 import { atomicWrite, defaultRoot } from "./bus";
-import { owedSendReceipt, routeReply, sentLedgerPath } from "./chief-route";
+import { owedSendReceipt, routeReply } from "./chief-route";
 import { loadAccess, operatorChatId } from "./gate";
+import { sentAlone } from "./needs-you";
 
-const DAY_MS = 86_400_000;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Batch = { sources: string[]; text: string; chat: number; thread: string };
 type State = { delivered: string[]; pending?: Batch };
@@ -39,21 +39,6 @@ function message(steps: string[]): string {
   return lines.join("\n");
 }
 
-const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-
-function sentAlone(root: string): (no: string, todo: string) => boolean {
-  let lines: string[] = [];
-  try { lines = readFileSync(sentLedgerPath(root), "utf8").split("\n"); } catch {}
-  const sent = lines.flatMap((line) => {
-    try {
-      const r = JSON.parse(line);
-      const m = r.kind === "chief-ask" && Date.now() - Date.parse(r.at) < DAY_MS ? /\bNeeds you (\w+): ([^]*)/.exec(r.text) : null;
-      return m ? [{ no: m[1], text: letters(m[2]) }] : [];
-    } catch { return []; }
-  });
-  return (no, todo) => letters(todo) !== "" && sent.some((r) => r.no === no && r.text.startsWith(letters(todo)));
-}
-
 function closedTicket(key: string): boolean {
   try {
     const path = join(jiraMirrorDir(process.env), key + ".md");
@@ -67,7 +52,8 @@ function importedNeeds() {
   if (!existsSync(dbPath)) return null;
   const { rows } = readDbFacts(process.env);
   if (!rows.some((r) => r.type === "list" && r.body.text === "needs" && r.body.written)) return null;
-  const asks = needsOf(rows, redact, noPaths).filter((a) => a.now).map((a) => ({ id: a.id, todo: a.text, no: a.no ?? "", was: [] as string[] }));
+  const titles = new Map(rows.map((r) => [r.id, String(r.body.text ?? "")]));
+  const asks = needsOf(rows, redact, noPaths).filter((a) => a.now).map((a) => ({ id: a.id, todo: a.text, no: a.no ?? "", title: titles.get(a.id) ?? "", was: [] as string[] }));
   return { dbPath, asks };
 }
 
@@ -77,7 +63,7 @@ function ledgerSteps(bucket: string) {
   const { rows } = liveRows(ledger.rows, closedTicket);
   const was = new Map(rows.map((r) => [r.id, r.was]));
   const { ready } = operatorItems(rows, null, () => undefined);
-  return ready.map((a) => ({ id: a.id, todo: a.todo, no: "", was: was.get(a.id)! }));
+  return ready.map((a) => ({ id: a.id, todo: a.todo, no: "", title: "", was: was.get(a.id)! }));
 }
 
 export async function operatorDigest(bucket: string) {
@@ -94,7 +80,7 @@ export async function operatorDigest(bucket: string) {
     const asks = list?.asks ?? ledgerSteps(bucket);
     if (!state.pending) {
       const alone = sentAlone(root);
-      const told = asks.filter((a) => alone(a.no, a.todo) && !state.delivered.includes(a.id)).map((a) => a.id);
+      const told = asks.filter((a) => alone(a.no, a.title) && !state.delivered.includes(a.id)).map((a) => a.id);
       if (told.length) {
         state.delivered.push(...told);
         await atomicWrite(file, JSON.stringify(state));

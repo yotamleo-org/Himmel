@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { defaultRoot } from "./bus";
 import { projectPath, readLiveChief } from "./live-chief";
 import { resolveBash } from "../himmelctl/lib/helpers.js";
@@ -151,6 +151,31 @@ function send(text: string): void {
   if (p.exitCode !== 0 || cls !== "escalate") throw new Refusal(`NOT sent to Telegram, so the point was not added (${p.stderr.toString().trim() || `class ${cls}`})`);
 }
 
+const recordPath = (root: string): string => join(root, "consoles", "needs-you-sent.jsonl");
+const words = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+function record(no: number, text: string): void {
+  try {
+    const file = recordPath(defaultRoot());
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, JSON.stringify({ no: String(no), text }) + "\n", { mode: 0o600 });
+  } catch (e) {
+    console.error(`needs-you: point ${no} went out but is not recorded, so the digest sends it again (${(e as Error).message})`);
+  }
+}
+
+export function sentAlone(root: string): (no: string, title: string) => boolean {
+  let lines: string[] = [];
+  try { lines = readFileSync(recordPath(root), "utf8").split("\n"); } catch {}
+  const sent = lines.flatMap((line) => {
+    try { const r = JSON.parse(line); return [{ no: String(r.no), text: words(String(r.text)) + " " }]; } catch { return []; }
+  });
+  return (no, title) => {
+    const start = words(title) + (title.endsWith("…") ? "" : " ");
+    return start.trim() !== "" && sent.some((r) => r.no === no && r.text.startsWith(start));
+  };
+}
+
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   try {
@@ -167,6 +192,7 @@ if (import.meta.main) {
           save(file, before);
           throw e;
         }
+        record(next.no, text);
         return next.no;
       });
       console.log(`Needs you ${no}: ${text}`);
