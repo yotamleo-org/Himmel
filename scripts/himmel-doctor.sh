@@ -1139,7 +1139,7 @@ check_c24() {
         crontab_unavailable=1
     else
         crontab_err="$(crontab -l 2>&1 >/dev/null)"
-        if ! crontab -l >/dev/null 2>/dev/null && ! printf '%s' "$crontab_err" | grep -qi 'no crontab'; then
+        if ! crontab -l >/dev/null 2>/dev/null && ! grep -qi 'no crontab' < <(printf '%s\n' "$crontab_err"); then
             crontab_unavailable=1
         fi
     fi
@@ -1235,11 +1235,11 @@ $scan"
     while IFS='|' read -r pid pppid cmd; do
         case "$pid" in ''|*[!0-9]*) continue ;; esac
         case "$pppid" in ''|*[!0-9]*) continue ;; esac
-        printf '%s\n' "$seen" | grep -qx "$pid" && continue
+        grep -qx "$pid" < <(printf '%s\n' "$seen") && continue
         seen="$pid
 $seen"
         parent_note=""
-        if printf '%s\n' "$live_pids" | grep -qx "$pppid"; then
+        if grep -qx "$pppid" < <(printf '%s\n' "$live_pids"); then
             if [ "$pppid" = 1 ]; then
                 parent_note="reparented to init (pid 1) -- original parent exited"
             else

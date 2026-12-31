@@ -59,7 +59,7 @@ $(cat "$_cf_err" 2>/dev/null)"
 
     _cf_blob="$(printf '%s' "$_cf_blob" | sed 's|Raw output: [^[:space:]]*|Raw output:|g')"
 
-    _cf_has() { printf '%s' "$_cf_blob" | grep -qiE "$1"; }
+    _cf_has() { grep -qiE "$1" < <(printf '%s\n' "$_cf_blob"); }
 
     _cf_broke="$(printf '%s' "$_cf_blob" | grep '^critic-first-pass.sh: claude critic BROKE (')"
     if [ -n "$_cf_broke" ]; then echo critic-broke; return 0; fi
