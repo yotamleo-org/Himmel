@@ -4,6 +4,7 @@
 # Platform guard: Linux/macOS bash; operator-run, like scripts/eval/harness-run.py.
 set -uo pipefail
 export HIMMEL_BILLED_OK=1
+unset USAGE_PREFLIGHT
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/graphify-ab-test.XXXXXX")" || exit 1

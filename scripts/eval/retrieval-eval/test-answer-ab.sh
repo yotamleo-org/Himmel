@@ -146,6 +146,7 @@ printf '#!/usr/bin/env bash\necho PROCEED\n' > "$W/pf-ok"
 printf '#!/usr/bin/env bash\necho REFUSE\n' > "$W/pf-no"
 chmod +x "$W/graph" "$W/qmd" "$W/claude" "$W/pf-ok" "$W/pf-no"
 export RETRIEVAL_EVAL_GRAPH_CMD="$W/graph" RETRIEVAL_EVAL_QMD_CMD="$W/qmd" CLAUDE_BIN="$W/claude" STUB_DIR="$W"
+unset USAGE_PREFLIGHT
 export BANK_PREFLIGHT="$W/pf-ok"
 export HIMMEL_EVAL_RUNS_LEDGER="$W/ledger.jsonl"
 mkdir -p "$W/bin"
