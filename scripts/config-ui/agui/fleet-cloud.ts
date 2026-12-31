@@ -1,16 +1,4 @@
 // fleet-cloud.ts — cloud sessions as fleet nodes, for fleet.ts's readFleet.
-//
-// A cloud session (`claude --cloud`) has no local process, ~/.claude/sessions entry or journal, so the census never
-// sees it. Its node comes from two reads: the chief bucket's cloud-route.jsonl (cloud-route.mjs appends one
-// {ticket, class, reason, brief, time} per routing; a ticket's newest CLOUD-OK inside CLOUD_RECENT_MS is a cloud
-// session) and its PR on GitHub (the PR whose title cites the ticket, and the CLOUD-DONE / CLOUD-BLOCKED comment the
-// cloud brief makes it post, whose first line carries the session URL). Its local shepherd worker (a worker on the same
-// ticket) is its child. No source exposes a cloud session's token usage, so its usage is null: "not measured".
-//
-// GitHub shares one API quota with the whole fleet, so it is read in ONE batched GraphQL query per poll at most,
-// cached for GH_TTL_MS per ticket set (a failure too); a failed, throttled or timed-out read is "unknown", never an
-// error the view waits on. Read-only: nothing here writes.
-//
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";

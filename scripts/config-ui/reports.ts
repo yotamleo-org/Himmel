@@ -1,7 +1,6 @@
 // reports.ts — the read side of the Morning report page: the dated morning-report-YYYY-MM-DD.md files that
 // scripts/handover/generate-morning-briefing.sh writes under the handover root, parsed into blocks the page renders,
 // plus the "so far" view (today's closed shifts, read live from shifts.jsonl; never a report and never saved).
-// Read only: the generator is the one writer of the files, shift.ts of shifts.jsonl.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { iso, readShifts, type Row } from "./shift";

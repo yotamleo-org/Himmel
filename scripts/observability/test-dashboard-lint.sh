@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # test-dashboard-lint.sh — static lint for the provisioned
 # himmel health dashboard (dashboards/himmel-health.json).
-#
-# Checks, each with a positive control (a broken copy the lint must reject):
-#   1. the file is valid JSON with uid himmel-health;
-#   2. panel ids are unique (row-nested panels included);
-#   3. every metric a PromQL expr names is one flow-exporter.ts emits via
-#      addFamily(...), or a Prometheus built-in (ALERTS, up) — a dashboard must
-#      never chart a series that does not exist;
-#   4. every datasource reference is the provisioned Prometheus uid read from
-#      provisioning/datasources/prometheus.yaml — no ${DS_*} variable, no
-#      hard-coded uid that drifts from provisioning;
-#   5. the dashboard provider ships INERT: provisioning/dashboards/ carries
-#      himmel-dashboards.yaml.tmpl (rendered by the Linux installer)
-#      and NO active *.yaml/*.yml. A provider whose path is missing on the
-#      station breaks Grafana provisioning (chief ruling 2026-10-04).
-# Reads repo files only; writes broken copies into its own mktemp -d dir.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

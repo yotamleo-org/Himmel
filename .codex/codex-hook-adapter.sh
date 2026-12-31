@@ -152,7 +152,7 @@ log_run() {
   if command -v timeout >/dev/null 2>&1; then
     timeout 2 tee -a "$file" <<< "$row" >/dev/null
   else
-    ( printf '%s\n' "$row" >> "$file" ) # a failed write must not reach the refusal's output
+    ( printf '%s\n' "$row" >> "$file" )
   fi
 }
 

@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # scripts/ci/test-run-shell-tests-retry.sh -- Cases 26-35: stop-on-fail, leaked env, cap-overrun retry and keyring isolation.
-#
-# Split from scripts/ci/test-run-shell-tests.sh so no CI shard is bounded by one
-# runner self-test file: the sharder parallelises across FILES. Siblings: test-run-shell-tests.sh (Cases 1-25) and test-run-shell-tests-ledger-fresh.sh (Case 22-fresh).
-# Shared fixtures (grepq, pass/fail, the sandboxed lock) are in run-shell-tests-fixture.sh.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-retry.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

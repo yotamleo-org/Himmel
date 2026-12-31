@@ -180,7 +180,8 @@ fetched it (InstaBox: as it is on GitHub now), or those of
 the Himmel checkout when the folder has no default branch. A finding ends the start with exit
 code 125, and so does a scan that cannot run. A commit that was scanned clean is not
 scanned again. The scan does not use a `.gitleaksignore`; an inline `gitleaks:allow`
-marker still counts.
+marker still counts. `scan --payload <dir> -- <words>` asks the same question without a
+start; exit code 0 means nothing was found.
 
 `acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
 only lower the pool's own limits; without them Boat's limits are the only ones. A
@@ -263,6 +264,10 @@ The machine is deleted after the command and has a server expiry in case
 the caller disappears. The upload check still records `place=boat` with
 an `instabox-` prefix on the machine. The pool reports the actual provider,
 machine, commit and exit code. The upload check still judges its own result.
+
+The sandbox recipe (`scripts/vm/boat/golden-recipe.sh`) installs `nodejs` from NodeSource, which brings npm along.
+Ubuntu's own `npm` package conflicts with it, so do not add it to the package list
+([NodeSource](https://github.com/nodesource/distributions)).
 
 ### Your own limits on Boat
 

@@ -21,11 +21,12 @@ SELF="$HERE/boat-pool.sh"
 . "$REPO_ROOT/scripts/lib/review-default-base.sh" || exit 2
 
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
-    | status [--json] | reap [--watch [--interval S]] | drain
+    | scan --payload <dir> [--commits <sha>..<sha>] [-- <words...>] | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
+    scan asks a run's secret scan about <dir>, the words and the commits, sends nothing, and exits 125 on a finding or when it could not look;
     fanout exits 4 when it could lease no sandbox and 125 when a leased one could not run a suite; otherwise 0 ok, 1 a fanout suite failed,
     2 usage, refusal or malformed state, 4 no start admitted or the start failed, 6 cleanup incomplete"
 
@@ -1417,12 +1418,20 @@ payload_is_head() {
     payload_pack && [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head"
 }
 
-instabox_payload() {
+scan_commits() {
     local objects
     objects=$(git rev-parse --path-format=absolute --git-path objects) || return 1
-    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" scan_run git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" || return 1
-    scan_rest "$SCRATCH/payload"
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" scan_run git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$1" "$SCRATCH/scan.git"
 }
+
+scan_range() {
+    local head list texts
+    list=$(git rev-list "$1") && texts=$(git log -m --name-only --format='%an <%ae>%n%cn <%ce>%n%B' "$1" --) && scan_words "$texts" || return 1
+    for head in $list; do instabox_scan_tree || return 1; done
+    scan_commits "$1"
+}
+
+instabox_payload() { scan_commits "$base..$head" && scan_rest "$SCRATCH/payload"; }
 
 instabox_eligible() {
     local repo="${WT:-.}" origin texts barred branch changes aliases main rule named names base
@@ -1520,6 +1529,15 @@ offer_instabox() {
     INSTA_PENDING=""
     [ "$rc" = 0 ] || return 1
     log "started instabox-$machine (slot $INSTA_ID)"
+}
+
+cmd_scan() {
+    local repo=. SEND_TREE=""
+    [ -n "$PAYLOAD" ] || die 2 "$USAGE"
+    setup
+    stage_payload
+    { boat_scan "$@" && { [ -z "$COMMITS" ] || scan_range "$COMMITS"; }; } >/dev/null 2>&1 ||
+        { scan_refused; exit 125; }
 }
 
 cmd_run() {
@@ -1793,7 +1811,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=default MAX=100 WIDTH=12 IDLE_TTL=1800 IDLE_SET=0 DAY_BUDGET=1000000 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
+WT="" PAYLOAD="" COMMITS="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=3600 WAITED=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
 [ "$#" -eq 0 ] || shift
@@ -1824,6 +1842,7 @@ while [ "$#" -gt 0 ]; do
         --from) [[ "$2" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die 2 "--from takes a plain name"; FROM="$2" ;;
         --worktree) WT="$2" ;;
         --payload) PAYLOAD="$2" ;;
+        --commits) [[ "$2" =~ ^[0-9a-f]{40}\.\.[0-9a-f]{40}$ ]] || die 2 "--commits takes two full commit ids"; COMMITS="$2" ;;
         --suites-file) SUITES="$2" ;;
         *) die 2 "$USAGE" ;;
     esac
@@ -1834,9 +1853,11 @@ done
 LONGEST=$((TIMEOUT + 2 * IDLE_TTL))
 CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"
+[ -z "$COMMITS" ] || [ "$verb" = scan ] || die 2 "$USAGE"
 case "$verb" in
     acquire) cmd_acquire ;;
     run) cmd_run "$@" ;;
+    scan) cmd_scan "$@" ;;
     fanout) cmd_fanout ;;
     status) cmd_status ;;
     reap) cmd_reap ;;

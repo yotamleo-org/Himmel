@@ -259,6 +259,10 @@ hold_cases() {
     out="$(bash "$SUT")"
     contains 'B2. control: 46 idle minutes read IDLE-HELD' "$out" 'workers=N61:IDLE-HELD'
     contains 'B2. an idle worker whose newest marker is HOLD-OUTSIDE is flagged with its PR' "$out" ' holdout=N61:4761'
+    cp "$doc_n61" "$W/hold-doc"
+    printf '\n## Notes\n- LIVE is what to write after a resume\n' >> "$doc_n61"
+    contains 'B2. a marker in a later section does not hide the hold' "$(bash "$SUT")" ' holdout=N61:4761'
+    cp "$W/hold-doc" "$doc_n61"
     printf -- '- 12:50 LIVE — back at work on the diff\n' >> "$doc_n61"
     out="$(bash "$SUT")"
     contains 'B3. control: still idle' "$out" 'workers=N61:IDLE-HELD'

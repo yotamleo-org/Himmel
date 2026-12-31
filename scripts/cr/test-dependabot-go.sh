@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-cr-disposition.sh
-# scripts/cr/test-dependabot-go.sh - suite for dependabot-go.sh: the
-# row it appends is the review a Dependabot dependency-only PR can get, so every
-# refusal must leave the ledger untouched.
-#   1. a real PR 3861 read with a signed judge GO at its head records one row.
-#   2. a human author, a non-manifest file, a rename out of one, a moved head, a
-#      closed PR, a truncated file list and an unreadable PR are refused.
-#   3. a missing, NO-GO, other-head or other-PR verdict is refused.
-#   4. the allowlist is the one ready-check.sh uses.
-#
+# test-dependabot-go.sh - suite for dependabot-go.sh: every refusal leaves the ledger untouched.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 

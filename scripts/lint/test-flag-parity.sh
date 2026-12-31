@@ -1,21 +1,5 @@
 #!/usr/bin/env bash
 # test-flag-parity.sh — Tests for scripts/lint/flag-parity.sh.
-#
-# Usage: bash scripts/lint/test-flag-parity.sh
-#
-# Cases:
-#   1. clean fixture          : doc flag exists in the script → exit 0
-#   2. injected mismatch      : doc names a flag the script lacks → exit 1, names doc + flag
-#   3. baseline               : the same drift as a baseline row → exit 0; a new flag still fails
-#   4. --write-baseline       : writes the row, keeps #-lines
-#   5. --staged / --changed   : only drift touching a staged / changed file is reported
-#   6. flag scope             : a flag after `|` or `&&` belongs to another command
-#   7. ambiguous basename     : skipped, never a false FAIL
-#   8. --advisory             : an undocumented usage-header flag is listed, exit unchanged
-#   9. real tree              : passes against the shipped baseline
-#
-# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
-
 # shellcheck disable=SC2015,SC2016  # A && ok || bad is a test idiom; fixtures hold literal backticks
 set -uo pipefail
 
@@ -90,6 +74,11 @@ echo 'Run `scripts/tool.sh --alpha`.' > docs/a.md
 git add -A
 out=$(bash "$lint" --advisory 2>&1); rc=$?
 if [ "$rc" = 0 ] && [[ "$out" == *"advisory"*"--beta"* ]]; then ok "8 --advisory lists undocumented --beta"; else bad "8 advisory (rc=$rc: $out)"; fi
+printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in -h|--help)' "  cat <<'HELP2'" 'Usage: helped.sh --epsilon --zeta' 'HELP2' '  exit 0 ;; esac' 'echo --eta' > scripts/helped.sh
+echo 'Run `scripts/helped.sh --epsilon`.' >> docs/a.md
+git add -A
+out=$(bash "$lint" --advisory 2>&1); rc=$?
+if [ "$rc" = 0 ] && [[ "$out" == *"scripts/helped.sh --zeta"* && "$out" != *"--epsilon"* && "$out" != *"--eta"* ]]; then ok "8b --advisory reads the help text"; else bad "8b advisory help (rc=$rc: $out)"; fi
 
 mkdir -p scripts
 printf '#!/usr/bin/env bash\necho no flags here\n' > scripts/bare.sh
