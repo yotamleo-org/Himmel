@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { parseRepo } from './reducers.mjs';
 import { leakCheck } from './ledger.mjs';
+import { closeListed } from './tree-rows.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -438,7 +439,7 @@ export function importGithubMerges(db, repoDir, cursorFile) {
   const range = until ? `${stamp(since)}..${stamp(until)}` : `>=${stamp(since)}`;
   const gh = process.env.STATE_FEED_GH_READ || path.join(HERE, '..', 'lib', 'gh-read.sh');
   const r = spawnSync(gh, ['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `merged:${range}`,
-    '--limit', String(MERGED_LIMIT), '--json', 'number,title,mergeCommit,mergedAt'],
+    '--limit', String(MERGED_LIMIT), '--json', 'number,title,mergeCommit,mergedAt,headRefName,headRefOid,isCrossRepository'],
   { cwd: repoDir, encoding: 'utf8', timeout: 45000, maxBuffer: 8 * KB * KB, env: { ...process.env, GH_READ_NO_MAIN_FALLBACK: '1' } });
   let prs = null;
   try { if (r.status === 0) prs = JSON.parse(r.stdout); } catch { }
@@ -462,6 +463,8 @@ export function importGithubMerges(db, repoDir, cursorFile) {
     : { since: stamp(until ?? Math.max(since, started - 3600000)) };
   fs.writeFileSync(`${cursorFile}.tmp`, JSON.stringify({ ...cursors, [repo]: next }) + '\n', { mode: 0o600 });
   fs.renameSync(`${cursorFile}.tmp`, cursorFile);
+  try { closeListed(repoDir, prs); }
+  catch (e) { process.stderr.write(`tree-rows: merged pull requests closed no rows: ${e.message}\n`); }
   return ids.length;
 }
 
