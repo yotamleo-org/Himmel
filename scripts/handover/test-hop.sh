@@ -402,6 +402,24 @@ rc=$?
 assert_rc "T25w ANTHROPIC_MODEL=opus[1m] with bare transcript id rc=0" 0 "$rc"
 assert_contains "T25w preserves [1m] suffix from ANTHROPIC_MODEL alias" '--model claude-opus-4-6\[1m\] ' "$out"
 
+printf 'claude\0--model\0gpt-6.1-sol\0' > "$TMP/t25x-cmdline"
+out=$(env HIMMEL_CONSOLE_LEG=1 CLAUDE_PID=5153 SESSION_NAME_CMDLINE_FILE="$TMP/t25x-cmdline" HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25x HOP_MODEL does not bypass non-native cmdline model rc=2" 2 "$rc"
+assert_not_contains "T25x non-native cmdline with HOP_MODEL prints no command" "claude --settings" "$out"
+
+out=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_BUS_NAME=reused-bus HOP_MODEL=claude-sonnet-5-5 bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25x HOP_MODEL does not bypass non-native fallback bus log rc=2" 2 "$rc"
+assert_not_contains "T25x non-native fallback log with HOP_MODEL prints no command" "claude --settings" "$out"
+
+printf 'claude\0--model\0opus\0' > "$TMP/t25y-cmdline"
+out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5154 SESSION_NAME_CMDLINE_FILE="$TMP/t25y-cmdline" ANTHROPIC_MODEL="opus[1m]" CONTEXT_FILL_TRANSCRIPT="$TMP/claude-cfg/projects/proj1/$T25_SID9.jsonl" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
+rc=$?
+assert_rc "T25y explicit --model opus cmdline beats ANTHROPIC_MODEL=opus[1m] rc=0" 0 "$rc"
+assert_contains "T25y keeps bare opus id without adding [1m]" "--model claude-opus-4-6 " "$out"
+assert_not_contains "T25y does not append [1m] when cmdline chose bare opus" '\[1m\]' "$out"
+
 printf 'claude\0--model\0opus[1m]\0' > "$TMP/t25q-cmdline"
 out=$(env HIMMEL_CONSOLE_DOC=/x/doc.md CLAUDE_PID=5152 SESSION_NAME_CMDLINE_FILE="$TMP/t25q-cmdline" CLAUDE_CODE_SESSION_ID="$T25_SID9" bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message m --print --dry-run 2>&1)
 rc=$?
