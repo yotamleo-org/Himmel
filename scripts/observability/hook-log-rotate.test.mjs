@@ -95,37 +95,41 @@ test('writer holding open fd across rename and concurrent writers lose and doubl
   const writerCode = `
     const { appendFileSync } = require('node:fs');
     const [file, workerId, count] = process.argv.slice(1);
-    for (let i = 0; i < Number(count); i++) {
-      const row = {
-        v: 1, ts: '2026-12-31T01:00:00.000Z', origin: 'production', event: 'PreToolUse',
-        session: 'w-' + workerId, callId: 'call_' + workerId + '_' + i, tool: 'Bash',
-        invocation: (Number(workerId) * 10000 + i).toString(16).padStart(12, '0'), exit: 0, elapsed: 3,
-        members: [{ member: 'block-git-stash.sh', occurrence: 0, outcome: 'allow', reason: 'RULE', elapsed: 1, budget: 5000 }],
-      };
-      appendFileSync(file, JSON.stringify(row) + '\\n');
-      if (i === 0) process.stdout.write('1\\n');
-    }
+    const total = Number(count), half = Math.floor(total / 2);
+    const emit = (from, to) => {
+      for (let i = from; i < to; i++) {
+        const row = {
+          v: 1, ts: '2026-12-31T01:00:00.000Z', origin: 'production', event: 'PreToolUse',
+          session: 'w-' + workerId, callId: 'call_' + workerId + '_' + i, tool: 'Bash',
+          invocation: (Number(workerId) * 10000 + i).toString(16).padStart(12, '0'), exit: 0, elapsed: 3,
+          members: [{ member: 'block-git-stash.sh', occurrence: 0, outcome: 'allow', reason: 'RULE', elapsed: 1, budget: 5000 }],
+        };
+        appendFileSync(file, JSON.stringify(row) + '\\n');
+      }
+    };
+    emit(0, half);
+    process.stdin.once('end', () => emit(half, total));
+    process.stdin.resume();
+    process.stdout.write('1\\n');
   `;
   const children = Array.from({ length: 3 }, (_, w) =>
-    spawn(process.execPath, ['-e', writerCode, concLive, String(w + 1), '150'], { stdio: ['ignore', 'pipe', 'ignore'] }));
+    spawn(process.execPath, ['-e', writerCode, concLive, String(w + 1), '150'], { stdio: ['pipe', 'pipe', 'ignore'] }));
   const exits = children.map((c) => once(c, 'exit').then(([code]) => code));
-  await Promise.all(children.map((c) => new Promise((resolve, reject) => {
-    const fail = (why) => {
-      c.off('exit', onExit);
-      c.stdout.off('end', onEnd);
-      reject(new Error(`writer did not signal ready (${why})`));
-    };
-    const onExit = (code, signal) => fail(`exit ${code ?? signal}`);
-    const onEnd = () => fail('stdout closed');
-    c.stdout.once('data', () => {
-      c.off('exit', onExit);
-      c.stdout.off('end', onEnd);
-      c.stdout.resume();
-      resolve();
-    });
-    c.once('exit', onExit);
-    c.stdout.once('end', onEnd);
-  })));
+  try {
+    await Promise.all(children.map((c) => new Promise((resolve, reject) => {
+      const onEnd = () => reject(new Error('writer closed stdout before signaling ready'));
+      c.stdout.once('data', () => {
+        c.stdout.off('end', onEnd);
+        c.stdout.resume();
+        resolve();
+      });
+      c.stdout.once('end', onEnd);
+    })));
+  } catch (e) {
+    for (const c of children) c.kill();
+    throw e;
+  }
+  for (const c of children) c.stdin.end();
   const [r1, r2] = await Promise.all([
     rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
     rotateHookLog(concLive, { now: '2026-12-31T01:05:00Z' }),
