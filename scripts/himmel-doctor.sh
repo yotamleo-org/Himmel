@@ -1085,6 +1085,23 @@ _c24_extract_script_paths() {
         case "$sub" in /*.sh|/*.py|/*.mjs|/*.cjs|/*.js|/*.ts) printf '%s\n' "$sub" ;; esac
     done
 }
+_c24_unclosed_quote() {
+    local s="$1" i=0 n=${#1} q="" ch=""
+    while [ "$i" -lt "$n" ]; do
+        ch="${s:$i:1}"
+        if [ -z "$q" ]; then
+            if [ "$ch" = "\\" ]; then i=$((i + 2)); continue; fi
+            if [ "$ch" = '"' ] || [ "$ch" = "'" ]; then q="$ch"; fi
+        elif [ "$ch" = "$q" ]; then
+            q=""
+        elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+            i=$((i + 2)); continue
+        fi
+        i=$((i + 1))
+    done
+    _c24_q="$q"
+}
+
 _c24_after_unquoted_sep() {
     local s="$1" i=0 n=${#1} q="${2:-}" ch=""
     _c24_sep=""
@@ -1252,7 +1269,7 @@ _c24_line_paths() {
                 continue
             fi
         fi
-        _c24_after_unquoted_sep "$w" "" || true
+        _c24_unclosed_quote "$w"
         if [ -n "$_c24_q" ]; then
             in_q="$_c24_q"
             continue

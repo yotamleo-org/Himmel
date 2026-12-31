@@ -1791,6 +1791,9 @@ c24_runner_case 'a literal } inside an echo argument does not split a command in
 c24_runner_case 'a literal double quote inside a single-quoted echo arg does not hide a following ; command' fail '@T@/missing/sub-mixq.sh' \
     "x=\"\$(echo 'say\" hello';@T@/missing/sub-mixq.sh)\""
 # shellcheck disable=SC2016
+c24_runner_case 'an unclosed quote opened after ; in the same token still quotes following words' ok '' \
+    "true;printf>'prefix @T@/missing/decoy.sh suffix'"
+# shellcheck disable=SC2016
 c24_runner_case 'a missing script glued to a redirect' fail '@T@/missing/redir.sh' \
     '@T@/missing/redir.sh>@T@/out.log'
 # shellcheck disable=SC2016
